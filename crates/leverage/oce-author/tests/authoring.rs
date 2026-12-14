@@ -62,6 +62,7 @@ mod instance_port_bounds;
 mod library_round_trip;
 mod named_types;
 mod numeric_boundaries;
+mod port_budget;
 mod schema_conformance;
 mod schema_pinned;
 mod semantic_bounds;

@@ -166,14 +166,18 @@ pub(crate) fn check_size(bytes: usize) -> Result<(), EmitError> {
 /// Emit with stage 1 bypassed — the parity test's path (authoring note, "Finding codes"). Ports
 /// come from stage 1 where it resolved them, else from the class defaults, else from the
 /// catalog's named default ports, so a defect stage 1 would refuse reaches the engine with the
-/// block's interface intact and the engine judges the defect itself. Never part of the public API.
+/// block's interface intact and the engine judges the defect itself. A sequence budget refusal
+/// leaves no complete probe list to repair and cannot be bypassed. Never part of the public API.
 #[cfg(test)]
 pub(crate) fn emit_unchecked(
     sequence: &Sequence,
     options: &EmitOptions,
 ) -> Result<Vec<u8>, EmitError> {
     check_namespace(options)?;
-    let (_, mut ports) = author_side_with_ports(sequence, &options.namespace);
+    let (findings, mut ports) = author_side_with_ports(sequence, &options.namespace);
+    if ports.len() != sequence.blocks.len() {
+        return Err(EmitError::Invalid(findings));
+    }
     for (block, slot) in sequence.blocks.iter().zip(ports.iter_mut()) {
         if slot.is_none() {
             *slot = oce_api::class_ports(&block.class_path, &[])

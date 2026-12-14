@@ -32,6 +32,10 @@ use crate::{CatalogDefault, CatalogPortKind};
 
 pub use oce_blocks::{PARAM_COL_PLACEHOLDER, PARAM_INDEX_PLACEHOLDER, PARAM_ROW_PLACEHOLDER};
 
+#[cfg(test)]
+#[path = "class_ports_budget_tests.rs"]
+mod budget_tests;
+
 /// One resolved port of a configured block: its contract name and signal kind.
 ///
 /// ```compile_fail,E0639
@@ -78,7 +82,8 @@ pub struct ClassPorts {
     pub outputs: Vec<ClassPort>,
 }
 
-/// Why [`class_ports`] refused. Never a panic.
+/// Why [`class_ports`] or [`ClassPortsBudget::resolve`] refused. Only the budgeted
+/// query can report a constructed-word or scalar-port crossing. Never a panic.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum ClassPortsError {
@@ -118,6 +123,52 @@ pub enum ClassPortsError {
         /// What did not fit.
         detail: String,
     },
+    /// This probe would exceed the sequence's construction allowance (64-bit words).
+    #[error("constructed blocks require {attempted} words through this block (limit {limit})")]
+    ConstructedWordsExceeded {
+        /// Cumulative words including this probe, saturated on overflow.
+        attempted: u64,
+        /// Maximum cumulative words.
+        limit: usize,
+    },
+    /// This probe would exceed the sequence's scalar input and output allowance.
+    #[error(
+        "resolved inputs and outputs total {attempted} scalar ports through this block (limit {limit})"
+    )]
+    ScalarPortsExceeded {
+        /// Cumulative scalar ports including this probe, saturated on overflow.
+        attempted: usize,
+        /// Maximum cumulative scalar ports.
+        limit: usize,
+    },
+}
+
+/// One authoring pass's probe budget. Start with [`Default::default`] per sequence.
+/// Counts constructed buffers (4,194,304 64-bit words) and scalar ports (65,536,
+/// since each needs its own CXF graph node). Neither is a bound on allocator bytes.
+#[derive(Debug, Default)]
+pub struct ClassPortsBudget {
+    constructed: oce_blocks::ConstructedBudget,
+    ports: usize,
+}
+
+impl ClassPortsBudget {
+    /// Like [`class_ports`], charging the constructed block and both sides of its resolved
+    /// signature before naming. Charges stand even if naming fails or the caller drops the result.
+    ///
+    /// # Errors
+    ///
+    /// Class and parameter errors precede charging. [`ClassPortsError::ConstructedWordsExceeded`]
+    /// takes precedence and changes neither counter. [`ClassPortsError::ScalarPortsExceeded`]
+    /// keeps the construction charge for work performed but does not charge the ports.
+    /// Both end the pass: do not retry with this budget. Naming errors follow as in [`class_ports`].
+    pub fn resolve(
+        &mut self,
+        class_path: &str,
+        params: &[(&str, Value)],
+    ) -> Result<ClassPorts, ClassPortsError> {
+        resolve(class_path, params, Some(self))
+    }
 }
 
 /// Resolve the named ports of `class_path` configured with `params`.
@@ -126,7 +177,8 @@ pub enum ClassPortsError {
 /// scalar by its CDL name (`nin`), an array element by its flattened name (`k_2`, see
 /// [`param_element_name`]). Parameters left out take the class default. The table is first
 /// checked against the class's rules by the same checks a load runs, so a table a load would
-/// refuse is refused here instead of being named. Pure; allocates the result.
+/// refuse is refused here instead of being named. Pure; allocates the result. For a sequence
+/// use [`ClassPortsBudget::resolve`] instead: this one-off query has no aggregate limits.
 ///
 /// # Errors
 ///
@@ -137,6 +189,14 @@ pub enum ClassPortsError {
 pub fn class_ports(
     class_path: &str,
     params: &[(&str, Value)],
+) -> Result<ClassPorts, ClassPortsError> {
+    resolve(class_path, params, None)
+}
+
+fn resolve(
+    class_path: &str,
+    params: &[(&str, Value)],
+    budget: Option<&mut ClassPortsBudget>,
 ) -> Result<ClassPorts, ClassPortsError> {
     let Some(entry) = oce_blocks::lookup(class_path) else {
         return Err(ClassPortsError::UnknownClass {
@@ -155,19 +215,7 @@ pub fn class_ports(
             diagnostics: error.diagnostics,
         });
     }
-    let ports =
-        oce_blocks::resolved_ports(entry.class_path, &table).map_err(|error| match error {
-            oce_blocks::ResolvedPortsError::NameCollision { owner, name } => {
-                ClassPortsError::NameCollision {
-                    class_path: owner,
-                    name,
-                }
-            }
-            other => ClassPortsError::Unresolvable {
-                class_path: entry.class_path,
-                detail: other.to_string(),
-            },
-        })?;
+    let ports = probe(entry, &table, budget)?;
     let project = |ports: Vec<oce_blocks::ResolvedPort>| -> Vec<ClassPort> {
         ports
             .into_iter()
@@ -187,6 +235,48 @@ pub fn class_ports(
         class_path: ports.class_path,
         inputs: project(ports.inputs),
         outputs: project(ports.outputs),
+    })
+}
+
+/// Construct, charge and name one validated table. Drop the block before projection.
+fn probe(
+    entry: &oce_blocks::RegistryEntry,
+    table: &BlockParams,
+    budget: Option<&mut ClassPortsBudget>,
+) -> Result<oce_blocks::ResolvedPorts, ClassPortsError> {
+    let block = (entry.make)(table);
+    let signature = block.resolved_signature();
+    if let Some(budget) = budget {
+        budget
+            .constructed
+            .charge(block.as_ref())
+            .map_err(|attempted| ClassPortsError::ConstructedWordsExceeded {
+                attempted,
+                limit: oce_blocks::MAX_CONSTRUCTED_WORDS,
+            })?;
+        let attempted = budget
+            .ports
+            .saturating_add(signature.inputs.len())
+            .saturating_add(signature.outputs.len());
+        if attempted > oce_cxf::MAX_DOCUMENT_NODES {
+            return Err(ClassPortsError::ScalarPortsExceeded {
+                attempted,
+                limit: oce_cxf::MAX_DOCUMENT_NODES,
+            });
+        }
+        budget.ports = attempted;
+    }
+    oce_blocks::ports_for_signature(&signature, table).map_err(|error| match error {
+        oce_blocks::ResolvedPortsError::NameCollision { owner, name } => {
+            ClassPortsError::NameCollision {
+                class_path: owner,
+                name,
+            }
+        }
+        other => ClassPortsError::Unresolvable {
+            class_path: entry.class_path,
+            detail: other.to_string(),
+        },
     })
 }
 

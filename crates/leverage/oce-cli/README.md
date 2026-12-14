@@ -890,6 +890,12 @@ ordinal or another type's member is `malformed-value`.
 
 ## Bounds and hostile input
 
+`resource-limit-exceeded` at stage 1 names the first block past 4,194,304 constructed
+64-bit words or 65,536 scalar inputs and outputs combined across the sequence.
+Reduce widths or table sizes before retrying: later blocks have not been probed.
+For authored inputs `validate` (including `--author-side`), `emit` and `check` exit 1;
+`id` exits 2 with `not-loadable` and the finding. No CXF is written.
+
 Every read is bounded by its form's limit (`oce_author::MAX_TEXT_BYTES`, `MAX_WIRE_BYTES`, 4 MiB;
 for a CXF document given to `id`, `check`, `import` or `diff`, `oce_api::MAX_CXF_BYTES`, 8 MiB):
 a file's size is checked from its metadata before a byte is read (a 100 MB file costs one `stat`),

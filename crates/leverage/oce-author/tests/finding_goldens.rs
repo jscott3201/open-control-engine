@@ -1,6 +1,7 @@
 //! Finding goldens: the full finding list (code, subject and detail, in order) of every wire
 //! bundle, compared bit for bit, so a change to any message or to the order is deliberate. The
-//! `defects.json` bundle carries a defect of every stage-1 kind the wire form can express.
+//! `defects.json` bundle covers non-terminal defects; the budget case ends the pass and
+//! has its own wire and message check in `port_budget`.
 
 use crate::support;
 
@@ -116,7 +117,7 @@ fn every_bundles_findings_match_their_golden() {
 }
 
 #[test]
-fn the_defects_bundle_covers_every_wire_expressible_code() {
+fn the_defects_bundle_covers_every_nonterminal_wire_expressible_code() {
     let codes: std::collections::BTreeSet<&str> =
         validate(&defects()).iter().map(|f| f.code).collect();
     let expected: std::collections::BTreeSet<&str> = oce_author::STAGE_ONE_CODES
@@ -131,6 +132,7 @@ fn the_defects_bundle_covers_every_wire_expressible_code() {
                 "non-finite-parameter",
                 "non-finite-bound",
                 "unit-suffix-mismatch",
+                "resource-limit-exceeded",
             ]
             .contains(c)
         })

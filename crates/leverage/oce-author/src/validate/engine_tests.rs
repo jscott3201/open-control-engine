@@ -183,6 +183,8 @@ const NOTE_TABLE: &[(&str, &str, Option<&str>)] = &[
     // The author grammar uses short enumeration names; its direct CXF counterparts and
     // their raw subjects are tested in conditional_declarations.
     ("invalid-guard", "author", None),
+    // This is a pass-local allowance, not an engine judgment of the emitted CXF.
+    ("resource-limit-exceeded", "author", None),
 ];
 
 #[test]
@@ -285,6 +287,16 @@ fn defect(code: &str) -> Sequence {
         other => panic!("no defect for {other}"),
     }
     s
+}
+
+#[test]
+fn the_parity_bypass_refuses_an_incomplete_probe_list() {
+    let seq = crate::parse_text(
+        "sequence s\nderived_from none\nblock wide = CDL.Reals.Sort(nin = 21846)\n",
+    )
+    .unwrap();
+    assert!(matches!(emit_unchecked(&seq, &EmitOptions::default()),
+        Err(crate::EmitError::Invalid(fs)) if fs.len() == 1 && fs[0].code == crate::RESOURCE_LIMIT_EXCEEDED));
 }
 
 #[test]

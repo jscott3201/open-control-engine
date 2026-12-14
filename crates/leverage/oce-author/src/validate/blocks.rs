@@ -2,18 +2,16 @@
 //! references and the catalog rules, then the block's resolved ports for the connection checks.
 //!
 //! The catalog rules are not re-implemented: the assignments that pass the author-side checks
-//! are handed to [`oce_api::class_ports`], which runs the load gate's own parameter checks, and
-//! each refusal it returns becomes a finding with the engine's code ([`oce_api::DiagCode::as_str`]).
-//! Every code a finding carries is in [`super::STAGE_ONE_CODES`]: an engine code outside that list
-//! (none is reachable through `class_ports` today) is reported as `parameter-out-of-range` with the
-//! engine's code named in the detail, `ClassPortsError::UnknownClass` as `class-not-found`,
-//! `ClassPortsError::NameCollision` as `duplicate-name`, and any
-//! other `class_ports` refusal (a table whose ports cannot be named) as `parameter-out-of-range`.
+//! are handed to [`ClassPortsBudget::resolve`], which runs the load gate's own parameter checks.
+//! Only the two sequence budget refusals report `resource-limit-exceeded` and end the pass.
+//! A truncated parameter diagnostic list is a block-local refusal (see [`engine_finding`]).
+//! Unknown classes map to `class-not-found`, naming collisions to `duplicate-name` and other
+//! unnameable tables to `parameter-out-of-range`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use oce_api::{ClassPorts, ClassPortsError, Diagnostic, Value, ValueType, class_ports};
+use oce_api::{ClassPorts, ClassPortsBudget, ClassPortsError, Diagnostic, Value, ValueType};
 
 use crate::counted::Counted;
 use crate::json::wire_string_len;
@@ -34,19 +32,23 @@ use super::{
 
 /// Check every block; return each block's resolved ports, or `None` where they are unknown (an
 /// unknown class, a refused parameter table, or an assignment withheld by an author-side
-/// finding, which could change the port widths).
+/// finding, which could change the port widths). Stop the pass on exhaustion.
 pub(super) fn check(
     sequence: &Sequence,
     declared: &Declared<'_>,
     findings: &mut Findings,
-) -> Vec<Option<ClassPorts>> {
+) -> Result<Vec<Option<ClassPorts>>, Exhausted> {
+    let mut budget = ClassPortsBudget::default();
     sequence
         .blocks
         .iter()
         .enumerate()
-        .map(|(index, block)| check_block(sequence, declared, index, block, findings))
+        .map(|(index, block)| check_block(sequence, declared, index, block, findings, &mut budget))
         .collect()
 }
+
+/// The crossing block already recorded its finding; no partial index may be used.
+pub(super) struct Exhausted;
 
 /// Why an assignment was withheld from the class-rule check.
 struct Refusal {
@@ -64,7 +66,8 @@ fn check_block(
     index: usize,
     block: &Block,
     findings: &mut Findings,
-) -> Option<ClassPorts> {
+    budget: &mut ClassPortsBudget,
+) -> Result<Option<ClassPorts>, Exhausted> {
     let block_position = Anchor::Block(index, None);
     let Some(class) = lookup_class(&block.class_path) else {
         findings.error(
@@ -76,7 +79,7 @@ fn check_block(
                 block.name, block.class_path
             ),
         );
-        return None;
+        return Ok(None);
     };
     if class.entry.reserved {
         findings.error(
@@ -120,17 +123,41 @@ fn check_block(
         }
     }
 
-    let mut assigned: BTreeMap<Counted<&str>, usize> = BTreeMap::new();
-    for (j, assignment) in block.assignments.iter().enumerate() {
-        assigned
-            .entry(Counted(assignment.name.as_str()))
-            .or_insert(j);
-    }
-    match class_ports(class.entry.class_path, &table) {
+    let probe = budget.resolve(class.entry.class_path, &table);
+    map_probe(block, index, &withheld, probe, findings)
+}
+
+fn map_probe(
+    block: &Block,
+    index: usize,
+    withheld: &BTreeSet<Counted<&str>>,
+    probe: Result<ClassPorts, ClassPortsError>,
+    findings: &mut Findings,
+) -> Result<Option<ClassPorts>, Exhausted> {
+    let block_position = Anchor::Block(index, None);
+    Ok(match probe {
         Ok(ports) => withheld.is_empty().then_some(ports),
+        Err(
+            error @ (ClassPortsError::ConstructedWordsExceeded { .. }
+            | ClassPortsError::ScalarPortsExceeded { .. }),
+        ) => {
+            findings.error(
+                block_position,
+                super::RESOURCE_LIMIT_EXCEEDED,
+                block.name.as_str(),
+                format!("block `{}`: {error}", block.name),
+            );
+            return Err(Exhausted);
+        }
         Err(ClassPortsError::InvalidParameters { diagnostics, .. }) => {
+            let mut assigned: BTreeMap<Counted<&str>, usize> = BTreeMap::new();
+            for (j, assignment) in block.assignments.iter().enumerate() {
+                assigned
+                    .entry(Counted(assignment.name.as_str()))
+                    .or_insert(j);
+            }
             for diagnostic in &diagnostics {
-                if let Some(mapped) = engine_finding(block, index, &assigned, &withheld, diagnostic)
+                if let Some(mapped) = engine_finding(block, index, &assigned, withheld, diagnostic)
                 {
                     findings.error(mapped.anchor, mapped.code, mapped.subject, mapped.detail);
                 }
@@ -173,7 +200,7 @@ fn check_block(
             );
             None
         }
-    }
+    })
 }
 
 /// One engine diagnostic mapped onto the model.
@@ -184,10 +211,11 @@ pub(super) struct EngineFinding {
     pub(super) detail: String,
 }
 
-/// Map one `class_ports` diagnostic: the subject is the first assignment whose name the message
-/// backticks (`block.param`), else the block; the code is the engine's when it is a stage-1 code,
-/// else `parameter-out-of-range` naming the engine code. `None` when the message names an
-/// assignment the author side already reported or withheld.
+/// Map one parameter diagnostic to the first assignment the message backticks (`block.param`),
+/// else the block. Keep stage-1 codes except `resource-limit-exceeded`: here it closes a
+/// truncated parameter list, not the sequence pass. Like codes outside the stage-1 list it
+/// maps to `parameter-out-of-range` naming the engine code. `None` when the message names
+/// an assignment the author side already reported or withheld.
 pub(super) fn engine_finding(
     block: &Block,
     index: usize,
@@ -203,7 +231,9 @@ pub(super) fn engine_finding(
         return None;
     }
     let engine_code = diagnostic.code.as_str();
-    let (code, prefix) = if STAGE_ONE_CODES.contains(&engine_code) {
+    let (code, prefix) = if diagnostic.code != oce_api::DiagCode::ResourceLimitExceeded
+        && STAGE_ONE_CODES.contains(&engine_code)
+    {
         (engine_code, String::new())
     } else {
         (
