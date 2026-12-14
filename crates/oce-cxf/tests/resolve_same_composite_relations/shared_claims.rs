@@ -126,6 +126,9 @@ fn probe(shape: Shape, claims: Claims, on_port: bool) -> Value {
     }
     graph.push(real_out("sub.y", &["y"], false));
     let mut d1 = constant("d1", d1_to, true);
+    if matches!(claims, Claims::TwoDisagreeing) {
+        generic_port(&mut d1, "d1.y");
+    }
     if matches!(claims, Claims::OneTwice) {
         d1[0]["S231:hasOutput"] = references(&["d1.y", "d1.y"]);
     }

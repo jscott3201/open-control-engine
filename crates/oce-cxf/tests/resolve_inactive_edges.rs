@@ -65,6 +65,15 @@ pub(crate) fn real_out(name: &str, to: &[&str], guarded: bool) -> Value {
     port("S231:RealOutput", name, to, guarded)
 }
 
+/// Keep the explicit Real datatype but leave direction to the conflicting
+/// owners so these probes reach the wiring rule rather than a type refusal.
+pub(crate) fn generic_port(graph: &mut [Value], name: &str) {
+    let iri = id(name);
+    let node = graph.iter_mut().find(|node| node["@id"] == iri).unwrap();
+    assert_eq!(node["S231:isOfDataType"]["@id"], "S231:Real");
+    node["@type"] = json!("S231:Connector");
+}
+
 /// A `Constant` block `name` whose output drives `to`, disabled when `guarded`.
 pub(crate) fn constant(name: &str, to: &[&str], guarded: bool) -> Vec<Value> {
     let mut block = json!({ "@id": id(name), "@type": CONSTANT,

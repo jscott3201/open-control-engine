@@ -301,6 +301,7 @@ fn disabled_node_listed_by_two_composites_listing_a_nested_input_refuses_it() {
     graph.extend(second_parent_of_dis());
     let mut lister = constant("dis", &[], true);
     lister[0]["S231:hasOutput"] = references(&["dis.y", "sub.u"]);
+    generic_port(&mut graph, "sub.u");
     graph.extend(lister);
     graph.push(real_out("y", &[], false));
     assert_eq!(
