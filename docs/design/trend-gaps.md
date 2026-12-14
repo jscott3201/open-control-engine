@@ -1,12 +1,14 @@
 # When does a silent commissioning trend stop counting?
 
-**Open questions for Justin — #793, tracked by #1013.** These are recommendations for
-review. The [commissioning contract](commissioning.md) still holds the last value to
-`stop`. A dead logger and a live point inside its deadband can produce identical rows.
+**Owner decisions — #793, tracked by #1013.** Justin approved the four choices below,
+subject to draft review before implementation. Today the [commissioning contract](commissioning.md)
+does not accept `maxGap`: the last trend value is held to `stop` and silence alone
+cannot prevent a pass. A dead logger and a live point inside its deadband can produce
+identical rows.
 
 ## What promise does the site make?
 
-**Opt in per reference?** Recommend `maxGap` in positive finite model seconds, applying
+**1. Opt in per unsampled reference.** Set `maxGap` in positive finite model seconds, applying
 independently to each compared output, either reference role, all types. Reject null,
 zero, negatives and effective `sampling` (including inherited sampling) with a typed
 error. Keep `sampling-required` for unsampled aligned-grid pending #792. Omission means
@@ -15,7 +17,7 @@ Choose a limit only with a known refresh guarantee, allowing for jitter. A logge
 refreshes age even inside the deadband; engine frames, input substitutions, other points
 and synthetic carries never do. No inferred cadence or deadband exemption.
 
-**Expire the hold or discard the entire gap?** Recommend freshness: a later outage
+**2. Expire the hold, not the entire gap.** A later outage
 must not erase an earlier measured failure. Collapse equal timestamps last row wins.
 For an actual log at `s`, admit through `e = s + maxGap` **inclusive**. A new row at `r`
 owns `r`; if late, only `(e,r)` is stale. With no successor through `stop`, exclude
@@ -31,23 +33,26 @@ an eligible expiry can fail at zero duration even though the following stretch i
 
 ## Can partial evidence pass?
 
-**Which gaps count?** Recommend mask first, then uncovered (input refusal **or** stale),
+**3. Unmasked staleness prevents a pass.** Count masked first, then uncovered (input refusal **or** stale),
 then compared. Keep aging and accepting logs through both exclusions. Apply #745:
 eligible-only window ranges, original coordinates, separate bands, no tolerance or
 interpolation across gaps. Keep the eligible left limit at an exclusion, never the
 excluded value. A restart at `stop` compares only the new pair, even under #792:
 no prior level reaches it. Mark missing stretches in curve exports, not as zero error.
 
-**Incomplete or failed?** Recommend `fail` for any eligible failure (including non-finite
+Report `fail` for any eligible failure (including non-finite
 engine output), else `no_data` for zero comparisons **or any unmasked staleness**, even
 over an input refusal, else `pass`. Input-only gaps retain today's rule. Across outputs
 keep `fail` before `no_data` before `pass`; only a pass sets `passed` and permits exit 0.
 
-**What must the receipt prove?** Bind `maxGap` into `spec_id`; echo `time.max_gap` and
-per-output `stale_intervals` in the hashed receipt only when enabled. Keep `last_sample_t`
-as the actual last log through `stop`, even if expired. Report maximal unmasked stale
+**4. Hash the limit and coverage evidence.** Bind `maxGap` into `spec_id`; add `time.max_gap`
+and per-output stale fields to the hashed receipt only when enabled. For seeded outputs
+keep `last_sample_t` as the actual last log through `stop`, even if expired or masked.
+Without a seed there is no hold to expire: omit `last_sample_t` (never null, `start`
+or a later row), report an empty list and zero stale totals. The output stays `no_data`.
+Report `stale_intervals` as maximal unmasked stale
 pieces in model seconds with both endpoint inclusion flags, first 64 chronologically,
-uncapped `_total` and `stale_time_s` summed in order before truncation. Include input
+uncapped `stale_intervals_total` and `stale_time_s` summed in order before truncation. Include input
 overlaps once. Instant counts alone can miss an entire open gap.
 
 ## Independent acceptance checks
