@@ -29,8 +29,9 @@ deadline (word 1) and clock (word 7) still agree. See [the prior decision](stage
 
 ## The same jump elsewhere
 
-HostTick evaluates once. For an ordinary seconds-scale dwell and a jump from `-1e300`
-to 1000, `dt` rounds to `1e300`; no missing edges or samples are reconstructed.
+Consider each block separately, starting at `-1e300` seconds and resuming at 1000.
+Where admitted, HostTick evaluates once with `dt` rounded to `1e300`. Assume ordinary
+seconds-scale dwells unless specified.
 
 | Block | First resumed evaluation |
 | --- | --- |
@@ -38,16 +39,34 @@ to 1000, `dt` rounds to `1e300`; no missing edges or samples are reconstructed.
 | `TrueFalseHold` | Adds `dt` to the held side's age. An opposite request can switch immediately and resets the age. |
 | `Timer` | Continuing true emits time since entry and can set `passed`; a new rise starts at zero, a fall clears. |
 | `TimerAccumulating` | Adds `dt` only across true endpoints; reset wins. |
-| `TrueHoldWithReset`, `Proof`, `VariablePulse` | A held true ages unless cleared; Proof evaluates its delays and inner timer on this sample; the pulse evaluates its cycle and ages its minimum hold. |
+| `TrueHoldWithReset`, `Proof` | A held true ages unless cleared; Proof evaluates its delays and inner timer on this sample. |
 | `IntegratorWithReset` | Emits prior state, stores one Euler step with current `k * u` over the gap; a reset event emits and stores the reset value instead. |
 | `PID`, `PIDWithReset` in PI/PID mode | One integral step with the anti-windup correction; a reset event replaces that step. |
 
-Sources in `crates/oce-blocks/src/`: `logical_timing.rs`, `logical_proof.rs`,
-`logical_variable_pulse.rs`, `reals_integrator.rs`, `pid.rs` and `dynamics.rs`.
-These are not Stage's stored rising edge. A finite difference need not give a finite
-product: Checked execution can refuse a numeric fault; a large finite result can still
-be inappropriate. [Cadence and restart policy](../host-responsibilities.md#time-is-host-supplied)
-remain the host's.
+Other outcomes in `crates/oce-blocks/src/` are distinct from Stage's stored edge:
+
+- **Finite precision loss, even in Checked mode.** `MovingAverage` (`reals_moving_average.rs`),
+  constant 1, `delta = 300`: the integral reaches `1e300`. Interpolation at 700 uses
+  `(700 + 1e300) / (1000 + 1e300) = 1` in binary64. The window difference is zero,
+  so the mean is zero; subsequent unit increments are absorbed. `VariablePulse` at
+  steady duty 0.5 and period 60 with default minimum hold retains its initial anchor.
+  The finite cycle index exceeds `2^52`, so its fractional part vanishes and the cycle
+  stays high on ordinary steps. A duty change exceeding `deltaU` reanchors it; the
+  output still observes minimum hold. An overflowing index instead requests low and
+  trips Checked validation (`logical_variable_pulse.rs`, `pulse_lattice.rs`).
+- **Overflow.** `Derivative` and PD/PID derivative filters take an implicit step,
+  even when `PIDWithReset` resets its integral. `dt / T` overflows for an effective
+  `T = 1e-9` (above the Derivative floor; PID uses `Td / Nd`). Checked can refuse
+  the step. Enabled `LimitSlewRate` filters first, then clamps the increment between
+  falling and rising rates times `dt`; those bounds can themselves overflow. Disabled
+  or on its first frame it passes input through (`pid.rs`, `reals_filters.rs`, `dynamics.rs`).
+- **Preflight refusal.** With a one-second period and zero shift, `SampleTrigger`
+  already fails at `-1e300`. Sampled `Discrete` blocks can start there with a local
+  origin but cannot take the jump. The lattice index must be finite in `[-2^63, 2^63)`;
+  otherwise the frame fails with `ModelTimeUnrepresentable` before evaluation
+  (`state_contract_sample_clock.rs`, `oce-graph/src/frame.rs`).
+
+[Cadence and restart policy](../host-responsibilities.md#time-is-host-supplied) remain the host's.
 
 ## Decision and cost
 
@@ -62,8 +81,8 @@ Use the actual binary64 addition, not the gap, sign or current clock. Check 3 st
 diagnoses a true condition where the deadline **moves**. Together the checks exclude
 every positive-hold true condition. The exact loss among previously accepted states
 is those with positive hold and word 6 true. Neither signed-zero hold nor a false
-condition triggers this rule. Capture shares the cost so it cannot issue a continuation
-that restore rejects for this reason.
+condition triggers this rule. Validated facade snapshots and checkpoints share this
+rule on capture and restore.
 
 **Genuine refusals, even without a jump.** At a one-second hold, a latch at `2^53`
 is refused there and at `2^53 + 2` even though the latter clock moves on addition. A latch
@@ -100,6 +119,10 @@ Pre-first-frame words still require exact initialization. Refusal leaves words, 
 clock, sequence, taint and durable restore eligibility unchanged. A live engine can
 keep running after capture fails; the host decides recovery.
 
+`state_words()` on the facade and both blob executables (including Checked) is an
+infallible borrowed verification view. A caller can copy live words that subsequently
+fail `restore_state_words` even at the same clock.
+
 In `crates/leverage/oce-replay/src/replay.rs`, `finish_attempt` takes a scheduled
 snapshot after the row attempt, before applying the frame refusal policy. A capture
 failure aborts replay with `ReplayError::Engine` wrapping the state error, even under
@@ -109,13 +132,16 @@ failure aborts replay with `ReplayError::Engine` wrapping the state error, even 
 As in #896, this narrows validation without changing word meanings, encoding, class
 signature or tick results. Expect no golden movement or version bump. Under rules 9–10
 all revisions stay 1; the engine version already separates 0.11.0 from 0.10.0.
-Document lost continuations in the implementation fragment and host contract.
+Document lost continuations in the implementation fragment and host contract. In #1051
+qualify `oce-api/src/snapshot_fit.rs`: load checks identity and size, not the validity
+of every future state.
 
 ## Independent proof for the [implementation (#1051)](https://github.com/jscott3201/open-control-engine/issues/1051)
 
-- First turn the genuine trace above into a failing capture expectation. Preserve
-  independently constructed, integrity-valid incoming bytes to test restore even when
-  capture refuses. Exercise checkpoints, both blob modes and a second bad slot.
+- First turn the genuine trace above into a failing capture expectation. Externally
+  test durable restore with independently edited and resealed snapshot bytes. For
+  `restore_checkpoint`, construct the invalid image inside `oce-api`: `EngineCheckpoint`
+  is opaque to callers. Test copied live words in both blob modes and a second bad slot.
   Compare all observable state before/after refusal and retry a valid restore.
 - Replay the same Stage inputs under `RecordAndContinue` with and without a snapshot
   scheduled on the latched row. Require the unscheduled run to finish and the scheduled
@@ -126,6 +152,11 @@ Document lost continuations in the implementation fragment and host contract.
   both signs, signed-zero holds, false condition, the recoverable trace and positive ties.
   Pin `+inf` with both condition bits, finite and overflowing bounds, and error precedence.
   Partition the seeded closure sweep by old/new refusal and prove the exact delta.
+- Preserve live tick and raw-word expectations while revising self-validation in
+  `integers_stage_settled_tests.rs`, `integers_stage_state_tests.rs` and
+  `integers_stage_hold_tests.rs`. Update both signs in `integers_stage_state_latch_tests.rs`
+  and rederive `integers_stage_state_closure_tests.rs` counts independently: accepted
+  positive-hold tie latches must fall from 48 to zero.
 - Compare uninterrupted and restored 28-day runs bit for bit across named, slot and
   blob paths, including repeated times, threshold crossings and hand-derived timer,
   integral and reset values. Pin numeric overflow separately. Repeat across native
