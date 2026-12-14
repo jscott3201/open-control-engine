@@ -219,7 +219,10 @@ pub fn run_commissioning(
                 Some((window_instants, count)),
             )
         }
-        None => (change_of_value_counts(&bound, &trends, start, stop), None),
+        None => (
+            change_of_value_counts(&bound, &trends, start, stop, written.max_gap.is_some()),
+            None,
+        ),
     };
     check_points(
         &bound,
@@ -367,6 +370,7 @@ pub fn run_commissioning(
                     engine,
                     trend,
                     window: (start, stop),
+                    max_gap: written.max_gap_s(),
                     tolerances: output.tolerances,
                     indicators: &gates,
                     stretches: &stretches,
@@ -434,6 +438,7 @@ pub fn run_commissioning(
             window_start: SpecNumber(window.start),
             window_stop: SpecNumber(window.stop),
             sampling: sampling.map(SpecNumber),
+            max_gap: written.max_gap.map(SpecNumber),
         },
         mapping,
         unit_columns,
@@ -485,6 +490,7 @@ fn change_of_value_counts(
     trends: &TrendSources,
     start: f64,
     stop: f64,
+    limited: bool,
 ) -> Vec<OutputCount> {
     let frames = within(trends.inputs.times(), start, stop);
     bound
@@ -501,8 +507,12 @@ fn change_of_value_counts(
                     _ => None,
                 })
                 .fold(0, u64::saturating_add);
+            let logs = within(&trends.expected[output.expected].times, start, stop);
+            // At most one expiry per log and one for a pre-window seed.
+            let cuts = if limited { logs.saturating_add(1) } else { 0 };
             let samples = frames
-                .saturating_add(within(&trends.expected[output.expected].times, start, stop))
+                .saturating_add(logs)
+                .saturating_add(cuts)
                 .saturating_add(files);
             change_of_value_count(samples, output.value_type)
         })

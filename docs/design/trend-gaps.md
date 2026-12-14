@@ -1,10 +1,9 @@
 # When does a silent commissioning trend stop counting?
 
-**Owner decisions — #793, tracked by #1013.** Justin approved the four choices below,
-subject to draft review before implementation. Today the [commissioning contract](commissioning.md)
-does not accept `maxGap`: the last trend value is held to `stop` and silence alone
-cannot prevent a pass. A dead logger and a live point inside its deadband can produce
-identical rows.
+**Owner decisions — #793, tracked by #1013, reviewed in GitHub #1049.**
+The [commissioning contract](commissioning.md) holds the last trend value to `stop`
+unless the reference sets `maxGap`. A dead logger and a live point inside its
+deadband can produce identical rows.
 
 ## What promise does the site make?
 
@@ -38,7 +37,9 @@ then compared. Keep aging and accepting logs through both exclusions. Apply #745
 eligible-only window ranges, original coordinates, separate bands, no tolerance or
 interpolation across gaps. Keep the eligible left limit at an exclusion, never the
 excluded value. A restart at `stop` compares only the new pair, even under #792:
-no prior level reaches it. Mark missing stretches in curve exports, not as zero error.
+no prior level reaches it. At an eligible expiry opening a gap, error and bound
+curves show the judged value followed by `nan` at the same coordinate. The marker
+breaks the curve but is not a second instant or envelope input.
 
 Report `fail` for any eligible failure (including non-finite
 engine output), else `no_data` for zero comparisons **or any unmasked staleness**, even

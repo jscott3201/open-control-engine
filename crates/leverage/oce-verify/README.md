@@ -991,7 +991,16 @@ reference, test and bound curves). Every refusal is a `VerifyError`, with no rec
   band is the funnel port's, reproducible with pyfunnel on ungapped `--bounds` files, which hold its own
   corners, while the verdict reads them snapped within `4 ε (m + w)`; the per-instant errors are
   not pyfunnel's. The receipt has no `time.sampling`, and each output's `last_sample_t` is when
-  the trend last logged at or before `stop` (a silent logger is held, not reported; #793).
+  the trend last logged at or before `stop` (omitted if either series lacks a seed).
+- **Optional freshness (#793).** On an unsampled reference, set e.g. `"maxGap": 60`
+  only with a known refresh guarantee. Each actual output row, even an unchanged
+  value, refreshes that point for 60 model seconds inclusive. A deadband alone
+  guarantees no heartbeat. A mismatch still fails; otherwise any unmasked staleness,
+  even during an input outage, yields `no_data`. The receipt hashes `time.max_gap`,
+  the first 64 unmasked `stale_intervals` with endpoint flags, `stale_intervals_total`
+  and `stale_time_s` (full totals). See `OutputReport::freshness` and the
+  [boundary examples](../../../docs/design/trend-gaps.md). Without the key the last
+  value is held to `stop` and the additional fields are absent.
 - **Report.** Per output: `status`, `compared`, `masked`, `uncovered`, the role and tolerances
   of a Real, the half-sizes applied, `worst`, `first_exceedance_t`, `exceedance_time_s`, the
   masked intervals (at most 64) and an empty `masked_exceedance`. Real error and bound

@@ -1665,6 +1665,10 @@ exit: 0
       "meaning": "two points of one mapping share a name on one side, cdl or device"
     },
     {
+      "code": "invalid-max-gap",
+      "meaning": "maxGap needs an unsampled reference and a positive finite age that advances log times"
+    },
+    {
       "code": "unmatched-key",
       "meaning": "the cause of spec-refused: an outputs or indicators key selects no output of the sequence"
     },

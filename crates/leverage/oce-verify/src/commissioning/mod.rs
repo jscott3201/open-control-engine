@@ -60,6 +60,7 @@ mod decode_sources;
 mod drive;
 mod error;
 mod fields;
+mod freshness;
 mod glob;
 mod indicator_mask;
 mod limits;
@@ -106,9 +107,9 @@ pub use units::{UNIT_ERROR_CODES, UNITS_TABLE, UnitError, UnitSide, convert_unit
 pub use bind_reference::MAX_INDICATORS;
 pub use report::{
     CommissioningBody, CommissioningParam, Exceedance, FindingRecord, MAX_COMPARED_OUTPUTS,
-    MAX_FINDINGS, MAX_MASKED_INTERVALS, MAX_RUN_POINTS, MAX_RUN_WARNINGS, MAX_UNIT_COLUMNS,
-    MAX_UNVERIFIED_OUTPUTS, MaskedInterval, OutputReport, OutputStatus, OutputType, SpecNumber,
-    TimeRecord, TrendData,
+    MAX_FINDINGS, MAX_MASKED_INTERVALS, MAX_RUN_POINTS, MAX_RUN_WARNINGS, MAX_STALE_INTERVALS,
+    MAX_UNIT_COLUMNS, MAX_UNVERIFIED_OUTPUTS, MaskedInterval, OutputReport, OutputStatus,
+    OutputType, SpecNumber, StaleInterval, TimeRecord, TrendData, TrendFreshness,
 };
 pub(crate) use report_json::receipt_body_json;
 pub use run_commissioning::run_commissioning;

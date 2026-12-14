@@ -78,7 +78,8 @@ rule stands.)*
 reference: `cxf` (the sequence's CXF path; an LBL spec without it parses but refuses to run),
 `parameters` (instance path → value in CDL units, replacing `reference_parameters.txt`), `inputs`
 and `expected` (trend sources), `indicatorSources` (indicator columns from a file, §12.7.3's
-`indicator.csv`), `window` (`start`, `stop` in model seconds), `envelope` (`funnel` or
+`indicator.csv`), `window` (`start`, `stop` in model seconds), `maxGap` (optional
+maximum output log age in seconds without effective sampling), `envelope` (`funnel` or
 `aligned-grid`), `funnelReference` (`engine` or `trend`); in any tolerance object `ltolx` and
 `ltoly`; at top level `time.origin` (an ISO-8601 instant with an explicit offset).
 
@@ -158,7 +159,7 @@ left a few shapes unsaid; this is what was built.
   are the vector reader's words; `invalid-tolerance` and `work-limit-exceeded` are the envelope
   comparison's. The format's own are `unterminated-comment`, `too-many-keys`, `unknown-value`
   (a `format`, `envelope`, `funnelReference` or point `type` outside its list), `path-invalid`,
-  `invalid-time-origin`, `invalid-sampling`, `invalid-hold` and `duplicate-point`, and three
+  `invalid-time-origin`, `invalid-sampling`, `invalid-max-gap`, `invalid-hold` and `duplicate-point`, and three
   found only when bind matches keys against a sequence's outputs: `unmatched-key`,
   `ambiguous-output` (the vector bind's word) and `conflicting-override`. A sentence is at most
   512 bytes of printable ASCII, whatever the document wrote.
@@ -413,6 +414,18 @@ reference are interpolated at the test series' times. The verifier only prepares
 - Zero-order hold, not linear interpolation, because the engine's outputs change only at frames and
   a trend log reports the last value it saw: interpolating would invent values neither controller
   produced and smear a late step that the time tolerance exists to judge.
+
+**Trend freshness (#793).** A reference may set `"maxGap": 60` when the site guarantees
+refreshes within 60 model seconds, even inside a deadband. Each output's actual rows
+(including repeats) refresh only that output. For a log at `s`, compare through
+`s + maxGap` inclusive, then exclude the open gap up to a refresh, or through `stop`
+if none comes. A pre-window seed keeps its age. See [trend gaps](trend-gaps.md) for
+boundary cases. Reject nonpositive limits and local or inherited sampling conflicts
+as `invalid-max-gap`; nonnumeric and nonfinite values follow the usual number rules.
+An expiry that does not advance or overflows is `spec-refused` / `invalid-max-gap`;
+distinct cuts collapsing on the window clock are `replay-failed` / `grid-not-increasing`.
+Before replay charge one extra possible instant per in-window trend row plus one seed
+against both the per-output step bound and the indicator-weighted run bound.
 
 **Roles.** By default the funnel uses the engine series as the reference for the controller's
 trended output: the simulated CDL supplies the expected behaviour (OBC §12.7.2).
@@ -782,7 +795,7 @@ vector file's rules, and arrays keep the order each row states.
 | `data` | string | always | `trended` or `synthetic` (decisions 4 and 41) |
 | `parameters` | array | always | the edits as `{ "path", "value" }`, `path` the canonical parameter path, sorted by path bytes; `[]` when there are none; at most 256 |
 | `content_id` | string | when `parameters` is not empty | `Engine::content_id` after the edits (decision 30) |
-| `time` | object | always | `base` (always `recorded`); `origin`, when the spec gives one, as its canonical form spells it; `window` as `{ "start", "stop" }`; `sampling`, when one applies to the reference. With no `sampling` the outputs were compared by change of value (#746), and the object says so by having none |
+| `time` | object | always | `base` (always `recorded`); `origin`, when the spec gives one, as its canonical form spells it; `window` as `{ "start", "stop" }`; `sampling`, when one applies to the reference. Without `sampling`, comparison is by change of value and `max_gap` is present only if the reference gives `maxGap`, in its canonical spelling |
 | `mapping` | object | when the mapping is a file | `{ "path", "digest" }`: the path as the spec writes it and `fnv1a128:<32 hex>` of the bytes supplied. An inline mapping is inside `spec_id` |
 | `units.table` | string | always | `units/v1` |
 | `units.columns` | array | always | one `{ "device", "cdl", "from", "to" }` (`cdl` is the mapping's `cdl.name` as written, never a canonical path) per point a source of the reference reads whose mapping gives a unit on both sides, identity pairs included, sorted by `device` bytes; at most 256 |
@@ -803,10 +816,10 @@ There is no mutant score and no gate (decision 7).
 | --- | --- | --- | --- |
 | `output` | string | always | the canonical path |
 | `type` | string | always | `real`, `integer` or `boolean`: a Real goes through the envelope, the other two are compared exactly (decision 8) |
-| `status` | string | always | `no_data` when `compared == 0`; else `fail` when any compared instant has an exceedance above zero; else `pass` |
+| `status` | string | always | `fail` for any eligible failure; else `no_data` when `compared == 0` or any unmasked staleness, even during an input refusal; else `pass` |
 | `compared` | integer | always | the test instants compared. With `sampling` they are the instants `start + k * s` in the window. Without it *(restated by #746)* they are the output's change-of-value instants in the window: `start`, `stop`, every sample time of the engine series, the trend series and the output's indicators, and every end of an uncovered stretch; for a Real output also every corner of either bound of its funnel, so the count depends on the tolerances. Each stands for the stretch from it to the next instant |
 | `masked` | integer | always | the test instants an indicator excluded |
-| `uncovered` | integer | always | the test instants in a refused stretch that no indicator masked (decision 28): from a frame refused for a missing sample up to the next executed frame, or to `stop` when none follows |
+| `uncovered` | integer | always | unmasked test instants in a refused stretch (decision 28) or stale trend interval, counting overlaps once |
 | `funnel_reference` | string | when `type` is `real` | `engine` or `trend`: which series the envelope is built around (decision 11). It is per output here because only a Real output has an envelope; a vector receipt carries one `funnel_reference` for its body, always `expectation` |
 | `tolerances` | object | when `type` is `real` | the six names, every one present, after the overrides: `atolx`, `atoly`, `ltolx`, `ltoly`, `rtolx`, `rtoly` |
 | `half_width`, `half_height` | object | when an envelope was built | `{ "min", "max" }` over the reference points, in model seconds and in the output's CDL unit, before `x` is normalised. Under `funnel`: the half-sizes of "Envelope" step 1 with its fallbacks, so never zero. Under `aligned-grid`: the sum of the three tolerance terms at each reference point, with no fallback, so zero when every tolerance of the axis is zero |
@@ -817,7 +830,14 @@ There is no mutant score and no gate (decision 7).
 | `masked_intervals_total` | integer | always | the count before the cap |
 | `masked_exceedance` | array | always | empty: there is no band at a masked instant (decision 23) |
 | `masked_exceedance_total` | integer | always | zero |
-| `last_sample_t` | real | without `sampling`, when the output has an instant *(#790)* | the time of the trend's last sample at or before `stop` that the comparison held; earlier than `start` for a trend held from a sample before it. The trend is held from it to `stop`: a held value is not a logged one, and a logger that fell silent reads as a value that did not change. Absent with `sampling`, so every receipt with one is unchanged. A limit on the gap is #793 |
+| `last_sample_t` | real | without `sampling`, when the output has an instant | actual last log through `stop`, even if before `start`, expired or masked |
+| `stale_intervals` | array | with `maxGap` | first 64 maximal unmasked stale intervals in time order: `from`, `to` in model seconds and Boolean `from_inclusive`, `to_inclusive`. Empty if either series lacks a seed |
+| `stale_intervals_total` | integer | with `maxGap` | full count including stale singletons |
+| `stale_time_s` | real | with `maxGap` | sum of all lengths in order on the window clock before truncation |
+
+An eligible expiry opening a gap counts once as compared and adds no duration. A `nan`
+at the same coordinate marks its stale right limit in errors and bounds. This marker
+is not an instant. An open stale interval can contain no test instants at all.
 
 `compared + masked + uncovered` is the number of test instants in the window. A tolerance name
 that no tolerance object of the spec gives is written `0`. An envelope is built for a Real
@@ -1291,12 +1311,9 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
 
 1. **Equal times collapse to the last row**, as on the grid path: a §12.2 switch written as two
    rows at `t` is one step at `t`, and a value that lasts no time is not compared.
-2. **One sample at or before `start`** is held over the window: a series needs no other.
-3. **A series that ends before `stop` is held to `stop`**, as on the grid path. A trend that
-   stopped logging is therefore **held, not reported** as missing: its last value is compared
-   to the end of the window. The receipt says when that value was logged (`last_sample_t`,
-   below); a held value is not a logged one. Issue #793 asks for a limit on how long a gap may
-   be held.
+2. **One sample at or before `start`** seeds each series.
+3. **A series that ends before `stop` is held to `stop`** unless the reference limits
+   trend freshness with `maxGap` (#793). A held value is not a new log.
 4. **Masking**: mask and uncovered edges split both series
    (rule 2 above).
 5. **A vertical segment counts no time**: a carry point and the new value share one instant,
@@ -1620,7 +1637,7 @@ open:
 **Open, and not resolved here:** the library's follow-ups from the review of GitHub #744, among
 them the 1-ulp last instant (#747). From the review of
 GitHub #790: a step-shaped `aligned-grid` band, which lifts that envelope's `sampling-required`
-(#792); a limit on how long a trend's last sample may be held (#793); and a time tolerance for
+(#792); and a time tolerance for
 Boolean and Integer outputs on both paths (#794).
 
 ## Building 33 data

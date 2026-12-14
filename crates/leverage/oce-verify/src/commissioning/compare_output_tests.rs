@@ -73,6 +73,7 @@ fn an_invalid_level_masked_then_held_into_an_uncovered_stretch_is_never_judged()
             engine: plan.engine,
             trend: plan.trend,
             window: (0.0, 3.0),
+            max_gap: None,
             tolerances: plan.tolerances,
             indicators: &[&indicator],
             stretches: &[Stretch {

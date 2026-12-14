@@ -118,6 +118,7 @@ fn reference(reference: &SpecReference) -> Json {
         }),
     );
     add("sampling", reference.sampling.map(number));
+    add("maxGap", reference.max_gap.map(number));
     add(
         "controllerOutput",
         reference.controller_output.as_deref().map(Json::str),

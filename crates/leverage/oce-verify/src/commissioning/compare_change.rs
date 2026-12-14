@@ -9,10 +9,9 @@
 //! 1. **The series instants**: `start`, `stop`, and every sample time within the window of the
 //!    engine series, the trend series and each of the output's indicators, and every end of an
 //!    uncovered stretch. Each series is held at them (the last sample at or before, the last of
-//!    an equal-time pair, as on the grid path), so a series that stops logging is held to
-//!    `stop`. Each instant is masked, uncovered or compared as on the grid path, and the masked
-//!    and uncovered instants split the geometry (issue #745). Since every indicator sample
-//!    and every stretch end is an instant, the fate holds from each instant to the next.
+//!    an equal-time pair, as on the grid path). With `maxGap`, include expiries and
+//!    distinguish the fresh instant from its stale right limit (issue #793).
+//!    Masked and uncovered instants and open gaps split the geometry (issue #745).
 //! 2. **A Boolean or Integer output** is compared exactly at each series instant, a mismatch an
 //!    exceedance of `1`; nothing changes between two instants, so the verdict is exact and
 //!    `exceedance_time_s` is the time in mismatch.
@@ -48,6 +47,7 @@ use super::compare_output::{
     non_finite_engine, verdict,
 };
 use super::drive::{Stretch, uncovered_at};
+use super::freshness::{Timeline, cuts};
 use super::indicator_mask::{IndicatorSeries, active_at};
 use super::prepare::{held, held_indexes};
 use super::report::{MAX_MASKED_INTERVALS, MaskedInterval, OutputReport, capped};
@@ -70,6 +70,8 @@ pub(crate) struct ChangePlan<'a> {
     pub(crate) trend: Sampled<'a>,
     /// The window's start and stop, model seconds.
     pub(crate) window: (f64, f64),
+    /// Optional maximum trend age, in model seconds.
+    pub(crate) max_gap: Option<f64>,
     /// Its tolerances after the overrides.
     pub(crate) tolerances: PartialTolerances,
     /// The output's indicators, ANDed.
@@ -111,6 +113,18 @@ pub(crate) fn compare_change(
     };
     let ends = stretch_ends(plan.stretches);
     let mut lists: Vec<&[f64]> = vec![plan.engine.times, plan.trend.times, &ends];
+    let expiries;
+    if let Some(gap) = plan.max_gap {
+        report.freshness = Some(Default::default());
+        if ![plan.engine.times, plan.trend.times]
+            .iter()
+            .all(|times| times.first().is_some_and(|t| *t <= start))
+        {
+            return Ok(empty(report));
+        }
+        expiries = cuts(plan.path, plan.trend.times, plan.window, gap)?;
+        lists.push(&expiries);
+    }
     lists.extend(plan.indicators.iter().map(|series| series.times.as_slice()));
     let (instants, _) = series_instants(start, stop, &lists);
     let (Some(engine), Some(trend)) = (
@@ -125,6 +139,21 @@ pub(crate) fn compare_change(
         &active_at(plan.indicators, &instants),
         &uncovered_at(plan.stretches, &instants).0,
     );
+    let mut timeline = Timeline {
+        instants,
+        engine,
+        trend,
+        fates,
+    };
+    if let Some(gap) = plan.max_gap {
+        report.freshness = Some(timeline.classify(plan.path, plan.trend.times, gap)?);
+    }
+    let Timeline {
+        instants,
+        engine,
+        trend,
+        fates,
+    } = timeline;
     match (plan.engine.values, plan.trend.values) {
         (Values::Real(engine_values), Values::Real(trend_values)) => compare_real(
             plan,
@@ -203,6 +232,14 @@ fn finish(
     report.uncovered = count(fates, Fate::Uncovered);
     let verdict = verdict(instants, axis, fates, &exceedances);
     report.status = verdict.status;
+    if report.status == super::report::OutputStatus::Pass
+        && report
+            .freshness
+            .as_ref()
+            .is_some_and(|s| s.intervals_total != 0)
+    {
+        report.status = super::report::OutputStatus::NoData;
+    }
     if report.worst.is_none() || report.status != super::report::OutputStatus::Fail {
         report.worst = verdict.worst;
     }
@@ -283,7 +320,9 @@ fn compare_real(
         exceedances.resize(pieces.len(), f64::NAN);
         // Close the last eligible stretch with its own left limit. The gap's
         // first instant is reported once, as ineligible, after this span.
-        let closes = span.end < axis.len();
+        // An expiry is already the final eligible point, unlike a mask opening
+        // where the preceding hold must first be extended to its left limit.
+        let closes = span.end < axis.len() && fates[span.end] != Fate::Gap;
         let times = &axis[span.start..span.end + usize::from(closes)];
         let steps = |values: &[f64]| {
             let (mut x, mut y) = step_series(&axis[span.clone()], &values[span.clone()]);

@@ -91,6 +91,10 @@ pub(crate) const SPEC_MEANINGS: &[(&str, &str)] = &[
         "two points of one mapping share a name on one side, cdl or device",
     ),
     (
+        "invalid-max-gap",
+        "maxGap needs an unsampled reference and a positive finite age that advances log times",
+    ),
+    (
         "unmatched-key",
         "the cause of spec-refused: an outputs or indicators key selects no output of the sequence",
     ),

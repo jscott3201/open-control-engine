@@ -291,6 +291,7 @@ commissioning spec codes (verify --commission, exit 2; the last four are causes 
   invalid-window        a window's start is after its stop
   invalid-hold          a hold.maxAge is negative
   duplicate-point       two points of one mapping share a name on one side, cdl or device
+  invalid-max-gap       maxGap needs an unsampled reference and a positive finite age that advances log times
   unmatched-key         the cause of spec-refused: an outputs or indicators key selects no output of the sequence
   ambiguous-output      the cause of spec-refused: an exact outputs or indicators key names several outputs
   conflicting-override  the cause of spec-refused: two outputs keys of one kind give one output one tolerance field two values
