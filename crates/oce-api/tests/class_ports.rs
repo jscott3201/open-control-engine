@@ -77,6 +77,7 @@ fn port_names_equal_the_connectors_the_import_bound_across_the_corpus() {
     let mut compared = 0usize;
     let mut parameter_shaped: BTreeSet<String> = BTreeSet::new();
     for (name, bytes) in &documents {
+        let mut budget = oce_api::ClassPortsBudget::default();
         let (model, _) = oce_cxf::import_cxf(bytes, &oce_cxf::ResolveOptions::default())
             .unwrap_or_else(|error| panic!("{name}: import: {error:?}"));
         for block in &model.blocks {
@@ -92,6 +93,11 @@ fn port_names_equal_the_connectors_the_import_bound_across_the_corpus() {
             let instance = block.instance_iri.as_deref().unwrap_or_default();
             let ports = class_ports(&block.class_iri, &params)
                 .unwrap_or_else(|error| panic!("{name}: {instance}: {error}"));
+            assert_eq!(
+                budget.resolve(&block.class_iri, &params).unwrap(),
+                ports,
+                "{name}: {instance}"
+            );
             assert_eq!(ports.inputs.len(), block.inputs.len(), "{name}: {instance}");
             assert_eq!(
                 ports.outputs.len(),

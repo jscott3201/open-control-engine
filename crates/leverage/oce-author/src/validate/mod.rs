@@ -116,6 +116,8 @@ mod codes {
     pub const SINGLE_ASSIGNMENT: &str = "single-assignment";
     /// A declaration's guard cannot be expressed or typed in its sequence scope.
     pub const INVALID_GUARD: &str = "invalid-guard";
+    /// Cumulative constructed words or scalar ports exceeded the sequence budget.
+    pub const RESOURCE_LIMIT_EXCEEDED: &str = "resource-limit-exceeded";
 
     /// Every stage-1 code, in the order of the authoring note's table.
     pub const STAGE_ONE_CODES: &[&str] = &[
@@ -146,6 +148,7 @@ mod codes {
         INVALID_PROVENANCE_ID,
         SINGLE_ASSIGNMENT,
         INVALID_GUARD,
+        RESOURCE_LIMIT_EXCEEDED,
     ];
 }
 
@@ -338,6 +341,8 @@ pub fn emit_validated(sequence: &Sequence, options: &EmitOptions) -> Result<Vali
 
 /// Stage 1: judge the model against the catalog using the default instance namespace.
 /// Qualified identities must fit the reader's 512-byte diagnostic budget.
+/// The first block past [`oce_api::ClassPortsBudget`] ends the pass with
+/// [`RESOURCE_LIMIT_EXCEEDED`]. Earlier checks stand; dependent checks are skipped.
 /// Pure, deterministic and panic-free; the
 /// result is sorted by authored position, then code, then detail, and deduplicated.
 #[must_use]
@@ -355,7 +360,9 @@ pub(crate) fn author_side_with_ports(
     let mut findings = Findings::default();
     let declared = index::Declared::new(sequence);
     names::check(sequence, &mut findings);
-    let resolved = blocks::check(sequence, &declared, &mut findings);
+    let Ok(resolved) = blocks::check(sequence, &declared, &mut findings) else {
+        return (findings.finish(), Vec::new());
+    };
     let ports: Vec<Option<index::Ports<'_>>> = resolved
         .iter()
         .map(|ports| ports.as_ref().map(index::Ports::new))
