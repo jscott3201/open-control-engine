@@ -25,9 +25,14 @@ word 6 stays high and another firing needs a fall first.
   gives a true condition at stage 1, then a fall, then stage 3. A middle stage can
   recover; even a middle stage can have coincident thresholds at very large `n`.
 
-The [stored-state ruling](restored-clock.md) (#904, implementation #1051) excludes
-both true conditions on capture and restore via `state_contract_stage.rs`. It cannot
-protect fresh execution or a valid false-condition continuation about to fire.
+**Implementation prerequisite: merge #1051 first.** At `ab558ba1` the
+[stored-state ruling](restored-clock.md) (#904) is a design, not yet enforced.
+`stage_settled_state.rs:529–558` captures and restores the top-stage latch at
+`-1e300` s. A would admit 1000 s and leave it latched; B could refuse every retry
+without a new firing. Neither repairs an inherited latch. The proposals assume
+#1051 excludes both persistent and recoverable positive-hold latches on capture and
+restore via `state_contract_stage.rs`. Fresh starts and valid false-condition
+continuations can still create a new latch.
 
 ## Three proposals
 
@@ -47,7 +52,7 @@ exactly); never substitute an endpoint check for per-frame admission.
 **B. Refuse only a latch-producing firing, extended to initialization.** A literal
 firing-only check misses the first-frame freeze. Instead inspect proposed Stage words
 after update for positive hold, true word 6 and word 1 unchanged by adding the hold.
-From admitted state this catches initialization and the offending firing, including
+From a #1051-valid start this catches initialization and the offending firing, including
 recoverable cases, but admits quiet frames and false settlements. Preparation cannot
 predict it: input may come from upstream and `emit_from_state` can already have driven
 downstream blocks. Check the candidate before commit, after existing admission,
@@ -108,6 +113,11 @@ separation from 0.10.0. Revisit public load errors if B needs new reservations.
   `2^53 + 2` moves, `2^53 + 4` sticks; `-2^53` and `-(2^53 + 2)` move,
   `-(2^53 + 4)` sticks. Test adjacent holds, subnormals, signed zeros, magnitude
   limits, overflow and 1 ns at `±1_700_000_000` (sticks) versus near zero (moves).
+- Before claiming restored-engine protection, retain or independently reconstruct
+  previously accepted latched snapshots of both clock signs, including the exact
+  `-1e300` case above. Require `EngineStateError::InvalidBlockState` at restore,
+  not a version or checksum failure. Verify unchanged state and successful retry
+  with a valid snapshot before testing the first resumed frame.
 - Compare uninterrupted runs with snapshot/checkpoint restores (`oce-api/src/state.rs`)
   and same-clock blob word imports in both modes, named and slot paths. Start from
   an admissible prefix, cross into a tie, retry, then use a moving timestamp. Pin
