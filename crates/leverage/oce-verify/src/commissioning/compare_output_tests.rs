@@ -1,3 +1,4 @@
+use super::super::report::MAX_MASKED_EXCEEDANCE;
 use super::*;
 
 use Fate::{Compared, Masked, Uncovered};

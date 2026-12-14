@@ -45,6 +45,7 @@
 //! reference's envelope or exactly (`compare_output`), and issues the receipt (`report`,
 //! `report_json`), every refusal a [`crate::VerifyError`].
 
+mod band_export;
 mod bind_ports;
 mod bind_reference;
 mod canonical;

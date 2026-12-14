@@ -53,7 +53,7 @@ impl WindowTime {
     /// two that differ by less than the rounding may become one.
     pub(crate) fn relative_all(self, times: &[f64]) -> Cow<'_, [f64]> {
         if self.shifts() {
-            Cow::Owned(times.iter().map(|t| t - self.start).collect())
+            Cow::Owned(times.iter().map(|t| self.relative(*t)).collect())
         } else {
             Cow::Borrowed(times)
         }

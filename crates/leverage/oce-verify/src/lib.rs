@@ -255,6 +255,7 @@ mod compare_limits;
 mod decode;
 mod dto;
 mod edit_lists;
+mod eligible;
 mod envelope;
 mod error;
 mod fnv;

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Derive the verdicts of the run fixture's oracle case, independently of the crate.
 
     python3 -I derive_run.py <fixture-directory> > oracle.txt
@@ -36,8 +35,8 @@ oracle_spec.json, once under each envelope:
 - the comparison instants: start + k * s while at or before stop, then stop when the grid does
   not reach it; each series held there, the last sample at or before (decision 14);
 - the indicator fanSta.y on limOut (the glob plant.lim*), held and false before its first sample
-  (decision 2); a masked instant first, then an uncovered one, else compared; both series zeroed
-  where not compared;
+  (decision 2); a masked instant first, then an uncovered one, else compared; only eligible
+  spans contribute to Real bands;
 - the funnel envelope (the note's "Envelope" steps 1 to 5, funnel's equality, x normalised by its
   magnitude) for a case with no loop to remove, which the script checks and refuses otherwise;
   and the aligned-grid envelope of oce-conformance (summed terms, a grid of every reference x
@@ -55,14 +54,16 @@ diff of oracle.txt.
 """
 
 import csv
+import itertools
 import json
+import math
 import struct
 import sys
 from pathlib import Path
 
 
 def bits(x):
-    if x != x:
+    if math.isnan(x):
         return "nan"
     return struct.pack(">d", x).hex()
 
@@ -86,21 +87,19 @@ def ratio(percent):
 
 
 def held_index(times, t):
-    index = None
-    for i, x in enumerate(times):
-        if x <= t:
-            index = i
+    index = held_at(times, t)
+    assert index is not None
     return index
 
 
 # Funnel, from the design note's "Envelope" section.
 def equ(a, b):
     magnitude = max(abs(a), abs(b))
-    return abs(a - b) <= 1e-10 * (magnitude if magnitude > 1.0 else 1.0)
+    return abs(a - b) <= 1e-10 * (max(1.0, magnitude))
 
 
 def larger(a, b):
-    return a if a > b else b
+    return max(b, a)
 
 
 def sign(v):
@@ -119,9 +118,9 @@ def funnel_bounds(reference, tol):
     min_x = max_x = rx[0]
     min_y = max_y = ry[0]
     for v in rx:
-        min_x, max_x = (v if v < min_x else min_x), (v if v > max_x else max_x)
+        min_x, max_x = (min(min_x, v)), (max(max_x, v))
     for v in ry:
-        min_y, max_y = (v if v < min_y else min_y), (v if v > max_y else max_y)
+        min_y, max_y = (min(min_y, v)), (max(max_y, v))
     range_x, range_y = max_x - min_x, max_y - min_y
     mag_x, mag_y = larger(max_x, abs(min_x)), larger(max_y, abs(min_y))
 
@@ -176,7 +175,11 @@ def funnel_bounds(reference, tol):
         count = len(xn)
         corners = []
         first = 0
-        while first + 1 < count and equ(xn[first], xn[first + 1]) and equ(ry[first], ry[first + 1]):
+        while (
+            first + 1 < count
+            and equ(xn[first], xn[first + 1])
+            and equ(ry[first], ry[first + 1])
+        ):
             first += 1
         corners.append(corner("L", first))
         if first + 1 < count:
@@ -195,16 +198,18 @@ def funnel_bounds(reference, tol):
                     last = corners[-1][1]
                     if equ(level(i + 1), last):
                         if extremum and n >= 3 and equ(corners[n - 3][1], last):
-                            del corners[n - 2:]
+                            del corners[n - 2 :]
                         elif not extremum and n >= 2 and equ(corners[n - 2][1], last):
-                            del corners[n - 1:]
+                            del corners[n - 1 :]
                 before, slope_before = after, slope_after
             if before == towards:
                 corners.append(corner("L", count - 1))
         corners.append(corner("R", count - 1))
-        for a, b in zip(corners, corners[1:]):
+        for a, b in itertools.pairwise(corners):
             if b[0] < a[0]:
-                sys.exit("derive_run.py: a loop to remove; this oracle covers loop-free cases only")
+                sys.exit(
+                    "derive_run.py: a loop to remove; this oracle covers loop-free cases only"
+                )
         return [((x * mag_x) if norm else x, y) for x, y in corners]
 
     return outline(False), outline(True), (min(hx), max(hx)), (min(hy), max(hy))
@@ -224,7 +229,11 @@ def errors_at(lower_bound, upper_bound, test):
                 end += 1
             x0, y0 = bound[end - 1]
             x1, y1 = bound[end]
-            values.append(y0 + (((y1 - y0) / (x1 - x0)) * (x - x0)) if not equ((x1 - x0) * (x - x0), 0.0) else y0)
+            values.append(
+                y0 + (((y1 - y0) / (x1 - x0)) * (x - x0))
+                if not equ((x1 - x0) * (x - x0), 0.0)
+                else y0
+            )
         return values
 
     lower = bound_at(lower_bound, [p[0] for p in test])
@@ -279,17 +288,46 @@ def aligned_grid_bounds(reference, tol):
                 low, high = min(low, ry - h), max(high, ry + h)
         lower.append((g, low))
         upper.append((g, high))
-    return lower, upper, (min(r[2] for r in rects), max(r[2] for r in rects)), (
-        min(r[3] for r in rects), max(r[3] for r in rects))
+    return (
+        lower,
+        upper,
+        (min(r[2] for r in rects), max(r[2] for r in rects)),
+        (min(r[3] for r in rects), max(r[3] for r in rects)),
+    )
 
 
-def report(name, kind, times, fates, exceedances, extra, stretches=False, last=None, axis=None):
+def flat_spans(reference, test, fates, tol):
+    """Independent closed form for the gapped fixtures: every active span is flat,
+    with absolute tolerances only. No interior corner, no added comparison instant.
+    Check the assumptions rather than extending this shortcut to arbitrary signals."""
+    assert all(tol[k] == 0 for k in ("rtolx", "rtoly", "ltolx", "ltoly"))
+    w, h = tol["atolx"], tol["atoly"]
+    assert w > 0 and h > 0
+    errors = []
+    for i, (ref, actual, fate) in enumerate(zip(reference, test, fates)):
+        if fate != "compared":
+            errors.append(float("nan"))
+            continue
+        if i and fates[i - 1] == "compared":
+            assert ref == reference[i - 1]
+        errors.append(max(0.0, actual - (ref + h), (ref - h) - actual))
+    return errors, [
+        f"half_width\t{bits(w)}\t{bits(w)}",
+        f"half_height\t{bits(h)}\t{bits(h)}",
+    ]
+
+
+def report(
+    name, kind, times, fates, exceedances, extra, stretches=False, last=None, axis=None
+):
     """The report's lines: `times` are the model seconds it names, `axis` the same instants on
     the comparison's axis (seconds since the window's start), which a duration is measured on."""
     axis = times if axis is None else axis
     out = [f"output\t{name}", f"type\t{kind}"]
     compared = [k for k, f in enumerate(fates) if f == "compared"]
-    out.append(f"counts\t{len(compared)}\t{fates.count('masked')}\t{fates.count('uncovered')}")
+    out.append(
+        f"counts\t{len(compared)}\t{fates.count('masked')}\t{fates.count('uncovered')}"
+    )
     failing = [k for k in compared if exceedances[k] > 0]
     status = "no_data" if not compared else ("fail" if failing else "pass")
     out.append(f"status\t{status}")
@@ -311,7 +349,9 @@ def report(name, kind, times, fates, exceedances, extra, stretches=False, last=N
             run = (run[0], t) if run else (t, t)
         elif run:
             # By change of value a run ends where its last stretch ends: this instant.
-            out.append(f"masked_interval\t{bits(run[0])}\t{bits(t if stretches else run[1])}")
+            out.append(
+                f"masked_interval\t{bits(run[0])}\t{bits(t if stretches else run[1])}"
+            )
             run = None
     if run:
         out.append(f"masked_interval\t{bits(run[0])}\t{bits(run[1])}")
@@ -349,7 +389,7 @@ def receipt_id(text):
         kept.append(line)
     closing = kept.index("}")
     kept[closing - 1] = kept[closing - 1].rstrip(",")
-    return "receipt:fnv1a128:%032x" % fnv1a128("\n".join(kept).encode("ascii"))
+    return "receipt:fnv1a128:{:032x}".format(fnv1a128("\n".join(kept).encode("ascii")))
 
 
 def window_axis(times, start):
@@ -372,7 +412,7 @@ def case(root, envelope, offset=0.0):
     executed, stretches, open_from = [], [], None
     for t in frames:
         has_main = t in main_times
-        last_limit = held_index(limit_times, t)
+        last_limit = held_at(limit_times, t)
         has_limit = last_limit is not None and t - limit_times[last_limit] <= max_age
         if has_main and has_limit:
             executed.append(t)
@@ -416,8 +456,22 @@ def case(root, envelope, offset=0.0):
         return any(t >= a and (b is None or t < b) for a, b in stretches)
 
     tolerances = {
-        "TSet": {"atolx": 1.0, "atoly": 0.05, "rtolx": 0.0, "rtoly": 0.0, "ltolx": 0.0, "ltoly": 0.0},
-        "limOut": {"atolx": 1.0, "atoly": 0.01, "rtolx": 0.0, "rtoly": 0.0, "ltolx": 0.0, "ltoly": 0.0},
+        "TSet": {
+            "atolx": 1.0,
+            "atoly": 0.05,
+            "rtolx": 0.0,
+            "rtoly": 0.0,
+            "ltolx": 0.0,
+            "ltoly": 0.0,
+        },
+        "limOut": {
+            "atolx": 1.0,
+            "atoly": 0.01,
+            "rtolx": 0.0,
+            "rtoly": 0.0,
+            "ltolx": 0.0,
+            "ltoly": 0.0,
+        },
     }
     lines = [f"case\t{envelope}" + (f" at {offset:.0f}" if offset else "")]
     for name in ["TSet", "enOut", "limOut", "nOut"]:
@@ -437,20 +491,33 @@ def case(root, envelope, offset=0.0):
         engine = [engine_at(executed[held_index(executed, t)], name) for t in instants]
         test_values = [trend[name][held_index(trend_times, t)] for t in instants]
         if name in tolerances:
-            reference = [(x, v if f == "compared" else 0.0) for x, v, f in zip(axis, engine, fates)]
-            test = [(x, v if f == "compared" else 0.0) for x, v, f in zip(axis, test_values, fates)]
+            shown, extra = flat_spans(engine, test_values, fates, tolerances[name])
+            # Cross-check the closed form with each envelope on each eligible run.
             compare = funnel if envelope == "funnel" else aligned_grid
-            errors, hw, hh = compare(reference, test, tolerances[name])
-            shown = [e if f != "uncovered" else float("nan") for e, f in zip(errors, fates)]
-            extra = [f"half_width\t{bits(hw[0])}\t{bits(hw[1])}", f"half_height\t{bits(hh[0])}\t{bits(hh[1])}"]
-            extra += [f"masked_exceedance\t{bits(t)}\t{bits(e)}" for t, e, f in zip(instants, errors, fates) if f == "masked" and e > 0]
+            for first, fate in enumerate(fates):
+                if fate != "compared" or (first and fates[first - 1] == fate):
+                    continue
+                end = first + 1
+                while end < len(fates) and fates[end] == fate:
+                    end += 1
+                xs = axis[first:end]
+                errors, _, _ = compare(
+                    list(zip(xs, engine[first:end])),
+                    list(zip(xs, test_values[first:end])),
+                    tolerances[name],
+                )
+                assert errors == shown[first:end]
             lines += report(name, "real", instants, fates, shown, extra, axis=axis)
         else:
             exceedances = [
-                (1.0 if a != b else 0.0) if f == "compared" else (0.0 if f == "masked" else float("nan"))
+                (1.0 if a != b else 0.0)
+                if f == "compared"
+                else (0.0 if f == "masked" else float("nan"))
                 for a, b, f in zip(engine, test_values, fates)
             ]
-            lines += report(name, "discrete", instants, fates, exceedances, [], axis=axis)
+            lines += report(
+                name, "discrete", instants, fates, exceedances, [], axis=axis
+            )
     return lines
 
 
@@ -506,10 +573,14 @@ def change_case(directory):
     start = float(ref["window"]["start"])
     stop = float(ref["window"]["stop"])
     if ref.get("envelope", "funnel") != "funnel":
-        sys.exit("derive_run.py: aligned-grid with no sampling is refused (sampling-required)")
+        sys.exit(
+            "derive_run.py: aligned-grid with no sampling is refused (sampling-required)"
+        )
     role = ref.get("funnelReference", "engine")
     max_age = float(ref["inputs"][1]["hold"]["maxAge"])
-    tolerance_base = {name: 0.0 for name in ["atolx", "atoly", "rtolx", "rtoly", "ltolx", "ltoly"]}
+    tolerance_base = {
+        name: 0.0 for name in ["atolx", "atoly", "rtolx", "rtoly", "ltolx", "ltoly"]
+    }
     tolerance_base.update({k: float(v) for k, v in spec["tolerances"].items()})
     main = read_csv(directory / "main.csv")
     limit = read_csv(directory / "limit.csv")
@@ -531,11 +602,13 @@ def change_case(directory):
             open_from = t
     if open_from is not None:
         stretches.append((open_from, None))
-    ends = sorted([a for a, _ in stretches] + [b for _, b in stretches if b is not None])
+    ends = sorted(
+        [a for a, _ in stretches] + [b for _, b in stretches if b is not None]
+    )
 
     def engine_value(t, name):
-        row = main[held_at(main_times, t)]
-        lim = limit[held_at(limit_times, t)]
+        row = main[held_index(main_times, t)]
+        lim = limit[held_index(limit_times, t)]
         return {
             "TSet": kelvin(float(row["Supply Temp"])) + float(row["Offset"]),
             "enOut": boolean(row["Enable"]),
@@ -552,22 +625,24 @@ def change_case(directory):
     }
     fan_times = [float(r["time"]) for r in fan]
     fan_values = [boolean(r["Fan Status"]) for r in fan]
-    engine_series = {name: [engine_value(t, name) for t in executed]
-                     for name in ["TSet", "enOut", "nOut", "limOut"]}
+    engine_series = {
+        name: [engine_value(t, name) for t in executed]
+        for name in ["TSet", "enOut", "nOut", "limOut"]
+    }
     lines = [f"case\t{directory.name}"]
     for name in ["TSet", "enOut", "limOut", "nOut"]:
         real = name in ("TSet", "limOut")
         kind = "real" if real else "discrete"
         gated = name == "limOut"
-        times = set([start, stop]) | set(executed) | set(trend_times) | set(ends)
+        times = {start, stop} | set(executed) | set(trend_times) | set(ends)
         if gated:
             times |= set(fan_times)
         instants = sorted(t for t in times if start <= t <= stop)
-        engine_at = [held_at(executed, t) for t in instants]
-        trend_at = [held_at(trend_times, t) for t in instants]
-        if engine_at[0] is None or trend_at[0] is None:
+        if held_at(executed, start) is None or held_at(trend_times, start) is None:
             lines += report(name, kind, [], [], [], [])
             continue
+        engine_at = [held_index(executed, t) for t in instants]
+        trend_at = [held_index(trend_times, t) for t in instants]
         fates = []
         for t in instants:
             on = True
@@ -586,19 +661,38 @@ def change_case(directory):
         test_values = [trend[name][i] for i in trend_at]
         if not real:
             exceedances = [
-                (1.0 if a != b else 0.0) if f == "compared" else (0.0 if f == "masked" else float("nan"))
+                (1.0 if a != b else 0.0)
+                if f == "compared"
+                else (0.0 if f == "masked" else float("nan"))
                 for a, b, f in zip(engine, test_values, fates)
             ]
-            lines += report(name, kind, instants, fates, exceedances, [], stretches=True, last=last,
-                            axis=window_axis(instants, start))
+            lines += report(
+                name,
+                kind,
+                instants,
+                fates,
+                exceedances,
+                [],
+                stretches=True,
+                last=last,
+                axis=window_axis(instants, start),
+            )
             continue
-        engine = [v if f == "compared" else 0.0 for v, f in zip(engine, fates)]
-        test_values = [v if f == "compared" else 0.0 for v, f in zip(test_values, fates)]
         if "compared" not in fates:
-            lines += report(name, kind, instants, fates, [float("nan")] * len(instants), [], stretches=True,
-                            last=last)
+            lines += report(
+                name,
+                kind,
+                instants,
+                fates,
+                [float("nan")] * len(instants),
+                [],
+                stretches=True,
+                last=last,
+            )
             continue
-        reference, test = (engine, test_values) if role == "engine" else (test_values, engine)
+        reference, test = (
+            (engine, test_values) if role == "engine" else (test_values, engine)
+        )
         tolerances = dict(tolerance_base)
         if name == "TSet":
             tolerances["atoly"] = 0.05
@@ -606,20 +700,34 @@ def change_case(directory):
         # window starts at zero. This fixture's shifts are exact (integer times, or a start at
         # least the window's length), so no two instants become one.
         axis = window_axis(instants, start)
+        if any(f != "compared" for f in fates):
+            shown, extra = flat_spans(reference, test, fates, tolerances)
+            lines += report(
+                name,
+                kind,
+                instants,
+                fates,
+                shown,
+                extra,
+                stretches=True,
+                last=last,
+                axis=axis,
+            )
+            continue
         lower, upper, hw, hh = funnel_bounds(steps(axis, reference), tolerances)
         # A corner within the snap radius of a series instant lies on it, the nearest instant,
         # the earlier of two equally near: 4 eps (m + w) for a window at zero (m the larger of
         # stop and |start|, w the largest half-width), 4 eps (L + w) + 2.5 eps m for any other
         # (L its length, stop - start).
-        eps = 2.0 ** -52
-        magnitude = stop if stop > abs(start) else abs(start)
+        eps = 2.0**-52
+        magnitude = max(abs(start), stop)
         if start == 0.0:
             radius = 4.0 * eps * (magnitude + hw[1])
         else:
             radius = 4.0 * eps * ((stop - start) + hw[1]) + 2.5 * eps * magnitude
 
-        def snap(x):
-            nearest = min(axis, key=lambda t: (abs(x - t), t))
+        def snap(x, axis=axis, radius=radius):
+            nearest = min(axis, key=lambda point: (abs(x - point), point))
             return nearest if abs(x - nearest) <= radius else x
 
         lower = [(snap(x), y) for x, y in lower]
@@ -628,27 +736,44 @@ def change_case(directory):
         pieces = sorted(set(axis) | {x for x in corners if axis[0] < x < axis[-1]})
         piece_fates, piece_test, reported = [], [], []
         for t in pieces:
-            k = held_at(axis, t)
+            k = held_index(axis, t)
             piece_fates.append(fates[k])
             piece_test.append(test[k])
             # An instant is named by its recorded time; a corner is start + c.
-            reported.append(instants[k] if t == axis[k] else (start + t if start != 0.0 else t))
+            reported.append(
+                instants[k] if t == axis[k] else (start + t if start != 0.0 else t)
+            )
         errors = []
         for k, (t, y) in enumerate(zip(pieces, piece_test)):
-            last_error = outside(y, read_bound(lower, t, "left"), read_bound(upper, t, "left"))
+            last_error = outside(
+                y, read_bound(lower, t, "left"), read_bound(upper, t, "left")
+            )
             if k + 1 < len(pieces):
-                first_error = outside(y, read_bound(lower, t, "right"), read_bound(upper, t, "right"))
+                first_error = outside(
+                    y, read_bound(lower, t, "right"), read_bound(upper, t, "right")
+                )
                 end = pieces[k + 1]
-                end_error = outside(y, read_bound(lower, end, "left"), read_bound(upper, end, "left"))
-                errors.append(end_error if end_error > first_error else first_error)
+                end_error = outside(
+                    y, read_bound(lower, end, "left"), read_bound(upper, end, "left")
+                )
+                errors.append(max(first_error, end_error))
             else:
                 errors.append(last_error)
-        shown = [e if f != "uncovered" else float("nan") for e, f in zip(errors, piece_fates)]
-        extra = [f"half_width\t{bits(hw[0])}\t{bits(hw[1])}", f"half_height\t{bits(hh[0])}\t{bits(hh[1])}"]
-        extra += [f"masked_exceedance\t{bits(t)}\t{bits(e)}"
-                  for t, e, f in zip(reported, errors, piece_fates) if f == "masked" and e > 0]
-        lines += report(name, kind, reported, piece_fates, shown, extra, stretches=True, last=last,
-                        axis=pieces)
+        extra = [
+            f"half_width\t{bits(hw[0])}\t{bits(hw[1])}",
+            f"half_height\t{bits(hh[0])}\t{bits(hh[1])}",
+        ]
+        lines += report(
+            name,
+            kind,
+            reported,
+            piece_fates,
+            errors,
+            extra,
+            stretches=True,
+            last=last,
+            axis=pieces,
+        )
     return lines
 
 
@@ -656,20 +781,28 @@ def main(directory, mode=None):
     root = Path(directory)
     if mode == "change-of-value":
         lines = []
-        for case_directory in sorted(p for p in (root / "change_of_value").iterdir() if p.is_dir()):
+        for case_directory in sorted(
+            p for p in (root / "change_of_value").iterdir() if p.is_dir()
+        ):
             lines += change_case(case_directory)
         for golden in sorted((root / "change_of_value").glob("*.receipt.json")):
-            lines.append(f"receipt\t{golden.name}\t{receipt_id(golden.read_text(encoding='ascii'))}")
-        sys.stdout.write("# derive_run.py over the run fixture's change-of-value cases\n")
+            lines.append(
+                f"receipt\t{golden.name}\t{receipt_id(golden.read_text(encoding='ascii'))}"
+            )
+        sys.stdout.write(
+            "# derive_run.py over the run fixture's change-of-value cases\n"
+        )
         sys.stdout.write("\n".join(lines) + "\n")
         return
     lines = case(root, "funnel") + case(root, "aligned-grid")
     # The same case 2^40 s later (about 1.1e12 s), on each envelope: every time is a whole
     # second, so every shift is exact and each figure is the case at zero's, its times plus 2^40.
     for envelope in ["funnel", "aligned-grid"]:
-        lines += case(root, envelope, float(2 ** 40))
+        lines += case(root, envelope, float(2**40))
     for golden in sorted((root / "receipts").glob("*.receipt.json")):
-        lines.append(f"receipt\t{golden.name}\t{receipt_id(golden.read_text(encoding='ascii'))}")
+        lines.append(
+            f"receipt\t{golden.name}\t{receipt_id(golden.read_text(encoding='ascii'))}"
+        )
     sys.stdout.write("# derive_run.py over the run fixture's oracle case\n")
     sys.stdout.write("\n".join(lines) + "\n")
 

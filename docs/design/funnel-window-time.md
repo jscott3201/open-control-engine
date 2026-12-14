@@ -1,5 +1,9 @@
 # The funnel on window-relative time
 
+**Scope after #745 (2026-12-13).** The axis still applies to every span. Claims
+about reproducing bounds with pyfunnel apply only to ungapped series. See the
+[commissioning note](commissioning.md) for clipped bounds and gap markers.
+
 **Design note for issue #795, written before any code, ruled on 2026-11-28 and amended after
 review the same day (see [Rulings](#rulings)).** A commissioning comparison builds LBNL funnel's
 tube on the times it is handed, and funnel's equality is relative to the largest of them, so the verifier's time

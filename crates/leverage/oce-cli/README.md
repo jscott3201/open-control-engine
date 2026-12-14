@@ -319,7 +319,7 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
     `upperBound.csv` for each output whose envelope was built (a Real output with at least one
     compared instant and no non-finite engine sample: the receipt's `half_width` is present
     exactly for those; the orchestrator's call on issue #664). Their `x` is the envelope's own
-    axis: **seconds since the window's `start`** (the receipt's `time.window.start`), so pyfunnel
+    axis: **seconds since the window's `start`** (the receipt's `time.window.start`), so for ungapped funnel outputs pyfunnel
     run on `reference.csv` and `test.csv` draws `lowerBound.csv` and `upperBound.csv`; for a
     window at zero that is model seconds, as before (issue #795, owner ruling of 2026-11-28).
     `errors.csv` and the receipt stay in model seconds. With no `sampling` they hold the funnel's
@@ -365,8 +365,12 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
   file; `run_ms`: the whole `run_commissioning` call; `compare_ms`: `0`). `--data` is the
   receipt's `data` label, `trended` when absent (decision 41), inside `receipt_id`. No receipt byte
   outside `timings` depends on `--deny-warnings`, `--timings` or `--render`.
-- **What it does not resolve.** Masked ticks keep OBC §12.7.2's zero fill (issue #745), and the
-  library's other open items are issue #747. The Building 33 worked example is issue #755. A
+- **Masking (#745).** Recheck old passes. Vectors and commissioning use eligible-only
+  ranges across the window and separate bands on either side of gaps, deliberately
+  departing from OBC §12.7.2 step 8. Real error and `--bounds` files mark masked
+  and uncovered instants with `nan`. Split plots at those rows, retaining any step
+  left limit at the same time. Gapped files are not a single pyfunnel input.
+- **What it does not resolve.** The library's other open items are issue #747. The Building 33 worked example is issue #755. A
   step-shaped `aligned-grid` band (#792), a limit on how long a silent trend is held (#793) and a
   time tolerance for Boolean and Integer outputs (#794) are follow-ups of #746.
 

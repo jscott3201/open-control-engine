@@ -388,8 +388,8 @@ wherever a file has no sample at that time, which replay reads as `None`. Replay
 `HoldLast { max_age }` (per source, from `hold.maxAge`) fills them and records every substitution in
 the trace; with no hold a missing cell refuses the frame (decision 15). *(Amended 2026-11-20,
 decision 28:)* a frame refused for a missing sample is recorded and the run continues; the
-comparison instants from its time up to the next executed frame are **uncovered**, zeroed in
-both series and out of the verdict, and an engine refusal of a submitted frame is an error with
+comparison instants from its time up to the next executed frame are **uncovered**, excluded from
+the band and verdict, and an engine refusal of a submitted frame is an error with
 no receipt. Time is
 `TimeBase::Recorded`, so irregular trend steps reach the engine's timers and integrators unchanged.
 `DuplicateTime::Allow` is always set: a pair of equal timestamps can mark a step (OBC §12.2).
@@ -740,12 +740,9 @@ file (§12.7.3's `indicator.csv`); decision 27 gives the rule for each kind of n
 indicators for one output are ANDed; values are Boolean
 or exactly `0`/`1`, held from each sample to the next, and false before the first.
 
-Masked instants are zeroed in both series before the envelope is built, so the funnel spans the
-step at a mask edge as LBL's tool does. They are counted as `masked`, excluded from the verdict and
-from `compared`, and listed as intervals in the report so a reader can see what each indicator
-excluded. An exceedance at a masked instant is reported separately and never fails the output
-(decision 23). The conformance harness keeps its stricter segmentation ("it never builds a tolerance
-band across an inactive gap"), named there as a deliberate deviation for conformance work.
+Masked instants break both series and the band. They count as `masked`, never `compared`,
+and are listed as intervals. Each eligible span uses the whole window's eligible ranges
+on the original axis (decision 2). Neither envelope reaches across a gap.
 
 ## Report and receipt
 
@@ -818,8 +815,8 @@ There is no mutant score and no gate (decision 7).
 | `exceedance_time_s` | real | always | the sum, in ascending time order, of `t[k + 1] - t[k]` over the compared instants `k` with an exceedance above zero, `t[k + 1]` the next test instant; the last instant adds nothing; `0.0` when there is none. Without `sampling` *(#746)* an instant's exceedance is the largest error over its stretch, so this is the time outside exactly for a Boolean or Integer output and for a Real output whose band is flat between its corners (a step series' band without a local `x` tolerance), and an upper bound otherwise; a step's vertical segment counts no time. The test's value at `stop` is still judged, so an output whose only excess is there fails with `0.0` here; a reference step at `stop` is a vertical and asserts nothing (rule 10 of "As landed: the change-of-value comparison") |
 | `masked_intervals` | array | always | `{ "from", "to" }` in model seconds, the first and last instant of each run of masked instants, in time order, at most 64. Without `sampling` *(#790)* `to` is where the run's last stretch ends: the instant where the mask ends, or `stop` |
 | `masked_intervals_total` | integer | always | the count before the cap |
-| `masked_exceedance` | array | always | `{ "t", "exceedance" }` for each masked instant whose error is above zero, in time order, at most 16; reported, never counted (decision 23). The error is the envelope's at that instant on the series as zeroed: the test's value there is zero, and the bounds are built from the zeroed reference |
-| `masked_exceedance_total` | integer | always | the count before the cap |
+| `masked_exceedance` | array | always | empty: there is no band at a masked instant (decision 23) |
+| `masked_exceedance_total` | integer | always | zero |
 | `last_sample_t` | real | without `sampling`, when the output has an instant *(#790)* | the time of the trend's last sample at or before `stop` that the comparison held; earlier than `start` for a trend held from a sample before it. The trend is held from it to `stop`: a held value is not a logged one, and a logger that fell silent reads as a value that did not change. Absent with `sampling`, so every receipt with one is unchanged. A limit on the gap is #793 |
 
 `compared + masked + uncovered` is the number of test instants in the window. A tolerance name
@@ -827,17 +824,11 @@ that no tolerance object of the spec gives is written `0`. An envelope is built 
 output with at least one compared instant and no non-finite engine sample. A Boolean or Integer
 mismatch is an exceedance of exactly `1` at that instant.
 
-**When a masked instant has an exceedance.** OBC §12.7.2 step 8 zeroes both series where the
-indicator is zero and then compares them as any two series; pyfunnel takes two series and no
-mask. So the comparison still yields an error at a masked instant, and it can be above zero in
-one place: a mask edge that falls between the two series' sample times. Without `sampling` the
-reference and the test are zeroed at their own instants, and next to an edge the band still
-runs from the reference's last unmasked value to zero while the test is already zero. With
-`sampling` both series are zeroed at the same instants and the list is empty, except in the
-rounding case of "Envelope". An uncovered instant's error is not recorded. *(Restated by #746:)*
-without `sampling` every mask edge is an instant of both series, so both are zeroed from the same
-instant; a masked instant's error is the largest over its stretch, and can be above zero next
-to an edge, where the band built from the zeroed reference still spans the step.
+**Gapped Real exports (#745).** Errors and all four bound files use `nan` ordinates
+at masked and uncovered instants. Bounds stop at each span's endpoints. A step's
+eligible left limit precedes the gap marker at the same time. Split plots there;
+do not feed these files to pyfunnel as one series. The pyfunnel reproduction
+claims below apply only to ungapped funnel comparisons.
 
 **A non-finite engine sample.** A Real output whose engine series holds a NaN or an infinity at
 an instant that is neither masked nor uncovered is `fail`: no envelope is built for it,
@@ -989,11 +980,18 @@ translation therefore has no quantity and takes any row, so the mapping's spelli
 there. Their units are read (`qudt:hasUnit`, issue #631), so the unit check holds for them.
 Issue #743 asks the importer to read `qudt:hasQuantityKind`, which closes the gap.
 
-**Masking** keeps OBC §12.7.2's zero fill. Masked and uncovered instants are zeroed in both
-series before the envelope is built. Next to a mask edge the zero widens the band, as the
-owner's ruling on the tolerance windows (GitHub #741) records for vector sets; issue #745
-follows it up. With both series on one grid and zeroed at the same instants, a masked instant's error is
-above zero only by rounding, so `masked_exceedance` is empty in practice.
+**Masking — owner ruling, 2026-12-13 (#745).** This supersedes zero fill throughout
+this note and in vectors decision 46. Deliberately depart from OBC §12.7.2 step 8:
+masked and uncovered intervals are gaps, never synthetic observations. Keep
+genuine zeros and times on the original window axis. Compute reference ranges
+and magnitude fallbacks over all eligible observations together; construct the
+band separately on each continuous eligible span, including isolated points.
+No tolerance reach, interpolation or hold crosses a gap. A change-of-value
+stretch keeps its eligible left limit at a gap opening, not the sample inside
+the gap. Empty selections give no verdict contribution. Keep the existing
+numeric rules and the ungapped path. A gap has no envelope error to report;
+`masked_exceedance` stays empty. Re-run old comparisons: a deviation hidden
+by a synthetic zero may now fail.
 
 **Readings of this build**, each where the note was silent or left a choice. They are the
 implementer's and the orchestrator's, listed for review:
@@ -1020,7 +1018,7 @@ implementer's and the orchestrator's, listed for review:
   engine accepted no frame has no engine sample at all, so every output is `no_data`.
 - **The exceedance column** (`OutputCurves::errors`) has one point per instant:
   - the exceedance at a compared instant;
-  - the envelope's error on the zeroed series at a masked one;
+  - a NaN for a Real or zero for a discrete output at a masked one;
   - a NaN at an uncovered one, where the engine computed nothing.
 
   A NaN is also written at every instant of a Real output with nothing compared. The column is
@@ -1160,9 +1158,9 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
    of: the engine series (its executed frames), the trend series, each of the output's
    indicators, and the ends of each uncovered stretch. Between two of them no series, no
    indicator and no stretch changes, so an instant's fate (masked, uncovered, compared) holds
-   to the next. Masked and uncovered instants are zeroed in both series before the envelope is
-   built: OBC §12.7.2's zero fill is unchanged (decision 46 of the vectors note; issue #745 is
-   untouched), and since every mask edge is an instant of both series, both step to zero there.
+   to the next. Close each eligible span at the gap opening with the preceding held
+   values. Include that left limit in the reference extent, but count the instant
+   once, as ineligible. Never carry it into the next span.
 3. **A Boolean or Integer output** is compared exactly at each series instant. Both series are
    constant from one instant to the next, so the comparison is exact in time, and
    `exceedance_time_s` is the time in mismatch. This is the issue's "union of both series'
@@ -1193,10 +1191,10 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
    stretches with an exceedance above zero, is **exact for a staircase band** (flat between
    corners, as a step series' band is without a local `x` tolerance) **and an upper bound
    otherwise**, where the error is above zero over part of a stretch only. `masked_exceedance`
-   lists masked instants whose stretch's error is above zero.
+   is empty.
 6. **What is pyfunnel's.** The band is: the bounds are the funnel port's construction around the
    reference's step series, which the pinned pyfunnel 2.1.1 accepts with repeated `x` values,
-   and `--bounds` writes the step series and the bounds as the library keeps them, so pyfunnel
+   and for an ungapped output `--bounds` writes those series and bounds, so pyfunnel
    run on `reference.csv` and `test.csv` draws the same bound curves. The evidence that the port
    matches pyfunnel on repeated `x` is the hostile case `equal_times` of the differential
    (`tests/fixtures/funnel/hostile/equal_times/`: a step reference and a step test, `x` repeated
@@ -1293,7 +1291,7 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
    to the end of the window. The receipt says when that value was logged (`last_sample_t`,
    below); a held value is not a logged one. Issue #793 asks for a limit on how long a gap may
    be held.
-4. **Masking**: the zero fill stays, and mask and uncovered edges are instants of both series
+4. **Masking**: mask and uncovered edges split both series
    (rule 2 above).
 5. **A vertical segment counts no time**: a carry point and the new value share one instant,
    instants are distinct, and the excess at a vertical is folded into the stretch on each side.
@@ -1354,7 +1352,7 @@ and not pinned.
   carry taking the new value; the trend's or the engine's times dropped from the union; the
   band's corners, the indicators' times or the stretch ends dropped from the instants; a
   stretch's error at its start only or at its end only; a bound read from the wrong side at
-  either end; no zero fill; a corner taking the next instant's test value; the bound before the
+  either end; no zero fill (historical, before #745); a corner taking the next instant's test value; the bound before the
   replay without its doubling or without the frames; the snap radius zero, one epsilon or a
   million times too large; the snapped corners unused; a snap tie to the later instant; a masked
   run ending at its last masked instant; `last_sample_t` the first held sample or unwritten;
@@ -1477,7 +1475,7 @@ and these files are written (decision 37):
 - under `--bounds`, for every Real output, `reference.csv`, `test.csv`, `lowerBound.csv` and
   `upperBound.csv` in the same directory. *(Amended 2026-12-01, issue #795, the window-time
   note's ruling 7:)* their `x` is the envelope's own input and output, seconds since the
-  window's `start` (which the receipt records as `time.window.start`), so pyfunnel run on the
+  window's `start` (which the receipt records as `time.window.start`), so for ungapped funnel outputs pyfunnel run on the
   first two draws the other two; `errors.csv` and the receipt stay in model seconds. For a
   window that starts at zero the two axes are one and the files are unchanged.
 
@@ -1613,7 +1611,7 @@ open:
   because `VerifyError` holds one cause, and the detail names the place and the reason instead.
 
 **Open, and not resolved here:** the library's follow-ups from the review of GitHub #744, among
-them the 1-ulp last instant (#747), and the zero fill of masked ticks (#745). From the review of
+them the 1-ulp last instant (#747). From the review of
 GitHub #790: a step-shaped `aligned-grid` band, which lifts that envelope's `sampling-required`
 (#792); a limit on how long a trend's last sample may be held (#793); and a time tolerance for
 Boolean and Integer outputs on both paths (#794).
@@ -1793,9 +1791,9 @@ raised nothing, so they stand as written ([Run readings](#run-readings)).
 **1. Envelope: a faithful port of funnel, named `funnel`,** proven by a differential test against
 pyfunnel, with the conservative grid envelope kept as a second named mode, `aligned-grid`.
 Rejected: the conservative envelope as the default. Why: a verdict must match the tool the
-specification cites. **2. Indicators: §12.7.2 semantics,** zeroing both series where the indicator
-is zero and documenting the masked instants; the conformance harness keeps its segmenting as a named
-deliberate deviation. Rejected: segmenting everywhere. Why: defensible against the specification.
+specification cites. **2. Indicators: eligible-only bands** (#745, 2026-12-13). Document
+the masked instants but exclude them from ranges and geometry. This supersedes the
+original choice of OBC §12.7.2 step 8 zero fill, which could hide deviations.
 **3. Spec: a versioned strict-JSON superset of §12.7:** LBL fields load unchanged, comments are
 stripped on load, strict JSON with a `schema` tag is written, the added fields are those above.
 Rejected: a strict-only loader; a separate LBL importer. Why: an LBL example should load.
@@ -1879,8 +1877,7 @@ receipt says which); 2 usage errors, refused specs, unreadable sources and I/O. 
 **22. comparison caps,** 1,048,576 points per output for `funnel`, 32,768 for
 `aligned-grid`, a work counter on loop removal, each a typed error pinned at its boundary.
 
-**23. masked exceedance is reported, never counted.** Rejected: dropping it (hides mask
-edges); failing on it (contradicts §12.7.2's "exclude").
+**23. Masked exceedance stays empty** (#745). Mask intervals still document the edges.
 
 **24. parameters in CDL units through halt, `set_param` and resume** before the first
 frame, echoed in the receipt, never converted. *(2026-11-20: decision 29 gives the order of the
@@ -1929,8 +1926,8 @@ one name selects one signal, and a stated set of names for a glob to match.
   The run uses `OnRefusal::RecordAndContinue`: the frame is recorded as refused, counted in
   `frames.refused`, and the run continues.
 - **Uncovered instants.** From a refused frame's time up to the next executed frame the engine
-  has no sample. A comparison instant in that stretch is **uncovered**: it is zeroed in both
-  series as a masked instant is, counted in the output's `uncovered`, and excluded from
+  has no sample. A comparison instant in that stretch is **uncovered**: it breaks the band
+  as a masked instant does, is counted in the output's `uncovered`, and is excluded from
   `compared` and from the verdict. A frame the engine accepted with a held input (the trace's
   `Substituted` status) is an executed frame and ends the stretch; when no executed frame
   follows, the stretch runs to the window's `stop`, inclusive. A zero-order hold across the gap
@@ -2129,7 +2126,7 @@ caller's option.**
   is exactly `273.15 K`); unknown and one-sided pairs refuse; `0.5`, `2` and `NaN` in a Boolean
   column refuse.
 - **Sources, time, indicators.** Holds at `maxAge` exactly and one ulp beyond; equal timestamps as
-  two frames; a negative origin offset; window endpoints; zeroing, mask edges, ANDed indicators, an
+  two frames; a negative origin offset; window endpoints; gaps, mask edges, ANDed indicators, an
   all-masked output `no_data`, masked exceedance excluded.
 - **Names.** A Listing 12.2 mapping resolving with no prefix; one mapping file serving two
   references; an exact key, a glob over last segments, a key without the prefix, an ambiguous
@@ -2144,7 +2141,7 @@ caller's option.**
 - **Report and receipt.** Golden receipts for pass, fail and `no_data`; each capped list at its
   cap and one past with its `_total`; each complete list at its bound and one past, refused; a
   NaN engine sample and one above 2^1000; a mask edge between the two series' sample times
-  giving a `masked_exceedance` entry, and none under `sampling`; a breakpoint error under
+  giving no `masked_exceedance` entry with or without `sampling`; a breakpoint error under
   `aligned-grid` that no test instant shares changing no verdict; two identical series failing
   by rounding in the measured case; a reference with no `window` refused as
   `reference-incomplete`; one reference under each envelope, the header naming `funnel@a12fa96` and
@@ -2186,7 +2183,7 @@ The architect pass on the draft (orchestrator, 2026-11-08) ruled:
 - 20 accepted: FNV-1a-128 ids; M3's canonical id may replace the hash, and the receipt names it.
 - 21 rejected and replaced: the `oce` convention, 0 pass, 1 not passed, 2 error; no exit 3.
 - 22 accepted: 1,048,576 points per output for `funnel`, 32,768 for `aligned-grid`.
-- 23 accepted: masked exceedance reported, never failing the output.
+- 23 originally accepted: masked exceedance reported, superseded by #745.
 - 24 accepted: parameters in CDL units through `set_param`.
 - 25 accepted: the library takes bytes and opens no file.
 - 26 accepted: verbatim and whole, through the pin-advance process, with the `.mo` and its CXF.
@@ -2331,8 +2328,7 @@ rulings and the code as built.
   carries no input path.
 - **Codes.** The three lists a commissioning run's codes come from, `frame-refused` as one word
   in two lists, and `too-many-points` caught at bind ("Rust API sketch").
-- **`masked_exceedance`.** What is compared at a masked instant and when it can be above zero
-  ("Report and receipt"). OBC §12.7.2 step 8 zeroes and then compares; pyfunnel has no mask.
+- **`masked_exceedance`.** Now empty (#745); OBC §12.7.2 step 8 zeroes and then compares.
 - **The tables.** `window` is required to run (`reference-incomplete`); `sources[].rows`,
   `units.columns[].cdl`, `compared` without `sampling`, the half-sizes under `aligned-grid`, and
   the ends of an uncovered stretch are each stated in their rows.

@@ -330,8 +330,7 @@ fn grid_quantisation(runs: usize) -> f64 {
     2.0 * GRID_STEP * f64::from(u32::try_from(runs).expect("fits"))
 }
 
-/// The runs of instants with an error above zero in an exceedance column (a masked instant's
-/// error counted too, so the count is an upper bound).
+/// Runs of positive errors in an exceedance column. Gap markers end a run.
 fn runs_outside(errors: &[f64]) -> usize {
     let mut runs = 0;
     let mut inside = true;

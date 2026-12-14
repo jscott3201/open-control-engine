@@ -69,8 +69,9 @@ impl CommissionOptions {
     }
 }
 
-/// The four curves of one Real output's envelope, as the comparison saw them: both series after
-/// masking (masked and uncovered instants zeroed) and the two bounds.
+/// The four curves of one Real output. In a gapped comparison each span is clipped to
+/// its domain, with NaN ordinates marking masked and uncovered instants. A step's
+/// left limit can precede a marker at the same time. Never interpolate across markers.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutputBounds {
@@ -92,8 +93,8 @@ pub struct OutputCurves {
     pub output: String,
     /// One point per test instant, in time order: at a compared instant its exceedance (exactly
     /// `0.0` or `1.0` for a Boolean or Integer output; positive infinity at every compared
-    /// instant of an output failed by a non-finite engine sample); at a masked instant the
-    /// envelope's error on the zeroed series, reported and never counted; at an uncovered
+    /// instant of an output failed by a non-finite engine sample); at a masked instant
+    /// NaN for a Real and zero for a discrete comparison; at an uncovered
     /// instant a NaN, because the engine computed nothing there. Empty for an output with no
     /// test instant. Never written into the receipt.
     pub errors: Curve,

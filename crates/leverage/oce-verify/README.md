@@ -504,7 +504,7 @@ with an expected signal under the set's envelope, on the window's ticks only:
 
 - the **reference** is `of` by zero-order hold, the **test** the engine's output, `x` each
   tick's time in seconds; the envelope is built around the expectation, never the output;
-- a **masked** tick (a `when` signal false there) is zero in both series and counted as
+- a **masked** tick (a `when` signal false there) breaks the band and is counted as
   `masked`, never `checked`; in an exact window a masked tick is skipped;
 - an **out-of-range output** (a NaN, an infinity, or above 2^1000 in magnitude) fails its
   instant with the exceedance positive infinity, and carries the reference's value into the test
@@ -519,20 +519,13 @@ with an expected signal under the set's envelope, on the window's ticks only:
   its tick, `max(0, y - y_up) - min(0, y - y_low)`; exactly zero passes, anything above is a
   `tolerance-exceeded` record. `aligned-grid`'s errors between ticks are not read.
 
-**What a masked tick does to its neighbours** (owner ruling of 2026-11-21). A masked tick is
-never judged, but its zero is part of the reference the band is built from, as OBC §12.7.2
-step 8 has it, so it shapes the band beside it. Two measured cases, pinned in
-`tests/tolerance_masks.rs`:
-
-- `of` 100 with `within {"atolx": 60, "atoly": 1}` and the mask false only at 300 s: an output
-  of 0 at 360 s passes with the mask and fails by 99 without it, because the rectangle around
-  the zero at 300 s reaches 360 s;
-- `of` 100, then 110 from 300 s, with `within {"rtoly": 0.1}` and only tick 0 masked: an output
-  of 95 at 120 s passes with the mask and fails by 4 without it, because the range goes from 10
-  to 110.
-
-A window whose every tick is masked adds nothing. Issue #745 revisits the rule with real library
-vectors, for vector sets and the commissioning run together.
+**Eligible-only bands** (#745, owner ruling of 2026-12-13). Vectors and commissioning
+deliberately depart from OBC §12.7.2 step 8. Both envelopes use the ranges of all
+eligible reference observations in the window, including genuine zeros, on the
+original time axis. Each contiguous span, even a single point, has its own geometry.
+No interpolation, step or tolerance reaches across a gap. A fully masked window
+adds nothing. Recheck masked passes: zero fill could hide a restart error or
+inflate a range-relative tolerance (`tests/tolerance_masks.rs`).
 
 No output can turn a run into an error: with every bound and test value inside 2^1000, every
 error is finite. A refused frame cuts a tolerance window as it cuts an exact one. A scenario whose
@@ -973,7 +966,7 @@ reference, test and bound curves). Every refusal is a `VerifyError`, with no rec
 - **Compare.** Both series of every output are held by zero-order hold at one set of instants:
   the grid `start + k * s <= stop`, then `stop` when the grid does not reach it. Each instant
   is masked (an indicator is false), uncovered, or compared; masked and uncovered instants are
-  zeroed in both series before the envelope is built. A Real goes through the reference's
+  gaps in the band. A Real goes through the reference's
   envelope (`funnel` or `aligned-grid`, the engine series the reference unless
   `funnelReference: "trend"`), read at the instants and never at a breakpoint between them
   (`compare-refused` when the envelope gives no result); an engine sample that is non-finite or above 2^1000 at an instant
@@ -984,7 +977,7 @@ reference, test and bound curves). Every refusal is a `VerifyError`, with no rec
   the owner on 2026-11-22). Both series are step functions, the engine's held from frame to
   frame and the trend's from sample to sample. An output's instants are `start`, `stop` and every
   sample time in the window of the engine series, the trend series and its indicators, and every
-  uncovered-stretch end; masking and the zero fill are as above. A Boolean or Integer is compared
+  uncovered-stretch end. A step ends at a gap with its eligible left limit. A Boolean or Integer is compared
   exactly at each, which is exact in time; it has no time tolerance (#794). A Real's funnel is
   built around the reference's step series (the held value carried to each change, then the new
   value, so the funnel sees a step and not a ramp), the band's corners inside the window join
@@ -992,13 +985,15 @@ reference, test and bound curves). Every refusal is a `VerifyError`, with no rec
   instant's exceedance is the largest error over the stretch to the next. `exceedance_time_s` is
   then exact for a staircase band and an upper bound otherwise; the test's value at `stop` is
   judged and adds no time, while a reference step at `stop` asserts nothing. A masked run reads from its first instant to where its last stretch ends. The
-  band is the funnel port's, so pyfunnel's on the `--bounds` files, which hold the funnel's own
+  band is the funnel port's, reproducible with pyfunnel on ungapped `--bounds` files, which hold its own
   corners, while the verdict reads them snapped within `4 ε (m + w)`; the per-instant errors are
   not pyfunnel's. The receipt has no `time.sampling`, and each output's `last_sample_t` is when
   the trend last logged at or before `stop` (a silent logger is held, not reported; #793).
 - **Report.** Per output: `status`, `compared`, `masked`, `uncovered`, the role and tolerances
   of a Real, the half-sizes applied, `worst`, `first_exceedance_t`, `exceedance_time_s`, the
-  masked intervals (at most 64) and masked exceedances (at most 16, never counted). The body
+  masked intervals (at most 64) and an empty `masked_exceedance`. Real error and bound
+  curves mark gaps with `nan`; split plots there, preserving any preceding left limit.
+  Gapped bounds are clipped to each span. The body
   records the reference, `data` (`CommissionOptions::data`, `trended` by default), the edits as
   written and the edited `content_id`, the time window and sampling, the mapping's and every
   source's digest, the unit rows (at most 256), the frames, the warnings (at most 16) and the

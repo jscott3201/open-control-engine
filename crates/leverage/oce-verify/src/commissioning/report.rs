@@ -239,8 +239,7 @@ pub struct OutputReport {
     pub masked_intervals: Vec<MaskedInterval>,
     /// The number of runs before the cap.
     pub masked_intervals_total: u64,
-    /// The masked instants whose envelope error is above zero, in time order; at most
-    /// [`MAX_MASKED_EXCEEDANCE`]. Reported, never counted (decision 23).
+    /// Empty: masked instants have no band and hence no exceedance (decision 2).
     pub masked_exceedance: Vec<Exceedance>,
     /// The number of such instants before the cap.
     pub masked_exceedance_total: u64,
