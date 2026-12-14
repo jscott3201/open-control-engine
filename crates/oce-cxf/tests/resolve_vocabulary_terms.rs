@@ -15,6 +15,8 @@ use oce_cxf::{CxfError, ResolveOptions, import_cxf};
 use oce_diag::{DiagCode, Diagnostic};
 use serde_json::{Value as Json, json};
 
+mod listing_owners;
+
 const S231_NS: &str = "http://data.ashrae.org/S231#";
 const ROOT: &str = "http://example.org#R";
 const SUB: &str = "http://example.org#R.sub";
@@ -155,10 +157,9 @@ fn unknown(owner: &str, slot: &str, token: &str, term: &str) -> Diagnostic {
 }
 
 #[test]
-fn every_vocabulary_term_class_and_enumeration_is_accepted() {
+fn every_vocabulary_term_class_and_enumeration_has_a_typing_slot() {
     assert_eq!(loads(&base()), 1);
-    // The orphan's type is read by nothing else, so every term the vocabulary holds loads there
-    // in both slots; an extension block is refused for being one, not for its term.
+    // No listing constrains this node. Enumeration members use their enumeration as @type.
     let classes = oce_blocks::catalog()
         .iter()
         .filter(|entry| entry.class_path.starts_with("CDL."))
@@ -173,15 +174,181 @@ fn every_vocabulary_term_class_and_enumeration_is_accepted() {
         .chain(enumerations)
         .collect();
     assert_eq!(terms.len(), 39 + 133 + 18);
-    for term in terms.iter().filter(|term| *term != "ExtensionBlock") {
+    for term in &terms {
+        let primitive = matches!(term.as_str(), "Real" | "Integer" | "Boolean" | "String");
+        let enumeration = oce_model::enumeration_classes()
+            .iter()
+            .any(|row| row.qualified_path == term);
         for key in ["@type", "S231:isOfDataType"] {
             let value = if key == "@type" {
                 json!(format!("S231:{term}"))
             } else {
                 json!({ "@id": format!("S231:{term}") })
             };
-            assert_eq!(loads(&with(base(), ORPHAN, key, value)), 1, "{key} {term}");
+            let doc = with(base(), ORPHAN, key, value);
+            if (key == "@type" && primitive) || (key != "@type" && !primitive && !enumeration) {
+                assert_eq!(
+                    refusal(&doc),
+                    [wrong(
+                        ORPHAN,
+                        key,
+                        term,
+                        if primitive {
+                            "a node type"
+                        } else {
+                            "a data type"
+                        }
+                    )]
+                );
+            } else if term != "ExtensionBlock" {
+                assert_eq!(loads(&doc), 1, "{key} {term}");
+            }
         }
+    }
+}
+
+fn wrong(id: &str, slot: &str, term: &str, expected: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::MalformedDocument,
+        format!("{slot} `{S231_NS}{term}` must name {expected}"),
+    )
+    .with_subject(excerpt(id))
+}
+
+#[test]
+fn listed_types_are_checked_after_expansion_even_when_datatype_is_explicit() {
+    for (id, term, expected) in [
+        (ROOT, "Parameter", "a block"),
+        (SUB, "Connector", "a block"),
+        (CON, "EnumerationType", "a block"),
+        (K, "Block", "a parameter or constant"),
+        (K, "RealOutput", "a parameter or constant"),
+        (Y, "Parameter", "an output connector"),
+        (Y, "RealInput", "an output connector"),
+        (Y, "InputConnector", "an output connector"),
+        (
+            Y,
+            "Buildings.Controls.OBC.CDL.Types.ZeroTime",
+            "an output connector",
+        ),
+    ] {
+        let doc = document(json!({"S231":S231_NS, "alias":format!("{S231_NS}{term}")}));
+        assert_eq!(
+            refusal(&with(doc, id, "@type", json!(["alias"]))),
+            [wrong(id, "@type", term, expected)]
+        );
+    }
+    for term in ["Connector", "OutputConnector", "BooleanOutput"] {
+        assert_eq!(
+            loads(&with(base(), Y, "@type", json!(format!("S231:{term}")))),
+            1
+        );
+    }
+}
+
+#[test]
+fn derived_members_follow_the_signature_not_a_uniform_instance_role() {
+    let mut doc: Json = serde_json::from_str(include_str!(
+        "fixtures/composite_contract/accepted/mixed_member_interface.jsonld"
+    ))
+    .unwrap();
+    assert_eq!(loads(&doc), 3);
+    doc["@graph"].as_array_mut().unwrap().push(json!({
+        "@id":"http://example.org#cc.mixed_member_interface.gain.u",
+        "@type":"S231:RealInput", "S231:isOfDataType":{"@id":"S231:Real"}
+    }));
+    assert_eq!(loads(&doc), 3);
+    for (suffix, term, expected) in [
+        ("con.y", "RealInput", "an output connector"),
+        ("con.k", "Block", "a parameter or constant"),
+        ("gain.u", "RealOutput", "an input connector"),
+    ] {
+        let id = format!("http://example.org#cc.mixed_member_interface.{suffix}");
+        assert_eq!(
+            refusal(&with(
+                doc.clone(),
+                &id,
+                "@type",
+                json!(format!("S231:{term}"))
+            )),
+            [wrong(&id, "@type", term, expected)]
+        );
+    }
+}
+
+#[test]
+fn repeated_listings_report_once_in_full_identity_order_despite_equal_excerpts() {
+    let stem = format!("urn:{}", "p".repeat(600));
+    let (a, z) = (format!("{stem}a"), format!("{stem}z"));
+    let mut doc = base();
+    doc["@graph"][0]["S231:hasInput"] = Json::Array((0..2048).map(|_| json!({"@id":z})).collect());
+    doc["@graph"][0]["S231:hasConstant"] = json!({"@id":a});
+    doc["@graph"].as_array_mut().unwrap().extend([
+        json!({"@id":z, "@type":"S231:BooleanOutput"}),
+        json!({"@id":a, "@type":"S231:RealInput"}),
+    ]);
+    let expected = [
+        wrong(&a, "@type", "RealInput", "a parameter or constant"),
+        wrong(&z, "@type", "BooleanOutput", "an input connector"),
+    ];
+    assert_eq!(refusal(&doc), expected);
+    doc["@graph"].as_array_mut().unwrap().reverse();
+    assert_eq!(refusal(&doc), expected);
+}
+
+#[test]
+fn inactive_listings_still_require_the_right_category_and_direction() {
+    for text in [
+        include_str!(
+            "fixtures/composite_contract/accepted/inactive_parameter_member_grounding.jsonld"
+        ),
+        include_str!(
+            "fixtures/composite_contract/accepted/inactive_parameter_declaration_grounding.jsonld"
+        ),
+    ] {
+        let mut doc: Json = serde_json::from_str(text).unwrap();
+        let child = &mut doc["@graph"][2];
+        child.as_object_mut().unwrap().remove("S231:hasParameter");
+        let k = "http://example.org#cc.inactive_parameter_member_grounding.con.k";
+        child["S231:hasInput"] = json!({"@id":k});
+        assert_eq!(
+            refusal(&doc),
+            [wrong(k, "@type", "Parameter", "an input connector")]
+        );
+        let port = "urn:test:inactive";
+        doc["@graph"][2]["S231:hasInput"] = json!({"@id":port});
+        doc["@graph"].as_array_mut().unwrap().push(json!({"@id":port,"@type":"S231:BooleanOutput","S231:isOfDataType":{"@id":"S231:Boolean"}}));
+        assert_eq!(
+            refusal(&doc),
+            [wrong(port, "@type", "BooleanOutput", "an input connector")]
+        );
+    }
+}
+
+#[test]
+fn connector_inference_requires_an_exact_expanded_type() {
+    let mut doc = document(json!({"S231":S231_NS,"alias":format!("{S231_NS}RealOutput")}));
+    doc["@graph"][4]
+        .as_object_mut()
+        .unwrap()
+        .remove("S231:isOfDataType");
+    assert_eq!(loads(&with(doc.clone(), Y, "@type", json!("alias"))), 1);
+    for token in [
+        "urn:x#RealOutput",
+        "urn:x#RealStuff",
+        "urn:x/BooleanInput",
+        "urn:x:IntegerOutput",
+        "urn:x#AnalogInput",
+        "S231:Connector",
+    ] {
+        assert_eq!(
+            refusal(&with(doc.clone(), Y, "@type", json!(token))),
+            [Diagnostic::error(
+                DiagCode::MalformedDocument,
+                "connector lacks a recognized data type"
+            )
+            .with_subject(Y)]
+        );
     }
 }
 

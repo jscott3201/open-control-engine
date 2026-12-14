@@ -18,11 +18,14 @@
 //! 4. **A namespace mismatch**: the namespace written through release 0.4.0, an `https:`
 //!    spelling, any other near miss of the S231 namespace, or the prefix `S231` in another letter
 //!    case: `vocabulary-namespace-mismatch` ([`super::vocabulary_namespace::check_typing`]).
-//! 5. **A term of the S231 namespace that the vocabulary does not hold**: `malformed-document`, or
-//!    `class-not-found` for a CDL block class the registry lacks (GitHub #620,
-//!    [`super::vocabulary_terms::check_term`]).
+//! 5. **An unknown S231 term or one in the wrong typing slot**: `malformed-document`, or
+//!    `class-not-found` for an unregistered CDL block class in `@type` (GitHub #620, #638,
+//!    [`super::vocabulary_terms::check_term`]). Primitives belong only in `isOfDataType`;
+//!    enumeration paths may also type their members. Listing roles are checked later,
+//!    once the graph has been expanded and indexed.
 //! 6. **An expansion that is no absolute IRI**: `relative-iri` (issue #636, owner rulings of
 //!    2026-11-28 and 2026-12-01).
+//! 7. **A foreign primitive spelling in `isOfDataType`**: `unresolved-reference` (#863).
 //!
 //! **What an absolute IRI is here** is the predicate every identity slot and every `@context`
 //! binding is held to ([`super::token_expansion::is_absolute_iri`]): an RFC 3986 scheme (a

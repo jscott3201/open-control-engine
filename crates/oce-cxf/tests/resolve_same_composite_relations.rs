@@ -14,8 +14,8 @@ use oce_diag::{DiagCode, Diagnostic};
 use serde_json::{Value, json};
 
 use crate::resolve_inactive_edges::{
-    Outcome, UNDRIVEN, clean_load, composite, constant, document, edge, error, gain, guard, id,
-    import, real_in, real_out, reference, references, root, warning,
+    Outcome, UNDRIVEN, clean_load, composite, constant, document, edge, error, gain, generic_port,
+    guard, id, import, real_in, real_out, reference, references, root, warning,
 };
 
 #[path = "resolve_same_composite_relations/claimant_containment.rs"]

@@ -92,6 +92,7 @@ mod single_assignment;
 mod specialize;
 pub(crate) mod term_shape;
 mod value_types;
+mod vocabulary_roles;
 
 pub use report::ValidationReport;
 
@@ -249,6 +250,9 @@ pub(crate) fn resolve(
         }
     }
     reference_keys::refuse(doc, &mut diags);
+    if !has_errors(&diags) {
+        vocabulary_roles::check(doc, &by_id, &mut diags);
+    }
     if has_errors(&diags) {
         return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
     }
