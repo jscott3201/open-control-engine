@@ -1,12 +1,12 @@
 # When a live Stage hold disappears
 
-**Draft for [#1050](https://github.com/jscott3201/open-control-engine/issues/1050).
-Owner decision pending.** I propose refusing every frame where a positive Stage hold
-rounds away, including quiet frames. Justin must decide whether preventing a persistent
-latch warrants stopping the whole model on those frames, whether to pay for a narrower
-transactional check instead, or whether to leave prevention to hosts. Record the reviewed
-disposition on [#1013](https://github.com/jscott3201/open-control-engine/issues/1013)
-before 0.11.0. Implementation and its proof are separate.
+**Owner decision for [#1050](https://github.com/jscott3201/open-control-engine/issues/1050)
+(2026-12-14), tracked by [#1013](https://github.com/jscott3201/open-control-engine/issues/1013).**
+Justin chose **A for 0.11.0: preflight every frame**. Refuse the whole frame if any
+positive Stage hold rounds away, even on a quiet frame. The owner accepts losing
+otherwise valid work to prevent a persistent latch without adding a second execution
+image to Reference or relying on every host to enforce precision. Implementation
+and proof are separate and require #1051 to merge first.
 
 ## What can happen today
 
@@ -29,14 +29,14 @@ word 6 stays high and another firing needs a fall first.
 [stored-state ruling](restored-clock.md) (#904) is a design, not yet enforced.
 `stage_settled_state.rs:529–558` captures and restores the top-stage latch at
 `-1e300` s. A would admit 1000 s and leave it latched; B could refuse every retry
-without a new firing. Neither repairs an inherited latch. The proposals assume
-#1051 excludes both persistent and recoverable positive-hold latches on capture and
+without a new firing. Neither repairs an inherited latch. The live guard depends
+on #1051 excluding both persistent and recoverable positive-hold latches on capture and
 restore via `state_contract_stage.rs`. Fresh starts and valid false-condition
 continuations can still create a new latch.
 
-## Three proposals
+## Decision and alternatives considered
 
-**A. Preflight every frame (recommended).** Override `IntegerStage`'s
+**A. Preflight every frame (chosen).** Override `IntegerStage`'s
 `Block::time_is_representable` to reject exactly `holdDuration > 0 && t + holdDuration == t`
 within the admitted clock range. One addition and comparisons per positive-hold Stage
 visited in the existing state-slot scan, twice for named prepare plus execute; no new
@@ -47,18 +47,18 @@ work on that frame. One unused tiny hold can stop an epoch-clock deployment.
 
 The separate `simulation_time_is_representable` horizon helper has no production
 caller driving a simulation in this tree; it does not gate live frames. Override
-it too for A: passing endpoints can straddle a failing even tie. A sufficient test for positive
+it too: passing endpoints can straddle a failing even tie. A sufficient test for positive
 holds is more than half the largest upward spacing over the interval (handle a singleton
 exactly); never substitute an endpoint check for per-frame admission.
 
-**B. Refuse only a latch-producing firing, extended to initialization.** A literal
+**B. Refuse only a latch-producing firing, extended to initialization (not chosen).** A literal
 firing-only check misses the first-frame freeze. Instead inspect proposed Stage words
 after update for positive hold, true word 6 and word 1 unchanged by adding the hold.
 From a #1051-valid start this catches initialization and the offending firing, including
 recoverable cases, but admits quiet frames and false settlements. Preparation cannot
 predict it: input may come from upstream and `emit_from_state` can already have driven
-downstream blocks. Check the candidate before commit, after existing admission,
-numeric and warning-storage failures, in state-slot order. Propose the same typed
+downstream blocks. B would check the candidate before commit, after existing admission,
+numeric and warning-storage failures, in state-slot order, returning the same typed
 time error as A at execution only. Checked already buffers writes and warnings
 (`oce-graph/src/frame/candidate.rs`); add a bounded Stage scan. Reference stages and
 evaluates in place and may deliver diagnostics immediately. It would need a reserved
@@ -67,7 +67,7 @@ copy work proportional to the arenas, including on embedded blobs. Preserve Refe
 arithmetic and input policy; switching to Checked changes behavior. Rejecting after
 live writes or calling the schedule twice is unacceptable.
 
-**C. Host precision contract.** Require hosts to check every resolved positive hold
+**C. Host precision contract (not chosen).** Hosts would check every resolved positive hold
 against every actual timestamp, including startup, repeats, edits and restart, or prove
 a conservative horizon. No engine cost or new refusal; hosts need model parameters
 alongside opaque blobs and must enforce the rule across deployments. A missed check
@@ -75,7 +75,7 @@ still permits a silent persistent latch in Checked as well as Reference. A later
 capture refusal is neither timely detection nor rollback. This preserves today's
 execution at the cost of relying on every caller.
 
-## Proposed refusal and recovery
+## Refusal and recovery under A
 
 In `oce-api/src/frame.rs`, named `prepare_frame` checks time before binding keys;
 `execute_frame` rechecks. It and `frame_slots.rs::execute_slots` check readiness and
@@ -86,15 +86,16 @@ finite step ahead of model representability; inputs, sequence capacity and Check
 numeric evaluation follow. Return `FrameRefusal::ModelTimeUnrepresentable { now }`
 (Checked blob: `CheckedFrameError::Admission`), `OcError::ModelTimeUnrepresentable`
 on the facade. This reuses replay's time category but does not identify the Stage
-or distinguish a sampled-clock failure. For A or B, update both variants' public
+or distinguish a sampled-clock failure. Update both variants' public
 rustdoc (`oce-graph/src/frame.rs`, `oce-api/src/error.rs`) to cover Stage and sampled
 clocks, and broaden any sampled-only `Display` text. Both messages are already
 generic at `ab558ba1`. Raw `eval_tick` and direct block calls bypass
-admission; their callers must preflight for A. B requires a transactional driver.
+admission; their callers must preflight.
 
-For either refusal, publish no outputs or warnings; preserve values, words, scratch,
-time, sequence, taint and startup restore eligibility. Identical retries fail again;
-changing inputs cannot help A, but can avoid B's latch on a corrected observation.
+On refusal, publish no outputs or warnings; preserve values, words, scratch,
+time, sequence, taint and startup restore eligibility. Retrying the same timestamp
+against the same model fails again, even with different inputs. Under B a corrected
+observation could instead have avoided the latch.
 The host must apply its failure policy, not treat old outputs as a completed frame.
 Resume only with a legitimate admissible sample relative to the last accepted time;
 waiting need not help. If precision is persistently inadequate, recommission with a
@@ -103,15 +104,15 @@ dependencies. Never rebase a live snapshot, clear an edge, clamp time or invent 
 
 ## Compatibility and evidence required before implementation lands
 
-A and B narrow HostTick admission even where the Buildings equations would produce
+A narrows HostTick admission even where the Buildings equations would produce
 an output. This is a deliberate execution-domain departure, not a new Modelica
 equivalence claim. Keep both zero holds and their upstream latch and warning, the
 existing dwell tolerance and off-grid limits. Overflow (`4e307 + f64::MAX`) is distinct:
 `+inf` is not equal to the frame time; preserve Checked numeric refusal and Reference's
-unreachable deadline. No calendar or gap cutoff. Propose documenting the chosen
-domain in the host contract, execution profile and migration fragment. No word, blob
-or signature change proposed; keep revisions at 1 and the existing 0.11.0 version
-separation from 0.10.0. Revisit public load errors if B needs new reservations.
+unreachable deadline. No calendar or gap cutoff. Document the chosen domain in
+the host contract, execution profile and migration fragment. No word, blob or
+signature change is needed; keep revisions at 1 and the existing 0.11.0 version
+separation from 0.10.0.
 
 - Reproduce both freezes first. Independently compare exact integer-scaled holds to
   half the spacing **toward positive infinity**, ties to even. At 1 s, `2^53` sticks,
