@@ -434,6 +434,9 @@ impl Block for IntegerStage {
     }
 
     fn simulation_time_is_representable(&self, first: f64, last: f64, region: &[u64]) -> bool {
+        if !first.is_finite() || !last.is_finite() {
+            return false;
+        }
         if first == last || self.hold_duration <= 0.0 {
             return self.time_is_representable(first, region);
         }

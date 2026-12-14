@@ -77,6 +77,12 @@ fn refuse(engine: &mut Engine, t: f64) {
     for u in [0.0, 0.8, 0.1, 0.33, f64::NAN] {
         for error in [
             engine.prepare_frame(t, &[(KEY, Value::Real(u))]).err(),
+            engine
+                .prepare_frame(t, &[("unknown", Value::Real(u))])
+                .err(),
+            engine
+                .prepare_frame(t, &[(KEY, Value::Real(u)), (KEY, Value::Real(u))])
+                .err(),
             engine.prepare_frame(t, &[]).err(),
             engine.execute_slots(&slots, t, &[Value::Real(u)]).err(),
             engine.execute_slots(&slots, t, &[]).err(),

@@ -61,6 +61,20 @@ fn every_binade_and_its_neighbours_use_upward_spacing_and_even_ties() {
 }
 
 #[test]
+fn horizons_require_two_finite_endpoints_even_for_zero_holds() {
+    for hold in [1.0, 0.0, -0.0] {
+        let block = stage(hold);
+        for bad in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            for (first, last) in [(0.0, bad), (bad, 0.0), (bad, bad)] {
+                assert!(!block.simulation_time_is_representable(first, last, &[]));
+            }
+        }
+        assert!(block.simulation_time_is_representable(0.0, 0.0, &[]));
+        assert!(block.simulation_time_is_representable(-1.0, 1.0, &[]));
+    }
+}
+
+#[test]
 fn endpoints_can_both_move_while_an_interior_tie_sticks() {
     let p = 9_007_199_254_740_992.0;
     for (t, pass) in [
