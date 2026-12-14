@@ -37,7 +37,7 @@ const ROOT: &str = "http://example.org#M";
 #[test]
 fn three_bindings_cost_one_finding_and_bounded_space_at_both_square_shapes() {
     const CLASS: &str = "CDL.Reals.Sources.TimeTable";
-    for (side, missing) in [(512, 262_141), (1024, 1_048_573)] {
+    let [small, large] = [(512, 262_141), (1024, 1_048_573)].map(|(side, missing)| {
         let corner = format!("table_{side}_{side}");
         let params = [
             ("table_1_1", Value::Real(0.0)),
@@ -69,7 +69,15 @@ fn three_bindings_cost_one_finding_and_bounded_space_at_both_square_shapes() {
             (1..=128).contains(&info.count_total) && info.bytes_total <= 16 * 1024,
             "{side}x{side}: {info:?}"
         );
-    }
+        info
+    });
+    // Measured on macOS arm64, debug and release: 38 allocations each, 3,374 vs 3,378 bytes.
+    // Allow a few extra allocations for the longer corner name and diagnostic digits across
+    // targets, but less than the 512 extra bytes even a one-byte-per-row scratch vector needs.
+    assert!(
+        large.count_total <= small.count_total + 4 && large.bytes_total <= small.bytes_total + 256,
+        "allocation grew with the inferred shape: {small:?} -> {large:?}"
+    );
 }
 
 /// The block counts the issue measured: 1,673, 2,185 and 25,977 bytes of CXF.
