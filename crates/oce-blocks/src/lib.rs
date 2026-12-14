@@ -629,7 +629,7 @@ pub trait Block: Send + Sync {
 
     /// Whether this resolved block can represent `t_now` in its current state words.
     ///
-    /// Most blocks have no narrower domain than finite model time. Sample-index blocks override
+    /// Most blocks have no narrower domain than finite model time. Sample-index blocks and Stage override
     /// this to reject before a tick mutates state or stages store inputs.
     fn time_is_representable(&self, _t_now: Time, _region: &[u64]) -> bool {
         true
@@ -639,7 +639,8 @@ pub trait Block: Send + Sync {
     ///
     /// `region` is the block's fresh [`Block::init_state`] output. Sampled blocks derive their
     /// origin at `first` and reuse it when checking `last`; their index formula is monotonic between
-    /// those endpoints.
+    /// those endpoints. Stage gives a sufficient bound over the interval; a failed
+    /// bound does not replace checking individual frame times.
     fn simulation_time_is_representable(&self, first: Time, last: Time, region: &[u64]) -> bool {
         self.time_is_representable(first, region) && self.time_is_representable(last, region)
     }
@@ -1113,6 +1114,9 @@ mod integers_stage_settled_tests;
 
 #[cfg(test)]
 mod integers_stage_hold_tests;
+
+#[cfg(test)]
+mod integers_stage_clock_tests;
 
 #[cfg(test)]
 mod integers_stage_state_tests;

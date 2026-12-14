@@ -165,6 +165,7 @@ mod settled_rule_documents;
 mod settled_rule_graphs;
 #[path = "support/settled_rule_modelica.rs"]
 mod settled_rule_modelica;
+mod stage_clock;
 mod stage_settled_state;
 mod stage_zero_hold;
 mod state_contract;

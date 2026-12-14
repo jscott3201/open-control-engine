@@ -97,7 +97,7 @@ are specified below; execution retains this prevalidation boundary.
 | Finite model time whose magnitude exceeds `MAX_FRAME_TIME_MAGNITUDE` (`f64::MAX / 4`) | Refuse, whatever blocks the model contains. |
 | Finite time below the preceding accepted model time | Refuse. |
 | Finite times whose difference from the preceding accepted time overflows (unreachable while restore also enforces the magnitude limit; kept as a defensive check) | Refuse. |
-| Time outside loaded-block representability | Refuse under the existing model-time limits, not by executing first. |
+| A sampled clock cannot represent the time, or any positive `Stage` hold satisfies `time + holdDuration == time` | `ModelTimeUnrepresentable` before input binding or writes, even on initial, idle or repeated frames. See [host recovery](host-responsibilities.md). |
 | Stale loaded-executable or IO compatibility context | Refuse frames and references from a superseded successful load; no implicit rebinding. |
 | Accepted-frame sequence exhausted | Refuse before staging; never wrap or reset the sequence. |
 | Checked execution observes a non-finite Real after admission | Refuse with the first numeric fault; preserve the accepted frame and its clock. |
