@@ -196,8 +196,22 @@ const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 /// `http://example.org#double`, `urn:x/double` and `xsd:foo/double` were read as `double` and
 /// `http://evil.example/integer` grounded `7` as an Integer. The names read are the authoring
 /// importer's (`oce-author`'s `import::values`), so the two readers agree. Total; never panics.
-fn xsd_name(datatype: &str) -> Option<&str> {
-    datatype.strip_prefix(XSD)
+pub(crate) fn literal_kind(datatype: &str) -> Option<LiteralKind> {
+    match datatype.strip_prefix(XSD)? {
+        "double" | "float" | "decimal" => Some(LiteralKind::Real),
+        "integer" | "int" | "long" => Some(LiteralKind::Integer),
+        "boolean" => Some(LiteralKind::Boolean),
+        "string" => Some(LiteralKind::Text),
+        _ => None,
+    }
+}
+
+/// The closed XML Schema set shared by field validation and numeric grounding.
+pub(crate) enum LiteralKind {
+    Real,
+    Integer,
+    Boolean,
+    Text,
 }
 
 /// Ground one [`CxfValue`] to an [`oce_model::Value`] against `scope` (only `Expr` consults it).
@@ -317,29 +331,29 @@ fn ground_with(value: &CxfValue, scope: &dyn Scope, eval: ExprEval) -> Result<Va
 }
 
 /// Parse a typed XSD literal `{@value, @type}` to a `Value` by its datatype, an exact XML Schema
-/// IRI ([`xsd_name`]); any other datatype is [`GroundErr::UnknownDatatype`], quoted as an excerpt.
+/// IRI ([`literal_kind`]); any other datatype is [`GroundErr::UnknownDatatype`], quoted as an excerpt.
 fn ground_typed(lexical: &str, datatype: &str) -> Result<Value, GroundErr> {
     let bad = |want: &'static str| GroundErr::BadLiteral {
         datatype: datatype.to_owned(),
         lexical: oce_diag::reader_text_excerpt(lexical).into_owned(),
         want,
     };
-    match xsd_name(datatype) {
+    match literal_kind(datatype) {
         // `double`/`float`/`decimal` → Real. `f64::from_str` faithfully accepts `inf`/`nan` (and
         // signed forms); `ground_value` grounds them as-is (a faithful lowering, still used for
         // connector attribute bounds). Parameter sites use `ground_param_value`, which refuses
         // them and every non-finite expression intermediate (issue #362) — see tests below.
-        Some("double" | "float" | "decimal") => lexical
+        Some(LiteralKind::Real) => lexical
             .parse::<f64>()
             .map(Value::Real)
             .map_err(|_| bad("Real")),
         // `integer`/`int`/`long` → Integer. Out-of-`i64` lexicals (overflow) are a typed error,
         // NOT a panic (hit the type-domain boundary on purpose).
-        Some("integer" | "int" | "long") => lexical
+        Some(LiteralKind::Integer) => lexical
             .parse::<i64>()
             .map(Value::Integer)
             .map_err(|_| bad("Integer")),
-        Some("boolean") => lexical
+        Some(LiteralKind::Boolean) => lexical
             .parse::<bool>()
             .map(Value::Boolean)
             .map_err(|_| bad("Boolean")),
@@ -649,6 +663,10 @@ mod tests {
             "https://www.w3.org/2001/XMLSchema#double",
             "http://www.w3.org/2001/XMLSchema#Double",
             "http://www.w3.org/2001/XMLSchema#string",
+            "http://www.w3.org/2001/XMLSchema#short",
+            "http://www.w3.org/2001/XMLSchema#unsignedInt",
+            "http://www.w3.org/2001/XMLSchema#nonNegativeInteger",
+            "http://www.w3.org/2001/XMLSchema#byte",
             "http://www.w3.org/2001/XMLSchema#double ",
             "http://www.w3.org/2001/XMLSchema#",
             "http://www.w3.org/2001/XMLSchema/double",

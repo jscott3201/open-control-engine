@@ -302,6 +302,22 @@ pub(crate) fn resolve(
             return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
         }
     };
+    // Only an executable graph has a root. Vocabulary data (notably CXF-Core's class
+    // declarations) can still carry several types through the document reader.
+    for node in &doc.graph {
+        if node
+            .r#type
+            .as_ref()
+            .is_some_and(|types| types.as_slice().len() > 1)
+        {
+            diags.raise_on(&node.id, || {
+                Diagnostic::error(
+                    DiagCode::MalformedDocument,
+                    "an instance may declare at most one @type; write one IRI or a singleton array",
+                )
+            });
+        }
+    }
     let child_iris: Vec<&str> = lowered
         .leaves
         .iter()
@@ -796,6 +812,9 @@ pub(crate) fn resolve(
         &mut diags,
     );
 
+    if !has_errors(&diags) {
+        term_shape::refuse_unread_identities(doc, &mut diags);
+    }
     // --- Step 12: deterministic sort + return. On any Error (or any Warning under deny_warnings),
     // withhold the graph and return Err(CxfError::Validation).
     let diags = finalize_diags(diags, &conn_of_iri);

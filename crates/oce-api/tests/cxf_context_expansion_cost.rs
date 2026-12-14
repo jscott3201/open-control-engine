@@ -126,7 +126,7 @@ const ROUTES: &[Route] = &[
             let references = list(tokens, |_| "{ \"@id\": \"p\" }".to_owned());
             with_node(iri, &format!("\"S231:isConnectedTo\": [ {references} ]"))
         },
-        outcome: Outcome::RefusedByTheBudget,
+        outcome: Outcome::RefusedOnceAToken(DiagCode::RelativeIri),
     },
     Route {
         name: "a @type through a prefix",
@@ -450,7 +450,7 @@ fn many_tokens_under_a_shorter_binding_are_refused_at_the_same_cost() {
     );
 }
 
-/// [`MODEL`] with one more node whose `@type` tokens, with the model's own, add the budget
+/// [`MODEL`] with one `@type` per added node, whose tokens with the model's own add the budget
 /// exactly: 127 that add 64 KiB each and one that adds the rest; then `more`, a further token.
 fn document_at_the_budget(more: &str) -> Vec<u8> {
     // A token `x:T` is three bytes and expands to its binding and one byte more.
@@ -460,10 +460,10 @@ fn document_at_the_budget(more: &str) -> Vec<u8> {
         long_iri(64 * 1024 + 2),
         long_iri(rest + 2)
     );
-    let types = list(127, |_| "\"p:T\"".to_owned());
+    let types = list(127, |i| format!(r#"{{"@id":"urn:n{i}","@type":"p:T"}}"#));
     with_nodes(
         &terms,
-        &format!("{{ \"@id\": \"urn:n\", \"@type\": [ {types}, \"f:T\"{more} ] }}"),
+        &format!(r#"{types}, {{"@id":"urn:last","@type":"f:T"}}{more}"#),
     )
 }
 
@@ -486,7 +486,7 @@ fn a_document_that_adds_the_budget_exactly_loads_and_one_byte_more_is_refused() 
     );
 
     // The term `ab` is two bytes and is bound to an IRI of three.
-    let (_, outcome) = load(&document_at_the_budget(", \"ab\""));
+    let (_, outcome) = load(&document_at_the_budget(r#", {"@id":"urn:n","@type":"ab"}"#));
     assert_eq!(outcome, Err(vec![refused_type("ab", 3, BUDGET)]));
 }
 
@@ -495,14 +495,14 @@ fn a_document_within_the_budget_loads_as_its_spelling_in_absolute_iris_does() {
     // 64 tokens through a 64 KiB binding add half the budget. Written out as absolute IRIs the
     // same document adds nothing, and is the same model.
     let iri = long_iri(64 * 1024);
-    let compact = with_node(
-        &iri,
-        &format!("\"@type\": [ {} ]", list(64, |_| "\"p:T\"".to_owned())),
-    );
-    let absolute = with_node(
-        &iri,
-        &format!("\"@type\": [ {} ]", list(64, |_| format!("\"{iri}T\""))),
-    );
+    let document = |token: &str| {
+        with_nodes(
+            &format!(r#", "p":"{iri}""#),
+            &list(64, |i| format!(r#"{{"@id":"urn:n{i}","@type":"{token}"}}"#)),
+        )
+    };
+    let compact = document("p:T");
+    let absolute = document(&format!("{iri}T"));
     let ids: Vec<String> = [compact, absolute]
         .iter()
         .map(|document| {

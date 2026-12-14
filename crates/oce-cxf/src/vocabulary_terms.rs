@@ -46,7 +46,6 @@ use std::sync::OnceLock;
 use oce_diag::{DiagCode, Diagnostic};
 
 use crate::authored_diagnostics::AuthoredDiagnostics;
-use crate::export::S231_CONTEXT_IRI;
 use oce_diag::quoted_identifier;
 
 /// Where a term of [`TERMS`] stands in the vendored `CXF-Core.jsonld`.
@@ -165,10 +164,7 @@ pub(super) fn check_term(
     owner: &str,
     diags: &mut AuthoredDiagnostics,
 ) -> bool {
-    let Some(term) = token
-        .strip_prefix(S231_CONTEXT_IRI)
-        .or_else(|| token.strip_prefix("S231:"))
-    else {
+    let Some(term) = super::s231_term(token) else {
         return false;
     };
     if vocabulary().contains(term) {
@@ -196,10 +192,11 @@ pub(super) fn check_term(
             )
             .with_subject(subject.to_owned());
         }
+        let location = super::typing_tokens::location(owner);
         Diagnostic::error(
             DiagCode::MalformedDocument,
             format!(
-                "{slot} `{shown}` on node `{owner}` names `{named}`, which is no term of the S231 \
+                "{slot} `{shown}` {location} names `{named}`, which is no term of the S231 \
                  vocabulary the engine reads (a CXF-Core class or data type, a term the engine \
                  writes, a registered CDL block class, or a CDL or G36 enumeration type by its full \
                  path)"

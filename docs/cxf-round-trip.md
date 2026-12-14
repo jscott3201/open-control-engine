@@ -114,14 +114,18 @@ See [host responsibilities](host-responsibilities.md) for the pass-through bound
 
 The value's shape decides how it is read, not its key:
 
-- **A string or a typed literal** is the unit string, verbatim.
+- **A string or a typed XML Schema string** is literal text, even if it looks like a compact IRI.
+- **A quantity IRI node** contributes its expanded IRI to §7.10 and the content ID. With
+  `q` bound to `http://qudt.org/vocab/quantitykind#`, `{"@id":"q:Pressure"}` exports as the
+  string `"http://qudt.org/vocab/quantitykind#Pressure"`, distinct from `"q:Pressure"`.
 - **An IRI node** for a unit or a display unit, under any of those keys and the engine's own
   `S231:unit` included, is expanded against the document `@context` and looked up in a closed
   table of 25 QUDT units, in either unit namespace (`http://qudt.org/vocab/unit#` or
   `http://qudt.org/vocab/unit/`): `{"@id": "unit:K"}` reads `K`, `unit:PA` reads `Pa`,
   `unit:UNITLESS` reads `1`. An IRI in the S231 namespace reads as the text after it, the form
   modelica-json writes for a unit its table lacks (`http://data.ashrae.org/S231#s/K` reads `s/K`).
-- **An IRI the table does not map** is refused as `non-subset-construct`, subject the node.
+- **An absolute unit IRI the table does not map** is refused as `non-subset-construct`, subject
+  the node. Relative term IDs are `relative-iri`; no whole-term alias supplies an identity.
 
 **A round trip writes the `S231:` spelling.** The exporter writes a unit as a bare string under
 `S231:unit` and `S231:displayUnit`. A document written with `"qudt:hasUnit": {"@id": "unit:K"}`

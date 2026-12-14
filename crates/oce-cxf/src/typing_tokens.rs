@@ -54,7 +54,7 @@
 //! though it is no typing token and is never expanded: one that is no absolute IRI as written is
 //! `relative-iri`. A value's datatype was read by its last `#` or `/` segment, so `"double"`
 //! grounded as an XML Schema double; an absolute datatype is now read only as an exact XML Schema
-//! IRI, where the value is grounded (`crate::ground`).
+//! IRI. The field determines which tags are valid, even when no evaluation follows (#863).
 //!
 //! Each refusal bounds the token as an identifier before escaping ([`oce_diag::identifier_excerpt`]), and
 //! is raised through the document's bounded diagnostic list, built only while the list has room
@@ -68,6 +68,7 @@ use super::expansion_budget::{ExpansionBudget, Site};
 use super::token_expansion::{Expansion, PrefixTable, expand_token, is_absolute_iri};
 use super::{vocabulary_namespace, vocabulary_terms};
 use crate::dto::{CxfValue, Node, TermAttr};
+use crate::ground::{GroundErr, LiteralKind, literal_kind};
 
 /// Expand the typing token `value` in place and judge it, raising at most one refusal into
 /// `diags`, in the order the module documentation gives. `slot` names it (`@type`,
@@ -131,6 +132,31 @@ pub(super) fn read_typing(
     }
     if relative {
         diags.raise(|| relative_typing(value, slot, owner));
+    } else if slot == "S231:isOfDataType"
+        && matches!(
+            value.rsplit([':', '#', '/']).next(),
+            Some("Real" | "Boolean" | "Integer" | "String")
+        )
+        && super::s231_term(value).is_none()
+    {
+        // Check even an unused parameter: its reader otherwise falls back to the written value.
+        // expand_node records the full source for the displayed owner or fallback token.
+        diags.raise(|| {
+            let token = oce_diag::quoted_identifier(value);
+            let location = location(owner);
+            Diagnostic::error(
+                DiagCode::UnresolvedReference,
+                format!(
+                    "S231:isOfDataType `{token}` {location} is unresolved; write primitive \
+                    types in the S231 namespace"
+                ),
+            )
+            .with_subject(if owner.is_empty() {
+                token
+            } else {
+                owner.to_owned()
+            })
+        });
     }
 }
 
@@ -138,6 +164,7 @@ pub(super) fn read_typing(
 /// expansion is no absolute IRI. A token that holds whitespace is quoted with its whitespace
 /// shown, and the message says that no IRI holds any.
 fn relative_typing(token: &str, slot: &str, owner: &str) -> Diagnostic {
+    use std::fmt::Write as _;
     let visible_token = oce_diag::quoted_identifier(token);
     let subject: &str = if owner.is_empty() {
         &visible_token
@@ -157,24 +184,28 @@ fn relative_typing(token: &str, slot: &str, owner: &str) -> Diagnostic {
     } else {
         (format!("`{visible_token}`"), "is")
     };
-    Diagnostic::error(
-        DiagCode::RelativeIri,
-        format!(
-            "{slot} {shown} on node `{owner}` {why} a relative IRI reference, and the document \
+    let location = location(owner);
+    // Leave room for the fixed explanation as well as both excerpts, so appending the
+    // explanation does not reallocate the entire owner for every token in a list.
+    let mut message =
+        String::with_capacity(slot.len() + shown.len() + owner.len() + why.len() + 224);
+    write!(
+        message,
+        "{slot} {shown} {location} {why} a relative IRI reference, and the document \
              declares no @base to resolve it against; write the type as an absolute IRI, or as a \
              compact IRI under a prefix the @context binds"
-        ),
     )
-    .with_subject(subject.to_owned())
+    .expect("writing to a String");
+    Diagnostic::error(DiagCode::RelativeIri, message).with_subject(subject.to_owned())
 }
 
 /// Refuse each typed literal of `node` whose datatype is no absolute IRI, as `relative-iri`
 /// (issue #612): a `{"@value": …, "@type": …}` object under `S231:value`, `S231:min`,
 /// `S231:max` or `S231:nominal` (an array value's elements among them), or under `S231:unit`,
 /// `S231:quantity` or `S231:displayUnit`. A value's datatype was read by its last `#` or `/`
-/// segment, so `"double"` grounded as `xsd:double` with no IRI at all; like a typing token, it is
-/// never expanded against the `@context`, and is held to the same absolute form
-/// ([`is_absolute_iri`]). `owner` is the display excerpt of the node's expanded `@id`.
+/// segment, so `"double"` grounded as `xsd:double` with no IRI at all. Unlike a typing token it
+/// is never expanded against the `@context`. Wrong absolute tags are `grounding-failed`.
+/// `owner` is the display excerpt of the node's expanded `@id`.
 ///
 /// Cost: one absolute-form check, linear in the datatype, for each typed literal; nothing is
 /// allocated but a refusal, built only while the list has room for it. An array value is read
@@ -197,9 +228,8 @@ pub(super) fn read_literal_datatypes(node: &Node, owner: &str, diags: &mut Autho
     ] {
         if let Some(term) = term.as_deref()
             && let TermAttr::Typed { datatype, .. } = term
-            && !is_absolute_iri(datatype)
         {
-            refuse_datatype(datatype, slot, owner, diags);
+            check_datatype(datatype, slot, owner, diags);
         }
     }
 }
@@ -207,8 +237,8 @@ pub(super) fn read_literal_datatypes(node: &Node, owner: &str, diags: &mut Autho
 /// [`read_literal_datatypes`] of one value, an array value's elements included.
 fn value_datatypes(value: &CxfValue, slot: &str, owner: &str, diags: &mut AuthoredDiagnostics) {
     match value {
-        CxfValue::Typed(typed) if !is_absolute_iri(&typed.datatype) => {
-            refuse_datatype(&typed.datatype, slot, owner, diags);
+        CxfValue::Typed(typed) => {
+            check_datatype(&typed.datatype, slot, owner, diags);
         }
         CxfValue::List(values) => {
             for value in values {
@@ -219,8 +249,65 @@ fn value_datatypes(value: &CxfValue, slot: &str, owner: &str, diags: &mut Author
     }
 }
 
-fn refuse_datatype(datatype: &str, slot: &str, owner: &str, diags: &mut AuthoredDiagnostics) {
-    let build = || relative_datatype(datatype, slot, owner);
+/// Render the bounded owner directly into the diagnostic, without a temporary copy per token.
+pub(super) fn location(owner: &str) -> impl std::fmt::Display + '_ {
+    struct Location<'a>(&'a str);
+    impl std::fmt::Display for Location<'_> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            if self.0.is_empty() {
+                f.write_str("on a node without @id")
+            } else {
+                write!(f, "on node `{}`", self.0)
+            }
+        }
+    }
+    Location(owner)
+}
+
+fn check_datatype(datatype: &str, slot: &str, owner: &str, diags: &mut AuthoredDiagnostics) {
+    let absolute = is_absolute_iri(datatype);
+    let kind = literal_kind(datatype);
+    let expected = match slot {
+        "S231:value" => {
+            if matches!(
+                kind,
+                Some(LiteralKind::Real | LiteralKind::Integer | LiteralKind::Boolean)
+            ) {
+                return;
+            }
+            None
+        }
+        "S231:min" | "S231:max" | "S231:nominal" => {
+            if matches!(kind, Some(LiteralKind::Real | LiteralKind::Integer)) {
+                return;
+            }
+            Some("a supported numeric XML Schema datatype")
+        }
+        _ => {
+            if matches!(kind, Some(LiteralKind::Text)) {
+                return;
+            }
+            Some("`http://www.w3.org/2001/XMLSchema#string`")
+        }
+    };
+    let build = || {
+        if !absolute {
+            return relative_datatype(datatype, slot, owner);
+        }
+        let shown = oce_diag::quoted_identifier(datatype);
+        let message = match expected {
+            None => GroundErr::UnknownDatatype(shown.clone()).to_string(),
+            Some(want) => format!(
+                "{slot} typed literal {} has datatype `{shown}`; expected {want}",
+                location(owner)
+            ),
+        };
+        Diagnostic::error(DiagCode::GroundingFailed, message).with_subject(if owner.is_empty() {
+            shown
+        } else {
+            owner.to_owned()
+        })
+    };
     if owner.is_empty() {
         diags.raise_on(datatype, build);
     } else {
@@ -245,10 +332,11 @@ fn relative_datatype(datatype: &str, slot: &str, owner: &str) -> Diagnostic {
     } else {
         owner
     };
+    let location = location(owner);
     Diagnostic::error(
         DiagCode::RelativeIri,
         format!(
-            "{slot} typed literal on node `{owner}` has the datatype {shown}, a relative IRI \
+            "{slot} typed literal {location} has the datatype {shown}, a relative IRI \
              reference, and the document declares no @base to resolve it against; write the \
              datatype as an absolute IRI, such as `http://www.w3.org/2001/XMLSchema#double`"
         ),

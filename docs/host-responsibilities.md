@@ -516,23 +516,29 @@ composite boundary input it is the declared boundary input's `@id` (one host poi
 every internal consumer, which is why the G36 corpus's 3020 connectors surface as 2895 points),
 and for every other connector it is the connector's own node's `@id`. CXF ingest rejects a
 connector node without an `@id`, so a document-loaded point can never receive a positional
-identity. Because keys are canonical, a document re-serialized between compact and expanded
-spellings keeps its point paths; a relative `@id` that no `@context` can canonicalize is refused
+identity. Use absolute IRIs or prefix-qualified names for identities: a whole-term alias never
+substitutes for a node, graph reference, unit, display unit or quantity `@id` (#863). Aliases
+remain valid for property keys and vocabulary types (`@type` and `isOfDataType`). An instance
+may have at most one type; a singleton list is equivalent to a scalar. This does not require a
+type where optional, or restrict vocabulary declarations read as data. Because keys are canonical,
+a document re-serialized between compact and expanded spellings keeps its point paths; a relative `@id` is refused
 at load with a typed `relative-iri` diagnostic rather than admitted under a spelling-dependent
 key, and so is a relative `@type` or `isOfDataType` token (issue #636, below). The supported `@context` form is an inline prefix map — a single map, or a list of maps
 merged in order (one map binds a term once: a term bound twice in one map is refused, and so is a
 term a later map of a list binds to a different IRI, [below](#a-member-written-twice)); a remote
-context reference, `@base`, `@import`, `@vocab`, prefix bindings that are not absolute IRIs, and
+context reference, any `@` directive or keyword redefinition (including `@version`, `@protected`
+and `@id`), prefix bindings that are not absolute IRIs, and
 term definitions that use another active prefix are refused at load as non-subset constructs rather
 than silently ignored. The last case is a nested compact IRI; it includes an absolute-looking value
 such as `urn:oce:names#` when the same context also declares `urn` as a term. Recursive context-term
 expansion is outside the supported subset. A term whose name is itself spelled as an IRI or a
 compact IRI (a `:` anywhere but first or last, or a `/` anywhere) must bind its own expansion (issue
-#591). An empty term is refused as `malformed-document`, subject the empty term, the error JSON-LD
+#591). A term starting or ending with a colon is refused as `malformed-document` (#863).
+An empty term is refused as `malformed-document`, subject the empty term, the error JSON-LD
 1.1 calls an invalid term definition, and the term `_` as a non-subset construct, subject `_`, since
 JSON-LD 1.1 reads a `_:` token as a blank node identifier and never through a term (issue #612):
 through them a token with an empty prefix (`:R.con`) or a blank node token (`_:…Constant`) would
-load. A term matches a token before any other reading, so `"S231:ExtensionBlock":
+load. A term matches a vocabulary token before any other reading, so `"S231:ExtensionBlock":
 "http://example.org#Foo"` would let the document redirect a standard spelling; it is refused as
 `malformed-document`, the error JSON-LD 1.1 calls an invalid IRI mapping. Such a term must still
 bind its own expansion once every map of a list is merged, because a later map may bind the prefix
@@ -630,9 +636,10 @@ through a closed table:
 - **A blank `@id`, one containing a CXF invisible character, or one with leading or trailing
   whitespace** (for example, `{"@id": "unit:K "}`) is refused as `malformed-document`.
   These term checks take precedence over the unmapped-unit refusal.
-- **An `@id` that passes the term checks but has no mapping** is refused as `non-subset-construct`,
+- A relative reference (`{"@id": "degC"}`) or internal space (`{"@id": "unit:K Pa"}`) is
+  `relative-iri`. Write `"degC"` as a string or use a mapped IRI.
+- **An absolute `@id` that passes the term checks but has no mapping** is refused as `non-subset-construct`,
   subject the node, with the IRI quoted in at most 512 bytes before escaping. Examples include
-  a relative reference (`{"@id": "degC"}`), an internal ASCII space (`{"@id": "unit:K Pa"}`),
   a `unit:` prefix bound to another vocabulary or not bound at all, a name the table lacks,
   and the two entries left out of it. Those two
   are `unit:M3-PER-MIN`, which modelica-json writes for `cfm` and which is cubic metres a minute,
@@ -640,7 +647,7 @@ through a closed table:
   Write such a unit as a string.
 
 So `{"@id": "unit:K"}` and `"K"` are one unit to the gate and to the host, under any key. A
-`quantity` is not read through any table: its IRI node is its `@id`, verbatim and unexpanded. A
+`quantity` is not read through any table: its IRI node is its prefix-expanded `@id`. A
 parameter's unit goes through the same reading where the parameter is read, though it is used
 for nothing.
 Export writes every unit back as a bare string under `S231:unit` or `S231:displayUnit`
@@ -657,7 +664,8 @@ refused in one of two ways:
 - **`malformed-document`, subject the parameter**, once per malformed attribute however often the
   parameter is read: a bound that is a list, a boolean or a blank string, or a typed literal with
   a blank `@value`; and every malformed term. Only a parameter that is read gets it; one pruned by
-  a false conditional guard, or listed by no node, is not checked.
+  a false conditional guard, or listed by no node, is not checked for these attributes except
+  for explicit term identities and datatype tags, which must be valid even on unused nodes.
 - **A parse failure of the whole document** (`CxfError::Json`; no code and no subject): a bound
   that is an object but no typed literal with a string `@value` and `@type` (`{}`, `{"@id": …}`,
   `{"@value": "30"}`, `{"@value": [1], …}`, `{"@list": …}`), or a list holding one. Such a bound
@@ -679,7 +687,9 @@ connector permits no term, whatever its shape, and is refused for carrying one: 
 an Integer only `min` and `max` (owner ruling of 2026-11-12; before, a well-shaped term on an
 Integer connector was dropped without a word). The check runs where the node is read, as a
 parameter's does: a connector or parameter of a block pruned by a false conditional guard, or a
-node no other node lists, is not checked.
+node no other node lists, is not checked for role-specific restrictions. An explicit `@id` in
+any of the three terms must still be well formed, even there. A malformed identity object is
+refused before load succeeds; a valid but unmapped unit IRI requires a mapping only when read.
 
 Nor may a term carry a CXF invisible character (Unicode 17.0.0 `Cf`, `Cc`,
 `Default_Ignorable_Code_Point`, `Zs` except U+0020, `Zl` or `Zp`, the same class
@@ -697,7 +707,7 @@ spaces are significant in strings and typed literals, but prevent a `unit` or `d
 IRI from mapping. Integer and Boolean connectors and parameters
 permit none of the three terms, including when the block catalog types the parameter.
 A typed literal's `@type` is the
-datatype, not the term, and is not judged by this rule (it is held to absolute form, issue #612).
+datatype, not the term, and is checked separately against the exact XML Schema string IRI.
 The rule includes no-break spaces, variation selectors and Hangul fillers. Private-use
 characters still load. The authoring importer refuses the same characters, decided by
 the same table (`oce_api::is_cxf_invisible`), as `wrong-shape` naming the key.
@@ -828,12 +838,17 @@ and the message names the IRI found and the IRI expected:
 - A value's absolute datatype is read only as an exact XML Schema IRI (issue #612, owner ruling of
   2026-12-01): `http://www.w3.org/2001/XMLSchema#` followed by `double`, `float` or `decimal` (a
   Real), `integer`, `int` or `long` (an Integer), or `boolean`, written in full, the names the
-  authoring importer reads. Any other is `grounding-failed` where the value is grounded, subject the
-  parameter, the datatype quoted as an identifier with each CXF invisible character written
+  authoring importer reads. Any other is `grounding-failed`, subject the node carrying the value
+  (the connector for a connector bound), the datatype quoted as an identifier with each CXF invisible character written
   `\u{…}`: `http://example.org#double`, `urn:x/double` and `http://evil.example/integer` were read
-  by their last segment, and `xsd:double` is refused whether or not `xsd` is bound. A term's typed
-  literal (`unit`, `quantity`, `displayUnit`) is read for its lexical form alone; its datatype is
-  held only to the absolute form above.
+  by their last segment, and `xsd:double` is refused whether or not `xsd` is bound. Typed `min`,
+  `max` and `nominal` permit only the six numeric types above. Typed `unit`, `quantity` and
+  `displayUnit` require `http://www.w3.org/2001/XMLSchema#string`. These tag checks run even
+  where the field is never evaluated. Failed lexical forms are quoted within 64 bytes before escaping.
+
+- `isOfDataType` primitives require the exact S231 vocabulary term after expansion (including
+  the reserved compact `S231:` spelling without a binding). An unrelated `#Real` or `/Real`
+  is `unresolved-reference`, even on a parameter. Recognized dotted enumeration paths still work.
 
 - A `@type` or `isOfDataType` value whose expansion is no absolute IRI (issue #636, owner rulings
   of 2026-11-28 and 2026-12-01): `relative-iri`, as a relative `@id` is, subject the node. An
@@ -1257,7 +1272,7 @@ resolver builds is held to its own budgets. The terms, measured (debug, `allocat
 | Nodes | 48,758,784 bytes while the node array grows to the node budget, 32,505,856 once read (66,060,288 and 44,040,192 before issue #875) | measured at the budget |
 | Lists the DTO models | 67,108,864 bytes while the largest is shrunk to its length (room for 2 × 2^20 slots of 32 bytes, a value since issue #864 and a reference since issue #875), 33,554,432 held once read | measured at the budget for a value list: 67,127,732 (151,020,239 with 72-byte values) |
 | Values held as plain JSON | their text, and 32 bytes a key no field models: 836,159 bytes for nested maps at the budget (41.0 MB before issue #875), about 2.6 MB held for 65,536 keys on one node and 9.0 MB while their list grows (computed from the per-key figures) | measured at the budget for nested maps; per value for the other shapes (`cxf_value_content_cost.rs`) |
-| The rest of what a node writes (its boxed values and terms, its strings) | about 4 bytes a byte of document at most: a boxed term is 56 bytes for at least the 15 bytes of `"S231:unit":"",` (3.7 a byte; 72 bytes, 4.8 a byte, before issue #875), a boxed value 32 bytes for at least the 13 bytes of `"S231:min":0,` (2.5 a byte; 72 bytes, 5.5 a byte, before issue #864), a string its own bytes. A term written as an IRI node or a typed literal holds no map for keys it does not write, so it costs what a bare string does; it kept an empty map node of 632 bytes for each until the review of GitHub #861 | computed; measured per node for the three term shapes, 1,737 to 1,747 bytes a node each (2,311 to 2,322 before issue #875; 4,200 to 4,216 with the map node kept) |
+| The rest of what a node writes (its boxed values and terms, its strings) | about 4 bytes a byte of document at most: a boxed term is 56 bytes for at least the 15 bytes of `"S231:unit":"",` (3.7 a byte; 72 bytes, 4.8 a byte, before issue #875), a boxed value 32 bytes for at least the 13 bytes of `"S231:min":0,` (2.5 a byte; 72 bytes, 5.5 a byte, before issue #864), a string its own bytes. A term written as an IRI node or a typed literal holds no map for keys it does not write, so it costs what a bare string of equal total text length does; it kept an empty map node of 632 bytes for each until the review of GitHub #861 | computed; measured before #863 with equal 28-byte payloads for the three term shapes, 1,737 to 1,747 bytes a node each (2,311 to 2,322 before issue #875; 4,200 to 4,216 with the map node kept) |
 | An array parameter written out, which the resolver expands into a parameter each within the same 2^20 elements (the array rows above) | about 121 bytes an element, the list included: 126,597,696 measured for a `MatrixGain` whose `K` is 1022 by 1022, a 4.5 MB document (301,986,420, 289 an element, before issue #864). An element holds its list slot (32 bytes), its row of the model's parameter table (40 bytes, and its name, an `Arc<str>` of 16 bytes and the name's) and, while its instance is resolved, a 4-byte slot of the sibling scope's name index, kept at most half full, and an 8-byte cell for its binding, which an expression that reads the element fills once (56 bytes on the heap). Before issue #864 the sibling scope held a second copy of every row, 72 bytes and a `HashMap` entry, whose old and new buckets were held at once while it grew: about 147 bytes of the 289 | measured per element at 16,384 to 65,536 (`cxf_written_array_cost.rs`: 144, 131 and 130) and once at 1,044,484 |
 
 **So the costliest document found at the 8 MiB admission reads at about 186 MB** (issue #875;

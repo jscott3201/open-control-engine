@@ -508,7 +508,6 @@ fn a_class_named_extension_block_in_another_namespace_is_an_ordinary_class() {
     let rooted_control = rooted("S231:Block", &plain);
     assert_eq!(loads(&nested_control), 1);
     assert_eq!(loads(&rooted_control), 1);
-    let listed_control = outcome(&registered_leaf());
     for (class, context, class_path) in other_namespace_classes() {
         let case = format!("{class} under {context}");
         assert_eq!(
@@ -540,7 +539,11 @@ fn a_class_named_extension_block_in_another_namespace_is_an_ordinary_class() {
         let mut listed = registered_leaf();
         listed["@context"] = context.clone();
         node_mut(&mut listed, LEAF).insert("@type".into(), json!([ABS, class]));
-        assert_eq!(outcome(&listed), listed_control, "{case}");
+        assert_eq!(
+            refusal(&listed)[0].code,
+            DiagCode::MalformedDocument,
+            "{case}"
+        );
     }
 }
 

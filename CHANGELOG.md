@@ -2623,10 +2623,11 @@ the seven G36 fixtures holding `PIDWithReset`.
   value is now grounded only under `http://www.w3.org/2001/XMLSchema#` followed by `double`,
   `float`, `decimal`, `integer`, `int`, `long` or `boolean`, written in full, the set the authoring
   importer already reads; any other absolute datatype (`xsd:double`, bound or not, since a datatype
-  is never expanded) is `grounding-failed`, subject the parameter, as an unknown datatype was. Its
+  is never expanded) is `grounding-failed`, subject the node carrying the value. Its
   message quoted the datatype whole, a megabyte and any bidi control as written; it now quotes it
-  in at most 64 bytes with each format or control character written `\u{…}`. Every one of the
-  2,189 typed literals in the tracked, vendored and library documents is written so.
+  in at most 64 bytes with each format or control character written `\u{…}`. Of the 2,189
+  typed literals surveyed, 2,188 used those types; the quantity in `connector_attrs.jsonld`
+  used the XML Schema `string` datatype.
 - **Breaking: a typing token whose expansion is no absolute IRI is refused as `relative-iri`**
   (GitHub #854, issue #636; owner rulings of 2026-11-28 and 2026-12-01). A `@type` value or an
   `isOfDataType` reference that did not expand was kept as written and never refused: a leaf typed

@@ -45,6 +45,9 @@ fn declares(term: &str, unit: &str) -> (Option<String>, Option<String>, Option<S
 
 /// A malformed lexical form is refused before the closed-table lookup.
 fn unmapped(node: &str, term: &str, iri: &str) -> Diagnostic {
+    if iri.trim() == iri && (!iri.contains(':') || iri.contains(' ')) {
+        return Diagnostic::error(DiagCode::RelativeIri,format!("S231:{term} reference `{iri}` on node `{node}` is a relative IRI reference and the document declares no @base to resolve it against")).with_subject(node);
+    }
     let on = if PARAMETER_ROLES.contains(&node) {
         " on a parameter"
     } else {
@@ -144,7 +147,7 @@ fn a_compact_iri_reads_through_whatever_prefix_binds_a_unit_namespace() {
             }
         }
     }
-    // A whole-token `@context` term is an IRI too, as for every expanded token.
+    // A whole-token alias cannot supply an identity.
     let mut context = upstream_context();
     context["kelvin"] = json!(format!("{UNIT_SLASH}K"));
     let doc = with(
@@ -153,7 +156,7 @@ fn a_compact_iri_reads_through_whatever_prefix_binds_a_unit_namespace() {
         "S231:unit",
         json!({ "@id": "kelvin" }),
     );
-    assert_eq!(terms(&loaded(&doc), PORT), unit_only("K"));
+    assert_eq!(refusal(&doc), [unmapped(PORT, "unit", "kelvin")]);
 }
 
 #[test]
@@ -362,8 +365,7 @@ fn a_fallback_with_no_unit_or_with_whitespace_is_refused() {
         // `//` after the first colon is never a compact IRI.
         "S231://K",
     ] {
-        // The whole-token term `S231` expands to the namespace itself.
-        let quoted = if written == "S231" { S231 } else { written };
+        let quoted = written;
         for (key, term) in KEYS {
             for role in ROLES {
                 assert_eq!(
@@ -414,14 +416,15 @@ fn a_string_or_typed_literal_is_the_unit_string_verbatim_under_every_key() {
 }
 
 #[test]
-fn a_quantity_iri_node_stays_its_verbatim_identifier() {
-    // `S231:quantity` is read as before: no table, no expansion, bound prefix or not.
-    for written in [
-        "unit:K",
-        "q:Pressure",
-        "degC",
-        "http://qudt.org/vocab/unit#K",
-        "S231:1/s",
+fn a_quantity_iri_expands_but_is_not_a_unit() {
+    for (written, expected) in [
+        ("unit:K", "http://qudt.org/vocab/unit#K"),
+        ("q:Pressure", "q:Pressure"),
+        (
+            "http://qudt.org/vocab/unit#K",
+            "http://qudt.org/vocab/unit#K",
+        ),
+        ("S231:1/s", "http://data.ashrae.org/S231#1/s"),
     ] {
         for role in CONNECTOR_ROLES {
             let graph = loaded(&with(
@@ -432,7 +435,7 @@ fn a_quantity_iri_node_stays_its_verbatim_identifier() {
             ));
             assert_eq!(
                 terms(&graph, role),
-                (None, Some(written.to_owned()), None),
+                (None, Some(expected.to_owned()), None),
                 "{written} {role}"
             );
         }

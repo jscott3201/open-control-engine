@@ -31,8 +31,9 @@
 //! JSON-LD reads as an IRI), and any other identifier as written; then the engine's lookup,
 //! [`oce_api::unit_of_iri`]. Each of the three prefixes can only be bound to a namespace the
 //! engine accepts under that name, so every identifier this maps, the engine maps to the same
-//! unit string. The engine maps more: an identifier through `base` or a whole-token `@context`
-//! term, which this reader leaves unexpanded and so refuses. `base` may be any string here, an
+//! unit string. The engine also maps an identifier through a `base:` prefix, which this reader
+//! leaves unexpanded and so refuses. Neither reader substitutes a whole-term identity alias.
+//! `base` may be any string here, an
 //! IRI or not, and must never be able to turn an identifier into a unit.
 
 use std::borrow::Cow;

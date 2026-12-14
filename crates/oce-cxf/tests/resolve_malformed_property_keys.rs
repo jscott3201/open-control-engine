@@ -143,10 +143,13 @@ fn every_key_with_an_empty_prefix_is_refused_whatever_follows_it() {
     // A `@context` term of exactly that spelling does not read it: the key is not expanded.
     let mut context = upstream_context();
     context[":unit"] = json!("http://data.ashrae.org/S231#unit");
-    let described = empty_prefix_described(":unit", Some("unit"));
     assert_eq!(
         refusal(&with(document(context), PORT, ":unit", json!("K"))),
-        [colon(PORT, ":unit", &described, Some("unit"))]
+        [Diagnostic::error(
+            DiagCode::MalformedDocument,
+            "@context entry `:unit` is invalid: term names cannot start or end with a colon"
+        )
+        .with_subject(":unit")]
     );
 }
 

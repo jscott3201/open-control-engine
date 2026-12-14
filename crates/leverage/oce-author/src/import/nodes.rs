@@ -117,7 +117,7 @@ impl Spellings {
 pub(super) enum Described<'a> {
     /// `S231:min` or `S231:max`: a JSON number, a typed literal or a string (an expression).
     Bound,
-    /// `S231:quantity`: a string, a typed literal or an IRI node, read verbatim by the engine.
+    /// `S231:quantity`: text or an IRI node. The engine expands prefixes only on the latter.
     Term,
     /// A `unit` or `displayUnit`, under any spelling: a term whose IRI node the engine reads
     /// through its closed unit table, so one the table does not map is refused.

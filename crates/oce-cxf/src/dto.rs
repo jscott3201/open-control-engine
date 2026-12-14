@@ -512,7 +512,7 @@ impl std::fmt::Debug for CxfValue {
 /// is the unit string, read verbatim. An IRI node is expanded against the document `@context` and
 /// looked up in the closed unit table ([`crate::unit_of_iri`]): `{"@id":"unit:K"}` under a
 /// `unit` prefix bound to QUDT's unit namespace reads `K`, and an IRI the table does not map is
-/// refused as `non-subset-construct`. A `quantity` IRI node is still its verbatim `@id`.
+/// refused as `non-subset-construct`. A `quantity` IRI node uses its expanded `@id` directly.
 ///
 /// Variant order is load-bearing, for `#[serde(untagged)]` and for the reader: `Bare` (a string)
 /// must precede the two object arms, which are themselves disjoint (`Typed` requires `@value`+`@type`; `Iri` requires
@@ -553,9 +553,8 @@ pub enum TermAttr {
     /// An IRI-node reference `{"@id": "..."}` (the qudt:Unit / qudt:QuantityKind form
     /// `CXF-Core.jsonld` declares).
     Iri {
-        /// The referenced IRI, as written. For `quantity` it is the lexical term, used verbatim
-        /// and never expanded. For `unit` and `displayUnit` the resolver expands it against the
-        /// document `@context` and reads it through the closed unit table
+        /// The referenced IRI, as written. The resolver expands prefixes for all three terms.
+        /// For `unit` and `displayUnit` it also reads the result through the closed unit table
         /// ([`crate::unit_of_iri`]), so the §7.10 gate compares the unit string it stands for
         /// (`K`), never the IRI (issue #631). Before that issue this field was excluded from
         /// expansion for every term and compared verbatim, so `{"@id":"unit:K"}` was the unit
@@ -578,8 +577,8 @@ pub enum TermAttr {
 impl TermAttr {
     /// The lexical term as written: the bare string, the typed literal's `@value`, or the IRI
     /// node's `@id`; `None` for the malformed `Other` arm. For a string or typed literal, and for
-    /// a `quantity` in any shape, this is the string the §7.10 deep gate unifies on, compared by
-    /// exact string equality. For a `unit` or `displayUnit` IRI node it is the raw IRI as authored
+    /// a `quantity` after prefix expansion, this is the string the §7.10 deep gate unifies on,
+    /// compared by exact equality. For a `unit` or `displayUnit` IRI node it is the raw IRI as authored
     /// (e.g. `"unit:K"`), which the resolver does **not** unify on: it reads the IRI through the
     /// closed unit table ([`crate::unit_of_iri`]) into the unit string (`"K"`) first (issue #631).
     /// This accessor expands nothing and maps nothing.
