@@ -965,11 +965,11 @@ target became a regular file.
   as a rename after the run would.
 - **The write** goes to a uniquely named temporary file in that directory
   (`.NAME.<pid>.<counter>.oce-tmp`), created with `openat(O_CREAT | O_EXCL | O_NOFOLLOW)` so it
-  never follows a link or truncates a file already there, synced, given the permissions of the
-  file it replaces (Unix mode bits) and renamed with `renameat` over the target's own directory
-  entry; on a failure the target is untouched and the temporary file is removed with `unlinkat`
-  from the same handle, so none is left behind even when the directory's path was swapped
-  meanwhile. A link planted between the check and the write is replaced, its target untouched.
+  never follows a link or truncates a file already there. Replacements copy ordinary Unix
+  read/write/execute permissions (`mode & 0o777`), clearing setuid, setgid and sticky.
+  After syncing the file, ordinary outputs use `renameat` over the target's own directory
+  entry. This can replace a late link but never writes through it. Unix cleanup checks the
+  temporary entry's identity before unlinking it through the same directory handle.
   On Unix the temporary file is created no more permissive than the target, and a new file (no
   target yet) is created with mode `0600` whatever the umask allows. The replace is atomic, but
   the directory itself is not fsynced. **The file is replaced, not rewritten in place: a hard
@@ -977,15 +977,23 @@ target became a regular file.
 - **`fmt --write` reads the file it rewrites through the same handle**: its entry is checked
   without following a link (a link, a directory or another non-file swapped in after the first
   check is the same `output-not-a-file`), opened with `O_NOFOLLOW | O_NONBLOCK`, and must be the
-  entry checked; the new file takes the mode of the file read, from its handle, and is renamed
-  over the entry only if the entry still has the device and inode that were read (`write-failed`
-  "the file changed after it was read; nothing is written" otherwise). That check comes just
-  before the rename, and a file swapped in between the two is replaced, never written through.
-  Under contention that window is hit often: the review of GitHub #777 exchanged the file flat
-  out with another regular file in the same directory and destroyed that file's content in 402
-  of 3,000 runs, each exiting 0 "rewritten" (756 before issue #771); with a link swapped in, the
-  link's entry was replaced in 195 runs and the file outside never written. Issue #780 closes it
-  with an exchange-based compare-and-swap.
+  entry checked. The replacement takes ordinary permissions from that open file. Already
+  canonical text leaves the inode and all permissions alone.
+- **Bounded recovery:** on Linux and macOS with exchange support, `fmt --write` checks the
+  device and inode, exchanges the two entries and checks the displaced entry without following
+  links. For one competing replacement it refuses (`write-failed`) and, if already exchanged,
+  swaps back once. **Formatted bytes may be briefly visible even on refusal.** If recovery or
+  cleanup is uncertain, stop writers and inspect both the reported destination and its temporary
+  sibling in the original destination directory before retrying; the formatted file may still
+  be installed. For other file outputs, uncertain cleanup likewise names the destination and
+  sibling in the error detail, even when `input` names a different file.
+  This is not an atomic conditional write. It cannot detect edits within the same inode or
+  isolate ongoing directory changes, including changes between a check and rollback or unlink.
+  Other Unix systems and filesystems reporting exchange unsupported (`EINVAL`, `ENOTSUP`,
+  `EOPNOTSUPP`, `ENOSYS`) use check then rename: a replacement after that check can be lost.
+- Unix caller-named file inputs also open with `O_NONBLOCK` and verify the regular file's
+  identity before clearing the flag and reading. They still follow caller-supplied links;
+  stdin is a stream and can wait for input.
 - **Breaking in place** (issue #771): a directory a write goes into, or a document's directory,
   that can be searched but not listed (mode `--x` or `-wx`) is refused (`write-failed` for a
   write, `read-failed` for a read) with "the directory `D` cannot be listed (permission denied)",
@@ -1012,7 +1020,9 @@ both as links), and a hard link is not recognised as an input; neither is tested
 has no directory handles here (std has no `openat`): every step of a write, the temporary file,
 the rename and the clean-up, reaches the directory by path, so a directory swapped during a write
 is followed there, a failed write's temporary file can be left in a directory swapped meanwhile,
-and `fmt --write` neither ties its read to the entry nor checks the entry before the rename.
+and `fmt --write` checks the entry kind but cannot tie it to the original file by identity.
+Cleanup cannot verify identity either and may remove a substituted entry. Caller-named
+inputs use ordinary path opens on Windows; a substituted pipe can block the open.
 
 ### Reading a file a document names
 
@@ -1083,12 +1093,16 @@ over-size decoys, so a document read with the other folder's file answers `input
 runs that are not counted answer a verdict or a refusal for the swap they met (`read-failed`,
 `not-found`, the outside code), never a pairing.
 
-The deterministic proofs are the adversaries in `src/commands/contained_tests.rs`,
-`atomic_write_tests.rs`, `commission_out_tests.rs` and `fmt_tests.rs`: each tries every schedule
-of the swap between the code's own file-system calls, and a copy of the path-based code that came
-before runs under the same adversary as the control, which some schedule must beat.
-`tests/directory_handle_races.rs` and `tests/read_containment_race.rs` race the binary. All of
-them need an atomic exchange (Linux, macOS). On a file system that refuses it they **fail**,
+The deterministic tests in `src/commands/contained_tests.rs`, `atomic_write_tests.rs`,
+`commission_out_adversary_tests.rs` and `fmt_tests.rs` schedule swaps at instrumented points
+and compare against the earlier path-based code. For `fmt --write`, the tests try every
+combination of swaps at the points counted on a successful run without swaps. Separate
+controlled scenarios in `fmt_tests.rs` and `recovery_tests.rs` cover recovery and cleanup;
+they do not exhaust combinations at points reached only during rollback.
+
+`tests/directory_handle_races.rs` and `tests/read_containment_race.rs` race the binary. The
+binary races and exchange-based schedules need atomic exchange (Linux, macOS). On a file
+system that refuses it they **fail**,
 unless `OCE_TESTS_ALLOW_NO_EXCHANGE=1` is set, when they skip with a note and the rules are untested
 there: a missing exchange never passes for a race that ran. CI's Linux runners (ext4 under the
 workspace) and macOS (APFS) support it.

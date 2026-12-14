@@ -12,10 +12,11 @@
 //! - `fmt --write FILE`: `FILE` exchanged flat out with a link to a victim outside its directory,
 //!   so a run that read through the link writes the victim's canonical text into the directory.
 //!
-//! Each must never happen. The deterministic proofs are the adversaries of
-//! `src/commands/contained_tests.rs`, `atomic_write_tests.rs` and `commission_out_tests.rs`,
-//! which try every schedule of the swap between the code's own calls and beat the path-based
-//! code that came before; these hold the binary to the same rules under a real race. Two more
+//! Each must never happen. The deterministic tests in `src/commands/contained_tests.rs`,
+//! `atomic_write_tests.rs`, `commission_out_adversary_tests.rs` and `fmt_tests.rs` schedule
+//! swaps at instrumented points and compare with the earlier path-based code. `fmt` counts
+//! those points on the success path and tests recovery separately. These tests exercise the
+//! binary under a real race. Two more
 //! exchange a named pipe in for the document and for `FILE`, under a hang guard: a run must never
 //! block on it. The swap is an atomic exchange (`renameat_with` with `RenameFlags::EXCHANGE`), so
 //! these run on Linux and macOS; a file system under cargo's target directory that refuses the

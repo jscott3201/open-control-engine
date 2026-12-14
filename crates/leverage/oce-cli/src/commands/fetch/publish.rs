@@ -100,7 +100,9 @@ impl<'a> Destination<'a> {
             } else {
                 (&root.dir, &mut root.written, OsStr::new(path))
             };
+            let staged = self.path.with_file_name(stage.name).join(name).join(path);
             let plan = Plan {
+                destination: Some(&staged),
                 lend: Lend::Read(None),
                 made: &[&stage.dir, &root.dir, dir],
                 ..Plan::PLAIN
