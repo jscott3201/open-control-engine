@@ -21,6 +21,7 @@
 
 use oce_model::ModelGraph;
 
+mod array_lists;
 mod arrays;
 mod authored_diagnostics;
 mod authored_nodes;
@@ -257,14 +258,12 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// models ([`JsonMembers`]), 836,159 bytes for 100-deep maps at the budget (issue #875; each
 /// non-empty object was a map node of 632 bytes before it, 41.0 MB at the budget, and before
 /// issue #847 nested maps were 177 bytes a byte of document, about 1.5 GB at the 8 MiB
-/// admission). What the resolver builds comes on top, and the largest such term is an array
-/// parameter written out, which it expands at about 121 bytes an element, its list slot
-/// included, within the same 2^20 (issue #864; it was about 289): the costliest document found
-/// at the facade's 8 MiB admission, one that writes such an array beside a broadcast one,
-/// 12,000 blocks and the most nodes and plain-JSON values the budgets admit, reads at a peak of
-/// 186.0 MB (measured once; 238.4 MB for the costliest found before issue #875, 413.0 MB before
-/// issue #864; the
-/// parse alone of the costliest document the budgets admit, 113.6 MB).
+/// admission). The resolver expands written arrays within the same 2^20 elements. Multi-element
+/// lists move into pages, released progressively on the final read. Repeated listings keep
+/// expression results by position only while another read is possible, and a scalar following
+/// a large array no longer doubles its table allocation (issue #886). See the paired read and
+/// load measurements in `docs/host-responsibilities.md`: these are observed peaks at the
+/// facade's 8 MiB admission, not a guaranteed memory bound.
 ///
 /// # Errors
 /// - [`CxfError::Validation`] carrying one `resource-limit-exceeded` error if the document crosses
