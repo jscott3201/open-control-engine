@@ -1,4 +1,3 @@
-use super::super::report::MAX_MASKED_EXCEEDANCE;
 use super::*;
 
 use Fate::{Compared, Masked, Uncovered};
@@ -248,17 +247,4 @@ fn an_infinite_exceedance_fails_and_adds_its_step() {
     );
     assert_eq!(verdict.status, OutputStatus::Fail);
     assert_eq!(verdict.exceedance_time_s, 2.0);
-}
-
-#[test]
-fn masked_exceedances_are_capped_at_16_with_their_total() {
-    let all: Vec<Exceedance> = (0..=MAX_MASKED_EXCEEDANCE)
-        .map(|k| Exceedance {
-            t: k as f64,
-            exceedance: 1.0,
-        })
-        .collect();
-    let (kept, total) = capped(all, MAX_MASKED_EXCEEDANCE);
-    assert_eq!((kept.len(), total), (16, 17));
-    assert_eq!(kept[15].t, 15.0, "the first in time order are kept");
 }

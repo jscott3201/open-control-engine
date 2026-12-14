@@ -96,13 +96,15 @@ fn time_tolerances_use_the_original_axis_and_the_full_eligible_extent() {
 #[test]
 fn a_step_restart_at_stop_is_one_check_but_no_duration() {
     let spec = run_spec_edited(&[(r#""sampling": 5,"#, "")]);
-    let outputs = run_file_edited("outputs.csv", &[("30,24,false,3,40", "30,24,false,3,0")]);
+    // The trend still matches the old level. Only the new reference level
+    // applies when the fan restarts at stop.
+    let engine = run_file_edited("inputs.csv", &[("30,22,2,false,3,40", "30,22,2,false,3,0")]);
     for (fan, status, compared) in [
         ("0,false\n", OutputStatus::NoData, 0),
         ("0,false\n30,true\n", OutputStatus::Fail, 1),
     ] {
         let fan = format!("time,Fan Status\n{fan}");
-        let inputs = run_inputs(&[("fan.csv", fan.as_bytes()), ("outputs.csv", &outputs)]);
+        let inputs = run_inputs(&[("fan.csv", fan.as_bytes()), ("inputs.csv", &engine)]);
         let run = commissioned(&spec, &inputs);
         let body = body_of(&run.receipt);
         let lim = output_named(body, "limOut");

@@ -202,6 +202,49 @@ fn every_case_matches_the_independent_derivation_bit_for_bit() {
 }
 
 #[test]
+fn a_step_one_absolute_tolerance_before_a_gap_keeps_its_closing_level() {
+    // The independent gapped_steps oracle uses 30 * (1/30) = 1 second.
+    // Exercise the same geometry with literal atolx, including the step at
+    // 9 and the held left limit (not the masked value 5) at 10.
+    let case = "gapped_steps";
+    let spec = loaded(&case_spec_text(
+        case,
+        &[(r#""rtolx": 0.03333333333333333"#, r#""atolx": 1"#)],
+    ));
+    let mut options = CommissionOptions::default();
+    options.bounds = true;
+    let run = commission(&spec, &case_inputs(case, &[]), &options).expect("runs");
+    let oracle = String::from_utf8(support::fixture_bytes(
+        "commissioning/run/change_of_value/oracle.txt",
+    ))
+    .expect("UTF-8");
+    let expected = oracle
+        .lines()
+        .skip_while(|line| *line != "case\tgapped_steps")
+        .skip(1)
+        .take_while(|line| !line.starts_with("case\t") && !line.starts_with("receipt\t"))
+        .collect::<Vec<_>>();
+    assert_eq!(oracle_lines(case, &run)[1..], expected);
+    let bounds = super::curves_named(&run, "limOut")
+        .bounds
+        .as_ref()
+        .expect("kept");
+    for series in [&bounds.reference, &bounds.test] {
+        let edge: Vec<_> = series
+            .points()
+            .filter(|(t, _)| (9.0..=10.0).contains(t))
+            .collect();
+        assert_eq!(edge.len(), 4);
+        assert_eq!(edge[..3], [(9.0, 0.2), (9.0, 0.4), (10.0, 0.4)]);
+        assert_eq!(edge[3].0, 10.0);
+        assert!(edge[3].1.is_nan());
+    }
+    let output = report(&run, "limOut");
+    assert!(output.masked_exceedance.is_empty());
+    assert_eq!(output.masked_exceedance_total, 0);
+}
+
+#[test]
 fn the_golden_receipts_with_no_sampling_match_byte_for_byte() {
     for case in GOLDEN_CASES {
         let run = run_case(case);

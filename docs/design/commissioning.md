@@ -812,7 +812,7 @@ There is no mutant score and no gate (decision 7).
 | `half_width`, `half_height` | object | when an envelope was built | `{ "min", "max" }` over the reference points, in model seconds and in the output's CDL unit, before `x` is normalised. Under `funnel`: the half-sizes of "Envelope" step 1 with its fallbacks, so never zero. Under `aligned-grid`: the sum of the three tolerance terms at each reference point, with no fallback, so zero when every tolerance of the axis is zero |
 | `worst` | object | when `status` is `fail` | `{ "t", "exceedance" }`: the largest exceedance over the compared instants and the earliest instant that has it. Without `sampling` *(#746)* the instant is where the stretch with that largest error starts |
 | `first_exceedance_t` | real | when `status` is `fail` | the earliest compared instant with an exceedance above zero. Without `sampling` *(#746)* it is where the first stretch with an error above zero starts; on a sloped band the first time outside can be later inside it |
-| `exceedance_time_s` | real | always | the sum, in ascending time order, of `t[k + 1] - t[k]` over the compared instants `k` with an exceedance above zero, `t[k + 1]` the next test instant; the last instant adds nothing; `0.0` when there is none. Without `sampling` *(#746)* an instant's exceedance is the largest error over its stretch, so this is the time outside exactly for a Boolean or Integer output and for a Real output whose band is flat between its corners (a step series' band without a local `x` tolerance), and an upper bound otherwise; a step's vertical segment counts no time. The test's value at `stop` is still judged, so an output whose only excess is there fails with `0.0` here; a reference step at `stop` is a vertical and asserts nothing (rule 10 of "As landed: the change-of-value comparison") |
+| `exceedance_time_s` | real | always | the sum, in ascending time order, of `t[k + 1] - t[k]` over the compared instants `k` with an exceedance above zero, `t[k + 1]` the next test instant; the last instant adds nothing; `0.0` when there is none. Without `sampling` *(#746)* an instant's exceedance is the largest error over its stretch, so this is the time outside exactly for a Boolean or Integer output and for a Real output whose band is flat between its corners (a step series' band without a local `x` tolerance), and an upper bound otherwise; a step's vertical segment counts no time. An eligible `stop` is judged, so an output whose only excess is there fails with `0.0` here. An isolated restart at `stop` asserts the new reference level (rule 10 of "As landed: the change-of-value comparison") |
 | `masked_intervals` | array | always | `{ "from", "to" }` in model seconds, the first and last instant of each run of masked instants, in time order, at most 64. Without `sampling` *(#790)* `to` is where the run's last stretch ends: the instant where the mask ends, or `stop` |
 | `masked_intervals_total` | integer | always | the count before the cap |
 | `masked_exceedance` | array | always | empty: there is no band at a masked instant (decision 23) |
@@ -990,8 +990,9 @@ genuine zeros and times on the original window axis. Compute reference ranges
 and magnitude fallbacks over all eligible observations together; construct the
 band separately on each continuous eligible span, including isolated points.
 No tolerance reach, interpolation or hold crosses a gap. A change-of-value
-stretch keeps its eligible left limit at a gap opening, not the sample inside
-the gap. Empty selections give no verdict contribution. Keep the existing
+stretch includes its eligible left limit at the gap opening in the time extent
+and local tolerances, never the sample inside the gap. A sampled span ends
+at its last eligible sample. Empty selections give no verdict contribution. Keep the existing
 numeric rules and the ungapped path. A gap has no envelope error to report;
 `masked_exceedance` stays empty. Re-run old comparisons: a deviation hidden
 by a synthetic zero may now fail.
@@ -1097,7 +1098,7 @@ a frame at peak at 20,000 frames, with four outputs and five retained inputs (th
 measured about 250 at 2^20 frames). The receipt's complete lists are bounded at bind
 (`parameters` 256, `sources` 256, `outputs` 4,096). Its other lists are capped by constants
 (`MAX_UNIT_COLUMNS`, `MAX_RUN_WARNINGS`, `MAX_FINDINGS`, `MAX_UNVERIFIED_OUTPUTS`,
-`MAX_MASKED_INTERVALS`, `MAX_MASKED_EXCEEDANCE`; decision 42).
+`MAX_MASKED_INTERVALS`; decision 42). `masked_exceedance` is always empty.
 
 **Codes** this build adds to `VERIFY_ERROR_CODES` (after GitHub #741's, in that order;
 `too-many-points` and `compare-refused` are shared with it): `reference-out-of-range`, `reference-incomplete`, `spec-refused`, `unknown-indicator`,
@@ -1270,12 +1271,14 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
    instant where the mask ends, or `stop`. A fan off from 5 s to 15 s is `{5, 15}` however few
    instants lie inside, and a mask past the window `{5, 30}`. With a `sampling` the run's `to`
    stays its last masked instant.
-10. **The test's value at exactly `stop` is judged**, as the grid path judges the sample at
+10. **The test's value at an eligible `stop` is judged**, as the grid path judges the sample at
     `stop`: the test series' held value there is read against the band from the left; it is the
     last instant and adds no time, so an output whose only excess is at `stop` fails with
-    `exceedance_time_s` `0.0`. A **reference** step at exactly `stop` is different: it is a
-    vertical whose band spans both levels, so the reference's new value at `stop` is never
-    asserted. The outcome of a change logged at `stop` alone therefore depends on the role:
+    `exceedance_time_s` `0.0`. **If eligibility resumes at `stop` after a gap**, the
+    singleton asserts the new reference level: there is no preceding eligible stretch
+    to carry into it. **Within a continuous eligible span**, a reference step at
+    `stop` is a vertical whose band spans both levels, so it does not require the
+    new level. In that case the outcome of a change logged at `stop` depends on the role:
     in `value_at_stop_only` the trend logs a new setpoint at `stop`, so under
     `funnelReference: "engine"` the trend is the test and the output fails with time `0.0`, and
     under `"trend"` the step is the reference's and the output passes. Either way it lasts no
@@ -1325,11 +1328,11 @@ and not pinned.
 
 **Evidence:**
 
-- nineteen synthetic runs of the `plant` subject (`tests/fixtures/commissioning/run/
+- twenty-six synthetic runs of the `plant` subject (`tests/fixtures/commissioning/run/
   change_of_value/`, among them `rtoly` and `ltolx` tolerances, a sparse mask and a value at
   `stop`), every figure, instant, exceedance and last sample time of every output equal bit for
   bit to `derive_run.py <run fixture> change-of-value` (`change_of_value/oracle.txt`), which
-  shares no code with the crate and also recomputes the ids of three golden receipts there;
+  shares no code with the crate and also recomputes the ids of five golden receipts there;
 - a seeded differential of 400 cases (`tests/commissioning/run_change_differential.rs`), each
   run by change of value and again on a 1/64 s grid on which every event lies: random engine
   steps, trends delayed -2 to +3 s, spurious pulses, silent loggers, masks, uncovered stretches,
@@ -1351,11 +1354,12 @@ and not pinned.
 - `oce verify --commission` on three such specs, its stdout each golden receipt byte for byte,
   `--out --bounds` writing the step series with their repeated `x`, and the `aligned-grid`
   refusal's transcript;
-- twenty-five mutants of the new path, each caught: a ramp for the step (no carry point); the
+- the original mutation run caught 25 mutants. One tested the former zero-fill
+  requirement and is obsolete under #745. The others targeted a ramp for the step (no carry point); the
   carry taking the new value; the trend's or the engine's times dropped from the union; the
   band's corners, the indicators' times or the stretch ends dropped from the instants; a
   stretch's error at its start only or at its end only; a bound read from the wrong side at
-  either end; no zero fill (historical, before #745); a corner taking the next instant's test value; the bound before the
+  either end; a corner taking the next instant's test value; the bound before the
   replay without its doubling or without the frames; the snap radius zero, one epsilon or a
   million times too large; the snapped corners unused; a snap tie to the later instant; a masked
   run ending at its last masked instant; `last_sample_t` the first held sample or unwritten;
@@ -2080,7 +2084,8 @@ caller's option.**
   more is `too-many-outputs`). A source list cut short would leave digests out of `receipt_id`.
 - **Capped lists** echo or observe, each with a `_total` beside it: `units.columns` (256),
   `load_warnings` (64), `warnings` (16), `findings` (64), `unverified_outputs` (64), and per
-  output `masked_intervals` (64) and `masked_exceedance` (16).
+  output `masked_intervals` (64). The receipt retains `masked_exceedance` and
+  `masked_exceedance_total` as `[]` and `0`, respectively (#745).
 - **Every cap is a constant of the receipt,** as `MAX_LOAD_WARNINGS` is, never a field a caller
   can lower: one run has one receipt. The vector receipt's two record caps are caller options,
   and #563 records the consequence: equal inputs, different caps, different `receipt_id`, with
