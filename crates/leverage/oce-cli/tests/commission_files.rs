@@ -55,6 +55,26 @@ fn library_run(case: &str) -> oce_verify::CommissionRun {
 }
 
 #[test]
+fn gapped_step_bounds_export_only_the_judged_sides() {
+    let dir = support::commission::change_of_value_layout("step_bound_edges", "gapped_steps");
+    fs::create_dir(dir.join("out")).expect("out");
+    let run = commission(&dir, &["--out", "out", "--bounds"]);
+    assert_eq!(run.code, 1, "{}", run.transcript());
+    let curve =
+        |name| fs::read_to_string(dir.join(format!("out/outputs/2/{name}.csv"))).expect("curve");
+    // Global widths 1 s and .01. Rising steps at 1 and 16 put upper
+    // verticals at span starts; 9 and 29 put lower verticals at ends.
+    assert_eq!(
+        curve("upperBound"),
+        "x,y\n0,0.21\n8,0.21\n8,0.41\n10,0.41\n10,nan\n15,0.8100000000000001\n19.3,0.8100000000000001\n19.3,0.91\n28,0.91\n28,1.01\n30,1.01\n"
+    );
+    assert_eq!(
+        curve("lowerBound"),
+        "x,y\n0,-0.01\n2,-0.01\n2,0.19\n10,0.19\n10,nan\n15,0.59\n17,0.59\n17,0.79\n21.3,0.79\n21.3,0.89\n30,0.89\n"
+    );
+}
+
+#[test]
 fn out_writes_every_curve_and_the_receipt_and_lists_the_files_per_output() {
     for case in ["pass", "fail", "no_data"] {
         let dir = run_layout(&format!("commission_out_{case}"), case);

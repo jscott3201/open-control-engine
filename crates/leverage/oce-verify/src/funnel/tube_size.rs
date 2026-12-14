@@ -12,11 +12,11 @@ fn larger(a: f64, b: f64) -> f64 {
 
 /// The range and the magnitude of a reference series on each axis (funnel's `data_char`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Extent {
+pub(crate) struct Extent {
     /// Largest `x` minus smallest `x`.
-    pub(super) range_x: f64,
+    pub(crate) range_x: f64,
     /// Largest `y` minus smallest `y`.
-    pub(super) range_y: f64,
+    pub(crate) range_y: f64,
     /// The larger of the largest `x` and the absolute smallest `x`.
     pub(super) magnitude_x: f64,
     /// The larger of the largest `y` and the absolute smallest `y`.
@@ -25,7 +25,7 @@ pub(super) struct Extent {
 
 impl Extent {
     /// The extent of a series with at least one point.
-    pub(super) fn of(series: Series<'_>) -> Self {
+    pub(crate) fn of(series: Series<'_>) -> Self {
         let (min_x, max_x) = min_max(series.x);
         let (min_y, max_y) = min_max(series.y);
         Self {

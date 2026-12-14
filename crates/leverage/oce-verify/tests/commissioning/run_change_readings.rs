@@ -174,10 +174,10 @@ fn a_trend_that_stops_logging_is_held_to_the_stop() {
 }
 
 #[test]
-fn mask_and_uncovered_edges_are_instants_of_both_series_and_zeroed_there() {
+fn a_step_keeps_its_eligible_left_limit_and_never_holds_across_a_gap() {
     // Reading 4. The fan is off from 5 s to 15 s, and the limit's hold runs out at the frame at
     // 10 s, uncovered to the next executed frame at 20 s. Each edge is an instant, and the
-    // reference steps to zero at the mask's edge.
+    // reference ends its first span at the mask's edge.
     let mut options = CommissionOptions::default();
     options.bounds = true;
     let run = run_case_with("masked_and_uncovered", &options);
@@ -192,13 +192,16 @@ fn mask_and_uncovered_edges_are_instants_of_both_series_and_zeroed_there() {
         .filter(|(x, _)| *x == 5.0)
         .map(|(_, y)| y)
         .collect();
-    assert_eq!(
-        at_five,
-        [0.5, 0.0],
-        "the value carried to the edge, then zero"
+    assert_eq!(at_five.len(), 2);
+    assert_eq!(at_five[0], 0.5);
+    assert!(at_five[1].is_nan());
+    assert!(
+        reference
+            .points()
+            .all(|(t, y)| !(5.0 < t && t < 20.0) || y.is_nan())
     );
     let output = report(&run, "limOut");
-    assert_eq!((output.masked, output.uncovered), (4, 2));
+    assert_eq!((output.masked, output.uncovered), (3, 1));
     assert_eq!(output.masked_intervals.len(), 1);
     assert_eq!(
         (

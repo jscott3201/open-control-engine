@@ -1,0 +1,7 @@
+time,Setpoint,Enabled,Staged,Limited
+0,21,true,1,20
+9,21,true,1,40
+15,21,true,1,80
+21.3,21,true,1,80
+22,21,true,1,90
+30,21,true,1,90

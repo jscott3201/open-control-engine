@@ -26,8 +26,6 @@ pub const MAX_FINDINGS: usize = 64;
 pub const MAX_UNVERIFIED_OUTPUTS: usize = 64;
 /// The most masked intervals one output lists; `masked_intervals_total` counts them all.
 pub const MAX_MASKED_INTERVALS: usize = 64;
-/// The most masked exceedances one output lists; `masked_exceedance_total` counts them all.
-pub const MAX_MASKED_EXCEEDANCE: usize = 16;
 /// The most outputs one run compares (decision 42): a complete list, refused past it at bind as
 /// `too-many-outputs`.
 pub const MAX_COMPARED_OUTPUTS: usize = 4_096;
@@ -162,7 +160,7 @@ pub struct FindingRecord {
     pub at: String,
 }
 
-/// An instant and its exceedance: a `worst` or a `masked_exceedance` entry.
+/// An instant and its exceedance, as reported in `worst`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Exceedance {
     /// The instant, in model seconds.
@@ -239,10 +237,9 @@ pub struct OutputReport {
     pub masked_intervals: Vec<MaskedInterval>,
     /// The number of runs before the cap.
     pub masked_intervals_total: u64,
-    /// The masked instants whose envelope error is above zero, in time order; at most
-    /// [`MAX_MASKED_EXCEEDANCE`]. Reported, never counted (decision 23).
+    /// Empty: masked instants have no band and hence no exceedance (decision 2).
     pub masked_exceedance: Vec<Exceedance>,
-    /// The number of such instants before the cap.
+    /// Always zero: masked instants have no exceedance.
     pub masked_exceedance_total: u64,
     /// The time of the trend's last sample at or before `stop` that the comparison held, in
     /// model seconds; written only without a `sampling` (owner ruling of 2026-11-22). The trend

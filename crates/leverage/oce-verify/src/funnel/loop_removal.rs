@@ -37,14 +37,14 @@ use crate::compare_error::CompareError;
 /// The work a comparison may still spend on loop removal, in units: one per corner a search step
 /// examines, moves or drops.
 #[derive(Debug)]
-pub(super) struct Work {
+pub(crate) struct Work {
     spent: u64,
     limit: u64,
 }
 
 impl Work {
     /// A counter that refuses the unit after `limit`.
-    pub(super) fn new(limit: u64) -> Self {
+    pub(crate) fn new(limit: u64) -> Self {
         Self { spent: 0, limit }
     }
 

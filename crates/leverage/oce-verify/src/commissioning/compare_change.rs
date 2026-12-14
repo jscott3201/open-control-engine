@@ -11,18 +11,17 @@
 //!    uncovered stretch. Each series is held at them (the last sample at or before, the last of
 //!    an equal-time pair, as on the grid path), so a series that stops logging is held to
 //!    `stop`. Each instant is masked, uncovered or compared as on the grid path, and the masked
-//!    and uncovered instants are zeroed in both series (OBC §12.7.2 step 8; the zero fill is
-//!    unchanged, issue #745). Since every indicator sample and every stretch end is an instant,
-//!    the fate holds from each instant to the next.
+//!    and uncovered instants split the geometry (issue #745). Since every indicator sample
+//!    and every stretch end is an instant, the fate holds from each instant to the next.
 //! 2. **A Boolean or Integer output** is compared exactly at each series instant, a mismatch an
 //!    exceedance of `1`; nothing changes between two instants, so the verdict is exact and
 //!    `exceedance_time_s` is the time in mismatch.
-//! 3. **A Real output**: the funnel is built around the reference's step series, and the
-//!    test's step series is handed to it beside it ([`crate::funnel()`]; both start at `start`
-//!    and end at `stop`). The `aligned-grid` envelope is refused without a `sampling`
+//! 3. **A Real output**: each eligible span has its own funnel around the reference's step
+//!    series. Both series close with their held left limits at a gap opening.
+//!    The `aligned-grid` envelope is refused without a `sampling`
 //!    (`sampling-required`, owner ruling of 2026-11-22): its band is a straight line between its
-//!    grid points and would cover a step's old level across a gap (issue #792). The instants then take every corner of the two bounds inside the
-//!    window, each inheriting the fate and the test value of the series instant before it. Each
+//!    grid points and would cover a step's old level across a gap (issue #792). The instants
+//!    take every bound corner inside the span, inheriting the preceding test value. Each
 //!    instant's exceedance is the largest error over the stretch to the next instant
 //!    ([`super::change_of_value::piece_exceedances`]); the envelope's own errors, at the test's
 //!    points, are not read. `exceedance_time_s` is then exact where the band is flat between two
@@ -39,23 +38,23 @@
 
 use oce_api::ValueType;
 
+use super::band_export::record;
 use super::change_of_value::{
     piece_exceedances, series_instants, snap_radius, snapped, step_series, with_corners,
 };
 use super::choices::FunnelReference;
 use super::compare_output::{
     Comparing, Fate, Sampled, Values, compare_refused, count, empty_output_report, exact, fates_of,
-    non_finite_engine, verdict, zeroed,
+    non_finite_engine, verdict,
 };
 use super::drive::{Stretch, uncovered_at};
 use super::indicator_mask::{IndicatorSeries, active_at};
 use super::prepare::{held, held_indexes};
-use super::report::{
-    Exceedance, MAX_MASKED_EXCEEDANCE, MAX_MASKED_INTERVALS, MaskedInterval, OutputReport, capped,
-};
+use super::report::{MAX_MASKED_INTERVALS, MaskedInterval, OutputReport, capped};
 use super::run_options::{OutputBounds, OutputCurves};
 use super::tolerances::PartialTolerances;
 use super::window_time::WindowTime;
+use crate::eligible::{Bands, spans};
 use crate::envelope::{Curve, Envelope, Series};
 use crate::verify_error::VerifyError;
 
@@ -236,8 +235,6 @@ fn compare_real(
     let (start, stop) = plan.window;
     let time = WindowTime::new(start);
     let axis = time.relative_all(&instants);
-    let engine = zeroed(&fates, engine);
-    let trend = zeroed(&fates, trend);
     if count(&fates, Fate::Compared) == 0 {
         // No envelope is built for an output with nothing compared.
         let errors = vec![f64::NAN; instants.len()];
@@ -264,64 +261,80 @@ fn compare_real(
         FunnelReference::Engine => (&engine, &trend),
         FunnelReference::Trend => (&trend, &engine),
     };
-    let (reference_x, reference_y) = step_series(&axis, reference);
-    let (test_x, test_y) = step_series(&axis, test);
     // Always the funnel: run_commissioning refuses `aligned-grid` without a `sampling`
     // (`sampling-required`; issue #792).
-    let result = crate::funnel::funnel(
-        Series::new(&reference_x, &reference_y),
-        Series::new(&test_x, &test_y),
-        &plan.tolerances.resolved(),
+    let eligible = |i: usize| fates[i] == Fate::Compared;
+    let mut bands = Bands::new(
+        Envelope::Funnel,
         &comparing.limits,
-    )
-    .map_err(|error| compare_refused(plan.path, Envelope::Funnel, &error))?;
-    report.half_width = Some(result.half_width());
-    report.half_height = Some(result.half_height());
-    // A corner within a few units in the last place of a series instant is read on it, so the
-    // funnel's arithmetic never leaves a sliver at exactly one `x` tolerance. The bounds the
-    // caller keeps are the envelope's own.
-    let radius = snap_radius(start, stop, result.half_width().max);
-    let lower = snapped(&result.lower_bound, &axis, radius);
-    let upper = snapped(&result.upper_bound, &axis, radius);
-    let (pieces, origin) = with_corners(
         &axis,
-        &lower,
-        &upper,
-        time.relative(start),
-        time.relative(stop),
+        reference,
+        eligible,
+        true,
     );
+    let mut bounds = comparing.bounds.then(OutputBounds::empty);
+    let mut pieces = Vec::new();
+    let mut origin = Vec::new();
+    let mut exceedances = Vec::new();
+    let mut next = 0;
+    for span in spans(axis.len(), eligible) {
+        pieces.extend_from_slice(&axis[next..span.start]);
+        origin.extend(next..span.start);
+        exceedances.resize(pieces.len(), f64::NAN);
+        // Close the last eligible stretch with its own left limit. The gap's
+        // first instant is reported once, as ineligible, after this span.
+        let closes = span.end < axis.len();
+        let times = &axis[span.start..span.end + usize::from(closes)];
+        let steps = |values: &[f64]| {
+            let (mut x, mut y) = step_series(&axis[span.clone()], &values[span.clone()]);
+            if closes {
+                x.push(axis[span.end]);
+                y.push(values[span.end - 1]);
+            }
+            (x, y)
+        };
+        let (reference_x, reference_y) = steps(reference);
+        let (test_x, test_y) = steps(test);
+        let result = bands
+            .compare(
+                Series::new(&reference_x, &reference_y),
+                Series::new(&test_x, &test_y),
+                &plan.tolerances.resolved(),
+            )
+            .map_err(|error| compare_refused(plan.path, Envelope::Funnel, &error))?;
+        record(&mut report, &result);
+        // A corner within a few units in the last place of a series instant is read on it, so the
+        // funnel's arithmetic never leaves a sliver at exactly one `x` tolerance. The bounds the
+        // caller keeps are the envelope's own.
+        let radius = snap_radius(start, stop, result.half_width().max);
+        let lower = snapped(&result.lower_bound, times, radius);
+        let upper = snapped(&result.upper_bound, times, radius);
+        let (local, indices) =
+            with_corners(times, &lower, &upper, times[0], times[times.len() - 1]);
+        let piece_test: Vec<f64> = indices
+            .iter()
+            .map(|i| test[(span.start + i).min(span.end - 1)])
+            .collect();
+        let errors = piece_exceedances(&local, &piece_test, &lower, &upper);
+        let keep = local.len() - usize::from(closes);
+        pieces.extend_from_slice(&local[..keep]);
+        origin.extend(indices[..keep].iter().map(|i| span.start + i));
+        exceedances.extend_from_slice(&errors[..keep]);
+        if let Some(curves) = &mut bounds {
+            curves.gap(&axis[next..span.start]);
+            curves.span(result, span.len() != axis.len(), Some((&lower, &upper)));
+        }
+        next = span.end;
+    }
+    pieces.extend_from_slice(&axis[next..]);
+    origin.extend(next..axis.len());
+    exceedances.resize(pieces.len(), f64::NAN);
+    if let Some(curves) = &mut bounds {
+        curves.gap(&axis[next..]);
+    }
     let piece_fates: Vec<Fate> = origin.iter().map(|index| fates[*index]).collect();
-    let piece_test: Vec<f64> = origin.iter().map(|index| test[*index]).collect();
-    let errors = piece_exceedances(&pieces, &piece_test, &lower, &upper);
     // Each piece in model seconds: an instant's own time, or a corner's `start ⊕ c'`.
     let reported = time.reported(&pieces, &origin, &instants, &axis);
-    let mut masked_exceedance = Vec::new();
-    let exceedances: Vec<f64> = piece_fates
-        .iter()
-        .zip(errors)
-        .zip(&reported)
-        .map(|((fate, error), t)| match fate {
-            Fate::Compared => error,
-            Fate::Masked => {
-                if error > 0.0 {
-                    masked_exceedance.push(Exceedance {
-                        t: *t,
-                        exceedance: error,
-                    });
-                }
-                error
-            }
-            Fate::Uncovered => f64::NAN,
-        })
-        .collect();
-    (report.masked_exceedance, report.masked_exceedance_total) =
-        capped(masked_exceedance, MAX_MASKED_EXCEEDANCE);
-    let bounds = comparing.bounds.then_some(OutputBounds {
-        reference: result.reference,
-        test: result.test,
-        lower: result.lower_bound,
-        upper: result.upper_bound,
-    });
     Ok(finish(
         plan.path,
         report,
