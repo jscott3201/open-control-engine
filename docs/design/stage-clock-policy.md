@@ -44,8 +44,10 @@ arena, allocation or evaluation. The first failing slot stops the scan. This pre
 both writes regardless of input wiring, including in Reference. It also rejects the
 quiet 0 above, a running hold, a firing that would settle false and every other block's
 work on that frame. One unused tiny hold can stop an epoch-clock deployment.
-Override the separate `simulation_time_is_representable` horizon helper too: passing
-endpoints can straddle a failing even tie. A conservative sufficient test for positive
+
+The separate `simulation_time_is_representable` horizon helper has no production
+caller driving a simulation in this tree; it does not gate live frames. Override
+it too for A: passing endpoints can straddle a failing even tie. A sufficient test for positive
 holds is more than half the largest upward spacing over the interval (handle a singleton
 exactly); never substitute an endpoint check for per-frame admission.
 
@@ -84,7 +86,10 @@ finite step ahead of model representability; inputs, sequence capacity and Check
 numeric evaluation follow. Return `FrameRefusal::ModelTimeUnrepresentable { now }`
 (Checked blob: `CheckedFrameError::Admission`), `OcError::ModelTimeUnrepresentable`
 on the facade. This reuses replay's time category but does not identify the Stage
-or distinguish a sampled-clock failure. Raw `eval_tick` and direct block calls bypass
+or distinguish a sampled-clock failure. For A or B, update both variants' public
+rustdoc (`oce-graph/src/frame.rs`, `oce-api/src/error.rs`) to cover Stage and sampled
+clocks, and broaden any sampled-only `Display` text. Both messages are already
+generic at `ab558ba1`. Raw `eval_tick` and direct block calls bypass
 admission; their callers must preflight for A. B requires a transactional driver.
 
 For either refusal, publish no outputs or warnings; preserve values, words, scratch,
@@ -115,9 +120,12 @@ separation from 0.10.0. Revisit public load errors if B needs new reservations.
   limits, overflow and 1 ns at `±1_700_000_000` (sticks) versus near zero (moves).
 - Before claiming restored-engine protection, retain or independently reconstruct
   previously accepted latched snapshots of both clock signs, including the exact
-  `-1e300` case above. Require `EngineStateError::InvalidBlockState` at restore,
-  not a version or checksum failure. Verify unchanged state and successful retry
-  with a valid snapshot before testing the first resumed frame.
+  `-1e300` case above. For facade snapshots and checkpoints require
+  `OcError::State(EngineStateError::InvalidBlockState { .. })`, not a version or
+  checksum failure. For latched raw words matched to the blob's current clock,
+  require `StateWordsRefusal::InvalidRegion { block }` in Reference and that refusal
+  wrapped in `CheckedStateWordsError::Structural` in Checked. Verify unchanged
+  state and successful retry with valid state before the first resumed frame.
 - Compare uninterrupted runs with snapshot/checkpoint restores (`oce-api/src/state.rs`)
   and same-clock blob word imports in both modes, named and slot paths. Start from
   an admissible prefix, cross into a tie, retry, then use a moving timestamp. Pin
