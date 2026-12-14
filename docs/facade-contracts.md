@@ -114,7 +114,8 @@ the receipt's provenance. The report-only entry points avoid this additional all
 Failures return `OperationFailure`: terminal stage, completed-stage and terminal diagnostics, and
 the original `OcError`/standard error source chain. JSON and projection errors can carry no
 diagnostics; terminal stage and error context still explain failure. No engine code is invented.
-An algebraic-loop refusal records one `Error` per member of one concrete cycle at stage `Schedule`:
+An algebraic-loop refusal records one `Error` per member of one concrete cycle at stage `Schedule`
+while the records fit the stage budget:
 `algebraic-loop` for a connector-level feedthrough cycle (subjects are member connector identities)
 and `block-algebraic-loop` for a block-granularity cycle that atomic firing cannot order (subjects
 are member block identities). A `block-algebraic-loop` refusal does not mean the model breaks CDL's
@@ -129,7 +130,9 @@ and successors in declaration order, reports the first cycle it closes. Like eve
 records are in **subject order, not loop order**. Each message is bounded independently of the loop
 length and has the form `<kind> member <k> of <n>; next member: <identity>. <cause and remedy>`,
 where `<k>` is the member's 1-based loop position; ordering records by `<k>`, or following each
-subject to its next member, reconstructs the loop. The message is still display text, not a
+subject to its next member, reconstructs an untruncated loop. On overflow the records cover a
+prefix in loop order before sorting; use the original error for the complete cycle.
+The message is still display text, not a
 machine field: the `DiagnosticKey` has no position field, so this is the only carrier. The
 `OperationFailure::error` chain carries `OcError::Build`, or `OcError::LoadContext` after a
 prior warning. Its display lists every member in loop order. `load_cxf` returns the error
@@ -161,11 +164,17 @@ preserves opaque text without URI/Unicode normalization or guessing. Hosts own a
 `DiagnosticKey` equality/order excludes display messages. Equal machine records retain multiplicity
 and producer-relative tie order, without a prose tie-breaker or uniqueness claim. Code strings are
 extensible. There is no deduplication or stable human-message promise. The receipt itself
-truncates nothing: it records every diagnostic each stage returns. One stage returns a bounded
-list: the CXF reader lists its diagnostics while their messages and subjects fit 8 MiB, and ends
-a longer list with one `resource-limit-exceeded` error that counts the diagnostics it does not
-list. That record has no subject, so it sorts first among a receipt's `Import` records
+truncates nothing: it records every diagnostic each stage returns. Import, attribute unification,
+validation, instantiation, schedule evidence, semantic resolution and export each have their own 8 MiB budget
+for messages and subjects, counting repeated subjects per record. A longer list ends with one
+`resource-limit-exceeded` error counting the omitted diagnostics. That record has no subject,
+so it sorts before records with subjects at its stage
 ([a refusal list is a bounded answer](host-responsibilities.md#a-refusal-list-is-a-bounded-answer)).
+Instantiation, schedule and semantic findings charge exact subjects; only the closing error
+uses a bounded, escaped excerpt of the first omitted subject. Constructed-block (`Instantiation`)
+and run-state (`Schedule`) refusals record the block and requested and maximum word counts
+when the record fits. Otherwise the receipt holds only the omission error for that stage;
+the typed build error still carries the block and both counts.
 Receipt ordering does not reorder the report's `all_diagnostics` or warnings. The
 [receipt schema](../crates/oce-api/contracts/diagnostics.schema.json) describes this separate revision.
 
