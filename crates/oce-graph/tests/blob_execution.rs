@@ -33,6 +33,86 @@ use oce_blocks::Diagnostics;
 use oce_graph::blob::Executable;
 use oce_model::Value;
 
+/// Count actual visits to the block guard, independently of clock arithmetic.
+struct Counted {
+    inner: Box<dyn oce_blocks::Block>,
+    visits: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl oce_blocks::Block for Counted {
+    fn signature(&self) -> &'static oce_blocks::BlockSignature {
+        self.inner.signature()
+    }
+    fn kind(&self) -> oce_blocks::BlockKind {
+        self.inner.kind()
+    }
+    fn feeds_through(&self, i: usize, o: usize) -> bool {
+        self.inner.feeds_through(i, o)
+    }
+    fn time_is_representable(&self, t: f64, words: &[u64]) -> bool {
+        self.visits
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.inner.time_is_representable(t, words)
+    }
+}
+
+#[test]
+fn stage_heavy_and_stage_free_admission_stop_at_the_first_failure_without_allocating() {
+    use oce_graph::{RunState, StateSlot, frame::check_time};
+    use oce_model::{BlockId, ParamTable};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    for stages in [0, 1, 256] {
+        let visits = Arc::new(AtomicUsize::new(0));
+        let mut state = RunState::default();
+        let mut blocks: Vec<Box<dyn oce_blocks::Block>> = Vec::new();
+        for i in 0..256 {
+            let (class, params) = if i >= 256 - stages {
+                (
+                    "CDL.Integers.Stage",
+                    ParamTable {
+                        values: vec![("holdDuration".into(), Value::Real(1.0))],
+                    },
+                )
+            } else {
+                ("CDL.Logical.Pre", ParamTable::default())
+            };
+            let inner = (oce_blocks::lookup(class).unwrap().make)(&params);
+            let offset = state.words.len();
+            let len = inner.state_len();
+            state.slots.push(StateSlot::new(BlockId(i), offset, len));
+            state.words.resize(offset + len, 0);
+            inner.init_state(&mut state.words[offset..], &params);
+            blocks.push(Box::new(Counted {
+                inner,
+                visits: visits.clone(),
+            }));
+        }
+        for t in [1.7e9, 1e300] {
+            let fail = stages != 0 && t == 1e300;
+            visits.store(0, Ordering::Relaxed);
+            let cost = measure(|| {
+                for _ in 0..32 {
+                    assert_eq!(
+                        check_time(&blocks, &state, None, black_box(t)).is_err(),
+                        fail
+                    );
+                }
+            });
+            let count = visits.load(Ordering::Relaxed);
+            assert_eq!(count, 32 * if fail { 257 - stages as usize } else { 256 });
+            assert_eq!(cost.count_total, 0);
+            println!(
+                "stages={stages}/256 refused={fail} visits/scan={} allocations={}",
+                count / 32,
+                cost.count_total
+            );
+        }
+    }
+}
+
 fn golden_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../oce-api/tests/fixtures/blob")
 }

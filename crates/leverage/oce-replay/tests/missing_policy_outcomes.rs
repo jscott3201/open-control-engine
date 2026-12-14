@@ -25,12 +25,9 @@ const FIXTURE: &str = "generic_time_suppression";
 const TZON: &str = "http://example.org#g36.source.generic_time_suppression.TZon";
 
 #[test]
-fn a_scheduled_capture_error_ends_replay_even_when_frame_refusals_can_continue() {
-    use oce_api::EngineStateError;
-    use oce_replay::ReplayError;
-
-    // Both positive holds disappear at this clock. The first input leaves the
-    // condition false; the second fires to the top and latches there.
+fn stage_clock_refusals_precede_scheduled_capture_and_can_continue() {
+    // Both holds disappear. Before preflight, row 1 latched at the top
+    // and its scheduled capture failed. Now even the quiet row is refused.
     let t = 1_152_921_504_606_846_976.0;
     let rows = vec![
         (t, vec![Value::Real(0.0)]),
@@ -52,19 +49,27 @@ fn a_scheduled_capture_error_ends_replay_even_when_frame_refusals_can_continue()
             options.trace.snapshot_at = vec![1];
         }
         let mut replay = Replay::new(engine, map, source, options).unwrap();
-        let result = replay.advance(4);
-        if scheduled {
-            assert!(matches!(result, Err(ReplayError::Engine(OcError::State(
-                EngineStateError::InvalidBlockState { ref detail, .. }
-            ))) if detail.contains("positive hold")));
-            assert!(matches!(replay.advance(1), Err(ReplayError::Failed)));
-        } else {
-            assert!(matches!(result, Ok(Progress::Done { frames: 3 })));
-        }
+        assert_eq!(replay.advance(4).unwrap(), Progress::Done { frames: 3 });
         let (engine, trace) = replay.finish();
-        assert_eq!(trace.rows(), if scheduled { 2 } else { 3 });
-        assert_eq!(engine.state_words()[0], 2);
-        assert_eq!(engine.state_words()[6], 1);
+        assert_eq!(trace.rows(), 3);
+        assert_eq!(trace.refusals().len(), 3);
+        for row in trace.refusals() {
+            assert!(matches!(
+                row.cause,
+                RefusalCause::Engine {
+                    refusal: oce_replay::EngineRefusal::ModelTimeUnrepresentable,
+                    ..
+                }
+            ));
+        }
+        assert_eq!(trace.snapshots().len(), usize::from(scheduled));
+        if scheduled {
+            assert_eq!(
+                trace.snapshots()[0].1.as_bytes(),
+                engine.state_snapshot().unwrap().as_bytes()
+            );
+        }
+        assert_eq!(engine.state_words()[6], 0);
     }
 }
 

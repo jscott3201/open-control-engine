@@ -325,6 +325,8 @@ impl Engine {
     /// Values are never coerced through projection carriers.
     /// `|time|` must not exceed [`crate::MAX_FRAME_TIME_MAGNITUDE`] (`TimeOutOfRange`; see its bounds on
     /// differences and accumulations); the step from the previous time must be finite too.
+    /// Every sampled clock must represent `time` and every positive Stage hold must
+    /// advance it, including on startup and equal-time submissions.
     ///
     /// Returns an owned opaque plan, not a completed transition. Borrowed keys are not retained.
     /// Allocates in proportion to schema inputs and resolved fan-out targets, not key length.

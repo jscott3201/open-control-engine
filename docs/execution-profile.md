@@ -287,10 +287,18 @@ layer reports it as a warning finding, advice that refuses nothing (its decision
 `oce check`, `oce validate` and `oce emit` show it and exit `0` when nothing else is wrong, and
 `oce id` prints the id. It reads the hold as grounded at load, so `0.0`, `-0.0`, an Integer `0` and
 a binding that evaluates to 0 warn, and any positive hold does not; a hold that does not ground is
-refused with its own code and no warning. A positive hold below half an ulp of the frame time also
-leaves `tNext` at the firing frame and behaves like 0 from that time on, but which holds do depends
-on the clock, which the load does not know. The expiry tolerance changes neither case: a hold of 0
-takes none, and a positive hold's is capped at a quarter of it.
+refused with its own code and no warning.
+
+**HostTick clock domain (#1057).** Before any writes, Reference and Checked reject
+the entire frame if any scheduled Stage has `holdDuration > 0` and binary64
+`t + holdDuration == t`. This includes both signs, startup, quiet frames and
+repeated timestamps, even when the equations would not fire. This deliberate
+restriction prevents a lost hold from latching the stage. It is independent of
+the expiry tolerance. At a one-second hold, `2^53` sticks, `2^53 + 2` advances
+and `2^53 + 4` sticks (ties to even). Passing endpoints alone cannot certify a
+simulation interval. Overflow to infinity is distinct: Checked refuses a numeric
+fault; Reference keeps an unreachable deadline. See the
+[clock decision](design/stage-clock-policy.md) and [host recovery](host-responsibilities.md).
 
 Each warning takes its 315-byte message and its subject from the validator's 8 MiB diagnostic list,
 so `floor(8,388,608 / (315 + subject bytes))` of them fit: 21,788 at 70-byte subjects. One more is

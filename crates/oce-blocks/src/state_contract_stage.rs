@@ -73,7 +73,7 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 ///   the first frame's time, or the last firing's.
 /// - **Check 4.** By (L), this refuses exactly the block-written positive-hold states
 ///   still latched since initialization or a firing. No such latch can now be imported.
-///   It can arise again during live execution. A middle stage can recover if its checks
+///   Raw calls bypassing frame admission can still create one. A middle stage can recover if its checks
 ///   reach upper false and lower true; equal thresholds at the top can keep it stuck.
 /// - **Check 5.** The first frame and a firing frame at `t` write `tNext = t + hold` and
 ///   word 7 `= t`: the bound, by the same expression. A frame that does not fire keeps `tNext`

@@ -97,6 +97,11 @@ fn deadline_reached(probe: Probe<'_>, t: f64, deadline: f64, hold: f64) -> bool 
 /// The block is stateful but direct-feedthrough: once `time >= pre(tNext)`, the current `u` can
 /// update and emit `y` on the same tick.
 ///
+/// HostTick refuses every frame where adding a positive hold leaves the time unchanged,
+/// even on startup or with no demand. Direct block callers must check
+/// [`Block::time_is_representable`] before emission or update: bypassing admission
+/// can latch the initial or a later stage indefinitely.
+///
 /// # When the hold has run
 ///
 /// The hold has run at a frame at or after `tNext`, and at a frame short of it by no more than
@@ -171,7 +176,7 @@ fn deadline_reached(probe: Probe<'_>, t: f64, deadline: f64, hold: f64) -> bool 
 ///   the firing owed at the end of that hold, and at the top stage keep its stage for good;
 /// - a true condition where a positive hold cannot advance `tNext`, of either sign
 ///   (issue #1051). This can be a real latch, even a recoverable middle stage. The
-///   running block can still enter it, but capture and restore both refuse it;
+///   frame guard prevents it; capture and restore independently refuse it;
 /// - `tNext` more than one hold after the stored time, which would freeze `y`. `+inf` is such a
 ///   `tNext` except where `word 7 + holdDuration` itself rounds to `+inf`, where the block
 ///   stores `+inf` and the restore accepts it;
@@ -422,6 +427,27 @@ impl IntegerStage {
 }
 
 impl Block for IntegerStage {
+    fn time_is_representable(&self, t_now: f64, _region: &[u64]) -> bool {
+        // Use the actual deadline arithmetic, including ties. Overflow is a separate
+        // numeric-policy decision, not a hold that disappeared.
+        !(self.hold_duration > 0.0 && t_now + self.hold_duration == t_now)
+    }
+
+    fn simulation_time_is_representable(&self, first: f64, last: f64, region: &[u64]) -> bool {
+        if !first.is_finite() || !last.is_finite() {
+            return false;
+        }
+        if first == last || self.hold_duration <= 0.0 {
+            return self.time_is_representable(first, region);
+        }
+        // Upward spacing decreases toward zero on the negative side and increases
+        // thereafter. Require strictly more than half its maximum: two moving
+        // (odd) endpoints can surround a stationary even tie. Half the minimum
+        // subnormal rounds to zero, which every positive hold still exceeds.
+        let spacing = (first.next_up() - first).max(last.next_up() - last);
+        self.hold_duration > spacing * 0.5
+    }
+
     fn signature(&self) -> &'static BlockSignature {
         static SIG: BlockSignature = BlockSignature {
             class_path: "CDL.Integers.Stage",

@@ -21,9 +21,8 @@
 //! `open_modelica_stage_off_grid.rs`).
 //!
 //! The condition is the value as grounded at load equal to zero: `0.0`, `-0.0` (which moves no
-//! clock either) or an Integer `0`. A positive hold below half an ulp of the frame time also
-//! leaves `tNext` at the firing frame and so behaves like 0, but whether it does depends on the
-//! frame clock, which the load does not know; it is not warned. The expiry tolerance of issue
+//! clock either) or an Integer `0`. A positive hold that cannot advance the frame clock
+//! is refused at frame admission, not warned at load. The expiry tolerance of issue
 //! #883 (`docs/design/dwell-expiry-tolerance.md`) does not change either case: a hold of 0 takes
 //! none, and the tolerance of a positive hold is capped at a quarter of it.
 //!
@@ -50,8 +49,8 @@ const STAGE_CLASS: &str = "CDL.Integers.Stage";
 const HOLD_DURATION: &str = "holdDuration";
 
 /// What the warning says, after naming the class: the consequence, the four latches and the
-/// remedy. The example, one frame period, is what steers away from a hold too small to move the
-/// frame clock, which behaves like 0 (the module header).
+/// remedy. One frame period is an example of a positive hold. Frame admission
+/// separately checks that the hold advances the clock at the supplied time.
 const CONSEQUENCE: &str = "so `y` can latch for good and stop following `u`, as in the source \
      `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 \
      after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block \

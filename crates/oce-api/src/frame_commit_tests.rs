@@ -8,6 +8,76 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const DELAY: &[u8] = include_bytes!("../tests/fixtures/frame_delay.jsonld");
 
+#[test]
+fn stage_clock_is_rechecked_before_input_sequence_or_any_write() {
+    // Public preparation already refuses this timestamp. Inject it into a
+    // valid plan to reach the independent execute-time check. Only the
+    // second Stage loses its hold, so the first must not run either.
+    let doc = include_str!("../../../tests/fixtures/determinism/stage_holds.jsonld")
+        .replace("\"0.3\"", "\"2.0\"")
+        .replace("\"0.35\"", "\"1.0\"");
+    let t = 9_007_199_254_740_992.0;
+    for mode in [ExecutionMode::Reference, ExecutionMode::Checked] {
+        for advanced in [false, true] {
+            let mut engine = Engine::with_execution_mode(mode);
+            engine.load_cxf(doc.as_bytes()).unwrap();
+            let slots = engine.frame_slots().unwrap();
+            let key = "http://example.org#stage_holds.u";
+            if advanced {
+                engine
+                    .execute_slots(&slots, t - 2.0, &[Value::Real(0.0)])
+                    .unwrap();
+            }
+            let make = |e: &Engine| {
+                let mut plan = e
+                    .prepare_frame(t + 2.0, &[(key, Value::Real(0.8))])
+                    .unwrap();
+                plan.time = t;
+                plan
+            };
+            let mut stale = make(&engine);
+            stale.generation = Arc::default();
+            assert!(matches!(
+                engine.execute_frame(stale),
+                Err(OcError::StalePreparedFrame)
+            ));
+            let plan = make(&engine);
+            engine.frame_tainted = true;
+            assert_tainted(engine.execute_frame(plan));
+            engine.frame_tainted = false;
+            let seq = engine.accepted_frame_sequence;
+            for exhausted in [false, true] {
+                let mut plan = make(&engine);
+                if exhausted {
+                    engine.accepted_frame_sequence = u64::MAX;
+                    plan.inputs[0].1 = Value::Real(f64::NAN);
+                }
+                let before = image(&engine);
+                assert!(
+                    matches!(engine.execute_frame(plan),Err(OcError::ModelTimeUnrepresentable { now }) if now == t)
+                );
+                assert_eq!(image(&engine), before);
+                assert!(
+                    matches!(engine.execute_slots(&slots,t,&[Value::Real(0.8)]),Err(OcError::ModelTimeUnrepresentable { now }) if now == t)
+                );
+                assert_eq!(image(&engine), before);
+                assert!(!engine.frame_tainted);
+            }
+            engine.accepted_frame_sequence = seq;
+            let retry = engine
+                .prepare_frame(t + 2.0, &[(key, Value::Real(0.8))])
+                .unwrap();
+            let done = engine.execute_frame(retry).unwrap();
+            assert_eq!(done.sequence(), seq + 1);
+            assert!(
+                done.outputs()
+                    .iter()
+                    .all(|(_, y)| y.bit_eq(&Value::Integer(if advanced { 2 } else { 0 })))
+            );
+        }
+    }
+}
+
 fn loaded() -> Engine {
     loaded_in(crate::ExecutionMode::default())
 }
