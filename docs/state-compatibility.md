@@ -329,7 +329,10 @@ or a host `NO_EVAL` window, is host frame policy.
   a positive hold and true settled condition now fail capture and restore (`InvalidBlockState`,
   #1051). This includes genuine latches at either sign, even recoverable ones. Both signed-zero
   holds and false conditions retain their prior checks. A refused restore leaves the target
-  available for a valid retry. Ordinary 28-day continuations agree bit for bit across paths.
+  available for a valid retry. After 28 days offline, the `Stage` fixture here and the
+  `Timer` and `IntegratorWithReset` cases (accumulation and rising-edge reset) in
+  `src/tests/state_family_tests/offline_continuation.rs` match uninterrupted execution
+  bit for bit on the named, Checked slot, Reference blob and Checked blob paths.
   See [host recovery](host-responsibilities.md) and the [validation order](design/restored-clock.md).
 - `src/tests/state_manifest_refusal_tests.rs`: rechecksummed field mutation corpus, repeat typed
   diagnostics, full snapshot/checkpoint before/after images and retained lifecycle fences; capture refuses a deliberately injected noncanonical producer image.
