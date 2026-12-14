@@ -108,6 +108,90 @@ fn warning_overflow_is_a_refusal_with_the_same_evidence_on_both_paths() {
 }
 
 #[test]
+fn prior_and_admitted_warnings_flatten_before_the_terminal_semantic_error() {
+    use std::error::Error as _;
+
+    let prior = vec![Diagnostic::warning(DiagCode::AnalogCoercedToReal, "import")];
+    let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Import);
+    capture.record(&prior);
+    capture.enter(DiagnosticStage::Semantics);
+    let error = capture
+        .semantic_warnings(warnings(9))
+        .unwrap_err()
+        .with_load_context(prior);
+    assert!(matches!(error, OcError::LoadContext(_)));
+    assert!(matches!(
+        error.source().and_then(|e| e.downcast_ref::<OcError>()),
+        Some(OcError::Validate(_))
+    ));
+    let failure = OperationFailure::new(error, capture);
+    assert_eq!(failure.stage(), DiagnosticStage::Semantics);
+    let [closing] = failure.error().diagnostics() else {
+        panic!("expected one terminal error")
+    };
+    assert_eq!(closing.code, DiagCode::ResourceLimitExceeded);
+    let messages: Vec<_> = failure
+        .error()
+        .all_diagnostics()
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "import",
+            "0",
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            &closing.message
+        ]
+    );
+    let records = failure.diagnostics().records();
+    assert_eq!(records.len(), 10);
+    assert_eq!(records[0].key().stage(), DiagnosticStage::Import);
+    assert_eq!(records[0].message(), "import");
+    assert!(
+        records[1..]
+            .iter()
+            .all(|r| r.key().stage() == DiagnosticStage::Semantics)
+    );
+    assert_eq!(records[1].message(), closing.message);
+    for (i, record) in records[2..].iter().enumerate() {
+        assert_eq!(record.message(), i.to_string());
+        assert_eq!(record.key().severity(), DiagnosticSeverity::Warning);
+    }
+}
+
+#[test]
+fn first_oversized_semantic_warning_leaves_validation_failure_unwrapped() {
+    for enabled in [false, true] {
+        let mut capture = DiagnosticCapture::new(enabled, DiagnosticStage::Semantics);
+        let warning = Diagnostic::warning(DiagCode::UnknownProperty, "w".repeat(8 * MIB + 1));
+        let error = capture
+            .semantic_warnings(vec![warning])
+            .unwrap_err()
+            .with_load_context(vec![]);
+        assert!(matches!(error, OcError::Validate(_)));
+        let [closing] = error.diagnostics() else {
+            panic!("expected only the omission count")
+        };
+        assert_eq!(closing.code, DiagCode::ResourceLimitExceeded);
+        assert!(
+            closing
+                .message
+                .starts_with("1 more diagnostic(s) are not listed")
+        );
+        let failure = OperationFailure::new(error, capture);
+        assert_eq!(failure.stage(), DiagnosticStage::Semantics);
+        assert_eq!(failure.diagnostics().records().len(), usize::from(enabled));
+    }
+}
+
+#[test]
 fn semantic_errors_survive_truncation_and_are_captured_once() {
     let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Semantics);
     let mut findings = warnings(8);

@@ -330,8 +330,9 @@ impl Engine {
     /// (issue #817, owner ruling of 2026-11-28): [`OcError::ContentId`] for a model with no
     /// canonical content id, and [`OcError::State`] for one no durable snapshot can be taken of.
     /// Only a hand-built model reaches either; no tracked CXF document does, so a document that
-    /// loads always has an id and a snapshot. If a completed stage returned diagnostics before a
-    /// later failure, [`OcError::LoadContext`] retains them and exposes the terminal variant
+    /// loads always has an id and a snapshot. If a completed stage returned diagnostics or the
+    /// failing semantic stage admitted warnings, [`OcError::LoadContext`] retains them in that
+    /// order and exposes the terminal variant
     /// through [`std::error::Error::source`]. In Checked mode, [`OcError::CheckedLoad`] reports
     /// a zero-input extremum (`EmptyExtremum`), workspace reservation failure (`Reservation`)
     /// or a non-finite initialized value or source firing (`Numeric`).

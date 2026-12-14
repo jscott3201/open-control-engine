@@ -219,10 +219,12 @@ impl DiagnosticRecord {
 /// as a tie-breaker. The receipt itself drops, merges and remaps nothing. An empty failure
 /// receipt is valid: inspect [`OperationFailure::stage`] and its error/source context.
 ///
-/// Import, attribute unification, validation, schedule evidence, semantics and export each
+/// Import, attribute unification, validation, instantiation, schedule evidence, semantics and export each
 /// list up to 8 MiB of messages and subjects, counting a subject on every occurrence. A longer
 /// list closes with a `resource-limit-exceeded` error counting the omitted diagnostics.
-/// Its [`DiagnosticSubject::Absent`] sorts before present subjects at that stage.
+/// Its [`DiagnosticSubject::Absent`] sorts before present subjects at that stage. Instantiation,
+/// schedule and semantic records charge exact subjects; only the closing error quotes a bounded,
+/// escaped excerpt of the first omitted subject.
 #[derive(Clone, Debug)]
 pub struct DiagnosticReceipt {
     records: Vec<DiagnosticRecord>,
@@ -376,11 +378,17 @@ impl DiagnosticCapture {
     pub(crate) fn enter(&mut self, stage: DiagnosticStage) {
         self.stage = stage;
     }
-    pub(crate) fn record(&mut self, diagnostics: &[oce_diag::Diagnostic]) {
+    pub(crate) fn record(&mut self, diagnostics: &[Diagnostic]) {
+        self.record_owned(diagnostics.iter().cloned());
+    }
+
+    /// Build-only findings belong to the receipt; move their messages. Reports and terminal
+    /// errors retain their own findings, cloned lazily by `record` only for enabled capture.
+    fn record_owned(&mut self, diagnostics: impl IntoIterator<Item = Diagnostic>) {
         let Some(records) = &mut self.records else {
             return;
         };
-        records.extend(diagnostics.iter().map(|diagnostic| {
+        records.extend(diagnostics.into_iter().map(|diagnostic| {
             DiagnosticRecord {
                 key: DiagnosticKey {
                     stage: self.stage,
@@ -397,7 +405,7 @@ impl DiagnosticCapture {
                         oce_diag::Severity::Info => DiagnosticSeverity::Info,
                     },
                 },
-                message: diagnostic.message.to_string(),
+                message: diagnostic.message,
             }
         }));
     }
@@ -433,8 +441,9 @@ impl DiagnosticCapture {
     /// record bytes grow linearly with the cycle. See [`cycle_member_message`] for the exact form.
     ///
     /// A resource refusal (`StateTooLarge`, or `ConstructedTooLarge` from block instantiation)
-    /// records one `resource-limit-exceeded` error whose subject is the block at which the budget
-    /// was crossed and whose message carries the words requested and the limit.
+    /// records the exact block identity and requested and maximum word counts while they fit.
+    /// Otherwise only the subjectless `resource-limit-exceeded` omission count and escaped
+    /// block excerpt are recorded. The typed build error always retains the counts and block.
     ///
     /// Receipts sort records by subject, not by loop position; the loop is the chain
     /// `subject → next member`, starting anywhere. Nothing is recorded or allocated when capture is
@@ -506,7 +515,7 @@ impl DiagnosticCapture {
                     });
                 }
             }
-            self.record(&list);
+            self.record_owned(list);
         }
         OcError::Build(error)
     }

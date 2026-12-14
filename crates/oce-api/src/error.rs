@@ -11,7 +11,7 @@ pub(crate) fn display_subject(subject: Option<&str>) -> String {
     subject.map_or_else(|| "<unknown>".into(), oce_diag::quoted_identifier)
 }
 
-/// Opaque diagnostics retained across a failed load's stage boundary.
+/// Opaque diagnostics retained before a load's terminal errors.
 ///
 /// [`OcError::all_diagnostics`] exposes the complete stream without cloning the terminal error's
 /// diagnostic payload. The standard error source is the terminal [`OcError`], and display delegates
@@ -87,11 +87,12 @@ pub enum OcError {
     /// A model build/schedule failure (algebraic loop, etc.).
     #[error("model build/schedule error: {0}")]
     Build(#[from] oce_graph::BuildError),
-    /// A failed load with diagnostics returned by earlier completed stages.
+    /// A failed load with earlier-stage diagnostics or warnings admitted by the failing
+    /// semantic stage.
     ///
     /// The opaque payload exposes the terminal failure through [`std::error::Error::source`].
     /// [`OcError::all_diagnostics`] is the authoritative, stage-ordered facade stream. It yields
-    /// prior-stage diagnostics followed once by the terminal error's diagnostics, without retaining
+    /// completed-stage findings, then any admitted semantic warnings, then terminal errors, without retaining
     /// a second copy of the terminal payload.
     #[error(transparent)]
     LoadContext(LoadErrorContext),
@@ -313,8 +314,8 @@ impl OcError {
     /// into its pinned order rather than by severity, so its first element is not necessarily an
     /// error: `composite_contract/rejected/partial_port_declaration.jsonld` leads with a warning
     /// and carries two errors behind it. For `LoadContext`, this method retains the terminal error's
-    /// existing semantics; use [`OcError::all_diagnostics`] for the preceding completed-stage
-    /// diagnostics followed by these terminal diagnostics. Filter with [`Diagnostic::is_error`]
+    /// existing semantics; use [`OcError::all_diagnostics`] to also see completed-stage findings
+    /// and warnings admitted before a semantic refusal. Filter with [`Diagnostic::is_error`]
     /// instead of indexing.
     ///
     /// **Empty means the failure carried no structured diagnostics, not that it passed.** Every
@@ -346,8 +347,9 @@ impl OcError {
     /// All diagnostics available for this failure in facade stage order.
     ///
     /// For an ordinary error this is the same stream as [`OcError::diagnostics`]. For
-    /// [`OcError::LoadContext`], diagnostics returned by completed stages come first, followed by
-    /// the terminal error's diagnostics. The iterator borrows both vectors and allocates nothing.
+    /// [`OcError::LoadContext`], completed-stage diagnostics come first, then warnings admitted
+    /// by a failing semantic stage, then the terminal error's diagnostics. The iterator borrows
+    /// both vectors and allocates nothing.
     pub fn all_diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
         let prior = match self {
             Self::LoadContext(context) => context.prior_diagnostics.as_slice(),

@@ -545,6 +545,44 @@ fn cycle_budget_keeps_prior_warning_and_direct_refusal_on_an_expanded_ring() {
 }
 
 #[test]
+fn omitted_schedule_members_cost_no_further_text_allocations() {
+    let measure = |count: usize| {
+        // Build the typed error outside the census. Every retained record needs two
+        // 64 KiB identities plus prose, so 63 fit. Both cycle lengths have two digits.
+        let members = (0..count)
+            .map(|i| oce_graph::ConnectorPath(format!("{i:02}{}", "x".repeat(65536 - 2))))
+            .collect();
+        let error = oce_graph::BuildError::BlockAlgebraicLoop { members };
+        let mut failure = None;
+        let cost = allocation_counter::measure(|| {
+            let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Schedule);
+            let source = capture.build_refusal(error);
+            failure = Some(OperationFailure::new(source, capture));
+        });
+        let failure = failure.unwrap();
+        let records = failure.diagnostics().records();
+        assert_eq!(records.len(), 64);
+        assert_eq!(records[0].key().code(), "resource-limit-exceeded");
+        assert!(
+            records[0]
+                .message()
+                .starts_with(&format!("{} more diagnostic(s)", count - 63))
+        );
+        // The listed text is just under 8 MiB. Moving messages keeps the conversion
+        // near that peak; retaining two copies of the messages alone adds nearly 4 MiB.
+        assert!(cost.bytes_max < 10 * 1024 * 1024, "{cost:?}");
+        cost.bytes_total
+    };
+    // Another 20 omitted members would cost over 2 MiB if formatted and copied.
+    let short = measure(75);
+    let long = measure(95);
+    assert!(
+        long <= short + 1024,
+        "75 members: {short}, 95 members: {long}"
+    );
+}
+
+#[test]
 fn cycle_budget_keeps_a_prefix_before_machine_sort_and_the_complete_build_error() {
     let paths: Vec<_> = (0..10)
         .rev()

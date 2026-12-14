@@ -165,11 +165,16 @@ preserves opaque text without URI/Unicode normalization or guessing. Hosts own a
 and producer-relative tie order, without a prose tie-breaker or uniqueness claim. Code strings are
 extensible. There is no deduplication or stable human-message promise. The receipt itself
 truncates nothing: it records every diagnostic each stage returns. Import, attribute unification,
-validation, schedule evidence, semantic resolution and export each have their own 8 MiB budget
+validation, instantiation, schedule evidence, semantic resolution and export each have their own 8 MiB budget
 for messages and subjects, counting repeated subjects per record. A longer list ends with one
 `resource-limit-exceeded` error counting the omitted diagnostics. That record has no subject,
 so it sorts before records with subjects at its stage
 ([a refusal list is a bounded answer](host-responsibilities.md#a-refusal-list-is-a-bounded-answer)).
+Instantiation, schedule and semantic findings charge exact subjects; only the closing error
+uses a bounded, escaped excerpt of the first omitted subject. Constructed-block (`Instantiation`)
+and run-state (`Schedule`) refusals record the block and requested and maximum word counts
+when the record fits. Otherwise the receipt holds only the omission error for that stage;
+the typed build error still carries the block and both counts.
 Receipt ordering does not reorder the report's `all_diagnostics` or warnings. The
 [receipt schema](../crates/oce-api/contracts/diagnostics.schema.json) describes this separate revision.
 
