@@ -59,7 +59,10 @@ use crate::resolve::ResolverDiagnostics;
 /// A shared node can bind members of different classes. Remember whether terms still need
 /// checking against a stricter catalog type. No lexical form is rescanned on repeated reads.
 #[derive(Debug, Default)]
-pub(super) struct CheckedParameters(HashMap<String, bool>);
+pub(super) struct CheckedParameters {
+    pending: HashMap<String, bool>,
+    pub(super) names: super::enumeration_parameters::Names,
+}
 
 fn catalog_type(node: &Node, class: &str, name: &str) -> Option<ValueType> {
     if node.is_array != Some(true) {
@@ -92,7 +95,7 @@ impl CheckedParameters {
             ("quantity", node.quantity.as_deref()),
             ("displayUnit", node.display_unit.as_deref()),
         ];
-        if let Some(pending) = self.0.get_mut(subject) {
+        if let Some(pending) = self.pending.get_mut(subject) {
             if *pending && catalog_forbids() {
                 *pending = false;
                 for (which, term) in terms {
@@ -103,7 +106,7 @@ impl CheckedParameters {
             }
             return;
         }
-        self.0.insert(subject.to_owned(), false);
+        self.pending.insert(subject.to_owned(), false);
         for (which, bound) in [("min", node.min.as_deref()), ("max", node.max.as_deref())] {
             let found = match bound {
                 Some(CxfValue::List(_)) => "a list",
@@ -162,7 +165,7 @@ impl CheckedParameters {
                 );
             }
         }
-        if pending && let Some(flag) = self.0.get_mut(subject) {
+        if pending && let Some(flag) = self.pending.get_mut(subject) {
             *flag = true;
         }
     }

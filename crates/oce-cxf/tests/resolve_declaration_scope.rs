@@ -357,6 +357,110 @@ fn guard_specialization_prunes_the_conditional_child_identically_under_both_orde
     assert_eq!(graph.blocks.len(), 1, "the false-guarded child is pruned");
 }
 
+#[test]
+fn guard_import_pays_for_authored_negation_before_expansion() {
+    let mut doc = guarded_child_doc(["flag", "have_x"]);
+    doc["@graph"][1]["S231:value"] = json!(true);
+    doc["@graph"][2]["S231:value"] = json!(false);
+    doc["@graph"][6]["S231:conditionalExpression"] = json!("!flag");
+    // Five authored bytes, not eight for `not flag`, plus two evaluation nodes.
+    oce_expr::with_eval_budget(7, || {
+        assert_eq!(import_clean(&doc).blocks.len(), 1);
+        assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
+    });
+    let errors = oce_expr::with_eval_budget(4, || import_json(&doc)).unwrap_err();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].code, DiagCode::ConditionalGuardUnsupported);
+    assert!(errors[0].message.contains("did not parse"));
+}
+
+#[test]
+fn unpaid_declaration_is_reported_once_per_owner_across_passes() {
+    let root = guarded_child_doc(["flag", "have_x"]);
+    let leaf = corpus_fixture("accepted/leaf_array_parameter_conditional_member.jsonld");
+    let mut array = root.clone();
+    array["@graph"][2]["S231:isArray"] = json!(true);
+    let mut early = root.clone();
+    early["@graph"][3]["@type"] = json!("S231:ExtensionBlock");
+    let mut pruned = root.clone();
+    pruned["@graph"][2]["S231:isConditionalComponent"] = json!(true);
+    pruned["@graph"][2]["S231:conditionalExpression"] = json!("flag");
+    let mut shared = root.clone();
+    shared["@graph"][3]["S231:hasParameter"] = json!({"@id":"http://example.org#R.have_x"});
+    let mut failures = Vec::new();
+    for (case, doc, index, count) in [
+        ("active", root, 2, 1),
+        ("leaf", leaf, 4, 1),
+        ("array", array, 2, 1),
+        ("early", early, 2, 1),
+        ("pruned", pruned, 2, 1),
+        ("shared", shared, 2, 2),
+    ] {
+        let subject = doc["@graph"][index]["@id"].as_str();
+        let errors = oce_expr::with_eval_budget(0, || import_json(&doc)).unwrap_err();
+        let actual = errors
+            .iter()
+            .filter(|d| {
+                d.subject.as_deref() == subject
+                    && d.code == DiagCode::GroundingFailed
+                    && d.message.contains("too expensive")
+            })
+            .count();
+        if actual != count
+            || (case == "array"
+                && !errors
+                    .iter()
+                    .any(|d| d.message.contains("composite/array-parameter")))
+        {
+            failures.push((case, actual, errors));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn pruned_scope_silences_evaluation_failure_but_reports_unpaid_parses() {
+    let mut doc = guarded_child_doc(["flag", "have_x"]);
+    let expected = render(&import_clean(&doc));
+    let unused = "http://example.org#R.condblk.unused";
+    let graph = doc["@graph"].as_array_mut().unwrap();
+    // Even a pruned composite builds its own scope to specialize its conditional child.
+    graph[6] = json!({
+        "@id": "http://example.org#R.condblk", "@type": "http://example.org#Vendor.Sub",
+        "S231:isConditionalComponent": true, "S231:conditionalExpression": "have_x",
+        "S231:hasParameter": [{"@id":unused}, {"@id":"http://example.org#R.condblk.flag"}],
+        "S231:containsBlock": {"@id":"http://example.org#R.condblk.child"}
+    });
+    graph[7] = json!({"@id":unused, "S231:value":"sum({sum(1:16384) for i in 1:16384})"});
+    graph[8] = json!({"@id":"http://example.org#R.condblk.flag", "S231:value":false});
+    graph.push(json!({
+        "@id":"http://example.org#R.condblk.child",
+        "@type":"http://example.org#Buildings.Controls.OBC.CDL.Logical.Not",
+        "S231:isConditionalComponent":true, "S231:conditionalExpression":"flag"
+    }));
+    // The root spends 2 × 4 + 1 on have_x and 6 + 1 on its guard. Leave enough
+    // for dependency discovery but one byte short of the unused value's second parse.
+    let bytes = graph[7]["S231:value"].as_str().unwrap().len() as u64;
+    let left = 16 + 2 * bytes - 1;
+    for outer in [oce_expr::MAX_EVAL_FUEL, oce_cxf::MAX_DOCUMENT_EVAL_FUEL] {
+        oce_expr::with_eval_budget(outer, || {
+            oce_expr::spend_eval_fuel(outer - left).unwrap();
+            let diags = import_json(&doc).expect_err("the unpaid value parse must surface");
+            assert_eq!(
+                diags
+                    .iter()
+                    .filter(|d| d.code == DiagCode::GroundingFailed
+                        && d.subject.as_deref() == Some(unused)
+                        && d.message.contains(&format!("({outer} units)")))
+                    .count(),
+                1,
+                "{diags:?}"
+            );
+        });
+    }
+    assert_eq!(render(&import_clean(&doc)), expected);
+}
+
 // ---- probe graduations -----------------------------------------------------------------------
 
 /// Probe (a): enclosing `k=1.0`, inner composite `[g="k", k=9.0]`. The own `k` shadows the

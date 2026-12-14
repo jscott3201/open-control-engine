@@ -35,6 +35,8 @@ pub(crate) trait Bindings: std::fmt::Debug {
 /// An append-only list of grounded `(name, value)` bindings with a latest-wins name index.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct IndexedEntries {
+    /// Long names interned for G36 reference checks. A non-enum masks outer values.
+    pub(crate) classes: HashMap<usize, Option<EnumClassId>>,
     entries: Vec<(Arc<str>, EvalResult)>,
     /// Position of the most recently pushed binding of each name.
     latest: HashMap<Arc<str>, usize>,
@@ -84,6 +86,18 @@ pub(crate) struct ScopeFrame {
 }
 
 impl ScopeFrame {
+    /// Innermost binding of a long bare reference, including a non-enum shadow.
+    pub(crate) fn binding_class(&self, key: usize) -> Option<Option<EnumClassId>> {
+        let mut frame = Some(self);
+        while let Some(current) = frame {
+            if let Some(&class) = current.own.classes.get(&key) {
+                return Some(class);
+            }
+            frame = current.parent.as_deref();
+        }
+        None
+    }
+
     /// The empty outermost scope.
     pub(crate) fn root() -> Arc<Self> {
         Arc::new(Self::default())

@@ -59,7 +59,7 @@ use oce_model::Attrs;
 
 use crate::dto::{CxfDocument, Node};
 
-use super::attrs::{FindingCount, connector_attrs, untyped_terms};
+use super::attrs::{Findings, connector_attrs, untyped_terms};
 use super::composite_orientation::{CanonicalConnections, CompositeOrientation, EndpointIx};
 use super::nested_port_types::NestedPortTypes;
 use super::specialize::Specialization;
@@ -87,6 +87,7 @@ pub(super) fn check(
 ) -> NestedPortTypes {
     let mut declares = false;
     let mut declared = HashMap::new();
+    let mut validated = HashMap::new();
     for node in &doc.graph {
         let iri = node.id.as_str();
         if !is_nested_boundary(boundary, iri) || specialization.is_inactive(iri) {
@@ -94,21 +95,58 @@ pub(super) fn check(
         }
         let value_type = try_derive_value_type(node, diags);
         declared.insert(iri, value_type);
-        match value_type {
-            Some(value_type) => {
-                let attrs = connector_attrs(node, value_type, diags);
-                declares |= compared(&attrs).iter().any(Option::is_some);
-            }
-            None => {
-                let (unit, quantity) = untyped_terms(node, diags);
-                declares |= unit.is_some() || quantity.is_some();
-            }
-        }
+        let values = read_values(node, value_type, diags);
+        declares |= values.iter().any(Option::is_some);
+        validated.insert(iri, values);
     }
     if declares {
-        refuse_disagreement(by_id, canonical, diags);
+        refuse_disagreement(by_id, canonical, validated, diags);
     }
     NestedPortTypes::of(canonical, &declared)
+}
+
+fn read_values(
+    node: &Node,
+    ty: Option<oce_model::ValueType>,
+    findings: &mut impl Findings,
+) -> [Option<Declared>; 4] {
+    if let Some(ty) = ty {
+        return compared(&connector_attrs(node, ty, findings));
+    }
+    let (unit, quantity) = untyped_terms(node, findings);
+    [
+        unit.map(Declared::Term),
+        quantity.map(Declared::Term),
+        None,
+        None,
+    ]
+}
+
+/// Other endpoints normally report their own findings later. Preserve the first budget
+/// failure in case no later read reports it, without duplicating the ordinary diagnostics.
+#[derive(Default)]
+struct Comparison(Option<Diagnostic>);
+
+impl Findings for Comparison {
+    fn raise(&mut self, _: &str, _: impl FnOnce() -> Diagnostic) {}
+
+    fn grounding(
+        &mut self,
+        subject: &str,
+        error: &crate::ground::GroundErr,
+        build: impl FnOnce() -> Diagnostic,
+    ) {
+        use crate::ground::GroundErr;
+        if self.0.is_none()
+            && matches!(
+                error,
+                GroundErr::ParseBudget(_)
+                    | GroundErr::Expr(oce_expr::ExprError::ExpressionTooExpensive { .. })
+            )
+        {
+            self.0 = Some(build().with_subject(subject.to_owned()));
+        }
+    }
 }
 
 /// Whether `iri` is a boundary port of an active composite other than the root.
@@ -213,6 +251,7 @@ impl Declaration<'_> {
 fn refuse_disagreement(
     by_id: &HashMap<&str, &Node>,
     canonical: &CanonicalConnections<'_>,
+    mut validated: HashMap<&str, [Option<Declared>; 4]>,
     diags: &mut ResolverDiagnostics,
 ) {
     let endpoints = &canonical.endpoints;
@@ -228,6 +267,7 @@ fn refuse_disagreement(
         }
     }
     let mut declarations = Vec::new();
+    let mut unraised = Comparison::default();
     for member in (0..endpoints.len()).map(EndpointIx) {
         let port = endpoints.get(member);
         if port.inactive {
@@ -239,19 +279,10 @@ fn refuse_disagreement(
         // An attribute that is refused declares nothing here; it is reported where the member
         // is read, so nothing is raised for it again. A member of no derivable type declares
         // its terms and no bound.
-        let mut unraised = FindingCount::default();
-        let values = match try_derive_value_type(node, &mut ResolverDiagnostics::new()) {
-            Some(value_type) => compared(&connector_attrs(node, value_type, &mut unraised)),
-            None => {
-                let (unit, quantity) = untyped_terms(node, &mut unraised);
-                [
-                    unit.map(Declared::Term),
-                    quantity.map(Declared::Term),
-                    None,
-                    None,
-                ]
-            }
-        };
+        let values = validated.remove(port.iri).unwrap_or_else(|| {
+            let ty = try_derive_value_type(node, &mut ResolverDiagnostics::new());
+            read_values(node, ty, &mut unraised)
+        });
         let nested = port.elided.then_some((port.position, node.id.as_str()));
         let group = groups.representative(member.0);
         for (attribute, value) in values.into_iter().enumerate() {
@@ -265,6 +296,7 @@ fn refuse_disagreement(
             }
         }
     }
+    diags.comparison_failure = unraised.0;
     declarations.sort_unstable_by(|a, b| {
         #[cfg(test)]
         DECLARATION_COMPARISONS.with(|count| count.set(count.get() + 1));

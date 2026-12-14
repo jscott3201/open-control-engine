@@ -161,6 +161,56 @@ fn every_leaf_holds_what_grounding_its_own_copy_of_the_node_gives() {
 }
 
 #[test]
+fn shared_and_separate_parses_have_distinct_exact_edges() {
+    // `1+2` costs three bytes and three AST visits. The fixture's other values
+    // are literals. Two owners therefore need nine units shared or twelve separate.
+    for (bytes, exact) in [(shared(2, "\"1+2\""), 9), (separate(2, "\"1+2\""), 12)] {
+        oce_expr::with_eval_budget(exact, || {
+            read_counted(&bytes).1.expect("exact fit");
+            assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
+        });
+        let Err(CxfError::Validation(errors)) =
+            oce_expr::with_eval_budget(exact - 1, || read_counted(&bytes).1)
+        else {
+            panic!("one unit short");
+        };
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code, DiagCode::GroundingFailed);
+        assert_eq!(
+            errors[0].subject.as_deref(),
+            Some(if exact == 9 {
+                "urn:shared.q"
+            } else {
+                "urn:own001.q"
+            })
+        );
+        assert!(errors[0].message.contains("too expensive"));
+    }
+}
+
+#[test]
+fn owner_dependent_source_fills_the_document_budget_but_shared_source_does_not() {
+    // Two operands, one addition and 65,533 source bytes per owner. The same
+    // expression with a literal instead of a name only needs one parse.
+    let padded = |expr: &str| format!("\"{expr:65533}\"");
+    let scoped = padded("k+0");
+    let constant = padded("1+0");
+    let (_, exact) = read_counted(&shared(1024, &scoped));
+    exact.expect("1024 × 65536 units");
+    let (_, over) = read_counted(&shared(1025, &scoped));
+    let Err(CxfError::Validation(diags)) = over else {
+        panic!("extra parse must refuse")
+    };
+    let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).collect();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].code, DiagCode::GroundingFailed);
+    assert_eq!(errors[0].subject.as_deref(), Some("urn:shared.q"));
+    assert!(errors[0].message.contains("67108864 units"));
+    let (_, reused) = read_counted(&shared(1025, &constant));
+    reused.expect("one parse and 1025 evaluations");
+}
+
+#[test]
 fn a_value_that_reads_a_name_is_grounded_under_each_leaf() {
     // `k + 1` reads each leaf's own `k`, so each leaf grounds it: no sharing, and each leaf holds
     // what its own scope gives. [measured: 4 + 16 + 16]
@@ -266,6 +316,168 @@ pub(super) fn declaration(id: &str, value: &str) -> String {
         ",\n{{ \"@id\": \"{id}\", \"@type\": \"S231:Parameter\", \
          \"S231:isOfDataType\": {{ \"@id\": \"S231:String\" }}, \"S231:value\": {value} }}"
     )
+}
+
+#[test]
+fn pending_and_refused_own_names_mask_an_enclosing_enum_at_both_widths() {
+    use serde_json::json;
+    let class = "Buildings.Controls.OBC.ASHRAE.G36.Types.VentilationStandard";
+    for base in ["mode".to_owned(), "mode".repeat(256)] {
+        for pending in [true, false] {
+            // The profile probes the entire undotted spelling. `mode-1` has
+            // no dependency on the declaration named `mode-1` (the parser sees
+            // subtraction), so that declaration is still pending at the probe.
+            // A plain self-reference is instead refused before evaluation.
+            let name = if pending {
+                format!("{base}-1")
+            } else {
+                base.clone()
+            };
+            let bytes = composites(1, |_| "urn:shared.q".to_owned(), "");
+            let mut doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            let outer = format!("urn:r.{name}");
+            let own = format!("urn:s0.{name}");
+            let literal = format!("{class}.ASHRAE62_1");
+            let graph = doc["@graph"].as_array_mut().unwrap();
+            graph[0]["S231:hasParameter"] = json!({"@id":outer});
+            graph.extend([
+                json!({"@id":outer,"S231:value":literal}),
+                json!({"@id":"urn:shared.q","S231:isOfDataType":{"@id":format!("http://example.org#{class}")},"S231:value":name}),
+                json!({"@id":own,"S231:value":if pending { &literal } else { &name }}),
+            ]);
+            for masked in [false, true] {
+                if masked {
+                    doc["@graph"][1]["S231:hasParameter"]
+                        .as_array_mut()
+                        .unwrap()
+                        .push(json!({"@id":own}));
+                }
+                let result = read_counted(&serde_json::to_vec(&doc).unwrap()).1;
+                let errors = match result {
+                    Ok(_) if !masked && !pending => continue,
+                    Err(CxfError::Validation(errors)) => errors,
+                    other => panic!("unexpected result: {other:?}"),
+                };
+                assert_eq!(
+                    errors
+                        .iter()
+                        .filter(|d| d.code == DiagCode::UnknownEnumLiteral
+                            && d.subject.as_deref() == Some("urn:shared.q"))
+                        .count(),
+                    usize::from(masked),
+                    "{errors:?}"
+                );
+                assert_eq!(
+                    errors
+                        .iter()
+                        .any(|d| d.message.contains("composite/declaration-cycle")),
+                    masked && !pending,
+                    "{errors:?}"
+                );
+                assert!(
+                    errors.iter().any(|d| d.code == DiagCode::GroundingFailed
+                        && d.subject.as_deref() == Some("urn:shared.q")),
+                    "{errors:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn leaf_enum_probe_prefers_enclosing_even_when_non_enum_at_both_widths() {
+    use serde_json::json;
+    let class = "Buildings.Controls.OBC.ASHRAE.G36.Types.VentilationStandard";
+    for name in ["mode".to_owned(), "mode".repeat(256)] {
+        let bytes = composites(1, |_| format!("urn:s0.{name}"), "");
+        let mut doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let graph = doc["@graph"].as_array_mut().unwrap();
+        let sibling = format!("urn:s0.con.{name}");
+        let leaf = graph.iter_mut().find(|n| n["@id"] == "urn:s0.con").unwrap();
+        leaf["S231:hasParameter"] =
+            json!([{"@id":"urn:s0.con.k"},{"@id":sibling},{"@id":"urn:shared.q"}]);
+        graph[0]["S231:hasParameter"] = json!({"@id":format!("urn:r.{name}")});
+        graph.extend([
+            json!({"@id":format!("urn:r.{name}"),"S231:value":format!("{class}.California_Title_24")}),
+            // A different enum class makes reversed lookup fail the profile
+            // check even if subsequent expression grounding has the right order.
+            json!({"@id":sibling,"S231:value":"Buildings.Controls.OBC.ASHRAE.G36.Types.CoolingCoil.DXCoil"}),
+            json!({"@id":"urn:shared.q","S231:isOfDataType":{"@id":format!("http://example.org#{class}")},"S231:value":name}),
+            json!({"@id":format!("urn:s0.{name}"),"S231:value":format!("{class}.ASHRAE62_1")}),
+        ]);
+        let model = read_counted(&serde_json::to_vec(&doc).unwrap()).1.unwrap();
+        let table = &tables(&model)[0];
+        assert_eq!(&*table[2].0, "q");
+        assert!(
+            table[2].1.bit_eq(&Value::Enum {
+                class: oce_model::EnumClassId::G36_VENTILATION_STANDARD,
+                ordinal: 1
+            }),
+            "{table:?}"
+        );
+        // The nearest non-enum masks both the parent enum and the leaf sibling.
+        doc["@graph"].as_array_mut().unwrap().last_mut().unwrap()["S231:value"] = json!(1);
+        let Err(CxfError::Validation(errors)) = read_counted(&serde_json::to_vec(&doc).unwrap()).1
+        else {
+            panic!("the non-enum must shadow both enums");
+        };
+        assert_eq!(
+            errors
+                .iter()
+                .filter(|d| d.code == DiagCode::UnknownEnumLiteral
+                    && d.subject.as_deref() == Some("urn:shared.q"))
+                .count(),
+            1,
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn shared_g36_references_follow_own_then_inherited_bindings_in_both_passes() {
+    use serde_json::json;
+    let class = "Buildings.Controls.OBC.ASHRAE.G36.Types.VentilationStandard";
+    let iri = format!("http://example.org#{class}");
+    for name in ["mode".to_owned(), "mode".repeat(256)] {
+        let bytes = composites(2, |_| "urn:shared.q".to_owned(), "");
+        let mut doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let graph = doc["@graph"].as_array_mut().unwrap();
+        graph.push(json!({"@id":"urn:shared.q","@type":"S231:Parameter",
+            "S231:isOfDataType":{"@id":iri},"S231:value":name}));
+        for (i, literal) in ["ASHRAE62_1", "California_Title_24"].iter().enumerate() {
+            let owner = format!("urn:s{i}");
+            let binding = format!("{owner}.{name}");
+            let composite = graph.iter_mut().find(|n| n["@id"] == owner).unwrap();
+            composite["S231:hasParameter"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"@id":binding}));
+            graph.push(json!({"@id":binding,"@type":"S231:Parameter",
+                "S231:isOfDataType":{"@id":iri},"S231:value":format!("{class}.{literal}")}));
+            let leaf = graph
+                .iter_mut()
+                .find(|n| n["@id"] == format!("{owner}.con"))
+                .unwrap();
+            leaf["S231:hasParameter"] =
+                json!([{"@id":format!("{owner}.con.k")},{"@id":"urn:shared.q"}]);
+        }
+        let bytes = serde_json::to_vec(&doc).unwrap();
+        let model = read_counted(&bytes)
+            .1
+            .expect("each owner supplies its own enum");
+        let tables = tables(&model);
+        assert_eq!(tables.len(), 2);
+        for (i, table) in tables.iter().enumerate() {
+            assert_eq!(&*table[1].0, "q");
+            assert!(
+                table[1].1.bit_eq(&Value::Enum {
+                    class: oce_model::EnumClassId::G36_VENTILATION_STANDARD,
+                    ordinal: (i + 1) as u32
+                }),
+                "{table:?}"
+            );
+        }
+    }
 }
 
 #[test]
