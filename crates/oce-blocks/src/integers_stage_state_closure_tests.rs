@@ -94,7 +94,7 @@ fn fires_one_hold_later(stage: &IntegerStage, region: &[u64]) -> Option<bool> {
     let hold = stage.hold_duration;
     let t = f64::from_bits(region[7]);
     let later = t + hold;
-    if hold.is_nan() || hold <= 0.0 || later == t || !later.is_finite() {
+    if hold.is_nan() || hold <= 0.0 || !moves(hold, t) || !later.is_finite() {
         return None;
     }
     let y = region[0].cast_signed();
@@ -130,7 +130,11 @@ impl Tally {
         let hold = stage.hold_duration;
         let (t_next, later) = (f64::from_bits(region[1]), f64::from_bits(region[7]) + hold);
         assert!(!fired);
-        assert!(t_next > 0.0 && t_next + hold == t_next && later + hold == later);
+        assert!(t_next > 0.0 && !moves(hold, t_next) && !moves(hold, later));
+        let t = f64::from_bits(region[7]);
+        assert_eq!(2.0 * hold, t.next_up() - t);
+        assert_eq!(t.to_bits() & 1, 1);
+        assert_eq!(later, t.next_up());
         self.tie_latch += 1;
     }
 }

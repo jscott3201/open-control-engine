@@ -554,6 +554,103 @@ fn a_resealed_latch_fails_even_at_its_own_clock_on_either_sign() {
 }
 
 #[test]
+fn four_weeks_offline_preserve_stage_edges_across_named_slot_and_blob_paths() {
+    let start = 1_700_000_000.0;
+    let end = start + 28.0 * 86_400.0;
+    let mut live = loaded();
+    let bytes = live.compile_blob().unwrap().bytes;
+    let mut blob = Executable::from_blob(&bytes).unwrap();
+    let mut checked = oce_graph::blob::CheckedExecutable::from_blob(&bytes).unwrap();
+    for (t, u) in [(start, 0.0), (start + 1.0, 0.8)] {
+        frame(&mut live, t, u);
+        blob.execute_frame(t, &[Value::Real(0.0)], &oce_blocks::NoopDiagnostics)
+            .unwrap();
+        checked
+            .execute_frame(t, &[Value::Real(0.0)], &oce_blocks::NoopDiagnostics)
+            .unwrap();
+    }
+    assert_ne!(blob.state_words(), live.state_words());
+    blob.restore_state_words(live.state_words()).unwrap();
+    checked.restore_state_words(live.state_words()).unwrap();
+    let snapshot = live.state_snapshot().unwrap();
+    let mut named = loaded();
+    named.restore_state(&snapshot).unwrap();
+    let mut slotted = Engine::with_execution_mode(oce_api::ExecutionMode::Checked);
+    slotted.load_cxf(DOCUMENT.as_bytes()).unwrap();
+    slotted.restore_state(&snapshot).unwrap();
+    let slots = slotted.frame_slots().unwrap();
+    // The gap expires the old hold. No second firing until a full second
+    // after resumption, even with a repeated time and a new threshold crossing.
+    for (t, u, expected) in [
+        (end + 1.0, 0.2, 1),
+        (end + 1.0, 0.8, 1),
+        (end + 1.5, 0.8, 1),
+        (end + 2.0, 0.8, 2),
+    ] {
+        assert_eq!(frame(&mut live, t, u), expected);
+        assert_eq!(frame(&mut named, t, u), expected);
+        let values = [Value::Real(u)];
+        let receipt = slotted.execute_slots(&slots, t, &values).unwrap();
+        blob.execute_frame(t, &values, &oce_blocks::NoopDiagnostics)
+            .unwrap();
+        checked
+            .execute_frame(t, &values, &oce_blocks::NoopDiagnostics)
+            .unwrap();
+        for y in [receipt.output(0), blob.output(0), checked.output(0)] {
+            assert!(y.unwrap().bit_eq(&Value::Integer(expected)));
+        }
+        for words in [
+            named.state_words(),
+            slotted.state_words(),
+            blob.state_words(),
+            checked.state_words(),
+        ] {
+            assert_eq!(words, live.state_words());
+        }
+        let bytes = live.state_snapshot().unwrap();
+        for engine in [&named, &slotted] {
+            assert_eq!(
+                engine.state_snapshot().unwrap().as_bytes(),
+                bytes.as_bytes()
+            );
+        }
+    }
+}
+
+#[test]
+fn infinite_deadline_is_not_a_latch_and_checked_restore_still_refuses_it() {
+    let doc = DOCUMENT.replace("\"1.0\"", "\"1.7976931348623157e308\"");
+    let mut source = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
+    source.load_cxf(doc.as_bytes()).unwrap();
+    frame(&mut source, 4e307, 0.8);
+    assert_eq!(source.state_words()[1], f64::INFINITY.to_bits());
+    assert_eq!(source.state_words()[6], 0);
+    let snapshot = source.state_snapshot().unwrap();
+    let mut target = Engine::with_execution_mode(oce_api::ExecutionMode::Checked);
+    target.load_cxf(doc.as_bytes()).unwrap();
+    let before = target.state_snapshot().unwrap();
+    assert!(
+        matches!(target.restore_state(&snapshot), Err(OcError::State(
+        EngineStateError::Numeric { fault, .. }
+    )) if fault.kind == oce_api::NumericKind::PositiveInfinity)
+    );
+    assert_eq!(
+        target.state_snapshot().unwrap().as_bytes(),
+        before.as_bytes()
+    );
+    let slots = target.frame_slots().unwrap();
+    assert!(matches!(
+        target.execute_slots(&slots, 4e307, &[Value::Real(0.8)]),
+        Err(OcError::Numeric { .. })
+    ));
+    assert_eq!(
+        target.state_snapshot().unwrap().as_bytes(),
+        before.as_bytes()
+    );
+    assert_eq!(frame(&mut target, 0.0, 0.8), 0);
+}
+
+#[test]
 fn a_middle_latch_can_recover_and_be_captured_again() {
     let t = 1_152_921_504_606_846_976.0;
     let mut engine = Engine::new();

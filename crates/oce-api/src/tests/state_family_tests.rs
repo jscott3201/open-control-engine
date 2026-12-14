@@ -144,6 +144,44 @@ fn assert_family_round_trip(class_path: &str, parameters: ParamTable, capture_ti
 }
 
 #[test]
+fn four_weeks_offline_count_once_for_timer_and_integral_unless_reset() {
+    let start = 1_700_000_000.0;
+    let gap = 28.0 * 86_400.0;
+    for (class, initial, resumed, expected) in [
+        ("CDL.Logical.Timer", true, true, [gap, gap + 1.0]),
+        // Unit gain, unit input: the first output is the old integral. The
+        // next exposes exactly one gap's increment, without intermediate ticks.
+        ("CDL.Reals.IntegratorWithReset", false, false, [0.0, gap]),
+        // Rising trigger instead emits and stores y_reset_in = 1, dropping the gap.
+        ("CDL.Reals.IntegratorWithReset", false, true, [1.0, 1.0]),
+    ] {
+        let graph = model(class, ParamTable::default());
+        let load = || {
+            let mut engine = Engine::new();
+            engine.build_model_in_memory(graph.clone(), None).unwrap();
+            engine
+        };
+        let mut live = load();
+        advance(&mut live, start, &inputs(&graph, initial)).unwrap();
+        let mut restored = load();
+        restored
+            .restore_state(&live.state_snapshot().unwrap())
+            .unwrap();
+        for (step, y) in expected.into_iter().enumerate() {
+            for engine in [&mut live, &mut restored] {
+                advance(engine, start + gap + step as f64, &inputs(&graph, resumed)).unwrap();
+                let output = graph.blocks[0].outputs[0].0 as usize;
+                assert!(
+                    engine.state.values[output].bit_eq(&Value::Real(y)),
+                    "{class} step {step}"
+                );
+            }
+            assert_same_state(&live, &restored, class);
+        }
+    }
+}
+
+#[test]
 fn integrator_and_pid_state_continue_bit_exactly() {
     assert_family_round_trip("CDL.Reals.IntegratorWithReset", ParamTable::default(), 2);
     assert_family_round_trip(
