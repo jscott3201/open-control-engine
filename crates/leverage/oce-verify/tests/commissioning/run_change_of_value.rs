@@ -21,11 +21,12 @@ use super::{body_of, commission, loaded};
 /// of the same name with every time and its window 2^30 or 2^40 s later (issue #795), and
 /// `step_at_its_tolerance_in_epoch_seconds` a step exactly one `atolx` late in decimal epoch
 /// seconds.
-pub(super) const CASES: [&str; 25] = [
+pub(super) const CASES: [&str; 26] = [
     "boolean_switch_on_a_frame",
     "deadband_analogue",
     "exact_steps",
     "exact_steps_far_from_zero",
+    "gapped_steps",
     "late_step",
     "late_step_far_from_zero",
     "ltolx_late_step",

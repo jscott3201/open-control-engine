@@ -71,7 +71,9 @@ impl CommissionOptions {
 
 /// The four curves of one Real output. In a gapped comparison each span is clipped to
 /// its domain, with NaN ordinates marking masked and uncovered instants. A step's
-/// left limit can precede a marker at the same time. Never interpolate across markers.
+/// left limit can precede a marker at the same time. Gapped step bounds use the
+/// snapped corners and the one-sided endpoint values used in the verdict.
+/// Never interpolate across markers.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutputBounds {

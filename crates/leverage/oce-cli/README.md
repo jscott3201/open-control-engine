@@ -322,8 +322,9 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
     axis: **seconds since the window's `start`** (the receipt's `time.window.start`), so for ungapped funnel outputs pyfunnel
     run on `reference.csv` and `test.csv` draws `lowerBound.csv` and `upperBound.csv`; for a
     window at zero that is model seconds, as before (issue #795, owner ruling of 2026-11-28).
-    `errors.csv` and the receipt stay in model seconds. With no `sampling` they hold the funnel's
-    own corners, while the verdict reads corners snapped onto a series instant within the snap
+    `errors.csv` and the receipt stay in model seconds. With no `sampling`, ungapped bounds
+    keep the funnel's raw corners; gapped bounds use the verdict's one-sided endpoints
+    and corners snapped onto a series instant within the snap
     radius (issue #746; `4 ε (m + w)` at zero, `4 ε (L' + w) + 2.5 ε m` elsewhere);
   - `DIR/receipt.json`, last, so a `receipt.json` this run wrote means its curves are complete.
 

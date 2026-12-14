@@ -322,7 +322,7 @@ fn compare_real(
         exceedances.extend_from_slice(&errors[..keep]);
         if let Some(curves) = &mut bounds {
             curves.gap(&axis[next..span.start]);
-            curves.span(result, span.len() != axis.len());
+            curves.span(result, span.len() != axis.len(), Some((&lower, &upper)));
         }
         next = span.end;
     }

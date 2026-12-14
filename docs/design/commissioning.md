@@ -732,9 +732,9 @@ failed in a window at `1e12` s, where funnel's equality is 100 s wide.
 
 ## Indicators
 
-§12.7.2 step 8, followed literally (decision 2): "set the value of the reference and the controller
-output to zero whenever the indicator function is zero for that time stamp. This will exclude the
-value from the verification." An indicator name is a sequence input or output (`<sequence>.<path>`,
+We deliberately depart from §12.7.2 step 8 (decision 2, #745): exclude the instant
+instead of inserting zeros that can widen the band at eligible observations.
+An indicator name is a sequence input or output (`<sequence>.<path>`,
 read from the trace, which therefore always retains inputs) or a column of an `indicatorSources`
 file (§12.7.3's `indicator.csv`); decision 27 gives the rule for each kind of name. Several
 indicators for one output are ANDed; values are Boolean
@@ -826,7 +826,10 @@ mismatch is an exceedance of exactly `1` at that instant.
 
 **Gapped Real exports (#745).** Errors and all four bound files use `nan` ordinates
 at masked and uncovered instants. Bounds stop at each span's endpoints. A step's
-eligible left limit precedes the gap marker at the same time. Split plots there;
+eligible left limit precedes the gap marker at the same time. Gapped step bounds use
+the snapped corners, the right limit at a span start and the left limit at its end
+(including `stop`); a singleton uses the final-instant reading once. Sampled endpoints
+use the envelope's reading at the sample. Split plots there;
 do not feed these files to pyfunnel as one series. The pyfunnel reproduction
 claims below apply only to ungapped funnel comparisons.
 

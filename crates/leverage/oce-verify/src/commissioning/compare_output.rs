@@ -317,7 +317,7 @@ pub(super) fn verdict(times: &[f64], axis: &[f64], fates: &[Fate], exceedances: 
 }
 
 /// A Boolean or Integer output's exceedances: `1` at a compared instant where the two differ,
-/// `0` at a masked one (zeroed in both), a NaN at an uncovered one.
+/// `0` at a masked one (no comparison), a NaN at an uncovered one.
 pub(super) fn exact(fates: &[Fate], engine: &[i64], trend: &[i64]) -> Vec<f64> {
     fates
         .iter()
@@ -421,7 +421,7 @@ fn compare_real(
         exceedances[span.clone()].copy_from_slice(result.errors_at_test());
         if let Some(curves) = &mut bounds {
             curves.gap(&axis[next..span.start]);
-            curves.span(result, span.len() != axis.len());
+            curves.span(result, span.len() != axis.len(), None);
         }
         next = span.end;
     }

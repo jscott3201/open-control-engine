@@ -993,7 +993,8 @@ reference, test and bound curves). Every refusal is a `VerifyError`, with no rec
   of a Real, the half-sizes applied, `worst`, `first_exceedance_t`, `exceedance_time_s`, the
   masked intervals (at most 64) and an empty `masked_exceedance`. Real error and bound
   curves mark gaps with `nan`; split plots there, preserving any preceding left limit.
-  Gapped bounds are clipped to each span. The body
+  Gapped bounds are clipped to each span. For steps these use the snapped corners
+  and the judged right and left limits at the span's start and end. The body
   records the reference, `data` (`CommissionOptions::data`, `trended` by default), the edits as
   written and the edited `content_id`, the time window and sampling, the mapping's and every
   source's digest, the unit rows (at most 256), the frames, the warnings (at most 16) and the

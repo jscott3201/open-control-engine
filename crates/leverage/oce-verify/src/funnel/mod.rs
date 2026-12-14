@@ -52,6 +52,7 @@ mod loop_removal;
 mod tube_size;
 
 use self::corners::{Corner, Side};
+pub(crate) use self::deviation::sampled_value;
 use self::equality::equ;
 pub(crate) use self::loop_removal::Work;
 pub(crate) use self::tube_size::Extent;

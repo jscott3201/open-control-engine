@@ -360,6 +360,43 @@ fn a_masked_tick_cannot_widen_a_range_relative_band() {
 }
 
 #[test]
+fn masked_time_tolerances_use_the_eligible_range_and_original_clock() {
+    // Eligible at 60, 240 and 300. The last rectangle needs 60 s of reach to
+    // accept an early rise at 240. Range is 240 (not 360 or 60); local x is 300.
+    let mask = r#"[{"t":0,"value":false},{"t":60,"value":true},{"t":120,"value":false},
+        {"t":240,"value":true},{"t":360,"value":false}]"#;
+    let actual = r#"[{"t":0,"value":0},{"t":240,"value":10}]"#;
+    for envelope in ["funnel", "aligned-grid"] {
+        for (term, expected) in [
+            (r#""rtolx":0.25"#, ScenarioStatus::Pass),
+            (r#""rtolx":0.2"#, ScenarioStatus::Fail),
+            (r#""ltolx":0.2"#, ScenarioStatus::Pass),
+            (r#""ltolx":0.15"#, ScenarioStatus::Fail),
+        ] {
+            let window = format!(
+                r#"{{"output":"ahu.y","from_s":0,"to_s":360,"when":["b"],
+                "of":[{{"t":0,"value":0}},{{"t":300,"value":10}}],
+                "within":{{{term},"atoly":0.01}}}}"#
+            );
+            let text = one_scenario(&inputs(actual, mask), &window).replacen(
+                '{',
+                &format!(r#"{{"envelope":"{envelope}","#),
+                1,
+            );
+            let result = scenario_of(&text);
+            assert_eq!(result.status, expected, "{envelope} {term}");
+            assert_eq!((result.instants.checked, result.instants.masked), (3, 4));
+            if expected == ScenarioStatus::Fail {
+                assert!(matches!(
+                    result.failures.as_slice(),
+                    [Failure::ToleranceExceeded { t: 240.0, .. }]
+                ));
+            }
+        }
+    }
+}
+
+#[test]
 fn isolated_ticks_share_a_range_but_never_a_rectangle() {
     // Eligible reference: 0 at 60 s, 100 at 180 s, 80 at 300 s. The real zero
     // makes the half-height 10, so 10 passes and 89 misses 90 by one. A

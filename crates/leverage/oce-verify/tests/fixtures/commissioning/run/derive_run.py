@@ -111,16 +111,13 @@ def funnel(reference, test, tol):
     return errors_at(lower, upper, test), hw, hh
 
 
-def funnel_bounds(reference, tol):
-    """The funnel's lower and upper bound around `reference`, and the half-sizes' extremes."""
+def funnel_bounds(reference, tol, scale=None):
+    """Construct the outline locally, sizing it from the whole eligible reference."""
     rx = [p[0] for p in reference]
     ry = [p[1] for p in reference]
-    min_x = max_x = rx[0]
-    min_y = max_y = ry[0]
-    for v in rx:
-        min_x, max_x = (min(min_x, v)), (max(max_x, v))
-    for v in ry:
-        min_y, max_y = (min(min_y, v)), (max(max_y, v))
+    xs, ys = zip(*(scale if scale is not None else reference))
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
     range_x, range_y = max_x - min_x, max_y - min_y
     mag_x, mag_y = larger(max_x, abs(min_x)), larger(max_y, abs(min_y))
 
@@ -297,7 +294,7 @@ def aligned_grid_bounds(reference, tol):
 
 
 def flat_spans(reference, test, fates, tol):
-    """Independent closed form for the gapped fixtures: every active span is flat,
+    """Independent closed form for the sampled fixtures: every active span is flat,
     with absolute tolerances only. No interior corner, no added comparison instant.
     Check the assumptions rather than extending this shortcut to arbitrary signals."""
     assert all(tol[k] == 0 for k in ("rtolx", "rtoly", "ltolx", "ltoly"))
@@ -567,6 +564,69 @@ def outside(y, low, up):
     return low - y if y < low else (y - up if y > up else 0.0)
 
 
+def step_errors(axis, reference, test, fates, tolerances, start, stop):
+    """Union the eligible held intervals, not the samples at either side of a gap.
+    The closed endpoints set the time extent. Only interval starts and an eligible
+    window stop get verdicts; evaluate each piece from its inside at both ends."""
+    spans = []
+    errors = {}
+    for active, indices in itertools.groupby(
+        range(len(axis)), key=lambda i: fates[i] == "compared"
+    ):
+        run = list(indices)
+        if not active:
+            errors.update((axis[i], float("nan")) for i in run)
+            continue
+        points = [(axis[i], reference[i]) for i in run]
+        if run[-1] + 1 < len(axis):
+            points.append((axis[run[-1] + 1], reference[run[-1]]))
+        spans.append(points)
+    scale = list(itertools.chain.from_iterable(spans))
+    widths, heights = [], []
+    for span in spans:
+        times, values = zip(*span)
+        lower, upper, hw, hh = funnel_bounds(steps(times, values), tolerances, scale)
+        widths.extend(hw)
+        heights.extend(hh)
+        eps = 2.0**-52
+        radius = 4 * eps * ((stop - start) + hw[1])
+        if start != 0:
+            radius += 2.5 * eps * max(abs(start), stop)
+
+        def snap(x, times=times, radius=radius):
+            nearest = min(times, key=lambda t: (abs(x - t), t))
+            return nearest if abs(x - nearest) <= radius else x
+
+        lower = [(snap(x), y) for x, y in lower]
+        upper = [(snap(x), y) for x, y in upper]
+        corners = {x for x, _ in lower + upper if times[0] < x < times[-1]}
+        for left, right in itertools.pairwise(sorted(set(times) | corners)):
+            y = test[held_index(axis, left)]
+            errors[left] = max(
+                outside(
+                    y,
+                    read_bound(lower, left, "right"),
+                    read_bound(upper, left, "right"),
+                ),
+                outside(
+                    y,
+                    read_bound(lower, right, "left"),
+                    read_bound(upper, right, "left"),
+                ),
+            )
+        if times[-1] == axis[-1] and fates[-1] == "compared":
+            errors[axis[-1]] = outside(
+                test[-1],
+                read_bound(lower, axis[-1], "left"),
+                read_bound(upper, axis[-1], "left"),
+            )
+    extra = [
+        f"half_width\t{bits(min(widths))}\t{bits(max(widths))}",
+        f"half_height\t{bits(min(heights))}\t{bits(max(heights))}",
+    ]
+    return errors, extra
+
+
 def change_case(directory):
     spec = json.loads((directory / "spec.json").read_text())
     ref = spec["references"][0]
@@ -700,75 +760,24 @@ def change_case(directory):
         # window starts at zero. This fixture's shifts are exact (integer times, or a start at
         # least the window's length), so no two instants become one.
         axis = window_axis(instants, start)
-        if any(f != "compared" for f in fates):
-            shown, extra = flat_spans(reference, test, fates, tolerances)
-            lines += report(
-                name,
-                kind,
-                instants,
-                fates,
-                shown,
-                extra,
-                stretches=True,
-                last=last,
-                axis=axis,
-            )
-            continue
-        lower, upper, hw, hh = funnel_bounds(steps(axis, reference), tolerances)
-        # A corner within the snap radius of a series instant lies on it, the nearest instant,
-        # the earlier of two equally near: 4 eps (m + w) for a window at zero (m the larger of
-        # stop and |start|, w the largest half-width), 4 eps (L + w) + 2.5 eps m for any other
-        # (L its length, stop - start).
-        eps = 2.0**-52
-        magnitude = max(abs(start), stop)
-        if start == 0.0:
-            radius = 4.0 * eps * (magnitude + hw[1])
-        else:
-            radius = 4.0 * eps * ((stop - start) + hw[1]) + 2.5 * eps * magnitude
-
-        def snap(x, axis=axis, radius=radius):
-            nearest = min(axis, key=lambda point: (abs(x - point), point))
-            return nearest if abs(x - nearest) <= radius else x
-
-        lower = [(snap(x), y) for x, y in lower]
-        upper = [(snap(x), y) for x, y in upper]
-        corners = {x for x, _ in lower} | {x for x, _ in upper}
-        pieces = sorted(set(axis) | {x for x in corners if axis[0] < x < axis[-1]})
-        piece_fates, piece_test, reported = [], [], []
+        errors, extra = step_errors(
+            axis, reference, test, fates, tolerances, start, stop
+        )
+        pieces = sorted(errors)
+        piece_fates, reported = [], []
         for t in pieces:
             k = held_index(axis, t)
             piece_fates.append(fates[k])
-            piece_test.append(test[k])
             # An instant is named by its recorded time; a corner is start + c.
             reported.append(
                 instants[k] if t == axis[k] else (start + t if start != 0.0 else t)
             )
-        errors = []
-        for k, (t, y) in enumerate(zip(pieces, piece_test)):
-            last_error = outside(
-                y, read_bound(lower, t, "left"), read_bound(upper, t, "left")
-            )
-            if k + 1 < len(pieces):
-                first_error = outside(
-                    y, read_bound(lower, t, "right"), read_bound(upper, t, "right")
-                )
-                end = pieces[k + 1]
-                end_error = outside(
-                    y, read_bound(lower, end, "left"), read_bound(upper, end, "left")
-                )
-                errors.append(max(first_error, end_error))
-            else:
-                errors.append(last_error)
-        extra = [
-            f"half_width\t{bits(hw[0])}\t{bits(hw[1])}",
-            f"half_height\t{bits(hh[0])}\t{bits(hh[1])}",
-        ]
         lines += report(
             name,
             kind,
             reported,
             piece_fates,
-            errors,
+            [errors[t] for t in pieces],
             extra,
             stretches=True,
             last=last,
