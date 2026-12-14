@@ -1,14 +1,11 @@
-//! `CDL.Integers.Stage`'s state contract run as the induction and the liveness argument of
-//! `state_contract_stage.rs`, on seeded regions drawn near its boundaries: every region it
-//! accepts ticks to one it accepts, but for the one class check 4 refuses by ruling, which
-//! appears and is exactly that class; and from every region it accepts whose stored time the
-//! hold moves, the frame one hold later fires, but for the tie latch.
+//! Replay the original seeded draw, including live runs from formerly accepted images.
+//! A separate classifier fixes the draw and checks the exact lost partition (#1051).
 
 use super::{Block, IntegerStage};
 use crate::dwell_tests::reference_reached;
 use crate::integers_stage::threshold;
 use crate::integers_stage_settled_tests::{Rng, sample};
-use crate::integers_stage_state_tests::{FAR_PAST_LATCH, assigned};
+use crate::integers_stage_state_tests::{LATCH, assigned, moves};
 use crate::integers_stage_tests::tick;
 
 const TWO_53: f64 = 9_007_199_254_740_992.0;
@@ -59,12 +56,33 @@ fn drawn_region(rng: &mut Rng, stage: &IntegerStage, t: f64) -> Vec<u64> {
     ]
 }
 
-/// Whether `region` is in the class check 4 refuses: word 6 true at a positive hold, `tNext`
-/// negative and before the stored time, and the hold moves the stored time.
+/// The former check 4, with movement decided from spacing rather than addition.
 fn far_past_latch(stage: &IntegerStage, region: &[u64]) -> bool {
     let hold = stage.hold_duration;
     let (t_next, t) = (f64::from_bits(region[1]), f64::from_bits(region[7]));
-    region[6] == 1 && hold > 0.0 && t_next < 0.0 && t_next < t && t + hold != t
+    region[6] == 1 && hold > 0.0 && t_next < 0.0 && t_next < t && moves(hold, t)
+}
+
+/// Independent old admission for this draw. Times and Booleans are canonical by
+/// construction. For y=0 the generator only offers thresholds 1, 2 and n and
+/// their decoys (negative zero or one unit above zero or the last threshold).
+fn formerly_admitted(stage: &IntegerStage, r: &[u64]) -> bool {
+    let n = stage.n;
+    let y = r[0].cast_signed();
+    let thr = |k: i64| ((k - 1) as f64 / n as f64).to_bits();
+    let pair = (r[2], r[3]);
+    let shape = (y == stage.pre_y_start && pair == (0, 0))
+        || (y == 0 && r[2] == 0 && [thr(1), thr(2.min(n)), thr(n)].contains(&r[3]))
+        || ((1..=n).contains(&y) && pair == (thr(y.saturating_add(1).min(n)), thr(y)));
+    let t = f64::from_bits(r[7]);
+    let deadline = f64::from_bits(r[1]);
+    let d = stage.hold_duration;
+    let condition = (r[4] != 0 || r[5] == 0) && reference_reached(t, deadline, d, t);
+    shape
+        && deadline <= t + d
+        && condition == (r[6] != 0)
+        && (!condition || d <= 0.0 || !moves(d, deadline))
+        && !far_past_latch(stage, r)
 }
 
 /// What one frame one hold after an accepted `region` does, where the hold moves its stored
@@ -118,15 +136,10 @@ impl Tally {
 }
 
 #[test]
-fn every_accepted_region_ticks_to_an_accepted_one_or_into_the_far_past_latch_and_stays_live() {
-    // The induction of `state_contract_stage.rs`, run: from a region the contract accepts, any
-    // frame at or after its time, with any input, writes a region the contract accepts, except
-    // the one class check 4 refuses by ruling. The draw starts runs at far-past times as well,
-    // and the frames jump to 0 s and 1000 s, so that class appears; each time it does, it is
-    // exactly the class (a latch at a negative `tNext` the hold cannot move, carried from a
-    // stored time the hold could not move to one it moves), and check 4 is what refuses it.
+fn only_true_positive_hold_states_leave_the_old_partition() {
     let mut rng = Rng(0x0892_c0de_5ea1_0001);
     let mut tally = Tally::default();
+    let mut kept = Tally::default();
     for _ in 0..20_000 {
         let n = rng.pick(&[1, 2, 3, 4, 5, 8, 16, 1 << 40, i64::MAX]);
         let hold_duration = rng.pick(&[0.0, 1e-300, 0.5, 1.0, 3.0, 1e300, -1.0]);
@@ -147,9 +160,20 @@ fn every_accepted_region_ticks_to_an_accepted_one_or_into_the_far_past_latch_and
             -1e300,
         ]);
         let mut region = drawn_region(&mut rng, &stage, t);
-        if stage.validate_state(&region, t, t).is_err() {
+        let old = formerly_admitted(&stage, &region);
+        let verdict = stage.validate_state(&region, t, t);
+        let lost = hold_duration > 0.0 && region[6] == 1;
+        assert_eq!(verdict.is_ok(), old && !lost, "{stage:?} {region:?}");
+        if !old {
             tally.refused += 1;
             continue;
+        }
+        if lost {
+            assert!(verdict.unwrap_err().contains(LATCH));
+            kept.refused += 1;
+        } else {
+            kept.accepted += 1;
+            kept.probe(&stage, &region);
         }
         tally.accepted += 1;
         tally.probe(&stage, &region);
@@ -166,7 +190,7 @@ fn every_accepted_region_ticks_to_an_accepted_one_or_into_the_far_past_latch_and
             let verdict = stage.validate_state(&region, now, now);
             if far_past_latch(&stage, &region) {
                 let error = verdict.expect_err("check 4 refuses the far-past latch");
-                assert!(error.contains(FAR_PAST_LATCH), "{error}");
+                assert!(error.contains(LATCH), "{error}");
                 let was = f64::from_bits(before[7]);
                 let t_next = f64::from_bits(region[1]);
                 assert_eq!((before[1], before[6]), (region[1], 1), "latched before");
@@ -179,9 +203,14 @@ fn every_accepted_region_ticks_to_an_accepted_one_or_into_the_far_past_latch_and
                 tally.far_past_latch += 1;
                 break;
             }
-            verdict.unwrap_or_else(|error| {
-                panic!("{stage:?} t={now:e} u={u:e} from {before:?} to {region:?}: {error}")
-            });
+            if hold_duration > 0.0 && region[6] == 1 {
+                assert!(!moves(hold_duration, f64::from_bits(region[1])));
+                assert!(verdict.unwrap_err().contains(LATCH));
+            } else {
+                verdict.unwrap();
+                kept.ticked += 1;
+                kept.probe(&stage, &region);
+            }
             tally.ticked += 1;
             tally.probe(&stage, &region);
         }
@@ -197,6 +226,19 @@ fn every_accepted_region_ticks_to_an_accepted_one_or_into_the_far_past_latch_and
             far_past_latch: 286,
             fired: 3_366,
             tie_latch: 48,
+        }
+    );
+    // Among the former 3,215 admissions, 990 are lost. Of the 9,022
+    // formerly admissible successors, 2,803 are lost. All firing probes remain.
+    assert_eq!(
+        kept,
+        Tally {
+            accepted: 2_225,
+            refused: 990,
+            ticked: 6_219,
+            far_past_latch: 0,
+            fired: 3_366,
+            tie_latch: 0,
         }
     );
 }
