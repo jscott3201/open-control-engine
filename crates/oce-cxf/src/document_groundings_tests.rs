@@ -319,6 +319,53 @@ pub(super) fn declaration(id: &str, value: &str) -> String {
 }
 
 #[test]
+fn shared_g36_references_follow_own_then_inherited_bindings_in_both_passes() {
+    use serde_json::json;
+    let class = "Buildings.Controls.OBC.ASHRAE.G36.Types.VentilationStandard";
+    let iri = format!("http://example.org#{class}");
+    for name in ["mode".to_owned(), "mode".repeat(256)] {
+        let bytes = composites(2, |_| "urn:shared.q".to_owned(), "");
+        let mut doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let graph = doc["@graph"].as_array_mut().unwrap();
+        graph.push(json!({"@id":"urn:shared.q","@type":"S231:Parameter",
+            "S231:isOfDataType":{"@id":iri},"S231:value":name}));
+        for (i, literal) in ["ASHRAE62_1", "California_Title_24"].iter().enumerate() {
+            let owner = format!("urn:s{i}");
+            let binding = format!("{owner}.{name}");
+            let composite = graph.iter_mut().find(|n| n["@id"] == owner).unwrap();
+            composite["S231:hasParameter"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"@id":binding}));
+            graph.push(json!({"@id":binding,"@type":"S231:Parameter",
+                "S231:isOfDataType":{"@id":iri},"S231:value":format!("{class}.{literal}")}));
+            let leaf = graph
+                .iter_mut()
+                .find(|n| n["@id"] == format!("{owner}.con"))
+                .unwrap();
+            leaf["S231:hasParameter"] =
+                json!([{"@id":format!("{owner}.con.k")},{"@id":"urn:shared.q"}]);
+        }
+        let bytes = serde_json::to_vec(&doc).unwrap();
+        let model = read_counted(&bytes)
+            .1
+            .expect("each owner supplies its own enum");
+        let tables = tables(&model);
+        assert_eq!(tables.len(), 2);
+        for (i, table) in tables.iter().enumerate() {
+            assert_eq!(&*table[1].0, "q");
+            assert!(
+                table[1].1.bit_eq(&Value::Enum {
+                    class: oce_model::EnumClassId::G36_VENTILATION_STANDARD,
+                    ordinal: (i + 1) as u32
+                }),
+                "{table:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_declaration_many_composites_list_is_parsed_and_grounded_once_a_pass() {
     // Composites, each with a conditional child: the specialization pass builds a guard scope
     // for each, and lowering evaluates each one's declarations. The shared string is parsed for

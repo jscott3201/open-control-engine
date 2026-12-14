@@ -588,6 +588,12 @@ disagreement is `UnitQuantityMismatch`, once per group and attribute, subject th
 of the group in `@graph` order. `nominal` is held to its shape and compared with nothing, as
 §7.10 does not name it.
 
+Agreement reuses the values validated on nested ports. An ordinary peer can be read
+both for comparison and later to build its connector. Each actual expression parse
+and evaluation draws from the document budget, including both reads in that case.
+A comparison that runs out of fuel refuses the load even if the peer is never
+materialized, for example when a root input's only target is pruned (#1044).
+
 Before pruning, the reader checks S231 node kinds against the authored lists. A port on
 only one side of an owner's interface cannot declare the opposite direction. Only listing
 that port on both sides of **that same owner** leaves its direction to orientation; this

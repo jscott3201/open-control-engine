@@ -34,10 +34,100 @@ fn raised(type_iri: &str, value: CxfValue) -> Vec<Diagnostic> {
     }))
     .expect("a node");
     let mut diags = ResolverDiagnostics::new();
-    validate_enumeration_parameter_value(&node, &value, &OneName, &mut diags);
+    validate_enumeration_parameter_value(
+        &node,
+        &value,
+        &OneName,
+        &mut Default::default(),
+        &mut Default::default(),
+        |_, _| None,
+        &mut diags,
+    );
     let (listed, closing) = diags.into_list().0.into_parts();
     assert!(closing.is_none());
     listed
+}
+
+#[test]
+fn shared_reference_is_prepared_once_but_looks_up_each_owners_binding() {
+    use crate::scope_chain::{ParamScope, ScopeFrame};
+    use crate::sibling_bindings::SiblingBindings;
+    let node: Node = serde_json::from_value(serde_json::json!({
+        "@id":"urn:g.e", "S231:isOfDataType":{"@id":VENTILATION}
+    }))
+    .unwrap();
+    for name in ["mode".to_owned(), "mode".repeat(16384)] {
+        let value = expr(&name);
+        let mut names = super::Names::default();
+        let enclosing = ScopeFrame::root();
+        // Two independent passes over the same shared declaration.
+        for _ in 0..2 {
+            let mut cache = super::Preparations::default();
+            for class in [
+                EnumClassId::G36_VENTILATION_STANDARD,
+                EnumClassId::G36_COOLING_COIL,
+                EnumClassId::G36_VENTILATION_STANDARD,
+            ] {
+                let mut table = SiblingBindings::default();
+                table.push(name.as_str().into(), Value::Enum { class, ordinal: 1 });
+                let scope = ParamScope::with_enclosing(&enclosing, &table);
+                let mut classes = super::SiblingClasses::default();
+                let mut diags = ResolverDiagnostics::new();
+                oce_expr::with_eval_budget(0, || {
+                    validate_enumeration_parameter_value(
+                        &node,
+                        &value,
+                        &scope,
+                        &mut cache,
+                        &mut names,
+                        |names, key| classes.lookup(names, key, &table),
+                        &mut diags,
+                    )
+                });
+                let (listed, _) = diags.into_list().0.into_parts();
+                if class == EnumClassId::G36_VENTILATION_STANDARD {
+                    assert!(listed.is_empty(), "{listed:?}");
+                } else {
+                    assert_eq!(listed.len(), 1);
+                    assert_eq!(listed[0].code, DiagCode::TypeMismatch);
+                }
+            }
+            assert_eq!(cache.count, 1);
+        }
+    }
+}
+
+#[test]
+fn shared_qualified_text_is_classified_once_without_spending_parse_fuel() {
+    let node: Node = serde_json::from_value(serde_json::json!({
+        "@id":"urn:g.e", "S231:isOfDataType":{"@id":VENTILATION}
+    }))
+    .unwrap();
+    for suffix in ["", " "] {
+        let value = expr(&format!("{VENTILATION}.{}{suffix}", "x".repeat(65536)));
+        let mut cache = super::Preparations::default();
+        let mut names = super::Names::default();
+        let mut diags = ResolverDiagnostics::new();
+        oce_expr::with_eval_budget(13, || {
+            for _ in 0..64 {
+                validate_enumeration_parameter_value(
+                    &node,
+                    &value,
+                    &OneName,
+                    &mut cache,
+                    &mut names,
+                    |_, _| panic!("qualified text is not a reference"),
+                    &mut diags,
+                );
+            }
+            assert_eq!(oce_expr::eval_fuel_remaining(), Some(13));
+        });
+        assert_eq!(cache.count, 1);
+        let (listed, _) = diags.into_list().0.into_parts();
+        assert_eq!(listed.len(), 64);
+        assert!(listed.iter().all(|d| d.code == DiagCode::UnknownEnumLiteral
+            && d.message.contains(&"x".repeat(100)) == suffix.is_empty()));
+    }
 }
 
 /// The one refusal `code` with `message` on the node `urn:g.e`, stated by hand.

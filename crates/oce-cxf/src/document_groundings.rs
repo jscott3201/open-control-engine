@@ -115,6 +115,8 @@ impl PositionalRead {
 /// The groundings of one pass over one document that every owner listing their node shares; see
 /// the module documentation.
 pub(crate) struct DocumentGroundings {
+    /// Profile checks precede grounding and cannot reuse its result.
+    pub(crate) enumerations: crate::resolve::enumeration_parameters::Preparations,
     /// The parameter nodes more than one owner lists, by address.
     shared: BTreeSet<*const Node>,
     /// The kept scalar groundings, keyed by the address of the value in the document.
@@ -152,6 +154,7 @@ impl DocumentGroundings {
             }
         }
         Self {
+            enumerations: Default::default(),
             shared,
             kept: BTreeMap::new(),
             arrays: BTreeMap::new(),

@@ -112,6 +112,7 @@ pub(super) fn ground_instance_params(
         // The instance's table, which is also the scope of its own grounded members (issue
         // #864); the inherited scope stays in its shared frame.
         let mut table = SiblingBindings::default();
+        let mut classes = super::enumeration_parameters::SiblingClasses::default();
         let class_path = Arc::clone(&blocks[inst.id.0 as usize].class_iri);
         let enclosing: &ScopeFrame = &inst.inherited_scope;
         // Collected (not lazily iterated) so the array branch can build the sibling-name set
@@ -163,6 +164,13 @@ pub(super) fn ground_instance_params(
                 pnode,
                 cxf_val,
                 &ParamScope::with_enclosing(enclosing, &table),
+                &mut reads.groundings.document().enumerations,
+                &mut checked.names,
+                |names, key| {
+                    enclosing
+                        .binding_class(key)
+                        .unwrap_or_else(|| classes.lookup(names, key, &table))
+                },
                 diags,
             );
             if pnode.is_array == Some(true) {
@@ -172,7 +180,7 @@ pub(super) fn ground_instance_params(
                 let mut list = lists.listing(pnode);
                 expand_array_param(
                     piri,
-                    &inst.node.id,
+                    inst.node,
                     &class_path,
                     pnode,
                     cxf_val,
@@ -210,7 +218,7 @@ pub(super) fn ground_instance_params(
                         }
                         Err(refusal) => diags.raise(|| refusal.diagnostic(piri, &inst.node.id)),
                     },
-                    Err(e) => diags.binding_failure(&inst.node.id, pnode, e, false),
+                    Err(e) => diags.binding_failure(inst.node, pnode, e, false),
                 }
             }
         }

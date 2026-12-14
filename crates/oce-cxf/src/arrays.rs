@@ -656,7 +656,7 @@ fn mint_element(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn expand_array_param<'doc>(
     piri: &str,
-    owner: &str,
+    instance: &Node,
     class_path: &str,
     pnode: &'doc Node,
     cxf_val: &CxfValue,
@@ -669,6 +669,7 @@ pub(crate) fn expand_array_param<'doc>(
     strings: &mut StringParameterBudget,
     diags: &mut ResolverDiagnostics,
 ) {
+    let owner = instance.id.as_str();
     let refuse = |diags: &mut ResolverDiagnostics, code: DiagCode, message: String| {
         diags.raise_borrowed(|| (Diagnostic::error(code, message), piri));
     };
@@ -823,7 +824,7 @@ pub(crate) fn expand_array_param<'doc>(
                         }
                     }
                 }
-                Err(e) => diags.binding_failure(owner, pnode, &e, false),
+                Err(e) => diags.binding_failure(instance, pnode, &e, false),
             }
         }
         // A bare/typed scalar literal on an isArray parameter is malformed.

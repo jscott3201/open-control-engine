@@ -333,7 +333,7 @@ pub(super) fn evaluate_declarations<'a>(
                 declaration.refused = true;
                 let (Pass::Lowering { diags, .. } | Pass::Specialize { diags, .. }) = &mut pass;
                 diags.binding_failure(
-                    &node.id,
+                    node,
                     pnode,
                     &crate::ground::GroundErr::ParseBudget(error),
                     !lowering,
@@ -379,6 +379,13 @@ pub(super) fn evaluate_declarations<'a>(
     // above, so the sort drains every surviving declaration.
     let own_names: HashSet<&str> = chain.iter().map(|d| d.name).collect();
     let mut grounded = OwnGrounded::default();
+    if let Pass::Lowering { checked, .. } = &mut pass {
+        for declaration in &chain {
+            if let Some(key) = checked.names.key(declaration.name) {
+                grounded.long_names.insert(key);
+            }
+        }
+    }
     let mut unmet = vec![0usize; chain.len()];
     let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); chain.len()];
     let mut ready: BinaryHeap<Reverse<usize>> = BinaryHeap::new();
@@ -399,7 +406,7 @@ pub(super) fn evaluate_declarations<'a>(
     while let Some(Reverse(index)) = ready.pop() {
         evaluate_one(
             &chain[index],
-            &node.id,
+            node,
             index,
             enclosing,
             &own_names,
@@ -416,10 +423,13 @@ pub(super) fn evaluate_declarations<'a>(
     }
     let mut own = grounded.entries;
     own.sort_unstable_by_key(|&(index, ..)| index);
-    let own: IndexedEntries = own
+    let mut own: IndexedEntries = own
         .into_iter()
         .map(|(_, name, value)| (name, value))
         .collect();
+    // Pending/refused names mask the parent only while resolving this chain.
+    // Child frames inherit just the declarations that actually grounded.
+    own.classes = grounded.classes;
     Evaluation {
         scope: ScopeFrame::extend(enclosing, own),
         withheld,
@@ -430,6 +440,10 @@ pub(super) fn evaluate_declarations<'a>(
 /// index for own-first lookups (own names are unique after the duplicate refusal).
 #[derive(Default)]
 struct OwnGrounded {
+    /// Every long own name masks the parent, even before it grounds.
+    long_names: HashSet<usize>,
+    /// Only grounded names enter the child frame; `None` is a non-enum binding.
+    classes: HashMap<usize, Option<EnumClassId>>,
     entries: Vec<(usize, Arc<str>, EvalResult)>,
     by_name: HashMap<Arc<str>, usize>,
 }
@@ -488,7 +502,7 @@ fn emit_generic(pass: &mut Pass<'_>, diag: Diagnostic) {
 // accumulators; a one-shot struct bundling them would only rename the arguments.
 fn evaluate_one(
     declaration: &Declaration<'_>,
-    owner: &str,
+    owner: &Node,
     index: usize,
     enclosing: &ScopeFrame,
     own_names: &HashSet<&str>,
@@ -538,8 +552,22 @@ fn evaluate_one(
             own_names,
             grounded,
         };
-        if let Pass::Lowering { diags, .. } = pass {
-            validate_enumeration_parameter_value(pnode, cxf_val, &scope, diags);
+        if let Pass::Lowering { diags, checked, .. } = pass {
+            validate_enumeration_parameter_value(
+                pnode,
+                cxf_val,
+                &scope,
+                &mut groundings.enumerations,
+                &mut checked.names,
+                |_, key| {
+                    if grounded.long_names.contains(&key) {
+                        grounded.classes.get(&key).copied().flatten()
+                    } else {
+                        enclosing.binding_class(key).flatten()
+                    }
+                },
+                diags,
+            );
         }
         groundings.ground(pnode, cxf_val, &scope)
     };
@@ -568,6 +596,13 @@ fn evaluate_one(
                     .unwrap_or_else(Value::Integer),
                 _ => value,
             };
+            if let Pass::Lowering { checked, .. } = pass
+                && let Some(key) = checked.names.key(declaration.name)
+            {
+                grounded
+                    .classes
+                    .insert(key, super::enumeration_parameters::enum_class(&value));
+            }
             grounded.push(
                 index,
                 Arc::from(declaration.name),

@@ -13,6 +13,9 @@
 //! judged once grounded (`real_parameters::hold_in_declared_type`): a value that is not a member
 //! of the declared enumeration is `parameter-kind-mismatch`.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use oce_diag::{DiagCode, Diagnostic};
 use oce_expr::{EvalResult, Scope};
 use oce_model::{
@@ -28,6 +31,75 @@ use crate::resolve::ResolverDiagnostics;
 
 const CDL_TYPES_PREFIX: &str = "Buildings.Controls.OBC.CDL.Types.";
 
+/// One per resolution pass. The node and its value stay in the expanded graph.
+/// Cache neither a scope-dependent answer nor a rendered diagnostic.
+#[derive(Default)]
+pub(crate) struct Preparations {
+    expressions: HashMap<*const Node, Prepared>,
+    #[cfg(test)]
+    count: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Prepared {
+    Accept,
+    Reference(Option<usize>),
+    Refuse(DiagCode, G36Refusal),
+}
+
+/// Exact, document-local keys shared by lowering and leaf scopes. The display
+/// width only selects the fast path: no spelling is truncated or disallowed.
+/// A bare value (even a quoted string without a dot) historically probes the
+/// scope verbatim. Avoid hashing an arbitrarily long probe again for each owner.
+#[derive(Debug, Default)]
+pub(super) struct Names(HashMap<Arc<str>, usize>);
+
+impl Names {
+    pub(super) fn key(&mut self, name: &str) -> Option<usize> {
+        if name.len() <= oce_diag::IDENTIFIER_BYTES {
+            return None;
+        }
+        if let Some(&key) = self.0.get(name) {
+            return Some(key);
+        }
+        let key = self.0.len();
+        self.0.insert(Arc::from(name), key);
+        Some(key)
+    }
+}
+
+/// Projection of the leaf's growing table, including non-enums that shadow
+/// earlier enums. Only built when there is a long bare reference to resolve.
+#[derive(Default)]
+pub(super) struct SiblingClasses {
+    next: usize,
+    classes: HashMap<usize, Option<EnumClassId>>,
+}
+
+impl SiblingClasses {
+    pub(super) fn lookup(
+        &mut self,
+        names: &mut Names,
+        key: usize,
+        table: &crate::sibling_bindings::SiblingBindings,
+    ) -> Option<EnumClassId> {
+        while let Some((name, value)) = table.row(self.next) {
+            if let Some(id) = names.key(name) {
+                self.classes.insert(id, enum_class(value));
+            }
+            self.next += 1;
+        }
+        self.classes.get(&key).copied().flatten()
+    }
+}
+
+pub(super) fn enum_class(value: &Value) -> Option<EnumClassId> {
+    match value {
+        Value::Enum { class, .. } => Some(*class),
+        _ => None,
+    }
+}
+
 /// Judge a parameter node's declared enumeration type, and a G36 enumeration's value, before
 /// generic grounding (see the module documentation). Raises nothing for a parameter that
 /// declares no type, a scalar type, a canonical CDL enumeration (its value is judged once
@@ -40,15 +112,62 @@ pub(super) fn validate_enumeration_parameter_value(
     node: &Node,
     value: &CxfValue,
     scope: &dyn Scope,
+    preparations: &mut Preparations,
+    names: &mut Names,
+    long_lookup: impl FnOnce(&mut Names, usize) -> Option<EnumClassId>,
     diags: &mut ResolverDiagnostics,
 ) {
     let Some(type_iri) = node.is_of_data_type.as_ref().map(|iri| iri.id.as_str()) else {
         return;
     };
     if let Some(class) = g36_enum_class_id(type_iri) {
-        if let Some((code, refusal)) = g36_enum_value_refusal(type_iri, class, value, scope) {
-            diags.raise_borrowed(|| (Diagnostic::error(code, refusal.text()), node.id.as_str()));
-        }
+        let (decision, text) = match value {
+            CxfValue::Expr(text) => {
+                let prepared = *preparations
+                    .expressions
+                    .entry(std::ptr::from_ref(node))
+                    .or_insert_with(|| {
+                        #[cfg(test)]
+                        {
+                            preparations.count += 1;
+                        }
+                        prepare(class, text, names)
+                    });
+                (prepared, text.as_str())
+            }
+            CxfValue::Int(_) | CxfValue::Float(_) | CxfValue::Typed(_) => (
+                Prepared::Refuse(DiagCode::EnumIntegerStandin, G36Refusal::NumericStandIn),
+                "",
+            ),
+            CxfValue::Bool(_) | CxfValue::List(_) => (
+                Prepared::Refuse(DiagCode::UnknownEnumLiteral, G36Refusal::NotALiteral),
+                "",
+            ),
+        };
+        let (code, refusal) = match decision {
+            Prepared::Accept => return,
+            Prepared::Refuse(code, refusal) => (code, refusal),
+            Prepared::Reference(key) => {
+                let actual = match key {
+                    Some(key) => long_lookup(names, key),
+                    None => match scope.lookup(text) {
+                        Some(EvalResult::Scalar(value)) => enum_class(value),
+                        _ => None,
+                    },
+                };
+                match actual {
+                    Some(actual) if actual == class => return,
+                    Some(_) => (DiagCode::TypeMismatch, G36Refusal::ReferenceMismatch),
+                    None => (DiagCode::UnknownEnumLiteral, G36Refusal::NotQualified),
+                }
+            }
+        };
+        diags.raise_borrowed(|| {
+            (
+                Diagnostic::error(code, refusal.text(text, type_iri)),
+                node.id.as_str(),
+            )
+        });
     } else if enum_class_id(type_iri).is_some() || is_g36_integer_constant_package(type_iri) {
         // A canonical CDL enumeration (judged once grounded, `hold_in_declared_type`) or a
         // canonical G36 constant package (an Integer).
@@ -132,7 +251,8 @@ pub(super) fn non_canonical_enumeration_type(type_iri: &str) -> Option<NonCanoni
 
 /// The message of a G36 enumeration value's refusal, not yet built: each quotes the value's text
 /// or the typing IRI, so it is spelled only when a list takes it.
-enum G36Refusal<'a> {
+#[derive(Clone, Copy)]
+enum G36Refusal {
     /// A numeric or typed-literal stand-in.
     NumericStandIn,
     /// A Boolean or a list.
@@ -140,20 +260,20 @@ enum G36Refusal<'a> {
     /// A G36 integer constant written for the enumeration.
     IntegerConstant,
     /// A bare name that resolves to an enumeration value of another type.
-    ReferenceMismatch { text: &'a str, type_iri: &'a str },
+    ReferenceMismatch,
     /// A bare name that resolves to no enumeration value.
-    NotQualified { text: &'a str },
+    NotQualified,
     /// A qualified name whose class is no G36 enumeration.
-    NotALiteralOf { text: &'a str, type_iri: &'a str },
+    NotALiteralOf(DisplayAs),
     /// A literal of another G36 enumeration.
-    LiteralMismatch { text: &'a str, type_iri: &'a str },
+    LiteralMismatch(DisplayAs),
     /// No member of the declared enumeration.
-    UnknownLiteral { text: &'a str },
+    UnknownLiteral(DisplayAs),
 }
 
-impl G36Refusal<'_> {
+impl G36Refusal {
     /// The message.
-    fn text(&self) -> String {
+    fn text(&self, text: &str, type_iri: &str) -> String {
         match *self {
             G36Refusal::NumericStandIn => {
                 "G36 enum parameters require canonical enum literals, not numeric stand-ins"
@@ -165,30 +285,30 @@ impl G36Refusal<'_> {
             G36Refusal::IntegerConstant => {
                 "G36 integer constants cannot stand in for enum literals".to_owned()
             }
-            G36Refusal::ReferenceMismatch { text, type_iri } => format!(
+            G36Refusal::ReferenceMismatch => format!(
                 "G36 enum parameter reference `{}` does not match declared type `{}`",
                 oce_diag::quoted_identifier(text),
                 oce_diag::quoted_identifier(type_iri)
             ),
-            G36Refusal::NotQualified { text } => {
+            G36Refusal::NotQualified => {
                 format!("G36 enum literal `{}` is not fully qualified", quoted(text))
             }
-            G36Refusal::NotALiteralOf { text, type_iri } => {
+            G36Refusal::NotALiteralOf(display) => {
                 format!(
                     "`{}` is not a literal of `{}`",
-                    shown_enum_expression(text),
+                    display.show(text),
                     oce_diag::quoted_identifier(type_iri)
                 )
             }
-            G36Refusal::LiteralMismatch { text, type_iri } => {
+            G36Refusal::LiteralMismatch(display) => {
                 format!(
                     "G36 enum literal `{}` does not match declared type `{}`",
-                    shown_enum_expression(text),
+                    display.show(text),
                     oce_diag::quoted_identifier(type_iri)
                 )
             }
-            G36Refusal::UnknownLiteral { text } => {
-                format!("unknown G36 enum literal `{}`", shown_enum_expression(text))
+            G36Refusal::UnknownLiteral(display) => {
+                format!("unknown G36 enum literal `{}`", display.show(text))
             }
         }
     }
@@ -196,7 +316,22 @@ impl G36Refusal<'_> {
 
 /// Only a qualified name is an identifier here. Other expressions (including a
 /// quoted string containing a period) are displayed as literal text.
-fn shown_enum_expression(text: &str) -> String {
+#[derive(Clone, Copy)]
+enum DisplayAs {
+    Identifier,
+    Literal,
+}
+
+impl DisplayAs {
+    fn show(self, text: &str) -> String {
+        match self {
+            Self::Identifier => oce_diag::quoted_identifier(text),
+            Self::Literal => quoted(text),
+        }
+    }
+}
+
+fn display_as(text: &str) -> DisplayAs {
     if text.contains('.')
         && text.split('.').all(|part| {
             let mut bytes = part.bytes();
@@ -206,53 +341,19 @@ fn shown_enum_expression(text: &str) -> String {
                 && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
         })
     {
-        oce_diag::quoted_identifier(text)
+        DisplayAs::Identifier
     } else {
-        quoted(text)
+        DisplayAs::Literal
     }
 }
 
-/// How a G36 enumeration's `value` is refused, if it is: the code and the message to build.
-fn g36_enum_value_refusal<'a>(
-    type_iri: &'a str,
-    declared: EnumClassId,
-    value: &'a CxfValue,
-    scope: &dyn Scope,
-) -> Option<(DiagCode, G36Refusal<'a>)> {
-    match value {
-        CxfValue::Expr(text) => g36_enum_expr_refusal(type_iri, declared, text, scope),
-        CxfValue::Int(_) | CxfValue::Float(_) | CxfValue::Typed(_) => {
-            Some((DiagCode::EnumIntegerStandin, G36Refusal::NumericStandIn))
-        }
-        CxfValue::Bool(_) | CxfValue::List(_) => {
-            Some((DiagCode::UnknownEnumLiteral, G36Refusal::NotALiteral))
-        }
-    }
-}
-
-fn g36_enum_expr_refusal<'a>(
-    type_iri: &'a str,
-    declared: EnumClassId,
-    text: &'a str,
-    scope: &dyn Scope,
-) -> Option<(DiagCode, G36Refusal<'a>)> {
+/// Profile classification only. The actual expression parser charges its own source.
+fn prepare(declared: EnumClassId, text: &str, names: &mut Names) -> Prepared {
     if g36_integer_constant(text).is_some() {
-        return Some((DiagCode::EnumIntegerStandin, G36Refusal::IntegerConstant));
+        return Prepared::Refuse(DiagCode::EnumIntegerStandin, G36Refusal::IntegerConstant);
     }
     let Some((class_path, literal)) = text.rsplit_once('.') else {
-        if let Some(EvalResult::Scalar(Value::Enum { class, .. })) = scope.lookup(text) {
-            if *class == declared {
-                return None;
-            }
-            return Some((
-                DiagCode::TypeMismatch,
-                G36Refusal::ReferenceMismatch { text, type_iri },
-            ));
-        }
-        return Some((
-            DiagCode::UnknownEnumLiteral,
-            G36Refusal::NotQualified { text },
-        ));
+        return Prepared::Reference(names.key(text));
     };
     let Some(actual) = g36_enum_class_id(class_path) else {
         if class_path.trim() == class_path
@@ -262,28 +363,28 @@ fn g36_enum_expr_refusal<'a>(
             // Another spelling of a known enumeration's path (issue #762): grounding the value
             // refuses it once, `unknown-enum-type` naming the canonical path. A path with
             // whitespace around it keeps the profile's own refusal (`type-mismatch`), as before.
-            return None;
+            return Prepared::Accept;
         }
         let code = if is_g36_type_path(class_path) {
             DiagCode::UnknownEnumType
         } else {
             DiagCode::TypeMismatch
         };
-        return Some((code, G36Refusal::NotALiteralOf { text, type_iri }));
+        return Prepared::Refuse(code, G36Refusal::NotALiteralOf(display_as(text)));
     };
     if actual != declared {
-        return Some((
+        return Prepared::Refuse(
             DiagCode::TypeMismatch,
-            G36Refusal::LiteralMismatch { text, type_iri },
-        ));
+            G36Refusal::LiteralMismatch(display_as(text)),
+        );
     }
     if enum_member_ordinal(actual, literal).is_none() {
-        return Some((
+        return Prepared::Refuse(
             DiagCode::UnknownEnumLiteral,
-            G36Refusal::UnknownLiteral { text },
-        ));
+            G36Refusal::UnknownLiteral(display_as(text)),
+        );
     }
-    None
+    Prepared::Accept
 }
 
 #[cfg(test)]

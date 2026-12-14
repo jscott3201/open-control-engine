@@ -160,6 +160,51 @@ fn nested_bound_survives_exactly_one_parse_and_evaluation() {
 }
 
 #[test]
+fn unmaterialized_input_cannot_hide_a_comparison_budget_failure() {
+    use serde_json::json;
+    let mut doc: serde_json::Value = serde_json::from_slice(&fan_out(1, "K", true)).unwrap();
+    let graph = doc["@graph"].as_array_mut().unwrap();
+    // The nested declaration activates agreement checking. A second root input's
+    // only target is pruned, so it is an authored endpoint but never materialized.
+    graph[0]["S231:hasInput"] = json!([{"@id":"http://example.org#F.u"},{"@id":"urn:F.extra"}]);
+    graph[0]["S231:hasParameter"] = json!({"@id":"urn:F.flag"});
+    graph[0]["S231:containsBlock"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"@id":"urn:F.off"}));
+    graph.extend([
+        json!({"@id":"urn:F.flag","S231:value":false}),
+        json!({"@id":"urn:F.extra","@type":"S231:RealInput","S231:min":"1+2",
+            "S231:isConnectedTo":{"@id":"urn:F.off.u"}}),
+        json!({"@id":"urn:F.off","@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.Abs",
+            "S231:isConditionalComponent":true,"S231:conditionalExpression":"flag",
+            "S231:hasInput":{"@id":"urn:F.off.u"}}),
+        json!({"@id":"urn:F.off.u","@type":"S231:RealInput"}),
+    ]);
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    let load =
+        |fuel| oce_expr::with_eval_budget(fuel, || crate::import_cxf(&bytes, &Default::default()));
+    // Five for the guard and six for exactly one speculative bound read.
+    let (model, _) = load(11).expect("enough fuel for the only read");
+    assert!(
+        model
+            .boundary_inputs
+            .iter()
+            .all(|port| &*port.iri != "urn:F.extra")
+    );
+    for fuel in [7, 10] {
+        let Err(crate::CxfError::Validation(findings)) = load(fuel) else {
+            panic!("discarded comparison failure at {fuel}");
+        };
+        let errors: Vec<_> = findings.iter().filter(|d| d.is_error()).collect();
+        assert_eq!(errors.len(), 1, "{findings:?}");
+        assert_eq!(errors[0].code, DiagCode::GroundingFailed);
+        assert_eq!(errors[0].subject.as_deref(), Some("urn:F.extra"));
+        assert!(errors[0].message.contains("too expensive"));
+    }
+}
+
+#[test]
 fn peer_bound_budget_failure_is_reported_once() {
     let mut doc: serde_json::Value = serde_json::from_slice(&fan_out(1, "K", true)).unwrap();
     doc["@graph"][3]["S231:min"] = serde_json::json!(3);

@@ -68,7 +68,7 @@ mod declaration_scope_tests;
 #[cfg(test)]
 mod declaration_scope_withheld_tests;
 mod diags;
-mod enumeration_parameters;
+pub(crate) mod enumeration_parameters;
 pub(crate) mod extension_blocks;
 mod inactive_edges;
 mod instance_interface;
