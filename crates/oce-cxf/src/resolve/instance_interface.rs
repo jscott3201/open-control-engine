@@ -288,7 +288,7 @@ pub(super) fn derive(
 
 /// The catalog entry for a registered class path. `catalog()` covers every registry entry, so
 /// this misses only when `lookup` would too.
-fn catalog_entry(class_path: &str) -> Option<&'static oce_blocks::CatalogEntry> {
+pub(super) fn catalog_entry(class_path: &str) -> Option<&'static oce_blocks::CatalogEntry> {
     oce_blocks::catalog()
         .iter()
         .find(|e| e.class_path == class_path)

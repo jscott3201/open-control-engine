@@ -1033,6 +1033,23 @@ type is matched by its full path in every namespace (issues #637, #762): `…#Ze
 value or guard literal written under any path but the canonical one (`SimpleController.PD`,
 `Foo.SimpleController.PD`).
 
+The S231 term must also fit its role (`malformed-document`, issue #638):
+
+- `isOfDataType` takes a primitive (`Real`, `Integer`, `Boolean`, `String`) or a full
+  enumeration or constant-package path. A primitive is not a node `@type`. Enumeration
+  members may carry their enumeration as `@type`; vocabulary declarations such as
+  `ElementaryBlock`, `EnumerationType` and the `DataType` classes remain node types.
+- Block listings belong to blocks. `containsBlock` names blocks, `hasParameter` and
+  `hasConstant` name parameters or constants, and `hasInput` and `hasOutput` name connectors.
+  A listed connector's direction must agree with its listing even if disabled. `Connector`
+  and ports listed in both directions leave orientation to the composite rules. These checks
+  neither require optional types nor impose a single owner. `hasInstance` mixes member kinds;
+  only where a class signature derives the interface does it assign port and parameter roles.
+- Without `isOfDataType`, connector inference recognizes only exact S231 input and output
+  names after expansion (for example `BooleanInput`, not `urn:other#BooleanInput`).
+  An explicit datatype still takes precedence. A generic connector needs a datatype where
+  its type must be resolved; a member with neither declaration can still use its signature.
+
 A `@type` value or an `isOfDataType` reference in any namespace that carries a CXF invisible
 character (including default ignorables and non-ASCII separators) inside its surrounding whitespace is refused as
 `malformed-document`, subject the node (GitHub #641, owner ruling of 2026-11-12). The message names

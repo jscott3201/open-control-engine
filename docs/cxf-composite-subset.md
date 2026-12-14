@@ -581,6 +581,11 @@ disagreement is `UnitQuantityMismatch`, once per group and attribute, subject th
 of the group in `@graph` order. `nominal` is held to its shape and compared with nothing, as
 §7.10 does not name it.
 
+Before pruning, the reader checks S231 node kinds against the authored lists. An input-only
+port cannot declare an output type or vice versa. A dual listing still leaves direction to
+orientation, and a generic `Connector` declares neither direction. Where a type must be
+inferred from `@type`, only exact expanded S231 connector names qualify (issue #638).
+
 The port's data type is read the same way (issue #831; owner ruling of 2026-12-01: the type must
 be declared). OBC §7.10 lets "only connectors that carry the same data type" be connected, and a
 CDL connector is always an instance of a typed connector class, so a nested boundary port's type
