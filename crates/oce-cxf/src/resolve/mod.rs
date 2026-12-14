@@ -68,7 +68,7 @@ mod declaration_scope_tests;
 #[cfg(test)]
 mod declaration_scope_withheld_tests;
 mod diags;
-mod enumeration_parameters;
+pub(crate) mod enumeration_parameters;
 pub(crate) mod extension_blocks;
 mod inactive_edges;
 mod instance_interface;
@@ -821,6 +821,11 @@ pub(crate) fn resolve(
 
     if !has_errors(&diags) {
         term_shape::refuse_unread_identities(doc, &mut diags);
+    }
+    if !has_errors(&diags)
+        && let Some(failure) = diags.comparison_failure.take()
+    {
+        diags.push(failure);
     }
     // --- Step 12: deterministic sort + return. On any Error (or any Warning under deny_warnings),
     // withhold the graph and return Err(CxfError::Validation).

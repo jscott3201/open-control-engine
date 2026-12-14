@@ -23,9 +23,9 @@
 //!   scopes) list was grounded again by each, so a long string value cost `owners × text` of
 //!   lexing and allocation while each further owner cost the document a reference (issue #749:
 //!   1,024 leaves listing one 60 KB value requested 1.31 GB). [`DocumentGroundings`] grounds such
-//!   a value once per pass when its grounding looks up no name, and charges every owner the fuel
-//!   grounding it again would spend, so no outcome changes (`crate::document_groundings` says
-//!   why it is exact). A value that reads a name is grounded under each owner's scope, as before.
+//!   a value once per pass when its grounding looks up no name, and charges every owner its
+//!   evaluation work. Only actual parses cost source bytes (issue #798). A value that reads a
+//!   name is grounded under each owner's scope, as before.
 //! - **String values per table entry.** A string value shared by many table entries is still
 //!   copied once per entry by every consumer that writes each entry out (the content id's
 //!   canonical bytes, a compiled blob, a parameter listing). So the string bytes the tables of one
@@ -42,8 +42,9 @@
 //! `duplicate-parameter` when both listings ground, by the failed grounding otherwise. In those
 //! refused documents the reader's diagnostics may differ from grounding each read again.
 //!
-//! What it does change: the document's evaluation budget (`MAX_DOCUMENT_EVAL_FUEL`) bounds the
-//! work evaluation does, and the work is now done once. A broadcast or repeated value is charged
+//! The document budget (`MAX_DOCUMENT_EVAL_FUEL`) covers source bytes and evaluation.
+//! Discovery and grounding can each parse the same source in multiple passes.
+//! A broadcast or repeated value is charged
 //! its evaluation once where it was charged once per read, so a document refused before for the
 //! cost of evaluating the same value again (`q[40]` broadcasting `sum(1:1048576)`) now loads. The
 //! same values written out once per element are as many evaluations, charged each, as before.
@@ -194,7 +195,7 @@ impl<T> Deref for Grounded<'_, T> {
 /// the later ones (issues #736 and #711): the one value of a broadcast array, and every value of
 /// a parameter node the instance lists more than once. The instance pays for such a value once,
 /// as before. A value of a node other owners list too is read through the document's
-/// [`DocumentGroundings`] (issue #749), which charges each owner what grounding it again would.
+/// [`DocumentGroundings`] (issue #749), which charges each owner the evaluation cost.
 pub(crate) struct Groundings<'a> {
     /// The parameter IRIs the instance lists more than once, sorted, each once.
     repeated: Vec<&'a str>,

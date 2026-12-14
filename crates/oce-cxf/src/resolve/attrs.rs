@@ -14,6 +14,14 @@ use crate::scope_chain::ParamScope;
 /// `Vec` that records every finding of one read so a caller that reads the same node again can
 /// replay them in order without reading it again (issue #750).
 pub(super) trait Findings {
+    fn grounding(
+        &mut self,
+        subject: &str,
+        _error: &crate::ground::GroundErr,
+        build: impl FnOnce() -> Diagnostic,
+    ) {
+        self.raise(subject, build);
+    }
     /// Raise the finding `build` makes; a sink that would not keep it need not build it.
     fn raise(&mut self, subject: &str, build: impl FnOnce() -> Diagnostic);
 }
@@ -282,7 +290,7 @@ fn connector_number(
             None
         }
         Err(e) => {
-            diags.raise(subject, || {
+            diags.grounding(subject, &e, || {
                 Diagnostic::error(
                     DiagCode::GroundingFailed,
                     format!("S231:{which} connector {role} failed to ground: {e}"),
@@ -291,6 +299,23 @@ fn connector_number(
             None
         }
     }
+}
+
+#[test]
+fn connector_bounds_share_the_parse_budget() {
+    oce_expr::with_eval_budget(6, || {
+        let mut diags = Vec::new();
+        let value = CxfValue::Expr("1+2".to_owned());
+        assert_eq!(
+            int_connector_bound(Some(&value), "min", "p", &mut diags),
+            Some(3)
+        );
+        assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
+        assert!(connector_number(Some(&value), "max", "p", Target::Real, &mut diags).is_none());
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, DiagCode::GroundingFailed);
+        assert!(diags[0].message.contains("too expensive"));
+    });
 }
 
 fn int_connector_bound(
@@ -312,7 +337,7 @@ fn int_connector_bound(
             None
         }
         Err(e) => {
-            diags.raise(subject, || {
+            diags.grounding(subject, &e, || {
                 Diagnostic::error(
                     DiagCode::GroundingFailed,
                     format!("S231:{which} connector bound failed to ground: {e}"),

@@ -191,6 +191,11 @@ pub(crate) struct SiblingBindings {
 }
 
 impl SiblingBindings {
+    /// The binding at a push position, for incremental enumeration checks.
+    pub(crate) fn row(&self, position: usize) -> Option<&Row> {
+        self.rows.get(position)
+    }
+
     /// Make room for `more` rows, so a written array's rows are allocated once, at their size,
     /// instead of by doubling.
     pub(crate) fn reserve(&mut self, more: usize) {

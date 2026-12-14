@@ -49,6 +49,7 @@ fn scope(
         &map,
         &mut DocumentGroundings::of(std::iter::empty(), &map),
         Pass::Specialize {
+            diags: &mut crate::resolve::ResolverDiagnostics::new(),
             composite_chain: false,
             leaf_class,
         },

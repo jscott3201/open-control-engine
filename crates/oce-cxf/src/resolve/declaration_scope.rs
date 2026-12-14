@@ -78,7 +78,7 @@ use super::specialize::Specialization;
 ///   validation, and pushes every diagnostic straight into the shared vector.
 /// - [`Pass::Specialize`] runs before any `Specialization` exists, so it applies NO inactive
 ///   filter and NO array refusal (an array binding simply fails to ground, silently), skips
-///   validation, and emits nothing directly: generic machinery (`GroundingFailed`,
+///   validation, and emits only unpaid parses directly: other generic machinery (`GroundingFailed`,
 ///   `UnresolvedReference`, value validation) is non-emitting here, and the two tagged contract
 ///   rules are returned in [`Evaluation::withheld`] for post-lowering reconciliation — for
 ///   composite chains only (R20-9; a leaf chain records no tagged findings at all).
@@ -95,6 +95,8 @@ pub(super) enum Pass<'a> {
     },
     /// The conditional-guard specialization pass (`complete_scope`).
     Specialize {
+        /// Unpaid parses must surface even when no guard reads the missing declaration.
+        diags: &'a mut ResolverDiagnostics,
         /// Whether the evaluated chain belongs to a runtime composite. Tagged rules apply only
         /// to composite own-chains at this invocation (R20-9): a leaf chain still evaluates —
         /// guards must ground — but its cycle/duplicate participants are refused silently, so
@@ -233,7 +235,7 @@ struct Declaration<'a> {
     /// Chained-order indices of the distinct sibling declarations this RHS references
     /// (sorted ascending; empty for non-`Expr` values and for declarations that never ground).
     references: Vec<usize>,
-    /// Whether this declaration was refused (duplicate or cycle member) and is excluded from
+    /// Whether this declaration was refused (duplicate, unpaid dependencies or cycle) and is excluded from
     /// validation, grounding, and the produced scope.
     refused: bool,
 }
@@ -324,8 +326,22 @@ pub(super) fn evaluate_declarations<'a>(
         let Some(value @ CxfValue::Expr(text)) = pnode.value.as_deref() else {
             continue;
         };
-        let mut references: Vec<usize> = groundings
-            .identifier_heads(pnode, value, text)
+        let heads = match groundings.identifier_heads(pnode, value, text) {
+            Ok(heads) => heads,
+            Err(error) => {
+                // Never evaluate an RHS with unknown edges, even from a populated value cache.
+                declaration.refused = true;
+                let (Pass::Lowering { diags, .. } | Pass::Specialize { diags, .. }) = &mut pass;
+                diags.binding_failure(
+                    node,
+                    pnode,
+                    &crate::ground::GroundErr::ParseBudget(error),
+                    !lowering,
+                );
+                continue;
+            }
+        };
+        let mut references: Vec<usize> = heads
             .iter()
             .filter_map(|head| first_of_name.get(head.as_str()).copied())
             .collect();
@@ -363,6 +379,13 @@ pub(super) fn evaluate_declarations<'a>(
     // above, so the sort drains every surviving declaration.
     let own_names: HashSet<&str> = chain.iter().map(|d| d.name).collect();
     let mut grounded = OwnGrounded::default();
+    if let Pass::Lowering { checked, .. } = &mut pass {
+        for declaration in &chain {
+            if let Some(key) = checked.names.key(declaration.name) {
+                grounded.long_names.insert(key);
+            }
+        }
+    }
     let mut unmet = vec![0usize; chain.len()];
     let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); chain.len()];
     let mut ready: BinaryHeap<Reverse<usize>> = BinaryHeap::new();
@@ -383,7 +406,7 @@ pub(super) fn evaluate_declarations<'a>(
     while let Some(Reverse(index)) = ready.pop() {
         evaluate_one(
             &chain[index],
-            &node.id,
+            node,
             index,
             enclosing,
             &own_names,
@@ -400,10 +423,13 @@ pub(super) fn evaluate_declarations<'a>(
     }
     let mut own = grounded.entries;
     own.sort_unstable_by_key(|&(index, ..)| index);
-    let own: IndexedEntries = own
+    let mut own: IndexedEntries = own
         .into_iter()
         .map(|(_, name, value)| (name, value))
         .collect();
+    // Pending/refused names mask the parent only while resolving this chain.
+    // Child frames inherit just the declarations that actually grounded.
+    own.classes = grounded.classes;
     Evaluation {
         scope: ScopeFrame::extend(enclosing, own),
         withheld,
@@ -414,6 +440,10 @@ pub(super) fn evaluate_declarations<'a>(
 /// index for own-first lookups (own names are unique after the duplicate refusal).
 #[derive(Default)]
 struct OwnGrounded {
+    /// Every long own name masks the parent, even before it grounds.
+    long_names: HashSet<usize>,
+    /// Only grounded names enter the child frame; `None` is a non-enum binding.
+    classes: HashMap<usize, Option<EnumClassId>>,
     entries: Vec<(usize, Arc<str>, EvalResult)>,
     by_name: HashMap<Arc<str>, usize>,
 }
@@ -472,7 +502,7 @@ fn emit_generic(pass: &mut Pass<'_>, diag: Diagnostic) {
 // accumulators; a one-shot struct bundling them would only rename the arguments.
 fn evaluate_one(
     declaration: &Declaration<'_>,
-    owner: &str,
+    owner: &Node,
     index: usize,
     enclosing: &ScopeFrame,
     own_names: &HashSet<&str>,
@@ -522,8 +552,22 @@ fn evaluate_one(
             own_names,
             grounded,
         };
-        if let Pass::Lowering { diags, .. } = pass {
-            validate_enumeration_parameter_value(pnode, cxf_val, &scope, diags);
+        if let Pass::Lowering { diags, checked, .. } = pass {
+            validate_enumeration_parameter_value(
+                pnode,
+                cxf_val,
+                &scope,
+                &mut groundings.enumerations,
+                &mut checked.names,
+                |_, key| {
+                    if grounded.long_names.contains(&key) {
+                        grounded.classes.get(&key).copied().flatten()
+                    } else {
+                        enclosing.binding_class(key).flatten()
+                    }
+                },
+                diags,
+            );
         }
         groundings.ground(pnode, cxf_val, &scope)
     };
@@ -552,6 +596,13 @@ fn evaluate_one(
                     .unwrap_or_else(Value::Integer),
                 _ => value,
             };
+            if let Pass::Lowering { checked, .. } = pass
+                && let Some(key) = checked.names.key(declaration.name)
+            {
+                grounded
+                    .classes
+                    .insert(key, super::enumeration_parameters::enum_class(&value));
+            }
             grounded.push(
                 index,
                 Arc::from(declaration.name),
@@ -559,10 +610,9 @@ fn evaluate_one(
             );
         }
         Err(e) => {
-            if let Pass::Lowering { diags, .. } = pass {
-                diags
-                    .raise_borrowed(|| crate::ground::grounding_finding(e, declaration.iri, owner));
-            }
+            let specializing = matches!(pass, Pass::Specialize { .. });
+            let (Pass::Lowering { diags, .. } | Pass::Specialize { diags, .. }) = pass;
+            diags.binding_failure(owner, pnode, e, specializing);
         }
     }
 }
@@ -601,13 +651,15 @@ impl Scope for OwnDeclarationScope<'_> {
 /// scope; its iterator shadows the body. A multi-iterator comprehension contributes no edges because
 /// evaluation rejects its clause count before reading any source or body. An expression that cannot
 /// parse also contributes no edges because it cannot reach evaluation. Total; never panics.
-pub(crate) fn identifier_heads(text: &str) -> Vec<String> {
-    let Ok(expression) = crate::ground::parse_expression(text) else {
-        return Vec::new();
+pub(crate) fn identifier_heads(text: &str) -> Result<Vec<String>, oce_expr::ExprError> {
+    let expression = match crate::ground::parse_expression(text) {
+        Ok(ast) => ast,
+        Err(error @ oce_expr::ExprError::ExpressionTooExpensive { .. }) => return Err(error),
+        Err(_) => return Ok(Vec::new()),
     };
     let mut heads = Vec::new();
     collect_identifier_heads(&expression, &mut Vec::new(), &mut heads);
-    heads
+    Ok(heads)
 }
 
 fn collect_identifier_heads(

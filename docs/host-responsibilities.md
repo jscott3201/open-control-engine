@@ -1491,14 +1491,23 @@ of a node two owners or more list, written as an expression or a typed literal, 
 each pass when its grounding looks up no name, and every owner shares the result (and the parse
 that orders a composite's declarations); 1,024 such leaves request what reading their own nodes
 costs, 26.5 KB a leaf, and the value a fixed number of times. This is exact: a grounding that
-looks no name up gives the same value under every scope. The evaluation budget sees no
-difference: each owner that takes the shared result is charged the fuel the one grounding spent,
-which is what grounding it again would spend, and an owner whose fuel left does not cover that
-grounds the value itself. So sharing changes no outcome. What the document keeps for its owners is
+looks no name up gives the same value under every scope. Each owner taking a shared result
+pays its evaluation cost. If that no longer fits, the owner tries a fresh grounding.
+What the document keeps for its owners is
 built from the values' own text, and an array evaluation is kept only at the element count the
 element budget charged. A value that reads a name (`k + 1`) is still grounded under each owner's
-scope, since each may give it a different value, and such a value with long text still costs its
-text once an owner (issue #798 charges lexing to the evaluation budget).
+scope, since each may give it a different value.
+
+Since issue #798 every actual expression parse first draws one unit per UTF-8 source byte
+from the same 2^26-unit document budget (`oce_cxf::MAX_DOCUMENT_EVAL_FUEL`). This includes
+failed parses, fresh groundings after a failed replay, declaration dependency discovery,
+guards before normalization, symbolic dimension terms and attribute bounds. A cache hit
+pays no parse cost, so separate copies can be refused where one shared node fits. A
+source charge that does not fit refuses before lexing and spends nothing. This bounds
+expression source admitted for parsing to **64 MiB cumulative per import**, less any
+evaluation work. This is not a limit on distinct text: dependency discovery and
+grounding can parse the same bytes separately, and specialization, composite
+lowering and leaf grounding each have their own caches.
 
 The set of sibling names an array's minted names are checked against is built once per leaf
 (issue #731); it was built again for each array parameter, so 2,000 empty arrays on one leaf, a
@@ -1677,8 +1686,9 @@ since issue #709 `@context` expansion that adds more than 8 MiB to a
 document, since issue #808 a `@graph` of more than 65,536 nodes and since issue #847 lists of
 more than 1,048,576 elements in modeled properties or more than 65,536 values held as plain JSON,
 all three counted before the document is parsed (each `resource-limit-exceeded`), and binding
-evaluation past 2^24 deterministic work units per expression or 2^26 per document
-(`grounding-failed`). Those limits bound growth, not absolute footprint — a maximal admissible
+evaluation past 2^24 deterministic work units per expression or parsing and evaluation
+past 2^26 per document (`grounding-failed`, or the guard or dimension diagnostic at those
+sites). Those limits bound growth, not absolute footprint — a maximal admissible
 document can still require substantial memory even when refused. The observed peaks above
 do not establish a maximum (issue #886), so isolation stays your obligation.
 Receipt admission refusals use the `Import` stage. The `OcError` carries byte counts, with no

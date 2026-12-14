@@ -438,7 +438,8 @@ rejects with subject `…#A` and message tail `…#A -> …#B -> …#C -> …#A`
 Conditional-guard specialization evaluates guards against the same own-scope semantics through
 the same mechanism, so guard decisions are equally order-independent. The specialization pass
 also grounds *leaf* declaration chains that carry conditional members; on that pass, generic
-grounding machinery is non-emitting, and the two tagged rules above apply to **composite**
+grounding machinery is non-emitting except for unpaid expression parses, and the two
+tagged rules above apply to **composite**
 chains only — a leaf chain's bindings are member modifications (the leaf level described
 above), so a cycle or duplicate among them produces no tagged finding there: the participants
 simply fail to ground in the guard scope. Each grounded declaration is held in its type before a
@@ -450,7 +451,13 @@ not ground in the guard scope, and a guard that reads it refuses (issue #784). A
 reported once, from the lowering view; a composite chain only the specialization pass grounds
 (for example one pruned by a false guard) still surfaces through the two tagged rules; and a
 guard that genuinely cannot evaluate refuses through the guard's own diagnostics — never as a
-bare `grounding-failed`. A leaf with a legal array parameter plus a conditional member
+bare `grounding-failed`. Each actual dependency parse and value parse draws one unit per
+UTF-8 source byte from the [document work budget](host-responsibilities.md) before lexing
+(issue #798). A dependency parse that cannot be paid for refuses the declaration with
+`grounding-failed` in either pass. It never evaluates with missing edges. The same diagnostic
+applies when the value parse cannot be paid for. Failure during evaluation itself still
+leaves an unused declaration silent in a pruned guard scope, even at the per-evaluation
+limit. A leaf with a legal array parameter plus a conditional member
 therefore loads (corpus fixture `accepted/leaf_array_parameter_conditional_member.jsonld`),
 and so does the leaf identity-modification idiom — a leaf parameter
 `samplePeriod = "samplePeriod"` reading the same-named enclosing composite parameter, beside a
@@ -580,6 +587,12 @@ that does not ground, `NonSubsetConstruct` for a unit IRI outside the closed tab
 disagreement is `UnitQuantityMismatch`, once per group and attribute, subject the first such port
 of the group in `@graph` order. `nominal` is held to its shape and compared with nothing, as
 §7.10 does not name it.
+
+Agreement reuses the values validated on nested ports. An ordinary peer can be read
+both for comparison and later to build its connector. Each actual expression parse
+and evaluation draws from the document budget, including both reads in that case.
+A comparison that runs out of fuel refuses the load even if the peer is never
+materialized, for example when a root input's only target is pruned (#1044).
 
 Before pruning, the reader checks S231 node kinds against the authored lists. A port on
 only one side of an owner's interface cannot declare the opposite direction. Only listing
