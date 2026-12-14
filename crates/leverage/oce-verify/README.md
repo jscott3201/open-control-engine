@@ -778,7 +778,9 @@ entries, shared with the vector reader. A load holds at most 32 bytes per byte o
 (a test pins it on the densest shape, a long list of numbers in an ignored field), so about
 134 MB at the 4 MiB maximum. **Codes:** `SPEC_ERROR_CODES` lists the 31 refusals; the first
 fourteen are the strict-JSON codes above, spelled the same, and the last four are found only at
-bind. A refusal's sentence is at most 512 bytes of printable ASCII.
+bind. `invalid-max-gap` is a load error for a nonpositive limit or effective sampling,
+and a `spec-refused` cause if a log's expiry overflows or fails to advance at run time.
+A refusal's sentence is at most 512 bytes of printable ASCII.
 
 ## Unit conversion: `units/v1`
 

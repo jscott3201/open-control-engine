@@ -426,6 +426,8 @@ fn expiry_cuts_are_charged_before_replay_and_rounding_cannot_erase_one() {
     );
     let case = "exact_steps_far_from_zero";
     let err = refused_run(&loaded(&limited(case, "1e-20")), &case_inputs(case, &[]));
+    let output = "urn:verify:plant#top.TSet";
+    assert_eq!((err.subject(), err.path()), (output, Some(output)));
     assert_eq!(
         (err.code(), err.cause()),
         ("spec-refused", Some("invalid-max-gap"))

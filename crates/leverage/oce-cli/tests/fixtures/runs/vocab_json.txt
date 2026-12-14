@@ -1666,7 +1666,7 @@ exit: 0
     },
     {
       "code": "invalid-max-gap",
-      "meaning": "maxGap needs an unsampled reference and a positive finite age that advances log times"
+      "meaning": "maxGap requires a positive finite age and no sampling; also a cause of spec-refused if an expiry overflows or does not advance"
     },
     {
       "code": "unmatched-key",
@@ -2058,7 +2058,7 @@ exit: 0
     },
     {
       "code": "spec-refused",
-      "meaning": "an outputs or indicators key matches no output, several, or disagrees with another (cause)"
+      "meaning": "a key selection failed at bind or a trend expiry overflowed or did not advance at run time (see cause)"
     },
     {
       "code": "unknown-indicator",

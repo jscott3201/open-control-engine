@@ -817,7 +817,7 @@ There is no mutant score and no gate (decision 7).
 | `output` | string | always | the canonical path |
 | `type` | string | always | `real`, `integer` or `boolean`: a Real goes through the envelope, the other two are compared exactly (decision 8) |
 | `status` | string | always | `fail` for any eligible failure; else `no_data` when `compared == 0` or any unmasked staleness, even during an input refusal; else `pass` |
-| `compared` | integer | always | the test instants compared. With `sampling` they are the instants `start + k * s` in the window. Without it *(restated by #746)* they are the output's change-of-value instants in the window: `start`, `stop`, every sample time of the engine series, the trend series and the output's indicators, and every end of an uncovered stretch; for a Real output also every corner of either bound of its funnel, so the count depends on the tolerances. Each stands for the stretch from it to the next instant |
+| `compared` | integer | always | eligible test instants. With `sampling`, count eligible `start + k * s` in the window. Without it, count eligible window endpoints, engine, trend and indicator sample times, input refusal boundaries and effective `maxGap` expiries, once per distinct time. For Real outputs include the eligible span's interior funnel corners or aligned-grid band cuts. A fresh expiry opening a gap counts once with zero duration; its same-time gap marker never counts |
 | `masked` | integer | always | the test instants an indicator excluded |
 | `uncovered` | integer | always | unmasked test instants in a refused stretch (decision 28) or stale trend interval, counting overlaps once |
 | `funnel_reference` | string | when `type` is `real` | `engine` or `trend`: which series the envelope is built around (decision 11). It is per output here because only a Real output has an envelope; a vector receipt carries one `funnel_reference` for its body, always `expectation` |
@@ -825,7 +825,7 @@ There is no mutant score and no gate (decision 7).
 | `half_width`, `half_height` | object | when an envelope was built | `{ "min", "max" }` over the reference points, in model seconds and in the output's CDL unit, before `x` is normalised. Under `funnel`: the half-sizes of "Envelope" step 1 with its fallbacks, so never zero. Under `aligned-grid`: the sum of the three tolerance terms at each reference point, with no fallback, so zero when every tolerance of the axis is zero |
 | `worst` | object | when `status` is `fail` | `{ "t", "exceedance" }`: the largest exceedance over the compared instants and the earliest instant that has it. Without `sampling` *(#746)* the instant is where the stretch with that largest error starts |
 | `first_exceedance_t` | real | when `status` is `fail` | the earliest compared instant with an exceedance above zero. Without `sampling` *(#746)* it is where the first stretch with an error above zero starts; on a sloped band the first time outside can be later inside it |
-| `exceedance_time_s` | real | always | the sum, in ascending time order, of `t[k + 1] - t[k]` over the compared instants `k` with an exceedance above zero, `t[k + 1]` the next test instant; the last instant adds nothing; `0.0` when there is none. Without `sampling` an instant's exceedance is the largest error over its stretch. Duration is exact for Boolean and Integer outputs, for the rounded `aligned-grid` staircase even with `ltolx`, and for flat funnel pieces. On sloped funnel pieces it is an upper bound. A step's vertical segment counts no time. An eligible `stop` is judged, so an output whose only excess is there fails with `0.0` here. An isolated restart at `stop` asserts the new reference level (rule 10 of "As landed: the change-of-value comparison") |
+| `exceedance_time_s` | real | always | the sum, in ascending time order, of the duration to the next test instant for each compared instant with positive exceedance; the last instant and an expiry opening a gap add zero. Without `sampling` an instant's exceedance is the largest error over its stretch. Duration is exact for Boolean and Integer outputs, for the rounded `aligned-grid` staircase even with `ltolx`, and for flat funnel pieces. On sloped funnel pieces it is an upper bound. A step's vertical segment counts no time. An eligible `stop` is judged, so an output whose only excess is there fails with `0.0` here. An isolated restart at `stop` asserts the new reference level (rule 10 of "As landed: the change-of-value comparison") |
 | `masked_intervals` | array | always | `{ "from", "to" }` in model seconds, the first and last instant of each run of masked instants, in time order, at most 64. Without `sampling` *(#790)* `to` is where the run's last stretch ends: the instant where the mask ends, or `stop` |
 | `masked_intervals_total` | integer | always | the count before the cap |
 | `masked_exceedance` | array | always | empty: there is no band at a masked instant (decision 23) |
@@ -1020,9 +1020,13 @@ by a synthetic zero may now fail.
 **Readings of this build**, each where the note was silent or left a choice. They are the
 implementer's and the orchestrator's, listed for review:
 
-- **Key refusals** (the note names no kind). #658's selection refusals reach the caller as
-  `spec-refused`, with the spec reader's code as the cause: `unmatched-key`, `ambiguous-output`,
-  `conflicting-override` or `work-limit-exceeded` ("a lower layer's word is a cause").
+- **Spec refusals.** Static errors use the spec reader's code directly, including
+  `invalid-max-gap` for a nonpositive limit or effective sampling. At bind, #658's key
+  selection failures use `spec-refused` with cause `unmatched-key`, `ambiguous-output`,
+  `conflicting-override` or `work-limit-exceeded`. At run time a valid limit can still
+  overflow or fail to advance a particular log time. This is `spec-refused` with cause
+  `invalid-max-gap` and the canonical output path as both subject and path (`at` and
+  `path` in the CLI report).
 - **`duplicate-output`** is added, the twin of `duplicate-input`: two mapped names that resolve
   to one boundary output ("a duplicate name on either side … is a typed error before any
   frame"). A whole canonical path is an exact name, so `T` and `urn:x#top.T` are a duplicate.
@@ -1178,11 +1182,13 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
    read by zero-order hold, as on the grid path.
 2. **The series instants** of an output are `start`, `stop`, and every time within the window
    of: the engine series (its executed frames), the trend series, each of the output's
-   indicators, and the ends of each uncovered stretch. Between two of them no series, no
-   indicator and no stretch changes, so an instant's fate (masked, uncovered, compared) holds
-   to the next. Close each eligible span at the gap opening with the preceding held
-   values. Include that left limit in the reference extent, but count the instant
-   once, as ineligible. Never carry it into the next span.
+   indicators, the boundaries of each input refusal and any effective `maxGap` expiry
+   (before the next log and before `stop`). At an ineligible instant opening a gap,
+   close the eligible span with the preceding held values. Include that left limit in
+   the reference extent, but count the instant once, as ineligible. An eligible expiry
+   is different: judge it once, then mark its stale right limit at the same time.
+   The marker ends the duration without a second carry. It enters neither envelope
+   nor any instant count. Neither envelope carries a level across the gap.
 3. **A Boolean or Integer output** is compared exactly at each series instant. Both series are
    constant from one instant to the next, so the comparison is exact in time, and
    `exceedance_time_s` is the time in mismatch. This is the issue's "union of both series'
@@ -1315,25 +1321,28 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
    (rule 2 above).
 5. **A vertical segment counts no time**: a carry point and the new value share one instant,
    instants are distinct, and the excess at a vertical is folded into the stretch on each side.
-   The value at `stop` is the one exception that is still judged (rule 10).
+   An eligible `stop` (rule 10) or expiry opening a gap is judged even with no
+   following eligible stretch.
 
-**The receipt.** With no `sampling` the body's `time` object has none, and `TimeRecord::sampling`
-is an `Option`. Each output gains **`last_sample_t`** (ruled by the owner on 2026-11-22), written
-only without a `sampling`, so every receipt with one stays byte-identical: the time of the trend's
-last sample at or before `stop` that the comparison held, in model seconds and the canonical real
-spelling. A trend held from a sample before `start` gives that sample's time, earlier than
-`start`. An output with no instant at all (a series with no sample at or before `start`) has
-none; one whose every instant is masked or uncovered is `no_data` and still has it. `compared`,
-`exceedance_time_s` and `masked_intervals` are restated in the output table above.
+**The receipt.** Without `sampling`, either envelope omits `time.sampling` and reports
+`last_sample_t` for each seeded output: the actual last log through `stop`, even if
+before `start`, expired or masked. Only with `maxGap`, hash `time.max_gap` and each
+output's first 64 maximal unmasked `stale_intervals` with endpoint flags, full
+`stale_intervals_total` and `stale_time_s`. If either series lacks a seed, omit
+`last_sample_t`, count no instants and report empty stale evidence with zero totals
+when enabled. A seeded output with all instants masked or uncovered keeps its last
+log time. Both cases give `no_data`.
 
-**The bounds before the replay.** No limit is added. An output's series instants are at most
-its window's frames, trend samples and indicator-file samples plus two (a trace indicator's
-samples and every stretch end are frame times), all known before the replay; a Real output's
-step series are then at most twice that less one. The per-output cap (`max_funnel_points`) holds
-that count of points and the run's work the instants times one plus the indicators, each
-refused before the replay as the run's own `too-many-points`, so the funnel's own
-`too-many-points` is never reached (pinned at the cap and one past it). The corners the funnel
-adds as instants are at most its own output, bounded by its limits. The union of the instants
+**The bounds before the replay.** For each output let `logs` count its in-window trend
+rows. Bound the series instants `N` by in-window frames plus `logs`, indicator-file
+samples and two endpoints (trace indicators and input refusal boundaries use frame
+times). With `maxGap` add `logs + 1` possible expiries, including one for a seed.
+Gap markers cost no points or indicator reads. Charge `N` points for discrete outputs
+and `2N − 1` for Real steps. Apply `max_aligned_grid_points` to aligned-grid Real
+outputs and `max_funnel_points` to all others. Sum `N × (1 + indicator count)` across
+outputs and `(2N − 1)²` across aligned-grid Real outputs for the run's point and
+aligned work limits respectively. Exceeding any cap is `too-many-points` before replay.
+The corners the funnel adds as instants are bounded by its output limits. The union of the instants
 is one two-way merge per list, linear in the lengths: two interleaved series of 25,000, 50,000
 and 100,000 samples take exactly 75,003, 150,003 and 300,003 steps. A whole run of four outputs
 with 25,000, 50,000 and 100,000 frames and trend samples took 13.8, 28.8 and 54.2 ms in a

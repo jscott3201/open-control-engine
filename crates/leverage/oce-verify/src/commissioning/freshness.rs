@@ -29,6 +29,7 @@ pub(super) fn cuts(
                 path,
                 "maxGap must advance each log to a finite expiry",
             )
+            .with_path(path)
             .with_cause("invalid-max-gap"));
         }
         if start <= expiry && expiry < next {

@@ -311,8 +311,9 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
   run reaches a verdict, exit `0` when every compared output passed and `1` for `fail` or
   `no_data` (the receipt says which); the JSON report otherwise, exit `2`, with the refusal in
   `errors[]` under its own code: the spec reader's, the source reader's (`source-refused` and its
-  cause), the unit table's (`unit-refused` and its cause), a key selection's (`spec-refused` and its
-  cause), an engine refusal (`frame-refused` and its class, `run-refused`), a comparison
+  cause), the unit table's (`unit-refused` and its cause), a key selection or invalid trend
+  expiry (`spec-refused` with the selection code or `invalid-max-gap` as cause),
+  an engine refusal (`frame-refused` and its class, `run-refused`), a comparison
   (`compare-refused`), the tool's own.
 - **With `--out DIR`** stdout is the report, with `passed`, `status`, `receipt_id`, `output`
   (`DIR/receipt.json`) and `curves`: one `{ "files", "index", "output" }` per compared output,
