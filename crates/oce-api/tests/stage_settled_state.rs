@@ -5,11 +5,8 @@
 //! parameters (issue #892): a snapshot whose condition word is true where the hold moves `tNext`
 //! (the shape a 0.7.0 development build wrote), whose `tNext` is more than one hold after its
 //! time, or whose stage or thresholds the block cannot write, each refused on the restore path
-//! with the target left at its load state, and on the decoded blob's; a snapshot latched behind a
-//! far-past `tNext` at a time the hold moves, refused the same way (check 4, owner ruling of
-//! 2026-12-03); the one run the block writes into that latch, which capture refuses while the
-//! engine runs on; and what the contract still admits, a snapshot latched at a clock the hold
-//! cannot move, which restores and stays latched once the host moves to an ordinary time.
+//! with the target left at its load state, and on the decoded blob's. A genuine positive-hold
+//! latch on either clock sign refuses capture and restore while the engine runs on (#1051).
 //!
 //! The model is [`DOCUMENT`]: one `Stage` with `n = 2`, `holdDuration = 1 s` and the default
 //! `h = 0.01`, from the boundary input `u` to the boundary output `y`, run here one frame a
@@ -338,11 +335,19 @@ fn restore_with_words(source: &Engine, words: [u64; 8]) -> Result<(), OcError> {
     let at_load = target.state_snapshot().unwrap().into_bytes();
     let result = restore_from_bytes(&mut target, &edited);
     match &result {
-        Err(_) => assert_eq!(
-            target.state_snapshot().unwrap().as_bytes(),
-            at_load.as_slice(),
-            "a refused restore leaves the target at its load state"
-        ),
+        Err(_) => {
+            assert_eq!(
+                target.state_snapshot().unwrap().as_bytes(),
+                at_load.as_slice()
+            );
+            target
+                .restore_state(&source.state_snapshot().unwrap())
+                .expect("still fresh");
+            assert_eq!(
+                target.state_snapshot().unwrap().as_bytes(),
+                source.state_snapshot().unwrap().as_bytes()
+            );
+        }
         Ok(()) => assert_eq!(target.state_words(), words),
     }
     result
@@ -463,9 +468,7 @@ fn a_snapshot_whose_stage_or_thresholds_the_block_cannot_write_is_refused() {
     }
 }
 
-/// What check 4 of the state contract names: the condition word true at a negative `tNext` the
-/// hold cannot move, behind a stored time the hold moves.
-const FAR_PAST_LATCH: &str = "behind a previous time the hold moves";
+const LATCH: &str = "positive hold cannot advance the next-event time";
 
 #[test]
 fn a_snapshot_latched_behind_a_far_past_next_event_time_is_refused() {
@@ -479,7 +482,7 @@ fn a_snapshot_latched_behind_a_far_past_next_event_time_is_refused() {
         [2, far, half, half, 1, 1, 1, two],
         [0, far, 0, half, 1, 1, 1, two],
     ] {
-        assert_refused_naming(restore_with_words(&source, words), FAR_PAST_LATCH);
+        assert_refused_naming(restore_with_words(&source, words), LATCH);
         assert_blob_refuses(&TRACE[..3], words);
     }
     // With the condition word false (upper check false, lower true) the same `tNext` restores:
@@ -488,11 +491,7 @@ fn a_snapshot_latched_behind_a_far_past_next_event_time_is_refused() {
 }
 
 #[test]
-fn a_run_latched_at_a_far_past_time_cannot_be_captured_once_the_hold_moves_its_time() {
-    // The one class of state the block writes that the contract refuses (check 4, by ruling): a
-    // first frame at -2^60 s, which a 1 s hold cannot move, latches (word 6 true, `tNext` that
-    // time), and a frame at 0 s keeps the latch at a time the hold moves. Capture validates as a
-    // restore does, so it refuses that state with the typed error; the engine runs on.
+fn an_initial_latch_fails_before_and_after_a_clock_jump() {
     let far = -1_152_921_504_606_846_976.0_f64;
     let mut engine = loaded();
     assert_eq!(frame(&mut engine, far, 0.3), 0);
@@ -500,41 +499,16 @@ fn a_run_latched_at_a_far_past_time_cannot_be_captured_once_the_hold_moves_its_t
         engine.state_words()[1..],
         [far.to_bits(), 0, 0, 1, 1, 1, far.to_bits()]
     );
-    let latched = engine
-        .state_snapshot()
-        .expect("the latch at its own time captures");
-    let mut restored = loaded();
-    restored.restore_state(&latched).expect("and restores");
-    for engine in [&mut engine, &mut restored] {
-        assert_eq!(frame(engine, 0.0, 0.3), 0);
-        let words = engine.state_words().to_vec();
-        match engine.state_snapshot() {
-            Err(OcError::State(EngineStateError::InvalidBlockState { block, detail })) => {
-                assert!(block.ends_with("stage_settled.sta"), "{block}");
-                assert!(detail.contains(FAR_PAST_LATCH), "{detail}");
-            }
-            other => panic!("expected InvalidBlockState, got {other:?}"),
-        }
-        assert_eq!(engine.state_words(), words.as_slice());
-        // The engine runs on, and the block stays latched as it would at any time the hold
-        // cannot move: its two thresholds are equal, so no input makes the condition fall.
-        for (t, u) in [(1.0, 0.9), (2.0, -0.4), (3.0, 0.5)] {
-            assert_eq!(frame(engine, t, u), 0);
-        }
-        assert!(engine.state_snapshot().is_err());
+    assert_refused_naming(engine.state_snapshot().map(drop), LATCH);
+    for (t, u) in [(0.0, 0.3), (1.0, 0.9), (2.0, -0.4), (3.0, 0.5)] {
+        assert_eq!(frame(&mut engine, t, u), 0);
+        assert_refused_naming(engine.state_snapshot().map(drop), LATCH);
     }
 }
 
 #[test]
-fn a_snapshot_latched_at_a_clock_the_hold_cannot_move_restores_and_stays_latched_later() {
-    // What the contract still admits (the deep review of 867bdc1c): a snapshot whose own clock
-    // is a time the hold cannot move, with word 6 true. A run at -1e300 s fires to the top stage
-    // and latches there, and its snapshot passes every check, as the block's own latch at its own
-    // time must. Restored, the restore bounds only the clock's magnitude, and the frame driver
-    // takes a host frame at 1000 s; from then `y` stays at 2 whatever the input, and every capture
-    // is refused by check 4. Only a host that restores a snapshot whose clock is that far from
-    // the present reaches it (`docs/host-responsibilities.md`: the clock and a snapshot's
-    // authenticity are the host's).
+fn a_latch_at_its_own_clock_cannot_be_captured() {
+    // The genuine #904 trace: capture fails at the firing instant, without a jump.
     let far = -1e300_f64;
     let mut source = loaded();
     assert_eq!(frame(&mut source, far, 0.0), 0);
@@ -544,17 +518,154 @@ fn a_snapshot_latched_at_a_clock_the_hold_cannot_move_restores_and_stays_latched
         source.state_words(),
         [2, far.to_bits(), half, half, 1, 1, 1, far.to_bits()]
     );
-    let snapshot = source
-        .state_snapshot()
-        .expect("the latch at its own clock captures");
-    let mut restored = loaded();
-    restored.restore_state(&snapshot).expect("and restores");
+    assert_refused_naming(source.state_snapshot().map(drop), LATCH);
     for (k, u) in [0.0, -1.0, 0.3, 0.49, 0.51, 2.0, -0.5, 0.0]
         .into_iter()
         .enumerate()
     {
-        assert_eq!(frame(&mut restored, 1000.0 + k as f64, u), 2, "{u}");
-        assert_eq!(restored.state_words()[6], 1);
-        assert_refused_naming(restored.state_snapshot().map(drop), FAR_PAST_LATCH);
+        assert_eq!(frame(&mut source, 1000.0 + k as f64, u), 2, "{u}");
+        assert_eq!(source.state_words()[6], 1);
+        assert_refused_naming(source.state_snapshot().map(drop), LATCH);
     }
+}
+
+#[test]
+fn a_resealed_latch_fails_even_at_its_own_clock_on_either_sign() {
+    for t in [
+        -1e300_f64,
+        1e300,
+        9_007_199_254_740_992.0,
+        -9_007_199_254_740_996.0,
+    ] {
+        let mut source = loaded();
+        frame(&mut source, t, 0.0);
+        let half = 0.5_f64.to_bits();
+        let latch = [2, t.to_bits(), half, half, 1, 1, 1, t.to_bits()];
+        assert_refused_naming(restore_with_words(&source, latch), LATCH);
+        let mut multiple = latch;
+        multiple[0] = 42;
+        assert_refused_naming(restore_with_words(&source, multiple), LATCH);
+        assert_eq!(frame(&mut source, t, 0.8), 2);
+        assert_eq!(source.state_words(), latch);
+        assert_refused_naming(source.checkpoint().map(drop), LATCH);
+        assert_refused_naming(source.state_snapshot().map(drop), LATCH);
+        assert_eq!(source.state_words(), latch);
+    }
+}
+
+#[test]
+fn four_weeks_offline_preserve_stage_edges_across_named_slot_and_blob_paths() {
+    let start = 1_700_000_000.0;
+    let end = start + 28.0 * 86_400.0;
+    let mut live = loaded();
+    let bytes = live.compile_blob().unwrap().bytes;
+    let mut blob = Executable::from_blob(&bytes).unwrap();
+    let mut checked = oce_graph::blob::CheckedExecutable::from_blob(&bytes).unwrap();
+    for (t, u) in [(start, 0.0), (start + 1.0, 0.8)] {
+        frame(&mut live, t, u);
+        blob.execute_frame(t, &[Value::Real(0.0)], &oce_blocks::NoopDiagnostics)
+            .unwrap();
+        checked
+            .execute_frame(t, &[Value::Real(0.0)], &oce_blocks::NoopDiagnostics)
+            .unwrap();
+    }
+    assert_ne!(blob.state_words(), live.state_words());
+    blob.restore_state_words(live.state_words()).unwrap();
+    checked.restore_state_words(live.state_words()).unwrap();
+    let snapshot = live.state_snapshot().unwrap();
+    let mut named = loaded();
+    named.restore_state(&snapshot).unwrap();
+    let mut slotted = Engine::with_execution_mode(oce_api::ExecutionMode::Checked);
+    slotted.load_cxf(DOCUMENT.as_bytes()).unwrap();
+    slotted.restore_state(&snapshot).unwrap();
+    let slots = slotted.frame_slots().unwrap();
+    // The gap expires the old hold. No second firing until a full second
+    // after resumption, even with a repeated time and a new threshold crossing.
+    for (t, u, expected) in [
+        (end + 1.0, 0.2, 1),
+        (end + 1.0, 0.8, 1),
+        (end + 1.5, 0.8, 1),
+        (end + 2.0, 0.8, 2),
+    ] {
+        assert_eq!(frame(&mut live, t, u), expected);
+        assert_eq!(frame(&mut named, t, u), expected);
+        let values = [Value::Real(u)];
+        let receipt = slotted.execute_slots(&slots, t, &values).unwrap();
+        blob.execute_frame(t, &values, &oce_blocks::NoopDiagnostics)
+            .unwrap();
+        checked
+            .execute_frame(t, &values, &oce_blocks::NoopDiagnostics)
+            .unwrap();
+        for y in [receipt.output(0), blob.output(0), checked.output(0)] {
+            assert!(y.unwrap().bit_eq(&Value::Integer(expected)));
+        }
+        for words in [
+            named.state_words(),
+            slotted.state_words(),
+            blob.state_words(),
+            checked.state_words(),
+        ] {
+            assert_eq!(words, live.state_words());
+        }
+        let bytes = live.state_snapshot().unwrap();
+        for engine in [&named, &slotted] {
+            assert_eq!(
+                engine.state_snapshot().unwrap().as_bytes(),
+                bytes.as_bytes()
+            );
+        }
+    }
+}
+
+#[test]
+fn infinite_deadline_is_not_a_latch_and_checked_restore_still_refuses_it() {
+    let doc = DOCUMENT.replace("\"1.0\"", "\"1.7976931348623157e308\"");
+    let mut source = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
+    source.load_cxf(doc.as_bytes()).unwrap();
+    frame(&mut source, 4e307, 0.8);
+    assert_eq!(source.state_words()[1], f64::INFINITY.to_bits());
+    assert_eq!(source.state_words()[6], 0);
+    let snapshot = source.state_snapshot().unwrap();
+    let mut target = Engine::with_execution_mode(oce_api::ExecutionMode::Checked);
+    target.load_cxf(doc.as_bytes()).unwrap();
+    let before = target.state_snapshot().unwrap();
+    assert!(
+        matches!(target.restore_state(&snapshot), Err(OcError::State(
+        EngineStateError::Numeric { fault, .. }
+    )) if fault.kind == oce_api::NumericKind::PositiveInfinity)
+    );
+    assert_eq!(
+        target.state_snapshot().unwrap().as_bytes(),
+        before.as_bytes()
+    );
+    let slots = target.frame_slots().unwrap();
+    assert!(matches!(
+        target.execute_slots(&slots, 4e307, &[Value::Real(0.8)]),
+        Err(OcError::Numeric { .. })
+    ));
+    assert_eq!(
+        target.state_snapshot().unwrap().as_bytes(),
+        before.as_bytes()
+    );
+    assert_eq!(frame(&mut target, 0.0, 0.8), 0);
+}
+
+#[test]
+fn a_middle_latch_can_recover_and_be_captured_again() {
+    let t = 1_152_921_504_606_846_976.0;
+    let mut engine = Engine::new();
+    engine
+        .load_cxf(DOCUMENT.replace("\"2\"", "\"3\"").as_bytes())
+        .unwrap();
+    assert_eq!(frame(&mut engine, t, 0.0), 0);
+    assert_eq!(frame(&mut engine, t, 0.33), 1);
+    assert_refused_naming(engine.checkpoint().map(drop), LATCH);
+    assert_refused_naming(engine.state_snapshot().map(drop), LATCH);
+    assert_eq!(frame(&mut engine, t, 0.1), 1);
+    assert_eq!(&engine.state_words()[4..7], &[0, 1, 0]);
+    engine.state_snapshot().unwrap();
+    let good = engine.checkpoint().unwrap();
+    assert_eq!(frame(&mut engine, t, 2.0), 3);
+    engine.restore_checkpoint(&good).unwrap();
+    assert_eq!(frame(&mut engine, t, 2.0), 3);
 }

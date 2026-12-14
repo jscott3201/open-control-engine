@@ -1,8 +1,8 @@
 //! `CDL.Integers.Stage`'s state contract (`state_contract_stage.rs`;
 //! `docs/design/stage-settled-state.md`, section 5) over its domain: the condition equality, the
 //! condition word against the hold, `tNext` against the hold, and the stage against its
-//! thresholds, each refused one step past its boundary and accepted on it; every region the
-//! block writes accepted from its first frame; the development snapshots the contract exists to
+//! thresholds, each refused one step past its boundary and accepted on it; the genuine
+//! regions refused by ruling; the development snapshots the contract exists to
 //! refuse; and what it still cannot see. Check 4 is `integers_stage_state_latch_tests.rs`; the
 //! closure and liveness properties are `integers_stage_state_closure_tests.rs`.
 
@@ -59,7 +59,28 @@ pub(crate) const CONDITION_HOLD: &str = "true where the hold moves the next-even
 pub(crate) const NEXT_EVENT_BOUND: &str = "more than one hold after the previous time";
 pub(crate) const STAGE_RANGE: &str = "neither pre_y_start nor a stage in 0..=n";
 pub(crate) const STAGE_THRESHOLDS: &str = "thresholds are not the ones the block assigns";
-pub(crate) const FAR_PAST_LATCH: &str = "behind a previous time the hold moves";
+pub(crate) const LATCH: &str = "positive hold cannot advance the next-event time";
+
+/// Independent rounding witness: compare twice the duration to the upward spacing.
+/// A midpoint stays put exactly when the stored significand's low bit is even.
+pub(crate) fn moves(hold: f64, x: f64) -> bool {
+    let spacing = if x == f64::MAX {
+        x - x.next_down()
+    } else {
+        x.next_up() - x
+    };
+    2.0 * hold > spacing || (2.0 * hold == spacing && x.to_bits() & 1 != 0)
+}
+
+pub(crate) fn assert_live_state(stage: &IntegerStage, region: &[u64]) {
+    if stage.hold_duration > 0.0 && region[6] == 1 {
+        let deadline = f64::from_bits(region[1]);
+        assert!(deadline.is_finite() && !moves(stage.hold_duration, deadline));
+        assert_refused(stage, region, LATCH);
+    } else {
+        assert_accepted(stage, region);
+    }
+}
 
 #[test]
 fn the_condition_and_next_event_words_are_accepted_exactly_where_the_contract_allows() {
@@ -108,9 +129,7 @@ fn the_condition_and_next_event_words_are_accepted_exactly_where_the_contract_al
                         let expired = reference_reached(t, t_next, hold_duration, t);
                         let settled = expired && (check_upper == 1 || check_lower == 0);
                         let equality = (condition == 1) == settled;
-                        let latch = condition != 1
-                            || hold_duration <= 0.0
-                            || t_next + hold_duration == t_next;
+                        let latch = condition != 1 || hold_duration <= 0.0;
                         let bound = t_next <= t + hold_duration;
                         let expected = canonical && time_word && equality && latch && bound;
                         let verdict = stage.validate_state(&region, t, t);
@@ -242,7 +261,7 @@ fn a_development_snapshot_left_with_its_condition_true_after_the_hold_is_refused
 const TINY_HOLD_FLOOR: f64 = f64::from_bits(80 << 52);
 
 #[test]
-fn a_true_condition_word_is_accepted_only_where_the_hold_cannot_move_the_next_event_time() {
+fn a_true_condition_distinguishes_a_latch_from_an_impossible_deadline() {
     // Word 6 true at the top stage of `n = 2` with both checks true and word 7 at `tNext`: the
     // equality and the bound hold, so only the condition word's own check decides. For each
     // hold, the first `tNext` it cannot move and the one an ulp below, which it moves.
@@ -267,7 +286,7 @@ fn a_true_condition_word_is_accepted_only_where_the_hold_cannot_move_the_next_ev
             h: 0.01,
             pre_y_start: 0,
         };
-        assert_accepted(&stage, &region(unmoved));
+        assert_refused(&stage, &region(unmoved), LATCH);
         assert_refused(&stage, &region(moved), CONDITION_HOLD);
     }
     // A hold of `1e-300` cannot move a `tNext` of ordinary size, and moves 0.
@@ -277,8 +296,8 @@ fn a_true_condition_word_is_accepted_only_where_the_hold_cannot_move_the_next_ev
         h: 0.01,
         pre_y_start: 0,
     };
-    assert_accepted(&tiny, &region(1.0));
-    assert_accepted(&tiny, &region(-1.0));
+    assert_refused(&tiny, &region(1.0), LATCH);
+    assert_refused(&tiny, &region(-1.0), LATCH);
     assert_refused(&tiny, &region(0.0), CONDITION_HOLD);
     // A hold of 0 never moves `tNext`, so the latch is accepted at every time.
     let zero = IntegerStage {
@@ -349,6 +368,13 @@ fn a_next_event_time_is_accepted_up_to_one_hold_after_the_stored_time() {
     assert_eq!(written[1], f64::INFINITY.to_bits());
     assert_accepted(&unbounded, &written);
     assert_accepted(&unbounded, &region(f64::INFINITY, 4.0e307));
+    assert_eq!(written[6], 0);
+    written[6] = 1;
+    assert_refused(&unbounded, &written, CONDITION_EQUALITY);
+    written[1] = f64::NEG_INFINITY.to_bits();
+    assert_refused(&unbounded, &written, "finite or positive infinity");
+    written[1] = f64::NAN.to_bits();
+    assert_refused(&unbounded, &written, "finite or positive infinity");
 }
 
 #[test]
@@ -610,7 +636,7 @@ fn a_run_with_a_positive_hysteresis_writes_an_upper_check_under_a_false_lower_ch
 }
 
 #[test]
-fn every_state_written_across_firing_and_quiet_frames_is_accepted() {
+fn only_positive_hold_latches_fail_capture_across_firing_and_quiet_frames() {
     // Holds at, under and over the frame period, a zero hold and one too small to move the
     // clock, `pre_y_start` in and out of range, and the latches (the seeded sweep in
     // `integers_stage_settled_tests.rs` checks every frame of every trace as well).
@@ -640,9 +666,7 @@ fn every_state_written_across_firing_and_quiet_frames_is_accepted() {
             for (frame, u) in inputs.iter().enumerate() {
                 let t = frame as f64;
                 tick(&stage, &mut region, t, *u);
-                stage.validate_state(&region, t, t).unwrap_or_else(|error| {
-                    panic!("hold {hold_duration} start {pre_y_start} frame {frame}: {error}")
-                });
+                assert_live_state(&stage, &region);
             }
         }
     }

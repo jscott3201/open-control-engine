@@ -7,7 +7,7 @@
 //! from `Stage.mo`, independent of the block); where an OpenModelica run stands behind one the
 //! test says which. `integers_stage_settled_tests.rs` compares the block with that iteration.
 
-use super::{Block, IntegerStage};
+use super::IntegerStage;
 use crate::integers_stage_tests::{
     init_region, input_crossing_a_threshold_every_frame, outputs_at_one_second_frames,
     stage_with_default_hysteresis, tick,
@@ -20,7 +20,7 @@ fn words_after_each(stage: &IntegerStage, steps: &[(f64, f64)]) -> Vec<Vec<u64>>
         .iter()
         .map(|&(t, u)| {
             tick(stage, &mut region, t, u);
-            stage.validate_state(&region, t, t).expect("its own state");
+            crate::integers_stage_state_tests::assert_live_state(stage, &region);
             region.clone()
         })
         .collect()

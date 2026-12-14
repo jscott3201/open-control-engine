@@ -143,6 +143,8 @@ fn assert_family_round_trip(class_path: &str, parameters: ParamTable, capture_ti
     assert_same_state(&uninterrupted, &restored, class_path);
 }
 
+mod offline_continuation;
+
 #[test]
 fn integrator_and_pid_state_continue_bit_exactly() {
     assert_family_round_trip("CDL.Reals.IntegratorWithReset", ParamTable::default(), 2);

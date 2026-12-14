@@ -24,6 +24,50 @@ use oce_replay::{
 const FIXTURE: &str = "generic_time_suppression";
 const TZON: &str = "http://example.org#g36.source.generic_time_suppression.TZon";
 
+#[test]
+fn a_scheduled_capture_error_ends_replay_even_when_frame_refusals_can_continue() {
+    use oce_api::EngineStateError;
+    use oce_replay::ReplayError;
+
+    // Both positive holds disappear at this clock. The first input leaves the
+    // condition false; the second fires to the top and latches there.
+    let t = 1_152_921_504_606_846_976.0;
+    let rows = vec![
+        (t, vec![Value::Real(0.0)]),
+        (t + 256.0, vec![Value::Real(0.8)]),
+        (t + 512.0, vec![Value::Real(0.0)]),
+    ];
+    for scheduled in [false, true] {
+        let mut engine = Engine::new();
+        engine
+            .load_cxf(include_bytes!(
+                "../../../../tests/fixtures/determinism/stage_holds.jsonld"
+            ))
+            .unwrap();
+        let map = fixtures::path_map(&engine, &MissingPolicy::Refuse);
+        let source = fixtures::columnar(&map, &rows);
+        let mut options = ReplayOptions::new(TimeBase::Recorded);
+        options.on_refusal = OnRefusal::RecordAndContinue;
+        if scheduled {
+            options.trace.snapshot_at = vec![1];
+        }
+        let mut replay = Replay::new(engine, map, source, options).unwrap();
+        let result = replay.advance(4);
+        if scheduled {
+            assert!(matches!(result, Err(ReplayError::Engine(OcError::State(
+                EngineStateError::InvalidBlockState { ref detail, .. }
+            ))) if detail.contains("positive hold")));
+            assert!(matches!(replay.advance(1), Err(ReplayError::Failed)));
+        } else {
+            assert!(matches!(result, Ok(Progress::Done { frames: 3 })));
+        }
+        let (engine, trace) = replay.finish();
+        assert_eq!(trace.rows(), if scheduled { 2 } else { 3 });
+        assert_eq!(engine.state_words()[0], 2);
+        assert_eq!(engine.state_words()[6], 1);
+    }
+}
+
 fn frames() -> Frames {
     (0..6)
         .map(|k| {

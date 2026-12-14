@@ -237,7 +237,7 @@ impl Engine {
             let resolved_model = project_resolved_model(&model, &semantics, model_iri)?;
             // The last refusal before the commit: the model must have a durable snapshot (issue
             // #817), and the one it would write, counted and not built, must fit
-            // `MAX_SNAPSHOT_BYTES` (issue #815), so a model that loads can be snapshotted.
+            // `MAX_SNAPSHOT_BYTES` (issue #815). Capture separately validates live state.
             crate::snapshot_fit::check_durable_snapshot(
                 &crate::state_manifest::ManifestSource {
                     model: &model,

@@ -1,6 +1,6 @@
 //! The load-time check that a model has a durable state snapshot (issue #817, owner ruling of
 //! 2026-11-28) and that it fits `MAX_SNAPSHOT_BYTES` (issue #815, owner ruling of 2026-11-23): a
-//! model that loads can be snapshotted.
+//! model that loads has the identities and space needed for a snapshot.
 //!
 //! **Fail closed.** A model no durable snapshot can be taken of (a block or connector with no
 //! authored identity, a value no snapshot carries) is refused with the [`EngineStateError`]
@@ -27,8 +27,8 @@
 //!   `Engine::set_param` and `Engine::resume`: those are the host's own bytes, and a snapshot
 //!   after such an edit can still be refused (`SnapshotTooLarge`).
 //!
-//! So a model that loads can be snapshotted at any time, unless a host has since lengthened a
-//! `String` parameter.
+//! The size bound holds unless a host lengthens a `String` parameter. Capture still validates
+//! the current state: a live `Stage` can latch when a positive hold rounds away (#1051).
 //!
 //! **What the check costs.** It assembles the manifest the snapshot would encode, whose keys share
 //! the model's allocations (a pointer each), sorts its records (two keys naming one block compare
