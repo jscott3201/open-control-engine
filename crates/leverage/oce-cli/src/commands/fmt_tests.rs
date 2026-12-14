@@ -1,6 +1,8 @@
-//! The adversary of `fmt --write` (issue #771): `FILE` exchanged, between any two of the reader's
-//! and the writer's own file-system calls, for a link to a victim outside its directory or for
-//! another regular file with a wider mode. No schedule may read the victim, write through the
+//! The adversary of `fmt --write` (issue #771) exchanges `FILE` for a link to a victim outside
+//! its directory or another regular file with a wider mode. `every_schedule` enumerates swaps
+//! at the instrumented points counted on a successful no-swap run. Rollback-only points have
+//! separate scenarios here and in `recovery_tests.rs`, not an exhaustive enumeration.
+//! No schedule may read the victim, write through the
 //! link, or give the new file a mode other than the one of the file read; and no schedule may
 //! discard the file that was not read. A copy of the path-based flow that came before (the target checked, then
 //! read by path, then written by path with the mode of whatever was at the name) runs under the

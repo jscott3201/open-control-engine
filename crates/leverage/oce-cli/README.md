@@ -1093,12 +1093,16 @@ over-size decoys, so a document read with the other folder's file answers `input
 runs that are not counted answer a verdict or a refusal for the swap they met (`read-failed`,
 `not-found`, the outside code), never a pairing.
 
-The deterministic proofs are the adversaries in `src/commands/contained_tests.rs`,
-`atomic_write_tests.rs`, `commission_out_tests.rs` and `fmt_tests.rs`: each tries every schedule
-of the swap between the code's own file-system calls, and a copy of the path-based code that came
-before runs under the same adversary as the control, which some schedule must beat.
-`tests/directory_handle_races.rs` and `tests/read_containment_race.rs` race the binary. All of
-them need an atomic exchange (Linux, macOS). On a file system that refuses it they **fail**,
+The deterministic tests in `src/commands/contained_tests.rs`, `atomic_write_tests.rs`,
+`commission_out_adversary_tests.rs` and `fmt_tests.rs` schedule swaps at instrumented points
+and compare against the earlier path-based code. For `fmt --write`, the tests try every
+combination of swaps at the points counted on a successful run without swaps. Separate
+controlled scenarios in `fmt_tests.rs` and `recovery_tests.rs` cover recovery and cleanup;
+they do not exhaust combinations at points reached only during rollback.
+
+`tests/directory_handle_races.rs` and `tests/read_containment_race.rs` race the binary. The
+binary races and exchange-based schedules need atomic exchange (Linux, macOS). On a file
+system that refuses it they **fail**,
 unless `OCE_TESTS_ALLOW_NO_EXCHANGE=1` is set, when they skip with a note and the rules are untested
 there: a missing exchange never passes for a race that ran. CI's Linux runners (ext4 under the
 workspace) and macOS (APFS) support it.
