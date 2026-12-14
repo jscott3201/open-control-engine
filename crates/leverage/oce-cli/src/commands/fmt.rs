@@ -127,6 +127,8 @@ pub(crate) fn run(source: &Source, check: bool, write: bool, streams: &mut Strea
 
 /// The file `--write` rewrites, as it was read (module header).
 struct Rewrite {
+    /// As supplied, for recovery diagnostics even if the directory moves.
+    destination: std::path::PathBuf,
     /// Its directory, opened once.
     directory: Directory,
     /// Its name in that directory.
@@ -173,6 +175,7 @@ impl Rewrite {
         let bytes = read_bounded(&file, bound)?;
         Ok((
             Self {
+                destination: path.to_owned(),
                 directory,
                 name,
                 read,
@@ -186,6 +189,7 @@ impl Rewrite {
     /// Replace the file with `bytes` (module header).
     fn write(&self, bytes: &[u8]) -> Result<(), (&'static str, String)> {
         let plan = Plan {
+            destination: Some(&self.destination),
             lend: Lend::Read(self.read.mode),
             unchanged: Some(self.read),
             made: &[],

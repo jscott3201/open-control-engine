@@ -227,6 +227,7 @@ mod schedules {
                     .collect();
                 regular(read)
                     && did.victim_untouched
+                    && (!did.written_modes.is_empty() || did.kept.iter().any(|kept| kept == read))
                     && did.written_modes.iter().all(|mode| *mode == mode_of(read))
                     && (other.is_some() || did.link_present)
                     && unread
@@ -279,6 +280,7 @@ mod schedules {
                     .find(|entry| entry.file_name().to_string_lossy().ends_with(".oce-tmp"))
                     .unwrap();
                 assert!(detail.contains(&format!("`{}`", retained.file_name().to_string_lossy())));
+                assert!(detail.contains(&format!("destination `{}`", layout.t().display())));
                 assert_eq!(fs::read(retained.path()).unwrap(), b"OTHER");
             } else {
                 assert!(detail.contains("restored") && detail.contains("visible"));

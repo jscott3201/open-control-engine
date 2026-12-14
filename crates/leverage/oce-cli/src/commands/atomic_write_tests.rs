@@ -386,6 +386,7 @@ fn an_entry_that_is_no_longer_the_file_read_is_never_replaced() {
     fs::rename(dir.join("t.oce"), dir.join("moved")).expect("move");
     fs::write(dir.join("t.oce"), b"another").expect("another");
     let plan = Plan {
+        destination: None,
         lend: Lend::Read(read.mode),
         unchanged: Some(read),
         made: &[],

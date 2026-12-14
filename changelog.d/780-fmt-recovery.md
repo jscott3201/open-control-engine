@@ -1,6 +1,6 @@
 ---
 section: Fixed
 ---
-- **CLI:** On Linux and macOS with exchange support, `oce fmt --write` restores a single
-  competing replacement or reports where to check for displaced data. Formatted text may
-  be briefly visible. Unsupported Unix filesystems retain check then rename (#780).
+- **CLI:** On Linux and macOS with exchange support, `oce fmt --write` attempts one rollback
+  on mismatch. Formatted text can be visible on failure. Uncertain writes name the destination
+  and recovery sibling. Other Unix filesystems retain check then rename (#780).

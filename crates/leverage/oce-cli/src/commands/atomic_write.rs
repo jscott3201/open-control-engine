@@ -26,7 +26,7 @@
 //! for `fmt --write`, the mode of the file it read, from that handle) and the umask can only
 //! narrow that; those exact permissions are then set through the handle before the rename. The
 //! file is replaced, not rewritten in place, so a hard link to the old inode keeps the old bytes.
-//! Cleanup checks the temporary name against the expected identity before unlinking it.
+//! Unix cleanup checks the temporary name against the expected identity before unlinking it.
 //! Two more conditions hold a write when its caller asks: every directory `oce` made for it must
 //! be owned by the owner of the temporary file (a directory another user swapped in is refused
 //! before a byte is written), and the entry must still be the file that was read
@@ -36,7 +36,8 @@
 //! rollback nor unlink is conditional: continued edits are outside this guarantee. Unsupported
 //! filesystems and other Unix targets use check then rename, which can lose a late replacement.
 //!
-//! **Windows** keeps the path-based write, untested: the parent is reached by path at each step.
+//! **Windows** keeps the path-based write, untested: the parent is reached by path at each step,
+//! including cleanup, which cannot check file identity there.
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -138,6 +139,9 @@ pub(crate) enum Lend {
 /// What a write must hold to beyond the bytes (module header).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Plan<'p> {
+    /// Original destination, for diagnostics only. Commissioning prefixes its own full
+    /// destination in `failed`, so it needs only the leaf here.
+    pub(crate) destination: Option<&'p Path>,
     /// Whose permissions the new file takes.
     pub(crate) lend: Lend,
     /// The file that was read, which must still be the entry at the name before the rename
@@ -151,6 +155,7 @@ pub(crate) struct Plan<'p> {
 impl Plan<'_> {
     /// A plain write: the permissions of the file replaced, no other condition.
     pub(crate) const PLAIN: Plan<'static> = Plan {
+        destination: None,
         lend: Lend::Entry,
         unchanged: None,
         made: &[],
@@ -185,6 +190,15 @@ impl From<io::Error> for Failure {
 /// detail that names the failure by kind, never by an operating-system message that could carry
 /// a path.
 pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), (&'static str, String)> {
+    write_as(path, path, bytes)
+}
+
+/// Like `write_atomically`, with the report's spelling of a tool-generated destination.
+pub(crate) fn write_as(
+    path: &Path,
+    shown: &Path,
+    bytes: &[u8],
+) -> Result<(), (&'static str, String)> {
     let Some((parent, name)) = split(path) else {
         return Err(failed(ErrorKind::InvalidInput.into()));
     };
@@ -198,7 +212,11 @@ pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), (&'stati
         ),
         None => failed(error),
     })?;
-    write_in(&directory, &name, bytes, &Plan::PLAIN)
+    let plan = Plan {
+        destination: Some(shown),
+        ..Plan::PLAIN
+    };
+    write_in(&directory, &name, bytes, &plan)
 }
 
 /// Write `bytes` to `name` in `directory`, every step relative to that handle (module header),
@@ -246,10 +264,16 @@ fn write_with(
         Lend::Read(mode) => mode,
     };
     let (temporary, mut file) = create_temporary(directory, name, mode)?;
+    let uncertain = || {
+        recovery(
+            plan.destination.unwrap_or_else(|| Path::new(name)),
+            &temporary,
+        )
+    };
     #[cfg(unix)]
     let identity = {
         use std::os::unix::fs::MetadataExt;
-        let metadata = file.metadata().map_err(|_| recovery(&temporary))?;
+        let metadata = file.metadata().map_err(|_| uncertain())?;
         Some((metadata.dev(), metadata.ino()))
     };
     #[cfg(not(unix))]
@@ -272,7 +296,7 @@ fn write_with(
                 match publish(directory, &temporary, name) {
                     Ok(()) => {
                         return finish_exchange(
-                            directory, &temporary, name, read, identity, exchange,
+                            directory, &temporary, name, read, identity, exchange, remove,
                         );
                     }
                     Err(error) if unsupported(error) => {
@@ -312,11 +336,11 @@ fn write_with(
                         .to_owned(),
                 );
             }
-            Failure::Recovery => return recovery(&temporary),
+            Failure::Recovery => return uncertain(),
         };
         match remove(directory, &temporary, identity) {
             Ok(()) => refusal,
-            Err(_) => recovery(&temporary),
+            Err(_) => uncertain(),
         }
     })
 }
@@ -479,12 +503,16 @@ fn rename(directory: &Directory, temporary: &OsStr, name: &OsStr) -> io::Result<
     }
 }
 
-fn recovery(temporary: &OsStr) -> (&'static str, String) {
+/// Show the supplied path once and the bounded sibling name. Never resolve a potentially
+/// moved directory for display or include an OS error string.
+fn recovery(destination: &Path, temporary: &OsStr) -> (&'static str, String) {
     (
         codes::WRITE_FAILED,
         format!(
-            "write or cleanup uncertain; inspect the target and `{}` in its original directory for recovery before retrying",
-            temporary.to_string_lossy()
+            "write or cleanup uncertain; inspect destination `{}` and its sibling `{}` \
+             in the original destination directory for recovery before retrying",
+            crate::input::display_name(destination.as_os_str()),
+            crate::input::display_name(temporary)
         ),
     )
 }
@@ -531,13 +559,14 @@ fn finish_exchange(
     read: Entry,
     formatted: Option<(u64, u64)>,
     rollback: impl FnOnce(&Directory, &OsStr, &OsStr) -> rustix::io::Result<()>,
+    cleanup: impl FnOnce(&Directory, &OsStr, Option<(u64, u64)>) -> Result<(), Failure>,
 ) -> Result<(), Failure> {
     let displaced = directory
         .entry(temporary, false)
         .map_err(|_| Failure::Recovery)?;
     if displaced.identity == read.identity && displaced.kind == Kind::File {
         check_entry(directory, name, formatted)?;
-        return remove(directory, temporary, read.identity);
+        return cleanup(directory, temporary, read.identity).map_err(|_| Failure::Recovery);
     }
     step();
     check_entry(directory, name, formatted)?;
@@ -554,7 +583,7 @@ fn finish_exchange(
     if restored.identity != displaced.identity || restored.kind != displaced.kind {
         return Err(Failure::Recovery);
     }
-    remove(directory, temporary, formatted)?;
+    cleanup(directory, temporary, formatted).map_err(|_| Failure::Recovery)?;
     Err(Failure::Restored)
 }
 

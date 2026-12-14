@@ -983,8 +983,10 @@ target became a regular file.
   device and inode, exchanges the two entries and checks the displaced entry without following
   links. For one competing replacement it refuses (`write-failed`) and, if already exchanged,
   swaps back once. **Formatted bytes may be briefly visible even on refusal.** If recovery or
-  cleanup is uncertain, stop writers and inspect both the target and the reported temporary
-  name in the original directory before retrying; the formatted file may still be installed.
+  cleanup is uncertain, stop writers and inspect both the reported destination and its temporary
+  sibling in the original destination directory before retrying; the formatted file may still
+  be installed. For other file outputs, uncertain cleanup likewise names the destination and
+  sibling in the error detail, even when `input` names a different file.
   This is not an atomic conditional write. It cannot detect edits within the same inode or
   isolate ongoing directory changes, including changes between a check and rollback or unlink.
   Other Unix systems and filesystems reporting exchange unsupported (`EINVAL`, `ENOTSUP`,
@@ -1018,7 +1020,9 @@ both as links), and a hard link is not recognised as an input; neither is tested
 has no directory handles here (std has no `openat`): every step of a write, the temporary file,
 the rename and the clean-up, reaches the directory by path, so a directory swapped during a write
 is followed there, a failed write's temporary file can be left in a directory swapped meanwhile,
-and `fmt --write` neither ties its read to the entry nor checks the entry before the rename.
+and `fmt --write` checks the entry kind but cannot tie it to the original file by identity.
+Cleanup cannot verify identity either and may remove a substituted entry. Caller-named
+inputs use ordinary path opens on Windows; a substituted pipe can block the open.
 
 ### Reading a file a document names
 
