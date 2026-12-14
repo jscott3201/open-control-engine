@@ -2,7 +2,7 @@
 //! resolutions. Every event lies on both grids. No mismatch catch-all.
 
 use super::run_change_of_value::{case_inputs, case_spec_text, report};
-use super::{body_of, commission, loaded};
+use super::{body_of, commission, curves_named, loaded};
 use OutputStatus::{Fail, Pass};
 use oce_verify::{CommissionOptions, CommissionRun, OutputStatus};
 
@@ -58,7 +58,9 @@ fn run(case: &Case, sampling: Option<f64>) -> CommissionRun {
             ("plant.lim*", "plant.TSet"),
         ],
     ));
-    commission(&spec, &inputs, &CommissionOptions::default()).expect("commission")
+    let mut options = CommissionOptions::default();
+    options.bounds = true;
+    commission(&spec, &inputs, &options).expect("commission")
 }
 
 fn seeded() -> impl Iterator<Item = (Case, OutputStatus)> {
@@ -132,6 +134,79 @@ fn witnesses() -> [(&'static str, Case); 3] {
     ]
 }
 
+// Read the eligible extent from the exported reference, ignoring gap markers.
+// On the grid exactly one tick fails; at stop it has no duration.
+fn check_witness(name: &str, run: &CommissionRun, step: Option<f64>) {
+    let set = report(run, "TSet");
+    let curves = curves_named(run, "TSet");
+    let bounds = curves.bounds.as_ref().unwrap();
+    let mut xs = Vec::new();
+    let mut ys = Vec::new();
+    for (x, y) in bounds.reference.points().filter(|(_, y)| y.is_finite()) {
+        xs.push(x);
+        ys.push(y);
+    }
+    let gap = name == "range_shift";
+    let extent = if gap { 0.5 - step.unwrap_or(0.) } else { 1. };
+    assert_eq!((xs[0], *xs.last().unwrap()), (0., extent), "{name}");
+    assert_eq!(ys.last().unwrap() - ys[0], 1., "{name}");
+    let width = match name {
+        "range_shift" => 0.25 * extent,
+        "missing_source" => 0.25,
+        "terminal_jump" => 0.,
+        _ => unreachable!(),
+    };
+    let half = set.half_width.unwrap();
+    assert_eq!((half.min, half.max), (width, width), "{name}");
+    let tick = if gap { 0.125 } else { 1. };
+    let failures: Vec<_> = curves
+        .errors
+        .points()
+        .filter(|&(_, e)| e > 0.)
+        .map(|(x, _)| x)
+        .collect();
+    if let Some(period) = step {
+        assert_eq!(set.status, Fail, "{name}");
+        assert_eq!(set.first_exceedance_t, Some(tick), "{name}");
+        assert_eq!(failures, [tick], "{name}");
+        assert_eq!(
+            set.exceedance_time_s,
+            if gap { period } else { 0. },
+            "{name}"
+        );
+        // The final sampled old level cannot reach stop; for the early
+        // trend the first new level cannot reach the tick at .125.
+        let jump = if gap { 0.25 } else { 1. - width };
+        let new = ys.iter().position(|&v| v != ys[0]).unwrap();
+        assert_eq!((xs[new - 1], xs[new]), (jump - period, jump), "{name}");
+    } else {
+        assert_eq!(set.status, Pass, "{name}");
+        assert_eq!(set.first_exceedance_t, None);
+        assert!(failures.is_empty());
+        assert_eq!(set.exceedance_time_s.to_bits(), 0);
+        // Early trend: [.125,.25); late trend: [.75,1] or just {1}.
+        let (from, to) = if gap {
+            (tick, 0.25)
+        } else {
+            (1. - width, tick)
+        };
+        let scored: Vec<_> = curves
+            .errors
+            .points()
+            .filter(|&(x, _)| from <= x && x <= to)
+            .collect();
+        assert_eq!(scored.first(), Some(&(from, 0.)), "{name}");
+        assert_eq!(scored.last(), Some(&(to, 0.)), "{name}");
+        assert!(scored.iter().all(|&(_, e)| e == 0.));
+        let edge = if gap { &bounds.upper } else { &bounds.lower };
+        let level = if gap { ys[0] + 1. + 0.05 } else { ys[0] - 0.05 };
+        assert!(
+            edge.points().any(|(x, y)| x == tick && y == level),
+            "{name}"
+        );
+    }
+}
+
 // Also run this test alone on the unmodified baseline implementation.
 #[test]
 fn sampled_statuses_and_decisive_ticks_are_pinned() {
@@ -142,13 +217,7 @@ fn sampled_statuses_and_decisive_ticks_are_pinned() {
         }
         for (name, case) in witnesses() {
             let grid = run(&case, Some(step));
-            let set = report(&grid, "TSet");
-            assert_eq!(set.status, Fail, "{name}");
-            assert_eq!(
-                set.first_exceedance_t,
-                Some(if case.gap { 0.125 } else { 1. }),
-                "{name}"
-            );
+            check_witness(name, &grid, Some(step));
         }
     }
 }
@@ -182,6 +251,6 @@ fn both_roles_match_both_grids_except_the_named_witnesses() {
     assert!(failures > 0 && failures < 128);
     for (name, case) in witnesses() {
         let steps = run(&case, None);
-        assert_eq!(report(&steps, "TSet").status, Pass, "{name}");
+        check_witness(name, &steps, None);
     }
 }

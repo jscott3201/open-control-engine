@@ -200,6 +200,28 @@ fn discrete_mismatch_requires_distinct_window_instants() {
 }
 
 #[test]
+fn aligned_axis_validation_precedes_non_finite_engine_failure() {
+    let eps = f64::EPSILON;
+    let times = [eps / 2., 1. + 2. * eps, 1. + 3. * eps, 2.];
+    let valid = [times[0], times[1], times[2].next_up(), times[3]];
+    let mut p = plan(&times, &[0., f64::NAN, 1., 1.], &[0.; 4]);
+    let error = compare_change(&p, &settings()).unwrap_err();
+    assert_eq!(
+        (error.code(), error.cause()),
+        ("replay-failed", Some("grid-not-increasing"))
+    );
+    p.engine.times = &valid;
+    p.trend.times = &valid;
+    let (report, curves) = compare_change(&p, &settings()).unwrap();
+    assert_eq!(report.status, OutputStatus::Fail);
+    assert_eq!(report.first_exceedance_t, Some(valid[0]));
+    let worst = report.worst.unwrap();
+    assert_eq!((worst.t, worst.exceedance), (valid[1], f64::INFINITY));
+    assert_eq!(curves.errors.y(), &[f64::INFINITY; 4]);
+    assert!(curves.bounds.is_none());
+}
+
+#[test]
 fn distinct_instants_lost_in_the_shift_are_refused_not_merged() {
     let times = [-1., 0., f64::from_bits(1), 1.];
     let p = plan(&times, &[0., 1., 0., 0.], &[0.; 4]);

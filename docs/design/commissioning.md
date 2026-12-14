@@ -812,7 +812,7 @@ There is no mutant score and no gate (decision 7).
 | `half_width`, `half_height` | object | when an envelope was built | `{ "min", "max" }` over the reference points, in model seconds and in the output's CDL unit, before `x` is normalised. Under `funnel`: the half-sizes of "Envelope" step 1 with its fallbacks, so never zero. Under `aligned-grid`: the sum of the three tolerance terms at each reference point, with no fallback, so zero when every tolerance of the axis is zero |
 | `worst` | object | when `status` is `fail` | `{ "t", "exceedance" }`: the largest exceedance over the compared instants and the earliest instant that has it. Without `sampling` *(#746)* the instant is where the stretch with that largest error starts |
 | `first_exceedance_t` | real | when `status` is `fail` | the earliest compared instant with an exceedance above zero. Without `sampling` *(#746)* it is where the first stretch with an error above zero starts; on a sloped band the first time outside can be later inside it |
-| `exceedance_time_s` | real | always | the sum, in ascending time order, of `t[k + 1] - t[k]` over the compared instants `k` with an exceedance above zero, `t[k + 1]` the next test instant; the last instant adds nothing; `0.0` when there is none. Without `sampling` *(#746)* an instant's exceedance is the largest error over its stretch, so this is the time outside exactly for a Boolean or Integer output and for a Real output whose band is flat between its corners (a step series' band without a local `x` tolerance), and an upper bound otherwise; a step's vertical segment counts no time. An eligible `stop` is judged, so an output whose only excess is there fails with `0.0` here. An isolated restart at `stop` asserts the new reference level (rule 10 of "As landed: the change-of-value comparison") |
+| `exceedance_time_s` | real | always | the sum, in ascending time order, of `t[k + 1] - t[k]` over the compared instants `k` with an exceedance above zero, `t[k + 1]` the next test instant; the last instant adds nothing; `0.0` when there is none. Without `sampling` an instant's exceedance is the largest error over its stretch. Duration is exact for Boolean and Integer outputs, for the rounded `aligned-grid` staircase even with `ltolx`, and for flat funnel pieces. On sloped funnel pieces it is an upper bound. A step's vertical segment counts no time. An eligible `stop` is judged, so an output whose only excess is there fails with `0.0` here. An isolated restart at `stop` asserts the new reference level (rule 10 of "As landed: the change-of-value comparison") |
 | `masked_intervals` | array | always | `{ "from", "to" }` in model seconds, the first and last instant of each run of masked instants, in time order, at most 64. Without `sampling` *(#790)* `to` is where the run's last stretch ends: the instant where the mask ends, or `stop` |
 | `masked_intervals_total` | integer | always | the count before the cap |
 | `masked_exceedance` | array | always | empty: there is no band at a masked instant (decision 23) |
@@ -833,7 +833,10 @@ use the envelope's reading at the sample. Split plots there;
 do not feed these files to pyfunnel as one series. The pyfunnel reproduction
 claims below apply only to ungapped funnel comparisons.
 
-**A non-finite engine sample.** A Real output whose engine series holds a NaN or an infinity at
+**A non-finite engine sample.** For unsampled `aligned-grid` with at least one compared
+instant, validate the window axis first. Distinct series instants that coincide after
+shifting refuse the run (`replay-failed`, cause `grid-not-increasing`) even if an engine
+sample is non-finite. On a valid axis, a Real output whose engine series holds a NaN or an infinity at
 an instant that is neither masked nor uncovered is `fail`: no envelope is built for it,
 `half_width` and `half_height` are absent, and `worst` is the earliest such instant with the
 exceedance positive infinity. A sample above 2^1000 in magnitude is treated the same way, so
@@ -1183,11 +1186,11 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
 5. **The figures** keep their rules over these instants: `compared`, `masked` and `uncovered`
    count them (so a Real output's `compared` depends on its tolerances, through the corners);
    `worst` and `first_exceedance_t` are the instants where their stretches start (on a band
-   flat between its corners the test is outside from that instant on; on a sloped band the first
+   flat between its corners the test can be outside immediately after a closed edge; on a sloped band the first
    time outside can be later inside the stretch); and `exceedance_time_s`, the sum of the
-   stretches with an exceedance above zero, is **exact for a staircase band** (flat between
-   corners, as a step series' band is without a local `x` tolerance) **and an upper bound
-   otherwise**, where the error is above zero over part of a stretch only. `masked_exceedance`
+   stretches with an exceedance above zero, is **exact for the rounded `aligned-grid`
+   staircase even with `ltolx`** and for flat funnel pieces. It is **an upper bound on
+   sloped funnel pieces**, where only part of a stretch may fail. `masked_exceedance`
    is empty.
 6. **What is pyfunnel's.** The band is: the bounds are the funnel port's construction around the
    reference's step series, which the pinned pyfunnel 2.1.1 accepts with repeated `x` values,

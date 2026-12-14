@@ -38,6 +38,7 @@ fn rational_intersections_match_every_edge_and_open_piece() {
             )
             .unwrap();
             assert!(band.times.len() <= 4 + 2 * holds.len());
+            let mut distances = Vec::new();
             for q in 0..=128 {
                 let mut low = i32::MAX;
                 let mut high = i32::MIN;
@@ -63,14 +64,21 @@ fn rational_intersections_match_every_edge_and_open_piece() {
                     .fold(f64::NEG_INFINITY, f64::max);
                 assert_eq!(min.to_bits(), (f64::from(low) / 8.).to_bits());
                 assert_eq!(max.to_bits(), (f64::from(high) / 8.).to_bits());
-                if q % 2 == 1 || q == 128 {
-                    let i = band.times.partition_point(|&cut| cut <= t) - 1;
-                    assert_eq!(
-                        band.errors[i].to_bits(),
-                        (f64::from(low.max(-high).max(0)) / 8.).to_bits()
-                    );
-                }
+                distances.push(f64::from(low.max(-high).max(0)) / 8.);
             }
+            // At every possible cut, compare the closed point with a rational
+            // interior probe. A redundant cut must give the same held score.
+            for q in (0..128).step_by(2) {
+                let t = f64::from(u16::try_from(q).unwrap()) / 32.;
+                let i = band.times.partition_point(|&cut| cut <= t) - 1;
+                let expected = distances[q].max(distances[q + 1]);
+                assert_eq!(band.errors[i].to_bits(), expected.to_bits());
+            }
+            assert_eq!(band.times.last(), Some(&4.));
+            assert_eq!(
+                band.errors.last().unwrap().to_bits(),
+                distances[128].to_bits()
+            );
         }
     }
 }
@@ -107,9 +115,25 @@ fn the_rounded_cut_decides_even_with_no_representable_interior() {
         assert_eq!(band.times[i + 1] - band.times[i], f64::EPSILON);
         assert_eq!(band.errors[i].to_bits(), f64::from(rounded == 0).to_bits());
         if units == 2 {
-            // The rational midpoint of [1,1+2^-53] still admits level zero.
-            let midpoint = units / 2;
-            assert!(midpoint <= units && midpoint > 4 * rounded);
+            // Translate the jump to zero in units of 2^-54. With no local
+            // term only the last two units of the old hold can reach here.
+            let midpoint = 1;
+            let radius = i32::try_from(units).unwrap();
+            let ideal_low = if feasible(-radius, 0, midpoint, radius, 0) {
+                0.
+            } else {
+                1.
+            };
+            // Locate the rational probe in the exported staircase without
+            // rounding it to the jump. Above one each ulp is four units.
+            let at_probe = |x: f64| {
+                x <= 1. || 4 * (x.to_bits() - 1_f64.to_bits()) <= u64::try_from(midpoint).unwrap()
+            };
+            let bound = band.lower.x().partition_point(|&x| at_probe(x)) - 1;
+            let piece = band.times.partition_point(|&x| at_probe(x)) - 1;
+            let rounded_low = band.lower.y()[bound];
+            assert_eq!((ideal_low, rounded_low), (0., 1.));
+            assert_eq!(band.errors[piece], rounded_low);
         }
     }
 }

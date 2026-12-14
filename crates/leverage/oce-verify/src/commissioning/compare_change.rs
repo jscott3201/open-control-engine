@@ -22,11 +22,11 @@
 //!    take every bound corner inside the span, inheriting the preceding test value. Each
 //!    instant's exceedance is the largest error over the stretch to the next instant
 //!    ([`super::change_of_value::piece_exceedances`]); the envelope's own errors, at the test's
-//!    points, are not read. `exceedance_time_s` is then exact where the band is flat between two
-//!    corners, as it is around a step series without a local `x` tolerance, and an upper bound
-//!    otherwise.
+//!    points, are not read. `exceedance_time_s` is exact for the rounded aligned staircase
+//!    even with `ltolx`, and for flat funnel pieces. On sloped funnel pieces it is an upper bound.
 //!
-//! A non-finite engine sample fails the output as on the grid path, before any envelope.
+//! The aligned time axis must be valid before judging samples. On a valid axis a
+//! non-finite engine sample fails the output as on the grid path, before any envelope.
 //!
 //! **The envelope's time axis** is seconds since the window's start ([`super::window_time`];
 //! issue #795): the step series, the funnel, the corner snap ([`snap_radius`]) and the stretches
