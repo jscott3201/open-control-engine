@@ -265,7 +265,7 @@ pub(crate) const VERIFY_MEANINGS: &[(&str, &str)] = &[
     ),
     (
         "spec-refused",
-        "an outputs or indicators key matches no output, several, or disagrees with another (cause)",
+        "a key selection failed at bind or a trend expiry overflowed or did not advance at run time (see cause)",
     ),
     (
         "unknown-indicator",

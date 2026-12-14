@@ -111,6 +111,8 @@ pub(super) enum Fate {
     Masked,
     /// In a refused stretch that no indicator masked.
     Uncovered,
+    /// Right-hand gap marker after an inclusive expiry. Not a second instant.
+    Gap,
 }
 
 /// The fate of each instant of `plan`: masked first, then uncovered.
@@ -182,6 +184,7 @@ pub(super) fn empty_output_report(
         masked_exceedance: Vec::new(),
         masked_exceedance_total: 0,
         last_sample_t: None,
+        freshness: None,
     }
 }
 
@@ -325,7 +328,7 @@ pub(super) fn exact(fates: &[Fate], engine: &[i64], trend: &[i64]) -> Vec<f64> {
         .map(|(fate, (engine, trend))| match fate {
             Fate::Compared => f64::from(u8::from(engine != trend)),
             Fate::Masked => 0.0,
-            Fate::Uncovered => f64::NAN,
+            Fate::Uncovered | Fate::Gap => f64::NAN,
         })
         .collect()
 }
@@ -357,7 +360,7 @@ pub(super) fn non_finite_engine(
             .iter()
             .map(|fate| match fate {
                 Fate::Compared => f64::INFINITY,
-                Fate::Masked | Fate::Uncovered => f64::NAN,
+                Fate::Masked | Fate::Uncovered | Fate::Gap => f64::NAN,
             })
             .collect(),
     )

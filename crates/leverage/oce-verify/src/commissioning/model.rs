@@ -195,6 +195,7 @@ pub struct SpecReference {
     pub(crate) outputs: Option<Vec<OutputOverride>>,
     pub(crate) indicators: Option<Vec<IndicatorRule>>,
     pub(crate) sampling: Option<Number>,
+    pub(crate) max_gap: Option<Number>,
     pub(crate) controller_output: Option<String>,
     pub(crate) cxf: Option<String>,
     pub(crate) parameters: Option<Vec<Parameter>>,
@@ -253,6 +254,13 @@ impl SpecReference {
     #[must_use]
     pub fn sampling_s(&self) -> Option<f64> {
         self.sampling.map(Number::seconds)
+    }
+
+    /// Maximum age of each logged output in model seconds, inclusive. Only valid
+    /// without effective sampling. `None` holds the last log indefinitely.
+    #[must_use]
+    pub fn max_gap_s(&self) -> Option<f64> {
+        self.max_gap.map(Number::seconds)
     }
 
     /// `controllerOutput`: the file of the controller's trended outputs, by a path inside the

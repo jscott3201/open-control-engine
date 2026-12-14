@@ -217,7 +217,7 @@ fn render_text() -> String {
     );
     rows(
         &mut out,
-        "commissioning spec codes (verify --commission, exit 2; the last four are causes of spec-refused)",
+        "commissioning spec codes (verify --commission, exit 2; direct at load, causes of spec-refused at bind or run time)",
         SPEC_MEANINGS,
     );
     rows(

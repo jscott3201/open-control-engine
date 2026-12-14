@@ -99,7 +99,8 @@ pub struct OutputCurves {
     /// `0.0` or `1.0` for a Boolean or Integer output; positive infinity at every compared
     /// instant of an output failed by a non-finite engine sample); at a masked instant
     /// NaN for a Real and zero for a discrete comparison; at an uncovered
-    /// instant a NaN, because the engine computed nothing there. Empty for an output with no
+    /// instant a NaN. An eligible expiry followed by silence has an additional NaN
+    /// at that same coordinate marking the open gap, not a second test instant. Empty for an output with no
     /// test instant. Never written into the receipt.
     pub errors: Curve,
     /// The reference, test and bound curves, when [`CommissionOptions::bounds`] is set and an

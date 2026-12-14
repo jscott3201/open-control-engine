@@ -5,8 +5,9 @@
 //! (commissioning note, "Rust API sketch": "Every code ... reaches `oce vocab`").
 //!
 //! Every one is exit `2`. A spec reader's code is an error's `code` for a spec that does not
-//! load; its last four are found when a run binds the keys to the sequence, and arrive as the
-//! `cause` of `spec-refused`. A source reader's code is the `cause` of `source-refused`, and a
+//! load. Key selection errors at bind and `invalid-max-gap` for an overflowing or
+//! non-advancing expiry at run time arrive as the `cause` of `spec-refused`.
+//! A source reader's code is the `cause` of `source-refused`, and a
 //! unit code the `cause` of `unit-refused` (and the cause inside a source's `unit-refused`). An
 //! engine refusal class is the `cause` of `frame-refused`, which ends a commissioning run with no
 //! receipt (decision 28; in a vector receipt the same refusal is a failure record, never an
@@ -89,6 +90,10 @@ pub(crate) const SPEC_MEANINGS: &[(&str, &str)] = &[
     (
         "duplicate-point",
         "two points of one mapping share a name on one side, cdl or device",
+    ),
+    (
+        "invalid-max-gap",
+        "maxGap requires a positive finite age and no sampling; also a cause of spec-refused if an expiry overflows or does not advance",
     ),
     (
         "unmatched-key",

@@ -42,6 +42,7 @@ const PINNED: &[&str] = &[
     "invalid-window",
     "invalid-hold",
     "duplicate-point",
+    "invalid-max-gap",
     "unmatched-key",
     "ambiguous-output",
     "conflicting-override",
@@ -205,6 +206,11 @@ fn load_cases() -> Vec<LoadCase> {
             "invalid-sampling",
             text(&top_level("\"sampling\": 0")),
             Some((1, 32)),
+        ),
+        (
+            "invalid-max-gap",
+            text(&one_reference("\"maxGap\": 0")),
+            Some((1, 59)),
         ),
         (
             "invalid-window",

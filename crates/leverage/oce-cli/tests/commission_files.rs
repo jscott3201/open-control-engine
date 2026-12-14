@@ -55,6 +55,32 @@ fn library_run(case: &str) -> oce_verify::CommissionRun {
 }
 
 #[test]
+fn a_silent_trend_returns_no_data_and_marks_the_open_gap() {
+    let dir = support::commission::change_of_value_layout("trend_expiry", "never_changes");
+    support::commission::edit(
+        &dir,
+        "spec.json",
+        "\"window\":",
+        "\"maxGap\":10,\"window\":",
+    );
+    let run = commission(&dir, &[]);
+    assert_eq!(run.code, 1, "{}", run.transcript());
+    assert_eq!(run.stdout, run_file("freshness.receipt.json"));
+    fs::create_dir(dir.join("out")).expect("out");
+    let run = commission(&dir, &["--out", "out", "--bounds"]);
+    assert_eq!(run.code, 1, "{}", run.transcript());
+    for index in 0..4 {
+        let errors = fs::read_to_string(dir.join(format!("out/outputs/{index}/errors.csv")))
+            .expect("errors");
+        assert_eq!(errors, "x,y\n0,0\n10,0\n10,nan\n20,nan\n30,nan\n");
+    }
+    fs::create_dir(dir.join("repeat")).expect("repeat");
+    let repeat = commission(&dir, &["--out", "repeat", "--bounds"]);
+    assert_eq!(repeat.code, 1, "{}", repeat.transcript());
+    assert_eq!(tree(&dir.join("out")), tree(&dir.join("repeat")));
+}
+
+#[test]
 fn gapped_step_bounds_export_only_the_judged_sides() {
     let dir = support::commission::change_of_value_layout("step_bound_edges", "gapped_steps");
     fs::create_dir(dir.join("out")).expect("out");
