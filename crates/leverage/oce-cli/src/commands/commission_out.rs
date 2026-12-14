@@ -7,8 +7,9 @@
 //! - under `--bounds`, beside it, `reference.csv`, `test.csv`, `lowerBound.csv` and
 //!   `upperBound.csv` for every output whose envelope was built (a Real output with an
 //!   envelope; the receipt's `half_width` is present exactly for those), their `x` the
-//!   envelope's own axis, seconds since the window's `start` (issue #795), so pyfunnel run on
-//!   the first two draws the other two; `errors.csv` and the receipt stay in model seconds;
+//!   envelope's own axis, seconds since the window's `start` (issue #795). Only for ungapped
+//!   funnel comparisons can pyfunnel reproduce the bounds from the first two files.
+//!   `errors.csv` and the receipt stay in model seconds;
 //! - `DIR/receipt.json`, last, so a `receipt.json` this run wrote means its curves are complete.
 //!
 //! The report on stdout lists, under `curves`, every compared output with its index, its
@@ -16,9 +17,10 @@
 //! anything, a pass least of all, from a file that is not there.
 //!
 //! Each CSV file is pyfunnel's shape (`Curve::to_csv`): the line `x,y`, then one line per point,
-//! both numbers through the crate's `%.16g` writer (`oce_verify::format_g16`). So an instant
-//! where the engine computed nothing (uncovered) is `nan`, and an instant of an output failed by
-//! a non-finite engine sample is `inf`, as C's `printf` spells them; the library writes the
+//! both numbers through the crate's `%.16g` writer (`oce_verify::format_g16`). An uncovered
+//! instant or a masked Real is `nan`; a masked discrete error is zero. Gapped Real curves
+//! stop at span edges; a step's left limit can precede `nan` at the same time. A compared
+//! instant of an output failed by a non-finite engine sample is `inf`; the library writes the
 //! constant `f64::NAN`, never a NaN with its sign set. A CSV file holds numbers under a fixed
 //! header and no name, and a file is named by the output's index, never by its path: nothing a
 //! spec, a mapping or a CXF document writes can reach a file name or a cell.

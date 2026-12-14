@@ -101,10 +101,22 @@ pub fn aligned_grid(
 ) -> Result<FunnelResult, CompareError> {
     let limits = limits.effective();
     check_inputs(reference, test, tolerances, limits.max_aligned_grid_points)?;
+    span(reference, test, tolerances, None)
+}
 
+/// A validated span, optionally using ranges shared with other eligible spans.
+pub(crate) fn span(
+    reference: Series<'_>,
+    test: Series<'_>,
+    tolerances: &Tolerances,
+    ranges: Option<(f64, f64)>,
+) -> Result<FunnelResult, CompareError> {
     let reference_points: Vec<(f64, f64)> = pairs(reference).collect();
     let test_points: Vec<(f64, f64)> = pairs(test).collect();
-    let rectangles = rectangles(&reference_points, tolerances)?;
+    let rectangles = match ranges {
+        Some(ranges) => scaled_rectangles(&reference_points, tolerances, ranges)?,
+        None => rectangles(&reference_points, tolerances)?,
+    };
     let (lower, upper) = bounds_over(&reference_points, &rectangles);
 
     let mut errors = Vec::with_capacity(test_points.len());
@@ -205,7 +217,14 @@ fn rectangles(
         min_y = smaller(min_y, y);
         max_y = larger(max_y, y);
     }
-    let (range_x, range_y) = (max_x - min_x, max_y - min_y);
+    scaled_rectangles(reference, tolerances, (max_x - min_x, max_y - min_y))
+}
+
+fn scaled_rectangles(
+    reference: &[(f64, f64)],
+    tolerances: &Tolerances,
+    (range_x, range_y): (f64, f64),
+) -> Result<Vec<Rectangle>, CompareError> {
     reference
         .iter()
         .map(|&(x, y)| {

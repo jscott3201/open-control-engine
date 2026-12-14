@@ -206,5 +206,5 @@ The `.mo` has no conditional component and no `if` equation; nothing was dropped
   delta converted as a difference (1.11 K, `uLow` 282.04 K, 48 degF) it would stay on too: the
   day's outdoor air never falls below 48.89 degF. A test runs the day with `TOutThr.uLow` corrected and finds every
   figure the same.
-- **Masking.** The indicator `cooValSta.uFanSta` keeps OBC §12.7.2's zero fill (#745). The fan
+- **Masking.** The indicator `cooValSta.uFanSta` selects eligible samples (#745). The fan
   was enabled all day, so it masked nothing.

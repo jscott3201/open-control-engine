@@ -255,6 +255,7 @@ mod compare_limits;
 mod decode;
 mod dto;
 mod edit_lists;
+mod eligible;
 mod envelope;
 mod error;
 mod fnv;
@@ -292,10 +293,10 @@ pub use commissioning::{
 };
 pub use commissioning::{
     CommissionOptions, CommissionRun, CommissioningBody, CommissioningParam, Exceedance,
-    FindingRecord, MAX_COMPARED_OUTPUTS, MAX_FINDINGS, MAX_INDICATORS, MAX_MASKED_EXCEEDANCE,
-    MAX_MASKED_INTERVALS, MAX_RUN_POINTS, MAX_RUN_WARNINGS, MAX_TOTAL_ALIGNED_GRID_WORK,
-    MAX_UNIT_COLUMNS, MAX_UNVERIFIED_OUTPUTS, MaskedInterval, OutputBounds, OutputCurves,
-    OutputReport, OutputStatus, OutputType, SpecNumber, TimeRecord, TrendData, run_commissioning,
+    FindingRecord, MAX_COMPARED_OUTPUTS, MAX_FINDINGS, MAX_INDICATORS, MAX_MASKED_INTERVALS,
+    MAX_RUN_POINTS, MAX_RUN_WARNINGS, MAX_TOTAL_ALIGNED_GRID_WORK, MAX_UNIT_COLUMNS,
+    MAX_UNVERIFIED_OUTPUTS, MaskedInterval, OutputBounds, OutputCurves, OutputReport, OutputStatus,
+    OutputType, SpecNumber, TimeRecord, TrendData, run_commissioning,
 };
 pub use commissioning::{
     InputColumn, MappingRecord, SOURCE_ERROR_CODES, SeriesValues, SourceError, SourceErrorKind,

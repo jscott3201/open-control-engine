@@ -26,15 +26,32 @@ pub(super) fn bound_at(bound: &[Corner], target_x: &[f64]) -> Vec<f64> {
         while bound[segment_end].x < *x && segment_end + 1 < bound.len() {
             segment_end += 1;
         }
-        let Corner { x: x0, y: y0 } = bound[segment_end - 1];
-        let Corner { x: x1, y: y1 } = bound[segment_end];
-        values.push(if !equ((x1 - x0) * (x - x0), 0.0) {
-            y0 + (((y1 - y0) / (x1 - x0)) * (x - x0))
-        } else {
-            y0
-        });
+        values.push(interpolate(bound[segment_end - 1], bound[segment_end], *x));
     }
     values
+}
+
+fn interpolate(a: Corner, b: Corner, x: f64) -> f64 {
+    let Corner { x: x0, y: y0 } = a;
+    let Corner { x: x1, y: y1 } = b;
+    if !equ((x1 - x0) * (x - x0), 0.0) {
+        y0 + (((y1 - y0) / (x1 - x0)) * (x - x0))
+    } else {
+        y0
+    }
+}
+
+/// Read an exported funnel bound exactly as `bound_at` judged a sampled endpoint.
+pub(crate) fn sampled_value(bound: &crate::Curve, x: f64) -> f64 {
+    let end = 1 + bound.x()[1..].partition_point(|t| *t < x);
+    if end == bound.len() {
+        return bound.y()[end - 1];
+    }
+    let point = |i: usize| Corner {
+        x: bound.x()[i],
+        y: bound.y()[i],
+    };
+    interpolate(point(end - 1), point(end), x)
 }
 
 /// The error at each test instant: how far `test_y` lies below `lower` or above `upper` there,
