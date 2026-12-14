@@ -67,6 +67,12 @@ endpoints separately. Assume matching values, valid seeds and `maxGap = 60` s:
   one representable time later: `no_data` even with no intervening representable time.
 - Rows at 0 and 100, stop 120; mask `[50,80)`, input outage `[70,90)`:
   stale report `[80,100)`, 20 s, `no_data`. Extend the mask to 100: pass.
+- `[0,120]`, only row at 0, mask `[60,120)`: only `stop` is unmasked and stale.
+  Report one interval `[120,120]`, both endpoints included, `stale_time_s = 0`,
+  `no_data` despite the earlier matches.
+- `[0,120]`, no mask, Boolean trend logs `false` only at 0. The engine alone switches
+  from `false` to `true` at 60. Expiry is inclusive, so the mismatch at 60 wins over
+  stale `(60,120]`: `fail` with `exceedance_time_s = 0`.
 
 Before replay add at most one cut per in-window trend row plus one seed to the existing
 instant bound `N`. Charge enlarged `N` for discrete and `2N−1` for Real, including
