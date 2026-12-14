@@ -1,6 +1,7 @@
 ---
 section: Fixed
 ---
-- **Breaking (API):** `oce-cxf` and `oce-api` check S231 typing slots, node kinds and
-  unambiguous port directions even on disabled listings. **CLI:** `oce check` reports
-  these errors too. Connector inference now requires an exact expanded S231 type (#638).
+- **Breaking (API):** `oce-cxf`, `oce-api` and **CLI:** `oce check` enforce S231 roles
+  and exact connector inference. Directed ports must match each owner's single-direction
+  listing, even for disabled or unreachable owners. Only listing both ways leaves that
+  owner's direction undecided (#638).
