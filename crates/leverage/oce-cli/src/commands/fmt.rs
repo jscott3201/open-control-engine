@@ -3,7 +3,7 @@
 //! Plain `fmt` prints the canonical text (`oce_author::fmt_text`; a wire file is converted with
 //! `oce_author::print_text`). `--check` prints a report instead and answers whether the input is
 //! already canonical **in its own form**: text against `fmt_text`, wire against
-//! `oce_author::to_wire_string` (exit `0` yes, `1` no). `--write` rewrites a text file atomically
+//! `oce_author::to_wire_string` (exit `0` yes, `1` no). `--write` replaces a text file
 //! and only when it changes (`atomic_write`: the file is replaced, not rewritten in place),
 //! reporting `changed` and `output` only once the write succeeded; it refuses stdin and wire
 //! files. The file it rewrites is its input, so the output rule holds for the input: before
@@ -17,12 +17,9 @@
 //! swapped in after the first check is the same `output-not-a-file`), opened with
 //! `O_NOFOLLOW | O_NONBLOCK`, and the handle must be a regular file with the identity checked; its
 //! size and bytes come from that handle. The rewrite goes into the same directory handle, takes
-//! the mode of the file read (from its handle, never from whatever is at the name later), and is
-//! renamed over the entry only if the entry is still the file read (device and inode, checked
-//! just before the rename; `write-failed` otherwise, and nothing is written). A file swapped in
-//! between that check and the rename is replaced (never written through); the review of GitHub
-//! #777 hit that window in 402 of 3,000 contended runs, and issue #780 closes it. Windows reads
-//! and writes by path (`directory`).
+//! ordinary permissions from the opened file and checks its identity. Where exchange is
+//! supported a late replacement is restored once; formatted bytes can be visible even on
+//! refusal. See `atomic_write` for recovery and the check-then-rename fallback. Windows uses paths.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -137,6 +134,9 @@ struct Rewrite {
     /// Its handle's metadata when it was read: the mode the rewrite takes and the identity the
     /// entry must still have.
     read: Entry,
+    /// Prevent inode reuse between the read and the displaced-entry check.
+    #[cfg(unix)]
+    _original: std::fs::File,
 }
 
 impl Rewrite {
@@ -170,12 +170,14 @@ impl Rewrite {
         if read.len > u64::try_from(bound).unwrap_or(u64::MAX) {
             return Err(too_large(read.len, bound));
         }
-        let bytes = read_bounded(file, bound)?;
+        let bytes = read_bounded(&file, bound)?;
         Ok((
             Self {
                 directory,
                 name,
                 read,
+                #[cfg(unix)]
+                _original: file,
             },
             bytes,
         ))

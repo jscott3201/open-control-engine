@@ -2,9 +2,7 @@
 //! and the writer's own file-system calls, for a link to a victim outside its directory or for
 //! another regular file with a wider mode. No schedule may read the victim, write through the
 //! link, or give the new file a mode other than the one of the file read; and no schedule may
-//! replace the file that was not read, except one whose swap lands between the entry's last
-//! check and the rename (the documented window, issue #780: that entry is replaced, never
-//! written through). A copy of the path-based flow that came before (the target checked, then
+//! discard the file that was not read. A copy of the path-based flow that came before (the target checked, then
 //! read by path, then written by path with the mode of whatever was at the name) runs under the
 //! same adversary as the control, and some schedule must beat it.
 
@@ -35,9 +33,7 @@ mod schedules {
         kept: Vec<Vec<u8>>,
         /// The modes of the regular files holding the new bytes.
         written_modes: Vec<u32>,
-        /// Whether the schedule swapped at the last point (between the entry's last check and
-        /// the rename).
-        at_the_rename: bool,
+        link_present: bool,
     }
 
     /// `base/d/t.oce` (read), `base/d/t.alt` (a link to `../victim.oce`, or another regular
@@ -48,7 +44,7 @@ mod schedules {
     }
 
     impl Layout {
-        fn make(test: &str, link: bool) -> Option<Self> {
+        fn scratch(test: &str, link: bool) -> Self {
             let base = std::env::temp_dir().join(format!(
                 "oce-cli-fmt-schedule-{test}-{}",
                 std::process::id()
@@ -58,6 +54,11 @@ mod schedules {
             let base = fs::canonicalize(&base).expect("canonical");
             let layout = Self { base, link };
             layout.reset();
+            layout
+        }
+
+        fn make(test: &str, link: bool) -> Option<Self> {
+            let layout = Self::scratch(test, link);
             match renameat_with(CWD, layout.t(), CWD, layout.alt(), RenameFlags::EXCHANGE) {
                 Ok(()) => {
                     layout.reset();
@@ -94,7 +95,7 @@ mod schedules {
             }
         }
 
-        fn did(&self, read: Option<Vec<u8>>, at_the_rename: bool) -> Did {
+        fn did(&self, read: Option<Vec<u8>>) -> Did {
             let mut written_modes = Vec::new();
             let mut kept = Vec::new();
             for name in [self.t(), self.alt()] {
@@ -115,7 +116,7 @@ mod schedules {
                 victim_untouched: fs::read(self.victim()).expect("victim") == b"VICTIM",
                 kept,
                 written_modes,
-                at_the_rename,
+                link_present: self.t().is_symlink() || self.alt().is_symlink(),
             }
         }
     }
@@ -196,7 +197,7 @@ mod schedules {
             })));
             let read = run(layout);
             with_adversary(None);
-            results.push(layout.did(read, schedule & (1 << (k - 1)) != 0));
+            results.push(layout.did(read));
         }
         results
     }
@@ -227,12 +228,121 @@ mod schedules {
                 regular(read)
                     && did.victim_untouched
                     && did.written_modes.iter().all(|mode| *mode == mode_of(read))
-                    && (did.at_the_rename
-                        || unread
-                            .iter()
-                            .all(|bytes| did.kept.iter().any(|kept| kept == bytes)))
+                    && (other.is_some() || did.link_present)
+                    && unread
+                        .iter()
+                        .all(|bytes| did.kept.iter().any(|kept| kept == bytes))
             }
         }
+    }
+
+    #[test]
+    fn one_late_replacement_is_restored_or_the_recovery_name_is_reported() {
+        let _serial = crate::commands::atomic_write::tests::COUNTER
+            .lock()
+            .unwrap();
+        let Some(layout) = Layout::make("recovery", false) else {
+            return;
+        };
+        for interrupted in [false, true] {
+            layout.reset();
+            let (rewrite, _) = Rewrite::read(&layout.t(), "t.oce", 64).unwrap();
+            let target = layout.t();
+            let other = layout.alt();
+            let mut point = 0;
+            with_adversary(Some(Box::new(move || {
+                point += 1;
+                // write start, create, fill, precheck, exchange, rollback check.
+                if point == 5 {
+                    fs::rename(&other, &target).unwrap();
+                } else if point == 6 && interrupted {
+                    assert_eq!(fs::read(&target).unwrap(), b"NEW");
+                    fs::rename(&target, &other).unwrap();
+                    fs::write(&target, b"LATER").unwrap();
+                }
+            })));
+            let result = rewrite.write(b"NEW");
+            with_adversary(None);
+            let (code, detail) = result.unwrap_err();
+            assert_eq!(code, crate::codes::WRITE_FAILED);
+            assert!(!detail.contains("nothing is written"));
+            let entries = fs::read_dir(layout.base.join("d"))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            if interrupted {
+                assert_eq!(fs::read(layout.t()).unwrap(), b"LATER");
+                assert_eq!(fs::read(layout.alt()).unwrap(), b"NEW");
+                assert_eq!(entries.len(), 3);
+                let retained = entries
+                    .iter()
+                    .find(|entry| entry.file_name().to_string_lossy().ends_with(".oce-tmp"))
+                    .unwrap();
+                assert!(detail.contains(&format!("`{}`", retained.file_name().to_string_lossy())));
+                assert_eq!(fs::read(retained.path()).unwrap(), b"OTHER");
+            } else {
+                assert!(detail.contains("restored") && detail.contains("visible"));
+                assert_eq!(fs::read(layout.t()).unwrap(), b"OTHER");
+                assert_eq!(entries.len(), 1);
+            }
+        }
+        // Control: the old check followed by plain rename loses the same late replacement.
+        layout.reset();
+        let (rewrite, _) = Rewrite::read(&layout.t(), "t.oce", 64).unwrap();
+        let staged = layout.base.join("d/staged");
+        fs::write(&staged, b"NEW").unwrap();
+        assert_eq!(
+            rewrite.directory.entry(&rewrite.name, false).unwrap(),
+            rewrite.read
+        );
+        fs::rename(layout.alt(), layout.t()).unwrap();
+        fs::rename(staged, layout.t()).unwrap();
+        assert_eq!(fs::read(layout.t()).unwrap(), b"NEW");
+    }
+
+    #[test]
+    fn replacement_copies_only_ordinary_permissions() {
+        let _serial = crate::commands::atomic_write::tests::COUNTER
+            .lock()
+            .unwrap();
+        let layout = Layout::scratch("mode", false);
+        write_mode(&layout.t(), b"READ", 0o7751);
+        let mode = || fs::metadata(layout.t()).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode(), 0o7751);
+        let (rewrite, _) = Rewrite::read(&layout.t(), "t.oce", 64).unwrap();
+        rewrite.write(b"NEW").unwrap();
+        assert_eq!(mode(), 0o751);
+    }
+
+    #[test]
+    fn named_input_rechecks_the_open_handle_without_waiting_for_a_writer() {
+        let layout = Layout::scratch("input", false);
+        let path = layout.t();
+        let pipe = layout.base.join("pipe");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&pipe)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let (send, recv) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let target = path.clone();
+            let mut point = 0;
+            with_adversary(Some(Box::new(move || {
+                point += 1;
+                if point == 2 {
+                    fs::rename(&pipe, &target).unwrap();
+                }
+            })));
+            send.send(crate::input::read_file(&path, 64)).unwrap();
+        });
+        let result = recv
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("open blocked");
+        worker.join().unwrap();
+        assert_eq!(result.unwrap_err().0, crate::codes::NOT_A_FILE);
     }
 
     #[test]

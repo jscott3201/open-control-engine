@@ -965,11 +965,11 @@ target became a regular file.
   as a rename after the run would.
 - **The write** goes to a uniquely named temporary file in that directory
   (`.NAME.<pid>.<counter>.oce-tmp`), created with `openat(O_CREAT | O_EXCL | O_NOFOLLOW)` so it
-  never follows a link or truncates a file already there, synced, given the permissions of the
-  file it replaces (Unix mode bits) and renamed with `renameat` over the target's own directory
-  entry; on a failure the target is untouched and the temporary file is removed with `unlinkat`
-  from the same handle, so none is left behind even when the directory's path was swapped
-  meanwhile. A link planted between the check and the write is replaced, its target untouched.
+  never follows a link or truncates a file already there. Replacements copy ordinary Unix
+  read/write/execute permissions (`mode & 0o777`), clearing setuid, setgid and sticky.
+  After syncing the file, ordinary outputs use `renameat` over the target's own directory
+  entry. This can replace a late link but never writes through it. Unix cleanup checks the
+  temporary entry's identity before unlinking it through the same directory handle.
   On Unix the temporary file is created no more permissive than the target, and a new file (no
   target yet) is created with mode `0600` whatever the umask allows. The replace is atomic, but
   the directory itself is not fsynced. **The file is replaced, not rewritten in place: a hard
@@ -977,15 +977,21 @@ target became a regular file.
 - **`fmt --write` reads the file it rewrites through the same handle**: its entry is checked
   without following a link (a link, a directory or another non-file swapped in after the first
   check is the same `output-not-a-file`), opened with `O_NOFOLLOW | O_NONBLOCK`, and must be the
-  entry checked; the new file takes the mode of the file read, from its handle, and is renamed
-  over the entry only if the entry still has the device and inode that were read (`write-failed`
-  "the file changed after it was read; nothing is written" otherwise). That check comes just
-  before the rename, and a file swapped in between the two is replaced, never written through.
-  Under contention that window is hit often: the review of GitHub #777 exchanged the file flat
-  out with another regular file in the same directory and destroyed that file's content in 402
-  of 3,000 runs, each exiting 0 "rewritten" (756 before issue #771); with a link swapped in, the
-  link's entry was replaced in 195 runs and the file outside never written. Issue #780 closes it
-  with an exchange-based compare-and-swap.
+  entry checked. The replacement takes ordinary permissions from that open file. Already
+  canonical text leaves the inode and all permissions alone.
+- **Bounded recovery:** on Linux and macOS with exchange support, `fmt --write` checks the
+  device and inode, exchanges the two entries and checks the displaced entry without following
+  links. For one competing replacement it refuses (`write-failed`) and, if already exchanged,
+  swaps back once. **Formatted bytes may be briefly visible even on refusal.** If recovery or
+  cleanup is uncertain, stop writers and inspect both the target and the reported temporary
+  name in the original directory before retrying; the formatted file may still be installed.
+  This is not an atomic conditional write. It cannot detect edits within the same inode or
+  isolate ongoing directory changes, including changes between a check and rollback or unlink.
+  Other Unix systems and filesystems reporting exchange unsupported (`EINVAL`, `ENOTSUP`,
+  `EOPNOTSUPP`, `ENOSYS`) use check then rename: a replacement after that check can be lost.
+- Unix caller-named file inputs also open with `O_NONBLOCK` and verify the regular file's
+  identity before clearing the flag and reading. They still follow caller-supplied links;
+  stdin is a stream and can wait for input.
 - **Breaking in place** (issue #771): a directory a write goes into, or a document's directory,
   that can be searched but not listed (mode `--x` or `-wx`) is refused (`write-failed` for a
   write, `read-failed` for a read) with "the directory `D` cannot be listed (permission denied)",

@@ -91,9 +91,23 @@ fn fmt_write_rewrites_atomically_and_only_on_change() {
         std::fs::read(dir.join("sections.oce")).expect("read"),
         read(&author_fixture("text/fmt/sections.out.oce"))
     );
+    #[cfg(unix)]
+    let original = {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("sections.oce");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o7740)).unwrap();
+        std::fs::metadata(path).unwrap()
+    };
     let second = oce_in(&dir, &["fmt", "--write", "sections.oce"], b"");
     assert_eq!(second.code, 0);
     assert_eq!(second.report()["changed"], false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let after = std::fs::metadata(dir.join("sections.oce")).unwrap();
+        assert_eq!(after.ino(), original.ino());
+        assert_eq!(after.mode(), original.mode());
+    }
     let mut left: Vec<String> = std::fs::read_dir(&dir)
         .expect("list")
         .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())

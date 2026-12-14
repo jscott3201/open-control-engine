@@ -11,7 +11,6 @@
 //! the input is named only as it was given.
 
 use std::ffi::OsStr;
-use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::path::Path;
 
@@ -116,7 +115,26 @@ pub(crate) fn read_file(path: &Path, bound: usize) -> Result<Vec<u8>, (&'static 
     if metadata.len() > bound as u64 {
         return Err(too_large(metadata.len(), bound));
     }
-    let file = File::open(path).map_err(io_refusal)?;
+    #[cfg(unix)]
+    let file = {
+        use crate::commands::{ReadError, input_changed, read_at};
+        // Caller-supplied paths may follow links and need only search permission on parents.
+        let (file, opened) =
+            read_at(rustix::fs::CWD, path.as_os_str(), true).map_err(|error| match error {
+                ReadError::Io(error) => io_refusal(error),
+                ReadError::Changed => input_changed(),
+                ReadError::NotFile(_) | ReadError::Link => (
+                    codes::NOT_A_FILE,
+                    "the path is not a regular file".to_owned(),
+                ),
+            })?;
+        if opened.len > bound as u64 {
+            return Err(too_large(opened.len, bound));
+        }
+        file
+    };
+    #[cfg(not(unix))]
+    let file = std::fs::File::open(path).map_err(io_refusal)?;
     read_bounded(file, bound)
 }
 
