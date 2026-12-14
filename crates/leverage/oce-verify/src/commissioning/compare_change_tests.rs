@@ -115,6 +115,72 @@ fn a_test_only_change_at_expiry_fails_but_one_ulp_later_is_stale() {
 }
 
 #[test]
+fn input_outage_still_requires_distinct_unmasked_freshness_cuts() {
+    // At 2^52 the shifted expiry and stop both round to 2^52 + 2.
+    // Move the start two seconds later and the final half second survives.
+    let far = -4_503_599_627_370_496.;
+    for envelope in [Envelope::Funnel, Envelope::AlignedGrid] {
+        let comparing = Comparing {
+            envelope,
+            ..settings()
+        };
+        for start in [far, far + 2.] {
+            let times = [start, 1.];
+            let mut p = plan(&times, &[1.; 2], &[1.; 2]);
+            p.window = (start, 2.);
+            let outage = [Stretch {
+                from: start,
+                until: None,
+            }];
+            p.stretches = &outage;
+            let mask = IndicatorSeries {
+                times: vec![start, 1.],
+                values: vec![false, true],
+            };
+            let indicators = [&mask];
+            p.indicators = &indicators;
+            // Without maxGap an outage needs no comparison axis, even if
+            // an actual engine frame at 1.5 collapses onto stop.
+            let frames = [start, 1., 1.5];
+            p.engine.times = &frames;
+            p.engine.values = Values::Real(&[1.; 3]);
+            let (report, _) = compare_change(&p, &comparing).unwrap();
+            assert_eq!(report.status, OutputStatus::NoData);
+            assert!(report.freshness.is_none());
+
+            p.engine.times = &times;
+            p.engine.values = Values::Real(&[1.; 2]);
+            p.max_gap = Some(0.5);
+            let result = compare_change(&p, &comparing);
+            if start == far {
+                let err = result.expect_err("expiry and stop collapse during input outage");
+                assert_eq!(
+                    (err.code(), err.cause(), err.path()),
+                    ("replay-failed", Some("grid-not-increasing"), Some("ratio"))
+                );
+            } else {
+                let (report, _) = result.unwrap();
+                assert_eq!(
+                    (report.status, report.compared, report.uncovered),
+                    (OutputStatus::NoData, 0, 3)
+                );
+                let evidence = report.freshness.unwrap();
+                assert_eq!(evidence.stale_time_s.to_bits(), 0.5_f64.to_bits());
+                assert_eq!(
+                    evidence.intervals,
+                    [crate::StaleInterval {
+                        from: 1.5,
+                        from_inclusive: false,
+                        to: 2.,
+                        to_inclusive: true,
+                    }]
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn distinct_model_times_collapsing_on_the_window_clock_are_refused() {
     let start = -9_007_199_254_740_992.;
     let times = [start, 0., 2.];

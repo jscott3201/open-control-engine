@@ -141,8 +141,13 @@ pub(crate) fn compare_change(
     // Validate real instants, including expiries, before adding same-time gap markers.
     // Discrete mismatch durations use the same axis as Real comparisons.
     let time = WindowTime::new(start);
-    if (comparing.envelope == Envelope::AlignedGrid || plan.max_gap.is_some())
-        && fates.contains(&Fate::Compared)
+    // Unmasked freshness evidence uses durations even during an input outage.
+    let needs_axis = if plan.max_gap.is_some() {
+        fates.iter().any(|fate| *fate != Fate::Masked)
+    } else {
+        comparing.envelope == Envelope::AlignedGrid && fates.contains(&Fate::Compared)
+    };
+    if needs_axis
         && instants
             .windows(2)
             .any(|w| time.relative(w[0]) >= time.relative(w[1]))

@@ -853,9 +853,10 @@ use the envelope's reading at the sample. Split plots there;
 do not feed these files to pyfunnel as one series. The pyfunnel reproduction
 claims below apply only to ungapped funnel comparisons.
 
-**A non-finite engine sample.** For unsampled `aligned-grid` or either envelope with
-`maxGap`, validate the window axis first if any instant is eligible before applying
-freshness. Include expiry cuts but not gap markers. Distinct series instants that coincide after
+**A non-finite engine sample.** For unsampled `aligned-grid` without `maxGap`, validate
+the window axis first if any instant is compared. With `maxGap`, either envelope needs
+this check whenever any instant is unmasked: stale durations count even during an input
+outage. Include expiry cuts but not gap markers. Distinct series instants that coincide after
 shifting refuse the run (`replay-failed`, cause `grid-not-increasing`) even if an engine
 sample is non-finite. On a valid axis, a Real output whose engine series holds a NaN or an infinity at
 an instant that is neither masked nor uncovered is `fail`: no envelope is built for it,
