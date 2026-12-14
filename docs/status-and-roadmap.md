@@ -144,9 +144,9 @@ reader was hardened where M3 had left it open.
   whole-frame dwell on a clock whose period is not a power of two ends on its intended frame
   despite rounding; a clock that adds its period from a large start time keeps a rate error the rule
   does not cover (`DVG-000017` resolved; [design note](design/dwell-expiry-tolerance.md)).
-- **The CXF reader.** The costliest document a search found at the 8 MiB admission reads at
-  about 186 MB, under the 200 MB target, where the costliest at v0.6.0 read at about 413 MB (the
-  largest peak found, not a proven bound); a member written twice anywhere in a document and a
+- **The CXF reader.** In the v0.7.0 search at the 8 MiB admission, the highest observed
+  read peak was about 186 MB, compared with about 413 MB in the v0.6.0 search. Neither
+  search established an upper bound. A member written twice anywhere in a document and a
   `@context` map that binds a term twice are refused at parse; a term rebound to a different IRI
   across the maps of a `@context` list is refused by the import, though `parse_document` still
   reads it; and a nested composite port is refused where a disabled port that meets it has a
@@ -304,7 +304,8 @@ OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` r
 the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), and the `Stage` latch
 on restore, design note first (#904). The CXF reader: a node's `@id` expanded through a
 `@context` term match and the rest of #612's open
-decisions (#863).
+decisions (#863). A general bound on peak memory for CXF import and facade load remains
+open; #886 measures selected inputs only.
 
 From the 0.9.0 API pass:
 

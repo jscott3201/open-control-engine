@@ -41,7 +41,7 @@ type ReadPage = OnceCell<Box<[OnceCell<Box<EvalResult>>; READ_PAGE]>>;
 /// large run fills the first allocation, a trailing member must not double it: that would
 /// temporarily hold three copies of its space. Grow in fixed pages until the final handoff.
 #[derive(Debug, Default)]
-struct Rows {
+pub(crate) struct Rows {
     first: Vec<Row>,
     tail: Vec<Vec<Row>>,
     len: usize,
@@ -75,7 +75,7 @@ impl Rows {
         self.tail.get(offset / ROW_PAGE)?.get(offset % ROW_PAGE)
     }
 
-    fn into_table(self) -> Vec<Row> {
+    pub(crate) fn into_table(self) -> Vec<Row> {
         if self.tail.is_empty() {
             return self.first;
         }
@@ -222,11 +222,19 @@ impl SiblingBindings {
         }
     }
 
+    /// A paged table needs a second allocation to become contiguous.
+    pub(crate) fn is_paged(&self) -> bool {
+        !self.rows.tail.is_empty()
+    }
+
+    /// Discard all lookup storage without making a contiguous copy yet.
+    pub(crate) fn into_rows(self) -> Rows {
+        self.rows
+    }
+
     /// The table, rows in push order.
     pub(crate) fn into_table(self) -> Vec<(Arc<str>, Value)> {
-        drop(self.index);
-        drop(self.read);
-        self.rows.into_table()
+        self.into_rows().into_table()
     }
 
     /// The position of `name`'s latest row.

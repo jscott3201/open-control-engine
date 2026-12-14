@@ -733,7 +733,7 @@ pub(crate) fn expand_array_param(
                 mint_element(ename, value, table, &at, strings, diags)
             };
             let result = match list {
-                Some(list) => list.visit(visit),
+                Some(list) => list.visit(budget.remaining.min(budget.remaining_minted), visit),
                 None if m == 1 => (0..n).try_for_each(|_| visit(&elems[0], None)),
                 None => elems.iter().try_for_each(|elem| visit(elem, None)),
             };

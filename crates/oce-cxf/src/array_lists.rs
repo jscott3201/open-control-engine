@@ -6,14 +6,13 @@
 //! reads the actual payload here before any page is released. A singleton stays inline because
 //! it may broadcast, including on a later listing with different dimensions.
 //!
-//! Allocate every page before the first grounding. A cached element therefore has one address
-//! across all its reads, and no later element can reuse a released address. The node keys, like
-//! `ArrayElementBudget`'s, are identity tokens only, never dereferenced.
+//! Positional caches use the element's page and offset, not its address. Only the node index
+//! uses addresses: like `ArrayElementBudget`'s keys, they identify nodes in the stationary
+//! graph and are never dereferenced.
 
 use std::collections::HashMap;
 use std::ptr;
 
-use crate::arrays::MAX_DOCUMENT_MINTED_ARRAY_ELEMENTS;
 use crate::document_groundings::PositionalRead;
 use crate::dto::{CxfValue, Node};
 
@@ -131,15 +130,23 @@ impl ArrayLists {
 }
 
 impl PositionalList {
-    /// Only after reservation and a length match. A subsequent positional read would mint
-    /// every element. Above the minted cap even a different owner can only fail a budget or
-    /// length check; keep the length for that diagnostic but never cache the payload.
+    /// Only after reservation and a length match. Another positional read would mint every
+    /// element. If it cannot fit, keep only the length for budget and shape diagnostics.
     pub(crate) fn visit<E>(
         &mut self,
+        repeat_capacity: usize,
         mut element: impl FnMut(&CxfValue, Option<&mut PositionalRead>) -> Result<(), E>,
     ) -> Result<(), E> {
-        let release = self.remaining == 0 || self.len > MAX_DOCUMENT_MINTED_ARRAY_ELEMENTS;
-        for page in &mut self.pages {
+        let release = self.remaining == 0 || self.len > repeat_capacity;
+        // Own the final pass locally so an early string refusal also drops the unvisited tail.
+        let mut final_pages;
+        let pages = if release {
+            final_pages = std::mem::take(&mut self.pages);
+            &mut final_pages
+        } else {
+            &mut self.pages
+        };
+        for page in pages {
             for (i, value) in page.values.iter().enumerate() {
                 // Simple literals are already their own result, with no names or fuel.
                 let saved = if matches!(value, CxfValue::Expr(_) | CxfValue::Typed(_)) {

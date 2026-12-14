@@ -1275,13 +1275,13 @@ resolver builds is held to its own budgets. The terms, measured (debug, `allocat
 | The rest of what a node writes (its boxed values and terms, its strings) | about 4 bytes a byte of document at most: a boxed term is 56 bytes for at least the 15 bytes of `"S231:unit":"",` (3.7 a byte; 72 bytes, 4.8 a byte, before issue #875), a boxed value 32 bytes for at least the 13 bytes of `"S231:min":0,` (2.5 a byte; 72 bytes, 5.5 a byte, before issue #864), a string its own bytes. A term written as an IRI node or a typed literal holds no map for keys it does not write, so it costs what a bare string of equal total text length does; it kept an empty map node of 632 bytes for each until the review of GitHub #861 | computed; measured before #863 with equal 28-byte payloads for the three term shapes, 1,737 to 1,747 bytes a node each (2,311 to 2,322 before issue #875; 4,200 to 4,216 with the map node kept) |
 | Written array parameters (at most 2^20 elements) | Each parameter row holds 40 bytes plus its name (`Arc<str>`: 16 bytes and the text). Resolution indexes names in 4-byte slots, at most half full. Binding cells are allocated in pages of 64 on first access. The 32-byte list slots are released in pages of 1,024 as the last read proceeds. | `cxf_written_array_cost.rs` measures 1×/2×/4× growth including a scalar after a full table and repeated listings; full-size probes below. |
 
-**Reader and facade peaks at the 8 MiB admission (issue #886).** The target is 200,000,000
-bytes. These are the largest peaks found in a search, not a proven maximum. Each probe measured
+**Observed reader and facade peaks for selected inputs up to 8 MiB (issue #886).** The
+200,000,000-byte target applies to the measured cases. Each probe measured
 one `import_cxf` and one `Engine::load_cxf` separately in debug on macOS arm64, counting peak
 live requested heap bytes on the calling thread, excluding input creation and `Engine::new`.
 The load column includes the read. A refusal still costs the host its peak. The large probes
-are measured separately from the regression suite. Across 91 paired cases and six additional
-split-list cases, both paths peaked at 175,390,153 bytes, leaving 24,609,847 bytes of headroom.
+are measured separately from the regression suite. The table shows selected cases from
+91 paired measurements. They do not establish an upper bound for other documents.
 The before column is the reader on `9bb832dc`, using the same inputs. Before this change,
 load peaked at the same value as import for every row below except the plain 1022 × 1022
 gain, whose load already peaked at 160,816,898 bytes.
@@ -1291,7 +1291,7 @@ gain, whose load already peaked at 160,816,898 bytes.
 | 991 × 991, 12,000 `Constant` blocks, an extra block broadcasting 65,536 elements under a 115-byte IRI, 65,535 extra keys on one node, filler to 8 MiB (60,390 nodes) | 185,540,196 | 151,492,408 | 170,987,419 |
 | Same mix, maps nested 100 deep instead of keys | 184,208,544 | 150,160,756 | 170,987,419 |
 | Same mix, 65,535 `@context` prefixes instead of keys | 181,540,880 | 147,493,092 | 170,987,419 |
-| First mix with one scalar following `K`, then `K` listed again | 428,718,245 | 175,102,227 | 175,102,227 |
+| First mix with one scalar following `K`, then `K` listed again | 428,718,245 | 175,102,163 | 175,102,163 |
 | 1012 × 1012, 12,000 blocks, keys and filler, no broadcast | 183,543,735 | 150,771,331 | 165,072,570 |
 | Same, one scalar following `K` | 265,473,525 | 175,390,153 | 175,390,153 |
 | 1022 × 1022 alone (1,044,484 elements) | 126,066,825 | 92,643,541 | 160,816,898 |
@@ -1312,13 +1312,32 @@ plain-JSON budget before parsing, because admission counts the key as written.
 
 The earlier search missed a scalar following a full array table and an array listed again
 after that scalar. Previously the scalar could double the live table allocation while the
-old buffer was still held. Now the resolver appends overflow rows in pages, drops the sibling
-index and binding cells, then assembles the final contiguous table. A multi-element list
-stays available until its last listing, unless a successful positional reservation already
-rules out another read under the minted limit. Even then its length remains for diagnostics.
-Repeated expressions are cached by position, with each owner charged its own fuel. Fifteen
-65,536-element lists of `"0"` expressions, all listed once and then listed again, peaked
-at 153,473,459 bytes on both paths before refusal. Neither path has an absolute heap cap.
+old buffer was still held. Now the resolver appends overflow rows in pages and drops each
+leaf's sibling index and binding cells when that leaf finishes. It assembles paged tables
+into contiguous storage after all leaves finish, so the copy does not overlap positional
+caches held for later owners. Repeated expressions are cached by position, with each owner
+charged its own fuel. After a positional reservation, if the remaining element or minted
+budget cannot cover a repeat, the reader releases the pages as it goes and drops any unread
+tail on a string-budget refusal. It keeps the length for later diagnostics.
+
+**Repeated lists of expressions.** Six additional probes split numeric zeros or `"0"`
+expressions across 4, 8 or 15 lists of 65,536. Fifteen more probes varied the owners and
+filler. In the two-owner cases, one leaf listed every array before the next leaf listed
+them in the same order. The single-owner controls listed the same sequence twice.
+Mixed cases added 9,500 `Constant` blocks for 15 lists or 9,000 for 16, 65,000 extra keys
+and filler up to 8 MiB. Where indicated, another leaf first broadcast 65,536 elements.
+The following peaks were identical for import and facade load, both refused during import.
+
+| Lists of `"0"` expressions | Two owners, no filler | Two owners, mixed | Two owners, mixed + broadcast | One owner, mixed | One owner, mixed + broadcast |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 15 × 65,536 | 153,408,825 | 189,298,976 | 144,624,668 | 189,364,604 | 144,624,581 |
+| 16 × 64,000 | 154,378,085 | 189,779,681 | 141,581,479 | 189,780,149 | 141,581,392 |
+
+With 16 × 65,536 values, the references alone pushed the combined list count past 2^20.
+All five such probes stopped before parsing (576 bytes), so they did not exercise table
+assembly. Reducing the lists to 64,000 values let the resolver reach the element budget.
+Across the 112 cases measured, the highest observed peak on either path was 189,780,149
+bytes. Neither the input limits nor these measurements guarantee a 200 MB heap bound.
 
 | Output | Worst case for a model that loads | How it is known |
 | --- | --- | --- |
@@ -1610,8 +1629,8 @@ more than 1,048,576 elements in modeled properties or more than 65,536 values he
 all three counted before the document is parsed (each `resource-limit-exceeded`), and binding
 evaluation past 2^24 deterministic work units per expression or 2^26 per document
 (`grounding-failed`). Those limits bound growth, not absolute footprint — a maximal admissible
-document can still need over 175 MB to read (the measured cases above include refusals and
-do not establish a maximum; issue #886) — so isolation stays your obligation.
+document can still require substantial memory even when refused. The observed peaks above
+do not establish a maximum (issue #886), so isolation stays your obligation.
 Receipt admission refusals use the `Import` stage. The `OcError` carries byte counts, with no
 input content, source error or structured diagnostics. `OperationFailure` exposes that error
 through its normal source chain.

@@ -140,6 +140,31 @@ fn a_trailing_scalar_does_not_double_a_full_table_or_change_the_later_refusal() 
 }
 
 #[test]
+fn a_second_owner_does_not_overlap_positional_caches_with_a_contiguous_copy() {
+    // The first leaf fills fifteen separate arrays. The second can reserve exactly one
+    // of them. Copying the first table before those later listings took 184,210,489 B.
+    let n = 65_536;
+    let ids: Vec<_> = (0..15).map(|i| format!("urn:a.q{i}")).collect();
+    let values = format!("[{}]", vec![r#""0""#; n].join(","));
+    let nodes: Vec<_> = ids.iter().map(|id| array(id, &[n], &values)).collect();
+    let doc = named_leaves(2, |i| format!("urn:c{i}"), |_| ids.clone(), &nodes);
+    let (reader, result) = read(&doc);
+    let Err(CxfError::Validation(diags)) = result else {
+        panic!("document element budget")
+    };
+    assert_eq!(diags.len(), 14);
+    assert!(diags.iter().all(|d| {
+        d.code == oce_diag::DiagCode::ResourceLimitExceeded
+            && d.message
+                .contains("already use 1048576 of the 1048576-element")
+    }));
+    let (facade, result) = load(&doc);
+    assert_eq!(result.unwrap_err().diagnostics(), diags);
+    let peak = reader.bytes_max.max(facade.bytes_max);
+    assert!(peak <= 170_000_000, "{peak} bytes");
+}
+
+#[test]
 fn repeated_small_arrays_keep_positional_results_instead_of_per_element_trees() {
     // At least one repeat fits, but not all five. Unlike one oversized list, these arrays
     // really may be read twice; every element needs its first expression result retained.

@@ -106,6 +106,7 @@ pub(super) fn ground_instance_params(
     let mut string_budget = StringParameterBudget::per_document();
     // A value many leaves list is grounded once for all of them when it reads no name (#749).
     let mut document = DocumentGroundings::of(insts.iter().map(|inst| inst.node), by_id);
+    let mut paged = Vec::new();
     for inst in insts {
         // The instance's table, which is also the scope of its own grounded members (issue
         // #864); the inherited scope stays in its shared frame.
@@ -215,8 +216,20 @@ pub(super) fn ground_instance_params(
                 }
             }
         }
-        blocks[inst.id.0 as usize].params = ParamTable {
-            values: table.into_table(),
+        // Later leaves read their own sibling table, never this one. Avoid overlapping
+        // the contiguous copy with positional values retained for those later owners.
+        if table.is_paged() {
+            paged.push((inst.id, table.into_rows()));
+        } else {
+            blocks[inst.id.0 as usize].params = ParamTable {
+                values: table.into_table(),
+            };
+        }
+    }
+    drop(document);
+    for (id, rows) in paged {
+        blocks[id.0 as usize].params = ParamTable {
+            values: rows.into_table(),
         };
     }
 }
