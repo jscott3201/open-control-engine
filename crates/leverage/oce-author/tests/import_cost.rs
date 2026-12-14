@@ -66,8 +66,8 @@ fn port_resolution_stops_before_naming_the_crossing_block() {
             let mut findings = Vec::new();
             let info = allocation_counter::measure(|| findings = validate_author_side(&s));
             // Sort has three vectors. MultiSum names only the first block (32,769 ports).
-            // Measured total / peak at all three sizes: Sort 101172 / 99336,
-            // MultiSum 2429657 / 2131249 (64-bit debug).
+            // Measured total / peak at all three sizes: Sort 100892 / 99056,
+            // MultiSum 2429097 / 2130969 (64-bit debug).
             // Leave room for declaration indexes, but not another naming pass or constructor.
             let ceiling = if class == "Sort" { 150_000 } else { 2_550_000 };
             assert!(

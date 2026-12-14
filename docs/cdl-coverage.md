@@ -264,7 +264,9 @@ For sequence authoring, start `oce_api::ClassPortsBudget::default()` once and ca
 run first. Before naming, this query charges constructed buffers (4,194,304 64-bit words)
 and scalar inputs plus outputs (65,536) cumulatively. Stop on
 `ClassPortsError::ConstructedWordsExceeded` or `ClassPortsError::ScalarPortsExceeded`;
-both carry the attempted total and limit. Discarding a result does not refund the probe.
+both carry the attempted total and limit. A word refusal changes neither total. A port
+refusal keeps the word charge but not the attempted ports. Both are terminal: do not retry.
+Naming errors and discarded results retain both charges.
 These sequence limits do not apply to one-off `class_ports` calls.
 
 For path-based hosts, resolve each configured block with `class_ports`, then update stored point

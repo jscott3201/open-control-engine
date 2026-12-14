@@ -290,6 +290,16 @@ fn defect(code: &str) -> Sequence {
 }
 
 #[test]
+fn the_parity_bypass_refuses_an_incomplete_probe_list() {
+    let seq = crate::parse_text(
+        "sequence s\nderived_from none\nblock wide = CDL.Reals.Sort(nin = 21846)\n",
+    )
+    .unwrap();
+    assert!(matches!(emit_unchecked(&seq, &EmitOptions::default()),
+        Err(crate::EmitError::Invalid(fs)) if fs.len() == 1 && fs[0].code == crate::RESOURCE_LIMIT_EXCEEDED));
+}
+
+#[test]
 fn the_worked_example_is_clean_in_both_stages() {
     let s = econ_enable();
     assert_eq!(validate_author_side(&s), vec![]);

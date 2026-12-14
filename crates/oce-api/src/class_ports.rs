@@ -82,7 +82,8 @@ pub struct ClassPorts {
     pub outputs: Vec<ClassPort>,
 }
 
-/// Why [`class_ports`] refused. Never a panic.
+/// Why [`class_ports`] or [`ClassPortsBudget::resolve`] refused. Only the budgeted
+/// query can report a constructed-word or scalar-port crossing. Never a panic.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum ClassPortsError {
@@ -157,9 +158,10 @@ impl ClassPortsBudget {
     ///
     /// # Errors
     ///
-    /// Class and parameter errors precede charging. Stop the pass on
-    /// [`ClassPortsError::ConstructedWordsExceeded`] or [`ClassPortsError::ScalarPortsExceeded`]
-    /// (in that order); do not retry with this budget. Naming errors follow as in [`class_ports`].
+    /// Class and parameter errors precede charging. [`ClassPortsError::ConstructedWordsExceeded`]
+    /// takes precedence and changes neither counter. [`ClassPortsError::ScalarPortsExceeded`]
+    /// keeps the construction charge for work performed but does not charge the ports.
+    /// Both end the pass: do not retry with this budget. Naming errors follow as in [`class_ports`].
     pub fn resolve(
         &mut self,
         class_path: &str,
@@ -213,7 +215,36 @@ fn resolve(
             diagnostics: error.diagnostics,
         });
     }
-    let block = (entry.make)(&table);
+    let ports = probe(entry, &table, budget)?;
+    let project = |ports: Vec<oce_blocks::ResolvedPort>| -> Vec<ClassPort> {
+        ports
+            .into_iter()
+            .map(|port| ClassPort {
+                name: port.name,
+                connector: port.connector,
+                rank: port.rank,
+                kind: match port.kind {
+                    oce_blocks::PortKind::Real => CatalogPortKind::Real,
+                    oce_blocks::PortKind::Integer => CatalogPortKind::Integer,
+                    oce_blocks::PortKind::Boolean => CatalogPortKind::Boolean,
+                },
+            })
+            .collect()
+    };
+    Ok(ClassPorts {
+        class_path: ports.class_path,
+        inputs: project(ports.inputs),
+        outputs: project(ports.outputs),
+    })
+}
+
+/// Construct, charge and name one validated table. Drop the block before projection.
+fn probe(
+    entry: &oce_blocks::RegistryEntry,
+    table: &BlockParams,
+    budget: Option<&mut ClassPortsBudget>,
+) -> Result<oce_blocks::ResolvedPorts, ClassPortsError> {
+    let block = (entry.make)(table);
     let signature = block.resolved_signature();
     if let Some(budget) = budget {
         budget
@@ -235,40 +266,17 @@ fn resolve(
         }
         budget.ports = attempted;
     }
-    let ports =
-        oce_blocks::ports_for_signature(&signature, &table).map_err(|error| match error {
-            oce_blocks::ResolvedPortsError::NameCollision { owner, name } => {
-                ClassPortsError::NameCollision {
-                    class_path: owner,
-                    name,
-                }
+    oce_blocks::ports_for_signature(&signature, table).map_err(|error| match error {
+        oce_blocks::ResolvedPortsError::NameCollision { owner, name } => {
+            ClassPortsError::NameCollision {
+                class_path: owner,
+                name,
             }
-            other => ClassPortsError::Unresolvable {
-                class_path: entry.class_path,
-                detail: other.to_string(),
-            },
-        })?;
-    drop(signature);
-    drop(block);
-    let project = |ports: Vec<oce_blocks::ResolvedPort>| -> Vec<ClassPort> {
-        ports
-            .into_iter()
-            .map(|port| ClassPort {
-                name: port.name,
-                connector: port.connector,
-                rank: port.rank,
-                kind: match port.kind {
-                    oce_blocks::PortKind::Real => CatalogPortKind::Real,
-                    oce_blocks::PortKind::Integer => CatalogPortKind::Integer,
-                    oce_blocks::PortKind::Boolean => CatalogPortKind::Boolean,
-                },
-            })
-            .collect()
-    };
-    Ok(ClassPorts {
-        class_path: ports.class_path,
-        inputs: project(ports.inputs),
-        outputs: project(ports.outputs),
+        }
+        other => ClassPortsError::Unresolvable {
+            class_path: entry.class_path,
+            detail: other.to_string(),
+        },
     })
 }
 

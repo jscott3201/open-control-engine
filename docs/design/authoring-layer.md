@@ -378,7 +378,9 @@ millions of names and index entries. Both charges precede naming and stand even 
 is discarded because an assignment was withheld. A crossing stops the pass before indexes,
 dependent checks or emission. Report the crossing block with the findings collected so far,
 including the initial sequence-wide name checks, in normal order. The standalone `class_ports`
-query has neither sequence limit.
+query has neither sequence limit. If the engine truncates one block's parameter diagnostic
+list, its closing `resource-limit-exceeded` remains `parameter-out-of-range` with the engine
+code in the detail. That block-local refusal does not stop the sequence pass.
 
 **Finding codes.** The vocabulary starts from the prototype's eighteen codes, renamed to this
 repo's conventions. Where the engine has a `DiagCode` for the defect, the finding uses that string
