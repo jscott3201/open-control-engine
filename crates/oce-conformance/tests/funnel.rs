@@ -121,6 +121,124 @@ fn assert_pairs_bit_eq(actual: &[(f64, f64)], expected: &[(f64, f64)]) {
 }
 
 #[test]
+fn signed_zero_on_widened_rectangles_pins_samples_and_interpolated_edges() {
+    let reference = series(&[0.0, 2.0], &[-0.0, -0.0]);
+    let tol = Tolerances {
+        atolx: 1.0,
+        ..exact_tol()
+    };
+    // The rectangles touch at x=1, where interpolation gives +0. At the
+    // samples the reference is -0. Both must yield the same [-0, +0] band.
+    let grid = [-1.0, 0.0, 1.0, 2.0, 3.0];
+    let (lower, upper) = build_bounds(reference, &tol);
+    assert_pairs_bit_eq(&lower, &grid.map(|x| (x, -0.0)));
+    assert_pairs_bit_eq(&upper, &grid.map(|x| (x, 0.0)));
+    let result = compare(reference, reference, &tol);
+    assert_pairs_bit_eq(&result.errors, &grid.map(|x| (x, 0.0)));
+    assert!(result.passed);
+    assert_eq!(result.max_error.to_bits(), 0);
+    assert_eq!(result.first_failure_x, None);
+    assert_eq!(result.compared_points, 5);
+}
+
+#[test]
+fn signed_zero_coordinates_keep_their_bits_and_sort_repeated_errors_by_magnitude() {
+    let tol = Tolerances {
+        rtolx: 1.0,
+        rtoly: 1.0,
+        ..exact_tol()
+    };
+    // Both ranges are +0 in either encounter order. The two x bit patterns
+    // remain distinct grid points even though each rectangle covers both.
+    for zeros in [[0.0, -0.0], [-0.0, 0.0]] {
+        let reference = series(&zeros, &zeros);
+        let test = series(&[0.0, -0.0, 0.0, -0.0, 0.0], &[2.0, -0.0, -0.0, 0.0, -1.0]);
+        let result = compare(reference, test, &tol);
+        assert_pairs_bit_eq(&result.lower_bound, &[(-0.0, -0.0), (0.0, -0.0)]);
+        assert_pairs_bit_eq(&result.upper_bound, &[(-0.0, 0.0), (0.0, 0.0)]);
+        assert_pairs_bit_eq(
+            &result.errors,
+            &[(-0.0, 0.0), (-0.0, 0.0), (0.0, 0.0), (0.0, 1.0), (0.0, 2.0)],
+        );
+        assert!(!result.passed);
+        assert_eq!(result.compared_points, 5);
+        assert_eq!(result.first_failure_x.map(f64::to_bits), Some(0));
+        assert_eq!(result.max_error.to_bits(), 2.0_f64.to_bits());
+    }
+}
+
+#[test]
+fn signed_zero_ties_preserve_same_sign_bounds_and_positive_zero_errors() {
+    // A half-height of -0 keeps a -0 top; +0 keeps a +0 bottom.
+    for zero in [-0.0, 0.0] {
+        let tol = Tolerances {
+            atoly: zero,
+            rtoly: zero,
+            ltoly: zero,
+            ..exact_tol()
+        };
+        let result = compare(series(&[1.0], &[zero]), series(&[1.0], &[-0.0]), &tol);
+        assert_pairs_bit_eq(&result.upper_bound, &[(1.0, zero)]);
+        assert_pairs_bit_eq(&result.lower_bound, &[(1.0, zero)]);
+        assert_pairs_bit_eq(&result.errors, &[(1.0, 0.0)]);
+        assert!(result.passed);
+    }
+}
+
+#[test]
+fn relative_ranges_scale_both_axes_and_keep_exact_boundary_verdicts() {
+    let reference = series(&[0.0, 4.0], &[-2.0, 6.0]);
+    let tol = Tolerances {
+        rtolx: 0.25,
+        rtoly: 0.25,
+        ..exact_tol()
+    };
+    // Width ±1, height ±2. The sloping segment meets the inner edges at 0 and 4.
+    let grid = [-1.0, 0.0, 1.0, 3.0, 4.0, 5.0];
+    let result = compare(
+        reference,
+        series(&grid, &[0.0, -5.0, -4.0, 4.0, 8.0, 11.0]),
+        &tol,
+    );
+    assert_pairs_bit_eq(
+        &result.lower_bound,
+        &[
+            (-1.0, -4.0),
+            (0.0, -4.0),
+            (1.0, -4.0),
+            (3.0, 4.0),
+            (4.0, 4.0),
+            (5.0, 4.0),
+        ],
+    );
+    assert_pairs_bit_eq(
+        &result.upper_bound,
+        &[
+            (-1.0, 0.0),
+            (0.0, 0.0),
+            (1.0, 0.0),
+            (3.0, 8.0),
+            (4.0, 8.0),
+            (5.0, 8.0),
+        ],
+    );
+    assert_pairs_bit_eq(
+        &result.errors,
+        &[
+            (-1.0, 0.0),
+            (0.0, 1.0),
+            (1.0, 0.0),
+            (3.0, 0.0),
+            (4.0, 0.0),
+            (5.0, 3.0),
+        ],
+    );
+    assert!(!result.passed);
+    assert_eq!(result.first_failure_x.map(f64::to_bits), Some(0));
+    assert_eq!(result.max_error.to_bits(), 3.0_f64.to_bits());
+}
+
+#[test]
 fn default_tolerances_match_cdl_listing_12_1() {
     let tol = Tolerances::default();
     assert_eq!(tol.atolx.to_bits(), 10.0f64.to_bits());

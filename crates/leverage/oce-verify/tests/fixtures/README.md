@@ -43,9 +43,9 @@ bit, and proves nothing about funnel by itself. Everything else under `funnel/` 
 `aligned_grid/` comes from outside the code it checks, and no switch rewrites it:
 `funnel/expected/` and `funnel/printf/glibc.tsv` from the pinned pyfunnel and glibc,
 `aligned_grid/conformance/` from `oce-conformance`. The parity goldens were taken on arm64 macOS.
-The original leaves the smaller of `+0.0` and `-0.0`, and the larger, to the platform's `min` and
-`max`, which differ between x86_64 and arm64 and between debug and release (issue #686);
-`oce-verify`'s copy fixes them (`-0.0` and `+0.0`). None of the 59 goldens depends on the choice:
+At capture time `oce-conformance` left signed-zero ties to the platform's `min` and `max`,
+which differ between x86_64 and arm64 and between debug and release. Both crates now choose
+`-0.0` for the minimum and `+0.0` for the maximum (issue #686). None of the 59 goldens depends on the choice:
 substituting each platform's behaviour for the copy's rule leaves all of them unchanged.
 
 ## The golden receipts are blessed
