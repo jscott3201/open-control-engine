@@ -3,7 +3,7 @@
 //! diagnostics, once the separate nodes' ids are renamed to the shared one's.
 //!
 //! Each owner of a shared node now takes the document's one grounding of its value when that
-//! grounding looked up no name, charged what grounding it again would spend. These cases hold
+//! grounding looked up no name, charged its evaluation work but no new parse. These cases hold
 //! that to what each owner grounding its own copy gives, through the facade, with parameters the
 //! catalog declares: `k` of `Reals.Sources.Constant` (Real) and of `Integers.Sources.Constant`
 //! (Integer) shared by leaves of both classes, and a composite's declaration typed Real or

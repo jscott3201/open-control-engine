@@ -71,6 +71,57 @@ fn refusal(text: &str) -> Diagnostic {
 }
 
 #[test]
+fn long_reference_indexes_minted_rows_without_copying_their_names() {
+    // Only the order changes. The probe sees no array rows before the array,
+    // and 2,048 distinct names with a 2 KiB prefix after it.
+    let id = format!("urn:g.{}", "a".repeat(2048));
+    let probe = format!(
+        r#"{{"@id":"urn:g.e","S231:isOfDataType":{{"@id":"http://example.org#{VENTILATION}"}},"S231:value":"{}"}}"#,
+        "x".repeat(1024)
+    );
+    let nodes = [
+        crate::cxf_minted_array_cost::array(&id, &[2048], "[1]"),
+        probe,
+    ];
+    let read = |first: bool| {
+        let bytes = named_leaves(
+            1,
+            |_| "urn:c".into(),
+            |_| {
+                let mut refs = vec![id.clone(), "urn:g.e".into()];
+                if first {
+                    refs.reverse();
+                }
+                refs
+            },
+            &nodes,
+        );
+        let (diags, info) = refused(&bytes);
+        assert_eq!(diags.len(), 2, "{diags:?}");
+        assert!(diags.iter().any(|d| d.code == DiagCode::UnknownEnumLiteral));
+        assert!(diags.iter().any(|d| d.code == DiagCode::GroundingFailed));
+        info
+    };
+    let before = read(true);
+    let after = read(false);
+    // Measured 21 extra allocations and 343,964 bytes requested, down from
+    // 2,069 allocations and 4,587,420 bytes when every row name was copied.
+    assert!(
+        after.count_total <= before.count_total + 128,
+        "{before:?} vs {after:?}"
+    );
+    // Allow the two hash indexes, well below another 4 MiB of name storage.
+    assert!(
+        after.bytes_total <= before.bytes_total + 1024 * 1024,
+        "{before:?} vs {after:?}"
+    );
+    assert!(
+        after.bytes_max <= before.bytes_max + 1024 * 1024,
+        "{before:?} vs {after:?}"
+    );
+}
+
+#[test]
 fn a_long_value_many_instances_list_costs_its_refusals_at_most_the_list_budget() {
     // The opening quote is part of the literal. Even the largest fan-out keeps every enum
     // refusal; grounding has its own, independent budget for the strings in parameter tables.

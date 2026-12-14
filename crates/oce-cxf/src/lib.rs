@@ -186,22 +186,15 @@ pub fn write_document(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
     Ok(serde_json::to_vec(doc)?)
 }
 
-/// Deterministic expression-evaluation work units one [`import_cxf`] call may spend across ALL of
-/// its binding evaluations — parameter values, array dimensions and values, and conditional
-/// guards (issue #365).
+/// Inclusive deterministic work budget shared by all expression parses and evaluations in
+/// one [`import_cxf`] call (issues #365 and #798).
 ///
-/// [`oce_expr::MAX_EVAL_FUEL`] (2^24) caps one evaluation, not a document: a document of `N`
-/// costly bindings once spent `N × 2^24` units, about 48 ms each, so a 43 KB document loaded for
-/// 10 s and an 8 MiB one would have run for about half an hour. This budget is shared by every
-/// evaluation of one import through [`oce_expr::with_eval_budget`]; once it is spent, every
-/// later binding refuses at its first unit as `grounding-failed` naming the budget, so one
-/// import spends at most this many units, plus per refused binding only its parse and the
-/// work before its first charge (bounded by `MAX_EXPR_NODES`). `1 << 26` (67,108,864
-/// units, four maximal single evaluations, a fraction of a second of release-build work) is
-/// measured headroom: over 5,958 imports in the `oce-cxf`, `oce-api` and `oce-conformance`
-/// suites the largest non-hostile per-document total was 101,101 units (a
-/// synthetic stress document; checked-in fixtures stay in the low thousands), so the budget is
-/// over 600× that.
+/// Each actual parse first costs one unit per UTF-8 source byte, including failed parses,
+/// dependency discovery, guards (before normalization), symbolic dimensions, attribute
+/// bounds and parameter values. A cache hit pays no source charge. Each owner still pays
+/// the evaluation work of a shared result. A refused charge spends nothing and reports
+/// [`oce_expr::ExprError::ExpressionTooExpensive`] through the site's diagnostic.
+/// [`oce_expr::MAX_EVAL_FUEL`] separately caps each evaluation at 2^24 units.
 pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 
 /// Import a CXF JSON-LD document into the flat [`ModelGraph`] (D1's executable truth), lowering the
