@@ -12,9 +12,10 @@ what to do with them. **The engine has no fail-safe policy.**
 | Check an existing HVAC fault rule | [Verify a library bundle](#verify-a-library-bundle) and compare its evidence with your building signals. |
 | Connect physical equipment | Read [Before you drive equipment](#before-you-drive-equipment) before using any output. |
 
-**Current release: [v0.10.0](CHANGELOG.md#0100).** Use the tag for reproducible
-builds. `development` carries 0.11.0 for the
-[integer literal change](docs/design/content-id.md#blocks). APIs and formats
+**Current release: [v0.11.0](CHANGELOG.md#0110---2026-12-14).** The correctness pass
+tightens CXF loading, commissioning comparisons and `Stage` clock checks.
+Upgrading from 0.10.0? Recompile blobs from source, start with fresh state and
+recheck content IDs and verification receipts. APIs and formats
 can change before 1.0. Nothing is published to crates.io, and there is no
 release schedule or support commitment.
 
@@ -24,7 +25,7 @@ With Git and [the Rust toolchain](CONTRIBUTING.md#local-setup), run from a
 fresh clone. No building connection or database is needed.
 
 ```sh
-git clone --branch v0.10.0 https://github.com/jscott3201/open-control-engine
+git clone --branch v0.11.0 https://github.com/jscott3201/open-control-engine
 cd open-control-engine
 cargo run --locked -p oce-cli -- check crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce
 ```
@@ -56,7 +57,7 @@ checks the files and runs the scenarios and deliberately broken variants
 (mutants) **on the engine you run**. Look for `"ok": true` and, under `fetch`,
 `"differing_catches": []`: the two runs agree on the first expectation
 that caught each mutant. The downloaded `AHU-0016/receipt.json` records the library's
-stamped engine (0.9.0), not the running engine (0.10.0).
+stamped engine (0.9.0), not the running engine (0.11.0).
 
 To see the current run's totals, verify the downloaded files locally:
 
@@ -133,7 +134,7 @@ To embed the engine, depend on the facade package, `oce-api`, through git, pinne
 
 ```toml
 [dependencies]
-oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.10.0" }
+oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.11.0" }
 ```
 
 ## Before you drive equipment

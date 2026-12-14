@@ -19,6 +19,282 @@ issue citations for numbered fragments. It checks commit pins with full history 
 entries under this heading. The PR checklist and review
 determine whether a behaviour, surface or published claim changed and needs a fragment.
 
+## [0.11.0] - 2026-12-14
+
+### Release highlights
+
+The [correctness pass](https://github.com/jscott3201/open-control-engine/issues/1013)
+closes gaps that could let a commissioning run pass or leave equipment stuck at one stage.
+
+- **Upgrading from 0.10.0:** recompile blobs from source and start with fresh state.
+  Both old blobs and snapshots fail with `EngineVersionMismatch` even though format
+  revisions stay at 1. Recheck content IDs and regenerate affected receipts: bare `-0`
+  on a Real now means positive zero, and quantity IRIs expand prefixes.
+- **Recheck commissioning results.** Masked samples no longer widen tolerance bands.
+  Unsampled `aligned-grid` comparisons cover entire holds. Set `maxGap` only for trends
+  with a known refresh guarantee; without it the last value still holds to `stop`.
+- **Check the clock before running `Stage`.** If a positive hold cannot advance frame
+  time, the whole frame is refused. Capture and restore also reject affected latches.
+  Follow host policy on refusal; never shift saved state or invent ticks.
+- **Revalidate CXF with `oce check`.** Misspelled keys, ambiguous identities and invalid
+  port roles can now fail loading. Tighter work budgets and lower
+  [measured memory peaks](https://github.com/jscott3201/open-control-engine/blob/v0.11.0/docs/host-responsibilities.md)
+  do not guarantee a maximum load size in memory.
+- **Keep other writers out of `oce fmt --write`.** Even where file exchange is supported,
+  formatted text can be visible on failure. Check the reported recovery paths before retrying.
+
+### Migration notes
+
+- Remove all three term attributes and their aliases from Integer and Boolean parameter nodes before loading or importing CXF. Check the block catalog as well as explicit `isOfDataType` declarations (#629). ([26bd021](https://github.com/jscott3201/open-control-engine/commit/26bd0213b9b43e0d308366adeab00408e5bdd536))
+
+- For CXF (#638), move primitive names to `isOfDataType`, list parameters under
+  `hasParameter` and match each directed connector type to its port list. Replace
+  suffix-based types with exact names such as `S231:BooleanInput`. If different
+  owners intentionally claim opposite directions, use a generic `S231:Connector`
+  with an explicit `isOfDataType`. Wiring rules still apply. Rerun `oce check`. ([59f3c21](https://github.com/jscott3201/open-control-engine/commit/59f3c2185b7a0071d6a4cd29667389328270bcb3))
+
+- Trim CXF term strings, typed literals’ `@value` and IRI nodes’ `@id` before loading or importing. Preserve internal ASCII spaces. Handle padded `unit` and `displayUnit` IRI `@id` values as `malformed-document` in the engine (formerly `non-subset-construct`) (#647). ([26bd021](https://github.com/jscott3201/open-control-engine/commit/26bd0213b9b43e0d308366adeab00408e5bdd536))
+
+- **Breaking (format):** Engine 0.11.0 refuses 0.10.0 blobs and state snapshots with
+  `EngineVersionMismatch`. Recompile from source and start with fresh state. Format
+  revisions stay at 1. Revalidate CXF and vector inputs. Keep bare integers within `i64` and, for a Real,
+  within ±2^53. Write a decimal or exponent only if binary64 rounding is intended.
+  Use `-0.0` for negative zero; bare `-0` now gives positive zero on a Real. Recheck
+  model IDs and regenerate affected verification receipts (#719). ([9955a7a](https://github.com/jscott3201/open-control-engine/commit/9955a7aa92cc74bb3cbcb07d5a530182afb92761))
+
+- Re-run vector sets with masked tolerances and commissioning runs with masked or
+  uncovered samples. Review new failures and replace stored receipts and curves.
+  Split Real plots at `nan`, retaining any preceding left limit; do not interpolate
+  across gaps or pass gapped files to pyfunnel as one series. Use `masked_intervals`
+  for exclusions. Drop imports of `MAX_MASKED_EXCEEDANCE`; the list is always empty.
+  No input syntax changes (#745). ([fa6a951](https://github.com/jscott3201/open-control-engine/commit/fa6a951c0e6827d964847dfec27477f209a9f264))
+
+- Handle `resource-limit-exceeded` in `oce-author` and CLI stage-1 findings, including
+  `EmitError::Invalid` where a size or engine refusal might previously have occurred.
+  Reduce table or matrix sizes for excess words and vector widths for excess ports.
+  Revalidate after fixing the reported block: the pass stops there (#785). ([8531c0e](https://github.com/jscott3201/open-control-engine/commit/8531c0e754bf504212bc083c505e5bc7564f3966))
+
+- Remove `SamplingRequired` matches and update CLI code lists. For unsampled
+  `aligned-grid` references supply the named files and handle a receipt and exit
+  0 or 1 instead of expecting exit 2. Keep an explicit `sampling` for grid-point
+  comparison. Read step bounds at repeated times in left, exact, right order (#792). ([636ba95](https://github.com/jscott3201/open-control-engine/commit/636ba954be61a13c519c1b42129b4de05492672c))
+
+- Revalidate CXF documents with long expressions or many owners of one parameter.
+  On an expression work-budget refusal, shorten the source or replace constant
+  expressions with equivalent typed literals. Shared results save parse work,
+  but each owner still pays evaluation work and name-dependent bindings are
+  parsed under each owner's scope. The 64 MiB source ceiling is cumulative,
+  reduced by evaluation work: discovery and grounding can each parse the same
+  text again in different passes (#798). ([129075b](https://github.com/jscott3201/open-control-engine/commit/129075b9a535d35a8b985439120e72e08f9982b0))
+
+- In `oce-author` and CLI JSON, use CXF and wire diagnostics for display only. Keep input identifiers for lookup. Match `wrong-shape` at `@context.<term>` for invisible bindings. For `oce validate --from wire`, branch on codes rather than parsing type names from details (#828). ([26bd021](https://github.com/jscott3201/open-control-engine/commit/26bd0213b9b43e0d308366adeab00408e5bdd536))
+
+- Check CXF keys, typing tokens, context bindings and terms with `is_cxf_invisible` rather than the narrower `is_format_or_control`. Correct the source spelling and reload. For `oce check` and `oce import`, handle exit 2 and match refusal codes rather than raw key or subject text: diagnostic excerpts are bounded and escape invisible characters as `\u{…}` (#828). ([26bd021](https://github.com/jscott3201/open-control-engine/commit/26bd0213b9b43e0d308366adeab00408e5bdd536))
+
+- Correct CXF keys and context bindings at the source, using exact ASCII spellings such as `S231:unit` or `qudt:hasUnit` with the proper namespace. Move custom non-ASCII properties to an extension vocabulary. Reload and verify previously ignored values. Match `malformed-document`, `vocabulary-namespace-mismatch` or the importer's `unknown-key` rather than parsing diagnostic excerpts (#858). ([8872f3b](https://github.com/jscott3201/open-control-engine/commit/8872f3b612d9e0b9966ee2c4457eb2fa3186154c))
+
+- For CXF (#863), replace identity aliases with absolute IRIs or prefixed names. Use bare
+  strings for literal unit or quantity text. Remove `@` entries from context maps, rename
+  edge-colon terms and keep one instance type. Use S231 primitive names and full
+  `http://www.w3.org/2001/XMLSchema#` IRIs: `string` for terms, `double`, `float`, `decimal`,
+  `integer`, `int` or `long` for bounds. Rerun `oce check`, regenerate content IDs and rebuild
+  blobs for changed quantities. ([9bb832d](https://github.com/jscott3201/open-control-engine/commit/9bb832dcd5620a52e57b01463ce58fe6bf441b75))
+
+- If you call `oce-author`’s `emit` or `emit_validated`, or use `--namespace` with
+  `oce emit`, `oce check` or `oce id`, review long custom namespaces and root prefixes.
+  Shorten the namespace, prefix or names
+  so each qualified identity fits in 512 bytes. Count the namespace, root prefix,
+  sequence name, local name, any block member and separating dots (#1008). ([2bd8aae](https://github.com/jscott3201/open-control-engine/commit/2bd8aae74b4e64a4ada9193568e9ced8fdebfb2a))
+
+- Revalidate nested CXF connections and reconcile unequal bounds on connected
+  ports. If a comparison runs out of fuel, simplify bound expressions or use
+  equivalent numeric literals. A peer's comparison and ordinary connector read
+  can both charge the document budget (#1044). ([129075b](https://github.com/jscott3201/open-control-engine/commit/129075b9a535d35a8b985439120e72e08f9982b0))
+
+- Revalidate saved `Stage` continuations, including recoverable middle-stage
+  latches. Use a trusted valid same-version state with its matching input
+  position or follow your host's fresh-start procedure. Do not edit state.
+  Choose a clock that resolves the hold. Direct capture failure leaves the
+  engine runnable; failed scheduled capture keeps the attempted row and
+  requires a new replay (#1051). ([89cf85d](https://github.com/jscott3201/open-control-engine/commit/89cf85d8073a8a07b52f4e69203a3748fed47db8))
+
+- Check that every positive `Stage` hold advances each frame time in binary64.
+  On refusal apply host policy and resume only with an admissible
+  observation. Input changes cannot help. If needed, recommission with
+  a suitable hold or a fresh relative clock after checking absolute-time uses.
+  Never shift saved state or invent ticks. Before raw `eval_tick` calls use
+  `oce_graph::frame::check_time` before staging; direct `oce-blocks` callers
+  must check `Block::time_is_representable` (#1057). ([2f3250c](https://github.com/jscott3201/open-control-engine/commit/2f3250cc1d28282dab1ce0f851b47ca4fe686156))
+
+### Added
+
+- `oce-api` adds `ClassPortsBudget::resolve` for callers probing a sequence of blocks.
+  The one-off `class_ports` query retains its existing limits (#785). ([8531c0e](https://github.com/jscott3201/open-control-engine/commit/8531c0e754bf504212bc083c505e5bc7564f3966))
+
+- **CLI:** `oce verify --commission` marks open trend gaps with `nan` after the
+  inclusive expiry and exits 1 on incomplete coverage. `oce vocab` lists
+  `invalid-max-gap` (#793). ([d8640da](https://github.com/jscott3201/open-control-engine/commit/d8640da8495f7b9f4d5e25f95d933f3bf7513775))
+
+- `oce-verify` accepts an optional `maxGap` in seconds per unsampled commissioning
+  reference. A log stays fresh through expiry. Unmasked staleness prevents a pass
+  without hiding measured failures. Receipts include the limit, bounded interval
+  evidence and full totals only when enabled (#793). ([d8640da](https://github.com/jscott3201/open-control-engine/commit/d8640da8495f7b9f4d5e25f95d933f3bf7513775))
+
+- The host guide now reports a 109.1 MB reader peak for a CXF document
+  with 1,048,576 materialized array elements: 983,040 written and 65,536
+  broadcast. One more written element was refused at 65.0 MB (#804). ([c8b9d3e](https://github.com/jscott3201/open-control-engine/commit/c8b9d3ec625b6d52992908e26ad071e7fb40145c))
+
+### Changed
+
+- **CLI:** `oce check`, `id`, `diff` and `verify` apply the stricter integer limits to
+  CXF loads. `oce import` keeps out-of-range Integer bounds for validation and
+  `oce verify` applies the same widening limit to vector values (#719). ([9955a7a](https://github.com/jscott3201/open-control-engine/commit/9955a7aa92cc74bb3cbcb07d5a530182afb92761))
+
+- **CLI:** `oce verify --commission` marks gaps with `nan` in Real error and `--bounds`
+  CSVs. Gapped bounds stop at eligible span edges; a step's left limit can precede
+  a gap marker at the same time (#745). ([fa6a951](https://github.com/jscott3201/open-control-engine/commit/fa6a951c0e6827d964847dfec27477f209a9f264))
+
+- **Breaking (format):** Masked or uncovered comparisons can change verdicts, half-sizes,
+  change-of-value counts and receipt IDs. `masked_exceedance` is empty because a gap
+  has no band (#745). ([fa6a951](https://github.com/jscott3201/open-control-engine/commit/fa6a951c0e6827d964847dfec27477f209a9f264))
+
+- **CLI:** Unix replacements copy only ordinary read/write/execute permissions. `oce fmt
+  --write` leaves canonical files alone. If special bits are required, explicitly restore
+  them after reviewing the new file (#781). ([2a2def1](https://github.com/jscott3201/open-control-engine/commit/2a2def117c087f0749ab2d3f5c742821af2679a7))
+
+- **CLI:** For authored sequences over the stage-1 budget, `oce validate`, `oce emit`
+  and `oce check` exit 1 with `resource-limit-exceeded`. `oce id` exits 2 with
+  `not-loadable` and the finding. `oce vocab` lists the new stage-1 code (#785). ([8531c0e](https://github.com/jscott3201/open-control-engine/commit/8531c0e754bf504212bc083c505e5bc7564f3966))
+
+- **Breaking (API):** `oce-author` stops stage 1 at the first block past 4,194,304
+  constructed words or 65,536 scalar inputs and outputs combined. It reports
+  `resource-limit-exceeded` before naming that block’s ports (#785). ([8531c0e](https://github.com/jscott3201/open-control-engine/commit/8531c0e754bf504212bc083c505e5bc7564f3966))
+
+- **Breaking (API):** `oce-verify` compares unsampled `aligned-grid` commissioning
+  references over whole holds, including between logged changes. Removed
+  `VerifyErrorKind::SamplingRequired` (#792). ([636ba95](https://github.com/jscott3201/open-control-engine/commit/636ba954be61a13c519c1b42129b4de05492672c))
+
+- **CLI:** `oce verify --commission` now reads and judges `aligned-grid` references
+  without `sampling`. `oce vocab` drops `sampling-required` (#792). ([636ba95](https://github.com/jscott3201/open-control-engine/commit/636ba954be61a13c519c1b42129b4de05492672c))
+
+- **Breaking (format):** A prefix-qualified `S231:quantity` `@id` now contributes its expanded
+  IRI to the canonical content ID and §7.10 comparisons. Bare strings remain literal. Compact
+  and full IRIs now agree; a compact-looking string and that IRI can conflict (#863). ([9bb832d](https://github.com/jscott3201/open-control-engine/commit/9bb832dcd5620a52e57b01463ce58fe6bf441b75))
+
+- `oce-author` and `oce` now accept authored identifiers up to 128 bytes, up from 64,
+  so longer Brick class names can include a qualifier (#1008). ([2bd8aae](https://github.com/jscott3201/open-control-engine/commit/2bd8aae74b4e64a4ada9193568e9ced8fdebfb2a))
+
+- **CLI:** If a qualified identity exceeds 512 bytes including the namespace and root
+  prefix, `oce emit --namespace` and `oce check --namespace` now exit 1 with `invalid-name`.
+  `oce id --namespace` exits 2 with `not-loadable` and the `invalid-name` finding (#1008). ([2bd8aae](https://github.com/jscott3201/open-control-engine/commit/2bd8aae74b4e64a4ada9193568e9ced8fdebfb2a))
+
+- **Breaking (API):** `oce-author` now reports `invalid-name` for authored qualified
+  identities longer than 512 bytes, including the namespace and root prefix. Previously,
+  only a long custom namespace combined with a root prefix could exceed this limit (#1008). ([2bd8aae](https://github.com/jscott3201/open-control-engine/commit/2bd8aae74b4e64a4ada9193568e9ced8fdebfb2a))
+
+- Starting with 0.11.0, release notes group changes by kind, put migration
+  steps first and link each change to its commit. Preview upcoming changes
+  with `python3 scripts/changelog.py preview` (#1011). ([27db166](https://github.com/jscott3201/open-control-engine/commit/27db1667294593c6882089fdcb52c156471f5c06))
+
+- Start from the README to inspect an economizer, run the Rust Quickstart or verify a library fault bundle, with guidance on host responsibilities and release pins (#1033). ([0105bd5](https://github.com/jscott3201/open-control-engine/commit/0105bd537a03f5ad16b7e1b5c1270f7696b0a748))
+
+### Fixed
+
+- **Breaking (API):** `oce-api`, `oce-cxf` and `oce-author` refuse `unit`, `quantity` and `displayUnit` on Integer and Boolean parameters, including block parameters typed by the catalog (#629). ([26bd021](https://github.com/jscott3201/open-control-engine/commit/26bd0213b9b43e0d308366adeab00408e5bdd536))
+
+- **Breaking (API):** `oce-cxf`, `oce-api` and **CLI:** `oce check` enforce S231 roles
+  and exact connector inference. Directed ports must match each owner's single-direction
+  listing, even for disabled or unreachable owners. Only listing both ways leaves that
+  owner's direction undecided (#638). ([59f3c21](https://github.com/jscott3201/open-control-engine/commit/59f3c2185b7a0071d6a4cd29667389328270bcb3))
+
+- **Breaking (API):** `oce-api`, `oce-cxf` and `oce-author` refuse surrounding whitespace on CXF `unit`, `quantity` and `displayUnit` terms (#647). ([26bd021](https://github.com/jscott3201/open-control-engine/commit/26bd0213b9b43e0d308366adeab00408e5bdd536))
+
+- `oce-conformance` now resolves opposite-zero ties to `-0.0` for lower bounds
+  and `+0.0` for upper bounds, and reports zero error as `+0.0` across targets
+  and build profiles. Comparison verdicts are unchanged (#686). ([b8e6e2f](https://github.com/jscott3201/open-control-engine/commit/b8e6e2f5ae57ef904fd5e95315445f9cd3594a87))
+
+- Schedule and semantic diagnostics now each have an 8 MiB text budget (#708).
+  A `resource-limit-exceeded` error counts omitted findings. For a truncated
+  cycle receipt, use the original build error for the full member list. ([0e22a68](https://github.com/jscott3201/open-control-engine/commit/0e22a685b3986597e519633fef87253f349ac2c0))
+
+- **Breaking (API):** `oce-author` preserves an oversized Integer on a Real boundary
+  during CXF import so validation reports `invalid-bound` instead of accepting a rounded
+  Real (#719). ([9955a7a](https://github.com/jscott3201/open-control-engine/commit/9955a7aa92cc74bb3cbcb07d5a530182afb92761))
+
+- **Breaking (API):** `oce-cxf` and `oce-api` reject bare integer literals outside `i64`.
+  Bare `-0` is Integer zero. Real connector `min`, `max` and `nominal` now reject Integers
+  above 2^53 in magnitude, as Real parameters do (#719). ([9955a7a](https://github.com/jscott3201/open-control-engine/commit/9955a7aa92cc74bb3cbcb07d5a530182afb92761))
+
+- **Breaking (API):** `oce-verify` refuses an integer token above 2^53 in magnitude
+  on a Real port or parameter with `value-not-representable`, even when binary64
+  can represent that particular integer exactly (#719). ([9955a7a](https://github.com/jscott3201/open-control-engine/commit/9955a7aa92cc74bb3cbcb07d5a530182afb92761))
+
+- **Breaking (API):** `oce-verify` builds vector and commissioning bands from eligible
+  observations only. Both envelopes share ranges across the window but stop at gaps.
+  This departs from OBC §12.7.2 step 8. The obsolete `MAX_MASKED_EXCEEDANCE` is removed (#745). ([fa6a951](https://github.com/jscott3201/open-control-engine/commit/fa6a951c0e6827d964847dfec27477f209a9f264))
+
+- The host guide corrects CXF load and content-hashing peaks: 24.1 MB for
+  declared matrix paths totaling 64 MiB and 13.0 MB for messages filling
+  the 4 MiB canonical encoding. The reader admits 8 MiB of messages, but
+  that much cannot fit the canonical encoding (#776). ([c8b9d3e](https://github.com/jscott3201/open-control-engine/commit/c8b9d3ec625b6d52992908e26ad071e7fb40145c))
+
+- **CLI:** On Linux and macOS with exchange support, `oce fmt --write` attempts one rollback
+  on mismatch. Formatted text can be visible on failure. Uncertain writes name the destination
+  and recovery sibling. Other Unix filesystems retain check then rename (#780). ([2a2def1](https://github.com/jscott3201/open-control-engine/commit/2a2def117c087f0749ab2d3f5c742821af2679a7))
+
+- **CLI:** Caller-named Unix file inputs open nonblocking and check the opened regular file before
+  reading, so a substituted named pipe does not wait for a writer (#781). ([2a2def1](https://github.com/jscott3201/open-control-engine/commit/2a2def117c087f0749ab2d3f5c742821af2679a7))
+
+- **Breaking (API):** `oce-cxf` and `oce-api` now charge each expression parse
+  one unit per UTF-8 source byte against the existing 2^26-unit document budget.
+  Repeated parsing can now refuse a load before lexing (#798). ([129075b](https://github.com/jscott3201/open-control-engine/commit/129075b9a535d35a8b985439120e72e08f9982b0))
+
+- **CLI:** `oce check` and `oce import` reject invisible spellings (#828), padded terms (#647) and terms on Integer or Boolean parameters (#629). CXF and wire JSON diagnostics use bounded, escaped excerpts. Terminal output also escapes default ignorables and non-ASCII separators. ([26bd021](https://github.com/jscott3201/open-control-engine/commit/26bd0213b9b43e0d308366adeab00408e5bdd536))
+
+- **Breaking (API):** `oce-author` bounds and escapes CXF `ImportError.subject`, unknown and duplicate keys, namespace terms and IRIs, unresolved references and wire error keys, paths and details. Invisible values on known context bindings yield `WrongShape` instead of `UnknownKey` (#828). ([26bd021](https://github.com/jscott3201/open-control-engine/commit/26bd0213b9b43e0d308366adeab00408e5bdd536))
+
+- **Breaking (API):** `oce-api`, `oce-cxf` and `oce-author` reject default-ignorable characters and non-ASCII separators alongside format and control characters in CXF property keys, typing tokens and terms. `is_cxf_invisible` exposes the shared Unicode 17 policy (#828). ([26bd021](https://github.com/jscott3201/open-control-engine/commit/26bd0213b9b43e0d308366adeab00408e5bdd536))
+
+- **Breaking (API):** `oce-api` and `oce-cxf` reject modeled CXF keys with stray punctuation, keyword markers or malformed authorities, and non-ASCII local names in S231 and QUDT schema namespaces. `oce-author` escapes those local names in unknown-key errors (#858). ([8872f3b](https://github.com/jscott3201/open-control-engine/commit/8872f3b612d9e0b9966ee2c4457eb2fa3186154c))
+
+- **CLI:** `oce check` refuses misspelled CXF property keys that previously loaded without their values. `oce import` reports non-ASCII local names in those namespaces with escaped code points (#858). ([8872f3b](https://github.com/jscott3201/open-control-engine/commit/8872f3b612d9e0b9966ee2c4457eb2fa3186154c))
+
+- **Breaking (API):** `oce-cxf` and `oce-api` no longer substitute whole terms for identities.
+  Quantity IRIs expand prefixes. Context directives, keyword redefinitions, term names starting
+  or ending in `:` and multiple instance types are refused (#863). ([9bb832d](https://github.com/jscott3201/open-control-engine/commit/9bb832dcd5620a52e57b01463ce58fe6bf441b75))
+
+- **CLI:** `oce check` now refuses CXF with whole-term identities, malformed term IDs even
+  on unused nodes, unsupported context entries, multiple instance types, foreign primitive
+  names or literal tags inappropriate for their fields (#863). ([9bb832d](https://github.com/jscott3201/open-control-engine/commit/9bb832dcd5620a52e57b01463ce58fe6bf441b75))
+
+- **Breaking (API):** `oce-cxf` and `oce-api` reject foreign primitive datatype names and
+  check literal tags even on unevaluated fields. Typed terms require XML Schema `string`;
+  typed bounds require a supported numeric datatype (#863). ([9bb832d](https://github.com/jscott3201/open-control-engine/commit/9bb832dcd5620a52e57b01463ce58fe6bf441b75))
+
+- `oce-cxf` releases written arrays in pages and allocates sibling bindings on
+  demand. In one measured case with an array listed again after a scalar,
+  import and `Engine::load_cxf` each peaked at 175 MB instead of 429 MB, with the same
+  refusal and limits (#886). ([85d4b12](https://github.com/jscott3201/open-control-engine/commit/85d4b129ee8f41468305e7442e5d2ae5b125b7e6))
+
+- `oce-api` now documents that `RunSeed::fresh_engine` and `Engine::resume`
+  can return `OcError::Build(BuildError::StateTooLarge { .. })` if state-word
+  reservation fails within the size limit. Hosts can retry with the same seed (#1014). ([72214f5](https://github.com/jscott3201/open-control-engine/commit/72214f5eb5d691e994e3b6036dd71eed5a051362))
+
+- **Breaking (API):** `oce-cxf` and `oce-api` now refuse loads that lost
+  a nested §7.10 disagreement or endpoint budget failure. A tight
+  expression budget can no longer hide a disagreement on an erased port or
+  silently discard an endpoint budget refusal (#1044). ([129075b](https://github.com/jscott3201/open-control-engine/commit/129075b9a535d35a8b985439120e72e08f9982b0))
+
+- **Breaking (API):** `oce-api` snapshot and checkpoint capture and restore and
+  `oce-graph` word imports now refuse genuine `Stage` latches where a positive
+  hold rounds away at either deadline sign. Scheduled capture aborts `oce-replay`
+  even under `RecordAndContinue` (#1051). ([89cf85d](https://github.com/jscott3201/open-control-engine/commit/89cf85d8073a8a07b52f4e69203a3748fed47db8))
+
+- **Breaking (API):** `oce-api` and `oce-graph` refuse the whole frame with
+  `ModelTimeUnrepresentable` if any positive `Stage` hold rounds away, even
+  on startup, idle or repeated frames. `oce-replay` records a time refusal
+  before scheduled capture (#1057). ([2f3250c](https://github.com/jscott3201/open-control-engine/commit/2f3250cc1d28282dab1ce0f851b47ca4fe686156))
+
 ## 0.10.0
 
 Prepared 2026-12-13 on `development`; the release date is the date the `v0.10.0` tag is cut from
