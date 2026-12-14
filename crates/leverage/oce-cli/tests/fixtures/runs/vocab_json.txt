@@ -1056,6 +1056,11 @@ exit: 0
       "stage": 1
     },
     {
+      "code": "resource-limit-exceeded",
+      "meaning": "a block takes the sequence past 4194304 constructed words or 65536 scalar ports",
+      "stage": 1
+    },
+    {
       "code": "document-too-large",
       "meaning": "the emitted document is larger than the engine loads",
       "stage": 2

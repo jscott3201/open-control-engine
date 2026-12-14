@@ -102,6 +102,7 @@ fn the_stage_one_code_table_is_the_notes() {
             "invalid-provenance-id",
             "single-assignment",
             "invalid-guard",
+            "resource-limit-exceeded",
         ]
     );
     // Every code that names an engine defect uses the engine's spelling.
@@ -116,6 +117,7 @@ fn the_stage_one_code_table_is_the_notes() {
         oce_api::DiagCode::UnknownEnumType,
         oce_api::DiagCode::NonFiniteBound,
         oce_api::DiagCode::CrossedBounds,
+        oce_api::DiagCode::ResourceLimitExceeded,
     ] {
         assert!(STAGE_ONE_CODES.contains(&engine.as_str()), "{engine}");
     }

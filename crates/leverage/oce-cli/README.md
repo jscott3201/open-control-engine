@@ -872,6 +872,12 @@ the [`oce-author` README](../oce-author/README.md) states the consequences. The 
 itself. The text listing's heading reads "alone as a unit suffix on a parameter declared in the
 base unit, it scales the number, rounding once"; the meaning of
 `unit-not-base` under `parse_codes` names `min`, `h` and `d` as accepted alone, and
+`resource-limit-exceeded` at stage 1 names the first block past 4,194,304 constructed
+64-bit words or 65,536 scalar inputs and outputs combined across the sequence.
+Reduce widths or table sizes before retrying: later blocks have not been probed.
+For authored inputs `validate` (including `--author-side`), `emit` and `check` exit 1;
+`id` exits 2 with `not-loadable` and the finding. No CXF is written.
+
 `unit-suffix-mismatch` under `finding_codes` is the stage-1 code for a suffix the parameter
 cannot take, in the text and in the JSON. The JSON carries it there because the table's rows
 have no place for prose; `tests/vocabulary.rs` holds the wording to the table and to what the

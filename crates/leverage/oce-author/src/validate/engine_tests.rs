@@ -183,6 +183,8 @@ const NOTE_TABLE: &[(&str, &str, Option<&str>)] = &[
     // The author grammar uses short enumeration names; its direct CXF counterparts and
     // their raw subjects are tested in conditional_declarations.
     ("invalid-guard", "author", None),
+    // This is a pass-local allowance, not an engine judgment of the emitted CXF.
+    ("resource-limit-exceeded", "author", None),
 ];
 
 #[test]

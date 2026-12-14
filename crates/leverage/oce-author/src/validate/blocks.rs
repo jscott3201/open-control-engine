@@ -2,18 +2,19 @@
 //! references and the catalog rules, then the block's resolved ports for the connection checks.
 //!
 //! The catalog rules are not re-implemented: the assignments that pass the author-side checks
-//! are handed to [`oce_api::class_ports`], which runs the load gate's own parameter checks, and
+//! are handed to [`ClassPortsBudget::resolve`], which runs the load gate's own parameter checks, and
 //! each refusal it returns becomes a finding with the engine's code ([`oce_api::DiagCode::as_str`]).
 //! Every code a finding carries is in [`super::STAGE_ONE_CODES`]: an engine code outside that list
 //! (none is reachable through `class_ports` today) is reported as `parameter-out-of-range` with the
 //! engine's code named in the detail, `ClassPortsError::UnknownClass` as `class-not-found`,
-//! `ClassPortsError::NameCollision` as `duplicate-name`, and any
+//! `ClassPortsError::NameCollision` as `duplicate-name`, budget refusals as
+//! `resource-limit-exceeded` (ending the pass), and any
 //! other `class_ports` refusal (a table whose ports cannot be named) as `parameter-out-of-range`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use oce_api::{ClassPorts, ClassPortsError, Diagnostic, Value, ValueType, class_ports};
+use oce_api::{ClassPorts, ClassPortsBudget, ClassPortsError, Diagnostic, Value, ValueType};
 
 use crate::counted::Counted;
 use crate::json::wire_string_len;
@@ -34,19 +35,23 @@ use super::{
 
 /// Check every block; return each block's resolved ports, or `None` where they are unknown (an
 /// unknown class, a refused parameter table, or an assignment withheld by an author-side
-/// finding, which could change the port widths).
+/// finding, which could change the port widths). Stop the pass on exhaustion.
 pub(super) fn check(
     sequence: &Sequence,
     declared: &Declared<'_>,
     findings: &mut Findings,
-) -> Vec<Option<ClassPorts>> {
+) -> Result<Vec<Option<ClassPorts>>, Exhausted> {
+    let mut budget = ClassPortsBudget::default();
     sequence
         .blocks
         .iter()
         .enumerate()
-        .map(|(index, block)| check_block(sequence, declared, index, block, findings))
+        .map(|(index, block)| check_block(sequence, declared, index, block, findings, &mut budget))
         .collect()
 }
+
+/// The crossing block already recorded its finding; no partial index may be used.
+pub(super) struct Exhausted;
 
 /// Why an assignment was withheld from the class-rule check.
 struct Refusal {
@@ -64,7 +69,8 @@ fn check_block(
     index: usize,
     block: &Block,
     findings: &mut Findings,
-) -> Option<ClassPorts> {
+    budget: &mut ClassPortsBudget,
+) -> Result<Option<ClassPorts>, Exhausted> {
     let block_position = Anchor::Block(index, None);
     let Some(class) = lookup_class(&block.class_path) else {
         findings.error(
@@ -76,7 +82,7 @@ fn check_block(
                 block.name, block.class_path
             ),
         );
-        return None;
+        return Ok(None);
     };
     if class.entry.reserved {
         findings.error(
@@ -126,8 +132,20 @@ fn check_block(
             .entry(Counted(assignment.name.as_str()))
             .or_insert(j);
     }
-    match class_ports(class.entry.class_path, &table) {
+    Ok(match budget.resolve(class.entry.class_path, &table) {
         Ok(ports) => withheld.is_empty().then_some(ports),
+        Err(
+            error @ (ClassPortsError::ConstructedWordsExceeded { .. }
+            | ClassPortsError::ScalarPortsExceeded { .. }),
+        ) => {
+            findings.error(
+                block_position,
+                super::RESOURCE_LIMIT_EXCEEDED,
+                block.name.as_str(),
+                format!("block `{}`: {error}", block.name),
+            );
+            return Err(Exhausted);
+        }
         Err(ClassPortsError::InvalidParameters { diagnostics, .. }) => {
             for diagnostic in &diagnostics {
                 if let Some(mapped) = engine_finding(block, index, &assigned, &withheld, diagnostic)
@@ -173,7 +191,7 @@ fn check_block(
             );
             None
         }
-    }
+    })
 }
 
 /// One engine diagnostic mapped onto the model.

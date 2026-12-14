@@ -107,9 +107,9 @@ pub use catalog::{
 };
 pub use catalog_rules::CatalogRule;
 pub use class_ports::{
-    ClassMetadata, ClassParameter, ClassPort, ClassPorts, ClassPortsError, PARAM_COL_PLACEHOLDER,
-    PARAM_INDEX_PLACEHOLDER, PARAM_ROW_PLACEHOLDER, class_metadata, class_ports,
-    param_element_name,
+    ClassMetadata, ClassParameter, ClassPort, ClassPorts, ClassPortsBudget, ClassPortsError,
+    PARAM_COL_PLACEHOLDER, PARAM_INDEX_PLACEHOLDER, PARAM_ROW_PLACEHOLDER, class_metadata,
+    class_ports, param_element_name,
 };
 pub use compatibility::{CatalogContentId, CompatibilityDescriptor, CompatibilityMismatch};
 pub use content_id::{ContentId, ContentIdError, ContentIdParseError};

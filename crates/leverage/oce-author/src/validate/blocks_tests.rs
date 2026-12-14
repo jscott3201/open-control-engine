@@ -137,18 +137,14 @@ fn a_diagnostic_naming_a_withheld_assignment_is_dropped() {
 
 #[test]
 fn an_engine_code_outside_stage_one_is_reported_as_out_of_range_naming_it() {
-    let diagnostic = Diagnostic::error(
-        DiagCode::ResourceLimitExceeded,
-        "parameter `uLow` is too large",
-    );
-    assert!(!STAGE_ONE_CODES.contains(&DiagCode::ResourceLimitExceeded.as_str()));
+    let diagnostic =
+        Diagnostic::error(DiagCode::MalformedDocument, "parameter `uLow` is too large");
+    assert!(!STAGE_ONE_CODES.contains(&DiagCode::MalformedDocument.as_str()));
     let mapped = map(&hysteresis(&["uLow"]), &[], &diagnostic).expect("mapped");
     assert_eq!(mapped.code, "parameter-out-of-range");
     assert_eq!(mapped.subject, "hys.uLow");
     assert!(
-        mapped
-            .detail
-            .contains("engine code `resource-limit-exceeded`"),
+        mapped.detail.contains("engine code `malformed-document`"),
         "{}",
         mapped.detail
     );

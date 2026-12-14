@@ -544,6 +544,10 @@ pub(crate) const STAGE_ONE_MEANINGS: &[(&str, &str)] = &[
         "invalid-guard",
         "a declaration guard is malformed or does not type-check against the sequence parameters",
     ),
+    (
+        "resource-limit-exceeded",
+        "a block takes the sequence past 4194304 constructed words or 65536 scalar ports",
+    ),
 ];
 
 /// The stage-2 codes the validator adds beside the engine's own `DiagCode` spellings.

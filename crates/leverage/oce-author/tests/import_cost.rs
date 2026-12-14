@@ -1,3 +1,4 @@
+//! Allocation regressions for stage-1 port probes and the CXF importer.
 //! What the CXF importer's refusal of a giant list costs, in allocations, never in elapsed time
 //! (issue #578; `TESTING.md`: cost is asserted with deterministic measures, never wall-clock time).
 //!
@@ -42,6 +43,43 @@
 use allocation_counter::AllocationInfo;
 use oce_api::MAX_CXF_BYTES;
 use oce_author::{ImportError, ImportErrorKind, ImportOptions, SourceForm, import_cxf};
+
+#[test]
+fn port_resolution_stops_before_naming_the_crossing_block() {
+    use oce_author::{parse_text, validate_author_side};
+    let header = "sequence seq\nderived_from none\n";
+    let warm = parse_text(&format!("{header}block s = CDL.Reals.Sort(nin = 2)\n")).unwrap();
+    assert!(validate_author_side(&warm).is_empty());
+    // A smaller, admitted Sort actually names 49,152 ports. A silent counter or a
+    // validator that never resolves any ports would otherwise satisfy the ceilings.
+    let admitted = parse_text(&format!("{header}block s = CDL.Reals.Sort(nin = 16384)\n")).unwrap();
+    let control =
+        allocation_counter::measure(|| assert!(validate_author_side(&admitted).is_empty()));
+    assert!(control.bytes_max > 1_000_000, "{control:?}");
+    for (class, width, crossing) in [("Sort", 32_768, "b0"), ("MultiSum", 32_768, "b1")] {
+        for n in [2, 4, 8] {
+            let mut text = header.to_owned();
+            for i in 0..n {
+                text += &format!("block b{i} = CDL.Reals.{class}(nin = {width})\n");
+            }
+            let s = parse_text(&text).unwrap();
+            let mut findings = Vec::new();
+            let info = allocation_counter::measure(|| findings = validate_author_side(&s));
+            // Sort has three vectors. MultiSum names only the first block (32,769 ports).
+            // Measured total / peak at all three sizes: Sort 101172 / 99336,
+            // MultiSum 2429657 / 2131249 (64-bit debug).
+            // Leave room for declaration indexes, but not another naming pass or constructor.
+            let ceiling = if class == "Sort" { 150_000 } else { 2_550_000 };
+            assert!(
+                info.bytes_total < ceiling && info.bytes_max < ceiling,
+                "{info:?}"
+            );
+            assert_eq!(findings.len(), 1);
+            assert_eq!(findings[0].code, "resource-limit-exceeded");
+            assert_eq!(findings[0].subject, crossing);
+        }
+    }
+}
 
 /// The root `@id` of the document every case edits.
 const ROOT: &str = "urn:oce:author:econ_enable";

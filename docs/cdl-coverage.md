@@ -259,6 +259,14 @@ would have. `class_ports` first checks the parameters with the load gate's own p
 `ClassPortsError::InvalidParameters`, so a width past the cap is refused rather than named at the
 clamped width; an unknown class is `ClassPortsError::UnknownClass`. Neither panics.
 
+For sequence authoring, start `oce_api::ClassPortsBudget::default()` once and call
+`resolve(class_path, params)` on it for each block in order. The same parameter checks
+run first. Before naming, this query charges constructed buffers (4,194,304 64-bit words)
+and scalar inputs plus outputs (65,536) cumulatively. Stop on
+`ClassPortsError::ConstructedWordsExceeded` or `ClassPortsError::ScalarPortsExceeded`;
+both carry the attempted total and limit. Discarding a result does not refund the probe.
+These sequence limits do not apply to one-off `class_ports` calls.
+
 For path-based hosts, resolve each configured block with `class_ports`, then update stored point
 paths, connection endpoints and subscriptions by side and index. A blanket substitution of digit
 suffixes would also change genuine scalars such as `add.u1`. The CXF loader no longer has a
