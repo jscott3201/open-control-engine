@@ -1428,10 +1428,13 @@ facade load). No tracked or `open-control-library` model mints more than 12 elem
 of paths (the vendored `ReliefFanGroup` translation, refused for other reasons), none lists a
 written array twice, and none that loads mints one.
 
-The element budget's edge, 1,048,576, is pinned per PR by arrays that reserve their elements and
-are then refused for their length (`oce-cxf` `resolve_load_bounds.rs`, `oce-api`
-`hostile_load_bounds.rs`), which builds no 2^20-element table: a document of 2^20 written
-elements would read at about 640 MB. No test reads a document of that size (issue #804).
+The per-PR reader test (`oce-api` `cxf_written_array_cost.rs`, issue #804) counts 1,048,576
+array elements in the resolved parameter table: 983,040 written out and 65,536 from a broadcast.
+The mix leaves room for references under the separate parsed-list limit. The read peaked at
+109.1 MB; one more written element was refused at 65.0 MB. These are reader measurements,
+not successful facade loads. The earlier 640 MB estimate was for an older reader and an
+all-written payload. Separate tests still check reservation before a list-length refusal
+(`oce-cxf` `resolve_load_bounds.rs`, `oce-api` `hostile_load_bounds.rs`).
 
 An array parameter `k[n]` of an instance `c` is minted as `n` scalar parameters named `k_1` to
 `k_n`, and `Engine::params()` keys each by its path, `c.k_1` to `c.k_n`, with `c` the instance's
@@ -1442,12 +1445,17 @@ budget, `k[1048576]`, only while the instance IRI and the base name take at most
 together; 933,610 elements under 64 bytes of the two, and 494,264 under 128. Real instance IRIs
 are often longer than 56 bytes (the corpus's parameter paths run to 137 bytes), so for a
 million-element array this budget, not the element budget, is the one that binds. No tracked or
-`open-control-library` model holds more than 12,217 bytes of parameter paths in all. A load holds
-about two copies of the paths at its peak: measured, 138.7 MB (2.07 times the budget) for a
-document whose paths fill the budget with a long name, and 147.7 MB (2.20 times) when a long
-instance IRI fills it, the first array written out in each (a broadcast filling the budget is the
-minted path budget's to refuse). Nothing is built for a parameter refused for its size or for its
-value's shape.
+`open-control-library` model holds more than 12,217 bytes of parameter paths in all.
+
+The budget counts the bytes of the full paths, not the storage allocated for them. The facade
+shares the instance IRI and spells out paths on iteration. The earlier 138.7 and 147.7 MB peaks
+were for fixtures with undeclared parameters that the facade now refuses. With two declared
+`MatrixGain.K` arrays, a written 196 × 196 matrix under a 1,738-byte instance IRI and one
+more element under a shorter IRI, the paths total exactly 64 MiB. `Engine::load_cxf` and
+`Engine::content_id` with the returned projection still live peaked at 24.1 MB; lengthening
+the second IRI by one byte triggered an import refusal at 6.4 MB (`oce-api` `cxf_load_edges.rs`,
+issue #776). These peaks exclude fixture construction and the separate iteration that counts
+the paths. A broadcast filling 64 MiB would cross the smaller minted-path budget.
 
 The two budgets bound how many elements an array mints and the bytes of their names and paths.
 Their values are bounded by two rules of their own (issue #736). The one value of a broadcast array
@@ -1461,12 +1469,18 @@ again can now load; the same values written out once per element are charged eac
 And the string values of every parameter table of a document are held to 8 MiB, each entry
 counted, shared or not (owner ruling of 2026-11-21): a value shared by many entries is still
 written out once per entry by every consumer of the table, the content id's canonical bytes, the
-loaded model's projection and a compiled blob among them. So `q[4096]` with a 60 KB string is refused at
-its 137th element, holding 672 KB, and a document whose string values fill the budget to the byte
-loads at a peak of 8.6 MB. A value is counted where it enters a table, so one node of 4 MiB that two
-instances list takes the whole budget. The string parameters of the catalog are messages
-(`Utilities.Assert`), and no tracked or `open-control-library` model holds more than 176 bytes of
-them.
+loaded model's projection and a compiled blob among them. So `q[4096]` with a 60 KB string is
+refused at its 137th element. No tracked or `open-control-library` model holds more than
+176 bytes of string parameters.
+
+The 8 MiB limit is the reader's. The facade also caps the **whole canonical encoding** at
+4 MiB, so a model with 8 MiB of declared messages cannot load. In `cxf_load_edges.rs`, 256
+`Utilities.Assert.message` entries of 32 KiB each pass the reader but require 8,407,376
+canonical bytes. The facade refused them at a peak of 1.2 MB. One more message byte was
+refused by the reader instead, also at 1.2 MB. With 127 messages totaling 4,185,082 bytes
+and 9,222 other encoded bytes, the model loaded at exactly 4,194,304 canonical bytes.
+Load and content hashing with the projection live peaked at 13.0 MB; one more byte triggered
+the canonical refusal at 0.92 MB (issue #776).
 
 A value that many owners read is grounded once for the document (issue #749). A parameter node
 that many leaves list was grounded again by each, and so was a declaration many composites list,

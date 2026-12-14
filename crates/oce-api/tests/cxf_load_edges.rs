@@ -1,7 +1,7 @@
 //! Declared parameters at the reader's document budgets, through the facade (#776).
 
 use allocation_counter::measure;
-use oce_api::{DiagCode, Engine, LoadedModel, OcError};
+use oce_api::{DiagCode, DiagnosticStage, Engine, LoadedModel, OcError};
 use oce_model::resolved_model::OcValue;
 use serde_json::{Value, json};
 
@@ -69,18 +69,34 @@ fn written_gain_paths_load_at_the_limit_and_refuse_one_byte_more() {
             assert_eq!(bytes, 64 * 1024 * 1024);
         } else {
             let error = result.unwrap_err();
-            // Without K the second gain also falls back to its default 2x2
-            // interface. Pin the resource refusal independently of that mismatch.
-            let mut limits = error
-                .diagnostics()
-                .iter()
-                .filter(|d| d.code == DiagCode::ResourceLimitExceeded);
-            let limit = limits.next().expect("path budget");
-            assert!(limits.next().is_none());
-            assert_eq!(
-                limit.subject,
-                Some(format!("urn:{}.g.K", "s".repeat(21)).into())
+            let failure = Engine::new().load_cxf_with_receipt(&doc).unwrap_err();
+            assert_eq!(failure.stage(), DiagnosticStage::Import);
+            assert!(
+                failure
+                    .error()
+                    .all_diagnostics()
+                    .eq(error.all_diagnostics())
             );
+
+            // Without K the second gain also falls back to its default 2x2
+            // interface. Allow only that secondary finding on that gain.
+            let owner = format!("urn:{}.g", "s".repeat(21));
+            let (limits, secondary): (Vec<_>, Vec<_>) = error
+                .all_diagnostics()
+                .partition(|d| d.code == DiagCode::ResourceLimitExceeded);
+            assert!(secondary.len() <= 1, "{secondary:?}");
+            for d in secondary {
+                assert_eq!(d.code, DiagCode::MalformedDocument);
+                assert_eq!(d.subject.as_deref(), Some(owner.as_str()));
+                assert_eq!(
+                    d.message,
+                    "block interface mismatch for `CDL.Reals.MatrixGain`: declared 1 input(s)/1 output(s), class requires 2/2"
+                );
+            }
+            let [limit] = limits.as_slice() else {
+                panic!("expected one path refusal: {limits:?}")
+            };
+            assert_eq!(limit.subject, Some(format!("{owner}.K").into()));
             assert_eq!(
                 limit.message,
                 "array parameter's 1 element path(s) (instance IRI, `.`, element name) need 33 byte(s) but the element paths of the document's array parameters already use 67108832 of the 67108864-byte per-document budget"
