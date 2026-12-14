@@ -177,7 +177,7 @@ JSON-LD exchange format (CXF) and compiles a fixed schedule.
   timing, supported semantics and the slot-indexed path.
 - [Compiled schedules](docs/compiled-schedule-blob.md) and [state compatibility](docs/state-compatibility.md):
   run the `no_std` core with `alloc` or restore a compatible snapshot.
-  Upgrading from 0.9.0 requires recompiling blobs and starting with fresh state.
+  [Upgrading from 0.10.0](CHANGELOG.md#0110---2026-12-14) requires recompiling blobs and starting with fresh state.
 - [CLI reference](crates/leverage/oce-cli/README.md): author and emit CXF,
   compare revisions, verify scenarios or check recorded trends. Exit 0 means
   yes, 1 means no and 2 means the tool could not answer.

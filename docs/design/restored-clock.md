@@ -3,8 +3,10 @@
 **Owner ruling for #904, tracked by #1013 (2026-12-13).** Refuse capture and restore
 when a positive-hold `Stage` has a true settled firing condition and adding the hold
 cannot advance its deadline, **of either sign**. This supersedes the narrow #892 ruling.
-Review the design before building. The [live-frame decision (#1050)](https://github.com/jscott3201/open-control-engine/issues/1050)
-requires separate owner disposition before the 0.11.0 release.
+On 2026-12-14 the owner approved [preflight on every live frame](stage-clock-policy.md)
+in [#1050](https://github.com/jscott3201/open-control-engine/issues/1050).
+Implemented in [#1057](https://github.com/jscott3201/open-control-engine/issues/1057),
+the check refuses the whole frame if any positive `Stage` hold rounds away.
 
 ## What crosses the boundary
 
