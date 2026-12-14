@@ -97,20 +97,29 @@ detail })` with a stable rule description. In `oce-graph/src/blob/executable.rs`
 words are checked at the executable's **current** time before copy; return
 `StateWordsRefusal::InvalidRegion { block }` (Checked: `CheckedStateWordsError::Structural`).
 Pre-first-frame words still require exact initialization. Refusal leaves words, values,
-clock, sequence, taint and durable restore eligibility unchanged. Capture failure does
-not stop a live run; the host must decide recovery.
+clock, sequence, taint and durable restore eligibility unchanged. A live engine can
+keep running after capture fails; the host decides recovery.
+
+In `crates/leverage/oce-replay/src/replay.rs`, `finish_attempt` takes a scheduled
+snapshot after the row attempt, before applying the frame refusal policy. A capture
+failure aborts replay with `ReplayError::Engine` wrapping the state error, even under
+`RecordAndContinue`. The row is not rolled back. The next `advance` returns
+`ReplayError::Failed`.
 
 As in #896, this narrows validation without changing word meanings, encoding, class
 signature or tick results. Expect no golden movement or version bump. Under rules 9–10
 all revisions stay 1; the engine version already separates 0.11.0 from 0.10.0.
 Document lost continuations in the implementation fragment and host contract.
 
-## Independent proof before landing a fix
+## Independent proof for the [implementation (#1051)](https://github.com/jscott3201/open-control-engine/issues/1051)
 
 - First turn the genuine trace above into a failing capture expectation. Preserve
   independently constructed, integrity-valid incoming bytes to test restore even when
   capture refuses. Exercise checkpoints, both blob modes and a second bad slot.
   Compare all observable state before/after refusal and retry a valid restore.
+- Replay the same Stage inputs under `RecordAndContinue` with and without a snapshot
+  scheduled on the latched row. Require the unscheduled run to finish and the scheduled
+  run to return the wrapped capture error there, then `ReplayError::Failed` on retry.
 - Derive rounding from integer significands and half the spacing toward positive
   infinity, ties to even, independently of the validator. Pin `-2^53`, `-(2^53 + 2)`
   (both move) and `-(2^53 + 4)` (sticks) at one second, the 1 ns boundary, subnormals,
