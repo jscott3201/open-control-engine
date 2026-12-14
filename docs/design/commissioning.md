@@ -419,7 +419,7 @@ reference are interpolated at the test series' times. The verifier only prepares
 refreshes within 60 model seconds, even inside a deadband. Each output's actual rows
 (including repeats) refresh only that output. For a log at `s`, compare through
 `s + maxGap` inclusive, then exclude the open gap up to a refresh, or through `stop`
-if none comes. A pre-window seed keeps its age. See [trend gaps](trend-gaps.md) for
+if none comes. A pre-window seed keeps its age. See [trend gaps](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/trend-gaps.md) for
 boundary cases. Reject nonpositive limits and local or inherited sampling conflicts
 as `invalid-max-gap`; nonnumeric and nonfinite values follow the usual number rules.
 An expiry that does not advance or overflows is `spec-refused` / `invalid-max-gap`;
@@ -825,7 +825,7 @@ There is no mutant score and no gate (decision 7).
 | `half_width`, `half_height` | object | when an envelope was built | `{ "min", "max" }` over the reference points, in model seconds and in the output's CDL unit, before `x` is normalised. Under `funnel`: the half-sizes of "Envelope" step 1 with its fallbacks, so never zero. Under `aligned-grid`: the sum of the three tolerance terms at each reference point, with no fallback, so zero when every tolerance of the axis is zero |
 | `worst` | object | when `status` is `fail` | `{ "t", "exceedance" }`: the largest exceedance over the compared instants and the earliest instant that has it. Without `sampling` *(#746)* the instant is where the stretch with that largest error starts |
 | `first_exceedance_t` | real | when `status` is `fail` | the earliest compared instant with an exceedance above zero. Without `sampling` *(#746)* it is where the first stretch with an error above zero starts; on a sloped band the first time outside can be later inside it |
-| `exceedance_time_s` | real | always | the sum, in ascending time order, of `t[k + 1] - t[k]` over the compared instants `k` with an exceedance above zero, `t[k + 1]` the next test instant; the last instant adds nothing; `0.0` when there is none. Without `sampling` *(#746)* an instant's exceedance is the largest error over its stretch, so this is the time outside exactly for a Boolean or Integer output and for a Real output whose band is flat between its corners (a step series' band without a local `x` tolerance), and an upper bound otherwise; a step's vertical segment counts no time. An eligible `stop` is judged, so an output whose only excess is there fails with `0.0` here. An isolated restart at `stop` asserts the new reference level (rule 10 of "As landed: the change-of-value comparison") |
+| `exceedance_time_s` | real | always | the sum, in ascending time order, of `t[k + 1] - t[k]` over the compared instants `k` with an exceedance above zero, `t[k + 1]` the next test instant; the last instant adds nothing; `0.0` when there is none. Without `sampling` an instant's exceedance is the largest error over its stretch. Duration is exact for Boolean and Integer outputs, for the rounded `aligned-grid` staircase even with `ltolx`, and for flat funnel pieces. On sloped funnel pieces it is an upper bound. A step's vertical segment counts no time. An eligible `stop` is judged, so an output whose only excess is there fails with `0.0` here. An isolated restart at `stop` asserts the new reference level (rule 10 of "As landed: the change-of-value comparison") |
 | `masked_intervals` | array | always | `{ "from", "to" }` in model seconds, the first and last instant of each run of masked instants, in time order, at most 64. Without `sampling` *(#790)* `to` is where the run's last stretch ends: the instant where the mask ends, or `stop` |
 | `masked_intervals_total` | integer | always | the count before the cap |
 | `masked_exceedance` | array | always | empty: there is no band at a masked instant (decision 23) |
@@ -853,7 +853,11 @@ use the envelope's reading at the sample. Split plots there;
 do not feed these files to pyfunnel as one series. The pyfunnel reproduction
 claims below apply only to ungapped funnel comparisons.
 
-**A non-finite engine sample.** A Real output whose engine series holds a NaN or an infinity at
+**A non-finite engine sample.** For unsampled `aligned-grid` or either envelope with
+`maxGap`, validate the window axis first if any instant is eligible before applying
+freshness. Include expiry cuts but not gap markers. Distinct series instants that coincide after
+shifting refuse the run (`replay-failed`, cause `grid-not-increasing`) even if an engine
+sample is non-finite. On a valid axis, a Real output whose engine series holds a NaN or an infinity at
 an instant that is neither masked nor uncovered is `fail`: no envelope is built for it,
 `half_width` and `half_height` are absent, and `worst` is the earliest such instant with the
 exceedance positive infinity. A sample above 2^1000 in magnitude is treated the same way, so
@@ -979,17 +983,12 @@ and the review of GitHub #744:
    Integer `2`) is `indicator-not-boolean`, exit 2, with no receipt. The refusal names the
    indicator, the time and the value. Every sample is checked, whether or not the window
    reaches it.
-6. **`sampling` is required for now.** *(Lifted for the `funnel` envelope by GitHub #790, issue
-   #746, and narrowed to `aligned-grid` by the owner on 2026-11-22: see "As landed: the
-   change-of-value comparison", rule 7; issue #792.)* A reference whose own `sampling` and the
-   spec's are both absent is refused as `sampling-required`, exit 2, with no receipt. Without a grid, the test
+6. **Former sampling requirement.** Lifted for `funnel` by #746 and for `aligned-grid`
+   by #792 (change-of-value rule 7). Before these changes, without a grid the test
    instants were only the test series' own times, and the envelope interpolated the reference
    linearly between its samples. A value the engine held between two frames was therefore
    judged as a ramp. The review reproduced two false passes: a trend step 3 s late passed under
-   a 1 s `x` tolerance, and a Boolean toggling between two logged points passed. Issue #746 is
-   the faithful change-of-value comparison that lifts the refusal: a step point at each change
-   in the reference, and discrete outputs at the union of both series' times. Decision 14's
-   "without `sampling`, both series are compared at their own times" waits for it.
+   a 1 s `x` tolerance, and a Boolean toggling between two logged points passed.
 7. **`stop` is the last instant when the grid does not reach it.** The instants are
    `start + k * s` for every `k >= 0` with `start + k * s <= stop`, and then `stop` itself when
    the last of those is before it ("each series gets a sample exactly at `start` and `stop`").
@@ -1123,9 +1122,8 @@ measured about 250 at 2^20 frames). The receipt's complete lists are bounded at 
 **Codes** this build adds to `VERIFY_ERROR_CODES` (after GitHub #741's, in that order;
 `too-many-points` and `compare-refused` are shared with it): `reference-out-of-range`, `reference-incomplete`, `spec-refused`, `unknown-indicator`,
 `indicator-not-boolean`, `duplicate-output`, `frame-refused`, `too-many-sources`,
-`too-many-outputs`, `source-refused`, `unit-refused`, `sampling-required` and
-`too-many-indicators` (`sampling-required` kept by #746, its meaning narrowed to an
-`aligned-grid` reference). To `UNIT_ERROR_CODES` it adds `difference-for-absolute` and
+`too-many-outputs`, `source-refused`, `unit-refused` and `too-many-indicators`
+(`sampling-required` removed by #792). To `UNIT_ERROR_CODES` it adds `difference-for-absolute` and
 `port-unit-mismatch`. A `frame-refused` carries its class as the cause, and
 `VerifyError::frame_index`, `frame_time` and `engine_message` (cut to 256 bytes at a character
 boundary).
@@ -1149,9 +1147,8 @@ boundary).
 
 ### As landed: the change-of-value comparison
 
-*(GitHub #790, issue #746.)* A reference with no `sampling`, its own or the spec's, runs again
-under the `funnel` envelope: its outputs are compared **by change of value**. The refusal
-`sampling-required` (ruling 6 above) is narrowed to the `aligned-grid` envelope (rule 7 below).
+*(GitHub #790, issue #746; extended by #792.)* A reference with no `sampling`, its own or
+the spec's, runs **by change of value** under both envelopes (rule 7 below).
 A reference with a `sampling` runs exactly as before, and every receipt and transcript of one is
 byte-identical, the Building 33 day's included. The code is `src/commissioning/change_of_value.rs`
 (the instants, the step series, the corner snap, the stretches) and `compare_change.rs` (one
@@ -1210,11 +1207,11 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
 5. **The figures** keep their rules over these instants: `compared`, `masked` and `uncovered`
    count them (so a Real output's `compared` depends on its tolerances, through the corners);
    `worst` and `first_exceedance_t` are the instants where their stretches start (on a band
-   flat between its corners the test is outside from that instant on; on a sloped band the first
+   flat between its corners the test can be outside immediately after a closed edge; on a sloped band the first
    time outside can be later inside the stretch); and `exceedance_time_s`, the sum of the
-   stretches with an exceedance above zero, is **exact for a staircase band** (flat between
-   corners, as a step series' band is without a local `x` tolerance) **and an upper bound
-   otherwise**, where the error is above zero over part of a stretch only. `masked_exceedance`
+   stretches with an exceedance above zero, is **exact for the rounded `aligned-grid`
+   staircase even with `ltolx`** and for flat funnel pieces. It is **an upper bound on
+   sloped funnel pieces**, where only part of a stretch may fail. `masked_exceedance`
    is empty.
 6. **What is pyfunnel's.** The band is: the bounds are the funnel port's construction around the
    reference's step series, which the pinned pyfunnel 2.1.1 accepts with repeated `x` values,
@@ -1231,15 +1228,14 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
    axis the funnel was built on, so pyfunnel run on `reference.csv` and `test.csv` still draws
    the same bounds; written in recorded epoch-scale seconds they would not reproduce (pyfunnel
    would rebuild the large-magnitude tube) and `%.16g` would keep only microseconds of them.
-7. **`aligned-grid` needs a `sampling`** (ruled by the owner on 2026-11-22, in the review of
-   GitHub #790). That envelope's band is the extremes at its grid points joined by straight
-   lines, so around a sparse step series the line from a step to the next grid point covers the
-   old level across the whole gap: it passed the unlogged pulse above at `atolx` 0, 1 and 4. A
-   reference under `aligned-grid` whose own `sampling` and the spec's are both absent is refused
-   as `sampling-required` (the code and `VerifyErrorKind::SamplingRequired` kept, their meaning
-   narrowed to this case), exit 2, with no receipt, in the reference's own checks after
-   `reference-incomplete` and before any file is read. With a `sampling` it runs as before.
-   Issue #792 asks for a step-shaped grid band, which lifts the refusal.
+7. **`aligned-grid` without `sampling`** (#792, superseding the `sampling-required` refusal
+   of 2026-11-22 throughout this note). Use the
+   [step band](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/aligned-grid-steps.md) instead
+   of rule 4's funnel, including every support edge among the comparison instants. Compare
+   closed points and open pieces separately, without rule 8's snap. The duration is exact
+   for the rounded staircase. A terminal reference jump admits both levels within a span;
+   an isolated restart at `stop` has no predecessor. Export bounds in left/exact/right
+   order at jumps. With `sampling`, retain the original grid construction.
 
 **Found in the review of GitHub #790, and decided by the orchestrator** (not owner rulings):
 
@@ -1365,12 +1361,12 @@ and not pinned.
   switching on an engine frame written as two rows, outputs that never change, and the review's
   sweep of steps exactly one tolerance late or early (1,002 funnel cases, all passing);
 - an engine sample of 1e302 failing its output with no envelope; a logger silent after 100 s of
-  an hour, passing with `last_sample_t` 100; `aligned-grid` without a `sampling` refused at
-  `atolx` 0, 1 and 4, and with one running as before;
+  an hour, passing with `last_sample_t` 100; `aligned-grid` without a `sampling` catching
+  the missing pulse for 10, 8 and 2 s at `atolx` 0, 1 and 4, and with one running as before;
 - one receipt for two runs, chunk sizes 1, 7 and the whole run, and every order of the files;
 - `oce verify --commission` on three such specs, its stdout each golden receipt byte for byte,
   `--out --bounds` writing the step series with their repeated `x`, and the `aligned-grid`
-  refusal's transcript;
+  step receipt transcript;
 - the original mutation run caught 25 mutants. One tested the former zero-fill
   requirement and is obsolete under #745. The others targeted a ramp for the step (no carry point); the
   carry taking the new value; the trend's or the engine's times dropped from the union; the
@@ -1380,7 +1376,7 @@ and not pinned.
   replay without its doubling or without the frames; the snap radius zero, one epsilon or a
   million times too large; the snapped corners unused; a snap tie to the later instant; a masked
   run ending at its last masked instant; `last_sample_t` the first held sample or unwritten;
-  `aligned-grid` without a `sampling` not refused; and an out-of-range engine sample unchecked.
+  `aligned-grid` without a `sampling` not refused (obsolete under #792); and an out-of-range engine sample unchecked.
   The two one-ended stretch readings each survived the integration cases, whose funnel bands
   do not slope inside a stretch, and are each caught by a unit test of that band shape.
 
@@ -1602,8 +1598,8 @@ open:
   `derive_run.py`'s independent derivation.
 - **Order of the refusals**: usage; the spec (4 MiB from metadata, then the spec reader); the
   reference (`reference-required`, decision 35); the reference's own completeness, decided by
-  the library before any other file is read (`reference-out-of-range`, `reference-incomplete`,
-  `sampling-required`, since #746 for an `aligned-grid` reference only); the files, in the receipt's order of sources after the CXF and the
+  the library before any other file is read (`reference-out-of-range`, `reference-incomplete`);
+  the files, in the receipt's order of sources after the CXF and the
   mapping; with `--out`, the output checks; the run; the writes. The output checks come after
   the reads and before the run: `DIR` must be an existing directory and `DIR/outputs` must not
   exist (`write-failed`), and a `DIR/receipt.json` that is the spec or a file the run read, by
@@ -1636,8 +1632,7 @@ open:
 
 **Open, and not resolved here:** the library's follow-ups from the review of GitHub #744, among
 them the 1-ulp last instant (#747). From the review of
-GitHub #790: a step-shaped `aligned-grid` band, which lifts that envelope's `sampling-required`
-(#792); and a time tolerance for
+GitHub #790: a time tolerance for
 Boolean and Integer outputs on both paths (#794).
 
 ## Building 33 data

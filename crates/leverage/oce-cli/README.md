@@ -263,10 +263,10 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
 - **The reference.** `--reference N` is the zero-based index into `references[]`. A spec with one
   reference needs no flag; one with several and no flag is `reference-required`, whose detail
   lists each index with its `sequence` and `model`. An index past the end is the library's
-  `reference-out-of-range`. A reference with no `cxf` or no `window` (`reference-incomplete`), or
-  under the `aligned-grid` envelope with no `sampling`, its own or the spec's
-  (`sampling-required`; issue #792), is refused by the library **before any other file is
-  read**. A `funnel` reference with no `sampling` runs: its outputs are compared by change of
+  `reference-out-of-range`. A reference with no `cxf` or no `window` (`reference-incomplete`)
+  is refused by the library **before any other file is read**. With no `sampling` either
+  envelope runs (`aligned-grid` uses [step bands](../../../docs/design/aligned-grid-steps.md)):
+  its outputs are compared by change of
   value, each series held from sample to sample and judged over the stretches between them
   (issue #746), and its receipt has no `time.sampling` and gives each output's
   `last_sample_t` when seeded. Set `"maxGap": 60` on an unsampled reference to
@@ -327,7 +327,9 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
     axis: **seconds since the window's `start`** (the receipt's `time.window.start`), so for ungapped funnel outputs pyfunnel
     run on `reference.csv` and `test.csv` draws `lowerBound.csv` and `upperBound.csv`; for a
     window at zero that is model seconds, as before (issue #795, owner ruling of 2026-11-28).
-    `errors.csv` and the receipt stay in model seconds. With no `sampling`, ungapped bounds
+    `errors.csv` and the receipt stay in model seconds. With no `sampling`, aligned
+    bounds keep left, exact and right hulls in that order at a jump, omitting consecutive
+    duplicates. They never snap. For `funnel` without `sampling`, ungapped bounds
     keep the funnel's raw corners; gapped bounds use the verdict's one-sided endpoints
     and corners snapped onto a series instant within the snap
     radius (issue #746; `4 ε (m + w)` at zero, `4 ε (L' + w) + 2.5 ε m` elsewhere);
@@ -377,8 +379,7 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
   and uncovered instants with `nan`. Split plots at those rows, retaining any step
   left limit at the same time. Gapped files are not a single pyfunnel input.
 - **What it does not resolve.** The library's other open items are issue #747. The Building 33 worked example is issue #755. A
-  step-shaped `aligned-grid` band (#792) and a
-  time tolerance for Boolean and Integer outputs (#794) are follow-ups of #746.
+  time tolerance for Boolean and Integer outputs (#794) is a follow-up of #746.
 
 ## `oce id`
 
@@ -710,7 +711,7 @@ nearest-first `bases`, `snapshot` (`commit`, `index_sha256`), `stamped_engine_ve
 | --- | --- | --- |
 | `0` | yes | `fetch`: verified and published; `validate` and `emit`: no error finding (warning findings, today only `stage-zero-hold`, included); `fmt --check`: canonical; `catalog`: the ports resolve; `verify`: every scenario passed, under `--require-mutants-caught` the set lists a mutant and none survived, under `--deny-warnings` no warning; `verify --commission`: every compared output passed, under `--deny-warnings` no load or run-time warning; `replay`: nonempty trace with every frame executed, including substitutions; `id`: the input has an id; `check`: the document loads, with or without load warnings; `import`: the document is imported and written; `diff`: the diff is `equal`; `fmt`, `fmt --write`, `vocab`, `--help`, `--version` |
 | `1` | no | `fetch`: unknown id, unstamped row or content-id mismatch; an error finding (`validate`, `emit`, which then writes nothing, and `check` of a text or wire file); `fmt --check`: not canonical; `catalog`: an unknown class, or the class rules refuse the parameter table (including a required parameter with no default); `verify`: a scenario failed or the set is `no_data`, or, under their flags, a surviving mutant, a set that lists no mutant, or a warning; `verify --commission`: an output failed or the run is `no_data`, or, under `--deny-warnings`, a warning; `replay`: empty trace or any skipped or refused frame; `diff`: any difference, a reordering or a comment included |
-| `2` | error | `fetch`: invalid selector, corrupt snapshot, limit, transport or publication failure; the question could not be answered: a usage error (clap), stdin without `--from`, an unknown extension, a missing path or a directory, an unreadable or over-size input, a parse refusal, a malformed `--namespace` or `--param`, `--write` on stdin or a wire file, a failed write, or a stdout that cannot be written; for `verify`, also a refused vector file, a subject that does not load, an unresolved name, an uncovered window, an invalid or unreadable mutant, or a run refusal; for `verify --commission`, also a refused spec, mapping, unit or key, a spec with several references and no `--reference`, a reference with no `cxf` or `window`, or under `aligned-grid` with no `sampling`, an unreadable, over-size or refused trend source, a path out of the spec's directory, a CXF that does not load, an engine refusal of a frame, a comparison the limits refuse, an `--out` whose `outputs/` or a regular `receipt.json` exists; for both forms of `verify`, an `--out` whose `receipt.json` is an input; for `replay`, also stdin twice, a subject that does not load, `replay-refused` (options, mapping, CSV or run), or `report-too-large`; for `id`, also a document the engine does not load, an authored file with an error finding, or `--namespace` beside a CXF document; for `check`, also a CXF document the engine does not load, `--namespace` beside a CXF document, or a report over 32 MiB (`report-too-large`); for `import`, also a document the importer refuses, a sequence the output form cannot spell, or an `-o` name that reads as another form (`import` never exits `1`); for `emit` and `import`, an `-o` that is the input file; for `emit`, `import`, `fmt --write` and both forms of `verify --out`, an output that is a symbolic link, a directory or another non-file; for `diff`, also a mixed pair, stdin on both sides, a CXF side the engine does not load, or a document whose blocks are not named under its root |
+| `2` | error | `fetch`: invalid selector, corrupt snapshot, limit, transport or publication failure; the question could not be answered: a usage error (clap), stdin without `--from`, an unknown extension, a missing path or a directory, an unreadable or over-size input, a parse refusal, a malformed `--namespace` or `--param`, `--write` on stdin or a wire file, a failed write, or a stdout that cannot be written; for `verify`, also a refused vector file, a subject that does not load, an unresolved name, an uncovered window, an invalid or unreadable mutant, or a run refusal; for `verify --commission`, also a refused spec, mapping, unit or key, a spec with several references and no `--reference`, a reference with no `cxf` or `window`, an unreadable, over-size or refused trend source, a path out of the spec's directory, a CXF that does not load, an engine refusal of a frame, a comparison the limits refuse, an `--out` whose `outputs/` or a regular `receipt.json` exists; for both forms of `verify`, an `--out` whose `receipt.json` is an input; for `replay`, also stdin twice, a subject that does not load, `replay-refused` (options, mapping, CSV or run), or `report-too-large`; for `id`, also a document the engine does not load, an authored file with an error finding, or `--namespace` beside a CXF document; for `check`, also a CXF document the engine does not load, `--namespace` beside a CXF document, or a report over 32 MiB (`report-too-large`); for `import`, also a document the importer refuses, a sequence the output form cannot spell, or an `-o` name that reads as another form (`import` never exits `1`); for `emit` and `import`, an `-o` that is the input file; for `emit`, `import`, `fmt --write` and both forms of `verify --out`, an output that is a symbolic link, a directory or another non-file; for `diff`, also a mixed pair, stdin on both sides, a CXF side the engine does not load, or a document whose blocks are not named under its root |
 
 ## Output
 

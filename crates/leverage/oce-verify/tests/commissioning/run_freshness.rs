@@ -14,6 +14,19 @@ fn limited(case: &str, gap: &str) -> String {
     case_spec_text(case, &[]).replace("\"window\":", &format!("\"maxGap\":{gap},\"window\":"))
 }
 
+fn variants(gap: &str) -> impl Iterator<Item = String> + '_ {
+    ["funnel", "aligned-grid"]
+        .into_iter()
+        .flat_map(move |envelope| {
+            ["engine", "trend"].map(|role| {
+                limited(FLAT, gap).replace(
+                    "\"window\":",
+                    &format!(r#""envelope":"{envelope}","funnelReference":"{role}","window":"#),
+                )
+            })
+        })
+}
+
 #[test]
 fn a_dead_logger_cannot_pass_the_rest_of_the_hour() {
     let inputs = case_inputs(FLAT, &[("outputs.csv", b"time,Setpoint,Enabled,Staged,Limited\n0,21,true,1,50\n50,21,true,1,50\n100,21,true,1,50\n")]);
@@ -184,19 +197,18 @@ fn opted_in_receipt_and_export_break_at_expiry_are_deterministic() {
 #[test]
 fn a_mask_ending_at_stop_leaves_a_stale_singleton() {
     let fan = b"time,Fan Status\n0,true\n10,false\n30,true\n";
-    let run = commissioned(
-        &loaded(&limited(FLAT, "10")),
-        &case_inputs(FLAT, &[("fan.csv", fan)]),
-    );
-    assert_eq!(
-        coverage(&run, "limOut"),
-        &TrendFreshness {
-            intervals: vec![piece(30., true, 30., true)],
-            intervals_total: 1,
-            stale_time_s: 0.,
-        }
-    );
-    assert_eq!(report(&run, "limOut").status, OutputStatus::NoData);
+    for text in variants("10") {
+        let run = commissioned(&loaded(&text), &case_inputs(FLAT, &[("fan.csv", fan)]));
+        assert_eq!(
+            coverage(&run, "limOut"),
+            &TrendFreshness {
+                intervals: vec![piece(30., true, 30., true)],
+                intervals_total: 1,
+                stale_time_s: 0.,
+            }
+        );
+        assert_eq!(report(&run, "limOut").status, OutputStatus::NoData);
+    }
 }
 
 #[test]
@@ -279,22 +291,24 @@ fn expired_seed_recovers_at_stop_but_missing_seed_has_no_hold() {
 
 #[test]
 fn equal_refresh_is_continuous_but_one_ulp_late_is_an_open_gap() {
-    for refresh in ["10", "10.000000000000002"] {
-        let rows = outputs(&format!(
-            "0,21,true,1,50\n{refresh},99,false,3,50\n{refresh},21,true,1,50\n20,21,true,1,50\n"
-        ));
-        let run = commissioned(
-            &loaded(&limited(FLAT, "10")),
-            &case_inputs(FLAT, &[("outputs.csv", rows.as_bytes())]),
-        );
-        if refresh == "10" {
-            assert_eq!(body_of(&run.receipt).status, OutputStatus::Pass);
-        } else {
-            assert_eq!(body_of(&run.receipt).status, OutputStatus::NoData);
-            assert_eq!(
-                coverage(&run, "TSet").intervals,
-                [piece(10., false, 10.0_f64.next_up(), false)]
+    for text in variants("10") {
+        for refresh in ["10", "10.000000000000002"] {
+            let rows = outputs(&format!(
+                "0,21,true,1,50\n{refresh},99,false,3,50\n{refresh},21,true,1,50\n20,21,true,1,50\n"
+            ));
+            let run = commissioned(
+                &loaded(&text),
+                &case_inputs(FLAT, &[("outputs.csv", rows.as_bytes())]),
             );
+            if refresh == "10" {
+                assert_eq!(body_of(&run.receipt).status, OutputStatus::Pass);
+            } else {
+                assert_eq!(body_of(&run.receipt).status, OutputStatus::NoData);
+                assert_eq!(
+                    coverage(&run, "TSet").intervals,
+                    [piece(10., false, 10.0_f64.next_up(), false)]
+                );
+            }
         }
     }
 }
@@ -363,6 +377,34 @@ fn discrete_limits_charge_one_cut_per_log_and_seed_without_step_doubling() {
             error.path(),
             Some(format!("urn:verify:plant#top.{path}").as_str())
         );
+    }
+}
+
+#[test]
+fn aligned_expiries_charge_real_points_and_work_once_per_output() {
+    let inputs = case_inputs(FLAT, &[]);
+    for role in ["engine", "trend"] {
+        let spec = loaded(&limited(FLAT, "7").replace(
+            "\"window\":",
+            &format!(r#""envelope":"aligned-grid","funnelReference":"{role}","window":"#),
+        ));
+        let mut options = CommissionOptions::default();
+        options.compare.max_aligned_grid_points = 19;
+        // TSet: 17 points; limOut adds an indicator row, hence 19.
+        options.max_total_aligned_grid_work = 17 * 17 + 19 * 19;
+        let run = commission(&spec, &inputs, &options).expect("19 points and 650 work");
+        assert_eq!(report(&run, "limOut").status, OutputStatus::NoData);
+        options.compare.max_aligned_grid_points = 18;
+        let err = commission(&spec, &inputs, &options).expect_err("one point over");
+        assert_eq!(
+            (err.code(), err.path()),
+            ("too-many-points", Some("urn:verify:plant#top.limOut"))
+        );
+        options.compare.max_aligned_grid_points = 19;
+        options.max_total_aligned_grid_work = 649;
+        let err = commission(&spec, &inputs, &options).expect_err("one work unit over");
+        assert_eq!((err.code(), err.path()), ("too-many-points", None));
+        assert!(err.detail().contains("650"));
     }
 }
 

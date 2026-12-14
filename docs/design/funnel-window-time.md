@@ -338,8 +338,8 @@ Each ruling keeps what it rejected.
 
 ## Out of scope
 
-- **#792** (a step-shaped `aligned-grid` band). Decision 3 shifts that envelope's input; its band
-  and the `sampling-required` refusal are unchanged.
+- **#792** ([aligned-grid steps](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/aligned-grid-steps.md)). Decision 3 also shifts the
+  unsampled step band's input; its rounded edges have no funnel snap.
 - **#793** (a gap limit for a trend that stops logging) and **#794** (a time tolerance for Boolean
   and Integer outputs): neither depends on the time axis; both read `x'` durations if built after.
 - **The vectors' `within` windows** (`verify/tolerance.rs`) hand the funnel trace times too, and

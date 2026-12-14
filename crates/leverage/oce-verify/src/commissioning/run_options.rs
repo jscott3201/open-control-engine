@@ -9,10 +9,11 @@ use crate::compare_limits::CompareLimits;
 use crate::envelope::Curve;
 use crate::receipt::{Receipt, Timings};
 
-/// The most work the grid envelope may do for one run: the instants squared, summed over the
+/// The most work the grid envelope may do for one run: the point bounds squared, summed over the
 /// Real outputs compared under `aligned-grid`, 2^32. It is the bound a vector set's tolerance
 /// windows are held to ([`crate::VerifyLimits::max_total_aligned_grid_work`]): the envelope tests
-/// every grid point against every rectangle.
+/// every grid point against every rectangle with sampling. Without sampling the same
+/// conservative charge includes carry points, even though the sweep is subquadratic.
 pub const MAX_TOTAL_ALIGNED_GRID_WORK: u64 = crate::VerifyLimits::MAX.max_total_aligned_grid_work;
 
 /// How a commissioning run is carried out. `Default` is `trended` data, no timings, no bound
@@ -71,8 +72,9 @@ impl CommissionOptions {
 
 /// The four curves of one Real output. In a gapped comparison each span is clipped to
 /// its domain, with NaN ordinates marking masked and uncovered instants. A step's
-/// left limit can precede a marker at the same time. Gapped step bounds use the
-/// snapped corners and the one-sided endpoint values used in the verdict.
+/// left limit can precede a marker at the same time. Gapped funnel steps use
+/// snapped corners. Aligned steps keep rounded cuts in left/exact/right order,
+/// coalescing identical consecutive hulls at a cut.
 /// Never interpolate across markers.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]

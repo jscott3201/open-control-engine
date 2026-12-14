@@ -10,7 +10,7 @@ deadband can produce identical rows.
 **1. Opt in per unsampled reference.** Set `maxGap` in positive finite model seconds, applying
 independently to each compared output, either reference role, all types. Reject null,
 zero, negatives and effective `sampling` (including inherited sampling) with a typed
-error. Keep `sampling-required` for unsampled aligned-grid pending #792. Omission means
+error. Both envelopes support unsampled comparison (#792). Omission means
 unlimited hold and byte parity for canonical specs, IDs, receipts, curves and CLI output.
 Choose a limit only with a known refresh guarantee, allowing for jitter. A logged repeat
 refreshes age even inside the deadband; engine frames, input substitutions, other points

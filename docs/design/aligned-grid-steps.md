@@ -1,14 +1,10 @@
 # A step band for commissioning without `sampling`
 
-**Draft — #792, tracked by #1013.** Justin approved the three owner decisions below,
-subject to draft review. Until a reviewed implementation lands, the
-[commissioning note](commissioning.md) still governs: change-of-value rule 7 refuses
-`aligned-grid` without effective sampling (`sampling-required`).
-
-**Prerequisite:** #745 must land on `development` before #792 implementation, differential
-testing or byte comparison. Record the exact post-#745, pre-#792 `development` commit SHA
-in the implementation evidence and use that checkout for both comparisons, never the
-zero-fill tree. Keep `aligned_grid()` and every sampled path byte-identical to that baseline,
+**Owner decisions — #792, tracked by #1013.** Reviewed in GitHub #1048. Supersedes
+[commissioning](commissioning.md) change-of-value rule 7: `aligned-grid` runs without
+effective sampling. Implementation and both comparisons use the post-#745 `development`
+baseline `03f9b210d913574d5a2db7aed20929674ef5f8ea`.
+Keep `aligned_grid()` and every sampled path byte-identical to that baseline,
 including receipts, bounds and CLI output. Use `aligned-grid@1` with absent `time.sampling`
 to identify this new case. Keep Boolean and Integer comparisons exact and logger freshness
 separate (#793).
@@ -56,7 +52,7 @@ one-ulp gaps; decimal equality can fail as on the sampled grid. Use aligned sum 
 and signed-zero extrema. Evaluate the endpoint formula above with each operation rounded
 to binary64 (nearest, ties to even); do not search rounded interior source times for extrema.
 
-## Proof required before lifting the refusal
+## Evidence and limits
 
 - **Hand check:** reference 0, then 1 K on `[10,20)`, then 0; test always 0. With only
   `atolx = d`, neither low hold reaches `(10+d,20−d)`. For `d = 0,1,4` fail by 1 K
@@ -81,7 +77,9 @@ to binary64 (nearest, ties to even); do not search rounded interior source times
   `range_shift` (different eligible extrema). Show the decisive tick or interval and
   ranges for each. Classify on rounded cuts: a rounded failing piece without a tick is
   `missed_piece`. Ideal disagreement alone excuses no status mismatch; reject any other
-  difference pending review. A fine grid is not the oracle.
+  difference pending review. A fine grid is not the oracle. `run_aligned_steps.rs`
+  pins 128 seeded cases and three explicit exceptions (`terminal_jump`, `missing_source`,
+  `range_shift`); it grants no general exemption, including for `missed_piece`.
 - **Limits:** refuse collapsed distinct shifted instants and non-finite geometry or errors
   with typed errors. Keep the existing non-finite engine failure. Before replay retain
   `run_bounds.rs` charges: `N = in-window sample count + 2`, `P = 2N−1` step points

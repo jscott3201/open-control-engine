@@ -7,6 +7,10 @@ use crate::envelope::{Curve, Envelope, FunnelResult, HalfSize};
 
 /// Record the extrema across all eligible rectangles, including step carry points.
 pub(super) fn record(report: &mut OutputReport, result: &FunnelResult) {
+    record_sizes(report, result.half_width(), result.half_height());
+}
+
+pub(super) fn record_sizes(report: &mut OutputReport, width: HalfSize, height: HalfSize) {
     fn include(current: &mut Option<HalfSize>, next: HalfSize) {
         let value = current.get_or_insert(next);
         if next.min < value.min {
@@ -16,8 +20,8 @@ pub(super) fn record(report: &mut OutputReport, result: &FunnelResult) {
             value.max = next.max;
         }
     }
-    include(&mut report.half_width, result.half_width());
-    include(&mut report.half_height, result.half_height());
+    include(&mut report.half_width, width);
+    include(&mut report.half_height, height);
 }
 
 /// A gap breaks all four curves. Where a step ends at a gap, its left limit

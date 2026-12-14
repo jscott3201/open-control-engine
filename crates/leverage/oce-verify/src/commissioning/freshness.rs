@@ -50,25 +50,12 @@ impl Timeline {
     /// Everything that can change mask, coverage or age is already in the union.
     /// An unmasked stale stretch starts either closed (unmask/start after expiry)
     /// or open (expiry). Only a still-stale stop closes its upper endpoint.
-    pub(super) fn classify(
-        &mut self,
-        path: &str,
-        logs: &[f64],
-        gap: f64,
-    ) -> Result<TrendFreshness, VerifyError> {
+    pub(super) fn classify(&mut self, logs: &[f64], gap: f64) -> TrendFreshness {
         let time = WindowTime::new(self.instants[0]);
         let mut result = TrendFreshness::default();
         let mut open = None;
         let mut markers = Vec::new();
         for (i, &t) in self.instants.iter().enumerate() {
-            if i > 0 && time.relative(t) <= time.relative(self.instants[i - 1]) {
-                return Err(VerifyError::new(
-                    VerifyErrorKind::ReplayFailed,
-                    path,
-                    "distinct trend comparison cuts collapse on the window clock",
-                )
-                .with_cause("grid-not-increasing"));
-            }
             let stop = i + 1 == self.instants.len();
             let expiry = logs[self.trend[i]] + gap;
             let active = self.fates[i] != Fate::Masked;
@@ -110,7 +97,7 @@ impl Timeline {
                 self.fates[index + offset + 1] = Fate::Gap;
             }
         }
-        Ok(result)
+        result
     }
 }
 
