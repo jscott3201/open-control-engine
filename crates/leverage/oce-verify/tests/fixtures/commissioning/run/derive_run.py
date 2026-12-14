@@ -10,8 +10,9 @@ each output's instants (the window's ends, the series' and its indicator's sampl
 uncovered stretches' ends, a Real output's funnel corners snapped onto a series instant within
 the snap radius), the step series, the largest error over each stretch read from inside it at
 both ends, the masked runs as stretches, the trend's last sample at or before stop, and the ids
-of the golden receipts there. Only the funnel: aligned-grid with no sampling is refused. It is
-tests/commissioning/run_change_of_value.rs's independent side.
+of the golden receipts there. This change-of-value oracle covers only the funnel for
+tests/commissioning/run_change_of_value.rs. The independent unsampled aligned-grid oracle
+is in src/aligned_grid/steps_tests.rs.
 
 Both forms build the envelope on seconds since the window's start (issue #795, the design note
 docs/design/funnel-window-time.md, ruled by the owner on 2026-11-28), and on recorded time for a
@@ -634,7 +635,8 @@ def change_case(directory):
     stop = float(ref["window"]["stop"])
     if ref.get("envelope", "funnel") != "funnel":
         sys.exit(
-            "derive_run.py: aligned-grid with no sampling is refused (sampling-required)"
+            "derive_run.py: change-of-value fixtures use the funnel oracle only; "
+            "see src/aligned_grid/steps_tests.rs for unsampled aligned-grid"
         )
     role = ref.get("funnelReference", "engine")
     max_age = float(ref["inputs"][1]["hold"]["maxAge"])

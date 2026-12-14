@@ -939,8 +939,7 @@ reference, test and bound curves). Every refusal is a `VerifyError`, with no rec
 
 - **Bind.** The reference has a `cxf` and a `window` (`reference-incomplete`); a `sampling`, its
   own or the spec's, chooses the grid, and without one the outputs are compared by change of
-  value (#746, below), which only the `funnel` envelope does: an `aligned-grid` reference with
-  no `sampling` is `sampling-required` (#792), before any file is read; the CXF loads (`subject-load-failed` at `references[i].cxf`). The trend sources are read (`source-refused`
+  value under either envelope (#746, #792); the CXF loads (`subject-load-failed` at `references[i].cxf`). The trend sources are read (`source-refused`
   with the reader's code as its cause, `too-many-sources`). Every point an `inputs` source reads
   lands on a boundary input, and every point an `expected` source reads on a boundary output, by
   replay's name rule (`unknown-*`, `ambiguous-*`, `duplicate-input`, `duplicate-output`); its CDL
@@ -973,12 +972,16 @@ reference, test and bound curves). Every refusal is a `VerifyError`, with no rec
   neither masked nor uncovered fails the output with no envelope. A Boolean or Integer is
   compared exactly, a mismatch an exceedance of 1. An indicator sample that is not Boolean or
   exactly 0 or 1 is `indicator-not-boolean`.
-- **Compare by change of value** (no `sampling`, the `funnel` envelope; issue #746, ruled by
+- **Compare by change of value** (no `sampling`, issue #746, ruled by
   the owner on 2026-11-22). Both series are step functions, the engine's held from frame to
   frame and the trend's from sample to sample. An output's instants are `start`, `stop` and every
   sample time in the window of the engine series, the trend series and its indicators, and every
   uncovered-stretch end. A step ends at a gap with its eligible left limit. A Boolean or Integer is compared
-  exactly at each, which is exact in time; it has no time tolerance (#794). A Real's funnel is
+  exactly at each, which is exact in time; it has no time tolerance (#794). Under `aligned-grid`
+  the [step band](../../../docs/design/aligned-grid-steps.md) sweeps each whole hold with
+  summed tolerances. Each closed edge and following open stretch is judged without snapping;
+  duration counts only failing stretches. Distinct times collapsing on the window axis refuse
+  (`replay-failed`, cause `grid-not-increasing`). Under `funnel`, a Real's funnel is
   built around the reference's step series (the held value carried to each change, then the new
   value, so the funnel sees a step and not a ramp), the band's corners inside the window join
   the instants, a corner within `4 ε (m + w)` of a series instant read as lying on it, and each

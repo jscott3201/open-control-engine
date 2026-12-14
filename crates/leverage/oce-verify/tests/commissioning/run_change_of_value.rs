@@ -335,6 +335,31 @@ fn rows_case(rows: u32) -> (String, oce_verify::SpecInputs) {
 }
 
 #[test]
+fn aligned_step_carries_count_against_both_caps_before_replay() {
+    let (text, inputs) = rows_case(50);
+    let spec = loaded(&text.replace(
+        r#""model": "Plant","#,
+        r#""model": "Plant", "envelope":"aligned-grid","#,
+    ));
+    // TSet: N=102, limOut: N=103 (extra fan sample).
+    let mut options = CommissionOptions::default();
+    options.compare.max_aligned_grid_points = 205;
+    options.max_total_aligned_grid_work = 203 * 203 + 205 * 205;
+    commission(&spec, &inputs, &options).expect("at both caps");
+    options.max_total_aligned_grid_work -= 1;
+    assert_eq!(
+        commission(&spec, &inputs, &options).unwrap_err().code(),
+        "too-many-points"
+    );
+    options.max_total_aligned_grid_work += 1;
+    options.compare.max_aligned_grid_points -= 1;
+    assert_eq!(
+        commission(&spec, &inputs, &options).unwrap_err().code(),
+        "too-many-points"
+    );
+}
+
+#[test]
 fn the_points_bound_before_the_replay_is_held_at_its_edge_and_one_past() {
     // `rows` rows of main input and trend (the limit's two rows fall on main rows), so the
     // window holds `rows` frames and `rows` trend samples, and `limOut` one fan sample more. Its
