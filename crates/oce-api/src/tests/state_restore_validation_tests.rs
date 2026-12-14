@@ -153,6 +153,108 @@ fn epsilon_early_first_order_sample_remains_capturable_and_restorable() {
 }
 
 #[test]
+fn a_latch_precedes_checked_numeric_validation_of_an_overflowing_deadline() {
+    let doc = include_str!("../../../../tests/fixtures/determinism/stage_holds.jsonld")
+        .replace("\"0.3\"", "\"1.7976931348623157e308\"");
+    let mut source = Engine::with_execution_mode(crate::ExecutionMode::Reference);
+    source.load_cxf(doc.as_bytes()).unwrap();
+    let slots = source.frame_slots().unwrap();
+    source
+        .execute_slots(&slots, 4e307, &[Value::Real(0.0)])
+        .unwrap();
+    let overflow = source.checkpoint().unwrap();
+    source
+        .execute_slots(&slots, 4e307, &[Value::Real(0.8)])
+        .unwrap();
+    let mut image = (*overflow.image).clone();
+    image.words.copy_from_slice(source.state_words());
+    assert_eq!(image.words[1], f64::INFINITY.to_bits());
+    assert_eq!((image.words[6], image.words[14]), (0, 1));
+
+    let mut target = Engine::with_execution_mode(crate::ExecutionMode::Checked);
+    target.load_cxf(doc.as_bytes()).unwrap();
+    let clean = target.checkpoint().unwrap();
+    assert!(
+        matches!(target.restore_checkpoint(&EngineCheckpoint { image: Arc::new(image) }),
+        Err(OcError::State(EngineStateError::InvalidBlockState { block, detail }))
+        if block.ends_with("offGrid") && detail.contains("positive hold"))
+    );
+    assert!(matches!(
+        target.restore_checkpoint(&overflow),
+        Err(OcError::State(EngineStateError::Numeric { .. }))
+    ));
+    assert!(target.durable_restore_ready);
+    target.restore_checkpoint(&clean).unwrap();
+}
+
+#[test]
+fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
+    let doc = include_bytes!("../../../../tests/fixtures/determinism/stage_holds.jsonld");
+    for mode in [
+        crate::ExecutionMode::Reference,
+        crate::ExecutionMode::Checked,
+    ] {
+        for t in [-1e300_f64, 1e300] {
+            let mut source = Engine::with_execution_mode(mode);
+            source.load_cxf(doc).unwrap();
+            let slots = source.frame_slots().unwrap();
+            source
+                .execute_slots(&slots, t, &[Value::Real(0.0)])
+                .unwrap();
+            let clean = source.checkpoint().unwrap();
+            source
+                .execute_slots(&slots, t, &[Value::Real(0.8)])
+                .unwrap();
+            let latched = source.state_words().to_vec();
+            assert_eq!((latched[6], latched[14]), (1, 1));
+            let subject = |i| crate::state_manifest::block_subject(&source, i);
+            for capture in [
+                source.checkpoint().map(drop),
+                source.state_snapshot().map(drop),
+            ] {
+                assert!(matches!(capture,
+                    Err(OcError::State(EngineStateError::InvalidBlockState { block, detail }))
+                    if block == subject(0) && detail.contains("positive hold")));
+            }
+            assert_eq!(source.state_words(), latched);
+
+            // A public checkpoint is opaque. Start with its valid manifest and
+            // substitute real live words, first both slots, then just the second.
+            let mut target = Engine::with_execution_mode(mode);
+            target.load_cxf(doc).unwrap();
+            let target_slots = target.frame_slots().unwrap();
+            target
+                .execute_slots(&target_slots, 10.0, &[Value::Real(0.3)])
+                .unwrap();
+            let before = target.state_snapshot().unwrap();
+            for first in [0, 1] {
+                let mut image = (*clean.image).clone();
+                let offset = first * 8;
+                image.words[offset..].copy_from_slice(&latched[offset..]);
+                let incoming = EngineCheckpoint {
+                    image: Arc::new(image),
+                };
+                assert!(matches!(target.restore_checkpoint(&incoming),
+                    Err(OcError::State(EngineStateError::InvalidBlockState { block, detail }))
+                    if block == subject(first) && detail.contains("positive hold")));
+                assert_eq!(
+                    target.state_snapshot().unwrap().as_bytes(),
+                    before.as_bytes()
+                );
+                assert_eq!(target.accepted_frame_sequence, 1);
+                assert!(!target.frame_tainted && !target.durable_restore_ready);
+            }
+            target.restore_checkpoint(&clean).unwrap();
+            let done = target
+                .execute_slots(&target_slots, t, &[Value::Real(0.8)])
+                .unwrap();
+            assert_eq!(done.sequence(), 2);
+            assert_eq!(target.state_words(), latched);
+        }
+    }
+}
+
+#[test]
 fn removing_previous_time_from_an_advanced_image_refuses_atomically() {
     let mut engine = Engine::new();
     engine

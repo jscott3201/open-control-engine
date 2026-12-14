@@ -302,6 +302,10 @@ ABI revision stays 1, and no profile identity is added.
 
 ## 5. State contract and versioning
 
+> Historical validation policy: [restored clock](restored-clock.md) supersedes the
+> #892 latch exception and its liveness and test expectations. Capture and restore
+> now refuse a positive-hold latch at either sign, including at its own deadline.
+
 **The layout stays.** Eight words, `state_len` 8, the same order: `y`, `tNext`, the two
 thresholds, the two checks, the condition, the previous time.
 
