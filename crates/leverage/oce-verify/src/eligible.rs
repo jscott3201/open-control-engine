@@ -74,13 +74,29 @@ impl Bands {
         }
     }
 
-    /// Charge the actual series (including step carry points) across all spans.
-    pub(crate) fn compare(
+    /// Sweep a pair of commissioning step series on the shared eligible ranges.
+    pub(crate) fn aligned_steps(
         &mut self,
         reference: Series<'_>,
         test: Series<'_>,
         tolerances: &Tolerances,
-    ) -> Result<FunnelResult, CompareError> {
+    ) -> Result<crate::aligned_grid::steps::StepBand, CompareError> {
+        self.charge(reference, test, tolerances)?;
+        crate::aligned_grid::steps::sweep(
+            reference,
+            test,
+            tolerances,
+            (self.extent.range_x, self.extent.range_y),
+        )
+    }
+
+    /// Charge the actual series (including step carry points) across all spans.
+    fn charge(
+        &mut self,
+        reference: Series<'_>,
+        test: Series<'_>,
+        tolerances: &Tolerances,
+    ) -> Result<(), CompareError> {
         for (total, (series, n)) in self.points.iter_mut().zip([
             (SeriesRole::Reference, reference.x.len()),
             (SeriesRole::Test, test.x.len()),
@@ -94,7 +110,16 @@ impl Bands {
                 });
             }
         }
-        check_inputs(reference, test, tolerances, self.limit)?;
+        check_inputs(reference, test, tolerances, self.limit)
+    }
+
+    pub(crate) fn compare(
+        &mut self,
+        reference: Series<'_>,
+        test: Series<'_>,
+        tolerances: &Tolerances,
+    ) -> Result<FunnelResult, CompareError> {
+        self.charge(reference, test, tolerances)?;
         match self.envelope {
             Envelope::Funnel => {
                 crate::funnel::span(reference, test, tolerances, &self.extent, &mut self.work)

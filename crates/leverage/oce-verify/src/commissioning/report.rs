@@ -217,20 +217,20 @@ pub struct OutputReport {
     pub worst: Option<Exceedance>,
     /// The earliest compared instant with an exceedance above zero, when the status is `fail`.
     /// Without a `sampling` it is the start of the first stretch with an error above zero: on a
-    /// band flat between its corners the test is outside from that instant on, and on a sloped
+    /// flat piece the test is outside immediately after the instant (an aligned closed
+    /// edge can still admit it at the instant itself), and on a sloped
     /// band the first time outside can be later inside the stretch.
     pub first_exceedance_t: Option<f64>,
     /// The time in exceedance, in seconds: the sum over the compared instants with an exceedance
     /// above zero of the step to the next test instant. Without a `sampling` an instant's
     /// exceedance is the largest error over its stretch, so this is exact for a Boolean or
     /// Integer output and for a Real output whose band is flat between its corners (a staircase,
-    /// as a step series' band is without a local `x` tolerance), and an upper bound otherwise; a
+    /// always so under unsampled `aligned-grid`), and an upper bound otherwise; a
     /// step's vertical segment counts no time. The last instant, `stop`, adds nothing but the
-    /// test series' value there is still judged against the band read from its left, so an
+    /// test series' value there is still judged (closed aligned edge, funnel from the left), so an
     /// output whose only excess is the test's at `stop` fails with `0.0` here. A step of the
-    /// reference series at exactly `stop` is a vertical whose band spans both levels, so the
-    /// reference's new value there is never asserted: the same change passes under the other
-    /// `funnel_reference` (the differential's `grid_ramp_at_stop`; the design note, rule 10).
+    /// reference at `stop` in a continuous eligible span admits both levels. An isolated
+    /// restart at `stop` admits only the new level with its tolerances.
     pub exceedance_time_s: f64,
     /// The runs of masked instants, in time order, each as [`MaskedInterval`] says; at most
     /// [`MAX_MASKED_INTERVALS`].

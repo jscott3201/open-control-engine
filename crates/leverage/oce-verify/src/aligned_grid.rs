@@ -28,6 +28,8 @@
 
 use std::collections::BTreeSet;
 
+pub(crate) mod steps;
+
 use crate::compare_error::CompareError;
 use crate::compare_limits::CompareLimits;
 use crate::envelope::{
