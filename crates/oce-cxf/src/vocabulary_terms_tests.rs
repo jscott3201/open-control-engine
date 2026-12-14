@@ -226,8 +226,9 @@ fn the_vocabulary_holds_every_registered_cdl_class_and_enumeration_row_by_full_p
     );
     assert_eq!(internal.len(), 3, "{internal:?}");
     for path in &classes {
-        assert!(
-            vocabulary().contains_key(&format!("Buildings.Controls.OBC.{path}")),
+        assert_eq!(
+            vocabulary().get(&format!("Buildings.Controls.OBC.{path}")),
+            Some(&Role::Block),
             "{path}"
         );
         assert!(
@@ -248,8 +249,9 @@ fn the_vocabulary_holds_every_registered_cdl_class_and_enumeration_row_by_full_p
         "the enumeration rows changed: update this count and the docs"
     );
     for row in rows {
-        assert!(
-            vocabulary().contains_key(row.qualified_path),
+        assert_eq!(
+            vocabulary().get(row.qualified_path),
+            Some(&Role::Enumeration),
             "{}",
             row.qualified_path
         );
@@ -259,5 +261,9 @@ fn the_vocabulary_holds_every_registered_cdl_class_and_enumeration_row_by_full_p
             "an enumeration is held by its full path only: {last}"
         );
     }
-    assert_eq!(vocabulary().len(), 39 + 133 + 18);
+    assert_eq!(
+        vocabulary().len(),
+        TERMS.len() + classes.len() + rows.len(),
+        "a duplicate vocabulary key would overwrite a role"
+    );
 }

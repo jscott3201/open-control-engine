@@ -36,11 +36,22 @@ fn orphan_and_inactive_owners_cannot_cancel_another_owners_direction() {
             json!({"@id":PORT,"@type":format!("S231:{term}"),"S231:isOfDataType":{"@id":"S231:Real"}})
         ]);
         let diagnostic = wrong(PORT, "@type", term, expected);
-        assert_eq!(refusal(&doc), [diagnostic.clone()]);
+        assert_eq!(refusal(&doc), std::slice::from_ref(&diagnostic));
         doc["@graph"].as_array_mut().unwrap().reverse();
         assert_eq!(refusal(&doc), [diagnostic]);
         assert_eq!(loads(&with(doc, PORT, "@type", json!("S231:Connector"))), 1);
     }
+}
+
+#[test]
+fn same_owner_dual_listing_still_requires_a_connector() {
+    let mut doc = base();
+    doc["@graph"][0]["S231:hasInput"] = json!({"@id":ORPHAN});
+    doc["@graph"][0]["S231:hasOutput"] = json!({"@id":ORPHAN});
+    assert_eq!(
+        refusal(&doc),
+        [wrong(ORPHAN, "@type", "Parameter", "a connector")]
+    );
 }
 
 #[test]

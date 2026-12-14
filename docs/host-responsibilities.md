@@ -810,8 +810,9 @@ and the message names the IRI found and the IRI expected:
 
   The near-miss classes are a closed list: the owner's ruling of 2026-11-20 (issue #675) and its
   extensions since (issues #691, #830, #636). Past them a namespace is read as written, with no
-  RFC 3986 normalisation, and a type in it is read as before: by its trailing term, on a
-  composite not at all. No rule holds a composite's own class to a shape or to a node of its
+  RFC 3986 normalisation. A foreign class can still name a leaf by its class path, but a
+  matching trailing term never supplies an S231 primitive in `isOfDataType` or an inferred
+  connector type in `@type`. No rule holds a composite's foreign class to a shape or to a node of its
   document, so `http://example.org#ExtensonBlock` on a composite still loads, and so do these:
   - a percent-encoded octet (`http://data.ashrae.org/%53231#Block`), and a letter that is a case
     of an ASCII one only under Unicode's mappings (`…/ſ231#Block`);
