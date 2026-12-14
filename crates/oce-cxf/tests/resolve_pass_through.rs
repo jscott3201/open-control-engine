@@ -311,6 +311,19 @@ fn type_only_string_pass_through_uses_the_subset_rejection() {
 }
 
 #[test]
+fn a_foreign_string_name_is_not_a_string_pass_through() {
+    let mut doc = document();
+    let input = node_mut(&mut doc, "realIn");
+    input.as_object_mut().unwrap().remove("S231:isOfDataType");
+    input["@type"] = json!("urn:x#StringInput");
+    assert_repeated_rejection(
+        &doc,
+        DiagCode::MalformedDocument,
+        "connector lacks a recognized data type",
+    );
+}
+
+#[test]
 fn unwired_string_boundaries_keep_their_ordinary_rejections() {
     let mut document = document();
     node_mut(&mut document, "realIn")

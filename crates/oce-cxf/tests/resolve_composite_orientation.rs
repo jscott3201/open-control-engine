@@ -708,6 +708,7 @@ fn swap_blocked_edge_without_a_canonical_source_node_keeps_the_dangling_diagnost
 #[test]
 fn conflicting_ownership_claims_leave_the_edge_authored_and_loud() {
     let mut conflicted = document();
+    node_mut(&mut conflicted, ".sub.gain.u")["@type"] = json!("S231:Connector");
     clear_targets(&mut conflicted, ".sub.u");
     set_targets(&mut conflicted, ".sub.gain.u", &[".sub.u"]);
     node_mut(&mut conflicted, ".post")["S231:hasOutput"] = json!([

@@ -125,6 +125,7 @@ fn distinct_boundary_sources_cannot_claim_one_child_input() {
 #[test]
 fn boundary_input_identity_cannot_also_name_an_instance_connector() {
     let mut document = attr_input_document("Real", "CDL.Reals.Add", serde_json::json!({}));
+    node_mut(&mut document, "add.y")["@type"] = serde_json::json!("S231:Connector");
     node_mut(&mut document, "AttrInput")["S231:hasInput"][0]["@id"] =
         serde_json::json!("http://example.org#AttrInput.add.y");
     node_mut(&mut document, "uExt")
@@ -154,6 +155,7 @@ fn refused_connector_alias_parses_malformed_attrs_once() {
         .expect("boundary node object")
         .remove("S231:isConnectedTo");
     let alias = node_mut(&mut document, "add.y");
+    alias["@type"] = serde_json::json!("S231:Connector");
     alias["S231:isConnectedTo"] =
         serde_json::json!({ "@id": "http://example.org#AttrInput.add.u1" });
     alias["S231:unit"] = serde_json::json!(7);

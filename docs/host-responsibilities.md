@@ -810,8 +810,9 @@ and the message names the IRI found and the IRI expected:
 
   The near-miss classes are a closed list: the owner's ruling of 2026-11-20 (issue #675) and its
   extensions since (issues #691, #830, #636). Past them a namespace is read as written, with no
-  RFC 3986 normalisation, and a type in it is read as before: by its trailing term, on a
-  composite not at all. No rule holds a composite's own class to a shape or to a node of its
+  RFC 3986 normalisation. A foreign class can still name a leaf by its class path, but a
+  matching trailing term never supplies an S231 primitive in `isOfDataType` or an inferred
+  connector type in `@type`. No rule holds a composite's foreign class to a shape or to a node of its
   document, so `http://example.org#ExtensonBlock` on a composite still loads, and so do these:
   - a percent-encoded octet (`http://data.ashrae.org/%53231#Block`), and a letter that is a case
     of an ASCII one only under Unicode's mappings (`…/ſ231#Block`);
@@ -1032,6 +1033,26 @@ type is matched by its full path in every namespace (issues #637, #762): `…#Ze
 `unknown-enum-type` naming `Buildings.Controls.OBC.CDL.Types.ZeroTime`, and so is an enumeration
 value or guard literal written under any path but the canonical one (`SimpleController.PD`,
 `Foo.SimpleController.PD`).
+
+The S231 term must also fit its role (`malformed-document`, issue #638):
+
+- `isOfDataType` takes a primitive (`Real`, `Integer`, `Boolean`, `String`) or a full
+  enumeration or constant-package path. A primitive is not a node `@type`. Enumeration
+  members may carry their enumeration as `@type`; vocabulary declarations such as
+  `ElementaryBlock`, `EnumerationType` and the `DataType` classes remain node types.
+- Block listings belong to blocks. `containsBlock` names blocks, `hasParameter` and
+  `hasConstant` name parameters or constants, and `hasInput` and `hasOutput` name connectors.
+  A directed type must agree with each owner's single-direction listing, including disabled
+  and unreachable owners. Only a port on **both lists of the same owner** leaves that owner's
+  direction undecided. Other owners' constraints still apply. Generic `Connector` leaves
+  orientation to the composite rules. These checks
+  neither require optional types nor impose a single owner. `hasInstance` mixes member kinds;
+  only where a class signature derives the interface does it assign port and parameter roles,
+  and only to direct, non-block members. A borrowed name cannot contribute a direction.
+- Without `isOfDataType`, connector inference recognizes only exact S231 input and output
+  names after expansion (for example `BooleanInput`, not `urn:other#BooleanInput`).
+  An explicit datatype still takes precedence. A generic connector needs a datatype where
+  its type must be resolved; a member with neither declaration can still use its signature.
 
 A `@type` value or an `isOfDataType` reference in any namespace that carries a CXF invisible
 character (including default ignorables and non-ASCII separators) inside its surrounding whitespace is refused as

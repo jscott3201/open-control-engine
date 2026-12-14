@@ -453,6 +453,7 @@ fn nested_composite_listing_a_disabled_siblings_port_as_its_input_is_refused() {
     nested.remove(2);
     graph.extend(nested);
     graph.extend(constant("dis", &["sub.g.u"], true));
+    generic_port(&mut graph, "dis.y");
     graph.push(real_out("y", &[], false));
     assert_eq!(
         import(&document(graph)),
@@ -470,6 +471,7 @@ fn nested_composite_listing_a_disabled_siblings_port_with_a_live_driver_loads() 
     nested.remove(2);
     graph.extend(nested);
     graph.extend(constant("dis", &["sub.g.u"], true));
+    generic_port(&mut graph, "dis.y");
     graph.push(real_out("y", &[], false));
     assert_eq!(
         import(&document(graph)),
@@ -547,6 +549,7 @@ fn nested_input_listed_by_pruned_nodes_on_both_sides_is_refused_for_the_outside_
     outside[0]["S231:hasOutput"] = references(&["dis.y", "sub.u"]);
     graph.extend(outside);
     graph.push(real_in("sub.u", &["sub.y"], false));
+    generic_port(&mut graph, "sub.u");
     graph.push(real_out("sub.y", &["y"], false));
     graph.push(real_out("y", &[], false));
     assert_eq!(

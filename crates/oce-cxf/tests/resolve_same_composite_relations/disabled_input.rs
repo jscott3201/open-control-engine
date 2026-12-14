@@ -141,6 +141,7 @@ fn disabled_nested_input_with_a_deep_neighbour_inside_is_refused_one_hop_past_th
                     neighbour[wired]["S231:isConnectedTo"] = references(&deep_to);
                 }
                 if matches!(meets, Meets::Lists) {
+                    generic_port(&mut graph, "sub.ud");
                     neighbour[0]["S231:hasOutput"] = references(&["deep.y", "sub.ud"]);
                 }
                 graph.extend(neighbour);
@@ -234,6 +235,7 @@ fn disabled_nested_input_listed_by_a_sideless_pruned_node_is_refused() {
         graph.extend(pruned_chain("d0", depth, "deep"));
         let mut lister = constant("deep", &[], false);
         lister[0]["S231:hasOutput"] = references(&["deep.y", "sub.ud"]);
+        generic_port(&mut graph, "sub.ud");
         graph.extend(lister);
         graph.push(real_out("y", &[], false));
         let expected = if depth <= 63 {
@@ -250,6 +252,7 @@ fn disabled_nested_input_listed_by_a_sideless_pruned_node_is_refused() {
     graph.extend(second_parent_of_dis());
     let mut lister = constant("dis", &[], true);
     lister[0]["S231:hasOutput"] = references(&["dis.y", "sub.ud"]);
+    generic_port(&mut graph, "sub.ud");
     graph.extend(lister);
     graph.push(real_out("y", &[], false));
     assert_eq!(
@@ -307,6 +310,7 @@ fn disabled_nested_input_whose_neighbours_sides_are_told_loads() {
     lister_and_reader.extend(gain("sub.r", &[], true));
     let mut lister = constant("dis", &[], true);
     lister[0]["S231:hasOutput"] = references(&["dis.y", "sub.ud"]);
+    generic_port(&mut lister_and_reader, "sub.ud");
     lister_and_reader.extend(lister);
     lister_and_reader.push(real_out("y", &[], false));
     assert_eq!(import(&document(lister_and_reader)), y_undriven_only());

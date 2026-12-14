@@ -149,6 +149,7 @@ mod unread_qudt_has_unit;
 mod vocabulary_namespace;
 #[path = "vocabulary_terms.rs"]
 mod vocabulary_terms;
+pub(crate) use vocabulary_terms::{Role, node_role};
 
 use context_list_rebinding::ListBindings;
 use expansion_budget::{ExpansionBudget, Site};

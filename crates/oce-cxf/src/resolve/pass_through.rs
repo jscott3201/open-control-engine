@@ -13,7 +13,7 @@ use crate::resolve::ResolverDiagnostics;
 
 use super::attrs::{FindingCount, connector_attrs};
 use super::connections::SharedIri;
-use super::value_types::{first_type, term_of, try_derive_value_type};
+use super::value_types::{first_type, try_derive_value_type};
 
 /// Derive boundary types, retaining `String` only for endpoints of a native pass-through edge.
 ///
@@ -75,10 +75,10 @@ fn try_derive_pass_through_value_type(
         }
         return try_derive_value_type(node, diags);
     }
-    if first_type(node)
-        .map(term_of)
-        .is_some_and(|term| term.starts_with("String"))
-    {
+    if matches!(
+        first_type(node).and_then(crate::expand::s231_term),
+        Some("StringInput" | "StringOutput")
+    ) {
         return Some(ValueType::String);
     }
     try_derive_value_type(node, diags)
