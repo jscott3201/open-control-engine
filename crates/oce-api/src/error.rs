@@ -183,7 +183,8 @@ pub enum OcError {
         /// The previous accepted tick's (finite) time.
         prev: f64,
     },
-    /// A finite model time cannot be encoded by one loaded block's sampled-time state.
+    /// A sampled clock cannot represent this finite time, or adding a positive Stage
+    /// hold leaves it unchanged. Changing inputs alone cannot make this frame admissible.
     #[error("model time cannot be represented by loaded block state: t_now={now}")]
     ModelTimeUnrepresentable {
         /// Finite time refused before any engine mutation.

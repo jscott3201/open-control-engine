@@ -327,19 +327,32 @@ your policy. Nothing you persist is read back by a frame.
 
 ## Persist engine state outside the engine
 
-**Stage continuation and recovery (#1051).** Choose a clock origin and resolution at
+**Stage clock and recovery (#1057, #1051).** Choose a clock origin and resolution at
 which positive holds advance time. For example, a nanosecond can disappear at a
 Unix epoch in seconds. A 28-day gap at a one-second hold is ordinary: supply the
 next actual observation on the same time base. Do not insert catch-up frames.
 
-When a positive hold rounds away at either sign of `Stage`'s deadline and the
+In Reference and Checked, **any** scheduled Stage with `holdDuration > 0` and
+`t + holdDuration == t` in binary64 stops the whole frame before input writes,
+including startup, repeats and idle periods. `ModelTimeUnrepresentable` also
+covers sampled clocks; it does not identify a block. No new output, warning or
+accepted sequence position is produced. Apply your failure policy, not the
+previous output as a new command. Changing inputs alone cannot help, and
+waiting may not help. Resume only on a real, admissible observation at or
+after the last accepted time. For persistent failures, recommission with
+a suitable hold or a fresh, consistent relative time base after checking
+absolute-time dependencies. Never rebase live state, clamp time or clear an edge.
+Raw `eval_tick` callers must run `oce_graph::frame::check_time` before staging;
+direct block callers must check `Block::time_is_representable` on each frame.
+
+If an older run lost a positive hold at either sign of `Stage`'s deadline and the
 settled firing condition stays true, snapshot and checkpoint capture and restore
 return `InvalidBlockState`, even at that instant. This includes genuine states:
 a middle stage may clear on a later input while a top stage can stay latched.
 Direct capture failure leaves the engine runnable. `state_words()` remains readable;
-both blob modes can reject those same words on import. A scheduled `oce-replay`
-capture fails **after** the row attempt with `ReplayError::Engine`, even under
-`RecordAndContinue`. The row stands; the next `advance` returns `ReplayError::Failed`.
+both blob modes reject those same latched words on import. In `oce-replay`,
+the live refusal follows the frame refusal policy; a scheduled snapshot on
+that row captures the unchanged state. A separate capture error still ends replay.
 
 Revalidate stored continuations before relying on them. On refusal, use a trusted,
 compatible same-version state and its matching input position, or follow your

@@ -423,6 +423,9 @@ fn shadow_step(
 }
 
 /// Evaluate exactly one HostTick v1 transition at absolute model time `t_now` in seconds.
+/// This raw entry bypasses admission. Before staging any input, callers must run
+/// [`crate::frame::check_time`] on every frame, including startup and repeats, to
+/// prevent sampled-clock errors and positive Stage holds rounding away.
 /// Host-driven external inputs must already be staged into `state.values`. Calling this function
 /// again with the same `t_now` performs another transition; it is not an internal event iteration.
 /// The hot path is allocation/IO/hashing/store-free (`01` §9). See the module docs for the two-pass

@@ -377,9 +377,8 @@ pub enum DiagCode {
     /// every change lands on one of them. Raised by `oce-validate`'s parameter pass (subject =
     /// the block instance), once per such instance, for the value as grounded at load: `0.0`,
     /// `-0.0` or an Integer `0`, whether written as a literal or produced by a binding. A
-    /// positive hold too small to move the frame clock (below half an ulp of the frame time)
-    /// behaves the same at run time but depends on the clock, which the load does not know, so
-    /// it is not warned. Advisory: the model loads and runs unchanged.
+    /// positive hold too small to move the frame clock is refused at frame admission,
+    /// not warned at load, when the clock is unknown. This zero-hold warning is advisory.
     StageZeroHold,
 
     // --- Export-time `shall`-errors (oce-cxf exporter) ---

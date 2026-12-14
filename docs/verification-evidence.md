@@ -550,8 +550,10 @@ code (it is two bytes under its 400-byte bound, and its ruled sentences stay who
 citation and the note's pitfall to the warning. The authoring layer reports the warning as advice,
 a warning finding that refuses nothing (its decision 14 as amended, issue #879). At `n = 1` both thresholds
 are 0 at either stage, so the first change is the last (`one_stage`: 0, then 1 to the end), and the
-warning covers it too. It reads the hold as grounded at load: a positive hold too small to move the
-frame clock behaves like 0 at run time but is not warned, since that depends on the clock.
+warning covers it too. Both `+0.0` and `-0.0` warn. Positive holds do not warn because the
+clock is unknown at load. At any frame time `t` where adding a positive hold leaves `t`
+unchanged, HostTick refuses the whole frame with `ModelTimeUnrepresentable`, even on
+startup or an idle frame (see the [execution profile](execution-profile.md#integersstage)).
 
 **Where the engine differed: `DVG-000015`, resolved, and the NaN run.** On 5 of the 30 runs the
 engine before issue #874's build did not equal OpenModelica. Since that build it equals

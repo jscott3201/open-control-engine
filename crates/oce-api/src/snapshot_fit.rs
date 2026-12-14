@@ -28,7 +28,7 @@
 //!   after such an edit can still be refused (`SnapshotTooLarge`).
 //!
 //! The size bound holds unless a host lengthens a `String` parameter. Capture still validates
-//! the current state: a live `Stage` can latch when a positive hold rounds away (#1051).
+//! the current state independently of frame admission (including Stage latches, #1051).
 //!
 //! **What the check costs.** It assembles the manifest the snapshot would encode, whose keys share
 //! the model's allocations (a pointer each), sorts its records (two keys naming one block compare
