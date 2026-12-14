@@ -147,7 +147,7 @@ impl CheckedParameters {
                 diags.push(forbidden_term(subject, which));
                 continue;
             }
-            // `quantity` is a verbatim lexical term; only a unit goes through the table.
+            // `quantity` retains its expanded IRI or literal text; only units use the table.
             if which == "quantity" {
                 continue;
             }

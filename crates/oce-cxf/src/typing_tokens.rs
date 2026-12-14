@@ -164,6 +164,7 @@ pub(super) fn read_typing(
 /// expansion is no absolute IRI. A token that holds whitespace is quoted with its whitespace
 /// shown, and the message says that no IRI holds any.
 fn relative_typing(token: &str, slot: &str, owner: &str) -> Diagnostic {
+    use std::fmt::Write as _;
     let visible_token = oce_diag::quoted_identifier(token);
     let subject: &str = if owner.is_empty() {
         &visible_token
@@ -184,15 +185,18 @@ fn relative_typing(token: &str, slot: &str, owner: &str) -> Diagnostic {
         (format!("`{visible_token}`"), "is")
     };
     let location = location(owner);
-    Diagnostic::error(
-        DiagCode::RelativeIri,
-        format!(
-            "{slot} {shown} {location} {why} a relative IRI reference, and the document \
+    // Leave room for the fixed explanation as well as both excerpts, so appending the
+    // explanation does not reallocate the entire owner for every token in a list.
+    let mut message =
+        String::with_capacity(slot.len() + shown.len() + owner.len() + why.len() + 224);
+    write!(
+        message,
+        "{slot} {shown} {location} {why} a relative IRI reference, and the document \
              declares no @base to resolve it against; write the type as an absolute IRI, or as a \
              compact IRI under a prefix the @context binds"
-        ),
     )
-    .with_subject(subject.to_owned())
+    .expect("writing to a String");
+    Diagnostic::error(DiagCode::RelativeIri, message).with_subject(subject.to_owned())
 }
 
 /// Refuse each typed literal of `node` whose datatype is no absolute IRI, as `relative-iri`
@@ -245,12 +249,19 @@ fn value_datatypes(value: &CxfValue, slot: &str, owner: &str, diags: &mut Author
     }
 }
 
-pub(super) fn location(owner: &str) -> String {
-    if owner.is_empty() {
-        "on a node without @id".to_owned()
-    } else {
-        format!("on node `{owner}`")
+/// Render the bounded owner directly into the diagnostic, without a temporary copy per token.
+pub(super) fn location(owner: &str) -> impl std::fmt::Display + '_ {
+    struct Location<'a>(&'a str);
+    impl std::fmt::Display for Location<'_> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            if self.0.is_empty() {
+                f.write_str("on a node without @id")
+            } else {
+                write!(f, "on node `{}`", self.0)
+            }
+        }
     }
+    Location(owner)
 }
 
 fn check_datatype(datatype: &str, slot: &str, owner: &str, diags: &mut AuthoredDiagnostics) {

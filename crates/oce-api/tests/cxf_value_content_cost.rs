@@ -508,11 +508,13 @@ fn a_key_no_field_models_costs_its_holder_a_member_and_no_map_node() {
 #[test]
 fn a_term_costs_the_read_its_box_and_no_map_node() {
     // A node writing `unit`, `quantity` and `displayUnit`, each a boxed member of 56 bytes, as
-    // bare strings, as IRI nodes and as typed literals, each term's strings 28 bytes in all: a
+    // bare strings, as IRI nodes and as typed literals (28 bytes of text for the first two,
+    // 40 for a typed string including the required XML Schema datatype): a
     // unit is one node. A term read as an IRI node or a typed literal with no other key holds no
     // map for its other keys, so it costs a node what a bare string does; one map node of 632
     // bytes kept for each term, three a node, fails both comparisons.
-    // [measured: 1,737 to 1,747 bytes a node for each, a slope of 1,749; 2,311 to 2,322 before
+    // [measured with equal 28-byte payloads: 1,737 to 1,747 bytes a node for each, a slope
+    // of 1,749; 2,311 to 2,322 before
     // issue #875; with the map node kept, the form reviewed in GitHub #861, 4,200 to 4,216 for
     // IRI nodes]
     warm_up();
@@ -551,7 +553,7 @@ fn a_term_costs_the_read_its_box_and_no_map_node() {
         build: |n| {
             let nodes: Vec<String> = (0..n)
                 .map(|i| {
-                    let term = r#"{"@value":"K","@type":"http://www.w3.org/2001/XML"}"#;
+                    let term = r#"{"@value":"K","@type":"http://www.w3.org/2001/XMLSchema#string"}"#;
                     format!(
                         r#"{{"@id":"urn:t{i}","S231:unit":{term},"S231:quantity":{term},"S231:displayUnit":{term}}}"#
                     )

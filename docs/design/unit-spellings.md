@@ -39,6 +39,12 @@ in the build, each the narrowest reading:
 The table is `oce_cxf::QUDT_UNITS` (`crates/oce-cxf/src/unit_iri.rs`), re-exported with its
 lookup as `oce_api::QUDT_UNITS` and `oce_api::unit_of_iri`.
 
+**Identity amendment (#863).** On all three terms an explicit `@id` is an absolute IRI or
+prefix-qualified name, never a whole-term alias. The engine compares a `quantity` IRI after
+prefix expansion, without mapping it to a name. Only unit and display unit use the unit table.
+Strings stay literal and typed text requires the full XML Schema `string` datatype. The
+[importer comparison](importer.md) records the narrower authoring rules.
+
 This note stays documentation only. Related:
 - the term-shape rule on every role
   ([GitHub #623](https://github.com/jscott3201/open-control-engine/pull/623), issue #602);

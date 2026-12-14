@@ -265,22 +265,25 @@ Where the two readers differ on these attributes, and on a boundary's terms, eac
 convention it already had. The review of GitHub #594 probed for an attribute the importer accepts
 and the engine refuses and found none, and so did the review of GitHub #623: in every difference
 the engine is the more lenient, or both refuse with different codes. The review of GitHub #674
-found one that both had missed, the last row below (#679).
+found one that both had missed (#679). Since #863 the engine also checks datatype tags
+and quantity identities on attributes the importer drops after checking their shape.
 
 | Input | Engine | Importer |
 | --- | --- | --- |
 | `null` bound or term | absent, as on a connector | `wrong-shape`, as on a boundary |
-| a boundary term written as a typed literal, or a boundary `quantity` written as an IRI node | accepted, read as the term | `wrong-shape`: a boundary's term is a string, or for a unit an IRI node the unit table maps |
-| a `unit` or `displayUnit` IRI node the unit table does not map | `non-subset-construct` | `wrong-shape` naming the key |
+| a boundary term written as a typed literal, or a boundary `quantity` written as an IRI node | exact XML Schema `string` text, or the prefix-expanded quantity IRI | `wrong-shape`: a boundary's term is a string, or for a unit an IRI node the unit table maps |
+| an absolute `unit` or `displayUnit` IRI the unit table does not map | `non-subset-construct` | `wrong-shape` naming the key |
+| a relative unit `@id`, including a whole-term alias (`base`) or internal space (`unit:K Pa`) | `relative-iri` | `wrong-shape` naming the key |
+| a dropped parameter attribute with a wrong absolute datatype tag or relative quantity IRI | `grounding-failed` for the tag, `relative-iri` for the reference | checks the object's shape and term text, not the tag or quantity namespace |
 | two spellings of `unit` or `displayUnit` on one node | `malformed-document` | `two-spellings` |
 | `qudt:hasQuantityKind` | an unread pass-through key | `unknown-key` |
 | a key written twice in one object, at any depth, a term bound twice in one `@context` map included | `malformed-document` naming the key (issues #898 and #899; until then the last value was read, or, for a modeled key, the document failed to parse) | `not-strict-json` |
 | `qudt:hasUnit` with no `qudt` binding | `malformed-document` (issue #675) | `unknown-key` |
 | `hasUnit` in a near miss of a QUDT schema namespace or in the QUDT unit vocabulary, in any letter case there, through a `qudt` binding or by full IRI | `vocabulary-namespace-mismatch` (issue #675; the unit vocabulary's letter case since issue #830) | `unknown-key` naming the `@context` term, or the full-IRI key |
 | a `qudt` or `unit` prefix bound to any other IRI, a near miss of a QUDT namespace included | accepted: the engine does not judge the binding, and a key or identifier through it is whatever it expands to (for any namespace but the S231 one, an unread key and an unmapped identifier; a `hasUnit` key through a near miss of a QUDT namespace is refused, the row above) | `unknown-key` naming the term, whatever the nodes write |
-| a unit IRI node through `base` or a whole-token `@context` term (`{"@id": "base:K"}` with `base` bound to a unit namespace) | read through the table | `wrong-shape`: `base` is inert, and only `S231:`, `qudt:` and `unit:` identifiers and full IRIs are looked up |
+| a unit IRI node through the `base:` prefix (`{"@id": "base:K"}` with `base` bound to a unit namespace) | read through the table | `wrong-shape`: `base` is inert, and only `S231:`, `qudt:` and `unit:` identifiers and full IRIs are looked up |
 | a unit, in any spelling, on a block port | read | `port-attribute` (decision 8) |
-| a `unit`, `quantity` or `displayUnit` on an Integer or Boolean boundary | `malformed-document` | **imported**: the one difference in which the importer is the more lenient, found by the review of GitHub #674 and filed as #679 |
+| a `unit`, `quantity` or `displayUnit` on an Integer or Boolean boundary | `malformed-document` | **imported** (found by the review of GitHub #674 and filed as #679) |
 | object bound that is no typed literal (`{}`, `{"@id": …}`, `{"@value": "30"}`) | the whole document fails to parse (`CxfError::Json`, no code or subject) | `wrong-shape` naming the key |
 | a well-shaped attribute under its full-IRI key | normalised, then checked | `unknown-key`: compact keys only |
 | typed literal carrying `@context` | `non-subset-construct` | `wrong-shape` |
@@ -340,7 +343,8 @@ on a document modelica-json could have written:
   looked up with the engine's lookup
   (`oce_api::unit_of_iri`, over `oce_api::QUDT_UNITS`): `{"@id": "unit:K"}` is `K`, and the S231
   fallback `{"@id": "S231:1/s"}` is `1/s`. One the table does not map stays `wrong-shape` naming
-  the key as written, where the engine says `non-subset-construct`.
+  the key as written, where the engine says `non-subset-construct` for an unmapped absolute
+  IRI or `relative-iri` for a relative identifier. Neither reader expands a whole-term alias.
 - **A block port.** Every spelling is `port-attribute` naming the attribute as written (decision
   8), where it was `unknown-key`.
 - **A parameter.** Every spelling is shape-checked, dropped and reported as `unit` or
