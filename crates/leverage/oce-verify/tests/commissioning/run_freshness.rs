@@ -128,13 +128,28 @@ fn opted_in_receipt_and_export_break_at_expiry_are_deterministic() {
         10.
     );
     options.chunk_frames = 1;
-    assert_eq!(
-        commission(&spec, &inputs, &options)
-            .expect("chunked")
-            .receipt
-            .to_canonical_json(),
-        json
-    );
+    let chunked = commission(&spec, &inputs, &options).expect("chunked");
+    assert_eq!(chunked.receipt.to_canonical_json(), json);
+    // Compare the encoded points, including NaN gap markers and signed zeros.
+    let curve_bytes = |run: &CommissionRun| {
+        let mut curves = Vec::new();
+        for output in &run.curves {
+            let mut columns = vec![&output.errors];
+            if let Some(b) = &output.bounds {
+                columns.extend([&b.reference, &b.test, &b.lower, &b.upper]);
+            }
+            for curve in columns {
+                curves.push(
+                    curve
+                        .points()
+                        .map(|(x, y)| (x.to_le_bytes(), y.to_le_bytes()))
+                        .collect::<Vec<_>>(),
+                );
+            }
+        }
+        curves
+    };
+    assert_eq!(curve_bytes(&run), curve_bytes(&chunked));
     let output = report(&run, "TSet");
     assert_eq!(
         (output.compared, output.uncovered, output.masked),
@@ -301,6 +316,53 @@ fn truncation_keeps_full_totals_and_the_earliest_pieces() {
         assert_eq!(stale.intervals_total, u64::from(count));
         assert_eq!(stale.stale_time_s, f64::from(count));
         assert_eq!(stale.intervals[63], piece(127., false, 128., false));
+    }
+}
+
+#[test]
+fn discrete_limits_charge_one_cut_per_log_and_seed_without_step_doubling() {
+    for (column, value, path) in [("Enabled", "true", "enOut"), ("Staged", "1", "nOut")] {
+        // Give just one discrete series enough repeated logs to exceed the
+        // largest Real point bound (19). Twelve logs, four input frames,
+        // thirteen possible expiries and two window endpoints cost 31.
+        let spec = limited(FLAT, "2")
+            .replace(&format!("\"{column}\": \"{column}\","), "")
+            .replace(
+                "\"expected\": [",
+                &format!(
+                    r#""expected": [
+                {{"path":"heartbeats.csv","format":"csv","timeColumn":"time",
+                 "columns":{{"{column}":"{column}"}}}},"#
+                ),
+            );
+        let mut rows = format!("time,{column}\n");
+        for t in 0..12 {
+            writeln!(rows, "{t},{value}").expect("string");
+        }
+        let other = if column == "Enabled" {
+            "time,Setpoint,Staged,Limited\n0,21,1,50\n"
+        } else {
+            "time,Setpoint,Enabled,Limited\n0,21,true,50\n"
+        };
+        let mut inputs = case_inputs(FLAT, &[("outputs.csv", other.as_bytes())]);
+        inputs
+            .files
+            .push(("heartbeats.csv".into(), rows.into_bytes()));
+        let spec = loaded(&spec);
+        let mut options = CommissionOptions::default();
+        options.compare.max_funnel_points = 31;
+        let run = commission(&spec, &inputs, &options).expect("at the discrete cap");
+        assert_eq!(
+            coverage(&run, path).intervals,
+            [piece(13., false, 30., true)]
+        );
+        options.compare.max_funnel_points = 30;
+        let error = commission(&spec, &inputs, &options).expect_err("one over");
+        assert_eq!(error.code(), "too-many-points");
+        assert_eq!(
+            error.path(),
+            Some(format!("urn:verify:plant#top.{path}").as_str())
+        );
     }
 }
 

@@ -74,6 +74,10 @@ fn a_silent_trend_returns_no_data_and_marks_the_open_gap() {
             .expect("errors");
         assert_eq!(errors, "x,y\n0,0\n10,0\n10,nan\n20,nan\n30,nan\n");
     }
+    fs::create_dir(dir.join("repeat")).expect("repeat");
+    let repeat = commission(&dir, &["--out", "repeat", "--bounds"]);
+    assert_eq!(repeat.code, 1, "{}", repeat.transcript());
+    assert_eq!(tree(&dir.join("out")), tree(&dir.join("repeat")));
 }
 
 #[test]
