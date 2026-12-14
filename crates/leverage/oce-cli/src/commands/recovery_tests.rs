@@ -15,6 +15,52 @@ fn unsupported_exchange_is_distinct_from_operational_failure() {
 }
 
 #[test]
+fn unsupported_exchange_rechecks_the_target_before_plain_rename() {
+    let _serial = super::tests::COUNTER.lock().unwrap();
+    let root = std::env::temp_dir().join(format!("oce-fallback-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let dir = Directory::open(&root).unwrap();
+    let target = OsStr::new("target");
+    let path = root.join(target);
+    for changed in [false, true] {
+        fs::write(&path, b"original").unwrap();
+        let (_original, read) = dir.read(target, false).unwrap();
+        let plan = Plan {
+            lend: Lend::Read(read.mode),
+            unchanged: Some(read),
+            made: &[],
+        };
+        let mut attempted = false;
+        let result = write_with(&dir, target, b"formatted", &plan, |_, staged, name| {
+            attempted = true;
+            assert_eq!(name, target);
+            assert_eq!(fs::read(root.join(staged)).unwrap(), b"formatted");
+            if changed {
+                // The first check has passed. A different regular file of the same size
+                // now occupies the target before the unsupported-operation fallback.
+                let other = root.join("other");
+                fs::write(&other, b"replaced").unwrap();
+                fs::rename(other, &path).unwrap();
+            }
+            Err(Errno::NOTSUP)
+        });
+        assert!(attempted);
+        if changed {
+            let (code, detail) = result.unwrap_err();
+            assert_eq!(code, codes::WRITE_FAILED);
+            assert!(detail.contains("changed after it was read"));
+            assert_eq!(fs::read(&path).unwrap(), b"replaced");
+        } else {
+            result.unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"formatted");
+            assert_ne!(dir.entry(target, false).unwrap().identity, read.identity);
+        }
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn rollback_errors_and_foreign_cleanup_entries_preserve_data() {
     let root = std::env::temp_dir().join(format!("oce-recovery-{}", std::process::id()));
     fs::create_dir(&root).unwrap();

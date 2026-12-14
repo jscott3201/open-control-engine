@@ -212,6 +212,30 @@ pub(crate) fn write_in(
     bytes: &[u8],
     plan: &Plan<'_>,
 ) -> Result<(), (&'static str, String)> {
+    write_with(
+        directory,
+        name,
+        bytes,
+        plan,
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        exchange,
+    )
+}
+
+/// The first exchange can be refused by the filesystem. Keep it separate from rollback:
+/// only the initial refusal can select plain rename.
+fn write_with(
+    directory: &Directory,
+    name: &OsStr,
+    bytes: &[u8],
+    plan: &Plan<'_>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))] publish: impl FnOnce(
+        &Directory,
+        &OsStr,
+        &OsStr,
+    )
+        -> rustix::io::Result<()>,
+) -> Result<(), (&'static str, String)> {
     step();
     let mode = match plan.lend {
         Lend::Entry => directory
@@ -245,7 +269,7 @@ pub(crate) fn write_in(
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             {
                 step();
-                match exchange(directory, &temporary, name) {
+                match publish(directory, &temporary, name) {
                     Ok(()) => {
                         return finish_exchange(
                             directory, &temporary, name, read, identity, exchange,
