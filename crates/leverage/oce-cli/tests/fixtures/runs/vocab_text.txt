@@ -251,7 +251,7 @@ bind and run codes (verify, exit 2):
   window-uncovered              a window held no executed tick after a run with no refused frame
   reference-out-of-range        the commissioning spec has no reference at the index asked for
   reference-incomplete          the commissioning reference has no cxf or no window, which a run needs
-  spec-refused                  an outputs or indicators key matches no output, several, or disagrees with another (cause)
+  spec-refused                  a key selection failed at bind or a trend expiry overflowed or did not advance at run time (see cause)
   unknown-indicator             an indicator name is no signal of the sequence and no indicatorSources point
   indicator-not-boolean         an indicator sample is not Boolean and not exactly 0 or 1
   duplicate-output              two mapped names of the expected outputs resolve to one boundary output
@@ -262,7 +262,7 @@ bind and run codes (verify, exit 2):
   unit-refused                  a mapped point's unit does not fit its sequence port (cause: the unit code)
   too-many-indicators           the commissioning reference's indicator rules name more than 64 indicators
 
-commissioning spec codes (verify --commission, exit 2; the last four are causes of spec-refused):
+commissioning spec codes (verify --commission, exit 2; direct at load, causes of spec-refused at bind or run time):
   not-utf8              the spec is not UTF-8
   byte-order-mark       the spec starts with a byte-order mark
   json-syntax           the spec, its // and /* */ comments removed, is not one strict JSON document (a trailing comma included)
@@ -290,6 +290,7 @@ commissioning spec codes (verify --commission, exit 2; the last four are causes 
   invalid-window        a window's start is after its stop
   invalid-hold          a hold.maxAge is negative
   duplicate-point       two points of one mapping share a name on one side, cdl or device
+  invalid-max-gap       maxGap requires a positive finite age and no sampling; also a cause of spec-refused if an expiry overflows or does not advance
   unmatched-key         the cause of spec-refused: an outputs or indicators key selects no output of the sequence
   ambiguous-output      the cause of spec-refused: an exact outputs or indicators key names several outputs
   conflicting-override  the cause of spec-refused: two outputs keys of one kind give one output one tolerance field two values

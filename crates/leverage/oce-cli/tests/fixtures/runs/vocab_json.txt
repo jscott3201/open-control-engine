@@ -1665,6 +1665,10 @@ exit: 0
       "meaning": "two points of one mapping share a name on one side, cdl or device"
     },
     {
+      "code": "invalid-max-gap",
+      "meaning": "maxGap requires a positive finite age and no sampling; also a cause of spec-refused if an expiry overflows or does not advance"
+    },
+    {
       "code": "unmatched-key",
       "meaning": "the cause of spec-refused: an outputs or indicators key selects no output of the sequence"
     },
@@ -2054,7 +2058,7 @@ exit: 0
     },
     {
       "code": "spec-refused",
-      "meaning": "an outputs or indicators key matches no output, several, or disagrees with another (cause)"
+      "meaning": "a key selection failed at bind or a trend expiry overflowed or did not advance at run time (see cause)"
     },
     {
       "code": "unknown-indicator",

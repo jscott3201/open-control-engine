@@ -32,6 +32,7 @@ mod run_change_of_value;
 mod run_change_readings;
 mod run_comparison;
 mod run_cost;
+mod run_freshness;
 mod run_gate_row;
 mod run_hostile;
 mod run_masking;

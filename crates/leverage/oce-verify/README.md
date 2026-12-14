@@ -776,9 +776,11 @@ reference, 4,096 keys per `outputs`, `indicators` or `columns` map, 2^28 work un
 selection; and the strict profile's nesting of 8, strings of 4,096 bytes and lists of 65,536
 entries, shared with the vector reader. A load holds at most 32 bytes per byte of its document
 (a test pins it on the densest shape, a long list of numbers in an ignored field), so about
-134 MB at the 4 MiB maximum. **Codes:** `SPEC_ERROR_CODES` lists the 31 refusals; the first
-fourteen are the strict-JSON codes above, spelled the same, and the last four are found only at
-bind. A refusal's sentence is at most 512 bytes of printable ASCII.
+134 MB at the 4 MiB maximum. **Codes:** `SPEC_ERROR_CODES` lists the commissioning spec
+refusals, including the strict-JSON codes above and the key selection errors found only at
+bind. `invalid-max-gap` is a load error for a nonpositive limit or effective sampling,
+and a `spec-refused` cause if a log's expiry overflows or fails to advance at run time.
+A refusal's sentence is at most 512 bytes of printable ASCII.
 
 ## Unit conversion: `units/v1`
 
@@ -994,7 +996,16 @@ reference, test and bound curves). Every refusal is a `VerifyError`, with no rec
   band is the funnel port's, reproducible with pyfunnel on ungapped `--bounds` files, which hold its own
   corners, while the verdict reads them snapped within `4 ε (m + w)`; the per-instant errors are
   not pyfunnel's. The receipt has no `time.sampling`, and each output's `last_sample_t` is when
-  the trend last logged at or before `stop` (a silent logger is held, not reported; #793).
+  the trend last logged at or before `stop` (omitted if either series lacks a seed).
+- **Optional freshness (#793).** On an unsampled reference, set e.g. `"maxGap": 60`
+  only with a known refresh guarantee. Each actual output row, even an unchanged
+  value, refreshes that point for 60 model seconds inclusive. A deadband alone
+  guarantees no heartbeat. A mismatch still fails; otherwise any unmasked staleness,
+  even during an input outage, yields `no_data`. The receipt hashes `time.max_gap`,
+  the first 64 unmasked `stale_intervals` with endpoint flags, `stale_intervals_total`
+  and `stale_time_s` (full totals). See `OutputReport::freshness` and the
+  [boundary examples](../../../docs/design/trend-gaps.md). Without the key the last
+  value is held to `stop` and the additional fields are absent.
 - **Report.** Per output: `status`, `compared`, `masked`, `uncovered`, the role and tolerances
   of a Real, the half-sizes applied, `worst`, `first_exceedance_t`, `exceedance_time_s`, the
   masked intervals (at most 64) and an empty `masked_exceedance`. Real error and bound

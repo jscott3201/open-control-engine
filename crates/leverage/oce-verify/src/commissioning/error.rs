@@ -94,6 +94,8 @@ pub enum SpecErrorKind {
     InvalidHold,
     /// Two points of one mapping share a name on the same side, `cdl` or `device`.
     DuplicatePoint,
+    /// A non-positive `maxGap`, or a reference combining it with effective sampling.
+    InvalidMaxGap,
     /// An `outputs` or `indicators` key that selects no output of the sequence: it lacks the
     /// reference's prefix, it is a glob that matches nothing, or it is an exact name that names
     /// nothing. Found when the keys are matched against a sequence's outputs, at bind, never by
@@ -142,6 +144,7 @@ impl SpecErrorKind {
         Self::InvalidWindow,
         Self::InvalidHold,
         Self::DuplicatePoint,
+        Self::InvalidMaxGap,
         Self::UnmatchedKey,
         Self::AmbiguousOutput,
         Self::ConflictingOverride,
@@ -179,6 +182,7 @@ impl SpecErrorKind {
             Self::InvalidWindow => "invalid-window",
             Self::InvalidHold => "invalid-hold",
             Self::DuplicatePoint => "duplicate-point",
+            Self::InvalidMaxGap => "invalid-max-gap",
             Self::UnmatchedKey => "unmatched-key",
             Self::AmbiguousOutput => "ambiguous-output",
             Self::ConflictingOverride => "conflicting-override",
@@ -228,6 +232,7 @@ pub const SPEC_ERROR_CODES: &[&str] = &[
     "invalid-window",
     "invalid-hold",
     "duplicate-point",
+    "invalid-max-gap",
     "unmatched-key",
     "ambiguous-output",
     "conflicting-override",

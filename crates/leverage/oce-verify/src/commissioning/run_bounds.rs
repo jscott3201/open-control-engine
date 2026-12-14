@@ -68,7 +68,9 @@ impl OutputCount {
 
 /// The most a change-of-value comparison of one output can reach, from `samples`: the frames,
 /// the trend samples and the samples of the output's indicator files within the window, all
-/// known before the replay. Its series instants are at most `samples + 2` (with `start` and
+/// known before the replay, plus possible `maxGap` expiries (one per trend row
+/// and one seed). A right-limit gap marker adds no envelope point or indicator
+/// lookup. Its series instants are at most `samples + 2` (with `start` and
 /// `stop`; the engine's executed frames, a trace indicator's samples and every end of an
 /// uncovered stretch are frame times). A Real output hands the envelope two step series of at
 /// most one point per instant and one carry per change after the first, `2 × instants - 1`; a

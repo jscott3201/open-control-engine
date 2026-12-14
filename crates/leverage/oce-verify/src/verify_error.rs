@@ -142,9 +142,11 @@ pub enum VerifyErrorKind {
     /// A reference that loads but cannot run: it has no `cxf`, or no `window` (decision 16).
     /// [`VerifyError::subject`] names the missing field.
     ReferenceIncomplete,
-    /// A reference's `outputs` or `indicators` keys could not be matched against the sequence's
-    /// outputs: [`VerifyError::cause`] is the spec reader's code, `unmatched-key`,
-    /// `ambiguous-output`, `conflicting-override` or `work-limit-exceeded`.
+    /// A loaded reference could not be applied. At bind, [`VerifyError::cause`] is
+    /// `unmatched-key`, `ambiguous-output`, `conflicting-override` or `work-limit-exceeded`
+    /// for `outputs` or `indicators` selection. At run time it is `invalid-max-gap` if
+    /// adding `maxGap` to an output log time overflows or fails to advance it.
+    /// Static spec errors are returned directly by the spec reader.
     SpecRefused,
     /// An indicator name that is neither one signal of the sequence (`<sequence>.<path>`,
     /// resolved against its inputs and outputs) nor the `cdl.name` of a point an

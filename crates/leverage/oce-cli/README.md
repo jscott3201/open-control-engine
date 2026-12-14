@@ -269,7 +269,12 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
   its outputs are compared by change of
   value, each series held from sample to sample and judged over the stretches between them
   (issue #746), and its receipt has no `time.sampling` and gives each output's
-  `last_sample_t`.
+  `last_sample_t` when seeded. Set `"maxGap": 60` on an unsampled reference to
+  require actual logs at most 60 seconds apart, including unchanged refreshes.
+  Unmasked silence beyond that age gives `no_data` (exit 1) unless a measured
+  failure wins. `time.max_gap` and per-output `stale_intervals`, full count and
+  stale seconds document the gaps. Split plots at `nan` after an inclusive expiry;
+  the value at that same time still counts. Omit the key for unlimited holds.
 - **Reads.** The spec at 4 MiB (`SpecLimits::MAX.max_bytes`), then the files the reference names:
   its `cxf`, its `pointNameMapping` when that is a path, and its trend sources in the receipt's
   order (`inputs`, `expected` or, with no `expected` key, the `controllerOutput`,
@@ -306,8 +311,9 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
   run reaches a verdict, exit `0` when every compared output passed and `1` for `fail` or
   `no_data` (the receipt says which); the JSON report otherwise, exit `2`, with the refusal in
   `errors[]` under its own code: the spec reader's, the source reader's (`source-refused` and its
-  cause), the unit table's (`unit-refused` and its cause), a key selection's (`spec-refused` and its
-  cause), an engine refusal (`frame-refused` and its class, `run-refused`), a comparison
+  cause), the unit table's (`unit-refused` and its cause), a key selection or invalid trend
+  expiry (`spec-refused` with the selection code or `invalid-max-gap` as cause),
+  an engine refusal (`frame-refused` and its class, `run-refused`), a comparison
   (`compare-refused`), the tool's own.
 - **With `--out DIR`** stdout is the report, with `passed`, `status`, `receipt_id`, `output`
   (`DIR/receipt.json`) and `curves`: one `{ "files", "index", "output" }` per compared output,
@@ -374,8 +380,7 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
   and uncovered instants with `nan`. Split plots at those rows, retaining any step
   left limit at the same time. Gapped files are not a single pyfunnel input.
 - **What it does not resolve.** The library's other open items are issue #747. The Building 33 worked example is issue #755. A
-  limit on how long a silent trend is held (#793) and a
-  time tolerance for Boolean and Integer outputs (#794) are follow-ups of #746.
+  time tolerance for Boolean and Integer outputs (#794) is a follow-up of #746.
 
 ## `oce id`
 

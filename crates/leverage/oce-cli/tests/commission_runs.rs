@@ -287,6 +287,23 @@ fn a_file_that_cannot_be_read_is_an_error_at_the_field_that_names_it() {
 // --- the library's refusals, each under its own code ---
 
 #[test]
+fn a_nonadvancing_expiry_names_the_output_and_runtime_cause() {
+    let dir = support::commission::change_of_value_layout(
+        "commission_expiry_refused",
+        "exact_steps_far_from_zero",
+    );
+    edit(&dir, SPEC, r#""window":"#, r#""maxGap":1e-20,"window":"#);
+    let run = support::oce_in(&dir, &["verify", "--commission", SPEC], b"");
+    assert_eq!(run.code, 2, "{}", run.transcript());
+    let report = run.report();
+    let error = &report["errors"][0];
+    assert_eq!(error["code"], "spec-refused");
+    assert_eq!(error["cause"], "invalid-max-gap");
+    assert_eq!(error["at"], "urn:verify:plant#top.TSet");
+    assert_eq!(error["path"], "urn:verify:plant#top.TSet");
+}
+
+#[test]
 fn the_librarys_bind_and_run_refusals_pass_through_with_their_causes() {
     let dir = run_layout("commission_source_refused", "pass");
     edit(
