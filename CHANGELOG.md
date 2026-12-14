@@ -45,7 +45,7 @@ closes gaps that could let a commissioning run pass or leave equipment stuck at 
 
 ### Migration notes
 
-- Remove all three term attributes and their aliases from Integer and Boolean parameter nodes before loading or importing CXF. Check the block catalog as well as explicit `isOfDataType` declarations (#629). ([26bd021](https://github.com/jscott3201/open-control-engine/commit/26bd0213b9b43e0d308366adeab00408e5bdd536))
+- Remove `unit`, `quantity` and `displayUnit` and their aliases from Integer and Boolean parameter nodes before loading or importing CXF. Check the block catalog as well as explicit `isOfDataType` declarations (#629). ([26bd021](https://github.com/jscott3201/open-control-engine/commit/26bd0213b9b43e0d308366adeab00408e5bdd536))
 
 - For CXF (#638), move primitive names to `isOfDataType`, list parameters under
   `hasParameter` and match each directed connector type to its port list. Replace
