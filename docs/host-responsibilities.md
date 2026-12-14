@@ -1235,6 +1235,7 @@ prefix the context binds nowhere is an absolute IRI of that scheme, and compares
 | Composite boundary work | 65,536 target examinations and 8 MiB of aggregate target-IRI bytes per document | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
 | Diagnostic text of one CXF read | 8 MiB (8,388,608 bytes) of displayed messages and subjects together, a subject counted for each diagnostic | `crates/oce-diag/src/diagnostic_list.rs` | the list ends; one closing `resource-limit-exceeded` error counts what is not listed |
 | Diagnostic text of one validator pass (unification, validation, a block's parameters) | the same 8 MiB, the same count | `crates/oce-diag/src/diagnostic_list.rs`, `crates/oce-validate/src/lib.rs` | the same: the pass ends with the closing error after its sorted diagnostics |
+| Schedule receipt evidence and semantic findings | 8 MiB each, charging each exact subject and message per record | `crates/oce-api/src/diagnostics.rs` | the same closing error; the original schedule refusal retains the full cycle, and semantic overflow refuses the load |
 | Diagnostic text of one CXF export, its deferral warnings included | the same 8 MiB, the same count | `crates/oce-diag/src/diagnostic_list.rs`, `crates/oce-cxf/src/export.rs` | the same: the list ends with the closing error, and the export is refused (`CxfError::Validation`) even when everything left out was a warning |
 | Absent elements of a parameter-declared shape (a `TimeTable`'s cells, an `ExtractSignal`'s defaulted selectors) | one finding a shape, naming the count and the first four | `crates/oce-validate/src/rules/params_absent.rs` | `parameter-out-of-range`, found from the elements bound, never by walking the shape |
 | Preserved array parameters of one document | 1,048,576 elements, and 64 MiB (67,108,864 bytes) of element paths together, each path the instance IRI, `.` and the element's name | `crates/oce-cxf/src/arrays.rs` | `resource-limit-exceeded` diagnostic on the parameter that crosses either, before its value is read or any of its names is built; it draws on neither |
@@ -1538,8 +1539,16 @@ after them, so the error is last in `OcError::diagnostics()` there too; which di
 listed follows the order the rules raise them in, which is fixed. Warnings alone can refuse at
 these stages as at the reader: a model whose unification warnings pass 8 MiB is refused. Each
 list is held on its own, so the warnings of a load that succeeds are at most the reader's 8 MiB
-and each validator pass's. The schedule and semantic stages return lists of their own, which no
-bound holds, and a receipt copies the subjects of every stage's records (issue #708). An export's list is
+and each validator pass's plus the semantic stage's. The semantic resolver currently raises
+no findings. Its load boundary applies the same budget before copying warnings, and refuses
+even a warning-only overflow on both load paths (issue #708).
+
+Schedule evidence is built only for a receipt. It charges the full member identity and the
+message (including the next identity) in cycle order. The first record that does not fit and
+every later one count toward the subjectless closing error. Receipt sorting puts that error
+before the retained members. The original build error still has the entire cycle on both paths;
+the text budget covers the additional records, not the typed error. Only the closing error's
+excerpt shortens an identity. An export's list is
 held to the same bound (issue #753): each finding charges the displayed IRI, even when many
 parameters, connectors or connections share a block with a long IRI. The deferral warnings
 are in that list, so an export whose warnings pass the bound is refused, never returned with

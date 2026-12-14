@@ -323,7 +323,8 @@ impl OcError {
     /// host misuse — for which the [`Display`](std::fmt::Display) message is the whole description.
     /// A build or projection failure after a warning can therefore return an empty slice here even though
     /// [`OcError::all_diagnostics`] yields its prior warnings. An algebraic-loop build refusal's
-    /// coded `algebraic-loop`/`block-algebraic-loop` records (one per cycle member) are captured
+    /// coded `algebraic-loop`/`block-algebraic-loop` records (one per cycle member while they fit,
+    /// then a count of omitted members) are captured
     /// only on the receipt path, [`Engine::load_cxf_with_receipt`](crate::Engine::load_cxf_with_receipt),
     /// where [`OperationFailure::diagnostics`](crate::OperationFailure::diagnostics) carries them at
     /// stage `Schedule`.

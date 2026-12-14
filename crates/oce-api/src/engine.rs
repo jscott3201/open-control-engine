@@ -228,10 +228,10 @@ impl Engine {
             let candidate = self.execution_mode().build(&model, &blocks, &mut state)?;
             let params = ParamTable::build_at_load(&model);
             capture.enter(DiagnosticStage::Semantics);
-            let semantics = oce_semantics::resolve(&model).map_err(|err| OcError::Load {
+            let mut semantics = oce_semantics::resolve(&model).map_err(|err| OcError::Load {
                 detail: format!("semantic resolution failed: {err}"),
             })?;
-            capture.record(&semantics.diagnostics);
+            semantics.diagnostics = capture.semantic_warnings(semantics.diagnostics)?;
             diagnostics.extend(semantics.diagnostics.iter().cloned());
             capture.enter(DiagnosticStage::Projection);
             let resolved_model = project_resolved_model(&model, &semantics, model_iri)?;

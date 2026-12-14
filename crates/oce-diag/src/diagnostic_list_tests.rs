@@ -37,6 +37,21 @@ fn the_budget_is_eight_mebibytes() {
 }
 
 #[test]
+fn exact_identities_are_charged_per_occurrence_and_only_the_omission_is_quoted() {
+    let subject: Arc<str> = format!("\n{}", "x".repeat(BUDGET / 2 - 2)).into();
+    let mut list = DiagnosticList::with_exact_subjects();
+    for _ in 0..2 {
+        list.push(warning(1).with_subject(subject.clone()));
+    }
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].subject.as_deref(), Some(subject.as_ref()));
+    list.push(warning(0).with_subject(subject));
+    list.raise(|| panic!("must not build after overflow"));
+    let first = format!("`unknown-property` on `\\u{{000A}}{}…`", "x".repeat(508));
+    assert_eq!(list[2], closing(2, &first));
+}
+
+#[test]
 fn a_list_within_the_budget_holds_every_diagnostic_in_the_order_raised() {
     let mut list = DiagnosticList::new();
     assert!(list.is_empty());

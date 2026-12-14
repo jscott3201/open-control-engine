@@ -1,5 +1,6 @@
 //! Immutable producer-stage evidence, independent of mutable legacy reports.
 
+use oce_diag::{Diagnostic, DiagnosticList};
 use std::cmp::Ordering;
 
 use crate::{ExportReport, LoadReport, OcError};
@@ -218,14 +219,10 @@ impl DiagnosticRecord {
 /// as a tie-breaker. The receipt itself drops, merges and remaps nothing. An empty failure
 /// receipt is valid: inspect [`OperationFailure::stage`] and its error/source context.
 ///
-/// One stage returns a bounded list. The CXF reader lists its diagnostics while their displayed messages
-/// and subjects fit 8 MiB (8,388,608 bytes), a subject counted for every diagnostic that carries
-/// it, and ends a longer list with one `resource-limit-exceeded` error that counts the
-/// diagnostics it left out (GitHub issue #695). So the [`DiagnosticStage::Import`] records of a
-/// receipt hold at most that much text beside that one record, and are complete exactly when it
-/// is absent. It has no subject, and [`DiagnosticSubject::Absent`] sorts before every present
-/// subject, so in a receipt it is the first `Import` record, where in
-/// [`OcError::diagnostics`] it is the last diagnostic.
+/// Import, attribute unification, validation, schedule evidence, semantics and export each
+/// list up to 8 MiB of messages and subjects, counting a subject on every occurrence. A longer
+/// list closes with a `resource-limit-exceeded` error counting the omitted diagnostics.
+/// Its [`DiagnosticSubject::Absent`] sorts before present subjects at that stage.
 #[derive(Clone, Debug)]
 pub struct DiagnosticReceipt {
     records: Vec<DiagnosticRecord>,
@@ -309,7 +306,8 @@ impl ExportReceipt {
 /// identity; its [`OperationFailure::error`] stays the legacy `OcError::Build` chain. Like every
 /// receipt, those records are in subject order, not loop order: each message names its member's
 /// position, the member count and the next member, so the loop is recovered by following
-/// `subject → next member`.
+/// `subject → next member` when all members fit. Otherwise a subjectless error counts the
+/// omitted suffix in cycle order; the build error retains the complete cycle.
 /// Display retains the legacy terminal context; [`std::error::Error::source`] exposes the original
 /// facade error and its sources. Failure atomicity is unchanged.
 #[derive(Debug)]
@@ -403,10 +401,31 @@ impl DiagnosticCapture {
             }
         }));
     }
+    /// Bound the resolver's findings before copying any into the report or receipt. The resolver
+    /// currently emits none. Even a warning-only overflow must fail on both load paths.
+    pub(crate) fn semantic_warnings(
+        &mut self,
+        findings: Vec<Diagnostic>,
+    ) -> Result<Vec<Diagnostic>, OcError> {
+        let mut list = DiagnosticList::with_exact_subjects();
+        list.extend(findings);
+        let (errors, warnings): (Vec<_>, Vec<_>) = list.into_iter().partition(Diagnostic::is_error);
+        self.record(&warnings);
+        if errors.is_empty() {
+            Ok(warnings)
+        } else {
+            // OperationFailure captures the terminal errors once, after the listed warnings.
+            Err(
+                OcError::Validate(oce_validate::ValidationError::from_diagnostics(errors))
+                    .with_load_context(warnings),
+            )
+        }
+    }
+
     /// Record a schedule refusal as coded evidence and return it as the unchanged terminal
     /// [`OcError::Build`] error.
     ///
-    /// Records one [`DiagnosticSeverity::Error`] per member of the one reported cycle: code
+    /// Records one [`DiagnosticSeverity::Error`] per member while the cycle fits: code
     /// `algebraic-loop` (connector-level cycle) or `block-algebraic-loop` (block-granularity
     /// cycle), subject = the member's identity (the authored IRI for CXF graphs). Each message is
     /// bounded independently of the cycle length — it names the member's 1-based position, the
@@ -422,7 +441,8 @@ impl DiagnosticCapture {
     /// disabled, and a future refusal kind without a reviewed code records nothing rather than an
     /// invented code.
     pub(crate) fn build_refusal(&mut self, error: oce_graph::BuildError) -> OcError {
-        if let Some(records) = &mut self.records {
+        if self.records.is_some() {
+            let mut list = DiagnosticList::with_exact_subjects();
             let coded = match &error {
                 oce_graph::BuildError::AlgebraicLoop {
                     members,
@@ -440,20 +460,15 @@ impl DiagnosticCapture {
                     requested,
                     limit,
                 } => {
-                    let code = oce_diag::DiagCode::ResourceLimitExceeded;
-                    records.push(DiagnosticRecord {
-                        key: DiagnosticKey {
-                            stage: self.stage,
-                            subject: DiagnosticSubject::Opaque(block.0.clone()),
-                            code: code.as_str().to_owned(),
-                            severity: DiagnosticSeverity::Error,
-                        },
-                        message: format!(
-                            "run state too large: {requested} state word(s) requested through \
+                    let message = format!(
+                        "run state too large: {requested} state word(s) requested through \
                              this block exceed the supported maximum ({limit} words). Remedy: \
                              reduce state-sizing parameters such as window lengths."
-                        ),
-                    });
+                    );
+                    list.push(
+                        Diagnostic::error(oce_diag::DiagCode::ResourceLimitExceeded, message)
+                            .with_subject(block.0.as_str()),
+                    );
                     None
                 }
                 oce_graph::BuildError::ConstructedTooLarge {
@@ -461,50 +476,37 @@ impl DiagnosticCapture {
                     requested,
                     limit,
                 } => {
-                    let code = oce_diag::DiagCode::ResourceLimitExceeded;
-                    records.push(DiagnosticRecord {
-                        key: DiagnosticKey {
-                            stage: self.stage,
-                            subject: DiagnosticSubject::Opaque(block.0.clone()),
-                            code: code.as_str().to_owned(),
-                            severity: DiagnosticSeverity::Error,
-                        },
-                        message: format!(
-                            "constructed blocks too large: {requested} word(s) held by the \
+                    let message = format!(
+                        "constructed blocks too large: {requested} word(s) held by the \
                              blocks through this block exceed the supported maximum ({limit} \
                              words). Remedy: reduce table, matrix or vector sizes, or split the \
                              model."
-                        ),
-                    });
+                    );
+                    list.push(
+                        Diagnostic::error(oce_diag::DiagCode::ResourceLimitExceeded, message)
+                            .with_subject(block.0.as_str()),
+                    );
                     None
                 }
                 _ => None,
             };
             if let Some((code, members, event_inputs)) = coded {
-                records.reserve(members.len());
                 for (index, member) in members.iter().enumerate() {
-                    let next = &members[(index + 1) % members.len()];
-                    let role = event_inputs
-                        .iter()
-                        .find(|(path, _)| path == member)
-                        .map(|(_, role)| *role);
-                    records.push(DiagnosticRecord {
-                        key: DiagnosticKey {
-                            stage: self.stage,
-                            subject: DiagnosticSubject::Opaque(member.0.clone()),
-                            code: code.as_str().to_owned(),
-                            severity: DiagnosticSeverity::Error,
-                        },
-                        message: cycle_member_message(
+                    list.raise(|| {
+                        let next = &members[(index + 1) % members.len()];
+                        let role = event_inputs
+                            .iter()
+                            .find(|(path, _)| path == member)
+                            .map(|(_, role)| *role);
+                        Diagnostic::error(
                             code,
-                            index + 1,
-                            members.len(),
-                            &next.0,
-                            role,
-                        ),
+                            cycle_member_message(code, index + 1, members.len(), &next.0, role),
+                        )
+                        .with_subject(member.0.as_str())
                     });
                 }
             }
+            self.record(&list);
         }
         OcError::Build(error)
     }
@@ -566,3 +568,7 @@ fn cycle_member_message(
 #[cfg(test)]
 #[path = "tests/diagnostic_receipts.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/semantic_diagnostics.rs"]
+mod semantic_diagnostics;
