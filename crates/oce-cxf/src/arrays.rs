@@ -14,10 +14,11 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_expr::{ArrayValue, EvalResult};
 use oce_model::Value;
 
+use crate::document_groundings::{PositionalRead, evaluated};
 use crate::dto::{CxfValue, Node};
 use crate::ground::GroundErr;
 use crate::parameter_reads::{
-    InstanceReads, SiblingNames, StringBudgetRefusal, StringParameterBudget,
+    Grounded, InstanceReads, SiblingNames, StringBudgetRefusal, StringParameterBudget,
 };
 use crate::resolve::ResolverDiagnostics;
 use crate::resolve::local_name;
@@ -623,6 +624,7 @@ pub(crate) fn expand_array_param(
     class_path: &str,
     pnode: &Node,
     cxf_val: &CxfValue,
+    list: Option<&mut crate::array_lists::PositionalList>,
     enclosing: &ScopeFrame,
     reads: &mut InstanceReads<'_>,
     table: &mut SiblingBindings,
@@ -657,8 +659,6 @@ pub(crate) fn expand_array_param(
         return refuse(diags, DiagCode::ResourceLimitExceeded, msg);
     }
     let n = count;
-    // Every value of a node the instance lists again is kept for its later listings.
-    let repeated = reads.groundings.is_repeated(piri);
     // Each element is held in its catalog type as it is minted, before the table or the sibling
     // scope sees it (issues #683, #735); a refusal names this array's parameter node.
     let at = ElementOwner {
@@ -681,7 +681,7 @@ pub(crate) fn expand_array_param(
     match cxf_val {
         // Preserved per-element values as a JSON list of element literals.
         CxfValue::List(elems) => {
-            let m = elems.len();
+            let m = list.as_ref().map_or(elems.len(), |list| list.len);
             // Positional (m == n, incl. the empty 0 == 0 case) or broadcast (one value to N >= 1
             // elements). A non-empty list against a declared empty (size-0) array is NOT a
             // broadcast — the value would be silently dropped — so it falls through to this
@@ -705,26 +705,40 @@ pub(crate) fn expand_array_param(
                 table.reserve(n);
             }
             let mut names = ElementNames::new(base, &dims);
-            for k in 0..n {
+            let mut visit = |elem: &CxfValue, saved: Option<&mut PositionalRead>| {
                 let ename = names.next_name();
                 if collides_with_sibling(&reads.sibling_names, ename, &subject, diags) {
-                    continue;
+                    return Ok(());
                 }
-                let elem = if m == 1 { &elems[0] } else { &elems[k] };
                 let scope = ParamScope::with_enclosing(enclosing, table);
-                let grounded = reads
-                    .groundings
-                    .ground(pnode, elem, &scope, m == 1 || repeated);
-                let value = match &*grounded {
-                    Ok(value) => value.clone(),
+                let grounded;
+                let result = if let Some(slot) = saved {
+                    let shared = reads.groundings.document().shares(pnode, elem);
+                    slot.read(reads.owner, shared, elem, &scope)
+                } else {
+                    grounded = if m == 1 {
+                        reads.groundings.ground(pnode, elem, &scope, true)
+                    } else {
+                        Grounded::Fresh(evaluated(elem, &scope))
+                    };
+                    grounded.as_ref().cloned()
+                };
+                let value = match result {
+                    Ok(value) => value,
                     Err(e) => {
                         diags.raise(|| grounding(e));
-                        continue;
+                        return Ok(());
                     }
                 };
-                if let Err(refusal) = mint_element(ename, value, table, &at, strings, diags) {
-                    return diags.raise(|| refusal.diagnostic(piri, owner));
-                }
+                mint_element(ename, value, table, &at, strings, diags)
+            };
+            let result = match list {
+                Some(list) => list.visit(visit),
+                None if m == 1 => (0..n).try_for_each(|_| visit(&elems[0], None)),
+                None => elems.iter().try_for_each(|elem| visit(elem, None)),
+            };
+            if let Err(refusal) = result {
+                diags.raise(|| refusal.diagnostic(piri, owner));
             }
         }
         // An array *expression* string, evaluated through oce-expr against the incremental

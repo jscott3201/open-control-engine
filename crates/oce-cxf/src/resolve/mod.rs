@@ -205,10 +205,11 @@ pub(crate) fn resolve(
     // BEFORE any `@id` index exists — expansion must precede the by_id build or
     // `ex:A` and its absolute spelling become two nodes instead of a `DuplicateId`. A document
     // whose identity tokens cannot be canonicalized is refused here with typed diagnostics.
-    let expanded = match crate::expand::expand_owned(doc, Some(raw)) {
+    let mut expanded = match crate::expand::expand_owned(doc, Some(raw)) {
         Ok(expanded) => expanded,
         Err(diags) => return Err(CxfError::Validation(sorted_refusals(diags))),
     };
+    let mut lists = crate::array_lists::ArrayLists::take(&mut expanded.graph);
     let doc = &expanded;
     let mut diags = ResolverDiagnostics::new();
 
@@ -464,6 +465,7 @@ pub(crate) fn resolve(
             &by_id,
             &graph_pos,
             &specialization,
+            &lists,
             &mut diags,
         )
     };
@@ -585,6 +587,7 @@ pub(crate) fn resolve(
         &insts,
         &derivation,
         &by_id,
+        &mut lists,
         &mut blocks,
         &mut checked_parameters,
         &mut instance_paths,

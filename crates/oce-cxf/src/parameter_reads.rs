@@ -281,6 +281,8 @@ impl<'a> Groundings<'a> {
 /// What one instance's parameter reads share: its sibling names and the values it reads more
 /// than once.
 pub(crate) struct InstanceReads<'a> {
+    /// Dense leaf identity for positional results already paid for by this instance.
+    pub(crate) owner: oce_model::BlockId,
     /// The local names of the instance's parameters, for the minted-name collision check.
     pub(crate) sibling_names: SiblingNames<'a>,
     /// The groundings kept for a value read more than once.
@@ -290,8 +292,13 @@ pub(crate) struct InstanceReads<'a> {
 impl<'a> InstanceReads<'a> {
     /// Nothing built or kept yet, for an instance listing the parameters `iris`, sharing
     /// `document`'s groundings.
-    pub(crate) fn of(iris: &'a [&'a str], document: &'a mut DocumentGroundings) -> Self {
+    pub(crate) fn of(
+        owner: oce_model::BlockId,
+        iris: &'a [&'a str],
+        document: &'a mut DocumentGroundings,
+    ) -> Self {
         Self {
+            owner,
             sibling_names: SiblingNames::of(iris),
             groundings: Groundings::of(iris, document),
         }

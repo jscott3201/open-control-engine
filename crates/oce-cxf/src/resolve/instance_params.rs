@@ -64,19 +64,44 @@ pub(super) struct Inst<'a> {
     pub(super) inherited_scope: Arc<ScopeFrame>,
 }
 
+/// One order for the payload lifetime pass and the actual reads.
+fn listings<'a>(
+    node: &'a Node,
+    derivation: &'a InstanceDerivation,
+) -> impl Iterator<Item = &'a str> {
+    node.has_parameter
+        .iter()
+        .chain(node.has_constant.iter())
+        .map(|r| r.id.as_str())
+        .chain(
+            derivation
+                .param_appendix(&node.id)
+                .iter()
+                .map(String::as_str),
+        )
+}
+
 /// Ground every instance's parameter table (Ground mode). A member with no `S231:value` is
 /// `GroundingFailed`; a reference with no node at all is `UnresolvedReference` — the latter
 /// arm is unreachable for `hasInstance` members, which the derivation refuses before this
 /// loop runs (R19-3).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn ground_instance_params(
     insts: &[Inst<'_>],
     derivation: &InstanceDerivation,
     by_id: &HashMap<&str, &Node>,
+    lists: &mut crate::array_lists::ArrayLists,
     blocks: &mut [BlockInstance],
     checked: &mut CheckedParameters,
     paths: &mut InstancePathBudget,
     diags: &mut ResolverDiagnostics,
 ) {
+    lists.prepare(
+        insts
+            .iter()
+            .flat_map(|inst| listings(inst.node, derivation))
+            .filter_map(|iri| by_id.get(iri).copied()),
+    );
     let mut array_budget = ArrayElementBudget::per_document();
     let mut string_budget = StringParameterBudget::per_document();
     // A value many leaves list is grounded once for all of them when it reads no name (#749).
@@ -92,20 +117,8 @@ pub(super) fn ground_instance_params(
         // order, then the derived member appendix in class-signature order.
         // Each listing that is not of an array node is charged its path, `<IRI>.<name>`, before
         // it enters this list; one that does not fit is refused and reserves nothing (issue #807).
-        let listings = inst
-            .node
-            .has_parameter
-            .iter()
-            .chain(inst.node.has_constant.iter())
-            .map(|r| r.id.as_str())
-            .chain(
-                derivation
-                    .param_appendix(&inst.node.id)
-                    .iter()
-                    .map(String::as_str),
-            );
         let mut param_iris: Vec<&str> = Vec::new();
-        for piri in listings {
+        for piri in listings(inst.node, derivation) {
             let array = by_id.get(piri).is_some_and(|n| n.is_array == Some(true));
             if !array {
                 let owner = inst.node.id.as_str();
@@ -117,7 +130,7 @@ pub(super) fn ground_instance_params(
             }
             param_iris.push(piri);
         }
-        let mut reads = InstanceReads::of(&param_iris, &mut document);
+        let mut reads = InstanceReads::of(inst.id, &param_iris, &mut document);
         for &piri in &param_iris {
             let Some(pnode) = by_id.get(piri).copied() else {
                 diags.raise_borrowed(|| {
@@ -154,12 +167,14 @@ pub(super) fn ground_instance_params(
                 // A preserved array parameter expands to per-element scalar entries (doc 04
                 // §3.6.1). Both CXF encodings (this, and pre-flattened k_1/k_2 scalars)
                 // converge here.
+                let mut list = lists.listing(pnode);
                 expand_array_param(
                     piri,
                     &inst.node.id,
                     &class_path,
                     pnode,
                     cxf_val,
+                    list.as_deref_mut(),
                     enclosing,
                     &mut reads,
                     &mut table,
@@ -167,6 +182,9 @@ pub(super) fn ground_instance_params(
                     &mut string_budget,
                     diags,
                 );
+                if let Some(list) = list {
+                    list.finish();
+                }
             } else {
                 // Scalar parameter: grounded once however often the instance lists it.
                 let scope = ParamScope::with_enclosing(enclosing, &table);

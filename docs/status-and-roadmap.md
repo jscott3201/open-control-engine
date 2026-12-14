@@ -288,6 +288,8 @@ and canonical id relative to `v0.10.0` (issue #719, standing rule 10). The forma
 revisions themselves stay at 1. Nothing is published to crates.io; a registry release still
 requires explicit owner authorization. Since the tag, [changelog fragments](../changelog.d/README.md)
 record changes for the first assembled release, 0.11.0 (issue #1011).
+The [CXF memory measurements](host-responsibilities.md) now cover repeated array listings
+and table growth through both import and facade load (#886). They are not a proven maximum.
 
 ## Open follow-ups
 
@@ -302,7 +304,7 @@ OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` r
 the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), and the `Stage` latch
 on restore, design note first (#904). The CXF reader: a node's `@id` expanded through a
 `@context` term match and the rest of #612's open
-decisions (#863), and more headroom under the 200 MB target and a proven bound (#886).
+decisions (#863).
 
 From the 0.9.0 API pass:
 

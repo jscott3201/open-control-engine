@@ -230,6 +230,7 @@ pub(super) fn derive(
     by_id: &HashMap<&str, &Node>,
     graph_pos: &HashMap<&str, usize>,
     specialization: &Specialization,
+    lists: &crate::array_lists::ArrayLists,
     diags: &mut ResolverDiagnostics,
 ) -> InstanceDerivation {
     let authored_referents = contains_block_referents(authored);
@@ -254,7 +255,7 @@ pub(super) fn derive(
             continue;
         }
         if !node.has_input.is_empty() || !node.has_output.is_empty() {
-            compare_declared_interfaces(node, class_path, by_id, diags);
+            compare_declared_interfaces(node, class_path, by_id, lists, diags);
             continue;
         }
         derive_one(
@@ -672,6 +673,7 @@ fn compare_declared_interfaces(
     node: &Node,
     class_path: &str,
     by_id: &HashMap<&str, &Node>,
+    lists: &crate::array_lists::ArrayLists,
     diags: &mut ResolverDiagnostics,
 ) {
     let Some(entry) = catalog_entry(class_path) else {
@@ -718,7 +720,7 @@ fn compare_declared_interfaces(
     for pname in &param_names {
         let valued = |iri: &str| {
             (local_name(iri) == *pname)
-                .then(|| by_id.get(iri).and_then(|n| n.value.as_deref()))
+                .then(|| by_id.get(iri).copied().filter(|n| n.value.is_some()))
                 .flatten()
         };
         let own_value = node
@@ -728,7 +730,7 @@ fn compare_declared_interfaces(
             .find_map(|r| valued(r.id.as_str()));
         let list_value = node.has_instance.iter().find_map(|r| valued(r.id.as_str()));
         if let (Some(a), Some(b)) = (own_value, list_value)
-            && a != b
+            && !lists.equal(a, b)
         {
             diags.push(
                 Diagnostic::error(

@@ -117,6 +117,36 @@ fn the_index_reads_alike_across_its_growth() {
 }
 
 #[test]
+fn sparse_reads_across_row_pages_keep_values_and_shadowing_in_push_order() {
+    let mut table = SiblingBindings::default();
+    table.reserve(4097);
+    for i in 0..8193 {
+        table.push(Arc::from(format!("a{i}")), Value::Integer(i));
+    }
+    assert!(table.read.iter().all(|page| page.get().is_none()));
+    for i in [0, 63, 64, 4096, 4097, 5120, 5121, 8192] {
+        assert_eq!(read(&table, &format!("a{i}")), Some(i));
+    }
+    assert_eq!(
+        table
+            .read
+            .iter()
+            .filter(|page| page.get().is_some())
+            .count(),
+        5
+    );
+    table.push(Arc::from("a4096"), Value::Integer(-1));
+    assert_eq!(read(&table, "a4096"), Some(-1));
+    let rows = table.into_table();
+    assert_eq!(rows.len(), 8194);
+    for (i, (name, value)) in rows[..8193].iter().enumerate() {
+        assert_eq!(&**name, format!("a{i}"));
+        assert!(value.bit_eq(&Value::Integer(i as i64)));
+    }
+    assert!(rows[8193].1.bit_eq(&Value::Integer(-1)));
+}
+
+#[test]
 fn a_row_read_twice_is_made_once() {
     // A row's binding is made when an expression first reads it and kept: a second read returns
     // the same allocation.
