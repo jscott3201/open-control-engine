@@ -88,6 +88,48 @@ fn bytes(count: usize) -> u64 {
 }
 
 #[test]
+fn drained_fuel_refuses_long_shared_text_before_allocating_per_owner() {
+    // The first 32 leaves share a 32-byte expression costing 2^21 - 1 evaluation
+    // units each (five nodes and twice the fill length). That leaves exactly zero.
+    let drain = format!("{:32}", "abs(sum(fill(1, 1048573)))");
+    assert_eq!(drain.len(), 32);
+    for owners in [64, 128, 256] {
+        let run = |len| {
+            let input = String::from_utf8(shared(owners + 32, len)).unwrap();
+            let input = input.replacen("urn:shared.q", "urn:drain", 32).replacen(
+                "{ \"@id\": \"urn:shared.q\", \"S231:value\":",
+                &format!(
+                    "{{ \"@id\": \"urn:drain\", \"S231:value\": \"{drain}\" }}, \
+                          {{ \"@id\": \"urn:shared.q\", \"S231:value\":"
+                ),
+                1,
+            );
+            let (result, info) = read(input.as_bytes());
+            let Err(CxfError::Validation(diags)) = result else {
+                panic!("budget must refuse")
+            };
+            let refused = diags
+                .iter()
+                .filter(|d| {
+                    d.code == DiagCode::GroundingFailed
+                        && d.subject.as_deref() == Some("urn:shared.q")
+                        && d.message.contains("67108864 units")
+                })
+                .count();
+            (info.bytes_total, refused)
+        };
+        let (long, refused) = run(TEXT_BYTES);
+        let (short, short_refused) = run(1);
+        // Measured extra bytes: 420,005 at all three sizes (20,585,909 at 64 before).
+        assert!(
+            long <= short + bytes(48 * TEXT_BYTES),
+            "{owners} owners: {long} vs {short} bytes"
+        );
+        assert_eq!((refused, short_refused), (owners, owners));
+    }
+}
+
+#[test]
 fn leaves_listing_one_long_string_ground_it_once() {
     // The issue's shape at 256, 512 and 1,024 leaves, against the same documents with a value of
     // one letter. The string budget holds 139 listings of the 60 KB value and refuses each later

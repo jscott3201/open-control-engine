@@ -8,7 +8,7 @@
 //!   it (`resolve::real_parameters`, issues #683, #735).
 //! - typed XSD literals (`{"@value","@type"}`) parse the lexical form per the datatype, read only
 //!   as an exact XML Schema IRI (`http://www.w3.org/2001/XMLSchema#double`, issue #612).
-//! - `Expr(string)` is handed to [`oce_expr::eval_str`] against a [`Scope`] of the
+//! - `Expr(string)` is parsed under the document budget and evaluated against a [`Scope`] of the
 //!   already-ground parameters visible to the binding. For a leaf *member* binding that is
 //!   Step 7's incremental [`crate::scope_chain::ParamScope`] — the enclosing scope chain plus
 //!   earlier-declared sibling members, enclosing-first for values. A composite's *own*
@@ -33,8 +33,18 @@ use crate::dto::CxfValue;
 
 /// Parse an expression with the reader's field limits before a parse error renders a token.
 pub(crate) fn parse_expression(text: &str) -> Result<oce_expr::ExprAst, oce_expr::ExprError> {
+    parse_prepared(text, |source| source)
+}
+
+/// Charge the written UTF-8 source before even preparing it (guards expand `!` to `not `).
+/// This is outside the evaluator's own per-call frame.
+pub(crate) fn parse_prepared<'a, T: AsRef<str>>(
+    text: &'a str,
+    prepare: impl FnOnce(&'a str) -> T,
+) -> Result<oce_expr::ExprAst, oce_expr::ExprError> {
+    oce_expr::spend_eval_fuel(text.len() as u64)?;
     oce_expr::parse_with_excerpts(
-        text,
+        prepare(text).as_ref(),
         oce_diag::identifier_excerpt,
         oce_diag::reader_text_excerpt,
     )
@@ -304,6 +314,10 @@ fn non_finite_name(v: f64) -> &'static str {
 
 type ExprEval = fn(&str, &dyn Scope) -> Result<EvalResult, oce_expr::ExprError>;
 
+// The catalog test below pins this fast path. Its reverse search for '.' must not scan
+// arbitrary source before the budget check, even after the document has run out of fuel.
+const CONSTANT_PATH_BYTES: usize = 128;
+
 fn ground_with(value: &CxfValue, scope: &dyn Scope, eval: ExprEval) -> Result<Value, GroundErr> {
     match value {
         CxfValue::Bool(b) => Ok(Value::Boolean(*b)),
@@ -311,7 +325,9 @@ fn ground_with(value: &CxfValue, scope: &dyn Scope, eval: ExprEval) -> Result<Va
         CxfValue::Float(f) => Ok(Value::Real(*f)),
         CxfValue::Typed(typed) => ground_typed(&typed.value, &typed.datatype),
         CxfValue::Expr(text) => {
-            if let Some(value) = g36_integer_constant(text) {
+            if text.len() <= CONSTANT_PATH_BYTES
+                && let Some(value) = g36_integer_constant(text)
+            {
                 return Ok(Value::Integer(value));
             }
             match eval(text, scope) {
@@ -327,6 +343,15 @@ fn ground_with(value: &CxfValue, scope: &dyn Scope, eval: ExprEval) -> Result<Va
         // BEFORE calling this — so a `List` reaching here is an array value on a
         // non-array (scalar) parameter node: a malformed binding, reported as a typed failure.
         CxfValue::List(_) => Err(GroundErr::NonScalar),
+    }
+}
+
+#[test]
+fn constant_paths_fit_the_bounded_pre_parse_probe() {
+    for class in oce_model::enumeration_classes() {
+        for member in class.members {
+            assert!(class.qualified_path.len() + 1 + member.len() <= CONSTANT_PATH_BYTES);
+        }
     }
 }
 

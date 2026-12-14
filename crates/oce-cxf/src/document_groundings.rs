@@ -23,17 +23,17 @@
 //!   the evaluation's own cap or the document's, and which one a later owner would meet depends
 //!   on the fuel left to it.
 //!
-//! # The evaluation budget is charged as before
+//! # Only evaluation is replayed
 //!
-//! The document's evaluation budget (`MAX_DOCUMENT_EVAL_FUEL`) is charged for every owner as if
-//! the owner had grounded the value itself, so sharing changes no outcome. The first grounding's
-//! cost is the fuel it spent ([`oce_expr::eval_fuel_remaining`] before and after); an evaluation
+//! The document (`MAX_DOCUMENT_EVAL_FUEL`) pays for source once per actual parse and for
+//! evaluation once per owner. Subtract the parse charge from the first grounding's total
+//! ([`oce_expr::eval_fuel_remaining`] before and after); an evaluation
 //! is deterministic, so evaluating again to the same end spends exactly that again. A later owner
 //! takes the kept result only when the fuel left covers that cost, and is charged it
 //! ([`oce_expr::spend_eval_fuel`]). When the fuel left does not cover it, evaluating again would
 //! refuse partway, at a point only evaluating again finds, so that owner grounds the value itself,
-//! exactly as before. (In that regime, once the budget is nearly spent, each owner lexes the value
-//! again; issue #798 charges lexing to the budget.)
+//! paying for the new parse before lexing. Shared and separate spellings can thus differ at
+//! the document limit (issue #798).
 //!
 //! # What the caches hold
 //!
@@ -58,7 +58,7 @@ use crate::dto::{CxfValue, Node};
 use crate::ground::{GroundErr, ground_param_value};
 use crate::parameter_reads::Grounded;
 
-/// A result kept for later owners, with the fuel its grounding spent.
+/// A result kept for later owners, with its evaluation-only replay charge.
 struct Kept<T> {
     result: T,
     fuel: u64,
@@ -98,8 +98,8 @@ impl PositionalRead {
         let last = self.0.get_or_insert_with(|| {
             let before = oce_expr::eval_fuel_remaining();
             let (read_name, result) = ground_reading_names(value, scope);
-            let shared_fuel =
-                (shared && !read_name && !refused_for_fuel(&result)).then(|| fuel_spent(before));
+            let shared_fuel = (shared && !read_name && !refused_for_fuel(&result))
+                .then(|| evaluation_cost(before, value));
             LastRead {
                 owner,
                 shared_fuel,
@@ -172,7 +172,7 @@ impl DocumentGroundings {
     }
 
     /// One owner's reading of `value`, a value of the parameter node `node`, against `scope`:
-    /// the kept result, charged the fuel its grounding spent, when the document keeps one and the
+    /// the kept result, charged its evaluation cost, when the document keeps one and the
     /// fuel left covers it; otherwise the owner's own grounding, kept for later owners when it
     /// may be (see the module documentation). `Kept` when the result is the document's.
     pub(crate) fn ground(
@@ -195,7 +195,7 @@ impl DocumentGroundings {
             None => {
                 let before = oce_expr::eval_fuel_remaining();
                 let (read_a_name, result) = ground_reading_names(value, scope);
-                let fuel = fuel_spent(before);
+                let fuel = evaluation_cost(before, value);
                 if read_a_name || refused_for_fuel(&result) {
                     return Grounded::Fresh(result);
                 }
@@ -207,26 +207,28 @@ impl DocumentGroundings {
     /// The identifier heads of the expression `text`, the value `value` of the declaration node
     /// `node` ([`crate::resolve::identifier_heads`], what a composite's or a guard scope's
     /// dependency order reads): parsed once for the document when the node is shared, since they
-    /// depend on the text alone, and for each read otherwise. Parsing is not metered.
+    /// depend on the text alone, and for each read otherwise. Only a miss pays for parsing.
     pub(crate) fn identifier_heads(
         &mut self,
         node: &Node,
         value: &CxfValue,
         text: &str,
-    ) -> Grounded<'_, Vec<String>> {
+    ) -> Result<Grounded<'_, Vec<String>>, ExprError> {
         let parse = || {
             #[cfg(test)]
             HEADS_PARSED.with(|parsed| parsed.set(parsed.get() + 1));
             crate::resolve::identifier_heads(text)
         };
         if !self.shares(node, value) {
-            return Grounded::Fresh(parse());
+            return Ok(Grounded::Fresh(parse()?));
         }
-        Grounded::Kept(
-            self.heads
-                .entry(std::ptr::from_ref(value))
-                .or_insert_with(parse),
-        )
+        use std::collections::btree_map::Entry;
+        Ok(Grounded::Kept(
+            match self.heads.entry(std::ptr::from_ref(value)) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => entry.insert(parse()?),
+            },
+        ))
     }
 
     /// One owner's evaluation of the array expression `text`, the value `value` of the array
@@ -266,7 +268,7 @@ impl DocumentGroundings {
                     read: Cell::new(false),
                 };
                 let result = evaluate(&reading);
-                let fuel = fuel_spent(before);
+                let fuel = evaluation_cost(before, value);
                 match result {
                     Ok(EvalResult::Array(array))
                         if !reading.read.get() && array.len() == expected =>
@@ -331,16 +333,24 @@ impl DocumentGroundings {
 }
 
 /// Whether the fuel left covers `fuel` units, in which case they are spent: what a reading that
-/// takes a kept result is charged, the units grounding it again would spend. Fewer left spends
+/// takes a kept result is charged, the units evaluating its AST again would spend. Fewer left spends
 /// nothing. Outside every metered frame nothing is charged.
 fn spent_again(fuel: u64) -> bool {
     oce_expr::spend_eval_fuel(fuel).is_ok()
 }
 
-/// The fuel spent since the remainder was `before`.
-fn fuel_spent(before: Option<u64>) -> u64 {
+/// Each cacheable grounding parses one expression or does no metered work (typed literal
+/// or direct G36 constant). A parse error paid only for source; its replay also costs zero.
+fn evaluation_cost(before: Option<u64>, value: &CxfValue) -> u64 {
     match (before, oce_expr::eval_fuel_remaining()) {
-        (Some(before), Some(after)) => before.saturating_sub(after),
+        (Some(before), Some(after)) => {
+            let source = if let CxfValue::Expr(text) = value {
+                text.len() as u64
+            } else {
+                0
+            };
+            (before - after).saturating_sub(source)
+        }
         _ => 0,
     }
 }

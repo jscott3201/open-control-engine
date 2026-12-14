@@ -91,7 +91,14 @@ pub(super) fn specialize<'a>(
         } else {
             Vec::new()
         };
-        let scope = complete_scope(parent, &members, by_id, &mut groundings, &mut withheld);
+        let scope = complete_scope(
+            parent,
+            &members,
+            by_id,
+            &mut groundings,
+            &mut withheld,
+            diags,
+        );
         for child in conditional_children {
             let active = match decisions.get(child.id.as_str()).copied() {
                 Some(active) => active,
@@ -256,6 +263,7 @@ fn complete_scope<'a>(
     by_id: &HashMap<&str, &'a Node>,
     groundings: &mut DocumentGroundings,
     withheld: &mut WithheldFindings<'a>,
+    diags: &mut ResolverDiagnostics,
 ) -> CompleteScope {
     let composite_chain = is_runtime_composite(parent);
     let evaluation = evaluate_declarations(
@@ -265,6 +273,7 @@ fn complete_scope<'a>(
         by_id,
         groundings,
         Pass::Specialize {
+            diags,
             composite_chain,
             leaf_class: (!composite_chain)
                 .then(|| first_type(parent).map(class_path_of))
@@ -293,8 +302,7 @@ fn evaluate_guard(
         );
         return None;
     };
-    let normalized = normalize_guard_expr(expr);
-    let ast = match crate::ground::parse_expression(&normalized) {
+    let ast = match crate::ground::parse_prepared(expr, normalize_guard_expr) {
         Ok(ast) => ast,
         Err(e) => {
             diags.push(
@@ -520,6 +528,20 @@ fn unknown_param(subject: &Arc<str>, name: &str, diags: &mut ResolverDiagnostics
         .with_subject(Arc::clone(subject))
     });
     false
+}
+
+#[cfg(test)]
+#[test]
+fn guard_pays_for_source_before_normalization() {
+    oce_expr::with_eval_budget(2, || {
+        let ast = crate::ground::parse_prepared("!x", normalize_guard_expr).unwrap();
+        assert!(matches!(ast, ExprAst::Unary(UnOp::Not, _)));
+        assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
+        assert!(matches!(
+            crate::ground::parse_prepared("!x", |_| -> String { panic!("unpaid normalization") }),
+            Err(oce_expr::ExprError::ExpressionTooExpensive { limit: 2 })
+        ));
+    });
 }
 
 #[cfg(test)]

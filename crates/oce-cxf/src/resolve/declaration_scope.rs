@@ -78,7 +78,7 @@ use super::specialize::Specialization;
 ///   validation, and pushes every diagnostic straight into the shared vector.
 /// - [`Pass::Specialize`] runs before any `Specialization` exists, so it applies NO inactive
 ///   filter and NO array refusal (an array binding simply fails to ground, silently), skips
-///   validation, and emits nothing directly: generic machinery (`GroundingFailed`,
+///   validation, and emits only budget refusals directly: other generic machinery (`GroundingFailed`,
 ///   `UnresolvedReference`, value validation) is non-emitting here, and the two tagged contract
 ///   rules are returned in [`Evaluation::withheld`] for post-lowering reconciliation — for
 ///   composite chains only (R20-9; a leaf chain records no tagged findings at all).
@@ -95,6 +95,8 @@ pub(super) enum Pass<'a> {
     },
     /// The conditional-guard specialization pass (`complete_scope`).
     Specialize {
+        /// Budget refusals must surface even when no guard reads the missing declaration.
+        diags: &'a mut ResolverDiagnostics,
         /// Whether the evaluated chain belongs to a runtime composite. Tagged rules apply only
         /// to composite own-chains at this invocation (R20-9): a leaf chain still evaluates —
         /// guards must ground — but its cycle/duplicate participants are refused silently, so
@@ -233,7 +235,7 @@ struct Declaration<'a> {
     /// Chained-order indices of the distinct sibling declarations this RHS references
     /// (sorted ascending; empty for non-`Expr` values and for declarations that never ground).
     references: Vec<usize>,
-    /// Whether this declaration was refused (duplicate or cycle member) and is excluded from
+    /// Whether this declaration was refused (duplicate, unpaid dependencies or cycle) and is excluded from
     /// validation, grounding, and the produced scope.
     refused: bool,
 }
@@ -324,8 +326,23 @@ pub(super) fn evaluate_declarations<'a>(
         let Some(value @ CxfValue::Expr(text)) = pnode.value.as_deref() else {
             continue;
         };
-        let mut references: Vec<usize> = groundings
-            .identifier_heads(pnode, value, text)
+        let heads = match groundings.identifier_heads(pnode, value, text) {
+            Ok(heads) => heads,
+            Err(error) => {
+                // Never evaluate an RHS with unknown edges, even from a populated value cache.
+                declaration.refused = true;
+                let (Pass::Lowering { diags, .. } | Pass::Specialize { diags, .. }) = &mut pass;
+                diags.raise_borrowed(|| {
+                    crate::ground::grounding_finding(
+                        &crate::ground::GroundErr::Expr(error),
+                        declaration.iri,
+                        &node.id,
+                    )
+                });
+                continue;
+            }
+        };
+        let mut references: Vec<usize> = heads
             .iter()
             .filter_map(|head| first_of_name.get(head.as_str()).copied())
             .collect();
@@ -559,10 +576,21 @@ fn evaluate_one(
             );
         }
         Err(e) => {
-            if let Pass::Lowering { diags, .. } = pass {
-                diags
-                    .raise_borrowed(|| crate::ground::grounding_finding(e, declaration.iri, owner));
-            }
+            let diags = match pass {
+                Pass::Lowering { diags, .. } => diags,
+                Pass::Specialize { diags, .. }
+                    if matches!(
+                        e,
+                        crate::ground::GroundErr::Expr(
+                            oce_expr::ExprError::ExpressionTooExpensive { .. }
+                        )
+                    ) =>
+                {
+                    diags
+                }
+                Pass::Specialize { .. } => return,
+            };
+            diags.raise_borrowed(|| crate::ground::grounding_finding(e, declaration.iri, owner));
         }
     }
 }
@@ -601,13 +629,15 @@ impl Scope for OwnDeclarationScope<'_> {
 /// scope; its iterator shadows the body. A multi-iterator comprehension contributes no edges because
 /// evaluation rejects its clause count before reading any source or body. An expression that cannot
 /// parse also contributes no edges because it cannot reach evaluation. Total; never panics.
-pub(crate) fn identifier_heads(text: &str) -> Vec<String> {
-    let Ok(expression) = crate::ground::parse_expression(text) else {
-        return Vec::new();
+pub(crate) fn identifier_heads(text: &str) -> Result<Vec<String>, oce_expr::ExprError> {
+    let expression = match crate::ground::parse_expression(text) {
+        Ok(ast) => ast,
+        Err(error @ oce_expr::ExprError::ExpressionTooExpensive { .. }) => return Err(error),
+        Err(_) => return Ok(Vec::new()),
     };
     let mut heads = Vec::new();
     collect_identifier_heads(&expression, &mut Vec::new(), &mut heads);
-    heads
+    Ok(heads)
 }
 
 fn collect_identifier_heads(

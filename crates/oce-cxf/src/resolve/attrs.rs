@@ -293,6 +293,23 @@ fn connector_number(
     }
 }
 
+#[test]
+fn connector_bounds_share_the_parse_budget() {
+    oce_expr::with_eval_budget(6, || {
+        let mut diags = Vec::new();
+        let value = CxfValue::Expr("1+2".to_owned());
+        assert_eq!(
+            int_connector_bound(Some(&value), "min", "p", &mut diags),
+            Some(3)
+        );
+        assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
+        assert!(connector_number(Some(&value), "max", "p", Target::Real, &mut diags).is_none());
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, DiagCode::GroundingFailed);
+        assert!(diags[0].message.contains("too expensive"));
+    });
+}
+
 fn int_connector_bound(
     v: Option<&CxfValue>,
     which: &str,

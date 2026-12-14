@@ -23,9 +23,9 @@
 //!   scopes) list was grounded again by each, so a long string value cost `owners × text` of
 //!   lexing and allocation while each further owner cost the document a reference (issue #749:
 //!   1,024 leaves listing one 60 KB value requested 1.31 GB). [`DocumentGroundings`] grounds such
-//!   a value once per pass when its grounding looks up no name, and charges every owner the fuel
-//!   grounding it again would spend, so no outcome changes (`crate::document_groundings` says
-//!   why it is exact). A value that reads a name is grounded under each owner's scope, as before.
+//!   a value once per pass when its grounding looks up no name, and charges every owner its
+//!   evaluation work. Only actual parses cost source bytes (issue #798). A value that reads a
+//!   name is grounded under each owner's scope, as before.
 //! - **String values per table entry.** A string value shared by many table entries is still
 //!   copied once per entry by every consumer that writes each entry out (the content id's
 //!   canonical bytes, a compiled blob, a parameter listing). So the string bytes the tables of one

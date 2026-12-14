@@ -15,10 +15,14 @@ use crate::dto::Node;
 use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::ScopeFrame;
 
-use super::declaration_scope::{Pass, TaggedFinding, evaluate_declarations, identifier_heads};
+use super::declaration_scope::{Pass, TaggedFinding, evaluate_declarations};
 use super::parameter_attrs::CheckedParameters;
 use super::specialize::Specialization;
 use crate::document_groundings::DocumentGroundings;
+
+fn identifier_heads(text: &str) -> Vec<String> {
+    super::declaration_scope::identifier_heads(text).expect("unmetered")
+}
 
 fn node(json: serde_json::Value) -> Node {
     serde_json::from_value(json).expect("test node parses")
@@ -322,6 +326,7 @@ fn specialize_invocation_withholds_tagged_findings_and_silences_generic_machiner
         &map,
         &mut DocumentGroundings::of(std::iter::empty(), &map),
         Pass::Specialize {
+            diags: &mut ResolverDiagnostics::new(),
             composite_chain: true,
             leaf_class: None,
         },
@@ -382,6 +387,7 @@ fn leaf_chain_cycle_and_duplicate_refuse_silently_at_the_specialize_invocation()
         &map,
         &mut DocumentGroundings::of(std::iter::empty(), &map),
         Pass::Specialize {
+            diags: &mut ResolverDiagnostics::new(),
             composite_chain: false,
             leaf_class: None,
         },
@@ -408,6 +414,63 @@ fn leaf_chain_cycle_and_duplicate_refuse_silently_at_the_specialize_invocation()
             .bit_eq(&Value::Boolean(false)),
         "guard parameters still ground so guard evaluation can proceed"
     );
+}
+
+#[test]
+fn dependency_discovery_refuses_unpaid_edges_in_both_passes() {
+    let nodes = [
+        node(serde_json::json!({"@id":"ex:M.a","S231:value":"b + 1"})),
+        node(serde_json::json!({"@id":"ex:M.b","S231:value":2})),
+    ];
+    let root = node(serde_json::json!({"@id":"ex:M","S231:hasParameter":[
+        {"@id":"ex:M.a"},{"@id":"ex:M.b"}
+    ]}));
+    let map = by_id(&nodes);
+    for specialize in [false, true] {
+        for fuel in [4, 5, 13] {
+            oce_expr::with_eval_budget(fuel, || {
+                let mut diags = ResolverDiagnostics::new();
+                let mut checked = CheckedParameters::default();
+                let specialization = Specialization::default();
+                let pass = if specialize {
+                    Pass::Specialize {
+                        diags: &mut diags,
+                        composite_chain: false,
+                        leaf_class: None,
+                    }
+                } else {
+                    Pass::Lowering {
+                        diags: &mut diags,
+                        checked: &mut checked,
+                        specialization: &specialization,
+                    }
+                };
+                let evaluation = evaluate_declarations(
+                    &root,
+                    &[],
+                    &ScopeFrame::root(),
+                    &map,
+                    &mut DocumentGroundings::of([&root], &map),
+                    pass,
+                );
+                let entries = evaluation.scope.flattened();
+                assert_eq!(
+                    oce_expr::eval_fuel_remaining(),
+                    Some(if fuel == 4 { 4 } else { 0 })
+                );
+                if fuel == 13 {
+                    assert!(diags.is_empty());
+                    assert!(matches!(scalar(&entries, "a"), Some(Value::Integer(3))));
+                } else {
+                    assert!(scalar(&entries, "a").is_none());
+                    assert_eq!(diags.len(), 1);
+                    assert_eq!(diags[0].code, DiagCode::GroundingFailed);
+                    assert_eq!(diags[0].subject.as_deref(), Some("ex:M.a"));
+                    assert!(diags[0].message.contains("too expensive"));
+                }
+            });
+        }
+    }
 }
 
 #[test]

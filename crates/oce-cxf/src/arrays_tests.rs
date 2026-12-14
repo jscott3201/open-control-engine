@@ -17,6 +17,20 @@ const PATH_BUDGET: usize = 64 * 1024 * 1024;
 const OWNER: &str = "http://example.org#MinLoop.con";
 
 #[test]
+fn symbolic_dimensions_pay_for_each_parse_but_integer_literals_do_not() {
+    oce_expr::with_eval_budget(6, || {
+        let scope = crate::scope_chain::ParamScope::empty();
+        assert_eq!(
+            super::parse_size_dims("(2,1+2)", None, &scope),
+            Ok(vec![2, 3])
+        );
+        assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
+        let error = super::parse_size_dims("(1+2)", None, &scope).unwrap_err();
+        assert!(error.contains("too expensive"));
+    });
+}
+
+#[test]
 fn dimension_errors_quote_the_size_term_and_expression_name_separately() {
     let name = "p".repeat(513);
     let excerpt = format!("{}…", "p".repeat(61));

@@ -161,6 +161,28 @@ fn every_leaf_holds_what_grounding_its_own_copy_of_the_node_gives() {
 }
 
 #[test]
+fn owner_dependent_source_fills_the_document_budget_but_shared_source_does_not() {
+    // Two operands, one addition and 65,533 source bytes per owner. The same
+    // expression with a literal instead of a name only needs one parse.
+    let padded = |expr: &str| format!("\"{expr:65533}\"");
+    let scoped = padded("k+0");
+    let constant = padded("1+0");
+    let (_, exact) = read_counted(&shared(1024, &scoped));
+    exact.expect("1024 × 65536 units");
+    let (_, over) = read_counted(&shared(1025, &scoped));
+    let Err(CxfError::Validation(diags)) = over else {
+        panic!("extra parse must refuse")
+    };
+    let errors: Vec<_> = diags.iter().filter(|d| d.is_error()).collect();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].code, DiagCode::GroundingFailed);
+    assert_eq!(errors[0].subject.as_deref(), Some("urn:shared.q"));
+    assert!(errors[0].message.contains("67108864 units"));
+    let (_, reused) = read_counted(&shared(1025, &constant));
+    reused.expect("one parse and 1025 evaluations");
+}
+
+#[test]
 fn a_value_that_reads_a_name_is_grounded_under_each_leaf() {
     // `k + 1` reads each leaf's own `k`, so each leaf grounds it: no sharing, and each leaf holds
     // what its own scope gives. [measured: 4 + 16 + 16]
