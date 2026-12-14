@@ -151,6 +151,55 @@ fn signed_zero_carries_preserve_the_old_lower_bound_until_the_jump() {
 }
 
 #[test]
+fn discrete_mismatch_requires_distinct_window_instants() {
+    let eps = f64::EPSILON;
+    let start = eps / 2.;
+    let from = 1. + 2. * eps;
+    let until = 1. + 3. * eps;
+    let times = [start, from, until, 2.];
+    let neighbor = [start, from, until.next_up(), 2.];
+    for value_type in [ValueType::Boolean, ValueType::Integer] {
+        let mut p = plan(&times, &[], &[]);
+        p.value_type = value_type;
+        p.engine.values = Values::Discrete(&[0, 1, 0, 0]);
+        p.trend.values = Values::Discrete(&[0; 4]);
+        let err = compare_change(&p, &settings()).unwrap_err();
+        assert_eq!(
+            (err.code(), err.cause()),
+            ("replay-failed", Some("grid-not-increasing"))
+        );
+
+        // A missing seed still leaves the output empty.
+        p.trend.times = &times[1..];
+        p.trend.values = Values::Discrete(&[0; 3]);
+        let (report, curves) = compare_change(&p, &settings()).unwrap();
+        assert_eq!(report.status, OutputStatus::NoData);
+        assert!(curves.errors.is_empty());
+
+        p.trend.times = &times;
+        p.trend.values = Values::Discrete(&[0; 4]);
+        let mask = IndicatorSeries {
+            times: vec![start],
+            values: vec![false],
+        };
+        let indicators = [&mask];
+        p.indicators = &indicators;
+        let (report, _) = compare_change(&p, &settings()).unwrap();
+        assert_eq!((report.status, report.masked), (OutputStatus::NoData, 4));
+
+        // One float later, the shifted endpoints are two ulps apart.
+        p.indicators = &[];
+        p.engine.times = &neighbor;
+        p.trend.times = &neighbor;
+        let (report, curves) = compare_change(&p, &settings()).unwrap();
+        assert_eq!(report.status, OutputStatus::Fail);
+        assert_eq!(report.first_exceedance_t, Some(from));
+        assert_eq!(report.exceedance_time_s.to_bits(), (2. * eps).to_bits());
+        assert_eq!(curves.errors.y(), &[0., 1., 0., 0.]);
+    }
+}
+
+#[test]
 fn distinct_instants_lost_in_the_shift_are_refused_not_merged() {
     let times = [-1., 0., f64::from_bits(1), 1.];
     let p = plan(&times, &[0., 1., 0., 0.], &[0.; 4]);

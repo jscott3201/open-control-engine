@@ -89,7 +89,8 @@ fn stretch_ends(stretches: &[Stretch]) -> Vec<f64> {
 /// Compare one output by change of value and report it.
 ///
 /// # Errors
-/// `compare-refused` with the envelope's code as its cause.
+/// `compare-refused` with the envelope's code as its cause, or `replay-failed`
+/// if distinct aligned series instants collapse on the window axis.
 pub(crate) fn compare_change(
     plan: &ChangePlan<'_>,
     comparing: &Comparing,
@@ -123,12 +124,28 @@ pub(crate) fn compare_change(
         &active_at(plan.indicators, &instants),
         &uncovered_at(plan.stretches, &instants).0,
     );
+    // Validate the distinct series instants before adding any derived cuts.
+    // Discrete mismatch durations use the same axis as Real comparisons.
+    let axis = WindowTime::new(start).relative_all(&instants);
+    if comparing.envelope == Envelope::AlignedGrid
+        && fates.contains(&Fate::Compared)
+        && axis.windows(2).any(|w| w[0] >= w[1])
+    {
+        return Err(VerifyError::new(
+            crate::VerifyErrorKind::ReplayFailed,
+            plan.path,
+            "distinct change-of-value instants coincide on the window axis",
+        )
+        .with_path(plan.path)
+        .with_cause("grid-not-increasing"));
+    }
     match (plan.engine.values, plan.trend.values) {
         (Values::Real(engine_values), Values::Real(trend_values)) => compare_real(
             plan,
             comparing,
             Held {
-                instants,
+                instants: &instants,
+                axis: &axis,
                 fates,
                 engine: held(&engine, engine_values),
                 trend: held(&trend, trend_values),
@@ -141,7 +158,6 @@ pub(crate) fn compare_change(
                 &held(&engine, engine_values),
                 &held(&trend, trend_values),
             );
-            let axis = WindowTime::new(start).relative_all(&instants);
             Ok(finish(
                 plan.path,
                 report,
@@ -157,8 +173,9 @@ pub(crate) fn compare_change(
 }
 
 /// Both series of a Real output held at its series instants, with each instant's fate.
-struct Held {
-    instants: Vec<f64>,
+struct Held<'a> {
+    instants: &'a [f64],
+    axis: &'a [f64],
     fates: Vec<Fate>,
     engine: Vec<f64>,
     trend: Vec<f64>,
@@ -221,35 +238,35 @@ fn finish(
 fn compare_real(
     plan: &ChangePlan<'_>,
     comparing: &Comparing,
-    held: Held,
+    held: Held<'_>,
     mut report: OutputReport,
 ) -> Result<(OutputReport, OutputCurves), VerifyError> {
     let Held {
         instants,
+        axis,
         fates,
         engine,
         trend,
     } = held;
     let (start, stop) = plan.window;
     let time = WindowTime::new(start);
-    let axis = time.relative_all(&instants);
     if count(&fates, Fate::Compared) == 0 {
         // No envelope is built for an output with nothing compared.
         let errors = vec![f64::NAN; instants.len()];
         return Ok(finish(
             plan.path,
             report,
-            (&instants, &axis),
+            (instants, axis),
             &fates,
             errors,
             None,
         ));
     }
-    if let Some(errors) = non_finite_engine(&instants, &fates, &engine, &mut report) {
+    if let Some(errors) = non_finite_engine(instants, &fates, &engine, &mut report) {
         return Ok(finish(
             plan.path,
             report,
-            (&instants, &axis),
+            (instants, axis),
             &fates,
             errors,
             None,
@@ -260,20 +277,11 @@ fn compare_real(
         FunnelReference::Trend => (&trend, &engine),
     };
     let aligned = comparing.envelope == Envelope::AlignedGrid;
-    if aligned && axis.windows(2).any(|w| w[0] >= w[1]) {
-        return Err(VerifyError::new(
-            crate::VerifyErrorKind::ReplayFailed,
-            plan.path,
-            "distinct change-of-value instants coincide on the window axis",
-        )
-        .with_path(plan.path)
-        .with_cause("grid-not-increasing"));
-    }
     let eligible = |i: usize| fates[i] == Fate::Compared;
     let mut bands = Bands::new(
         comparing.envelope,
         &comparing.limits,
-        &axis,
+        axis,
         reference,
         eligible,
         true,
@@ -365,7 +373,7 @@ fn compare_real(
     }
     let piece_fates: Vec<Fate> = origin.iter().map(|index| fates[*index]).collect();
     // Each piece in model seconds: an instant's own time, or a corner's `start ⊕ c'`.
-    let reported = time.reported(&pieces, &origin, &instants, &axis);
+    let reported = time.reported(&pieces, &origin, instants, axis);
     Ok(finish(
         plan.path,
         report,
