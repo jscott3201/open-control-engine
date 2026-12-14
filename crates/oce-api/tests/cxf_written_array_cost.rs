@@ -165,6 +165,66 @@ fn a_second_owner_does_not_overlap_positional_caches_with_a_contiguous_copy() {
 }
 
 #[test]
+fn the_reader_materializes_the_full_array_budget_and_refuses_one_more() {
+    // A written list of 2^20 would leave no list slots for the fixture's references.
+    // Broadcast first so the crossing written array is refused before expansion.
+    // #804: 109,149,294 bytes at the limit and 65,031,420 one past, below
+    // the existing second-owner case above (153,452,875).
+    let minted = 65_536;
+    let written = 1_048_576 - minted;
+    for n in [written, written + 1] {
+        let doc = named_leaves(
+            1,
+            |_| "urn:c".into(),
+            |_| vec!["urn:c.b".into(), "urn:c.w".into()],
+            &[
+                array("urn:c.b", &[minted], "[1]"),
+                array("urn:c.w", &[n], &format!("[{}0]", "0,".repeat(n - 1))),
+            ],
+        );
+        let mut result = None;
+        let info = measure(|| result = Some(import_cxf(&doc, &ResolveOptions::default())));
+        let ceiling = if n == written {
+            120_000_000
+        } else {
+            75_000_000
+        };
+        assert!(info.bytes_max <= ceiling, "{info:?}");
+        let result = result.unwrap();
+        if n == written {
+            let (model, _) = result.expect("exactly the array budget reads");
+            let leaf = model
+                .blocks
+                .iter()
+                .find(|b| b.instance_iri.as_deref() == Some("urn:c"))
+                .unwrap();
+            let mut counts = (0, 0);
+            for (name, _) in &leaf.params.values {
+                if name.starts_with("b_") {
+                    counts.0 += 1;
+                } else if name.starts_with("w_") {
+                    counts.1 += 1;
+                } else {
+                    assert_eq!(name.as_ref(), "k");
+                }
+            }
+            assert_eq!(counts, (65_536, 983_040));
+        } else {
+            let Err(CxfError::Validation(diags)) = result else {
+                panic!("array budget")
+            };
+            assert_eq!(diags.len(), 1);
+            assert_eq!(diags[0].code, oce_diag::DiagCode::ResourceLimitExceeded);
+            assert_eq!(diags[0].subject.as_deref(), Some("urn:c.w"));
+            assert_eq!(
+                diags[0].message,
+                "array parameter needs 983041 element(s) but the document's array parameters already use 65536 of the 1048576-element per-document budget"
+            );
+        }
+    }
+}
+
+#[test]
 fn repeated_small_arrays_keep_positional_results_instead_of_per_element_trees() {
     // At least one repeat fits, but not all five. Unlike one oversized list, these arrays
     // really may be read twice; every element needs its first expression result retained.
