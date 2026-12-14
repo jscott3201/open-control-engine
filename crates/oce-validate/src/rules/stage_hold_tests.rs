@@ -127,8 +127,9 @@ fn every_spelling_of_zero_warns_alike() {
 
 #[test]
 fn a_positive_hold_does_not_warn_however_small() {
-    // A hold below half an ulp of the frame time behaves like 0 from that time on, but only the
-    // run's clock says when: the load cannot, and does not claim to.
+    // Both signs of zero warn. Positive holds do not: the clock is unknown at load.
+    // If t + holdDuration == t for a positive hold, HostTick refuses the whole
+    // frame with ModelTimeUnrepresentable.
     for hold in [
         Value::Real(f64::from_bits(1)),
         Value::Real(f64::MIN_POSITIVE),
