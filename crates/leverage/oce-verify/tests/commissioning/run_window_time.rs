@@ -188,7 +188,12 @@ fn assert_moved(earlier: &CommissionRun, later: &CommissionRun, offset: f64, wha
         let y: Vec<u64> = a.errors.y().iter().map(|e| e.to_bits()).collect();
         let y_later: Vec<u64> = b.errors.y().iter().map(|e| e.to_bits()).collect();
         assert_eq!(y, y_later, "{what} {}", a.output);
-        assert_eq!(a.bounds, b.bounds, "{what} {}: the bounds", a.output);
+        assert_eq!(
+            a.bounds.is_some(),
+            b.bounds.is_some(),
+            "{what} {}: the bounds",
+            a.output
+        );
         if let (Some(a), Some(b)) = (&a.bounds, &b.bounds) {
             for (a, b) in [
                 (&a.reference, &b.reference),
@@ -196,6 +201,14 @@ fn assert_moved(earlier: &CommissionRun, later: &CommissionRun, offset: f64, wha
                 (&a.lower, &b.lower),
                 (&a.upper, &b.upper),
             ] {
+                // Gap markers are NaNs; compare their bits too.
+                let bits = |curve: &oce_verify::Curve| {
+                    curve
+                        .points()
+                        .map(|(x, y)| (x.to_bits(), y.to_bits()))
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(bits(a), bits(b), "{what}: the bounds");
                 assert_eq!(a.to_csv(), b.to_csv(), "{what}: the --bounds files");
             }
         }

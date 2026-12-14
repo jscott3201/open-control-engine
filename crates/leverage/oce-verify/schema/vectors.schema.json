@@ -241,7 +241,7 @@
           "type": "number"
         },
         "when": {
-          "description": "The window's mask: 1 to 16 names of Boolean inputs or outputs. A tick counts only where\nevery one is true; elsewhere both signals are zero there and the tick is masked, never\nchecked.",
+          "description": "The window's mask: 1 to 16 names of Boolean inputs or outputs. A tick counts only where\nevery one is true; masked ticks split the band and are excluded from both ranges.",
           "items": {
             "type": "string"
           },

@@ -10,18 +10,18 @@
 //!
 //! Then, in this order:
 //!
-//! 1. **The mask.** At a masked tick both series are zero (OBC §12.7.2 step 8); the tick counts
-//!    as `masked`, never `checked`.
+//! 1. **The mask.** A masked tick splits the geometry and contributes to neither range.
+//!    It counts as `masked`, never `checked` (decision 46, departing from OBC §12.7.2 step 8).
 //! 2. **An out-of-range output** at an unmasked tick (a NaN, an infinity, or above 2^1000 in
 //!    magnitude) fails that instant with the exceedance positive infinity, and the test carries
 //!    the reference's value there, so every other tick is judged as it would be had that one
 //!    passed.
-//! 3. **Self-enclosure.** One call of the envelope with the reference as both series. A
+//! 3. **Self-enclosure.** One pass with the reference as both series. A
 //!    [`crate::CompareError`] from it, a bound past 2^1000 in magnitude
 //!    (`non-finite-envelope`) or any error above zero (`reference-outside-envelope`) is
 //!    `compare-refused`, an error with no receipt. It reads the reference and the mask only,
 //!    never the output's values.
-//! 4. **The judgement.** A second call, with the test. An instant's exceedance is the error the
+//! 4. **The judgement.** A second pass, with the test. An instant's exceedance is the error the
 //!    envelope reports at its tick: exactly zero passes, anything above fails it as
 //!    `tolerance-exceeded`. Under `aligned-grid` the errors it also reports between ticks are not
 //!    read. With every bound and every test value inside 2^1000 each error is a difference of
@@ -31,6 +31,7 @@
 use oce_replay::{Trace, TraceColumn};
 
 use crate::compare::{Caps, Counted, Envelopes, Keyed, time_of, typed_cell};
+use crate::eligible::{Bands, spans};
 use crate::envelope::{FunnelResult, Series, Tolerances};
 use crate::receipt::{Failure, ReceiptValue};
 use crate::verify_error::{
@@ -119,13 +120,12 @@ pub(crate) fn compare_within(
                 }
             }
         };
-        let (reference_y, test_y) = match instant {
-            Instant::Masked => (0.0, 0.0),
-            Instant::OutOfRange(_) => (expected, expected),
-            Instant::Judged(actual) => (expected, actual),
+        let test_y = match instant {
+            Instant::Masked | Instant::OutOfRange(_) => expected,
+            Instant::Judged(actual) => actual,
         };
         x.push(time);
-        reference.push(reference_y);
+        reference.push(expected);
         test.push(test_y);
         instants.push(instant);
     }
@@ -134,49 +134,70 @@ pub(crate) fn compare_within(
             .with_path(window.output)
             .with_cause(cause)
     };
-    let compare = |test: &[f64]| {
-        envelopes
-            .envelope
-            .compare(
-                Series::new(&x, &reference),
-                Series::new(&x, test),
-                window.tolerances,
-                &envelopes.limits,
-            )
-            .map_err(|error| {
-                refused(
-                    compare_refusal_cause(&error),
+    let eligible = |i: usize| !matches!(instants[i], Instant::Masked);
+    let mut counted = Counted::default();
+    if !(0..length).any(eligible) {
+        counted.masked = window.last - window.first + 1;
+        return Ok(counted);
+    }
+    let mut exceedances = vec![0.0; length];
+    for enclosure in [true, false] {
+        let mut bands = Bands::new(
+            envelopes.envelope,
+            &envelopes.limits,
+            &x,
+            &reference,
+            eligible,
+            false,
+        );
+        for span in spans(length, eligible) {
+            let times = &x[span.clone()];
+            let expected = Series::new(times, &reference[span.clone()]);
+            let result = bands
+                .compare(
+                    expected,
+                    if enclosure {
+                        expected
+                    } else {
+                        Series::new(times, &test[span.clone()])
+                    },
+                    window.tolerances,
+                )
+                .map_err(|error| {
+                    refused(
+                        compare_refusal_cause(&error),
+                        format!(
+                            "the {} envelope gave no result: {error}",
+                            envelopes.envelope
+                        ),
+                    )
+                })?;
+            if enclosure && !bounds_in_range(&result) {
+                return Err(refused(
+                    "non-finite-envelope",
+                    "a bound of the window's envelope is past 2^1000 in magnitude".to_owned(),
+                ));
+            }
+            if enclosure && let Some(at) = result.first_error_x {
+                return Err(refused(
+                    REFERENCE_OUTSIDE_ENVELOPE,
                     format!(
-                        "the {} envelope gave no result: {error}",
+                        "the expected signal leaves its own {} envelope at {at} s; give the window a y tolerance, an x tolerance that is not a whole number of steps, or name aligned-grid",
                         envelopes.envelope
                     ),
-                )
-            })
-    };
-    let enclosure = compare(&reference)?;
-    if !bounds_in_range(&enclosure) {
-        return Err(refused(
-            "non-finite-envelope",
-            "a bound of the window's envelope is past 2^1000 in magnitude".to_owned(),
-        ));
+                ));
+            }
+            if !enclosure {
+                let errors = at_ticks(&result, times).ok_or_else(|| {
+                    refused(
+                        "length-mismatch",
+                        "the envelope reported no error at one of the window's ticks".to_owned(),
+                    )
+                })?;
+                exceedances[span].copy_from_slice(&errors);
+            }
+        }
     }
-    if let Some(at) = enclosure.first_error_x {
-        return Err(refused(
-            REFERENCE_OUTSIDE_ENVELOPE,
-            format!(
-                "the expected signal leaves its own {} envelope at {at} s; give the window a y tolerance, an x tolerance that is not a whole number of steps, or name aligned-grid",
-                envelopes.envelope
-            ),
-        ));
-    }
-    let judged = compare(&test)?;
-    let exceedances = at_ticks(&judged, &x).ok_or_else(|| {
-        refused(
-            "length-mismatch",
-            "the envelope reported no error at one of the window's ticks".to_owned(),
-        )
-    })?;
-    let mut counted = Counted::default();
     for (offset, instant) in instants.iter().enumerate() {
         let (actual, exceedance) = match *instant {
             Instant::Masked => {

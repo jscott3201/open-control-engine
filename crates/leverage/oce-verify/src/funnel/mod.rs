@@ -52,9 +52,11 @@ mod loop_removal;
 mod tube_size;
 
 use self::corners::{Corner, Side};
+pub(crate) use self::deviation::sampled_value;
 use self::equality::equ;
-use self::loop_removal::Work;
-use self::tube_size::{Extent, HalfSizes};
+pub(crate) use self::loop_removal::Work;
+pub(crate) use self::tube_size::Extent;
+use self::tube_size::HalfSizes;
 use crate::compare_error::{CompareError, SeriesEnd};
 use crate::compare_limits::CompareLimits;
 use crate::envelope::{
@@ -116,6 +118,23 @@ pub fn funnel(
 ) -> Result<FunnelResult, CompareError> {
     let limits = limits.effective();
     check_inputs(reference, test, tolerances, limits.max_funnel_points)?;
+    span(
+        reference,
+        test,
+        tolerances,
+        &Extent::of(reference),
+        &mut Work::new(limits.max_loop_removal_work),
+    )
+}
+
+/// One validated, nonempty span. All spans share the window's scales and work budget.
+pub(crate) fn span(
+    reference: Series<'_>,
+    test: Series<'_>,
+    tolerances: &Tolerances,
+    extent: &Extent,
+    work: &mut Work,
+) -> Result<FunnelResult, CompareError> {
     for (end, reference_x, test_x) in [
         (SeriesEnd::First, reference.x[0], test.x[0]),
         (
@@ -133,11 +152,9 @@ pub fn funnel(
         }
     }
 
-    let extent = Extent::of(reference);
-    let half = tube_size::half_sizes(reference, &extent, tolerances);
-    let mut work = Work::new(limits.max_loop_removal_work);
-    let lower = bound(Side::Lower, reference, &extent, &half, &mut work)?;
-    let upper = bound(Side::Upper, reference, &extent, &half, &mut work)?;
+    let half = tube_size::half_sizes(reference, extent, tolerances);
+    let lower = bound(Side::Lower, reference, extent, &half, work)?;
+    let upper = bound(Side::Upper, reference, extent, &half, work)?;
 
     let lower_at_test = deviation::bound_at(&lower, test.x);
     let upper_at_test = deviation::bound_at(&upper, test.x);

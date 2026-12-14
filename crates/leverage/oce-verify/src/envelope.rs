@@ -171,7 +171,7 @@ pub(crate) fn check_inputs(
 /// One sampled curve, owned: the points of a result, in order.
 ///
 /// `x` and `y` always have one length. Between two points the curve is the straight line through
-/// them.
+/// them. Commissioning exports use a NaN ordinate to break a curve at a gap.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Curve {
     x: Vec<f64>,
@@ -179,6 +179,13 @@ pub struct Curve {
 }
 
 impl Curve {
+    /// Append a span or gap marker to a commissioning export.
+    pub(crate) fn append(&mut self, points: impl IntoIterator<Item = (f64, f64)>) {
+        for (x, y) in points {
+            self.x.push(x);
+            self.y.push(y);
+        }
+    }
     /// A curve from its two columns. The caller has made them one length.
     pub(crate) fn from_columns(x: Vec<f64>, y: Vec<f64>) -> Self {
         debug_assert_eq!(x.len(), y.len(), "a curve's columns have one length");

@@ -1023,7 +1023,7 @@ funnel's reference instead, the day fails too (worst 0.0210 at 65,965 s).
   so the enable is on all day under upstream's delta and under a corrected one alike, and a test
   finds every figure the same with the corrected threshold;
 - that the indicator was exercised: `cooValSta.uFanSta` masked nothing, because the fan was
-  enabled all day (masking keeps OBC §12.7.2's zero fill, #745).
+  enabled all day (the eligible-only ruling in #745 therefore leaves this run unchanged).
 
 **What CI executes.** The day runs in the leverage lane with no slow-test override: about 0.8 s
 and a 36 MB peak for one run of the library in a debug build, about 0.7 s and 36 MB for the

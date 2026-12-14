@@ -149,9 +149,9 @@ fn a_mask_of_two_signals_that_are_never_true_together_masks_every_tick() {
 }
 
 #[test]
-fn a_masked_tick_zeroes_both_series_before_the_envelope_is_built() {
+fn masked_ticks_are_excluded_from_self_enclosure() {
     // The rounding case of decision 41 sits on ticks 0 and 60 s of the window; masked there,
-    // both series are zero, so the expectation no longer leaves its own funnel and nothing is
+    // those samples are absent, so the expectation no longer leaves its own funnel and nothing is
     // refused. Unmasked, the same window is `compare-refused`.
     let of = r#"[{"t": 0, "value": 2e6}, {"t": 120, "value": 0}]"#;
     let window = |when: &str| {
@@ -332,37 +332,106 @@ fn with_and_without_the_mask(
 }
 
 #[test]
-fn a_zeroed_tick_stretches_the_band_at_its_neighbours_under_an_x_tolerance() {
-    // Owner ruling of 2026-11-21: masked ticks keep OBC's zero fill, and this is its documented
-    // effect. `of` 100 with atolx 60 and atoly 1; `b` false only at 300 s; the output drops to 0
-    // at 360 s. With the mask, the reference is 0 at 300 s, and the rectangle around that zero
-    // reaches 360 s, so the band there runs down to -1 and 0 passes. Without it, 0 is 99 below
-    // the band's floor of 99.
+fn a_masked_tick_cannot_stretch_the_band_at_its_neighbours() {
+    // The missing 300 s rectangle used to let zero pass at 360 s. The floor is 100 - 1.
     let [masked, unmasked] = with_and_without_the_mask(
         r#"[{"t": 0, "value": 100.0}, {"t": 360, "value": 0.0}, {"t": 420, "value": 100.0}]"#,
         r#"[{"t": 0, "value": true}, {"t": 300, "value": false}, {"t": 360, "value": true}]"#,
         r#"{"atolx": 60, "atoly": 1}"#,
         "100",
     );
-    assert_eq!(masked, (ScenarioStatus::Pass, vec![]));
+    assert_eq!(masked, (ScenarioStatus::Fail, vec![99.0]));
     assert_eq!(unmasked, (ScenarioStatus::Fail, vec![99.0]));
 }
 
 #[test]
-fn a_zeroed_tick_widens_a_range_relative_band() {
-    // The same ruling: `of` 100, then 110 from 300 s, with rtoly 0.1; only tick 0 is masked.
-    // With the mask the reference's range is 0 to 110, so the band is 11 wide either side and an
-    // output of 95 at 120 s passes. Without it the range is 10, the band 1, and 95 is 4 below 99.
+fn a_masked_tick_cannot_widen_a_range_relative_band() {
+    // Both ranges are 10, the half-height 1, and 95 is 4 below 99.
     let [masked, unmasked] = with_and_without_the_mask(
         r#"[{"t": 0, "value": 100.0}, {"t": 120, "value": 95.0}, {"t": 180, "value": 100.0}, {"t": 300, "value": 110.0}]"#,
         r#"[{"t": 0, "value": false}, {"t": 60, "value": true}]"#,
         r#"{"rtoly": 0.1}"#,
         r#"[{"t": 0, "value": 100}, {"t": 300, "value": 110}]"#,
     );
-    assert_eq!(masked, (ScenarioStatus::Pass, vec![]));
+    assert_eq!(masked, (ScenarioStatus::Fail, vec![4.0]));
     assert_eq!(unmasked.0, ScenarioStatus::Fail);
     assert_eq!(unmasked.1.len(), 1);
     assert!((unmasked.1[0] - 4.0).abs() < 1e-12, "{}", unmasked.1[0]);
+}
+
+#[test]
+fn masked_time_tolerances_use_the_eligible_range_and_original_clock() {
+    // Eligible at 60, 240 and 300. The last rectangle needs 60 s of reach to
+    // accept an early rise at 240. Range is 240 (not 360 or 60); local x is 300.
+    let mask = r#"[{"t":0,"value":false},{"t":60,"value":true},{"t":120,"value":false},
+        {"t":240,"value":true},{"t":360,"value":false}]"#;
+    let actual = r#"[{"t":0,"value":0},{"t":240,"value":10}]"#;
+    for envelope in ["funnel", "aligned-grid"] {
+        for (term, expected) in [
+            (r#""rtolx":0.25"#, ScenarioStatus::Pass),
+            (r#""rtolx":0.2"#, ScenarioStatus::Fail),
+            (r#""ltolx":0.2"#, ScenarioStatus::Pass),
+            (r#""ltolx":0.15"#, ScenarioStatus::Fail),
+        ] {
+            let window = format!(
+                r#"{{"output":"ahu.y","from_s":0,"to_s":360,"when":["b"],
+                "of":[{{"t":0,"value":0}},{{"t":300,"value":10}}],
+                "within":{{{term},"atoly":0.01}}}}"#
+            );
+            let text = one_scenario(&inputs(actual, mask), &window).replacen(
+                '{',
+                &format!(r#"{{"envelope":"{envelope}","#),
+                1,
+            );
+            let result = scenario_of(&text);
+            assert_eq!(result.status, expected, "{envelope} {term}");
+            assert_eq!((result.instants.checked, result.instants.masked), (3, 4));
+            if expected == ScenarioStatus::Fail {
+                assert!(matches!(
+                    result.failures.as_slice(),
+                    [Failure::ToleranceExceeded { t: 240.0, .. }]
+                ));
+            }
+        }
+    }
+}
+
+#[test]
+fn isolated_ticks_share_a_range_but_never_a_rectangle() {
+    // Eligible reference: 0 at 60 s, 100 at 180 s, 80 at 300 s. The real zero
+    // makes the half-height 10, so 10 passes and 89 misses 90 by one. A
+    // rectangle reaching across the gap from 80 would hide the latter error.
+    let b = r#"[{"t":0,"value":false},{"t":60,"value":true},{"t":120,"value":false},
+        {"t":180,"value":true},{"t":240,"value":false},{"t":300,"value":true},{"t":360,"value":false}]"#;
+    let actual = r#"[{"t":0,"value":10},{"t":180,"value":89},{"t":300,"value":80}]"#;
+    let window = r#"{"output":"ahu.y","from_s":0,"to_s":360,"when":["b"],
+        "of":[{"t":0,"value":1000},{"t":60,"value":0},{"t":120,"value":-1000},
+              {"t":180,"value":100},{"t":300,"value":80},{"t":360,"value":2000}],
+        "within":{"atolx":240,"rtoly":0.1}}"#;
+    for envelope in ["funnel", "aligned-grid"] {
+        let text = one_scenario(&inputs(actual, b), window).replacen(
+            '{',
+            &format!(r#"{{"envelope":"{envelope}","#),
+            1,
+        );
+        let scenario = scenario_of(&text);
+        assert_eq!(
+            (
+                scenario.instants.masked,
+                scenario.instants.checked,
+                scenario.instants.failed
+            ),
+            (4, 3, 1)
+        );
+        assert!(matches!(
+            scenario.failures.as_slice(),
+            [Failure::ToleranceExceeded {
+                t: 180.0,
+                exceedance: 1.0,
+                ..
+            }]
+        ));
+    }
 }
 
 #[test]

@@ -222,7 +222,7 @@ pub(crate) fn snapped(bound: &Curve, instants: &[f64], radius: f64) -> Curve {
 /// A bound's value at `t` read from the right of `t` (`from_right`) or from its left: the last
 /// or the first corner at `t` when one is there, else the bound's straight line through `t` in
 /// funnel's operation order; held before its first corner and after its last.
-fn bound_value(bound: &Curve, t: f64, from_right: bool) -> f64 {
+pub(super) fn bound_value(bound: &Curve, t: f64, from_right: bool) -> f64 {
     let (x, y) = (bound.x(), bound.y());
     let last = x.len() - 1;
     if from_right {
