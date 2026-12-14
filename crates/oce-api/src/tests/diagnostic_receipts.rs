@@ -499,3 +499,136 @@ fn connector_loop_records_sort_by_subject_not_by_cycle_order() {
         ]
     );
 }
+
+#[test]
+fn cycle_budget_keeps_prior_warning_and_direct_refusal_on_an_expanded_ring() {
+    // Two outputs spelled twice each under one prefix. Leave room for vocabulary expansion;
+    // lengthen one input literally. Each identity occurs in a subject and a next-member message.
+    let prefix = format!("http://example.org#{}.", "x".repeat(2 * 1024 * 1024 - 4096));
+    let bytes = std::str::from_utf8(LOOP)
+        .unwrap()
+        .replace("\"S231\":", &format!("\"wide\": \"{prefix}\", \"S231\":"))
+        .replace(
+            "http://example.org#loop.a.u1",
+            &format!("http://example.org#{}.u1", "i".repeat(8192)),
+        )
+        .replace("http://example.org#loop.a.y", "wide:a.y")
+        .replace("http://example.org#loop.b.y", "wide:b.y");
+    let direct = Engine::new().load_cxf(bytes.as_bytes()).unwrap_err();
+    let failure = Engine::new()
+        .load_cxf_with_receipt(bytes.as_bytes())
+        .unwrap_err();
+    assert_eq!(
+        failure.stage(),
+        DiagnosticStage::Schedule,
+        "{:?}",
+        direct.diagnostics()
+    );
+    assert!(matches!(direct, OcError::LoadContext(_)));
+    assert!(failure.error().to_string() == direct.to_string());
+    assert_eq!(direct.all_diagnostics().count(), 1);
+    let records = failure.diagnostics().records();
+    assert_eq!(records.len(), 5);
+    assert_eq!(records[0].key().stage(), DiagnosticStage::Import);
+    assert_eq!(records[0].key().severity(), DiagnosticSeverity::Warning);
+    assert_eq!(records[1].key().code(), "resource-limit-exceeded");
+    assert!(
+        records[1]
+            .message()
+            .starts_with("1 more diagnostic(s) are not listed")
+    );
+    assert!(
+        records[2..]
+            .iter()
+            .all(|r| r.key().code() == "algebraic-loop")
+    );
+}
+
+#[test]
+fn omitted_schedule_members_cost_no_further_text_allocations() {
+    let measure = |count: usize| {
+        // Build the typed error outside the census. Every retained record needs two
+        // 64 KiB identities plus prose, so 63 fit. Both cycle lengths have two digits.
+        let members = (0..count)
+            .map(|i| oce_graph::ConnectorPath(format!("{i:02}{}", "x".repeat(65536 - 2))))
+            .collect();
+        let error = oce_graph::BuildError::BlockAlgebraicLoop { members };
+        let mut failure = None;
+        let cost = allocation_counter::measure(|| {
+            let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Schedule);
+            let source = capture.build_refusal(error);
+            failure = Some(OperationFailure::new(source, capture));
+        });
+        let failure = failure.unwrap();
+        let records = failure.diagnostics().records();
+        assert_eq!(records.len(), 64);
+        assert_eq!(records[0].key().code(), "resource-limit-exceeded");
+        assert!(
+            records[0]
+                .message()
+                .starts_with(&format!("{} more diagnostic(s)", count - 63))
+        );
+        // The listed text is just under 8 MiB. Moving messages keeps the conversion
+        // near that peak; retaining two copies of the messages alone adds nearly 4 MiB.
+        assert!(cost.bytes_max < 10 * 1024 * 1024, "{cost:?}");
+        cost.bytes_total
+    };
+    // Another 20 omitted members would cost over 2 MiB if formatted and copied.
+    let short = measure(75);
+    let long = measure(95);
+    assert!(
+        long <= short + 1024,
+        "75 members: {short}, 95 members: {long}"
+    );
+}
+
+#[test]
+fn cycle_budget_keeps_a_prefix_before_machine_sort_and_the_complete_build_error() {
+    let paths: Vec<_> = (0..10)
+        .rev()
+        .map(|i| oce_graph::ConnectorPath(format!("{i}{}", "x".repeat(1024 * 1024 - 1))))
+        .collect();
+    for connector in [true, false] {
+        let error = if connector {
+            oce_graph::BuildError::AlgebraicLoop {
+                members: paths.clone(),
+                event_inputs: vec![],
+            }
+        } else {
+            oce_graph::BuildError::BlockAlgebraicLoop {
+                members: paths.clone(),
+            }
+        };
+        let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Schedule);
+        let source = capture.build_refusal(error);
+        let failure = OperationFailure::new(source, capture);
+        match failure.error() {
+            OcError::Build(oce_graph::BuildError::AlgebraicLoop { members, .. }) if connector => {
+                assert_eq!(members, &paths)
+            }
+            OcError::Build(oce_graph::BuildError::BlockAlgebraicLoop { members }) if !connector => {
+                assert_eq!(members, &paths)
+            }
+            _ => panic!("lost build error"),
+        }
+        // Two MiB per record plus prose: three fit, the fourth crosses.
+        let records = failure.diagnostics().records();
+        assert_eq!(records.len(), 4);
+        assert_eq!(records[0].key().subject(), &DiagnosticSubject::Absent);
+        assert_eq!(records[0].key().code(), "resource-limit-exceeded");
+        assert!(
+            records[0]
+                .message()
+                .starts_with("7 more diagnostic(s) are not listed")
+        );
+        assert!(records[0].message().len() < 1024);
+        for (record, path) in records[1..].iter().zip(paths[..3].iter().rev()) {
+            assert_eq!(
+                record.key().subject(),
+                &DiagnosticSubject::Opaque(path.0.clone())
+            );
+            assert_eq!(record.key().severity(), DiagnosticSeverity::Error);
+            assert_eq!(record.key().stage(), DiagnosticStage::Schedule);
+        }
+    }
+}

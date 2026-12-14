@@ -1,5 +1,6 @@
 //! A diagnostic list held to a budget of text: the CXF reader's (GitHub issue #695), the
-//! validator's (issue #726) and the exporter's.
+//! validator's (issue #726), the facade's schedule and semantics stages (issue #708)
+//! and the exporter's.
 //!
 //! A diagnostic copies document text: its subject is an `@id` as authored or expanded, and most
 //! messages name that `@id` again. Nothing else ties the number of diagnostics to the length of
@@ -71,8 +72,15 @@ pub struct DiagnosticList {
     /// What the closing error says of the diagnostic that ended the list: its code, and an
     /// excerpt of its subject. Empty while the list has not ended.
     first_unlisted: String,
-    /// The producer has already bounded and escaped every subject.
-    displayed_subjects: bool,
+    subjects: Subjects,
+}
+
+#[derive(Default)]
+enum Subjects {
+    #[default]
+    Source,
+    Displayed,
+    Exact,
 }
 
 impl DiagnosticList {
@@ -90,7 +98,18 @@ impl DiagnosticList {
     #[must_use]
     pub fn with_displayed_subjects() -> Self {
         Self {
-            displayed_subjects: true,
+            subjects: Subjects::Displayed,
+            ..Self::default()
+        }
+    }
+
+    /// Preserve opaque identities byte for byte, charging their full length on every record.
+    /// Schedule links need exact subjects, even beyond the display excerpt limit. Only the
+    /// closing error's description of the first omitted identity is shortened and escaped.
+    #[must_use]
+    pub fn with_exact_subjects() -> Self {
+        Self {
+            subjects: Subjects::Exact,
             ..Self::default()
         }
     }
@@ -103,7 +122,7 @@ impl DiagnosticList {
             self.count_unlisted();
             return;
         }
-        if !self.displayed_subjects
+        if matches!(self.subjects, Subjects::Source)
             && let Some(subject) = &mut diagnostic.subject
             && (subject.len() > IDENTIFIER_BYTES || subject.contains(is_cxf_invisible))
         {
@@ -113,7 +132,8 @@ impl DiagnosticList {
         // A one-byte control becomes eight ASCII bytes (`\u{0000}`). Escapes of non-ASCII
         // scalars occupy fewer displayed bytes per source byte.
         debug_assert!(
-            subject_bytes <= IDENTIFIER_BYTES * r"\u{0000}".len(),
+            matches!(self.subjects, Subjects::Exact)
+                || subject_bytes <= IDENTIFIER_BYTES * r"\u{0000}".len(),
             "displayed subject exceeds the escaped identifier limit"
         );
         let remaining = MAX_DIAGNOSTIC_TEXT_BYTES - self.listed_text_bytes;
@@ -127,8 +147,11 @@ impl DiagnosticList {
             return;
         }
         // The diagnostic that ends the list is named in the closing error, so a list that could
-        // list nothing still says what was refused and where. Its subject is already displayed.
+        // list nothing still says what was refused and where.
         self.first_unlisted = match diagnostic.subject.as_deref() {
+            Some(subject) if matches!(self.subjects, Subjects::Exact) => {
+                format!("`{}` on `{}`", diagnostic.code, quoted_identifier(subject))
+            }
             Some(subject) => format!("`{}` on `{subject}`", diagnostic.code),
             None => format!("`{}` with no subject", diagnostic.code),
         };
