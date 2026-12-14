@@ -1,5 +1,5 @@
-//! What a sparse flattened table costs a load, in requested bytes and diagnostics and never in
-//! elapsed time (issue #726; `TESTING.md`: cost is asserted with deterministic measures).
+//! What a sparse flattened table costs a port query or load, in requested bytes and diagnostics
+//! and never in elapsed time (issues #649 and #726).
 //!
 //! A `CDL.Reals.Sources.TimeTable` takes its shape from the largest `table_<row>_<col>` it
 //! carries, so one parameter `table_524288_2` declares 1,048,576 cells and binds one. The
@@ -29,10 +29,48 @@
 //! ceiling here is that and no more.
 
 use allocation_counter::{AllocationInfo, measure};
-use oce_api::{Engine, OcError};
+use oce_api::{ClassPortsError, Engine, OcError, Value, class_ports};
 use oce_diag::{DiagCode, Diagnostic, Severity};
 
 const ROOT: &str = "http://example.org#M";
+
+#[test]
+fn three_bindings_cost_one_finding_and_bounded_space_at_both_square_shapes() {
+    const CLASS: &str = "CDL.Reals.Sources.TimeTable";
+    for (side, missing) in [(512, 262_141), (1024, 1_048_573)] {
+        let corner = format!("table_{side}_{side}");
+        let params = [
+            ("table_1_1", Value::Real(0.0)),
+            ("table_1_2", Value::Real(1.0)),
+            (corner.as_str(), Value::Real(2.0)),
+        ];
+        // Unlike a CXF load, class_ports calls validate_block_parameters before construction.
+        // Neither the table nor a list of its holes belongs in this refusal's allocation budget.
+        let mut result = None;
+        let info = measure(|| result = Some(class_ports(CLASS, &params)));
+        let Err(ClassPortsError::InvalidParameters { diagnostics, .. }) = result.expect("measured")
+        else {
+            panic!("expected a parameter refusal for {side}x{side}");
+        };
+        assert_eq!(diagnostics.len(), 1, "{side}x{side}");
+        let finding = &diagnostics[0];
+        assert_eq!(finding.code, DiagCode::ParameterOutOfRange);
+        assert_eq!(finding.severity, Severity::Error);
+        assert_eq!(finding.subject.as_deref(), Some("block#0"));
+        assert_eq!(
+            finding.message,
+            format!(
+                "table `table` on block `{CLASS}` is missing {missing} required cells of its \
+                 {side}x{side} shape: table_1_3, table_1_4, table_1_5, table_1_6 and {} more",
+                missing - 4
+            )
+        );
+        assert!(
+            (1..=128).contains(&info.count_total) && info.bytes_total <= 16 * 1024,
+            "{side}x{side}: {info:?}"
+        );
+    }
+}
 
 /// The block counts the issue measured: 1,673, 2,185 and 25,977 bytes of CXF.
 const BLOCKS: [usize; 3] = [3, 4, 50];
