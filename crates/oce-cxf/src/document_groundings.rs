@@ -6,8 +6,8 @@
 //! again for its declarations' dependency order. Each grounding lexed the value's text and built
 //! its result anew, so a long string value cost `owners × text` of lexing and allocation while
 //! each further owner cost the document a reference: 1,024 leaves listing one 60 KB value, a
-//! 702 KB document, requested 1.31 GB. [`DocumentGroundings`] grounds such a value once and hands
-//! the result to every later owner.
+//! 702 KB document, requested 1.31 GB. [`DocumentGroundings`] shares eligible results
+//! among owners in the same pass.
 //!
 //! # What is shared, and why it is exact
 //!
@@ -46,7 +46,8 @@
 //! refusal, is dropped once its owner has read it. Only nodes two owners list are kept for, so
 //! every kept value is one each of those owners' tables would otherwise ground again. One pass
 //! (specialization, composite lowering, leaf grounding) keeps one cache over the nodes it reads,
-//! since each pass reads its own copy of the document. Looked up, never iterated.
+//! with separate entries for discovery and grounding. Each actual parse pays for source,
+//! even when another pass already parsed the same bytes. Looked up, never iterated.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -120,7 +121,7 @@ pub(crate) struct DocumentGroundings {
     kept: BTreeMap<*const CxfValue, Kept<Result<Value, GroundErr>>>,
     /// The kept array evaluations, keyed the same way: each an array of the element count the
     /// element budget charged for the owner that evaluated it.
-    arrays: BTreeMap<*const CxfValue, Kept<Result<EvalResult, ExprError>>>,
+    arrays: BTreeMap<*const CxfValue, Kept<Result<EvalResult, GroundErr>>>,
     /// The kept identifier heads of declaration expressions, keyed the same way.
     heads: BTreeMap<*const CxfValue, Vec<String>>,
 }
@@ -206,7 +207,7 @@ impl DocumentGroundings {
 
     /// The identifier heads of the expression `text`, the value `value` of the declaration node
     /// `node` ([`crate::resolve::identifier_heads`], what a composite's or a guard scope's
-    /// dependency order reads): parsed once for the document when the node is shared, since they
+    /// dependency order reads): parsed once per pass when the node is shared, since they
     /// depend on the text alone, and for each read otherwise. Only a miss pays for parsing.
     pub(crate) fn identifier_heads(
         &mut self,
@@ -233,8 +234,8 @@ impl DocumentGroundings {
 
     /// One owner's evaluation of the array expression `text`, the value `value` of the array
     /// parameter node `node`, against `scope`, for an owner whose declared shape holds `expected`
-    /// elements (already charged to the element budget): the kept evaluation, charged the fuel it
-    /// spent, when the document keeps one and the fuel left covers it; otherwise the owner's own.
+    /// elements (already charged to the element budget): replay only the evaluation cost
+    /// when the document keeps a result and fuel covers it; otherwise the owner's own.
     /// An evaluation is kept only when it is an array of exactly `expected` elements, read no
     /// name and was not refused; the caller checks it against its own shape either way.
     pub(crate) fn evaluate_array(
@@ -244,11 +245,12 @@ impl DocumentGroundings {
         text: &str,
         expected: usize,
         scope: &dyn Scope,
-    ) -> Grounded<'_, Result<EvalResult, ExprError>> {
+    ) -> Grounded<'_, Result<EvalResult, GroundErr>> {
         let evaluate = |scope: &dyn Scope| {
             #[cfg(test)]
             count_grounding();
-            crate::ground::evaluate_finite(text, scope)
+            let ast = crate::ground::parse_binding(text)?;
+            crate::ground::evaluate_parsed_finite(&ast, scope).map_err(crate::ground::expr_failure)
         };
         if !self.shares(node, value) {
             return Grounded::Fresh(evaluate(scope));
@@ -359,7 +361,7 @@ fn evaluation_cost(before: Option<u64>, value: &CxfValue) -> u64 {
 fn refused_for_fuel(result: &Result<Value, GroundErr>) -> bool {
     matches!(
         result,
-        Err(GroundErr::Expr(ExprError::ExpressionTooExpensive { .. }))
+        Err(GroundErr::ParseBudget(_) | GroundErr::Expr(ExprError::ExpressionTooExpensive { .. }))
     )
 }
 

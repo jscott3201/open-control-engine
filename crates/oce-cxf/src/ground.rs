@@ -87,12 +87,15 @@ pub(crate) fn evaluate_parsed_finite(
     oce_expr::eval_finite(ast, scope).map_err(display_expression_error)
 }
 
-fn evaluate(text: &str, scope: &dyn Scope) -> Result<EvalResult, oce_expr::ExprError> {
-    oce_expr::eval(&parse_expression(text)?, scope).map_err(display_expression_error)
+fn evaluate_parsed(
+    ast: &oce_expr::ExprAst,
+    scope: &dyn Scope,
+) -> Result<EvalResult, oce_expr::ExprError> {
+    oce_expr::eval(ast, scope).map_err(display_expression_error)
 }
 
 /// A typed grounding failure (mapped by the resolver to `GroundingFailed`). Never panics.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum GroundErr {
     /// A typed literal's lexical form did not parse as its datatype (e.g. `i64` overflow, NaN-garbage).
     BadLiteral {
@@ -108,6 +111,9 @@ pub(crate) enum GroundErr {
     UnknownDatatype(String),
     /// An `Expr` binding failed to evaluate to a ground value (unbound symbol, type error, …).
     Expr(oce_expr::ExprError),
+    /// The source charge failed before parsing. A nested budget can report the same
+    /// numeric limit as an evaluation, so guard scopes need the origin of the refusal.
+    ParseBudget(oce_expr::ExprError),
     /// The binding did not ground to a scalar — an `Expr` that evaluated to an array (legal only
     /// on an `isArray` parameter, which the resolver expands in `arrays.rs` before reaching here)
     /// or a `List` (array) value on a non-array parameter node.
@@ -167,7 +173,9 @@ impl fmt::Display for GroundErr {
                 f,
                 "enumeration `{written}` is not written under its canonical class path; write `{canonical}.{member}`"
             ),
-            GroundErr::Expr(e) => write!(f, "expression binding did not ground: {e}"),
+            GroundErr::Expr(e) | GroundErr::ParseBudget(e) => {
+                write!(f, "expression binding did not ground: {e}")
+            }
             GroundErr::NonScalar => f.write_str("binding did not ground to a scalar value"),
             GroundErr::ArrayShape(message) => f.write_str(message),
             GroundErr::NonFinite {
@@ -229,7 +237,7 @@ pub(crate) enum LiteralKind {
 /// # Errors
 /// Returns a [`GroundErr`] on any parse / evaluation failure — never panics.
 pub(crate) fn ground_value(value: &CxfValue, scope: &dyn Scope) -> Result<Value, GroundErr> {
-    ground_with(value, scope, evaluate)
+    ground_with(value, scope, evaluate_parsed)
 }
 
 /// Ground a **parameter** binding under the engine-wide finiteness rule (issue #362).
@@ -244,7 +252,7 @@ pub(crate) fn ground_value(value: &CxfValue, scope: &dyn Scope) -> Result<Value,
 /// # Errors
 /// Every [`ground_value`] error, plus [`GroundErr::NonFinite`]. Never panics.
 pub(crate) fn ground_param_value(value: &CxfValue, scope: &dyn Scope) -> Result<Value, GroundErr> {
-    match ground_with(value, scope, evaluate_finite) {
+    match ground_with(value, scope, evaluate_parsed_finite) {
         Ok(Value::Real(v)) if !v.is_finite() => Err(GroundErr::NonFinite {
             value: non_finite_name(v),
             intermediate: false,
@@ -312,11 +320,18 @@ fn non_finite_name(v: f64) -> &'static str {
     }
 }
 
-type ExprEval = fn(&str, &dyn Scope) -> Result<EvalResult, oce_expr::ExprError>;
+type ExprEval = fn(&oce_expr::ExprAst, &dyn Scope) -> Result<EvalResult, oce_expr::ExprError>;
 
 // The catalog test below pins this fast path. Its reverse search for '.' must not scan
 // arbitrary source before the budget check, even after the document has run out of fuel.
 const CONSTANT_PATH_BYTES: usize = 128;
+
+pub(crate) fn parse_binding(text: &str) -> Result<oce_expr::ExprAst, GroundErr> {
+    parse_expression(text).map_err(|error| match error {
+        oce_expr::ExprError::ExpressionTooExpensive { .. } => GroundErr::ParseBudget(error),
+        _ => GroundErr::Expr(error),
+    })
+}
 
 fn ground_with(value: &CxfValue, scope: &dyn Scope, eval: ExprEval) -> Result<Value, GroundErr> {
     match value {
@@ -330,7 +345,8 @@ fn ground_with(value: &CxfValue, scope: &dyn Scope, eval: ExprEval) -> Result<Va
             {
                 return Ok(Value::Integer(value));
             }
-            match eval(text, scope) {
+            let ast = parse_binding(text)?;
+            match eval(&ast, scope) {
                 // `EvalResult` is `#[non_exhaustive]`; the wildcard rejects every non-scalar
                 // result — today an `Array` on a scalar parameter (array parameters never reach
                 // this: the resolver expands them in `arrays.rs` first).

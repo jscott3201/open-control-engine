@@ -214,7 +214,7 @@ fn source_bytes_are_paid_only_on_parse_even_for_a_failed_lookup() {
             if reads_name {
                 assert!(matches!(
                     &*next,
-                    Err(crate::ground::GroundErr::Expr(
+                    Err(crate::ground::GroundErr::ParseBudget(
                         oce_expr::ExprError::ExpressionTooExpensive { .. }
                     ))
                 ));

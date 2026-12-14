@@ -115,6 +115,77 @@ fn fan_out(count: usize, leaf_unit: &str, nested_declares: bool) -> Vec<u8> {
 }
 
 #[test]
+fn nested_bound_survives_exactly_one_parse_and_evaluation() {
+    use serde_json::json;
+    let mut doc: serde_json::Value = serde_json::from_slice(&fan_out(1, "K", true)).unwrap();
+    doc["@graph"][3]["S231:min"] = json!("1+2");
+    for (leaf, fuel, mismatch) in [
+        (4, 6, true),
+        (4, 20, true),
+        (3, 6, false),
+        (3, 20, false),
+        (3, 2, false),
+        (3, 5, false),
+    ] {
+        doc["@graph"][6]["S231:min"] = json!(leaf);
+        let bytes = serde_json::to_vec(&doc).unwrap();
+        let result =
+            oce_expr::with_eval_budget(fuel, || crate::import_cxf(&bytes, &Default::default()));
+        if fuel >= 6 && !mismatch {
+            result.expect("equal bounds");
+            continue;
+        }
+        let Err(crate::CxfError::Validation(errors)) = result else {
+            panic!("bound lost: leaf={leaf}, fuel={fuel}");
+        };
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(
+            errors[0].code,
+            if mismatch {
+                DiagCode::UnitQuantityMismatch
+            } else {
+                DiagCode::GroundingFailed
+            }
+        );
+        assert_eq!(
+            errors[0].subject.as_deref(),
+            Some("http://example.org#F.c0.u")
+        );
+        assert_eq!(
+            errors[0].message.contains("too expensive"),
+            !mismatch,
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn peer_bound_budget_failure_is_reported_once() {
+    let mut doc: serde_json::Value = serde_json::from_slice(&fan_out(1, "K", true)).unwrap();
+    doc["@graph"][3]["S231:min"] = serde_json::json!(3);
+    doc["@graph"][6]["S231:min"] = serde_json::json!("1+2");
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    for fuel in [2, 5, 6, 12] {
+        let result =
+            oce_expr::with_eval_budget(fuel, || crate::import_cxf(&bytes, &Default::default()));
+        if fuel == 12 {
+            result.expect("comparison and ordinary connector read both fit");
+            continue;
+        }
+        let Err(crate::CxfError::Validation(errors)) = result else {
+            panic!("unpaid peer bound, fuel={fuel}");
+        };
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(
+            errors[0].subject.as_deref(),
+            Some("http://example.org#F.c0.g.u")
+        );
+        assert_eq!(errors[0].code, DiagCode::GroundingFailed);
+        assert!(errors[0].message.contains("too expensive"));
+    }
+}
+
+#[test]
 fn a_group_of_thousands_of_nested_ports_is_compared_in_n_log_n_and_refused_once() {
     // One group holds every nested port and every gain input. Comparing each nested port with
     // each member would be 2,048 x 4,097 comparisons, 8.4 million; ordering the declarations

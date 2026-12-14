@@ -1,6 +1,6 @@
 //! Displayed findings and the complete identities used to order them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -10,6 +10,11 @@ use oce_diag::{Diagnostic, DiagnosticList, IDENTIFIER_BYTES, is_cxf_invisible, q
 /// Findings about the same identity share both allocations. Different identities whose
 /// excerpts coincide get distinct display allocations, so they still sort independently.
 pub(crate) struct ResolverDiagnostics {
+    // Stable addresses in the expanded graph, never display excerpts. Only specialization
+    // records keys, at most one per listed parse refusal plus the one closing the list.
+    unpaid: HashSet<(*const u8, *const crate::dto::Node)>,
+    /// A speculative endpoint read must not turn a budget refusal into success (#1044).
+    pub(super) comparison_failure: Option<Diagnostic>,
     list: DiagnosticList,
     displays: HashMap<Arc<str>, Arc<str>>,
     /// Only addresses of keys owned by `displays`: the allocations live until sorting.
@@ -19,10 +24,33 @@ pub(crate) struct ResolverDiagnostics {
 impl ResolverDiagnostics {
     pub(crate) fn new() -> Self {
         Self {
+            unpaid: HashSet::new(),
+            comparison_failure: None,
             list: DiagnosticList::with_displayed_subjects(),
             displays: HashMap::new(),
             shared_displays: HashMap::new(),
         }
+    }
+
+    pub(crate) fn binding_failure(
+        &mut self,
+        owner: &str,
+        node: &crate::dto::Node,
+        error: &crate::ground::GroundErr,
+        specializing: bool,
+    ) {
+        if matches!(error, crate::ground::GroundErr::ParseBudget(_)) {
+            let key = (owner.as_ptr(), std::ptr::from_ref(node));
+            if self.unpaid.contains(&key) {
+                return;
+            }
+            if specializing && !self.list.has_ended() {
+                self.unpaid.insert(key);
+            }
+        } else if specializing {
+            return;
+        }
+        self.raise_borrowed(|| crate::ground::grounding_finding(error, &node.id, owner));
     }
 
     pub(crate) fn push(&mut self, mut finding: Diagnostic) {

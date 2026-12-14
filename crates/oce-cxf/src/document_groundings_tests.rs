@@ -161,6 +161,34 @@ fn every_leaf_holds_what_grounding_its_own_copy_of_the_node_gives() {
 }
 
 #[test]
+fn shared_and_separate_parses_have_distinct_exact_edges() {
+    // `1+2` costs three bytes and three AST visits. The fixture's other values
+    // are literals. Two owners therefore need nine units shared or twelve separate.
+    for (bytes, exact) in [(shared(2, "\"1+2\""), 9), (separate(2, "\"1+2\""), 12)] {
+        oce_expr::with_eval_budget(exact, || {
+            read_counted(&bytes).1.expect("exact fit");
+            assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
+        });
+        let Err(CxfError::Validation(errors)) =
+            oce_expr::with_eval_budget(exact - 1, || read_counted(&bytes).1)
+        else {
+            panic!("one unit short");
+        };
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code, DiagCode::GroundingFailed);
+        assert_eq!(
+            errors[0].subject.as_deref(),
+            Some(if exact == 9 {
+                "urn:shared.q"
+            } else {
+                "urn:own001.q"
+            })
+        );
+        assert!(errors[0].message.contains("too expensive"));
+    }
+}
+
+#[test]
 fn owner_dependent_source_fills_the_document_budget_but_shared_source_does_not() {
     // Two operands, one addition and 65,533 source bytes per owner. The same
     // expression with a literal instead of a name only needs one parse.

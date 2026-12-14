@@ -20,12 +20,20 @@ const OWNER: &str = "http://example.org#MinLoop.con";
 fn symbolic_dimensions_pay_for_each_parse_but_integer_literals_do_not() {
     oce_expr::with_eval_budget(6, || {
         let scope = crate::scope_chain::ParamScope::empty();
+        let size = format!(
+            "({}2,{}1+2{})",
+            "0".repeat(65536),
+            " ".repeat(65536),
+            " ".repeat(65536)
+        );
+        let mut plan = super::Dimensions::prepare(&size);
+        assert_eq!(plan.expressions, [(1, "1+2")]);
         assert_eq!(
-            super::parse_size_dims("(2,1+2)", None, &scope),
-            Ok(vec![2, 3])
+            super::parse_size_dims(&mut plan, &size, None, &scope),
+            Ok(&[2, 3][..])
         );
         assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
-        let error = super::parse_size_dims("(1+2)", None, &scope).unwrap_err();
+        let error = super::parse_size_dims(&mut plan, &size, None, &scope).unwrap_err();
         assert!(error.contains("too expensive"));
     });
 }
@@ -71,7 +79,12 @@ fn dimension_errors_quote_the_size_term_and_expression_name_separately() {
         ),
     ] {
         assert_eq!(
-            super::parse_size_dims(&size, None, &crate::scope_chain::ParamScope::empty()),
+            super::parse_size_dims(
+                &mut super::Dimensions::prepare(&size),
+                &size,
+                None,
+                &crate::scope_chain::ParamScope::empty()
+            ),
             Err(error)
         );
     }

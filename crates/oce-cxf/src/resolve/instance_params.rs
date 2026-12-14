@@ -103,6 +103,7 @@ pub(super) fn ground_instance_params(
             .filter_map(|iri| by_id.get(iri).copied()),
     );
     let mut array_budget = ArrayElementBudget::per_document();
+    let mut dimensions = HashMap::new();
     let mut string_budget = StringParameterBudget::per_document();
     // A value many leaves list is grounded once for all of them when it reads no name (#749).
     let mut document = DocumentGroundings::of(insts.iter().map(|inst| inst.node), by_id);
@@ -180,6 +181,7 @@ pub(super) fn ground_instance_params(
                     &mut reads,
                     &mut table,
                     &mut array_budget,
+                    &mut dimensions,
                     &mut string_budget,
                     diags,
                 );
@@ -208,11 +210,7 @@ pub(super) fn ground_instance_params(
                         }
                         Err(refusal) => diags.raise(|| refusal.diagnostic(piri, &inst.node.id)),
                     },
-                    Err(e) => {
-                        diags.raise_borrowed(|| {
-                            crate::ground::grounding_finding(e, piri, &inst.node.id)
-                        });
-                    }
+                    Err(e) => diags.binding_failure(&inst.node.id, pnode, e, false),
                 }
             }
         }

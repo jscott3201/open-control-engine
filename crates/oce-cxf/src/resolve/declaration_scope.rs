@@ -78,7 +78,7 @@ use super::specialize::Specialization;
 ///   validation, and pushes every diagnostic straight into the shared vector.
 /// - [`Pass::Specialize`] runs before any `Specialization` exists, so it applies NO inactive
 ///   filter and NO array refusal (an array binding simply fails to ground, silently), skips
-///   validation, and emits only budget refusals directly: other generic machinery (`GroundingFailed`,
+///   validation, and emits only unpaid parses directly: other generic machinery (`GroundingFailed`,
 ///   `UnresolvedReference`, value validation) is non-emitting here, and the two tagged contract
 ///   rules are returned in [`Evaluation::withheld`] for post-lowering reconciliation — for
 ///   composite chains only (R20-9; a leaf chain records no tagged findings at all).
@@ -95,7 +95,7 @@ pub(super) enum Pass<'a> {
     },
     /// The conditional-guard specialization pass (`complete_scope`).
     Specialize {
-        /// Budget refusals must surface even when no guard reads the missing declaration.
+        /// Unpaid parses must surface even when no guard reads the missing declaration.
         diags: &'a mut ResolverDiagnostics,
         /// Whether the evaluated chain belongs to a runtime composite. Tagged rules apply only
         /// to composite own-chains at this invocation (R20-9): a leaf chain still evaluates —
@@ -332,13 +332,12 @@ pub(super) fn evaluate_declarations<'a>(
                 // Never evaluate an RHS with unknown edges, even from a populated value cache.
                 declaration.refused = true;
                 let (Pass::Lowering { diags, .. } | Pass::Specialize { diags, .. }) = &mut pass;
-                diags.raise_borrowed(|| {
-                    crate::ground::grounding_finding(
-                        &crate::ground::GroundErr::Expr(error),
-                        declaration.iri,
-                        &node.id,
-                    )
-                });
+                diags.binding_failure(
+                    &node.id,
+                    pnode,
+                    &crate::ground::GroundErr::ParseBudget(error),
+                    !lowering,
+                );
                 continue;
             }
         };
@@ -576,21 +575,9 @@ fn evaluate_one(
             );
         }
         Err(e) => {
-            let diags = match pass {
-                Pass::Lowering { diags, .. } => diags,
-                Pass::Specialize { diags, .. }
-                    if matches!(
-                        e,
-                        crate::ground::GroundErr::Expr(
-                            oce_expr::ExprError::ExpressionTooExpensive { .. }
-                        )
-                    ) =>
-                {
-                    diags
-                }
-                Pass::Specialize { .. } => return,
-            };
-            diags.raise_borrowed(|| crate::ground::grounding_finding(e, declaration.iri, owner));
+            let specializing = matches!(pass, Pass::Specialize { .. });
+            let (Pass::Lowering { diags, .. } | Pass::Specialize { diags, .. }) = pass;
+            diags.binding_failure(owner, pnode, e, specializing);
         }
     }
 }

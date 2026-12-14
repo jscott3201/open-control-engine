@@ -14,6 +14,14 @@ use crate::scope_chain::ParamScope;
 /// `Vec` that records every finding of one read so a caller that reads the same node again can
 /// replay them in order without reading it again (issue #750).
 pub(super) trait Findings {
+    fn grounding(
+        &mut self,
+        subject: &str,
+        _error: &crate::ground::GroundErr,
+        build: impl FnOnce() -> Diagnostic,
+    ) {
+        self.raise(subject, build);
+    }
     /// Raise the finding `build` makes; a sink that would not keep it need not build it.
     fn raise(&mut self, subject: &str, build: impl FnOnce() -> Diagnostic);
 }
@@ -282,7 +290,7 @@ fn connector_number(
             None
         }
         Err(e) => {
-            diags.raise(subject, || {
+            diags.grounding(subject, &e, || {
                 Diagnostic::error(
                     DiagCode::GroundingFailed,
                     format!("S231:{which} connector {role} failed to ground: {e}"),
@@ -329,7 +337,7 @@ fn int_connector_bound(
             None
         }
         Err(e) => {
-            diags.raise(subject, || {
+            diags.grounding(subject, &e, || {
                 Diagnostic::error(
                     DiagCode::GroundingFailed,
                     format!("S231:{which} connector bound failed to ground: {e}"),

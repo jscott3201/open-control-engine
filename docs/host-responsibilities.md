@@ -1490,7 +1490,10 @@ failed parses, fresh groundings after a failed replay, declaration dependency di
 guards before normalization, symbolic dimension terms and attribute bounds. A cache hit
 pays no parse cost, so separate copies can be refused where one shared node fits. A
 source charge that does not fit refuses before lexing and spends nothing. This bounds
-expression source admitted for parsing to 64 MiB per import, less any evaluation work.
+expression source admitted for parsing to **64 MiB cumulative per import**, less any
+evaluation work. This is not a limit on distinct text: dependency discovery and
+grounding can parse the same bytes separately, and specialization, composite
+lowering and leaf grounding each have their own caches.
 
 The set of sibling names an array's minted names are checked against is built once per leaf
 (issue #731); it was built again for each array parameter, so 2,000 empty arrays on one leaf, a

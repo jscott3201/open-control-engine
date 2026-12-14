@@ -35,6 +35,61 @@ pub(crate) fn strip_array_label(name: &str) -> &str {
     }
 }
 
+/// Lexical work shared across listings. Borrow slices of the stationary node, not
+/// copies of its text. Only symbolic terms need another visit under a new scope.
+#[derive(Debug, Default)]
+pub(crate) struct Dimensions<'doc> {
+    sizes: Vec<usize>,
+    expressions: Vec<(usize, &'doc str)>,
+    refusal: Option<String>,
+}
+
+impl<'doc> Dimensions<'doc> {
+    fn prepare(size: &'doc str) -> Self {
+        let mut plan = Self::default();
+        let Some(inner) = size
+            .trim()
+            .strip_prefix('(')
+            .and_then(|s| s.strip_suffix(')'))
+        else {
+            plan.refusal = Some(format!(
+                "sizeOfDimensions {:?} is not parenthesized",
+                oce_diag::reader_text_excerpt(size)
+            ));
+            return plan;
+        };
+        for part in inner.split(',') {
+            let term = part.trim();
+            if term.is_empty() {
+                plan.refusal = Some(format!(
+                    "empty array dimension in sizeOfDimensions {:?}",
+                    oce_diag::reader_text_excerpt(size)
+                ));
+                break;
+            }
+            match term.parse::<i64>() {
+                Ok(n) if n < 0 => {
+                    plan.refusal = Some(negative_dimension(size, n));
+                    break;
+                }
+                Ok(n) => plan.sizes.push(n as usize),
+                Err(_) => {
+                    plan.expressions.push((plan.sizes.len(), term));
+                    plan.sizes.push(0);
+                }
+            }
+        }
+        plan
+    }
+}
+
+fn negative_dimension(size: &str, n: i64) -> String {
+    format!(
+        "negative array dimension {n} in sizeOfDimensions {:?}",
+        oce_diag::reader_text_excerpt(size)
+    )
+}
+
 /// Parse a CXF `S231:sizeOfDimensions` string `"(d1, d2, …)"` into per-dimension sizes (doc 04
 /// §3.6.1). Each `di` is a non-negative integer literal, or a symbolic expression evaluated against
 /// `scope` to an `Integer` (so `"(nin)"` resolves when `nin` is a ground *earlier* parameter — the
@@ -47,34 +102,15 @@ pub(crate) fn strip_array_label(name: &str) -> &str {
 /// member-order characterization in `resolve_param_precedence.rs`. Returns the
 /// dimension sizes in declared order, or a human message for a `MalformedDocument`. Total; never
 /// panics (no `unwrap`/index on input text — the type-domain discipline).
-fn parse_size_dims(
+fn parse_size_dims<'a>(
+    plan: &'a mut Dimensions<'_>,
     size: &str,
     n_dims: Option<i64>,
     scope: &dyn oce_expr::Scope,
-) -> Result<Vec<usize>, String> {
-    let inner = size
-        .trim()
-        .strip_prefix('(')
-        .and_then(|s| s.strip_suffix(')'))
-        .ok_or_else(|| {
-            format!(
-                "sizeOfDimensions {:?} is not parenthesized",
-                oce_diag::reader_text_excerpt(size)
-            )
-        })?;
-    let mut dims: Vec<usize> = Vec::new();
-    for part in inner.split(',') {
-        let term = part.trim();
-        if term.is_empty() {
-            return Err(format!(
-                "empty array dimension in sizeOfDimensions {:?}",
-                oce_diag::reader_text_excerpt(size)
-            ));
-        }
-        // A bare non-negative integer literal first; else evaluate the term symbolically.
-        let n: i64 = if let Ok(lit) = term.parse::<i64>() {
-            lit
-        } else {
+) -> Result<&'a [usize], String> {
+    let dims = &mut plan.sizes;
+    for &(index, term) in &plan.expressions {
+        let n = {
             // The whole term is expression text (64 bytes); evaluation separately quotes
             // any unknown identifier in its detail using the 512-byte identifier limit.
             match crate::ground::evaluate_finite(term, scope) {
@@ -94,12 +130,12 @@ fn parse_size_dims(
             }
         };
         if n < 0 {
-            return Err(format!(
-                "negative array dimension {n} in sizeOfDimensions {:?}",
-                oce_diag::reader_text_excerpt(size)
-            ));
+            return Err(negative_dimension(size, n));
         }
-        dims.push(n as usize);
+        dims[index] = n as usize;
+    }
+    if let Some(error) = &plan.refusal {
+        return Err(error.clone());
     }
     if let Some(nd) = n_dims
         && (nd < 0 || nd as usize != dims.len())
@@ -471,7 +507,7 @@ impl<'a> ElementNames<'a> {
 /// expression that reads no name is evaluated once per document (issue #749); `evaluated` is
 /// `None` for declared dims of rank 2 or more, which are refused before anything is evaluated.
 fn array_expression_elements<'e>(
-    evaluated: Option<&'e Result<EvalResult, oce_expr::ExprError>>,
+    evaluated: Option<&'e Result<EvalResult, GroundErr>>,
     dims: &[usize],
     expected: usize,
 ) -> Result<&'e ArrayValue, GroundErr> {
@@ -498,7 +534,7 @@ fn array_expression_elements<'e>(
         Ok(_) => Err(GroundErr::ArrayShape(
             "array parameter expression must evaluate to an array".to_owned(),
         )),
-        Err(e) => Err(crate::ground::expr_failure(e.clone())),
+        Err(e) => Err(e.clone()),
     }
 }
 
@@ -618,17 +654,18 @@ fn mint_element(
 /// declaring instance, exactly like a scalar parameter (issue #362). Every diagnostic here is
 /// raised, so once the document's list has ended none is built (issue #711).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn expand_array_param(
+pub(crate) fn expand_array_param<'doc>(
     piri: &str,
     owner: &str,
     class_path: &str,
-    pnode: &Node,
+    pnode: &'doc Node,
     cxf_val: &CxfValue,
     list: Option<&mut crate::array_lists::PositionalList>,
     enclosing: &ScopeFrame,
     reads: &mut InstanceReads<'_>,
     table: &mut SiblingBindings,
     budget: &mut ArrayElementBudget,
+    dimensions: &mut std::collections::HashMap<*const Node, Dimensions<'doc>>,
     strings: &mut StringParameterBudget,
     diags: &mut ResolverDiagnostics,
 ) {
@@ -646,15 +683,23 @@ pub(crate) fn expand_array_param(
     };
     // Dimensions parse on the UNDIVIDED latest-wins view — deliberately not the split view the
     // value paths below use (issue #239 ruling; see `parse_size_dims`).
-    let dims = match parse_size_dims(size, pnode.n_dims, &ParamScope::undivided(enclosing, table)) {
-        Ok(d) => d,
+    let plan = dimensions
+        .entry(std::ptr::from_ref(pnode))
+        .or_insert_with(|| Dimensions::prepare(size));
+    let dims = match parse_size_dims(
+        plan,
+        size,
+        pnode.n_dims,
+        &ParamScope::undivided(enclosing, table),
+    ) {
+        Ok(dims) => dims,
         Err(msg) => return refuse(diags, DiagCode::MalformedDocument, msg),
     };
-    let count = match array_element_count(&dims) {
+    let count = match array_element_count(dims) {
         Ok(count) => count,
         Err(msg) => return refuse(diags, DiagCode::MalformedDocument, msg),
     };
-    let path_bytes = array_element_path_bytes(owner.len(), base.len(), &dims, count);
+    let path_bytes = array_element_path_bytes(owner.len(), base.len(), dims, count);
     if let Err(msg) = budget.take_listing(pnode, count, path_bytes, cxf_val) {
         return refuse(diags, DiagCode::ResourceLimitExceeded, msg);
     }
@@ -704,7 +749,7 @@ pub(crate) fn expand_array_param(
             if m == n {
                 table.reserve(n);
             }
-            let mut names = ElementNames::new(base, &dims);
+            let mut names = ElementNames::new(base, dims);
             let mut visit = |elem: &CxfValue, saved: Option<&mut PositionalRead>| {
                 let ename = names.next_name();
                 if collides_with_sibling(&reads.sibling_names, ename, &subject, diags) {
@@ -759,13 +804,13 @@ pub(crate) fn expand_array_param(
                         .evaluate_array(pnode, cxf_val, text, n, &scope),
                 )
             };
-            match array_expression_elements(evaluated.as_deref(), &dims, n) {
+            match array_expression_elements(evaluated.as_deref(), dims, n) {
                 Ok(av) => {
                     // av.len() == n (shape-checked above), so one name is read per element;
                     // elements are already canonicalized by oce-expr, so they are pushed as-is.
                     // Room for the evaluated elements, which are already held (issue #864).
                     table.reserve(n);
-                    let mut names = ElementNames::new(base, &dims);
+                    let mut names = ElementNames::new(base, dims);
                     for v in av.as_slice() {
                         let ename = names.next_name();
                         if collides_with_sibling(&reads.sibling_names, ename, &subject, diags) {
@@ -778,7 +823,7 @@ pub(crate) fn expand_array_param(
                         }
                     }
                 }
-                Err(e) => diags.raise(|| grounding(&e)),
+                Err(e) => diags.binding_failure(owner, pnode, &e, false),
             }
         }
         // A bare/typed scalar literal on an isArray parameter is malformed.
