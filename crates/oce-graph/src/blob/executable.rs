@@ -133,6 +133,10 @@ pub struct Executable<'a> {
 #[path = "checked.rs"]
 pub(super) mod checked;
 
+#[cfg(test)]
+#[path = "stage_clock_tests.rs"]
+mod stage_clock_tests;
+
 /// Why [`Executable::restore_state_words`] refused a word slice. Nothing was written.
 ///
 /// ```compile_fail,E0004

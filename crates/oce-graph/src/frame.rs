@@ -145,8 +145,8 @@ pub enum FrameRefusal {
         /// The previous accepted time.
         prev: f64,
     },
-    /// A finite time that one stateful block's state words cannot represent (a sampled clock's
-    /// index would overflow).
+    /// A sampled clock cannot represent this finite time, or adding a positive Stage
+    /// hold leaves it unchanged. Even an idle Stage refuses the entire frame.
     ModelTimeUnrepresentable {
         /// The supplied time.
         now: f64,
