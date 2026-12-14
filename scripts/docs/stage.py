@@ -265,6 +265,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [Relations between two ports of one composite](docs/design/same-composite-relations.md)
 - [`SampleTrigger` before `t = 0`](docs/design/sample-trigger-negative-start.md)
 - [`Stage` stores its settled state](docs/design/stage-settled-state.md)
+- [`Stage` continuation at a restored clock](docs/design/restored-clock.md)
 - [One tolerant expiry rule for the dwell-time classes](docs/design/dwell-expiry-tolerance.md)
 - [Periodic sample boundaries](docs/design/periodic-sample-index.md)
 - [Run-time warning codes and instance paths](docs/design/runtime-warnings.md)
