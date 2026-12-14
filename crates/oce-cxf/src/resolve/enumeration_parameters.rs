@@ -55,6 +55,16 @@ enum Prepared {
 pub(super) struct Names(HashMap<Arc<str>, usize>);
 
 impl Names {
+    /// Minted element names already belong to the table. Keep the same allocation
+    /// even when a long probe first indexes an entire array of sibling rows.
+    fn row_key(&mut self, name: &Arc<str>) -> Option<usize> {
+        if name.len() <= oce_diag::IDENTIFIER_BYTES {
+            return None;
+        }
+        let next = self.0.len();
+        Some(*self.0.entry(Arc::clone(name)).or_insert(next))
+    }
+
     pub(super) fn key(&mut self, name: &str) -> Option<usize> {
         if name.len() <= oce_diag::IDENTIFIER_BYTES {
             return None;
@@ -84,7 +94,7 @@ impl SiblingClasses {
         table: &crate::sibling_bindings::SiblingBindings,
     ) -> Option<EnumClassId> {
         while let Some((name, value)) = table.row(self.next) {
-            if let Some(id) = names.key(name) {
+            if let Some(id) = names.row_key(name) {
                 self.classes.insert(id, enum_class(value));
             }
             self.next += 1;

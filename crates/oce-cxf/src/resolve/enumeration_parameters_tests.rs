@@ -98,6 +98,48 @@ fn shared_reference_is_prepared_once_but_looks_up_each_owners_binding() {
 }
 
 #[test]
+fn later_non_enum_sibling_shadows_the_indexed_enum_at_both_widths() {
+    use crate::scope_chain::{ParamScope, ScopeFrame};
+    use crate::sibling_bindings::SiblingBindings;
+    let node: Node = serde_json::from_value(serde_json::json!({
+        "@id":"urn:g.e", "S231:isOfDataType":{"@id":VENTILATION}
+    }))
+    .unwrap();
+    for name in ["mode".to_owned(), "mode".repeat(256)] {
+        let value = expr(&name);
+        let mut table = SiblingBindings::default();
+        let mut names = super::Names::default();
+        let mut classes = super::SiblingClasses::default();
+        let mut cache = super::Preparations::default();
+        let mut diags = ResolverDiagnostics::new();
+        for (expected, binding) in [
+            Value::Enum {
+                class: EnumClassId::G36_VENTILATION_STANDARD,
+                ordinal: 1,
+            },
+            Value::Integer(1),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            table.push(name.as_str().into(), binding);
+            validate_enumeration_parameter_value(
+                &node,
+                &value,
+                &ParamScope::with_enclosing(&ScopeFrame::root(), &table),
+                &mut cache,
+                &mut names,
+                |names, key| classes.lookup(names, key, &table),
+                &mut diags,
+            );
+            assert_eq!(diags.len(), expected);
+        }
+        assert_eq!(diags[0].code, DiagCode::UnknownEnumLiteral);
+        assert_eq!(cache.count, 1);
+    }
+}
+
+#[test]
 fn shared_qualified_text_is_classified_once_without_spending_parse_fuel() {
     let node: Node = serde_json::from_value(serde_json::json!({
         "@id":"urn:g.e", "S231:isOfDataType":{"@id":VENTILATION}
