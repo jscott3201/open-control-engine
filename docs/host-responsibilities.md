@@ -1041,10 +1041,13 @@ The S231 term must also fit its role (`malformed-document`, issue #638):
   `ElementaryBlock`, `EnumerationType` and the `DataType` classes remain node types.
 - Block listings belong to blocks. `containsBlock` names blocks, `hasParameter` and
   `hasConstant` name parameters or constants, and `hasInput` and `hasOutput` name connectors.
-  A listed connector's direction must agree with its listing even if disabled. `Connector`
-  and ports listed in both directions leave orientation to the composite rules. These checks
+  A directed type must agree with each owner's single-direction listing, including disabled
+  and unreachable owners. Only a port on **both lists of the same owner** leaves that owner's
+  direction undecided. Other owners' constraints still apply. Generic `Connector` leaves
+  orientation to the composite rules. These checks
   neither require optional types nor impose a single owner. `hasInstance` mixes member kinds;
-  only where a class signature derives the interface does it assign port and parameter roles.
+  only where a class signature derives the interface does it assign port and parameter roles,
+  and only to direct, non-block members. A borrowed name cannot contribute a direction.
 - Without `isOfDataType`, connector inference recognizes only exact S231 input and output
   names after expansion (for example `BooleanInput`, not `urn:other#BooleanInput`).
   An explicit datatype still takes precedence. A generic connector needs a datatype where

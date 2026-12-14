@@ -581,9 +581,15 @@ disagreement is `UnitQuantityMismatch`, once per group and attribute, subject th
 of the group in `@graph` order. `nominal` is held to its shape and compared with nothing, as
 §7.10 does not name it.
 
-Before pruning, the reader checks S231 node kinds against the authored lists. An input-only
-port cannot declare an output type or vice versa. A dual listing still leaves direction to
-orientation, and a generic `Connector` declares neither direction. Where a type must be
+Before pruning, the reader checks S231 node kinds against the authored lists. A port on
+only one side of an owner's interface cannot declare the opposite direction. Only listing
+that port on both sides of **that same owner** leaves its direction to orientation; this
+never cancels a separate owner's constraint or a derived port direction. A generic
+`Connector` declares neither direction. A derived `hasInstance` role requires a direct
+`<owner>.<oneSegment>` member that is neither a `containsBlock` target nor a carrier of
+`containsBlock` or `hasInstance`. Other members contribute no role, so active derivation
+retains `composite/unsupported-instance-member` and inactive lists cannot borrow a role
+from a matching final segment. Where a type must be
 inferred from `@type`, only exact expanded S231 connector names qualify (issue #638).
 
 The port's data type is read the same way (issue #831; owner ruling of 2026-12-01: the type must

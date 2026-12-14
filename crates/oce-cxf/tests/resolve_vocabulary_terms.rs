@@ -15,6 +15,8 @@ use oce_cxf::{CxfError, ResolveOptions, import_cxf};
 use oce_diag::{DiagCode, Diagnostic};
 use serde_json::{Value as Json, json};
 
+mod listing_owners;
+
 const S231_NS: &str = "http://data.ashrae.org/S231#";
 const ROOT: &str = "http://example.org#R";
 const SUB: &str = "http://example.org#R.sub";

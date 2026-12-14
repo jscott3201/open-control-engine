@@ -1,12 +1,15 @@
 //! Check authored listings before specialization can hide a disabled port. Accumulate
-//! categories by graph position, not per owner: repeated references cost one lookup
-//! each, never another scan of the target's type or another copy of its diagnostic.
+//! constraints by graph position after resolving direction within each owner.
+//! Repeated references never rescan the target's type or duplicate its diagnostic.
 
 use std::collections::HashMap;
 
 use oce_diag::{DiagCode, Diagnostic, quoted_identifier};
 
-use super::instance_interface::{catalog_entry, contains_block_referents, is_derivation_shaped};
+use super::instance_interface::{
+    block_carriers, catalog_entry, contains_block_referents, is_derivation_shaped,
+    member_domain_violation,
+};
 use super::{CxfDocument, Node, ResolverDiagnostics, bridge, first_type, local_name};
 use crate::expand::{Role, node_role};
 
@@ -14,25 +17,23 @@ use crate::expand::{Role, node_role};
 struct Listings {
     block: bool,
     binding: bool,
+    dual: bool,
     input: bool,
     output: bool,
 }
 
 impl Listings {
     fn mismatch(self, role: Role) -> Option<&'static str> {
-        // A dual listing says connector, but does not decide direction. Composite
-        // orientation and ownership still judge the resulting wiring.
-        match (self.input, self.output) {
-            (true, true) if !matches!(role, Role::Input | Role::Output | Role::Connector) => {
-                return Some("a connector");
-            }
-            (true, false) if !matches!(role, Role::Input | Role::Connector) => {
-                return Some("an input connector");
-            }
-            (false, true) if !matches!(role, Role::Output | Role::Connector) => {
-                return Some("an output connector");
-            }
-            _ => {}
+        // Each single-direction claim stands independently, even alongside a
+        // dual listing on another owner. Report at most one mismatch per target.
+        if self.input && !matches!(role, Role::Input | Role::Connector) {
+            return Some("an input connector");
+        }
+        if self.output && !matches!(role, Role::Output | Role::Connector) {
+            return Some("an output connector");
+        }
+        if self.dual && !matches!(role, Role::Input | Role::Output | Role::Connector) {
+            return Some("a connector");
         }
         if self.binding && role != Role::Binding {
             return Some("a parameter or constant");
@@ -53,6 +54,11 @@ pub(super) fn check(
 ) {
     let mut listings = vec![Listings::default(); doc.graph.len()];
     let contained = contains_block_referents(doc);
+    let carriers = block_carriers(doc);
+    // Reset only touched slots between owners, never the whole graph. Repeating
+    // a port on the same side cannot turn it into a dual listing.
+    let mut directions = vec![(false, false); doc.graph.len()];
+    let mut touched = Vec::new();
     for (position, node) in doc.graph.iter().enumerate() {
         if !node.contains_block.is_empty()
             || !node.has_input.is_empty()
@@ -72,15 +78,24 @@ pub(super) fn check(
                 listings[i].binding = true;
             }
         }
-        for port in node.has_input.iter() {
-            if let Some(&(i, _)) = index.get(port.id.as_str()) {
-                listings[i].input = true;
+        for (ports, input) in [(&node.has_input, true), (&node.has_output, false)] {
+            for port in ports.iter() {
+                let Some(&(i, _)) = index.get(port.id.as_str()) else {
+                    continue;
+                };
+                let (seen_in, seen_out) = &mut directions[i];
+                if !*seen_in && !*seen_out {
+                    touched.push(i);
+                }
+                *seen_in |= input;
+                *seen_out |= !input;
             }
         }
-        for port in node.has_output.iter() {
-            if let Some(&(i, _)) = index.get(port.id.as_str()) {
-                listings[i].output = true;
-            }
+        for i in touched.drain(..) {
+            let (input, output) = std::mem::take(&mut directions[i]);
+            listings[i].dual |= input && output;
+            listings[i].input |= input && !output;
+            listings[i].output |= output && !input;
         }
 
         // hasInstance is heterogeneous. Only a derived interface assigns roles by
@@ -101,6 +116,9 @@ pub(super) fn check(
             let Some(&(i, _)) = index.get(member.id.as_str()) else {
                 continue;
             };
+            if member_domain_violation(&node.id, &member.id, &contained, &carriers).is_some() {
+                continue;
+            }
             let name = local_name(&member.id);
             if names.inputs.contains(&name) {
                 listings[i].input = true;
