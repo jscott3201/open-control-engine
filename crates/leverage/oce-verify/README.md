@@ -776,8 +776,8 @@ reference, 4,096 keys per `outputs`, `indicators` or `columns` map, 2^28 work un
 selection; and the strict profile's nesting of 8, strings of 4,096 bytes and lists of 65,536
 entries, shared with the vector reader. A load holds at most 32 bytes per byte of its document
 (a test pins it on the densest shape, a long list of numbers in an ignored field), so about
-134 MB at the 4 MiB maximum. **Codes:** `SPEC_ERROR_CODES` lists the 31 refusals; the first
-fourteen are the strict-JSON codes above, spelled the same, and the last four are found only at
+134 MB at the 4 MiB maximum. **Codes:** `SPEC_ERROR_CODES` lists the commissioning spec
+refusals, including the strict-JSON codes above and the key selection errors found only at
 bind. `invalid-max-gap` is a load error for a nonpositive limit or effective sampling,
 and a `spec-refused` cause if a log's expiry overflows or fails to advance at run time.
 A refusal's sentence is at most 512 bytes of printable ASCII.
