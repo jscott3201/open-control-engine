@@ -64,6 +64,53 @@ struct Kept<T> {
     fuel: u64,
 }
 
+/// The most recent evaluation of one positional element. Use the element's own slot rather
+/// than two address trees: a million elements may be listed again *in small arrays*, even
+/// though only 65,536 can actually be minted. Only errors need a separate allocation.
+#[derive(Default)]
+pub(crate) struct PositionalRead(Option<LastRead>);
+
+struct LastRead {
+    owner: oce_model::BlockId,
+    shared_fuel: Option<u64>,
+    result: Result<Value, Box<GroundErr>>,
+}
+
+impl PositionalRead {
+    /// A second read by this instance has already paid. A different instance may take a
+    /// scope-independent result after paying its fuel, just as in `DocumentGroundings::ground`.
+    /// Owners are visited consecutively and fuel never increases: after a failed charge no
+    /// later owner can use that result, so replacing the slot loses no reusable evaluation.
+    pub(crate) fn read(
+        &mut self,
+        owner: oce_model::BlockId,
+        shared: bool,
+        value: &CxfValue,
+        scope: &dyn Scope,
+    ) -> Result<Value, &GroundErr> {
+        let reusable = self
+            .0
+            .as_ref()
+            .is_some_and(|last| last.owner == owner || last.shared_fuel.is_some_and(spent_again));
+        if !reusable {
+            self.0 = None;
+        }
+        let last = self.0.get_or_insert_with(|| {
+            let before = oce_expr::eval_fuel_remaining();
+            let (read_name, result) = ground_reading_names(value, scope);
+            let shared_fuel =
+                (shared && !read_name && !refused_for_fuel(&result)).then(|| fuel_spent(before));
+            LastRead {
+                owner,
+                shared_fuel,
+                result: result.map_err(Box::new),
+            }
+        });
+        last.owner = owner;
+        last.result.as_ref().cloned().map_err(Box::as_ref)
+    }
+}
+
 /// The groundings of one pass over one document that every owner listing their node shares; see
 /// the module documentation.
 pub(crate) struct DocumentGroundings {

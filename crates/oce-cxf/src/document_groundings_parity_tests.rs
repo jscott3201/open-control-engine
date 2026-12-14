@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use oce_model::Value;
 
-use super::tests::{leaves, read_counted, separate, shared, tables};
+use super::tests::{leaves, node, read_counted, separate, shared, tables};
 use super::{DocumentGroundings, Retained};
 use crate::dto::{CxfDocument, CxfValue, Node};
 use crate::scope_chain::ParamScope;
@@ -73,6 +73,67 @@ fn renamed(text: &str, count: usize) -> String {
 }
 
 #[test]
+fn positional_pages_preserve_each_owners_scope_and_repeated_reads() {
+    // The last expression crosses a page boundary. Mix owner-dependent and shared values,
+    // and use the same node twice in one owner through different listing routes.
+    let values = format!(r#"["k",{}"k + 2","1 + 2"]"#, "0,".repeat(1023));
+    let nodes = array("urn:shared.q", 1026, &values);
+    let bytes = own_k(&leaves(2, |_| "urn:shared.q".to_owned(), &nodes), 2);
+    let both = String::from_utf8(bytes).unwrap().replace(
+        "{ \"@id\": \"urn:shared.q\" } ]",
+        r#"{ "@id": "urn:shared.q" } ], "S231:hasConstant": {"@id":"urn:shared.q"}"#,
+    );
+    let (_, result) = read_counted(both.as_bytes());
+    let rows = q_values(&result.expect("both leaves read their two listings"));
+    assert_eq!(rows.len(), 2);
+    for (i, row) in rows.iter().enumerate() {
+        assert_eq!(row.len(), 2052);
+        for list in row.chunks_exact(1026) {
+            assert!(list[0].bit_eq(&Value::Real((i + 1) as f64)));
+            assert!(list[1..1024].iter().all(|v| v.bit_eq(&Value::Integer(0))));
+            assert!(list[1024].bit_eq(&Value::Real((i + 3) as f64)));
+            assert!(list[1025].bit_eq(&Value::Integer(3)));
+        }
+    }
+}
+
+#[test]
+fn a_later_owner_can_use_a_list_after_a_length_refusal() {
+    // A first owner with the wrong dimensions must not turn the second owner's list
+    // into an empty list or discard its bad element. The second listing is minted.
+    let nodes = array("urn:shared.q", 2, r#"[1,"unknown"]"#).replace("(2)", "(width)");
+    let mut doc = String::from_utf8(leaves(2, |_| "urn:shared.q".to_owned(), &nodes)).unwrap();
+    for i in 0..2 {
+        doc = doc.replace(
+            &format!("{{ \"@id\": \"urn:c{i}.k\" }}"),
+            &format!(r#"{{"@id":"urn:c{i}.k"}},{{"@id":"urn:c{i}.width"}}"#),
+        );
+        let end = doc.rfind(']').unwrap();
+        doc.insert_str(end, &node(&format!("urn:c{i}.width"), &(i + 1).to_string()));
+    }
+    let Err(CxfError::Validation(diags)) = import_cxf(doc.as_bytes(), &ResolveOptions::default())
+    else {
+        panic!("expected two grounding failures");
+    };
+    assert_eq!(diags.len(), 2, "{diags:?}");
+    assert!(
+        diags
+            .iter()
+            .all(|d| d.code == oce_diag::DiagCode::GroundingFailed)
+    );
+    assert!(diags.iter().any(|d| {
+        d.message
+            .contains("has 2 element(s) but the declared dimensions imply 1")
+    }));
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.message.contains("unknown identifier: unknown")),
+        "{diags:?}"
+    );
+}
+
+#[test]
 fn a_shared_array_expression_that_reads_each_leafs_k_holds_each_leafs_own_value() {
     // `fill(k, 2)` reads each leaf's own `k`, so no leaf may be handed another's elements.
     let nodes = array("urn:shared.q", 2, "\"fill(k, 2)\"");
@@ -128,6 +189,39 @@ fn fuel_of(text: &str) -> u64 {
         oce_expr::eval_str_finite(text, &ParamScope::empty()).expect("evaluates");
         before - oce_expr::eval_fuel_remaining().expect("metered")
     })
+}
+
+#[test]
+fn positional_fuel_is_paid_once_per_owner_even_at_exhaustion() {
+    let text = "sum(1:500)";
+    let cost = fuel_of(text);
+    assert!(cost > 1);
+    let element = CxfValue::Expr(text.to_owned());
+    let scope = ParamScope::empty();
+    for budget in [cost * 2 - 1, cost * 2] {
+        let oracle = oce_expr::with_eval_budget(budget, || {
+            let _ = super::evaluated(&element, &scope).unwrap();
+            let second = super::evaluated(&element, &scope);
+            (format!("{second:?}"), oce_expr::eval_fuel_remaining())
+        });
+        oce_expr::with_eval_budget(budget, || {
+            let mut slot = super::PositionalRead::default();
+            for _ in 0..2 {
+                let value = slot
+                    .read(oce_model::BlockId(0), true, &element, &scope)
+                    .unwrap();
+                assert!(value.bit_eq(&Value::Integer(125_250)));
+                assert_eq!(oce_expr::eval_fuel_remaining(), Some(budget - cost));
+            }
+            for _ in 0..2 {
+                let second = slot.read(oce_model::BlockId(1), true, &element, &scope);
+                assert_eq!(
+                    (format!("{second:?}"), oce_expr::eval_fuel_remaining()),
+                    oracle
+                );
+            }
+        });
+    }
 }
 
 #[test]
