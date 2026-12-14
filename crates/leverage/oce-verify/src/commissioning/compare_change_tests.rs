@@ -1,4 +1,165 @@
 use super::*;
+use crate::number::Number;
+use crate::{CompareLimits, OutputStatus};
+
+fn settings() -> Comparing {
+    Comparing {
+        envelope: Envelope::AlignedGrid,
+        role: FunnelReference::Engine,
+        limits: CompareLimits::default(),
+        bounds: true,
+    }
+}
+
+fn plan<'a>(times: &'a [f64], reference: &'a [f64], test: &'a [f64]) -> ChangePlan<'a> {
+    ChangePlan {
+        path: "ratio",
+        value_type: ValueType::Real,
+        engine: Sampled {
+            times,
+            values: Values::Real(reference),
+        },
+        trend: Sampled {
+            times,
+            values: Values::Real(test),
+        },
+        window: (times[0], times[times.len() - 1]),
+        tolerances: PartialTolerances::EMPTY,
+        indicators: &[],
+        stretches: &[],
+    }
+}
+
+#[test]
+fn a_gap_closes_at_its_left_limit_and_an_isolated_stop_has_no_predecessor() {
+    let mut p = plan(
+        &[100., 125., 130., 140.],
+        &[0., 0., 999., 4.],
+        &[0., 0., 999., 0.],
+    );
+    p.tolerances.written = [
+        None,
+        None,
+        Some(Number::Real(0.5)),
+        None,
+        Some(Number::Real(1.)),
+        Some(Number::Real(0.25)),
+    ];
+    let indicator = IndicatorSeries {
+        times: vec![100., 130., 140.],
+        values: vec![true, false, true],
+    };
+    let indicators = [&indicator];
+    p.indicators = &indicators;
+    for uncovered in [false, true] {
+        if uncovered {
+            p.indicators = &[];
+            p.stretches = &[Stretch {
+                from: 130.,
+                until: Some(140.),
+            }];
+        }
+        let (report, curves) = compare_change(&p, &settings()).unwrap();
+        assert_eq!(report.first_exceedance_t, Some(140.));
+        assert_eq!(report.worst.unwrap().exceedance, 3.);
+        assert_eq!(report.exceedance_time_s.to_bits(), 0);
+        assert_eq!(report.masked + report.uncovered, 1);
+        let bounds = curves.bounds.unwrap();
+        assert_eq!(bounds.reference.x(), &[0., 25., 30., 30., 40.]);
+        assert_eq!(bounds.reference.y()[2], 0.);
+        assert!(bounds.reference.y()[3].is_nan());
+        assert_eq!(bounds.lower.y().last(), Some(&3.));
+        assert_eq!(bounds.upper.y()[0], 1.);
+    }
+    p.stretches = &[Stretch {
+        from: 130.,
+        until: None,
+    }];
+    let (report, _) = compare_change(&p, &settings()).unwrap();
+    // Last eligible observation at 25, held until 30: X=30, max width=30+15.
+    assert_eq!(report.half_width.unwrap().max, 45.);
+    assert_eq!(report.half_height.unwrap().max, 0.);
+    p.stretches = &[Stretch {
+        from: 100.,
+        until: None,
+    }];
+    let (report, curves) = compare_change(&p, &settings()).unwrap();
+    assert_eq!(report.status, OutputStatus::NoData);
+    assert!(curves.bounds.is_none());
+}
+
+#[test]
+fn a_terminal_jump_allows_intermediate_levels_but_a_test_only_change_fails() {
+    let p = plan(&[0., 1.], &[0., 2.], &[0., 1.]);
+    let (report, curves) = compare_change(&p, &settings()).unwrap();
+    assert_eq!(report.status, OutputStatus::Pass);
+    assert_eq!(curves.bounds.unwrap().upper.y(), &[0., 0., 2.]);
+    let p = plan(&[0., 1.], &[0., 0.], &[0., 1.]);
+    let (report, _) = compare_change(&p, &settings()).unwrap();
+    assert_eq!(report.first_exceedance_t, Some(1.));
+    assert_eq!(report.exceedance_time_s.to_bits(), 0);
+}
+
+#[test]
+fn a_half_ulp_width_does_not_snap_to_a_one_ulp_late_test() {
+    let times = [0., 1., 1_f64.next_up(), 2.];
+    let mut p = plan(&times, &[0., 1., 1., 1.], &[0., 0., 1., 1.]);
+    p.tolerances.written[0] = Some(Number::Real(f64::EPSILON / 2.));
+    let (report, curves) = compare_change(&p, &settings()).unwrap();
+    assert_eq!(report.first_exceedance_t, Some(1.));
+    assert_eq!(report.exceedance_time_s.to_bits(), f64::EPSILON.to_bits());
+    assert_eq!(curves.errors.y(), &[0., 0., 1., 0., 0.]);
+}
+
+#[test]
+fn closed_early_and_late_edges_admit_equality_but_not_the_next_float() {
+    for (t, expected) in [
+        (9_f64.next_down(), OutputStatus::Fail),
+        (9., OutputStatus::Pass),
+        (11., OutputStatus::Pass),
+        (11_f64.next_up(), OutputStatus::Fail),
+    ] {
+        let mut p = plan(&[0., 10., 20.], &[0., 1., 1.], &[0., 1., 1.]);
+        let trend = [0., t, 20.];
+        p.trend.times = &trend;
+        p.tolerances.written[0] = Some(Number::Integer(1));
+        let (report, _) = compare_change(&p, &settings()).unwrap();
+        assert_eq!(report.status, expected);
+        assert_eq!(
+            report.exceedance_time_s.to_bits(),
+            ((t - 10.).abs() - 1.).to_bits()
+        );
+    }
+}
+
+#[test]
+fn signed_zero_carries_preserve_the_old_lower_bound_until_the_jump() {
+    let p = plan(&[0., 1., 2.], &[-0., 0., 0.], &[0.; 3]);
+    let (report, curves) = compare_change(&p, &settings()).unwrap();
+    assert_eq!(report.status, OutputStatus::Pass);
+    let bounds = curves.bounds.unwrap();
+    assert_eq!(bounds.reference.x(), &[0., 1., 1., 2.]);
+    assert_eq!(
+        bounds
+            .lower
+            .y()
+            .iter()
+            .map(|y| y.to_bits())
+            .collect::<Vec<_>>(),
+        [-0_f64, -0., 0., 0.].map(f64::to_bits)
+    );
+}
+
+#[test]
+fn distinct_instants_lost_in_the_shift_are_refused_not_merged() {
+    let times = [-1., 0., f64::from_bits(1), 1.];
+    let p = plan(&times, &[0., 1., 0., 0.], &[0.; 4]);
+    let error = compare_change(&p, &settings()).unwrap_err();
+    assert_eq!(
+        (error.code(), error.cause()),
+        ("replay-failed", Some("grid-not-increasing"))
+    );
+}
 
 #[test]
 fn the_ends_of_the_stretches_are_each_from_and_each_closing_until_in_order() {

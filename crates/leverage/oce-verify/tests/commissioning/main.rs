@@ -23,6 +23,7 @@ mod limit_boundaries;
 mod listings;
 mod load_cost;
 mod point_mapping;
+mod run_aligned_steps;
 mod run_bind;
 mod run_bounds;
 mod run_change_differential;

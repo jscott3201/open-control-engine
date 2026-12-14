@@ -16,11 +16,9 @@
 //! 2. **A Boolean or Integer output** is compared exactly at each series instant, a mismatch an
 //!    exceedance of `1`; nothing changes between two instants, so the verdict is exact and
 //!    `exceedance_time_s` is the time in mismatch.
-//! 3. **A Real output**: each eligible span has its own funnel around the reference's step
+//! 3. **A Real output**: each eligible span has its own band around the reference's step
 //!    series. Both series close with their held left limits at a gap opening.
-//!    The `aligned-grid` envelope is refused without a `sampling`
-//!    (`sampling-required`, owner ruling of 2026-11-22): its band is a straight line between its
-//!    grid points and would cover a step's old level across a gap (issue #792). The instants
+//!    `aligned-grid` sweeps whole holds with closed edges and no snap (#792). The instants
 //!    take every bound corner inside the span, inheriting the preceding test value. Each
 //!    instant's exceedance is the largest error over the stretch to the next instant
 //!    ([`super::change_of_value::piece_exceedances`]); the envelope's own errors, at the test's
@@ -261,11 +259,19 @@ fn compare_real(
         FunnelReference::Engine => (&engine, &trend),
         FunnelReference::Trend => (&trend, &engine),
     };
-    // Always the funnel: run_commissioning refuses `aligned-grid` without a `sampling`
-    // (`sampling-required`; issue #792).
+    let aligned = comparing.envelope == Envelope::AlignedGrid;
+    if aligned && axis.windows(2).any(|w| w[0] >= w[1]) {
+        return Err(VerifyError::new(
+            crate::VerifyErrorKind::ReplayFailed,
+            plan.path,
+            "distinct change-of-value instants coincide on the window axis",
+        )
+        .with_path(plan.path)
+        .with_cause("grid-not-increasing"));
+    }
     let eligible = |i: usize| fates[i] == Fate::Compared;
     let mut bands = Bands::new(
-        Envelope::Funnel,
+        comparing.envelope,
         &comparing.limits,
         &axis,
         reference,
@@ -286,7 +292,7 @@ fn compare_real(
         let closes = span.end < axis.len();
         let times = &axis[span.start..span.end + usize::from(closes)];
         let steps = |values: &[f64]| {
-            let (mut x, mut y) = step_series(&axis[span.clone()], &values[span.clone()]);
+            let (mut x, mut y) = step_series(&axis[span.clone()], &values[span.clone()], aligned);
             if closes {
                 x.push(axis[span.end]);
                 y.push(values[span.end - 1]);
@@ -295,6 +301,31 @@ fn compare_real(
         };
         let (reference_x, reference_y) = steps(reference);
         let (test_x, test_y) = steps(test);
+        if aligned {
+            let band = bands
+                .aligned_steps(
+                    Series::new(&reference_x, &reference_y),
+                    Series::new(&test_x, &test_y),
+                    &plan.tolerances.resolved(),
+                )
+                .map_err(|error| compare_refused(plan.path, comparing.envelope, &error))?;
+            super::band_export::record_sizes(&mut report, band.width, band.height);
+            let keep = band.times.len() - usize::from(closes);
+            pieces.extend_from_slice(&band.times[..keep]);
+            origin.extend(band.indices[..keep].iter().map(|i| span.start + i));
+            exceedances.extend_from_slice(&band.errors[..keep]);
+            if let Some(curves) = &mut bounds {
+                curves.gap(&axis[next..span.start]);
+                curves
+                    .reference
+                    .append(reference_x.into_iter().zip(reference_y));
+                curves.test.append(test_x.into_iter().zip(test_y));
+                curves.lower.append(band.lower.points());
+                curves.upper.append(band.upper.points());
+            }
+            next = span.end;
+            continue;
+        }
         let result = bands
             .compare(
                 Series::new(&reference_x, &reference_y),

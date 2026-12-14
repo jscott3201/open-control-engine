@@ -88,6 +88,13 @@ fn an_invalid_level_masked_then_held_into_an_uncovered_stretch_is_never_judged()
         };
         for result in [
             compare_change(&steps, &settings),
+            compare_change(
+                &steps,
+                &Comparing {
+                    envelope: Envelope::AlignedGrid,
+                    ..settings
+                },
+            ),
             compare_output(&plan, &settings),
             compare_output(
                 &plan,

@@ -8,7 +8,7 @@
 //! hold runs out), `atolx` 0 to 4, `atoly` 0 to 0.5, `rtoly`, `ltolx` and both reference roles,
 //! over the `plant` subject's two Real, one Boolean and one Integer output. The generator is
 //! splitmix64 from a fixed seed, so every run draws the same cases. The funnel envelope only:
-//! `aligned-grid` without a `sampling` is refused (owner ruling of 2026-11-22; issue #792).
+//! `run_aligned_steps` covers the aligned envelope separately (#792).
 //!
 //! What must agree, and the documented ways the two may differ, are in [`check_output`].
 

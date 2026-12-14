@@ -223,9 +223,7 @@ fn a_spec_with_several_references_needs_reference_and_lists_them() {
 
 #[test]
 fn a_reference_the_library_cannot_run_is_refused_before_any_other_file_is_read() {
-    // No window, and an aligned-grid reference with no sampling: each refusal is the library's,
-    // and no source is opened (the trend files are gone). A funnel reference with no sampling
-    // runs by change of value (`tests/commission_change_of_value.rs`).
+    // No window: the library refuses before reading any source.
     let dir = run_layout("commission_incomplete", "pass");
     for file in support::commission::RUN_FILES {
         fs::remove_file(dir.join(file)).expect("remove");
@@ -238,10 +236,11 @@ fn a_reference_the_library_cannot_run_is_refused_before_any_other_file_is_read()
         2,
         &["verify", "--commission", SPEC],
     );
-    let dir = run_layout("commission_sampling", "pass");
-    for file in support::commission::RUN_FILES {
-        fs::remove_file(dir.join(file)).expect("remove");
-    }
+}
+
+#[test]
+fn aligned_without_sampling_reads_the_files_and_reports_change_of_value() {
+    let dir = run_layout("commission_aligned_steps", "pass");
     edit(&dir, SPEC, r#""sampling": 5,"#, "");
     edit(
         &dir,
@@ -251,8 +250,8 @@ fn a_reference_the_library_cannot_run_is_refused_before_any_other_file_is_read()
     );
     case_in(
         &dir,
-        "verify_commission_sampling_required",
-        2,
+        "verify_commission_aligned_steps",
+        0,
         &["verify", "--commission", SPEC],
     );
 }
