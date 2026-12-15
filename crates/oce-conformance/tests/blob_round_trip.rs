@@ -165,8 +165,8 @@ fn round_trip(
 ) -> Result<Covered, String> {
     let golden = blob_corpus::golden(name);
     let schedule = Schedule::for_fixture(name);
-    let (mut facade, blob, definitions) = trace::run_facade(&fixture_bytes(name), schedule)
-        .map_err(|error| format!("{name}: {error}"))?;
+    let (mut facade, blob, definitions) =
+        trace::run_facade(name, schedule).map_err(|error| format!("{name}: {error}"))?;
     trace::compare_bytes(name, GOLDEN_VS_ENCODED, &golden, &blob).map_err(|m| m.to_string())?;
     // In expect mode the entry decodes the bytes the recording host encoded, not its own.
     let decoded: &[u8] = match recorded {

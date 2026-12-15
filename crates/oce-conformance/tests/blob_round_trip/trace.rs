@@ -385,22 +385,23 @@ pub fn compare_facade(name: &str, facade: &Facade, entry: &Trace) -> Result<(), 
     )
 }
 
-/// Loads `cxf` through the facade, compiles its blob, and runs the shared frame schedule. Returns
+/// Loads the named fixture through the facade, compiles its blob, and runs the shared frame schedule. Returns
 /// the trace, the blob bytes and the facade's input definitions (the entry's frames are checked
 /// against them).
 ///
 /// # Errors
 /// A load, compile or frame refusal, as text.
 pub fn run_facade(
-    cxf: &[u8],
+    name: &str,
     schedule: Schedule,
 ) -> Result<(Facade, Vec<u8>, Vec<InputDefinition>), String> {
+    let cxf = crate::fixture_bytes(name);
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine
-        .load_cxf(cxf)
+        .load_cxf(&cxf)
         .map_err(|error| format!("load: {error}"))?;
     let mut slotted = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    slotted.load_cxf(cxf).map_err(|e| e.to_string())?;
+    slotted.load_cxf(&cxf).map_err(|e| e.to_string())?;
     let slots = slotted.frame_slots().map_err(|e| e.to_string())?;
     let blob = engine
         .compile_blob()
@@ -411,7 +412,7 @@ pub fn run_facade(
         .map_err(|error| format!("input definitions: {error}"))?;
     let mut trace = Trace::<()>::default();
     #[cfg(oce_state_verification)]
-    let mut history = oce_api::state_verification::History::default();
+    let mut history = oce_api::state_verification::History::new(name);
     #[cfg(oce_state_verification)]
     history.capture(&engine, &slotted);
     for k in 0..schedule.frames() {
@@ -542,12 +543,45 @@ pub fn run_entry(
     definitions: &[InputDefinition],
     schedule: Schedule,
 ) -> Result<(Trace, String), String> {
+    #[cfg(not(oce_state_verification))]
+    {
+        let _ = facade;
+        execute_entry(blob, definitions, schedule)
+    }
+    #[cfg(oce_state_verification)]
+    {
+        let run = |history: &mut oce_api::state_verification::History| {
+            execute_entry(blob, definitions, schedule, history)
+        };
+        let (clean, digest) = run(&mut facade.history)?;
+        match schedule {
+            Schedule::Catalog => facade.history.verify(161),
+            Schedule::StageHolds => {
+                facade.history.verify(10);
+                compare_facade(crate::STAGE_HOLDS, facade, &clean).map_err(|m| m.to_string())?;
+                facade.history.check_stage_controls(|perturbed| {
+                    let (fresh, fresh_digest) = run(perturbed)?;
+                    compare(crate::STAGE_HOLDS, ("clean", "replay"), &clean, &fresh)
+                        .map_err(|m| m.to_string())?;
+                    assert_eq!(digest, fresh_digest);
+                    Ok(())
+                })?;
+            }
+        }
+        Ok((clean, digest))
+    }
+}
+
+fn execute_entry(
+    blob: &[u8],
+    definitions: &[InputDefinition],
+    schedule: Schedule,
+    #[cfg(oce_state_verification)] history: &mut oce_api::state_verification::History,
+) -> Result<(Trace, String), String> {
     let mut executable = Executable::from_blob(blob).map_err(|error| format!("decode: {error}"))?;
     compare_input_tables(definitions, executable.inputs())?;
     #[cfg(oce_state_verification)]
-    facade.history.compare(&executable);
-    #[cfg(not(oce_state_verification))]
-    let _ = facade;
+    history.compare(&executable);
     let mut trace = Trace {
         outputs: executable
             .outputs()
@@ -571,7 +605,7 @@ pub fn run_entry(
             .execute_frame(time, &values, &sink)
             .map_err(|refusal| format!("frame {k}: entry: {refusal}"))?;
         #[cfg(oce_state_verification)]
-        facade.history.compare(&executable);
+        history.compare(&executable);
         let state = &executable.decoded().state;
         digest.frame(
             time,
@@ -587,11 +621,6 @@ pub fn run_entry(
             warnings: sink.0.into_inner(),
             words: executable.state_words().to_vec(),
         });
-    }
-    #[cfg(oce_state_verification)]
-    match schedule {
-        Schedule::StageHolds => facade.history.check_stage_controls(),
-        _ => facade.history.verify(161),
     }
     Ok((trace, digest.hex()))
 }

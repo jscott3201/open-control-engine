@@ -50,13 +50,12 @@ impl Schedule {
 
 #[test]
 fn the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary() {
+    use crate::trace;
     #[cfg(oce_state_verification)]
     use crate::{artifact, determinism_dir};
-    use crate::{fixture_bytes, trace};
 
     let schedule = Schedule::StageHolds;
-    let (mut facade, blob, inputs) =
-        trace::run_facade(&fixture_bytes(STAGE_HOLDS), schedule).unwrap();
+    let (mut facade, blob, inputs) = trace::run_facade(STAGE_HOLDS, schedule).unwrap();
     let (entry, run_digest) = trace::run_entry(&mut facade, &blob, &inputs, schedule).unwrap();
     trace::compare_facade(STAGE_HOLDS, &facade, &entry).unwrap();
 

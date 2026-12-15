@@ -57,10 +57,11 @@ impl Reservations {
 }
 
 /// Named/slot comparisons and an ordered witness for a separate entry execution.
-#[derive(Default)]
 pub struct History {
+    fixture: String,
     rows: Vec<Vec<u64>>,
     consumed: usize,
+    first: Option<Difference>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -71,9 +72,25 @@ struct Difference {
     entry: u64,
 }
 
-fn difference(row: usize, left: &[u64], right: &[u64]) -> Option<Difference> {
-    assert_eq!(left.len(), right.len(), "arena length at row {row}");
-    left.iter()
+fn mismatch(fixture: &str, path: &str, row: usize, index: usize) -> ! {
+    if row == 0 {
+        panic!("{fixture}: {path} mismatch at load, word {index}");
+    }
+    panic!(
+        "{fixture}: {path} mismatch at frame {}, word {index}",
+        row - 1
+    );
+}
+
+fn difference(
+    fixture: &str,
+    path: &str,
+    row: usize,
+    left: &[u64],
+    right: &[u64],
+) -> Option<Difference> {
+    let first = left
+        .iter()
         .zip(right)
         .enumerate()
         .find_map(|(index, (&named, &entry))| {
@@ -83,60 +100,91 @@ fn difference(row: usize, left: &[u64], right: &[u64]) -> Option<Difference> {
                 named,
                 entry,
             })
-        })
+        });
+    if first.is_none() && left.len() != right.len() {
+        mismatch(fixture, path, row, left.len().min(right.len()));
+    }
+    first
 }
 
 impl History {
+    /// Start an empty history labelled for mismatch diagnostics.
+    pub fn new(fixture: &str) -> Self {
+        Self {
+            fixture: fixture.to_owned(),
+            rows: Vec::new(),
+            consumed: 0,
+            first: None,
+        }
+    }
+
     /// Panics if independent named and slot loads or transitions disagree.
     pub fn capture(&mut self, named: &Engine, slots: &Engine) {
-        assert!(
-            named.state.words == slots.state.words,
-            "slot mismatch at row {}",
-            self.rows.len()
-        );
+        let row = self.rows.len();
+        if let Some(diff) = difference(
+            &self.fixture,
+            "slot",
+            row,
+            &named.state.words,
+            &slots.state.words,
+        ) {
+            mismatch(&self.fixture, "slot", row, diff.index);
+        }
         self.rows.push(named.state.words.clone());
     }
 
-    /// Panics if a live entry row is extra or differs.
+    /// Retain the first live mismatch for verification. Panics on extra rows.
     pub fn compare(&mut self, entry: &Executable<'_>) {
         let row = self.consumed;
         let named = &self.rows[row];
         let actual = entry.state_words();
-        if let Some(diff) = difference(row, named, actual) {
-            panic!("entry mismatch at row {}, word {}", diff.row, diff.index);
+        let diff = difference(&self.fixture, "entry", row, named, actual);
+        if self.first.is_none() {
+            self.first = diff;
         }
         self.consumed += 1;
     }
 
-    /// Panics unless both paths compared every load and frame, including empty arenas.
-    pub fn verify(&self, expected: usize) {
+    fn verify_count(&self, expected: usize) {
         assert!(expected > 0);
         assert_eq!(self.rows.len(), expected);
         assert_eq!(self.consumed, expected);
     }
 
-    /// Stage-only negative controls. Panics unless the first differing row,
-    /// position and both patterns identify each independently injected error.
-    pub fn check_stage_controls(&self) {
+    /// Panics unless every load and frame agreed, including empty arenas.
+    pub fn verify(&self, expected: usize) {
+        if let Some(diff) = &self.first {
+            mismatch(&self.fixture, "entry", diff.row, diff.index);
+        }
+        self.verify_count(expected);
+    }
+
+    /// Replay Stage twice after clean parity, perturbing only the private copy.
+    /// Panics unless the live driver finds the exact first difference each time.
+    /// Returns any execution or observation error from the driver.
+    pub fn check_stage_controls(
+        &self,
+        mut replay: impl FnMut(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
         self.verify(10);
         for row in [0, 4] {
-            let mut perturbed = self.rows.clone();
+            let mut perturbed = Self::new(&self.fixture);
+            perturbed.rows.clone_from(&self.rows);
             let entry = self.rows[row][1];
-            perturbed[row][1] ^= 1;
-            let found = perturbed
-                .iter()
-                .zip(&self.rows)
-                .enumerate()
-                .find_map(|(i, (a, b))| difference(i, a, b));
+            perturbed.rows[row][1] ^= 1;
+            replay(&mut perturbed)?;
+            perturbed.verify_count(10);
             assert!(
-                found
+                perturbed.first
                     == Some(Difference {
                         row,
                         index: 1,
                         named: entry ^ 1,
                         entry
-                    })
+                    }),
+                "Stage live comparison missed the control at row {row}, word 1"
             );
         }
+        Ok(())
     }
 }
