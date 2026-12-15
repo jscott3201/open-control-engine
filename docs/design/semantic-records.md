@@ -7,6 +7,12 @@ claim. It supersedes the planned emission of the existing struct in
 [authoring decision 2](authoring-layer.md) under the
 [greenfield direction](https://github.com/jscott3201/open-control-engine/issues/1066#issuecomment-7719144369).
 
+[Owner decision](https://github.com/jscott3201/open-control-engine/issues/1067#issuecomment-7719673989):
+ordered records replace the slot on scalar root inputs and outputs. Use a project CXF string,
+preserve decoded bytes **and subject identity**, support both library derivation forms and
+keep records out of execution IDs, blobs and snapshots. The evidence rule below is settled.
+The exact property, codecs, limits and author API are proposals for review.
+
 ## What survives at v0.11.0
 
 The release and `eb370d99` have identical trees. Paths below are relative to `crates/`.
@@ -56,6 +62,34 @@ compare against the specialized sequence, retaining the declaration in the autho
    are separate, deployment-specific results. Neither these nor effective defaults get written
    back as declarations. The engine takes no library, ontology, storage or network dependency.
 
+### Preserve the subject, not just the local path
+
+Today `import/nodes.rs::root_parts` discards everything through the last `#`, `/` or `:`;
+`import/cxf.rs::read` keeps the local qualifier and name. It reports differing `S231:label`
+in `Dropped`, not as a record label. `emit/{mod,iri}.rs` defaults `EmitOptions` to
+`urn:oce:author:`. Thus even an unchanged import can rename
+`urn:open-control-library:bundle:ahu_0023.SoftwareSignal__local_day`. Neither equal payloads
+nor equal content IDs would catch that.
+
+Propose first-class **identity provenance**, independent of `derived_from` and comments.
+Capture the absolute expanded root and each boundary's original direction and expanded `@id`
+before localizing. Persist `originRoot` on the sequence and `originSubject` (direction and IRI)
+on each imported boundary in builder, wire and text (quoted `origin_root` header and
+`@origin("in","…")` / `@origin("out","…")` clauses). No origin on fresh declarations.
+Preserve through formatting, cloning and specialization. Require original root to split into
+an admissible namespace (existing 256-byte rule) and qualified sequence name; verify each
+expanded subject equals `{root}.{local}` byte for byte. Refuse unsupported expansion,
+unrepresentable names, inconsistent or partial origin pairs and duplicate identities.
+
+Default emission means **preserve**: derive namespace from origin, use the author default only
+on a new sequence. A new boundary on an imported root inherits that root. Refuse a conflicting
+namespace option, stale origin after rename/direction change or any planned ID mismatch before
+writing. An explicit rebase is a separate author edit: validate the new namespace and names,
+return a collision-checked old→new subject map, replace provenance atomically and invalidate
+prior binding evidence. Never rewrite opaque payload references; require explicit replacement
+or acknowledgement of each affected record. This edit is outside the identity round trip.
+Loaded export likewise checks the final planned subjects, not merely the lookup keys.
+
 ## Proposed exchange profile
 
 Wire `records` is a required array of closed objects with exactly four required strings in
@@ -84,7 +118,8 @@ reserialize a payload from its projection. Compare canonical property bytes afte
 Proposed hard ceilings: 16 records per subject, 4,096 per document, 128 bytes per header,
 4 KiB decoded per payload, 1 MiB total decoded tuple bytes. Also bound the embedded array
 to 512 KiB as written per subject, typed JSON to depth 8 and 256 values per record, each
-projected string to 256 bytes and each list to 16 items. Enforce existing source, depth and
+projected string to 256 bytes (1,024 for `binds` and `computation`) and each list to 16 items.
+Enforce existing source, depth and
 output limits too, including author text's 4,096-byte written string and 8,192-byte line
 (`text/codes.rs`); a valid CXF list may be unprintable as text. Preflight target size and
 refuse atomically. Check counts and sums before allocating or unescaping, stream duplicate
@@ -104,17 +139,24 @@ one claim, optional Boolean `provisional` and these optional fields:
 | Claim | Source and interpretation |
 | --- | --- |
 | `name`, `label` | Nonblank strings: dictionary canonical name and human label. `name` must agree with the boundary local name for library coverage; neither changes executable identity or grants an alias. |
-| `class`, `propertyClass`, `medium`, `quantityKind`, `unit`, `enumerationKind` | Absolute IRI strings supplied by the producer from pinned vocabularies. Point class and 223 property class are distinct. QUDT claims describe the point, never replace connector quantity, computation/display units or min/max. |
-| `tags`, `aspects` | Ordered nonempty arrays of nonblank tag strings and absolute aspect IRIs respectively; retain repetitions. No inference from a class label. |
-| `equipment`, `component`, `relation`, `role` | Equipment and component class IRIs, component relationship token and role IRI. Require component and relation together. Never split `__` to infer containment or a site instance. |
-| `derivation` | Closed object with `function` IRI and ordered nonempty `inputs` array of class IRIs. Describes a host obligation, never an instruction to compute. |
+| `class`, `equipment`, `unit`, `sourceUnit` | Absolute point and equipment class IRIs and QUDT unit IRI expanded by the producer from pinned namespaces, plus the source unit string. No replacement of connector quantity, computation/display units or min/max. |
+| `s223` | Closed source pattern: required `pattern`, `property_class`, `quantitykind`, `unit`, `medium`, ordered `aspects` (possibly empty), optional `enumerationkind`. Preserve source strings and allow explicit null only for unavailable quantity kind, unit, medium or enumeration kind here. These are source terms, not verified IRIs: even `derived` occurs as an aspect. Expose separately from point class and QUDT unit; require pinned producer evidence for any equivalence. |
+| `tags` | Ordered nonempty array of nonblank tag strings; retain repetitions. No inference from a class label. |
+| `component` + `relation`, `role`, `belonging` | At most one selector: component class IRI with `part`, `own equipment` or `serving equipment`; closed `{name, binds}` with local role name and nonblank pairing instructions; or `site`/`space` scope. Never split `__` to infer a binding. |
+| `derivation` | Closed union: `{function, inputs}` with absolute function IRI and nonempty ordered class IRI array, or `{computation, inputs}` with nonblank host prose and ordered class IRIs, including `[]` for no point inputs. Require the array, reject repeated inputs, both branches or neither. A host obligation, not executable code. |
 
-Omit unavailable claims; reject null, blank, duplicate or unknown fields, relative identifiers
-and `@context` in this profile. Missing `provisional` means unspecified, distinct from false;
-only explicit false contributes confirmed claims. Retain all evidence. Equal confirmed claims
-coalesce with their indices; disagreements (including different ordered lists) yield a conflict
-and no effective value for that field. Keep related component/relation and derivation facts
-atomic. Report provisional disagreements too; never use them to fill gaps. Mark contradictory
+Omit unavailable top-level claims; reject other nulls, blank strings, duplicate or unknown
+fields, relative IRIs and `@context`. Compare decoded typed values exactly, including list
+order. Treat selector, derivation and 223 pattern each as a unit. Retain every record index.
+
+| Evidence for one claim (independent test cases) | Effective claim and diagnostic |
+| --- | --- |
+| `false:A` and `false:A` | A, with both indices. |
+| `false:A` and `true:B` or absent flag on B | A remains confirmed; expose tentative disagreement with both sources. |
+| `false:A` and `false:B`, even with `true:A` | Unresolved; confirmed conflict, no tie-break. |
+| Only `true:A` and/or unspecified A or B | Unresolved even on agreement; expose disagreements. No gap filling across fields. |
+
+`false` means explicitly confirmed by the source, not verified at a site. Mark contradictory
 names or known incompatible connector attributes as conflicts, uncomparable units as unchecked.
 Do not silently prefer a record, convert a value or reject an otherwise valid frame. A consumer
 requiring a contested or unverified fact must surface that status.
@@ -137,6 +179,8 @@ Example decoded project payload:
   "name": "Max_Zone_Damper_Position",
   "label": "zone_dmpr_pos_max",
   "class": "https://w3id.org/open-control/brick#Max_Zone_Damper_Position",
+  "equipment": "https://brickschema.org/schema/Brick#Air_Handling_Unit",
+  "sourceUnit": "%",
   "unit": "http://qudt.org/vocab/unit/PERCENT",
   "derivation": {
     "function": "https://w3id.org/open-control/brick#MaximumValue",
@@ -150,6 +194,38 @@ Keep the claim provisional even with a verified class. The host supplies the max
 served zones; no `%` attribute is injected. On the same rule `Fan_On_Off_Status__Supply_Fan`
 is confirmed: Brick `Fan_On_Off_Status`, component Brick `Supply_Fan`, relation `part` from
 the dictionary, not a new class named after the whole input.
+
+`AHU-0023` and `AHU-0024` each take `SoftwareSignal__local_day` (Integer). Preserve the
+`oco:SoftwareSignal` class, label `local_day`, provisional true and the following fields from
+`points/ahu.points.json:519–542` (excerpt). The host chooses the calendar, time zone and paired
+sample gate; there is no sensor to invent or function IRI to synthesize.
+
+```json
+{
+  "role": {
+    "name": "local_day",
+    "binds": "AHU-0023, AHU-0024: Pair the site's civil day with the sample gate for this instance's supply temperature or static pressure setpoint respectively."
+  },
+  "derivation": {
+    "inputs": [],
+    "computation": "Host calendar input for daily AHU reset diagnostics. Use consecutive local dates in one configured time zone; a 23 or 25 hour day advances the ordinal once. Do not use elapsed UTC days, a day-of-month, or an hourly pulse."
+  }
+}
+```
+
+**Producer mapping and measured fit.** Across 15 dictionaries, project the fields above from
+each entry, expanding `{ontology,name}` references, `equipment_class` and `qudt_unit` with
+dictionary namespaces. Map `unit` to `sourceUnit`, retain the whole non-null `s223` object,
+drop the inactive null derivation branch and omit absent/null top-level fields. Preserve
+explicit false. `kind` is checked against the graph type, not copied. Descriptions, notes,
+namespace/version manifests and dictionary schema stay in the pinned source, not in this
+projection. Losslessness starts at the resulting tuple, not the entire dictionary.
+
+Of 185 entries, 12 have roles; 28 use named functions, eight prose with inputs and three
+prose without. Flags: 72 false, 95 true, 18 missing. With compact UTF-8 JSON the largest
+projected payload was 1,400 bytes (1,482 as a quoted JSON string); maxima were 393 bytes for
+computation, 166 for binds, 202 for pattern, 64 for name, 11 inputs and two aspects. Hence
+the prose exception to 256 bytes. These are dictionary measurements, not binding coverage.
 
 ## Impact and decision boundaries
 
@@ -167,9 +243,9 @@ the dictionary, not a new class named after the whole input.
 
 ## Review gates and proposed child issues
 
-**Owner review before code:** approve the project IRI/string envelope and root-only scope,
-breaking slot replacement, typed profile and provisional policy, and keeping deployment evidence
-outside execution artifacts. Revisit the spelling if authoritative CXF evidence appears.
+**Review before code:** confirm the exact IRI, payload keys, provenance/rebase API, limits and
+producer mapping, including how to document the remaining non-dictionary subjects. Revisit the
+spelling if authoritative CXF evidence appears.
 
 1. **Codec and declaration table** after review and fence coordination. Hand-write paired
    text, wire, CXF and expected decoded byte fixtures independently of the writers. Include
@@ -179,6 +255,11 @@ outside execution artifacts. Revisit the spelling if authoritative CXF evidence 
    expansion on print. Measure peak allocations and counted work under hostile inputs.
 2. **Author and loaded carry-through** after the codec. Compare both routes to those bytes,
    repeat parse/write twice, permute graph order and hash seeds, and pin diagnostic order.
+   Exercise both AHU examples, `SoftwareSignal__sample_ok` (prose with inputs), both scopes,
+   and every mixed-status row in both orders with hand-derived outcomes. Compare direction,
+   expanded subject and ordered bytes after CXF → author → formatted text → wire → CXF and
+   loaded export. Use equal locals under distinct namespaces, qualified roots, supported
+   compact versus absolute IDs, fresh defaults, explicit rebase and stale/colliding origins.
    Instrument cold access to fail during frame execution, verify the guard trips on an explicit
    read, and compare absent, changed and maximum annotations on identical schedules. Require
    equal frame allocation counts/bytes, bitwise traces, refusals, state, canonical IDs, blobs
@@ -188,9 +269,17 @@ outside execution artifacts. Revisit the spelling if authoritative CXF evidence 
    ordered store reconstruction and conflict visibility. Audit curated coverage against the
    live class list, not the historical 133.
 4. **Library L6** pins the producer after carry-through. Start from #250's 139 bundles
-   (137 faults plus two routines); independently inventory expected subjects and claims from
-   dictionaries, routine sources and ontology pins. Require nonempty coverage per bundle,
-   account for every boundary and report missing, provisional and unsupported cases. Compare
+   (137 faults plus two routines). Check in an independent table keyed by bundle, direction and
+   expanded IRI. Comparing root `hasInput`/`hasOutput` references to `graph.oce` and routine
+   `interface.json` gives **650 subjects**: 367 fault inputs (179 distinct dictionary entries,
+   eight uses via explicit `sys`/`vav` imports of `zone`, never a global name search),
+   266 fault outputs and 9 routine
+   inputs / 8 outputs. Exclude mutants, internal ports and six unused dictionary rows. Expect
+   dictionary projections on all 367 (182 false, 162 true, 23 unspecified). For the other 283
+   require separately reviewed expectations from card outputs and routine interfaces; propose
+   name-only, unspecified records where only identity is known. Never invent classes or count
+   absence as a round trip. Fail missing, extra, reassigned or reordered evidence; report
+   omitted source fields and provisional/unsupported cases separately. Compare
    ordered annotation bytes through both routes, content/spec IDs and replay results against
    baseline, isolating version and propagation deltas. Separately #1012 binding needs a
    checked-in independent expected table for every rule input against Brick 1.5 plus OCO,
