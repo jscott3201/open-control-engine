@@ -25,8 +25,9 @@ semantic records and connector propagation (#829, #632, #743); no annotation loo
 
 `get_output` and `watch` inspect **latest state**. Load, restore or parameter resume can replace
 it without a frame. Preserve taint refusal before lookup, `watch` order, duplicates and first
-error. Introduce a distinct typed unavailable error only with the first known output whose value
-is not retained. A refusal supplies no new sample. For accepted boundary values and warnings use
+error. Unknown paths stay `OcError::UnknownPoint`. When the first known output is not retained,
+introduce a distinct typed unavailable error and pin both cases on both methods. A refusal
+supplies no new sample. For accepted boundary values and warnings use
 the owned `CompletedFrame` or copy from the borrowed `SlotFrame`; correlate by engine and accepted
 sequence, since time can repeat. A topology edge shows a possible dependency. Even a current
 upstream value cannot establish which branch ran.
@@ -59,15 +60,25 @@ In 0.11.0, `Engine::state_words()` publicly exposes a borrowed slice for verific
 the blob entry (`oce-api/src/blob.rs`); interrupted writes may be partial. **Before the 1.0
 baseline, facade and verification owners must remove unrestricted public access to these raw
 words through `Engine::state_words()`** and preserve word-for-word parity evidence in
-`blob_dual_path_tests.rs` and the blob round trip. A follow-up decides the verification mechanism.
+`blob_dual_path_tests.rs` and the blob round trip.
+
+Inventory and migrate **all** facade raw-word consumers and claims together. Include external
+`oce-api/tests` (e.g. `checked_corpus.rs` and `stage_settled_state.rs` indices 0, 1 and 6),
+`oce-replay/tests/missing_policy_outcomes.rs` (word 6), and `oce-conformance/tests/blob_round_trip/trace.rs`
+(initial words, named/slot parity and per-frame recordings). Update [architecture](../architecture.md)
+and [blob documentation](../compiled-schedule-blob.md), distinguishing the embedded entry.
+Recommend moving exact-index checks in-crate with independent expected words and running
+cross-crate comparisons in a test-only harness with no supported raw accessor. Preserve the
+same scenarios, comparisons and recording bytes; review the mechanism before implementation.
 
 No facade raw restore, stable offsets or tool-side snapshot decoding. Use checkpoints or the
 [snapshot contract](../state-compatibility.md) for continuation, including manifest checks
 and host approval; equal content IDs never prove compatibility.
 
 If pursued after 1.0, block maintainers should own a descriptive table in `oce-blocks` beside
-the layouts, keyed by class path and `state_contract_revision`, qualified by engine version
-while revisions stay at 1. Account for every word, including parameter-sized opaque segments
+the layouts, keyed only by class path and `state_contract_revision`. `oce-api` qualifies these
+descriptors with `oce_graph::blob::ENGINE_VERSION` while revisions stay at 1; `oce-blocks`
+must not depend on `oce-graph`. Account for every word, including parameter-sized opaque segments
 such as a moving-average ring. Project typed facts through `oce-api`; no `Block` change or
 names in `class_signature_hash`.
 
