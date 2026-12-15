@@ -3,9 +3,10 @@ import { mkdir } from 'node:fs/promises';
 import { preview } from 'astro';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
-import { base, origin, sidebar, source, repository, tag } from '../src/guide.mjs';
+import { base, book, origin, sidebar, source, repository, tag } from '../src/guide.mjs';
 
 const routes = [base, ...sidebar.flatMap(group => group.items.map(item => `${base}${item.slug}/`))];
+const missingPath = `${base}nested/absent/`;
 const screenshots = process.env.DOCS_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
 const server = await preview({ server: { host: '127.0.0.1', port: 46371 } });
@@ -26,7 +27,9 @@ async function checkLinks(page) {
       external.add(href);
       continue;
     }
-    assert(routes.includes(url.pathname), `Unknown route: ${href}`);
+    // The 404's skip link targets the error document at the requested URL.
+    const errorFragment = url.hash && url.pathname === missingPath && page.url() === local + missingPath;
+    assert(errorFragment || routes.includes(url.pathname), `Unknown route: ${href}`);
     if (url.hash) {
       const found = await page.evaluate(async href => {
         const target = new URL(href);
@@ -71,22 +74,30 @@ async function sweep(browser) {
     const page = await context.newPage();
     page.on('pageerror', error => problems.push(error.message));
     page.on('response', r => {
-      if (r.status() >= 400 && !r.url().endsWith('/absent/')) problems.push(`${r.status()} ${r.url()}`);
+      if (r.status() === 404 && r.url() === local + missingPath && r.request().isNavigationRequest()) return;
+      if (r.status() >= 400) problems.push(`${r.status()} ${r.url()}`);
     });
     await page.goto(local + base);
     for (const theme of ['light', 'dark']) {
       await page.locator('starlight-theme-select select:visible').first().selectOption(theme);
-      for (const path of routes) {
+      for (const path of [missingPath, ...routes]) {
+        const missing = path === missingPath;
         const response = await page.goto(local + path);
-        assert.equal(response?.status(), 200, path);
+        assert.equal(response?.status(), missing ? 404 : 200, path);
         assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
-        assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), origin + path);
+        const canonical = missing ? `${base}404/` : path;
+        assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), origin + canonical);
         assert.equal(await page.locator('h1').count(), 1);
+        if (missing) {
+          assert.equal(await page.locator('h1').innerText(), 'Page not found');
+          const chapter = page.getByRole('link', { name: 'engineering book' });
+          assert.equal(await chapter.getAttribute('href'), `${book}architecture.html`);
+        }
         assert((await page.locator('body').textContent())?.includes(tag));
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
         if (overflow) problems.push(`${width} ${path} overflows`);
         if (width === 320 || width === 1440) {
-          if (theme === 'light') await checkLinks(page);
+          if (missing || theme === 'light') await checkLinks(page);
           const { violations } = await new AxeBuilder({ page })
             .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
           for (const v of violations) {
@@ -94,11 +105,11 @@ async function sweep(browser) {
           }
         }
         if (screenshots && [320, 390, 1440].includes(width)) {
-          const name = path.slice(base.length).replaceAll('/', '-') || 'home-';
+          const name = canonical.slice(base.length).replaceAll('/', '-') || 'home-';
           await page.screenshot({ path: `${screenshots}/${name}${width}-${theme}.png`, fullPage: true });
         }
       }
-      console.log(`${width} ${theme}: ${routes.length} routes`);
+      console.log(`${width} ${theme}: ${routes.length} routes + nested 404`);
     }
     if (width === 320) {
       await page.locator('.sl-menu-button').click();
@@ -125,7 +136,7 @@ async function journeys(browser) {
   await page.waitForURL(/\/start\/sequence\//);
   await page.reload();
   assert(await page.getByRole('heading', { level: 1 }).isVisible());
-  const missing = await page.goto(`${local}${base}nested/absent/`);
+  const missing = await page.goto(local + missingPath);
   assert.equal(missing?.status(), 404);
   await page.getByText('Return to the guide').click();
   await page.waitForURL(local + base);

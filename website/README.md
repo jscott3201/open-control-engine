@@ -43,7 +43,12 @@ when changing references.
 
 ## Refresh the guide
 
-Update the release tag and navigation in `src/guide.mjs`. `Quickstart.astro`
+Update the release tag and navigation in `src/guide.mjs`. Review the
+historical upgrade baseline (0.10.0 in `src/content/docs/explore/scope.mdx`)
+against the new changelog. Independently verify the library tag (v0.3.0
+in `src/content/docs/explore/library.mdx`), rule card and verification
+procedure against the tagged engine README's bundle revision and content ID.
+These pins do not track the current engine version. `Quickstart.astro`
 reads the example from that Git tag at build time. Keep runnable instructions
 in the task pages and contracts in the book. For a release, follow **Build
 from source** in a clean directory and run **Test an economizer** (including
