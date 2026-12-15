@@ -1,0 +1,48 @@
+---
+title: Find an oce-api method
+description: Choose Rust facade calls for loading, inspecting, running, exporting and restoring a model.
+---
+import { base, book, source, tag } from '../../../guide.mjs';
+export const api = `${source}crates/oce-api/src/`;
+
+Use the <a href={`${api}lib.rs`}>{tag} facade</a> from an application. Start
+with the <a href={`${base}start/rust/`}>executable Quickstart</a> for imports
+and error propagation. The links below open the corresponding release source.
+
+## What did I load?
+
+`Engine::load_cxf` returns a pair. Read <a href={`${api}loading.rs`}>`LoadReport`</a>
+for warnings, model ID and block counts. Keep `LoadedModel` if you need an
+owned projection outside the engine. To trace which block drives a connector,
+inspect <a href={`${api}topology.rs`}>`Engine::topology`</a> for blocks and connections.
+
+## Which inputs must I supply?
+
+For frame construction, use <a href={`${api}frame.rs`}>`Engine::input_definitions`</a>
+after loading. Refresh after reconfiguration. Use the expanded paths as keys.
+A declared but unused input can cause an `unused-boundary-input` warning
+without becoming a required observation.
+
+For a point browser use <a href={`${api}io.rs`}>`Engine::io`</a> and iterate the
+inventory. `point_list(None)` gives an owned list; filtering by controlled
+device isn’t supported. Don’t treat the entire inventory as a frame schema.
+
+## Did the frame run?
+
+`prepare_frame` checks the observations without ticking. After successful
+`execute_frame`, read <a href={`${api}frame.rs`}>`CompletedFrame`</a> for time,
+sequence, outputs and assertion diagnostics. Keep that result for the sample;
+don’t execute again to retrieve it. For a refusal, handle the typed
+<a href={`${api}error.rs`}>`OcError`</a> in the host.
+
+## What should I save?
+
+* **Interchange:** call <a href={`${api}export.rs`}>`export_cxf`</a> and check
+  `ExportReport::complete()` before relying on the export.
+* **Startup:** <a href={`${api}blob.rs`}>`compile_blob`</a> captures a compiled
+  schedule. Keep the original model so you can rebuild it after an upgrade.
+* **Continuation:** pair <a href={`${api}state.rs`}>`state_snapshot` and `restore_state`</a>
+  for compatible state. A compiled schedule alone won’t resume the last frame.
+
+See the engineering book’s <a href={`${book}facade-contracts.html`}>versioned facade contracts</a>
+for guarantees and the <a href={`${base}explore/design/`}>host boundary</a> for recovery decisions.

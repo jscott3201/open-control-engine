@@ -1,0 +1,37 @@
+---
+title: Build from source
+description: Get a matching engine, CLI and examples from the release tag.
+---
+import { Code } from '@astrojs/starlight/components';
+import { base, repository, source, tag } from '../../../guide.mjs';
+
+Use **Git**, **rustup** and a native linker for your platform. The first build
+needs network access for the <a href={`${source}rust-toolchain.toml`}>pinned Rust toolchain</a>
+and dependencies. Neither `oce-cli` nor `oce-api` is published to crates.io.
+
+## Get the release
+
+In a fresh directory, use a POSIX shell. The tag keeps the examples, lockfile
+and engine together. Git’s detached HEAD notice is expected.
+
+<Code lang="bash" code={`git clone --branch ${tag} ${repository}
+cd open-control-engine
+git describe --tags --exact-match`} />
+
+The last line should print **{tag}**. If it doesn’t, check your directory and
+clone the tag into a new location before continuing.
+
+## Build and check the CLI
+
+```sh
+cargo build --locked -p oce-cli
+target/debug/oce --version
+```
+
+Expect <code>oce {tag.slice(1)}</code>. This installs nothing globally. Keep
+the shell at the checkout root. If you set `CARGO_TARGET_DIR`, use the binary
+under its `debug` directory instead. If Cargo can’t find `Cargo.toml`, check
+that you entered `open-control-engine` after cloning.
+
+**Next:** <a href={`${base}start/sequence/`}>test an economizer</a> with local files.
+For a Rust host, you only need the checkout: <a href={`${base}start/rust/`}>run the Quickstart</a>.

@@ -1,0 +1,11 @@
+---
+import Footer from '@astrojs/starlight/components/Footer.astro';
+import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+import { base, tag } from './guide.mjs';
+---
+<Footer />
+<div class="guide-end">
+  <a href={base}>Guide home</a>
+  <a href={`${base}explore/scope/`}>{tag} scope</a>
+  <div class="mobile-theme"><ThemeSelect /></div>
+</div>
