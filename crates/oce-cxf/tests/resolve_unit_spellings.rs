@@ -7,7 +7,7 @@
 //! list, the content id and the export all went without the units a document declared under them.
 //!
 //! Two spellings of one property on one node are refused even when they agree, a key that names a
-//! spelling only after trimming is refused as a near miss, and `qudt:hasQuantityKind` is not read.
+//! spelling only after trimming is refused as a near miss. Quantity kinds require a connector.
 //! Every refusal is pinned as the complete diagnostic list, stated by hand. What an IRI-node value
 //! reads as is `resolve_unit_iris.rs`'s, and the refusal of a `hasUnit` key under an unbound
 //! `qudt` prefix or in a near miss of a QUDT namespace is `resolve_unread_qudt_has_unit.rs`'s.
@@ -253,19 +253,15 @@ fn a_unit_and_a_display_unit_in_the_upstream_spellings_are_two_properties() {
 }
 
 #[test]
-fn qudt_has_quantity_kind_is_not_read_under_any_binding() {
-    // Decision 1: modelica-json's quantity table is lossy at `PressureDifference`, so the kind
-    // is not read. It stays in the pass-through map: it sets no quantity, it is no second
-    // spelling of `S231:quantity`, and its value is not judged.
+fn qudt_quantity_kinds_preserve_pressure_on_connectors_only() {
+    let pressure = "http://qudt.org/vocab/quantitykind#Pressure";
     for key in [
         "qudt:hasQuantityKind".to_owned(),
         format!("{QUDT_HASH}hasQuantityKind"),
         format!("{QUDT_SLASH}hasQuantityKind"),
-        "S231:hasQuantityKind".to_owned(),
-        "S231:hasQuantity".to_owned(),
     ] {
         let unset = rendered(&base());
-        for role in ROLES {
+        for role in PARAMETER_ROLES {
             for value in [json!({ "@id": "q:Pressure" }), json!("Pressure"), json!(5)] {
                 assert_eq!(
                     rendered(&with(base(), role, &key, value)),
@@ -275,16 +271,31 @@ fn qudt_has_quantity_kind_is_not_read_under_any_binding() {
             }
         }
         for role in CONNECTOR_ROLES {
+            let kind = with(base(), role, &key, json!({"@id":pressure}));
+            assert_eq!(
+                terms(&loaded(&kind), role),
+                (None, Some(pressure.to_owned()), None)
+            );
+            let bad = refusal(&with(base(), role, &key, json!("Pressure")));
+            assert_eq!(bad.len(), 1);
+            assert_eq!(bad[0].code, DiagCode::MalformedDocument);
             let doc = with(
                 with(base(), role, "S231:quantity", json!("PressureDifference")),
                 role,
                 &key,
                 json!({ "@id": "q:Pressure" }),
             );
+            let errors = refusal(&doc);
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, DiagCode::MalformedDocument);
+            assert_eq!(errors[0].subject.as_deref(), Some(role));
+        }
+    }
+    for key in ["S231:hasQuantityKind", "S231:hasQuantity"] {
+        for role in ROLES {
             assert_eq!(
-                terms(&loaded(&doc), role),
-                (None, Some("PressureDifference".to_owned()), None),
-                "{key} {role}"
+                rendered(&with(base(), role, key, json!(5))),
+                rendered(&base())
             );
         }
     }

@@ -643,10 +643,27 @@ pub struct ModelGraph {
 pub struct SignalEndpoint {
     /// Original expanded endpoint, before external targets acquire the root IRI.
     pub iri: Arc<str>,
+    /// Root boundary role, retained even without a runtime target or driver.
+    pub root: Option<Dir>,
+    /// Authored declarations on this endpoint only, before expansion or propagation.
+    pub declarations: Vec<SignalDeclaration>,
     /// Surviving instance endpoint, if any.
     pub connector: Option<ConnectorId>,
     /// Declaration of an erased boundary, never a new executable point.
     pub erased: Option<Attrs>,
+}
+
+/// One source spelling, retained once on its original expanded endpoint.
+/// Never consulted for admission or execution.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignalDeclaration {
+    /// Connector attribute name, independent of its authored namespace or alias.
+    pub field: &'static str,
+    /// Original property key, before context expansion.
+    pub key: Arc<str>,
+    /// Original JSON value token, including compact identifiers, escapes, object
+    /// order, internal whitespace, expressions and numeric spelling.
+    pub token: Arc<str>,
 }
 
 /// Short alias for the scheduler-facing view of [`ModelGraph`] (`01` §3). Same in-memory type.

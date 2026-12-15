@@ -82,6 +82,35 @@ fn warning_of_size(bytes: usize) -> ModelGraph {
 }
 
 #[test]
+fn wide_flat_conflicts_count_distinct_labels_but_quote_only_four() {
+    let mut graph = ModelGraph::new();
+    for i in 0..4096 {
+        let label: Arc<str> = format!("{i:04}{}", "\t".repeat(2048)).into();
+        graph.connectors.push(real_conn(
+            i,
+            i,
+            if i == 0 { Dir::Out } else { Dir::In },
+            RealAttrs {
+                unit: Some(label.clone()),
+                quantity: Some(label),
+                ..Default::default()
+            },
+        ));
+        if i != 0 {
+            graph.connections.push(conn_edge(0, i));
+        }
+    }
+    let errors = unify_attributes(&mut graph).unwrap_err().diagnostics;
+    assert_eq!(errors.len(), 2);
+    for error in errors {
+        assert_eq!(error.code, DiagCode::UnitQuantityMismatch);
+        assert!(error.message.contains("4092 more"));
+        assert!(error.message.contains("connector#0 and connector#1"));
+        assert!(error.message.len() < 4096);
+    }
+}
+
+#[test]
 fn warnings_that_fill_the_budget_exactly_pass_and_one_byte_more_refuses_the_model() {
     let warnings = unify_attributes(&mut warning_of_size(BUDGET)).expect("exactly the budget");
     assert_eq!(warnings.len(), 1);

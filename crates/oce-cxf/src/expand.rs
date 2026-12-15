@@ -184,6 +184,26 @@ pub(crate) fn expand_document(
     expand_owned(doc.clone(), raw)
 }
 
+/// Source spellings indexed by authored graph position, before identities change.
+pub(crate) type Sources = std::collections::HashMap<usize, Vec<oce_model::SignalDeclaration>>;
+
+fn signal_field(key: &str, table: &PrefixTable) -> Option<&'static str> {
+    property_keys::modeled_key(key, table).filter(|term| {
+        matches!(
+            *term,
+            "unit" | "quantity" | "displayUnit" | "min" | "max" | "nominal" | "unbounded"
+        )
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn expand_owned(
+    doc: CxfDocument,
+    raw: Option<&[u8]>,
+) -> Result<CxfDocument, AuthoredDiagnostics> {
+    expand_with_sources(doc, raw, &mut Sources::new())
+}
+
 /// Expand `doc`'s identity and typing tokens against its own `@context`, in place.
 ///
 /// Returns the expanded document the resolver keys on, or every refusal diagnostic when
@@ -199,9 +219,10 @@ pub(crate) fn expand_document(
 /// a compact key the DTO dropped (an explicit `null` or `[]`), and the value of a key that
 /// names a modeled property in another spelling, as written (issue #890). Without it a node
 /// with such a key is refused.
-pub(crate) fn expand_owned(
+pub(crate) fn expand_with_sources(
     doc: CxfDocument,
     raw: Option<&[u8]>,
+    sources: &mut Sources,
 ) -> Result<CxfDocument, AuthoredDiagnostics> {
     let mut context_diags = AuthoredDiagnostics::new();
     let table = prefix_table(&doc.context, &mut context_diags);
@@ -242,8 +263,50 @@ pub(crate) fn expand_owned(
             break;
         }
     }
+    let mut kinds = std::collections::HashMap::new();
     if diags.is_empty() {
-        quantity_kind::read(&mut expanded, &table, &mut budget, &mut diags);
+        quantity_kind::read(&mut expanded, &table, &mut budget, &mut diags, &mut kinds);
+    }
+    if diags.is_empty()
+        && let Some(raw) = raw
+    {
+        // Keep exact source tokens, even for aliases, expressions, escaped text
+        // and decimals whose trailing digits would disappear on serialization.
+        let result = crate::integer_tokens::visit_properties(
+            raw,
+            expanded.graph.len(),
+            |index, key, token| {
+                let kind = kinds.get(&index);
+                let field = if kind.is_some_and(|k| k == key) {
+                    "quantity"
+                } else if let Some(field) = signal_field(key, &table) {
+                    if field == "quantity" && kind.is_some() {
+                        // The DTO drops an explicit null, but it is still a dual spelling.
+                        diags.raise(|| {
+                            Diagnostic::error(
+                                DiagCode::MalformedDocument,
+                                "duplicate quantity declaration",
+                            )
+                            .with_subject(oce_diag::quoted_identifier(&expanded.graph[index].id))
+                        });
+                    }
+                    field
+                } else {
+                    return;
+                };
+                sources
+                    .entry(index)
+                    .or_default()
+                    .push(oce_model::SignalDeclaration {
+                        field,
+                        key: key.into(),
+                        token: token.into(),
+                    });
+            },
+        );
+        if let Err(error) = result {
+            diags.push(error);
+        }
     }
     if diags.is_empty() {
         Ok(expanded)

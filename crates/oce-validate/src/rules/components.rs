@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 struct Member {
     iri: Arc<str>,
     priority: u8,
+    owner: &'static str,
     attrs: Attrs,
 }
 
@@ -17,6 +18,7 @@ pub(super) fn gather(m: &mut ModelGraph, diags: &mut Findings) {
         .iter()
         .map(|c| Member {
             iri: subject_of(c),
+            owner: "connector",
             priority: if c.dir == Dir::Out { 1 } else { 2 },
             attrs: c.attrs.clone(),
         })
@@ -27,6 +29,7 @@ pub(super) fn gather(m: &mut ModelGraph, diags: &mut Findings) {
         rows.push(Member {
             iri: b.iri.clone(),
             priority: 0,
+            owner: "boundary input",
             attrs: b.attrs.clone(),
         });
     }
@@ -35,6 +38,7 @@ pub(super) fn gather(m: &mut ModelGraph, diags: &mut Findings) {
         rows.push(Member {
             iri: b.iri.clone(),
             priority: 2,
+            owner: "boundary output",
             attrs: b.attrs.clone(),
         });
     }
@@ -93,7 +97,12 @@ pub(super) fn gather(m: &mut ModelGraph, diags: &mut Findings) {
                 group.push(rows.len());
                 rows.push(Member {
                     iri: e.iri.clone(),
-                    priority: 2,
+                    priority: if e.root == Some(Dir::In) { 0 } else { 2 },
+                    owner: match e.root {
+                        Some(Dir::In) => "boundary input",
+                        Some(Dir::Out) => "boundary output",
+                        None => "nested boundary",
+                    },
                     attrs: a.clone(),
                 });
             } else if let Some(i) = e.connector.map(|id| id.0 as usize).filter(|&i| i < nc) {
@@ -144,15 +153,7 @@ pub(super) fn gather(m: &mut ModelGraph, diags: &mut Findings) {
                 _ => false,
             };
             if complete || ids.len() == 1 {
-                declared_by = Some(if i < nc {
-                    "connector"
-                } else if i < ni {
-                    "boundary input"
-                } else if i < no {
-                    "boundary output"
-                } else {
-                    "nested boundary"
-                });
+                declared_by = Some(rows[i].owner);
                 break;
             }
         }
@@ -184,11 +185,16 @@ pub(super) fn gather(m: &mut ModelGraph, diags: &mut Findings) {
             };
             if let Some((other, _)) = values.iter().find(|(_, v)| !v.same(first)) {
                 conflict |= matches!(field, RealAttr::Min | RealAttr::Max);
-                let distinct = displayed_values(
-                    values.iter().map(|(_, v)| v.spelling()).collect(),
-                    ids.iter().any(|&i| i >= no),
-                );
-                diags.push(Diagnostic::error(field.conflict_code(),format!("connected cluster members declare conflicting {} values {distinct}; §7.10 (R13.1) requires agreement ({} and {})",field.label(),oce_diag::reader_text_excerpt(&rows[*src].iri),oce_diag::reader_text_excerpt(&rows[*other].iri))).with_subject(subject.clone()));
+                diags.raise(|| {
+                    let distinct = displayed_values(
+                        values.iter().map(|(_, v)| v.spelling()).collect(),
+                        Listing::Conflict { nested: ids.iter().any(|&i| i >= no) },
+                    );
+                    Diagnostic::error(field.conflict_code(),format!(
+                        "connected cluster members declare conflicting {} values {distinct}; §7.10 (R13.1) requires agreement ({} and {})",
+                        field.label(),oce_diag::quoted_identifier(&rows[*src].iri),oce_diag::quoted_identifier(&rows[*other].iri)
+                    )).with_subject(subject.clone())
+                });
                 continue;
             }
             for &i in &ids {
@@ -209,7 +215,7 @@ pub(super) fn gather(m: &mut ModelGraph, diags: &mut Findings) {
             .filter_map(|&i| read_display_unit(&rows[i].attrs))
             .collect();
         if display.iter().any(|s| s != &display[0]) {
-            diags.raise(|| Diagnostic::warning(DiagCode::DisplayUnitDivergence,format!("connected cluster members declare divergent displayUnit values {}; non-computational, advisory only (§7.17, R13.3)",displayed_values(display,false))).with_subject(subject.clone()));
+            diags.raise(|| Diagnostic::warning(DiagCode::DisplayUnitDivergence,format!("connected cluster members declare divergent displayUnit values {}; non-computational, advisory only (§7.17, R13.3)",displayed_values(display,Listing::Display))).with_subject(subject.clone()));
         }
         if !conflict {
             super::super::crossed_bounds::check_signal(

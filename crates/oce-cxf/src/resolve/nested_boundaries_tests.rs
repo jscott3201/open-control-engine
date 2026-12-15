@@ -186,7 +186,7 @@ fn unmaterialized_input_cannot_hide_a_comparison_budget_failure() {
     let bytes = serde_json::to_vec(&doc).unwrap();
     let load =
         |fuel| oce_expr::with_eval_budget(fuel, || crate::import_cxf(&bytes, &Default::default()));
-    // Five for the guard and six for exactly one speculative bound read.
+    // Five for the guard and six for exactly one erased-root bound read.
     let (model, _) = load(11).expect("enough fuel for the only read");
     assert!(
         model
@@ -267,5 +267,57 @@ fn undeclared_nested_ports_connect_the_leaf_declarations_to_the_root() {
     assert_eq!(
         graph.boundary_inputs[0].attrs.as_real().unwrap().unit(),
         "K"
+    );
+}
+
+#[test]
+fn one_long_source_is_retained_once_and_shared_across_fan_out() {
+    const COUNT: usize = 1024;
+    let mut doc: serde_json::Value = serde_json::from_slice(&fan_out(COUNT, "K", false)).unwrap();
+    let kind = format!("urn:kind:{}", "x".repeat(4096));
+    doc["@context"]["kind"] = serde_json::json!("http://qudt.org/schema/qudt#hasQuantityKind");
+    doc["@graph"][1]["kind"] = serde_json::json!({"@id":kind});
+    let bytes = serde_json::to_vec(&doc).unwrap();
+    let (mut graph, _) = crate::import_cxf(&bytes, &Default::default()).unwrap();
+    oce_validate::unify_and_validate(&mut graph).unwrap();
+    let source = graph.boundary_inputs[0]
+        .attrs
+        .as_real()
+        .unwrap()
+        .quantity
+        .as_ref()
+        .unwrap();
+    assert_eq!(source.as_ref(), kind);
+    assert_eq!(graph.external_inputs.len(), COUNT);
+    for id in &graph.external_inputs {
+        let effective = graph.connectors[id.0 as usize]
+            .attrs
+            .as_real()
+            .unwrap()
+            .quantity
+            .as_ref()
+            .unwrap();
+        assert!(Arc::ptr_eq(source, effective));
+    }
+    let declarations: Vec<_> = graph
+        .signals
+        .iter()
+        .flatten()
+        .flat_map(|e| &e.declarations)
+        .collect();
+    assert_eq!(declarations.len(), COUNT + 1);
+    assert_eq!(
+        declarations
+            .iter()
+            .filter(|d| d.key.as_ref() == "kind")
+            .count(),
+        1
+    );
+    assert!(
+        declarations
+            .iter()
+            .map(|d| d.token.len() + d.key.len())
+            .sum::<usize>()
+            <= bytes.len()
     );
 }

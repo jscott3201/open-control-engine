@@ -77,18 +77,17 @@ pub(super) fn check(
         if end.inactive {
             continue;
         }
-        let mut declaration = erased.remove(end.iri);
+        let declaration = erased.remove(end.iri);
         if declares
             && !declared.contains_key(end.iri)
+            // Roots are read by their materializer or the erased-root reader,
+            // independent of which other signals have declarations.
+            && !boundary.top_inputs.contains(end.iri)
+            && !boundary.top_outputs.contains(end.iri)
             && let Some(node) = by_id.get(end.iri)
         {
             if let Some(ty) = try_derive_value_type(node, &mut ResolverDiagnostics::new()) {
-                let attrs = connector_attrs(node, ty, &mut unraised);
-                // A root with no surviving target still participates in agreement.
-                // Drop the speculative copy if lowering materializes the declaration.
-                if boundary.top_inputs.contains(end.iri) || boundary.top_outputs.contains(end.iri) {
-                    declaration = Some(attrs);
-                }
+                let _ = connector_attrs(node, ty, &mut unraised);
             } else {
                 let _ = untyped_terms(node, &mut unraised);
             }
@@ -98,6 +97,8 @@ pub(super) fn check(
             .or_default()
             .push(oce_model::SignalEndpoint {
                 iri: Arc::from(end.iri),
+                root: None,
+                declarations: Vec::new(),
                 connector: None,
                 erased: declaration,
             });
@@ -111,6 +112,8 @@ pub(super) fn check(
     for (iri, attrs) in erased {
         ports.signals.push(vec![oce_model::SignalEndpoint {
             iri: Arc::from(iri),
+            root: None,
+            declarations: Vec::new(),
             connector: None,
             erased: Some(attrs),
         }]);

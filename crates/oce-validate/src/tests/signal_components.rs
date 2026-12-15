@@ -71,11 +71,15 @@ fn signal() -> ModelGraph {
     }
     model.signals.push(vec![
         SignalEndpoint {
+            root: None,
+            declarations: Vec::new(),
             iri: "urn:inner".into(),
             connector: Some(ConnectorId(2)),
             erased: None,
         },
         SignalEndpoint {
+            root: None,
+            declarations: Vec::new(),
             iri: "urn:nested".into(),
             connector: None,
             erased: Some(Attrs::Real(RealAttrs {
@@ -135,6 +139,8 @@ fn erased_only_conflict_and_late_structural_failure_are_transactional() {
     m.signals.push(
         [("urn:z", 0.), ("urn:a", -0.)]
             .map(|(iri, min)| SignalEndpoint {
+                root: None,
+                declarations: Vec::new(),
                 iri: iri.into(),
                 connector: None,
                 erased: Some(Attrs::Real(RealAttrs {

@@ -312,10 +312,11 @@ pub struct Node {
     /// opaque passthrough for lossless round-trip (R-8). A direct `@context` is retained here for
     /// round-trip fidelity, but the resolver refuses it before identity expansion because
     /// node-scoped context processing is outside the ingest subset. (`S231:unit`/`quantity`/
-    /// `displayUnit` are modeled typed fields above, not passthrough.) The resolver reads three
+    /// `displayUnit` are modeled typed fields above, not passthrough.) The resolver reads unit
     /// keys out of this map as modeled properties, on the document it reads: `qudt:hasUnit` and
     /// `S231:hasUnit` as `unit`, and `S231:hasDisplayUnit` as `displayUnit` (issue #631).
-    /// `qudt:hasQuantityKind` is not one of them and stays here unread. Each value is held as its
+    /// After role expansion it reads `qudt:hasQuantityKind` as `quantity` on connectors only.
+    /// Each pass-through value is held as its
     /// canonical text (issue #875).
     #[serde(flatten)]
     pub other: JsonMembers,

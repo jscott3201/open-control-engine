@@ -96,6 +96,8 @@ fn erased_fan_out_compares_each_declaration_to_one_witness() {
     graph.signals.push(
         (0..COUNT)
             .map(|i| SignalEndpoint {
+                root: None,
+                declarations: Vec::new(),
                 iri: format!("urn:port:{i:04}").into(),
                 connector: None,
                 erased: Some(Attrs::Real(RealAttrs {
@@ -120,19 +122,32 @@ fn erased_fan_out_compares_each_declaration_to_one_witness() {
     }
 }
 
-/// Sort and deduplicate full values first: distinct declarations can have identical excerpts.
-fn displayed_values<T: AsRef<str> + Ord>(mut values: Vec<T>, nested_conflict: bool) -> String {
+enum Listing {
+    Conflict { nested: bool },
+    Display,
+}
+
+/// Sort and deduplicate borrowed values first: distinct declarations can have identical
+/// excerpts. Render at most four conflict labels. Display warnings retain their exact
+/// byte-budget semantics; stop as soon as the list alone cannot possibly fit.
+fn displayed_values<T: AsRef<str> + Ord>(mut values: Vec<T>, listing: Listing) -> String {
     values.sort_unstable();
     values.dedup();
     let mut list = String::from("[");
-    let limit = if nested_conflict { 4 } else { values.len() };
+    let limit = match listing {
+        Listing::Conflict { .. } => 4,
+        Listing::Display => values.len(),
+    };
     for (i, value) in values.iter().take(limit).enumerate() {
+        if list.len() >= oce_diag::MAX_DIAGNOSTIC_TEXT_BYTES {
+            break;
+        }
         if i != 0 {
             list.push_str(", ");
         }
         list.push('"');
         let field = oce_diag::reader_text_excerpt(value.as_ref());
-        if nested_conflict {
+        if matches!(listing, Listing::Conflict { nested: true }) {
             // Preserve the nested rule's distinction between lookalikes such as K and K.
             if matches!(field, std::borrow::Cow::Owned(_)) {
                 list.extend(field.strip_suffix('…').unwrap_or(&field).escape_default());

@@ -82,6 +82,7 @@ mod port_binding;
 #[cfg(test)]
 mod port_binding_tests;
 mod real_parameters;
+mod signal_sources;
 pub(crate) use real_parameters::hold_in_catalog_type;
 #[cfg(test)]
 mod real_parameters_tests;
@@ -238,7 +239,8 @@ pub(crate) fn resolve(
     // BEFORE any `@id` index exists — expansion must precede the by_id build or
     // `ex:A` and its absolute spelling become two nodes instead of a `DuplicateId`. A document
     // whose identity tokens cannot be canonicalized is refused here with typed diagnostics.
-    let mut expanded = match crate::expand::expand_owned(doc, Some(raw)) {
+    let mut sources = crate::expand::Sources::new();
+    let mut expanded = match crate::expand::expand_with_sources(doc, Some(raw), &mut sources) {
         Ok(expanded) => expanded,
         Err(diags) => return Err(CxfError::Validation(sorted_refusals(diags))),
     };
@@ -802,42 +804,16 @@ pub(crate) fn resolve(
         &mut diags,
     );
     graph.signals = lowered.nested_port_types.signals;
-    let represented: std::collections::HashSet<_> = graph
-        .boundary_inputs
-        .iter()
-        .map(|b| b.iri.as_ref())
-        .chain(graph.boundary_outputs.iter().map(|b| b.iri.as_ref()))
-        .chain(
-            graph
-                .connectors
-                .iter()
-                .filter(|c| c.dir == Dir::Out)
-                .filter_map(|c| c.iri.as_deref()),
-        )
-        .collect();
-    let mut retained = vec![false; original_iris.len()];
-    for end in graph.signals.iter_mut().flatten() {
-        end.connector = conn_of_iri.get(end.iri.as_ref()).copied();
-        if represented.contains(end.iri.as_ref()) {
-            end.erased = None;
-        }
-        if let Some(id) = end.connector {
-            retained[id.0 as usize] = true;
-        }
-    }
-    for &id in &graph.external_inputs {
-        let i = id.0 as usize;
-        if let Some(Some(iri)) = original_iris.get(i)
-            && !retained[i]
-        {
-            graph.signals.push(vec![oce_model::SignalEndpoint {
-                iri: iri.clone(),
-                connector: Some(id),
-                erased: None,
-            }]);
-        }
-    }
-    graph.signals.sort_by(|a, b| a[0].iri.cmp(&b[0].iri));
+    signal_sources::attach(
+        &mut graph,
+        doc,
+        sources,
+        &conn_of_iri,
+        &original_iris,
+        &boundary_in,
+        &boundary_types,
+        &mut diags,
+    );
     // `ConnectorId` is not a tie-break here, it is the whole discriminator, and calling it a
     // tie-break would misdescribe what changed: every entry belonging to ONE boundary port shares
     // that port's node position, so the first key component only orders port GROUPS relative to

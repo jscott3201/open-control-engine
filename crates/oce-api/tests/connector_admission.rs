@@ -142,3 +142,51 @@ fn only_missing_integer_ends_default_and_the_next_integer_is_outside() {
         );
     }
 }
+
+#[test]
+fn integer_widening_survives_a_real_child_target_and_compiled_reload() {
+    for (field, limit, outside, default) in [
+        (
+            "S231:max",
+            2_147_483_648_i64,
+            2_147_483_649_i64,
+            i64::from(i32::MAX),
+        ),
+        (
+            "S231:min",
+            -2_147_483_649,
+            -2_147_483_650,
+            i64::from(i32::MIN),
+        ),
+    ] {
+        let mut d = json!({"@context":{"S231":"http://data.ashrae.org/S231#"},"@graph":[
+            {"@id":"urn:wide","@type":"S231:Block","S231:hasInput":{"@id":"urn:wide.u"},
+             "S231:hasOutput":{"@id":"urn:wide.y"},"S231:containsBlock":{"@id":"urn:wide.add"}},
+            {"@id":"urn:wide.u","@type":"S231:IntegerInput","S231:isConnectedTo":{"@id":"urn:wide.add.u"}},
+            {"@id":"urn:wide.y","@type":"S231:IntegerOutput"},
+            {"@id":"urn:wide.add","@type":"http://example.org#Buildings.Controls.OBC.CDL.Integers.AddParameter",
+             "S231:hasInput":{"@id":"urn:wide.add.u"},"S231:hasOutput":{"@id":"urn:wide.add.y"},
+             "S231:hasParameter":{"@id":"urn:wide.add.p"}},
+            {"@id":"urn:wide.add.p","S231:value":0},
+            {"@id":"urn:wide.add.u","@type":"S231:IntegerInput"},
+            {"@id":"urn:wide.add.y","@type":"S231:IntegerOutput","S231:isConnectedTo":{"@id":"urn:wide.y"}}
+        ]});
+        d["@graph"][1][field] = json!(limit);
+        check(
+            &serde_json::to_vec(&d).unwrap(),
+            Value::Integer(limit.min(i64::from(i32::MIN))),
+            Value::Integer(limit.max(i64::from(i32::MAX))),
+            &[Value::Integer(outside)],
+        );
+        d["@graph"][5][field] = json!(default);
+        let mut engine = Engine::new();
+        let err = engine
+            .load_cxf(&serde_json::to_vec(&d).unwrap())
+            .unwrap_err();
+        assert!(
+            err.all_diagnostics()
+                .any(|d| d.code == oce_api::DiagCode::BoundMismatch
+                    && d.subject.as_deref() == Some("urn:wide.u"))
+        );
+    }
+}

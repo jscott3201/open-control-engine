@@ -344,15 +344,16 @@ fn only_a_single_expanded_kind_reference_is_admitted_on_a_connector() {
             "{bad}"
         );
     }
-    for duplicate in [
-        "S231:quantity",
-        "http://qudt.org/schema/qudt/hasQuantityKind",
+    for (duplicate, value) in [
+        ("S231:quantity", iri.clone()),
+        ("S231:quantity", Json::Null),
+        ("http://qudt.org/schema/qudt/hasQuantityKind", iri.clone()),
     ] {
         let doc = with(
             kind_doc(INNER_INPUT, key, iri.clone()),
             INNER_INPUT,
             duplicate,
-            iri.clone(),
+            value,
         );
         assert_eq!(
             refusal(&doc),
@@ -419,4 +420,165 @@ fn expanded_role_aliases_and_signature_members_decide_which_keys_count() {
         refusal(&conflicting),
         [(DiagCode::MalformedDocument, Some(POST_INPUT.into()))]
     );
+}
+
+fn spare_root(input: bool, ty: &str) -> Json {
+    let mut d = document();
+    let (role, kind, existing) = if input {
+        ("S231:hasInput", "Input", "u")
+    } else {
+        ("S231:hasOutput", "Output", "y")
+    };
+    let graph = d["@graph"].as_array_mut().unwrap();
+    graph[0][role] = json!([{"@id":id(existing)},{"@id":id("z")}]);
+    graph.push(json!({"@id":id("z"),"@type":format!("S231:Real{kind}"),
+        "S231:isOfDataType":{"@id":format!("S231:{ty}")}}));
+    d
+}
+
+#[test]
+fn unused_and_undriven_kinds_obey_derived_type_and_shape_without_adding_points() {
+    let key = "http://qudt.org/schema/qudt#hasQuantityKind";
+    let plain = load(&document());
+    for input in [true, false] {
+        for ty in ["Integer", "Boolean", "Real"] {
+            let d = spare_root(input, ty);
+            let valid = with(d.clone(), &id("z"), key, json!({"@id":"urn:kind:Pressure"}));
+            if ty == "Real" {
+                let e = load(&valid);
+                assert_eq!(units(&e), units(&plain));
+                assert_eq!(e.input_definitions().unwrap().len(), 1);
+            } else {
+                assert_eq!(
+                    refusal(&valid),
+                    [(DiagCode::MalformedDocument, Some(id("z")))]
+                );
+            }
+            for bad in [
+                json!({"@id":" "}),
+                json!({"@id":"urn:bad\u{200b}"}),
+                json!({"@id":3}),
+            ] {
+                assert_eq!(
+                    refusal(&with(d.clone(), &id("z"), key, bad)),
+                    [(DiagCode::MalformedDocument, Some(id("z")))]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_display_only_erased_signal_keeps_its_root_even_when_other_ports_declare_nothing() {
+    let mut d = spare_root(true, "Real");
+    let graph = d["@graph"].as_array_mut().unwrap();
+    let sub = graph.iter_mut().find(|n| n["@id"] == id("sub")).unwrap();
+    sub["S231:hasInput"] = json!([{"@id":NESTED_INPUT},{"@id":id("sub.a")}]);
+    graph.push(json!({"@id":id("sub.a"),"@type":"S231:RealInput","S231:displayUnit":"degF"}));
+    d = with(
+        d,
+        &id("z"),
+        "S231:isConnectedTo",
+        json!({"@id":id("sub.a")}),
+    );
+    d = with(d, &id("z"), "S231:displayUnit", json!("degC"));
+    for doc in [d.clone(), with_unit(d, NESTED_INPUT, "K")] {
+        let mut e = Engine::new();
+        let (report, _) = e.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
+        let displays: Vec<_> = report
+            .warnings
+            .iter()
+            .filter(|d| d.code == DiagCode::DisplayUnitDivergence)
+            .map(|d| d.subject.as_deref().unwrap())
+            .collect();
+        assert_eq!(displays, [id("z")]);
+        assert_eq!(e.input_definitions().unwrap().len(), 1);
+        assert_eq!(units(&e).len(), units(&load(&document())).len());
+        assert!(id("sub.a") < id("z"));
+        let crossed = with(
+            with(doc.clone(), &id("z"), "S231:min", json!(5)),
+            &id("z"),
+            "S231:max",
+            json!(4),
+        );
+        let err = e
+            .load_cxf(&serde_json::to_vec(&crossed).unwrap())
+            .unwrap_err();
+        let finding = err
+            .all_diagnostics()
+            .find(|d| d.code == DiagCode::CrossedBounds)
+            .unwrap();
+        assert_eq!(finding.subject.as_deref(), Some(id("z").as_str()));
+        assert!(finding.message.contains("boundary input"), "{finding:?}");
+        let conflict = with_unit(with_unit(doc, &id("z"), "Pa"), &id("sub.a"), "K");
+        assert_eq!(
+            refusal(&conflict),
+            [(DiagCode::UnitQuantityMismatch, Some(id("z")))]
+        );
+        let err = e
+            .load_cxf(&serde_json::to_vec(&conflict).unwrap())
+            .unwrap_err();
+        let finding = err.all_diagnostics().find(|d| d.is_error()).unwrap();
+        for source in [id("z"), id("sub.a")] {
+            assert!(finding.message.contains(&source), "{finding:?}");
+        }
+    }
+}
+
+#[test]
+fn authored_keys_and_tokens_survive_normalization_and_unification_once() {
+    let mut d = kind_doc(
+        NESTED_INPUT,
+        "qudt:hasQuantityKind",
+        json!({"@id":"q:Pressure"}),
+    );
+    d["@context"]["u"] = json!("http://qudt.org/schema/qudt/hasUnit");
+    d["@context"]["units"] = json!("http://qudt.org/vocab/unit#");
+    d = with(d, INNER_INPUT, "u", json!({"@id":"units:K"}));
+    d = with(d, &id("u"), "S231:min", json!("1+2"));
+    d = with(d, &id("u"), "S231:max", json!(29));
+    let bytes = serde_json::to_string(&d)
+        .unwrap()
+        .replace(r#""S231:max":29"#, r#""S231:max":2.900e1"#)
+        .replace(
+            r#"{"@id":"q:Pressure"}"#,
+            r#"{ "@id" : "q:Press\u0075re" }"#,
+        );
+    let (mut graph, _) = oce_cxf::import_cxf(bytes.as_bytes(), &Default::default()).unwrap();
+    for _ in 0..2 {
+        oce_validate::unify_and_validate(&mut graph).unwrap();
+        let mut evidence: Vec<_> = graph
+            .signals
+            .iter()
+            .flatten()
+            .flat_map(|e| {
+                e.declarations
+                    .iter()
+                    .map(move |s| (e.iri.as_ref(), s.field, s.key.as_ref(), s.token.as_ref()))
+            })
+            .collect();
+        evidence.sort();
+        assert_eq!(
+            evidence,
+            [
+                (INNER_INPUT, "unit", "u", r#"{"@id":"units:K"}"#),
+                (
+                    NESTED_INPUT,
+                    "quantity",
+                    "qudt:hasQuantityKind",
+                    r#"{ "@id" : "q:Press\u0075re" }"#
+                ),
+                ("http://example.org#M.u", "max", "S231:max", "2.900e1"),
+                ("http://example.org#M.u", "min", "S231:min", r#""1+2""#),
+            ]
+        );
+        let attrs = graph.boundary_inputs[0].attrs.as_real().unwrap();
+        assert_eq!(attrs.unit(), "K");
+        assert_eq!(
+            attrs.quantity.as_deref(),
+            Some("http://qudt.org/vocab/quantitykind/Pressure")
+        );
+        assert_eq!(attrs.min.map(f64::to_bits), Some(3f64.to_bits()));
+        assert_eq!(attrs.max.map(f64::to_bits), Some(29f64.to_bits()));
+    }
 }

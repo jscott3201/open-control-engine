@@ -88,6 +88,7 @@ pub(super) fn read(
     table: &PrefixTable,
     budget: &mut ExpansionBudget,
     diags: &mut AuthoredDiagnostics,
+    kinds: &mut std::collections::HashMap<usize, String>,
 ) {
     let ports = crate::resolve::connector_ids(doc);
     let roles: Vec<_> = doc
@@ -95,7 +96,7 @@ pub(super) fn read(
         .iter()
         .map(|n| ports.contains(n.id.as_str()))
         .collect();
-    for (node, connector) in doc.graph.iter_mut().zip(roles) {
+    for (index, (node, connector)) in doc.graph.iter_mut().zip(roles).enumerate() {
         if !connector {
             continue;
         }
@@ -147,9 +148,16 @@ pub(super) fn read(
                 id,
                 extra: Default::default(),
             };
-            if term_shape::problem(&term).is_none()
-                && let TermAttr::Iri { id, .. } = &mut term
-            {
+            if let Some(problem) = term_shape::problem(&term) {
+                diags.raise(|| {
+                    refuse(
+                        DiagCode::MalformedDocument,
+                        &format!("is {problem} — malformed term"),
+                    )
+                });
+                continue;
+            }
+            if let TermAttr::Iri { id, .. } = &mut term {
                 expand_identity(
                     id,
                     "qudt:hasQuantityKind",
@@ -163,6 +171,7 @@ pub(super) fn read(
         }
         if let Some((key, term)) = found {
             node.other.remove(&key);
+            kinds.insert(index, key);
             node.quantity = Some(Box::new(term));
         }
         diags.remember_source(start, &node.id);
