@@ -64,7 +64,7 @@ The per-PR gate runs **once per change**, on the pull request:
 
 ### Lanes: what a PR runs
 
-`pr-gate.yml` has three lanes under the one `CI OK`. The **determinism lane** is every job that
+`pr-gate.yml` has four lanes under the one `CI OK`. The **determinism lane** is every job that
 compiles the engine, bar the one the README lane holds: the determinism and strict-bit matrices
 and their fan-ins, the
 [blob round trip](#the-blob-round-trip)'s wasm32 leg, the x86_64 crate
@@ -95,6 +95,16 @@ first Rust block to be byte-identical to `crates/oce-api/examples/quickstart.rs`
 execution of that example. The facade compiler contract and its controls share the job because
 they build the same facade; they do not read the README.
 
+The **preview lane** (`docs-preview`) checks the production guide and public
+rustdoc together. It runs for `docs/**`, `site/**`, `scripts/docs/**` and every
+change selecting any of the three lanes above. This includes `website/**`,
+examples, workspace manifests, locks, shared tooling and both gate workflows.
+The `docs_only` output describes Rust test selection: a guide chapter can
+require preview without requiring those tests. A fragment alone skips preview.
+Every `release-gate.yml` run requires preview, including promotions.
+Both jobs check the tested SHA and **Unreleased** identity, cache only npm
+downloads, and neither upload nor publish the result. The book checks stay on.
+
 The first job, `classify changed paths`, lists what the PR changes with plain git — the tested merge
 commit against its base parent, renames as a deletion plus an addition — and classifies it with
 `scripts/ci/classify-changes.sh`. The rules fail closed: a path that matches neither the docs-only
@@ -110,12 +120,12 @@ nor the leverage allowlist, and is not the root README, counts as an engine chan
   fixture scans the crates for documentation reads so the exception list cannot fall behind.
 - **the root `README.md`**, and only that file (`crates/*/README.md` is an engine path,
   `crates/leverage/**/README.md` a leverage path, `docs/README.md` docs-only): it selects the README
-  lane and neither of the other two. Its other readers are always-on: docs staging copies its
+  and preview lanes. Its always-on readers include docs staging, which copies its
   Quickstart into the book, the documentation checker contracts compare its verification section
   with the evidence pages, and the product contract check reads its pointer and its Rust example.
   The classifier fixture (`scripts/ci/test-classify-changes.sh`) holds that list: it scans the
-  crates and scripts for sources that name the root `README.md` and fails when one is run neither
-  by an always-on job nor by the README-lane job, and its controls prove each of those failures.
+  crates, scripts and website for root `README.md` readers and checks that each runs
+  always or in a lane selected by the README alone.
 - **leverage** paths: `crates/leverage/**`.
 - **gate-script** paths: `.agents/gate.sh`, `.github/scripts/**`, `scripts/**` outside
   `scripts/docs/`, `.github/workflows/**` and `.config/**`. A change to how CI runs must prove the
@@ -125,6 +135,9 @@ nor the leverage allowlist, and is not the root README, counts as an engine chan
   `Cargo.lock`, `rust-toolchain.toml`, `.cargo/**`, `deny.toml`, `tools/**`, `third_party/**`,
   `.githooks/**`, `.gitattributes`, an unrecognised root file. Adding a leverage crate or changing
   its dependencies changes `Cargo.lock`, so it runs everything.
+
+The table covers the three original lanes. Add the parallel preview job as
+described above; the historical timings predate it.
 
 | Change class | Jobs that run | Jobs skipped | Expected wall-clock |
 | --- | --- | --- | --- |
@@ -248,10 +261,10 @@ fails the comparison instead of passing it. `check-workflow-gates.sh` pins the t
 checkout refs and both concurrency lines of both files.
 
 **How a skip passes `CI OK`.** Each lane-filtered job has exactly one job-level `if:`,
-`needs.changes.outputs.<lane> == 'true'` with lane `core`, `leverage` or `readme` (a job filtered on
+`needs.changes.outputs.<lane> == 'true'` with lane `core`, `leverage`, `readme` or `preview` (a job filtered on
 `gate_scripts` or `docs_only` fails the checker, and `ci_ok.py` refuses a lane map that names
 either), and `CI OK` (`scripts/ci/ci_ok.py`) accepts its
-`skipped` result only when that output was `false`. `core` implies the other two, and `ci_ok.py`
+`skipped` result only when that output was `false`. `core` implies the other three, and `ci_ok.py`
 refuses a classification that says otherwise. A pull request that adds a lane cannot show its own
 filter working, because it changes CI files and so runs every lane; `test_ci_ok.py` therefore
 composes the real classifier with the workflow's own lane map and checks, for a README-only, a
@@ -270,7 +283,14 @@ It runs the README checks whether or not the README changed, because a landing l
 changes it and CI then runs them. It leaves out the facade compiler contract, which shares the
 README-lane job in CI but reads only the facade's source. `bash .agents/gate.sh docs` is the mirror
 of a docs-only PR: the always-on checks alone, with no cargo build. `bash .agents/gate.sh` runs
-every lane ([the local proof](#the-local-proof) says which a PR owes).
+the three Rust lanes ([the local proof](#the-local-proof) says which a PR owes).
+Run `bash .agents/gate.sh preview` separately on a clean commit, even with
+`full`: it reinstalls locked website dependencies, installs Chromium and runs
+the production build, content parity, public-scope, compatibility, link and
+browser checks. The local job compares against HEAD. Pull requests (including
+promotions), pushes and dispatches check the event SHA. A scheduled release gate
+checks the immutable commit the checkout step resolved for `development`, since
+that branch can advance after the event or differ from the default branch.
 
 **Cache.** PR runs save `Swatinem/rust-cache` entries into their own PR scope only, so nothing a
 PR does seeds the cache scope other PRs read. Runs on `development` do, since they execute on the

@@ -24,7 +24,8 @@ function sha(path) {
 
 /** @param {string[]} args */
 function features(args) {
-  const tree = run('cargo', 'tree', '--locked', ...args, '-e', 'normal', '--prefix', 'none', '--format', '{p}|{f}');
+  // An inherited color policy can put ANSI escapes around Cargo's (*) marker.
+  const tree = run('cargo', 'tree', '--color', 'never', '--locked', ...args, '-e', 'normal', '--prefix', 'none', '--format', '{p}|{f}');
   const rows = tree.split('\n').filter(line => line.startsWith('oce-')).map(line => {
     const [name, v] = line.split(' ');
     assert.equal(v, `v${version}`);

@@ -18,6 +18,7 @@ JOBS = frozenset(
         "rustdoc",
         "deny",
         "gate",
+        "docs-preview",
         "determinism-matrix",
         "determinism-compare",
         "std-build-windows",

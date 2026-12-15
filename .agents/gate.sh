@@ -47,8 +47,10 @@
 #                                    #               again, so it is now the way to reproduce a
 #                                    #               red release cell on one host.
 #
-# THREE FOCUSED MODES, each one cell and not a proof row:
+# FOUR FOCUSED MODES, each one cell and not a proof row:
 #
+#   bash .agents/gate.sh preview     # preview     — clean production guide and public rustdoc;
+#                                    #               independent of the five nested Rust rows.
 #   bash .agents/gate.sh nostd       # nostd       — the bare-metal cell alone (pr-gate.yml's
 #                                    #               `no-std-build` job): the no_std core, the
 #                                    #               firmware image's build and size budget; light,
@@ -93,9 +95,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 MODE="${1:-light}"
 case "$MODE" in
-  docs | leverage | light | determinism | full | nostd | qemu | roundtrip) ;;
+  docs | leverage | light | determinism | full | preview | nostd | qemu | roundtrip) ;;
   *)
-    echo "usage: bash .agents/gate.sh [docs|leverage|light|determinism|full|nostd|qemu|roundtrip]" >&2
+    echo "usage: bash .agents/gate.sh [docs|leverage|light|determinism|full|preview|nostd|qemu|roundtrip]" >&2
     exit 2
     ;;
 esac
@@ -225,9 +227,11 @@ blob_round_trip() {
   step 'blob round trip, the recording replayed on wasm32-wasip1 under wasmtime' round_trip_replay_wasm
 }
 
-# ── Focused modes: the bare-metal cell, the emulation check or the round trip, alone ──
-if [ "$MODE" = nostd ] || [ "$MODE" = qemu ] || [ "$MODE" = roundtrip ]; then
-  if [ "$MODE" = nostd ]; then
+# ── Focused modes: run one independent cell ──
+if [ "$MODE" = preview ] || [ "$MODE" = nostd ] || [ "$MODE" = qemu ] || [ "$MODE" = roundtrip ]; then
+  if [ "$MODE" = preview ]; then
+    step 'production guide and public Rust reference' bash scripts/ci/verify-preview.sh "$(git rev-parse HEAD)"
+  elif [ "$MODE" = nostd ]; then
     bare_metal_cell
   elif [ "$MODE" = roundtrip ]; then
     blob_round_trip
@@ -265,7 +269,7 @@ fi
 # README.md.
 engine_lane() { [ "$MODE" = light ] || [ "$MODE" = determinism ] || [ "$MODE" = full ]; }
 # The leverage lane and the README lane: the two jobs that compile without the engine lane.
-# `docs` skips them, as pr-gate.yml does for a docs-only PR, which compiles nothing.
+# `docs` skips them. The independent preview job can still build public rustdoc.
 compiled_lanes() { [ "$MODE" != docs ]; }
 # The release-codegen steps (issue #545): the determinism subset and the strict-bit step under
 # `--cargo-profile release`. pr-gate.yml runs both in native cells on every determinism-lane PR
@@ -592,6 +596,7 @@ proof_row_report() {
   echo '    touches as well: cargo nextest run -p <crate> --locked --profile ci --no-tests=fail'
 }
 proof_row_report
+echo '  · production guide and public rustdoc are a separate check: `bash .agents/gate.sh preview`.'
 
 cat <<'COVERAGE'
 

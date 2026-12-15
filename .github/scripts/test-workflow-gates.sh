@@ -69,6 +69,8 @@ write_positive() {
   crates_dir="$4"
   mkdir -p "$dir"
   cat > "$dir/pr-gate.yml" <<'EOF'
+permissions:
+  contents: read
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: short
@@ -86,6 +88,7 @@ jobs:
       core: ${{ steps.classify.outputs.core }}
       leverage: ${{ steps.classify.outputs.leverage }}
       readme: ${{ steps.classify.outputs.readme }}
+      preview: ${{ steps.classify.outputs.preview }}
       gate_scripts: ${{ steps.classify.outputs.gate_scripts }}
       docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
@@ -376,12 +379,14 @@ jobs:
       - crate-tests
       - no-std-build
       - docs
+      - docs-preview
     steps:
       - env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           JOB_LANES: >-
             golden-gen-hygiene=core build=core clippy=core rustdoc=core deny=core
             facade-contract=readme leverage-lane=leverage
+            docs-preview=preview
             default-no-db=core unused-deps=core golden-gen-firewall=core
             strict-bit-matrix=core strict-bit-compare=core
             determinism-matrix=core determinism-compare=core crate-tests=core
@@ -442,6 +447,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/library_canary.py --publish "$RUNNER_TEMP/report" "$(git -C "$RUNNER_TEMP/library" rev-parse HEAD)"
+  docs-preview:
+    name: production guide and public Rust reference
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        id: preview_checkout
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.14.0'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.18'
+      - uses: dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1
+      - name: Verify production preview
+        env:
+          DEVELOPMENT_SHA: ${{ steps.preview_checkout.outputs.commit }}
+        run: |
+          expected="$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            expected="$DEVELOPMENT_SHA"
+          fi
+          bash scripts/ci/verify-preview.sh "$expected"
   test-suite:
     steps:
       - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v4
@@ -640,7 +673,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [test-suite, default-no-db, unused-deps, gate-fixtures, golden-gen-firewall, fmt, file-size-cap, no-secret-scan, clippy, build, rustdoc, deny, gate, library-canary, determinism-matrix, determinism-compare, std-build-windows]
+    needs: [test-suite, default-no-db, unused-deps, gate-fixtures, golden-gen-firewall, fmt, file-size-cap, no-secret-scan, clippy, build, rustdoc, deny, gate, library-canary, docs-preview, determinism-matrix, determinism-compare, std-build-windows]
     steps:
       - env:
           NEEDS_JSON: ${{ toJSON(needs) }}
@@ -656,12 +689,18 @@ EOF
       -e "s/^    needs: determinism-matrix\$/    needs: [changes, determinism-matrix]\n    if: needs.changes.outputs.core == 'true'/" \
       -e "s/^          save-if: .*\$/          save-if: \${{ matrix.codegen == 'debug' }}/" \
       > "$dir/determinism-jobs.yml"
-  awk -v jobs="$dir/determinism-jobs.yml" '
+  sed -n '/^  docs-preview:$/,/^      - name: Verify production preview$/p' "$dir/release-gate.yml" \
+    | sed -e '/^        id: preview_checkout$/d' -e '/^          ref: /d' \
+      -e 's|^      - name: Verify production preview$|      - run: bash scripts/ci/verify-preview.sh "$GITHUB_SHA"|' \
+      -e "s/^    runs-on: ubuntu-24.04\$/    needs: changes\n    if: needs.changes.outputs.preview == 'true'\n&/" \
+      > "$dir/preview-job.yml"
+  awk -v jobs="$dir/determinism-jobs.yml" -v preview="$dir/preview-job.yml" '
+    /^  fmt:$/ { while ((getline line < preview) > 0) print line }
     /^  blob-round-trip-wasm:$/ { while ((getline line < jobs) > 0) print line }
     { print }
   ' "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
   mv "$dir/pr-gate.yml.tmp" "$dir/pr-gate.yml"
-  rm -f "$dir/determinism-jobs.yml"
+  rm -f "$dir/determinism-jobs.yml" "$dir/preview-job.yml"
   # merge-gate.yml (issues #545 and #556): its own triggers, checkout ref and aggregate around the
   # one job it shares with release-gate.yml, the Windows cell, copied from the fixture above so the
   # two start identical.
@@ -2570,9 +2609,25 @@ lane_filter_on_gate_scripts_output() {
     -e 's/facade-contract=readme/facade-contract=gate_scripts/'
 }
 
-# The README lane (issue #503). `facade-contract` is the job filtered on `readme`; each control
-# below is one way a README-only change could stop running the README checks, or stop being able
-# to pass CI OK.
+preview_wrong_lane() {
+  edit_pr_gate "$1" -e 's/outputs.preview ==/outputs.core ==/' -e 's/docs-preview=preview/docs-preview=core/'
+}
+preview_wrong_sha() {
+  edit_release_gate "$1" 's/expected="\$GITHUB_SHA"/expected="$DEVELOPMENT_SHA"/'
+}
+preview_schedule_event_sha() {
+  edit_release_gate "$1" 's/expected="\$DEVELOPMENT_SHA"/expected="$GITHUB_SHA"/'
+}
+preview_schedule_moving_ref() {
+  edit_release_gate "$1" 's/steps.preview_checkout.outputs.commit/steps.preview_checkout.outputs.ref/'
+}
+preview_output_cache() {
+  edit_pr_gate "$1" 's|cache-dependency-path: website/package-lock.json|cache-dependency-path: website/dist|'
+}
+preview_write() {
+  edit_pr_gate "$1" 's/^  contents: read$/  contents: write/'
+}
+# The README lane (issue #503). `facade-contract` is the job filtered on `readme`.
 readme_job_out_of_lane_map() {
   edit_pr_gate "$1" 's/facade-contract=readme leverage-lane=leverage$/leverage-lane=leverage/'
 }
@@ -3877,6 +3932,12 @@ run_case lane-filter-on-gate-scripts-output fail lane_filter_on_gate_scripts_out
   "job facade-contract has a job-level if: that is not a lane filter: needs.changes.outputs.gate_scripts == 'true'"
 run_case removed-leverage-lane fail removed_lane_job \
   "is missing the leverage-lane job"
+run_case preview-wrong-lane fail preview_wrong_lane "job docs-preview runs on lane core, not preview"
+run_case preview-wrong-sha fail preview_wrong_sha "must run the pinned read-only docs-preview job"
+run_case preview-schedule-event-sha fail preview_schedule_event_sha "must run the pinned read-only docs-preview job"
+run_case preview-schedule-moving-ref fail preview_schedule_moving_ref "must run the pinned read-only docs-preview job"
+run_case preview-output-cache fail preview_output_cache "must run the pinned read-only docs-preview job"
+run_case preview-write fail preview_write "must grant only contents: read"
 run_case readme-job-out-of-lane-map fail readme_job_out_of_lane_map \
   "CI OK JOB_LANES does not match the lane-filtered jobs' if: lines"
 run_case readme-job-on-core-lane fail readme_job_on_core_lane \

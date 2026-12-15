@@ -56,6 +56,16 @@ export async function apiJourney(browser, local, screens) {
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
         if (screens) await page.screenshot({ path: `${screens}/api-${name}-${width}-${colorScheme}.png` });
       }
+      // Hold the lazy UI chunk until the very first Enter has opened the
+      // empty dialog. The normal ready-first order runs in the other theme.
+      const early = colorScheme === 'light';
+      const ui = Promise.withResolvers();
+      if (early) {
+        await page.route(/\/ui-core\.[^/]+\.js$/, async route => {
+          await ui.promise;
+          await route.continue();
+        }, { times: 1 });
+      }
       await page.goto(guide);
       // Inspect the complete Pagefind result set, not just the first UI page.
       const paths = await page.evaluate(async url => {
@@ -95,11 +105,20 @@ export async function apiJourney(browser, local, screens) {
         await keys.press('Enter');
         await page.waitForURL(gateway);
       };
+      const search = page.locator('dialog input');
+      if (!early) await search.waitFor({ state: 'attached' });
       await tabTo(page, page.locator('button[data-open-modal]'), 4);
       await keys.press('Enter');
-      await page.locator('dialog input').waitFor();
-      await visibleFocus(page.locator('dialog input'));
+      await page.locator('dialog[open]').waitFor();
+      if (early) {
+        assert.equal(await search.count(), 0, 'Expected activation before Pagefind mounted');
+        ui.resolve(undefined);
+      }
+      await page.locator('dialog input:focus').waitFor({ timeout: 5000 });
+      await visibleFocus(search);
       await keys.type('oce-api');
+      assert.equal(await search.inputValue(), 'oce-api');
+      console.log(`${width} ${colorScheme}: first Enter ${early ? 'before' : 'after'} Pagefind mount accepted keyboard input`);
       const first = page.locator('dialog .pagefind-ui__result-link').first();
       assert.equal(new URL(await first.getAttribute('href') ?? '', local).pathname, base + 'explore/api/');
       await tabTo(page, first, 3);

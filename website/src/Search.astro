@@ -1,0 +1,22 @@
+---
+import Search from '@astrojs/starlight/components/Search.astro';
+---
+<Search {...Astro.props} />
+
+<script>
+  // Starlight enables the opener before its idle import mounts Pagefind.
+  // Complete that first open only if focus is still on the dialog's fallback.
+  const dialog = document.querySelector('site-search dialog');
+  if (dialog instanceof HTMLDialogElement && !dialog.querySelector('input')) {
+    const observer = new MutationObserver(() => {
+      const input = dialog.querySelector('input');
+      if (!input) return;
+      observer.disconnect();
+      if (dialog.open && (document.activeElement === dialog ||
+          document.activeElement === dialog.querySelector('[data-close-modal]'))) {
+        input.focus();
+      }
+    });
+    observer.observe(dialog, { childList: true, subtree: true });
+  }
+</script>
