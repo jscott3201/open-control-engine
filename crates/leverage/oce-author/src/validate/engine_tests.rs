@@ -596,11 +596,8 @@ fn a_real_bound_on_an_integer_boundary_meets_the_engines_malformed_document() {
 }
 
 #[test]
-fn an_integer_bound_outside_i32_preempts_a_silent_narrowing() {
-    // Kind: pre-empts a silent narrowing. The engine's Integer domain is `i32`; with stage 1
-    // bypassed an Integer input declared over the whole `i64` range loads warning-free and
-    // reports the `i32` range, so the loaded domain is not the declared one. That is why stage 1
-    // refuses the bound as `invalid-bound` (importer note, decision 6, amended by #493).
+fn authoring_limits_integer_bounds_even_when_the_engine_preserves_both_explicit_ends() {
+    // The authoring subset still requires i32. The engine defaults only missing ends.
     let mut s = econ_enable();
     s.inputs
         .push(Boundary::new(id("uStage"), SignalType::Integer));
@@ -632,9 +629,9 @@ fn an_integer_bound_outside_i32_preempts_a_silent_narrowing() {
         .find(|d| d.path.ends_with(".uStage"))
         .expect("uStage");
     assert!(
-        matches!(stage.min, Some(oce_api::Value::Integer(v)) if v == i64::from(i32::MIN))
-            && matches!(stage.max, Some(oce_api::Value::Integer(v)) if v == i64::from(i32::MAX)),
-        "the engine narrows to i32: {stage:?}"
+        matches!(stage.min, Some(oce_api::Value::Integer(i64::MIN)))
+            && matches!(stage.max, Some(oce_api::Value::Integer(v)) if v == i64::from(i32::MAX) + 1),
+        "the engine preserves explicit bounds: {stage:?}"
     );
 }
 

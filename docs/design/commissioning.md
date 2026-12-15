@@ -996,12 +996,13 @@ and the review of GitHub #744:
    Both series are held at that one set of instants; it is the `compared` row's set plus that
    last instant.
 
-**The gap the first ruling leaves.** The vendored modelica-json translations write a quantity as
-`qudt:hasQuantityKind`, which the importer does not read: 160 occurrences in the 44 G36
-translations, 10 of them `TemperatureDifference`, none as `S231:quantity`. Every port of a
-translation therefore has no quantity and takes any row, so the mapping's spelling decides
-there. Their units are read (`qudt:hasUnit`, issue #631), so the unit check holds for them.
-Issue #743 asks the importer to read `qudt:hasQuantityKind`, which closes the gap.
+**Connector quantities since 0.12.0 (#743).** Of 160 G36 `qudt:hasQuantityKind`
+occurrences, 90 are connectors and 70 are parameters. Only connector kinds enter signal
+agreement. Binding checks `cdl.unit` including absence, then uses the quantity local name
+from topology, also after reload. For K, `ThermodynamicTemperature` permits absolute
+degC/degF conversions and `TemperatureDifference` permits their offset-free `_delta`
+rows. Crossed pairs give `unit-refused`. Both permit identity. Other or absent quantities
+allow any otherwise valid row. Local-name comparison is confined to binding.
 
 **Masking — owner ruling, 2026-12-13 (#745).** This supersedes zero fill throughout
 this note and in vectors decision 46. Deliberately depart from OBC §12.7.2 step 8:

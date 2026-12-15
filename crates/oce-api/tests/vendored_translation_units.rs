@@ -61,7 +61,7 @@ const TRANSLATIONS: [Translation; 7] = [
             ("movMea.y", "Pa", None),
             ("pro1.y", "1", None),
         ],
-        content_id: "oce:canon1:689bf77b39bca3fe63b1aa7ba6a51ae93f26c3f6a573b20af9250758405006a6",
+        content_id: "oce:canon1:3a4f3fc59d855e44da3e77455a1c00e96ef8448a713a64f38e85d4e5e24647e8",
     },
     Translation {
         file: "AHUs/MultiZone/VAV/SetPoints/SupplySignals.jsonld",
@@ -76,14 +76,14 @@ const TRANSLATIONS: [Translation; 7] = [
             ("conSigHea.y", "1", None),
             ("swi.y", "1", None),
         ],
-        content_id: "oce:canon1:3052444e33e2e4e955831ddca0eac3202624ffacbbd560cafa0766d1b1f2bcc8",
+        content_id: "oce:canon1:5d33d033f1211aca155ece5963b5eb75f6079b10feb3b7f47c6311775b9a0f7e",
     },
     Translation {
         file: "Generic/TimeSuppression.jsonld",
         class: "Generic.TimeSuppression",
         rows: 56,
         with_unit: &[("TSet", "K", None), ("TZon", "K", None)],
-        content_id: "oce:canon1:c33293d7c13b387f37c5bb31d2440682ee381caced2a22c2aa873400f5815e60",
+        content_id: "oce:canon1:ba1adf7d2874549b791fb3d0b37c960778d40748fa5ea5b9e8b801919ba3148f",
     },
     Translation {
         file: "TerminalUnits/Reheat/Subsequences/Overrides.jsonld",
@@ -108,7 +108,7 @@ const TRANSLATIONS: [Translation; 7] = [
             ("THeaSet", "K", None),
             ("TZon", "K", None),
         ],
-        content_id: "oce:canon1:58d5fc96555aa21fc7f943c9dccd6ebc9a638f8fd44e6237b423f40b65af5fb8",
+        content_id: "oce:canon1:ad949aef21e0ecd71039f8502ba46ecd75b61cbc465417eca10b23ec4256ba77",
     },
     // The seventh carries no unit in any spelling: nothing about it moved.
     Translation {

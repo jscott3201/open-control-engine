@@ -4,9 +4,8 @@
 //! non-finite Real (`non-finite-bound`, the engine's code); a bound on a Boolean boundary, a Real
 //! literal on an Integer boundary, or an Integer literal on a Real boundary above 2^53 in magnitude
 //! (`invalid-bound`, pre-empting the engine's `malformed-document` or `grounding-failed`).
-//! An Integer bound on an Integer boundary outside the engine's `i32` Integer domain is refused
-//! as `invalid-bound` too: the engine narrows such a bound to `i32` without a warning, so the
-//! loaded domain would differ from the declared one (decision 6, amended 2026-11-09, #493).
+//! The authoring subset refuses Integer boundary bounds outside `i32` as `invalid-bound`
+//! (#493). The engine itself now preserves wider explicit ends (#632).
 //! Then, when both bounds pass, a crossed pair, `min > max` (`crossed-bounds`, the engine's
 //! code). `bound-mismatch` against a connected port stays a stage-2 engine code.
 

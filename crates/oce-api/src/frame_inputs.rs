@@ -9,8 +9,9 @@ use crate::io::{connector_path, shared_path_address};
 /// Owned definition of one required executable boundary input for complete-frame construction.
 ///
 /// Entries are returned in canonical UTF-8 path order by `Engine::input_definitions`. Bounds
-/// intersect declaration and all target bounds; Integer defaults use the CDL i32 range, represented
-/// exactly as Integer values (never converted to f64). Enum bounds are inclusive legal ordinals
+/// reflect explicit ends shared by all peers, including direct outputs. Integer defaults
+/// use the corresponding CDL i32 limit only for a missing end, never narrowing an explicit
+/// bound. Integer bounds remain exact. Enum bounds are inclusive legal ordinals
 /// with the exact class identity. Boolean/String have no bounds. No implicit input defaults exist.
 ///
 /// This is editable host-owned metadata, not a validation authority or reusable model reference.

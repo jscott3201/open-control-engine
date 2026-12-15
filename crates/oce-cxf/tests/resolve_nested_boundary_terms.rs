@@ -485,8 +485,7 @@ fn units_are_compared_by_their_exact_text() {
 
 #[test]
 fn a_disagreement_no_nested_port_declares_in_is_left_to_the_unit_gate() {
-    // The reader refuses only where a nested port declares the term: every other connector
-    // reaches the model, where the §7.10 gate of `oce-validate` holds them.
+    // An undeclared nested port still joins both peers for §7.10 validation.
     let doc = with(base(), LEAF_OUTPUT, "unit", json!("K"));
     let doc = with(doc, POST_INPUT, "unit", json!("degC"));
     assert_eq!(

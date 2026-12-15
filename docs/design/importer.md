@@ -168,14 +168,15 @@ What the engine does with them today, by side:
   the id; the validator does not flag it.
 - **Outputs.** Nothing on the tick. At load the deep gate checks them (finite, uncrossed) and §7.10
   unification compares them with the driving port (`bound-mismatch` on conflict, propagation when
-  one-sided); export round-trips them. They are outside the content id. They are carried anyway: the
+  one-sided); export round-trips them. They affect identity through the input domain on a direct wire.
+  They are carried anyway: the
   importer never drops an attribute the engine reads, and a declared output range is a load check.
 
 The validator checks, at stage 1: a crossed pair is `crossed-bounds` (the engine's code, pre-empted
 with the same string); a bound on a Boolean boundary or a Real literal on an Integer boundary is the
 new author-only `invalid-bound` (pre-empting the engine's `malformed-document`); an Integer literal
 above 2^53 in magnitude on a Real boundary is `invalid-bound`, and so is an
-Integer bound on an Integer boundary outside the engine's `i32` domain (decision 6, amended by
+Integer bound on an Integer boundary outside the authoring subset's `i32` domain (decision 6, amended by
 #493). Non-finite
 bounds cannot be spelled in either form; the builder refuses them with `non-finite-bound`, an
 **existing engine code** (`DiagCode::NonFiniteBound`) reused with the same string and parity-pinned.
@@ -276,7 +277,7 @@ and quantity identities on attributes the importer drops after checking their sh
 | a relative unit `@id`, including a whole-term alias (`base`) or internal space (`unit:K Pa`) | `relative-iri` | `wrong-shape` naming the key |
 | a dropped parameter attribute with a wrong absolute datatype tag or relative quantity IRI | `grounding-failed` for the tag, `relative-iri` for the reference | checks the object's shape and term text, not the tag or quantity namespace |
 | two spellings of `unit` or `displayUnit` on one node | `malformed-document` | `two-spellings` |
-| `qudt:hasQuantityKind` | an unread pass-through key | `unknown-key` |
+| `qudt:hasQuantityKind` | expanded quantity IRI on connectors; opaque elsewhere | `unknown-key` |
 | a key written twice in one object, at any depth, a term bound twice in one `@context` map included | `malformed-document` naming the key (issues #898 and #899; until then the last value was read, or, for a modeled key, the document failed to parse) | `not-strict-json` |
 | `qudt:hasUnit` with no `qudt` binding | `malformed-document` (issue #675) | `unknown-key` |
 | `hasUnit` in a near miss of a QUDT schema namespace or in the QUDT unit vocabulary, in any letter case there, through a `qudt` binding or by full IRI | `vocabulary-namespace-mismatch` (issue #675; the unit vocabulary's letter case since issue #830) | `unknown-key` naming the `@context` term, or the full-IRI key |
@@ -333,7 +334,7 @@ on a document modelica-json could have written:
   `qudt:hasUnit` is the QUDT property where the `@context` binds `qudt` to a QUDT schema
   namespace, `http://qudt.org/schema/qudt#` or `http://qudt.org/schema/qudt/`; without that
   binding it is `unknown-key` on every node, and the engine refuses it there too (issue #675).
-  `qudt:hasQuantityKind` is `unknown-key` everywhere.
+  `qudt:hasQuantityKind` remains `unknown-key` in the authoring importer; the engine reads connector kinds since 0.12.0.
 - **`@context`.** Two more terms are admitted beside `S231` and `base`: `qudt`, bound to either
   schema namespace, and `unit`, bound to either QUDT unit namespace
   (`http://qudt.org/vocab/unit#` or `http://qudt.org/vocab/unit/`). Either term bound to anything
@@ -642,8 +643,8 @@ side). Why: the profile's absent convention for a list, and a reader that refuse
 stage 2. Rejected: a range
 check against the CDL `i32` range for Integer bounds (the engine applies none). *(Amended
 2026-11-09, #493: an Integer bound on an Integer boundary outside `i32::MIN..=i32::MAX` is now
-`invalid-bound` at stage 1, because the engine does narrow it to `i32` without a warning, so the
-loaded domain would differ from the declared one; a parity test pins the narrowing.)*
+`invalid-bound` at stage 1. The original engine narrowing no longer applies: since 0.12.0,
+the engine preserves wider explicit ends and defaults only missing ends.)*
 
 **7. `nominal` and `unbounded` are refused, not carried.** Rejected: carrying them now (no
 fixture, `unbounded` unparsed, neither in the id); dropping them silently. Why: model surface follows

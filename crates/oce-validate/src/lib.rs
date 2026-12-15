@@ -31,16 +31,15 @@
 //!    error on it, and no later block is constructed or compared (issue #722).
 //! 6. **§7.10 attribute unification** (doc 02 §9 R13.1–R13.4): the unified attributes
 //!    (`quantity`, `unit`, `min`, `max`) must agree across a connected cluster, including declared
-//!    boundary outputs that alias a source connector (`shall`-error on conflict —
+//!    root inputs, output aliases, direct wires and erased nested ports (`shall`-error on conflict —
 //!    [`oce_diag::DiagCode::UnitQuantityMismatch`] / [`oce_diag::DiagCode::BoundMismatch`] — and
 //!    propagation when one-sided, R13.1/R13.2); divergent `displayUnit` is an advisory
 //!    `should`-warning (R13.3); `nominal`/`unbounded` are the only attributes not unified (R13.4).
 //! 7. **Finite numeric attributes**: every Real connector and boundary declaration `min`, `max`
 //!    and `nominal` is finite ([`oce_diag::DiagCode::NonFiniteBound`]); checked before
-//!    unification, which would otherwise compare and propagate a `NaN` bound. In the same pass,
-//!    every bound pair must be uncrossed (`min <= max`, [`oce_diag::DiagCode::CrossedBounds`]),
-//!    on each connector and declaration and across a boundary input and the child inputs it
-//!    drives; a crossing created by propagation is refused after unification (issue #378).
+//!    unification, which would otherwise compare and propagate a `NaN` bound. Agreement
+//!    combines explicit ends before applying Integer defaults to missing ends. The resulting
+//!    interval must be nonempty (`min <= max`, [`oce_diag::DiagCode::CrossedBounds`]).
 //! 8. **Parameter finiteness** (issue #362): every Real parameter value on every block, including
 //!    each flattened element of a Real array parameter, must be finite — `NaN`/`±inf` is a
 //!    [`oce_diag::DiagCode::NonFiniteParameter`] error regardless of class. It suppresses **all**
@@ -206,18 +205,17 @@ pub fn validate_block_parameters(
 }
 
 /// Run §7.10 attribute unification (doc 02 §9 R13.1–R13.3), **mutating** the graph to propagate a
-/// one-sided unit, quantity, or bound to its unset connector and boundary-output peers (R13.2).
+/// one-sided unit, quantity, or bound to unset connectors and both root boundaries (R13.2).
 ///
 /// A non-finite `min`, `max` or `nominal` is refused first, as
-/// [`oce_diag::DiagCode::NonFiniteBound`], and so is a crossed `min > max`, as
-/// [`oce_diag::DiagCode::CrossedBounds`]; then nothing is unified or propagated. A crossing that
-/// propagation itself creates (one member's `min` meeting another's `max`) is refused after
-/// propagation, and the propagation is rolled back.
+/// [`oce_diag::DiagCode::NonFiniteBound`]. Gather explicit bounds across the whole signal,
+/// including erased declarations, before using the i32 default for either missing Integer
+/// end. Reject `min > max` as [`oce_diag::DiagCode::CrossedBounds`] before committing.
 ///
 /// Returns the `should`-level warnings (e.g. divergent `displayUnit`, R13.3) on success, or a
 /// [`ValidationError`] of unit, quantity, or bound conflicts (R13.1) on failure. Order-independent (a
 /// gather-then-decide cluster algorithm) and panic-free on any graph. Failure is transactional: no
-/// connector or boundary-output attribute propagation remains applied.
+/// connector, boundary input, boundary output or source evidence changes.
 ///
 /// The labels propagation gives each connector are not counted here: [`check_label_budget`] is
 /// its own pass, run after [`validate`] (issue #817). A caller of this function must run
@@ -271,7 +269,8 @@ pub fn check_label_budget(model: &ModelGraph) -> Result<(), ValidationError> {
 /// [`unify_attributes`] (propagation lands first), then [`validate`], then
 /// [`check_label_budget`], concatenating the warning streams (unification warnings first, then
 /// structural). Short-circuits to the first failing stage's [`ValidationError`]. Failure is
-/// transactional: no connector or boundary-output attribute propagation remains applied.
+/// transactional: even a later structural or budget failure restores connector and both
+/// boundary attribute sets together. The authored signal evidence remains unchanged.
 ///
 /// # Errors
 /// Returns [`ValidationError`] from whichever stage first finds a `shall`-level violation.

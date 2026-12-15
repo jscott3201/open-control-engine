@@ -166,6 +166,8 @@ checks the same typed refusal on 0.9.0 and that the target state is unchanged.
 from tag `v0.9.0` (`state_engine_0_9_0.hex`).
 `tests/engine_0_10_0_artefacts.rs` repeats the check on 0.11.0 with the capture from tag
 `v0.10.0` (`state_engine_0_10_0.hex`). Start fresh state after recompiling (issue #719).
+On 0.12.0, `tests/engine_0_11_0_artefacts.rs` checks a frozen release blob and snapshot
+for `EngineVersionMismatch` before execution or state replacement.
 
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
@@ -178,7 +180,7 @@ from tag `v0.9.0` (`state_engine_0_9_0.hex`).
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (720,896 bytes for 0.11.0, and none under the byte cap once the patch is above
+this build's version (786,432 bytes for 0.12.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 

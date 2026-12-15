@@ -13,7 +13,7 @@
 //! itself: a label written once and propagated to `n` inputs counts `n + 1` times, exactly as the
 //! same label written on each of them. **What does not:** no other attribute set carries text
 //! (`Integer`, `Boolean`, `String` and enumeration sets hold none), `displayUnit` is never
-//! propagated (it is counted where it is written), boundary-input declarations are not unified,
+//! propagated (it is counted where written), root inputs count through their target connectors,
 //! and the semantic layer's `description` and `controlledDevice` are never set from a document
 //! today. The sum does not depend on order, so neither does the outcome.
 //!
@@ -27,8 +27,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{Attrs, ModelGraph};
 
 /// The most label bytes a document's connectors and declared outputs may carry after
-/// unification: 8 MiB (8,388,608). The largest tracked or `open-control-library` model carries
-/// 274 (`cooling_only_controller.jsonld`).
+/// unification: 8 MiB (8,388,608).
 pub(crate) const MAX_DOCUMENT_LABEL_BYTES: usize = 8 * 1024 * 1024;
 
 /// The label bytes one attribute set carries.

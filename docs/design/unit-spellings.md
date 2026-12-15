@@ -1,5 +1,13 @@
 # Unit spellings
 
+**Current contract (0.12.0).** The [connector decision](connector-propagation.md)
+supersedes the historical deferral of root inputs, nested propagation and QUDT kinds
+below, including the separate-PR and identity predictions. The engine reads
+`hasQuantityKind` in either QUDT schema namespace on connectors only. It requires one
+IRI node, rejects dual quantity keys, and preserves the expanded IRI even for Pressure.
+Unit mapping is unchanged. The authoring importer has its own narrower vocabulary.
+The measurements and rulings below describe their original baselines.
+
 **Design note for issue #622, written before any code, and ruled by the owner on 2026-11-12 (see
 [Rulings](#rulings)).** The engine's OpenBuildingControl (OBC) §7.10 unit gate reads a connector's
 unit, quantity and display unit only under the keys `S231:unit`, `S231:quantity` and
