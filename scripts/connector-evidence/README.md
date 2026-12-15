@@ -70,3 +70,10 @@ alone. Completeness and deferral counts hold. The low-level exporter operates on
 unvalidated declarations: its nine exports and 47 stripped records change only
 in the translation version, as do the six author emits. All 23 receipt changes
 are confined to engine version and the resulting receipt ID.
+
+Two CLI transcripts change semantically: `check_declared_outputs` gains Pa,
+PressureDifference, ±50 and a new ID; `check_pass_through` gains K and a new ID.
+The other 28 changes are version-derived. Emit reports the new translation
+version; verification and commissioning report the engine version and/or receipt
+ID. Fetch reports the running version, and the current synthetic index also
+changes its stamped version and SHA-256. The older index keeps its original stamp.
