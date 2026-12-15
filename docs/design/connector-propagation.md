@@ -23,11 +23,35 @@ supersedes #632's separate PR, fixed counts and no-ID/no-bump guard. #631 landed
    else driving output, else least expanded endpoint IRI. Order by subject then field as above;
    cite conflicting sources and values within diagnostic budgets. Distinct `displayUnit`s
    warn once (`display-unit-divergence`); never spread display, `nominal` or `unbounded`.
-3. Stage shared values; reject non-finite or crossed bounds including newly paired ends.
+3. Stage shared declarations; reject non-finite bounds. Check for crossed ends only after
+   combining explicit bounds and applying missing-end defaults, never per member first.
    Commit **all** components and sidecars atomically or retain the prior graph and engine.
    Preserve resource limits; intern terms and sort declarations, never compare every pair.
 
-## What survives?
+## Admission and export
+
+Point rows and manifests use effective values. Read-only output aliases use their driver's
+slot, not extra rows. Topology and [identity](content-id.md) use boundary labels and exact
+input domains, not internal attributes or output bounds themselves. No metadata reads on tick.
+
+- **Narrowing** ([shared pass-through bounds](https://github.com/jscott3201/open-control-engine/issues/829#issuecomment-7719518229)):
+  in `declared_output_attrs` and its export, `yPass` constrains formerly unbounded `uPass`.
+  Admit −50 and +50 Pa; reject 51 and the adjacent floats outside both ends.
+- **Widening** ([Integer defaults last](https://github.com/jscott3201/open-control-engine/issues/829#issuecomment-7719569698)):
+  replace `frame_inputs`' per-member default intersection. Use the i32 limit for each end
+  only if absent component-wide. Imported root max 2,147,483,648 plus an unset target admits
+  that value, rejects its successor; mirror with min −2,147,483,649 and its predecessor.
+  An explicit target max 2,147,483,647 instead conflicts, never clips. These are derived
+  cases, not observed deltas. Compare exact `i64` values; no authoring syntax change.
+
+Prove both rulings in input definitions, host and compiled admission, and after reload.
+`oce-cxf`'s `export_pass_through.rs` currently treats populated minted input attributes as
+`HiddenState`. Elide propagated fields only when the corresponding exported boundary
+represents each identically (including Real bits). Still refuse hidden or divergent state,
+including omitted attributes on deferred blocks. Pin RT-2 byte fixpoints and domain/ID
+agreement for both `declared_input_attrs` and `declared_output_attrs`, with negative controls.
+
+## Quantity and unit
 
 Recognize `hasQuantityKind` under both #631 QUDT schema namespaces after context expansion.
 Require an IRI node on Real connectors (including signature-resolved members); reject on
@@ -39,34 +63,27 @@ declaring endpoint separately; flattened export writes effective bare S231 strin
 No local-name equivalence, unit conversion or inference: `K` conflicts with `degC`; `q:Pressure`
 stays the supplied pressure IRI even beside `Pa` and conflicts with `PressureDifference`.
 
-Point rows and manifests use effective connector values; read-only output aliases still use
-their driver's slot, not extra rows. Topology and [identity](content-id.md) use effective
-boundary labels and exact input domains, not internal attrs or output bounds. Retain
-`frame_inputs` intersection and typed defaults: copying existing ends cannot narrow a valid
-root star; newly exposed nested/pass-through ends can. Check inclusive endpoints and adjacent
-refusals against definitions, frame preparation and blob execution. No metadata lookup on tick.
-
 Commissioning (`oce-verify`, `bind_ports`, #662) reads topology. Test import and reload:
 match `cdl.unit` including absence, then quantity by local name **only here**. For `K`,
-`ThermodynamicTemperature` accepts
-`degC`/`degF`, `TemperatureDifference` accepts only their `_delta` conversions (no offset);
+`ThermodynamicTemperature` accepts `degC`/`degF`, `TemperatureDifference` their `_delta`
+conversions (no offset);
 reject crossed pairs as `unit-refused`. Both allow identity; other/missing quantities retain
 any otherwise valid row.
 
-## Evidence and decision before building
+## Evidence before regeneration
 
 **Observed at 0.11.0 (`eb370d99`).** Of tracked `.jsonld` and `.cxf.json` files with an
 `@graph` array, `Engine::load_cxf` accepted 156/254 non-vendor documents (334 executable
 inputs), 7/44 G36 translations (18 inputs), neither CXF-Core nor CoolingCoilValve, and
-640/640 library graphs (`c2bf331`, 1,737 inputs). G36's 160 kinds split 58 Real inputs,
-32 Real outputs and 70 parameters; ten difference labels across all roles are not ten
-commissioning tests.
+640/640 library graphs (`c2bf331`, 1,737 inputs). [Library #250](https://github.com/jscott3201/open-control-library/pull/250)
+establishes equivalent connector inputs at `ebeca1a8`: only `S231:translationSoftwareVersion`
+changed in all 640 emits. G36's 160 kinds split 58 Real inputs, 32 Real outputs and 70 parameters.
 
 **Prediction, not an implementation result.** On copies of loading documents, fill missing
 fields on explicit `isConnectedTo` components touching root inputs (R) or nested ports (N);
 substitute `S231:quantity` for connector kinds (Q). Reload with 0.11.0. Counts are changed
-**paths**, including export twins; sets overlap. This misses implicit ports, specialization
-and new diagnostics.
+**paths**, including export twins. R and N select overlapping whole components, so either can
+copy the other's declarations. This misses implicit ports, specialization and new conflicts.
 
 | Probe | Changed point lists | Changed IDs | Changed input domains |
 | --- | ---: | ---: | ---: |
@@ -79,12 +96,10 @@ as exports). Q adds Pressure to `ReliefFan` and thermodynamic temperatures to `S
 `TimeSuppression` and `ControlLoops`. N touches both #829 controllers and three `optimal_start`
 fixtures; internal changes alone predict no ID move.
 
-**Owner decision (#632):** approve backward pass-through bounds? `declared_output_attrs`
-and its export narrow `uPass` from unbounded to `[-50, 50]`. Recommend yes for one signal;
-permission to move IDs does not waive the domain stop. Hold implementation for review.
-
-**Required before blessing:** repeat each isolation and combination on the real loader,
-including refusals. Publish per-path before/after diagnostics, field gains and sources, points,
+**Required:** on the real loader compare baseline, root unification only, nested propagation
+only, both, kind recognition alone and with each combination. Enable only the named new
+sources; retain baseline agreement checks. Include refused loads and conflicts visible only
+jointly. Publish per-path before/after diagnostics, field gains and sources, points,
 topology, domains, manifests, export bytes, IDs and blobs. Stop on unexplained changes or
 unapproved domain/load changes. Test against a hand-built component oracle, reordered fan-out,
 rollback, RT-2 byte fixpoint and deterministic replay. Regenerate affected pins and goldens
