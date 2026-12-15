@@ -169,3 +169,70 @@ has one `{ "path": ..., "ids": [...] }` record per appendix URL. Capture checks
 the deployed HTML targets against both inputs and compares all asset bytes.
 Investigate differences and extend coverage at release review; don't overwrite
 the baseline to make a regression pass.
+
+### Local rollback rehearsal (#1086)
+
+The [Pages build](https://github.com/jscott3201/open-control-engine/actions/runs/49428110801)
+and peeled `v0.11.0` agree on `ae0c91e42f491fc08f2c685111229ed7243a09a3`.
+Use the [preserved GET evidence](https://github.com/jscott3201/open-control-engine/issues/1086#issuecomment-7742759885)
+read-only. Set `EVIDENCE` to its absolute directory: `SHA256SUMS`, project
+`root.html`, `live/` containing every response body at its relative path and
+`live-comparison.log` with one `200 identical PATH` per served file and
+`404 different .nojekyll`. The latter body must equal `404.html`; retain the
+marker in storage only. The snapshot proves those requests at capture time.
+Before switching, reconfirm the deployed revision and repeat the GET comparison.
+Stop on any unexplained difference, missing evidence or stale deployment.
+
+Use the prerequisites above, a clean checkout with the tag, and a new private
+scratch directory outside both inputs. From the repository root:
+
+```sh
+set -eu
+scratch=$(mktemp -d)
+git clone --local --branch v0.11.0 . "$scratch/release"
+(
+  cd "$scratch/release"
+  rev=$(git rev-parse HEAD)
+  test "$rev" = ae0c91e42f491fc08f2c685111229ed7243a09a3
+  bash scripts/docs/install-mdbook.sh target/mdbook-bin
+  python3 scripts/docs/check_integrity.py --output target/docs-book --revision "$rev"
+  target/mdbook-bin/mdbook build target/docs-book
+)
+bash .agents/gate.sh preview
+cd website
+book="$scratch/release/target/docs-book/book"
+node tests/book-rehearsal.mjs archive "$book" "$scratch/archive" "$EVIDENCE"
+node tests/book-rehearsal.mjs stage "$scratch/archive" "$scratch/unified"
+node tests/book-rehearsal.mjs controls "$scratch/archive" "$scratch/controls"
+node tests/book-rehearsal.mjs restore "$scratch/archive" "$scratch/restored"
+diff -qr "$book" "$scratch/restored"
+```
+
+`archive` verifies root, all 53 HTML paths and targets, 48 assets and the
+marker against the release reconstruction, capture and compatibility fixture.
+It emits the sorted 102-file `SHA256SUMS` (SHA-256
+`b936d874d23eed0917625861452b12485efc0f72799a8bbc3269dd14138a30dc`)
+and `book.json` (`86b2630e45e2d6ad8abbe26656aa9d04868ae30f282af82d391c8b44329fc211`),
+a compact UTF-8 object of sorted relative paths to base64 bytes, no final newline.
+Keep both outside Git. `restore` needs only those two files, this reviewed
+tool and its installed dependencies. It verifies both pins before decoding,
+then rechecks every file before exposing a new book-only directory by rename.
+Use exclusive scratch space with no other writers. `controls` exercises refusal,
+cleanup and recovery; never repair a bad input by changing the expected hashes.
+
+`stage` verifies the clean preview and adds only 32 renderer files to a copy
+at `unified/site/`. It checks current `docs/` bytes, refreshes the copy's guide
+digest and preserves the public `oce-api` digest and Unreleased identity.
+Both paths run Chromium offline with requests intercepted at the project prefix:
+direct bookmark, search, transitive assets and marker 404. This models routing;
+it cannot prove host configuration. Record digests, timings and failures.
+
+Before cutover, release maintainers need independent technical and editorial
+review, owner acceptance and a verified durable copy. Choose the project store,
+custodians, write-once permissions and protected digest record; retain every
+deployment, manifest and frozen assets indefinitely outside CI expiry. Rehearse
+retrieval against that independent record. On failure stop promotion, select
+the prior deployment by digest, restore to an empty destination and verify
+before a future protected `main` rollback. Repeat live bookmark, search, asset
+and recovery checks and record the incident. Neither this rehearsal nor the
+development preview publishes or corrects a release.
