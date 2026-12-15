@@ -118,13 +118,15 @@ reserialize a payload from its projection. Compare each target's canonical bytes
 | --- | --- |
 | CXF | Compact UTF-8 array inside one JSON string. Escape quotes and backslashes at both layers, C0/DEL/C1 as lowercase `\u00xx` (so the example's CRLF canonicalizes to `A\\u000d\\u000aB` in the outer source). Use this member spelling in both CXF writers. |
 | Author wire | Keep the ASCII-only pretty writer (`json.rs`): `\"`, `\\`, `\n`, otherwise lowercase `\u` escapes per non-printable or non-ASCII UTF-16 unit. `wire/scan.rs` currently bans C0, DEL and C1 even escaped except escaped LF. Allow escaped controls only in the exact boundary record payload position, never by matching a key anywhere. Keep `MAX_WIRE_STRING_BYTES` = 4,096 as written excluding quotes, including all escape bytes. |
-| Author text | `text/lexer.rs` accepts only `\"`, `\\` and `\n` today. Add JSON string decoding only for the payload argument; print UTF-8 with those three escapes and other controls as `\u00xx`. Retain ordinary string rules elsewhere. Keep 4,096 written bytes per string and 8,192 per line (`text/codes.rs`). |
+| Author text | `text/lexer.rs` accepts only `\"`, `\\` and `\n` today. Add JSON string decoding only for the payload argument. Print UTF-8 with `\"`, `\\` and canonical `\n` for LF. Write every other control refused by the prescan (C0, DEL, C1 and bidi U+202A–U+202E and U+2066–U+2069) as `\u` followed by four lowercase hex digits. Retain ordinary string rules elsewhere. Keep 4,096 written bytes per string and 8,192 per line (`text/codes.rs`). |
 
 Reject raw controls in these author tokens. For each target check both input spelling and
 canonical output budgets before committing a conversion. For example, 1,024 copies of `é`
 fit a UTF-8 text payload but require 6,144 ASCII wire bytes. Refuse that wire conversion
 atomically with target and limit; no partial output, truncation or mutation. Test escaped
 CRLF, TAB, NUL, DEL, C1 and surrogate pairs, plus the same controls outside the exception.
+For both bidi ranges, round-trip escaped payloads (including `\u202a` and `\u2069`),
+reject raw bidi in author text and reject those escapes in non-payload strings.
 
 Proposed ceilings pending measured resource validation: 16 records per subject, 4,096 per
 document, 128 bytes per header,
