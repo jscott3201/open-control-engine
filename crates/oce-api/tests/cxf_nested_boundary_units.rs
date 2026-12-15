@@ -379,6 +379,52 @@ fn only_a_single_expanded_kind_reference_is_admitted_on_a_connector() {
 }
 
 #[test]
+fn unicode_quantity_kind_case_variants_refuse_by_expanded_namespace() {
+    let value = json!({"@id":"q:Pressure"});
+    let local = "hasQuantity\u{212a}ind";
+    let malformed = DiagCode::MalformedDocument;
+    let namespace = DiagCode::VocabularyNamespaceMismatch;
+    let check = |doc: &Json, code| {
+        assert_eq!(refusal(doc), [(code, Some(INNER_INPUT.into()))], "{doc}");
+    };
+    let compact = format!("qudt:{local}");
+    let mut unbound = kind_doc(INNER_INPUT, &compact, value.clone());
+    check(&unbound, malformed);
+    unbound["@context"].as_object_mut().unwrap().remove("qudt");
+    check(&unbound, malformed);
+    for (prefix, expected) in [
+        ("http://qudt.org/schema/qudt#", malformed),
+        ("http://qudt.org/schema/qudt/", malformed),
+        ("http://qudt.org/schema/QUDT#", malformed),
+        ("https://qudt.org/schema/QUDT#", namespace),
+        ("HTTP://qudt.org/schema/qudt#", namespace),
+        ("http://QUDT.org/schema/qudt#", namespace),
+        ("http://qudt.org:80/schema/qudt#", namespace),
+        ("http://qudt.org/schema/qudt", namespace),
+        // As for hasUnit, the first # already starts a schema local name.
+        // Its non-ASCII spelling is refused before the separator check.
+        ("http://qudt.org/schema/qudt##", malformed),
+        ("http://qudt.org/vocab/unit#", namespace),
+        ("http://qudt.org/vocab/quantitykind/", namespace),
+    ] {
+        let expanded = format!("{prefix}{local}");
+        check(&kind_doc(INNER_INPUT, &expanded, value.clone()), expected);
+        let mut alias = kind_doc(INNER_INPUT, "kind", value.clone());
+        alias["@context"]["kind"] = json!(expanded);
+        check(&alias, expected);
+        let mut bound = kind_doc(INNER_INPUT, &compact, value.clone());
+        bound["@context"]["qudt"] = json!(prefix);
+        check(&bound, expected);
+    }
+    let mut unrelated = kind_doc(INNER_INPUT, &compact, json!(42));
+    unrelated["@context"]["qudt"] = json!("https://example.org/other#");
+    let plain = load(&document());
+    let actual = load(&unrelated);
+    assert_eq!(actual.content_id().unwrap(), plain.content_id().unwrap());
+    assert_eq!(actual.topology(), plain.topology());
+}
+
+#[test]
 fn expanded_role_aliases_and_signature_members_decide_which_keys_count() {
     let mut d = document();
     d["@context"]["kind"] = json!("http://qudt.org/schema/qudt#hasQuantityKind");

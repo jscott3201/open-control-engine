@@ -3,7 +3,9 @@
 //! a parameter, catalog label, or an unrelated class merely because its name ends in Input.
 use super::{
     AuthoredDiagnostics, CxfDocument, DiagCode, Diagnostic, Expansion, ExpansionBudget, Iri,
-    PrefixTable, Site, TermAttr, expand_identity, term_shape, token_expansion::expand_token,
+    PrefixTable, Site, TermAttr, expand_identity, term_shape,
+    token_expansion::expand_token,
+    unread_modeled_key::{ends_in_any_case, is_in_any_case},
 };
 use crate::{
     namespace_near_miss::namespace_near_miss,
@@ -29,7 +31,7 @@ fn classify(
         Expansion::Verbatim => Iri::whole(candidate),
         Expansion::Relative => return Ok(false),
     };
-    if !super::unread_modeled_key::ends_in_any_case(iri, KIND) {
+    if !ends_in_any_case(iri, KIND) {
         return Ok(false);
     }
     if QUDT_SCHEMA_NAMESPACES
@@ -57,18 +59,19 @@ fn classify(
         expanded = joined;
         &expanded
     };
-    if QUDT_SCHEMA_NAMESPACES.into_iter().any(|ns| {
-        text.strip_prefix(ns)
-            .is_some_and(|local| local.eq_ignore_ascii_case(KIND))
-    }) {
+    // Namespace case is ASCII, but local names use the same Unicode mappings
+    // as the suffix filter and hasUnit (including the Kelvin sign for K).
+    let is_kind = |local: &str| is_in_any_case(local.chars(), KIND);
+    if QUDT_SCHEMA_NAMESPACES
+        .into_iter()
+        .any(|ns| text.strip_prefix(ns).is_some_and(is_kind))
+    {
         return Err(DiagCode::MalformedDocument);
     }
     let schema_case = QUDT_SCHEMA_NAMESPACES.into_iter().any(|ns| {
         text.get(..ns.len())
             .is_some_and(|s| s.eq_ignore_ascii_case(ns))
-            && text
-                .get(ns.len()..)
-                .is_some_and(|s| s.eq_ignore_ascii_case(KIND))
+            && text.get(ns.len()..).is_some_and(is_kind)
     });
     // As for hasUnit, a case-only path edit belongs to the case rule.
     // Scheme and host case alone are namespace errors, not local spelling errors.
@@ -80,12 +83,16 @@ fn classify(
             "http://qudt.org/vocab/quantitykind/",
         ])
         .filter_map(|ns| namespace_near_miss(text, ns))
-        .find(|m| m.local.eq_ignore_ascii_case(KIND))
+        .find(|m| is_kind(m.local))
         && !(miss.path_cased && schema_case)
     {
         return Err(DiagCode::VocabularyNamespaceMismatch);
     }
-    if text.eq_ignore_ascii_case("qudt:hasQuantityKind") || schema_case {
+    if schema_case
+        || text
+            .split_once(':')
+            .is_some_and(|(prefix, local)| prefix.eq_ignore_ascii_case("qudt") && is_kind(local))
+    {
         return Err(DiagCode::MalformedDocument);
     }
     Ok(false)

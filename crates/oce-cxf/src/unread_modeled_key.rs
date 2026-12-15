@@ -142,7 +142,7 @@ pub(super) fn differs_in_case_only(found: impl Iterator<Item = char> + Clone, na
 }
 
 /// Whether `found` is `name` as written or in another letter case.
-fn is_in_any_case(found: impl Iterator<Item = char> + Clone, name: &str) -> bool {
+pub(super) fn is_in_any_case(found: impl Iterator<Item = char> + Clone, name: &str) -> bool {
     found.clone().eq(name.chars()) || differs_in_case_only(found, name)
 }
 
