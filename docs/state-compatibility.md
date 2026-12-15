@@ -100,8 +100,10 @@ order, native type, computation unit and quantity); connections; block schedule;
 driver map; state-slot offsets/lengths; external input keys; boundary output identities/bindings;
 then canonical complete-frame input definitions (path, native type and effective min/max).
 
-The input definitions include the intersection of declaration and all fan-out target bounds,
-with exact Integer/enum values and Real bits. They are the actual acceptance domain, not lossy
+The input definitions include effective bounds with exact Integer/enum values and Real bits.
+Explicit bounds on each end of a signal, including direct outputs, must agree or loading fails.
+Only an Integer end still missing after agreement takes its i32 default.
+These definitions describe the actual acceptance domain, not lossy
 projected-point bounds. Unit/quantity changes affect host interpretation and refuse. Display units and
 other non-executing presentation metadata are not compatibility determinants. Model ID is diagnostic
 only; changing it alone does not refuse. Parameter edits need a compatible newly loaded target.

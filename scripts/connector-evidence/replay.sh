@@ -42,6 +42,7 @@ python3 "$p/oracle.py" > "$p/source-gaps"
 test ! -s "$p/source-gaps"
 python3 "$p/index.py" "$p" > "$p/changes.tsv"
 diff -u "$p/expected.tsv" "$p/changes.tsv"
+python3 "$p/mutation.py" "$p"
 cp -R "$p/pristine/." crates/
 rm crates/oce-validate/src/rules/{release_unify,release_bounds}.rs \
    crates/oce-cxf/src/resolve/release_agreement.rs

@@ -58,11 +58,11 @@ fn triple(diagnostic: Diagnostic) -> (DiagCode, Option<String>, String) {
     )
 }
 
-/// The complete import outcome, rendered: the model and every diagnostic on success, the full
+/// The resolved import outcome, rendered: the model and every diagnostic on success, the full
 /// error on refusal.
 fn outcome(doc: &[u8]) -> String {
     match import_cxf(doc, &ResolveOptions::default()) {
-        Ok((graph, report)) => format!("ok {graph:?}\n{:?}", report.diagnostics),
+        Ok((graph, report)) => crate::resolve_property_keys::resolved(graph, &report.diagnostics),
         Err(error) => format!("err {error:?}"),
     }
 }
@@ -155,7 +155,9 @@ fn assert_twins(compact: &[u8], aliased: &[u8], id: &str, key: &str, case: &str)
         compact_read => {
             let refused = compact_read.is_err();
             let rendered = match compact_read {
-                Ok((graph, report)) => format!("ok {graph:?}\n{:?}", report.diagnostics),
+                Ok((graph, report)) => {
+                    crate::resolve_property_keys::resolved(graph, &report.diagnostics)
+                }
                 Err(error) => format!("err {error:?}"),
             };
             assert_eq!(outcome(aliased), rendered, "{case} under {key}");

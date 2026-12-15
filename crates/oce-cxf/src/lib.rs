@@ -282,9 +282,9 @@ pub fn import_cxf(
 /// Accepts the flat, ground, single-root, scalar-parameter subset (the shape the resolver
 /// produces for documents like the `minimal_loop` fixture) and emits the in-subset §7.4.1
 /// attributes (`unit`/`quantity`/`displayUnit`/`min`/`max`) on connector ports and represented
-/// boundary declarations under the Bare-Scalar Canonical wire shape. Boundary-input declaration
-/// attrs remain independent of their child connector attrs; boundary-output attrs may have been
-/// unified with their source by `oce-validate`. The emitted bytes are deterministic: repeated calls
+/// boundary declarations under the Bare-Scalar Canonical wire shape. After validation, quantity,
+/// computation unit and explicit bounds reflect signal agreement, including direct outputs.
+/// Display units remain local. The emitted bytes are deterministic: repeated calls
 /// are byte-identical.
 ///
 /// **Round-trip (RT-2).** For an accepted graph whose class paths name registered block classes

@@ -85,7 +85,8 @@ sorted by name:
 - the value type, Enum with its class path;
 - `quantity`, `unit` and `displayUnit` as loaded, each optional;
 - the **effective** acceptance domain, min then max, exactly as `Engine::input_definitions` reports
-  it and the blob carries it: the declaration's bounds intersected with every target connector's;
+  it and the blob carries it: explicit bounds at each end must agree across the signal
+  (including direct outputs) or loading fails. Only a still-missing Integer end defaults to i32;
 - the fan-out targets as `(block name, input port index)`, sorted, pass-through blocks excluded.
   An input whose only target is a pass-through still has a record, with an empty target list: the
   resolver pushes the pass-through's input connector onto `external_inputs` before

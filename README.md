@@ -59,7 +59,8 @@ checks the files and runs the scenarios and deliberately broken variants
 (mutants) **on the engine you run**. Look for `"ok": true` and, under `fetch`,
 `"differing_catches": []`: the two runs agree on the first expectation
 that caught each mutant. The downloaded `AHU-0016/receipt.json` records the library's
-stamped engine (0.9.0), not the running engine (0.11.0).
+stamped engine (0.9.0). The running engine is 0.12.0 in this workspace or
+0.11.0 in the latest release.
 
 To see the current run's totals, verify the downloaded files locally:
 

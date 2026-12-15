@@ -72,11 +72,17 @@ fn bytes(doc: &Json) -> Vec<u8> {
     serde_json::to_vec(doc).expect("serialize doc")
 }
 
-/// The complete import outcome, rendered: the model and every diagnostic on success, the full
-/// error on refusal. Two spellings agree iff these strings agree.
+/// Compare resolved facts and diagnostics, not the intentionally distinct source spellings.
+pub(crate) fn resolved(mut graph: ModelGraph, diagnostics: &[oce_diag::Diagnostic]) -> String {
+    for endpoint in graph.signals.iter_mut().flatten() {
+        endpoint.declarations.clear();
+    }
+    format!("ok {graph:?}\n{diagnostics:?}")
+}
+
 fn outcome(doc: &[u8]) -> String {
     match import_cxf(doc, &ResolveOptions::default()) {
-        Ok((graph, report)) => format!("ok {graph:?}\n{:?}", report.diagnostics),
+        Ok((graph, report)) => resolved(graph, &report.diagnostics),
         Err(error) => format!("err {error:?}"),
     }
 }

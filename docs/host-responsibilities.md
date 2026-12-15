@@ -781,11 +781,12 @@ type must equal that of every active connector it is connected with (a block por
 class where a derived member declares none, a root boundary port or another nested port), or each
 disagreeing relation is refused as `type-mismatch`, subject the nested port. Before, nothing read
 a nested port's type: an untyped port, and a Real port between two Integer connectors, loaded.
+
 **Admission.** Share explicit bounds before applying i32 defaults to missing Integer
 ends. A wider explicit end can therefore widen admission. A direct output's bounds can
 narrow it: `declared_output_attrs` now accepts exactly the inclusive −50 to +50 Pa range
 on `uPass`. Check input definitions again before resuming control. A failed load retains
-the previous engine. See [connector propagation](design/connector-propagation.md).
+the previous engine. See the [complete-frame contract](complete-frame-contract.md).
 
 The importer reads the S231 vocabulary in one namespace, `http://data.ashrae.org/S231#`: the one
 the exporter binds, the OpenBuildingControl (OBC) specification lists (OBC §11.3) and

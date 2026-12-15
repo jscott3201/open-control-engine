@@ -1,6 +1,6 @@
 # Unit spellings
 
-**Current contract (0.12.0).** The [connector decision](connector-propagation.md)
+**Current contract (0.12.0).** The connector decision (#632, #829, #743)
 supersedes the historical deferral of root inputs, nested propagation and QUDT kinds
 below, including the separate-PR and identity predictions. The engine reads
 `hasQuantityKind` in either QUDT schema namespace on connectors only. It requires one

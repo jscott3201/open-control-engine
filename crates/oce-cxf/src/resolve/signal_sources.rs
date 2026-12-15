@@ -9,7 +9,7 @@ use std::sync::Arc;
 pub(super) fn attach(
     graph: &mut ModelGraph,
     doc: &CxfDocument,
-    mut sources: crate::expand::Sources,
+    sources: &mut crate::expand::Sources,
     connectors: &HashMap<&str, ConnectorId>,
     originals: &[Option<Arc<str>>],
     inputs: &HashSet<&str>,
@@ -48,7 +48,7 @@ pub(super) fn attach(
         if position.is_none() && connector.is_none() && root.is_none() {
             continue;
         }
-        let declarations = sources.remove(&index).unwrap_or_default();
+        let declared = sources.declared[index];
         let role = root.map(|_| {
             if inputs.contains(iri) {
                 Dir::In
@@ -61,7 +61,7 @@ pub(super) fn attach(
         // even if all targets were pruned. Use the derived type, not @type.
         let erased = if let Some(Some(ty)) = root
             && !represented.contains(iri)
-            && (position.is_some() || !declarations.is_empty())
+            && (position.is_some() || declared)
         {
             Some(connector_attrs(node, *ty, diags))
         } else {
@@ -70,20 +70,23 @@ pub(super) fn attach(
         if let Some((group, slot)) = position {
             let end = &mut graph.signals[group][slot];
             end.root = role;
-            end.declarations = declarations;
+            if declared {
+                sources.sites.push((index, group, slot));
+            }
             if erased.is_some() {
                 end.erased = erased;
             }
-        } else if !declarations.is_empty() {
+        } else if declared {
             if let Some(id) = connector {
                 retained[id.0 as usize] = true;
             }
+            sources.sites.push((index, graph.signals.len(), 0));
             graph.signals.push(vec![SignalEndpoint {
                 iri: iri.into(),
                 connector,
                 erased,
                 root: role,
-                declarations,
+                declarations: Vec::new(),
             }]);
         }
     }
@@ -103,5 +106,4 @@ pub(super) fn attach(
             }]);
         }
     }
-    graph.signals.sort_by(|a, b| a[0].iri.cmp(&b[0].iri));
 }

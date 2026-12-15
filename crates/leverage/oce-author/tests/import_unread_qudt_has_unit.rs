@@ -242,9 +242,16 @@ fn a_near_miss_binding_alone_loads_but_a_connector_kind_through_it_refuses() {
             json!({ "@id": "q:Pressure" }),
         );
         assert_eq!(identity(&bare), without, "{binding}");
+        let code = if binding.eq_ignore_ascii_case(QUDT_HASH)
+            || binding.eq_ignore_ascii_case("http://qudt.org/schema/qudt/")
+        {
+            DiagCode::MalformedDocument
+        } else {
+            DiagCode::VocabularyNamespaceMismatch
+        };
         assert_eq!(
             engine_refusal(&kind),
-            engine_refuses(DiagCode::VocabularyNamespaceMismatch, BOUNDARY),
+            engine_refuses(code, BOUNDARY),
             "{binding}"
         );
         for doc in [bare, kind] {

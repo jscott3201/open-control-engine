@@ -184,8 +184,58 @@ pub(crate) fn expand_document(
     expand_owned(doc.clone(), raw)
 }
 
-/// Source spellings indexed by authored graph position, before identities change.
-pub(crate) type Sources = std::collections::HashMap<usize, Vec<oce_model::SignalDeclaration>>;
+/// Keep just the declaration sites during lowering. Copy exact tokens only after
+/// resolver scratch and the parsed document have been released.
+#[derive(Default)]
+pub(crate) struct Sources {
+    table: PrefixTable,
+    kinds: std::collections::HashMap<usize, String>,
+    pub(crate) declared: Vec<bool>,
+    pub(crate) sites: Vec<(usize, usize, usize)>,
+}
+
+impl Sources {
+    pub(crate) fn collect(
+        self,
+        raw: &[u8],
+        graph: &mut oce_model::ModelGraph,
+    ) -> Result<(), Diagnostic> {
+        let mut sites = self.sites.into_iter().peekable();
+        if sites.peek().is_some() {
+            crate::integer_tokens::visit_properties(
+                raw,
+                self.declared.len(),
+                |index, key, token| {
+                    while sites.peek().is_some_and(|site| site.0 < index) {
+                        sites.next();
+                    }
+                    let Some(&(node, group, slot)) = sites.peek() else {
+                        return;
+                    };
+                    if node != index {
+                        return;
+                    }
+                    let field = if self.kinds.get(&index).is_some_and(|k| k == key) {
+                        "quantity"
+                    } else if let Some(field) = signal_field(key, &self.table) {
+                        field
+                    } else {
+                        return;
+                    };
+                    graph.signals[group][slot]
+                        .declarations
+                        .push(oce_model::SignalDeclaration {
+                            field,
+                            key: key.into(),
+                            token: token.into(),
+                        });
+                },
+            )?;
+        }
+        graph.signals.sort_by(|a, b| a[0].iri.cmp(&b[0].iri));
+        Ok(())
+    }
+}
 
 fn signal_field(key: &str, table: &PrefixTable) -> Option<&'static str> {
     property_keys::modeled_key(key, table).filter(|term| {
@@ -201,7 +251,7 @@ pub(crate) fn expand_owned(
     doc: CxfDocument,
     raw: Option<&[u8]>,
 ) -> Result<CxfDocument, AuthoredDiagnostics> {
-    expand_with_sources(doc, raw, &mut Sources::new())
+    expand_with_sources(doc, raw, &mut Sources::default())
 }
 
 /// Expand `doc`'s identity and typing tokens against its own `@context`, in place.
@@ -270,16 +320,11 @@ pub(crate) fn expand_with_sources(
     if diags.is_empty()
         && let Some(raw) = raw
     {
-        // Keep exact source tokens, even for aliases, expressions, escaped text
-        // and decimals whose trailing digits would disappear on serialization.
-        let result = crate::integer_tokens::visit_properties(
-            raw,
-            expanded.graph.len(),
-            |index, key, token| {
+        sources.declared.resize(expanded.graph.len(), false);
+        let result =
+            crate::integer_tokens::visit_properties(raw, expanded.graph.len(), |index, key, _| {
                 let kind = kinds.get(&index);
-                let field = if kind.is_some_and(|k| k == key) {
-                    "quantity"
-                } else if let Some(field) = signal_field(key, &table) {
+                if let Some(field) = signal_field(key, &table) {
                     if field == "quantity" && kind.is_some() {
                         // The DTO drops an explicit null, but it is still a dual spelling.
                         diags.raise(|| {
@@ -290,23 +335,16 @@ pub(crate) fn expand_with_sources(
                             .with_subject(oce_diag::quoted_identifier(&expanded.graph[index].id))
                         });
                     }
-                    field
-                } else {
+                } else if !kind.is_some_and(|k| k == key) {
                     return;
-                };
-                sources
-                    .entry(index)
-                    .or_default()
-                    .push(oce_model::SignalDeclaration {
-                        field,
-                        key: key.into(),
-                        token: token.into(),
-                    });
-            },
-        );
+                }
+                sources.declared[index] = true;
+            });
         if let Err(error) = result {
             diags.push(error);
         }
+        sources.table = table;
+        sources.kinds = kinds;
     }
     if diags.is_empty() {
         Ok(expanded)

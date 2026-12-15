@@ -33,6 +33,10 @@ refused documents. All results below are relative to `_connector-proof/_proof/82
   W warnings, E refusal, R raw attributes, A effective attributes, P points,
   T topology, D input definitions, S snapshot, X export, I ID, B blob; the number
   after `:` counts effective field gains. All omitted corpus paths are unchanged.
+* `index.py` separately checks all 16 controls in each of eight modes against
+  explicit load/refusal, ordered diagnostic severity, code and subject expectations.
+  `mutation.py` substitutes the clean B capture for `joint_conflict` in a temporary
+  RQ view and requires that exact oracle failure.
 * `final` and `post` hold the same unmodified inputs before and after the version
   fence. `check_post.py` rejects differences outside the export version, blob
   version and CRC, or snapshot version, fingerprint and checksum. `goldens.txt`
@@ -59,6 +63,16 @@ signals, finite_frame and frame_delay do not change snapshots.
   in RQ and RNQ; `joint_kind` also refuses with Q alone. Six malformed unused
   boundary controls refuse with Q; the two valid Real roots add no points.
   The two display controls warn with N, and root priority beats lexical order.
+
+## Import allocation peaks
+
+The `oce-api` `facade_allocation_census` tests measured peak requested bytes
+per node at 1×, 2× and 4× before (`5e86355a`) and after deferring source copies.
+The attributed AddParameter chain (2,500 blocks at 1×) went from
+1,882/1,883/1,883 to 1,651/1,652/1,653 (slope 1,884 → 1,653; ceiling 1,660).
+Bare terms (4,096 nodes at 1×) went from 1,900/1,904/1,906 to
+1,739/1,744/1,747 (slope 1,908 → 1,749; ceiling 1,800). IRI and typed terms
+also pass at slopes 1,749 and 1,785. The original ceilings apply throughout.
 
 ## Regeneration
 

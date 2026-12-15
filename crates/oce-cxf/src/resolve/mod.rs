@@ -239,11 +239,23 @@ pub(crate) fn resolve(
     // BEFORE any `@id` index exists — expansion must precede the by_id build or
     // `ex:A` and its absolute spelling become two nodes instead of a `DuplicateId`. A document
     // whose identity tokens cannot be canonicalized is refused here with typed diagnostics.
-    let mut sources = crate::expand::Sources::new();
-    let mut expanded = match crate::expand::expand_with_sources(doc, Some(raw), &mut sources) {
+    let mut sources = crate::expand::Sources::default();
+    let expanded = match crate::expand::expand_with_sources(doc, Some(raw), &mut sources) {
         Ok(expanded) => expanded,
         Err(diags) => return Err(CxfError::Validation(sorted_refusals(diags))),
     };
+    let (mut graph, report) = resolve_expanded(expanded, opts, &mut sources)?;
+    sources
+        .collect(raw, &mut graph)
+        .map_err(|d| CxfError::Validation(vec![d]))?;
+    Ok((graph, report))
+}
+
+fn resolve_expanded(
+    mut expanded: CxfDocument,
+    opts: &ResolveOptions,
+    sources: &mut crate::expand::Sources,
+) -> Result<(ModelGraph, ValidationReport), CxfError> {
     let mut lists = crate::array_lists::ArrayLists::take(&mut expanded.graph);
     let doc = &expanded;
     let mut diags = ResolverDiagnostics::new();

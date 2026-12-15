@@ -88,8 +88,8 @@ Two corrections to the issue thread, both confirmed in the code:
   `…_fixed_21` fixture. #468 as filed lists the four CDL enumerations and would not unblock these.
 - **The engine does not clamp an input to its declared domain; it refuses the frame.**
   `oce_graph::frame::check_input` returns `FrameRefusal::InputDomain` for a value outside the
-  effective domain that `oce_api::frame_inputs` derives (declaration bounds intersected with every
-  target connector's). Dropping a bound on import would silently widen what a frame may carry.
+  effective domain that `oce_api::frame_inputs` derives. The original intersection rule was
+  superseded by signal agreement in 0.12.0. Dropping a bound can widen what a frame may carry.
 
 ## Model changes
 
@@ -160,11 +160,12 @@ the content id, so one ulp of drift would move it.
 
 What the engine does with them today, by side:
 
-- **Inputs.** The bounds define the effective acceptance domain (`InputDefinition::min`/`max`, the
-  declaration intersected with every target connector's); a frame value outside it is refused with
+- **Inputs.** Explicit bounds must agree across the signal, including direct outputs, or loading
+  fails. Each Integer end still missing after agreement takes its `i32` default. A frame value
+  outside the effective domain (`InputDefinition::min`/`max`) is refused with
   `FrameRefusal::InputDomain`. The canonical content id records the effective domain (content-id
-  note, decision 10), so a dropped or altered input bound moves the id. An Integer input with no
-  declared bound already reports the CDL `i32` range, so declaring exactly that range does not move
+  note, decision 10), so changing the effective domain moves the id. An Integer signal with no
+  explicit bounds already reports the CDL `i32` range, so declaring exactly that range does not move
   the id; the validator does not flag it.
 - **Outputs.** Nothing on the tick. At load the deep gate checks them (finite, uncrossed) and §7.10
   unification compares them with the driving port (`bound-mismatch` on conflict, propagation when

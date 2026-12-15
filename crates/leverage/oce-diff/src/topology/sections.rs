@@ -13,10 +13,9 @@
 //!
 //! **Interface.** A boundary input is identified by its name and is in the topology only when
 //! something reads it; a declared output only when it is driven. On a connector both sides have,
-//! the type, `unit`, `quantity` and `displayUnit` are compared, and an input's `min` and `max`
-//! are the effective bounds the engine enforces (the declaration's intersected with every port
-//! it feeds). An output's bounds are not in the topology, the engine enforcing neither, so an
-//! output entry carries none. No `reordered` entry is made.
+//! the type, effective `unit` and `quantity` and local `displayUnit` are compared. An input's
+//! `min` and `max` reflect signal agreement, including direct outputs, then `i32` defaults for
+//! each missing Integer end. Outputs carry no separate bounds. No `reordered` entry is made.
 
 use crate::catalog;
 use crate::changes::{GraphChange, InterfaceChange};
