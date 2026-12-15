@@ -54,20 +54,8 @@ fn public_expression_ids_and_spellings_are_unique_and_contiguous() {
     );
 }
 
-const MODEL: &[u8] =
-    include_bytes!("../../../tests/fixtures/checked_execution/divide_stage.jsonld");
-const PATHS: [&str; 3] = [
-    "urn:seq#denominator",
-    "urn:seq#healthy",
-    "urn:seq#numerator",
-];
-
-fn loaded(mode: ExecutionMode) -> Engine {
-    let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(MODEL).unwrap();
-    engine
-}
-
+use crate::divide_stage;
+use divide_stage::{MODEL, frame, loaded};
 #[test]
 #[cfg(target_pointer_width = "64")]
 #[allow(
@@ -79,85 +67,6 @@ fn engine_keeps_checked_storage_out_of_line() {
     let bytes = size_of::<Engine>();
     println!("Engine: {bytes} B");
     assert!(bytes <= 800, "{bytes} B");
-}
-
-/// Capture observations before the slot result releases its borrow of the engine.
-fn frame(
-    engine: &mut Engine,
-    named: bool,
-    t: f64,
-    numerator: f64,
-    denominator: f64,
-) -> Result<(u64, i64, Vec<String>), OcError> {
-    let values = [
-        Value::Real(denominator),
-        Value::Boolean(false),
-        Value::Real(numerator),
-    ];
-    if named {
-        let entries = std::array::from_fn::<_, 3, _>(|i| (PATHS[i], values[i].clone()));
-        let plan = engine.prepare_frame(t, &entries)?;
-        let done = engine.execute_frame(plan)?;
-        Ok((
-            done.sequence(),
-            done.outputs()[0].1.as_integer().unwrap(),
-            done.diagnostics()
-                .iter()
-                .map(|w| w.message.clone())
-                .collect(),
-        ))
-    } else {
-        let slots = engine.frame_slots()?;
-        let done = engine.execute_slots(&slots, t, &values)?;
-        Ok((
-            done.sequence(),
-            done.output(0).unwrap().as_integer().unwrap(),
-            done.diagnostics()
-                .iter()
-                .map(|w| w.message.clone())
-                .collect(),
-        ))
-    }
-}
-
-#[test]
-fn divide_at_the_stage_deadline_is_retryable_and_both_capture_paths_keep_the_last_acceptance() {
-    for named in [false, true] {
-        let mut checked = loaded(ExecutionMode::Checked);
-        let mut reference = loaded(ExecutionMode::Reference);
-        let initial = frame(&mut checked, named, 0.0, 0.0, 1.0).unwrap();
-        assert_eq!(initial, (1, 0, vec!["first".into(), "second".into()]));
-        assert_eq!(
-            initial,
-            frame(&mut reference, named, 0.0, 0.0, 1.0).unwrap()
-        );
-        let before = checked.state_snapshot().unwrap();
-        let words = checked.state_words().to_vec();
-        assert_eq!(words.len(), 8);
-        assert_eq!(words[1], 1.0_f64.to_bits(), "Stage's deadline");
-        assert!(matches!(frame(&mut checked, named, 1.0, 1.0, 0.0),
-            Err(OcError::Numeric { subject: Some(subject), fault: NumericFault {
-                kind: NumericKind::PositiveInfinity, origin: NumericOrigin::Block {
-                    class: "CDL.Reals.Divide", pass: NumericPass::Emit, site: NumericSite::Output(0), ..
-                }, ..
-            }}) if &*subject == "urn:seq#divide"));
-        assert_eq!(checked.state_words(), words);
-        assert_eq!(
-            checked.state_snapshot().unwrap().as_bytes(),
-            before.as_bytes()
-        );
-        let checkpoint = checked.checkpoint().unwrap();
-        let expected = frame(&mut reference, named, 1.0, 0.8, 1.0).unwrap();
-        assert_eq!(expected.0, 2);
-        assert_eq!(frame(&mut checked, named, 1.0, 0.8, 1.0).unwrap(), expected);
-        let mut rewind = loaded(ExecutionMode::Reference);
-        rewind.restore_checkpoint(&checkpoint).unwrap();
-        assert_eq!(
-            rewind.state_snapshot().unwrap().as_bytes(),
-            before.as_bytes()
-        );
-        assert_eq!(checked.state_words(), reference.state_words());
-    }
 }
 
 #[test]
@@ -468,4 +377,9 @@ fn an_unselected_switch_arm_is_a_connected_boundary_even_under_admit() {
             );
         }
     }
+}
+
+#[test]
+fn divide_at_the_stage_deadline_is_retryable_and_both_capture_paths_keep_the_last_acceptance() {
+    super::checked_retry::divide_at_the_stage_deadline_is_retryable_and_both_capture_paths_keep_the_last_acceptance();
 }

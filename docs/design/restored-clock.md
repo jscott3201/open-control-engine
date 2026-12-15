@@ -121,8 +121,8 @@ Pre-first-frame words still require exact initialization. Refusal leaves words, 
 clock, sequence, taint and durable restore eligibility unchanged. A live engine can
 keep running after capture fails; the host decides recovery.
 
-`state_words()` on the facade and both blob executables (including Checked) is an
-infallible borrowed verification view. A caller can copy live words that subsequently
+The facade has no raw state view. On both embedded blob executables (including Checked),
+`state_words()` is an infallible borrowed verification view. A caller can copy live words that subsequently
 fail `restore_state_words` even at the same clock.
 
 In `crates/leverage/oce-replay/src/replay.rs`, `finish_attempt` takes a scheduled

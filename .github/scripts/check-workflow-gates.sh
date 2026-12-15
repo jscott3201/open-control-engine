@@ -248,15 +248,32 @@ require_determinism_cells() {
   require_job_pattern "$path" 'determinism-matrix' 'target/\{portable,target\}-state-\{debug,release\}\.bin' \
     'clear cached state vectors before the determinism matrix'
   require_job_pattern "$path" 'determinism-matrix' \
-    '^[[:space:]]*(- )?run: cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci --no-tests=fail$' \
+    '^[[:space:]]*(- )?run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci --no-tests=fail$' \
     'record the debug blob round trip in every determinism cell'
+  require_job_line "$path" 'determinism-matrix' \
+    'python3 scripts/ci/state_verification.py reservation' 'require the isolated reservation witness'
+  for command in 'reservation --release' 'replay --release'; do
+    if ! awk -v command="$command" '
+      /^  determinism-matrix:$/ { inside = 1; next }
+      inside && /^  [^ ]/ { exit }
+      inside && $0 == "        run: python3 scripts/ci/state_verification.py " command &&
+        previous == "        if: matrix.codegen == \047release\047" { found++ }
+      { previous = $0 }
+      END { exit found != 1 }
+    ' "$path"; then
+      echo "FAIL: $path must run $command in release determinism cells"
+      exit 1
+    fi
+  done
+  require_job_line "$path" 'determinism-matrix' \
+    'python3 scripts/ci/test_state_verification.py' 'require the inventory controls'
   require_job_pattern "$path" 'determinism-matrix' 'OCE_ROUND_TRIP_OUT: target/determinism/round-trip$' \
     'write the blob round-trip recording into the uploaded cell directory'
   require_job_line "$path" 'determinism-matrix' \
     'test "$(ls target/determinism/round-trip | wc -l | tr -d '"' '"')" = 94' \
     'refuse a determinism cell whose round-trip recording is not 47 blobs and 47 traces'
   require_job_line "$path" 'determinism-matrix' \
-    'cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst' \
+    'python3 scripts/ci/state_verification.py cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst' \
     'archive each architecture'"'"'s debug blob round trip for the fan-in'
 }
 
@@ -273,7 +290,7 @@ require_release_codegen_determinism_cells() {
   require_job_pattern "$path" 'determinism-matrix' 'OCE_TARGET_STATE_OUT: target/target-state-release\.bin$' \
     'emit the release target-bound state vector in every determinism cell'
   require_job_pattern "$path" 'determinism-matrix' \
-    '^[[:space:]]*(- )?run: cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail$' \
+    '^[[:space:]]*(- )?run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail$' \
     'record the release blob round trip in every determinism cell'
   require_job_pattern "$path" 'determinism-matrix' 'test -s "target/nextest/\$profile/junit\.xml"$' \
     'refuse an absent or empty nextest determinism report'
@@ -323,7 +340,7 @@ require_determinism_fan_in() {
     'export OCE_ROUND_TRIP_EXPECT="$PWD/target/determinism/determinism-x86_64-debug/round-trip"' \
     'replay the x86_64 debug round-trip recording on each architecture'
   require_job_line "$path" 'determinism-compare' \
-    'cargo nextest run --archive-file "target/determinism/determinism-$CELL_ARCH-debug/blob-round-trip.tar.zst" \' \
+    'python3 scripts/ci/state_verification.py cargo nextest run --archive-file "target/determinism/determinism-$CELL_ARCH-debug/blob-round-trip.tar.zst" \' \
     'replay the recording through this architecture'"'"'s own archived suite'
   require_job_pattern "$path" 'determinism-compare' '^[[:space:]]*--workspace-remap \. --profile ci --no-tests=fail$' \
     'the round-trip replay hard-fails when its suite is absent'
@@ -485,6 +502,18 @@ require_schedule() {
 require_gate_full_block() {
   path="$1"
   local expected actual
+  for command in reservation replay; do
+    if ! awk -v command="$command" '
+      /^if release_codegen; then$/ { inside = 1; next }
+      /^fi$/ { inside = 0 }
+      inside && /^  step \047[^\047]+\047 python3 scripts\/ci\/state_verification.py / &&
+        $0 ~ (" " command " --release$") { found++ }
+      END { exit found != 1 }
+    ' "$path"; then
+      echo "FAIL: $path must run the release $command witness"
+      exit 1
+    fi
+  done
   expected="$(cat <<'BLOCK'
   step 'nextest — workspace' \
     cargo nextest run --workspace --locked --profile ci --no-tests=fail
@@ -1873,15 +1902,15 @@ require_job_pattern "$ci" 'blob-round-trip-wasm' \
 require_job_pattern "$ci" 'blob-round-trip-wasm' '^[[:space:]]*wasmtime --version$' \
   'the wasm32 leg prints the wasmtime version it ran under'
 require_job_pattern "$ci" 'blob-round-trip-wasm' \
-  '^[[:space:]]*cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1 --locked --profile ci --no-tests=fail$' \
+  '^[[:space:]]*python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1 --locked --profile ci --no-tests=fail$' \
   'the wasm32 leg runs the round trip on wasm32-wasip1 with hard-fail-on-zero-tests'
-require_job_pattern "$ci" 'blob-round-trip-wasm' '^[[:space:]]*(- )?run: test -s target/nextest/ci/junit\.xml$' \
+require_job_pattern "$ci" 'blob-round-trip-wasm' '^[[:space:]]*(- )?run: test -s target/state-verification/nextest/ci/blob_round_trip-exact\.xml$' \
   'the wasm32 leg refuses an absent or empty nextest report'
 require_job_order "$ci" 'blob-round-trip-wasm' 'run: rustup target add wasm32-wasip1' \
-  'cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1' \
+  'python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1' \
   'the wasm32 leg installs its target before running on it'
 require_job_order "$ci" 'blob-round-trip-wasm' 'run: bash scripts/ci/install-wasmtime.sh target/wasmtime-bin' \
-  'cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1' \
+  'python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1' \
   'the wasm32 leg installs wasmtime before running under it'
 # Platform observation cell (issue #394): macOS arm64 portable snapshot. The Windows std build is
 # merge-gate.yml's and release-gate.yml's (below).
@@ -1997,6 +2026,7 @@ require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: bash scripts/c
 # existed, and they are what fails if `-e` leaves its `git grep` again.
 require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: bash \.github/scripts/test-check-no-secrets\.sh$' \
   'run the no-secret scan fixtures on every PR'
+require_job_line "$ci" 'leverage-lane' 'python3 scripts/ci/state_verification.py replay' 'require the replay witness'
 require_job_pattern "$ci" 'leverage-lane' '^[[:space:]]*(- )?run: bash scripts/ci/leverage-members\.sh lane$' \
   'run the leverage lane'
 require_job_pattern "$ci" 'facade-contract' '^[[:space:]]*(- )?run: python3 scripts/facade_contract/check\.py$' \

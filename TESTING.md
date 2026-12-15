@@ -173,7 +173,7 @@ Worked examples of the bar, and where each stands:
   say which fixtures moved and why. The same `blob_execution` binary is the blob path's allocation
   census: zero allocations per frame, with a positive control.
 - **Stage trace and digest** — after an intentional change, regenerate `stage_holds.trace.tsv`
-  and `stage_holds.digest.tsv` together with `OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance
+  and `stage_holds.digest.tsv` together with `CARGO_TARGET_DIR=target/state-verification RUSTFLAGS="--cfg oce_state_verification" OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance
   --locked --test blob_round_trip the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`.
   Do not run this unfiltered: the full round trip reads the pins that the filtered test writes.
   Rerun `blob_round_trip` without the blessing variable to verify both.
@@ -381,14 +381,22 @@ executes:
 - **Blob round trip.** `crates/oce-conformance/tests/blob_round_trip.rs` (issue #403) loads each of
   the 46 G36 fixtures and the determinism-only `stage_holds` through the facade, encodes its compiled-schedule blob, decodes it with the
   `no_std` execution entry and runs the same frames through both (160 for each G36 fixture; nine summed 0.1 s frames for Stage), comparing every
-  boundary output by raw bits, every warning in order and the raw state words after load and
+  boundary output by raw bits and every warning in order. The repository-only verification
+  build also checks named, slot and entry state words after load and
   after every frame. Per PR it runs on x86_64, aarch64 and `wasm32-wasip1` from one recorded
   artifact: every determinism cell records the blobs and expected results, the four cells'
   recordings must be identical (both architectures, debug and release codegen), and the x86_64 debug recording is decoded and replayed natively on aarch64
   and under wasmtime on `wasm32-wasip1`
   ([the blob round trip](docs/compiled-schedule-blob.md#the-blob-round-trip)). Its controls flip
   one bit of a recording and require the report to name the fixture, frame, slot and both bit
-  patterns. Locally: `bash .agents/gate.sh roundtrip`.
+  patterns. Separate private controls perturb a captured bit at load and after a frame,
+  each against a fresh entry run with identical outputs and digest.
+  Run `bash .agents/gate.sh roundtrip` locally. `python3 scripts/ci/state_verification.py replay`
+  and `python3 scripts/ci/state_verification.py reservation` check finished replay and seed
+  recovery respectively. Append `--release` to either for release codegen. Each requires
+  the full binary and a passing exact witness. When adding tests, update the ordinary
+  names in `scripts/ci/state_verification_inventory.json` and run the inventory controls
+  with `python3 scripts/ci/test_state_verification.py`.
 - **Diagnostic determinism.** Diagnostics are sorted deterministically (e.g. by `ConnectorId`);
   assert the order, not just the set.
 
