@@ -2,17 +2,19 @@
 
 **Proposal for review, [#1068](https://github.com/jscott3201/open-control-engine/issues/1068)
 under #1066.** Inventory at `c05149e8`. [O-03](observation.md#o-03--keep-raw-state-words-private-at-the-facade)
-settles removal before 1.0. The decision here is **where to compile the witnesses**.
-No API change in this note.
+settles removal before 1.0. The [owner decision](https://github.com/jscott3201/open-control-engine/issues/1068#issuecomment-7720123586)
+selects repository-only verification. This note proposes the wiring; it changes no API.
 
 ## Put the comparison beside the owner
 
 Delete the method and its rustdoc in `oce-api/src/blob.rs`. In `oce-api` unit tests use a
-private `#[cfg(test)]` helper borrowing `engine.state.words` directly. Move word-dependent
-scenarios and their support modules under the unit root (it already aliases itself as
-`oce_api`); keep public-behaviour coverage against the ordinary library. Adjust grouped
-test manifests, module paths, evidence links and the exactly-once file guards together.
-Neither integration tests nor a dev-dependency see the library's test configuration.
+private `#[cfg(test)]` helper borrowing `engine.state.words` directly. Move only word-dependent
+checks under the unit root (it already aliases itself as `oce_api`). Keep public scenarios
+in the grouped targets with their exactly-once file guards. `engine_0_*_artefacts` imports
+`loaded` and `frame` from `settled_event_state` and `stage_settled_state`: leave those
+helpers available or extract them to `tests/support` and update imports. Share drivers
+via `#[path]`, preserving `parameter_documents`, `settled_rule_documents`,
+`settled_rule_graphs`, `blob_corpus`, `frame_schedule` and `state_old_layout` dependencies.
 
 | Current reader under `crates/oce-api` (`.rs`) | Evidence to retain |
 | --- | --- |
@@ -23,7 +25,7 @@ Neither integration tests nor a dev-dependency see the library's test configurat
 | `tests/content_id_behaviour` | Compare by block name across permutations, slicing each live arena by its own decoded slots. |
 | `tests/latch_clear_state`, `tests/sample_trigger_negative_start`, `tests/settled_event_state` | Set-under-clear bit pair, negative-start runs, load/frame and final blob comparisons, initial and mid-run restore and suffix equality. |
 | `tests/stage_clock`, `tests/stage_settled_state` | Zero holds (word 6 = 1), all eight words including output 0, deadline 1 and flag 6, hand-pinned firing, infinity/zero case, mutation and restore refusals, collected traces and offline named/slot and both blob continuations. |
-| `tests/support/dual_entry` via `slot_frames` and `slot_frame_refusals` | Named vs slot whole arenas alongside receipts, latest reads and snapshots. Keep allocation measurements in their counting binary; share the scenario driver with the private assertion run. |
+| `tests/support/dual_entry` via `slot_frames` and `slot_frame_refusals` | Give the shared public-API driver a callback at every word comparison. The isolated counting binary checks receipts, latest reads, snapshots and allocation; the unit wrapper injects whole-arena equality on the same histories, including direct oversized slot refusals outside `step` (lines 339–386). |
 | `tests/slot_cost_observations` | Ignored measurement prints length only. Use the decoded compiled blob's arena length outside the timed/allocation region; pin equality privately. |
 
 **Not facade reads:** `tests/support/blob_summary_facts` compares instance **counts** and
@@ -33,66 +35,81 @@ reads and restores intact, including mixed tests above, `blob/stage_clock_tests`
 `checked_frames`, `numeric_corpus`, `blob_execution` and `blob_state_words`.
 `oce-blocks` moving-average geometry computes a size.
 
-## Three witnesses that need a different test process
+## Three witnesses in the locked workspace
 
-Propose an **isolated verification build** for these cases. Generate a disposable workspace
-from the current source tree, preserving relative paths, locked dependencies, package names,
-version, profiles and target configuration. In that copy only, append a reviewed test module
-to the facade crate root; fail on source drift outside an explicit overlay list. Never patch
-the working checkout, publish the copy or select it through a feature. Run ordinary workspace
-tests against the unmodified library too. The extra build buys the same `Engine` type across
-crate boundaries without a production hook or a second implementation of execution.
+Register `cfg(oce_state_verification)` with `unexpected_cfgs` check-cfg in the inherited
+workspace Rust lints. Only under this explicit compiler cfg, mount a separate module from
+outside the `oce-api` package tree by path at the crate root. Its fixed operations must be
+**public in the instrumented dependency**: integration targets do not see the library's
+`cfg(test)` helper. Permit only fixed assertions and opaque comparisons.
+No Cargo feature, raw getter, caller-selected index or expected words, raw restore, snapshot
+parsing, debug dump or serialization. Source users can set the flag too: the restriction is
+what the module can do, not secrecy of the flag. Compared with patching a disposable workspace
+this avoids source drift, extra manifests and a second matrix; different flags and an
+isolated target can still recompile dependencies.
 
 * `oce-conformance/tests/blob_round_trip/trace.rs`: keep the standalone integration binary,
   its controls, fixture paths, blessing and artifact codec. Split the facade trace from the
-  entry record. In the copy only, let the test module own an opaque list of copied arenas
-  with fixed operations: capture at load, compare named vs slot and append after each frame,
-  consume to check the entry's initial and successive slices (fail on missing or extra rows).
-  Report first mismatch in the test log; no word getter. Keep receipt and recorded-trace
-  comparisons in conformance. The ordinary target still checks receipts, embedded records
-  and controls; the required verification run additionally checks the actual facade words.
-  No reverse dependency on conformance, no facade unit suite or counting allocator on WASI.
+  entry record. In verification builds an opaque witness compares independent Reference named
+  and slot engines and copies the named arena at load and after each frame. During `run_entry`
+  consume these rows in order against the live `Executable` via its existing public view.
+  Compare length and every word; reject missing or extra rows. No reverse dependency on
+  conformance: `oce-api` already uses `oce-graph`. No unit suite or counting allocator on WASI.
 * `leverage/oce-replay/tests/missing_policy_outcomes.rs`: keep both scheduled and unscheduled
   three-row refusals, continued progress and snapshot checks. Add pristine vs finished snapshot
   byte equality in the ordinary test. In the verification build call a fixed assertion on the
   actual `finish()` engine that word 6 is zero. A fresh simulation would not test replay.
   Replay still depends only on the facade among engine crates.
 * `oce-api/tests/checked_load_reservation.rs`: keep the isolated `Cap<System>` binary and
-  both modes. In the copy supply fixed checks for 131,072 live words and exact initial vs
+  both modes. Supply fixed checks for 131,072 live words and exact initial vs
   retry equality (save an opaque owned witness before consuming the seed, compare after the
   cap lifts). Never link the unit suite's counting allocator into this process.
 
-Share each scenario body; substitute test adapters at the three caller roots in the copy.
-Require a positive witness count per scenario before accepting its result or recording.
-Only the disposable root may offer these fixed assertions; no caller-selected indices,
-returned words, raw restore, snapshot decoding or supported verification switch. Keep overlay
-sources outside shipped packages. Guard that the normal build rejects the method and all
-witness names with downstream compiler probes and an API diff. Reject missing overlay cases
-or empty selections. **Review decision:** accept the extra workspace/build and CI ownership
-or require another isolation mechanism before removal. Prove staging, path remapping,
-allocator isolation and WASI compilation first; this is not yet a tested build recipe.
+Keep ordinary downstream receipt, refusal, allocation and artifact tests. Extend the facade
+compiler contract with a working consumer and separate negative probes for the deleted method
+and witness names, check the zero-feature policy, and inspect the package
+file list and unpacked normal build. Require absence of the witness source; enabling the cfg
+on the package alone must not recover it.
 
 ## Proof and migration in the breaking change
 
-Keep separate Reference named and slot loads, capture live initial words and compare every
-frame's words, output bits, sequence, ordered diagnostics and path mapping. Independently
-decode and drive the entry from its own checked input table. Compare counts and every word,
-including at load; flip one initial and one later bit with identical outputs and require the
-first differing index and bits. Record the **entry** only after parity, as today. Retain
-golden blobs, digests, Stage trace, malformed-artifact controls and exact v1 recording bytes.
+Keep output bits, sequence, ordered diagnostics and path mapping comparisons. Independently
+decode and drive the entry from its own checked input table. `controls.rs::run` currently
+returns the complete facade trace. Use the independently executed **entry** trace for artifact
+controls, including mutations of `frames[frame].words` and `initial_words` (lines 75 and 523).
+Separately run fixed comparator controls: first prove clean parity, then privately flip one
+captured bit at load and one in a later frame in separate runs with identical outputs. Assert
+the first differing row, index and both patterns inside the module. Apply the same parity
+gate to `schedule.rs` Stage blessing. Write only the entry record after parity; preserve
+golden blobs, digests, Stage trace, malformed-artifact controls and v1 bytes.
 
 Wire the verification build into `pr-gate.yml` first, then release, local gate and workflow
-guards. Preserve nextest archive/replay paths, runner mounts and both environment modes.
-Compare all 94 files against the pre-change run and across x86_64/aarch64 debug/release
-(46 × 160 frames plus nine Stage frames); replay x86_64 debug bytes on arm64 and pinned
-Wasmtime `wasm32-wasip1`, retaining local facade vs entry checks there too. Require the
-replay witness on leverage changes too. Run affected suites, doctests, facade checks and
-full gate; update `TESTING.md`, project facts, CI and blessing instructions.
+guards. Scope `RUSTFLAGS="--cfg oce_state_verification"` and
+`CARGO_TARGET_DIR=target/state-verification` to locked witness builds, including native
+debug/release recording and the debug blob nextest archive, reservation, replay (including
+leverage changes) and `--target wasm32-wasip1`. Preserve required flags; reject conflicting
+encoded flags. Keep ordinary builds and the facade unit archive unflagged. Adjust JUnit
+checks/uploads for the isolated `nextest` directory. Keep the workspace root unchanged for
+`CARGO_MANIFEST_DIR`, archive replay and WASI. Keep `OCE_ROUND_TRIP_OUT` and the blob
+archive under `target/determinism/` in CI, outside the build cache. Compare all 94 files to baseline
+and across all four cells. Replay x86_64 debug bytes via `OCE_ROUND_TRIP_EXPECT` using each
+architecture's flagged debug archive with workspace remapping (no rebuild) and pinned
+Wasmtime with the existing workspace mount and recorded-directory forwarding.
+
+Require the cfg for recording, expect and blessing. Select mandatory cfg-only witness tests
+by exact name with empty selections fatal, including on archive replay; check the expected
+test list and completed results so ordinary tests cannot mask a missing witness. Require
+positive counts from actual comparisons before success: both replay schedules, each applicable
+reservation check and load plus every frame per fixture (46 × 161 and one × 10), also on
+WASI. Exercise missing flags, uninstrumented archives and skipped comparisons as failures.
+Run affected suites, doctests, facade checks and full gate; update `TESTING.md`, project
+facts, `docs/ci-and-the-gate.md` (765–786), workflow fixtures and blessing instructions.
 
 Remove live claims in `architecture.md`, `compiled-schedule-blob.md` (host view and round
 trip), `design/restored-clock.md` and `host-responsibilities.md` (56: interrupted writes;
-352: capture failure; 182 is embedded). Keep PC-041 parity and update product-contract
-evidence and revision checks; preserve revision 22, historical changelog and O-03 baseline.
+352: capture failure; 182 is embedded). Keep PC-041 parity, update evidence links, append
+a product-contract revision and advance `scripts/product_contract/check.py` with it.
+Preserve archival revision 22, historical changelog, design alternatives and O-03 baseline.
 Reconcile complete-frame and state-compatibility evidence. Ship an `oce-api` breaking
 fragment: use receipts for accepted outputs, checkpoints or validated snapshots for
 continuation with host approval; no host replacement for offsets or partial writes.
