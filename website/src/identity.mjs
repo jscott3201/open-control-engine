@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import record from '../tests/promotion-v0.11.0.json' with { type: 'json' };
@@ -19,6 +20,10 @@ export function proposedTag(version) {
 // to publish. Read the actual annotated object from the parent repository.
 /** @param {string} repository */
 export function observed(repository) {
+  // Independently checked against PR #1064 and release 482502891. Changing
+  // the snapshot requires a fresh review, not just internally consistent fields.
+  const digest = createHash('sha256').update(readFileSync('tests/promotion-v0.11.0.json')).digest('hex');
+  assert.equal(digest, 'a28f95a06d05e0be6e5da64779f6b0f2a9369c80b85c4805fd39c40a8dccb68e', 'Unreviewed promotion record');
   const tag = `refs/tags/${record.publication.tagName}`;
   return {
     revision: git('..', 'rev-parse', 'HEAD'),

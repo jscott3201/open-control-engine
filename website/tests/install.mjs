@@ -28,7 +28,7 @@ export function checkInstall(root) {
   assert.equal(rust[0], 'cargo run --locked -p oce-api --example quickstart');
   assert.equal(rust[2], dependency, 'Wrong dependency pin');
   assert.deepEqual(blocks('sequence'), [`target/debug/oce check ${sequence}`,
-    `target/debug/oce verify \\\n  ${vectors} \\\n  --subject ${sequence}`, 'target/debug/oce check econ_enable.oce']);
+    `target/debug/oce verify \\\n${vectors} \\\n--subject ${sequence}`, 'target/debug/oce check econ_enable.oce']);
   return rust[2];
 }
 
