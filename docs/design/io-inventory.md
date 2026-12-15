@@ -1,12 +1,12 @@
 # I/O inventory: count connectors, bind keys, list declarations
 
-**Draft for Justin · #1070 under #1066.** Review before implementation. The
+**Design only · #1070 under #1066.** The
 [observation](observation.md), [semantic record](semantic-records.md) and
 [propagation](connector-propagation.md) decisions are design inputs at `d3ee7a02`,
 not released behavior. Replace the assumption that every connector is a listed software
 point. A port can be mandatory for execution even when nobody requested a point list.
 
-**[Justin approved three decisions](https://github.com/jscott3201/open-control-engine/issues/1070#issuecomment-7721317555):**
+**[Approved policy: inventory, reporting and physical classification](https://github.com/jscott3201/open-control-engine/issues/1070#issuecomment-7721317555)**
 
 1. Always expose the full inventory, list status and counts. The engineering list is off
    unless requested; opt-in selects executable scalar root declarations. Bind every required input.
@@ -15,7 +15,20 @@ point. A port can be mandatory for execution even when nobody requested a point 
 3. Physical kind is unknown without an explicit declaration. Signal type cannot supply it;
    installed wiring is a host fact.
 
-Other #1070 choices below are proposals, including spellings, limits and API changes.
+**[Approved policy: engineering settings, trends and migration](https://github.com/jscott3201/open-control-engine/issues/1070#issuecomment-7721647229)**
+
+4. Keep engineering settings in `urn:oce:io` (4 KiB per subject, 1 MiB total). Validate
+   placement, reject duplicates and conflicts, preserve explicit false and classify
+   enumerated signals separately.
+5. Allow fractional seconds. Zero means on change; absence means unspecified. The host
+   controls sampling.
+6. Replace provisional inventory and store types before 1.0. Preserve exact typed bounds,
+   distinguish required inputs from listed declarations and rebuild stored views from
+   source. Both export paths must preserve original point identities or fail explicitly.
+
+These approvals set policy, not shipped behavior. Implementation details below remain
+proposals, including the inner encoding, numeric representation, additional limits,
+diagnostic codes, API shapes and CLI spelling.
 
 ## Released evidence (v0.11.0)
 
@@ -60,8 +73,8 @@ declares `S231:controlledDevice` and `S231:generatePointlist` as RDF properties
 [CXF table](https://obc.lbl.gov/specification/cxf.html#classes-and-properties) establishes
 a complete exchange encoding. No licensed-standard claim.
 
-**Proposed encoding for the approved scope.** Use a separate project
-property, not another meaning for `OCE-Point`. On the root block and a declared port,
+**Proposed encoding within `urn:oce:io`.** This project property is separate from
+`OCE-Point`. On the root block and a declared port,
 respectively, examples of the literal CXF member are:
 
 ```json
@@ -139,7 +152,7 @@ ordinals `1..=N`; String is metadata only. Apply #1071 narrowing across direct w
 widening, rollback and source-local display units. Output bounds describe signals, not
 new runtime checks. Frame preparation uses compiled domains only.
 
-## Migration and implementation tickets after review
+## Migration and implementation follow-ups
 
 1. **Exchange.** Add optional `io` objects to builder and wire, `@io("…")` compact JSON
    to author text at sequence and boundary scope; share the checked codec via `oce-api`.
