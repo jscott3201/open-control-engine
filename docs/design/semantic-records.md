@@ -15,22 +15,22 @@ The exact property, codecs, limits and author API are proposals for review.
 
 ## What survives at v0.11.0
 
-The release and `eb370d99` have identical trees. Paths below are relative to `crates/`.
+The release and `eb370d99` have identical trees. Paths in this table are relative to `crates/`.
 
 | Path | Result |
 | --- | --- |
 | `leverage/oce-author/src/model.rs:321–343`, `builder.rs`, `validate/semantic.rs` | Both directions of `Boundary` carry one `SemanticPoint`. Builder and stage 1 check syntax, not ontology membership (256 bytes per field, 16 Haystack tags). |
-| `text/parser/statements.rs`, `text/spell.rs`, `text/printer.rs`; `wire/dto.rs`, `wire/closed.rs`, `wire/mod.rs` in that crate | Text and closed wire preserve name, label, unit, Brick, s223, QUDT, ordered Haystack tags and provisional status. Printing fixes field order; wire writes absent strings as `""`, tags as `[]` when absent and the flag as a Boolean. `oce-diff/src/authoring/interface.rs` already compares unit separately from descriptive changes. |
-| Author `emit/writer.rs:326–328`, `import/cxf.rs:400–420`, `import/v0.rs` | Only `semantic.unit` becomes `S231:unit`, alongside separate quantity and display unit. The other seven fields silently disappear. Closed CXF import reads supported boundary attributes (including bounds), normalizes recognized unit IRIs and rejects unknown keys; it cannot recover the lost fields. Legacy v0 input unit and descriptions become comments with `Dropped` entries, not semantic declarations. |
+| `text/parser/statements.rs`, `text/spell.rs`, `text/printer.rs`; `wire/dto.rs`, `wire/closed.rs`, `wire/mod.rs` in that crate | Text and closed wire preserve name, label, unit, Brick, s223, QUDT, ordered Haystack tags and provisional status. Printing fixes field order; wire writes absent strings as `""`, tags as `[]` when absent and the flag as a Boolean. `leverage/oce-diff/src/authoring/interface.rs` already compares unit separately from descriptive changes. |
+| Author `emit/writer.rs:326–328`, `import/cxf.rs:395–430`, `import/v0.rs` | Only `semantic.unit` becomes `S231:unit`, alongside separate quantity and display unit. The other seven fields silently disappear. Closed CXF import reads supported boundary attributes (including bounds), normalizes recognized unit IRIs and rejects unknown keys; it cannot recover the lost fields. Legacy v0 input unit and descriptions become comments with `Dropped` entries, not semantic declarations. |
 | `oce-cxf/src/{lib,dto,expand}.rs` versus `resolve/`, `export_write.rs` | `parse_document` → `write_document` can retain unknown `other` values without expanding their interiors. This is JSON value passthrough, not source bytes (even number precision has limits). An accepted extra descriptive property has no general carrier through `import_cxf` → `ModelGraph` → `export`; the writer reconstructs nodes from the export plan and port attributes. Raw DTO re-emission is not a loaded round trip. |
-| `oce-semantics/src/lib.rs:212–245`, `oce-api/src/{engine,projection,io}.rs` | Load resolves non-String connectors by IRI or id, copies Real attributes, infers point type and supplies defaults for store projection. `PointInfo` separately reads attributes and bounds, defaults to `SoftwarePoint`, listed, not hardwired, no trend. Neither path decodes a record. |
+| `oce-semantics/src/lib.rs:212–246`, `oce-api/src/{engine,projection,io}.rs` | Load resolves non-String connectors by IRI or id, copies Real attributes, infers point type and supplies defaults for store projection. `PointInfo` separately reads attributes and bounds, defaults to `SoftwarePoint`, listed, not hardwired, no trend. Neither path decodes a record. |
 
 [Public OBC §7.17.2](https://obc.lbl.gov/specification/cdl.html#semantic-information)
 shows `annotation (__cdl(semantic(metadataLanguage="<name> <version> <format>" "<metadata>")))`
 for control sequences. Format is a MIME type. Class language definitions and `naturalLanguage`
 are distinct forms. The work plan's “language, version, format, payload” follows that metadata
 pair. It does **not** specify four CXF keys. [OBC §8.2, table 8.2](https://obc.lbl.gov/specification/cxf.html#classes-and-properties)
-lists no such property; the pinned `third_party/modelica-buildings-cdl/cxf-core/CXF-Core.jsonld`
+lists no such property; the repo-relative `third_party/modelica-buildings-cdl/cxf-core/CXF-Core.jsonld`
 has only a documentation hit for `semantic` (line 8950), no tuple declaration. That evidence
 does not establish an `S231:semantic` spelling. No licensed 231 clause is inferred from its contents
 page. Seek a published mapping or producer fixture before claiming interoperability.
@@ -94,7 +94,7 @@ Loaded export likewise checks the final planned subjects, not merely the lookup 
 
 Wire `records` is a required array of closed objects with exactly four required strings in
 writer order `language`, `version`, `format`, `payload`. Text repeats
-`@record("Brick","1.5.0","text/turtle","…")` in list order using JSON string escaping.
+`@record("Brick","1.5.0","text/turtle","…")` in list order.
 In CXF use **one project property** on the connector, a string containing the same compact
 JSON array. This keeps order even through a consumer treating JSON-LD property arrays as sets
 and isolates the payload from the document context. Example member, not released syntax:
@@ -111,18 +111,28 @@ Require printable ASCII headers, no surrounding spaces, a MIME `type/subtype` to
 without parameters. Preserve case, version spelling and **every decoded UTF-8 payload byte**,
 including whitespace, CRLF, escapes belonging to the inner language and Unicode composition.
 Retain repeated and identical records in order. No preservation of outer JSON escapes, object
-order, CXF layout, context spelling or original CDL syntax. No binary payloads. Writers use
-compact UTF-8, escape quote and backslash, encode controls as lowercase `\u00xx`, and never
-reserialize a payload from its projection. Compare canonical property bytes after first write.
+order, CXF layout, context spelling or original CDL syntax. No binary payloads. Never
+reserialize a payload from its projection. Compare each target's canonical bytes after first write.
 
-Proposed hard ceilings: 16 records per subject, 4,096 per document, 128 bytes per header,
+| Target | Proposed encoding and admission |
+| --- | --- |
+| CXF | Compact UTF-8 array inside one JSON string. Escape quotes and backslashes at both layers, C0/DEL/C1 as lowercase `\u00xx` (so the example's CRLF canonicalizes to `A\\u000d\\u000aB` in the outer source). Use this member spelling in both CXF writers. |
+| Author wire | Keep the ASCII-only pretty writer (`json.rs`): `\"`, `\\`, `\n`, otherwise lowercase `\u` escapes per non-printable or non-ASCII UTF-16 unit. `wire/scan.rs` currently bans C0, DEL and C1 even escaped except escaped LF. Allow escaped controls only in the exact boundary record payload position, never by matching a key anywhere. Keep `MAX_WIRE_STRING_BYTES` = 4,096 as written excluding quotes, including all escape bytes. |
+| Author text | `text/lexer.rs` accepts only `\"`, `\\` and `\n` today. Add JSON string decoding only for the payload argument; print UTF-8 with those three escapes and other controls as `\u00xx`. Retain ordinary string rules elsewhere. Keep 4,096 written bytes per string and 8,192 per line (`text/codes.rs`). |
+
+Reject raw controls in these author tokens. For each target check both input spelling and
+canonical output budgets before committing a conversion. For example, 1,024 copies of `é`
+fit a UTF-8 text payload but require 6,144 ASCII wire bytes. Refuse that wire conversion
+atomically with target and limit; no partial output, truncation or mutation. Test escaped
+CRLF, TAB, NUL, DEL, C1 and surrogate pairs, plus the same controls outside the exception.
+
+Proposed ceilings pending measured resource validation: 16 records per subject, 4,096 per
+document, 128 bytes per header,
 4 KiB decoded per payload, 1 MiB total decoded tuple bytes. Also bound the embedded array
 to 512 KiB as written per subject, typed JSON to depth 8 and 256 values per record, each
 projected string to 256 bytes (1,024 for `binds` and `computation`) and each list to 16 items.
-Enforce existing source, depth and
-output limits too, including author text's 4,096-byte written string and 8,192-byte line
-(`text/codes.rs`); a valid CXF list may be unprintable as text. Preflight target size and
-refuse atomically. Check counts and sums before allocating or unescaping, stream duplicate
+Enforce existing source, depth and output limits too. Check counts and sums before allocating
+or unescaping, stream duplicate
 checks before map construction, charge repeated records and cap diagnostics. Report typed
 shape, placement, duplicate, encoding, projection or limit errors with subject, ordinal and
 field, never a truncated success. No dereference, imports, context processing inside strings
@@ -157,7 +167,8 @@ order. Treat selector, derivation and 223 pattern each as a unit. Retain every r
 | Only `true:A` and/or unspecified A or B | Unresolved even on agreement; expose disagreements. No gap filling across fields. |
 
 `false` means explicitly confirmed by the source, not verified at a site. Mark contradictory
-names or known incompatible connector attributes as conflicts, uncomparable units as unchecked.
+names as conflicts. Initially mark comparability with connector units and quantities **unchecked**:
+exact claim equality is not a conversion table. Defer cross-vocabulary rules to joint review.
 Do not silently prefer a record, convert a value or reject an otherwise valid frame. A consumer
 requiring a contested or unverified fact must surface that status.
 
@@ -166,7 +177,7 @@ requiring a contested or unverified fact must surface that status.
 At [library ebeca1a8](https://github.com/jscott3201/open-control-library/tree/ebeca1a8)
 the 137 `faults/*/*/graph.oce` files contain 367 `in` lines, none with `@`. Round-tripping
 those alone would prove nothing. `faults/ahu/AHU-0031/graph.oce` declares
-`Max_Zone_Damper_Position : Real` without a unit. `points/ahu.points.json:390–417` gives
+`Max_Zone_Damper_Position : Real` without a unit. `points/ahu.points.json:389–418` gives
 label `zone_dmpr_pos_max`, `%`, QUDT `PERCENT`, `provisional: true`, no 223 pattern.
 The library's `routines/ontology/brick-extension.nt` and ontology v0.1.0 `dist/brick-extension.nt`
 both hash to SHA-256 `7a210a0df063cc3592bd677dbee8e8ba16a061a5fd23c2e2b182d798b8933ee7`.
@@ -221,9 +232,10 @@ explicit false. `kind` is checked against the graph type, not copied. Descriptio
 namespace/version manifests and dictionary schema stay in the pinned source, not in this
 projection. Losslessness starts at the resulting tuple, not the entire dictionary.
 
-Of 185 entries, 12 have roles; 28 use named functions, eight prose with inputs and three
+Of 185 entries, 12 have roles, seven have site scope and four have space scope;
+28 use named functions, eight prose with inputs and three
 prose without. Flags: 72 false, 95 true, 18 missing. With compact UTF-8 JSON the largest
-projected payload was 1,400 bytes (1,482 as a quoted JSON string); maxima were 393 bytes for
+projected payload was 1,400 bytes (1,480 ASCII wire bytes excluding quotes); maxima were 393 bytes for
 computation, 166 for binds, 202 for pattern, 64 for name, 11 inputs and two aspects. Hence
 the prose exception to 256 bytes. These are dictionary measurements, not binding coverage.
 
