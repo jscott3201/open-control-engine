@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """The `CI OK` result check for .github/workflows/pr-gate.yml (issue #393).
 
 Reads two environment variables the `ci-ok` job sets:
@@ -11,7 +10,7 @@ Reads two environment variables the `ci-ok` job sets:
 
 A job passes when its result is ``success``. A job may instead be ``skipped`` only when it is in
 ``JOB_LANES`` and its lane output is exactly ``false``: the filter skipped it. Only ``core``,
-``leverage`` and ``readme`` are filter lanes (``readme``, issue #503, gates the job that runs the
+``leverage``, ``preview`` and ``readme`` are filter lanes (``readme``, issue #503, gates the job that runs the
 checks reading the root README; ``core`` implies it, as it implies ``leverage``).
 ``gate_scripts`` and ``docs_only`` are classifier outputs no job is
 filtered on (``gate (light)``, the one job ``gate_scripts`` gated, was retired by issue #502), so a
@@ -29,8 +28,9 @@ import json
 import os
 import sys
 
-LANES = ("core", "leverage", "readme", "gate_scripts", "docs_only")
-FILTERS = ("core", "leverage", "readme")
+CODE_LANES = ("core", "leverage", "readme")
+FILTERS = (*CODE_LANES, "preview")
+LANES = (*FILTERS, "gate_scripts", "docs_only")
 
 
 class CheckError(Exception):
@@ -54,27 +54,39 @@ def parse_lanes(text: str) -> dict[str, str]:
 def lane_outputs(needs: dict) -> dict[str, str]:
     changes = needs.get("changes")
     if not isinstance(changes, dict) or changes.get("result") != "success":
-        raise CheckError("the changes job did not succeed, so no job may count as filtered")
+        raise CheckError(
+            "the changes job did not succeed, so no job may count as filtered"
+        )
     outputs = changes.get("outputs") or {}
-    values = {lane: outputs.get(lane) for lane in LANES}
-    bad = {lane: value for lane, value in values.items() if value not in ("true", "false")}
-    if bad:
-        raise CheckError(f"changes outputs missing or not true/false: {bad}")
+    values: dict[str, str] = {}
+    for lane in LANES:
+        value = outputs.get(lane) if isinstance(outputs, dict) else None
+        if not isinstance(value, str) or value not in ("true", "false"):
+            raise CheckError(
+                f"changes outputs missing or not true/false: {lane}={value!r}"
+            )
+        values[lane] = value
     if values["gate_scripts"] == "true" and values["core"] != "true":
         raise CheckError("gate_scripts=true requires core=true")
     if values["core"] == "true" and values["leverage"] != "true":
         raise CheckError("core=true requires leverage=true")
     if values["core"] == "true" and values["readme"] != "true":
         raise CheckError("core=true requires readme=true")
-    if values["docs_only"] == "true" and "true" in (values[lane] for lane in FILTERS):
+    if values["docs_only"] == "true" and "true" in (
+        values[lane] for lane in CODE_LANES
+    ):
         raise CheckError("docs_only=true contradicts a code lane")
+    if values["docs_only"] == "false" and values["preview"] != "true":
+        raise CheckError("non-docs changes require preview=true")
     return values
 
 
 def check(needs: dict, job_lanes: dict[str, str]) -> list[str]:
     """Return one report line per job; raise CheckError if any job is not acceptable."""
     if not isinstance(needs, dict):
-        raise CheckError(f"NEEDS_JSON is not an object of job results: {type(needs).__name__}")
+        raise CheckError(
+            f"NEEDS_JSON is not an object of job results: {type(needs).__name__}"
+        )
     if not needs:
         raise CheckError("no gating job results reported")
     unknown = sorted(set(job_lanes) - set(needs))
@@ -90,7 +102,9 @@ def check(needs: dict, job_lanes: dict[str, str]) -> list[str]:
         elif result == "skipped" and lane is not None and outputs[lane] == "false":
             report.append(f"{job}: skipped by the lane filter ({lane}=false)")
         else:
-            why = f" while {lane}={outputs[lane]}" if result == "skipped" and lane else ""
+            why = (
+                f" while {lane}={outputs[lane]}" if result == "skipped" and lane else ""
+            )
             report.append(f"{job}: {result}{why}")
             bad[job] = f"{result}{why}"
     if bad:

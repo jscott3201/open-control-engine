@@ -8,6 +8,16 @@ Use `npm run dev` while editing. Local commits have no remote source pages until
 
 ## Build and review
 
+From a clean repository root, `bash .agents/gate.sh preview` runs the same
+verification as `docs-preview` in both gates. CI uses Ubuntu 24.04, Node
+26.14.0, Python 3.13.18, Rust 1.97.1 and the Chromium revision selected by
+locked Playwright. On Linux install the browser's system dependencies too
+(`node_modules/.bin/playwright install --with-deps chromium` after `npm ci`
+in `website/`). Only npm's download cache is shared in CI. The job compares
+the manifest with the tested commit, checks the public **Unreleased** build,
+and prints installation and verification times and disk usage in KiB.
+The output stays on the runner; the public book has its own workflow.
+
 Use Git, Python 3, Node 26, npm and the Rust toolchain pinned in
 `rust-toolchain.toml` (including Cargo and rustdoc). First builds need access
 to the locked dependencies or a populated Cargo cache. Run from `website/`:

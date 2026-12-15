@@ -109,15 +109,15 @@ is fixed forward or reverted first. `check-workflow-gates.sh` pins each
 workflow's events, branches and exact job set, and requires the three shared jobs to be identical
 in both files. See [CI and the gate](../docs/ci-and-the-gate.md#what-runs-when).
 
-The per-PR gate has three lanes under the one `CI OK` (issues #393 and #503). Its first job classifies the
+The per-PR gate has four lanes under the one `CI OK` (issues #393, #503 and #1083). Its first job classifies the
 PR's changed paths with plain git and `scripts/ci/classify-changes.sh`, fail-closed: any path that
 is not documentation or under `crates/leverage/` runs the determinism lane — every job that
 compiles the engine — and so does any change to a gate script, workflow or tool config. No per-PR
 job executes `.agents/gate.sh` any more (`gate (light)` did; `gate (full)` in `release-gate.yml`
-runs it nightly). A `crates/leverage/**` change runs only the `leverage lane` job beside the
+runs it nightly). A `crates/leverage/**` change runs the leverage and preview jobs beside the
 always-on checks (fmt, file-size, no-secret, docs, gate fixtures, the package/authority/product
 contract and changelog checks); an engine change runs it too. `changelog.d/**` is docs-only.
-A docs-only PR compiles nothing, and documentation a
+A docs-only PR skips Rust test lanes. Documentation a
 test reads (`docs/cxf-composite-subset.md`, and `docs/design/vectors.md` since issue #519) is not
 docs-only: it is an engine change.
 
@@ -127,7 +127,12 @@ checks that are in no always-on job: the `readme_quickstart` byte-pin of the Qui
 `crates/oce-api/examples/quickstart.rs`, and the executed example. An engine change runs that job
 too. Only the root file: `crates/*/README.md` is still an engine path. If you add a test or script
 that reads the root README, `scripts/ci/test-classify-changes.sh` fails until its `README_CHECKS`
-table names the always-on or README-lane job that runs it.
+table names an always-on, README or preview job that runs it.
+
+Run `bash .agents/gate.sh preview` separately from the nested rows on a clean
+commit. Both workflows require this read-only production guide and public rustdoc
+check: every release gate, and PRs touching `docs/`, `site/`, `scripts/docs/`
+or selecting any Rust lane (including `website/` and the root README).
 
 `CI OK` accepts a skip only when the job's lane output was `false`. Locally,
 `bash .agents/gate.sh leverage` mirrors a PR confined to `crates/leverage/`, the docs and the root
