@@ -18,71 +18,9 @@
 use oce_api::{Engine, EngineStateError, EngineStateSnapshot, OcError, Value};
 use oce_graph::blob::{Executable, StateWordsRefusal};
 
-use crate::state_old_layout::snapshot_bytes::{reseal, restore_from_bytes};
+use super::snapshot_bytes::{reseal, restore_from_bytes};
 
-/// One `Stage` (`n = 2`, `holdDuration = 1 s`) from `u` to `y`, as CXF JSON-LD.
-pub(crate) const DOCUMENT: &str = r#"{
-  "@context": {
-    "S231": "http://data.ashrae.org/S231#",
-    "base": "http://example.org#"
-  },
-  "@graph": [
-    {
-      "@id": "http://example.org#stage_settled",
-      "@type": "S231:Block",
-      "S231:label": "stage_settled",
-      "S231:containsBlock": [{"@id": "http://example.org#stage_settled.sta"}],
-      "S231:hasInput": [{"@id": "http://example.org#stage_settled.u"}],
-      "S231:hasOutput": [{"@id": "http://example.org#stage_settled.y"}]
-    },
-    {
-      "@id": "http://example.org#stage_settled.sta",
-      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Integers.Stage",
-      "S231:label": "sta",
-      "S231:hasParameter": [
-        {"@id": "http://example.org#stage_settled.sta.n"},
-        {"@id": "http://example.org#stage_settled.sta.holdDuration"}
-      ],
-      "S231:hasInput": [{"@id": "http://example.org#stage_settled.sta.u"}],
-      "S231:hasOutput": [{"@id": "http://example.org#stage_settled.sta.y"}]
-    },
-    {
-      "@id": "http://example.org#stage_settled.sta.n",
-      "S231:value": {"@value": "2", "@type": "http://www.w3.org/2001/XMLSchema#integer"}
-    },
-    {
-      "@id": "http://example.org#stage_settled.sta.holdDuration",
-      "S231:value": {"@value": "1.0", "@type": "http://www.w3.org/2001/XMLSchema#double"}
-    },
-    {
-      "@id": "http://example.org#stage_settled.sta.u",
-      "@type": "S231:RealInput",
-      "S231:isOfDataType": {"@id": "S231:Real"}
-    },
-    {
-      "@id": "http://example.org#stage_settled.sta.y",
-      "@type": "S231:IntegerOutput",
-      "S231:isOfDataType": {"@id": "S231:Integer"},
-      "S231:isConnectedTo": [{"@id": "http://example.org#stage_settled.y"}]
-    },
-    {
-      "@id": "http://example.org#stage_settled.u",
-      "@type": "S231:RealInput",
-      "S231:isOfDataType": {"@id": "S231:Real"},
-      "S231:label": "stage_settled.u",
-      "S231:isConnectedTo": [{"@id": "http://example.org#stage_settled.sta.u"}]
-    },
-    {
-      "@id": "http://example.org#stage_settled.y",
-      "@type": "S231:IntegerOutput",
-      "S231:isOfDataType": {"@id": "S231:Integer"}
-    }
-  ]
-}
-"#;
-
-const ROOT: &str = "http://example.org#stage_settled.";
-
+use super::stage_settled_state::{DOCUMENT, frame, loaded};
 /// One frame a second; `u` moves across the threshold at 0.5 at most frames.
 const TRACE: [(f64, f64); 12] = [
     (0.0, 0.0),
@@ -117,37 +55,11 @@ const AFTER_THE_FIRING_AT_2_S: [u64; 8] = [
     0,
     0x4000_0000_0000_0000,
 ];
-
-/// The model, loaded.
-pub(crate) fn loaded() -> Engine {
-    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine.load_cxf(DOCUMENT.as_bytes()).expect("loads");
-    engine
-}
-
-/// One frame at `t` with input `u`: the stage `y`.
-pub(crate) fn frame(engine: &mut Engine, t: f64, u: f64) -> i64 {
-    let input = format!("{ROOT}u");
-    let prepared = engine
-        .prepare_frame(t, &[(input.as_str(), Value::Real(u))])
-        .expect("prepares");
-    let done = engine.execute_frame(prepared).expect("executes");
-    match done
-        .outputs()
-        .iter()
-        .find(|(path, _)| *path == format!("{ROOT}y"))
-        .map(|(_, value)| value.clone())
-    {
-        Some(Value::Integer(y)) => y,
-        other => panic!("{other:?}"),
-    }
-}
-
 /// The run of `frames` from load: `y` and the state words after each frame.
 fn run(engine: &mut Engine, frames: &[(f64, f64)]) -> Vec<(i64, Vec<u64>)> {
     frames
         .iter()
-        .map(|&(t, u)| (frame(engine, t, u), engine.state_words().to_vec()))
+        .map(|&(t, u)| (frame(engine, t, u), engine.verification_words().to_vec()))
         .collect()
 }
 
@@ -156,7 +68,11 @@ fn a_one_frame_hold_follows_the_input_through_the_facade_and_the_decoded_blob() 
     let mut engine = loaded();
     let blob = engine.compile_blob().expect("compiles").bytes;
     let mut executable = Executable::from_blob(&blob).expect("decodes");
-    assert_eq!(engine.state_words(), executable.state_words(), "at load");
+    assert_eq!(
+        engine.verification_words(),
+        executable.state_words(),
+        "at load"
+    );
     assert_eq!(executable.inputs().len(), 1);
     let mut ys = Vec::new();
     for (t, u) in TRACE {
@@ -168,11 +84,19 @@ fn a_one_frame_hold_follows_the_input_through_the_facade_and_the_decoded_blob() 
         assert_eq!(outputs.len(), 1);
         assert!(outputs[0].bit_eq(&Value::Integer(y)), "t {t}");
         // The stage is the model's only stateful block: its eight words are the state.
-        assert_eq!(engine.state_words(), executable.state_words(), "t {t}");
-        assert_eq!(engine.state_words().len(), 8);
-        assert_eq!(engine.state_words()[0], y as u64, "word 0 is y, t {t}");
+        assert_eq!(
+            engine.verification_words(),
+            executable.state_words(),
+            "t {t}"
+        );
+        assert_eq!(engine.verification_words().len(), 8);
+        assert_eq!(
+            engine.verification_words()[0],
+            y as u64,
+            "word 0 is y, t {t}"
+        );
         if t == 2.0 {
-            assert_eq!(engine.state_words(), AFTER_THE_FIRING_AT_2_S);
+            assert_eq!(engine.verification_words(), AFTER_THE_FIRING_AT_2_S);
         }
         ys.push(y);
     }
@@ -196,7 +120,7 @@ fn a_capture_after_any_frame_restores_and_continues_bit_for_bit() {
     for capture in 0..TRACE.len() {
         let mut source = loaded();
         run(&mut source, &TRACE[..=capture]);
-        let words = source.state_words();
+        let words = source.verification_words();
         // Every frame but the one at 6 s starts a hold (the first frame's, then a firing; at
         // 8 s the block fires at the top stage and `y` stays 2), so all but one capture are
         // taken with the hold running: `tNext` past the frame time.
@@ -206,7 +130,7 @@ fn a_capture_after_any_frame_restores_and_continues_bit_for_bit() {
         let snapshot = EngineStateSnapshot::from_bytes(&bytes).expect("decodes");
         let mut restored = loaded();
         restored.restore_state(&snapshot).expect("restores");
-        assert_eq!(restored.state_words(), source.state_words());
+        assert_eq!(restored.verification_words(), source.verification_words());
         assert_eq!(
             restored.state_snapshot().expect("captures").as_bytes(),
             bytes.as_slice()
@@ -229,7 +153,7 @@ fn a_capture_after_any_frame_restores_and_continues_bit_for_bit() {
 fn a_snapshot_whose_condition_word_breaks_the_equality_is_refused() {
     let mut source = loaded();
     run(&mut source, &TRACE[..3]);
-    assert_eq!(source.state_words(), AFTER_THE_FIRING_AT_2_S);
+    assert_eq!(source.verification_words(), AFTER_THE_FIRING_AT_2_S);
     let bytes = source.state_snapshot().expect("captures").into_bytes();
     let region: Vec<u8> = AFTER_THE_FIRING_AT_2_S
         .iter()
@@ -316,7 +240,7 @@ fn a_repeated_timestamp_keeps_the_hold_and_settles_on_its_own_sample() {
 fn restore_with_words(source: &Engine, words: [u64; 8]) -> Result<(), OcError> {
     let bytes = source.state_snapshot().expect("captures").into_bytes();
     let captured: Vec<u8> = source
-        .state_words()
+        .verification_words()
         .iter()
         .flat_map(|word| word.to_le_bytes())
         .collect();
@@ -348,7 +272,7 @@ fn restore_with_words(source: &Engine, words: [u64; 8]) -> Result<(), OcError> {
                 source.state_snapshot().unwrap().as_bytes()
             );
         }
-        Ok(()) => assert_eq!(target.state_words(), words),
+        Ok(()) => assert_eq!(target.verification_words(), words),
     }
     result
 }
@@ -390,7 +314,7 @@ fn a_development_snapshot_left_with_its_condition_true_after_the_hold_is_refused
     // for good (`integers_stage_state_tests.rs`).
     let mut source = loaded();
     run(&mut source, &TRACE[..=5]);
-    let captured: [u64; 8] = source.state_words().try_into().unwrap();
+    let captured: [u64; 8] = source.verification_words().try_into().unwrap();
     assert_eq!(f64::from_bits(captured[7]), 5.0);
     restore_with_words(&source, captured).expect("the captured region restores");
     let half = 0.5_f64.to_bits();
@@ -410,7 +334,7 @@ fn a_snapshot_whose_next_event_time_is_past_one_hold_is_refused() {
     // the condition stays false whatever `tNext` is.
     let mut source = loaded();
     run(&mut source, &TRACE[..3]);
-    assert_eq!(source.state_words(), AFTER_THE_FIRING_AT_2_S);
+    assert_eq!(source.verification_words(), AFTER_THE_FIRING_AT_2_S);
     for t_next in [3.0_f64, 2.5, 2.0, 1.0, -1e300] {
         let mut earlier = AFTER_THE_FIRING_AT_2_S;
         (earlier[1], earlier[4]) = (t_next.to_bits(), 0);
@@ -528,7 +452,7 @@ fn a_resealed_latch_fails_even_at_its_own_clock_on_either_sign() {
                 let good = source.state_snapshot().unwrap();
                 let mut bytes = good.as_bytes().to_vec();
                 let old: Vec<_> = source
-                    .state_words()
+                    .verification_words()
                     .iter()
                     .flat_map(|w| w.to_le_bytes())
                     .collect();
@@ -586,9 +510,11 @@ fn four_weeks_offline_preserve_stage_edges_across_named_slot_and_blob_paths() {
             .execute_frame(t, &[Value::Real(0.0)], &oce_blocks::NoopDiagnostics)
             .unwrap();
     }
-    assert_ne!(blob.state_words(), live.state_words());
-    blob.restore_state_words(live.state_words()).unwrap();
-    checked.restore_state_words(live.state_words()).unwrap();
+    assert_ne!(blob.state_words(), live.verification_words());
+    blob.restore_state_words(live.verification_words()).unwrap();
+    checked
+        .restore_state_words(live.verification_words())
+        .unwrap();
     let snapshot = live.state_snapshot().unwrap();
     let checkpoint = live.checkpoint().unwrap();
     let mut checked_named = Engine::with_execution_mode(oce_api::ExecutionMode::Checked);
@@ -629,12 +555,12 @@ fn four_weeks_offline_preserve_stage_edges_across_named_slot_and_blob_paths() {
             assert!(y.unwrap().bit_eq(&Value::Integer(expected)));
         }
         for words in [
-            named.state_words(),
-            slotted.state_words(),
+            named.verification_words(),
+            slotted.verification_words(),
             blob.state_words(),
             checked.state_words(),
         ] {
-            assert_eq!(words, live.state_words());
+            assert_eq!(words, live.verification_words());
         }
         let bytes = live.state_snapshot().unwrap();
         for engine in [&named, &slotted, &checked_named, &reference_slots] {
@@ -652,8 +578,8 @@ fn infinite_deadline_is_not_a_latch_and_checked_restore_still_refuses_it() {
     let mut source = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     source.load_cxf(doc.as_bytes()).unwrap();
     frame(&mut source, 4e307, 0.8);
-    assert_eq!(source.state_words()[1], f64::INFINITY.to_bits());
-    assert_eq!(source.state_words()[6], 0);
+    assert_eq!(source.verification_words()[1], f64::INFINITY.to_bits());
+    assert_eq!(source.verification_words()[6], 0);
     let snapshot = source.state_snapshot().unwrap();
     let mut target = Engine::with_execution_mode(oce_api::ExecutionMode::Checked);
     target.load_cxf(doc.as_bytes()).unwrap();

@@ -75,7 +75,11 @@ fn observe(mode: ExecutionMode, name: &str, bytes: &[u8], batch: usize, warnings
     }
     println!(
         "slot cost {name} {mode:?} words={} retained={} peak={} warm_peak={} first={first_ns} batch={batch} ns/frame={samples:?}",
-        engine.state_words().len(),
+        oce_graph::blob::decode(&engine.compile_blob().unwrap().bytes)
+            .unwrap()
+            .state
+            .words
+            .len(),
         load.bytes_current,
         load.bytes_max,
         warm.bytes_max

@@ -50,12 +50,15 @@ impl Schedule {
 
 #[test]
 fn the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary() {
-    use crate::{artifact, determinism_dir, fixture_bytes, trace};
+    #[cfg(oce_state_verification)]
+    use crate::{artifact, determinism_dir};
+    use crate::{fixture_bytes, trace};
 
     let schedule = Schedule::StageHolds;
-    let (facade, blob, inputs) = trace::run_facade(&fixture_bytes(STAGE_HOLDS), schedule).unwrap();
-    let (entry, digest) = trace::run_entry(&blob, &inputs, schedule).unwrap();
-    trace::compare(STAGE_HOLDS, trace::FACADE_VS_ENTRY, &facade, &entry).unwrap();
+    let (mut facade, blob, inputs) =
+        trace::run_facade(&fixture_bytes(STAGE_HOLDS), schedule).unwrap();
+    let (entry, run_digest) = trace::run_entry(&mut facade, &blob, &inputs, schedule).unwrap();
+    trace::compare_facade(STAGE_HOLDS, &facade, &entry).unwrap();
 
     // The 0.3 s hold first fires one ulp past expiry. Re-arming there sets a deadline one
     // ulp *after* frame 6; the tolerance makes the output fall on frame 6 rather than 7.
@@ -80,19 +83,27 @@ fn the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary() {
         assert_eq!(actual, expected, "{block}");
     }
 
+    #[cfg(not(oce_state_verification))]
+    let _ = run_digest;
+
     // Only the local blessing run writes these two Stage pins. The full round trip always
     // reads them, including when replaying another architecture's recording.
     if oce_bless::enabled("OCE_BLESS_FRAME_DIGESTS") {
-        let dir = determinism_dir();
-        std::fs::write(
-            dir.join(format!("{STAGE_HOLDS}.trace.tsv")),
-            artifact::render(STAGE_HOLDS, &blob, &entry),
-        )
-        .unwrap();
-        std::fs::write(
-            dir.join(format!("{STAGE_HOLDS}.digest.tsv")),
-            format!("{STAGE_HOLDS}\t{digest}\n"),
-        )
-        .unwrap();
+        #[cfg(not(oce_state_verification))]
+        panic!("blessing requires private state verification");
+        #[cfg(oce_state_verification)]
+        {
+            let dir = determinism_dir();
+            std::fs::write(
+                dir.join(format!("{STAGE_HOLDS}.trace.tsv")),
+                artifact::render(STAGE_HOLDS, &blob, &entry),
+            )
+            .unwrap();
+            std::fs::write(
+                dir.join(format!("{STAGE_HOLDS}.digest.tsv")),
+                format!("{STAGE_HOLDS}\t{run_digest}\n"),
+            )
+            .unwrap();
+        }
     }
 }

@@ -59,14 +59,12 @@ mod boundary_output_attrs;
 mod boundary_output_enumeration;
 mod canonical_enumerations;
 mod catalog_contract;
-mod checked_corpus;
 mod checked_execution;
 mod class_ports;
 mod class_ports_import;
 mod compatibility;
 mod composite_import;
 mod composition_identity;
-mod content_id_behaviour;
 mod content_id_cases;
 mod content_id_changes;
 mod content_id_permutations;
@@ -139,6 +137,8 @@ mod hash_order_independence;
 mod integer_range_bindings;
 mod integer_respelling_identity;
 mod latch_clear_state;
+#[path = "support/latch_frames.rs"]
+mod latch_frames;
 mod leaf_guard_types;
 mod library_rule_state_continuation;
 mod load_cxf_trace;
@@ -166,6 +166,7 @@ mod settled_rule_graphs;
 #[path = "support/settled_rule_modelica.rs"]
 mod settled_rule_modelica;
 mod stage_clock;
+#[path = "support/stage_settled_state.rs"]
 mod stage_settled_state;
 mod stage_zero_hold;
 mod state_contract;

@@ -17,9 +17,13 @@ use crate::{Mode, Schedule, fixture_bytes, mode_from, workspace_root};
 const VARIED: &str = "ahu_economizer";
 
 fn run(name: &str) -> (Trace, Vec<u8>) {
-    let (trace, blob, _) = trace::run_facade(&fixture_bytes(name), Schedule::for_fixture(name))
-        .unwrap_or_else(|e| panic!("{e}"));
-    (trace, blob)
+    let (mut facade, blob, inputs) =
+        trace::run_facade(&fixture_bytes(name), Schedule::for_fixture(name))
+            .unwrap_or_else(|e| panic!("{e}"));
+    let (entry, _) =
+        trace::run_entry(&mut facade, &blob, &inputs, Schedule::for_fixture(name)).unwrap();
+    trace::compare_facade(name, &facade, &entry).unwrap();
+    (entry, blob)
 }
 
 /// Writes `trace` through the artifact writer and reads it back through the reader.

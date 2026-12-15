@@ -189,13 +189,13 @@ bare_metal_cell() {
 ROUND_TRIP_DIR=target/round-trip
 round_trip_record() {
   rm -rf "$ROUND_TRIP_DIR"
-  OCE_ROUND_TRIP_OUT="$ROUND_TRIP_DIR" cargo nextest run -p oce-conformance --test blob_round_trip \
+  OCE_ROUND_TRIP_OUT="$ROUND_TRIP_DIR" python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip \
     --locked --profile ci --no-tests=fail &&
     test "$(ls "$ROUND_TRIP_DIR" | wc -l | tr -d ' ')" = 94
 }
 round_trip_replay_host() {
   test -d "$ROUND_TRIP_DIR" &&
-    OCE_ROUND_TRIP_EXPECT="$ROUND_TRIP_DIR" cargo nextest run -p oce-conformance \
+    OCE_ROUND_TRIP_EXPECT="$ROUND_TRIP_DIR" python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance \
       --test blob_round_trip --locked --profile ci --no-tests=fail
 }
 # wasmtime comes from the installer, never from whatever `wasmtime` PATH holds: the installer
@@ -217,7 +217,7 @@ round_trip_replay_wasm() {
   fi
   test -d "$ROUND_TRIP_DIR" &&
     "$tools/wasmtime" --version &&
-    PATH="$tools:$PATH" OCE_ROUND_TRIP_EXPECT="$ROUND_TRIP_DIR" cargo nextest run \
+    PATH="$tools:$PATH" OCE_ROUND_TRIP_EXPECT="$ROUND_TRIP_DIR" python3 scripts/ci/state_verification.py cargo nextest run \
       -p oce-conformance --test blob_round_trip --target wasm32-wasip1 --locked --profile ci \
       --no-tests=fail
 }
@@ -357,6 +357,7 @@ if compiled_lanes; then
 # command (oce-replay is the first member; with none it prints "no leverage crates yet"). pr-gate.yml runs it
 # for every engine change too, so it runs in every mode but `docs`.
 step 'leverage lane' bash scripts/ci/leverage-members.sh lane
+step 'replay refusal state' python3 scripts/ci/state_verification.py replay
 
 # ── README lane ──────────────────────────────────────────────────────────────
 # The two checks that read the root README.md and are in no always-on job: pr-gate.yml's
@@ -420,6 +421,7 @@ step 'cargo-deny (bans licenses sources)' cargo deny check bans licenses sources
 # and why a green PR is not evidence that the suite passes.
 step 'determinism subset' \
   cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail
+step 'isolated reservation state' python3 scripts/ci/state_verification.py reservation
 
 # The strict-bit binary shares the four suites' fixtures and runs inventory/provenance, facade
 # mutation and synthetic matrix controls. These local observations do NOT qualify Linux or macOS;

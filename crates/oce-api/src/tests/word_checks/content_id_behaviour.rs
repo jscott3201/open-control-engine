@@ -6,7 +6,7 @@
 //! schedule, which authored order may change.
 
 // Shared helper, declared once for this binary in its root `facade.rs`.
-use crate::{content_id_corpus as corpus, frame_schedule};
+use super::{content_id_corpus as corpus, frame_schedule};
 
 use std::collections::BTreeMap;
 
@@ -102,7 +102,7 @@ fn run(engine: &mut Engine, namespace: &str) -> Vec<Frame> {
             frames.push(Frame::Refused);
             continue;
         };
-        let words = engine.state_words();
+        let words = engine.verification_words();
         let state = decoded
             .state
             .slots

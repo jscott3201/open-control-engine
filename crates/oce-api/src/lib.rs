@@ -48,6 +48,10 @@
 #[cfg(test)]
 extern crate self as oce_api;
 
+#[cfg(oce_state_verification)]
+#[path = "../../../tests/state_verification.rs"]
+pub mod state_verification;
+
 mod admission;
 mod blob;
 mod blob_summary;

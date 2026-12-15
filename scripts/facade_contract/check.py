@@ -9,13 +9,14 @@ Only temporary consumer files are written, never production source or baselines.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
+from pathlib import Path
 
+from package import verify_package
 
 ROOT = Path(__file__).resolve().parents[2]
 # `oce-api` declares no cargo features, so the default build is the only selection.
@@ -55,6 +56,24 @@ STORAGE_CASES = (
 ) + tuple(
     Case(f"{name.lower()}_stage_absent", f"let _ = oce_api::DiagnosticStage::{name};", "E0599", name)
     for name in ("StoreRecovery", "StoreSave", "StoreInputs")
+)
+
+STATE_CASES = (
+    Case("raw_state_absent", "let _ = Host::state_words;", "E0599", "state_words"),
+    Case(
+        "unit_words_absent",
+        "let _ = Host::verification_words;",
+        "E0599",
+        "verification_words",
+    ),
+) + tuple(
+    Case(
+        f"{name.lower()}_absent",
+        f"let _: Option<oce_api::state_verification::{name}> = None;",
+        "E0433",
+        "state_verification",
+    )
+    for name in ("History", "Seed", "Reservations", "Refusals")
 )
 
 FRAME_CASES = tuple(
@@ -99,6 +118,8 @@ fn supported(bytes: &[u8]) -> Result<(), oce_api::OcError> {
     let _ = (frame.time(), frame.sequence(), frame.outputs().count(), frame.diagnostics());
     let _ = engine.get_output("y")?;
     let _ = engine.watch(&["y"])?;
+    let _ = engine.checkpoint()?;
+    let _ = engine.state_snapshot()?;
     let version: oce_api::EngineVersion = oce_api::ENGINE_VERSION;
     let _: (u16, u16, u16) = (version.major, version.minor, version.patch);
     let summary: oce_api::BlobSummary = oce_api::inspect_blob(bytes)?;
@@ -171,6 +192,7 @@ def check_selection(selection: str, cases: tuple[Case, ...]) -> list[str]:
         raise ContractError(f"{selection}: dependency build failed\n{build.stderr}\n{build.stdout}")
     messages = [json.loads(line) for line in build.stdout.splitlines()]
     dependencies = {name: artifact(messages, name) for name in ("oce_api",)}
+    verify_package(ROOT, target)
     failures = []
     with tempfile.TemporaryDirectory(prefix="consumers-", dir=target) as temporary:
         directory = Path(temporary)
@@ -206,7 +228,7 @@ def main() -> int:
                         default="all",
                         help="focused test-first group; the gate always runs all")
     args = parser.parse_args()
-    cases = {"all": CASES + FRAME_CASES + STORAGE_CASES, "deferred": CASES[:4],
+    cases = {"all": CASES + FRAME_CASES + STORAGE_CASES + STATE_CASES, "deferred": CASES[:4],
              "assertion": CASES[4:], "frame": FRAME_CASES, "storage": STORAGE_CASES}[args.group]
     try:
         failures = [failure for selection in SELECTIONS

@@ -1,7 +1,7 @@
 //! Compare the two public execution modes after every frame of the G36 corpus.
 
-use crate::blob_corpus::{FIXTURES, fixture_bytes};
-use crate::frame_schedule::{TICKS, input_value, time_at};
+use super::blob_corpus::{FIXTURES, fixture_bytes};
+use super::frame_schedule::{TICKS, input_value, time_at};
 use oce_api::{
     AssertEvent, Engine, EngineStateSnapshot, ExecutionMode, FrameSlots, SlotFrame, Value,
 };
@@ -89,8 +89,8 @@ fn all_catalog_frames_match_between_reference_and_checked_engines() {
             assert_eq!(left.sequence(), right.sequence(), "{name} frame {k}");
             assert_same_evaluation(name, k, &left, &right);
             assert_eq!(
-                reference.state_words(),
-                checked.state_words(),
+                reference.verification_words(),
+                checked.verification_words(),
                 "{name} frame {k}"
             );
         }
@@ -147,8 +147,8 @@ fn compare_restored_catalog(start: u32, source_mode: ExecutionMode) {
             }
             for (context, engine, _) in &restored {
                 assert_eq!(
-                    source.state_words(),
-                    engine.state_words(),
+                    source.verification_words(),
+                    engine.verification_words(),
                     "{context} frame {k}"
                 );
             }

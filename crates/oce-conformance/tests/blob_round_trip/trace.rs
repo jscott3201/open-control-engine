@@ -1,13 +1,8 @@
 //! One fixture's run as a comparable record, taken through the facade or through the blob entry,
 //! and the bit-for-bit comparison that names the first difference.
 //!
-//! A [`Trace`] holds what a host can observe of a run: the boundary output paths in slot order,
-//! the raw state words after load, and per accepted frame its time bits, sequence, every boundary
-//! output, the warnings it emitted in order and the raw state words after it. The facade's words
-//! come from `Engine::state_words`, the entry's from `Executable::state_words`; both are the
-//! executable's own layout (GitHub #441), not the portable snapshot. [`compare`] walks two traces
-//! in a fixed order and returns the first [`Mismatch`], which names the fixture, the frame, the
-//! slot or word index, and both bit patterns.
+//! Only the entry record owns serializable words. The facade supplies observations
+//! and, in verification builds, opaque comparisons against the live entry.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -38,7 +33,7 @@ pub struct Warning {
 
 /// One accepted frame.
 #[derive(Clone, Debug)]
-pub struct FrameRecord {
+pub struct FrameRecord<W = Vec<u64>> {
     /// The frame's model time, as IEEE-754 bits.
     pub time: u64,
     /// The accepted-frame sequence number the frame returned.
@@ -48,18 +43,18 @@ pub struct FrameRecord {
     /// Every warning the frame emitted, in order.
     pub warnings: Vec<Warning>,
     /// The raw state words after the frame.
-    pub words: Vec<u64>,
+    pub words: W,
 }
 
 /// One fixture's run.
 #[derive(Clone, Debug, Default)]
-pub struct Trace {
+pub struct Trace<W = Vec<u64>> {
     /// The boundary output paths, in slot order.
     pub outputs: Vec<String>,
     /// The raw state words after load, before any frame.
-    pub initial_words: Vec<u64>,
+    pub initial_words: W,
     /// The accepted frames, in order.
-    pub frames: Vec<FrameRecord>,
+    pub frames: Vec<FrameRecord<W>>,
 }
 
 /// The labels of the two sides a comparison reads, as the report prints them.
@@ -192,6 +187,16 @@ pub fn compare(
     left: &Trace,
     right: &Trace,
 ) -> Result<(), Box<Mismatch>> {
+    compare_rows(fixture, sides, left, right, |a, b| compare_words(a, b))
+}
+
+fn compare_rows<W>(
+    fixture: &str,
+    sides: Sides,
+    left: &Trace<W>,
+    right: &Trace,
+    words: impl Fn(&W, &[u64]) -> Result<(), (WordPlace, String, String)>,
+) -> Result<(), Box<Mismatch>> {
     let differ = |place: Place, path: Option<&str>, l: String, r: String| {
         Box::new(Mismatch {
             fixture: fixture.to_owned(),
@@ -217,7 +222,7 @@ pub fn compare(
             ));
         }
     }
-    compare_words(&left.initial_words, &right.initial_words)
+    words(&left.initial_words, &right.initial_words)
         .map_err(|(place, l, r)| differ(place.after_load(), None, l, r))?;
     if left.frames.len() != right.frames.len() {
         let (l, r) = (count(left.frames.len()), count(right.frames.len()));
@@ -253,7 +258,7 @@ pub fn compare(
                 return Err(differ(Place::Warning { frame, index }, None, lb, rb));
             }
         }
-        compare_words(&l.words, &r.words)
+        words(&l.words, &r.words)
             .map_err(|(place, lb, rb)| differ(place.at_frame(frame), None, lb, rb))?;
     }
     Ok(())
@@ -361,6 +366,25 @@ impl Diagnostics for RecordingSink {
     }
 }
 
+/// Public observations plus a non-serializable private witness in repository builds.
+pub struct Facade {
+    observations: Trace<()>,
+    #[cfg(oce_state_verification)]
+    history: oce_api::state_verification::History,
+}
+
+/// Compare paths, times, sequences, outputs and diagnostics. Live words are
+/// checked while executing the entry, never supplied by the artifact.
+pub fn compare_facade(name: &str, facade: &Facade, entry: &Trace) -> Result<(), Box<Mismatch>> {
+    compare_rows(
+        name,
+        FACADE_VS_ENTRY,
+        &facade.observations,
+        entry,
+        |(), _| Ok(()),
+    )
+}
+
 /// Loads `cxf` through the facade, compiles its blob, and runs the shared frame schedule. Returns
 /// the trace, the blob bytes and the facade's input definitions (the entry's frames are checked
 /// against them).
@@ -370,7 +394,7 @@ impl Diagnostics for RecordingSink {
 pub fn run_facade(
     cxf: &[u8],
     schedule: Schedule,
-) -> Result<(Trace, Vec<u8>, Vec<InputDefinition>), String> {
+) -> Result<(Facade, Vec<u8>, Vec<InputDefinition>), String> {
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine
         .load_cxf(cxf)
@@ -385,10 +409,11 @@ pub fn run_facade(
     let definitions = engine
         .input_definitions()
         .map_err(|error| format!("input definitions: {error}"))?;
-    let mut trace = Trace {
-        initial_words: engine.state_words().to_vec(),
-        ..Trace::default()
-    };
+    let mut trace = Trace::<()>::default();
+    #[cfg(oce_state_verification)]
+    let mut history = oce_api::state_verification::History::default();
+    #[cfg(oce_state_verification)]
+    history.capture(&engine, &slotted);
     for k in 0..schedule.frames() {
         let time = schedule.time(k);
         let entries: Vec<(&str, Value)> = definitions
@@ -433,19 +458,28 @@ pub fn run_facade(
                         && slot_frame.instance_path(a.block_index)
                             == completed.instance_path(b.block_index)
                 })
-            || slotted.state_words() != engine.state_words()
         {
             return Err(format!("frame {k}: slot and named results differ"));
         }
+        #[cfg(oce_state_verification)]
+        history.capture(&engine, &slotted);
         trace.frames.push(FrameRecord {
             time: time.to_bits(),
             sequence: completed.sequence(),
             outputs: completed.outputs().iter().map(|(_, v)| v.clone()).collect(),
             warnings: completed.diagnostics().iter().map(Warning::from).collect(),
-            words: engine.state_words().to_vec(),
+            words: (),
         });
     }
-    Ok((trace, blob, definitions))
+    Ok((
+        Facade {
+            observations: trace,
+            #[cfg(oce_state_verification)]
+            history,
+        },
+        blob,
+        definitions,
+    ))
 }
 
 impl From<&oce_api::AssertEvent> for Warning {
@@ -503,12 +537,17 @@ pub fn compare_input_tables(
 /// # Errors
 /// A decode or frame refusal, or an input table that differs from `definitions`, as text.
 pub fn run_entry(
+    facade: &mut Facade,
     blob: &[u8],
     definitions: &[InputDefinition],
     schedule: Schedule,
 ) -> Result<(Trace, String), String> {
     let mut executable = Executable::from_blob(blob).map_err(|error| format!("decode: {error}"))?;
     compare_input_tables(definitions, executable.inputs())?;
+    #[cfg(oce_state_verification)]
+    facade.history.compare(&executable);
+    #[cfg(not(oce_state_verification))]
+    let _ = facade;
     let mut trace = Trace {
         outputs: executable
             .outputs()
@@ -531,6 +570,8 @@ pub fn run_entry(
         let sequence = executable
             .execute_frame(time, &values, &sink)
             .map_err(|refusal| format!("frame {k}: entry: {refusal}"))?;
+        #[cfg(oce_state_verification)]
+        facade.history.compare(&executable);
         let state = &executable.decoded().state;
         digest.frame(
             time,
@@ -546,6 +587,11 @@ pub fn run_entry(
             warnings: sink.0.into_inner(),
             words: executable.state_words().to_vec(),
         });
+    }
+    #[cfg(oce_state_verification)]
+    match schedule {
+        Schedule::StageHolds => facade.history.check_stage_controls(),
+        _ => facade.history.verify(161),
     }
     Ok((trace, digest.hex()))
 }

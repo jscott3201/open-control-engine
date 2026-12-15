@@ -3,7 +3,7 @@
 //! execution entry (`oce_graph::blob::Executable`), run the same frames through both, and compare
 //! bit for bit: every boundary output by its raw bits after every frame, the warnings each frame
 //! emitted (class, block index, code, message, time bits and level, in emission order), and the
-//! raw state words after load and after every frame (`Engine::state_words` against
+//! raw state words after load and after every frame (private facade witness against
 //! `Executable::state_words`, the executable's own layout; the portable snapshot is not compared
 //! here). The encoded blob must equal the checked-in golden, and the entry's run must reproduce
 //! the pinned run digest.
@@ -89,7 +89,7 @@ use artifact::Recorded;
 use blob_corpus::{STAGE_HOLDS, determinism_dir, fixture_bytes};
 use frame_schedule::{DIGEST_TABLE, parse_digests};
 use schedule::Schedule;
-use trace::{FACADE_VS_ENTRY, GOLDEN_VS_ENCODED, RECORDED_VS_CURRENT};
+use trace::{GOLDEN_VS_ENCODED, RECORDED_VS_CURRENT};
 
 /// The variable that selects record mode.
 const OUT_VAR: &str = "OCE_ROUND_TRIP_OUT";
@@ -97,7 +97,7 @@ const OUT_VAR: &str = "OCE_ROUND_TRIP_OUT";
 const EXPECT_VAR: &str = "OCE_ROUND_TRIP_EXPECT";
 
 const STAGE_BLESS_HINT: &str = "For an intentional change, regenerate the Stage trace and digest with \
-    `OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test blob_round_trip \
+    `RUSTFLAGS='--cfg oce_state_verification' OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test blob_round_trip \
     the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`.";
 
 /// The workspace root, which every relative path resolves against.
@@ -165,7 +165,7 @@ fn round_trip(
 ) -> Result<Covered, String> {
     let golden = blob_corpus::golden(name);
     let schedule = Schedule::for_fixture(name);
-    let (facade, blob, definitions) = trace::run_facade(&fixture_bytes(name), schedule)
+    let (mut facade, blob, definitions) = trace::run_facade(&fixture_bytes(name), schedule)
         .map_err(|error| format!("{name}: {error}"))?;
     trace::compare_bytes(name, GOLDEN_VS_ENCODED, &golden, &blob).map_err(|m| m.to_string())?;
     // In expect mode the entry decodes the bytes the recording host encoded, not its own.
@@ -177,9 +177,9 @@ fn round_trip(
         }
         None => &blob,
     };
-    let (entry, run_digest) = trace::run_entry(decoded, &definitions, schedule)
+    let (entry, run_digest) = trace::run_entry(&mut facade, decoded, &definitions, schedule)
         .map_err(|error| format!("{name}: {error}"))?;
-    trace::compare(name, FACADE_VS_ENTRY, &facade, &entry).map_err(|m| m.to_string())?;
+    trace::compare_facade(name, &facade, &entry).map_err(|m| m.to_string())?;
     if name == STAGE_HOLDS {
         let pinned = read(&determinism_dir().join(format!("{name}.trace.tsv")));
         let golden = artifact::parse(name, "checked-in Stage trace", &pinned, blob.clone())
@@ -211,8 +211,23 @@ fn round_trip(
     })
 }
 
+#[cfg(not(oce_state_verification))]
 #[test]
 fn every_fixture_round_trips_through_its_blob_bit_for_bit() {
+    assert!(
+        std::env::var_os(OUT_VAR).is_none() && std::env::var_os(EXPECT_VAR).is_none(),
+        "record and expect require private state verification"
+    );
+    run_fixtures();
+}
+
+#[cfg(oce_state_verification)]
+#[test]
+fn blob_paths_match_live_state() {
+    run_fixtures();
+}
+
+fn run_fixtures() {
     let mode = mode_from(std::env::var_os(OUT_VAR), std::env::var_os(EXPECT_VAR))
         .unwrap_or_else(|error| panic!("{error}"));
     let mut fixtures: Vec<String> = blob_corpus::determinism_fixtures()

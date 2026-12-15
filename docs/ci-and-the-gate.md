@@ -780,6 +780,16 @@ Before claiming tests pass, run the suites of the crates the change touches firs
 
 ### The blob round trip
 
+`python3 scripts/ci/state_verification.py` scopes `--cfg oce_state_verification` to
+repository witness builds under `target/state-verification`. The debug host checks the
+ordinary binary and its test inventory first. The instrumented run checks the entire
+binary and then the exact witness against fresh JUnit results. Only the exact blob test
+receives the recording destination. The debug archive contains that instrumented binary;
+the facade unit archive stays ordinary. WASI and archive replay require the same witness.
+The replay lane checks the finished engine for each refusal schedule; the isolated
+reservation binary owns its allocator throughout. No Cargo feature or packaged witness
+provides a raw facade view.
+
 The `blob_round_trip` suite in `oce-conformance` (issue #403) loads 47 fixtures: the 46 G36 fixtures and the determinism-only `stage_holds`
 through the facade, encodes its blob, decodes it with the `no_std` execution entry, runs the same
 frames through both (160 for G36, nine for Stage) and compares every boundary output, every warning and the raw state words

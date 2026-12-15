@@ -22,8 +22,8 @@ import check
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = (
     "product contract: OK\n"
-    "Document revision: 36\n"
-    "Grounding SHA: bd7196a582166f10bb8b43ac1a22c7175b78503b\n"
+    "Document revision: 37\n"
+    "Grounding SHA: 85e9507045aa003e022ecd227c268345476510b2\n"
     "Requirements: 42\n"
     "CURRENT: 37\n"
     "HOST-OBLIGATION: 5\n"
@@ -203,10 +203,10 @@ class TraceabilityTests(unittest.TestCase):
 
     def test_revision_grounding_and_change_record_are_required(self):
         for old, new, message in (
-            ("Document revision: 36", "Document revision: 0", "metadata:"),
-            ("Document revision: 36", "Document revision: 37", "current revision change record"),
-            ("Document revision: 36", "Document revision: 36\nDocument revision: 36", "metadata:"),
-            ("Grounding SHA: bd7196a582166f10bb8b43ac1a22c7175b78503b", "Grounding SHA: d2111be", "metadata:"),
+            ("Document revision: 37", "Document revision: 0", "metadata:"),
+            ("Document revision: 37", "Document revision: 38", "current revision change record"),
+            ("Document revision: 37", "Document revision: 37\nDocument revision: 37", "metadata:"),
+            ("Grounding SHA: 85e9507045aa003e022ecd227c268345476510b2", "Grounding SHA: d2111be", "metadata:"),
             ("## Change record", "## History", "change record required"),
         ):
             with self.subTest(new=new):
@@ -834,7 +834,7 @@ class TraceabilityTests(unittest.TestCase):
     def test_contraction_is_current_at_the_accepted_document_revision(self):
         self.change_cell("PC-035", 1, "HOST-OBLIGATION")
         self.rejects("frame-only: contraction is current")
-        self.write_document(self.document.replace("Document revision: 36", "Document revision: 35"))
+        self.write_document(self.document.replace("Document revision: 37", "Document revision: 36"))
         self.rejects("frame-only: document revision")
 
     def test_retired_current_claims_are_not_hidden_by_valid_evidence_links(self):
