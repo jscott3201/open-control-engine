@@ -26,18 +26,26 @@ export async function apiJourney(browser, local, screens) {
         if (screens) await page.screenshot({ path: `${screens}/api-${name}-${width}-${colorScheme}.png` });
       }
       await page.goto(guide);
+      // Inspect the complete Pagefind result set, not just the first UI page.
+      const paths = await page.evaluate(async url => {
+        const index = await import(url);
+        const { results } = await index.search('oce-api');
+        return Promise.all(results.map(async (/** @type {{data:()=>Promise<{url:string}>}} */ result) =>
+          new URL((await result.data()).url, location.href).pathname));
+      }, guide + 'pagefind/pagefind.js');
+      assert(paths.includes(base + 'explore/api/'));
+      assert(!paths.some(path => path.startsWith(base + 'api/')));
       await page.locator('button[data-open-modal]').press('Enter');
       await page.locator('dialog input').fill('oce-api');
       const first = page.locator('dialog .pagefind-ui__result-link').first();
       assert.equal(new URL(await first.getAttribute('href') ?? '', local).pathname, base + 'explore/api/');
-      assert.equal(await page.locator(`dialog a[href^="${base}api/"]`).count(), 0);
       await first.press('Enter');
       await page.waitForURL(url => url.pathname === base + 'explore/api/');
       await page.getByRole('link', { name: 'oce-api Rust reference' }).press('Enter');
       await page.waitForURL(api + 'index.html');
       await capture('entry');
       const { violations } = await new AxeBuilder({ page }).include('.guide-return').analyze();
-      assert.deepEqual(violations.map(v => v.id), []);
+      assert.deepEqual(violations.flatMap(v => v.nodes.map(n => n.failureSummary)), []);
       await page.locator('#search-button a').press('Enter');
       await page.locator('.search-input').fill('prepare_frame');
       const result = page.locator('a.result-method[href$="struct.Engine.html#method.prepare_frame"]');

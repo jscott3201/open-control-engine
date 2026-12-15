@@ -94,7 +94,7 @@ export function integrate(doc) {
       : 'Supporting reference · host API: oce-api only';
     const banner = `<nav class="guide-return" aria-label="Open Control Engine" data-revision="${revision}"
       style="padding:.6rem .8rem;margin:.5rem 0 1rem;border-left:4px solid #4084df;background:var(--sidebar-background-color);font-size:.95rem">
-      <a style="text-decoration:underline;font-weight:bold" href="${base}explore/api/">← Back to the guide</a>
+      <a style="color:inherit;text-decoration:underline;font-weight:bold" href="${base}explore/api/">← Back to the guide</a>
       · ${label} · Unreleased ${version} · ${revision.slice(0, 8)}</nav>`;
     assert(html.includes('<main>'), file);
     html = html.replace('<main>', `<main>${banner}`);
