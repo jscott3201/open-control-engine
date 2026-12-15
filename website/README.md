@@ -69,6 +69,13 @@ With dependencies cached here, allow about 5–6 seconds and 145 MiB of temporar
 space for Cargo, plus the assembled 45 MiB preview (36 MiB of Rust reference).
 Times vary by machine. The dev server does not generate rustdoc.
 
+`npm test` (also in `verify`) adds two sequential fresh rustdoc builds with
+`--document-private-items` inherited separately via `RUSTDOCFLAGS` and
+`CARGO_ENCODED_RUSTDOCFLAGS`. Allow roughly another 10–12 seconds with a
+warm dependency cache. The builds must reproduce the normal checkout's crate
+HTML, including redirects and associated items, byte for byte. Assembly also
+rejects rustdoc's restricted-visibility labels on crate pages.
+
 From **Find an oce-api method**, open the Rust reference at
 `/open-control-engine/api/oce_api/index.html`. Search for `prepare_frame`,
 follow **Source**, then use **Back to the guide** above the reference.

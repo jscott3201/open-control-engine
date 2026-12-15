@@ -81,7 +81,6 @@ export function reserveApi(root) {
 
 /** @param {string} doc */
 export function integrate(doc) {
-  assert(!existsSync(join(doc, 'oce_api/frame/index.html')), 'Private module in rustdoc');
   const crates = readFileSync(join(doc, 'crates.js'), 'utf8').split(' = ')[1].split(';')[0];
   assert.deepEqual(JSON.parse(crates), packages.map(name => name.replace('-', '_')));
   for (const file of readdirSync(doc, { recursive: true, encoding: 'utf8' })) {
@@ -89,6 +88,11 @@ export function integrate(doc) {
     const path = join(doc, file);
     let html = readFileSync(path, 'utf8');
     if (html.includes('<title>Redirection</title>')) continue;
+    // Private modules may legitimately contain redirects for re-exports.
+    // Inspect rustdoc's visibility labels, never paths or source text.
+    if (file.startsWith('oce_')) {
+      assert(!html.includes('title="Restricted Visibility"'), `Restricted item in ${file}`);
+    }
     const host = /^(src\/)?oce_api\//.test(file);
     const label = host ? 'Host API: oce-api · other crates are supporting definitions'
       : 'Supporting reference · host API: oce-api only';
@@ -97,7 +101,16 @@ export function integrate(doc) {
       <a style="color:inherit;text-decoration:underline;font-weight:bold" href="${base}explore/api/">← Back to the guide</a>
       · ${label} · Unreleased ${version} · ${revision.slice(0, 8)}</nav>`;
     assert(html.includes('<main>'), file);
-    html = html.replace('<main>', `<main>${banner}`);
+    // Rustdoc suppresses the input outline, leaving only a faint border.
+    // Keep the source pane's ring inside its horizontal scroll viewport.
+    html = html.replace('</head>', `<style>
+      .rustdoc :is(.search-input, .guide-return a, .search-results a, #search-button a, a.src):focus-visible {
+        outline: 2px solid var(--main-color); outline-offset: 2px;
+      }
+      .rustdoc .example-wrap[tabindex]:focus-visible {
+        outline: 2px solid var(--main-color); outline-offset: -2px;
+      }
+    </style></head>`).replace('<main>', `<main>${banner}`);
     if (file.startsWith('src/')) {
       html = html.replace('<div class="example-wrap digits-',
         '<div tabindex="0" role="region" aria-label="Rust source" style="overflow-x:auto" class="example-wrap digits-');
@@ -114,33 +127,38 @@ export function integrate(doc) {
   }
 }
 
+/** @param {string} out @param {NodeJS.ProcessEnv} env */
+export function buildRustdoc(out, env) {
+  reserveApi(out);
+  mkdirSync('../target', { recursive: true });
+  const target = mkdtempSync(resolve('../target/public-api-'));
+  try {
+    execFileSync('cargo', ['doc', '--locked', '--lib', '--no-deps', ...selection, '--target-dir', target], {
+      cwd: '..', stdio: 'inherit',
+      env: { ...env, CARGO_ENCODED_RUSTDOCFLAGS: '-Dwarnings', RUSTDOCFLAGS: '-Dwarnings' },
+    });
+    const doc = join(target, 'doc');
+    rmSync(join(doc, '.lock'), { force: true });
+    integrate(doc);
+    reserveApi(out);
+    renameSync(doc, join(out, 'api'));
+  } finally {
+    rmSync(target, { recursive: true, force: true });
+  }
+}
+
 /** @returns {import('astro').AstroIntegration} */
 export function publicApi() {
   return { name: 'public-api', hooks: {
     'astro:build:done': ({ dir, logger }) => {
       const out = fileURLToPath(dir);
-      reserveApi(out);
       const build = identity();
       assert(existsSync(join(out, 'pagefind/pagefind.js')), 'Index the guide before adding rustdoc');
-      mkdirSync('../target', { recursive: true });
-      const target = mkdtempSync(resolve('../target/public-api-'));
-      try {
-        execFileSync('cargo', ['doc', '--locked', '--lib', '--no-deps', ...selection, '--target-dir', target], {
-          cwd: '..', stdio: 'inherit',
-          env: { ...process.env, CARGO_ENCODED_RUSTDOCFLAGS: '-Dwarnings', RUSTDOCFLAGS: '-Dwarnings' },
-        });
-        const doc = join(target, 'doc');
-        rmSync(join(doc, '.lock'), { force: true });
-        integrate(doc);
-        reserveApi(out);
-        renameSync(doc, join(out, 'api'));
-        const sha256 = outputs(out);
-        requireCleanCheckout('..', revision);
-        writeFileSync(join(out, manifest), JSON.stringify({ build, sha256 }, null, 2) + '\n', { flag: 'wx' });
-        logger.info(`Unreleased ${revision} · public oce-api SHA-256 ${sha256.api}`);
-      } finally {
-        rmSync(target, { recursive: true, force: true });
-      }
+      buildRustdoc(out, process.env);
+      const sha256 = outputs(out);
+      requireCleanCheckout('..', revision);
+      writeFileSync(join(out, manifest), JSON.stringify({ build, sha256 }, null, 2) + '\n', { flag: 'wx' });
+      logger.info(`Unreleased ${revision} · public oce-api SHA-256 ${sha256.api}`);
     },
   } };
 }
