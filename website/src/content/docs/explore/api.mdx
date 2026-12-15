@@ -2,46 +2,50 @@
 title: Find an oce-api method
 description: Choose Rust facade calls for loading, inspecting, running, exporting and restoring a model.
 ---
-import { base, book, source } from '../../../guide.mjs';
-export const api = `${source}crates/oce-api/src/`;
+import { base, book } from '../../../guide.mjs';
+export const api = `${base}api/oce_api/`;
+export const engine = `${api}struct.Engine.html#method.`;
 
-Use the <a href={`${api}lib.rs`}>oce-api facade</a> from an application. Start
+Open the <a href={`${api}index.html`}>oce-api Rust reference</a> and choose
+**Search** to find a symbol. Choose **Source** beside a signature to see its
+implementation in this checkout. Only `oce-api` is the host entry point;
+other crates provide supporting definitions. Start
 with the <a href={`${base}start/rust/`}>executable Quickstart</a> for imports
-and error propagation. The links below point to the preview source.
+and error propagation.
 
 ## What did I load?
 
-`Engine::load_cxf` returns a pair. Read <a href={`${api}loading.rs`}>`LoadReport`</a>
-for warnings, model ID and block counts. Keep `LoadedModel` if you need an
+<a href={`${engine}load_cxf`}>`Engine::load_cxf`</a> returns a pair. Read <a href={`${api}struct.LoadReport.html`}>`LoadReport`</a>
+for warnings, model ID and block counts. Keep <a href={`${api}struct.LoadedModel.html`}>`LoadedModel`</a> if you need an
 owned projection outside the engine. To trace which block drives a connector,
-inspect <a href={`${api}topology.rs`}>`Engine::topology`</a> for blocks and connections.
+inspect <a href={`${engine}topology`}>`Engine::topology`</a> for blocks and connections.
 
 ## Which inputs must I supply?
 
-For frame construction, use <a href={`${api}frame.rs`}>`Engine::input_definitions`</a>
+For frame construction, use <a href={`${engine}input_definitions`}>`Engine::input_definitions`</a>
 after loading. Refresh after reconfiguration. Use the expanded paths as keys.
 A declared but unused input can cause an `unused-boundary-input` warning
 without becoming a required observation.
 
-For a point browser use <a href={`${api}io.rs`}>`Engine::io`</a> and iterate the
-inventory. `point_list(None)` gives an owned list; filtering by controlled
+For a point browser use <a href={`${engine}io`}>`Engine::io`</a> and iterate the
+inventory. <a href={`${engine}point_list`}>`point_list(None)`</a> gives an owned list; filtering by controlled
 device isn’t supported. Don’t treat the entire inventory as a frame schema.
 
 ## Did the frame run?
 
-`prepare_frame` checks the observations without ticking. After successful
-`execute_frame`, read <a href={`${api}frame.rs`}>`CompletedFrame`</a> for time,
+<a href={`${engine}prepare_frame`}>`Engine::prepare_frame`</a> checks the observations without ticking. After successful
+<a href={`${engine}execute_frame`}>`execute_frame`</a>, read <a href={`${api}struct.CompletedFrame.html`}>`CompletedFrame`</a> for time,
 sequence, outputs and assertion diagnostics. Keep that result for the sample;
 don’t execute again to retrieve it. For a refusal, handle the typed
-<a href={`${api}error.rs`}>`OcError`</a> in the host.
+<a href={`${api}enum.OcError.html`}>`OcError`</a> in the host.
 
 ## What should I save?
 
-* **Interchange:** call <a href={`${api}export.rs`}>`export_cxf`</a> and check
-  `ExportReport::complete()` before relying on the export.
-* **Startup:** <a href={`${api}blob.rs`}>`compile_blob`</a> captures a compiled
+* **Interchange:** call <a href={`${engine}export_cxf`}>`export_cxf`</a> and check
+  <a href={`${api}struct.ExportReport.html#method.complete`}>`ExportReport::complete()`</a> before relying on the export.
+* **Startup:** <a href={`${engine}compile_blob`}>`compile_blob`</a> captures a compiled
   schedule. Keep the original model so you can rebuild it after an upgrade.
-* **Continuation:** pair <a href={`${api}state.rs`}>`state_snapshot` and `restore_state`</a>
+* **Continuation:** pair <a href={`${engine}state_snapshot`}>`state_snapshot`</a> and <a href={`${engine}restore_state`}>`restore_state`</a>
   for compatible state. A compiled schedule alone won’t resume the last frame.
 
 See the engineering book’s <a href={`${book}facade-contracts.html`}>versioned facade contracts</a>

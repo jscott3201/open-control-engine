@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { requireCleanCheckout } from './assemble.mjs';
+import { base, revision, version } from './src/guide.mjs';
+
+// Reviewed normal workspace dependencies, not additional host entry points.
+const packages = ['oce-api', 'oce-blocks', 'oce-cxf', 'oce-diag', 'oce-expr',
+  'oce-graph', 'oce-model', 'oce-semantics', 'oce-validate'];
+const selection = packages.flatMap(name => ['-p', name]);
+const manifest = 'preview.json';
+/** @param {string} tool @param {...string} args */
+function run(tool, ...args) {
+  return execFileSync(tool, args, { cwd: '..', encoding: 'utf8' }).trim();
+}
+
+/** @param {string} path */
+function sha(path) {
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+/** @param {string[]} args */
+function features(args) {
+  const tree = run('cargo', 'tree', '--locked', ...args, '-e', 'normal', '--prefix', 'none', '--format', '{p}|{f}');
+  const rows = tree.split('\n').filter(line => line.startsWith('oce-')).map(line => {
+    const [name, v] = line.split(' ');
+    assert.equal(v, `v${version}`);
+    return [name, line.split('|')[1].replace(/ \(\*\)$/, '').split(',').filter(Boolean)];
+  });
+  const result = Object.fromEntries(rows);
+  assert.deepEqual(Object.keys(result).sort(), packages, 'Review workspace documentation closure');
+  return result;
+}
+
+export function identity() {
+  requireCleanCheckout('..', revision);
+  const pin = readFileSync('../rust-toolchain.toml', 'utf8').match(/^channel = "([^"]+)"/m)?.[1];
+  const rustdoc = run('rustdoc', '--version');
+  const rustc = run('rustc', '--version');
+  for (const tool of [rustdoc, rustc]) assert.equal(tool.split(' ')[1], pin);
+  return {
+    revision, tree: run('git', 'rev-parse', 'HEAD^{tree}'), version, base, release: 'Unreleased',
+    rustdoc, rustc, cargo: run('cargo', '--version'), node: process.version,
+    locks: { cargo: sha('../Cargo.lock'), npm: sha('package-lock.json') },
+    surface: 'public', entry: 'oce-api', features: 'default',
+    hostFeatures: features(['-p', 'oce-api']), documentedFeatures: features(selection),
+  };
+}
+
+/** @param {string} root */
+export function outputs(root) {
+  const files = readdirSync(root, { recursive: true, encoding: 'utf8', withFileTypes: true });
+  const hashes = { guide: createHash('sha256'), api: createHash('sha256') };
+  const paths = [];
+  for (const file of files) {
+    if (file.isDirectory()) continue;
+    assert(file.isFile(), `Unexpected output: ${file.name}`);
+    const path = relative(root, join(file.parentPath, file.name));
+    if (path !== manifest) paths.push(path);
+  }
+  for (const path of paths.sort()) {
+    hashes[path.startsWith('api/') ? 'api' : 'guide'].update(`${path}\0${sha(join(root, path))}\n`);
+  }
+  return { guide: hashes.guide.digest('hex'), api: hashes.api.digest('hex') };
+}
+
+/** @param {string} root */
+export function verifyPreview(root) {
+  const record = JSON.parse(readFileSync(join(root, manifest), 'utf8'));
+  assert.deepEqual(record.build, identity(), 'Preview identity mismatch');
+  assert.deepEqual(record.sha256, outputs(root), 'Stale preview output');
+}
+
+/** @param {string} root */
+export function reserveApi(root) {
+  for (const path of ['api', manifest]) assert(!existsSync(join(root, path)), `Output collision: ${path}`);
+}
+
+/** @param {string} doc */
+export function integrate(doc) {
+  assert(!existsSync(join(doc, 'oce_api/frame/index.html')), 'Private module in rustdoc');
+  const crates = readFileSync(join(doc, 'crates.js'), 'utf8').split(' = ')[1].split(';')[0];
+  assert.deepEqual(JSON.parse(crates), packages.map(name => name.replace('-', '_')));
+  for (const file of readdirSync(doc, { recursive: true, encoding: 'utf8' })) {
+    if (!file.endsWith('.html')) continue;
+    const path = join(doc, file);
+    let html = readFileSync(path, 'utf8');
+    if (html.includes('<title>Redirection</title>')) continue;
+    const host = /^(src\/)?oce_api\//.test(file);
+    const label = host ? 'oce-api' : 'Supporting reference · host API: oce-api only';
+    const banner = `<nav class="guide-return" aria-label="Open Control Engine" data-revision="${revision}"
+      style="padding:.6rem .8rem;margin:.5rem 0 1rem;border-left:4px solid #4084df;background:var(--sidebar-background-color);font-size:.95rem">
+      <a style="text-decoration:underline;font-weight:bold" href="${base}explore/api/">← Back to the guide</a>
+      · ${label} · Unreleased ${version} · ${revision.slice(0, 8)}</nav>`;
+    assert(html.includes('<main>'), file);
+    html = html.replace('<main>', `<main>${banner}`);
+    if (file === 'help.html' || file === 'settings.html') {
+      html = html.replaceAll('href="./index.html"', 'href="./oce_api/index.html"')
+        .replace('href="javascript:void(0)" onclick="history.back();"', 'href="./oce_api/index.html"');
+    }
+    // Rustdoc references optional downstream implementors even when none
+    // were emitted. Preserve every script that actually has a payload.
+    html = html.replace(/<script src="(?:\.\.\/)+(trait\.impl\/[^"]+\.js)" async><\/script>/g,
+      (tag, src) => existsSync(join(doc, src)) ? tag : '');
+    writeFileSync(path, html);
+  }
+}
+
+/** @returns {import('astro').AstroIntegration} */
+export function publicApi() {
+  return { name: 'public-api', hooks: {
+    'astro:build:done': ({ dir, logger }) => {
+      const out = fileURLToPath(dir);
+      reserveApi(out);
+      const build = identity();
+      assert(existsSync(join(out, 'pagefind/pagefind.js')), 'Index the guide before adding rustdoc');
+      mkdirSync('../target', { recursive: true });
+      const target = mkdtempSync(resolve('../target/public-api-'));
+      try {
+        execFileSync('cargo', ['doc', '--locked', '--lib', '--no-deps', ...selection, '--target-dir', target], {
+          cwd: '..', stdio: 'inherit',
+          env: { ...process.env, CARGO_ENCODED_RUSTDOCFLAGS: '-Dwarnings', RUSTDOCFLAGS: '-Dwarnings' },
+        });
+        const doc = join(target, 'doc');
+        rmSync(join(doc, '.lock'), { force: true });
+        integrate(doc);
+        reserveApi(out);
+        renameSync(doc, join(out, 'api'));
+        const sha256 = outputs(out);
+        requireCleanCheckout('..', revision);
+        writeFileSync(join(out, manifest), JSON.stringify({ build, sha256 }, null, 2) + '\n', { flag: 'wx' });
+        logger.info(`Unreleased ${revision} · public oce-api SHA-256 ${sha256.api}`);
+      } finally {
+        rmSync(target, { recursive: true, force: true });
+      }
+    },
+  } };
+}

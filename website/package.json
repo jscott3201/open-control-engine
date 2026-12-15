@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "prepreview": "node --input-type=module -e \"import { verifyPreview } from './rustdoc.mjs'; verifyPreview('dist')\"",
     "preview": "astro preview",
     "check": "astro check && tsc --noEmit",
     "lint": "eslint .",
