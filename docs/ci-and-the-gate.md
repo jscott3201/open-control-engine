@@ -264,7 +264,7 @@ checkout refs and both concurrency lines of both files.
 `needs.changes.outputs.<lane> == 'true'` with lane `core`, `leverage`, `readme` or `preview` (a job filtered on
 `gate_scripts` or `docs_only` fails the checker, and `ci_ok.py` refuses a lane map that names
 either), and `CI OK` (`scripts/ci/ci_ok.py`) accepts its
-`skipped` result only when that output was `false`. `core` implies the other two, and `ci_ok.py`
+`skipped` result only when that output was `false`. `core` implies the other three, and `ci_ok.py`
 refuses a classification that says otherwise. A pull request that adds a lane cannot show its own
 filter working, because it changes CI files and so runs every lane; `test_ci_ok.py` therefore
 composes the real classifier with the workflow's own lane map and checks, for a README-only, a
@@ -287,7 +287,10 @@ the three Rust lanes ([the local proof](#the-local-proof) says which a PR owes).
 Run `bash .agents/gate.sh preview` separately on a clean commit, even with
 `full`: it reinstalls locked website dependencies, installs Chromium and runs
 the production build, content parity, public-scope, compatibility, link and
-browser checks. The local job compares against HEAD; CI checks the event SHA.
+browser checks. The local job compares against HEAD. Pull requests (including
+promotions), pushes and dispatches check the event SHA. A scheduled release gate
+checks the immutable commit the checkout step resolved for `development`, since
+that branch can advance after the event or differ from the default branch.
 
 **Cache.** PR runs save `Swatinem/rust-cache` entries into their own PR scope only, so nothing a
 PR does seeds the cache scope other PRs read. Runs on `development` do, since they execute on the

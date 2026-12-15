@@ -7,7 +7,13 @@ if [[ ! "$expected" =~ ^[0-9a-f]{40}$ ]] || [ "$(git rev-parse HEAD)" != "$expec
   echo "Preview checkout does not match $expected" >&2
   exit 1
 fi
-export PYTHONDONTWRITEBYTECODE=1 ASTRO_TELEMETRY_DISABLED=1
+changes="$(git status --porcelain=v1 --untracked-files=all)"
+if [ -n "$changes" ]; then
+  echo 'Production preview requires a clean checkout before installation.' >&2
+  printf '%s\n' "$changes" >&2
+  exit 1
+fi
+export PYTHONDONTWRITEBYTECODE=1 ASTRO_TELEMETRY_DISABLED=1 CARGO_TERM_COLOR=never
 start=$SECONDS
 node --version
 npm --version

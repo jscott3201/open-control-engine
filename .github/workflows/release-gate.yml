@@ -159,6 +159,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        id: preview_checkout
         with:
           ref: ${{ env.CHECKOUT_REF }}
           persist-credentials: false
@@ -171,7 +172,15 @@ jobs:
         with:
           python-version: '3.13.18'
       - uses: dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1
-      - run: bash scripts/ci/verify-preview.sh "$GITHUB_SHA"
+      - name: Verify production preview
+        env:
+          DEVELOPMENT_SHA: ${{ steps.preview_checkout.outputs.commit }}
+        run: |
+          expected="$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            expected="$DEVELOPMENT_SHA"
+          fi
+          bash scripts/ci/verify-preview.sh "$expected"
 
   # The workspace suite in debug codegen, and the doctests. The release-codegen run of the same
   # suite is `gate (full)`'s (see the header): this job does not build the release workspace.

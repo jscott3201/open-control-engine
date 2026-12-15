@@ -1241,12 +1241,12 @@ refuse_masked_step_status() {
 }
 
 # The per-PR lane filter (issue #393). A job-level `if:` is allowed only in the exact form
-# `needs.changes.outputs.<lane> == 'true'` for lane core, leverage or readme, on a job that needs
+# `needs.changes.outputs.<lane> == 'true'` for core, leverage, readme or preview, on a job that needs
 # `changes`. `gate_scripts` is not a filter lane (issue #502 retired `gate (light)`, the one job it
 # gated): it stays a classifier output, informational like `docs_only`, and a job filtered on it
 # fails here. CI OK's JOB_LANES must list exactly the filtered jobs with their lanes, because it
 # is what lets ci_ok.py accept their `skipped` result, and CI OK must run that result check. The
-# `changes` job must export all five outputs from the classifier. Named jobs are pinned to their
+# `changes` job must export all six outputs from the classifier. Named jobs are pinned to their
 # lane, so a determinism job cannot drift onto a lighter lane or an always-on job become optional.
 # The `readme` lane (issue #503) is the root README's: `facade-contract` is pinned to it, so the
 # Quickstart byte-pin and the executed Quickstart run when the README changes without the
@@ -2148,7 +2148,8 @@ require_ci_ok_covers_every_job "$release"
 require_no_job_conditions "$release" ci-ok 'CI OK' library-canary
 
 # Keep this short job closed to extra steps, credentials, output caches and
-# failure masking. Only the PR filter and the release checkout ref differ.
+# failure masking. Schedules test the resolved development commit, which
+# can differ from the event SHA. All other events must test the event SHA.
 for workflow in "$ci" "$release"; do
   expected_preview="$(
     echo '  docs-preview:'
@@ -2162,10 +2163,13 @@ for workflow in "$ci" "$release"; do
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
 JOB
     if [ "$workflow" = "$release" ]; then
+      echo '        id: preview_checkout'
+      echo '        with:'
       echo '          ref: ${{ env.CHECKOUT_REF }}'
+    else
+      echo '        with:'
     fi
     cat <<'JOB'
           persist-credentials: false
@@ -2178,8 +2182,22 @@ JOB
         with:
           python-version: '3.13.18'
       - uses: dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1
-      - run: bash scripts/ci/verify-preview.sh "$GITHUB_SHA"
 JOB
+    if [ "$workflow" = "$release" ]; then
+      cat <<'JOB'
+      - name: Verify production preview
+        env:
+          DEVELOPMENT_SHA: ${{ steps.preview_checkout.outputs.commit }}
+        run: |
+          expected="$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            expected="$DEVELOPMENT_SHA"
+          fi
+          bash scripts/ci/verify-preview.sh "$expected"
+JOB
+    else
+      echo '      - run: bash scripts/ci/verify-preview.sh "$GITHUB_SHA"'
+    fi
   )"
   if [ "$(job_definition "$workflow" docs-preview)" != "$expected_preview" ]; then
     echo "FAIL: $workflow must run the pinned read-only docs-preview job"

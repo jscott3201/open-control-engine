@@ -38,6 +38,7 @@
 #     its other readers run always or in the preview lane, which readme implies.
 #   * preview — production guide and public Rust reference. Includes every core and README
 #     change, both content trees, staging, examples and shared inputs (issue #1083).
+#     Verify the event SHA, including the merge commit on a pull request.
 #   * gate_scripts — informational, like docs_only: no job is filtered on it. It is 'true' when
 #     .agents/gate.sh, .github/scripts/**, scripts/** (outside scripts/docs/),
 #     .github/workflows/** or .config/** change, and it implies core, so such a change runs the

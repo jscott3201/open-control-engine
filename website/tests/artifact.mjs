@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildRustdoc, integrate, reserveApi, verifyPreview } from '../rustdoc.mjs';
+import { buildRustdoc, identity, integrate, reserveApi, verifyPreview } from '../rustdoc.mjs';
 
 // Compare against this checkout's normal build, including re-export redirects
 // and associated items on otherwise public pages. No frozen symbol inventory.
@@ -12,12 +12,31 @@ function pages(doc) {
 }
 
 verifyPreview('dist');
+// Challenge metadata generation outside the CI wrapper. Comparing two
+// identities alone would miss an equally malformed duplicate marker in both.
+const build = JSON.parse(readFileSync('dist/preview.json', 'utf8')).build;
+const color = process.env.CARGO_TERM_COLOR;
+try {
+  process.env.CARGO_TERM_COLOR = 'always';
+  const forced = identity();
+  for (const key of /** @type {const} */ (['hostFeatures', 'documentedFeatures'])) {
+    assert.deepEqual(forced[key], build[key]);
+    for (const [crate, names] of Object.entries(forced[key])) {
+      const defaults = key === 'hostFeatures' ? ['alloc', 'std'] : ['alloc', 'default', 'std'];
+      assert.deepEqual(names, ['oce-blocks', 'oce-expr', 'oce-graph', 'oce-model'].includes(crate) ? defaults : [], crate);
+    }
+  }
+  console.log('Forced Cargo color: manifest host and documented feature names exact across all nine crates');
+} finally {
+  if (color === undefined) delete process.env.CARGO_TERM_COLOR;
+  else process.env.CARGO_TERM_COLOR = color;
+}
 const root = mkdtempSync('../target/oce-preview-');
 try {
   reserveApi(root);
   const doc = join(root, 'api');
   const expected = pages('dist/api');
-  const crates = Object.keys(JSON.parse(readFileSync('dist/preview.json', 'utf8')).build.documentedFeatures);
+  const crates = Object.keys(build.documentedFeatures);
   for (const crate of crates) assert(expected.includes(`${crate.replace('-', '_')}/index.html`), crate);
   for (const flag of ['RUSTDOCFLAGS', 'CARGO_ENCODED_RUSTDOCFLAGS']) {
     const env = { ...process.env };

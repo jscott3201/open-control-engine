@@ -67,8 +67,11 @@ echo "$*"
 test "$FAIL_AT" != browser
 STUB
 chmod +x "$tmp/preview/website/node_modules/.bin/playwright"
+git -C "$tmp/preview" init -q
+git -C "$tmp/preview" add -f .agents/gate.sh scripts/ci/verify-preview.sh website/node_modules/.bin/playwright
+git -C "$tmp/preview" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm clean
+head_sha="$(git -C "$tmp/preview" rev-parse HEAD)"
 cat > "$tmp/tools.sh" <<'STUBS'
-git() { echo "$HEAD_SHA"; }
 node() {
   if [ "$1" != --version ]; then
     echo "identity $3"
@@ -76,6 +79,7 @@ node() {
   fi
 }
 npm() {
+  [ "$CARGO_TERM_COLOR" = never ] || return 2
   echo "$*"
   [ "$FAIL_AT" != "$1" ]
 }
@@ -83,16 +87,33 @@ du() { :; }
 STUBS
 for failure in none ci browser run identity; do
   actual=0
-  HEAD_SHA="$(git rev-parse HEAD)" GITHUB_ACTIONS=true FAIL_AT="$failure" BASH_ENV="$tmp/tools.sh" \
-    command bash "$tmp/preview/scripts/ci/verify-preview.sh" "$(git rev-parse HEAD)" > "$tmp/result" 2>&1 || actual=$?
+  CARGO_TERM_COLOR=always GITHUB_ACTIONS=true FAIL_AT="$failure" BASH_ENV="$tmp/tools.sh" \
+    command bash "$tmp/preview/scripts/ci/verify-preview.sh" "$head_sha" > "$tmp/result" 2>&1 || actual=$?
   if [ "$failure" = none ]; then
     [ "$actual" = 0 ]
     grep -qx 'ci --no-fund --no-audit' "$tmp/result"
     grep -qx 'install --with-deps chromium' "$tmp/result"
     grep -qx 'run verify' "$tmp/result"
-    grep -qx "identity $(git rev-parse HEAD)" "$tmp/result"
+    grep -qx "identity $head_sha" "$tmp/result"
   elif [ "$actual" = 0 ]; then
     echo "FAIL: preview ignored $failure failure"
+    exit 1
+  fi
+done
+
+for state in untracked unstaged staged; do
+  case "$state" in
+    untracked) echo new > "$tmp/preview/new-input" ;;
+    unstaged)
+      rm "$tmp/preview/new-input"
+      echo edit >> "$tmp/preview/.agents/gate.sh" ;;
+    staged) git -C "$tmp/preview" add -u ;;
+  esac
+  if FAIL_AT=none BASH_ENV="$tmp/tools.sh" command bash "$tmp/preview/scripts/ci/verify-preview.sh" \
+      "$head_sha" > "$tmp/result" 2>&1 ||
+      ! grep -q 'requires a clean checkout' "$tmp/result" ||
+      grep -Eq '^(ci |install |run verify)' "$tmp/result"; then
+    echo "FAIL: $state inputs must stop preview before npm or browser installation"
     exit 1
   fi
 done

@@ -190,7 +190,6 @@ done
 # README.md and is in neither this table nor OTHER_READMES.
 README_CHECKS=(
   'website/tests/compatibility.mjs|docs-preview|bash scripts/ci/verify-preview.sh "$GITHUB_SHA"'
-  'website/src/reference.mjs|docs-preview|bash scripts/ci/verify-preview.sh "$GITHUB_SHA"'
   # Byte-pins the README's first Rust block to the compiled example.
   'crates/oce-api/tests/readme_quickstart.rs|facade-contract|cargo nextest run -p oce-api --test readme_quickstart --locked --profile ci --no-tests=fail'
   # Reads nothing itself: it executes the example the README's Quickstart is pinned to, which is

@@ -47,7 +47,7 @@
 #                                    #               again, so it is now the way to reproduce a
 #                                    #               red release cell on one host.
 #
-# THREE FOCUSED MODES, each one cell and not a proof row:
+# FOUR FOCUSED MODES, each one cell and not a proof row:
 #
 #   bash .agents/gate.sh preview     # preview     — clean production guide and public rustdoc;
 #                                    #               independent of the five nested Rust rows.

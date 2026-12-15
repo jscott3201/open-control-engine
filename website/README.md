@@ -16,7 +16,10 @@ locked Playwright. On Linux install the browser's system dependencies too
 in `website/`). Only npm's download cache is shared in CI. The job compares
 the manifest with the tested commit, checks the public **Unreleased** build,
 and prints installation and verification times and disk usage in KiB.
-The output stays on the runner; the public book has its own workflow.
+Schedules check the commit resolved for `development`; PRs, pushes and
+dispatches check the event SHA. Dirty inputs, including untracked files,
+stop verification before installation. The output stays on the runner;
+the public book has its own workflow.
 
 Use Git, Python 3, Node 26, npm and the Rust toolchain pinned in
 `rust-toolchain.toml` (including Cargo and rustdoc). First builds need access

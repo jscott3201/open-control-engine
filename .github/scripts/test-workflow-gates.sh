@@ -453,6 +453,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        id: preview_checkout
         with:
           ref: ${{ env.CHECKOUT_REF }}
           persist-credentials: false
@@ -465,7 +466,15 @@ jobs:
         with:
           python-version: '3.13.18'
       - uses: dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1
-      - run: bash scripts/ci/verify-preview.sh "$GITHUB_SHA"
+      - name: Verify production preview
+        env:
+          DEVELOPMENT_SHA: ${{ steps.preview_checkout.outputs.commit }}
+        run: |
+          expected="$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            expected="$DEVELOPMENT_SHA"
+          fi
+          bash scripts/ci/verify-preview.sh "$expected"
   test-suite:
     steps:
       - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v4
@@ -680,16 +689,18 @@ EOF
       -e "s/^    needs: determinism-matrix\$/    needs: [changes, determinism-matrix]\n    if: needs.changes.outputs.core == 'true'/" \
       -e "s/^          save-if: .*\$/          save-if: \${{ matrix.codegen == 'debug' }}/" \
       > "$dir/determinism-jobs.yml"
-  sed -n '/^  docs-preview:$/,/^  test-suite:$/p' "$dir/release-gate.yml" \
-    | sed -e '/^  test-suite:$/d' -e '/^          ref: /d' \
+  sed -n '/^  docs-preview:$/,/^      - name: Verify production preview$/p' "$dir/release-gate.yml" \
+    | sed -e '/^        id: preview_checkout$/d' -e '/^          ref: /d' \
+      -e 's|^      - name: Verify production preview$|      - run: bash scripts/ci/verify-preview.sh "$GITHUB_SHA"|' \
       -e "s/^    runs-on: ubuntu-24.04\$/    needs: changes\n    if: needs.changes.outputs.preview == 'true'\n&/" \
-      >> "$dir/determinism-jobs.yml"
-  awk -v jobs="$dir/determinism-jobs.yml" '
+      > "$dir/preview-job.yml"
+  awk -v jobs="$dir/determinism-jobs.yml" -v preview="$dir/preview-job.yml" '
+    /^  fmt:$/ { while ((getline line < preview) > 0) print line }
     /^  blob-round-trip-wasm:$/ { while ((getline line < jobs) > 0) print line }
     { print }
   ' "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
   mv "$dir/pr-gate.yml.tmp" "$dir/pr-gate.yml"
-  rm -f "$dir/determinism-jobs.yml"
+  rm -f "$dir/determinism-jobs.yml" "$dir/preview-job.yml"
   # merge-gate.yml (issues #545 and #556): its own triggers, checkout ref and aggregate around the
   # one job it shares with release-gate.yml, the Windows cell, copied from the fixture above so the
   # two start identical.
@@ -2598,14 +2609,17 @@ lane_filter_on_gate_scripts_output() {
     -e 's/facade-contract=readme/facade-contract=gate_scripts/'
 }
 
-# The README lane (issue #503). `facade-contract` is the job filtered on `readme`; each control
-# below is one way a README-only change could stop running the README checks, or stop being able
-# to pass CI OK.
 preview_wrong_lane() {
   edit_pr_gate "$1" -e 's/outputs.preview ==/outputs.core ==/' -e 's/docs-preview=preview/docs-preview=core/'
 }
 preview_wrong_sha() {
-  edit_release_gate "$1" '/verify-preview.sh/s/GITHUB_SHA/GITHUB_REF/'
+  edit_release_gate "$1" 's/expected="\$GITHUB_SHA"/expected="$DEVELOPMENT_SHA"/'
+}
+preview_schedule_event_sha() {
+  edit_release_gate "$1" 's/expected="\$DEVELOPMENT_SHA"/expected="$GITHUB_SHA"/'
+}
+preview_schedule_moving_ref() {
+  edit_release_gate "$1" 's/steps.preview_checkout.outputs.commit/steps.preview_checkout.outputs.ref/'
 }
 preview_output_cache() {
   edit_pr_gate "$1" 's|cache-dependency-path: website/package-lock.json|cache-dependency-path: website/dist|'
@@ -2613,6 +2627,7 @@ preview_output_cache() {
 preview_write() {
   edit_pr_gate "$1" 's/^  contents: read$/  contents: write/'
 }
+# The README lane (issue #503). `facade-contract` is the job filtered on `readme`.
 readme_job_out_of_lane_map() {
   edit_pr_gate "$1" 's/facade-contract=readme leverage-lane=leverage$/leverage-lane=leverage/'
 }
@@ -3919,6 +3934,8 @@ run_case removed-leverage-lane fail removed_lane_job \
   "is missing the leverage-lane job"
 run_case preview-wrong-lane fail preview_wrong_lane "job docs-preview runs on lane core, not preview"
 run_case preview-wrong-sha fail preview_wrong_sha "must run the pinned read-only docs-preview job"
+run_case preview-schedule-event-sha fail preview_schedule_event_sha "must run the pinned read-only docs-preview job"
+run_case preview-schedule-moving-ref fail preview_schedule_moving_ref "must run the pinned read-only docs-preview job"
 run_case preview-output-cache fail preview_output_cache "must run the pinned read-only docs-preview job"
 run_case preview-write fail preview_write "must grant only contents: read"
 run_case readme-job-out-of-lane-map fail readme_job_out_of_lane_map \
