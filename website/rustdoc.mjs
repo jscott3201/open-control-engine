@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSy
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requireCleanCheckout } from './assemble.mjs';
-import { base, revision, version } from './src/guide.mjs';
+import { base, libraryPin, release, revision, upgradeFrom, version } from './src/guide.mjs';
+import { edition } from './src/identity.mjs';
 
 // Reviewed normal workspace dependencies, not additional host entry points.
 const packages = ['oce-api', 'oce-blocks', 'oce-cxf', 'oce-diag', 'oce-expr',
@@ -43,7 +44,9 @@ export function identity() {
   const rustc = run('rustc', '--version');
   for (const tool of [rustdoc, rustc]) assert.equal(tool.split(' ')[1], pin);
   return {
-    revision, tree: run('git', 'rev-parse', 'HEAD^{tree}'), version, base, release: 'Unreleased',
+    ...edition, base, libraryPin, upgradeFrom,
+    astro: JSON.parse(readFileSync('node_modules/astro/package.json', 'utf8')).version,
+    starlight: JSON.parse(readFileSync('node_modules/@astrojs/starlight/package.json', 'utf8')).version,
     rustdoc, rustc, cargo: run('cargo', '--version'), node: process.version,
     locks: { cargo: sha('../Cargo.lock'), npm: sha('package-lock.json') },
     surface: 'public', entry: 'oce-api', features: 'default',
@@ -100,7 +103,7 @@ export function integrate(doc) {
     const banner = `<nav class="guide-return" aria-label="Open Control Engine" data-revision="${revision}"
       style="padding:.6rem .8rem;margin:.5rem 0 1rem;border-left:4px solid #4084df;background:var(--sidebar-background-color);font-size:.95rem">
       <a style="color:inherit;text-decoration:underline;font-weight:bold" href="${base}explore/api/">← Back to the guide</a>
-      · ${label} · Unreleased ${version} · ${revision.slice(0, 8)}</nav>`;
+      · ${label} · ${release} · ${revision.slice(0, 8)}</nav>`;
     assert(html.includes('<main>'), file);
     // Rustdoc suppresses the input outline, leaving only a faint border.
     // Keep the source pane's ring inside its horizontal scroll viewport.
@@ -159,7 +162,7 @@ export function publicApi() {
       const sha256 = outputs(out);
       requireCleanCheckout('..', revision);
       writeFileSync(join(out, manifest), JSON.stringify({ build, sha256 }, null, 2) + '\n', { flag: 'wx' });
-      logger.info(`Unreleased ${revision} · public oce-api SHA-256 ${sha256.api}`);
+      logger.info(`${release} ${revision} · public oce-api SHA-256 ${sha256.api}`);
     },
   } };
 }

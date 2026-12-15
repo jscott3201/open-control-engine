@@ -61,10 +61,15 @@ Assembly adds the commit link at release time.
 1. Compare merged PRs since the last tag with the preview to catch missing changes.
    [Assemble the release and write highlights](docs/ci-and-the-gate.md#cutting-a-release)
    in the milestone close-out PR into `development`.
-2. Open the promotion PR `development` → `main` on GitHub.
-3. Merge with a **merge commit**, never squash — both prior promotions (`a57d860`, `cf70c80`)
+2. **Block promotion on the documentation audit.** Reconcile the changelog with
+   installation, examples, CLI/API behavior, limitations, migrations and Library pins.
+   Follow [Cutting a release](docs/ci-and-the-gate.md#cutting-a-release) for the
+   clean build, local rehearsal and evidence. Obtain independent content/UX and
+   technical reviews and owner acceptance. Repeat on any tree change.
+3. Open the promotion PR `development` → `main` on GitHub with that evidence.
+4. Merge with a **merge commit**, never squash — both prior promotions (`a57d860`, `cf70c80`)
    are true merges, and squashing would rewrite the history `development` continues from.
-4. The release gate and manual publishing then apply as described under
+5. The release gate and manual publishing then apply as described under
    [How changes land](#how-changes-land) — the full-workspace release gate runs on the
    promotion PR, and publishing stays manual (`workflow_dispatch`; a tag alone never
    publishes).

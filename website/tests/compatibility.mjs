@@ -3,12 +3,14 @@ import { currentAssets, frozenAssets } from './assets.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { load } from 'cheerio';
 import { assets, chapters, drafts } from '../src/chapters.mjs';
-import { base, libraryPin, origin, revision, source, upgradeFrom } from '../src/guide.mjs';
+import { base, libraryPin, origin, release, revision, source, upgradeFrom } from '../src/guide.mjs';
+import { checkInstall } from './install.mjs';
 import { checkManifest, markdown } from '../src/reference.mjs';
 import legacy from './book-v0.11.0.json' with { type: 'json' };
 import { checkExternal } from './links.mjs';
 
 const files = new Set(readdirSync('dist', { recursive: true, encoding: 'utf8' }));
+checkInstall('dist');
 /** @type {Map<string, Set<string>>} */
 const targets = new Map();
 /** @type {[string,string,string?][]} */
@@ -38,11 +40,11 @@ for (const file of files) {
     } else {
       const nav = $('.guide-return');
       assert.equal(nav.attr('data-revision'), revision, file);
-      assert(nav.text().includes(`Unreleased`) && nav.text().includes(revision.slice(0, 8)), file);
+      assert(nav.text().includes(`${release} · ${revision.slice(0, 8)}`), file);
       assert.equal(nav.find('a').attr('href'), base + 'explore/api/');
       if (!/^api\/(src\/)?oce_api\//.test(file)) assert(nav.text().includes('Supporting reference'), file);
     }
-  } else assert($('.guide-end').text().includes(`Unreleased · ${revision}`), file);
+  } else assert($('.guide-end').text().includes(`${release} · ${revision}`), file);
   $('a[href],link[href],img[src],script[src],source[src]').each((_, e) => {
     links.push([file, e.attribs.href ?? e.attribs.src, e.attribs['data-citation']]);
   });
@@ -62,8 +64,7 @@ for (const file of files) {
   }
   if (file === 'docs/host-responsibilities.html') assert($('pre code.language-rust.ignore').length);
   if (file === 'docs/product-contract.html') assert($(`a[href^="${source}"][href*="#L"]`).length);
-  if (file === 'start/install/index.html') assert($('main').text().includes(`git switch --detach ${revision}`));
-  if (file === 'start/rust/index.html') assert($('main').text().includes(`rev = "${revision}"`));
+  if (file === 'index.html') assert.equal($('.edition').text(), `${release} · ${revision.slice(0, 8)}`);
   if (file === 'explore/library/index.html') {
     const readme = readFileSync('../README.md', 'utf8');
     for (const pin of Object.values(libraryPin)) assert(readme.includes(pin), pin);

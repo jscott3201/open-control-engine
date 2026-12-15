@@ -1,5 +1,5 @@
 ---
-import { base, book, revision } from './guide.mjs';
+import { base, book, release, revision } from './guide.mjs';
 const paths = [
   ['CLI', 'Test an economizer', 'Build the command-line tool. Check two temperature inputs and verify the enable signal in warm and cool air.', 'start/install'],
   ['Rust', 'Embed the engine', 'Load a model once. Supply five frames of readings and watch a temperature difference fall from 6 to 2.', 'start/rust'],
@@ -9,7 +9,7 @@ const paths = [
 <div class="welcome">
   <div class="overview">
     <div>
-      <a class="edition" href={`${base}explore/scope/`}>Unreleased · {revision.slice(0, 8)}</a>
+      <a class="edition" href={`${base}explore/scope/`}>{release} · {revision.slice(0, 8)}</a>
       <h1 id="_top" tabindex="-1">Run a building control sequence.</h1>
       <p>Test the logic locally or run it inside your Rust application. You supply time and readings. Open Control Engine computes the outputs.</p>
       <a class="start" href={`${base}start/install/`}>Start from source <span aria-hidden="true">→</span></a>

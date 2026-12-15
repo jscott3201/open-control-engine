@@ -3,7 +3,7 @@ title: Build from source
 description: Build the engine, CLI and examples from one checkout.
 ---
 import { Code } from '@astrojs/starlight/components';
-import { base, revision, source, version } from '../../../guide.mjs';
+import { base, checkout, promotion, revision, source, version } from '../../../guide.mjs';
 
 Use **Git**, **rustup** and a native linker for your platform. The first build
 needs network access for the <a href={`${source}rust-toolchain.toml`}>pinned Rust toolchain</a>
@@ -11,10 +11,11 @@ and dependencies. Neither `oce-cli` nor `oce-api` is published to crates.io.
 
 ## Check the revision
 
-Use a POSIX shell at the root of a checkout containing this preview commit.
-Local preview commits may not be available on GitHub. Save your edits first.
+Use a POSIX shell at the root of a checkout containing
+{promotion ? 'the annotated release tag.' : 'this preview commit. Local commits may not be available on GitHub.'}
+Save your edits first.
 
-<Code lang="bash" code={`git switch --detach ${revision}
+<Code lang="bash" code={`git switch --detach ${checkout}
 git rev-parse HEAD`} />
 
 The last line should print **{revision}**. Check the revision before continuing.

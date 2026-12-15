@@ -100,11 +100,62 @@ third-party references can still leave the site. Public docs include source
 files (including internal code), not a private-item symbol index.
 
 `dist/preview.json` records the unreleased commit, tree, version, lock hashes,
+renderer revision, proposed tag, checkout and dependency selectors, Library
+tag, revision and content ID, upgrade baseline,
 tools, normal workspace features for the host and documentation selections,
 and separate SHA-256 digests of the sorted guide and API file paths and bytes
 (excluding the manifest itself). `npm run preview` and `npm test` reject a
 different checkout, tool identity or altered output. Rebuild from a clean
 checkout to recover. The manifest checks consistency, not authenticity.
+
+## Local release identity audit
+
+Use a clean full-history checkout with the existing annotated `v0.11.0`
+tag and the verified two-file archive from [the rollback rehearsal](#local-rollback-rehearsal-1086).
+Set `ARCHIVE` to its absolute directory. Allow space for two disposable
+checkouts, Cargo builds and browser evidence. Start at the repository root:
+
+```sh
+bash .agents/gate.sh preview
+cd website
+node tests/release.mjs "$ARCHIVE"
+```
+
+Run both through the local build wrapper where installed. The preview primes
+the npm cache and Chromium. The Rust consumer needs registry dependencies.
+Keep the generated evidence under the printed `_proof/identity-…` directory
+private. Inspect both manifests and the test output; capture both browser
+journeys separately with `DOCS_SCREENSHOTS` as described above. The preview
+uses the exact tested SHA even when its version already has a release.
+The proposed tag is a spelling check, never evidence of a published release.
+
+The second command exercises a detached checkout and standalone Rust project
+for each identity. It substitutes only a local Git URL for the rendered
+dependency, checks the resolved lockfile commit, and compares all five frames.
+For the historical tag the runner peels the existing ref in the original
+repository and checks out its commit without creating a tag in either clone.
+It checks the CLI version, both scenarios, the missing-file exit and recovery.
+
+The local release fixture predates the guide. Its ignored `_renderer` directory
+receives only tracked website inputs from the reviewed checkout, whose SHA is
+recorded separately. Source chapters, examples, workspace version, Cargo lock
+and public rustdoc come from the actual promotion merge. The historical draft
+list is explicit. The runner stages the 32 frozen assets before repeating the
+production browser, accessibility, compatibility and parity suites on that copy.
+Its **Rehearsal** labels and tag selectors are confined to the historical
+fixture. Compare `preview.json` under both `dist/` directories. Review any
+differences; never upload either tree.
+
+`tests/promotion-v0.11.0.json` records [promotion #1064](https://github.com/jscott3201/open-control-engine/pull/1064)
+and the [existing GitHub Release](https://github.com/jscott3201/open-control-engine/releases/tag/v0.11.0).
+To independently review the snapshot, compare `gh pr view 1064 --json
+baseRefName,headRefOid,mergeCommit,state` and `gh release view v0.11.0 --json
+databaseId,isDraft,isPrerelease,publishedAt,tagName,url` with the recorded
+fields and the local annotated object and reviewed/merged trees. A protected
+publisher must retrieve fresh authoritative records itself, verify main,
+promotion, release gate, tag, changelog and publication again immediately
+before deployment, and test remote install and live links. Local fixtures
+cannot prove those checks, retention or deployment. Keep mdBook live.
 
 ## Engineering compatibility
 
