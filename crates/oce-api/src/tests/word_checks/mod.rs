@@ -30,7 +30,7 @@ mod snapshot_bytes;
 #[path = "../../../tests/support/stage_epoch.rs"]
 mod stage_epoch;
 #[path = "../../../tests/support/stage_settled_state.rs"]
-mod stage_settled_state;
+mod stage_frames;
 
 mod checked_corpus;
 mod checked_execution;
@@ -92,3 +92,21 @@ fn decoded_arena_length_matches_the_live_observation() {
         );
     }
 }
+#[path = "../../../tests/support/catalog_modes.rs"]
+mod catalog_modes;
+#[path = "../../../tests/support/checked_retry.rs"]
+mod checked_retry;
+#[path = "../../../tests/support/event_continuation.rs"]
+mod event_continuation;
+#[path = "../../../tests/support/latch_continuation.rs"]
+mod latch_continuation;
+#[path = "../../../tests/support/negative_start.rs"]
+mod negative_start;
+#[path = "../../../tests/support/permuted_frames.rs"]
+mod permuted_frames;
+#[path = "../../../tests/support/stage_histories.rs"]
+mod stage_histories;
+#[path = "../../../tests/support/zero_hold.rs"]
+mod zero_hold;
+
+mod observations;

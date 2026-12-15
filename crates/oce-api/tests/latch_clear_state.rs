@@ -47,3 +47,20 @@ fn a_clr_already_true_before_a_frame_does_not_clear_when_a_level_holds_it_true()
         assert_eq!(toggle, [true; 10], "start {start}");
     }
 }
+
+#[test]
+fn the_stored_clr_is_carried_by_a_snapshot_taken_at_any_frame() {
+    // Both histories must exercise all nine public captures and suffixes.
+    assert_eq!(
+        super::latch_continuation::the_stored_clr_is_carried_by_a_snapshot_taken_at_any_frame(
+            |engine| engine.state_snapshot().is_ok()
+        ),
+        [9, 9]
+    );
+}
+
+#[test]
+fn the_blob_entry_keeps_the_same_event_words_and_outputs_at_every_frame() {
+    super::latch_continuation::the_blob_entry_keeps_the_same_event_words_and_outputs_at_every_frame(
+    );
+}

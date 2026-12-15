@@ -8,8 +8,7 @@ use oce_graph::{
 };
 
 const KEY: &str = "http://example.org#stage_settled.u";
-#[path = "support/stage_epoch.rs"]
-mod stage_epoch;
+use crate::stage_epoch;
 use stage_epoch::{MODES, P, load};
 
 #[test]
@@ -241,4 +240,9 @@ fn both_blob_modes_preserve_the_entire_image_and_retry_after_word_import() {
             );
         }
     }
+}
+
+#[test]
+fn signed_zero_holds_still_latch_on_an_epoch_too_large_for_one_second() {
+    super::zero_hold::signed_zero_holds_still_latch_on_an_epoch_too_large_for_one_second();
 }

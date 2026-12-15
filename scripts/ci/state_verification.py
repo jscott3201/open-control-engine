@@ -14,6 +14,11 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 TARGET = Path("target/state-verification")
+INVENTORY = json.loads(
+    Path(__file__)
+    .with_name("state_verification_inventory.json")
+    .read_text(encoding="utf-8")
+)
 ORDINARY = {
     "blob": "every_fixture_round_trips_through_its_blob_bit_for_bit",
     "replay": "stage_clock_refusals_precede_scheduled_capture_and_can_continue",
@@ -44,7 +49,22 @@ def configure() -> None:
     TARGET.mkdir(parents=True, exist_ok=True)
 
 
-def listed(data: dict, suite: str, witness: str) -> set[str]:
+def expected_names(kind: str, *, instrumented: bool) -> set[str]:
+    """Start with the checked-in ordinary suite, never the binary under test."""
+    package, binary, witness = WITNESSES[kind]
+    pinned = INVENTORY[f"{package}::{binary}"]
+    names = set(pinned)
+    if len(names) != len(pinned) or ORDINARY[kind] not in names or witness in names:
+        raise ValueError(f"{kind}: invalid ordinary inventory")
+    if instrumented:
+        names.remove(ORDINARY[kind])
+        names.add(witness)
+    return names
+
+
+def listed(data: dict, kind: str, *, instrumented: bool) -> set[str]:
+    package, binary, _ = WITNESSES[kind]
+    suite = f"{package}::{binary}"
     tests = data["rust-suites"][suite]["testcases"]
     if any(
         case["ignored"] or case["filter-match"]["status"] != "matches"
@@ -52,9 +72,12 @@ def listed(data: dict, suite: str, witness: str) -> set[str]:
     ):
         raise ValueError(f"{suite}: ignored or filtered test")
     names = set(tests)
-    if witness not in names:
-        raise ValueError(f"{suite}: missing or filtered witness {witness}")
-    return names
+    expected = expected_names(kind, instrumented=instrumented)
+    if names != expected:
+        raise ValueError(
+            f"{suite}: missing {sorted(expected - names)}, unexpected {sorted(names - expected)}"
+        )
+    return expected
 
 
 def completed(report: Path, suite: str, expected: set[str]) -> None:
@@ -73,22 +96,21 @@ def completed(report: Path, suite: str, expected: set[str]) -> None:
         )
 
 
-def ordinary(kind: str, listing: list[str], args: list[str]) -> set[str]:
+def ordinary(kind: str, listing: list[str], args: list[str]) -> None:
     """Run the ordinary binary and prove it cannot satisfy the instrumented gate."""
-    package, binary, witness = WITNESSES[kind]
+    package, binary, _ = WITNESSES[kind]
     suite = f"{package}::{binary}"
     env = os.environ.copy()
     for key in ("OCE_ROUND_TRIP_OUT", "OCE_ROUND_TRIP_EXPECT"):
         env.pop(key, None)
     data = json.loads(subprocess.check_output(listing, env=env))
-    names = listed(data, suite, ORDINARY[kind])
-    if witness in names:
-        raise ValueError(f"{suite}: witness present without instrumentation")
-    report = Path("target/nextest/ci/junit.xml")
+    names = listed(data, kind, instrumented=False)
+    profile = args[args.index("--profile") + 1]
+    report = Path("target/nextest") / profile / "junit.xml"
     report.unlink(missing_ok=True)
     subprocess.run(args, check=True, env=env)
     completed(report, suite, names)
-    if kind == "blob":
+    if kind == "blob" and profile == "ci":
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / "forbidden"
             refusal = subprocess.run(
@@ -138,15 +160,13 @@ def ordinary(kind: str, listing: list[str], args: list[str]) -> set[str]:
                     env=env,
                 )
             )
-            if listed(archived, suite, ORDINARY[kind]) != names:
-                raise ValueError("ordinary archive changed its test inventory")
+            listed(archived, kind, instrumented=False)
             try:
-                listed(archived, suite, witness)
+                listed(archived, kind, instrumented=True)
             except ValueError:
                 pass
             else:
                 raise ValueError("ordinary archive accepted as a witness")
-    return names - {ORDINARY[kind]}
 
 
 def run(args: list[str]) -> None:
@@ -155,7 +175,8 @@ def run(args: list[str]) -> None:
     kind = args[0] if args[0] in WITNESSES else "blob"
     package, binary, witness = WITNESSES[kind]
     suite = f"{package}::{binary}"
-    if args == [kind]:
+    if args in ([kind], [kind, "--release"]):
+        release = "--release" in args
         args = [
             "cargo",
             "nextest",
@@ -166,7 +187,8 @@ def run(args: list[str]) -> None:
             binary,
             "--locked",
             "--profile",
-            "ci",
+            "ci-release" if release else "ci",
+            *(["--cargo-profile", "release"] if release else []),
             "--no-tests=fail",
         ]
     if args[:3] == ["cargo", "nextest", "archive"]:
@@ -184,14 +206,12 @@ def run(args: list[str]) -> None:
         "json",
         *(arg for arg in args[3:] if arg != "--no-tests=fail"),
     ]
-    native = "--archive-file" not in args and "--target" not in args and profile == "ci"
-    unrelated = ordinary(kind, listing, args) if native else None
+    if "--archive-file" not in args and "--target" not in args:
+        ordinary(kind, listing, args)
     configure()
-    tests = listed(json.loads(subprocess.check_output(listing)), suite, witness)
-    if ORDINARY[kind] in tests or (
-        unrelated is not None and tests - {witness} != unrelated
-    ):
-        raise ValueError(f"{suite}: wrapper collision or unrelated tests changed")
+    tests = listed(
+        json.loads(subprocess.check_output(listing)), kind, instrumented=True
+    )
     for exact in (False, True):
         env = os.environ.copy()
         if not exact:

@@ -1,0 +1,40 @@
+{
+  "oce-api::checked_load_reservation": [
+    "reservation_refusals_preserve_the_installed_executable_or_seed"
+  ],
+  "oce-conformance::blob_round_trip": [
+    "controls::a_changed_recorded_warning_message_names_the_frame_and_both_messages",
+    "controls::a_different_warning_code_or_block_index_fails_even_with_the_same_message",
+    "controls::a_one_bit_flip_in_a_recorded_blob_is_refused_by_its_header_and_named_by_byte_offset",
+    "controls::a_one_bit_flip_in_a_recorded_output_names_the_fixture_frame_slot_and_both_bit_patterns",
+    "controls::a_one_bit_flip_in_a_recorded_state_word_names_the_frame_and_the_word_index",
+    "controls::a_one_bit_flip_in_a_recorded_warning_time_names_the_frame_the_warning_and_both_times",
+    "controls::a_one_bit_flip_in_a_recorded_word_after_load_names_the_word_index",
+    "controls::a_removed_recorded_warning_names_the_frame_and_both_warning_counts",
+    "controls::a_rendered_trace_reads_back_to_the_same_run_and_renders_byte_identically",
+    "controls::a_signed_zero_or_another_nan_payload_is_a_mismatch_with_both_bit_patterns",
+    "controls::an_artifact_directory_with_a_missing_a_foreign_or_an_oversized_file_is_refused",
+    "controls::every_truncation_and_seeded_byte_mutation_is_refused_or_read_without_panicking",
+    "controls::malformed_trace_files_are_refused_with_their_line",
+    "controls::the_mode_is_local_record_or_expect_and_both_variables_at_once_are_refused",
+    "every_fixture_round_trips_through_its_blob_bit_for_bit",
+    "schedule::the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary"
+  ],
+  "oce-replay::missing_policy_outcomes": [
+    "an_expired_hold_refuses_the_frame_even_when_another_input_skips_it",
+    "checked_columnar_replay_refuses_admitted_negative_infinity_at_its_boundary_slot",
+    "checked_csv_replay_refuses_admitted_infinity_at_its_boundary_slot_then_executes_the_next_row",
+    "every_status_has_the_exact_status_column_mask_and_refusal_rows",
+    "fallback_substitutes_the_declared_value_and_never_refuses",
+    "hold_last_at_exactly_max_age_is_held_and_one_ulp_beyond_is_refused",
+    "hold_last_holds_within_max_age_and_refuses_beyond_it",
+    "reference_columnar_replay_treats_missing_cells_separately_from_infinity_admission",
+    "reference_csv_replay_treats_blank_na_and_nan_as_missing_and_applies_admission_to_infinity",
+    "refuse_and_continue_records_every_refused_frame",
+    "refuse_stops_on_the_first_missing_frame",
+    "skip_frame_skips_and_continues_under_either_refusal_policy",
+    "stage_clock_refusals_precede_scheduled_capture_and_can_continue",
+    "the_default_non_finite_policy_is_refuse_and_is_recorded",
+    "the_mask_records_a_substitution_on_skipped_and_refused_rows"
+  ]
+}

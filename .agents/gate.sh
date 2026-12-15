@@ -357,6 +357,7 @@ if compiled_lanes; then
 # command (oce-replay is the first member; with none it prints "no leverage crates yet"). pr-gate.yml runs it
 # for every engine change too, so it runs in every mode but `docs`.
 step 'leverage lane' bash scripts/ci/leverage-members.sh lane
+step 'state verification inventory controls' python3 scripts/ci/test_state_verification.py
 step 'replay refusal state' python3 scripts/ci/state_verification.py replay
 
 # ── README lane ──────────────────────────────────────────────────────────────
@@ -437,6 +438,8 @@ step 'strict-bit corpus and controls' \
 # release across them, which one machine cannot; these two steps reproduce a release-only
 # failure locally.
 if release_codegen; then
+  step 'isolated reservation state (release codegen)' python3 scripts/ci/state_verification.py reservation --release
+  step 'replay refusal state (release codegen)' python3 scripts/ci/state_verification.py replay --release
   step 'determinism subset (release codegen)' \
     cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci-release \
       --cargo-profile release --no-tests=fail

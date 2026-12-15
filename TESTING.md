@@ -389,10 +389,14 @@ executes:
   and under wasmtime on `wasm32-wasip1`
   ([the blob round trip](docs/compiled-schedule-blob.md#the-blob-round-trip)). Its controls flip
   one bit of a recording and require the report to name the fixture, frame, slot and both bit
-  patterns. Separate private controls perturb a captured bit at load and after a frame.
+  patterns. Separate private controls perturb a captured bit at load and after a frame,
+  each against a fresh entry run with identical outputs and digest.
   Run `bash .agents/gate.sh roundtrip` locally. `python3 scripts/ci/state_verification.py replay`
   and `python3 scripts/ci/state_verification.py reservation` check finished replay and seed
-  recovery respectively. Each requires the full binary and a passing exact witness.
+  recovery respectively. Append `--release` to either for release codegen. Each requires
+  the full binary and a passing exact witness. When adding tests, update the ordinary
+  names in `scripts/ci/state_verification_inventory.json` and run the inventory controls
+  with `python3 scripts/ci/test_state_verification.py`.
 - **Diagnostic determinism.** Diagnostics are sorted deterministically (e.g. by `ConnectorId`);
   assert the order, not just the set.
 

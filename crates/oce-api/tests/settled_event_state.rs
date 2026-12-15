@@ -13,9 +13,8 @@
 //! rule 10) its version refuses it, and that is all this file still asks of it.
 //! `engine_0_6_0_artefacts.rs` holds the snapshot release 0.6.0 itself wrote of this model.
 
+use crate::pulse_frames;
 use oce_api::{EngineStateError, EngineStateSnapshot, Value};
-#[path = "support/pulse_frames.rs"]
-mod pulse_frames;
 use pulse_frames::ROOT;
 pub(crate) use pulse_frames::{frame, loaded, samples};
 const BEFORE_RULE: &str = include_str!("fixtures/state_before_settled_rule.hex");
@@ -125,4 +124,14 @@ fn sample_trigger_period_and_shift_edits_keep_the_plan_and_resume_rearms_the_war
         .map(|(t, u)| frame(&mut engine, t, u).0)
         .collect();
     assert_eq!(counts, [0, 1, 2, 3]);
+}
+
+#[test]
+fn the_blob_entry_derives_the_same_plan_and_runs_the_same_frames() {
+    super::event_continuation::the_blob_entry_derives_the_same_plan_and_runs_the_same_frames();
+}
+
+#[test]
+fn a_restore_to_before_the_first_frame_runs_the_same_initial_frame() {
+    super::event_continuation::a_restore_to_before_the_first_frame_runs_the_same_initial_frame();
 }

@@ -252,6 +252,21 @@ require_determinism_cells() {
     'record the debug blob round trip in every determinism cell'
   require_job_line "$path" 'determinism-matrix' \
     'python3 scripts/ci/state_verification.py reservation' 'require the isolated reservation witness'
+  for command in 'reservation --release' 'replay --release'; do
+    if ! awk -v command="$command" '
+      /^  determinism-matrix:$/ { inside = 1; next }
+      inside && /^  [^ ]/ { exit }
+      inside && $0 == "        run: python3 scripts/ci/state_verification.py " command &&
+        previous == "        if: matrix.codegen == \047release\047" { found++ }
+      { previous = $0 }
+      END { exit found != 1 }
+    ' "$path"; then
+      echo "FAIL: $path must run $command in release determinism cells"
+      exit 1
+    fi
+  done
+  require_job_line "$path" 'determinism-matrix' \
+    'python3 scripts/ci/test_state_verification.py' 'require the inventory controls'
   require_job_pattern "$path" 'determinism-matrix' 'OCE_ROUND_TRIP_OUT: target/determinism/round-trip$' \
     'write the blob round-trip recording into the uploaded cell directory'
   require_job_line "$path" 'determinism-matrix' \
@@ -487,6 +502,18 @@ require_schedule() {
 require_gate_full_block() {
   path="$1"
   local expected actual
+  for command in reservation replay; do
+    if ! awk -v command="$command" '
+      /^if release_codegen; then$/ { inside = 1; next }
+      /^fi$/ { inside = 0 }
+      inside && /^  step \047[^\047]+\047 python3 scripts\/ci\/state_verification.py / &&
+        $0 ~ (" " command " --release$") { found++ }
+      END { exit found != 1 }
+    ' "$path"; then
+      echo "FAIL: $path must run the release $command witness"
+      exit 1
+    fi
+  done
   expected="$(cat <<'BLOCK'
   step 'nextest — workspace' \
     cargo nextest run --workspace --locked --profile ci --no-tests=fail

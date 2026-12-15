@@ -451,6 +451,15 @@ jobs:
       - name: Verify isolated reservation recovery
         if: matrix.codegen == 'debug'
         run: python3 scripts/ci/state_verification.py reservation
+      - name: Verify isolated reservation recovery (release codegen)
+        if: matrix.codegen == 'release'
+        run: python3 scripts/ci/state_verification.py reservation --release
+      - name: Verify replay refusal state (release codegen)
+        if: matrix.codegen == 'release'
+        run: python3 scripts/ci/state_verification.py replay --release
+      - name: Exercise state verification inventory controls
+        if: matrix.codegen == 'debug'
+        run: python3 scripts/ci/test_state_verification.py
       - name: blob round trip, recorded (release codegen)
         if: matrix.codegen == 'release'
         env:

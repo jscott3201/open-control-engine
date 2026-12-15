@@ -54,8 +54,7 @@ fn public_expression_ids_and_spellings_are_unique_and_contiguous() {
     );
 }
 
-#[path = "support/divide_stage.rs"]
-mod divide_stage;
+use crate::divide_stage;
 use divide_stage::{MODEL, frame, loaded};
 #[test]
 #[cfg(target_pointer_width = "64")]
@@ -378,4 +377,9 @@ fn an_unselected_switch_arm_is_a_connected_boundary_even_under_admit() {
             );
         }
     }
+}
+
+#[test]
+fn divide_at_the_stage_deadline_is_retryable_and_both_capture_paths_keep_the_last_acceptance() {
+    super::checked_retry::divide_at_the_stage_deadline_is_retryable_and_both_capture_paths_keep_the_last_acceptance();
 }

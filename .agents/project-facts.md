@@ -187,6 +187,9 @@ codegen on your machine, to reproduce a red release cell; no PR owes it.
 Raw facade words stay private. `scripts/ci/state_verification.py` uses an isolated
 compiler cfg and target for the repository witnesses; do not export that cfg globally.
 Preserve the full binaries and the exact checks, including the isolated allocator test.
+Check changes to `scripts/ci/state_verification_inventory.json` against ordinary nextest
+listings. Release determinism cells and the local release modes run reservation and
+replay with `--release` independently of the ordinary workspace suite.
 The blob round trip (issue #403) rides on the same cells: each records
 `crates/oce-conformance/tests/blob_round_trip.rs` (facade against the `no_std` entry, every output,
 warning and raw state word after every frame of the 47 determinism fixtures) into `OCE_ROUND_TRIP_OUT`, the
