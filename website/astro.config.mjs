@@ -2,6 +2,7 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { base, origin, repository, sidebar } from './src/guide.mjs';
 import { engineeringFiles } from './assemble.mjs';
+import { publicApi } from './rustdoc.mjs';
 import sitemap from '@astrojs/sitemap';
 import { chapters } from './src/chapters.mjs';
 
@@ -24,5 +25,5 @@ export default defineConfig({
     expressiveCode: { defaultProps: { wrap: true, preserveIndent: false } },
     customCss: ['./src/guide.css'],
     components: { Hero: './src/Welcome.astro', Footer: './src/Footer.astro', Banner: './src/Banner.astro' },
-  })],
+  }), publicApi()],
 });

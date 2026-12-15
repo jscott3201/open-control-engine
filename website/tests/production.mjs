@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
+import { readdirSync } from 'node:fs';
+import { apiJourney } from './api-journey.mjs';
 import { preview } from 'astro';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
@@ -11,6 +13,9 @@ import legacy from './book-v0.11.0.json' with { type: 'json' };
 const routes = [base, ...sidebar.flatMap(group => group.items.map(item => `${base}${item.slug}/`))];
 const chapters = [`${book}architecture.html`, `${book}design/replay.html`, `${base}quickstart.html`, `${base}toc.html`, `${base}print.html`];
 const destinations = new Set([...routes, ...[...Object.keys(legacy.pages), ...assets].map(p => base + p)]);
+for (const file of readdirSync('dist/api/oce_api')) {
+  if (file.endsWith('.html')) destinations.add(`${base}api/oce_api/${file}`);
+}
 const missingPath = `${base}nested/absent/`;
 const screenshots = process.env.DOCS_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
@@ -224,6 +229,7 @@ async function printIdentity(browser) {
 try {
   const browser = await chromium.launch();
   try {
+    await apiJourney(browser, local, screenshots);
     await printIdentity(browser);
     await journeys(browser);
     await sweep(browser);

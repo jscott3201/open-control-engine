@@ -8,16 +8,18 @@ Use `npm run dev` while editing. Local commits have no remote source pages until
 
 ## Build and review
 
-Use Git, Python 3, Node 26 and npm. Run from `website/`:
+Use Git, Python 3, Node 26, npm and the Rust toolchain pinned in
+`rust-toolchain.toml` (including Cargo and rustdoc). First builds need access
+to the locked dependencies or a populated Cargo cache. Run from `website/`:
 
 ```sh
 npm ci
 npx playwright install chromium
 npm run verify
-npm run preview -- --host 127.0.0.1 --port 46373
+npm run preview -- --host 127.0.0.1 --port 46374
 ```
 
-Open <http://127.0.0.1:46373/open-control-engine/>. `npm run dev` serves
+Open <http://127.0.0.1:46374/open-control-engine/>. `npm run dev` serves
 guide edits. Use the production build for the file routes, search and recovery.
 Use `heavy npm run verify` on hosts with the shared build wrapper.
 
@@ -53,8 +55,43 @@ in the task pages and contracts in `docs/`. For a release, follow **Build
 from source** in a clean directory and run **Test an economizer** (including
 the intentional failure and recovery) and **Embed with Rust** there. Compare
 each reported value, the tagged API and the scope page with the release.
-The website checks do not execute Cargo. Keep `dist/`, `.astro/`, browser
+The website build generates documentation, but does not run the Rust example.
+Keep `dist/`, `.astro/`, browser
 captures and dependencies out of Git. Building the guide does not publish it.
+
+## Public Rust reference
+
+`npm run build` (or `heavy npm run build`) creates `dist/` from scratch.
+After Pagefind indexes the guide, `rustdoc.mjs` reserves `api/` and runs
+`cargo doc --locked --lib --no-deps` with default features and explicit
+package selection in a fresh temporary target. It removes the target afterward.
+With dependencies cached here, allow about 5–6 seconds and 145 MiB of temporary
+space for Cargo, plus the assembled 45 MiB preview (36 MiB of Rust reference).
+Times vary by machine. The dev server does not generate rustdoc.
+
+`npm test` (also in `verify`) adds two sequential fresh rustdoc builds with
+`--document-private-items` inherited separately via `RUSTDOCFLAGS` and
+`CARGO_ENCODED_RUSTDOCFLAGS`. Allow roughly another 10–12 seconds with a
+warm dependency cache. The builds must reproduce the normal checkout's crate
+HTML, including redirects and associated items, byte for byte. Assembly also
+rejects rustdoc's restricted-visibility labels on crate pages.
+
+From **Find an oce-api method**, open the Rust reference at
+`/open-control-engine/api/oce_api/index.html`. Search for `prepare_frame`,
+follow **Source**, then use **Back to the guide** above the reference.
+Only `oce-api` is the host entry point. The eight other crates in its normal
+workspace dependency tree resolve supporting definitions locally. Review
+the explicit list when dependencies change. Rustdoc's own search covers
+these definitions; Pagefind covers the task gateway. Standard library and
+third-party references can still leave the site. Public docs include source
+files (including internal code), not a private-item symbol index.
+
+`dist/preview.json` records the unreleased commit, tree, version, lock hashes,
+tools, normal workspace features for the host and documentation selections,
+and separate SHA-256 digests of the sorted guide and API file paths and bytes
+(excluding the manifest itself). `npm run preview` and `npm test` reject a
+different checkout, tool identity or altered output. Rebuild from a clean
+checkout to recover. The manifest checks consistency, not authenticity.
 
 ## Engineering compatibility
 
