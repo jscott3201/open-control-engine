@@ -4,11 +4,11 @@ description: Run the five-frame Quickstart and connect the same oce-api calls to
 ---
 import { Code } from '@astrojs/starlight/components';
 import Quickstart from '../../../Quickstart.astro';
-import { base, repository, source, quickstart, tag } from '../../../guide.mjs';
+import { base, repository, source, quickstart, revision } from '../../../guide.mjs';
 
 ## Run the Quickstart
 
-From the <a href={`${base}start/install/`}>tagged checkout root</a>, run the
+From the <a href={`${base}start/install/`}>preview checkout root</a>, run the
 <a href={source + quickstart}>complete, compiled Rust example</a>. No CLI build is required.
 
 ```sh
@@ -32,12 +32,12 @@ The sequence number counts accepted frames; it isn’t the time.
 
 ## Bring the loop into your application
 
-Add the dependency to your application’s `Cargo.toml` (reuse an existing
+Once this commit is available remotely, add it to your application’s `Cargo.toml` (reuse an existing
 `[dependencies]` heading). Keep the model file available to the application;
 adding a dependency doesn’t put the fixture in your working directory.
 
 <Code lang="toml" code={`[dependencies]
-oce-api = { git = "${repository}", tag = "${tag}" }`} />
+oce-api = { git = "${repository}", rev = "${revision}" }`} />
 
 Follow the <a href={source + quickstart}>Quickstart loop</a> in order:
 

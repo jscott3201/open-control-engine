@@ -1,0 +1,53 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { introductions, reference } from '../../reference.mjs';
+import { base, source } from '../../guide.mjs';
+
+export function getStaticPaths() {
+  const pages = reference();
+  return [
+    ...pages.map(page => ({ params: { slug: page.path.replaceAll('/', '-') }, props: { page } })),
+    ...['toc.html', 'print.html', 'quickstart.html'].map(slug => ({ params: { slug }, props: { pages } })),
+  ];
+}
+interface Props {
+  page?: ReturnType<typeof reference>[number];
+  pages?: ReturnType<typeof reference>;
+}
+const { page, pages = [] } = Astro.props;
+const print = Astro.params.slug === 'print.html';
+const contents = Astro.params.slug === 'toc.html';
+const intro = !page && !contents ? introductions() : undefined;
+const title = page?.title ?? (print ? 'Engineering reference' : contents ? 'Engineering contents' : 'Embed the engine');
+---
+<StarlightPage frontmatter={{ title, pagefind: !!page && !page.historical, tableOfContents: !!page }}
+  headings={page?.headings}>
+  <div class="reference" data-title-id={page?.id}>
+    {page && <>
+      <nav class="chapter-links" aria-label="Chapter">
+        <a href={`${base}toc.html`}>Contents</a>
+        <a href={`${source}${page.file}`}>Source Markdown</a>
+        <a href={`${base}print.html`}>Print all</a>
+      </nav>
+      {page.historical && <p class="history"><a href={`${base}archive/`}>Historical design archive</a> ·
+        This note records a design decision. Check the <a href={`${base}docs/product-contract.html`}>current contract</a> before relying on it.</p>}
+      <Fragment set:html={page.html} />
+    </>}
+    {contents && <>
+      <p><a href={base}>Guide home</a> · <a href={`${base}quickstart.html`}>Embed the engine</a> · <a href={`${base}print.html`}>Print all</a></p>
+      {[false, true].map(historical => <>
+        <h2>{historical ? <a href={`${base}archive/`}>Historical design archive</a> : 'Current reference'}</h2>
+        <ol>{pages.filter(p => p.historical === historical).map(p => <li><a href={base + p.path}>{p.title}</a></li>)}</ol>
+      </>)}
+    </>}
+    {print && <Fragment set:html={intro?.landing} />}
+    {intro && <>
+      {print && <h2 id="embed-the-engine">Embed the engine</h2>}
+      <Fragment set:html={intro.quickstart} />
+    </>}
+    {print && pages.map(p => <section>
+      {p.historical && <p class="history">Historical design archive</p>}
+      <Fragment set:html={p.print} />
+    </section>)}
+  </div>
+</StarlightPage>

@@ -1,12 +1,19 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { base, origin, repository, sidebar } from './src/guide.mjs';
+import { engineeringFiles } from './assemble.mjs';
+import sitemap from '@astrojs/sitemap';
+import { chapters } from './src/chapters.mjs';
 
 export default defineConfig({
   site: origin,
   base,
   trailingSlash: 'always',
-  integrations: [starlight({
+  integrations: [engineeringFiles(),
+    sitemap({
+      filter: url => !url.startsWith(`${origin}${base}reference/`) || url.endsWith('/reference/'),
+      customPages: chapters.map(c => origin + base + c.path),
+    }), starlight({
     title: 'Open Control Engine',
     description: 'Run and test building control sequences from the terminal or inside a Rust host.',
     social: [{ icon: 'github', label: 'GitHub', href: repository }],
@@ -16,6 +23,6 @@ export default defineConfig({
     // Deep Rust indentation otherwise leaves no room to wrap at phone widths.
     expressiveCode: { defaultProps: { wrap: true, preserveIndent: false } },
     customCss: ['./src/guide.css'],
-    components: { Hero: './src/Welcome.astro', Footer: './src/Footer.astro' },
+    components: { Hero: './src/Welcome.astro', Footer: './src/Footer.astro', Banner: './src/Banner.astro' },
   })],
 });
