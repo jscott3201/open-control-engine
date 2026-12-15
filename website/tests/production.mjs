@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { preview } from 'astro';
+import { chromium } from 'playwright';
+import { AxeBuilder } from '@axe-core/playwright';
+import { base, origin, sidebar, source, repository, tag } from '../src/guide.mjs';
+
+const routes = [base, ...sidebar.flatMap(group => group.items.map(item => `${base}${item.slug}/`))];
+const screenshots = process.env.DOCS_SCREENSHOTS;
+if (screenshots) await mkdir(screenshots, { recursive: true });
+const server = await preview({ server: { host: '127.0.0.1', port: 46371 } });
+const local = `http://127.0.0.1:${server.port}`;
+const external = new Set();
+/** @type {string[]} */
+const problems = [];
+
+/** @param {import('playwright').Page} page */
+async function checkLinks(page) {
+  const links = await page.locator('a[href]').evaluateAll(nodes =>
+    nodes.map(node => /** @type {HTMLAnchorElement} */ (node).href));
+  for (const href of links) {
+    const url = new URL(href);
+    if (url.origin !== local) {
+      assert.equal(url.protocol, 'https:', href);
+      if (href.startsWith(`${repository}/blob/`)) assert(href.startsWith(source), href);
+      external.add(href);
+      continue;
+    }
+    assert(routes.includes(url.pathname), `Unknown route: ${href}`);
+    if (url.hash) {
+      const target = await page.evaluate(id => !!document.getElementById(id), decodeURIComponent(url.hash.slice(1)));
+      assert.equal(target, true, href);
+    }
+  }
+}
+
+/** @param {import('playwright').Browser} browser */
+async function sweep(browser) {
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    const page = await context.newPage();
+    page.on('pageerror', error => problems.push(error.message));
+    page.on('response', r => {
+      if (r.status() >= 400 && !r.url().endsWith('/absent/')) problems.push(`${r.status()} ${r.url()}`);
+    });
+    await page.goto(local + base);
+    for (const theme of ['light', 'dark']) {
+      await page.locator('starlight-theme-select select:visible').first().selectOption(theme);
+      for (const path of routes) {
+        const response = await page.goto(local + path);
+        assert.equal(response?.status(), 200, path);
+        assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+        assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), origin + path);
+        assert.equal(await page.locator('h1').count(), 1);
+        assert((await page.locator('body').textContent())?.includes(tag));
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+        if (overflow) problems.push(`${width} ${path} overflows`);
+        if (width === 320 || width === 1440) {
+          if (theme === 'light') await checkLinks(page);
+          const { violations } = await new AxeBuilder({ page })
+            .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+          for (const v of violations) {
+            problems.push(`${width} ${theme} ${path} ${v.id}: ${v.nodes[0]?.failureSummary} ${v.nodes[0]?.target}`);
+          }
+        }
+        if (screenshots && [320, 390, 1440].includes(width)) {
+          const name = path.slice(base.length).replaceAll('/', '-') || 'home-';
+          await page.screenshot({ path: `${screenshots}/${name}${width}-${theme}.png`, fullPage: true });
+        }
+      }
+      console.log(`${width} ${theme}: ${routes.length} routes`);
+    }
+    if (width === 320) {
+      await page.locator('.sl-menu-button').click();
+      await page.locator('#starlight__sidebar').getByText('Test an economizer', { exact: true }).click();
+      assert.equal(new URL(page.url()).pathname, `${base}start/sequence/`);
+    }
+    await context.close();
+  }
+}
+
+/** @param {import('playwright').Browser} browser */
+async function journeys(browser) {
+  const page = await browser.newPage();
+  await page.goto(local + base);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator(':focus').getAttribute('href'), '#_top');
+  await page.keyboard.press('Enter');
+  await page.getByText('Start from source').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForURL(`${local}${base}start/install/`);
+  await page.locator('button[data-open-modal]').press('Enter');
+  await page.locator('dialog input').fill('hysteresis');
+  await page.locator(`dialog a[href*="/start/sequence/"]`).first().press('Enter');
+  await page.waitForURL(/\/start\/sequence\//);
+  await page.reload();
+  assert(await page.getByRole('heading', { level: 1 }).isVisible());
+  const missing = await page.goto(`${local}${base}nested/absent/`);
+  assert.equal(missing?.status(), 404);
+  await page.getByText('Return to the guide').click();
+  await page.waitForURL(local + base);
+  const plain = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 360, height: 800 } });
+  await plain.goto(local + base);
+  await plain.getByText('Start from source').click();
+  await plain.locator('main').getByText('test an economizer', { exact: true }).first().click();
+  assert((await plain.locator('main').innerText()).includes('cool_outside_air'));
+  console.log('Mobile menu, keyboard, Pagefind, reload, 404 and no-script journey passed');
+}
+
+try {
+  const browser = await chromium.launch();
+  try {
+    await sweep(browser);
+    await journeys(browser);
+    if (process.env.CHECK_EXTERNAL) {
+      for (const href of external) {
+        const response = await fetch(href, { signal: AbortSignal.timeout(20000) });
+        console.log(response.status, href);
+        if (!response.ok) problems.push(`${response.status} ${href}`);
+        await response.body?.cancel();
+      }
+    }
+  } finally {
+    await browser.close();
+    for (const problem of new Set(problems)) console.error(problem);
+  }
+  assert.equal(problems.length, 0);
+} finally {
+  await server.stop();
+}
