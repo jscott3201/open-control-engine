@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { edition, observed, proposedTag, qualify } from '../src/identity.mjs';
+import { edition } from '../src/identity.mjs';
+import { qualifyFixture } from './promotion-checks.mjs';
 import { verifyPreview } from '../rustdoc.mjs';
 import { checkInstall } from './install.mjs';
 import promotion from './promotion-v0.11.0.json' with { type: 'json' };
@@ -17,24 +18,6 @@ function run(cwd, tool, ...args) {
   });
 }
 
-function qualifyFixture() {
-  assert(edition.promotion);
-  const facts = observed('../..');
-  qualify(facts, edition.version);
-  for (const patch of [{ revision: '0'.repeat(40) }, { reviewed: '1'.repeat(40) },
-    { tree: '2'.repeat(40) }, { reviewedTree: '3'.repeat(40) }, { tag: '' },
-    { tag: `commit ${facts.revision}` }, { tag: facts.tag.replace(facts.revision, '4'.repeat(40)) },
-    { publication: { ...facts.publication, isDraft: true } }, { publication: { ...facts.publication, databaseId: 1 } }]) {
-    assert.throws(() => qualify({ ...facts, ...patch }, edition.version), assert.AssertionError);
-  }
-  const missing = structuredClone(facts);
-  Reflect.deleteProperty(missing, 'publication');
-  assert.throws(() => qualify(missing, edition.version), /Missing or wrong release/);
-  assert.throws(() => qualify(facts, '0.0.0'), /annotated tag/);
-  for (const version of ['v1.0.0', '01.2.3', '1.2', '1.2.3-beta']) assert.throws(() => proposedTag(version));
-  console.log('Rejected wrong promotion, parent, trees, absent/lightweight/wrong tag, invalid version and missing/draft/wrong release');
-}
-
 /** @param {string} root @param {string} preview */
 function challenge(root, preview) {
   verifyPreview(root);
@@ -45,6 +28,8 @@ function challenge(root, preview) {
   assert.equal(other.build.release, 'Unreleased');
   assert.equal(expected.build.renderer, other.build.revision);
   assert.equal(expected.build.revision, promotion.merge);
+  assert.equal(expected.build.upgradeFrom, promotion.pins.upgradeFrom);
+  assert.deepEqual(expected.build.libraryPin, promotion.pins.libraryPin);
   assert.notEqual(expected.sha256.guide, other.sha256.guide);
   assert.notEqual(expected.sha256.api, other.sha256.api);
   for (const key of ['libraryPin', 'upgradeFrom', 'checkout', 'dependency', 'renderer', 'promotion']) {

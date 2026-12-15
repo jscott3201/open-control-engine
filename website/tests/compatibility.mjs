@@ -5,12 +5,16 @@ import { load } from 'cheerio';
 import { assets, chapters, drafts } from '../src/chapters.mjs';
 import { base, libraryPin, origin, release, revision, source, upgradeFrom } from '../src/guide.mjs';
 import { checkInstall } from './install.mjs';
+import { checkProse } from './prose.mjs';
+import { independentPins } from './promotion-checks.mjs';
 import { checkManifest, markdown } from '../src/reference.mjs';
 import legacy from './book-v0.11.0.json' with { type: 'json' };
 import { checkExternal } from './links.mjs';
 
 const files = new Set(readdirSync('dist', { recursive: true, encoding: 'utf8' }));
 checkInstall('dist');
+checkProse('dist');
+independentPins();
 /** @type {Map<string, Set<string>>} */
 const targets = new Map();
 /** @type {[string,string,string?][]} */

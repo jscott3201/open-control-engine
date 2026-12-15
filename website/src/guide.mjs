@@ -1,4 +1,5 @@
 import { edition } from './identity.mjs';
+import { pinsFor } from './pins.mjs';
 export const { revision, version, release, checkout, dependency, promotion } = edition;
 export const repository = 'https://github.com/jscott3201/open-control-engine';
 export const base = '/open-control-engine/';
@@ -8,13 +9,7 @@ export const book = `${base}docs/`;
 export const sequence = 'crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce';
 export const vectors = 'crates/leverage/oce-cli/tests/fixtures/inputs/verify/econ.vectors.json';
 export const quickstart = 'crates/oce-api/examples/quickstart.rs';
-// These are independent of the engine checkout.
-export const upgradeFrom = '0.10.0';
-export const libraryPin = {
-  tag: 'v0.3.0',
-  revision: '81ca32f440a6c071e13d487ef089b8a43b5e7ef3',
-  content: 'oce:canon1:2c138913093068ab32184b8f2da806c632adebf2855f88b95882a13ebf6864f9',
-};
+export const { upgradeFrom, libraryPin } = pinsFor(version, promotion);
 export const sidebar = [
   { label: `${release} · ${revision.slice(0, 8)}`, items: [
     { label: 'Build from source', slug: 'start/install' },

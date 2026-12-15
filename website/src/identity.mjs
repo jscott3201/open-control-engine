@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import record from '../tests/promotion-v0.11.0.json' with { type: 'json' };
 
 /** @param {string} cwd @param {...string} args */
 function git(cwd, ...args) {
@@ -16,38 +15,45 @@ export function proposedTag(version) {
   return `v${version}`;
 }
 
-// The reviewed fixture records a past promotion and release, never authority
-// to publish. Read the actual annotated object from the parent repository.
-/** @param {string} repository */
-export function observed(repository) {
-  // Independently checked against PR #1064 and release 482502891. Changing
-  // the snapshot requires a fresh review, not just internally consistent fields.
-  const digest = createHash('sha256').update(readFileSync('tests/promotion-v0.11.0.json')).digest('hex');
-  assert.equal(digest, 'a28f95a06d05e0be6e5da64779f6b0f2a9369c80b85c4805fd39c40a8dccb68e', 'Unreviewed promotion record');
-  const tag = `refs/tags/${record.publication.tagName}`;
+// The detached clone has no tag refs. Inspect the parent repository's
+// annotated object and the actual checkout's merge parent and tree.
+/** @param {string} repository @param {string} version */
+export function observed(repository, version) {
   return {
     revision: git('..', 'rev-parse', 'HEAD'),
     tree: git('..', 'rev-parse', 'HEAD^{tree}'),
-    reviewed: git(repository, 'rev-parse', `${record.merge}^2`),
-    reviewedTree: git(repository, 'rev-parse', `${record.reviewed}^{tree}`),
-    tag: git(repository, 'for-each-ref', '--format=%(objecttype) %(objectname) %(tag) %(*objecttype) %(*objectname)', tag),
-    publication: record.publication,
+    reviewed: git('..', 'rev-parse', 'HEAD^2'),
+    reviewedTree: git('..', 'rev-parse', 'HEAD^2^{tree}'),
+    tag: git(repository, 'for-each-ref', '--format=%(objecttype) %(objectname) %(tag) %(*objecttype) %(*objectname)',
+      `refs/tags/${proposedTag(version)}`),
   };
 }
 
-/** @param {ReturnType<typeof observed>} facts @param {string} version */
-export function qualify(facts, version) {
+// Offline evidence only. Git cannot attest to an existing GitHub
+// release or PR base; those fields come from a separately reviewed snapshot.
+/** @typedef {typeof import('../tests/promotion-v0.11.0.json')} Snapshot */
+/** @param {ReturnType<typeof observed>} facts @param {string} version @param {Snapshot} record */
+export function qualify(facts, version, record) {
   const tag = proposedTag(version);
-  assert.equal(record.base, 'main');
+  assert.equal(record?.schema, 1, 'Wrong snapshot schema');
+  assert.equal(record.promotion, 1064, 'Wrong promotion number');
+  assert.equal(record.base, 'main', 'Wrong promotion base');
+  assert.equal(record.version, version, 'Wrong snapshot version');
+  const publication = record.publication;
+  assert(publication, 'Missing release');
+  assert.equal(publication.tagName, tag, 'Wrong release tag');
+  assert.equal(publication.url, `https://github.com/jscott3201/open-control-engine/releases/tag/${tag}`, 'Wrong release URL');
+  assert.equal(publication.publishedAt, '2026-12-15T00:41:38Z', 'Wrong publication date');
+  assert.equal(publication.databaseId, 482502891, 'Wrong release ID');
+  assert.equal(publication.isDraft, false, 'Unexpected draft release');
+  assert.equal(publication.isPrerelease, false, 'Unexpected prerelease');
   assert.equal(facts.revision, record.merge, 'Wrong promotion SHA');
   assert.equal(facts.reviewed, record.reviewed, 'Wrong reviewed parent');
   assert.equal(facts.tree, record.tree, 'Wrong checkout tree');
   assert.equal(facts.reviewedTree, facts.tree, 'Wrong reviewed tree');
   assert.equal(facts.tag, `tag ${record.tagObject} ${tag} commit ${facts.revision}`, 'Missing or mismatched annotated tag');
-  assert.deepEqual(facts.publication, record.publication, 'Missing or wrong release');
-  assert.equal(facts.publication.tagName, tag);
-  assert.equal(facts.publication.url, `https://github.com/jscott3201/open-control-engine/releases/tag/${tag}`);
-  assert(!facts.publication.isDraft && !facts.publication.isPrerelease && facts.publication.publishedAt && facts.publication.databaseId);
+  const digest = createHash('sha256').update(JSON.stringify(record, null, 2) + '\n').digest('hex');
+  assert.equal(digest, '1b87f6c6794f2e142caa11fe9decf1e304ca30537e64ddfa2ed2e57ce3630dde', 'Unreviewed promotion record');
   return record;
 }
 
@@ -58,7 +64,8 @@ assert(version && /^[a-f0-9]{40}$/.test(revision), 'Missing source identity');
 const proposed = proposedTag(version);
 // A normal website build has no release switch, even on an annotated tag.
 const rehearsal = basename(process.cwd()) === '_renderer';
-const promotion = rehearsal ? qualify(observed('../..'), version) : null;
+const promotion = rehearsal ? qualify(observed('../..', version), version,
+  JSON.parse(readFileSync('tests/promotion-v0.11.0.json', 'utf8'))) : null;
 if (promotion) {
   assert.equal(readFileSync('../CHANGELOG.md', 'utf8').match(/^## \[(\d+\.\d+\.\d+)\] - /m)?.[1], version);
 }

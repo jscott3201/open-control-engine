@@ -58,8 +58,9 @@ when changing references.
 
 ## Refresh the guide
 
-Update navigation in `src/guide.mjs`. Review its historical upgrade baseline
-against the changelog. Independently verify its library pin, rule card and
+Update navigation in `src/guide.mjs`. Review `src/pins.mjs` against the
+changelog: the 0.12.0 candidate uses the explicit 0.11.0 upgrade baseline.
+Add a reviewed baseline for each new version. Independently verify its library pin, rule card and
 verification procedure against the engine README's bundle revision and content ID.
 These pins do not track the current engine version. `Quickstart.astro`
 reads the guarded README fence, checked against the compiled example without
@@ -152,6 +153,10 @@ To independently review the snapshot, compare `gh pr view 1064 --json
 baseRefName,headRefOid,mergeCommit,state` and `gh release view v0.11.0 --json
 databaseId,isDraft,isPrerelease,publishedAt,tagName,url` with the recorded
 fields and the local annotated object and reviewed/merged trees. A protected
+release cannot rely on the snapshot: Git proves neither the PR base nor
+GitHub Release existence. The frozen Library pins and upgrade-from version
+come from that tag's README and changelog, independent of `src/pins.mjs`.
+The fixture digest pins those reviewed fields, not current hosted state. A protected
 publisher must retrieve fresh authoritative records itself, verify main,
 promotion, release gate, tag, changelog and publication again immediately
 before deployment, and test remote install and live links. Local fixtures

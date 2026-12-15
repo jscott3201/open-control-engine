@@ -43,7 +43,8 @@ function exercise(checkout, local) {
     return execFileSync(tool, args, { cwd, env, encoding: 'utf8' }).trim();
   }
   assert.equal(run('git', 'rev-parse', 'HEAD'), revision);
-  assert.equal(run('git', 'rev-parse', 'HEAD^{tree}'), run('git', '-C', resolve('..'), 'rev-parse', 'HEAD^{tree}'));
+  const expectedTree = promotion?.tree ?? run('git', '-C', local, 'rev-parse', `${revision}^{tree}`);
+  assert.equal(run('git', 'rev-parse', 'HEAD^{tree}'), expectedTree, 'Unexpected detached checkout tree');
   assert.equal(run('git', 'status', '--porcelain'), '');
   assert.equal(spawnSync('git', ['symbolic-ref', '-q', 'HEAD'], { cwd }).status, 1);
   assert.equal(run('git', '-C', local, 'rev-parse', `${ref}^{commit}`), revision);
