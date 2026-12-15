@@ -18,6 +18,7 @@ const archive = [
 export const drafts = [
   'aligned-grid-steps', 'connector-propagation', 'documentation-release',
   'io-inventory', 'observation', 'semantic-records', 'state-verification', 'trend-gaps',
+  'vocabulary-curation',
 ].map(name => `docs/design/${name}.md`);
 
 // Titles come from the canonical first heading, including inline code.

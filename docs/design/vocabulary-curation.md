@@ -1,0 +1,86 @@
+# Vocabulary curation: which classes still need evidence?
+
+**Draft for review · #1090 under #1066.** [Decision 15](vocabulary.md) counts a class
+when `curated.json` names it. At `05305d85`, **120 of 133 authorable classes are
+generated-only**. The other three of 136 catalog entries are reserved lowering identities
+`urn:oce:lowering#PassThrough.{Real,Integer,Boolean}`; exclude them from both files.
+All three inputs below are byte-identical at connector tip `a9704a21`.
+
+## Recount and proposed batches
+
+Each row groups work by exact `CDL.` namespace. Generated covers every authorable
+class in catalog order. C/P counts connector declarations and base parameters, not
+expanded slots. Start with Discrete; split Reals by arithmetic, arrays, then control.
+Evidence leads are test topics in `crates/oce-blocks/src/`, not claims of coverage.
+
+| Family | Generated | Named | Missing | C/P | Check before writing |
+|---|---:|---:|---:|---:|---|
+| Discrete | 7 | 3 | 4 | 17/7 | `discrete_tests.rs`: first sample vs hold |
+| Logical | 22 | 5 | 17 | 59/18 | edge, latch and timing tests: initial state |
+| Integers | 21 | 1 | 20 | 57/13 | integer edge tests: thresholds and limits |
+| Conversions | 4 | 0 | 4 | 8/4 | conversion tests: rounding ties |
+| Routing | 15 | 0 | 15 | 33/30 | routing tests: index order and shape |
+| Reals | 45 | 4 | 41 | 116/69 | arithmetic, matrix and filter tests: domains, axes, reset |
+| Reals.Sources | 7 | 0 | 7 | 12/23 | source tests: time origin |
+| Logical.Sources | 4 | 0 | 4 | 4/9 | pulse tests: transition instant |
+| Integers.Sources | 3 | 0 | 3 | 3/9 | timetable tests: knot selection |
+| Psychrometrics | 3 | 0 | 3 | 9/1 | psychrometrics tests: declared units and domain |
+| Utilities | 2 | 0 | 2 | 4/4 | utilities tests: assertion and solar-time behavior |
+| **Total** | **133** | **13** | **120** | **322/187** | |
+
+Exact missing paths, one per line in catalog order (repository root):
+
+```sh
+python3 - <<'PY'
+import json
+def rows(name):
+    path = f"crates/leverage/oce-vocab/data/{name}.json"
+    return [r["class"] for r in json.load(open(path))["classes"]]
+entries = json.load(open("crates/oce-api/contracts/catalog.json"))["entries"]
+a = [r["class_path"] for r in entries if not r["reserved"]]
+c = rows("curated")
+assert rows("generated") == a and len(a) == len(set(a))
+assert c == [k for k in a if k in c]
+for k in a:
+    if k not in c:
+        print(k)
+PY
+```
+
+**Subject check.** 265 named ports plus 57 connectors on 28 shaped classes give 177
+inputs and 145 outputs. Strip index templates from 184 `param_defaults` names and add
+the three rule-only `TimeTableMatrix.base` entries (`table`). Of 509 descriptions,
+505 come from vendored `cxf-core/CXF-Core.jsonld` across 132 classes. Only
+`Logical.TrueHoldWithReset` lacks upstream text: `logical_timing_tests.rs` and loaded
+engine checks support `u`, `clr`, `y`, `duration`. The old count of six predates removal
+of `MatrixGain.nin` and `.nout` (#773). The 14 notes cover 12 other classes:
+12 class-wide, two on parameters (`TrueDelay.delayOnInit`, `Stage.holdDuration`).
+
+## Evidence boundary and exit
+
+`oce-vocab/tests/vocabulary/` pairs `generator/units.rs` with `declared_units.rs` to check
+declarations: units on 21 connectors/52 parameters, quantities on 11/41. Use only
+`oce_api::QUDT_UNITS` for unit correspondences; a fallback like `1/s` is source text.
+`q:Pressure` loses the pressure/difference distinction; only the pinned
+`SpecificEnthalpy_TDryBulPhi.pAtm` declaration resolves it here. The connector tip
+reads quantity-kind IRIs on connectors; that supplies no parameter defaults or inferred
+equivalences. Per [semantic records](semantic-records.md) and [inventory](io-inventory.md),
+missing declarations stay unknown. Names, direction and units cannot establish Brick
+class, equipment, wiring, trend or binding. Require explicit producer evidence and a
+separate Brick/OCO binding oracle; mark unsupported claims as gaps.
+
+After draft PR review, hand-edit `curated.json` for text. Require a useful typed note
+per missing class **and** the description-only class (121 targets). Cite a pinned
+declaration or named test and show a distinguishing input/result or refusal. Reject
+boilerplate, restated names and unsupported conventions; leave gaps open. Never replace
+generated text or copy catalog defaults/ranges. For each batch:
+
+- Extend `coverage.rs` and `curation.rs` with independently reviewed expected class,
+  subject and kind sets. Delete a required note, substitute a stale subject or reserved
+  class, duplicate or reorder entries: each must fail. Check canonical rewrite equality.
+- Exercise behavioral notes in `engine_agreement.rs` against hand-derived cases on
+  both sides of the boundary. Keep `widths.rs` mappings, `.mo` checks and `freshness.rs`
+  double regeneration byte-stable. Run changed-crate proof and check CLI transcripts.
+- Recount after #1087 against the live catalog. Require exact authorable set equality,
+  no generated-only or note-free classes, unchanged signatures, catalog ID and goldens
+  for curation alone. Keep CLI rendering (#534) and resource limits (#533) separate.
