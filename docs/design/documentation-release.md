@@ -12,8 +12,9 @@ cutover. Follow the [confirmed archive, facade and correction policies](https://
 Compare production output at `/open-control-engine/` with a frozen inventory of the
 last deployment. The live TOC has 50 entries: `index.html`, `quickstart.html` and
 48 under `docs/`, with 610 heading IDs in those 48. Compare **paths and targets**,
-not just counts. The review appendix lists heading targets; before cutover freeze
-non-heading IDs, named anchors and transitive assets too. Extend it at each release.
+not just counts. Before cutover, commit a versioned compatibility fixture combining
+the review appendix’s path and heading snapshot with non-heading IDs, named anchors
+and all transitive assets. Check it against the assembled site and extend it each release.
 
 | Evidence and obstacle | Required proof before switching |
 | --- | --- |
@@ -21,9 +22,9 @@ non-heading IDs, named anchors and transitive assets too. Extend it at each rele
 | `website/src/content.config.ts` loads guide content. Engineering files have their own H1, tables, `rust,ignore` fences, SVGs and generated HTML entities. | Load canonical `.md` as Markdown, **not MDX**. Derive title metadata without duplicating the H1 or losing its ID. Keep MDX for authored guides. Compare rendered text, tables, fence language/ignore semantics, diagrams and alt text. Preserve staging ownership, path/symlink checks and `check_integrity.py`’s source-byte proof. |
 | `test_authority_literals.py` exercises actual mdBook helper expansion. No active include directives were found in the corpus. | Don’t add a generic include transform. Port literal, entity, link and sentinel fixtures to the real Astro build: helper-like text must stay inert, with no file reads, markup or extra links. Keep positive controls that detect changed output. Retain authority projection checks and the README fence ↔ compiled Quickstart guard. |
 | Staging rewrites `../` links to SHA blobs and unique source items to lines. `check_links.py` reads `book.toml` and skips absolute URLs. | Resolve parsed links relative to the source, never inside code. Map published Markdown and assets locally; preserve query/hash and use existing declaration resolution for repository links. Derive the prefix from one config. Crawl the assembled output including absolute same-site URLs; check fragments in the destination, with positive and negative controls. |
-| Guide routes use trailing slashes; old bookmarks target files. | Keep `docs/index.html` and `docs/design/*.html` at their paths. Emit real HTML aliases from the same source, including `quickstart.html#embed-the-engine` and `404.html#document-not-found-404`. Preserve root `oce-title`, `choose-path`, `evidence-not-adjectives` and renamed heading IDs on meaningful sections. Test direct entry, refresh and no-script links. |
+| Guide routes use trailing slashes; old bookmarks target files. | Preserve **every live `docs/*.html` and `docs/design/*.html` URL**, including `docs/index.html`. Emit real HTML aliases from the same source, including `quickstart.html#embed-the-engine` and `404.html#document-not-found-404`. Preserve root `oce-title`, `choose-path`, `evidence-not-adjectives` and renamed heading IDs on meaningful sections. Test direct entry, refresh and no-script links. |
 | Old `toc.html`, `print.html`, hashed assets and `?search=` coexist with new navigation. | Generate contents and print views retaining anchors. Restore legacy assets at original paths from the frozen bundle. Astro owns root, `404.html`, `_astro/` and Pagefind; reserve `api/` for rustdoc. Reject unexpected collisions. Translate legacy queries to guide search. |
-| Three audiences, two search engines. | Index current tasks, engineering chapters and the API gateway in Pagefind. Exclude aliases, print, archive and `api/` from default results. Test task ranking, architecture discovery, archive navigation and guide → gateway → rustdoc search → `Engine::prepare_frame` → guide via an explicit return link. |
+| Three audiences, two search engines. | Index current tasks, engineering chapters, the API gateway and a labelled design archive gateway in Pagefind. Exclude individual historical notes, aliases, print and `api/` from default results. Test “historical replay design” → archive gateway → `docs/design/replay.html`; verify archived notes never displace current tasks for “test an economizer”. Check architecture discovery and guide → API gateway → rustdoc search → `Engine::prepare_frame` → guide via an explicit return link. |
 
 ## Build identity and continuous review
 
@@ -97,8 +98,12 @@ bundle and file digests against that record before deployment **or rollback**; f
 
 Correct only while the deployed release is current on `main`. Review a PR into `main`;
 at protected correction dispatch mechanically allowlist the **cumulative** diff from
-the deployed tag: inert prose fields and static images only. Reject executable MDX,
-code fences, tooling and contract changes. Build with released tools, examples, API
+the deployed tag. Permit only plain paragraph text nodes in existing guide `.md` or
+`.mdx` files designated by the release manifest, and replacements of its designated
+PNG or JPEG images at the same paths with verified matching formats. Compare parsed
+trees: structure, front matter, headings, links, expressions, code, imports, exports
+and components must be unchanged. Reject SVG and all other changes.
+Build with released tools, examples, API
 and behavior; rerun acceptance. Record release SHA, correction SHA and actual deployed
 SHA, then carry the fix into development. Otherwise wait for the next release.
 
