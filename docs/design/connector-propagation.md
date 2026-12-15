@@ -7,14 +7,20 @@ supersedes #632's separate PR, fixed counts and no-ID/no-bump guard. #631 landed
 
 ## Which declarations meet?
 
-1. After specialization and orientation, union **active canonical edges** undirected for
-   metadata only. Carry `oce-cxf`'s `nested_boundaries` identities and typed declarations
-   through lowering. Join each root input to **all** `external_inputs` with its expanded IRI,
+1. After specialization and orientation, `oce-cxf` unions **active canonical edges**
+   undirected for metadata only. Keep #822 shape/grounding and #831 type checks. Before
+   erasure, `nested_boundaries` builds a load-only sidecar owned by `oce-model::ModelGraph`
+   (empty for flat authors): component key = least expanded endpoint IRI, members = original
+   endpoint IRIs mapped to surviving connector IDs or boundary indices, plus erased typed
+   declarations. Retain source IRI, key and token separately from effective values.
+   Join each root input to **all** `external_inputs` with its expanded IRI,
    each driver to every sink and root output alias, and each erased nested input/output to
    both sides transitively. Direct input → output joins both minted `PassThrough` ports despite
-   the missing wire. Never cross authored blocks or join by name alone. Keep driver, type
-   (#831) and assignment checks; no points for unused inputs, undriven outputs or erased ports.
-2. In `oce-validate`, gather once per component, including ordinary flat graphs. For Real
+   the missing wire. Never cross authored blocks or join by name alone. Keep assignment
+   checks; no points for unused inputs, undriven outputs or erased ports.
+2. Replace #822's importer agreement pass with one `oce-validate` gather over the sidecar
+   and flat connections, even for nested-only components with no survivor. Move agreement
+   tests to validation; retain import shape, type and budget tests. For Real
    `unit`, `quantity`, `min`, `max` and Integer `min`, `max`: absent stays absent; one distinct
    declaration fills every gap in either direction. No role wins. Compare resolved text byte
    for byte, grounded Real bits (including signed zero), Integers exactly. Multiple values
@@ -23,10 +29,11 @@ supersedes #632's separate PR, fixed counts and no-ID/no-bump guard. #631 landed
    else driving output, else least expanded endpoint IRI. Order by subject then field as above;
    cite conflicting sources and values within diagnostic budgets. Distinct `displayUnit`s
    warn once (`display-unit-divergence`); never spread display, `nominal` or `unbounded`.
-3. Stage shared declarations; reject non-finite bounds. Check for crossed ends only after
-   combining explicit bounds and applying missing-end defaults, never per member first.
-   Commit **all** components and sidecars atomically or retain the prior graph and engine.
-   Preserve resource limits; intern terms and sort declarations, never compare every pair.
+3. Stage declarations; reject `non-finite-bound` at source and `crossed-bounds` on the
+   component only after combining explicit bounds and applying missing-end defaults.
+   At both `unify_attributes` and `unify_and_validate`, a later conflict or validation error
+   rolls back connectors, `boundary_inputs`, `boundary_outputs` and sidecar together.
+   Keep the prior engine on failure. Intern terms and sort declarations, never compare every pair.
 
 ## Admission and export
 
@@ -53,22 +60,24 @@ agreement for both `declared_input_attrs` and `declared_output_attrs`, with nega
 
 ## Quantity and unit
 
-Recognize `hasQuantityKind` under both #631 QUDT schema namespaces after context expansion.
-Require an IRI node on Real connectors (including signature-resolved members); reject on
-other connector types. Compare expanded IDs as for `S231:quantity`; literals stay literal.
-Apply modeled-key near-miss checks; reject duplicate or dual properties even if equal
-(`malformed-document`, node subject) before unification. Parameter kinds remain opaque;
-no parameter, catalog default or annotation supplies a signal. Preserve key, token and
-declaring endpoint separately; flattened export writes effective bare S231 strings once.
+On root, nested and instance connectors (including signature-resolved members), recognize
+`hasQuantityKind` under `http://qudt.org/schema/qudt` + `#` or `/` after context expansion.
+Require exactly `{"@id":…}`; compare expanded IDs as for `S231:quantity`, which also accepts
+literal strings and typed literals verbatim. Relative IDs: `relative-iri`. Wrong shape,
+non-Real usage, duplicate/dual keys even if equal, unbound `qudt:` or case/space/invisible
+key errors: `malformed-document`. Near-miss schema or QUDT vocabulary used as schema:
+`vocabulary-namespace-mismatch`. Subject the node; enforce document, expansion and excerpt
+budgets before propagation. Unrelated namespaces and kinds on parameters or nonconnectors
+stay opaque; CXF-Core remains catalog evidence, never a default. Export effective bare
+S231 strings once.
 No local-name equivalence, unit conversion or inference: `K` conflicts with `degC`; `q:Pressure`
 stays the supplied pressure IRI even beside `Pa` and conflicts with `PressureDifference`.
 
 Commissioning (`oce-verify`, `bind_ports`, #662) reads topology. Test import and reload:
 match `cdl.unit` including absence, then quantity by local name **only here**. For `K`,
 `ThermodynamicTemperature` accepts `degC`/`degF`, `TemperatureDifference` their `_delta`
-conversions (no offset);
-reject crossed pairs as `unit-refused`. Both allow identity; other/missing quantities retain
-any otherwise valid row.
+conversions (no offset). Reject crossed pairs as `unit-refused`. Both allow identity;
+other/missing quantities retain any otherwise valid row.
 
 ## Evidence before regeneration
 
@@ -79,22 +88,22 @@ inputs), 7/44 G36 translations (18 inputs), neither CXF-Core nor CoolingCoilValv
 establishes equivalent connector inputs at `ebeca1a8`: only `S231:translationSoftwareVersion`
 changed in all 640 emits. G36's 160 kinds split 58 Real inputs, 32 Real outputs and 70 parameters.
 
-**Prediction, not an implementation result.** On copies of loading documents, fill missing
-fields on explicit `isConnectedTo` components touching root inputs (R) or nested ports (N);
-substitute `S231:quantity` for connector kinds (Q). Reload with 0.11.0. Counts are changed
-**paths**, including export twins. R and N select overlapping whole components, so either can
-copy the other's declarations. This misses implicit ports, specialization and new conflicts.
+After `import_cxf` and `unify_and_validate`, roots declare fields absent from targets:
+unit/quantity/min/max on **208/148/49/42** non-vendor child targets, **3/2/4/4** minted
+pass-through inputs, **16/0/2/0** G36 targets (including implicit ports) and **14/0/14/6**
+library targets (`ebeca1a8`). These are one-way gaps, not point counts or a conflict oracle.
 
-| Probe | Changed point lists | Changed IDs | Changed input domains |
-| --- | ---: | ---: | ---: |
-| R / N / R+N | 53 / 5 / 53 | 5 / 0 / 5 | 2 / 0 / 2 |
-| Q / R+N+Q | 1 / 54 | 4 / 9 | 0 / 2 |
+**Predictions only.** The 0.11.0 copy probe fills gaps from the first value on overlapping
+explicit root (R) or nested (N) components. R/N/RN drop absent-target edges and exercise
+none of seven loading G36 translations. Q substitutes only compact `qudt:hasQuantityKind`
+(`ReliefFan`: Pressure); RNQ inherits both limits. No mode fills minted inputs, models
+specialization or simulates conflicts. Do not set regeneration scope from these counts.
 
-R gives `pass_through.a` K, `declared_input_attrs.yPass` PressureDifference and
-`declared_output_attrs.uPass` Pa, PressureDifference and bounds (last two fixtures also
-as exports). Q adds Pressure to `ReliefFan` and thermodynamic temperatures to `SupplySignals`,
-`TimeSuppression` and `ControlLoops`. N touches both #829 controllers and three `optimal_start`
-fixtures; internal changes alone predict no ID move.
+| Issue | Replace historical expectations with |
+| --- | --- |
+| #632 | Bidirectional fan-out, direct wires and both domain rulings above; recount, not 40 documents or unchanged IDs. |
+| #829 | Test nested-only disagreements, aliases and root overlap. Recheck both controllers: internal gains alone cannot move IDs under the unchanged encoding. |
+| #743 | Pin key/role refusals, pressure conflict versus source fidelity and both commissioning directions; count connectors separately from parameters. |
 
 **Required:** on the real loader compare baseline, root unification only, nested propagation
 only, both, kind recognition alone and with each combination. Enable only the named new
@@ -105,4 +114,6 @@ unapproved domain/load changes. Test against a hand-built component oracle, reor
 rollback, RT-2 byte fixpoint and deterministic replay. Regenerate affected pins and goldens
 once together; separate semantic changes from version-only exports, blob headers and CRCs.
 First qualifying change sets 0.12.0 unless already set; keep revisions 1 and `oce:canon1:`.
-Prove 0.11.0 blobs and snapshots refuse with `EngineVersionMismatch`. No vendor edits.
+Prove 0.11.0 blobs and snapshots refuse with `EngineVersionMismatch`. Update round-trip,
+host, unit-spellings and commissioning docs; ship impact and migration fragments covering
+graph construction, diagnostics, re-export and recompilation. No vendor edits.
