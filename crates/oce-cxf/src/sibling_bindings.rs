@@ -7,10 +7,10 @@
 //! with a name index over it, instead of a second copy beside it.
 //!
 //! What a row costs on top of the table's own `(Arc<str>, Value)` (issue #864): a 4-byte slot of
-//! the name index, kept at most half full, and an 8-byte cell that holds the row's
-//! [`EvalResult`] once an expression reads it. A copy of every binding as an `EvalResult`
+//! the name index, kept at most half full, and a directory entry per 64 rows. A page of
+//! binding cells is made only on a read in that page. A copy of every binding as an `EvalResult`
 //! (56 bytes), a second slot for it and a `HashMap` entry for its name, as the scope held before,
-//! cost a written array element about 147 bytes at the reader's peak; this costs it about 16.
+//! cost a written array element about 147 bytes at the reader's peak.
 //! A row an expression reads costs its `EvalResult` once, however often it is read, and only
 //! expressions read rows, so what they materialize is bounded by the names the document's
 //! expressions spell.
@@ -32,6 +32,62 @@ use crate::scope_chain::Bindings;
 /// An index slot that holds no row.
 const EMPTY: u32 = u32::MAX;
 
+type Row = (Arc<str>, Value);
+const ROW_PAGE: usize = 1024;
+const READ_PAGE: usize = 64;
+type ReadPage = OnceCell<Box<[OnceCell<Box<EvalResult>>; READ_PAGE]>>;
+
+/// Keep the common case (a small table, or one large written array) contiguous. Once a
+/// large run fills the first allocation, a trailing member must not double it: that would
+/// temporarily hold three copies of its space. Grow in fixed pages until the final handoff.
+#[derive(Debug, Default)]
+pub(crate) struct Rows {
+    first: Vec<Row>,
+    tail: Vec<Vec<Row>>,
+    len: usize,
+}
+
+impl Rows {
+    fn reserve(&mut self, more: usize) {
+        if self.tail.is_empty() && self.first.len() < ROW_PAGE {
+            self.first.reserve(more);
+        }
+    }
+
+    fn push(&mut self, row: Row) {
+        self.len += 1;
+        if self.first.len() < ROW_PAGE || self.first.len() < self.first.capacity() {
+            self.first.push(row);
+        } else if let Some(page) = self.tail.last_mut().filter(|page| page.len() < ROW_PAGE) {
+            page.push(row);
+        } else {
+            let mut page = Vec::with_capacity(ROW_PAGE);
+            page.push(row);
+            self.tail.push(page);
+        }
+    }
+
+    fn get(&self, position: usize) -> Option<&Row> {
+        if position < self.first.len() {
+            return self.first.get(position);
+        }
+        let offset = position - self.first.len();
+        self.tail.get(offset / ROW_PAGE)?.get(offset % ROW_PAGE)
+    }
+
+    pub(crate) fn into_table(self) -> Vec<Row> {
+        if self.tail.is_empty() {
+            return self.first;
+        }
+        let mut table = Vec::with_capacity(self.len);
+        table.extend(self.first);
+        for page in self.tail {
+            table.extend(page);
+        }
+        table
+    }
+}
+
 /// An open-addressing index from a name to the position of its latest row, the rows' names read
 /// from the table it indexes. Linear probing over a slot array at most half full.
 #[derive(Debug, Default)]
@@ -47,7 +103,7 @@ struct NameIndex {
 impl NameIndex {
     /// The slot holding `name`'s row, or the empty slot where it would go; `None` only while the
     /// index has no slots.
-    fn probe(&self, rows: &[(Arc<str>, Value)], name: &str) -> Option<(usize, bool)> {
+    fn probe(&self, rows: &Rows, name: &str) -> Option<(usize, bool)> {
         let len = self.slots.len();
         if len == 0 {
             return None;
@@ -74,7 +130,7 @@ impl NameIndex {
     /// Make room for `more` names beside those indexed, rebuilding the slots from `rows` when the
     /// index would pass half full. Grows to at least twice its slots, so pushing one name at a
     /// time costs amortized constant work.
-    fn reserve(&mut self, rows: &[(Arc<str>, Value)], more: usize) {
+    fn reserve(&mut self, rows: &Rows, more: usize) {
         let needed = self.names.saturating_add(more).saturating_mul(2);
         if needed <= self.slots.len() {
             return;
@@ -91,7 +147,7 @@ impl NameIndex {
     }
 
     /// Index row `position` of `rows` under its name, replacing an earlier row of the name.
-    fn insert(&mut self, rows: &[(Arc<str>, Value)], position: u32) {
+    fn insert(&mut self, rows: &Rows, position: u32) {
         let Some((name, _)) = rows.get(position as usize) else {
             return;
         };
@@ -105,7 +161,7 @@ impl NameIndex {
     }
 
     /// The position of `name`'s latest row.
-    fn get(&self, rows: &[(Arc<str>, Value)], name: &str) -> Option<usize> {
+    fn get(&self, rows: &Rows, name: &str) -> Option<usize> {
         match self.probe(rows, name)? {
             (at, true) => Some(self.slots[at] as usize),
             (_, false) => None,
@@ -118,9 +174,9 @@ impl NameIndex {
 #[derive(Debug, Default)]
 pub(crate) struct SiblingBindings {
     /// The table, in push order: what [`SiblingBindings::into_table`] returns.
-    rows: Vec<(Arc<str>, Value)>,
+    rows: Rows,
     /// Each row's value as a scope binding, made when an expression first reads it.
-    read: Vec<OnceCell<Box<EvalResult>>>,
+    read: Vec<ReadPage>,
     /// The latest row of each name, for rows whose position fits a `u32`.
     index: NameIndex,
     /// Whether a row was pushed at a position the index cannot hold (`u32::MAX`, its empty slot,
@@ -135,19 +191,25 @@ pub(crate) struct SiblingBindings {
 }
 
 impl SiblingBindings {
+    /// The binding at a push position, for incremental enumeration checks.
+    pub(crate) fn row(&self, position: usize) -> Option<&Row> {
+        self.rows.get(position)
+    }
+
     /// Make room for `more` rows, so a written array's rows are allocated once, at their size,
     /// instead of by doubling.
     pub(crate) fn reserve(&mut self, more: usize) {
         self.rows.reserve(more);
-        self.read.reserve(more);
         self.index.reserve(&self.rows, more);
     }
 
     /// Append the row `(name, value)`; it is the binding of `name` from now on.
     pub(crate) fn push(&mut self, name: Arc<str>, value: Value) {
-        let position = self.rows.len();
+        let position = self.rows.len;
         self.rows.push((name, value));
-        self.read.push(OnceCell::new());
+        if position.is_multiple_of(READ_PAGE) {
+            self.read.push(OnceCell::new());
+        }
         match u32::try_from(position) {
             Ok(position) if position != EMPTY => self.index.insert(&self.rows, position),
             _ => self.unindexed = true,
@@ -165,15 +227,27 @@ impl SiblingBindings {
         }
     }
 
+    /// A paged table needs a second allocation to become contiguous.
+    pub(crate) fn is_paged(&self) -> bool {
+        !self.rows.tail.is_empty()
+    }
+
+    /// Discard all lookup storage without making a contiguous copy yet.
+    pub(crate) fn into_rows(self) -> Rows {
+        self.rows
+    }
+
     /// The table, rows in push order.
     pub(crate) fn into_table(self) -> Vec<(Arc<str>, Value)> {
-        self.rows
+        self.into_rows().into_table()
     }
 
     /// The position of `name`'s latest row.
     fn position(&self, name: &str) -> Option<usize> {
         if self.unindexed {
-            return self.rows.iter().rposition(|(row, _)| &**row == name);
+            return (0..self.rows.len)
+                .rev()
+                .find(|&i| self.rows.get(i).is_some_and(|(row, _)| &**row == name));
         }
         self.index.get(&self.rows, name)
     }
@@ -183,7 +257,11 @@ impl Bindings for SiblingBindings {
     fn lookup(&self, name: &str) -> Option<&EvalResult> {
         let position = self.position(name)?;
         let (_, value) = self.rows.get(position)?;
-        let cell = self.read.get(position)?;
+        let page = self
+            .read
+            .get(position / READ_PAGE)?
+            .get_or_init(|| Box::new(std::array::from_fn(|_| OnceCell::new())));
+        let cell = &page[position % READ_PAGE];
         Some(cell.get_or_init(|| Box::new(EvalResult::Scalar(value.clone()))))
     }
 }

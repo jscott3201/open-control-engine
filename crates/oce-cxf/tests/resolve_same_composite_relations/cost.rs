@@ -195,6 +195,7 @@ fn disabled_input_beside_many_deep_blocks(meet: impl Fn(&str, &mut [Value])) -> 
     ));
     graph.push(real_in("sub.u", &["sub.y"], false));
     graph.push(real_in("sub.ud", &[], true));
+    generic_port(&mut graph, "sub.ud");
     graph.push(real_out("sub.y", &["y"], false));
     graph.extend(pruned_chain("sub.d0", 200, "bottom"));
     graph.extend(composite("bottom", &children, &[], &[]));

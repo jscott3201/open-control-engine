@@ -1,3 +1,4 @@
+//! Allocation regressions for stage-1 port probes and the CXF importer.
 //! What the CXF importer's refusal of a giant list costs, in allocations, never in elapsed time
 //! (issue #578; `TESTING.md`: cost is asserted with deterministic measures, never wall-clock time).
 //!
@@ -15,7 +16,7 @@
 //! A third case is the document whose refusal list the engine's own reader holds to a budget,
 //! since it grows as `keys × id bytes` (GitHub issue #695): one node with a 256 KiB `@id` and 400
 //! or 1,600 keys that reader refuses. The importer answers with one refusal, and here it is for
-//! the name: a local part of more than 64 bytes is `invalid-name`. It copies the `@id` once
+//! the name: a local part of more than 128 bytes is `invalid-name`. It copies the `@id` once
 //! however many keys the node carries, and a further key costs what parsing it costs.
 //!
 //! Measured with `allocation-counter`, whose counters are local to the measuring thread. Naming
@@ -42,6 +43,43 @@
 use allocation_counter::AllocationInfo;
 use oce_api::MAX_CXF_BYTES;
 use oce_author::{ImportError, ImportErrorKind, ImportOptions, SourceForm, import_cxf};
+
+#[test]
+fn port_resolution_stops_before_naming_the_crossing_block() {
+    use oce_author::{parse_text, validate_author_side};
+    let header = "sequence seq\nderived_from none\n";
+    let warm = parse_text(&format!("{header}block s = CDL.Reals.Sort(nin = 2)\n")).unwrap();
+    assert!(validate_author_side(&warm).is_empty());
+    // A smaller, admitted Sort actually names 49,152 ports. A silent counter or a
+    // validator that never resolves any ports would otherwise satisfy the ceilings.
+    let admitted = parse_text(&format!("{header}block s = CDL.Reals.Sort(nin = 16384)\n")).unwrap();
+    let control =
+        allocation_counter::measure(|| assert!(validate_author_side(&admitted).is_empty()));
+    assert!(control.bytes_max > 1_000_000, "{control:?}");
+    for (class, width, crossing) in [("Sort", 32_768, "b0"), ("MultiSum", 32_768, "b1")] {
+        for n in [2, 4, 8] {
+            let mut text = header.to_owned();
+            for i in 0..n {
+                text += &format!("block b{i} = CDL.Reals.{class}(nin = {width})\n");
+            }
+            let s = parse_text(&text).unwrap();
+            let mut findings = Vec::new();
+            let info = allocation_counter::measure(|| findings = validate_author_side(&s));
+            // Sort has three vectors. MultiSum names only the first block (32,769 ports).
+            // Measured total / peak at all three sizes: Sort 100892 / 99056,
+            // MultiSum 2429097 / 2130969 (64-bit debug).
+            // Leave room for declaration indexes, but not another naming pass or constructor.
+            let ceiling = if class == "Sort" { 150_000 } else { 2_550_000 };
+            assert!(
+                info.bytes_total < ceiling && info.bytes_max < ceiling,
+                "{info:?}"
+            );
+            assert_eq!(findings.len(), 1);
+            assert_eq!(findings[0].code, "resource-limit-exceeded");
+            assert_eq!(findings[0].subject, crossing);
+        }
+    }
+}
 
 /// The root `@id` of the document every case edits.
 const ROOT: &str = "urn:oce:author:econ_enable";
@@ -219,10 +257,14 @@ fn many_refused_keys_on_a_long_node_id_cost_one_refusal_that_names_the_id_once()
         let (info, refusal) = measured(&document);
         let refusal = refusal.unwrap_or_else(|| panic!("{keys} keys: the document imported"));
         // One refusal, whatever the node carries: the name is too long to be an identifier, and
-        // the `@id` is the refusal's subject and nowhere else in it.
+        // the `@id` appears only as a bounded excerpt in the subject.
         assert_eq!(
             refusal,
-            ImportError::new(SourceForm::Cxf, id.as_str(), ImportErrorKind::InvalidName),
+            ImportError::new(
+                SourceForm::Cxf,
+                format!("{}…", &id[..509]),
+                ImportErrorKind::InvalidName
+            ),
             "{keys} keys"
         );
         assert!(refusal.kind.to_string().len() <= 128, "{}", refusal.kind);

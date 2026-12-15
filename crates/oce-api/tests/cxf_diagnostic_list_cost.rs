@@ -194,6 +194,16 @@ fn listings_the_instance_path_budget_admits(items: usize) -> usize {
 
 const EXCERPT_ROUTES: &[Route] = &[
     Route {
+        name: "a primitive used as a node type",
+        prefix: Prefix::Slot,
+        code: DiagCode::MalformedDocument,
+        document: |id, items| {
+            let types = list(items, |_| "\"S231:Real\"".to_owned());
+            with_long_node("", id, &format!("\"@type\": [ {types} ]"))
+        },
+        raised: every_item,
+    },
+    Route {
         prefix: Prefix::Repeated,
         name: "a key written twice",
         code: DiagCode::MalformedDocument,

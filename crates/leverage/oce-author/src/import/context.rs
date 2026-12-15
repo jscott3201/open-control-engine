@@ -1,12 +1,14 @@
 //! The document `@context` the CXF importer reads: the closed set of bindings it accepts, and the
 //! expansion of a unit IRI against them.
 //!
-//! The importer reads compact keys only, so its `@context` is closed. It may bind:
+//! The importer reads compact keys only, so its `@context` is closed. Before namespace
+//! comparison, a string containing a CXF invisible character on a known term yields
+//! [`Kind::WrongShape`] naming the binding. Otherwise the context may bind:
 //!
 //! - **`S231`** to the one namespace the engine reads the vocabulary in ([`S231_IRI`]). `S231`
 //!   bound to any other IRI, and any term bound to the namespace written through release 0.4.0, is
 //!   [`Kind::NamespaceMismatch`] naming the IRI found and the IRI expected (GitHub #527).
-//! - **`base`**, the corpus's inert term, to any string. Nothing reads it: no key and no
+//! - **`base`**, the corpus's inert term, to a string free of CXF invisible characters. No key and no
 //!   identifier is expanded through it.
 //! - **`qudt`** to either QUDT schema namespace the engine reads `hasUnit` in
 //!   ([`oce_api::QUDT_SCHEMA_NAMESPACES`]: `#` as modelica-json writes it, `/` as QUDT and
@@ -29,8 +31,9 @@
 //! JSON-LD reads as an IRI), and any other identifier as written; then the engine's lookup,
 //! [`oce_api::unit_of_iri`]. Each of the three prefixes can only be bound to a namespace the
 //! engine accepts under that name, so every identifier this maps, the engine maps to the same
-//! unit string. The engine maps more: an identifier through `base` or a whole-token `@context`
-//! term, which this reader leaves unexpanded and so refuses. `base` may be any string here, an
+//! unit string. The engine also maps an identifier through a `base:` prefix, which this reader
+//! leaves unexpanded and so refuses. Neither reader substitutes a whole-term identity alias.
+//! `base` may be any string here, an
 //! IRI or not, and must never be able to turn an identifier into a unit.
 
 use std::borrow::Cow;
@@ -53,7 +56,12 @@ impl<'a> Context<'a> {
     /// the closed set (see the module docs). A document with no `@context` binds nothing.
     pub(super) fn read(top: &'a Map<String, Value>) -> Result<Self, ImportError> {
         if let Some(key) = top.keys().find(|k| *k != "@context" && *k != "@graph") {
-            return Err(refuse("document", Kind::UnknownKey { key: key.clone() }));
+            return Err(refuse(
+                "document",
+                Kind::UnknownKey {
+                    key: oce_api::quoted_identifier(key),
+                },
+            ));
         }
         let context = match top.get("@context") {
             None => return Ok(Self::default()),
@@ -69,7 +77,27 @@ impl<'a> Context<'a> {
         };
         let mut bindings = Vec::with_capacity(context.len());
         for (term, value) in context {
+            if matches!(term.as_str(), "base" | "S231" | "qudt" | "unit")
+                && value
+                    .as_str()
+                    .is_some_and(|s| s.contains(oce_api::is_cxf_invisible))
+            {
+                return Err(refuse(
+                    "document",
+                    Kind::WrongShape {
+                        key: format!("@context.{term}"),
+                    },
+                ));
+            }
             let iri = match (term.as_str(), value) {
+                (name, _) if name.contains(oce_api::is_cxf_invisible) => {
+                    return Err(refuse(
+                        "document",
+                        Kind::UnknownKey {
+                            key: oce_api::quoted_identifier(name),
+                        },
+                    ));
+                }
                 ("S231", Value::String(iri)) if iri == S231_IRI => iri,
                 ("S231", Value::String(iri)) => return Err(wrong_namespace(term, iri)),
                 (_, Value::String(iri)) if iri == RETIRED_S231_IRI => {
@@ -86,7 +114,14 @@ impl<'a> Context<'a> {
                 {
                     iri
                 }
-                _ => return Err(refuse("document", Kind::UnknownKey { key: term.clone() })),
+                _ => {
+                    return Err(refuse(
+                        "document",
+                        Kind::UnknownKey {
+                            key: oce_api::quoted_identifier(term),
+                        },
+                    ));
+                }
             };
             bindings.push((term.as_str(), iri.as_str()));
         }
@@ -128,7 +163,7 @@ impl<'a> Context<'a> {
     /// closed unit table does not map it: [`oce_api::unit_of_iri`] of the expanded identifier.
     /// A relative reference, an unbound prefix and an identifier through `base` expand to
     /// themselves and map to nothing. The string returned is never blank and carries no
-    /// whitespace and no format or control character: the lookup returns none that does.
+    /// whitespace and no CXF invisible character: the lookup returns none that does.
     pub(super) fn unit_of(&self, id: &str) -> Option<String> {
         oce_api::unit_of_iri(&self.expand(id)).map(str::to_owned)
     }
@@ -139,8 +174,8 @@ fn wrong_namespace(term: &str, found: &str) -> ImportError {
     refuse(
         "document",
         Kind::NamespaceMismatch {
-            term: term.to_owned(),
-            found: found.to_owned(),
+            term: oce_api::quoted_identifier(term),
+            found: oce_api::quoted_identifier(found),
             expected: S231_IRI,
         },
     )
@@ -154,6 +189,21 @@ mod tests {
 
     const UNIT_HASH: &str = "http://qudt.org/vocab/unit#";
     const UNIT_SLASH: &str = "http://qudt.org/vocab/unit/";
+
+    #[test]
+    fn namespace_diagnostics_bound_and_escape_both_fields() {
+        // The context reader rejects invisible bindings before namespace comparison.
+        let term = format!("t\u{034F}{}", "x".repeat(8192));
+        let iri = format!("urn:\u{FE0F}{}", "y".repeat(8192));
+        assert_eq!(
+            wrong_namespace(&term, &iri).kind,
+            Kind::NamespaceMismatch {
+                term: format!("t\\u{{034F}}{}…", "x".repeat(506)),
+                found: format!("urn:\\u{{FE0F}}{}…", "y".repeat(502)),
+                expected: S231_IRI,
+            }
+        );
+    }
 
     fn context(value: &Value) -> Result<Vec<(String, String)>, ImportError> {
         let top = value.as_object().expect("an object");
@@ -259,13 +309,15 @@ mod tests {
             unit(&json!({}), "http://data.ashrae.org/S231#s/K"),
             Some("s/K".to_owned())
         );
-        // `base` is inert, whatever it binds: an IRI, a fragment of one, or a string that ends
-        // in a character no reader can see. Nor is a whole-token term matched.
+        // Even an inert binding is checked before expansion.
+        for c in ['\u{200B}', '\u{034F}', '\u{3164}', '\u{2029}'] {
+            assert!(context(&json!({"@context":{"base":format!("{S231_IRI}K{c}")}})).is_err());
+        }
+        // `base` is inert, whether it binds an IRI or a fragment of one.
         for (base, id) in [
             ("http://qudt.org/vocab/unit#K", "base"),
             (UNIT_HASH, "base:K"),
             ("h", "base:ttp://qudt.org/vocab/unit#K"),
-            ("http://data.ashrae.org/S231#K\u{200B}", "base"),
             ("http://data.ashrae.org/S231#", "base:K\u{200B}"),
             ("http://data.ashrae.org/S231#", "base:K"),
         ] {
@@ -296,7 +348,7 @@ mod tests {
         for id in ["S231:s K", "http://data.ashrae.org/S231# K", "S231:"] {
             assert_eq!(unit(&upstream, id), None, "{id:?}");
         }
-        // The lookup refuses a format or control character in a fallback, so no identifier
+        // The lookup refuses a CXF invisible character in a fallback, so no identifier
         // reads as a unit that carries one.
         for id in ["S231:K\u{200B}", "http://data.ashrae.org/S231#K\u{FEFF}"] {
             assert_eq!(unit(&upstream, id), None, "{id:?}");

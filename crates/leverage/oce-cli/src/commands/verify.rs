@@ -53,9 +53,7 @@ use serde_json::Value;
 use super::commission_out::{self, RECEIPT};
 use super::contained::{Document, Root};
 use super::file_identity::{Identity, identity_of};
-use super::{
-    Named, Outcome, input_at, target_accepted, verify_mutants, verify_subject, write_atomically,
-};
+use super::{Named, Outcome, input_at, target_accepted, verify_mutants, verify_subject};
 use crate::report::{Facts, Report};
 use crate::{Exit, VectorArgs, codes, input};
 
@@ -179,7 +177,7 @@ fn answer(args: &VectorArgs, receipt: &Receipt, mut report: Report) -> Outcome {
         return Outcome::verdict(exit, report, document);
     };
     let shown = shown(dir);
-    match write_atomically(&receipt_path(dir), &document) {
+    match super::atomic_write::write_as(&receipt_path(dir), Path::new(&shown), &document) {
         Ok(()) => {
             report.set("passed", Value::Bool(receipt.header.passed));
             report.set("status", Value::from(status));

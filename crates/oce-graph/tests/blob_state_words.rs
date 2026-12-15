@@ -13,6 +13,55 @@ use oce_blocks::NoopDiagnostics;
 use oce_graph::blob::{Executable, StateWordsRefusal};
 use oce_model::Value;
 
+#[test]
+fn a_past_stage_latch_is_refused_atomically_in_both_modes() {
+    use oce_graph::blob::{CheckedExecutable, CheckedStateWordsError};
+    let bytes = include_bytes!("../../../tests/fixtures/determinism/stage_holds.oceb");
+    // Use the same two-stage blob and observations in both execution modes.
+    macro_rules! exercise {
+        ($runtime:ty, $t:expr, $wrap:expr) => {{
+            let t = 1000.0_f64;
+            let mut target = <$runtime>::from_blob(bytes).unwrap();
+            let half = 0.5_f64.to_bits();
+            let bad = [2, ($t).to_bits(), half, half, 1, 1, 1, t.to_bits()].repeat(2);
+            target
+                .execute_frame(t, &[Value::Real(0.0)], &NoopDiagnostics)
+                .unwrap();
+            let good = target.state_words().to_vec();
+            for first in [0, 1] {
+                let mut incoming = bad.clone();
+                if first == 1 {
+                    incoming[..8].copy_from_slice(&good[..8]);
+                    incoming[0] = 1;
+                    incoming[2] = 0.5_f64.to_bits();
+                }
+                let err = target.restore_state_words(&incoming).unwrap_err();
+                assert_eq!(
+                    err,
+                    ($wrap)(StateWordsRefusal::InvalidRegion { block: first })
+                );
+                assert_eq!(target.state_words(), good);
+                assert_eq!(target.time(), Some(t));
+                assert_eq!(target.sequence(), 1);
+                assert!(
+                    target
+                        .output_values()
+                        .all(|v| matches!(v, Value::Integer(0)))
+                );
+            }
+            target.restore_state_words(&good).unwrap();
+            target
+                .execute_frame(t + 1.0, &[Value::Real(0.8)], &NoopDiagnostics)
+                .unwrap();
+            assert_eq!((target.state_words()[0], target.state_words()[8]), (2, 2));
+        }};
+    }
+    for t in [-1e300_f64, f64::MIN] {
+        exercise!(Executable, t, std::convert::identity);
+        exercise!(CheckedExecutable, t, CheckedStateWordsError::Structural);
+    }
+}
+
 fn goldens() -> Vec<(String, Vec<u8>)> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../oce-api/tests/fixtures/blob");
     let mut names: Vec<String> = std::fs::read_dir(&dir)

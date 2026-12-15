@@ -35,9 +35,10 @@ licence alone, and `deny.toml` allows that identifier for it and for no other cr
 test inputs, vendored as test data under
 `crates/leverage/oce-verify/tests/fixtures/funnel/upstream/`, carry the same two files beside them.
 
-## Unicode Character Database excerpt in `oce-cxf`
+## Unicode Character Database excerpts in `oce-cxf`
 
-`crates/oce-cxf/tests/fixtures/unicode/` holds a verbatim excerpt of the Unicode Character
-Database (`DerivedGeneralCategory.txt` 17.0.0), test data read by one `oce-cxf` unit test, under
+`crates/oce-cxf/tests/fixtures/unicode/` holds three verbatim Unicode 17.0.0 excerpts from
+`DerivedGeneralCategory.txt` and `DerivedCoreProperties.txt`. They supply the category and
+default-ignorable data for the `oce-diag` tables and the exhaustive `oce-cxf` tests, under
 the Unicode License v3. Its full text is the [`LICENSE`](crates/oce-cxf/tests/fixtures/unicode/LICENSE)
-beside it, so the notice ships with the excerpt wherever the crate does.
+beside them, so the notice ships with the excerpts wherever the crate does.

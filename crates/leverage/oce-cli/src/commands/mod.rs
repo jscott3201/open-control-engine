@@ -39,7 +39,11 @@ use crate::report::Report;
 use crate::{Exit, Streams, input};
 
 pub(crate) use atomic_write::{Named, target_accepted, write_atomically};
+#[cfg(unix)]
+pub(crate) use contained::changed as input_changed;
 pub(crate) use directory::cause as directory_cause;
+#[cfg(unix)]
+pub(crate) use directory::{ReadError, read_at};
 pub(crate) use file_identity::{input_at, same_file, stdin_is_file};
 
 /// What one command produced.

@@ -76,7 +76,10 @@ fn unknown_key(subject: &str, key: &str) -> (String, ImportErrorKind) {
     (
         subject.to_owned(),
         ImportErrorKind::UnknownKey {
-            key: key.to_owned(),
+            key: key
+                .replace('\u{200B}', "\\u{200B}")
+                .replace('\u{AD}', "\\u{00AD}")
+                .replace('\u{7}', "\\u{0007}"),
         },
     )
 }
@@ -96,7 +99,56 @@ fn engine_refusal(doc: &Json) -> Vec<(DiagCode, Option<String>)> {
 
 /// `(the key, the engine's code)`: the issue's repro table and the rows its review added, then
 /// one more of each class, then the combined near misses and the malformed keys of issue #830.
-const KEYS: [(&str, DiagCode); 40] = [
+const KEYS: &[(&str, DiagCode)] = &[
+    (
+        "qudt.org/schema/qudt#hasUnit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "//qudt.org/schema/qudt/hasUnit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        r"http:\\qudt.org\schema\qudt\hasUnit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    ("S231:unit:", DiagCode::MalformedDocument),
+    ("S231:unit.", DiagCode::MalformedDocument),
+    ("S231:.unit", DiagCode::MalformedDocument),
+    ("S231:_unit", DiagCode::MalformedDocument),
+    ("S231:unit;", DiagCode::MalformedDocument),
+    ("<S231:unit>", DiagCode::MalformedDocument),
+    ("@unit", DiagCode::MalformedDocument),
+    ("@un it", DiagCode::MalformedDocument),
+    ("@has Input", DiagCode::MalformedDocument),
+    ("@S231:unit", DiagCode::MalformedDocument),
+    ("@S231:unit.", DiagCode::MalformedDocument),
+    ("@S231: unit", DiagCode::MalformedDocument),
+    ("@hasInput", DiagCode::MalformedDocument),
+    ("_:unit", DiagCode::MalformedDocument),
+    ("s231::unit", DiagCode::MalformedDocument),
+    ("Qudt::hasUnit", DiagCode::MalformedDocument),
+    ("QUDT::hasUnit", DiagCode::MalformedDocument),
+    (
+        "http:/data.ashrae.org/S231#unit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "http:///data.ashrae.org/S231#unit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "//data.ashrae.org/S231#unit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "data.ashrae.org/S231#unit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        r"http:\\data.ashrae.org\S231#unit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
     ("qudt:HasUnit", DiagCode::MalformedDocument),
     ("S231:hasunit", DiagCode::MalformedDocument),
     ("S231:Unit", DiagCode::MalformedDocument),
@@ -209,7 +261,7 @@ fn the_golden_loads_and_imports_before_a_key_is_added() {
 
 #[test]
 fn a_key_one_edit_from_a_modeled_property_is_refused_by_both_readers_on_every_node() {
-    for (key, code) in KEYS {
+    for &(key, code) in KEYS {
         for node in NODES {
             for value in [json!("K"), json!(1.0)] {
                 let doc = with(document(), node, key, value);
@@ -225,6 +277,47 @@ fn a_key_one_edit_from_a_modeled_property_is_refused_by_both_readers_on_every_no
                 );
             }
         }
+    }
+}
+
+#[test]
+fn non_ascii_local_names_are_escaped_even_past_the_excerpt() {
+    for (key, escape) in [
+        ("S231:ｕnit", "\\u{FF55}"),
+        ("S231:isСonditionalComponent", "\\u{0421}"),
+        ("S231:conditionalExpressiοn", "\\u{03BF}"),
+        ("http://data.ashrae.org/S231#u\u{301}nit", "\\u{0301}"),
+        ("qudt:hasＵnit", "\\u{FF35}"),
+        ("qudt:hasQuantityKindπ", "\\u{03C0}"),
+        ("s231:ｕnit", "\\u{FF55}"),
+        ("QUDT:hasＵnit", "\\u{FF35}"),
+        ("@S231:ｕnit", "\\u{FF55}"),
+        ("<S231:ｕnit>", "\\u{FF55}"),
+        ("_:Qudt:hasＵnit", "\\u{FF35}"),
+        ("<http://qudt.org/schema/qudt/otherπ>", "\\u{03C0}"),
+        (&format!("@s231:{}π", "x".repeat(8192)), "\\u{03C0}"),
+        ("S231:u\u{E000}nit", "\\u{E000}"),
+        ("S231:u\u{2028}nit", "\\u{2028}"),
+        ("S231:u\u{2029}nit", "\\u{2029}"),
+        ("S231:u\u{3000}nit", "\\u{3000}"),
+        ("S231:u\u{1680}nit", "\\u{1680}"),
+        ("S231:u\u{A0}nit", "\\u{00A0}"),
+        ("http://qudt.org/schema/qudt#hasＵnit", "\\u{FF35}"),
+        (&format!("S231:{}π", "a".repeat(8192)), "\\u{03C0}"),
+    ] {
+        let mut doc = document();
+        doc["@context"]["qudt"] = json!("http://qudt.org/schema/qudt#");
+        let doc = with(doc, BOUNDARY, key, json!("K"));
+        let (subject, ImportErrorKind::UnknownKey { key: shown }) = importer_refusal(&doc) else {
+            panic!("expected unknown key");
+        };
+        assert_eq!(subject, BOUNDARY);
+        assert!(shown.contains(escape) && shown.len() < 600, "{shown}");
+        assert!(shown.replace('…', "").is_ascii());
+        assert_eq!(
+            engine_refusal(&doc),
+            [(DiagCode::MalformedDocument, Some(subject))]
+        );
     }
 }
 
@@ -252,6 +345,9 @@ fn a_key_that_only_resembles_a_modeled_one_loads_in_the_engine_to_the_same_conte
         "http://example.org/S231#Unit",
         "http://example.org/v#Unit",
         "s232:unit",
+        "Ｓ231:ｕnit",
+        "ＱUDT:hasＵnit",
+        "ex:ｕnit",
         "Units",
     ] {
         let doc = with(document(), BOUNDARY, key, json!("K"));

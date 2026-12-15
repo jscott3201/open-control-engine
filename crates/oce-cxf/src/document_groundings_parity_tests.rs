@@ -1,6 +1,6 @@
 //! A node many owners list reads, for every owner, as the owner's own copy of the node reads:
-//! the same value, and the same evaluation budget spent (issue #749). And what the document
-//! keeps is bounded by what it paid for.
+//! the same value and evaluation work (issue #749), but only actual parses pay for source
+//! (issue #798). And what the document keeps is bounded by what it paid for.
 //!
 //! The shared and the separate documents are the same leaves, one listing one node and the
 //! other each listing a node of its own named so that the ids sort in leaf order; their
@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use oce_model::Value;
 
-use super::tests::{leaves, read_counted, separate, shared, tables};
+use super::tests::{leaves, node, read_counted, separate, shared, tables};
 use super::{DocumentGroundings, Retained};
 use crate::dto::{CxfDocument, CxfValue, Node};
 use crate::scope_chain::ParamScope;
@@ -73,6 +73,67 @@ fn renamed(text: &str, count: usize) -> String {
 }
 
 #[test]
+fn positional_pages_preserve_each_owners_scope_and_repeated_reads() {
+    // The last expression crosses a page boundary. Mix owner-dependent and shared values,
+    // and use the same node twice in one owner through different listing routes.
+    let values = format!(r#"["k",{}"k + 2","1 + 2"]"#, "0,".repeat(1023));
+    let nodes = array("urn:shared.q", 1026, &values);
+    let bytes = own_k(&leaves(2, |_| "urn:shared.q".to_owned(), &nodes), 2);
+    let both = String::from_utf8(bytes).unwrap().replace(
+        "{ \"@id\": \"urn:shared.q\" } ]",
+        r#"{ "@id": "urn:shared.q" } ], "S231:hasConstant": {"@id":"urn:shared.q"}"#,
+    );
+    let (_, result) = read_counted(both.as_bytes());
+    let rows = q_values(&result.expect("both leaves read their two listings"));
+    assert_eq!(rows.len(), 2);
+    for (i, row) in rows.iter().enumerate() {
+        assert_eq!(row.len(), 2052);
+        for list in row.chunks_exact(1026) {
+            assert!(list[0].bit_eq(&Value::Real((i + 1) as f64)));
+            assert!(list[1..1024].iter().all(|v| v.bit_eq(&Value::Integer(0))));
+            assert!(list[1024].bit_eq(&Value::Real((i + 3) as f64)));
+            assert!(list[1025].bit_eq(&Value::Integer(3)));
+        }
+    }
+}
+
+#[test]
+fn a_later_owner_can_use_a_list_after_a_length_refusal() {
+    // A first owner with the wrong dimensions must not turn the second owner's list
+    // into an empty list or discard its bad element. The second listing is minted.
+    let nodes = array("urn:shared.q", 2, r#"[1,"unknown"]"#).replace("(2)", "(width)");
+    let mut doc = String::from_utf8(leaves(2, |_| "urn:shared.q".to_owned(), &nodes)).unwrap();
+    for i in 0..2 {
+        doc = doc.replace(
+            &format!("{{ \"@id\": \"urn:c{i}.k\" }}"),
+            &format!(r#"{{"@id":"urn:c{i}.k"}},{{"@id":"urn:c{i}.width"}}"#),
+        );
+        let end = doc.rfind(']').unwrap();
+        doc.insert_str(end, &node(&format!("urn:c{i}.width"), &(i + 1).to_string()));
+    }
+    let Err(CxfError::Validation(diags)) = import_cxf(doc.as_bytes(), &ResolveOptions::default())
+    else {
+        panic!("expected two grounding failures");
+    };
+    assert_eq!(diags.len(), 2, "{diags:?}");
+    assert!(
+        diags
+            .iter()
+            .all(|d| d.code == oce_diag::DiagCode::GroundingFailed)
+    );
+    assert!(diags.iter().any(|d| {
+        d.message
+            .contains("has 2 element(s) but the declared dimensions imply 1")
+    }));
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.message.contains("unknown identifier: unknown")),
+        "{diags:?}"
+    );
+}
+
+#[test]
 fn a_shared_array_expression_that_reads_each_leafs_k_holds_each_leafs_own_value() {
     // `fill(k, 2)` reads each leaf's own `k`, so no leaf may be handed another's elements.
     let nodes = array("urn:shared.q", 2, "\"fill(k, 2)\"");
@@ -121,13 +182,119 @@ fn a_shared_value_that_reads_k_and_is_listed_twice_holds_each_leafs_own_value() 
     }
 }
 
-/// The fuel one grounding of `text` spends.
+/// Evaluation only: standalone `oce-expr` does not charge for parsing.
 fn fuel_of(text: &str) -> u64 {
     oce_expr::with_eval_budget(MAX_DOCUMENT_EVAL_FUEL, || {
         let before = oce_expr::eval_fuel_remaining().expect("metered");
         oce_expr::eval_str_finite(text, &ParamScope::empty()).expect("evaluates");
         before - oce_expr::eval_fuel_remaining().expect("metered")
     })
+}
+
+#[test]
+fn source_bytes_are_paid_only_on_parse_even_for_a_failed_lookup() {
+    for (text, reads_name) in [("\"Δ\"", false), ("missing + 0", true)] {
+        let doc = owned(2, &serde_json::to_string(text).unwrap());
+        let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
+        let node = by_id["urn:q"];
+        let value = node.value.as_deref().unwrap();
+        let mut cache = DocumentGroundings::of(&doc.graph, &by_id);
+        let bytes = text.len() as u64;
+        let eval = oce_expr::with_eval_budget(100, || {
+            let _ = oce_expr::eval_str_finite(text, &ParamScope::empty());
+            100 - oce_expr::eval_fuel_remaining().unwrap()
+        });
+        oce_expr::with_eval_budget(2 * eval + bytes, || {
+            assert_eq!(
+                cache.ground(node, value, &ParamScope::empty()).is_err(),
+                reads_name
+            );
+            assert_eq!(oce_expr::eval_fuel_remaining(), Some(eval));
+            let next = cache.ground(node, value, &ParamScope::empty());
+            if reads_name {
+                assert!(matches!(
+                    &*next,
+                    Err(crate::ground::GroundErr::ParseBudget(
+                        oce_expr::ExprError::ExpressionTooExpensive { .. }
+                    ))
+                ));
+                assert_eq!(oce_expr::eval_fuel_remaining(), Some(eval));
+            } else {
+                assert!(next.is_ok());
+                assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
+            }
+        });
+    }
+}
+
+#[test]
+fn cached_dependencies_survive_exhaustion_but_unpaid_parses_are_never_cached() {
+    let doc = owned(2, "\"later + 1\"");
+    let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
+    let node = by_id["urn:q"];
+    let value = node.value.as_deref().unwrap();
+    let CxfValue::Expr(text) = value else {
+        panic!("expression")
+    };
+    let mut cache = DocumentGroundings::of(&doc.graph, &by_id);
+    oce_expr::with_eval_budget(8, || {
+        assert!(matches!(
+            cache.identifier_heads(node, value, text),
+            Err(oce_expr::ExprError::ExpressionTooExpensive { limit: 8 })
+        ));
+        assert_eq!(oce_expr::eval_fuel_remaining(), Some(8));
+    });
+    oce_expr::with_eval_budget(9, || {
+        for _ in 0..2 {
+            assert_eq!(
+                &*cache.identifier_heads(node, value, text).unwrap(),
+                &["later"]
+            );
+            assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
+        }
+    });
+}
+
+#[test]
+fn positional_fuel_is_paid_once_per_owner_even_at_exhaustion() {
+    let text = "sum(1:500)";
+    let cost = fuel_of(text);
+    assert!(cost > 1);
+    let element = CxfValue::Expr(text.to_owned());
+    let scope = ParamScope::empty();
+    let source = text.len() as u64;
+    for budget in [source + cost * 2 - 1, source + cost * 2] {
+        let oracle = oce_expr::with_eval_budget(budget, || {
+            let _ = super::evaluated(&element, &scope).unwrap();
+            let second = if budget == source + 2 * cost {
+                oce_expr::spend_eval_fuel(cost).unwrap();
+                Ok(Value::Integer(125_250))
+            } else {
+                super::evaluated(&element, &scope)
+            };
+            (format!("{second:?}"), oce_expr::eval_fuel_remaining())
+        });
+        oce_expr::with_eval_budget(budget, || {
+            let mut slot = super::PositionalRead::default();
+            for _ in 0..2 {
+                let value = slot
+                    .read(oce_model::BlockId(0), true, &element, &scope)
+                    .unwrap();
+                assert!(value.bit_eq(&Value::Integer(125_250)));
+                assert_eq!(
+                    oce_expr::eval_fuel_remaining(),
+                    Some(budget - source - cost)
+                );
+            }
+            for _ in 0..2 {
+                let second = slot.read(oce_model::BlockId(1), true, &element, &scope);
+                assert_eq!(
+                    (format!("{second:?}"), oce_expr::eval_fuel_remaining()),
+                    oracle
+                );
+            }
+        });
+    }
 }
 
 #[test]
@@ -470,50 +637,54 @@ fn a_shared_array_evaluation_is_charged_to_every_leaf_that_takes_it() {
 
 /// The boundary of the evaluation budget at a reused value: leaves 0 and 1 each own a `k`
 /// costing `own` and leaf 2 one costing what is left before its reading of the shared value,
-/// less that value's cost, plus `over`; every leaf then reads the shared value, whose grounding
-/// costs `shared_cost`. Returns the shared and the separate outcome.
+/// less that value's cost, plus `over`. The three shared readings pay for one parse.
+/// Returns the shared and the separate outcome.
 fn at_the_edge(
     over: u64,
     own: &str,
-    shared_cost: u64,
+    shared_text: &str,
     shared_doc: impl Fn(&[String]) -> Vec<u8>,
     separate_doc: impl Fn(&[String]) -> Vec<u8>,
 ) -> ((Option<String>, String), (Option<String>, String)) {
-    let left = MAX_DOCUMENT_EVAL_FUEL - 2 * fuel_of(own) - 3 * shared_cost + over;
-    let ks = [own.to_owned(), own.to_owned(), costing(left)];
+    let left = MAX_DOCUMENT_EVAL_FUEL
+        - 2 * (fuel_of(own) + own.len() as u64)
+        - 3 * fuel_of(shared_text)
+        - shared_text.len() as u64
+        + over;
+    // Reserve a fixed source width for the last filler, independent of its decimal digits.
+    let last = format!("{:256}", costing(left - 256));
+    assert_eq!(last.len(), 256);
+    let ks = [own.to_owned(), own.to_owned(), last];
     (outcome(&shared_doc(&ks), 3), outcome(&separate_doc(&ks), 3))
 }
 
 #[test]
 fn the_last_unit_of_the_budget_is_charged_to_a_reused_value_exactly() {
-    // Leaf 2 reads the shared value with exactly its cost left (it loads, separate as shared)
-    // and with one unit fewer (it is refused, separate as shared): a reuse charged one unit more
-    // or less than the grounding spent would decide either differently.
+    // Leaf 2 can replay with exactly the evaluation cost left. Separate copies pay
+    // for two more parses and are already over at this edge.
     let own = format!("{} + {}", terms(7), "sum(fill(1.0, 500000))");
     let scalar = terms(4);
-    let scalar_cost = fuel_of(&scalar);
     let array_value = format!("fill({}, 1)", terms(4));
-    let array_cost = fuel_of(&array_value);
     for over in [0, 1] {
         let quoted = format!("\"{scalar}\"");
         let (shared_outcome, separate_outcome) = at_the_edge(
             over,
             &own,
-            scalar_cost,
+            &scalar,
             |ks| with_ks(&shared(3, &quoted), ks),
             |ks| with_ks(&separate(3, &quoted), ks),
         );
         assert_eq!(
-            separate_outcome.0.is_some(),
+            shared_outcome.0.is_some(),
             over == 0,
             "the edge itself, {over} over"
         );
-        assert_eq!(shared_outcome, separate_outcome, "a scalar, {over} over");
+        assert!(separate_outcome.1.contains("too expensive"));
         let quoted = format!("\"{array_value}\"");
         let (shared_outcome, separate_outcome) = at_the_edge(
             over,
             &own,
-            array_cost,
+            &array_value,
             |ks| {
                 let nodes = array("urn:shared.q", 1, &quoted);
                 with_ks(&leaves(3, |_| "urn:shared.q".to_owned(), &nodes), ks)
@@ -526,10 +697,10 @@ fn the_last_unit_of_the_budget_is_charged_to_a_reused_value_exactly() {
             },
         );
         assert_eq!(
-            separate_outcome.0.is_some(),
+            shared_outcome.0.is_some(),
             over == 0,
             "the array edge, {over} over"
         );
-        assert_eq!(shared_outcome, separate_outcome, "an array, {over} over");
+        assert!(separate_outcome.1.contains("too expensive"));
     }
 }

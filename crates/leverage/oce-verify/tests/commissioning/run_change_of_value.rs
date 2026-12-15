@@ -21,11 +21,12 @@ use super::{body_of, commission, loaded};
 /// of the same name with every time and its window 2^30 or 2^40 s later (issue #795), and
 /// `step_at_its_tolerance_in_epoch_seconds` a step exactly one `atolx` late in decimal epoch
 /// seconds.
-pub(super) const CASES: [&str; 25] = [
+pub(super) const CASES: [&str; 26] = [
     "boolean_switch_on_a_frame",
     "deadband_analogue",
     "exact_steps",
     "exact_steps_far_from_zero",
+    "gapped_steps",
     "late_step",
     "late_step_far_from_zero",
     "ltolx_late_step",
@@ -201,6 +202,49 @@ fn every_case_matches_the_independent_derivation_bit_for_bit() {
 }
 
 #[test]
+fn a_step_one_absolute_tolerance_before_a_gap_keeps_its_closing_level() {
+    // The independent gapped_steps oracle uses 30 * (1/30) = 1 second.
+    // Exercise the same geometry with literal atolx, including the step at
+    // 9 and the held left limit (not the masked value 5) at 10.
+    let case = "gapped_steps";
+    let spec = loaded(&case_spec_text(
+        case,
+        &[(r#""rtolx": 0.03333333333333333"#, r#""atolx": 1"#)],
+    ));
+    let mut options = CommissionOptions::default();
+    options.bounds = true;
+    let run = commission(&spec, &case_inputs(case, &[]), &options).expect("runs");
+    let oracle = String::from_utf8(support::fixture_bytes(
+        "commissioning/run/change_of_value/oracle.txt",
+    ))
+    .expect("UTF-8");
+    let expected = oracle
+        .lines()
+        .skip_while(|line| *line != "case\tgapped_steps")
+        .skip(1)
+        .take_while(|line| !line.starts_with("case\t") && !line.starts_with("receipt\t"))
+        .collect::<Vec<_>>();
+    assert_eq!(oracle_lines(case, &run)[1..], expected);
+    let bounds = super::curves_named(&run, "limOut")
+        .bounds
+        .as_ref()
+        .expect("kept");
+    for series in [&bounds.reference, &bounds.test] {
+        let edge: Vec<_> = series
+            .points()
+            .filter(|(t, _)| (9.0..=10.0).contains(t))
+            .collect();
+        assert_eq!(edge.len(), 4);
+        assert_eq!(edge[..3], [(9.0, 0.2), (9.0, 0.4), (10.0, 0.4)]);
+        assert_eq!(edge[3].0, 10.0);
+        assert!(edge[3].1.is_nan());
+    }
+    let output = report(&run, "limOut");
+    assert!(output.masked_exceedance.is_empty());
+    assert_eq!(output.masked_exceedance_total, 0);
+}
+
+#[test]
 fn the_golden_receipts_with_no_sampling_match_byte_for_byte() {
     for case in GOLDEN_CASES {
         let run = run_case(case);
@@ -288,6 +332,31 @@ fn rows_case(rows: u32) -> (String, oce_verify::SpecInputs) {
         ],
     );
     (spec, inputs)
+}
+
+#[test]
+fn aligned_step_carries_count_against_both_caps_before_replay() {
+    let (text, inputs) = rows_case(50);
+    let spec = loaded(&text.replace(
+        r#""model": "Plant","#,
+        r#""model": "Plant", "envelope":"aligned-grid","#,
+    ));
+    // TSet: N=102, limOut: N=103 (extra fan sample).
+    let mut options = CommissionOptions::default();
+    options.compare.max_aligned_grid_points = 205;
+    options.max_total_aligned_grid_work = 203 * 203 + 205 * 205;
+    commission(&spec, &inputs, &options).expect("at both caps");
+    options.max_total_aligned_grid_work -= 1;
+    assert_eq!(
+        commission(&spec, &inputs, &options).unwrap_err().code(),
+        "too-many-points"
+    );
+    options.max_total_aligned_grid_work += 1;
+    options.compare.max_aligned_grid_points -= 1;
+    assert_eq!(
+        commission(&spec, &inputs, &options).unwrap_err().code(),
+        "too-many-points"
+    );
 }
 
 #[test]

@@ -26,8 +26,8 @@ pub const MAX_FINDINGS: usize = 64;
 pub const MAX_UNVERIFIED_OUTPUTS: usize = 64;
 /// The most masked intervals one output lists; `masked_intervals_total` counts them all.
 pub const MAX_MASKED_INTERVALS: usize = 64;
-/// The most masked exceedances one output lists; `masked_exceedance_total` counts them all.
-pub const MAX_MASKED_EXCEEDANCE: usize = 16;
+/// Maximum stale intervals shown per output. Totals include every interval.
+pub const MAX_STALE_INTERVALS: usize = 64;
 /// The most outputs one run compares (decision 42): a complete list, refused past it at bind as
 /// `too-many-outputs`.
 pub const MAX_COMPARED_OUTPUTS: usize = 4_096;
@@ -60,12 +60,12 @@ impl TrendData {
 /// A verdict of one output, and of the run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OutputStatus {
-    /// At least one instant was compared and none exceeded.
+    /// At least one instant was compared, none exceeded and no unmasked trend expired.
     Pass,
     /// A compared instant exceeded, or the engine series held a non-finite or out-of-range value
     /// at an instant neither masked nor uncovered.
     Fail,
-    /// Nothing was compared: "zero compared points is `no_data`, never `pass`".
+    /// No eligible failure, but nothing compared or a trend went stale while unmasked.
     NoData,
 }
 
@@ -150,6 +150,8 @@ pub struct TimeRecord {
     /// over the stretches between its own instants (commissioning note, "As landed: the
     /// change-of-value comparison"), and the receipt has no `sampling`.
     pub sampling: Option<SpecNumber>,
+    /// Inclusive trend age limit in model seconds, only for references with `maxGap`.
+    pub max_gap: Option<SpecNumber>,
 }
 
 /// One finding of the spec loader that concerns the top level or this reference.
@@ -162,7 +164,7 @@ pub struct FindingRecord {
     pub at: String,
 }
 
-/// An instant and its exceedance: a `worst` or a `masked_exceedance` entry.
+/// An instant and its exceedance, as reported in `worst`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Exceedance {
     /// The instant, in model seconds.
@@ -184,6 +186,30 @@ pub struct MaskedInterval {
     pub to: f64,
 }
 
+/// One maximal unmasked interval without a fresh output log, in model seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StaleInterval {
+    /// Lower endpoint.
+    pub from: f64,
+    /// Whether the lower endpoint itself is stale and unmasked.
+    pub from_inclusive: bool,
+    /// Upper endpoint.
+    pub to: f64,
+    /// Whether the upper endpoint itself is stale and unmasked.
+    pub to_inclusive: bool,
+}
+
+/// Unmasked stale coverage for one output under `maxGap`, including input outages.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TrendFreshness {
+    /// First 64 intervals, in time order.
+    pub intervals: Vec<StaleInterval>,
+    /// Number before truncation, including isolated stale instants.
+    pub intervals_total: u64,
+    /// Sum of all interval lengths in model seconds, before truncation.
+    pub stale_time_s: f64,
+}
+
 /// One compared output's report (the note's output table).
 #[non_exhaustive]
 #[derive(Clone, Debug)]
@@ -202,7 +228,7 @@ pub struct OutputReport {
     pub compared: u64,
     /// The test instants an indicator excluded.
     pub masked: u64,
-    /// The test instants in a refused stretch that no indicator masked (decision 28).
+    /// Unmasked test instants in an input outage or beyond the trend's age limit.
     pub uncovered: u64,
     /// Which series the envelope is built around; for a Real output only.
     pub funnel_reference: Option<FunnelReference>,
@@ -219,40 +245,39 @@ pub struct OutputReport {
     pub worst: Option<Exceedance>,
     /// The earliest compared instant with an exceedance above zero, when the status is `fail`.
     /// Without a `sampling` it is the start of the first stretch with an error above zero: on a
-    /// band flat between its corners the test is outside from that instant on, and on a sloped
+    /// flat piece the test is outside immediately after the instant (an aligned closed
+    /// edge can still admit it at the instant itself), and on a sloped
     /// band the first time outside can be later inside the stretch.
     pub first_exceedance_t: Option<f64>,
     /// The time in exceedance, in seconds: the sum over the compared instants with an exceedance
     /// above zero of the step to the next test instant. Without a `sampling` an instant's
     /// exceedance is the largest error over its stretch, so this is exact for a Boolean or
     /// Integer output and for a Real output whose band is flat between its corners (a staircase,
-    /// as a step series' band is without a local `x` tolerance), and an upper bound otherwise; a
+    /// always so under unsampled `aligned-grid`), and an upper bound otherwise; a
     /// step's vertical segment counts no time. The last instant, `stop`, adds nothing but the
-    /// test series' value there is still judged against the band read from its left, so an
+    /// test series' value there is still judged (closed aligned edge, funnel from the left), so an
     /// output whose only excess is the test's at `stop` fails with `0.0` here. A step of the
-    /// reference series at exactly `stop` is a vertical whose band spans both levels, so the
-    /// reference's new value there is never asserted: the same change passes under the other
-    /// `funnel_reference` (the differential's `grid_ramp_at_stop`; the design note, rule 10).
+    /// reference at `stop` in a continuous eligible span admits both levels. An isolated
+    /// restart at `stop` admits only the new level with its tolerances.
     pub exceedance_time_s: f64,
     /// The runs of masked instants, in time order, each as [`MaskedInterval`] says; at most
     /// [`MAX_MASKED_INTERVALS`].
     pub masked_intervals: Vec<MaskedInterval>,
     /// The number of runs before the cap.
     pub masked_intervals_total: u64,
-    /// The masked instants whose envelope error is above zero, in time order; at most
-    /// [`MAX_MASKED_EXCEEDANCE`]. Reported, never counted (decision 23).
+    /// Empty: masked instants have no band and hence no exceedance (decision 2).
     pub masked_exceedance: Vec<Exceedance>,
-    /// The number of such instants before the cap.
+    /// Always zero: masked instants have no exceedance.
     pub masked_exceedance_total: u64,
     /// The time of the trend's last sample at or before `stop` that the comparison held, in
-    /// model seconds; written only without a `sampling` (owner ruling of 2026-11-22). The trend
-    /// is held from it to `stop`, so a logger that fell silent reads as a value that did not
-    /// change: this is where its last logged value was. A single sample held from before `start`
+    /// model seconds; written only without a `sampling`, even if the log has expired.
+    /// A single sample held from before `start`
     /// gives its own time, earlier than `start`. `None` with a `sampling`, and for an output with
     /// no instant at all (`no_data` because a series has no sample at or before `start`); an
-    /// output whose every instant is masked or uncovered is `no_data` and still has it. Issue
-    /// #793 asks for a limit on how long a gap may be held.
+    /// output whose every instant is masked or uncovered is `no_data` and still has it.
     pub last_sample_t: Option<f64>,
+    /// Present exactly when `maxGap` was supplied. Empty for an unseeded output.
+    pub freshness: Option<TrendFreshness>,
 }
 
 /// The body of a commissioning receipt (the note's body table, in its order).

@@ -62,7 +62,7 @@ fn overrides_resolve_forward_and_keep_their_order_at_the_owning_block() {
 }
 
 #[test]
-fn an_inexact_integer_imported_on_a_real_instance_port_reaches_stage_one_unrounded() {
+fn an_inexact_integer_on_both_real_ports_reaches_stage_one_unrounded() {
     use crate::support::{edit::Document, imported};
     use oce_author::Bound;
 
@@ -73,11 +73,14 @@ fn an_inexact_integer_imported_on_a_real_instance_port_reaches_stage_one_unround
         doc.put(&format!("{}.{port}", doc.root()), "S231:max", large.into());
     }
     let model = imported(&doc.bytes());
-    assert_eq!(model.inputs[0].max, Some(Bound::Real((1_u64 << 53) as f64)));
+    assert_eq!(model.inputs[0].max, Some(Bound::Integer(large)));
     assert_eq!(model.blocks[0].ports[0].max, Some(Bound::Integer(large)));
     assert_eq!(
         codes(&validate_author_side(&model)),
-        [("invalid-bound", "abs.u".into())]
+        [
+            ("invalid-bound", "u".into()),
+            ("invalid-bound", "abs.u".into())
+        ]
     );
 }
 

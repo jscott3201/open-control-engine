@@ -14,6 +14,14 @@ use crate::scope_chain::ParamScope;
 /// `Vec` that records every finding of one read so a caller that reads the same node again can
 /// replay them in order without reading it again (issue #750).
 pub(super) trait Findings {
+    fn grounding(
+        &mut self,
+        subject: &str,
+        _error: &crate::ground::GroundErr,
+        build: impl FnOnce() -> Diagnostic,
+    ) {
+        self.raise(subject, build);
+    }
     /// Raise the finding `build` makes; a sink that would not keep it need not build it.
     fn raise(&mut self, subject: &str, build: impl FnOnce() -> Diagnostic);
 }
@@ -66,9 +74,15 @@ pub(super) fn connector_attrs(node: &Node, vt: ValueType, diags: &mut impl Findi
             quantity: term_attr(node.quantity.as_deref(), "quantity", subject, diags),
             unit: unit_attr(node.unit.as_deref(), "unit", subject, diags),
             display_unit: unit_attr(node.display_unit.as_deref(), "displayUnit", subject, diags),
-            min: connector_number(node.min.as_deref(), "min", subject, REAL, diags),
-            max: connector_number(node.max.as_deref(), "max", subject, REAL, diags),
-            nominal: connector_number(node.nominal.as_deref(), "nominal", subject, REAL, diags),
+            min: connector_number(node.min.as_deref(), "min", subject, Target::Real, diags),
+            max: connector_number(node.max.as_deref(), "max", subject, Target::Real, diags),
+            nominal: connector_number(
+                node.nominal.as_deref(),
+                "nominal",
+                subject,
+                Target::Real,
+                diags,
+            ),
             unbounded: None,
         }),
         ValueType::Integer => {
@@ -122,11 +136,11 @@ fn attribute_on_typeless(other: ValueType) -> Diagnostic {
     )
 }
 
-/// What a refusal of a connector number calls a Real connector.
-const REAL: &str = "a Real connector";
-
-/// What a refusal of a connector number calls a connector whose type cannot be derived.
-const UNTYPED: &str = "a connector of no derivable type";
+/// A Real destination requires widening; an untyped connector checks only numeric shape.
+enum Target {
+    Real,
+    Untyped,
+}
 
 /// Hold the §7.4.1 attributes of a connector whose type cannot be derived to their shape (issues
 /// #651 and #831; owner rulings of 2026-11-28 and 2026-12-01), and return its `(unit, quantity)`
@@ -150,9 +164,15 @@ pub(super) fn untyped_terms(
     let quantity = term_attr(node.quantity.as_deref(), "quantity", subject, diags);
     let unit = unit_attr(node.unit.as_deref(), "unit", subject, diags);
     unit_attr(node.display_unit.as_deref(), "displayUnit", subject, diags);
-    connector_number(node.min.as_deref(), "min", subject, UNTYPED, diags);
-    connector_number(node.max.as_deref(), "max", subject, UNTYPED, diags);
-    connector_number(node.nominal.as_deref(), "nominal", subject, UNTYPED, diags);
+    connector_number(node.min.as_deref(), "min", subject, Target::Untyped, diags);
+    connector_number(node.max.as_deref(), "max", subject, Target::Untyped, diags);
+    connector_number(
+        node.nominal.as_deref(),
+        "nominal",
+        subject,
+        Target::Untyped,
+        diags,
+    );
     (unit, quantity)
 }
 
@@ -229,17 +249,20 @@ fn refuse_term(
 }
 
 /// Ground one numeric attribute — a `min`/`max` bound or the `nominal` — of a Real connector, or
-/// of one whose type cannot be derived, against an empty scope; `kind` is what a refusal calls
-/// the connector ([`REAL`] or [`UNTYPED`]). A failure names the attribute's role: a bound for
+/// of one whose type cannot be derived, against an empty scope. A failure names the attribute's role: a bound for
 /// `min`/`max`, and for `nominal` (which bounds nothing) the attribute itself.
 fn connector_number(
     v: Option<&CxfValue>,
     which: &str,
     subject: &str,
-    kind: &str,
+    target: Target,
     diags: &mut impl Findings,
 ) -> Option<f64> {
     let v = v?;
+    let kind = match target {
+        Target::Real => "a Real connector",
+        Target::Untyped => "a connector of no derivable type",
+    };
     let role = if which == "nominal" {
         "attribute"
     } else {
@@ -247,7 +270,16 @@ fn connector_number(
     };
     match ground_value(v, &ParamScope::empty()) {
         Ok(Value::Real(r)) => Some(r),
-        Ok(Value::Integer(i)) => Some(i as f64),
+        Ok(Value::Integer(_)) if matches!(target, Target::Untyped) => None,
+        Ok(Value::Integer(i)) => oce_blocks::exact_real(i).or_else(|| {
+            diags.raise(subject, || {
+                Diagnostic::error(
+                    DiagCode::GroundingFailed,
+                    format!("S231:{which} on {kind}: Integer {i} exceeds 2^53 in magnitude"),
+                )
+            });
+            None
+        }),
         Ok(_) => {
             diags.raise(subject, || {
                 Diagnostic::error(
@@ -258,7 +290,7 @@ fn connector_number(
             None
         }
         Err(e) => {
-            diags.raise(subject, || {
+            diags.grounding(subject, &e, || {
                 Diagnostic::error(
                     DiagCode::GroundingFailed,
                     format!("S231:{which} connector {role} failed to ground: {e}"),
@@ -267,6 +299,23 @@ fn connector_number(
             None
         }
     }
+}
+
+#[test]
+fn connector_bounds_share_the_parse_budget() {
+    oce_expr::with_eval_budget(6, || {
+        let mut diags = Vec::new();
+        let value = CxfValue::Expr("1+2".to_owned());
+        assert_eq!(
+            int_connector_bound(Some(&value), "min", "p", &mut diags),
+            Some(3)
+        );
+        assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
+        assert!(connector_number(Some(&value), "max", "p", Target::Real, &mut diags).is_none());
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, DiagCode::GroundingFailed);
+        assert!(diags[0].message.contains("too expensive"));
+    });
 }
 
 fn int_connector_bound(
@@ -288,7 +337,7 @@ fn int_connector_bound(
             None
         }
         Err(e) => {
-            diags.raise(subject, || {
+            diags.grounding(subject, &e, || {
                 Diagnostic::error(
                     DiagCode::GroundingFailed,
                     format!("S231:{which} connector bound failed to ground: {e}"),

@@ -202,7 +202,8 @@ impl<'de> Visitor<'de> for CxfValueVisitor {
     }
 
     fn visit_u64<E: de::Error>(self, value: u64) -> Result<CxfValue, E> {
-        // Past `i64::MAX` the `Int` arm refused it and the `Float` arm took it.
+        // Keep the derive's provisional representation. `integer_tokens` checks the source
+        // spelling after structural refusals, including overflow already delivered as f64.
         Ok(i64::try_from(value).map_or(CxfValue::Float(value as f64), CxfValue::Int))
     }
 

@@ -9,10 +9,11 @@ use crate::compare_limits::CompareLimits;
 use crate::envelope::Curve;
 use crate::receipt::{Receipt, Timings};
 
-/// The most work the grid envelope may do for one run: the instants squared, summed over the
+/// The most work the grid envelope may do for one run: the point bounds squared, summed over the
 /// Real outputs compared under `aligned-grid`, 2^32. It is the bound a vector set's tolerance
 /// windows are held to ([`crate::VerifyLimits::max_total_aligned_grid_work`]): the envelope tests
-/// every grid point against every rectangle.
+/// every grid point against every rectangle with sampling. Without sampling the same
+/// conservative charge includes carry points, even though the sweep is subquadratic.
 pub const MAX_TOTAL_ALIGNED_GRID_WORK: u64 = crate::VerifyLimits::MAX.max_total_aligned_grid_work;
 
 /// How a commissioning run is carried out. `Default` is `trended` data, no timings, no bound
@@ -69,8 +70,12 @@ impl CommissionOptions {
     }
 }
 
-/// The four curves of one Real output's envelope, as the comparison saw them: both series after
-/// masking (masked and uncovered instants zeroed) and the two bounds.
+/// The four curves of one Real output. In a gapped comparison each span is clipped to
+/// its domain, with NaN ordinates marking masked and uncovered instants. A step's
+/// left limit can precede a marker at the same time. Gapped funnel steps use
+/// snapped corners. Aligned steps keep rounded cuts in left/exact/right order,
+/// coalescing identical consecutive hulls at a cut.
+/// Never interpolate across markers.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutputBounds {
@@ -92,9 +97,10 @@ pub struct OutputCurves {
     pub output: String,
     /// One point per test instant, in time order: at a compared instant its exceedance (exactly
     /// `0.0` or `1.0` for a Boolean or Integer output; positive infinity at every compared
-    /// instant of an output failed by a non-finite engine sample); at a masked instant the
-    /// envelope's error on the zeroed series, reported and never counted; at an uncovered
-    /// instant a NaN, because the engine computed nothing there. Empty for an output with no
+    /// instant of an output failed by a non-finite engine sample); at a masked instant
+    /// NaN for a Real and zero for a discrete comparison; at an uncovered
+    /// instant a NaN. An eligible expiry followed by silence has an additional NaN
+    /// at that same coordinate marking the open gap, not a second test instant. Empty for an output with no
     /// test instant. Never written into the receipt.
     pub errors: Curve,
     /// The reference, test and bound curves, when [`CommissionOptions::bounds`] is set and an

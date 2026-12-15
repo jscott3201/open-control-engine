@@ -136,8 +136,7 @@ pub(crate) struct ToleranceWindowDto {
     /// The expected signal: a number at every tick, or a step list from from_s.
     pub(crate) of: OfDto,
     /// The window's mask: 1 to 16 names of Boolean inputs or outputs. A tick counts only where
-    /// every one is true; elsewhere both signals are zero there and the tick is masked, never
-    /// checked.
+    /// every one is true; masked ticks split the band and are excluded from both ranges.
     #[schemars(default)]
     pub(crate) when: Optional<Vec<String>>,
 }

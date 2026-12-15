@@ -161,11 +161,11 @@ echo 'echo tree >> calls' > .github/scripts/check-default-no-db.sh
 touch Cargo.toml
 git add Cargo.toml
 base=$(git write-tree)
-mkdir -p docs site .github/workflows scripts .agents .githooks
+mkdir -p docs changelog.d site .github/workflows scripts .agents .githooks
 allowed=(
   notes.md LICENSE-MIT LICENSE-APACHE
   docs/page.md site/index.html .github/workflows/check.yml scripts/check.sh
-  .agents/check.sh .githooks/check
+  .agents/check.sh .githooks/check changelog.d/123-change.md
 )
 touch "${allowed[@]}"
 git add "${allowed[@]}"

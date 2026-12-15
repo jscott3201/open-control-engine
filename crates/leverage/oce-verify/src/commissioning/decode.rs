@@ -64,18 +64,28 @@ fn spec(cursor: &mut Reader<'_>, limits: &SpecLimits) -> Read<CommissioningSpec>
             "schema" => put(&mut tag, schema(cursor)?, &key, at)?,
             "time" => put(&mut origin, time(cursor)?, &key, at)?,
             "tolerances" => put(&mut global, tolerances(cursor)?, &key, at)?,
-            "sampling" => put(&mut sampled, sampling(cursor)?, &key, at)?,
+            "sampling" => put(&mut sampled, (sampling(cursor)?, at), &key, at)?,
             "references" => put(&mut listed, references(cursor, limits)?, &key, at)?,
             "modelJsonDirectory" => put(&mut model_json_directory, opaque(cursor)?, &key, at)?,
             "controller" => put(&mut controller, opaque(cursor)?, &key, at)?,
             _ => return Err(unknown_key(&key, at)),
         }
     }
+    let references = required(listed, "references", object.opened())?;
+    if let Some((_, at)) = sampled
+        && let Some(index) = references.iter().position(|r| r.max_gap.is_some())
+    {
+        return Err(refuse(
+            SpecErrorKind::InvalidMaxGap,
+            at,
+            format!("references[{index}].maxGap cannot be used with inherited sampling"),
+        ));
+    }
     Ok(CommissioningSpec {
         time_origin: origin,
         tolerances: global,
-        sampling: sampled,
-        references: required(listed, "references", object.opened())?,
+        sampling: sampled.map(|(value, _)| value),
+        references,
         model_json_directory,
         controller,
     })
@@ -185,6 +195,7 @@ struct ReferenceKeys {
     outputs: Option<Vec<OutputOverride>>,
     indicators: Option<Vec<IndicatorRule>>,
     sampling: Option<Number>,
+    max_gap: Option<Number>,
     controller_output: Option<String>,
     cxf: Option<String>,
     parameters: Option<Vec<Parameter>>,
@@ -210,7 +221,34 @@ fn reference(cursor: &mut Reader<'_>, limits: &SpecLimits) -> Read<SpecReference
             "pointNameMapping" => put(&mut keys.point_name_mapping, mapping(cursor)?, k, at)?,
             "outputs" => put(&mut keys.outputs, outputs(cursor, limits)?, k, at)?,
             "indicators" => put(&mut keys.indicators, indicators(cursor, limits)?, k, at)?,
-            "sampling" => put(&mut keys.sampling, sampling(cursor)?, k, at)?,
+            "sampling" => {
+                if keys.max_gap.is_some() {
+                    return Err(refuse(
+                        SpecErrorKind::InvalidMaxGap,
+                        at,
+                        "sampling cannot be used with maxGap",
+                    ));
+                }
+                put(&mut keys.sampling, sampling(cursor)?, k, at)?;
+            }
+            "maxGap" => {
+                if keys.sampling.is_some() {
+                    return Err(refuse(
+                        SpecErrorKind::InvalidMaxGap,
+                        at,
+                        "maxGap cannot be used with sampling",
+                    ));
+                }
+                let (gap, location) = real(cursor, "the maximum trend age in seconds")?;
+                if gap.seconds() <= 0.0 {
+                    return Err(refuse(
+                        SpecErrorKind::InvalidMaxGap,
+                        location,
+                        "maxGap must be above zero",
+                    ));
+                }
+                put(&mut keys.max_gap, gap, k, at)?;
+            }
             "controllerOutput" => put(
                 &mut keys.controller_output,
                 path(cursor, "the controllerOutput path")?,
@@ -273,6 +311,7 @@ fn reference(cursor: &mut Reader<'_>, limits: &SpecLimits) -> Read<SpecReference
         outputs: keys.outputs,
         indicators: keys.indicators,
         sampling: keys.sampling,
+        max_gap: keys.max_gap,
         controller_output: keys.controller_output,
         cxf: keys.cxf,
         parameters: keys.parameters,

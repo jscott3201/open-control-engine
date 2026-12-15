@@ -353,6 +353,39 @@ fn case_5_an_upstream_display_unit_against_another_warns_of_divergence() {
 }
 
 #[test]
+fn quantity_identity_expands_for_content_and_connected_agreement_but_text_stays_literal() {
+    const FULL: &str = "http://qudt.org/vocab/quantitykind#Pressure";
+    // The canonical record includes the boundary; §7.10 compares the internal pair.
+    let quantity = |value: Json| {
+        let doc = with(probe(), "TSup", "S231:quantity", value.clone());
+        with(doc, "gai1.y", "S231:quantity", value)
+    };
+    let compact = quantity(json!({"@id":"q:Pressure"}));
+    let expanded = quantity(json!({"@id":FULL}));
+    let literal = quantity(json!("q:Pressure"));
+    let engine = loaded(&compact);
+    let canonical = engine.content_id().unwrap();
+    assert_eq!(canonical, loaded(&expanded).content_id().unwrap());
+    assert_eq!(
+        canonical,
+        loaded(&quantity(json!(FULL))).content_id().unwrap()
+    );
+    let text = loaded(&literal);
+    assert_ne!(canonical, text.content_id().unwrap());
+    for point in ["gai1.y", "gai2.u"] {
+        assert_eq!(row(&engine, point).quantity.as_deref(), Some(FULL));
+        assert_eq!(row(&text, point).quantity.as_deref(), Some("q:Pressure"));
+    }
+    let peer = |value| with(compact.clone(), "gai2.u", "S231:quantity", value);
+    loaded(&peer(json!({"@id": FULL})));
+    let errors = refusal(&peer(json!("q:Pressure")));
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].0, "unit-quantity-mismatch");
+    assert_eq!(errors[0].1, Some(id("gai1.y")));
+    assert!(errors[0].2.contains(FULL) && errors[0].2.contains("q:Pressure"));
+}
+
+#[test]
 fn case_6_a_qudt_quantity_kind_is_not_read_so_it_conflicts_with_nothing() {
     // modelica-json writes `PressureDifference` as `q:Pressure`. Read, it would refuse this
     // cluster, or report `Pressure` to the host for a pressure difference.

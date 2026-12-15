@@ -168,7 +168,7 @@ fn several_constructs_are_refused_for_the_first_in_the_fixed_order() {
 #[test]
 fn the_notes_examples_follow_the_order() {
     // `multizone_vav_supply_temperature` is nested, conditional, has `hasConstant` and port
-    // bounds; `…_fixed_21` is nested with a 72-byte sequence name; `trim_and_respond_have_hol_false`
+    // bounds; `…_fixed_21` is nested despite its valid 72-byte name; `trim_and_respond_have_hol_false`
     // is conditional with an expression.
     for (name, code) in [
         ("multizone_vav_supply_temperature", "nested-composite"),
@@ -190,7 +190,7 @@ fn a_sequence_name_longer_than_an_identifier_is_refused_never_truncated() {
     let document = Document::parse(&text);
     let root = document.root();
     let name = root.rsplit('.').next().expect("name").to_owned();
-    for (length, code) in [(64, "imported"), (65, "invalid-name")] {
+    for (length, code) in [(128, "imported"), (129, "invalid-name")] {
         let long = format!("{name}{}", "x".repeat(length - name.len()));
         let renamed = text.replace(&root, &root.replace(&name, &long));
         let read = import_cxf(renamed.as_bytes(), &ImportOptions::new());

@@ -11,7 +11,7 @@
 //!   prefix or as a `@context` term;
 //! - **a modeled name with no prefix** (`unit`, `Unit`), which no `@context` term reads as a
 //!   modeled property: this engine reads no `@vocab`;
-//! - **a `@context` term whose name or IRI carries a format or control character**, refused
+//! - **a `@context` term whose name or IRI carries a CXF invisible character**, refused
 //!   where the context is read, so every key, typing token and `@id` through it is covered.
 //!
 //! Every refusal is pinned as the complete diagnostic list, each message stated by hand. What
@@ -138,8 +138,7 @@ fn invisible_in_context(quoted: &str, named: &str, part: &str) -> Diagnostic {
         DiagCode::MalformedDocument,
         format!(
             "@context term `{quoted}` carries {named} in {part}, which no reader can see; every \
-             token read through the term would carry it; write the term without format or \
-             control characters"
+             token read through the term would carry it; write the term without invisible characters"
         ),
     )
     .with_subject(quoted)
@@ -341,7 +340,7 @@ fn the_qudt_key_in_another_case_anywhere_in_its_expansion_is_refused() {
         ("https://qudt.org/schema/qudt#", "HasUnit"),
         ("HTTP://qudt.org/schema/qudt/", "hasunit"),
         ("http://qudt.org:80/schema/qudt#", "HASUNIT"),
-        ("http://qudt.org/schema/qudt##", "ha\u{17F}Unit"),
+        ("http://qudt.org/schema/qudt##", "HASUnit"),
     ] {
         let key = format!("{written}{local}");
         assert_eq!(
@@ -350,6 +349,12 @@ fn the_qudt_key_in_another_case_anywhere_in_its_expansion_is_refused() {
             "{key}"
         );
     }
+    // The first # already starts a schema local name; the ASCII rule precedes case folding.
+    let key = "http://qudt.org/schema/qudt##ha\u{17F}Unit";
+    let diags = refusal(&with(upstream(), PORT, key, json!("K")));
+    assert_eq!(diags.len(), 1);
+    assert_eq!(diags[0].code, DiagCode::MalformedDocument);
+    assert!(diags[0].message.contains("\\u{017F}"));
 }
 
 #[test]
@@ -577,6 +582,20 @@ fn a_context_term_whose_name_or_iri_carries_an_invisible_character_is_refused_on
     // In the IRI a whole-token term binds, and in a term's name.
     for (term, iri, quoted, named, part) in [
         (
+            "v",
+            "urn:example:\u{FE0F}",
+            "v",
+            "U+FE0F, a default-ignorable character",
+            "the IRI it binds, `urn:example:\\u{FE0F}`",
+        ),
+        (
+            "v\u{3000}",
+            S231,
+            "v\\u{3000}",
+            "U+3000, a non-ASCII separator",
+            "its name",
+        ),
+        (
             "note",
             "http://example.org/v#no\u{AD}te",
             "note",
@@ -674,5 +693,8 @@ fn a_context_binding_refused_for_its_form_keeps_that_refusal_and_a_clean_one_loa
     // A keyword entry is not a term.
     let mut context = upstream_context();
     context["@version"] = json!(1.1);
-    assert_eq!(rendered(&document(context)), plain);
+    assert_eq!(
+        refusal(&document(context))[0].code,
+        DiagCode::NonSubsetConstruct
+    );
 }

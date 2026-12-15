@@ -132,6 +132,9 @@ fn time_record(time: &TimeRecord) -> Json {
     if let Some(sampling) = &time.sampling {
         entries.push(entry("sampling", Json::Raw(sampling.canonical())));
     }
+    if let Some(gap) = &time.max_gap {
+        entries.push(entry("max_gap", Json::Raw(gap.canonical())));
+    }
     Json::object(entries)
 }
 
@@ -249,6 +252,26 @@ fn output(report: &OutputReport) -> Json {
     }
     if let Some(last) = report.last_sample_t {
         entries.push(entry("last_sample_t", time(last)));
+    }
+    if let Some(stale) = &report.freshness {
+        let intervals = stale
+            .intervals
+            .iter()
+            .map(|piece| {
+                Json::object([
+                    entry("from", time(piece.from)),
+                    entry(
+                        "from_inclusive",
+                        Json::Raw(piece.from_inclusive.to_string()),
+                    ),
+                    entry("to", time(piece.to)),
+                    entry("to_inclusive", Json::Raw(piece.to_inclusive.to_string())),
+                ])
+            })
+            .collect();
+        entries.push(entry("stale_intervals", Json::List(intervals)));
+        entries.push(entry("stale_intervals_total", count(stale.intervals_total)));
+        entries.push(entry("stale_time_s", real(stale.stale_time_s)));
     }
     Json::object(entries)
 }

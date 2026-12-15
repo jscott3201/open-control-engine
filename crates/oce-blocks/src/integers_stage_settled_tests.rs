@@ -2,7 +2,7 @@
 //! equations (`docs/design/stage-settled-state.md`, sections 2 and 8): a seeded sweep that
 //! compares every stored word, the stage count's extremes, and repeated and uneven timestamps.
 
-use super::{Block, IntegerStage};
+use super::IntegerStage;
 use crate::dwell_tests::reference_reached;
 use crate::integers_stage_tests::{init_region, tick};
 
@@ -223,9 +223,7 @@ fn compare(stage: &IntegerStage, steps: &[(f64, f64)]) -> usize {
             "emitted y is word 0: {}",
             context()
         );
-        stage
-            .validate_state(&region, t, t)
-            .unwrap_or_else(|error| panic!("refused its own state ({error}): {}", context()));
+        crate::integers_stage_state_tests::assert_live_state(stage, &region);
         // Word 6 is true only where the hold cannot move the clock, which the state contract
         // now holds a restored region to (`integers_stage_state_tests.rs`).
         let t_next = f64::from_bits(region[1]);

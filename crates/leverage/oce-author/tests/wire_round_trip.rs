@@ -15,6 +15,25 @@ fn note_wire_example() -> String {
 }
 
 #[test]
+fn wire_preserves_declared_names_for_validation_at_and_beyond_the_limit() {
+    for length in [128, 129] {
+        let mut sequence = econ_enable();
+        sequence.name = oce_author::Identifier::unchecked("x".repeat(length));
+        let read = from_wire_str(&to_wire_string(&sequence)).expect("wire accepts both names");
+        assert_eq!(read, sequence);
+        let findings = validate(&read);
+        if length == 128 {
+            assert!(findings.is_empty(), "{findings:?}");
+        } else {
+            assert_eq!(
+                support::codes(&findings),
+                [("invalid-name", "sequence".into())]
+            );
+        }
+    }
+}
+
+#[test]
 fn reference_bundles_match_their_checked_in_wire_bytes() {
     for (file, sequence) in [
         ("wire/econ_enable.json", econ_enable()),

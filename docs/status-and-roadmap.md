@@ -1,9 +1,9 @@
 # Status and roadmap
 
-The [README](../README.md) carries the short version of this page, one line per milestone. This
+The [README](../README.md) shows how to try and embed the current release. This
 page says what each release delivered, what `development` carries now and what each planned
 milestone is for. It summarizes and links;
-[`CHANGELOG.md`](../CHANGELOG.md) has every change with the pull request that made it, and the
+[`CHANGELOG.md`](../CHANGELOG.md) lists released changes with PR or commit references, and the
 design notes and crate READMEs linked below hold the detail.
 
 ## How work is planned
@@ -30,8 +30,8 @@ release, not a current alias.
 | **0.8.0** Post-0.7.0 clock tolerance | Pulse edges, the first full moving-average window and periodic sample instants on clocks that round a frame short of a boundary | Released as v0.8.0 ([below](#v080-clock-tolerance-december-2026)) |
 | **0.9.0** API pass | Settle execution defaults, port and warning identities, and construction of public types before the bindings wrap them | Released as v0.9.0 ([below](#v090-the-api-pass-december-2026)) |
 | **M3b** Registry and library integration | Fetch and verify bundles by id, replay observations, check the library nightly and reuse validated loads | Released as v0.10.0 ([below](#v0100-registry-and-library-integration-m3b-december-2026)) |
-| **0.11.0** Correctness pass | CXF input checks, memory and CPU bounds, commissioning false passes, the `Stage` latch on restore, conformance bounds and CLI file safety | Next |
-| **M8** Semantics (0.12.0) | Semantic records carried through import and export, physical and trend metadata on the I/O inventory, §7.10 unit and quantity-kind propagation and Brick binding | Planned |
+| **0.11.0** Correctness pass | CXF input checks, memory and CPU bounds, commissioning false passes, `Stage` clock and state checks, conformance bounds and CLI file safety | Released as v0.11.0 ([below](#v0110-correctness-pass-december-2026)) |
+| **M8** Semantics (0.12.0) | Semantic records carried through import and export, physical and trend metadata on the I/O inventory, §7.10 unit and quantity-kind propagation and Brick binding | Next |
 | **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Planned |
 | **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package, a browser demo that replays vectors without a server, a tracked `.wasm` size budget | Planned |
 | **1.0** API freeze | M1–M5, M8's facade changes, the library at L5 and a `cargo public-api` baseline | Planned |
@@ -39,8 +39,8 @@ release, not a current alias.
 | **M6** Reference host | `oce-host`: cadence, staleness limits, the non-finite policy, degraded mode and safe-state outputs as tested code; BOPTEST client and a Docker runtime | After 1.0 |
 | **M9** BACnet device image | One `no_std` image that is a BACnet device: compiled sequence inside, boundary points as objects, MS/TP or B/IP outside, over rusty-bacnet | After 1.0 |
 
-The next [milestone](https://github.com/jscott3201/open-control-engine/milestone/9) is the
-[0.11.0 correctness pass](https://github.com/jscott3201/open-control-engine/issues/1013).
+M8 (0.12.0) comes next. Before settling the I/O inventory, draft and review the
+[internal observation contract](https://github.com/jscott3201/open-control-engine/issues/1040).
 Under the [owner's ruling of 2026-12-13](https://github.com/jscott3201/open-control-engine/issues/1012),
 the semantic record and I/O inventory must settle before 1.0. `oce-bind` itself may follow
 1.0. Its check binds the library's Brick-named inputs against a reference Brick 1.5 model
@@ -52,6 +52,24 @@ Sequences, routines and their test vectors live in the separate
 only the minimal conformance corpus.
 
 ## Released
+
+### v0.11.0: correctness pass (December 2026)
+
+The [correctness pass](https://github.com/jscott3201/open-control-engine/issues/1013)
+rejects malformed CXF keys, identities and port roles and bounds more of the work of
+parsing expressions, constructing blocks and reporting diagnostics. The
+[CXF memory measurements](host-responsibilities.md) cover repeated array listings
+and table growth through import and facade load. They are not a proven maximum.
+
+Commissioning excludes gaps from tolerance bands and checks unsampled `aligned-grid`
+steps over full holds. A host with a known trend refresh interval can set `maxGap`;
+otherwise the last value still holds to `stop`. `Stage` refuses frames where a positive
+hold rounds away and rejects affected latches on capture and restore. On Unix,
+`oce fmt --write` still needs exclusive access: exchange and rollback are not guaranteed.
+
+[Upgrading from 0.10.0](../CHANGELOG.md#0110---2026-12-14) requires recompiling blobs
+from source and starting with fresh state. Recheck canonical IDs and affected receipts:
+bare `-0` on a Real now gives positive zero and prefix-qualified quantity IRIs expand.
 
 ### v0.10.0: registry and library integration (M3b, December 2026)
 
@@ -144,9 +162,9 @@ reader was hardened where M3 had left it open.
   whole-frame dwell on a clock whose period is not a power of two ends on its intended frame
   despite rounding; a clock that adds its period from a large start time keeps a rate error the rule
   does not cover (`DVG-000017` resolved; [design note](design/dwell-expiry-tolerance.md)).
-- **The CXF reader.** The costliest document a search found at the 8 MiB admission reads at
-  about 186 MB, under the 200 MB target, where the costliest at v0.6.0 read at about 413 MB (the
-  largest peak found, not a proven bound); a member written twice anywhere in a document and a
+- **The CXF reader.** In the v0.7.0 search at the 8 MiB admission, the highest observed
+  read peak was about 186 MB, compared with about 413 MB in the v0.6.0 search. Neither
+  search established an upper bound. A member written twice anywhere in a document and a
   `@context` map that binds a term twice are refused at parse; a term rebound to a different IRI
   across the maps of a `@context` list is refused by the import, though `parse_document` still
   reads it; and a nested composite port is refused where a disabled port that meets it has a
@@ -283,11 +301,9 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-After the `v0.10.0` tag, `development` carries 0.10.0 until the first change to a format's
-bytes or meaning bumps the workspace to the next milestone's version (standing rule 10). The format
-revisions themselves stay at 1. Nothing is published to crates.io; a registry release still
-requires explicit owner authorization. The changelog's
-[unreleased section](../CHANGELOG.md#unreleased) lists what has merged since the tag.
+The workspace is at 0.11.0. The first change to format bytes or meaning after the tag
+bumps the engine version; format revisions stay at 1 until 1.0. See the
+[changelog fragments](../changelog.d/README.md) for changes since the release.
 
 ## Open follow-ups
 
@@ -299,10 +315,9 @@ port; file-backed series for a vector's inputs and its `of` (#685); the conforma
 
 From 0.7.0: `SunRiseSet`'s next instant at or before `time` (#884). Evidence:
 OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` reset (#885),
-the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), and the `Stage` latch
-on restore, design note first (#904). The CXF reader: punctuation typos of a modeled key and authority near misses
-(#858), a node's `@id` expanded through a `@context` term match and the rest of #612's open
-decisions (#863), and more headroom under the 200 MB target and a proven bound (#886).
+the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850). A general bound
+on peak memory for CXF import and facade load remains
+open; #886 measures selected inputs only.
 
 From the 0.9.0 API pass:
 
@@ -319,11 +334,8 @@ From the 0.9.0 API pass:
 
 From M3b:
 
-- **Authoring:** revisit the 64-byte identifier limit for the library's Brick-derived input
-  names alongside the correctness pass (#1008).
-- **Run seeds:** give `Engine::into_run_seed` a dedicated error type (#1006), count moved
-  seeds and live trial engines in the verifier's retention tests (#1009), and document that
-  `RunSeed::fresh_engine` can return `StateTooLarge` when reserving state (#1014).
+- **Run seeds:** give `Engine::into_run_seed` a dedicated error type (#1006) and count moved
+  seeds and live trial engines in the verifier's retention tests (#1009).
 - **CLI and releases:** isolate every CLI scratch directory by process (#993), harden fetch
-  error tests and staging guards (#1000), ship generated third-party notices with binaries
-  (#999), and adopt changelog fragments before the 0.11.0 release (#1011).
+  error tests and staging guards (#1000), and ship generated third-party notices with binaries
+  (#999).

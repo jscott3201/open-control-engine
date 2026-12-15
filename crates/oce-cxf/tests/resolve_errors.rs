@@ -472,16 +472,13 @@ fn invalid_json_is_a_json_error_not_a_panic() {
 }
 
 #[test]
-fn multi_type_array_classifies_on_first_without_panic() {
+fn a_valid_first_class_does_not_hide_a_second_type() {
     let mut doc = base();
-    // A @type that is a 2-element array: classification must use `.first()` and not panic.
-    // First element is the valid Constant class, so this still resolves.
     node_mut(&mut doc, "M.c1")["@type"] = json!([
         "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
         "http://example.org#DecorativeMarker"
     ]);
-    let (g, _r) = import(&doc).expect("multi-@type with a valid first class resolves");
-    assert_eq!(g.blocks[0].class_iri.as_ref(), "CDL.Reals.Sources.Constant");
+    assert_error_code(&doc, DiagCode::MalformedDocument);
 }
 
 #[test]

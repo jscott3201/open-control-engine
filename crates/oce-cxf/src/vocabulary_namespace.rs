@@ -59,8 +59,8 @@
 //!   of `S231` but is an RFC 3986 scheme (`S2310:Block`). One whose prefix is no scheme (a
 //!   fullwidth or Cyrillic letter, a combining mark) and that no binding expands is relative, and
 //!   is refused as such ([`super::typing_tokens`], issue #636).
-//! - **A typing token that carries a Unicode format or control character** (general category
-//!   `Cf` or `Cc`, [`crate::format_controls`]) inside its surrounding whitespace, in any
+//! - **A typing token that carries a CXF invisible character**
+//!   ([`crate::format_controls`]) inside its surrounding whitespace, in any
 //!   namespace, is refused as `malformed-document` (GitHub #641), before any other check on it:
 //!   such a token escapes every other check, and no reader can see the character.
 //! - **A typing token that names an S231 term only once its surrounding whitespace is trimmed**
@@ -90,7 +90,7 @@ use super::token_expansion::{Expansion, Iri, PrefixTable, expand_token};
 use super::unread_modeled_key::{differs_in_case_only, under_s231_host};
 use crate::authored_diagnostics::AuthoredDiagnostics;
 use crate::export::S231_CONTEXT_IRI;
-use crate::format_controls::{describe, first_format_or_control};
+use crate::format_controls::{describe, first_invisible};
 use crate::namespace_near_miss::namespace_near_miss;
 use crate::resolve::extension_blocks::EXTENSION_BLOCK_TERM;
 
@@ -183,33 +183,34 @@ pub(super) fn check_typing(
     diags.raise(|| {
         let quoted = oce_diag::quoted_identifier(token);
         let subject: &str = if owner.is_empty() { &quoted } else { owner };
+        let location = super::typing_tokens::location(owner);
         let namespace = oce_diag::quoted_identifier(namespace);
         let message = match term {
             None => format!(
-                "{slot} `{quoted}` on node `{owner}` is in `{namespace}`; the S231 vocabulary is \
+                "{slot} `{quoted}` {location} is in `{namespace}`; the S231 vocabulary is \
                  read only in `{S231_CONTEXT_IRI}`"
             ),
             // The namespace alone names nothing, so no spelling of a term is offered.
             Some("") => format!(
-                "{slot} `{quoted}` on node `{owner}` is `{namespace}` with no term after it; the \
+                "{slot} `{quoted}` {location} is `{namespace}` with no term after it; the \
                  S231 vocabulary is read only in `{S231_CONTEXT_IRI}`; write the type as `S231:` \
                  followed by the term it means"
             ),
             Some(term) if slot == "@type" && term == EXTENSION_BLOCK_TERM => format!(
-                "{slot} `{quoted}` on node `{owner}` names the class `{EXTENSION_BLOCK_TERM}` in \
+                "{slot} `{quoted}` {location} names the class `{EXTENSION_BLOCK_TERM}` in \
                  `{namespace}`; the S231 vocabulary is read only in `{S231_CONTEXT_IRI}`; write \
                  it as `S231:{EXTENSION_BLOCK_TERM}`"
             ),
             // No spelling is offered for a term that holds whitespace: none with it names a term
             // (GitHub #602).
             Some(term) if term.contains(char::is_whitespace) => format!(
-                "{slot} `{quoted}` on node `{owner}` is in `{namespace}`; the S231 vocabulary is \
+                "{slot} `{quoted}` {location} is in `{namespace}`; the S231 vocabulary is \
                  read only in `{S231_CONTEXT_IRI}`; write the S231 term with no whitespace"
             ),
             Some(term) => {
                 let named = oce_diag::quoted_identifier(term);
                 format!(
-                    "{slot} `{quoted}` on node `{owner}` is in `{namespace}`; the S231 vocabulary \
+                    "{slot} `{quoted}` {location} is in `{namespace}`; the S231 vocabulary \
                      is read only in `{S231_CONTEXT_IRI}`; write it as `S231:{named}`"
                 )
             }
@@ -266,23 +267,24 @@ fn prefix_case_refusal(
 ) -> Diagnostic {
     let quoted = oce_diag::quoted_identifier(token);
     let subject: &str = if owner.is_empty() { &quoted } else { owner };
+    let location = super::typing_tokens::location(owner);
     let named = oce_diag::quoted_identifier(term);
     let prefix = visible(prefix);
     let message = if term.is_empty() {
         format!(
-            "{slot} `{quoted}` on node `{owner}` is `{prefix}:`, which is `S231:` in another \
+            "{slot} `{quoted}` {location} is `{prefix}:`, which is `S231:` in another \
              letter case, with no term after it; the S231 vocabulary is read only in \
              `{S231_CONTEXT_IRI}`; write the type as `S231:` followed by the term it means"
         )
     } else if term.contains(char::is_whitespace) {
         format!(
-            "{slot} `{quoted}` on node `{owner}` begins `{prefix}:`, which is `S231:` in another \
+            "{slot} `{quoted}` {location} begins `{prefix}:`, which is `S231:` in another \
              letter case, and is read as no S231 term; the S231 vocabulary is read only in \
              `{S231_CONTEXT_IRI}`; write the S231 term with no whitespace"
         )
     } else {
         format!(
-            "{slot} `{quoted}` on node `{owner}` begins `{prefix}:`, which is `S231:` in another \
+            "{slot} `{quoted}` {location} begins `{prefix}:`, which is `S231:` in another \
              letter case, and is read as no S231 term; the S231 vocabulary is read only in \
              `{S231_CONTEXT_IRI}`; write it as `S231:{named}`"
         )
@@ -326,20 +328,21 @@ fn whitespace_look_alike_refusal(
         ),
     };
     let debug_token = oce_diag::identifier_excerpt(token);
+    let location = super::typing_tokens::location(owner);
     let message = if term.is_empty() {
         format!(
-            "{slot} {debug_token:?} on node `{owner}` carries surrounding whitespace; without it, it \
+            "{slot} {debug_token:?} {location} carries surrounding whitespace; without it, it \
              names no term {place}; write the type as `S231:` followed by the term it means"
         )
     } else if term.contains(char::is_whitespace) {
         format!(
-            "{slot} {debug_token:?} on node `{owner}` carries surrounding whitespace, and whitespace \
+            "{slot} {debug_token:?} {location} carries surrounding whitespace, and whitespace \
              inside it too, so as written it names no term {place}; write the S231 term with no \
              whitespace"
         )
     } else {
         format!(
-            "{slot} {debug_token:?} on node `{owner}` carries surrounding whitespace; without it, it \
+            "{slot} {debug_token:?} {location} carries surrounding whitespace; without it, it \
              names `{named}` {place}; write it as `S231:{named}`"
         )
     };
@@ -347,7 +350,7 @@ fn whitespace_look_alike_refusal(
 }
 
 /// Refuse a typing token (`@type` value or `isOfDataType` reference, as written, in any
-/// namespace) that carries a Unicode format or control character ([`crate::format_controls`])
+/// namespace) that carries a CXF invisible character ([`crate::format_controls`])
 /// inside its surrounding whitespace (GitHub #641; owner ruling of 2026-11-12); returns whether it
 /// refused, in which case the caller skips every later check for the token. No reader can see
 /// such a character, and a token carrying one escapes every other check: before or inside the
@@ -363,17 +366,18 @@ pub(super) fn check_typing_controls(
     owner: &str,
     diags: &mut AuthoredDiagnostics,
 ) -> bool {
-    let Some(invisible) = first_format_or_control(token.trim()) else {
+    let Some(invisible) = first_invisible(token.trim()) else {
         return false;
     };
     diags.raise(|| {
         let quoted = oce_diag::quoted_identifier(token);
         let subject = if owner.is_empty() { &quoted } else { owner };
+        let location = super::typing_tokens::location(owner);
         Diagnostic::error(
             DiagCode::MalformedDocument,
             format!(
-                "{slot} `{quoted}` on node `{owner}` carries {}, which no reader can see; write \
-                 the type without format or control characters",
+                "{slot} `{quoted}` {location} carries {}, which no reader can see; write \
+                 the type without invisible characters",
                 describe(invisible)
             ),
         )
@@ -444,17 +448,18 @@ pub(super) fn check_typing_whitespace(
         } else {
             owner
         };
+        let location = super::typing_tokens::location(owner);
         let message = if !bound && term.contains_whitespace() {
             // No spelling of it without the surrounding whitespace names a term, so none is
             // offered.
             format!(
-                "{slot} {debug_token:?} on node `{owner}` carries surrounding whitespace, and \
+                "{slot} {debug_token:?} {location} carries surrounding whitespace, and \
                  whitespace inside it too, so it names no term in `{namespace}` as written; write \
                  the S231 term with no whitespace"
             )
         } else {
             format!(
-                "{slot} {debug_token:?} on node `{owner}` carries surrounding whitespace; without it, \
+                "{slot} {debug_token:?} {location} carries surrounding whitespace; without it, \
                  it names `{named}` in `{namespace}`; write it as `S231:{named}`"
             )
         };

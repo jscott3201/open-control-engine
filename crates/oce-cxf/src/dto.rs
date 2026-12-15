@@ -409,7 +409,9 @@ impl<T: Serialize> Serialize for OneOrMany<T> {
 /// The `S231:value`/`min`/`max` sum type (§3.5, R-5). **Untagged**; the variant order is
 /// load-bearing (the reader takes the first that fits): `false`→`Bool`, `0`→`Int`, `1.5`→`Float`,
 /// a `{@value,@type}` object→`Typed`, and any remaining string→`Expr`. (A JSON integer matches
-/// `Int` before `Float`.) The resolver grounds each variant **literal-natural** (a bare `Int`
+/// `Int` before `Float`.) Use [`crate::parse_document`] or [`crate::import_cxf`] for source
+/// bytes: a generic deserializer can lose the integer spelling of `-0` and out-of-range numbers
+/// before this visitor sees them. The resolver grounds each variant **literal-natural** (a bare `Int`
 /// becomes `Value::Integer`). Each binding is then held in its parameter's type as it is grounded,
 /// before the table or any later binding reads it: an Integer bound to a parameter the block
 /// catalog types Real, or to a composite parameter declared `S231:Real`, is held as the Real of
@@ -510,7 +512,7 @@ impl std::fmt::Debug for CxfValue {
 /// is the unit string, read verbatim. An IRI node is expanded against the document `@context` and
 /// looked up in the closed unit table ([`crate::unit_of_iri`]): `{"@id":"unit:K"}` under a
 /// `unit` prefix bound to QUDT's unit namespace reads `K`, and an IRI the table does not map is
-/// refused as `non-subset-construct`. A `quantity` IRI node is still its verbatim `@id`.
+/// refused as `non-subset-construct`. A `quantity` IRI node uses its expanded `@id` directly.
 ///
 /// Variant order is load-bearing, for `#[serde(untagged)]` and for the reader: `Bare` (a string)
 /// must precede the two object arms, which are themselves disjoint (`Typed` requires `@value`+`@type`; `Iri` requires
@@ -551,9 +553,8 @@ pub enum TermAttr {
     /// An IRI-node reference `{"@id": "..."}` (the qudt:Unit / qudt:QuantityKind form
     /// `CXF-Core.jsonld` declares).
     Iri {
-        /// The referenced IRI, as written. For `quantity` it is the lexical term, used verbatim
-        /// and never expanded. For `unit` and `displayUnit` the resolver expands it against the
-        /// document `@context` and reads it through the closed unit table
+        /// The referenced IRI, as written. The resolver expands prefixes for all three terms.
+        /// For `unit` and `displayUnit` it also reads the result through the closed unit table
         /// ([`crate::unit_of_iri`]), so the §7.10 gate compares the unit string it stands for
         /// (`K`), never the IRI (issue #631). Before that issue this field was excluded from
         /// expansion for every term and compared verbatim, so `{"@id":"unit:K"}` was the unit
@@ -576,8 +577,8 @@ pub enum TermAttr {
 impl TermAttr {
     /// The lexical term as written: the bare string, the typed literal's `@value`, or the IRI
     /// node's `@id`; `None` for the malformed `Other` arm. For a string or typed literal, and for
-    /// a `quantity` in any shape, this is the string the §7.10 deep gate unifies on, compared by
-    /// exact string equality. For a `unit` or `displayUnit` IRI node it is the raw IRI as authored
+    /// a `quantity` after prefix expansion, this is the string the §7.10 deep gate unifies on,
+    /// compared by exact equality. For a `unit` or `displayUnit` IRI node it is the raw IRI as authored
     /// (e.g. `"unit:K"`), which the resolver does **not** unify on: it reads the IRI through the
     /// closed unit table ([`crate::unit_of_iri`]) into the unit string (`"K"`) first (issue #631).
     /// This accessor expands nothing and maps nothing.

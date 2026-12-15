@@ -100,7 +100,7 @@ commit against its base parent, renames as a deletion plus an addition — and c
 `scripts/ci/classify-changes.sh`. The rules fail closed: a path that matches neither the docs-only
 nor the leverage allowlist, and is not the root README, counts as an engine change.
 
-- **docs-only** paths: `docs/**`, `site/**`, `scripts/docs/**`, a root-level `*.md`,
+- **docs-only** paths: `changelog.d/**`, `docs/**`, `site/**`, `scripts/docs/**`, a root-level `*.md`,
   the root `LICENSE-MIT` and `LICENSE-APACHE`,
   `.agents/project-facts.md`, `.github/ISSUE_TEMPLATE/**` and `.github/pull_request_template.md` —
   except the root `README.md` (next) and documentation a test reads
@@ -128,7 +128,7 @@ nor the leverage allowlist, and is not the root README, counts as an engine chan
 
 | Change class | Jobs that run | Jobs skipped | Expected wall-clock |
 | --- | --- | --- | --- |
-| docs-only (including root `LICENSE-MIT` and `LICENSE-APACHE`) | `classify changed paths`, fmt, file-size cap, no-secret scan, docs, gate behavior fixtures, the package/authority/product contract, `CI OK` | the determinism lane, `leverage lane` | 3 to 4 minutes, the time of the always-on set's longest job, `gate behavior fixtures`: 166 s and 240 s in runs 43167472832 and 43169110914 (2026-11-12, the same change on two runners), once issue #627 ran its workflow-gate cases four at a time. From GitHub #564 until then that job took 379–393 s (on GitHub #619 and #621), so a docs-only PR waited about 6.5 minutes; it was 2m40s in run 42476084422, before the suite grew |
+| docs-only (including root `LICENSE-MIT` and `LICENSE-APACHE`) | `classify changed paths`, fmt, file-size cap, no-secret scan, docs, gate behavior fixtures, the package/authority/product contract and changelog checks, `CI OK` | the determinism lane, `leverage lane` | 3 to 4 minutes, the time of the always-on set's longest job, `gate behavior fixtures`: 166 s and 240 s in runs 43167472832 and 43169110914 (2026-11-12, the same change on two runners), once issue #627 ran its workflow-gate cases four at a time. From GitHub #564 until then that job took 379–393 s (on GitHub #619 and #621), so a docs-only PR waited about 6.5 minutes; it was 2m40s in run 42476084422, before the suite grew |
 | README (the root `README.md`, optionally with docs) | the docs-only set plus `facade contract and Quickstart` | the determinism lane, `leverage lane` | the docs-only time: the README job is shorter than `gate behavior fixtures`. It took 41 s with no rust-cache entry to restore in run 42703119408 (13 s for the facade compiler contract, 11 s to build and run the byte-pin) |
 | leverage-only (`crates/leverage/**`, optionally with docs) | the docs-only set plus `leverage lane` | the determinism lane, `facade contract and Quickstart` | about 1 minute before the first leverage crate (56s in run 42476081207), plus each member's build and tests (`oce-replay` builds the facade and runs its suite) |
 | leverage with the root `README.md` (a landing PR that updates the README's status) | the docs-only set plus `leverage lane` and `facade contract and Quickstart` | the determinism lane | the leverage-only time; the two jobs run side by side |
@@ -136,7 +136,12 @@ nor the leverage allowlist, and is not the root README, counts as an engine chan
 
 The always-on set runs whatever changed: it compiles nothing (fmt only reads the tree), and the
 package/authority/product contract stays in it because its checks read the documentation as well as
-the manifests. An engine change also runs the leverage lane, because a change behind the facade can
+the manifests. That same job fetches full history to validate `commit:` pins and runs the
+fragment and release-note tests. Both CI and the local gate use the same `python3` on PATH
+as the product contract. A shallow local clone skips pin verification. The scripts under
+`scripts/release/` and `scripts/changelog*.py` select the engine lane.
+
+An engine change also runs the leverage lane, because a change behind the facade can
 break a crate built on it, and the README lane, because a facade change can break the Quickstart.
 Before issue #503 the root `README.md` counted as an engine change, so a leverage PR that also
 updated the README ran the whole determinism lane (GitHub #485 and #498, about 18 minutes a push
@@ -458,7 +463,7 @@ bash .agents/gate.sh roundtrip    # roundtrip   — the blob round trip: record 
 
 The local pre-push hook always checks default-no-db. It skips clippy only if every pushed
 range is known and touches only root `*.md`, `LICENSE-MIT`, `LICENSE-APACHE` or files under
-`docs/`, `site/`, `.github/`, `scripts/`, `.agents/` or `.githooks/`. This is separate from
+`docs/`, `changelog.d/`, `site/`, `.github/`, `scripts/`, `.agents/` or `.githooks/`. This is separate from
 CI lane selection: a workflow edit still runs every lane.
 
 The gate script's row for a PR's paths is **batched** (owner decision of 2026-11-21). The proof a
@@ -482,7 +487,7 @@ building release-codegen test binaries, about three times per PR.
 
 | The PR's changed paths | Local proof | What it adds to the row above |
 | --- | --- | --- |
-| docs only | `bash .agents/gate.sh docs` | fmt, the file-size cap, the no-secret scan, the package/authority/product contract and its controls, the gate fixtures and the documentation checks (staging, mdBook build, links): the always-on jobs of `pr-gate.yml`. Nothing is compiled. |
+| docs only | `bash .agents/gate.sh docs` | fmt, the file-size cap, the no-secret scan, the package/authority/product contract and its controls, the changelog checks, the gate fixtures and the documentation checks (staging, mdBook build, links): the always-on jobs of `pr-gate.yml`. Nothing is compiled. |
 | `crates/leverage/**`, docs, the root `README.md` | `bash .agents/gate.sh leverage` | the leverage lane (each member's fmt, clippy, rustdoc, nextest and cargo-machete) and the README lane (the Quickstart byte-pin and its execution) |
 | anything else (the engine lane), the core four, `oce-cxf` and `oce-api` included | `bash .agents/gate.sh` | everything that compiles the engine, in debug codegen: the database-free check, the golden-gen firewall, the facade compiler contract, cargo-machete, clippy, build, the bare-metal cell, rustdoc, cargo-deny, the determinism subset, the strict-bit corpus and the two input-hygiene audits |
 | a pin advance (`third_party/**`, `tools/reference-catalog/**`, or either of the two pin-guard files `scripts/ci/proof-row.sh` lists), `.agents/gate.sh` itself, `.config/nextest.toml` or `scripts/ci/install-wasmtime.sh` | `bash .agents/gate.sh full` | the determinism subset and the strict-bit step under release codegen, the workspace suite in debug and release codegen, the doctests, the blob matrix artifact and the blob round trip |
@@ -1082,18 +1087,45 @@ with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitH
 
 ### Cutting a release
 
-1. Land the milestone close-out on `development`: roll `Unreleased` into the versioned
-   `CHANGELOG.md` section and update the README and roadmap. The tag date is the release date.
+1. Starting with 0.11.0, cut a close-out branch from current `development` with full history.
+   Compare the [fragments](../changelog.d/README.md) with merged changes since the last tag.
+   Check the preview for missing commit links and pin any backfills before assembling:
+
+   ```bash
+   version=0.11.0
+   python3 scripts/changelog.py check
+   python3 scripts/changelog.py preview
+   python3 scripts/changelog.py assemble --version "$version" --date YYYY-MM-DD
+   python3 scripts/changelog.py check --no-fragments
+   ```
+
+   Substitute the planned tag date for `YYYY-MM-DD`. Write `### Release highlights` by hand
+   immediately under `## [X.Y.Z] - YYYY-MM-DD`, before the generated sections. Use absolute
+   links throughout, since GitHub copies the Markdown verbatim. Review the section and commit
+   `CHANGELOG.md`, the fragment deletions and README and roadmap updates together. Land the
+   close-out PR on `development`. If more fragments land, include them before promotion.
 2. Open the release PR from `development` into `main`. Once `release-gate.yml` reports `CI OK`
    on the release head, merge it **by merge commit** so `main` contains the milestone history.
 3. Put an **annotated** `v0.x.0` tag on that merge commit on `main` and push the tag. The tag
    push runs only the `verify` job of `release.yml`; it neither publishes crates nor creates a
    GitHub Release.
-4. Create the GitHub Release for the existing tag with
-   `gh release create v0.x.0 --verify-tag --latest --notes-file <notes-file>`, marking the new
-   milestone release **Latest**. Take the notes from that tag's version section in `CHANGELOG.md`.
-   If the section exceeds GitHub's 125,000-character body limit, use a short summary and a link
-   to the full section **at the tag**. Reserve GitHub Releases for larger releases and milestone
+4. From the tagged checkout, generate the title and notes from the assembled section. Check
+   that no fragments remain. Review the notes, append the theme to the plain title if desired
+   (for example, `open-control-engine v0.10.0: registry and library integration`), and mark
+   the release **Latest**. The 120,000-character cap leaves room below GitHub's 125,000 limit;
+   truncated notes link to the full section's file at the tag.
+
+   ```bash
+   version=0.11.0
+   python3 scripts/changelog.py check --no-fragments
+   title=$(python3 scripts/release/changelog_notes.py --version "$version" --title)
+   notes=$(mktemp)
+   python3 scripts/release/changelog_notes.py --version "$version" --max-chars 120000 \
+     --full-url "https://github.com/jscott3201/open-control-engine/blob/v$version/CHANGELOG.md" > "$notes"
+   gh release create "v$version" --verify-tag --latest --title "$title" --notes-file "$notes"
+   ```
+
+   Reserve GitHub Releases for larger releases and milestone
    close-outs, including the 0.9.0 API pass; small batches do not warrant a release PR
    ([owner decision of 2026-12-10](https://github.com/jscott3201/open-control-engine/issues/935#issuecomment-7599932438)).
 5. Sync `main` back into `development` **by merge commit, never by squash** (GitHub #876,

@@ -56,25 +56,25 @@ x,y
 0,0
 5,0
 10,0
-15,0
-20,0
+15,nan
+20,nan
 25,0
 30,0
 === outputs/2/lowerBound.csv
 x,y
--1,0.49
-9,0.49
-14,-0.01
-21,-0.01
-26,0.39
-31,0.39
+0,0.49
+10,0.49
+15,nan
+20,nan
+25,0.39
+30,0.39
 === outputs/2/reference.csv
 x,y
 0,0.5
 5,0.5
 10,0.5
-15,0
-20,0
+15,nan
+20,nan
 25,0.4
 30,0.4
 === outputs/2/test.csv
@@ -82,18 +82,18 @@ x,y
 0,0.5
 5,0.5
 10,0.5
-15,0
-20,0
+15,nan
+20,nan
 25,0.4
 30,0.4
 === outputs/2/upperBound.csv
 x,y
--1,0.51
-11,0.51
-16,0.01
-19,0.01
-24,0.41
-31,0.41
+0,0.51
+10,0.51
+15,nan
+20,nan
+25,0.41
+30,0.41
 === outputs/3/errors.csv
 x,y
 0,0
@@ -309,10 +309,10 @@ x,y
     "mode": "tolerance"
   },
   "content_id": "oce:canon1:414fccb652bd576ae780f1198d6119d7bff5d33c9bf064001307ab11ef62414c",
-  "engine_version": "0.10.0",
+  "engine_version": "0.11.0",
   "kind": "commissioning",
   "passed": false,
-  "receipt_id": "receipt:fnv1a128:cda4bbd698710bafbc797df0cd85a9a1",
+  "receipt_id": "receipt:fnv1a128:24ed3a75b414d248b829e2c08b79ee54",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:268d862461b0b585c0bcfa9e9ef5d847",
   "timings": {

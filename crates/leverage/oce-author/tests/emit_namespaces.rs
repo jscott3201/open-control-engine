@@ -53,6 +53,28 @@ fn problem(s: &Sequence, namespace: &str) -> Option<String> {
 }
 
 #[test]
+fn emission_checks_the_actual_namespace_before_mapping_diagnostics() {
+    let mut sequence = econ_enable();
+    sequence.root_prefix = vec!["p".repeat(63); 4].join(".");
+    let namespace = format!("urn:{}:", "x".repeat(251));
+    assert_eq!(namespace.len(), 256);
+    assert!(validate(&sequence).is_empty());
+    let options = options(&namespace);
+    for error in [
+        emit(&sequence, &options).unwrap_err(),
+        emit_validated(&sequence, &options).unwrap_err(),
+    ] {
+        let EmitError::Invalid(findings) = error else {
+            panic!("{error:?}")
+        };
+        assert_eq!(
+            support::codes(&findings),
+            [("invalid-name", "sequence".into())]
+        );
+    }
+}
+
+#[test]
 fn the_issues_namespaces_and_the_s231_scheme_are_refused() {
     let s = econ_enable();
     for namespace in ["#", "/", ":", "_:", "S231#", "a#b/", "#a:", "/x:"] {

@@ -183,6 +183,8 @@ const NOTE_TABLE: &[(&str, &str, Option<&str>)] = &[
     // The author grammar uses short enumeration names; its direct CXF counterparts and
     // their raw subjects are tested in conditional_declarations.
     ("invalid-guard", "author", None),
+    // This is a pass-local allowance, not an engine judgment of the emitted CXF.
+    ("resource-limit-exceeded", "author", None),
 ];
 
 #[test]
@@ -285,6 +287,16 @@ fn defect(code: &str) -> Sequence {
         other => panic!("no defect for {other}"),
     }
     s
+}
+
+#[test]
+fn the_parity_bypass_refuses_an_incomplete_probe_list() {
+    let seq = crate::parse_text(
+        "sequence s\nderived_from none\nblock wide = CDL.Reals.Sort(nin = 21846)\n",
+    )
+    .unwrap();
+    assert!(matches!(emit_unchecked(&seq, &EmitOptions::default()),
+        Err(crate::EmitError::Invalid(fs)) if fs.len() == 1 && fs[0].code == crate::RESOURCE_LIMIT_EXCEEDED));
 }
 
 #[test]
@@ -515,6 +527,47 @@ fn a_mismatched_enumeration_reference_meets_the_engines_kind_check() {
         engine.contains(&("parameter-kind-mismatch", "hys.uHigh".to_owned())),
         "{engine:?}"
     );
+}
+
+#[test]
+fn bypass_preserves_oversized_integers_for_the_engines_real_checks() {
+    let limit = crate::MAX_EXACT_INTEGER;
+    for value in [limit + 1, -limit - 2, i64::MIN, i64::MAX] {
+        let mut sequence = econ_enable();
+        sequence.params[0].value = Literal::Integer(value);
+        let mut block = econ_enable();
+        set(
+            hys(&mut block),
+            "uLow",
+            ParamValue::Literal(Literal::Integer(value)),
+        );
+        let mut connector = econ_enable();
+        connector.inputs[0].max = Some(Bound::Integer(value));
+        for (model, subject, stage, load) in [
+            (
+                sequence,
+                "dTHys",
+                "parameter-out-of-range",
+                "parameter-out-of-range",
+            ),
+            (
+                block,
+                "hys.uLow",
+                "parameter-out-of-range",
+                "parameter-out-of-range",
+            ),
+            (connector, "TOut", "invalid-bound", "grounding-failed"),
+        ] {
+            assert!(pairs(&validate_author_side(&model)).contains(&(stage, subject.to_owned())));
+            let findings = engine(&model);
+            assert!(
+                findings.iter().any(|f| f.code == load
+                    && f.subject == subject
+                    && f.detail.contains(&value.to_string())),
+                "{subject} = {value}: {findings:?}"
+            );
+        }
+    }
 }
 
 #[test]

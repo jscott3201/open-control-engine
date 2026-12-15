@@ -112,7 +112,7 @@ fn unknown_key(subject: &str, key: &str) -> (String, ImportErrorKind) {
     (
         subject.to_owned(),
         ImportErrorKind::UnknownKey {
-            key: key.to_owned(),
+            key: key.replace('\t', "\\u{0009}"),
         },
     )
 }
@@ -303,9 +303,7 @@ fn the_s231_fallback_reads_the_unit_string_after_the_namespace() {
 #[test]
 fn an_unmapped_unit_iri_is_refused_by_both_readers() {
     let unmapped = [
-        // A relative reference, an unbound prefix, a name the table lacks, another case.
-        "degC",
-        "K",
+        // An unbound prefix, a name the table lacks, another case.
         "u:K",
         "unit:FOO",
         "unit:k",
@@ -319,22 +317,29 @@ fn an_unmapped_unit_iri_is_refused_by_both_readers() {
         "unit:IN_H2O_60DEG_F",
         "http://qudt.org/vocab/unit/M3-PER-MIN",
         "http://qudt.org/vocab/unit/IN_H2O_60DEG_F",
-        // A fallback with no unit, with whitespace, or that is no compact IRI.
+        // A fallback with no unit, or that is no compact IRI.
         "S231:",
-        "S231",
         "http://data.ashrae.org/S231#",
-        "http://data.ashrae.org/S231# K",
-        "S231:s K",
         "S231://K",
         "http://data.ashrae.org/S231P#s/K",
     ];
     for id in unmapped {
-        assert_unmapped(id, &BOUNDARIES);
-        assert_unmapped(id, &PARAMETERS);
+        assert_unit_refused(id, &BOUNDARIES, DiagCode::NonSubsetConstruct);
+        assert_unit_refused(id, &PARAMETERS, DiagCode::NonSubsetConstruct);
+    }
+    for id in [
+        "degC",
+        "K",
+        "S231",
+        "http://data.ashrae.org/S231# K",
+        "S231:s K",
+    ] {
+        assert_unit_refused(id, &BOUNDARIES, DiagCode::RelativeIri);
+        assert_unit_refused(id, &PARAMETERS, DiagCode::RelativeIri);
     }
 }
 
-fn assert_unmapped(id: &str, nodes: &[&str]) {
+fn assert_unit_refused(id: &str, nodes: &[&str], code: DiagCode) {
     let quoted = &id[..id.len().min(40)];
     for (key, _) in KEYS {
         for &node in nodes {
@@ -349,7 +354,7 @@ fn assert_unmapped(id: &str, nodes: &[&str]) {
             assert!(error.to_string().len() < 200, "{}", error.to_string().len());
             assert_eq!(
                 engine_refusal(&doc),
-                (DiagCode::NonSubsetConstruct, Some(node.to_owned())),
+                (code, Some(node.to_owned())),
                 "{quoted} {key} {node}"
             );
         }
@@ -358,22 +363,28 @@ fn assert_unmapped(id: &str, nodes: &[&str]) {
 
 #[test]
 fn oversized_boundary_unit_iris_are_refused_by_both_readers() {
-    assert_unmapped(&format!("{UNIT_HASH}{}", "K".repeat(1 << 20)), &BOUNDARIES);
+    assert_unit_refused(
+        &format!("{UNIT_HASH}{}", "K".repeat(1 << 20)),
+        &BOUNDARIES,
+        DiagCode::NonSubsetConstruct,
+    );
 }
 
 #[test]
 fn oversized_parameter_unit_iris_are_refused_by_both_readers() {
-    assert_unmapped(&format!("{UNIT_HASH}{}", "K".repeat(1 << 20)), &PARAMETERS);
+    assert_unit_refused(
+        &format!("{UNIT_HASH}{}", "K".repeat(1 << 20)),
+        &PARAMETERS,
+        DiagCode::NonSubsetConstruct,
+    );
 }
 
 #[test]
 fn base_is_inert_so_no_binding_of_it_turns_an_identifier_into_a_unit() {
-    // `base` may be any string here, an IRI or not. Nothing is expanded through it, as a prefix
+    // `base` may be a visible string here, an IRI or not. Nothing is expanded through it, as a prefix
     // or as a whole token, so the importer refuses each of these.
     let cases = [
-        // Bound to a string that ends in a zero-width space: the engine expands it, finds no
-        // unit (the table reads no fallback carrying a character no reader can see) and refuses
-        // the identifier for the character.
+        // Both readers refuse the binding itself before considering the unit.
         (
             "http://data.ashrae.org/S231#K\u{200B}",
             "base",
@@ -390,10 +401,15 @@ fn base_is_inert_so_no_binding_of_it_turns_an_identifier_into_a_unit() {
             "base:ttp://qudt.org/vocab/unit#K",
             Some(DiagCode::NonSubsetConstruct),
         ),
-        // Bound to a real unit namespace or a unit IRI: a standing difference, the engine the
+        // A bare term is not a prefix-qualified identity, even when bound to a mapped IRI.
+        (
+            "http://qudt.org/vocab/unit#K",
+            "base",
+            Some(DiagCode::RelativeIri),
+        ),
+        // Bound to a real unit namespace: a standing difference, the engine the
         // more lenient. It reads any prefix; this reader takes `S231:`, `qudt:` and `unit:`.
         (UNIT_HASH, "base:K", None),
-        ("http://qudt.org/vocab/unit#K", "base", None),
         ("http://data.ashrae.org/S231#", "base:1/s", None),
     ];
     for (base, id, engine_code) in cases {
@@ -404,7 +420,11 @@ fn base_is_inert_so_no_binding_of_it_turns_an_identifier_into_a_unit() {
                 let doc = with(document(context.clone()), node, key, json!({ "@id": id }));
                 assert_eq!(
                     refusal(&doc),
-                    wrong_shape(node, key),
+                    if base.ends_with('\u{200B}') {
+                        wrong_shape("document", "@context.base")
+                    } else {
+                        wrong_shape(node, key)
+                    },
                     "{base:?} {id:?} {key} {node}"
                 );
                 match engine_code {
@@ -437,7 +457,7 @@ fn no_imported_unit_is_blank_or_carries_whitespace_or_an_invisible_character() {
         assert!(
             !unit
                 .chars()
-                .any(|c| c.is_whitespace() || oce_api::is_format_or_control(c)),
+                .any(|c| c.is_whitespace() || oce_api::is_cxf_invisible(c)),
             "{unit:?}"
         );
     }

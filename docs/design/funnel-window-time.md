@@ -1,5 +1,9 @@
 # The funnel on window-relative time
 
+**Scope after #745 (2026-12-13).** The axis still applies to every span. Claims
+about reproducing bounds with pyfunnel apply only to ungapped series. See the
+[commissioning note](commissioning.md) for clipped bounds and gap markers.
+
 **Design note for issue #795, written before any code, ruled on 2026-11-28 and amended after
 review the same day (see [Rulings](#rulings)).** A commissioning comparison builds LBNL funnel's
 tube on the times it is handed, and funnel's equality is relative to the largest of them, so the verifier's time
@@ -334,8 +338,8 @@ Each ruling keeps what it rejected.
 
 ## Out of scope
 
-- **#792** (a step-shaped `aligned-grid` band). Decision 3 shifts that envelope's input; its band
-  and the `sampling-required` refusal are unchanged.
+- **#792** ([aligned-grid steps](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/aligned-grid-steps.md)). Decision 3 also shifts the
+  unsampled step band's input; its rounded edges have no funnel snap.
 - **#793** (a gap limit for a trend that stops logging) and **#794** (a time tolerance for Boolean
   and Integer outputs): neither depends on the time axis; both read `x'` durations if built after.
 - **The vectors' `within` windows** (`verify/tolerance.rs`) hand the funnel trace times too, and

@@ -24,6 +24,55 @@ use oce_replay::{
 const FIXTURE: &str = "generic_time_suppression";
 const TZON: &str = "http://example.org#g36.source.generic_time_suppression.TZon";
 
+#[test]
+fn stage_clock_refusals_precede_scheduled_capture_and_can_continue() {
+    // Both holds disappear. Before preflight, row 1 latched at the top
+    // and its scheduled capture failed. Now even the quiet row is refused.
+    let t = 1_152_921_504_606_846_976.0;
+    let rows = vec![
+        (t, vec![Value::Real(0.0)]),
+        (t + 256.0, vec![Value::Real(0.8)]),
+        (t + 512.0, vec![Value::Real(0.0)]),
+    ];
+    for scheduled in [false, true] {
+        let mut engine = Engine::new();
+        engine
+            .load_cxf(include_bytes!(
+                "../../../../tests/fixtures/determinism/stage_holds.jsonld"
+            ))
+            .unwrap();
+        let map = fixtures::path_map(&engine, &MissingPolicy::Refuse);
+        let source = fixtures::columnar(&map, &rows);
+        let mut options = ReplayOptions::new(TimeBase::Recorded);
+        options.on_refusal = OnRefusal::RecordAndContinue;
+        if scheduled {
+            options.trace.snapshot_at = vec![1];
+        }
+        let mut replay = Replay::new(engine, map, source, options).unwrap();
+        assert_eq!(replay.advance(4).unwrap(), Progress::Done { frames: 3 });
+        let (engine, trace) = replay.finish();
+        assert_eq!(trace.rows(), 3);
+        assert_eq!(trace.refusals().len(), 3);
+        for row in trace.refusals() {
+            assert!(matches!(
+                row.cause,
+                RefusalCause::Engine {
+                    refusal: oce_replay::EngineRefusal::ModelTimeUnrepresentable,
+                    ..
+                }
+            ));
+        }
+        assert_eq!(trace.snapshots().len(), usize::from(scheduled));
+        if scheduled {
+            assert_eq!(
+                trace.snapshots()[0].1.as_bytes(),
+                engine.state_snapshot().unwrap().as_bytes()
+            );
+        }
+        assert_eq!(engine.state_words()[6], 0);
+    }
+}
+
 fn frames() -> Frames {
     (0..6)
         .map(|k| {

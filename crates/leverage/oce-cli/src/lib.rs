@@ -13,7 +13,8 @@
 //!
 //! - `emit`: an authored sequence (text or wire) to flat CXF, after both validation stages;
 //! - `validate`: both validation stages, or stage 1 alone, as a JSON report;
-//! - `fmt`: the canonical text form, `--check` and an atomic `--write`;
+//! - `fmt`: the canonical text form, `--check` and `--write` with bounded recovery on
+//!   exchange-capable Linux and macOS filesystems;
 //! - `catalog`: the classes, their parameters and resolved ports, and the block vocabulary:
 //!   descriptions, declared units and quantities, ranges, typed notes and upstream links;
 //! - `vocab`: the text-form vocabulary, the unit scale factors and every code the tool can

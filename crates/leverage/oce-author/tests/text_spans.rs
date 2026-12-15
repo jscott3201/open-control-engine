@@ -51,6 +51,86 @@ fn a_finding_on_an_assignment_points_at_the_assignment() {
 }
 
 #[test]
+fn a_declared_name_of_129_bytes_parses_but_fails_stage_one() {
+    let name = "x".repeat(129);
+    let text =
+        format!("sequence s\nderived_from none\nin {name} : Real\nblock b = CDL.Reals.Abs\n");
+    let model = oce_author::parse_text(&text).expect("within the token budget");
+    assert_eq!(model.inputs[0].name.as_str(), name);
+    assert_eq!(
+        placed(&validate_text_author_side(&text).unwrap()),
+        [("invalid-name", name.as_str(), 3, 4)]
+    );
+}
+
+#[test]
+fn unused_inputs_keep_distinct_subjects_and_spans_through_the_display_limit() {
+    let sequence = "s".repeat(128);
+    let stem = "a".repeat(127);
+    let first = format!("{stem}X");
+    let second = format!("{stem}Y");
+    for length in [511, 512, 513, 529] {
+        let prefix = format!("{}.{}", "p".repeat(128), "q".repeat(length - 402));
+        assert_eq!(
+            format!("urn:oce:author:{prefix}.{sequence}.{first}").len(),
+            length
+        );
+        let text = format!(
+            "sequence {sequence} @rootPrefix {prefix}\nderived_from none\n\
+             in {first} : Real\nin {second} : Real\nout y : Real\n\
+             block b = CDL.Reals.Sources.Constant(k = 1.0)\nb.y -> y\n"
+        );
+        let findings = validate_text(&text).unwrap();
+        let code = if length <= 512 {
+            assert!(validate_text_author_side(&text).unwrap().is_empty());
+            "unused-boundary-input"
+        } else {
+            assert_eq!(findings, validate_text_author_side(&text).unwrap());
+            assert!(
+                findings[0]
+                    .detail
+                    .contains(&format!("{length} bytes long; at most 512"))
+            );
+            "invalid-name"
+        };
+        assert_eq!(
+            placed(&findings),
+            [(code, first.as_str(), 3, 4), (code, second.as_str(), 4, 4)]
+        );
+    }
+}
+
+#[test]
+fn qualified_members_count_the_separator_and_use_their_own_declaration() {
+    let prefix = format!("{}.{}", "p".repeat(119), "q".repeat(119));
+    let sequence = "s".repeat(128);
+    let root = format!("urn:oce:author:{prefix}.{sequence}");
+    let header = format!("sequence {sequence} @rootPrefix {prefix}\nderived_from none\n");
+    for (member, class) in [
+        ("y", "CDL.Reals.Abs"),
+        ("uHigh", "CDL.Reals.Hysteresis(uLow = 0.0, uHigh = 1.0)"),
+    ] {
+        for bytes in [512, 513] {
+            let block = "b".repeat(bytes - root.len() - 2 - member.len());
+            let text = format!("{header}block {block} = {class}\n");
+            let findings = validate_text_author_side(&text).unwrap();
+            if bytes == 512 {
+                assert!(findings.is_empty(), "{findings:?}");
+            } else {
+                let subject = if member == "y" {
+                    block
+                } else {
+                    format!("{block}.{member}")
+                };
+                assert_eq!(findings.len(), 1, "{findings:?}");
+                let finding = find(&findings, "invalid-name", &subject);
+                assert_eq!(finding.span.unwrap().line, 3);
+            }
+        }
+    }
+}
+
+#[test]
 fn stage_two_findings_are_placed_too() {
     // Drop the connection that uses `TOut`: the engine reports the unused input (decision 14).
     let text = note_text_example().replace("TOut -> sub.u2\n", "TOutCut -> sub.u2\n");

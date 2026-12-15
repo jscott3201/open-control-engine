@@ -25,7 +25,7 @@
 //! that closes with one [`DiagCode::ResourceLimitExceeded`] error (issues #695 and #726), and the
 //! quoting its closing error and the producers' messages share: [`identifier_excerpt`] and
 //! [`reader_text_excerpt`] include the marker within the field limit, and [`visible`] escapes
-//! each Unicode format or control character ([`is_format_or_control`]).
+//! each CXF invisible character ([`is_cxf_invisible`]).
 
 use std::fmt;
 use std::sync::Arc;
@@ -35,8 +35,8 @@ mod quoting;
 
 pub use diagnostic_list::{DiagnosticList, MAX_DIAGNOSTIC_TEXT_BYTES};
 pub use quoting::{
-    EXCERPT_BYTES, FORMAT_RANGES, IDENTIFIER_BYTES, identifier_excerpt, is_format,
-    is_format_or_control, quoted_identifier, reader_text_excerpt, visible,
+    EXCERPT_BYTES, FORMAT_RANGES, IDENTIFIER_BYTES, identifier_excerpt, is_cxf_invisible,
+    is_format, is_format_or_control, quoted_identifier, reader_text_excerpt, visible,
 };
 
 /// How severe a [`Diagnostic`] is. Only [`Severity::Error`] fails a load; warnings and info are
@@ -194,7 +194,7 @@ pub enum DiagCode {
     /// such as `CDL.Reals.Add`, a word, a prefix that is no scheme and that nothing binds (`2024:x`,
     /// `:x`), a first `:` followed by `//` under a prefix that is no scheme, bound or not
     /// (`2024://x`), or whitespace anywhere in it, surrounding whitespace included. A more
-    /// specific refusal of the same token wins, one diagnostic a token: a format or control
+    /// specific refusal of the same token wins, one diagnostic a token: a CXF invisible
     /// character in it, an S231 term or look-alike once its surrounding whitespace is trimmed, a
     /// namespace mismatch ([`DiagCode::VocabularyNamespaceMismatch`]), or a term the S231
     /// vocabulary does not hold. An absolute typing token that names nothing keeps its no-match
@@ -377,9 +377,8 @@ pub enum DiagCode {
     /// every change lands on one of them. Raised by `oce-validate`'s parameter pass (subject =
     /// the block instance), once per such instance, for the value as grounded at load: `0.0`,
     /// `-0.0` or an Integer `0`, whether written as a literal or produced by a binding. A
-    /// positive hold too small to move the frame clock (below half an ulp of the frame time)
-    /// behaves the same at run time but depends on the clock, which the load does not know, so
-    /// it is not warned. Advisory: the model loads and runs unchanged.
+    /// positive hold too small to move the frame clock is refused at frame admission,
+    /// not warned at load, when the clock is unknown. This zero-hold warning is advisory.
     StageZeroHold,
 
     // --- Export-time `shall`-errors (oce-cxf exporter) ---

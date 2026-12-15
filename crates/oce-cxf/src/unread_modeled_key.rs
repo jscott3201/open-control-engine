@@ -8,7 +8,7 @@
 //! one key keeps one spelling.
 //!
 //! - **An invisible character** ([`invisible`]). Any key of a `@graph` node, in any namespace, a
-//!   `@`-keyword among them, that carries a Unicode format (`Cf`) or control (`Cc`) character
+//!   `@`-keyword among them, that carries a CXF invisible character
 //!   ([`crate::format_controls`]): the rule a typing token (GitHub #641) and a term (GitHub #646)
 //!   are held to. No reader can see `"S231:unit\u{200B}"` is not `S231:unit`.
 //!   `malformed-document`. (A `@context` term whose name or IRI carries one is refused where
@@ -73,7 +73,7 @@
 //! `hasUnit` in another case, is read whole, through the document's expansion budget.
 //!
 //! Messages quote a compact or bare key in 64 bytes and a full IRI key, namespace or binding IRI in 512 bytes, before
-//! escaping format and control characters. The node is the subject.
+//! escaping CXF invisible characters. The node is the subject.
 
 use crate::excerpt::quoted_key;
 use oce_diag::{DiagCode, Diagnostic};
@@ -81,7 +81,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use super::property_keys::{MODELED_TERMS, QUDT_HAS_UNIT, S231_SPELLINGS};
 use super::token_expansion::Iri;
 use crate::export::S231_CONTEXT_IRI;
-use crate::format_controls::{describe, first_format_or_control};
+use crate::format_controls::{describe, first_invisible};
 use crate::namespace_near_miss::{NamespaceNearMiss, namespace_near_miss};
 use crate::unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES};
 
@@ -98,15 +98,15 @@ const LONGEST_CASE_VARIANT: usize = 3 * 24;
 
 /// Every local name a modeled property is keyed by in the S231 namespace: the modeled terms and
 /// their second spellings, as written.
-fn s231_names() -> impl Iterator<Item = &'static str> {
+pub(super) fn s231_names() -> impl Iterator<Item = &'static str> {
     MODELED_TERMS
         .into_iter()
         .chain(S231_SPELLINGS.into_iter().map(|(written, _)| written))
 }
 
-/// The first format or control character of the key `key`, if it carries one.
+/// The first CXF invisible character of the key `key`, if it carries one.
 pub(super) fn invisible(key: &str) -> Option<char> {
-    first_format_or_control(key)
+    first_invisible(key)
 }
 
 /// The refusal of an already displayed key on the node `subject` for carrying `found`.
@@ -114,8 +114,7 @@ pub(super) fn invisible_refusal(shown: &str, found: char, subject: &str) -> Diag
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
-            "property key `{shown}` carries {}, which no reader can see; write the key without format \
-             or control characters",
+            "property key `{shown}` carries {}, which no reader can see; write the key without invisible characters",
             describe(found)
         ),
     )
@@ -327,7 +326,7 @@ pub(super) fn ends_in_cased_has_unit(iri: Iri<'_>) -> bool {
 /// no expansion; or a term of that name binds some other IRI. Either way what the key carries
 /// would be left unread.
 pub(super) fn bare_modeled_name(key: &str) -> Option<&'static str> {
-    if key.contains(':') || key.len() > LONGEST_CASE_VARIANT {
+    if key.len() > LONGEST_CASE_VARIANT || key.contains(':') {
         return None;
     }
     s231_names().find(|name| is_in_any_case(key.chars(), name))

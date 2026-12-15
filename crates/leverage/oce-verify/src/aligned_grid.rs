@@ -16,10 +16,9 @@
 //! - the error is taken at the test's instants **and at every breakpoint of the two bounds**,
 //!   the test interpolated there, where funnel looks at the test's instants only.
 //!
-//! Three things are not the original's. Input it reports as a failed comparison is refused here
-//! with a typed [`CompareError`], as [`crate::funnel()`] refuses it. The smaller of `+0.0` and
-//! `-0.0` is `-0.0` and the larger `+0.0`, on every target, where the original leaves the choice
-//! to the platform's `min` and `max` (issue #686). And two scans are searches: a curve is
+//! Both implementations order `-0.0` below `+0.0` and report zero error as `+0.0` (issue #686).
+//! Input the original reports as a failed comparison is refused here with a typed
+//! [`CompareError`], as [`crate::funnel()`] refuses it. And two scans are searches: a curve is
 //! evaluated by binary search for the segment the original's scan stops at, and a breakpoint
 //! that is already a test instant is found in a sorted set; the results are the same.
 //!
@@ -27,6 +26,8 @@
 //! cap ([`CompareLimits::max_aligned_grid_points`]) is far below the funnel's.
 
 use std::collections::BTreeSet;
+
+pub(crate) mod steps;
 
 use crate::compare_error::CompareError;
 use crate::compare_limits::CompareLimits;
@@ -101,10 +102,22 @@ pub fn aligned_grid(
 ) -> Result<FunnelResult, CompareError> {
     let limits = limits.effective();
     check_inputs(reference, test, tolerances, limits.max_aligned_grid_points)?;
+    span(reference, test, tolerances, None)
+}
 
+/// A validated span, optionally using ranges shared with other eligible spans.
+pub(crate) fn span(
+    reference: Series<'_>,
+    test: Series<'_>,
+    tolerances: &Tolerances,
+    ranges: Option<(f64, f64)>,
+) -> Result<FunnelResult, CompareError> {
     let reference_points: Vec<(f64, f64)> = pairs(reference).collect();
     let test_points: Vec<(f64, f64)> = pairs(test).collect();
-    let rectangles = rectangles(&reference_points, tolerances)?;
+    let rectangles = match ranges {
+        Some(ranges) => scaled_rectangles(&reference_points, tolerances, ranges)?,
+        None => rectangles(&reference_points, tolerances)?,
+    };
     let (lower, upper) = bounds_over(&reference_points, &rectangles);
 
     let mut errors = Vec::with_capacity(test_points.len());
@@ -205,7 +218,14 @@ fn rectangles(
         min_y = smaller(min_y, y);
         max_y = larger(max_y, y);
     }
-    let (range_x, range_y) = (max_x - min_x, max_y - min_y);
+    scaled_rectangles(reference, tolerances, (max_x - min_x, max_y - min_y))
+}
+
+fn scaled_rectangles(
+    reference: &[(f64, f64)],
+    tolerances: &Tolerances,
+    (range_x, range_y): (f64, f64),
+) -> Result<Vec<Rectangle>, CompareError> {
     reference
         .iter()
         .map(|&(x, y)| {

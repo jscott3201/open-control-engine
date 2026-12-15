@@ -180,8 +180,7 @@ fn a_bound_over_zeros_of_both_signs_is_the_same_on_every_target() {
     // A reference of -0.0 with no height: every rectangle's bottom is -0.0 - 0.0 = -0.0 and its
     // top -0.0 + 0.0 = +0.0, and between the samples the reference interpolates to +0.0. So the
     // lower bound at x = 1 is the smaller of +0.0 and -0.0, and the upper bound at a sample the
-    // larger of -0.0 and +0.0: the two choices the original leaves to the platform's `min` and
-    // `max`. Here they are -0.0 and +0.0.
+    // larger of -0.0 and +0.0. Both implementations pin these to -0.0 and +0.0.
     let reference = [(0.0, -0.0), (2.0, -0.0)];
     let tolerances = Tolerances {
         atolx: 1.0,

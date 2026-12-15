@@ -103,7 +103,7 @@ pub(crate) fn invisible(node: &str, key: &str, found: &str) -> Diagnostic {
         DiagCode::MalformedDocument,
         format!(
             "property key `{key}` carries {found}, which no reader can see; write the key \
-             without format or control characters"
+             without invisible characters"
         ),
     )
     .with_subject(node)
@@ -349,8 +349,18 @@ fn a_control_character_among_surrounding_whitespace_is_refused_where_no_other_ru
         )
         .with_subject(PORT)]
     );
-    // Around any other key, where no rule refused it, it is the control character it is.
+    // Surrounding invisible characters on other keys are refused too.
     for (key, quoted, found) in [
+        (
+            "\u{A0}ex:note",
+            "\\u{00A0}ex:note",
+            "U+00A0, a non-ASCII separator",
+        ),
+        (
+            "ex:note\u{3000}",
+            "ex:note\\u{3000}",
+            "U+3000, a non-ASCII separator",
+        ),
         (
             "ex:note\t",
             "ex:note\\u{0009}",
@@ -380,7 +390,7 @@ fn a_control_character_among_surrounding_whitespace_is_refused_where_no_other_ru
     }
     // Spaces alone carry no such character: around a key that names nothing modeled they load.
     let plain = rendered(&upstream());
-    for key in [" ex:note ", "ex:note ", "\u{A0}ex:note", "ex:note\u{3000}"] {
+    for key in [" ex:note ", "ex:note "] {
         assert_eq!(
             rendered(&with(upstream(), PORT, key, json!("x"))),
             plain,

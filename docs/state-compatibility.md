@@ -164,6 +164,8 @@ that decode and host restore both report `EngineVersionMismatch` (found 0.7.0).
 checks the same typed refusal on 0.9.0 and that the target state is unchanged.
 `tests/engine_0_9_0_artefacts.rs` checks both properties on 0.10.0 with the same capture
 from tag `v0.9.0` (`state_engine_0_9_0.hex`).
+`tests/engine_0_10_0_artefacts.rs` repeats the check on 0.11.0 with the capture from tag
+`v0.10.0` (`state_engine_0_10_0.hex`). Start fresh state after recompiling (issue #719).
 
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
@@ -176,7 +178,7 @@ from tag `v0.9.0` (`state_engine_0_9_0.hex`).
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (655,360 bytes for 0.10.0, and none under the byte cap once the patch is above
+this build's version (720,896 bytes for 0.11.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 
@@ -322,18 +324,16 @@ or a host `NO_EVAL` window, is host frame policy.
 - `tests/sample_trigger_negative_start.rs`: a capture before `t = 0` restores and continues bit
   for bit, and a resealed snapshot whose `SampleTrigger` region holds another index, no
   `started` flag or an unknown flag bit is refused with `InvalidBlockState`.
-- `tests/stage_settled_state.rs`: a `Stage` captured after any frame restores and continues bit
-  for bit. A resealed snapshot whose `Stage` region breaks the condition equality, holds its
-  condition word true where the hold moves `tNext`, or true at a negative `tNext` the hold
-  cannot move behind a time it moves, puts `tNext` more than one hold after its time, or holds a
-  stage or thresholds the block cannot write is refused with `InvalidBlockState`, the target left
-  at its load state, and the decoded blob refuses the same words (issue #892). The one such
-  state the block writes itself, a run latched at -2^60 s that then stands at 0 s at a 1 s hold,
-  fails capture with the same error while the engine runs on (owner ruling of 2026-12-03). What
-  the contract still admits is pinned too: a snapshot captured latched at a clock the hold
-  cannot move (-1e300 s, the top stage) restores, keeps `y` at 2 from a host frame at 1000 s on,
-  and cannot be captured again. The clock and a snapshot's authenticity are the host's
-  ([host responsibilities](host-responsibilities.md)).
+- `tests/stage_settled_state.rs`: resealed `Stage` snapshots must satisfy settled equality,
+  deadline and stage/threshold checks. Among previously accepted regions, exactly those with
+  a positive hold and true settled condition now fail capture and restore (`InvalidBlockState`,
+  #1051). This includes genuine latches at either sign, even recoverable ones. Both signed-zero
+  holds and false conditions retain their prior checks. A refused restore leaves the target
+  available for a valid retry. After 28 days offline, the `Stage` fixture here and the
+  `Timer` and `IntegratorWithReset` cases (accumulation and rising-edge reset) in
+  `src/tests/state_family_tests/offline_continuation.rs` match uninterrupted execution
+  bit for bit on the named, Checked slot, Reference blob and Checked blob paths.
+  See [host recovery](host-responsibilities.md) and the [validation order](design/restored-clock.md).
 - `src/tests/state_manifest_refusal_tests.rs`: rechecksummed field mutation corpus, repeat typed
   diagnostics, full snapshot/checkpoint before/after images and retained lifecycle fences; capture refuses a deliberately injected noncanonical producer image.
 - `src/tests/state_format_golden_tests.rs`, `state_tests.rs`, `state_io.rs`: independent full

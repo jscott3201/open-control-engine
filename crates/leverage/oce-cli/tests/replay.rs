@@ -18,6 +18,31 @@ const SUBJECT: &str = "../../oce-cxf/tests/fixtures/g36/generic_time_suppression
 const CSV: &[u8] = b"time,TZon,TSet\n0,293,295\n5,294,295\n";
 
 #[test]
+fn a_maximum_length_input_keeps_its_full_path_in_the_replay_trace() {
+    let dir = scratch(&format!("long-input-{}", std::process::id()));
+    let file = dir.join("sensor.oce");
+    let name = format!("{}Z", "a".repeat(127));
+    let path = format!("urn:oce:author:sensor.{name}");
+    let text = format!(
+        "sequence sensor\nderived_from none\nin {name} : Real\nout y : Real\n\
+         block magnitude = CDL.Reals.Abs\n{name} -> magnitude.u\nmagnitude.y -> y\n"
+    );
+    fs::write(&file, &text).unwrap();
+    let subject = file.to_str().unwrap();
+    let formatted = oce(&["fmt", "--check", subject], b"");
+    assert_eq!(formatted.code, 0, "{}", formatted.transcript());
+    let validation = oce(&["validate", subject], b"");
+    assert_eq!(validation.code, 0, "{}", validation.transcript());
+    let csv = format!("time,{name}\n0,-3\n5,2\n");
+    let run = oce(&["replay", subject, "-"], csv.as_bytes());
+    assert_eq!(run.code, 0, "{}", run.transcript());
+    let trace = &run.report()["trace"];
+    assert_eq!(trace["input_definitions"][0]["path"], path);
+    assert_eq!(trace["outputs"][0]["values"], json!([3.0, 2.0]));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn authored_forms_and_library_fault_samples_are_consumable_by_tick() {
     let mut outputs = Vec::new();
     for subject in [

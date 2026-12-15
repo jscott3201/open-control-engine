@@ -107,9 +107,9 @@ pub use catalog::{
 };
 pub use catalog_rules::CatalogRule;
 pub use class_ports::{
-    ClassMetadata, ClassParameter, ClassPort, ClassPorts, ClassPortsError, PARAM_COL_PLACEHOLDER,
-    PARAM_INDEX_PLACEHOLDER, PARAM_ROW_PLACEHOLDER, class_metadata, class_ports,
-    param_element_name,
+    ClassMetadata, ClassParameter, ClassPort, ClassPorts, ClassPortsBudget, ClassPortsError,
+    PARAM_COL_PLACEHOLDER, PARAM_INDEX_PLACEHOLDER, PARAM_ROW_PLACEHOLDER, class_metadata,
+    class_ports, param_element_name,
 };
 pub use compatibility::{CatalogContentId, CompatibilityDescriptor, CompatibilityMismatch};
 pub use content_id::{ContentId, ContentIdError, ContentIdParseError};
@@ -195,18 +195,14 @@ pub use oce_cxf::QUDT_UNIT_NAMESPACES;
 /// reader above the facade (the authoring importer, the vocabulary generator) reads units from
 /// this table and never from a copy of it.
 pub use oce_cxf::QUDT_UNITS;
-/// Re-export of the CXF reader's invisible-character class: whether a character is a Unicode
-/// format (`Cf`) or control (`Cc`) character, which the loader refuses in a typing token and in a
-/// `unit`, `quantity` or `displayUnit` term (GitHub #641, issue #629). It is here so a second CXF
-/// reader above the facade, the authoring importer, refuses exactly the characters the loader
-/// does, from the same table, and never a copy of it.
-pub use oce_cxf::is_format_or_control;
 /// Re-export of the loader's unit lookup: the unit string an absolute IRI stands for under
 /// [`QUDT_UNITS`] and the S231 fallback, or `None` when the closed table does not map it (issue
 /// #631). The caller expands the IRI against its document's `@context` first; two readers that
 /// hand this the same IRI get the same answer, and a string it returns is never blank and never
-/// carries whitespace or a format or control character. Allocates nothing, never panics.
+/// carries whitespace or a CXF invisible character. Allocates nothing, never panics.
 pub use oce_cxf::unit_of_iri;
+/// Shared CXF input policy and the narrower Unicode category check.
+pub use oce_cxf::{is_cxf_invisible, is_format_or_control};
 
 /// Re-export of the diagnostic code vocabulary: the type of [`Diagnostic::code`], so a host
 /// matches a refusal's code (for example [`ClassPortsError::InvalidParameters`]) as

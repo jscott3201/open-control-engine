@@ -70,6 +70,15 @@ pub(super) fn contains_block_referents(doc: &CxfDocument) -> HashSet<&str> {
         .collect()
 }
 
+/// Authored nodes which themselves carry a containment or instance list (R19-12).
+pub(super) fn block_carriers(doc: &CxfDocument) -> HashSet<&str> {
+    doc.graph
+        .iter()
+        .filter(|n| !n.contains_block.is_empty() || !n.has_instance.is_empty())
+        .map(|n| n.id.as_str())
+        .collect()
+}
+
 /// The structural shape test (R19-2): a `containsBlock` referent that is not a runtime
 /// composite, declares neither port list, and carries a `hasInstance` list. Valid ONLY
 /// pre-lowering — see the module docs for why it must never be applied to the lowered graph.
@@ -230,15 +239,11 @@ pub(super) fn derive(
     by_id: &HashMap<&str, &Node>,
     graph_pos: &HashMap<&str, usize>,
     specialization: &Specialization,
+    lists: &crate::array_lists::ArrayLists,
     diags: &mut ResolverDiagnostics,
 ) -> InstanceDerivation {
     let authored_referents = contains_block_referents(authored);
-    let authored_carriers: HashSet<&str> = authored
-        .graph
-        .iter()
-        .filter(|n| !n.contains_block.is_empty() || !n.has_instance.is_empty())
-        .map(|n| n.id.as_str())
-        .collect();
+    let authored_carriers = block_carriers(authored);
 
     let mut out = InstanceDerivation::default();
     let mut minted: HashSet<String> = HashSet::new();
@@ -254,7 +259,7 @@ pub(super) fn derive(
             continue;
         }
         if !node.has_input.is_empty() || !node.has_output.is_empty() {
-            compare_declared_interfaces(node, class_path, by_id, diags);
+            compare_declared_interfaces(node, class_path, by_id, lists, diags);
             continue;
         }
         derive_one(
@@ -288,7 +293,7 @@ pub(super) fn derive(
 
 /// The catalog entry for a registered class path. `catalog()` covers every registry entry, so
 /// this misses only when `lookup` would too.
-fn catalog_entry(class_path: &str) -> Option<&'static oce_blocks::CatalogEntry> {
+pub(super) fn catalog_entry(class_path: &str) -> Option<&'static oce_blocks::CatalogEntry> {
     oce_blocks::catalog()
         .iter()
         .find(|e| e.class_path == class_path)
@@ -303,7 +308,7 @@ fn port_value_type(kind: oce_blocks::PortKind) -> ValueType {
 }
 
 /// How a `hasInstance` member falls outside its owner's member domain (R19-12).
-enum MemberDomainViolation {
+pub(super) enum MemberDomainViolation {
     /// The member is not the owner's `@id`, one `.`, and one further segment.
     NotDirect,
     /// The member is itself a block instance.
@@ -336,7 +341,7 @@ impl MemberDomainViolation {
 /// one further segment — and must not itself be a block instance (a `containsBlock` referent
 /// anywhere in the authored document, or a node carrying `containsBlock` or `hasInstance`),
 /// or `hasInstance` would become a second containment edge the cycle detector does not walk.
-fn member_domain_violation(
+pub(super) fn member_domain_violation(
     owner: &str,
     member: &str,
     authored_referents: &HashSet<&str>,
@@ -672,6 +677,7 @@ fn compare_declared_interfaces(
     node: &Node,
     class_path: &str,
     by_id: &HashMap<&str, &Node>,
+    lists: &crate::array_lists::ArrayLists,
     diags: &mut ResolverDiagnostics,
 ) {
     let Some(entry) = catalog_entry(class_path) else {
@@ -718,7 +724,7 @@ fn compare_declared_interfaces(
     for pname in &param_names {
         let valued = |iri: &str| {
             (local_name(iri) == *pname)
-                .then(|| by_id.get(iri).and_then(|n| n.value.as_deref()))
+                .then(|| by_id.get(iri).copied().filter(|n| n.value.is_some()))
                 .flatten()
         };
         let own_value = node
@@ -728,7 +734,7 @@ fn compare_declared_interfaces(
             .find_map(|r| valued(r.id.as_str()));
         let list_value = node.has_instance.iter().find_map(|r| valued(r.id.as_str()));
         if let (Some(a), Some(b)) = (own_value, list_value)
-            && a != b
+            && !lists.equal(a, b)
         {
             diags.push(
                 Diagnostic::error(

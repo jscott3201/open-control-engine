@@ -87,6 +87,7 @@ mod derived_connector_types;
 mod device_filtered_inventory;
 mod double_driver_refusals;
 mod element_name_spelling;
+mod engine_0_10_0_artefacts;
 mod engine_0_5_0_artefacts;
 mod engine_0_6_0_artefacts;
 mod engine_0_7_0_artefacts;
@@ -164,6 +165,7 @@ mod settled_rule_documents;
 mod settled_rule_graphs;
 #[path = "support/settled_rule_modelica.rs"]
 mod settled_rule_modelica;
+mod stage_clock;
 mod stage_settled_state;
 mod stage_zero_hold;
 mod state_contract;

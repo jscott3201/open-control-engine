@@ -21,6 +21,7 @@
 
 use oce_model::ModelGraph;
 
+mod array_lists;
 mod arrays;
 mod authored_diagnostics;
 mod authored_nodes;
@@ -55,6 +56,7 @@ mod g36_catalog_package_guard;
 mod g36_catalog_tests;
 mod ground;
 mod instance_path_budget;
+mod integer_tokens;
 mod json_members;
 mod json_text;
 mod json_text_read;
@@ -77,7 +79,7 @@ pub use document_budget::{
 pub use dto::{Context, CxfDocument, CxfValue, IriRef, Node, OneOrMany, TermAttr, TypedLiteral};
 pub use json_members::JsonMembers;
 pub use json_text::JsonText;
-pub use oce_diag::is_format_or_control;
+pub use oce_diag::{is_cxf_invisible, is_format_or_control};
 pub use resolve::{ImportMode, ResolveOptions, ValidationReport};
 pub use unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES, QUDT_UNITS, unit_of_iri};
 
@@ -137,6 +139,9 @@ pub enum CxfError {
 ///   written twice on a node, a reference's `@id`, and `@context` or `@graph` written twice are
 ///   refused this way (`duplicate field`), as is a typed literal that writes `@value` or `@type`
 ///   twice; such an error is returned before any repeat below.
+/// - [`CxfError::Validation`] for a bare integer outside `i64` in an `S231:value`,
+///   `min`, `max` or `nominal` field (including list elements). `-0` reads as Integer zero.
+///   The shape and repeated-member checks run first. This includes aliases and full IRIs.
 /// - [`CxfError::Validation`] if the document is otherwise read but writes a member twice: one
 ///   [`oce_diag::DiagCode::MalformedDocument`] error for each key of each object that writes it
 ///   more than once, naming the key (512 bytes for a `scheme://` IRI or context term, 64 otherwise,
@@ -153,6 +158,15 @@ pub enum CxfError {
 ///   same way, with one `MalformedDocument` error that says so, never returned as a document with
 ///   no repeat (issue #901; nothing in this crate can cause it).
 pub fn parse_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
+    let mut doc = read_document(bytes)?;
+    expand::check_literal_tokens(&mut doc, bytes)
+        .map_err(|error| CxfError::Validation(vec![error]))?;
+    Ok(doc)
+}
+
+/// Import checks the original integer tokens after the property-key rewrite, so aliases
+/// and compact keys are checked together, before any grounding.
+fn read_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
     let (parsed, repeats) =
         repeated_members::recording(|| serde_json::from_slice::<CxfDocument>(bytes));
     let document = parsed?;
@@ -172,22 +186,15 @@ pub fn write_document(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
     Ok(serde_json::to_vec(doc)?)
 }
 
-/// Deterministic expression-evaluation work units one [`import_cxf`] call may spend across ALL of
-/// its binding evaluations — parameter values, array dimensions and values, and conditional
-/// guards (issue #365).
+/// Inclusive deterministic work budget shared by all expression parses and evaluations in
+/// one [`import_cxf`] call (issues #365 and #798).
 ///
-/// [`oce_expr::MAX_EVAL_FUEL`] (2^24) caps one evaluation, not a document: a document of `N`
-/// costly bindings once spent `N × 2^24` units, about 48 ms each, so a 43 KB document loaded for
-/// 10 s and an 8 MiB one would have run for about half an hour. This budget is shared by every
-/// evaluation of one import through [`oce_expr::with_eval_budget`]; once it is spent, every
-/// later binding refuses at its first unit as `grounding-failed` naming the budget, so one
-/// import spends at most this many units, plus per refused binding only its parse and the
-/// work before its first charge (bounded by `MAX_EXPR_NODES`). `1 << 26` (67,108,864
-/// units, four maximal single evaluations, a fraction of a second of release-build work) is
-/// measured headroom: over 5,958 imports in the `oce-cxf`, `oce-api` and `oce-conformance`
-/// suites the largest non-hostile per-document total was 101,101 units (a
-/// synthetic stress document; checked-in fixtures stay in the low thousands), so the budget is
-/// over 600× that.
+/// Each actual parse first costs one unit per UTF-8 source byte, including failed parses,
+/// dependency discovery, guards (before normalization), symbolic dimensions, attribute
+/// bounds and parameter values. A cache hit pays no source charge. Each owner still pays
+/// the evaluation work of a shared result. A refused charge spends nothing and reports
+/// [`oce_expr::ExprError::ExpressionTooExpensive`] through the site's diagnostic.
+/// [`oce_expr::MAX_EVAL_FUEL`] separately caps each evaluation at 2^24 units.
 pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 
 /// Import a CXF JSON-LD document into the flat [`ModelGraph`] (D1's executable truth), lowering the
@@ -244,14 +251,12 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// models ([`JsonMembers`]), 836,159 bytes for 100-deep maps at the budget (issue #875; each
 /// non-empty object was a map node of 632 bytes before it, 41.0 MB at the budget, and before
 /// issue #847 nested maps were 177 bytes a byte of document, about 1.5 GB at the 8 MiB
-/// admission). What the resolver builds comes on top, and the largest such term is an array
-/// parameter written out, which it expands at about 121 bytes an element, its list slot
-/// included, within the same 2^20 (issue #864; it was about 289): the costliest document found
-/// at the facade's 8 MiB admission, one that writes such an array beside a broadcast one,
-/// 12,000 blocks and the most nodes and plain-JSON values the budgets admit, reads at a peak of
-/// 186.0 MB (measured once; 238.4 MB for the costliest found before issue #875, 413.0 MB before
-/// issue #864; the
-/// parse alone of the costliest document the budgets admit, 113.6 MB).
+/// admission). The resolver expands written arrays within the same 2^20 elements. Multi-element
+/// lists move into pages, released progressively on the final read. Repeated listings keep
+/// expression results by position only while another read is possible, and a scalar following
+/// a large array no longer doubles its table allocation (issue #886). See the paired read and
+/// load measurements in `docs/host-responsibilities.md`: these are observed peaks at the
+/// facade's 8 MiB admission, not a guaranteed memory bound.
 ///
 /// # Errors
 /// - [`CxfError::Validation`] carrying one `resource-limit-exceeded` error if the document crosses
@@ -266,7 +271,7 @@ pub fn import_cxf(
     opts: &ResolveOptions,
 ) -> Result<(ModelGraph, ValidationReport), CxfError> {
     document_budget::refuse_past_budget(bytes)?;
-    let doc = parse_document(bytes)?;
+    let doc = read_document(bytes)?;
     oce_expr::with_eval_budget(MAX_DOCUMENT_EVAL_FUEL, || {
         resolve::resolve(doc, bytes, opts)
     })

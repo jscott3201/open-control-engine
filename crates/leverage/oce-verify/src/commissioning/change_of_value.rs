@@ -79,11 +79,19 @@ pub(crate) fn series_instants(start: f64, stop: f64, lists: &[&[f64]]) -> (Vec<f
 /// and where the value differs from the one before, first a point carrying the value before to
 /// that instant. So a change from `a` at `t0` to `b` at `t1` is the three points `(t0, a)`,
 /// `(t1, a)`, `(t1, b)`, which the funnel reads as a level and a vertical step.
-pub(crate) fn step_series(instants: &[f64], values: &[f64]) -> (Vec<f64>, Vec<f64>) {
+/// Aligned holds distinguish the two zero signs for deterministic bound extrema.
+pub(crate) fn step_series(
+    instants: &[f64],
+    values: &[f64],
+    signed_zero: bool,
+) -> (Vec<f64>, Vec<f64>) {
     let mut x = Vec::with_capacity(instants.len() * 2);
     let mut y = Vec::with_capacity(instants.len() * 2);
     for (k, (t, value)) in instants.iter().zip(values).enumerate() {
-        if k > 0 && *value != values[k - 1] {
+        if k > 0
+            && (*value != values[k - 1]
+                || (signed_zero && value.to_bits() != values[k - 1].to_bits()))
+        {
             x.push(*t);
             y.push(values[k - 1]);
         }
@@ -222,7 +230,7 @@ pub(crate) fn snapped(bound: &Curve, instants: &[f64], radius: f64) -> Curve {
 /// A bound's value at `t` read from the right of `t` (`from_right`) or from its left: the last
 /// or the first corner at `t` when one is there, else the bound's straight line through `t` in
 /// funnel's operation order; held before its first corner and after its last.
-fn bound_value(bound: &Curve, t: f64, from_right: bool) -> f64 {
+pub(super) fn bound_value(bound: &Curve, t: f64, from_right: bool) -> f64 {
     let (x, y) = (bound.x(), bound.y());
     let last = x.len() - 1;
     if from_right {

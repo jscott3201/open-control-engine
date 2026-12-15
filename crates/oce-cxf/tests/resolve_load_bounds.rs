@@ -427,10 +427,9 @@ fn costly_leaf(bindings: &[&str]) -> Json {
 
 #[test]
 fn the_document_evaluation_budget_admits_exactly_its_limit_and_refuses_one_unit_more() {
-    // Each `sum(fill(1, 1048574))` costs exactly 2^21 units (pinned in oce-expr's fuel tests),
-    // so 32 of them spend exactly MAX_DOCUMENT_EVAL_FUEL = 2^26.
+    // 22 bytes + four AST nodes + twice the fill length = 2^21 units.
     assert_eq!(oce_cxf::MAX_DOCUMENT_EVAL_FUEL, 1 << 26);
-    let full = vec!["sum(fill(1, 1048574))"; 32];
+    let full = vec!["sum(fill(1, 1048563)) "; 32];
     let graph = import(&costly_leaf(&full)).expect("exactly the document budget loads");
     assert_eq!(
         graph.blocks[0].params.values.len(),
@@ -438,15 +437,14 @@ fn the_document_evaluation_budget_admits_exactly_its_limit_and_refuses_one_unit_
         "k plus 32 grounded bindings"
     );
 
-    // One more unit — even the cheapest binding, a literal expression — is refused, naming
-    // the document budget, and only that binding is.
+    // One more source byte, same evaluation.
     let mut over = full.clone();
-    over.push("1 + 0");
+    over[31] = "sum(fill(1, 1048563))  ";
     let diags = import(&costly_leaf(&over)).expect_err("one unit past the budget refuses");
     let errors: Vec<&Diagnostic> = diags.iter().filter(|d| d.is_error()).collect();
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0].code, DiagCode::GroundingFailed);
-    assert_eq!(errors[0].subject.as_deref(), Some(id("M.c.e32").as_str()));
+    assert_eq!(errors[0].subject.as_deref(), Some(id("M.c.e31").as_str()));
     assert!(
         errors[0].message.contains("work budget (67108864 units)"),
         "{errors:?}"
@@ -456,7 +454,7 @@ fn the_document_evaluation_budget_admits_exactly_its_limit_and_refuses_one_unit_
 #[test]
 fn every_import_starts_with_a_fresh_document_budget() {
     // The budget is per import, not per thread: a second import after an exhausted one loads.
-    let full = vec!["sum(fill(1, 1048574))"; 32];
+    let full = vec!["sum(fill(1, 1048563)) "; 32];
     import(&costly_leaf(&full)).expect("first import spends the whole budget");
     import(&costly_leaf(&full)).expect("a later import gets its own budget");
 }

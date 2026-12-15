@@ -33,8 +33,8 @@
 //!
 //! Nothing else moves. An Integer on an Integer, enumeration or untyped parameter stays an
 //! Integer; a Real stays the Real it was, `-0.0` included. No Integer spells a negative zero: a
-//! typed `xsd:integer` of `-0` is the Integer zero and so `+0.0`, while a bare JSON `-0` is
-//! already the float `-0.0` to the JSON reader and was never an Integer. A refused binding is
+//! typed `xsd:integer` of `-0` and a bare JSON `-0` are both Integer zero and so `+0.0`.
+//! A refused binding is
 //! kept as grounded so the rest of the document is still checked; the document is refused, so the
 //! value reaches nothing.
 
@@ -89,8 +89,8 @@ pub(crate) fn hold_in_catalog_type(
 /// `value`, bound to the parameter `name` of a block of class `class_path`, in the type the block
 /// catalog gives that parameter: the Real of an Integer on a Real parameter (scalars and
 /// flattened array elements alike), `value` itself for every other kind and parameter. `Err`
-/// is the Integer, unconverted, when it is above 2^53 in magnitude, which no Real holds
-/// exactly. The one rule behind [`hold_in_catalog_type`] (resolver Step 7) and a leaf's own
+/// is the Integer, unconverted, when it is above 2^53 in magnitude, even if exactly
+/// representable. The one rule behind [`hold_in_catalog_type`] (resolver Step 7) and a leaf's own
 /// declarations at the conditional-guard pass (issue #759), which reports nothing. Pure and
 /// total.
 pub(super) fn in_catalog_type(class_path: &str, name: &str, value: Value) -> Result<Value, i64> {

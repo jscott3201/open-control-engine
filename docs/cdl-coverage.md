@@ -101,17 +101,17 @@ and a composite typed with any such token ran its children. A more specific refu
 token wins (an invisible character, a whitespace near miss, a look-alike of the namespace, a term
 the vocabulary does not hold), so each token raises one diagnostic.
 
-**Invisible characters.** A typing token in any namespace that carries a Unicode format (`Cf`) or
-control (`Cc`) character, a zero-width space, a byte-order mark, a soft hyphen, U+2060, U+180E or
-a C0 or C1 control among them, is refused as `malformed-document` (GitHub #641). No reader can
+**Invisible characters.** A typing token in any namespace carrying a Unicode format (`Cf`),
+control (`Cc`), default-ignorable character or non-ASCII separator inside its surrounding
+whitespace is refused as `malformed-document` (GitHub #641, issue #828). No reader can
 see such a character, and before the check a token carrying one before or inside the `S231:`
 prefix was read as no S231 type at all. A `unit`, `quantity` or `displayUnit` term that carries
 one is refused the same way, in both readers (GitHub #646, issue #629;
 [host responsibilities](host-responsibilities.md#cxf-point-identities-are-the-authored-ids) has
-the precedence), and so is any key of a `@graph` node that carries one (issue #691). `Cc` is what `char::is_control` reports; `Cf` is the 170
-code points Unicode 17.0.0 assigns to the category, held in a table (`crates/oce-diag/src/quoting.rs`)
-that a test checks, code point by code point, against a verbatim excerpt of Unicode's
-`DerivedGeneralCategory.txt` checked in under `crates/oce-cxf/tests/fixtures/unicode/`.
+the precedence), and so is any key of a `@graph` node that carries one (issue #691).
+A test checks the Unicode 17.0.0 union in `crates/oce-diag/src/quoting.rs` against
+`DerivedGeneralCategory.txt` and `DerivedCoreProperties.txt` excerpts under
+`crates/oce-cxf/tests/fixtures/unicode/`, scalar by scalar.
 
 ## What the engine does not execute
 
@@ -258,6 +258,16 @@ would have. `class_ports` first checks the parameters with the load gate's own p
 (`oce_validate::validate_block_parameters`) and refuses a table a load would refuse with
 `ClassPortsError::InvalidParameters`, so a width past the cap is refused rather than named at the
 clamped width; an unknown class is `ClassPortsError::UnknownClass`. Neither panics.
+
+For sequence authoring, start `oce_api::ClassPortsBudget::default()` once and call
+`resolve(class_path, params)` on it for each block in order. The same parameter checks
+run first. Before naming, this query charges constructed buffers (4,194,304 64-bit words)
+and scalar inputs plus outputs (65,536) cumulatively. Stop on
+`ClassPortsError::ConstructedWordsExceeded` or `ClassPortsError::ScalarPortsExceeded`;
+both carry the attempted total and limit. A word refusal changes neither total. A port
+refusal keeps the word charge but not the attempted ports. Both are terminal: do not retry.
+Naming errors and discarded results retain both charges.
+These sequence limits do not apply to one-off `class_ports` calls.
 
 For path-based hosts, resolve each configured block with `class_ports`, then update stored point
 paths, connection endpoints and subscriptions by side and index. A blanket substitution of digit

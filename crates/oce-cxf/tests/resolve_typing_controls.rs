@@ -118,7 +118,7 @@ fn invisible(owner: &str, slot: &str, token: &str, c: char, category: &str) -> D
         DiagCode::MalformedDocument,
         format!(
             "{slot} `{}` on node `{owner}` carries U+{:04X}, {kind}, which no reader can see; write \
-             the type without format or control characters",
+             the type without invisible characters",
             visible(token),
             u32::from(c)
         ),

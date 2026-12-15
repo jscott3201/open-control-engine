@@ -247,13 +247,13 @@ none of the three. A scenario that uses them:
   it. A vector's instants are its ticks, so the check `oce-conformance`'s `compare` also makes
   at the bounds' breakpoints between samples is no part of a vector verdict.
 - **Self-enclosure.** Before a window is judged, its reference is compared against itself under
-  the set's envelope: one call of the envelope with the reference as both series, made after the
-  masked instants are zeroed. A result with any error above zero, or a bound past 2^1000 in
+  the set's envelope, using the reference as both series on each eligible span.
+  A result with any error above zero, or a bound past 2^1000 in
   magnitude, refuses the window as `compare-refused`, with the cause
   `reference-outside-envelope` or `non-finite-envelope`; so does a `CompareError` from that
   call, with its code. Each is an error with no receipt (exit 2), and none depends on the
   values of the output the window judges; with a `when`, the mask's signals decide which
-  instants are zeroed. So in every window that is judged, an output equal to `of` passes, whatever
+  instants are eligible. So in every window that is judged, an output equal to `of` passes, whatever
   the tolerances. `aligned-grid` encloses its reference by construction. `funnel` does on a
   tick grid too, with one measured exception (decision 41): no `y` tolerance, an `x` tolerance
   of a whole number of ticks, and a step of about a million or more. An author who meets
@@ -272,8 +272,8 @@ none of the three. A scenario that uses them:
   the inputs and outputs together and must be a Boolean port. At a tick the mask is the AND of
   the signals' values in that frame: an output's value, or the value submitted for an input.
   Where the mask is false the instant is **masked**: for an `equals` window it is skipped; for a
-  `within` window both series are set to zero there before the envelope is built, as OBC §12.7.2
-  step 8 says and the commissioning note's decision 2 follows. A masked instant is counted in
+  `within` window it splits the geometry and contributes to neither range (decision 46).
+  A masked instant is counted in
   `masked`, never in `checked` or `passed`.
 - **`envelope`**, at set level, names the one envelope every `within` window of the set is
   compared under: `funnel` when absent, or `aligned-grid`. A set with the key and no `within`
@@ -377,7 +377,7 @@ also sets `TraceOptions::inputs`, so its trace retains the inputs.
 3. Otherwise every tick executed. `Trace::check_coverage` is run over the windows; load already
    proved each contains a tick, so a miss here is the error `window-uncovered`.
 4. Every tick in every window, and every diagnostic instant, is compared. *(Added 2026-11-20:)*
-   a `within` window is compared under the set's envelope, after its masked instants are zeroed
+   a `within` window is compared under the set's envelope, after masked ticks are excluded
    and its reference is checked against its own bounds; a reference outside them, or a
    `CompareError`, is the error `compare-refused` (decision 48).
 
@@ -848,8 +848,9 @@ makes the rule one public function in `oce-replay`, because `resolve_target` is 
 implementations of one contract); the old reader's `#` boundary (both in-repo rules resolve at a
 `.` boundary, and the issue's static check says all 647 library point names do).
 
-**7. Values are typed by the declared port or parameter type, at bind.** A Real takes any JSON
-number: an integer token is taken when it converts to binary64 exactly, and `-0` as an integer
+**7. Values are typed by the declared port or parameter type, at bind.** A Real takes a real
+token or an integer token within ±2^53, even when a larger integer is exactly representable
+(issue #719; otherwise `value-not-representable`). `-0` as an integer
 token is the integer zero, so `+0.0`; negative zero is written `-0.0`. An Integer takes an integer
 token only (`1.0` is refused). A Boolean takes `true` or `false`, never `0` or `1`. An Enum
 boundary port, input or output, is `enum-port-unsupported` until #465. Output types come from
@@ -1168,6 +1169,16 @@ output fails as a whole; here the output is always the test, and a vector counts
 **46. `when` masks either window form.** As [the format](#the-vector-format) states, so one
 word means one thing in a vector set and in a commissioning spec (decision 10).
 
+**Owner ruling, 2026-12-13 (#745), superseding the zero-fill ruling below.**
+Build tolerance bands only on eligible ticks. Keep genuine zeros and original
+times; compute both ranges and magnitude fallbacks once across all eligible
+observations of the window. Build each contiguous span independently, even a
+singleton: no interpolation or tolerance reach across a gap. An empty selection
+contributes no checks or envelope. This deliberately departs from OBC §12.7.2
+step 8: a synthetic zero could pass a real deviation, even with only an absolute
+y tolerance near funnel's numerical floor. The commissioning note applies the
+same rule. Unmasked comparisons and each envelope's numeric rules are unchanged.
+
 - A name that matches nothing is `when-unknown`, several `when-ambiguous`, a port that is not a
   Boolean `when-not-boolean`; all at bind. An empty list is `when-empty` and more than 16 names
   `too-many-when-signals`, at load.
@@ -1178,30 +1189,18 @@ word means one thing in a vector set and in a commissioning spec (decision 10).
 - A scenario with a `when` that names an input runs with `TraceOptions::inputs` set; no other
   scenario's trace changes.
 
-Rejected: dropping the masked instants and building an envelope over each unmasked run
-(`oce-conformance`'s segmenting, which the commissioning note keeps as a named deviation
-there).
-
-*(Ruled by the owner on 2026-11-21, on the review of GitHub #741.)* The zero fill of a masked
-instant stays, as OBC §12.7.2 step 8 has it, and its effect is stated plainly: a masked instant
-is never judged, but its zero is part of the reference the envelope is built from, so it shapes
-the band at the instants beside it. Two cases are measured and pinned
-(`tests/tolerance_masks.rs`), both under `funnel`:
+The superseded 2026-11-21 ruling (GitHub #741) let synthetic zeros shape the band.
+Two regressions in `tests/tolerance_masks.rs` show why old passes need rechecking:
 
 - **An `x` tolerance stretches the band.** `of` 100 with `within {"atolx": 60, "atoly": 1}`,
-  the mask false only at t = 300 s. An output of 0 at t = 360 s passes with the mask and fails by
-  99 without it: the rectangle around the zeroed reference at 300 s reaches 360 s, so the band
-  there runs down to -1.
+  the mask false only at t = 300 s. An output of 0 at t = 360 s now fails by 99:
+  no rectangle from the gap reaches the restart.
 - **A range-relative tolerance widens the band.** `of` 100, then 110 from t = 300 s, with
-  `within {"rtoly": 0.1}`, only tick 0 masked. An output of 95 at t = 120 s passes with the mask
-  and fails by 4 without it: the reference's range goes from 10 to 110, so the band goes from 1
-  to 11 either side.
+  `within {"rtoly": 0.1}`, only tick 0 masked. An output of 95 at t = 120 s now
+  fails by 4: the eligible range is 10, not 110, so the half-height is 1.
 
 A window whose every instant is masked adds nothing: no instant is checked, passed or failed,
-whatever the output does. The rule is revisited with real library vectors in #745, which lists
-the alternatives (refusing a `when` with `rtoly` or an `x` tolerance; building the band from the
-unmasked instants only); the same rule applies to the commissioning run, whose indicators zero
-the same way, and any change moves both together.
+whatever the output does. `when` remains valid with every tolerance kind.
 
 **47. A refused frame under tolerance: unchanged for vector sets.** A frame-class refusal fails
 its scenario (exit 1) with one `frame-refused` record, and a run-class refusal is `run-refused`

@@ -42,7 +42,8 @@ pub(crate) fn parameter_enum(
             row.class_path
         )),
         None => Err(format!(
-            "`{type_name}` is not a type; write `Real`, `Integer`, `Boolean` or an enumeration: {}",
+            "`{}` is not a type; write `Real`, `Integer`, `Boolean` or an enumeration: {}",
+            oce_api::quoted_identifier(type_name),
             oce_api::enumeration_types()
                 .map(EnumerationClass::type_name)
                 .collect::<Vec<_>>()

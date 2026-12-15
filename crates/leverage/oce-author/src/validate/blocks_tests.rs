@@ -1,6 +1,6 @@
 //! The mapping of `class_ports` diagnostics onto findings: one case per engine code the load
-//! gate's parameter checks emit, each obtained from a real `class_ports` refusal, plus the
-//! backtick reader, the withheld filter and the fallback for a code outside the stage-1 table.
+//! gate's parameter rules emit, plus the backtick reader, withheld filter and fallbacks
+//! for a truncated diagnostic list or a code outside the stage-1 table.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -136,19 +136,61 @@ fn a_diagnostic_naming_a_withheld_assignment_is_dropped() {
 }
 
 #[test]
-fn an_engine_code_outside_stage_one_is_reported_as_out_of_range_naming_it() {
+fn a_constructed_word_crossing_ends_the_pass_at_the_block() {
+    // The facade tests reach the real limit. Inject its typed refusal here rather
+    // than building millions of individual matrix assignments in a Sequence.
+    let mut findings = crate::validate::Findings::default();
+    let block = Block::new(Identifier::unchecked("gain"), "CDL.Reals.MatrixGain");
+    let probe = Err(ClassPortsError::ConstructedWordsExceeded {
+        attempted: 4_194_305,
+        limit: 4_194_304,
+    });
+    assert!(matches!(
+        super::map_probe(&block, 7, &BTreeSet::new(), probe, &mut findings),
+        Err(super::Exhausted)
+    ));
+    let findings = findings.finish();
+    assert_eq!(findings.len(), 1);
+    let f = &findings[0];
+    assert_eq!(f.code, "resource-limit-exceeded");
+    assert_eq!(f.anchor, Anchor::Block(7, None));
+    assert_eq!(f.subject, "gain");
+    assert_eq!(f.origin, crate::Origin::Author);
+    assert_eq!(f.severity, crate::Severity::Error);
+    assert_eq!(
+        f.detail,
+        "block `gain`: constructed blocks require 4194305 words through this block (limit 4194304)"
+    );
+}
+
+#[test]
+fn truncated_parameter_diagnostics_do_not_report_sequence_exhaustion() {
+    // Model the closing diagnostic without allocating an 8 MiB list.
     let diagnostic = Diagnostic::error(
         DiagCode::ResourceLimitExceeded,
-        "parameter `uLow` is too large",
+        "parameter diagnostics truncated",
     );
-    assert!(!STAGE_ONE_CODES.contains(&DiagCode::ResourceLimitExceeded.as_str()));
+    assert!(STAGE_ONE_CODES.contains(&diagnostic.code.as_str()));
+    let mapped = map(&hysteresis(&["uLow"]), &[], &diagnostic).expect("mapped");
+    assert_eq!(mapped.code, "parameter-out-of-range");
+    assert_eq!(mapped.anchor, Anchor::Block(3, None));
+    assert_eq!(mapped.subject, "hys");
+    assert_eq!(
+        mapped.detail,
+        "block `hys`: engine code `resource-limit-exceeded`: parameter diagnostics truncated"
+    );
+}
+
+#[test]
+fn an_engine_code_outside_stage_one_is_reported_as_out_of_range_naming_it() {
+    let diagnostic =
+        Diagnostic::error(DiagCode::MalformedDocument, "parameter `uLow` is too large");
+    assert!(!STAGE_ONE_CODES.contains(&DiagCode::MalformedDocument.as_str()));
     let mapped = map(&hysteresis(&["uLow"]), &[], &diagnostic).expect("mapped");
     assert_eq!(mapped.code, "parameter-out-of-range");
     assert_eq!(mapped.subject, "hys.uLow");
     assert!(
-        mapped
-            .detail
-            .contains("engine code `resource-limit-exceeded`"),
+        mapped.detail.contains("engine code `malformed-document`"),
         "{}",
         mapped.detail
     );

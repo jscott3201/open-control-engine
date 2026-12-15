@@ -84,6 +84,11 @@ fn refusal(doc: &Json) -> Vec<Diagnostic> {
 
 /// The `relative-iri` refusal of the typing token `token` in `slot` on `subject`'s node `owner`.
 fn relative_on(owner: &str, subject: &str, slot: &str, token: &str) -> Diagnostic {
+    let location = if owner.is_empty() {
+        "on a node without @id".to_owned()
+    } else {
+        format!("on node `{owner}`")
+    };
     let (shown, why) = if token.trim().len() != token.len() {
         (
             format!("{token:?}"),
@@ -100,7 +105,7 @@ fn relative_on(owner: &str, subject: &str, slot: &str, token: &str) -> Diagnosti
     Diagnostic::error(
         DiagCode::RelativeIri,
         format!(
-            "{slot} {shown} on node `{owner}` {why} a relative IRI reference, and the document \
+            "{slot} {shown} {location} {why} a relative IRI reference, and the document \
              declares no @base to resolve it against; write the type as an absolute IRI, or as a \
              compact IRI under a prefix the @context binds"
         ),
@@ -114,7 +119,7 @@ fn relative(owner: &str, slot: &str, token: &str) -> Diagnostic {
 }
 
 /// Typing tokens with no absolute form, each as the document writes it.
-const RELATIVE: [&str; 13] = [
+const RELATIVE: [&str; 12] = [
     // The bare class paths the re-stamped fixtures wrote.
     "CDL.Reals.Add",
     "Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
@@ -130,9 +135,8 @@ const RELATIVE: [&str; 13] = [
     "S2310 :Block",
     " http://example.org#Block",
     "http://example.org#Block\u{a0}",
-    // A character before `S231:` that is no scheme letter: a fullwidth S, the Hangul filler.
+    // A character before `S231:` that is no scheme letter: a fullwidth S. Invisible fillers fail earlier.
     "\u{FF33}231:ExtensionBlock",
-    "\u{3164}S231:ExtensionBlock",
 ];
 
 #[test]
@@ -223,14 +227,21 @@ fn a_more_specific_refusal_of_the_same_token_wins_and_is_the_only_one() {
                       or data type, a term the engine writes, a registered CDL block class, or a \
                       CDL or G36 enumeration type by its full path)";
     for (token, code, message) in [
+        (
+            "\u{3164}S231:ExtensionBlock",
+            DiagCode::MalformedDocument,
+            format!(
+                "@type `\\u{{3164}}S231:ExtensionBlock` on node `{SUB}` carries U+3164, a \
+                 default-ignorable character, which no reader can see; write the type without invisible characters"
+            ),
+        ),
         // A format or control character.
         (
             "\u{200B}Block",
             DiagCode::MalformedDocument,
             format!(
                 "@type `\\u{{200B}}Block` on node `{SUB}` carries U+200B, a format character \
-                 (Cf), which no reader can see; write the type without format or control \
-                 characters"
+                 (Cf), which no reader can see; write the type without invisible characters"
             ),
         ),
         // An S231 term once its surrounding whitespace is trimmed.
@@ -299,6 +310,34 @@ fn each_relative_token_of_a_type_list_is_one_refusal() {
     let mut diags = refusal(&doc);
     diags.sort_by(|a, b| a.message.cmp(&b.message));
     assert_eq!(diags, expected);
+}
+
+#[test]
+fn idless_vocabulary_refusals_name_the_location_and_use_the_token_as_subject() {
+    for (token, subject) in [
+        ("S231:Blok", "http://data.ashrae.org/S231#Blok"),
+        (
+            "https://data.ashrae.org/S231#Block",
+            "https://data.ashrae.org/S231#Block",
+        ),
+        ("s231:Block", "s231:Block"),
+        (" S231:Block", " S231:Block"),
+        (" s231:Block", " s231:Block"),
+        ("S231:B\u{200B}lock", "S231:B\\u{200B}lock"),
+    ] {
+        let mut doc = base();
+        doc["@graph"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"@type":token}));
+        let errors = refusal(&doc);
+        assert_eq!(errors.len(), 1, "{token}");
+        assert_eq!(errors[0].subject.as_deref(), Some(subject), "{token}");
+        assert!(
+            errors[0].message.contains("on a node without @id"),
+            "{errors:?}"
+        );
+    }
 }
 
 #[test]

@@ -52,7 +52,7 @@ parse codes (text form, exit 2):
 
 finding codes, stage 1 (exit 1):
   empty-sequence               the sequence has no blocks
-  invalid-name                 a declared name is not an identifier, or is a reserved word or keyword
+  invalid-name                 a declared name is not an identifier, is a reserved word or keyword, or its qualified identity exceeds 512 bytes
   duplicate-name               a name is declared twice across parameters, inputs, outputs and blocks
   class-not-found              a block's class path is not a registered class
   class-not-authorable         a block's class is an engine-reserved lowering identity
@@ -78,6 +78,7 @@ finding codes, stage 1 (exit 1):
   invalid-provenance-id        the derived_from provenance id is malformed
   single-assignment            two connections drive one block input or boundary output
   invalid-guard                a declaration guard is malformed or does not type-check against the sequence parameters
+  resource-limit-exceeded      a block takes the sequence past 4194304 constructed words or 65536 scalar ports
 
 finding codes, stage 2 (exit 1; engine codes pass through as well):
   document-too-large  the emitted document is larger than the engine loads
@@ -108,7 +109,7 @@ import codes (import, exit 2):
   unknown-key               a property, top-level key or @context term the flat CXF subset does not define
   namespace-mismatch        the @context binds the S231 vocabulary in a namespace the engine does not read
   missing-key               a required key is absent: a node without @id, a parameter without a type or a value
-  wrong-shape               a value of the wrong JSON shape: a relation that is not references, a label or term that is not a string
+  wrong-shape               invalid shape or spelling, including invisible bindings or types, blank, padded or invisible-bearing terms, or terms on Integer or Boolean parameters
   no-root                   no node contains blocks
   duplicate-id              a node @id is declared twice
   unresolved-reference      a reference to no node, or to a node outside the root's IRI
@@ -250,7 +251,7 @@ bind and run codes (verify, exit 2):
   window-uncovered              a window held no executed tick after a run with no refused frame
   reference-out-of-range        the commissioning spec has no reference at the index asked for
   reference-incomplete          the commissioning reference has no cxf or no window, which a run needs
-  spec-refused                  an outputs or indicators key matches no output, several, or disagrees with another (cause)
+  spec-refused                  a key selection failed at bind or a trend expiry overflowed or did not advance at run time (see cause)
   unknown-indicator             an indicator name is no signal of the sequence and no indicatorSources point
   indicator-not-boolean         an indicator sample is not Boolean and not exactly 0 or 1
   duplicate-output              two mapped names of the expected outputs resolve to one boundary output
@@ -259,10 +260,9 @@ bind and run codes (verify, exit 2):
   too-many-outputs              the commissioning reference compares more than 4,096 outputs
   source-refused                a trend source or the point mapping was refused (cause: the source reader's code)
   unit-refused                  a mapped point's unit does not fit its sequence port (cause: the unit code)
-  sampling-required             the commissioning reference uses the aligned-grid envelope and gives no sampling, which that envelope needs
   too-many-indicators           the commissioning reference's indicator rules name more than 64 indicators
 
-commissioning spec codes (verify --commission, exit 2; the last four are causes of spec-refused):
+commissioning spec codes (verify --commission, exit 2; direct at load, causes of spec-refused at bind or run time):
   not-utf8              the spec is not UTF-8
   byte-order-mark       the spec starts with a byte-order mark
   json-syntax           the spec, its // and /* */ comments removed, is not one strict JSON document (a trailing comma included)
@@ -290,6 +290,7 @@ commissioning spec codes (verify --commission, exit 2; the last four are causes 
   invalid-window        a window's start is after its stop
   invalid-hold          a hold.maxAge is negative
   duplicate-point       two points of one mapping share a name on one side, cdl or device
+  invalid-max-gap       maxGap requires a positive finite age and no sampling; also a cause of spec-refused if an expiry overflows or does not advance
   unmatched-key         the cause of spec-refused: an outputs or indicators key selects no output of the sequence
   ambiguous-output      the cause of spec-refused: an exact outputs or indicators key names several outputs
   conflicting-override  the cause of spec-refused: two outputs keys of one kind give one output one tolerance field two values

@@ -53,6 +53,32 @@ fn validate_text_findings_carry_spans() {
 }
 
 #[test]
+fn validation_keeps_the_last_displayable_input_byte_and_refuses_one_more() {
+    let name = "x".repeat(128);
+    let sequence = "s".repeat(128);
+    for (tail, code, origin) in [
+        (119, "unused-boundary-input", "engine"),
+        (120, "invalid-name", "author"),
+    ] {
+        let prefix = format!("{}.{}", "p".repeat(119), "q".repeat(tail));
+        let text = format!(
+            "sequence {sequence} @rootPrefix {prefix}\nderived_from none\n\
+             in {name} : Real\nout y : Real\nblock b = CDL.Reals.Sources.Constant(k = 1.0)\nb.y -> y\n"
+        );
+        let run = oce(&["validate", "--from", "text", "-"], text.as_bytes());
+        assert_eq!(run.code, 1, "{}", run.transcript());
+        let report = run.report();
+        let findings = report["findings"].as_array().unwrap();
+        assert_eq!(findings.len(), 1, "{report}");
+        assert_eq!(findings[0]["code"], code);
+        assert_eq!(findings[0]["origin"], origin);
+        assert_eq!(findings[0]["subject"], name);
+        assert_eq!(findings[0]["span"]["line"], 3);
+        assert_eq!(report["stages"].as_array().unwrap().last().unwrap(), origin);
+    }
+}
+
+#[test]
 fn validate_reports_an_engine_finding_from_stage_two() {
     case(
         "validate_engine_finding",

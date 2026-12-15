@@ -68,7 +68,7 @@ mod declaration_scope_tests;
 #[cfg(test)]
 mod declaration_scope_withheld_tests;
 mod diags;
-mod enumeration_parameters;
+pub(crate) mod enumeration_parameters;
 pub(crate) mod extension_blocks;
 mod inactive_edges;
 mod instance_interface;
@@ -92,6 +92,7 @@ mod single_assignment;
 mod specialize;
 pub(crate) mod term_shape;
 mod value_types;
+mod vocabulary_roles;
 
 pub use report::ValidationReport;
 
@@ -205,10 +206,11 @@ pub(crate) fn resolve(
     // BEFORE any `@id` index exists — expansion must precede the by_id build or
     // `ex:A` and its absolute spelling become two nodes instead of a `DuplicateId`. A document
     // whose identity tokens cannot be canonicalized is refused here with typed diagnostics.
-    let expanded = match crate::expand::expand_owned(doc, Some(raw)) {
+    let mut expanded = match crate::expand::expand_owned(doc, Some(raw)) {
         Ok(expanded) => expanded,
         Err(diags) => return Err(CxfError::Validation(sorted_refusals(diags))),
     };
+    let mut lists = crate::array_lists::ArrayLists::take(&mut expanded.graph);
     let doc = &expanded;
     let mut diags = ResolverDiagnostics::new();
 
@@ -249,6 +251,9 @@ pub(crate) fn resolve(
         }
     }
     reference_keys::refuse(doc, &mut diags);
+    if !has_errors(&diags) {
+        vocabulary_roles::check(doc, &by_id, &mut diags);
+    }
     if has_errors(&diags) {
         return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
     }
@@ -302,6 +307,22 @@ pub(crate) fn resolve(
             return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
         }
     };
+    // Only an executable graph has a root. Vocabulary data (notably CXF-Core's class
+    // declarations) can still carry several types through the document reader.
+    for node in &doc.graph {
+        if node
+            .r#type
+            .as_ref()
+            .is_some_and(|types| types.as_slice().len() > 1)
+        {
+            diags.raise_on(&node.id, || {
+                Diagnostic::error(
+                    DiagCode::MalformedDocument,
+                    "an instance may declare at most one @type; write one IRI or a singleton array",
+                )
+            });
+        }
+    }
     let child_iris: Vec<&str> = lowered
         .leaves
         .iter()
@@ -448,6 +469,7 @@ pub(crate) fn resolve(
             &by_id,
             &graph_pos,
             &specialization,
+            &lists,
             &mut diags,
         )
     };
@@ -569,6 +591,7 @@ pub(crate) fn resolve(
         &insts,
         &derivation,
         &by_id,
+        &mut lists,
         &mut blocks,
         &mut checked_parameters,
         &mut instance_paths,
@@ -796,6 +819,14 @@ pub(crate) fn resolve(
         &mut diags,
     );
 
+    if !has_errors(&diags) {
+        term_shape::refuse_unread_identities(doc, &mut diags);
+    }
+    if !has_errors(&diags)
+        && let Some(failure) = diags.comparison_failure.take()
+    {
+        diags.push(failure);
+    }
     // --- Step 12: deterministic sort + return. On any Error (or any Warning under deny_warnings),
     // withhold the graph and return Err(CxfError::Validation).
     let diags = finalize_diags(diags, &conn_of_iri);

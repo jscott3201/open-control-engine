@@ -8,7 +8,7 @@
 //!   instant per tick.
 //! - **A mask** (`when`, [`crate::mask`]) excludes each tick where one of its signals is false:
 //!   the tick is counted as `masked`, never checked; in an exact window it is skipped, in a
-//!   tolerance window both series are zero there.
+//!   tolerance window it splits the geometry and contributes to neither range.
 //! - **A diagnostic expectation** holds when it is paired with a warning of the frame at its
 //!   tick with the same class and code and all requested exact path/message selectors.
 //!   Pairing is one to one, in the order [`crate::pairing`] gives. It is one

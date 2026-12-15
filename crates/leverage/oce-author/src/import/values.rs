@@ -5,7 +5,7 @@
 //!
 //! Numbers are converted exactly as the engine's loader converts them (`oce_cxf::ground`): a
 //! typed literal's lexical form with `str::parse` and no trimming, a bare JSON number as
-//! `serde_json` reads it, an Integer on a Real connector with `as f64`. A bound is therefore bit
+//! the strict reader reads it, an Integer on a Real connector widened only within ±2^53. A valid bound is bit
 //! for bit the engine's `InputDefinition` bound.
 
 use oce_api::{EnumerationClass, EnumerationKind, enumeration_by_path};
@@ -236,9 +236,9 @@ pub(super) fn check_value_shapes(
     iri: &str,
     node: &Map<String, Value>,
     assignments: &[Assignment],
-) -> Result<(), ImportError> {
+) -> Result<Option<DataType>, ImportError> {
     let Some(declared) = declared_type(iri, node)? else {
-        return Ok(());
+        return Ok(None);
     };
     let declared = data_type(iri, declared)?;
     let is_constant = |member: &MemberRef| {
@@ -263,27 +263,13 @@ pub(super) fn check_value_shapes(
             return Err(refuse(iri, Kind::DatatypeMismatch));
         }
     }
-    Ok(())
+    Ok(Some(declared))
 }
 
-/// A root boundary bound uses the engine's Real conversion, including rounding an Integer token.
-pub(super) fn boundary_bound(
-    subject: &str,
-    key: &str,
-    signal: SignalType,
-    value: &Value,
-) -> Result<Bound, ImportError> {
-    let bound = instance_bound(subject, key, signal, value)?;
-    match (signal, bound) {
-        (SignalType::Real, Bound::Integer(v)) => Ok(Bound::Real(v as f64)),
-        _ => Ok(bound),
-    }
-}
-
-/// A numeric bound on an instance connector. Exact Integer tokens on a Real connector
+/// A numeric bound on a boundary or instance connector. Integer tokens within ±2^53 on a Real connector
 /// become Reals; an Integer outside the exact range stays an Integer so stage 1 can refuse it.
 /// An Integer connector requires an Integer token, and a Boolean connector takes no bound.
-pub(super) fn instance_bound(
+pub(super) fn connector_bound(
     subject: &str,
     key: &str,
     signal: SignalType,

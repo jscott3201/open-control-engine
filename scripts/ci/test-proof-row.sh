@@ -24,6 +24,11 @@ expect() {
 
 # Row 1: documentation no lane-filtered job reads.
 expect docs-page docs 'docs/ci-and-the-gate.md'
+expect fragment docs 'changelog.d/123-change.md'
+expect fragment-guide docs 'changelog.d/README.md'
+expect changelog light 'scripts/changelog.py'
+expect pinning light 'scripts/changelog_pin_commits.py'
+expect release-notes light 'scripts/release/changelog_notes.py'
 expect licences docs $'LICENSE-MIT\nLICENSE-APACHE'
 expect root-markdown docs $'AGENTS.md\nTESTING.md\nCHANGELOG.md\nCONTRIBUTING.md'
 expect agent-facts-and-pr-template docs $'.agents/project-facts.md\n.github/pull_request_template.md'

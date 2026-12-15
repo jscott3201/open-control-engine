@@ -103,19 +103,29 @@ modelica-json and `CXF-Core.jsonld` do not write a unit under `S231:unit`. They 
 | `qudt:hasQuantityKind` | not read: it stays in the pass-through map |
 | `qudt:hasUnit` where the document binds no `qudt` prefix | refused, `malformed-document` (issue #675) |
 | `hasUnit` in a near miss of a QUDT schema namespace (`https:`, the scheme or host in another case, a default port, a missing, repeated or wrong separator, an empty path segment, and the path in another case with any of those) or in the QUDT unit vocabulary, in any letter case there (`unit:HasUnit`) | refused, `vocabulary-namespace-mismatch` (issue #675; the path's and the unit vocabulary's letter case and the empty segment since issue #830) |
-| A key one edit from any of these or from another modeled key: one carrying a `Cf` or `Cc` character, one in another letter case anywhere in its expansion (`S231:Unit`, `qudt:HasUnit`, `s231:unit` or `QUDT:hasUnit` under an unbound prefix, `http://data.ashrae.org/s231#unit`), a modeled name with no prefix that nothing reads (`unit`, `Unit`), a modeled term in a near miss of the S231 namespace (`HTTP://data.ashrae.org/S231#unit`, `http://data.ashrae.org:80/S231#hasUnit`, and since issue #830 the path in another case with another edit, `https://data.ashrae.org/s231#unit`, and an empty path segment, `http://data.ashrae.org//S231#unit`) | refused, `malformed-document` for the first three and `vocabulary-namespace-mismatch` for the fourth (issue #691) |
+| A key one edit from any of these or from another modeled key: one carrying a CXF invisible character (`Cf`, `Cc`, default ignorables or non-ASCII separators), one in another letter case anywhere in its expansion (`S231:Unit`, `qudt:HasUnit`, `s231:unit` or `QUDT:hasUnit` under an unbound prefix, `http://data.ashrae.org/s231#unit`), a modeled name with no prefix that nothing reads (`unit`, `Unit`), a modeled term in a near miss of the S231 namespace (`HTTP://data.ashrae.org/S231#unit`, `http://data.ashrae.org:80/S231#hasUnit`, and since issue #830 the path in another case with another edit, `https://data.ashrae.org/s231#unit`, and an empty path segment, `http://data.ashrae.org//S231#unit`) | refused, `malformed-document` for the first three and `vocabulary-namespace-mismatch` for the fourth (issue #691) |
 | A malformed key: any empty prefix (`:unit`, `:note`, `::unit`), a doubled colon after `S231`, `qudt` or a bound prefix (`S231::unit`, `qudt::hasUnit`), or whitespace inside a key that is, without it, a modeled key or a refused near miss (`S231: unit`, `S231 :unit`, `qudt: hasUnit`) | refused, `malformed-document` (issue #830) |
+
+Issue #858 also refuses punctuation and keyword look-alikes (`S231:unit.`, `@unit`),
+case variants before doubled colons (`QUDT::hasUnit`) and non-ASCII local names in S231
+and the QUDT schema namespaces as `malformed-document`. Malformed authorities such as
+`http:/data.ashrae.org/S231#unit` give `vocabulary-namespace-mismatch`.
+See [host responsibilities](host-responsibilities.md) for the pass-through boundary.
 
 The value's shape decides how it is read, not its key:
 
-- **A string or a typed literal** is the unit string, verbatim.
+- **A string or a typed XML Schema string** is literal text, even if it looks like a compact IRI.
+- **A quantity IRI node** contributes its expanded IRI to §7.10 and the content ID. With
+  `q` bound to `http://qudt.org/vocab/quantitykind#`, `{"@id":"q:Pressure"}` exports as the
+  string `"http://qudt.org/vocab/quantitykind#Pressure"`, distinct from `"q:Pressure"`.
 - **An IRI node** for a unit or a display unit, under any of those keys and the engine's own
   `S231:unit` included, is expanded against the document `@context` and looked up in a closed
   table of 25 QUDT units, in either unit namespace (`http://qudt.org/vocab/unit#` or
   `http://qudt.org/vocab/unit/`): `{"@id": "unit:K"}` reads `K`, `unit:PA` reads `Pa`,
   `unit:UNITLESS` reads `1`. An IRI in the S231 namespace reads as the text after it, the form
   modelica-json writes for a unit its table lacks (`http://data.ashrae.org/S231#s/K` reads `s/K`).
-- **An IRI the table does not map** is refused as `non-subset-construct`, subject the node.
+- **An absolute unit IRI the table does not map** is refused as `non-subset-construct`, subject
+  the node. Relative term IDs are `relative-iri`; no whole-term alias supplies an identity.
 
 **A round trip writes the `S231:` spelling.** The exporter writes a unit as a bare string under
 `S231:unit` and `S231:displayUnit`. A document written with `"qudt:hasUnit": {"@id": "unit:K"}`

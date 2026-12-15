@@ -29,7 +29,8 @@
 # The rows are ordered, and each mode runs everything the modes before it run, so a heavier run
 # satisfies a lighter row. The lane boundaries are scripts/ci/classify-changes.sh's, read from its
 # output and never restated here: documentation a test reads is an engine change, as is every gate
-# script, workflow and tool config.
+# script, workflow and tool config. Thus changelog.d/ is docs, while scripts/changelog*.py
+# and scripts/release/ need light; the always-on checks exercise them even in docs mode.
 #
 # Not a row, because no local run can stand in for it: a change to release-gate.yml, or to
 # anything else only the nightly heavy set executes, is shown green by dispatching that workflow

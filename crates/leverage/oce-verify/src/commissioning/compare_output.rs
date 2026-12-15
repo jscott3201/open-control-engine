@@ -4,17 +4,14 @@
 //! Both series are held at the reference's comparison instants ([`super::prepare`]), and each
 //! instant is, first match wins: **masked** when an indicator is false there; **uncovered** when
 //! it lies in a refused stretch (decision 28); else **compared**. Masked and uncovered instants
-//! are zeroed in both series **before the envelope is built**, "so the funnel spans the step at a
-//! mask edge as LBL's tool does" (the zero fill widens the band next to a mask edge; issue #745
-//! records it), and are out of the verdict. `compared + masked + uncovered` is the number of
+//! break the geometry and are excluded from the ranges and verdict (issue #745).
+//! `compared + masked + uncovered` is the number of
 //! instants.
 //!
 //! - **A Real output** goes through its reference's envelope, with the engine series as the
 //!   reference by default and the trend's under `funnelReference: "trend"` (decision 11). An
 //!   instant's exceedance is the envelope's error there ([`crate::FunnelResult::errors_at_test`]),
-//!   never at a breakpoint between two (decision 32). An error above zero at a masked instant is
-//!   reported in `masked_exceedance` and never fails the output (decision 23); with both series
-//!   zeroed at the same instants it happens only by rounding. There is no self-enclosure refusal.
+//!   never at a breakpoint between two (decision 32). There is no self-enclosure refusal.
 //! - **A non-finite engine sample.** When the engine series holds a NaN, an infinity or a value
 //!   above 2^1000 in magnitude at an instant that is neither masked nor uncovered, no envelope
 //!   is built: the output fails, `worst` is the earliest such instant with the exceedance
@@ -33,17 +30,19 @@
 
 use oce_api::ValueType;
 
+use super::band_export::record;
 use super::choices::FunnelReference;
 use super::prepare::{held, held_indexes};
 use super::report::{
-    Exceedance, MAX_MASKED_EXCEEDANCE, MAX_MASKED_INTERVALS, MaskedInterval, OutputReport,
-    OutputStatus, OutputType, capped,
+    Exceedance, MAX_MASKED_INTERVALS, MaskedInterval, OutputReport, OutputStatus, OutputType,
+    capped,
 };
 use super::run_options::{OutputBounds, OutputCurves};
 use super::tolerances::PartialTolerances;
 use super::window_time::WindowTime;
 use crate::compare_error::CompareError;
 use crate::compare_limits::CompareLimits;
+use crate::eligible::{Bands, spans};
 use crate::envelope::{Curve, Envelope, Series};
 use crate::verify_error::{VerifyError, VerifyErrorKind as Kind, compare_refusal_cause};
 
@@ -112,6 +111,8 @@ pub(super) enum Fate {
     Masked,
     /// In a refused stretch that no indicator masked.
     Uncovered,
+    /// Right-hand gap marker after an inclusive expiry. Not a second instant.
+    Gap,
 }
 
 /// The fate of each instant of `plan`: masked first, then uncovered.
@@ -183,6 +184,7 @@ pub(super) fn empty_output_report(
         masked_exceedance: Vec::new(),
         masked_exceedance_total: 0,
         last_sample_t: None,
+        freshness: None,
     }
 }
 
@@ -318,7 +320,7 @@ pub(super) fn verdict(times: &[f64], axis: &[f64], fates: &[Fate], exceedances: 
 }
 
 /// A Boolean or Integer output's exceedances: `1` at a compared instant where the two differ,
-/// `0` at a masked one (zeroed in both), a NaN at an uncovered one.
+/// `0` at a masked one (no comparison), a NaN at an uncovered one.
 pub(super) fn exact(fates: &[Fate], engine: &[i64], trend: &[i64]) -> Vec<f64> {
     fates
         .iter()
@@ -326,21 +328,12 @@ pub(super) fn exact(fates: &[Fate], engine: &[i64], trend: &[i64]) -> Vec<f64> {
         .map(|(fate, (engine, trend))| match fate {
             Fate::Compared => f64::from(u8::from(engine != trend)),
             Fate::Masked => 0.0,
-            Fate::Uncovered => f64::NAN,
+            Fate::Uncovered | Fate::Gap => f64::NAN,
         })
         .collect()
 }
 
-/// `values` with every instant that is not compared zeroed.
-pub(super) fn zeroed(fates: &[Fate], values: Vec<f64>) -> Vec<f64> {
-    values
-        .into_iter()
-        .zip(fates)
-        .map(|(y, fate)| if *fate == Fate::Compared { y } else { 0.0 })
-        .collect()
-}
-
-/// The engine series (zeroed where not compared) at `instants` checked for a non-finite or
+/// The eligible engine samples at `instants` checked for a non-finite or
 /// out-of-range sample: at the first, `report.worst` is that instant with the exceedance positive
 /// infinity, and the exceedances are positive infinity at every compared instant and a NaN at
 /// every other. `None` when every sample is in range.
@@ -353,8 +346,11 @@ pub(super) fn non_finite_engine(
     let t = instants
         .iter()
         .zip(engine)
-        .find(|(_, y)| !(y.is_finite() && y.abs() <= MAX_ENGINE_MAGNITUDE))
-        .map(|(t, _)| *t)?;
+        .zip(fates)
+        .find(|((_, y), fate)| {
+            **fate == Fate::Compared && !(y.is_finite() && y.abs() <= MAX_ENGINE_MAGNITUDE)
+        })
+        .map(|((t, _), _)| *t)?;
     report.worst = Some(Exceedance {
         t,
         exceedance: f64::INFINITY,
@@ -364,7 +360,7 @@ pub(super) fn non_finite_engine(
             .iter()
             .map(|fate| match fate {
                 Fate::Compared => f64::INFINITY,
-                Fate::Masked | Fate::Uncovered => f64::NAN,
+                Fate::Masked | Fate::Uncovered | Fate::Gap => f64::NAN,
             })
             .collect(),
     )
@@ -384,7 +380,7 @@ pub(super) fn compare_refused(path: &str, envelope: Envelope, error: &CompareErr
 
 /// A Real output, through the envelope built on `axis`, the instants since the window's start:
 /// its exceedances and, when kept, its bound curves, on that axis. Fills the report's
-/// half-sizes and masked exceedances, and its `worst` for a non-finite engine sample.
+/// half-sizes and its `worst` for a non-finite engine sample.
 fn compare_real(
     plan: &OutputPlan<'_>,
     comparing: &Comparing,
@@ -392,8 +388,6 @@ fn compare_real(
     (engine, trend): (Vec<f64>, Vec<f64>),
     report: &mut OutputReport,
 ) -> Result<(Vec<f64>, Option<OutputBounds>), VerifyError> {
-    let engine = zeroed(fates, engine);
-    let trend = zeroed(fates, trend);
     if report.compared == 0 {
         // No envelope is built for an output with nothing compared.
         return Ok((vec![f64::NAN; plan.instants.len()], None));
@@ -405,44 +399,38 @@ fn compare_real(
         FunnelReference::Engine => (&engine, &trend),
         FunnelReference::Trend => (&trend, &engine),
     };
-    let result = comparing
-        .envelope
-        .compare(
-            Series::new(axis, reference),
-            Series::new(axis, test),
-            &plan.tolerances.resolved(),
-            &comparing.limits,
-        )
-        .map_err(|error| compare_refused(plan.path, comparing.envelope, &error))?;
-    report.half_width = Some(result.half_width());
-    report.half_height = Some(result.half_height());
-    let mut masked_exceedance = Vec::new();
-    let exceedances: Vec<f64> = fates
-        .iter()
-        .zip(result.errors_at_test())
-        .zip(plan.instants)
-        .map(|((fate, error), t)| match fate {
-            Fate::Compared => *error,
-            Fate::Masked => {
-                if *error > 0.0 {
-                    masked_exceedance.push(Exceedance {
-                        t: *t,
-                        exceedance: *error,
-                    });
-                }
-                *error
-            }
-            Fate::Uncovered => f64::NAN,
-        })
-        .collect();
-    (report.masked_exceedance, report.masked_exceedance_total) =
-        capped(masked_exceedance, MAX_MASKED_EXCEEDANCE);
-    let bounds = comparing.bounds.then_some(OutputBounds {
-        reference: result.reference,
-        test: result.test,
-        lower: result.lower_bound,
-        upper: result.upper_bound,
-    });
+    let eligible = |i: usize| fates[i] == Fate::Compared;
+    let mut bands = Bands::new(
+        comparing.envelope,
+        &comparing.limits,
+        axis,
+        reference,
+        eligible,
+        false,
+    );
+    let mut exceedances = vec![f64::NAN; axis.len()];
+    let mut bounds = comparing.bounds.then(OutputBounds::empty);
+    let mut next = 0;
+    for span in spans(axis.len(), eligible) {
+        let x = &axis[span.clone()];
+        let result = bands
+            .compare(
+                Series::new(x, &reference[span.clone()]),
+                Series::new(x, &test[span.clone()]),
+                &plan.tolerances.resolved(),
+            )
+            .map_err(|error| compare_refused(plan.path, comparing.envelope, &error))?;
+        record(report, &result);
+        exceedances[span.clone()].copy_from_slice(result.errors_at_test());
+        if let Some(curves) = &mut bounds {
+            curves.gap(&axis[next..span.start]);
+            curves.span(result, span.len() != axis.len(), None);
+        }
+        next = span.end;
+    }
+    if let Some(curves) = &mut bounds {
+        curves.gap(&axis[next..]);
+    }
     Ok((exceedances, bounds))
 }
 

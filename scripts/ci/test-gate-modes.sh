@@ -63,6 +63,9 @@ chain_defects() {
   # Each boundary, by the step that defines it.
   has "$docs" 'generated internal links and anchors' || echo 'docs does not run the documentation checks'
   has "$docs" 'workflow gate fixtures' || echo 'docs does not run the gate fixtures'
+  for label in 'changelog fragments' 'changelog and commit pin tests' 'release notes tests'; do
+    has "$docs" "$label" || echo "docs does not run $label"
+  done
   ! has "$docs" 'leverage lane' || echo 'docs runs the leverage lane'
   ! has "$docs" 'README Quickstart byte-pin' || echo 'docs runs the README lane'
   has "$leverage" 'leverage lane' || echo 'leverage does not run the leverage lane'

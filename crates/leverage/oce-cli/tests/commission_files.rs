@@ -55,6 +55,52 @@ fn library_run(case: &str) -> oce_verify::CommissionRun {
 }
 
 #[test]
+fn a_silent_trend_returns_no_data_and_marks_the_open_gap() {
+    let dir = support::commission::change_of_value_layout("trend_expiry", "never_changes");
+    support::commission::edit(
+        &dir,
+        "spec.json",
+        "\"window\":",
+        "\"maxGap\":10,\"window\":",
+    );
+    let run = commission(&dir, &[]);
+    assert_eq!(run.code, 1, "{}", run.transcript());
+    assert_eq!(run.stdout, run_file("freshness.receipt.json"));
+    fs::create_dir(dir.join("out")).expect("out");
+    let run = commission(&dir, &["--out", "out", "--bounds"]);
+    assert_eq!(run.code, 1, "{}", run.transcript());
+    for index in 0..4 {
+        let errors = fs::read_to_string(dir.join(format!("out/outputs/{index}/errors.csv")))
+            .expect("errors");
+        assert_eq!(errors, "x,y\n0,0\n10,0\n10,nan\n20,nan\n30,nan\n");
+    }
+    fs::create_dir(dir.join("repeat")).expect("repeat");
+    let repeat = commission(&dir, &["--out", "repeat", "--bounds"]);
+    assert_eq!(repeat.code, 1, "{}", repeat.transcript());
+    assert_eq!(tree(&dir.join("out")), tree(&dir.join("repeat")));
+}
+
+#[test]
+fn gapped_step_bounds_export_only_the_judged_sides() {
+    let dir = support::commission::change_of_value_layout("step_bound_edges", "gapped_steps");
+    fs::create_dir(dir.join("out")).expect("out");
+    let run = commission(&dir, &["--out", "out", "--bounds"]);
+    assert_eq!(run.code, 1, "{}", run.transcript());
+    let curve =
+        |name| fs::read_to_string(dir.join(format!("out/outputs/2/{name}.csv"))).expect("curve");
+    // Global widths 1 s and .01. Rising steps at 1 and 16 put upper
+    // verticals at span starts; 9 and 29 put lower verticals at ends.
+    assert_eq!(
+        curve("upperBound"),
+        "x,y\n0,0.21\n8,0.21\n8,0.41\n10,0.41\n10,nan\n15,0.8100000000000001\n19.3,0.8100000000000001\n19.3,0.91\n28,0.91\n28,1.01\n30,1.01\n"
+    );
+    assert_eq!(
+        curve("lowerBound"),
+        "x,y\n0,-0.01\n2,-0.01\n2,0.19\n10,0.19\n10,nan\n15,0.59\n17,0.59\n17,0.79\n21.3,0.79\n21.3,0.89\n30,0.89\n"
+    );
+}
+
+#[test]
 fn out_writes_every_curve_and_the_receipt_and_lists_the_files_per_output() {
     for case in ["pass", "fail", "no_data"] {
         let dir = run_layout(&format!("commission_out_{case}"), case);

@@ -116,7 +116,8 @@ compiles the engine — and so does any change to a gate script, workflow or too
 job executes `.agents/gate.sh` any more (`gate (light)` did; `gate (full)` in `release-gate.yml`
 runs it nightly). A `crates/leverage/**` change runs only the `leverage lane` job beside the
 always-on checks (fmt, file-size, no-secret, docs, gate fixtures, the package/authority/product
-contract); an engine change runs it too. A docs-only PR compiles nothing, and documentation a
+contract and changelog checks); an engine change runs it too. `changelog.d/**` is docs-only.
+A docs-only PR compiles nothing, and documentation a
 test reads (`docs/cxf-composite-subset.md`, and `docs/design/vectors.md` since issue #519) is not
 docs-only: it is an engine change.
 
@@ -140,8 +141,12 @@ the strict-bit binaries — observations, not qualification; see
 [platform cells](../docs/ci-and-the-gate.md#platform-cells-macos-and-windows).
 
 Pull requests merged on the previous host before the October 2026 move to GitHub share numbers
-with GitHub PRs (#332 names two different changes). Bare `(#N)` citations predate the move; cite
-every PR merged on GitHub as `(GitHub #N)` in `CHANGELOG.md` and the docs.
+with GitHub PRs (#332 names two different changes). Cite GitHub PRs as `(GitHub #N)` in docs.
+From 0.11.0, changes to behaviour, surface or published claims need one
+[fragment](../changelog.d/README.md) per distinct impact in the same PR, citing the issue `(#N)`.
+Use `**Breaking (API):**` (name the crate), `**Breaking (format):**` or `**CLI:**` as applicable.
+One migration fragment can cover all breaks in a change, including CLI breaks.
+Assembly links the commit instead of citing the PR.
 
 Native strict-bit evidence is re-established on every PR: the strict-bit matrix in `pr-gate.yml`
 recaptures the pinned corpus in four native Linux cells and compares them from scratch, so no
@@ -354,9 +359,10 @@ a second 0.6.0 snapshot, of a `Stage` whose state words changed meaning in the s
 #874; `tests/engine_0_7_0_artefacts.rs` keeps the release-0.7.0 blob and snapshot for the
 version-only bump ahead of issue #919; `tests/engine_0_8_0_artefacts.rs` does the same for
 release 0.8.0 ahead of the API pass, issue #949; `tests/engine_0_9_0_artefacts.rs` covers
-release 0.9.0 for library integration, issue #984).
+release 0.9.0 for library integration, issue #984; `tests/engine_0_10_0_artefacts.rs`
+covers release 0.10.0 for the bare `-0` change of meaning, issue #719).
 A version bump is not a release: it cuts no tag
-and leaves `CHANGELOG.md`'s unreleased section open. It moves `Cargo.toml`
+and leaves the unreleased fragments in `changelog.d/`. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
 `[workspace.dependencies]`) and `Cargo.lock`, the 47 determinism blob goldens (version bytes
 and CRC), the Stage trace header (the new blob hash), and the 46 G36 summaries under `blob_summary/`
@@ -379,9 +385,11 @@ value; the vectors beside the checksum are built there without the codec, so cop
 and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtures/`
 (`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`,
 `state_engine_0_6_0.hex`, `state_engine_0_6_0_stage.hex`, `state_engine_0_7_0.hex`,
-`state_engine_0_8_0.hex`, `state_engine_0_9_0.hex`, `state_before_settled_rule.hex`) and the blobs beside them
+`state_engine_0_8_0.hex`, `state_engine_0_9_0.hex`, `state_engine_0_10_0.hex`,
+`state_before_settled_rule.hex`) and the blobs beside them
 (`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`, `blob_engine_0_6_0.oceb`, `blob_engine_0_7_0.oceb`,
-`blob_engine_0_8_0.oceb`, `blob_engine_0_9_0.oceb`, and the three 0.6.0 development blobs kept for another refusal,
+`blob_engine_0_8_0.oceb`, `blob_engine_0_9_0.oceb`, `blob_engine_0_10_0.oceb`,
+and the three 0.6.0 development blobs kept for another refusal,
 `blob_trigger_scheduled_after_its_reader.oceb`,
 `blob_triggered_sampler_pre_trigger_false.oceb` and `blob_matrix_gain_with_counts.oceb`) are
 artefacts of earlier layouts or versions and never move. A test that keeps a frozen blob to
@@ -389,7 +397,7 @@ show a refusal other than its version restamps it in memory after the bump
 (`support/blob_image.rs`, `restamped`), so the refusal it observes stays the one it is about. A bump also moves the "another version" literals so
 they stay different from the current one (`compatibility_tests.rs` names the next minor), and
 the version-field arithmetic in `state_old_layout.rs` and `docs/state-compatibility.md` (the body
-length whose low six bytes spell the version: 655,360 for 0.10.0). It also moves the five golden receipts under
+length whose low six bytes spell the version: 720,896 for 0.11.0). It also moves the five golden receipts under
 `crates/leverage/oce-verify/tests/fixtures/receipts/`, whose `engine_version` is inside the hashed
 part of every `receipt_id` (vectors note decision 33):
 `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, then again without the switch. The same

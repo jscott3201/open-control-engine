@@ -56,7 +56,7 @@ pub enum VerifyErrorKind {
     /// a boolean on an Integer, a number on a Boolean, a boolean on a Real, anything on a String
     /// or Enum parameter.
     ValueTypeMismatch,
-    /// An integer token on a Real port or parameter that no binary64 holds exactly.
+    /// An integer token above 2^53 in magnitude on a Real port or parameter.
     ValueNotRepresentable,
     /// The subject has an Enum boundary input or output: no vector value spells an enumeration
     /// member yet (until #465).
@@ -142,9 +142,11 @@ pub enum VerifyErrorKind {
     /// A reference that loads but cannot run: it has no `cxf`, or no `window` (decision 16).
     /// [`VerifyError::subject`] names the missing field.
     ReferenceIncomplete,
-    /// A reference's `outputs` or `indicators` keys could not be matched against the sequence's
-    /// outputs: [`VerifyError::cause`] is the spec reader's code, `unmatched-key`,
-    /// `ambiguous-output`, `conflicting-override` or `work-limit-exceeded`.
+    /// A loaded reference could not be applied. At bind, [`VerifyError::cause`] is
+    /// `unmatched-key`, `ambiguous-output`, `conflicting-override` or `work-limit-exceeded`
+    /// for `outputs` or `indicators` selection. At run time it is `invalid-max-gap` if
+    /// adding `maxGap` to an output log time overflows or fails to advance it.
+    /// Static spec errors are returned directly by the spec reader.
     SpecRefused,
     /// An indicator name that is neither one signal of the sequence (`<sequence>.<path>`,
     /// resolved against its inputs and outputs) nor the `cdl.name` of a point an
@@ -174,13 +176,6 @@ pub enum VerifyErrorKind {
     /// the [`crate::UnitError`] code (`port-unit-mismatch`, `absolute-for-difference`,
     /// `difference-for-absolute`).
     UnitRefused,
-    /// A commissioning reference under the `aligned-grid` envelope with no `sampling`, its own or
-    /// the spec's (owner ruling of 2026-11-22, narrowing the ruling of 2026-11-21). Without a
-    /// grid the reference is compared by change of value, and that envelope's band, a straight
-    /// line between its grid points, would cover a step's old level across a gap and pass a
-    /// pulse the trend never logged. A `funnel` reference needs no `sampling`. Issue #792 asks
-    /// for a step-shaped grid band, which lifts it.
-    SamplingRequired,
     /// A commissioning reference whose indicator rules give more than
     /// [`crate::MAX_INDICATORS`] distinct names.
     TooManyIndicators,
@@ -236,7 +231,6 @@ impl VerifyErrorKind {
         Self::TooManyOutputs,
         Self::SourceRefused,
         Self::UnitRefused,
-        Self::SamplingRequired,
         Self::TooManyIndicators,
     ];
 
@@ -291,7 +285,6 @@ impl VerifyErrorKind {
             Self::TooManyOutputs => "too-many-outputs",
             Self::SourceRefused => "source-refused",
             Self::UnitRefused => "unit-refused",
-            Self::SamplingRequired => "sampling-required",
             Self::TooManyIndicators => "too-many-indicators",
         }
     }
@@ -346,7 +339,6 @@ pub const VERIFY_ERROR_CODES: &[&str] = &[
     "too-many-outputs",
     "source-refused",
     "unit-refused",
-    "sampling-required",
     "too-many-indicators",
 ];
 
@@ -355,7 +347,7 @@ pub const VERIFY_ERROR_CODES: &[&str] = &[
 ///
 /// - `trace-too-large`: the trace would pass the replay limits' `max_trace_bytes`;
 /// - `output-set-changed`: an accepted frame's outputs differ from the first accepted frame's;
-/// - `grid-not-increasing`: two consecutive grid ticks rounded to one time;
+/// - `grid-not-increasing`: two grid ticks or aligned step instants rounded to one time;
 /// - `engine-setup`: the engine or the replay refused to set a scenario's run up (a fresh load,
 ///   the parameter halt or resume, the slot map, the content id, `Replay::new`), and any other
 ///   replay error the table does not name;

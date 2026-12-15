@@ -263,13 +263,18 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
 - **The reference.** `--reference N` is the zero-based index into `references[]`. A spec with one
   reference needs no flag; one with several and no flag is `reference-required`, whose detail
   lists each index with its `sequence` and `model`. An index past the end is the library's
-  `reference-out-of-range`. A reference with no `cxf` or no `window` (`reference-incomplete`), or
-  under the `aligned-grid` envelope with no `sampling`, its own or the spec's
-  (`sampling-required`; issue #792), is refused by the library **before any other file is
-  read**. A `funnel` reference with no `sampling` runs: its outputs are compared by change of
+  `reference-out-of-range`. A reference with no `cxf` or no `window` (`reference-incomplete`)
+  is refused by the library **before any other file is read**. With no `sampling` either
+  envelope runs (`aligned-grid` uses [step bands](../../../docs/design/aligned-grid-steps.md)):
+  its outputs are compared by change of
   value, each series held from sample to sample and judged over the stretches between them
   (issue #746), and its receipt has no `time.sampling` and gives each output's
-  `last_sample_t`.
+  `last_sample_t` when seeded. Set `"maxGap": 60` on an unsampled reference to
+  require actual logs at most 60 seconds apart, including unchanged refreshes.
+  Unmasked silence beyond that age gives `no_data` (exit 1) unless a measured
+  failure wins. `time.max_gap` and per-output `stale_intervals`, full count and
+  stale seconds document the gaps. Split plots at `nan` after an inclusive expiry;
+  the value at that same time still counts. Omit the key for unlimited holds.
 - **Reads.** The spec at 4 MiB (`SpecLimits::MAX.max_bytes`), then the files the reference names:
   its `cxf`, its `pointNameMapping` when that is a path, and its trend sources in the receipt's
   order (`inputs`, `expected` or, with no `expected` key, the `controllerOutput`,
@@ -306,8 +311,9 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
   run reaches a verdict, exit `0` when every compared output passed and `1` for `fail` or
   `no_data` (the receipt says which); the JSON report otherwise, exit `2`, with the refusal in
   `errors[]` under its own code: the spec reader's, the source reader's (`source-refused` and its
-  cause), the unit table's (`unit-refused` and its cause), a key selection's (`spec-refused` and its
-  cause), an engine refusal (`frame-refused` and its class, `run-refused`), a comparison
+  cause), the unit table's (`unit-refused` and its cause), a key selection or invalid trend
+  expiry (`spec-refused` with the selection code or `invalid-max-gap` as cause),
+  an engine refusal (`frame-refused` and its class, `run-refused`), a comparison
   (`compare-refused`), the tool's own.
 - **With `--out DIR`** stdout is the report, with `passed`, `status`, `receipt_id`, `output`
   (`DIR/receipt.json`) and `curves`: one `{ "files", "index", "output" }` per compared output,
@@ -319,11 +325,14 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
     `upperBound.csv` for each output whose envelope was built (a Real output with at least one
     compared instant and no non-finite engine sample: the receipt's `half_width` is present
     exactly for those; the orchestrator's call on issue #664). Their `x` is the envelope's own
-    axis: **seconds since the window's `start`** (the receipt's `time.window.start`), so pyfunnel
+    axis: **seconds since the window's `start`** (the receipt's `time.window.start`), so for ungapped funnel outputs pyfunnel
     run on `reference.csv` and `test.csv` draws `lowerBound.csv` and `upperBound.csv`; for a
     window at zero that is model seconds, as before (issue #795, owner ruling of 2026-11-28).
-    `errors.csv` and the receipt stay in model seconds. With no `sampling` they hold the funnel's
-    own corners, while the verdict reads corners snapped onto a series instant within the snap
+    `errors.csv` and the receipt stay in model seconds. With no `sampling`, aligned
+    bounds keep left, exact and right hulls in that order at a jump, omitting consecutive
+    duplicates. They never snap. For `funnel` without `sampling`, ungapped bounds
+    keep the funnel's raw corners; gapped bounds use the verdict's one-sided endpoints
+    and corners snapped onto a series instant within the snap
     radius (issue #746; `4 ε (m + w)` at zero, `4 ε (L' + w) + 2.5 ε m` elsewhere);
   - `DIR/receipt.json`, last, so a `receipt.json` this run wrote means its curves are complete.
 
@@ -365,10 +374,13 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
   file; `run_ms`: the whole `run_commissioning` call; `compare_ms`: `0`). `--data` is the
   receipt's `data` label, `trended` when absent (decision 41), inside `receipt_id`. No receipt byte
   outside `timings` depends on `--deny-warnings`, `--timings` or `--render`.
-- **What it does not resolve.** Masked ticks keep OBC §12.7.2's zero fill (issue #745), and the
-  library's other open items are issue #747. The Building 33 worked example is issue #755. A
-  step-shaped `aligned-grid` band (#792), a limit on how long a silent trend is held (#793) and a
-  time tolerance for Boolean and Integer outputs (#794) are follow-ups of #746.
+- **Masking (#745).** Recheck old passes. Vectors and commissioning use eligible-only
+  ranges across the window and separate bands on either side of gaps, deliberately
+  departing from OBC §12.7.2 step 8. Real error and `--bounds` files mark masked
+  and uncovered instants with `nan`. Split plots at those rows, retaining any step
+  left limit at the same time. Gapped files are not a single pyfunnel input.
+- **What it does not resolve.** The library's other open items are issue #747. The Building 33 worked example is issue #755. A
+  time tolerance for Boolean and Integer outputs (#794) is a follow-up of #746.
 
 ## `oce id`
 
@@ -401,7 +413,9 @@ oce id rule.cxf.jsonld --json     # the report, with content_id
   id is printed, and the finding is in the report (`--json`, or the stderr rendering).
 - **`--namespace`** follows `emit`'s rule (a malformed one is `invalid-namespace`): printable
   ASCII, a scheme other than `S231` before its first `:` (a letter, then letters, digits, `+`,
-  `-` or `.`), and an ending of `#`, `/` or `:`. A namespace never moves the id, because the id
+  `-` or `.`), and an ending of `#`, `/` or `:`. For `emit`, `check` and `id`, the namespace
+  and root prefix count toward the 512-byte limit on each qualified identity (`invalid-name`).
+  A namespace never moves the id, because the id
   leaves the instance namespace out. Until issue #677 the rule asked for no scheme, so `#`, `/`,
   `:`, `_:`, `S231#` and `a#b/` passed and made every IRI relative: `emit` wrote such a document
   with exit `0` and `id` refused it only at the load. Both refuse them now, and stage 2 loads the
@@ -532,7 +546,13 @@ oce import rule.cxf.jsonld | oce emit - --from text | oce id - --from cxf
 - **A refusal by the importer** is exit `2` under the importer's own code
   (`oce_author::ImportError::code`, one of the thirty-one in `oce_author::IMPORT_ERROR_CODES`),
   with what the kind says as `detail` and the refusal's subject as `at`: a node `@id`, or
-  `document`. The tool matches no kind, so a kind `oce-author` adds is reported under its own
+  `document`. In CXF refusals the importer bounds node IDs, keys, context terms, namespace
+  IRIs and unresolved references to 512 bytes before escaping invisible characters as `\u{…}`.
+  An invisible value on a known binding is `wrong-shape` naming the binding. The same code
+  covers padded terms and terms on Integer or Boolean parameters. Wire refusal keys, paths
+  and details and unknown parameter type names also use bounded, escaped excerpts. These
+  are display excerpts in JSON and on the terminal; retain the input for lookup.
+  The tool matches no kind, so a kind `oce-author` adds is reported under its own
   code. `oce vocab` lists all thirty-one under `import_codes` with their meanings, in the
   importer's order. Four of them no run earns: the three of the v0 graph JSON reader
   (`limit-exceeded`, `string-value`, `malformed-connection`), and `too-large`, because the
@@ -692,7 +712,7 @@ nearest-first `bases`, `snapshot` (`commit`, `index_sha256`), `stamped_engine_ve
 | --- | --- | --- |
 | `0` | yes | `fetch`: verified and published; `validate` and `emit`: no error finding (warning findings, today only `stage-zero-hold`, included); `fmt --check`: canonical; `catalog`: the ports resolve; `verify`: every scenario passed, under `--require-mutants-caught` the set lists a mutant and none survived, under `--deny-warnings` no warning; `verify --commission`: every compared output passed, under `--deny-warnings` no load or run-time warning; `replay`: nonempty trace with every frame executed, including substitutions; `id`: the input has an id; `check`: the document loads, with or without load warnings; `import`: the document is imported and written; `diff`: the diff is `equal`; `fmt`, `fmt --write`, `vocab`, `--help`, `--version` |
 | `1` | no | `fetch`: unknown id, unstamped row or content-id mismatch; an error finding (`validate`, `emit`, which then writes nothing, and `check` of a text or wire file); `fmt --check`: not canonical; `catalog`: an unknown class, or the class rules refuse the parameter table (including a required parameter with no default); `verify`: a scenario failed or the set is `no_data`, or, under their flags, a surviving mutant, a set that lists no mutant, or a warning; `verify --commission`: an output failed or the run is `no_data`, or, under `--deny-warnings`, a warning; `replay`: empty trace or any skipped or refused frame; `diff`: any difference, a reordering or a comment included |
-| `2` | error | `fetch`: invalid selector, corrupt snapshot, limit, transport or publication failure; the question could not be answered: a usage error (clap), stdin without `--from`, an unknown extension, a missing path or a directory, an unreadable or over-size input, a parse refusal, a malformed `--namespace` or `--param`, `--write` on stdin or a wire file, a failed write, or a stdout that cannot be written; for `verify`, also a refused vector file, a subject that does not load, an unresolved name, an uncovered window, an invalid or unreadable mutant, or a run refusal; for `verify --commission`, also a refused spec, mapping, unit or key, a spec with several references and no `--reference`, a reference with no `cxf` or `window`, or under `aligned-grid` with no `sampling`, an unreadable, over-size or refused trend source, a path out of the spec's directory, a CXF that does not load, an engine refusal of a frame, a comparison the limits refuse, an `--out` whose `outputs/` or a regular `receipt.json` exists; for both forms of `verify`, an `--out` whose `receipt.json` is an input; for `replay`, also stdin twice, a subject that does not load, `replay-refused` (options, mapping, CSV or run), or `report-too-large`; for `id`, also a document the engine does not load, an authored file with an error finding, or `--namespace` beside a CXF document; for `check`, also a CXF document the engine does not load, `--namespace` beside a CXF document, or a report over 32 MiB (`report-too-large`); for `import`, also a document the importer refuses, a sequence the output form cannot spell, or an `-o` name that reads as another form (`import` never exits `1`); for `emit` and `import`, an `-o` that is the input file; for `emit`, `import`, `fmt --write` and both forms of `verify --out`, an output that is a symbolic link, a directory or another non-file; for `diff`, also a mixed pair, stdin on both sides, a CXF side the engine does not load, or a document whose blocks are not named under its root |
+| `2` | error | `fetch`: invalid selector, corrupt snapshot, limit, transport or publication failure; the question could not be answered: a usage error (clap), stdin without `--from`, an unknown extension, a missing path or a directory, an unreadable or over-size input, a parse refusal, a malformed `--namespace` or `--param`, `--write` on stdin or a wire file, a failed write, or a stdout that cannot be written; for `verify`, also a refused vector file, a subject that does not load, an unresolved name, an uncovered window, an invalid or unreadable mutant, or a run refusal; for `verify --commission`, also a refused spec, mapping, unit or key, a spec with several references and no `--reference`, a reference with no `cxf` or `window`, an unreadable, over-size or refused trend source, a path out of the spec's directory, a CXF that does not load, an engine refusal of a frame, a comparison the limits refuse, an `--out` whose `outputs/` or a regular `receipt.json` exists; for both forms of `verify`, an `--out` whose `receipt.json` is an input; for `replay`, also stdin twice, a subject that does not load, `replay-refused` (options, mapping, CSV or run), or `report-too-large`; for `id`, also a document the engine does not load, an authored file with an error finding, or `--namespace` beside a CXF document; for `check`, also a CXF document the engine does not load, `--namespace` beside a CXF document, or a report over 32 MiB (`report-too-large`); for `import`, also a document the importer refuses, a sequence the output form cannot spell, or an `-o` name that reads as another form (`import` never exits `1`); for `emit` and `import`, an `-o` that is the input file; for `emit`, `import`, `fmt --write` and both forms of `verify --out`, an output that is a symbolic link, a directory or another non-file; for `diff`, also a mixed pair, stdin on both sides, a CXF side the engine does not load, or a document whose blocks are not named under its root |
 
 ## Output
 
@@ -717,15 +737,15 @@ I/O failures are reported by kind, never with an operating-system message that c
 
 The rendering on stderr (`--render`) is for a terminal, and a report quotes strings a
 document wrote: a wire file's block `class` in a `class-not-found` finding, a CXF node's `@id`
-in an `import` refusal. So every Unicode format or control character in a rendered line, and
-every line or paragraph separator (U+2028, U+2029), is written as a `\u{…}` escape, the code
+in an `import` refusal. Every CXF invisible character (Unicode format or control, default
+ignorable or separator other than ASCII space) is written as a `\u{…}` escape, the code
 point in at least four upper-case hexadecimal digits (`\u{001B}`, `\u{202E}`), which is how
 the engine's own messages spell such a character. An escape sequence, a line feed, a
 zero-width space or a right-to-left override in a document cannot move the cursor, start a
 line, hide or reorder one. A backslash is written as it is, so the rendering does not tell a
 U+202E from the characters `\u{202E}` a document spelled out: the rendering is advice for a
-person, the JSON on stdout is the exact form (its writer escapes what JSON requires, and
-this changes none of it), and doubling backslashes would double every separator of a Windows
+person, the JSON on stdout preserves the report fields (including the importer's already
+escaped excerpts), and doubling backslashes would double every separator of a Windows
 path in those lines. Until GitHub #688 a wire file whose `class` held a right-to-left
 override, a zero-width space or a line separator reached the terminal as it was through
 `validate` and `emit`.
@@ -882,6 +902,12 @@ ordinal or another type's member is `malformed-value`.
 
 ## Bounds and hostile input
 
+`resource-limit-exceeded` at stage 1 names the first block past 4,194,304 constructed
+64-bit words or 65,536 scalar inputs and outputs combined across the sequence.
+Reduce widths or table sizes before retrying: later blocks have not been probed.
+For authored inputs `validate` (including `--author-side`), `emit` and `check` exit 1;
+`id` exits 2 with `not-loadable` and the finding. No CXF is written.
+
 Every read is bounded by its form's limit (`oce_author::MAX_TEXT_BYTES`, `MAX_WIRE_BYTES`, 4 MiB;
 for a CXF document given to `id`, `check`, `import` or `diff`, `oce_api::MAX_CXF_BYTES`, 8 MiB):
 a file's size is checked from its metadata before a byte is read (a 100 MB file costs one `stat`),
@@ -939,11 +965,11 @@ target became a regular file.
   as a rename after the run would.
 - **The write** goes to a uniquely named temporary file in that directory
   (`.NAME.<pid>.<counter>.oce-tmp`), created with `openat(O_CREAT | O_EXCL | O_NOFOLLOW)` so it
-  never follows a link or truncates a file already there, synced, given the permissions of the
-  file it replaces (Unix mode bits) and renamed with `renameat` over the target's own directory
-  entry; on a failure the target is untouched and the temporary file is removed with `unlinkat`
-  from the same handle, so none is left behind even when the directory's path was swapped
-  meanwhile. A link planted between the check and the write is replaced, its target untouched.
+  never follows a link or truncates a file already there. Replacements copy ordinary Unix
+  read/write/execute permissions (`mode & 0o777`), clearing setuid, setgid and sticky.
+  After syncing the file, ordinary outputs use `renameat` over the target's own directory
+  entry. This can replace a late link but never writes through it. Unix cleanup checks the
+  temporary entry's identity before unlinking it through the same directory handle.
   On Unix the temporary file is created no more permissive than the target, and a new file (no
   target yet) is created with mode `0600` whatever the umask allows. The replace is atomic, but
   the directory itself is not fsynced. **The file is replaced, not rewritten in place: a hard
@@ -951,15 +977,23 @@ target became a regular file.
 - **`fmt --write` reads the file it rewrites through the same handle**: its entry is checked
   without following a link (a link, a directory or another non-file swapped in after the first
   check is the same `output-not-a-file`), opened with `O_NOFOLLOW | O_NONBLOCK`, and must be the
-  entry checked; the new file takes the mode of the file read, from its handle, and is renamed
-  over the entry only if the entry still has the device and inode that were read (`write-failed`
-  "the file changed after it was read; nothing is written" otherwise). That check comes just
-  before the rename, and a file swapped in between the two is replaced, never written through.
-  Under contention that window is hit often: the review of GitHub #777 exchanged the file flat
-  out with another regular file in the same directory and destroyed that file's content in 402
-  of 3,000 runs, each exiting 0 "rewritten" (756 before issue #771); with a link swapped in, the
-  link's entry was replaced in 195 runs and the file outside never written. Issue #780 closes it
-  with an exchange-based compare-and-swap.
+  entry checked. The replacement takes ordinary permissions from that open file. Already
+  canonical text leaves the inode and all permissions alone.
+- **Bounded recovery:** on Linux and macOS with exchange support, `fmt --write` checks the
+  device and inode, exchanges the two entries and checks the displaced entry without following
+  links. For one competing replacement it refuses (`write-failed`) and, if already exchanged,
+  swaps back once. **Formatted bytes may be briefly visible even on refusal.** If recovery or
+  cleanup is uncertain, stop writers and inspect both the reported destination and its temporary
+  sibling in the original destination directory before retrying; the formatted file may still
+  be installed. For other file outputs, uncertain cleanup likewise names the destination and
+  sibling in the error detail, even when `input` names a different file.
+  This is not an atomic conditional write. It cannot detect edits within the same inode or
+  isolate ongoing directory changes, including changes between a check and rollback or unlink.
+  Other Unix systems and filesystems reporting exchange unsupported (`EINVAL`, `ENOTSUP`,
+  `EOPNOTSUPP`, `ENOSYS`) use check then rename: a replacement after that check can be lost.
+- Unix caller-named file inputs also open with `O_NONBLOCK` and verify the regular file's
+  identity before clearing the flag and reading. They still follow caller-supplied links;
+  stdin is a stream and can wait for input.
 - **Breaking in place** (issue #771): a directory a write goes into, or a document's directory,
   that can be searched but not listed (mode `--x` or `-wx`) is refused (`write-failed` for a
   write, `read-failed` for a read) with "the directory `D` cannot be listed (permission denied)",
@@ -986,7 +1020,9 @@ both as links), and a hard link is not recognised as an input; neither is tested
 has no directory handles here (std has no `openat`): every step of a write, the temporary file,
 the rename and the clean-up, reaches the directory by path, so a directory swapped during a write
 is followed there, a failed write's temporary file can be left in a directory swapped meanwhile,
-and `fmt --write` neither ties its read to the entry nor checks the entry before the rename.
+and `fmt --write` checks the entry kind but cannot tie it to the original file by identity.
+Cleanup cannot verify identity either and may remove a substituted entry. Caller-named
+inputs use ordinary path opens on Windows; a substituted pipe can block the open.
 
 ### Reading a file a document names
 
@@ -1057,12 +1093,16 @@ over-size decoys, so a document read with the other folder's file answers `input
 runs that are not counted answer a verdict or a refusal for the swap they met (`read-failed`,
 `not-found`, the outside code), never a pairing.
 
-The deterministic proofs are the adversaries in `src/commands/contained_tests.rs`,
-`atomic_write_tests.rs`, `commission_out_tests.rs` and `fmt_tests.rs`: each tries every schedule
-of the swap between the code's own file-system calls, and a copy of the path-based code that came
-before runs under the same adversary as the control, which some schedule must beat.
-`tests/directory_handle_races.rs` and `tests/read_containment_race.rs` race the binary. All of
-them need an atomic exchange (Linux, macOS). On a file system that refuses it they **fail**,
+The deterministic tests in `src/commands/contained_tests.rs`, `atomic_write_tests.rs`,
+`commission_out_adversary_tests.rs` and `fmt_tests.rs` schedule swaps at instrumented points
+and compare against the earlier path-based code. For `fmt --write`, the tests try every
+combination of swaps at the points counted on a successful run without swaps. Separate
+controlled scenarios in `fmt_tests.rs` and `recovery_tests.rs` cover recovery and cleanup;
+they do not exhaust combinations at points reached only during rollback.
+
+`tests/directory_handle_races.rs` and `tests/read_containment_race.rs` race the binary. The
+binary races and exchange-based schedules need atomic exchange (Linux, macOS). On a file
+system that refuses it they **fail**,
 unless `OCE_TESTS_ALLOW_NO_EXCHANGE=1` is set, when they skip with a note and the rules are untested
 there: a missing exchange never passes for a race that ran. CI's Linux runners (ext4 under the
 workspace) and macOS (APFS) support it.

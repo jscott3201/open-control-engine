@@ -515,11 +515,11 @@ fn a_term_that_agrees_or_stands_alone_loads_and_changes_nothing() {
 
 #[test]
 fn units_are_compared_by_their_exact_text() {
-    // As the §7.10 gate compares them: `"K"` is not `"K "`.
-    let doc = with(base(), INNER_INPUT, "unit", json!("K"));
+    // Internal spaces remain significant; padding is refused before comparison.
+    let doc = with(base(), INNER_INPUT, "unit", json!("Pa s"));
     assert_eq!(
-        refusal(&with(doc, LEAF_INPUT, "unit", json!("K "))),
-        [mismatch(INNER_INPUT, "unit", "`K`, `K `")]
+        refusal(&with(doc, LEAF_INPUT, "unit", json!("Pas"))),
+        [mismatch(INNER_INPUT, "unit", "`Pa s`, `Pas`")]
     );
 }
 

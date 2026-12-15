@@ -493,6 +493,7 @@ fn preserved_missing_target_suppresses_deferred_duplicate() {
 #[test]
 fn conflicted_ownership_on_elided_source_remains_loud() {
     let mut document = sibling_document();
+    node_mut(&mut document, ".subA.y")["@type"] = json!("S231:Connector");
     let model = "http://example.org#siblings";
     node_mut(&mut document, "#siblings")
         .as_object_mut()
@@ -527,6 +528,7 @@ fn conflicted_ownership_on_elided_source_remains_loud() {
 #[test]
 fn reached_conflicted_boundary_target_remains_loud() {
     let mut document = sibling_document();
+    node_mut(&mut document, ".subA.y")["@type"] = json!("S231:Connector");
     let model = "http://example.org#siblings";
     node_mut(&mut document, "#siblings")
         .as_object_mut()

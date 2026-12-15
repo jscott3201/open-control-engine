@@ -125,6 +125,11 @@ fn every_slot_is_refused_by_its_own_name_about_its_node() {
             node(json!({ "S231:displayUnit": { "@id": "p:T" } })),
             "urn:n",
         ),
+        (
+            "S231:quantity".to_owned(),
+            node(json!({ "S231:quantity": { "@id": "p:T" } })),
+            "urn:n",
+        ),
     ];
     for slot in [
         "S231:hasInput",
@@ -146,7 +151,7 @@ fn every_slot_is_refused_by_its_own_name_about_its_node() {
             "urn:n",
         ));
     }
-    assert_eq!(cases.len(), 13);
+    assert_eq!(cases.len(), 14);
     for (what, document, subject) in cases {
         let refused = expand(&document).expect_err("past the budget");
         assert_eq!(

@@ -12,7 +12,7 @@
 
 use crate::render;
 
-use oce_cxf::{CxfError, ResolveOptions, export, import_cxf};
+use oce_cxf::{CxfError, ResolveOptions, export, import_cxf, parse_document, write_document};
 use oce_diag::{DiagCode, Diagnostic, Severity};
 use oce_model::{ModelGraph, Value};
 use render::render;
@@ -216,14 +216,17 @@ fn integer_zero_is_positive_zero_and_a_real_negative_zero_keeps_its_sign() {
     // A typed `xsd:integer` of `-0` is the one Integer zero, so it is +0.0.
     for literal in [
         "0".to_owned(),
+        "-0".to_owned(),
         typed("0", "integer"),
         typed("-0", "integer"),
     ] {
         assert_params(&real_constant(&literal), &[("k", Value::Real(0.0))]);
     }
-    // A bare JSON `-0` never was an Integer: the JSON reader takes it as the float -0.0, as it
-    // did before this rule, so it is a Real like `-0.0`.
-    for literal in ["-0".to_owned(), "-0.0".to_owned(), typed("-0.0", "double")] {
+    for literal in [
+        "-0e0".to_owned(),
+        "-0.0".to_owned(),
+        typed("-0.0", "double"),
+    ] {
         assert_params(&real_constant(&literal), &[("k", Value::Real(-0.0))]);
     }
     // The two zeros are two models, as they were: only the Integer spelling is normalised.
@@ -516,12 +519,7 @@ fn import_of_an_integer_spelling_is_byte_identical_across_runs_and_so_is_its_ref
 }
 
 #[test]
-fn bare_json_number_outside_the_integer_range_was_never_an_integer_and_is_read_as_a_real() {
-    // The rule judges Integers. A bare JSON number with no fraction that does not fit an `i64`
-    // is not one: the JSON reader takes it as a float, rounded to the nearest binary64 as any
-    // decimal Real literal is, exactly as before this rule. So the first value past `i64::MAX`
-    // loads where `i64::MAX` itself is refused. Recorded as it stands; whether the reader should
-    // refuse such a token is a separate question from this rule (issue #719).
+fn integer_overflow_is_refused_but_a_real_with_the_same_digits_rounds_normally() {
     for (literal, bits) in [
         ("9223372036854775808", 0x43e0_0000_0000_0000u64),
         ("9223372036854775809", 0x43e0_0000_0000_0000),
@@ -529,15 +527,68 @@ fn bare_json_number_outside_the_integer_range_was_never_an_integer_and_is_read_a
         ("-9223372036854775809", 0xc3e0_0000_0000_0000),
         ("100000000000000000000", 1e20f64.to_bits()),
     ] {
-        assert_params(
-            &real_constant(literal),
-            &[("k", Value::Real(f64::from_bits(bits)))],
-        );
+        for key in [
+            "S231:value",
+            "S231:val\\u0075e",
+            "http://data.ashrae.org/S231#value",
+        ] {
+            let doc = |token: &str| real_constant(token).replace("S231:value", key);
+            assert_eq!(refusal(&doc(literal))[0].code, DiagCode::MalformedDocument);
+            for token in [format!("{literal}.0"), format!("{literal}e0")] {
+                assert_params(&doc(&token), &[("k", Value::Real(f64::from_bits(bits)))]);
+            }
+            assert_params(&doc("-0"), &[("k", Value::Real(0.0))]);
+        }
     }
     // The typed spelling of the same digits is an Integer literal that does not parse.
     let diags = refusal(&real_constant(&typed("9223372036854775808", "integer")));
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].code, DiagCode::GroundingFailed);
+}
+
+#[test]
+fn rewriting_an_alias_cannot_turn_an_integer_into_a_real() {
+    for key in ["v", "s:value", "http://data.ashrae.org/S231#value"] {
+        let doc = |token: &str| {
+            real_constant(token)
+            .replace("\"S231\":", r#""s":"http://data.ashrae.org/S231#","v":"http://data.ashrae.org/S231#value","S231":"#)
+            .replace("S231:value", key)
+        };
+        for (token, expected) in [("-0", 0.0), ("-0.0", -0.0), ("-0e0", -0.0)] {
+            let parsed = parse_document(doc(token).as_bytes()).unwrap();
+            let written = write_document(&parsed).unwrap();
+            assert_params(
+                std::str::from_utf8(&written).unwrap(),
+                &[("k", Value::Real(expected))],
+            );
+        }
+    }
+}
+
+#[test]
+fn an_aliased_array_checks_the_original_integer_tokens_after_key_normalization() {
+    let doc = |element: &str| {
+        time_table(
+            &array_members(2, "(2, 2)", &format!("[0, 1, 2, {element}]")),
+            &array_members(1, "(1)", "[0]"),
+        )
+        .replace(
+            "\"S231\":",
+            "\"v\":\"http://data.ashrae.org/S231#value\", \"S231\":",
+        )
+        .replace("S231:value", "v")
+    };
+    assert_eq!(
+        refusal(&doc("-9223372036854775809"))[0].code,
+        DiagCode::MalformedDocument
+    );
+    for (literal, expected) in [("-0", 0.0), ("-0.0", -0.0), ("-0e0", -0.0)] {
+        let graph = import_ok(&doc(literal));
+        assert!(params(&graph)[3].1.bit_eq(&Value::Real(expected)));
+        let bytes = export(&graph).unwrap();
+        let again = import_ok(std::str::from_utf8(&bytes).unwrap());
+        assert_eq!(export(&again).unwrap(), bytes);
+    }
 }
 
 #[test]

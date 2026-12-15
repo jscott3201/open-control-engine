@@ -39,6 +39,7 @@ fn report() -> OutputReport {
         masked_exceedance: Vec::new(),
         masked_exceedance_total: 0,
         last_sample_t: None,
+        freshness: None,
     }
 }
 

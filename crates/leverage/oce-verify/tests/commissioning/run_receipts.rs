@@ -5,7 +5,7 @@
 //!   (`tests/fixtures/commissioning/run/`), byte for byte, and the exceedance column of every
 //!   output of each as hex bits; blessed only with `OCE_BLESS_VERIFY=1`.
 //! - **Oracle**: `derive_run.py`, which shares no code with the crate, derives the verdict of a
-//!   four-output case under `aligned-grid` (masking, zeroing, the envelope at the test's
+//!   four-output case under `aligned-grid` (masking, gaps, the envelope at the test's
 //!   instants, the exact comparisons, every figure of the report) into `oracle.txt`, and the
 //!   golden receipts' ids; the funnel's figures for one output are derived by hand below from the
 //!   note's formulas; and the engine series is cross-checked against a plain frame loop over the
@@ -393,7 +393,7 @@ fn every_golden_receipt_id_matches_the_independent_derivation_and_its_own_recomp
             "oracle.txt holds `{row}`"
         );
         assert_eq!(header.kind, ReceiptKind::Commissioning);
-        assert_eq!(header.engine_version, "0.10.0");
+        assert_eq!(header.engine_version, "0.11.0");
         assert_eq!(header.passed, golden.name == "pass");
     }
     // The spec's id, as tests/fixtures/commissioning/derive_canonical.py printed it.

@@ -264,7 +264,7 @@ pub(crate) const IMPORT_MEANINGS: &[(&str, &str)] = &[
     ),
     (
         "wrong-shape",
-        "a value of the wrong JSON shape: a relation that is not references, a label or term that is not a string",
+        "invalid shape or spelling, including invisible bindings or types, blank, padded or invisible-bearing terms, or terms on Integer or Boolean parameters",
     ),
     ("no-root", "no node contains blocks"),
     ("duplicate-id", "a node @id is declared twice"),
@@ -454,7 +454,7 @@ pub(crate) const STAGE_ONE_MEANINGS: &[(&str, &str)] = &[
     ("empty-sequence", "the sequence has no blocks"),
     (
         "invalid-name",
-        "a declared name is not an identifier, or is a reserved word or keyword",
+        "a declared name is not an identifier, is a reserved word or keyword, or its qualified identity exceeds 512 bytes",
     ),
     (
         "duplicate-name",
@@ -543,6 +543,10 @@ pub(crate) const STAGE_ONE_MEANINGS: &[(&str, &str)] = &[
     (
         "invalid-guard",
         "a declaration guard is malformed or does not type-check against the sequence parameters",
+    ),
+    (
+        "resource-limit-exceeded",
+        "a block takes the sequence past 4194304 constructed words or 65536 scalar ports",
     ),
 ];
 

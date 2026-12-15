@@ -8,7 +8,7 @@
 //! hold runs out), `atolx` 0 to 4, `atoly` 0 to 0.5, `rtoly`, `ltolx` and both reference roles,
 //! over the `plant` subject's two Real, one Boolean and one Integer output. The generator is
 //! splitmix64 from a fixed seed, so every run draws the same cases. The funnel envelope only:
-//! `aligned-grid` without a `sampling` is refused (owner ruling of 2026-11-22; issue #792).
+//! `run_aligned_steps` covers the aligned envelope separately (#792).
 //!
 //! What must agree, and the documented ways the two may differ, are in [`check_output`].
 
@@ -330,8 +330,7 @@ fn grid_quantisation(runs: usize) -> f64 {
     2.0 * GRID_STEP * f64::from(u32::try_from(runs).expect("fits"))
 }
 
-/// The runs of instants with an error above zero in an exceedance column (a masked instant's
-/// error counted too, so the count is an upper bound).
+/// Runs of positive errors in an exceedance column. Gap markers end a run.
 fn runs_outside(errors: &[f64]) -> usize {
     let mut runs = 0;
     let mut inside = true;

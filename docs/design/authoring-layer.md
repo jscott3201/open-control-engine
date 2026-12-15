@@ -54,9 +54,17 @@ in its simplest accepted form and the dialect the library already uses. Nested c
 | Connection | `source -> target`; an endpoint is a boundary name or `block.port` |
 
 Every list is an ordered vector, kept in authored order. Names are identifiers
-(`[A-Za-z_][A-Za-z0-9_]*`, at most 64 bytes, no dots, not a Modelica reserved word or a text-form
+(`[A-Za-z_][A-Za-z0-9_]*`, at most 128 bytes, no dots, not a Modelica reserved word or a text-form
 keyword) and are unique across parameters, inputs, outputs and blocks, because each becomes one
 IRI under the root. A port override names an existing configured catalog port (#440).
+
+Stage 1 also requires every qualified identity to fit the CXF reader's 512-byte diagnostic
+subject budget (`invalid-name`). Count the emission namespace (`urn:oce:author:` by default),
+optional root prefix, sequence name, local name and any block member, including separating dots.
+This covers the root, parameters, boundary inputs and outputs, blocks, assignments (including
+flattened array elements) and all resolved ports. Connections reuse these identities. A longer
+subject would be shortened before stage 2 could map it to the right declaration and source line.
+Shorten the namespace, prefix or names if the complete identity exceeds the limit.
 
 `SemanticPoint` is a closed struct of optional fields: `name`, `label`, `unit`, `brick`, `s223`,
 `qudt`, `haystack` (a list of tags) and `provisional`. Literals are tagged: `Integer(i64)` when the
@@ -360,6 +368,20 @@ so an unused boundary input, which the engine reports as warning `unused-boundar
 error here (decision 14). *As amended (issue #879):* `stage-zero-hold` is the one exception, a
 warning finding (decision 14).
 
+**Sequence budget (issue #785).** Stage 1 uses one `oce_api::ClassPortsBudget` per pass.
+`resolve` shares the one-off `class_ports` query's parameter rules, construction and naming.
+After a table passes the rules, charge the block's constructed buffers (4,194,304 64-bit
+words per pass, as in the loader), then the resolved scalar input and output count together
+(65,536 per pass, the CXF node ceiling). Equality fits. Each emitted scalar port needs a node;
+other nodes and the byte limit can still prevent loading. The word budget alone would admit
+millions of names and index entries. Both charges precede naming and stand even if the result
+is discarded because an assignment was withheld. A crossing stops the pass before indexes,
+dependent checks or emission. Report the crossing block with the findings collected so far,
+including the initial sequence-wide name checks, in normal order. The standalone `class_ports`
+query has neither sequence limit. If the engine truncates one block's parameter diagnostic
+list, its closing `resource-limit-exceeded` remains `parameter-out-of-range` with the engine
+code in the detail. That block-local refusal does not stop the sequence pass.
+
 **Finding codes.** The vocabulary starts from the prototype's eighteen codes, renamed to this
 repo's conventions. Where the engine has a `DiagCode` for the defect, the finding uses that string
 and the table says **engine**; author-only codes are listed as such, with the engine code they
@@ -388,13 +410,14 @@ pre-empt where one exists. The table is a test fixture: gate item 3 is a table-d
 | `unknown-target` | author-only | `unknown-destination` | 1 | `unresolved-reference` |
 | `unknown-port` | author-only | — | 1 | `unresolved-reference` (no such port node; amended 2026-11-09) |
 | `invalid-semantic-point` | author-only | — | 1 | — |
-| `invalid-bound` | author-only (added 2026-11-09, issue #492) | — | 1 | `malformed-document` (a bound on a Boolean boundary, a Real on an Integer boundary; also an Integer above 2^53 on a Real boundary). *Amended 2026-11-09, #493:* also an Integer bound on an Integer boundary outside `i32::MIN..=i32::MAX`, because the engine narrows it to `i32` without a warning (no engine code to pre-empt; a parity test pins the narrowing) |
+| `invalid-bound` | author-only (added 2026-11-09, issue #492) | — | 1 | `malformed-document` (a bound on a Boolean boundary, a Real on an Integer boundary); `grounding-failed` (an Integer above 2^53 in magnitude on a Real boundary, #719). *Amended 2026-11-09, #493:* also an Integer bound on an Integer boundary outside `i32::MIN..=i32::MAX`, because the engine narrows it to `i32` without a warning (no engine code to pre-empt; a parity test pins the narrowing) |
 | `non-finite-bound` | engine (added 2026-11-09, issue #492) | — | 1 | — (the builder refuses it too) |
 | `crossed-bounds` | engine (added 2026-11-09, issue #492) | — | 1 | — (`min > max`) |
 | `invalid-provenance-id` | author-only | — | 1 | — |
 | `type-mismatch` | engine | `type-mismatch` | 2 | — |
 | `single-assignment` | author and engine | `multiply-driven`, `undriven` | 1 and 2 | Stage 1 reports the second resolved unconditional driver of an unconditional target. If either end depends on a guard, the engine counts the surviving drivers after specialization. |
 | `invalid-guard` | author-only | — | 1 | The guard fails the bounded author grammar, parameter lookup or declared-type check. The [conditional-instance tests](../../crates/leverage/oce-author/tests/conditional_declarations.rs) compare the corresponding direct CXF refusals, including subject. |
+| `resource-limit-exceeded` | author-only | — | 1 | — (sequence probe budget; the engine uses the same spelling for its own limits) |
 | `algebraic-loop` | engine | — | 2 | — (one finding per member) |
 | `unused-boundary-input` | engine (warning → error) | `unused-input` | 2 | — |
 | `undriven-boundary-output` | engine (warning → error) | — | 2 | — |

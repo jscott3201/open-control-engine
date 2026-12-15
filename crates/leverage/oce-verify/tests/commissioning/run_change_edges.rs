@@ -1,10 +1,9 @@
 //! The edges of the change-of-value comparison found in the review of GitHub #790: a step
 //! exactly one `x` tolerance from the other series' (the corner snap), a value at exactly
 //! `stop`, an engine sample out of range, a mask that outlasts the window, a logger that falls
-//! silent, and the `aligned-grid` envelope, refused without a `sampling` (owner ruling of
-//! 2026-11-22; issue #792).
+//! silent, and the `aligned-grid` step envelope (#792).
 
-use oce_verify::{CommissionOptions, CommissionRun, OutputStatus, SpecInputs, VerifyError};
+use oce_verify::{CommissionOptions, CommissionRun, OutputStatus, VerifyError};
 
 use super::run_change_of_value::{case_inputs, case_spec_text, report, run_case};
 use super::{commission, curves_named, loaded};
@@ -66,8 +65,7 @@ fn setpoint(step: i64, logged: &str, atolx: &str, envelope: &str) -> (OutputStat
 fn a_step_exactly_one_tolerance_late_or_early_passes_wherever_it_falls() {
     // The review's sweep: a step at every half second, the trend exactly one `x` tolerance late
     // and early, nine tolerances. Before the corner snap, 132 of the review's cases failed
-    // under `funnel`, each on a sliver of about 1e-15 s. (The review also swept `aligned-grid`,
-    // which is now refused without a `sampling`.)
+    // under `funnel`, each on a sliver of about 1e-15 s. Aligned edges deliberately do not snap.
     let tolerances: [(&str, i64); 9] = [
         ("0.1", 10),
         ("0.25", 25),
@@ -233,28 +231,74 @@ fn pulse_under_the_grid_envelope(atolx: &str, extra: &str) -> Result<CommissionR
             (r#""model": "Plant","#, &model),
         ],
     ));
-    // The refusal reads no file: no CXF and no trend is handed in.
-    let inputs = if extra.is_empty() {
-        SpecInputs::default()
-    } else {
-        case_inputs("unlogged_pulse", &[])
-    };
+    let inputs = case_inputs("unlogged_pulse", &[]);
     commission(&spec, &inputs, &CommissionOptions::default())
 }
 
 #[test]
-fn the_grid_envelope_with_no_sampling_is_refused_before_any_file_is_read() {
-    // Its band is a straight line between grid points, so without a grid it passed a pulse the
-    // trend never logged at every x tolerance the review tried. Refused, at each.
-    for atolx in ["0", "1", "4"] {
-        let refused = pulse_under_the_grid_envelope(atolx, "").expect_err("refused");
+fn the_unlogged_pulse_fails_until_the_two_low_holds_meet() {
+    for (width, seconds) in [(0, 10_f64), (1, 8.), (4, 2.), (5, 0.)] {
+        let run = pulse_under_the_grid_envelope(&width.to_string(), "").expect("runs");
+        let set = report(&run, "TSet");
+        assert_eq!(set.exceedance_time_s.to_bits(), seconds.to_bits());
         assert_eq!(
-            (refused.code(), refused.subject()),
-            ("sampling-required", "references[0].sampling"),
-            "atolx {atolx}"
+            set.status,
+            if width == 5 {
+                OutputStatus::Pass
+            } else {
+                OutputStatus::Fail
+            }
         );
-        assert!(refused.to_string().contains("issue #792"), "{refused}");
+        assert_eq!(
+            set.first_exceedance_t,
+            (width < 5).then_some(f64::from(10 + width))
+        );
+        assert_eq!(
+            run.receipt.header.comparison.envelope_version(),
+            Some("aligned-grid@1")
+        );
     }
+}
+
+#[test]
+fn aligned_pulse_receipt_and_all_curve_bits_are_repeatable() {
+    let run = |chunk_frames| {
+        let mut options = CommissionOptions::default();
+        options.bounds = true;
+        options.chunk_frames = chunk_frames;
+        run_edited(
+            "unlogged_pulse",
+            &[
+                (
+                    r#""model": "Plant","#,
+                    r#""model": "Plant", "envelope": "aligned-grid","#,
+                ),
+                (r#""atoly": 0.05"#, r#""atoly": 0"#),
+            ],
+            &[],
+            &options,
+        )
+    };
+    let first = run(1);
+    let second = run(4096);
+    assert_eq!(
+        first.receipt.to_canonical_json(),
+        second.receipt.to_canonical_json()
+    );
+    let bits = |run: &CommissionRun| {
+        let curves = curves_named(run, "TSet");
+        let b = curves.bounds.as_ref().unwrap();
+        [&curves.errors, &b.reference, &b.test, &b.lower, &b.upper].map(|curve| {
+            curve
+                .points()
+                .map(|(x, y)| (x.to_bits(), y.to_bits()))
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(bits(&first), bits(&second));
+    let errors = &curves_named(&first, "TSet").errors;
+    assert_eq!(errors.x(), &[0., 9., 10., 11., 19., 20., 21., 30.]);
+    assert_eq!(errors.y(), &[0., 0., 0., 1., 0., 0., 0., 0.]);
 }
 
 #[test]

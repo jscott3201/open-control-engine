@@ -343,7 +343,7 @@ fn a_key_that_is_an_unread_has_unit_only_once_trimmed_is_refused() {
         ("  qudt:hasUnit  ", "  qudt:hasUnit  "),
         ("qudt:hasUnit\t", "qudt:hasUnit\\u{0009}"),
         ("\nqudt:hasUnit", "\\u{000A}qudt:hasUnit"),
-        ("\u{a0}qudt:hasUnit", "\u{a0}qudt:hasUnit"),
+        ("\u{a0}qudt:hasUnit", "\\u{00A0}qudt:hasUnit"),
     ];
     for (key, quoted) in padded_keys {
         for node in nodes() {
@@ -457,7 +457,7 @@ fn a_format_or_control_character_in_the_key_is_refused_before_the_key_is_read() 
             DiagCode::MalformedDocument,
             format!(
                 "property key `{key}` carries {found}, which no reader can see; write the key \
-                 without format or control characters"
+                 without invisible characters"
             ),
         )
         .with_subject(PORT)

@@ -7,9 +7,7 @@
 //!    (`reference-incomplete`, naming the field missing first, `cxf` before `window`). Its
 //!    `sampling`, its own or the spec's, chooses the comparison: on that grid
 //!    ([`super::compare_output`]), or by change of value without one
-//!    ([`super::compare_change`]; issue #746, ruled by the owner on 2026-11-22). Without one
-//!    the envelope must be `funnel`: `aligned-grid` is `sampling-required` (owner ruling of
-//!    2026-11-22; issue #792).
+//!    ([`super::compare_change`]; issues #746 and #792).
 //! 2. **The sequence**: the CXF loaded through the facade (`subject-load-failed`).
 //! 3. **The trends** ([`super::TrendSources::read`]): `too-many-sources`, or `source-refused` with
 //!    the source reader's code as the cause.
@@ -156,16 +154,6 @@ pub fn run_commissioning(
     };
     let sampling = written.sampling.or(spec.sampling);
     let envelope = written.envelope().unwrap_or(Envelope::Funnel);
-    if sampling.is_none() && envelope == Envelope::AlignedGrid {
-        return Err(VerifyError::new(
-            Kind::SamplingRequired,
-            format!("{place}.sampling"),
-            "the reference compares under `aligned-grid` and neither it nor the spec gives a \
-             `sampling`, which that envelope needs: its band is a straight line between grid \
-             points, which would cover a step's old level across a gap (a `funnel` reference \
-             needs none; issue #792)",
-        ));
-    }
     let (mut engine, load) = crate::bind::load_at(&inputs.cxf, &format!("{place}.cxf"))?;
     let setup = |call: &str, error: &oce_api::OcError| {
         crate::bind::setup_failed(place.as_str(), call, error)
@@ -219,7 +207,10 @@ pub fn run_commissioning(
                 Some((window_instants, count)),
             )
         }
-        None => (change_of_value_counts(&bound, &trends, start, stop), None),
+        None => (
+            change_of_value_counts(&bound, &trends, start, stop, written.max_gap.is_some()),
+            None,
+        ),
     };
     check_points(
         &bound,
@@ -367,6 +358,7 @@ pub fn run_commissioning(
                     engine,
                     trend,
                     window: (start, stop),
+                    max_gap: written.max_gap_s(),
                     tolerances: output.tolerances,
                     indicators: &gates,
                     stretches: &stretches,
@@ -434,6 +426,7 @@ pub fn run_commissioning(
             window_start: SpecNumber(window.start),
             window_stop: SpecNumber(window.stop),
             sampling: sampling.map(SpecNumber),
+            max_gap: written.max_gap.map(SpecNumber),
         },
         mapping,
         unit_columns,
@@ -485,6 +478,7 @@ fn change_of_value_counts(
     trends: &TrendSources,
     start: f64,
     stop: f64,
+    limited: bool,
 ) -> Vec<OutputCount> {
     let frames = within(trends.inputs.times(), start, stop);
     bound
@@ -501,8 +495,12 @@ fn change_of_value_counts(
                     _ => None,
                 })
                 .fold(0, u64::saturating_add);
+            let logs = within(&trends.expected[output.expected].times, start, stop);
+            // At most one expiry per log and one for a pre-window seed.
+            let cuts = if limited { logs.saturating_add(1) } else { 0 };
             let samples = frames
-                .saturating_add(within(&trends.expected[output.expected].times, start, stop))
+                .saturating_add(logs)
+                .saturating_add(cuts)
                 .saturating_add(files);
             change_of_value_count(samples, output.value_type)
         })

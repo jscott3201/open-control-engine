@@ -265,7 +265,7 @@ pub(crate) const VERIFY_MEANINGS: &[(&str, &str)] = &[
     ),
     (
         "spec-refused",
-        "an outputs or indicators key matches no output, several, or disagrees with another (cause)",
+        "a key selection failed at bind or a trend expiry overflowed or did not advance at run time (see cause)",
     ),
     (
         "unknown-indicator",
@@ -298,10 +298,6 @@ pub(crate) const VERIFY_MEANINGS: &[(&str, &str)] = &[
     (
         "unit-refused",
         "a mapped point's unit does not fit its sequence port (cause: the unit code)",
-    ),
-    (
-        "sampling-required",
-        "the commissioning reference uses the aligned-grid envelope and gives no sampling, which that envelope needs",
     ),
     (
         "too-many-indicators",

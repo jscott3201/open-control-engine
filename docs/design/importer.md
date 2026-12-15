@@ -152,8 +152,9 @@ Boolean boundary takes no bound.
 The strict schema profile cannot say "at most one item" (`maxItems` is outside it), so the wire reader
 refuses a second item with a typed `WireError` and the schema's `description` for `min` and `max`
 says so. On import, a bound's text (`xsd:double` or `xsd:decimal` typed literal, or a bare JSON
-number) is converted to `f64` exactly as the loader converts it (`str::parse::<f64>`, the conversion
-`oce_cxf::ground` uses), and a test pins bit equality between the imported bound and the engine's
+Real number) is converted to `f64` exactly as the loader converts it. On Real boundaries and
+instance ports, an Integer above 2^53 in magnitude stays an Integer for stage 1 to refuse,
+even if it could widen exactly (issue #719). A test pins bit equality between the imported bound and the engine's
 `InputDefinition` bound for every bounded input in the corpus: the effective input domain is inside
 the content id, so one ulp of drift would move it.
 
@@ -173,7 +174,7 @@ What the engine does with them today, by side:
 The validator checks, at stage 1: a crossed pair is `crossed-bounds` (the engine's code, pre-empted
 with the same string); a bound on a Boolean boundary or a Real literal on an Integer boundary is the
 new author-only `invalid-bound` (pre-empting the engine's `malformed-document`); an Integer literal
-above 2^53 on a Real boundary is `invalid-bound` (no exact Real, as for parameters), and so is an
+above 2^53 in magnitude on a Real boundary is `invalid-bound`, and so is an
 Integer bound on an Integer boundary outside the engine's `i32` domain (decision 6, amended by
 #493). Non-finite
 bounds cannot be spelled in either form; the builder refuses them with `non-finite-bound`, an
@@ -230,7 +231,7 @@ for a member path) and at validation (`unknown-enum-type`, `unknown-enum-literal
 | --- | --- |
 | root `@id` | `Sequence.name` = the trailing identifier; `root_prefix` keeps the local qualifier after the last namespace delimiter; the namespace itself is not kept |
 | root `hasParameter` | sequence parameters in order; `isOfDataType` names the type (scalar or enumeration); value a literal or a member |
-| root `hasInput` / `hasOutput` | boundaries in order; `@type` and `isOfDataType` must agree; `unit` to `SemanticPoint.unit`; `quantity`, `displayUnit`, `min`, `max` to their fields. A term (`unit`, `quantity`, `displayUnit`) is a string that is not empty or whitespace-only (GitHub #602) and carries no Unicode format or control character (GitHub #646, issue #629); anything else is `wrong-shape` naming the key. A `unit` is read under `S231:unit`, `S231:hasUnit` or `qudt:hasUnit`, and a `displayUnit` under `S231:displayUnit` or `S231:hasDisplayUnit`, and either may also be an IRI node the engine's closed unit table maps (issue #631, [below](#unit-spellings)) |
+| root `hasInput` / `hasOutput` | boundaries in order; `@type` and `isOfDataType` must agree; `unit` to `SemanticPoint.unit`; `quantity`, `displayUnit`, `min`, `max` to their fields. A term (`unit`, `quantity`, `displayUnit`) must be nonblank, unpadded and free of CXF invisible characters; otherwise `wrong-shape` names the key. A `unit` is read under `S231:unit`, `S231:hasUnit` or `qudt:hasUnit`, and a `displayUnit` under `S231:displayUnit` or `S231:hasDisplayUnit`, and either may also be an IRI node the engine's closed unit table maps (issue #631, [below](#unit-spellings)) |
 | root `containsBlock` | blocks in order; class path from the `@type` fragment after `Buildings.Controls.OBC.` |
 | block `hasParameter` | assignments in order; arrays row-major under the catalog's template names |
 | leaf or root port with a true `isConditionalComponent` and `conditionalExpression` | declaration guard with verified enum member paths shortened to `Type.Member`; the parameter binding is not evaluated |
@@ -248,11 +249,12 @@ the engine never enforces (decision 9). Both readers do check their shape before
 or a string (an expression, as modelica-json writes `"yMin"`), a term is a string, a typed literal
 holding exactly `@value` and `@type` or an IRI node holding exactly `@id` (never an object carrying
 both `@id` and `@value`), and no string among them (the attribute, a typed literal's `@value`, an
-IRI node's `@id`) is empty or whitespace-only. A term's string also carries no Unicode format
-(`Cf`) or control (`Cc`) character, a tab or line feed beside a visible term included (GitHub
-#646, issue #629; owner ruling of 2026-11-12). The two readers decide that class with one table,
-the engine's, which the importer reads through the facade as `oce_api::is_format_or_control`, so
-they cannot disagree on a character. Anything else is refused: `wrong-shape` naming the
+IRI node's `@id`) is empty or whitespace-only. Terms also forbid surrounding whitespace
+and every character in `oce_api::is_cxf_invisible`: Unicode 17 `Cf`, `Cc`, default
+ignorables and separators other than ASCII space. Internal ASCII spaces remain significant.
+Integer and Boolean parameters cannot carry any of the three terms. Either a declaration
+(including a G36 Integer constant package) or the catalog can impose this rule; an integer
+literal alone cannot. Violations yield `wrong-shape` naming the
 key here, `malformed-document` subject the parameter in the engine. The engine holds a
 connector's and a boundary's terms to the same shape (GitHub #602, owner ruling of 2026-11-12). In the in-subset corpus, root
 parameters carry `unit` in 16 fixtures, `quantity` in 13 and `min`/`max` in 3. The report also
@@ -263,22 +265,25 @@ Where the two readers differ on these attributes, and on a boundary's terms, eac
 convention it already had. The review of GitHub #594 probed for an attribute the importer accepts
 and the engine refuses and found none, and so did the review of GitHub #623: in every difference
 the engine is the more lenient, or both refuse with different codes. The review of GitHub #674
-found one that both had missed, the last row below (#679).
+found one that both had missed (#679). Since #863 the engine also checks datatype tags
+and quantity identities on attributes the importer drops after checking their shape.
 
 | Input | Engine | Importer |
 | --- | --- | --- |
 | `null` bound or term | absent, as on a connector | `wrong-shape`, as on a boundary |
-| a boundary term written as a typed literal, or a boundary `quantity` written as an IRI node | accepted, read as the term | `wrong-shape`: a boundary's term is a string, or for a unit an IRI node the unit table maps |
-| a `unit` or `displayUnit` IRI node the unit table does not map | `non-subset-construct` | `wrong-shape` naming the key |
+| a boundary term written as a typed literal, or a boundary `quantity` written as an IRI node | exact XML Schema `string` text, or the prefix-expanded quantity IRI | `wrong-shape`: a boundary's term is a string, or for a unit an IRI node the unit table maps |
+| an absolute `unit` or `displayUnit` IRI the unit table does not map | `non-subset-construct` | `wrong-shape` naming the key |
+| a relative unit `@id`, including a whole-term alias (`base`) or internal space (`unit:K Pa`) | `relative-iri` | `wrong-shape` naming the key |
+| a dropped parameter attribute with a wrong absolute datatype tag or relative quantity IRI | `grounding-failed` for the tag, `relative-iri` for the reference | checks the object's shape and term text, not the tag or quantity namespace |
 | two spellings of `unit` or `displayUnit` on one node | `malformed-document` | `two-spellings` |
 | `qudt:hasQuantityKind` | an unread pass-through key | `unknown-key` |
 | a key written twice in one object, at any depth, a term bound twice in one `@context` map included | `malformed-document` naming the key (issues #898 and #899; until then the last value was read, or, for a modeled key, the document failed to parse) | `not-strict-json` |
 | `qudt:hasUnit` with no `qudt` binding | `malformed-document` (issue #675) | `unknown-key` |
 | `hasUnit` in a near miss of a QUDT schema namespace or in the QUDT unit vocabulary, in any letter case there, through a `qudt` binding or by full IRI | `vocabulary-namespace-mismatch` (issue #675; the unit vocabulary's letter case since issue #830) | `unknown-key` naming the `@context` term, or the full-IRI key |
 | a `qudt` or `unit` prefix bound to any other IRI, a near miss of a QUDT namespace included | accepted: the engine does not judge the binding, and a key or identifier through it is whatever it expands to (for any namespace but the S231 one, an unread key and an unmapped identifier; a `hasUnit` key through a near miss of a QUDT namespace is refused, the row above) | `unknown-key` naming the term, whatever the nodes write |
-| a unit IRI node through `base` or a whole-token `@context` term (`{"@id": "base:K"}` with `base` bound to a unit namespace) | read through the table | `wrong-shape`: `base` is inert, and only `S231:`, `qudt:` and `unit:` identifiers and full IRIs are looked up |
+| a unit IRI node through the `base:` prefix (`{"@id": "base:K"}` with `base` bound to a unit namespace) | read through the table | `wrong-shape`: `base` is inert, and only `S231:`, `qudt:` and `unit:` identifiers and full IRIs are looked up |
 | a unit, in any spelling, on a block port | read | `port-attribute` (decision 8) |
-| a `unit`, `quantity` or `displayUnit` on an Integer or Boolean boundary | `malformed-document` | **imported**: the one difference in which the importer is the more lenient, found by the review of GitHub #674 and filed as #679 |
+| a `unit`, `quantity` or `displayUnit` on an Integer or Boolean boundary | `malformed-document` | **imported** (found by the review of GitHub #674 and filed as #679) |
 | object bound that is no typed literal (`{}`, `{"@id": …}`, `{"@value": "30"}`) | the whole document fails to parse (`CxfError::Json`, no code or subject) | `wrong-shape` naming the key |
 | a well-shaped attribute under its full-IRI key | normalised, then checked | `unknown-key`: compact keys only |
 | typed literal carrying `@context` | `non-subset-construct` | `wrong-shape` |
@@ -338,7 +343,8 @@ on a document modelica-json could have written:
   looked up with the engine's lookup
   (`oce_api::unit_of_iri`, over `oce_api::QUDT_UNITS`): `{"@id": "unit:K"}` is `K`, and the S231
   fallback `{"@id": "S231:1/s"}` is `1/s`. One the table does not map stays `wrong-shape` naming
-  the key as written, where the engine says `non-subset-construct`.
+  the key as written, where the engine says `non-subset-construct` for an unmapped absolute
+  IRI or `relative-iri` for a relative identifier. Neither reader expands a whole-term alias.
 - **A block port.** Every spelling is `port-attribute` naming the attribute as written (decision
   8), where it was `unknown-key`.
 - **A parameter.** Every spelling is shape-checked, dropped and reported as `unit` or
@@ -438,11 +444,12 @@ added when #457 decides where the benchmark graphs live: the importer reads thei
 
 - **Sequence name.** The trailing identifier of the root `@id` after its last non-identifier
   character. The corpus namespace is `http://example.org#`, with local qualifiers `g36.source`
-  and `g36`. Four in-subset sequence names are exactly 64 bytes, the
-  identifier limit; a longer one is refused (`invalid-name`), never truncated.
+  and `g36`. Four in-subset sequence names are exactly 64 bytes. Names longer than
+  128 bytes are refused (`invalid-name`), never truncated. After import, stage 1 separately
+  limits each qualified identity to 512 bytes including the emission namespace and root prefix.
 - **Local names.** Every node `@id` is `{root}.{local}`, with `local` one identifier (a root member)
   or `block.member`. A part that breaks the identifier **syntax** (a dot, a non-ASCII byte, more than
-  64 bytes) is refused at import: the endpoint grammar cannot spell it. A Modelica reserved word, a
+  128 bytes) is refused at import: the endpoint grammar cannot spell it. A Modelica reserved word, a
   text-form keyword or a duplicate name is carried, because the model holds such names by design so
   that the validator reports them as `invalid-name` / `duplicate-name` in the author's terms. The
   corpus has none. The importer never renames, suffixes or case-folds.
@@ -469,9 +476,9 @@ impl ImportErrorKind { pub fn code(&self) -> &'static str }   // stable kebab-ca
 | `NotStrictJson(StrictJson)` | `not-strict-json` | syntax, a duplicate key, an integer outside `i64`, non-UTF-8 |
 | `LimitExceeded(Limit)` | `limit-exceeded` | v0 depth, list length or string length |
 | `UnknownKey { key }` | `unknown-key` | a property, top-level key or `@context` term the form does not define |
-| `NamespaceMismatch { term, found, expected }` | `namespace-mismatch` | a CXF `@context` that binds `S231` to any IRI but `http://data.ashrae.org/S231#`, or binds any term to the namespace written through release 0.4.0 (GitHub #527) |
+| `NamespaceMismatch { term, found, expected }` | `namespace-mismatch` | after invisible-character checks, a CXF `@context` that binds `S231` to any IRI but `http://data.ashrae.org/S231#`, or binds any term to the namespace written through release 0.4.0 (GitHub #527) |
 | `MissingKey { key }` | `missing-key` | a required v0 key, a value-less parameter |
-| `WrongShape { key }` | `wrong-shape` | a relation that is not references (each exactly `{"@id": <string>}`, so a reference carrying another key is one), a label that is not a string, a v0 value that is null, an object or an array |
+| `WrongShape { key }` | `wrong-shape` | malformed references, non-string labels, invisible typing tokens or known bindings (`@context.<term>`), blank, padded or invisible-bearing terms, terms on Integer or Boolean parameters, or a null, object or array v0 value |
 | `NoRoot` | `no-root` | no node contains blocks |
 | `DuplicateId` | `duplicate-id` | a node `@id` declared twice |
 | `Unresolved { reference }` | `unresolved-reference` | a reference to no node, or to a node outside the root's IRI |
@@ -501,6 +508,11 @@ The out-of-subset kinds map one to one onto the authoring note's out-of-scope li
 test's exclusion table matches on `kind`, not on a substring of a message. `Display` stays for
 humans; the CLI's JSON report carries the code and the subject. *(Amended 2026-11-20, issue #514:
 `oce import` exists; the subject is the error's `at`, see [The `oce import` verb](#the-oce-import-verb).)*
+
+For CXF, error subjects, unknown or duplicate keys, namespace terms and IRIs, and unresolved
+references are display excerpts in both Rust and CLI JSON. The importer cuts at a UTF-8
+boundary within 512 bytes (including `…` when truncated), then writes CXF invisible characters
+as `\u{…}`. Keep the original document for identity comparisons.
 `ImportErrorKind` is `#[non_exhaustive]`, the crate's policy since GitHub #466; consumers branch on
 `code()`, and an in-crate test pins the full kebab-case code list, so a new kind still breaks a test
 (ruling 6).
@@ -508,8 +520,8 @@ humans; the CLI's JSON report carries the code and the subject. *(Amended 2026-1
 **Refusal precedence.** A document with several out-of-subset constructs is refused for the first in
 this fixed order, whatever its node order: nested composite, conditional component, expression
 value, port attribute, name. Examples: `multizone_vav_supply_temperature` (nested, conditional,
-`hasConstant`, port bounds) is `nested-composite`; `…_fixed_21` (nested and a 72-byte sequence name)
-is `nested-composite`; `trim_and_respond_have_hol_false` (conditional and an expression) is
+`hasConstant`, port bounds) is `nested-composite`; `…_fixed_21` is `nested-composite` even
+though its 72-byte sequence name is valid; `trim_and_respond_have_hol_false` (conditional and an expression) is
 `expression-value` (its declaration guards are supported). A document with conditional keys
 needs readable root ownership and parameter references to establish guard placement and scope;
 a malformed reference there is `wrong-shape`. The importer checks the construct classes in order, and
@@ -811,8 +823,8 @@ choice open, or the implementation reads a rule more narrowly, the choice is rec
   path whose type the table lacks, `CDL.Types` included, is `unknown-member-type` (the minimal
   importer carried any `CDL.Types` path).
 - **Literals as the loader reads them.** A typed literal's lexical form is parsed untrimmed, as
-  `oce_cxf::ground` parses it (the minimal importer trimmed it); every bound on a Real boundary is
-  read as a Real (an Integer token with `as f64`), so a re-emitted bound reads back equal.
+  `oce_cxf::ground` parses it (the minimal importer trimmed it); every valid bound on a Real
+  boundary is read as a Real. An Integer outside ±2^53 stays an Integer for validation (#719).
 - **The report.** `ImportReport` carries `normalised` and `truncated` beside `dropped`, and each
   `Dropped` its value as written. A block parameter's descriptive attributes are reported like a
   root parameter's; a block port typed by a constant package is normalised and reported like a

@@ -48,14 +48,14 @@ fn merging_two_series_is_linear_in_their_lengths() {
 
 #[test]
 fn a_step_series_carries_the_held_value_to_each_change() {
-    let (x, y) = step_series(&[0.0, 10.0, 13.0, 20.0], &[0.0, 0.0, 1.0, 1.0]);
+    let (x, y) = step_series(&[0.0, 10.0, 13.0, 20.0], &[0.0, 0.0, 1.0, 1.0], false);
     assert_eq!(x, [0.0, 10.0, 13.0, 13.0, 20.0]);
     assert_eq!(y, [0.0, 0.0, 0.0, 1.0, 1.0]);
 }
 
 #[test]
 fn a_step_series_that_never_changes_has_one_point_per_instant() {
-    let (x, y) = step_series(&[0.0, 5.0, 9.0], &[2.5, 2.5, 2.5]);
+    let (x, y) = step_series(&[0.0, 5.0, 9.0], &[2.5, 2.5, 2.5], false);
     assert_eq!(x, [0.0, 5.0, 9.0]);
     assert_eq!(y, [2.5, 2.5, 2.5]);
 }

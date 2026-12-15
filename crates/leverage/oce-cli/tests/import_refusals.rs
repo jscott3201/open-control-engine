@@ -393,11 +393,30 @@ fn a_truncated_copy_of_an_importable_document_is_refused() {
 }
 
 #[test]
+fn unresolved_reference_is_a_display_excerpt_in_json_and_on_the_terminal() {
+    let iri = format!("urn:\u{FE0F}{}", "x".repeat(8192));
+    let doc = edited(|d| node(d, "")["S231:hasInput"] = json!({"@id":iri}));
+    let run = oce(&["import", "-", "--render", "always"], &doc);
+    assert_eq!(run.code, 2);
+    let report = run.report();
+    let error = &report["errors"][0];
+    assert_eq!(error["code"], "unresolved-reference");
+    let expected = format!("urn:\\u{{FE0F}}{}…", "x".repeat(502));
+    for text in [
+        error["detail"].as_str().unwrap(),
+        std::str::from_utf8(&run.stderr).unwrap(),
+    ] {
+        assert!(text.contains(&expected) && text.len() < 1024);
+    }
+}
+
+#[test]
 fn nothing_a_document_carries_reaches_the_rendering_as_a_control_character() {
     // An escape sequence, a bell, a line feed, a right-to-left override and a line separator in
-    // a key and in a node's `@id`: the JSON report carries them as the document wrote them, and the rendering
-    // on stderr writes each as an escape.
-    let hostile = "\u{1b}[31mred\u{7}\nnext\u{202e}\u{2028}";
+    // a key and in a node's `@id`, plus a variation selector and no-break space.
+    // The importer escapes these before either output is written.
+    let hostile = "\u{1b}[31mred\u{7}\nnext\u{202e}\u{2028}\u{FE0F}\u{A0}";
+    let shown = "\\u{001B}[31mred\\u{0007}\\u{000A}next\\u{202E}\\u{2028}\\u{FE0F}\\u{00A0}";
     let key = edited(|d| node(d, ".sub")[format!("S231:{hostile}")] = json!(1));
     // The same characters as a JSON string writes them, spliced into every `@id` under `sub`.
     let escaped = serde_json::to_string(hostile).expect("a JSON string");
@@ -413,25 +432,19 @@ fn nothing_a_document_carries_reaches_the_rendering_as_a_control_character() {
         let error = run.report()["errors"][0].clone();
         assert_eq!(error["code"], code);
         assert!(
-            error[quoted_in]
-                .as_str()
-                .expect("a string")
-                .contains(hostile),
-            "{code}: the report quotes the document"
+            error[quoted_in].as_str().expect("a string").contains(shown),
+            "{code}: {error}"
         );
         let rendered = String::from_utf8(run.stderr.clone()).expect("UTF-8");
         assert_eq!(rendered.matches('\n').count(), 2, "{rendered:?}");
         assert!(
             !rendered
                 .chars()
-                .any(|c| c != '\n' && (oce_api::is_format_or_control(c) || c == '\u{2028}')),
+                .any(|c| c != '\n' && oce_api::is_cxf_invisible(c)),
             "{rendered:?}"
         );
         if quoted_in == "detail" {
-            assert!(
-                rendered.contains("\\u{001B}[31mred\\u{0007}\\u{000A}next\\u{202E}\\u{2028}"),
-                "{rendered:?}"
-            );
+            assert!(rendered.contains(shown), "{rendered:?}");
         }
     }
 }

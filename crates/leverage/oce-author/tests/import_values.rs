@@ -128,8 +128,100 @@ fn a_bound_disagreeing_with_its_boundary_type_is_a_datatype_mismatch() {
 }
 
 #[test]
+fn the_same_unscaled_bound_agrees_across_text_wire_import_and_engine() {
+    use oce_api::{DiagCode, Engine};
+    use oce_author::{from_wire_str, parse_text, to_wire_string};
+
+    let source = |token: &str| format!("sequence s\nderived_from none\nin u : Real @min {token}\n");
+    let wire = to_wire_string(&parse_text(&source("7")).unwrap());
+    let limit = 1_i64 << 53;
+    for (token, literal, widened) in [
+        ("-0", Bound::Integer(0), Some(0.0_f64)),
+        ("-0.0", Bound::Real(-0.0), Some(-0.0)),
+        ("-0e0", Bound::Real(-0.0), Some(-0.0)),
+        ("1e19", Bound::Real(1e19), Some(1e19)),
+        (
+            "9007199254740991",
+            Bound::Integer(limit - 1),
+            Some(9_007_199_254_740_991.0),
+        ),
+        (
+            "-9007199254740991",
+            Bound::Integer(1 - limit),
+            Some(-9_007_199_254_740_991.0),
+        ),
+        (
+            "9007199254740992",
+            Bound::Integer(limit),
+            Some(9_007_199_254_740_992.0),
+        ),
+        (
+            "-9007199254740992",
+            Bound::Integer(-limit),
+            Some(-9_007_199_254_740_992.0),
+        ),
+        ("9007199254740993", Bound::Integer(limit + 1), None),
+        ("-9007199254740993", Bound::Integer(-limit - 1), None),
+        ("9007199254740994", Bound::Integer(limit + 2), None),
+        ("9223372036854775807", Bound::Integer(i64::MAX), None),
+        ("-9223372036854775808", Bound::Integer(i64::MIN), None),
+    ] {
+        let text = parse_text(&source(token)).unwrap();
+        let read =
+            from_wire_str(&wire.replace("\n        7\n", &format!("\n        {token}\n"))).unwrap();
+        for model in [text, read] {
+            assert_eq!(model.inputs[0].min, Some(literal), "{token}");
+            assert_eq!(
+                validate_author_side(&model)
+                    .iter()
+                    .any(|f| f.code == "invalid-bound"),
+                widened.is_none(),
+                "{token}"
+            );
+        }
+        let bytes = golden()
+            .remove(&id("TSup"), "S231:max")
+            .put(&id("TSup"), "S231:min", json!("__RAW__"))
+            .bytes_with_raw("__RAW__", token);
+        let imported = boundary_bounds(&bytes, "TSup").0;
+        let mut engine = Engine::new();
+        if let Some(expected) = widened {
+            assert_eq!(imported, Some(Bound::Real(expected)), "{token}");
+            engine.load_cxf(&bytes).unwrap();
+            let inputs = engine.input_definitions().unwrap();
+            let input = inputs.iter().find(|d| d.path.ends_with(".TSup")).unwrap();
+            assert!(
+                matches!(input.min, Some(oce_api::Value::Real(v)) if v.to_bits() == expected.to_bits()),
+                "{token}"
+            );
+        } else {
+            assert_eq!(imported, Some(literal), "{token}");
+            assert!(stage_one_codes(&bytes).contains(&"invalid-bound"));
+            let error = engine.load_cxf(&bytes).expect_err("no widening");
+            assert!(
+                error
+                    .diagnostics()
+                    .iter()
+                    .any(|d| d.code == DiagCode::GroundingFailed && d.message.contains("S231:min")),
+                "{token}: {error}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_bound_on_a_real_boundary_is_read_as_the_loader_reads_it() {
-    let exact = 2_i64.pow(53) + 1;
+    let exact = 2_i64.pow(53);
+    for integer in [exact + 1, -exact - 2, 1 << 54, i64::MIN, i64::MAX] {
+        for token in [json!(integer), typed(&integer.to_string(), "integer")] {
+            let bytes = with("TSup", "S231:min", token);
+            assert_eq!(
+                boundary_bounds(&bytes, "TSup").0,
+                Some(Bound::Integer(integer))
+            );
+            assert!(stage_one_codes(&bytes).contains(&"invalid-bound"));
+        }
+    }
     for (value, expected) in [
         (json!(223), 223.0),
         (typed("223", "integer"), 223.0),
@@ -325,6 +417,36 @@ fn an_unknown_package_is_refused_and_an_unknown_member_is_carried() {
         "datatype-mismatch",
         "modCon.k",
     );
+}
+
+#[test]
+fn array_terms_follow_catalog_elements_and_explicit_declarations() {
+    for (family, datatype, values) in [
+        ("Integers", None, json!([1, 2, 3])),
+        ("Reals", Some("S231:Boolean"), json!([true, false, true])),
+        ("Reals", Some("S231:Integer"), json!([1, 2, 3])),
+    ] {
+        let mut doc = golden();
+        doc.put(
+            &id("sum3"),
+            "@type",
+            json!(format!(
+                "http://example.org#Buildings.Controls.OBC.CDL.{family}.MultiSum"
+            )),
+        )
+        .put(&id("sum3.k"), "S231:value", values)
+        .remove(&id("sum3.k"), "S231:isOfDataType");
+        if let Some(ty) = datatype {
+            doc.put(&id("sum3.k"), "S231:isOfDataType", reference(ty));
+        }
+        import(&doc.bytes()).expect("array without terms");
+        refused(
+            &doc.put(&id("sum3.k"), "S231:quantity", json!("Temperature"))
+                .bytes(),
+            "wrong-shape",
+            "sum3.k",
+        );
+    }
 }
 
 #[test]

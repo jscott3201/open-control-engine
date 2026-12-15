@@ -23,10 +23,10 @@ pub(super) fn term_of(iri: &str) -> &str {
 /// recognised by its canonical class path only (`oce_model::enumeration_class_by_iri`, issues
 /// #637 and #762).
 fn value_type_of_datatype(iri: &str) -> Option<ValueType> {
-    match term_of(iri) {
-        "Real" => Some(ValueType::Real),
-        "Integer" => Some(ValueType::Integer),
-        "Boolean" => Some(ValueType::Boolean),
+    match crate::expand::s231_term(iri) {
+        Some("Real") => Some(ValueType::Real),
+        Some("Integer") => Some(ValueType::Integer),
+        Some("Boolean") => Some(ValueType::Boolean),
         _ => enum_class_id(iri)
             .map(ValueType::Enum)
             .or_else(|| is_g36_integer_constant_package(iri).then_some(ValueType::Integer)),
@@ -71,11 +71,11 @@ pub(super) fn try_derive_value_type(
             None
         });
     }
-    match first_type(node).map(term_of) {
-        Some(term) if term.starts_with("Real") => Some(ValueType::Real),
-        Some(term) if term.starts_with("Integer") => Some(ValueType::Integer),
-        Some(term) if term.starts_with("Boolean") => Some(ValueType::Boolean),
-        Some(term) if term.starts_with("Analog") => {
+    match first_type(node).and_then(crate::expand::s231_term) {
+        Some("RealInput" | "RealOutput") => Some(ValueType::Real),
+        Some("IntegerInput" | "IntegerOutput") => Some(ValueType::Integer),
+        Some("BooleanInput" | "BooleanOutput") => Some(ValueType::Boolean),
+        Some("AnalogInput" | "AnalogOutput") => {
             diags.push(
                 Diagnostic::warning(
                     DiagCode::AnalogCoercedToReal,
@@ -85,7 +85,7 @@ pub(super) fn try_derive_value_type(
             );
             Some(ValueType::Real)
         }
-        Some(term) if term.starts_with("String") => {
+        Some("StringInput" | "StringOutput") => {
             diags.push(
                 Diagnostic::error(
                     DiagCode::MalformedDocument,

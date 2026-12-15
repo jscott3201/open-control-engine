@@ -82,7 +82,7 @@ fn the_table_holds_exactly_what_cxf_core_declares_and_uses() {
     // enumeration types.
     let unknown: Vec<&String> = paths
         .iter()
-        .filter(|path| !vocabulary().contains(path.as_str()))
+        .filter(|path| !vocabulary().contains_key(path.as_str()))
         .collect();
     assert!(
         unknown.is_empty(),
@@ -115,6 +115,27 @@ fn the_table_holds_exactly_what_cxf_core_declares_and_uses() {
         "the data-type classes CXF-Core spells changed: update the `SpellingTolerance` entries of \
          `TERMS` in vocabulary_terms.rs"
     );
+}
+
+#[test]
+fn declaration_types_and_enumeration_members_fit_their_cxf_core_slots() {
+    let core = cxf_core();
+    let mut counts = [0; 3];
+    for node in core["@graph"].as_array().unwrap() {
+        for term in s231_types(node) {
+            let (index, role) = match term {
+                "ElementaryBlock" => (0, Role::Block),
+                "EnumerationType" => (1, Role::Declaration),
+                path if path.starts_with("Buildings.Controls.OBC.CDL.Types.") => {
+                    (2, Role::Enumeration)
+                }
+                _ => continue,
+            };
+            assert_eq!(vocabulary().get(term), Some(&role), "{term}");
+            counts[index] += 1;
+        }
+    }
+    assert_eq!(counts, [132, 4, 53]);
 }
 
 #[test]
@@ -205,18 +226,19 @@ fn the_vocabulary_holds_every_registered_cdl_class_and_enumeration_row_by_full_p
     );
     assert_eq!(internal.len(), 3, "{internal:?}");
     for path in &classes {
-        assert!(
-            vocabulary().contains(&format!("Buildings.Controls.OBC.{path}")),
+        assert_eq!(
+            vocabulary().get(&format!("Buildings.Controls.OBC.{path}")),
+            Some(&Role::Block),
             "{path}"
         );
         assert!(
-            !vocabulary().contains(*path),
+            !vocabulary().contains_key(*path),
             "a class is held by its full path only: {path}"
         );
     }
     for path in &internal {
         assert!(
-            !vocabulary().iter().any(|term| term.ends_with(path)),
+            !vocabulary().keys().any(|term| term.ends_with(path)),
             "{path}"
         );
     }
@@ -227,16 +249,21 @@ fn the_vocabulary_holds_every_registered_cdl_class_and_enumeration_row_by_full_p
         "the enumeration rows changed: update this count and the docs"
     );
     for row in rows {
-        assert!(
-            vocabulary().contains(row.qualified_path),
+        assert_eq!(
+            vocabulary().get(row.qualified_path),
+            Some(&Role::Enumeration),
             "{}",
             row.qualified_path
         );
         let last = row.qualified_path.rsplit('.').next().expect("a segment");
         assert!(
-            !vocabulary().contains(last),
+            !vocabulary().contains_key(last),
             "an enumeration is held by its full path only: {last}"
         );
     }
-    assert_eq!(vocabulary().len(), 39 + 133 + 18);
+    assert_eq!(
+        vocabulary().len(),
+        TERMS.len() + classes.len() + rows.len(),
+        "a duplicate vocabulary key would overwrite a role"
+    );
 }

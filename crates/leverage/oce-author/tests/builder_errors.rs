@@ -23,6 +23,21 @@ fn the_builder_reproduces_the_worked_example() {
 }
 
 #[test]
+fn builder_accepts_128_bytes_and_refuses_129_for_every_name_entry_point() {
+    for length in [128, 129] {
+        let name = "x".repeat(length);
+        let expected = (length == 129).then(|| BuildError::InvalidName {
+            name: name.clone(),
+            error: IdentifierError::TooLong(129),
+        });
+        let input = Boundary::new(Identifier::unchecked(&name), SignalType::Real);
+        assert_eq!(SequenceBuilder::new(&name).err(), expected);
+        assert_eq!(builder().input(input).err(), expected);
+        assert_eq!(builder().block(&name, "CDL.Reals.Abs").err(), expected);
+    }
+}
+
+#[test]
 fn malformed_and_duplicate_names_are_refused() {
     assert_eq!(
         SequenceBuilder::new("in").err(),
@@ -86,7 +101,7 @@ fn root_qualifiers_bound_each_segment_and_the_whole_local_prefix() {
     use oce_author::{MAX_IDENTIFIER_BYTES, MAX_TOKEN_BYTES};
 
     let segment = "a".repeat(MAX_IDENTIFIER_BYTES);
-    let mut at_limit = format!("{segment}.{segment}.{segment}.");
+    let mut at_limit = format!("{segment}.");
     at_limit.push_str(&"b".repeat(MAX_TOKEN_BYTES - at_limit.len()));
     for prefix in ["", "g36.source", &at_limit] {
         let model = builder().root_prefix(prefix).unwrap().build();

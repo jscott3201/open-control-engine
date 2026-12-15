@@ -159,12 +159,13 @@ fn a_compact_form_whose_prefix_is_bound_nowhere_is_an_iri_compared_as_written() 
 
 #[test]
 fn keyword_entries_in_two_maps_keep_the_rules_that_own_them() {
-    // Skipped keywords are no terms, and a skipped key of keyword form is none either.
+    // Each directive is refused before it can become a term or a rebinding.
     let (table, diags) = read(&list(&[
         json!({ "@version": 1.1, "@protected": true, "@foo": "a:b" }),
         json!({ "@version": 2, "@protected": false, "@foo": "c:d" }),
     ]));
-    assert!(diags.is_empty(), "{diags:?}");
+    assert_eq!(diags.len(), 6);
+    assert!(diags.iter().all(|d| d.code == DiagCode::NonSubsetConstruct));
     assert!(table.is_empty());
     // An identity-changing keyword is refused in each map it appears in, by its own rule.
     let (_, diags) = read(&list(&[
