@@ -131,22 +131,24 @@ fn nested_bound_survives_exactly_one_parse_and_evaluation() {
         let bytes = serde_json::to_vec(&doc).unwrap();
         let result =
             oce_expr::with_eval_budget(fuel, || crate::import_cxf(&bytes, &Default::default()));
-        if fuel >= 6 && !mismatch {
-            result.expect("equal bounds");
+        if fuel >= 6 {
+            let (mut graph, _) = result.expect("both declarations survive import");
+            let validation = oce_validate::unify_attributes(&mut graph);
+            if mismatch {
+                let errors = validation.unwrap_err().diagnostics;
+                assert_eq!(errors.len(), 1);
+                assert_eq!(errors[0].code, DiagCode::BoundMismatch);
+                assert_eq!(errors[0].subject.as_deref(), Some("http://example.org#F.u"));
+            } else {
+                validation.expect("equal bounds");
+            }
             continue;
         }
         let Err(crate::CxfError::Validation(errors)) = result else {
             panic!("bound lost: leaf={leaf}, fuel={fuel}");
         };
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert_eq!(
-            errors[0].code,
-            if mismatch {
-                DiagCode::UnitQuantityMismatch
-            } else {
-                DiagCode::GroundingFailed
-            }
-        );
+        assert_eq!(errors[0].code, DiagCode::GroundingFailed);
         assert_eq!(
             errors[0].subject.as_deref(),
             Some("http://example.org#F.c0.u")
@@ -231,50 +233,39 @@ fn peer_bound_budget_failure_is_reported_once() {
 }
 
 #[test]
-fn a_group_of_thousands_of_nested_ports_is_compared_in_n_log_n_and_refused_once() {
-    // One group holds every nested port and every gain input. Comparing each nested port with
-    // each member would be 2,048 x 4,097 comparisons, 8.4 million; ordering the declarations
-    // once is at most `d log d` for the `d` of them. Counted, never timed.
+fn thousands_of_nested_ports_form_one_signal_and_refuse_once() {
     const COUNT: usize = 2_048;
-    let declarations = (2 * COUNT) as u64;
-    let bound = declarations * u64::from(declarations.ilog2() + 1) * 2;
     let options = crate::ResolveOptions::default();
 
     let agreeing = fan_out(COUNT, "K", true);
-    let (comparisons, outcome) =
-        declaration_comparisons_counted_by(|| crate::import_cxf(&agreeing, &options));
-    outcome.expect("every declaration agrees");
-    assert!(
-        comparisons <= bound,
-        "{comparisons} comparisons, bound {bound}"
+    let (mut graph, _) = crate::import_cxf(&agreeing, &options).unwrap();
+    assert_eq!(
+        graph
+            .signals
+            .iter()
+            .filter(|s| s.len() == 2 * COUNT + 1)
+            .count(),
+        1
     );
-    assert!(comparisons >= declarations - 1, "the counter saw the sort");
+    oce_validate::unify_attributes(&mut graph).expect("every declaration agrees");
 
     let conflicting = fan_out(COUNT, "degC", true);
-    let (comparisons, outcome) =
-        declaration_comparisons_counted_by(|| crate::import_cxf(&conflicting, &options));
-    assert!(
-        comparisons <= bound,
-        "{comparisons} comparisons, bound {bound}"
-    );
-    let Err(crate::CxfError::Validation(diags)) = outcome else {
-        panic!("the conflict is refused");
-    };
+    let (mut graph, _) = crate::import_cxf(&conflicting, &options).unwrap();
+    let diags = oce_validate::unify_attributes(&mut graph)
+        .unwrap_err()
+        .diagnostics;
     assert_eq!(diags.len(), 1, "one refusal for the group");
     assert_eq!(diags[0].code, DiagCode::UnitQuantityMismatch);
-    assert_eq!(
-        diags[0].subject.as_deref(),
-        Some("http://example.org#F.c0.u")
-    );
+    assert_eq!(diags[0].subject.as_deref(), Some("http://example.org#F.u"));
 }
 
 #[test]
-fn a_document_in_which_no_nested_port_declares_a_term_is_not_grouped() {
-    // The agreement check runs only where a nested port declares a `unit` or a `quantity`.
-    let bytes = fan_out(64, "degC", false);
-    let (comparisons, outcome) = declaration_comparisons_counted_by(|| {
-        crate::import_cxf(&bytes, &crate::ResolveOptions::default())
-    });
-    outcome.expect("no nested port declares a unit, so the reader refuses nothing");
-    assert_eq!(comparisons, 0);
+fn undeclared_nested_ports_connect_the_leaf_declarations_to_the_root() {
+    let bytes = fan_out(64, "K", false);
+    let (mut graph, _) = crate::import_cxf(&bytes, &crate::ResolveOptions::default()).unwrap();
+    oce_validate::unify_attributes(&mut graph).unwrap();
+    assert_eq!(
+        graph.boundary_inputs[0].attrs.as_real().unwrap().unit(),
+        "K"
+    );
 }

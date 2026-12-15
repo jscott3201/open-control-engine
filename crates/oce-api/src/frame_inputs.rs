@@ -154,6 +154,11 @@ pub(crate) fn build_inputs(
             if let Some(attrs) = declarations.get(definition.path.as_str()) {
                 add_bounds(&mut definition, attrs);
             }
+            if definition.value_type == ValueType::Integer {
+                let defaults = oce_model::IntAttrs::default();
+                definition.min.get_or_insert(Value::Integer(defaults.min()));
+                definition.max.get_or_insert(Value::Integer(defaults.max()));
+            }
             if let ValueType::Enum(class) = definition.value_type {
                 definition.min = Some(Value::Enum { class, ordinal: 1 });
                 definition.max = Some(Value::Enum {
@@ -186,12 +191,12 @@ fn add_bounds(definition: &mut InputDefinition, attrs: &Attrs) {
         Attrs::Integer(attrs) => {
             let old_min = definition.min.as_ref().and_then(|v| v.as_integer().ok());
             let old_max = definition.max.as_ref().and_then(|v| v.as_integer().ok());
-            definition.min = Some(Value::Integer(
-                old_min.map_or(attrs.min(), |old| old.max(attrs.min())),
-            ));
-            definition.max = Some(Value::Integer(
-                old_max.map_or(attrs.max(), |old| old.min(attrs.max())),
-            ));
+            if let Some(min) = attrs.min {
+                definition.min = Some(Value::Integer(old_min.map_or(min, |old| old.max(min))));
+            }
+            if let Some(max) = attrs.max {
+                definition.max = Some(Value::Integer(old_max.map_or(max, |old| old.min(max))));
+            }
         }
         Attrs::Boolean(_) | Attrs::String(_) | Attrs::Enum(_) => {}
     }

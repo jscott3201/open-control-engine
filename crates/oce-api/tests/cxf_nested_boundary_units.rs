@@ -1,11 +1,4 @@
-//! A nested composite's own boundary port is read for its unit through the facade (issue #651;
-//! owner ruling of 2026-11-28).
-//!
-//! `oce-cxf`'s `resolve_nested_boundary_terms.rs` pins the reader's refusals. Here the same rule
-//! is held to what a host sees through `Engine::load_cxf`: the issue's repro is refused, for a
-//! unit and for a bound; a nested port's term or bound never moves the content id or a point's
-//! unit; and a disagreement no nested port declares in still reaches the §7.10 gate, which
-//! refuses it.
+//! Nested signal declarations reach effective connectors but never cross computations.
 
 use oce_api::{DiagCode, Engine};
 use serde_json::{Value as Json, json};
@@ -129,10 +122,7 @@ fn kelvin_on_the_nested_input_against_celsius_behind_it_is_refused_at_load() {
     );
     assert_eq!(
         refusal(&doc),
-        [(
-            DiagCode::UnitQuantityMismatch,
-            Some(NESTED_INPUT.to_owned())
-        )]
+        [(DiagCode::UnitQuantityMismatch, Some(id("u")))]
     );
     let doc = with_unit(
         with_unit(document(), NESTED_OUTPUT, "K"),
@@ -143,24 +133,38 @@ fn kelvin_on_the_nested_input_against_celsius_behind_it_is_refused_at_load() {
         refusal(&doc),
         [(
             DiagCode::UnitQuantityMismatch,
-            Some(NESTED_OUTPUT.to_owned())
+            Some(INNER_OUTPUT.to_owned())
         )]
     );
 }
 
 #[test]
-fn a_nested_port_s_unit_moves_no_content_id_and_no_point_s_unit() {
-    // Nothing is propagated from a nested port: with a unit there alone, or one that agrees
-    // with its neighbours, the model is the one the document has without it.
+fn only_the_nested_input_reaches_a_root_but_both_signals_reach_their_points() {
     let plain = load(&document());
-    for node in [NESTED_INPUT, NESTED_OUTPUT] {
-        let alone = load(&with_unit(document(), node, "K"));
-        assert_eq!(
-            alone.content_id().unwrap(),
-            plain.content_id().unwrap(),
-            "{node}"
-        );
-        assert_eq!(units(&alone), units(&plain), "{node}");
+    let input = load(&with_unit(document(), NESTED_INPUT, "K"));
+    let output = load(&with_unit(document(), NESTED_OUTPUT, "K"));
+    assert_ne!(input.content_id().unwrap(), plain.content_id().unwrap());
+    assert_eq!(output.content_id().unwrap(), plain.content_id().unwrap());
+    for (engine, expected) in [
+        (&input, vec![id("u")]),
+        (
+            &output,
+            vec![INNER_OUTPUT.to_owned(), POST_INPUT.to_owned()],
+        ),
+    ] {
+        let mut actual = units(engine)
+            .into_iter()
+            .filter_map(|(path, unit)| {
+                unit.map(|u| {
+                    assert_eq!(u, "K");
+                    path
+                })
+            })
+            .collect::<Vec<_>>();
+        actual.sort();
+        let mut expected = expected;
+        expected.sort();
+        assert_eq!(actual, expected);
     }
     let leaf = with_unit(document(), INNER_INPUT, "K");
     let agreeing = with_unit(leaf.clone(), NESTED_INPUT, "K");
@@ -189,16 +193,12 @@ fn a_disagreement_no_nested_port_declares_in_is_refused_by_the_unit_gate() {
 #[test]
 fn a_bound_on_the_nested_input_against_another_behind_it_is_refused_at_load() {
     for (key, code) in [
-        ("S231:min", DiagCode::UnitQuantityMismatch),
-        ("S231:max", DiagCode::UnitQuantityMismatch),
+        ("S231:min", DiagCode::BoundMismatch),
+        ("S231:max", DiagCode::BoundMismatch),
     ] {
         let doc = with(document(), NESTED_INPUT, key, json!(0));
         let doc = with(doc, INNER_INPUT, key, json!(5));
-        assert_eq!(
-            refusal(&doc),
-            [(code, Some(NESTED_INPUT.to_owned()))],
-            "{key}"
-        );
+        assert_eq!(refusal(&doc), [(code, Some(id("u")))], "{key}");
     }
     // A bound no connector could carry is refused on the nested port as on any other.
     for key in ["S231:min", "S231:max", "S231:nominal"] {
@@ -211,10 +211,7 @@ fn a_bound_on_the_nested_input_against_another_behind_it_is_refused_at_load() {
 }
 
 #[test]
-fn a_nested_port_s_bounds_move_no_content_id() {
-    // Nothing is propagated: a bound on a nested port alone, or one that equals its
-    // neighbour's, leaves the model the document has without it. A `nominal` is compared with
-    // nothing.
+fn only_nested_bounds_reaching_executable_inputs_enter_identity() {
     let plain = load(&document());
     for node in [NESTED_INPUT, NESTED_OUTPUT] {
         let mut doc = document();
@@ -222,8 +219,8 @@ fn a_nested_port_s_bounds_move_no_content_id() {
             doc = with(doc, node, key, json!(value));
         }
         assert_eq!(
-            load(&doc).content_id().unwrap(),
-            plain.content_id().unwrap(),
+            load(&doc).content_id().unwrap() != plain.content_id().unwrap(),
+            node == NESTED_INPUT,
             "{node}"
         );
     }
@@ -238,5 +235,188 @@ fn a_nested_port_s_bounds_move_no_content_id() {
     assert_eq!(
         load(&agreeing).content_id().unwrap(),
         load(&leaf).content_id().unwrap()
+    );
+}
+
+fn kind_doc(node: &str, key: &str, value: Json) -> Json {
+    let mut d = with(document(), node, key, value);
+    d["@context"]["qudt"] = json!("http://qudt.org/schema/qudt#");
+    d["@context"]["q"] = json!("http://qudt.org/vocab/quantitykind/");
+    d
+}
+
+#[test]
+fn a_pressure_kind_is_the_supplied_iri_even_beside_pa() {
+    for key in [
+        "qudt:hasQuantityKind",
+        "http://qudt.org/schema/qudt/hasQuantityKind",
+        "http://qudt.org/schema/qudt#hasQuantityKind",
+    ] {
+        for node in [id("u"), NESTED_INPUT.to_string(), INNER_INPUT.to_string()] {
+            let d = with_unit(
+                kind_doc(&node, key, json!({"@id":"q:Pressure"})),
+                NESTED_INPUT,
+                "Pa",
+            );
+            let engine = load(&d);
+            let exported = engine.export_cxf().unwrap().bytes;
+            let reloaded = load(&serde_json::from_slice(&exported).unwrap());
+            assert_eq!(reloaded.export_cxf().unwrap().bytes, exported);
+            assert_eq!(engine.content_id().unwrap(), reloaded.content_id().unwrap());
+            for e in [engine, reloaded] {
+                let point = e
+                    .point_list(None)
+                    .unwrap()
+                    .into_iter()
+                    .find(|p| p.path == id("u"))
+                    .unwrap();
+                assert_eq!(
+                    point.quantity.as_deref(),
+                    Some("http://qudt.org/vocab/quantitykind/Pressure")
+                );
+                assert_eq!(point.unit.as_deref(), Some("Pa"));
+            }
+            let peer = if node == INNER_INPUT {
+                NESTED_INPUT
+            } else {
+                INNER_INPUT
+            };
+            for other in [
+                "Pressure",
+                "PressureDifference",
+                "http://qudt.org/vocab/quantitykind/PressureDifference",
+            ] {
+                assert_eq!(
+                    refusal(&with(d.clone(), peer, "S231:quantity", json!(other))),
+                    [(DiagCode::UnitQuantityMismatch, Some(id("u")))]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn only_a_single_expanded_kind_reference_is_admitted_on_a_connector() {
+    let key = "qudt:hasQuantityKind";
+    let iri = json!({"@id":"q:Pressure"});
+    for value in [
+        Json::Null,
+        json!("q:Pressure"),
+        json!([iri.clone()]),
+        json!({"@value":"q:Pressure","@type":"xsd:string"}),
+        json!({"@id":"q:Pressure","other":1}),
+        json!({"@id":42}),
+    ] {
+        assert_eq!(
+            refusal(&kind_doc(INNER_INPUT, key, value)),
+            [(DiagCode::MalformedDocument, Some(INNER_INPUT.into()))]
+        );
+    }
+    let mut unbound = kind_doc(INNER_INPUT, key, iri.clone());
+    unbound["@context"].as_object_mut().unwrap().remove("qudt");
+    assert_eq!(
+        refusal(&unbound),
+        [(DiagCode::MalformedDocument, Some(INNER_INPUT.into()))]
+    );
+    for bad in [
+        "qudt:hasQuantitykind",
+        "qudt: hasQuantityKind",
+        "qudt:hasQuantityKind ",
+        "qudt:hasQuantity\u{200b}Kind",
+    ] {
+        assert_eq!(
+            refusal(&kind_doc(INNER_INPUT, bad, iri.clone())),
+            [(DiagCode::MalformedDocument, Some(INNER_INPUT.into()))],
+            "{bad}"
+        );
+    }
+    for bad in [
+        "https://qudt.org/schema/qudt#hasQuantityKind",
+        "http://qudt.org/vocab/quantitykind/hasQuantityKind",
+        "http://qudt.org/vocab/unit#hasQuantityKind",
+    ] {
+        assert_eq!(
+            refusal(&kind_doc(INNER_INPUT, bad, iri.clone())),
+            [(
+                DiagCode::VocabularyNamespaceMismatch,
+                Some(INNER_INPUT.into())
+            )],
+            "{bad}"
+        );
+    }
+    for duplicate in [
+        "S231:quantity",
+        "http://qudt.org/schema/qudt/hasQuantityKind",
+    ] {
+        let doc = with(
+            kind_doc(INNER_INPUT, key, iri.clone()),
+            INNER_INPUT,
+            duplicate,
+            iri.clone(),
+        );
+        assert_eq!(
+            refusal(&doc),
+            [(DiagCode::MalformedDocument, Some(INNER_INPUT.into()))]
+        );
+    }
+    assert_eq!(
+        refusal(&kind_doc(INNER_INPUT, key, json!({"@id":"relative"}))),
+        [(DiagCode::RelativeIri, Some(INNER_INPUT.into()))]
+    );
+    let plain = load(&document()).content_id().unwrap();
+    for d in [
+        kind_doc(&id("post.k"), key, json!(42)),
+        kind_doc(
+            INNER_INPUT,
+            "https://example.org/hasQuantityKind",
+            json!(42),
+        ),
+        kind_doc(&id("post"), key, json!(42)),
+    ] {
+        assert_eq!(load(&d).content_id().unwrap(), plain);
+    }
+}
+
+#[test]
+fn expanded_role_aliases_and_signature_members_decide_which_keys_count() {
+    let mut d = document();
+    d["@context"]["kind"] = json!("http://qudt.org/schema/qudt#hasQuantityKind");
+    d["@context"]["members"] = json!("http://data.ashrae.org/S231#hasInstance");
+    d["@context"]["m"] = json!("http://example.org#M.");
+    for node in d["@graph"].as_array_mut().unwrap() {
+        if node["@id"] == id("post") {
+            for key in ["S231:hasInput", "S231:hasOutput", "S231:hasParameter"] {
+                node.as_object_mut().unwrap().remove(key);
+            }
+            node["members"] = json!([{"@id":"m:post.u"},{"@id":"m:post.y"},{"@id":"m:post.k"}]);
+        } else if node["@id"] == POST_INPUT {
+            node.as_object_mut().unwrap().remove("@type");
+            node["kind"] = json!({"@id":"urn:plant:TemperatureDifference"});
+        } else if node["@id"] == id("post.k") {
+            node["kind"] = json!(42);
+        }
+    }
+    let engine = load(&d);
+    let points = engine.point_list(None).unwrap();
+    for path in [INNER_OUTPUT, POST_INPUT] {
+        assert_eq!(
+            points
+                .iter()
+                .find(|p| p.path == path)
+                .unwrap()
+                .quantity
+                .as_deref(),
+            Some("urn:plant:TemperatureDifference")
+        );
+    }
+    let conflicting = with(
+        d,
+        POST_INPUT,
+        "S231:quantity",
+        json!("urn:plant:TemperatureDifference"),
+    );
+    assert_eq!(
+        refusal(&conflicting),
+        [(DiagCode::MalformedDocument, Some(POST_INPUT.into()))]
     );
 }

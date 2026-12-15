@@ -414,6 +414,7 @@ dependencies = [
  "oce-diag",
  "oce-expr",
  "oce-model",
+ "oce-validate",
  "rustix",
  "serde",
  "serde_json",

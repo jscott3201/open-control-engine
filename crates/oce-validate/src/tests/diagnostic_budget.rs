@@ -104,7 +104,8 @@ fn the_budget_is_spent_by_every_listed_diagnostic_together() {
         let mut model = warning_of_size(BUDGET + over - divergence_text());
         let id = model.connectors.len() as u32;
         let mut pair = divergent_pair(id);
-        pair[0].iri = Some(Arc::from("connector#2")); // Same charge as the probe.
+        // Same charge as the probe, lexically after the large warning's subject.
+        pair[0].iri = Some(Arc::from("zonnector#2"));
         model.connectors.extend(pair);
         model.connections.push(conn_edge(id, id + 1));
         let result = unify_attributes(&mut model);
@@ -115,7 +116,7 @@ fn the_budget_is_spent_by_every_listed_diagnostic_together() {
         } else {
             assert_eq!(
                 result.unwrap_err().diagnostics,
-                [closing(1, "`display-unit-divergence` on `connector#2`")]
+                [closing(1, "`display-unit-divergence` on `zonnector#2`")]
             );
         }
     }

@@ -152,6 +152,38 @@ pub(crate) fn local_name(iri: &str) -> &str {
     iri.rsplit('.').next().unwrap_or(iri)
 }
 
+/// Identify authored connector nodes using the same pre-lowering roles as orientation.
+/// Synthesized output identities have no authored node to read.
+pub(crate) fn connector_ids(doc: &CxfDocument) -> std::collections::HashSet<&str> {
+    let owners = instance_interface::contains_block_referents(doc);
+    let mut ports = std::collections::HashSet::new();
+    for owner in &doc.graph {
+        ports.extend(
+            owner
+                .has_input
+                .iter()
+                .chain(owner.has_output.iter())
+                .map(|r| r.id.as_str()),
+        );
+        if !instance_interface::is_derivation_shaped(owner, &owners) {
+            continue;
+        }
+        let Some(names) = first_type(owner)
+            .map(crate::bridge::class_path_of)
+            .and_then(oce_blocks::port_names::port_names)
+        else {
+            continue;
+        };
+        for member in owner.has_instance.iter() {
+            let name = local_name(&member.id);
+            if names.inputs.contains(&name) || names.outputs.contains(&name) {
+                ports.insert(member.id.as_str());
+            }
+        }
+    }
+    ports
+}
+
 /// An instance's effective port IRI views: the derived signature-ordered vectors where an
 /// interface was derived (`hasInstance` dialect), the authored array-ordered lists otherwise.
 fn port_views<'a>(
@@ -662,6 +694,9 @@ pub(crate) fn resolve(
         &mut diags,
     );
     let connector_dirs: Vec<Dir> = connectors.iter().map(|c| c.dir).collect();
+    // External input lowering replaces the child IRI with its host path. Keep
+    // the original allocation for agreement diagnostics, including flat graphs.
+    let original_iris: Vec<_> = connectors.iter().map(|c| c.iri.clone()).collect();
     // What an edge dropped for an inactive end is checked against (`inactive_edges`).
     let inactive_dirs = inactive_edges::declared_dirs(&expanded, &top.id, &specialization);
     let erased_boundaries = lowered.erased_boundaries();
@@ -745,6 +780,7 @@ pub(crate) fn resolve(
         &mut diags,
     );
     let mut graph = ModelGraph {
+        signals: Vec::new(),
         blocks,
         connectors,
         connections,
@@ -765,6 +801,43 @@ pub(crate) fn resolve(
         &boundary_inputs_read,
         &mut diags,
     );
+    graph.signals = lowered.nested_port_types.signals;
+    let represented: std::collections::HashSet<_> = graph
+        .boundary_inputs
+        .iter()
+        .map(|b| b.iri.as_ref())
+        .chain(graph.boundary_outputs.iter().map(|b| b.iri.as_ref()))
+        .chain(
+            graph
+                .connectors
+                .iter()
+                .filter(|c| c.dir == Dir::Out)
+                .filter_map(|c| c.iri.as_deref()),
+        )
+        .collect();
+    let mut retained = vec![false; original_iris.len()];
+    for end in graph.signals.iter_mut().flatten() {
+        end.connector = conn_of_iri.get(end.iri.as_ref()).copied();
+        if represented.contains(end.iri.as_ref()) {
+            end.erased = None;
+        }
+        if let Some(id) = end.connector {
+            retained[id.0 as usize] = true;
+        }
+    }
+    for &id in &graph.external_inputs {
+        let i = id.0 as usize;
+        if let Some(Some(iri)) = original_iris.get(i)
+            && !retained[i]
+        {
+            graph.signals.push(vec![oce_model::SignalEndpoint {
+                iri: iri.clone(),
+                connector: Some(id),
+                erased: None,
+            }]);
+        }
+    }
+    graph.signals.sort_by(|a, b| a[0].iri.cmp(&b[0].iri));
     // `ConnectorId` is not a tie-break here, it is the whole discriminator, and calling it a
     // tie-break would misdescribe what changed: every entry belonging to ONE boundary port shares
     // that port's node position, so the first key component only orders port GROUPS relative to

@@ -234,9 +234,14 @@ pub fn unify_attributes(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, Valid
     // Unification compares and propagates bounds, so a non-finite one is refused first: it is
     // the root cause, and a NaN bound would otherwise also surface as a bound mismatch.
     rules::check_finite_bounds(model, &mut diags);
-    rules::check_crossed_bounds(model, &mut diags);
     if diags.is_empty() {
         rules::unify_clusters(model, &mut diags);
+        // Signal diagnostics are already ordered by full subject and field, before
+        // excerpting. Structural ordering by connector number would undo that order.
+        let (list, _) = diags.into_parts();
+        let (mut listed, closing) = list.into_parts();
+        listed.extend(closing);
+        return partition(listed);
     }
     finish(model, diags)
 }
@@ -271,6 +276,7 @@ pub fn check_label_budget(model: &ModelGraph) -> Result<(), ValidationError> {
 /// # Errors
 /// Returns [`ValidationError`] from whichever stage first finds a `shall`-level violation.
 pub fn unify_and_validate(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, ValidationError> {
+    let inputs = model.boundary_inputs.clone();
     let connector_attrs = model
         .connectors
         .iter()
@@ -289,6 +295,7 @@ pub fn unify_and_validate(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, Val
         Ok(warnings)
     })();
     if result.is_err() {
+        model.boundary_inputs = inputs;
         for (connector, attrs) in model.connectors.iter_mut().zip(connector_attrs) {
             connector.attrs = attrs;
         }
@@ -309,6 +316,10 @@ fn finish(model: &ModelGraph, diags: Findings) -> Result<Vec<Diagnostic>, Valida
     let (listed, closing) = list.into_parts();
     let mut diags = rules::finalize_diags(listed, &conn_of_iri, &sources);
     diags.extend(closing);
+    partition(diags)
+}
+
+fn partition(diags: Vec<Diagnostic>) -> Result<Vec<Diagnostic>, ValidationError> {
     if oce_diag::has_errors(&diags) {
         let diagnostics = diags.into_iter().filter(Diagnostic::is_error).collect();
         Err(ValidationError::from_diagnostics(diagnostics))

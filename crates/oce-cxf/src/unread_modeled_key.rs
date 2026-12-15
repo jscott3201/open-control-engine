@@ -148,7 +148,7 @@ fn is_in_any_case(found: impl Iterator<Item = char> + Clone, name: &str) -> bool
 
 /// Whether the expansion `iri` ends in `name`, as written or in another letter case. The
 /// expansion is read from its end, no further than a case variant of `name` reaches.
-fn ends_in_any_case(iri: Iri<'_>, name: &str) -> bool {
+pub(super) fn ends_in_any_case(iri: Iri<'_>, name: &str) -> bool {
     fn starts_with(
         mut found: impl Iterator<Item = char>,
         name: impl Iterator<Item = char>,

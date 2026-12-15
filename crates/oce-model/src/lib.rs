@@ -618,8 +618,8 @@ pub struct ModelGraph {
     /// document's `@graph`. Hosts must key entries by IRI rather than vector position because a
     /// whole-`@graph` permutation may change this order. Fan-out does not duplicate entries:
     /// [`ModelGraph::external_inputs`] independently stores the ordered child connector targets.
-    /// These attributes are declaration metadata only; they do not participate in scheduling,
-    /// execution, connector identity, or durable engine state.
+    /// After validation these include shared signal attributes. Their effective bounds
+    /// constrain host admission, and boundary labels participate in content identity.
     pub boundary_inputs: Vec<BoundaryInput>,
     /// Authored top-composite boundary outputs driven by surviving child output connectors.
     ///
@@ -632,6 +632,21 @@ pub struct ModelGraph {
     /// resolver. Boundary IRIs are unique in a valid document. A source connector may occur more
     /// than once when it intentionally drives multiple distinct boundary outputs.
     pub boundary_outputs: Vec<BoundaryOutput>,
+    /// Load-only active signal components before nested boundary elision, ordered
+    /// by least expanded IRI. Singletons retain renamed external target identities.
+    /// Flat graph authors supply an empty vector; validation also reads ordinary edges.
+    pub signals: Vec<Vec<SignalEndpoint>>,
+}
+
+/// An expanded endpoint before lowering. Erased ports retain their typed declaration.
+#[derive(Clone, Debug)]
+pub struct SignalEndpoint {
+    /// Original expanded endpoint, before external targets acquire the root IRI.
+    pub iri: Arc<str>,
+    /// Surviving instance endpoint, if any.
+    pub connector: Option<ConnectorId>,
+    /// Declaration of an erased boundary, never a new executable point.
+    pub erased: Option<Attrs>,
 }
 
 /// Short alias for the scheduler-facing view of [`ModelGraph`] (`01` §3). Same in-memory type.

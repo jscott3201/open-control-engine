@@ -13,11 +13,11 @@
 //!   connector variables, then they must be equal"), or the document is refused as
 //!   `unit-quantity-mismatch`, once per group and term.
 //!
-//! Nothing is propagated from a nested port: a document that loads is the model it was without
-//! the port's terms. Every refusal is pinned as the complete diagnostic list, stated by hand.
+//! Import checks shape. Validation checks agreement and materializes effective terms.
 //! The port's `min`, `max` and `nominal` are pinned in `resolve_nested_boundary_bounds.rs`.
 
-use oce_cxf::{CxfError, ResolveOptions, import_cxf};
+mod agreement;
+pub(crate) use agreement::{loaded, mismatch, refusal};
 use oce_diag::{DiagCode, Diagnostic};
 use serde_json::{Map, Value as Json, json};
 
@@ -140,48 +140,10 @@ pub(crate) fn with(mut doc: Json, node: &str, term: &str, value: Json) -> Json {
     doc
 }
 
-fn import(doc: &Json) -> Result<String, CxfError> {
-    let bytes = serde_json::to_vec(doc).expect("serialize");
-    import_cxf(&bytes, &ResolveOptions::default()).map(|(graph, report)| {
-        assert!(
-            report.diagnostics.is_empty(),
-            "a loaded test document warns: {:?}",
-            report.diagnostics
-        );
-        format!("{graph:?}")
-    })
-}
-
-/// The complete rendering of the model `doc` loads to.
-pub(crate) fn loaded(doc: &Json) -> String {
-    import(doc).unwrap_or_else(|error| panic!("expected a load: {error:?}"))
-}
-
-/// Every diagnostic of the refusal of `doc`.
-pub(crate) fn refusal(doc: &Json) -> Vec<Diagnostic> {
-    match import(doc) {
-        Err(CxfError::Validation(diags)) => diags,
-        other => panic!("expected a refusal, got {other:?}"),
-    }
-}
-
 fn malformed(node: &str, term: &str, found: &str) -> Diagnostic {
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!("S231:{term} is {found} — malformed term"),
-    )
-    .with_subject(node)
-}
-
-/// The agreement refusal about the nested port `node`, whose group declares `values` of `term`.
-pub(crate) fn mismatch(node: &str, term: &str, values: &str) -> Diagnostic {
-    Diagnostic::error(
-        DiagCode::UnitQuantityMismatch,
-        format!(
-            "a nested composite's boundary port declares a {term}, and the connectors it is \
-             connected with declare conflicting {term} values: {values}; §7.10 requires \
-             connected connectors to agree"
-        ),
     )
     .with_subject(node)
 }
@@ -468,13 +430,13 @@ fn a_unit_and_a_quantity_in_conflict_are_one_refusal_each() {
         doc = with(doc, node, "quantity", json!(quantity));
     }
     let expected = [
+        mismatch(OUTER_OUTPUT, "unit", "`Pa`, `bar`, `psi`"),
+        mismatch(INNER_INPUT, "unit", "`K`, `degC`"),
         mismatch(
             INNER_INPUT,
             "quantity",
             "`Pressure`, `ThermodynamicTemperature`",
         ),
-        mismatch(INNER_INPUT, "unit", "`K`, `degC`"),
-        mismatch(OUTER_OUTPUT, "unit", "`Pa`, `bar`, `psi`"),
     ];
     assert_eq!(refusal(&doc), expected);
     // The same refusals whatever the order of the nodes.
@@ -483,23 +445,21 @@ fn a_unit_and_a_quantity_in_conflict_are_one_refusal_each() {
 }
 
 #[test]
-fn a_term_that_agrees_or_stands_alone_loads_and_changes_nothing() {
-    // Nothing is propagated from a nested port: the model is the one the document has without
-    // the port's terms, so no unit a host reads and no content id moves.
+fn a_term_that_agrees_or_stands_alone_reaches_survivors() {
     let plain = loaded(&base());
     for node in NESTED {
         let mut doc = base();
         for term in TERMS {
             doc = with(doc, node, term, json!("K"));
         }
-        assert_eq!(loaded(&doc), plain, "{node}");
+        assert_ne!(loaded(&doc), plain, "{node}");
     }
     // Every nested port and every connector around them declaring one unit.
     let mut doc = base();
     for node in NESTED {
         doc = with(doc, node, "unit", json!("K"));
     }
-    assert_eq!(loaded(&doc), plain);
+    assert_ne!(loaded(&doc), plain);
     // A typed literal and a string of one text are one unit.
     let doc = with(
         base(),
@@ -529,9 +489,15 @@ fn a_disagreement_no_nested_port_declares_in_is_left_to_the_unit_gate() {
     // reaches the model, where the §7.10 gate of `oce-validate` holds them.
     let doc = with(base(), LEAF_OUTPUT, "unit", json!("K"));
     let doc = with(doc, POST_INPUT, "unit", json!("degC"));
-    loaded(&doc);
+    assert_eq!(
+        refusal(&doc),
+        [mismatch(INNER_OUTPUT, "unit", "`K`, `degC`")]
+    );
     // And so it is beside another group in which a nested port does declare, and agrees.
-    loaded(&with(doc, INNER_INPUT, "unit", json!("Pa")));
+    assert_eq!(
+        refusal(&with(doc, INNER_INPUT, "unit", json!("Pa"))),
+        [mismatch(INNER_OUTPUT, "unit", "`K`, `degC`")]
+    );
 }
 
 /// [`base`] with a Boolean parameter `hasFeature` of the value `has_feature` on the root and on

@@ -137,6 +137,8 @@ mod expansion_budget;
 mod malformed_key;
 #[path = "property_keys.rs"]
 mod property_keys;
+#[path = "quantity_kind.rs"]
+mod quantity_kind;
 #[path = "token_expansion.rs"]
 mod token_expansion;
 #[path = "typing_tokens.rs"]
@@ -239,6 +241,9 @@ pub(crate) fn expand_owned(
             // reader below returns at once on an ended budget, so this only spares the walk.
             break;
         }
+    }
+    if diags.is_empty() {
+        quantity_kind::read(&mut expanded, &table, &mut budget, &mut diags);
     }
     if diags.is_empty() {
         Ok(expanded)
