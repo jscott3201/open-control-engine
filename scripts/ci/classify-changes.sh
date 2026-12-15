@@ -4,7 +4,7 @@
 #   git diff --no-renames --name-only BASE HEAD | bash scripts/ci/classify-changes.sh
 #   bash scripts/ci/classify-changes.sh --all        # manual dispatch: every lane runs
 #
-# Reads one repository-relative path per line on stdin and prints five `name=true|false` lines for
+# Reads one repository-relative path per line on stdin and prints six `name=true|false` lines for
 # `$GITHUB_OUTPUT`. Each output names a set of jobs that must run, not merely a kind of path:
 #
 #   core          the determinism lane: anything that is not a docs-only path or a leverage-crate
@@ -15,11 +15,11 @@
 #   leverage      the leverage lane: any path under crates/leverage/, or `core` (an engine change
 #                 can break a crate built on the facade).
 #   readme        the README lane (issue #503): the root README.md changed, or `core`. It gates the
-#                 one job that runs the checks reading the root README that are not always-on: the
+#                 job that runs the two compiled checks reading the root README: the
 #                 byte-pin of its Quickstart against the compiled example
 #                 (crates/oce-api/tests/readme_quickstart.rs) and the executed Quickstart. The root
 #                 README.md alone sets neither `core` nor `leverage`: it is not engine input, and
-#                 every other reader of it runs in an always-on job (test-classify-changes.sh holds
+#                 every other reader runs always or on preview (test-classify-changes.sh holds
 #                 that enumeration). Only the root file: crates/*/README.md is still `core` and
 #                 crates/leverage/**/README.md still `leverage`.
 #   gate_scripts  the gate's own definition changed: the gate script itself, the CI scripts,
@@ -27,7 +27,9 @@
 #                 a change runs the whole determinism lane. Informational since issue #502: no job
 #                 is gated on it (`gate (light)` was; release-gate.yml's `gate (full)` executes
 #                 .agents/gate.sh nightly instead).
-#   docs_only     every path is a documentation path that no lane-filtered job reads
+#   preview       guide, staging and public API inputs. Cover the whole workspace, including
+#                 leverage examples, manifests and fixtures, without widening Rust test lanes.
+#   docs_only     every path is a documentation path that no Rust test lane reads
 #                 (informational; nothing is gated on it). The root README.md is not one.
 #
 # FAIL-CLOSED. A path that matches no allowlist counts as core. Empty input (a diff that could not
@@ -88,11 +90,11 @@ is_gate_script_path() {
 }
 
 emit() {
-  printf 'core=%s\nleverage=%s\nreadme=%s\ngate_scripts=%s\ndocs_only=%s\n' "$1" "$2" "$3" "$4" "$5"
+  printf 'core=%s\nleverage=%s\nreadme=%s\ngate_scripts=%s\ndocs_only=%s\npreview=%s\n' "$1" "$2" "$3" "$4" "$5" "$6"
 }
 
 if [ "${1:-}" = "--all" ]; then
-  emit true true true true false
+  emit true true true true false true
   exit 0
 fi
 if [ "$#" -ne 0 ]; then
@@ -105,11 +107,15 @@ leverage=false
 readme=false
 gate_scripts=false
 docs_only=true
+preview=false
 count=0
 
 while IFS= read -r path || [ -n "$path" ]; do
   [ -n "$path" ] || continue
   count=$((count + 1))
+  case "$path" in
+    docs/* | site/* | scripts/docs/*) preview=true ;;
+  esac
   if is_gate_script_path "$path"; then
     gate_scripts=true
   fi
@@ -128,7 +134,7 @@ done
 
 if [ "$count" -eq 0 ]; then
   echo "classify-changes: no changed paths; running every lane" >&2
-  emit true true true true false
+  emit true true true true false true
   exit 0
 fi
 
@@ -138,4 +144,5 @@ if [ "$core" = true ]; then
   readme=true
 fi
 
-emit "$core" "$leverage" "$readme" "$gate_scripts" "$docs_only"
+[ "$docs_only" = false ] && preview=true
+emit "$core" "$leverage" "$readme" "$gate_scripts" "$docs_only" "$preview"

@@ -1,0 +1,54 @@
+---
+import { base, book, revision } from './guide.mjs';
+const paths = [
+  ['CLI', 'Test an economizer', 'Build the command-line tool. Check two temperature inputs and verify the enable signal in warm and cool air.', 'start/install'],
+  ['Rust', 'Embed the engine', 'Load a model once. Supply five frames of readings and watch a temperature difference fall from 6 to 2.', 'start/rust'],
+  ['Design', 'Trace a frame', 'Follow a reading from the host to a scheduled block and back. See who owns time, state and safety.', 'explore/design'],
+];
+---
+<div class="welcome">
+  <div class="overview">
+    <div>
+      <a class="edition" href={`${base}explore/scope/`}>Unreleased · {revision.slice(0, 8)}</a>
+      <h1 id="_top" tabindex="-1">Run a building control sequence.</h1>
+      <p>Test the logic locally or run it inside your Rust application. You supply time and readings. Open Control Engine computes the outputs.</p>
+      <a class="start" href={`${base}start/install/`}>Start from source <span aria-hidden="true">→</span></a>
+    </div>
+    <figure>
+      <div class="label">Economizer · Cool air</div>
+      <svg viewBox="0 0 360 175" role="img" aria-label="The 295 kelvin cutoff minus 290 kelvin outdoors gives a 5 kelvin difference. Above the 1 kelvin upper threshold, hysteresis enables the economizer.">
+        <g fill="none" stroke="#92afe7" stroke-width="2">
+          <path d="M12 56H112V78H142 M12 134H112V108H142 M188 93H245 M300 93H346"/>
+          <circle cx="165" cy="93" r="23"/>
+          <rect x="245" y="66" width="55" height="54" rx="8"/>
+          <path d="M155 93H175 M255 104H278V81H290 M255 104H267V81H290" stroke="white" stroke-width="3"/>
+        </g>
+        <g fill="#97f4df"><circle cx="12" cy="56" r="4"/><circle cx="12" cy="134" r="4"/><circle cx="346" cy="93" r="5"/></g>
+        <g fill="white" font-size="15">
+          <text x="8" y="22">Cutoff</text><text x="8" y="44">295 K</text>
+          <text x="8" y="100">Outdoor</text><text x="8" y="122">290 K</text>
+          <text x="201" y="81">5 K</text><text x="136" y="151">Subtract</text>
+          <text x="234" y="151">Hysteresis</text><text x="312" y="81" fill="#97f4df">true</text>
+        </g>
+      </svg>
+      <figcaption>The difference exceeds 1 K, so <code>ecoEna</code> turns on. <a href={`${base}start/sequence/`}>Check both cases →</a></figcaption>
+    </figure>
+  </div>
+  <h2 id="choose-path">Choose a starting point</h2>
+  <div class="paths">
+    {paths.map(([tool, title, detail, slug]) => (
+      <a href={`${base}${slug}/`}>
+        <span class="label">{tool}</span>
+        <h3>{title} <span aria-hidden="true">→</span></h3>
+        <p>{detail}</p>
+      </a>
+    ))}
+  </div>
+  <h2 id="evidence-not-adjectives">Evidence and reference</h2>
+  <nav aria-label="Reference">
+    <a href={`${base}explore/api/`}>oce-api by task</a>
+    <a href={`${base}explore/library/`}>Library and ontology</a>
+    <a href={`${book}architecture.html`}>Architecture</a>
+    <a href={`${book}verification-evidence.html`}>Verification evidence</a>
+  </nav>
+</div>

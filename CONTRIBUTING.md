@@ -117,6 +117,12 @@ For indexed claims, follow the [source-owner update procedure](docs/authority-cl
 The generated summary is not a replacement policy; native and delegated verifiers remain separate
 from its fast schema/projection check. Regeneration is always explicit, never part of the gate.
 
+To reproduce `docs-preview`, commit your edits and run `bash .agents/gate.sh preview`
+from a clean checkout. See [preview prerequisites](website/README.md#build-and-review).
+This check is separate from the rows below. `CI OK` requires it for `docs/`, `site/`,
+`scripts/docs/`, the root README, all workspace and engine-lane changes (including
+`website/`, tooling and workflows), and every release promotion. It never publishes.
+
 Run first-hand, on the final head, fmt, clippy and rustdoc on the crates your PR changes, those
 crates' nextest suites and doctests, and the evidence the issue asks for, and paste the tail of the
 output into the PR; `CI OK` on the head is the gate. The gate script's row for your paths is
