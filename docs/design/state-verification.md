@@ -12,9 +12,12 @@ private `#[cfg(test)]` helper borrowing `engine.state.words` directly. Move only
 checks under the unit root (it already aliases itself as `oce_api`). Keep public scenarios
 in the grouped targets with their exactly-once file guards. `engine_0_*_artefacts` imports
 `loaded` and `frame` from `settled_event_state` and `stage_settled_state`: leave those
-helpers available or extract them to `tests/support` and update imports. Share drivers
-via `#[path]`, preserving `parameter_documents`, `settled_rule_documents`,
-`settled_rule_graphs`, `blob_corpus`, `frame_schedule` and `state_old_layout` dependencies.
+helpers available to the old fixtures, negative-start and Stage clock tests. Extract shared
+drivers and their transitive helpers to `tests/support`, not whole test modules. Mount them
+via `#[path]` in each consuming root and update imports. Preserve `parameter_documents`,
+`warning_document`, `settled_rule_documents`, `settled_rule_graphs`, `content_id_corpus`,
+`blob_corpus`, `frame_schedule`, `state_old_layout::snapshot_bytes` and `blob_image`
+(including the legacy restamp).
 
 | Current reader under `crates/oce-api` (`.rs`) | Evidence to retain |
 | --- | --- |
@@ -96,19 +99,34 @@ and across all four cells. Replay x86_64 debug bytes via `OCE_ROUND_TRIP_EXPECT`
 architecture's flagged debug archive with workspace remapping (no rebuild) and pinned
 Wasmtime with the existing workspace mount and recorded-directory forwarding.
 
-Require the cfg for recording, expect and blessing. Select mandatory cfg-only witness tests
-by exact name with empty selections fatal, including on archive replay; check the expected
-test list and completed results so ordinary tests cannot mask a missing witness. Require
-positive counts from actual comparisons before success: both replay schedules, each applicable
-reservation check and load plus every frame per fixture (46 × 161 and one × 10), also on
-WASI. Exercise missing flags, uninstrumented archives and skipped comparisons as failures.
+Require the cfg for recording, expect and blessing. Give each integration binary a distinct
+`#[cfg(oce_state_verification)] #[test]` function sharing its ordinary test's scenario
+driver. Count only completed comparisons inside the witness and assert exact counts in
+the test, never by scraping successful output (nextest can suppress it):
+
+* `blob_round_trip::blob_paths_match_live_state`: for each of named/slot and named/entry,
+  require load plus every frame per fixture (46 × 161 and one × 10), including on WASI.
+* `missing_policy_outcomes::refused_replay_preserves_stage_state`: one finished-engine
+  check per schedule (unscheduled and scheduled).
+* `checked_load_reservation::reservation_retries_preserve_state`: one Reference candidate
+  length check and one retry comparison per mode. Gate the ordinary wrapper with the inverse
+  cfg so only one test owns the process-wide cap in either build; run all four scenarios.
+
+Select each binary and exact function name separately, including archive replay and WASI.
+Require the expected list and a completed pass for each; empty, filtered, ignored or missing
+results fail. Prove failure with an absent cfg, an uninstrumented archive and a driver
+that performs zero comparisons despite successful public checks.
+
 Run affected suites, doctests, facade checks and full gate; update `TESTING.md`, project
-facts, `docs/ci-and-the-gate.md` (765–786), workflow fixtures and blessing instructions.
+facts, [The blob round trip](../ci-and-the-gate.md#the-blob-round-trip), workflow fixtures
+and blessing instructions.
 
 Remove live claims in `architecture.md`, `compiled-schedule-blob.md` (host view and round
 trip), `design/restored-clock.md` and `host-responsibilities.md` (56: interrupted writes;
 352: capture failure; 182 is embedded). Keep PC-041 parity, update evidence links, append
-a product-contract revision and advance `scripts/product_contract/check.py` with it.
+a product-contract revision and advance `scripts/product_contract/check.py` with it. Update
+`scripts/product_contract/test_check.py`'s revision-36 golden and hostile mutations together
+(zero, missing change record, duplicate metadata and stale frame-only revision).
 Preserve archival revision 22, historical changelog, design alternatives and O-03 baseline.
 Reconcile complete-frame and state-compatibility evidence. Ship an `oce-api` breaking
 fragment: use receipts for accepted outputs, checkpoints or validated snapshots for
