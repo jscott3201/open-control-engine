@@ -242,23 +242,53 @@ fn a_near_miss_binding_alone_loads_but_a_connector_kind_through_it_refuses() {
             json!({ "@id": "q:Pressure" }),
         );
         assert_eq!(identity(&bare), without, "{binding}");
-        let code = if binding.eq_ignore_ascii_case(QUDT_HASH)
-            || binding.eq_ignore_ascii_case("http://qudt.org/schema/qudt/")
-        {
-            DiagCode::MalformedDocument
-        } else {
-            DiagCode::VocabularyNamespaceMismatch
-        };
-        assert_eq!(
-            engine_refusal(&kind),
-            engine_refuses(code, BOUNDARY),
-            "{binding}"
+        let unit = with(
+            bare.clone(),
+            BOUNDARY,
+            "qudt:hasUnit",
+            json!({"@id":"unit:K"}),
         );
+        for doc in [&unit, &kind] {
+            assert_eq!(
+                engine_refusal(doc),
+                engine_refuses(DiagCode::VocabularyNamespaceMismatch, BOUNDARY),
+                "{binding}"
+            );
+        }
         for doc in [bare, kind] {
             assert_eq!(
                 importer_refusal(&doc),
                 unknown_key("document", "qudt"),
                 "{binding}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unbound_and_case_only_path_or_local_edits_are_malformed_for_both_keys() {
+    for (context, keys) in [
+        (unbound_context(), ["qudt:hasUnit", "qudt:hasQuantityKind"]),
+        (
+            context_binding("http://qudt.org/schema/QUDT#"),
+            ["qudt:hasUnit", "qudt:hasQuantityKind"],
+        ),
+        (
+            context_binding(QUDT_HASH),
+            ["qudt:HasUnit", "qudt:HasQuantityKind"],
+        ),
+    ] {
+        for key in keys {
+            let doc = with(
+                document(context.clone()),
+                BOUNDARY,
+                key,
+                json!({"@id":"unit:K"}),
+            );
+            assert_eq!(
+                engine_refusal(&doc),
+                engine_refuses(DiagCode::MalformedDocument, BOUNDARY),
+                "{key}: {context}"
             );
         }
     }

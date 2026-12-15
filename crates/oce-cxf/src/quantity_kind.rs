@@ -57,18 +57,22 @@ fn classify(
         expanded = joined;
         &expanded
     };
-    if text.eq_ignore_ascii_case("qudt:hasQuantityKind")
-        || QUDT_SCHEMA_NAMESPACES.into_iter().any(|ns| {
-            text.get(..ns.len())
-                .is_some_and(|s| s.eq_ignore_ascii_case(ns))
-                && text
-                    .get(ns.len()..)
-                    .is_some_and(|s| s.eq_ignore_ascii_case(KIND))
-        })
-    {
+    if QUDT_SCHEMA_NAMESPACES.into_iter().any(|ns| {
+        text.strip_prefix(ns)
+            .is_some_and(|local| local.eq_ignore_ascii_case(KIND))
+    }) {
         return Err(DiagCode::MalformedDocument);
     }
-    if QUDT_SCHEMA_NAMESPACES
+    let schema_case = QUDT_SCHEMA_NAMESPACES.into_iter().any(|ns| {
+        text.get(..ns.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(ns))
+            && text
+                .get(ns.len()..)
+                .is_some_and(|s| s.eq_ignore_ascii_case(KIND))
+    });
+    // As for hasUnit, a case-only path edit belongs to the case rule.
+    // Scheme and host case alone are namespace errors, not local spelling errors.
+    if let Some(miss) = QUDT_SCHEMA_NAMESPACES
         .into_iter()
         .chain(QUDT_UNIT_NAMESPACES)
         .chain([
@@ -76,9 +80,13 @@ fn classify(
             "http://qudt.org/vocab/quantitykind/",
         ])
         .filter_map(|ns| namespace_near_miss(text, ns))
-        .any(|m| m.local.eq_ignore_ascii_case(KIND))
+        .find(|m| m.local.eq_ignore_ascii_case(KIND))
+        && !(miss.path_cased && schema_case)
     {
         return Err(DiagCode::VocabularyNamespaceMismatch);
+    }
+    if text.eq_ignore_ascii_case("qudt:hasQuantityKind") || schema_case {
+        return Err(DiagCode::MalformedDocument);
     }
     Ok(false)
 }

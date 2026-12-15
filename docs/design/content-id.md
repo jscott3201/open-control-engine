@@ -83,7 +83,7 @@ sorted by name:
 
 - the name;
 - the value type, Enum with its class path;
-- `quantity`, `unit` and `displayUnit` as loaded, each optional;
+- the signal's effective `quantity` and `unit` and the input's own `displayUnit`, each optional;
 - the **effective** acceptance domain, min then max, exactly as `Engine::input_definitions` reports
   it and the blob carries it: explicit bounds at each end must agree across the signal
   (including direct outputs) or loading fails. Only a still-missing Integer end defaults to i32;
@@ -102,9 +102,8 @@ pass-through lowering (`pass_through.rs`) mints the output connector and the blo
 - the name: the declaration's IRI, or for a pass-through the minted output connector's IRI (the
   declared output's `@id`);
 - the value type;
-- `quantity`, `unit` and `displayUnit` as loaded: the declaration's attributes after §7.10
-  unification, or for a pass-through the minted output connector's, which carry the declared
-  output node's authored attributes;
+- the signal's effective `quantity` and `unit` and the output's own `displayUnit`, including
+  on a pass-through, where the minted output connector carries these values;
 - the driver: `(block name, output port index)`, or for a pass-through the name of the boundary
   input whose connector feeds the pass-through's input (that connector's IRI is the input's).
 
@@ -801,7 +800,8 @@ class's ports, defaults or state layout change in a new engine build, the same d
 differently, and its id must say so. The re-stamp that follows is deliberate, like a blob re-bless.
 
 **10. Boundaries carry type, `quantity`, `unit` and `displayUnit`, and inputs their effective
-domain.** Rejected: every §7.4.1 attribute (the exporter drops `nominal` and `unbounded`, so the id
+domain.** Quantity and computation unit reflect agreement across the signal. Display units
+stay local to each boundary. Rejected: every §7.4.1 attribute (the exporter drops `nominal` and `unbounded`, so the id
 would move under a round trip); declared bounds instead of effective ones (an internal target's
 bound would change the refusal domain without changing the id); every connector's attributes,
 internal ones included (renaming or annotating an internal port node would then move the id with

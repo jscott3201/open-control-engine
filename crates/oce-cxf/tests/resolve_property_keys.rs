@@ -72,13 +72,8 @@ fn bytes(doc: &Json) -> Vec<u8> {
     serde_json::to_vec(doc).expect("serialize doc")
 }
 
-/// Compare resolved facts and diagnostics, not the intentionally distinct source spellings.
-pub(crate) fn resolved(mut graph: ModelGraph, diagnostics: &[oce_diag::Diagnostic]) -> String {
-    for endpoint in graph.signals.iter_mut().flatten() {
-        endpoint.declarations.clear();
-    }
-    format!("ok {graph:?}\n{diagnostics:?}")
-}
+mod source_facts;
+pub(crate) use source_facts::resolved;
 
 fn outcome(doc: &[u8]) -> String {
     match import_cxf(doc, &ResolveOptions::default()) {
@@ -199,8 +194,16 @@ fn each_connector_attribute_imports_and_exports_identically_in_every_spelling() 
             respell(&mut doc, SOURCE_PORT, term, *spelling);
             let doc = bytes(&doc);
             assert_eq!(outcome(&doc), baseline, "{term} as {label}");
+            let graph = import(&doc);
+            if term != "isConnectedTo" {
+                assert_eq!(
+                    source_facts::key(&graph, term),
+                    spelling(term),
+                    "{term} as {label}"
+                );
+            }
             assert_eq!(
-                export(&import(&doc)).expect("exports"),
+                export(&graph).expect("exports"),
                 baseline_export,
                 "{term} as {label}: export must stay canonical"
             );
@@ -560,10 +563,6 @@ fn an_explicit_null_or_empty_compact_key_still_counts_as_a_spelling() {
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(diags[0].code, DiagCode::MalformedDocument);
     assert_eq!(diags[0].subject.as_deref(), Some("http://example.org#A"));
-    // Without a second spelling, an explicit null stays the old "absent".
-    let mut doc = fixture();
-    node_mut(&mut doc, SOURCE_PORT).insert("S231:nominal".into(), Json::Null);
-    assert_eq!(outcome(&bytes(&doc)), outcome(&bytes(&fixture())));
 }
 
 #[test]

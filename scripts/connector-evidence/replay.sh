@@ -52,6 +52,19 @@ python3 "$p/equivalence.py" RNQ final
 cp "$p"/Cargo.{toml,lock} .
 capture post
 python3 "$p/check_post.py" "$p/final" "$p/post"
+cp "$p/sidecars.rs" crates/oce-api/examples/
+cargo run --locked -p oce-api --example sidecars > "$p/signals.txt"
+python3 - "$p/signals.txt" <<'PY'
+import hashlib
+import sys
+from pathlib import Path
+
+data = Path(sys.argv[1]).read_bytes()
+digest = hashlib.sha256(data).hexdigest()
+print("Imported signal records:", data.count(b"\n"), digest)
+assert data.count(b"\n") == 827
+assert digest == "9a23b0395e81a66b33297e097d0373bc0bccd7b56912ad02111b1b5380fd231f"
+PY
 archive=$PWD
 cd "$checkout"
 python3 "$archive/$p/goldens.py" "$archive/$p" > "$archive/$p/goldens.txt"

@@ -58,8 +58,8 @@ fn triple(diagnostic: Diagnostic) -> (DiagCode, Option<String>, String) {
     )
 }
 
-/// The resolved import outcome, rendered: the model and every diagnostic on success, the full
-/// error on refusal.
+/// Compare the model, normalized per-endpoint source fields and tokens, and all
+/// diagnostics on success; compare the full error on refusal.
 fn outcome(doc: &[u8]) -> String {
     match import_cxf(doc, &ResolveOptions::default()) {
         Ok((graph, report)) => crate::resolve_property_keys::resolved(graph, &report.diagnostics),

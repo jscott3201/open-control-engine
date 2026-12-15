@@ -256,6 +256,9 @@ fn resolve_expanded(
     opts: &ResolveOptions,
     sources: &mut crate::expand::Sources,
 ) -> Result<(ModelGraph, ValidationReport), CxfError> {
+    // The source pass retains the resolved prefix table. Lowering reads only
+    // expanded identities, so release the original (potentially large) bindings.
+    expanded.context = crate::dto::Context::List(Vec::new());
     let mut lists = crate::array_lists::ArrayLists::take(&mut expanded.graph);
     let doc = &expanded;
     let mut diags = ResolverDiagnostics::new();

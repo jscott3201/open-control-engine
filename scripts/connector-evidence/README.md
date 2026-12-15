@@ -37,6 +37,12 @@ refused documents. All results below are relative to `_connector-proof/_proof/82
   explicit load/refusal, ordered diagnostic severity, code and subject expectations.
   `mutation.py` substitutes the clean B capture for `joint_conflict` in a temporary
   RQ view and requires that exact oracle failure.
+* `sidecars.rs` writes `signals.txt` in input order for every successful raw import,
+  including later validation refusals. The replay checks the count and SHA-256
+  against the 827 records captured before deferring source copies (`5e86355a`).
+  This covers endpoint order, roles, associations, erased attributes and every
+  source field, original key and exact JSON token. It complements the historical
+  model projection in `parameter_grounding_corpus.rs`.
 * `final` and `post` hold the same unmodified inputs before and after the version
   fence. `check_post.py` rejects differences outside the export version, blob
   version and CRC, or snapshot version, fingerprint and checksum. `goldens.txt`
