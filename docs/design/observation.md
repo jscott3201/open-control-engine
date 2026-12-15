@@ -53,16 +53,17 @@ descriptor authenticates a deployment. Keep the content ID as context only.
   owns export of the executable-ordered optional IRIs. Blob hosts should check both blob and
   map digests against the approved pair; report only the index if unpaired, mismatched or unnamed.
 
-## O-03 — Keep state interpretation private
+## O-03 — Keep raw state words private at the facade
 
-The premise that raw words are inaccessible does not hold in 0.11.0.
-`Engine::state_words()` **already** borrows raw words for verification against the blob entry
-(`oce-api/src/blob.rs`); interrupted writes may be partial. No facade raw restore, stable offsets
-or tool-side snapshot decoding. Use checkpoints or the [snapshot contract](../state-compatibility.md)
-for continuation, including manifest checks and host approval; equal content IDs never prove
-compatibility. Before baseline, facade and verification owners should decide how to confine
-that parity check to verification without losing `blob_dual_path_tests.rs` or blob round-trip
-evidence. Do not promote the word slice to a supported observation schema.
+In 0.11.0, `Engine::state_words()` publicly exposes a borrowed slice for verification against
+the blob entry (`oce-api/src/blob.rs`); interrupted writes may be partial. **Before the 1.0
+baseline, facade and verification owners must remove unrestricted public access to these raw
+words through `Engine::state_words()`** and preserve word-for-word parity evidence in
+`blob_dual_path_tests.rs` and the blob round trip. A follow-up decides the verification mechanism.
+
+No facade raw restore, stable offsets or tool-side snapshot decoding. Use checkpoints or the
+[snapshot contract](../state-compatibility.md) for continuation, including manifest checks
+and host approval; equal content IDs never prove compatibility.
 
 If pursued after 1.0, block maintainers should own a descriptive table in `oce-blocks` beside
 the layouts, keyed by class path and `state_contract_revision`, qualified by engine version
