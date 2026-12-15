@@ -214,11 +214,17 @@ It emits the sorted 102-file `SHA256SUMS` (SHA-256
 `b936d874d23eed0917625861452b12485efc0f72799a8bbc3269dd14138a30dc`)
 and `book.json` (`86b2630e45e2d6ad8abbe26656aa9d04868ae30f282af82d391c8b44329fc211`),
 a compact UTF-8 object of sorted relative paths to base64 bytes, no final newline.
-Keep both outside Git. `restore` needs only those two files, this reviewed
-tool and its installed dependencies. It verifies both pins before decoding,
+Keep both outside Git. Run `restore` from `website/` in a reviewed Git checkout
+with Git, the workspace `Cargo.toml`, guide modules, compatibility fixture,
+Node 26, locked npm dependencies and matching Playwright Chromium installed.
+It needs the two archived files but no release rebuild, HTTP capture or
+preview. `controls` and `stage` also require the clean production preview
+for that checkout and its pinned Rust toolchain. Restore verifies both pins before decoding,
 then rechecks every file before exposing a new book-only directory by rename.
-Use exclusive scratch space with no other writers. `controls` exercises refusal,
-cleanup and recovery; never repair a bad input by changing the expected hashes.
+Use exclusive scratch space with no other writers. Supply real directories and
+regular files; archive and preview links are refused. `controls` exercises
+refusal, checks original bytes after linked-input attempts and tests recovery.
+Never repair a bad input by changing the expected hashes.
 
 `stage` verifies the clean preview and adds only 32 renderer files to a copy
 at `unified/site/`. It checks current `docs/` bytes, refreshes the copy's guide
