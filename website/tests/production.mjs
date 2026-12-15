@@ -28,10 +28,40 @@ async function checkLinks(page) {
     }
     assert(routes.includes(url.pathname), `Unknown route: ${href}`);
     if (url.hash) {
-      const target = await page.evaluate(id => !!document.getElementById(id), decodeURIComponent(url.hash.slice(1)));
-      assert.equal(target, true, href);
+      const found = await page.evaluate(async href => {
+        const target = new URL(href);
+        let destination = document;
+        if (target.pathname !== location.pathname || target.search !== location.search) {
+          const response = await fetch(target);
+          if (!response.ok) throw new Error(`HTTP ${response.status}: ${href}`);
+          destination = new DOMParser().parseFromString(await response.text(), 'text/html');
+        }
+        return !!destination.getElementById(decodeURIComponent(target.hash.slice(1)));
+      }, href);
+      assert(found, `Missing fragment: ${href}`);
     }
   }
+}
+
+/** @param {import('playwright').Page} page */
+async function checkFragmentControls(page) {
+  // Exercise the actual link collector with two different documents, without
+  // introducing a deliberately broken link into the published page.
+  const sequence = `${local}${base}start/sequence/`;
+  await page.goto(`${local}${base}start/install/`);
+  assert.equal(await page.locator('#exercise-both-decisions').count(), 0);
+  assert.equal(await page.locator('#get-the-release').count(), 1);
+  await page.evaluate(href => {
+    const link = document.createElement('a');
+    link.id = 'fragment-control';
+    link.href = href;
+    document.body.append(link);
+  }, `${sequence}#exercise-both-decisions`);
+  await checkLinks(page);
+  const missing = `${sequence}#get-the-release`;
+  await page.locator('#fragment-control').evaluate((link, href) => link.setAttribute('href', href), missing);
+  await assert.rejects(checkLinks(page), { message: `Missing fragment: ${missing}` });
+  console.log('Cross-page fragments: destination-only accepted, source-only rejected');
 }
 
 /** @param {import('playwright').Browser} browser */
@@ -99,6 +129,7 @@ async function journeys(browser) {
   assert.equal(missing?.status(), 404);
   await page.getByText('Return to the guide').click();
   await page.waitForURL(local + base);
+  await checkFragmentControls(page);
   const plain = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 360, height: 800 } });
   await plain.goto(local + base);
   await plain.getByText('Start from source').click();

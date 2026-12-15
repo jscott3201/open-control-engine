@@ -23,7 +23,8 @@ Use `heavy npm run verify` on hosts with the shared build wrapper.
 
 `verify` runs `astro check`, `tsc --noEmit`, ESLint, the production build
 and `npm test`. The test starts and stops its own local preview (port
-46371), checks local destinations, headings, theme selection and page width
+46371), checks local destinations (including fragments in the destination
+document), headings, theme selection and page width
 at 320, 390, 768, 1024 and 1440 CSS pixels, and runs axe at both extremes.
 It exercises search, keyboard navigation, mobile navigation, nested reload,
 404 recovery and a no-script reading path. Automated checks do not replace
