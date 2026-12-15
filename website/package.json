@@ -10,7 +10,7 @@
     "check": "astro check && tsc --noEmit",
     "lint": "eslint .",
     "parity": "node tests/parity.mjs",
-    "test": "node tests/checkout.mjs && node tests/compatibility.mjs && npm run parity && node tests/production.mjs",
+    "test": "node tests/checkout.mjs && node tests/artifact.mjs && node tests/compatibility.mjs && npm run parity && node tests/production.mjs",
     "verify": "npm run check && npm run lint && CHECK_LITERALS=1 npm run build && npm test"
   },
   "devDependencies": {

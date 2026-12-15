@@ -90,13 +90,18 @@ export function integrate(doc) {
     let html = readFileSync(path, 'utf8');
     if (html.includes('<title>Redirection</title>')) continue;
     const host = /^(src\/)?oce_api\//.test(file);
-    const label = host ? 'oce-api' : 'Supporting reference · host API: oce-api only';
+    const label = host ? 'Host API: oce-api · other crates are supporting definitions'
+      : 'Supporting reference · host API: oce-api only';
     const banner = `<nav class="guide-return" aria-label="Open Control Engine" data-revision="${revision}"
       style="padding:.6rem .8rem;margin:.5rem 0 1rem;border-left:4px solid #4084df;background:var(--sidebar-background-color);font-size:.95rem">
       <a style="text-decoration:underline;font-weight:bold" href="${base}explore/api/">← Back to the guide</a>
       · ${label} · Unreleased ${version} · ${revision.slice(0, 8)}</nav>`;
     assert(html.includes('<main>'), file);
     html = html.replace('<main>', `<main>${banner}`);
+    if (file.startsWith('src/')) {
+      html = html.replace('<div class="example-wrap digits-',
+        '<div tabindex="0" role="region" aria-label="Rust source" style="overflow-x:auto" class="example-wrap digits-');
+    }
     if (file === 'help.html' || file === 'settings.html') {
       html = html.replaceAll('href="./index.html"', 'href="./oce_api/index.html"')
         .replace('href="javascript:void(0)" onclick="history.back();"', 'href="./oce_api/index.html"');

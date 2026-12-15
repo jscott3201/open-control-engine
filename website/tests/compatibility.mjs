@@ -14,6 +14,8 @@ const targets = new Map();
 /** @type {[string,string,string?][]} */
 const links = [];
 const indexed = new Set();
+/** @type {Map<string,string>} */
+const redirects = new Map();
 for (const file of files) {
   if (!file.endsWith('.html')) continue;
   const $ = load(readFileSync(`dist/${file}`));
@@ -24,7 +26,23 @@ for (const file of files) {
     for (const id of baseline.headings) assert(ids.has(id), `Missing legacy heading: ${file}#${id}`);
   }
   if ($('[data-pagefind-body]').length) indexed.add(file);
-  assert($('.guide-end').text().includes(`Unreleased · ${revision}`), file);
+  if (file.startsWith('api/')) {
+    assert(!indexed.has(file));
+    assert(!file.endsWith('/struct.PlannedInputs.html'));
+    if ($('meta[http-equiv=refresh]').length) {
+      const href = $('a').first().attr('href');
+      assert(href && $('meta[http-equiv=refresh]').attr('content') === `0;URL=${href}`, file);
+      const to = new URL(href, origin + base + file);
+      assert(to.href.startsWith(origin + base + 'api/'));
+      redirects.set(file, to.pathname.slice(base.length));
+    } else {
+      const nav = $('.guide-return');
+      assert.equal(nav.attr('data-revision'), revision, file);
+      assert(nav.text().includes(`Unreleased`) && nav.text().includes(revision.slice(0, 8)), file);
+      assert.equal(nav.find('a').attr('href'), base + 'explore/api/');
+      if (!/^api\/(src\/)?oce_api\//.test(file)) assert(nav.text().includes('Supporting reference'), file);
+    }
+  } else assert($('.guide-end').text().includes(`Unreleased · ${revision}`), file);
   $('a[href],link[href],img[src],script[src],source[src]').each((_, e) => {
     links.push([file, e.attribs.href ?? e.attribs.src, e.attribs['data-citation']]);
   });
@@ -59,15 +77,32 @@ for (const file of files) {
 /** @param {string} file @param {string} href @param {string} [citation] */
 function destination(file, href, citation) {
   const url = new URL(href, origin + base + file);
-  if (url.origin !== origin) return checkExternal(file, url, citation);
+  if (url.origin !== origin) {
+    if (file.startsWith('api/')) assert(!/\/oce[-_]/.test(url.pathname), `External workspace link: ${href}`);
+    return checkExternal(file, url, citation);
+  }
   assert(url.pathname.startsWith(base), `Outside project: ${href}`);
   let path = decodeURIComponent(url.pathname.slice(base.length));
   if (!path || path.endsWith('/')) path += 'index.html';
   assert(files.has(path), `Missing destination from ${file}: ${href}`);
-  if (url.hash) assert(targets.get(path)?.has(decodeURIComponent(url.hash.slice(1))),
+  path = redirects.get(path) ?? path;
+  assert(!redirects.has(path), `Chained redirect: ${path}`);
+  if (url.hash) {
+    const id = url.hash.slice(1);
+    const ids = targets.get(path);
+    const range = path.startsWith('api/src/') && /^(\d+)-(\d+)$/.exec(id);
+    assert(range ? Number(range[1]) <= Number(range[2]) && ids?.has(range[1]) && ids.has(range[2])
+      : ids?.has(decodeURIComponent(id)) || (path.startsWith('api/') && ids?.has(id)),
     `Missing fragment from ${file}: ${href}`);
+  }
 }
 for (const [file, href, citation] of links) destination(file, href, citation);
+const api = base + 'api/oce_api/';
+assert(links.some(([file, href]) => file === 'explore/api/index.html' && href === api + 'struct.Engine.html#method.prepare_frame'));
+assert.throws(() => destination('index.html', api + 'struct.Engine.html#method.unknown'), /Missing fragment/);
+assert.throws(() => destination('index.html', base + 'api/src/oce_api/frame.rs.html#1-999999'), /Missing fragment/);
+assert.throws(() => destination('index.html', api + 'struct.PlannedInputs.html'), /Missing destination/);
+console.log(`${redirects.size} rustdoc redirects; local symbols, support, source ranges and return links passed`);
 assert.throws(() => destination('print.html', 'http://example.org'), /example.org/);
 assert.throws(() => destination('docs/index.html', source.replace(revision, 'development') + 'README.md'), /Unpinned/);
 assert.throws(() => destination('docs/index.html', source + 'README.md', 'docs/index.html'), /Unreviewed/);
