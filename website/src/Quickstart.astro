@@ -1,9 +1,8 @@
 ---
-import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { Code } from '@astrojs/starlight/components';
-import { quickstart, tag } from './guide.mjs';
+import { quickstart } from './guide.mjs';
 
-// The example on development may already target the next facade.
-const program = execFileSync('git', ['show', `${tag}:${quickstart}`], { encoding: 'utf8' });
+const program = readFileSync(`../${quickstart}`, 'utf8');
 ---
 <Code code={program.trimEnd()} lang="rust" title="examples/quickstart.rs" />

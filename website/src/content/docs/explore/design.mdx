@@ -2,7 +2,7 @@
 title: Engine and host
 description: Trace a reading through load, scheduling, execution and host policy.
 ---
-import { base, book, source } from '../../../guide.mjs';
+import { base, book } from '../../../guide.mjs';
 
 Consider a stale outdoor temperature. It can be a finite number, in range
 and in the right units, yet still be wrong for this minute. Only the host
@@ -42,5 +42,5 @@ For a restart, persist compatible state or deliberately initialize afresh.
 
 The host owns storage, timing and fail-safe behavior. Consult
 <a href={`${book}host-responsibilities.html`}>host responsibilities</a> for
-fault handling and the <a href={`${source}docs/complete-frame-contract.md`}>release frame contract</a>
+fault handling and the <a href={`${book}complete-frame-contract.html`}>frame contract</a>
 for refusal rules. Then <a href={`${base}explore/api/`}>locate the corresponding Rust calls</a>.

@@ -1,0 +1,16 @@
+---
+title: Engineering reference
+description: Read the contracts, execution model and verification evidence.
+---
+import { base } from '../../guide.mjs';
+import { reference } from '../../reference.mjs';
+
+Start with <a href={`${base}docs/architecture.html`}>architecture</a> to trace a frame,
+or check the <a href={`${base}docs/product-contract.html`}>product contract</a>
+for requirements and evidence.
+
+<ul>
+  {reference().filter(p => !p.historical).map(p => <li><a href={base + p.path}>{p.title}</a></li>)}
+</ul>
+
+<a href={`${base}archive/`}>Historical design archive</a> · <a href={`${base}print.html`}>Print all chapters</a>

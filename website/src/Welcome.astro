@@ -1,5 +1,5 @@
 ---
-import { base, book, tag } from './guide.mjs';
+import { base, book, revision } from './guide.mjs';
 const paths = [
   ['CLI', 'Test an economizer', 'Build the command-line tool. Check two temperature inputs and verify the enable signal in warm and cool air.', 'start/install'],
   ['Rust', 'Embed the engine', 'Load a model once. Supply five frames of readings and watch a temperature difference fall from 6 to 2.', 'start/rust'],
@@ -7,9 +7,9 @@ const paths = [
 ];
 ---
 <div class="welcome">
-  <div class="overview">
+  <div class="overview" id="oce-title">
     <div>
-      <a class="edition" href={`${base}explore/scope/`}>Source {tag} · Pre-1.0</a>
+      <a class="edition" href={`${base}explore/scope/`}>Unreleased · {revision.slice(0, 8)}</a>
       <h1 id="_top" tabindex="-1">Run a building control sequence.</h1>
       <p>Test the logic locally or run it inside your Rust application. You supply time and readings. Open Control Engine computes the outputs.</p>
       <a class="start" href={`${base}start/install/`}>Start from source <span aria-hidden="true">→</span></a>
@@ -34,7 +34,7 @@ const paths = [
       <figcaption>The difference exceeds 1 K, so <code>ecoEna</code> turns on. <a href={`${base}start/sequence/`}>Check both cases →</a></figcaption>
     </figure>
   </div>
-  <h2>Choose a starting point</h2>
+  <h2 id="choose-path">Choose a starting point</h2>
   <div class="paths">
     {paths.map(([tool, title, detail, slug]) => (
       <a href={`${base}${slug}/`}>
@@ -44,9 +44,10 @@ const paths = [
       </a>
     ))}
   </div>
-  <nav aria-label="Reference">
+  <nav aria-label="Reference" id="evidence-not-adjectives">
     <a href={`${base}explore/api/`}>oce-api by task</a>
     <a href={`${base}explore/library/`}>Library and ontology</a>
-    <a href={`${book}architecture.html`}>Engineering book ↗</a>
+    <a href={`${book}architecture.html`}>Architecture</a>
+    <a href={`${book}verification-evidence.html`}>Verification evidence</a>
   </nav>
 </div>

@@ -3,9 +3,12 @@ import { mkdir } from 'node:fs/promises';
 import { preview } from 'astro';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
-import { base, book, origin, sidebar, source, repository, tag } from '../src/guide.mjs';
+import { base, book, origin, sidebar, source, repository, revision } from '../src/guide.mjs';
+import legacy from './book-v0.11.0.json' with { type: 'json' };
 
 const routes = [base, ...sidebar.flatMap(group => group.items.map(item => `${base}${item.slug}/`))];
+const chapters = [`${book}architecture.html`, `${book}design/replay.html`];
+const destinations = new Set([...routes, ...Object.keys(legacy.pages).map(p => base + p)]);
 const missingPath = `${base}nested/absent/`;
 const screenshots = process.env.DOCS_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
@@ -29,7 +32,7 @@ async function checkLinks(page) {
     }
     // The 404's skip link targets the error document at the requested URL.
     const errorFragment = url.hash && url.pathname === missingPath && page.url() === local + missingPath;
-    assert(errorFragment || routes.includes(url.pathname), `Unknown route: ${href}`);
+    assert(errorFragment || destinations.has(url.pathname), `Unknown route: ${href}`);
     if (url.hash) {
       const found = await page.evaluate(async href => {
         const target = new URL(href);
@@ -53,7 +56,7 @@ async function checkFragmentControls(page) {
   const sequence = `${local}${base}start/sequence/`;
   await page.goto(`${local}${base}start/install/`);
   assert.equal(await page.locator('#exercise-both-decisions').count(), 0);
-  assert.equal(await page.locator('#get-the-release').count(), 1);
+  assert.equal(await page.locator('#check-the-revision').count(), 1);
   await page.evaluate(href => {
     const link = document.createElement('a');
     link.id = 'fragment-control';
@@ -61,7 +64,7 @@ async function checkFragmentControls(page) {
     document.body.append(link);
   }, `${sequence}#exercise-both-decisions`);
   await checkLinks(page);
-  const missing = `${sequence}#get-the-release`;
+  const missing = `${sequence}#check-the-revision`;
   await page.locator('#fragment-control').evaluate((link, href) => link.setAttribute('href', href), missing);
   await assert.rejects(checkLinks(page), { message: `Missing fragment: ${missing}` });
   console.log('Cross-page fragments: destination-only accepted, source-only rejected');
@@ -80,12 +83,12 @@ async function sweep(browser) {
     await page.goto(local + base);
     for (const theme of ['light', 'dark']) {
       await page.locator('starlight-theme-select select:visible').first().selectOption(theme);
-      for (const path of [missingPath, ...routes]) {
+      for (const path of [missingPath, ...routes, ...chapters]) {
         const missing = path === missingPath;
         const response = await page.goto(local + path);
         assert.equal(response?.status(), missing ? 404 : 200, path);
         assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
-        const canonical = missing ? `${base}404/` : path;
+        const canonical = missing ? `${base}404.html` : path;
         assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), origin + canonical);
         assert.equal(await page.locator('h1').count(), 1);
         if (missing) {
@@ -93,11 +96,11 @@ async function sweep(browser) {
           const chapter = page.getByRole('link', { name: 'engineering book' });
           assert.equal(await chapter.getAttribute('href'), `${book}architecture.html`);
         }
-        assert((await page.locator('body').textContent())?.includes(tag));
+        assert((await page.locator('body').textContent())?.includes(revision));
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
         if (overflow) problems.push(`${width} ${path} overflows`);
         if (width === 320 || width === 1440) {
-          if (missing || theme === 'light') await checkLinks(page);
+          if ((missing || theme === 'light') && !chapters.includes(path)) await checkLinks(page);
           const { violations } = await new AxeBuilder({ page })
             .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
           for (const v of violations) {
@@ -106,10 +109,10 @@ async function sweep(browser) {
         }
         if (screenshots && [320, 390, 1440].includes(width)) {
           const name = canonical.slice(base.length).replaceAll('/', '-') || 'home-';
-          await page.screenshot({ path: `${screenshots}/${name}${width}-${theme}.png`, fullPage: true });
+          await page.screenshot({ path: `${screenshots}/${name}${width}-${theme}.png`, fullPage: !chapters.includes(path) });
         }
       }
-      console.log(`${width} ${theme}: ${routes.length} routes + nested 404`);
+      console.log(`${width} ${theme}: ${routes.length + chapters.length} routes + nested 404`);
     }
     if (width === 320) {
       await page.locator('.sl-menu-button').click();
@@ -141,19 +144,58 @@ async function journeys(browser) {
   await page.getByText('Return to the guide').click();
   await page.waitForURL(local + base);
   await checkFragmentControls(page);
+  await page.goto(`${local}${base}?search=historical+replay+design`);
+  await page.locator('dialog a[href*="/archive/"]').first().press('Enter');
+  await page.waitForURL(/\/archive\//);
+  await page.getByRole('link', { name: 'Historical replay API', exact: true }).press('Enter');
+  await page.waitForURL(local + book + 'design/replay.html');
+  await page.reload();
+  assert(await page.locator('.history').isVisible());
+  for (const [query, expected] of [['test an economizer', 'start/sequence/'], ['architecture', 'docs/architecture.html']]) {
+    await page.goto(local + base);
+    await page.locator('button[data-open-modal]').press('Enter');
+    await page.locator('dialog input').fill(query);
+    const first = page.locator('dialog .pagefind-ui__result-link').first();
+    const href = await first.getAttribute('href');
+    assert.equal(new URL(href ?? '', local).pathname, base + expected, query);
+    assert.equal(await page.locator('dialog a[href*="/docs/design/"]').count(), 0);
+    await first.press('Enter');
+    await page.waitForURL(url => url.pathname === base + expected);
+  }
+  console.log('Legacy search, archive journey, task and architecture ranking passed');
   const plain = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 360, height: 800 } });
   await plain.goto(local + base);
   await plain.getByText('Start from source').click();
   await plain.locator('main').getByText('test an economizer', { exact: true }).first().click();
   assert((await plain.locator('main').innerText()).includes('cool_outside_air'));
+  await plain.getByRole('link', { name: 'Engineering contents', exact: true }).click();
+  await plain.locator('main ol').getByText('Architecture', { exact: true }).click();
+  assert.equal(new URL(plain.url()).pathname, book + 'architecture.html');
+  await plain.goto(local + book + 'architecture.html#the-crate-map');
+  await plain.reload();
+  assert(await plain.locator('#the-crate-map:target').isVisible());
+  const table = plain.locator('.reference table').first();
+  await table.scrollIntoViewIfNeeded();
+  await table.press('ArrowRight', { delay: 250 });
+  assert(await table.evaluate(node => node.scrollLeft > 0));
+  await plain.locator('.guide-end').getByText('Guide home').click();
+  assert.equal(plain.url(), local + base);
+  for (const [file, id] of [
+    ['index.html', 'choose-path'], ['quickstart.html', 'embed-the-engine'],
+    ['404.html', 'document-not-found-404'], ['print.html', 'historical-replay-api'],
+  ]) {
+    const url = `${local}${base}${file}#${id}`;
+    assert.equal((await plain.goto(url))?.status(), 200, url);
+    assert(await plain.locator(`#${id}:target`).isVisible(), url);
+  }
   console.log('Mobile menu, keyboard, Pagefind, reload, 404 and no-script journey passed');
 }
 
 try {
   const browser = await chromium.launch();
   try {
-    await sweep(browser);
     await journeys(browser);
+    await sweep(browser);
     if (process.env.CHECK_EXTERNAL) {
       for (const href of external) {
         const response = await fetch(href, { signal: AbortSignal.timeout(20000) });

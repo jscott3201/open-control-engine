@@ -2,7 +2,7 @@
 title: Library and ontology
 description: Read a fault rule, identify the right building signals and distinguish evidence from site suitability.
 ---
-import { base, source } from '../../../guide.mjs';
+import { base, libraryPin, source } from '../../../guide.mjs';
 export const library = 'https://github.com/jscott3201/open-control-library';
 
 The <a href={library}>Open Control Library</a> supplies rules and test cases.
@@ -13,7 +13,7 @@ need an ontology server to execute a frame.
 
 ## Read a rule before mapping points
 
-Open the <a href={`${library}/blob/v0.3.0/faults/ahu/AHU-0016/card.md`}>AHU-0016 rule card</a>.
+Open the <a href={`${library}/blob/${libraryPin.tag}/faults/ahu/AHU-0016/card.md`}>AHU-0016 rule card</a>.
 This example checks whether heating and cooling **commands** overlap.
 Work backwards from that question:
 
@@ -27,12 +27,17 @@ Work backwards from that question:
 
 ## Compare evidence
 
-Follow the <a href={`${source}README.md#verify-a-library-bundle`}>release bundle walkthrough</a>
+Follow the <a href={`${source}README.md#verify-a-library-bundle`}>bundle walkthrough</a>
 for the exact library revision, content ID and networked fetch command. The
-revision selects the files; the ID selects the graph. Distinguish the
+revision selects the files; the ID selects the graph.
+
+* Library: <a href={`${library}/tree/${libraryPin.revision}`}>{libraryPin.tag}</a>
+* Graph: <code>{libraryPin.content}</code>
+
+Distinguish the
 downloaded receipt’s engine version from a new verification on your engine.
-Use the <a href={`${library}/blob/v0.3.0/SCHEMA.md#verification`}>library verification procedure</a>
+Use the <a href={`${library}/blob/${libraryPin.tag}/SCHEMA.md#verification`}>library verification procedure</a>
 if you need the original environment.
 
 Point selection remains a <a href={`${base}explore/design/`}>host responsibility</a>.
-See <a href={`${base}explore/scope/`}>release scope</a> before planning automatic binding.
+See <a href={`${base}explore/scope/`}>preview scope</a> before planning automatic binding.

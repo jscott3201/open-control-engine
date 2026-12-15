@@ -1,24 +1,23 @@
 # Open Control Engine user guide
 
-This static Astro/Starlight guide is a local preview. The engineering book
-remains the contract reference and publishes independently. Release source
-links and the Quickstart target the tag in `src/guide.mjs`; the book links
-open the existing hosted chapters.
+This static Astro/Starlight preview combines the task guide with the canonical
+engineering Markdown. The public book still publishes independently. Build from
+a clean checkout: the preview always says **Unreleased** and links to the exact
+HEAD commit. Local commits have no remote source pages until pushed.
 
 ## Build and review
 
-Use a Git checkout with that tag available (`git fetch origin --tags` if
-missing), Node 26 and npm. Run from `website/`:
+Use Git, Python 3, Node 26 and npm. Run from `website/`:
 
 ```sh
 npm ci
 npx playwright install chromium
 npm run verify
-npm run preview -- --host 127.0.0.1 --port 46372
+npm run preview -- --host 127.0.0.1 --port 46373
 ```
 
-Open <http://127.0.0.1:46372/open-control-engine/>. `npm run dev` serves
-edits; production search and the recovery page should be tested on the build.
+Open <http://127.0.0.1:46373/open-control-engine/>. `npm run dev` serves
+guide edits. Use the production build for the file routes, search and recovery.
 Use `heavy npm run verify` on hosts with the shared build wrapper.
 
 `verify` runs `astro check`, `tsc --noEmit`, ESLint, the production build
@@ -43,16 +42,46 @@ when changing references.
 
 ## Refresh the guide
 
-Update the release tag and navigation in `src/guide.mjs`. Review the
-historical upgrade baseline (0.10.0 in `src/content/docs/explore/scope.mdx`)
-against the new changelog. Independently verify the library tag (v0.3.0
-in `src/content/docs/explore/library.mdx`), rule card and verification
-procedure against the tagged engine README's bundle revision and content ID.
+Update navigation in `src/guide.mjs`. Review its historical upgrade baseline
+against the changelog. Independently verify its library pin, rule card and
+verification procedure against the engine README's bundle revision and content ID.
 These pins do not track the current engine version. `Quickstart.astro`
-reads the example from that Git tag at build time. Keep runnable instructions
-in the task pages and contracts in the book. For a release, follow **Build
+reads the checkout's example at build time. Keep runnable instructions
+in the task pages and contracts in `docs/`. For a release, follow **Build
 from source** in a clean directory and run **Test an economizer** (including
 the intentional failure and recovery) and **Embed with Rust** there. Compare
 each reported value, the tagged API and the scope page with the release.
 The website checks do not execute Cargo. Keep `dist/`, `.astro/`, browser
 captures and dependencies out of Git. Building the guide does not publish it.
+
+## Engineering compatibility
+
+Classify every source in `src/chapters.mjs`. Each published chapter gets its
+title from its H1 and one file URL. New notes start as drafts. Archive entries
+are readable from the searchable gateway but have no Pagefind body. The build
+reads Markdown directly, passes only parsed repository destinations to
+`scripts/docs/stage.py`, checks the README example and copies listed assets.
+`assemble.mjs` converts the temporary directory routes to files before indexing.
+The compatibility test crawls the resulting site, including same-origin absolute
+links, and checks fragments in the destination document.
+
+`tests/book-v0.11.0.json` freezes the #1078 appendix and deployed targets. `""`
+is the project root; `other: ["chrome"]` expands to the shared legacy UI IDs,
+which now land at the start of the document. No named anchors were present.
+The asset list covers the full release output except the `.nojekyll` hosting
+marker. Only canonical `docs/` assets ship here; archive and restore the old
+renderer assets independently before cutover.
+
+To reproduce while that book is live, stage and build its recorded release SHA
+in a separate checkout with the pinned mdBook, then run from `website/`:
+
+```sh
+node tests/capture.mjs "$RELEASE_BOOK_DIRECTORY" "$APPENDIX_JSONL" > candidate.json
+diff -u tests/book-v0.11.0.json candidate.json
+```
+
+The directory is the generated book root without a trailing slash. The JSONL
+has one `{ "path": ..., "ids": [...] }` record per appendix URL. Capture checks
+the deployed HTML targets against both inputs and compares all asset bytes.
+Investigate differences and extend coverage at release review; don't overwrite
+the baseline to make a regression pass.

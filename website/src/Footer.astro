@@ -1,11 +1,28 @@
 ---
 import Footer from '@astrojs/starlight/components/Footer.astro';
 import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
-import { base, tag } from './guide.mjs';
+import { base, revision } from './guide.mjs';
 ---
 <Footer />
 <div class="guide-end">
   <a href={base}>Guide home</a>
-  <a href={`${base}explore/scope/`}>{tag} scope</a>
+  <a href={`${base}toc.html`}>Engineering contents</a>
+  <a href={`${base}explore/scope/`}>Unreleased · {revision}</a>
   <div class="mobile-theme"><ThemeSelect /></div>
 </div>
+<script>
+  const query = new URLSearchParams(location.search).get('search');
+  if (query) {
+    const observer = new MutationObserver(openSearch);
+    function openSearch() {
+      const input = document.querySelector<HTMLInputElement>('site-search input');
+      if (!input) return;
+      observer.disconnect();
+      document.querySelector<HTMLButtonElement>('button[data-open-modal]')?.click();
+      input.value = query ?? '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    observer.observe(document.body, { childList: true, subtree: true });
+    openSearch();
+  }
+</script>
