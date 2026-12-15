@@ -7,7 +7,7 @@ import { base, revision } from './guide.mjs';
 <div class="guide-end">
   <a href={base}>Guide home</a>
   <a href={`${base}toc.html`}>Engineering contents</a>
-  <a href={`${base}explore/scope/`}>Unreleased · {revision}</a>
+  <a href={`${base}explore/scope/`}>{import.meta.env.DEV ? 'Local edits based on' : 'Unreleased ·'} {revision}</a>
   <div class="mobile-theme"><ThemeSelect /></div>
 </div>
 <script>

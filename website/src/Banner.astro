@@ -1,0 +1,8 @@
+---
+import Banner from '@astrojs/starlight/components/Banner.astro';
+import { revision } from './guide.mjs';
+---
+<Banner />
+<p class="print-identity" data-pagefind-ignore>
+  {import.meta.env.DEV ? 'Local edits based on' : 'Unreleased ·'} {revision}
+</p>

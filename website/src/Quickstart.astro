@@ -1,8 +1,6 @@
 ---
-import { readFileSync } from 'node:fs';
 import { Code } from '@astrojs/starlight/components';
-import { quickstart } from './guide.mjs';
-
-const program = readFileSync(`../${quickstart}`, 'utf8');
+import { introductions } from './reference.mjs';
+const { example } = introductions();
 ---
-<Code code={program.trimEnd()} lang="rust" title="examples/quickstart.rs" />
+<Code code={example.trimEnd()} lang="rust" title="examples/quickstart.rs" />

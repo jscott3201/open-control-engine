@@ -5,7 +5,7 @@ import { dirname, join, normalize } from 'node:path/posix';
 import { load } from 'cheerio';
 import MarkdownIt from 'markdown-it';
 import { assets, chapters, drafts } from './chapters.mjs';
-import { base, quickstart, revision } from './guide.mjs';
+import { base, quickstart, repository, revision } from './guide.mjs';
 import { probe } from '../tests/literals.mjs';
 
 const md = new MarkdownIt({ html: false });
@@ -39,6 +39,46 @@ function read(file) {
   return readFileSync(`../${file}`, 'utf8');
 }
 
+// Reuse the book adapter's guarded README extraction and surrounding safety
+// prose. Only the adapter-owned landing page contains authored HTML.
+export function introductions() {
+  const result = execFileSync('python3', ['-B', '-c', `
+import json, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, 'scripts/docs')
+import stage
+example = stage.extract_quickstart(stage.repository_root())
+with tempfile.TemporaryDirectory() as directory:
+    stage.write_generated_chapters(Path(directory), example)
+    print(json.dumps([example, Path(directory, 'src/quickstart.md').read_text(encoding='utf-8')]))
+`], { cwd: '..', encoding: 'utf8' });
+  /** @type {[string,string]} */
+  const [example, chapter] = JSON.parse(result);
+  assert.equal(example, read(quickstart).replace(/^(?:(?:\/\/!|#!\[).*?\n)+\n/, ''));
+  const intro = markdown(chapter);
+  intro('h1').remove();
+  intro('a').each((_, node) => {
+    const route = chapters.find(c => c.file === node.attribs.href);
+    assert(route, node.attribs.href);
+    node.attribs.href = base + route.path;
+  });
+  const landing = load(read('site/index.md'), null, false);
+  landing('*').each((_, node) => {
+    assert(node.type === 'tag', 'Unexpected landing markup');
+    assert(['div', 'section', 'nav', 'article', 'p', 'a', 'h1', 'h2', 'h3'].includes(node.name), node.name);
+    for (const attr of Object.keys(node.attribs)) {
+      assert(['class', 'id', 'aria-label', 'aria-labelledby', 'href'].includes(attr), attr);
+    }
+    if (node.name === 'a') {
+      const href = node.attribs.href;
+      assert(href === 'quickstart.html' || chapters.some(c => c.path === href), href);
+      node.attribs.href = base + href;
+    }
+    if (/^h[123]$/.test(node.name)) node.tagName = `h${Number(node.name[1]) + 1}`;
+  });
+  return { example, landing: landing.html(), quickstart: intro.html() };
+}
+
 /** @param {string[]} paths */
 export function checkManifest(paths) {
   assert.deepEqual([...chapters.map(c => c.file), ...drafts, ...assets].sort(), paths.sort());
@@ -56,15 +96,13 @@ import stage
 root = stage.repository_root()
 print(json.dumps({
     'files': list(map(str, stage.documentation_paths(root))),
-    'example': stage.extract_quickstart(root),
     'links': [stage.repository_link(root, stage.PurePosixPath(file), href, sys.argv[1])
               for file, href in json.load(sys.stdin)]
 }))
 `, revision], { cwd: '..', input: JSON.stringify(links), encoding: 'utf8' });
-  /** @type {{files:string[],example:string,links:string[]}} */
+  /** @type {{files:string[],links:string[]}} */
   const data = JSON.parse(result);
   checkManifest(data.files);
-  assert.equal(data.example, read(quickstart).replace(/^(?:(?:\/\/!|#!\[).*?\n)+\n/, ''));
   return data.links;
 }
 
@@ -91,6 +129,8 @@ export function reference() {
     $('a[href], img[src]').each((_, node) => {
       const attr = node.name === 'a' ? 'href' : 'src';
       const href = node.attribs[attr];
+      // Distinguish authored citations from the exact-SHA links generated below.
+      if (href.startsWith(`${repository}/blob/`)) node.attribs['data-citation'] = path;
       if (/^(?:[a-z]+:|\/)/i.test(href)) return;
       const raw = href.split(/[?#]/)[0];
       const target = normalize(join(dirname(file), decodeURIComponent(raw)));

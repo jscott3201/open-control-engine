@@ -1,26 +1,32 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { currentAssets, frozenAssets } from './assets.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { load } from 'cheerio';
 import { assets, chapters, drafts } from '../src/chapters.mjs';
 import { base, libraryPin, origin, revision, source, upgradeFrom } from '../src/guide.mjs';
 import { checkManifest, markdown } from '../src/reference.mjs';
 import legacy from './book-v0.11.0.json' with { type: 'json' };
+import { checkExternal } from './links.mjs';
 
 const files = new Set(readdirSync('dist', { recursive: true, encoding: 'utf8' }));
 /** @type {Map<string, Set<string>>} */
 const targets = new Map();
-/** @type {[string,string][]} */
+/** @type {[string,string,string?][]} */
 const links = [];
 const indexed = new Set();
 for (const file of files) {
   if (!file.endsWith('.html')) continue;
   const $ = load(readFileSync(`dist/${file}`));
   targets.set(file, new Set($('[id],a[name]').map((_, e) => e.attribs.id ?? e.attribs.name).get()));
+  const baseline = legacy.pages[/** @type {keyof typeof legacy.pages} */ (file)];
+  if (baseline) {
+    const ids = new Set($('h1,h2,h3,h4,h5,h6').map((_, e) => e.attribs.id).get());
+    for (const id of baseline.headings) assert(ids.has(id), `Missing legacy heading: ${file}#${id}`);
+  }
   if ($('[data-pagefind-body]').length) indexed.add(file);
   assert($('.guide-end').text().includes(`Unreleased · ${revision}`), file);
   $('a[href],link[href],img[src],script[src],source[src]').each((_, e) => {
-    links.push([file, e.attribs.href ?? e.attribs.src]);
+    links.push([file, e.attribs.href ?? e.attribs.src, e.attribs['data-citation']]);
   });
   if (file.startsWith('docs/')) {
     assert.equal($('h1').length, 1, file);
@@ -50,10 +56,10 @@ for (const file of files) {
   if (file === 'explore/scope/index.html') assert($('main').text().includes(`Upgrading from ${upgradeFrom}`));
 }
 
-/** @param {string} file @param {string} href */
-function destination(file, href) {
+/** @param {string} file @param {string} href @param {string} [citation] */
+function destination(file, href, citation) {
   const url = new URL(href, origin + base + file);
-  if (url.origin !== origin) return;
+  if (url.origin !== origin) return checkExternal(file, url, citation);
   assert(url.pathname.startsWith(base), `Outside project: ${href}`);
   let path = decodeURIComponent(url.pathname.slice(base.length));
   if (!path || path.endsWith('/')) path += 'index.html';
@@ -61,7 +67,10 @@ function destination(file, href) {
   if (url.hash) assert(targets.get(path)?.has(decodeURIComponent(url.hash.slice(1))),
     `Missing fragment from ${file}: ${href}`);
 }
-for (const [file, href] of links) destination(file, href);
+for (const [file, href, citation] of links) destination(file, href, citation);
+assert.throws(() => destination('print.html', 'http://example.org'), /example.org/);
+assert.throws(() => destination('docs/index.html', source.replace(revision, 'development') + 'README.md'), /Unpinned/);
+assert.throws(() => destination('docs/index.html', source + 'README.md', 'docs/index.html'), /Unreviewed/);
 const sitemap = load(readFileSync('dist/sitemap-0.xml'), { xml: true });
 sitemap('loc').each((_, node) => destination('index.html', sitemap(node).text()));
 for (const [path, page] of Object.entries(legacy.pages)) {
@@ -71,11 +80,18 @@ for (const [path, page] of Object.entries(legacy.pages)) {
     return legacy.chrome;
   })]) destination('index.html', base + path + '#' + id);
 }
-for (const path of assets) {
-  const bytes = readFileSync(`dist/${path}`);
-  assert(bytes.equals(readFileSync(`../${path}`)), path);
-  assert.equal(createHash('sha256').update(bytes).digest('hex'), legacy.sha256[/** @type {keyof typeof legacy.sha256} */ (path)]);
-}
+/** @param {string} path */
+const current = path => readFileSync(`../${path}`);
+/** @param {string} path */
+const built = path => readFileSync(`dist/${path}`);
+currentAssets(assets, current, built);
+const diagram = 'docs/diagrams/pipeline.svg';
+/** @param {string} path */
+const edited = path => path === diagram ? Buffer.from('<svg><!-- revised --></svg>') : current(path);
+currentAssets(assets, edited, edited);
+assert.throws(() => currentAssets(assets, edited, built), /Stale asset/);
+assert.throws(() => currentAssets(assets.filter(p => p !== diagram), current, built), /Missing legacy asset/);
+assert.throws(() => frozenAssets(() => Buffer.from('changed')), /Frozen asset mismatch/);
 for (const c of chapters) assert.equal(indexed.has(c.path), !c.historical, c.path);
 for (const path of ['print.html', 'quickstart.html', 'toc.html', '404.html']) assert(!indexed.has(path));
 for (const path of ['archive/index.html', 'explore/api/index.html', 'start/sequence/index.html']) assert(indexed.has(path));

@@ -57,10 +57,14 @@ site-search [data-open-modal] > kbd { display: none !important; }
 .reference th, .reference td { min-width: 9rem; vertical-align: top; }
 .reference img { background: white; border-radius: .4rem; }
 .chapter-links { display: flex; gap: .5rem 1.25rem; flex-wrap: wrap; font-size: .92rem; }
+.oce-actions { display: flex; gap: 1rem; flex-wrap: wrap; }
+.oce-eyebrow, .oce-card-label { font-size: .85rem; font-weight: 650; color: var(--ink); }
 .history { border-left: .25rem solid var(--ink); padding: .8rem 1rem; background: var(--sl-color-accent-low); }
+.print-identity { display: none; }
 @media print {
+  .print-identity { display: block; font: bold 10pt monospace; overflow-wrap: anywhere; break-after: avoid; }
   header, .sidebar, .right-sidebar-container, .guide-end, .chapter-links { display: none !important; }
-  .reference section { break-before: page; }
+  .reference > section { break-before: page; }
   .reference table { display: table; table-layout: fixed; width: 100%; font-size: 8pt; }
   .reference th, .reference td { min-width: 0; }
 }

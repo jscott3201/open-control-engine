@@ -1,8 +1,7 @@
 ---
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
-import { reference } from '../../reference.mjs';
+import { introductions, reference } from '../../reference.mjs';
 import { base, source } from '../../guide.mjs';
-import Quickstart from '../../Quickstart.astro';
 
 export function getStaticPaths() {
   const pages = reference();
@@ -18,6 +17,7 @@ interface Props {
 const { page, pages = [] } = Astro.props;
 const print = Astro.params.slug === 'print.html';
 const contents = Astro.params.slug === 'toc.html';
+const intro = !page && !contents ? introductions() : undefined;
 const title = page?.title ?? (print ? 'Engineering reference' : contents ? 'Engineering contents' : 'Embed the engine');
 ---
 <StarlightPage frontmatter={{ title, pagefind: !!page && !page.historical, tableOfContents: !!page }}
@@ -40,16 +40,10 @@ const title = page?.title ?? (print ? 'Engineering reference' : contents ? 'Engi
         <ol>{pages.filter(p => p.historical === historical).map(p => <li><a href={base + p.path}>{p.title}</a></li>)}</ol>
       </>)}
     </>}
-    {print && <>
-      <h2 id="oce-title">Open Control Engine</h2>
-      <p id="choose-path"><a href={`${base}toc.html`}>Choose a chapter</a></p>
-      <p id="evidence-not-adjectives"><a href={`${base}docs/verification-evidence.html`}>Verification evidence</a></p>
-    </>}
-    {!contents && !page && <>
+    {print && <Fragment set:html={intro?.landing} />}
+    {intro && <>
       {print && <h2 id="embed-the-engine">Embed the engine</h2>}
-      <p><a href={`${base}start/rust/`}>Run this Quickstart</a> from the preview checkout.
-        Read <a href={`${base}docs/host-responsibilities.html`}>host responsibilities</a> before connecting equipment.</p>
-      <Quickstart />
+      <Fragment set:html={intro.quickstart} />
     </>}
     {print && pages.map(p => <section>
       {p.historical && <p class="history">Historical design archive</p>}

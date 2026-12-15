@@ -3,7 +3,8 @@
 This static Astro/Starlight preview combines the task guide with the canonical
 engineering Markdown. The public book still publishes independently. Build from
 a clean checkout: the preview always says **Unreleased** and links to the exact
-HEAD commit. Local commits have no remote source pages until pushed.
+HEAD commit. Production builds reject staged, unstaged or untracked changes.
+Use `npm run dev` while editing. Local commits have no remote source pages until pushed.
 
 ## Build and review
 
@@ -46,7 +47,8 @@ Update navigation in `src/guide.mjs`. Review its historical upgrade baseline
 against the changelog. Independently verify its library pin, rule card and
 verification procedure against the engine README's bundle revision and content ID.
 These pins do not track the current engine version. `Quickstart.astro`
-reads the checkout's example at build time. Keep runnable instructions
+reads the guarded README fence, checked against the compiled example without
+its Rust-only preamble. Keep runnable instructions
 in the task pages and contracts in `docs/`. For a release, follow **Build
 from source** in a clean directory and run **Test an economizer** (including
 the intentional failure and recovery) and **Embed with Rust** there. Compare
@@ -63,14 +65,46 @@ reads Markdown directly, passes only parsed repository destinations to
 `scripts/docs/stage.py`, checks the README example and copies listed assets.
 `assemble.mjs` converts the temporary directory routes to files before indexing.
 The compatibility test crawls the resulting site, including same-origin absolute
-links, and checks fragments in the destination document.
+links, and checks fragments in the destination document. Generated repository
+links must point to HEAD. `tests/links.mjs` scopes five existing citations to
+the Markdown that authored them: two historical commit links in the documentation
+map and three `development` links in archived design notes.
+
+### Reproduce the migration comparison
+
+After `npm run build`, run `npm run parity` from `website/` (also part of
+`verify`). This temporary migration check verifies or downloads the pinned
+mdBook binary, stages the same checkout under `target/website-parity`, and
+compares the two HTML outputs. Production rendering does not run mdBook.
+Changes to current engineering prose, code or diagrams are not compared to
+frozen release bytes. The deployed destination checks still apply.
+
+* Each chapter, the Quickstart and combined print view must agree on ordered
+  heading levels, text and IDs, prose, table rows and cells, code, fence classes,
+  image paths and alt text. Normalize block whitespace and smart punctuation,
+  mdBook's checklist controls, duplicate zoom images, hidden Rust wrappers and
+  a final fence newline. Chapter titles use plain text; printed headings nest
+  one level beneath the Starlight title. Print includes the full `site/index.md`
+  landing and the Quickstart introduction, host boundary and continuation links.
+* The root deliberately opens with the task guide, economizer graphic and three
+  paths instead of the old two-card introduction. Evidence links sit under
+  “Evidence and reference”. The 404 says “Page not found” and offers direct
+  recovery links instead of the old navigation prompt. The comparison checks
+  legacy heading levels and IDs and separately pins the normalized replacement
+  text. Review any guide copy change before updating its digest in `tests/parity.mjs`.
+* The printed version of every page identifies the unreleased checkout at the
+  top. Print and the individual chapters are tested with Chromium print media.
+
+### Frozen public destinations
 
 `tests/book-v0.11.0.json` freezes the #1078 appendix and deployed targets. `""`
 is the project root; `other: ["chrome"]` expands to the shared legacy UI IDs,
 which now land at the start of the document. No named anchors were present.
 The asset list covers the full release output except the `.nojekyll` hosting
 marker. Only canonical `docs/` assets ship here; archive and restore the old
-renderer assets independently before cutover.
+renderer assets independently before cutover. The preview checks current source
+bytes at the preserved paths. To check the separate frozen bundle against all
+historical digests, run `node tests/assets.mjs "$RELEASE_BOOK_DIRECTORY"`.
 
 To reproduce while that book is live, stage and build its recorded release SHA
 in a separate checkout with the pinned mdBook, then run from `website/`:

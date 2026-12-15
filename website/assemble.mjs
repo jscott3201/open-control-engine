@@ -5,9 +5,17 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { load } from 'cheerio';
 import { assets, chapters } from './src/chapters.mjs';
-import { base, origin } from './src/guide.mjs';
+import { base, origin, revision } from './src/guide.mjs';
 import legacy from './tests/book-v0.11.0.json' with { type: 'json' };
 import { verifyProbe } from './tests/literals.mjs';
+
+/** @param {string} root @param {string} expected */
+export function requireCleanCheckout(root, expected) {
+  const options = { cwd: root, encoding: /** @type {const} */ ('utf8') };
+  const changes = execFileSync('git', ['status', '--porcelain=v1', '--untracked-files=all'], options);
+  if (changes) throw Error(`Production preview requires a clean checkout. Use npm run dev for edits.\n${changes}`);
+  assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], options).trim(), expected, 'Preview HEAD changed');
+}
 
 function corpusDigest() {
   return execFileSync('python3', ['-B', '-c', `
@@ -24,10 +32,14 @@ export function engineeringFiles() {
   return {
     name: 'engineering-files',
     hooks: {
+      'astro:config:setup': ({ command }) => {
+        if (command === 'build') requireCleanCheckout('..', revision);
+      },
       'astro:build:start': () => { before = corpusDigest(); },
       'astro:build:done': options => {
         assemble(options);
         assert.equal(corpusDigest(), before, 'Engineering source bytes changed during build');
+        requireCleanCheckout('..', revision);
         options.logger.info(`Verified docs source SHA-256: ${before}`);
       },
     },
@@ -69,10 +81,13 @@ function assemble({ dir }) {
     }
     if (staged) {
       reserve(target);
-      const id = path === 'quickstart.html' ? 'embed-the-engine' : $('div.reference').attr('data-title-id');
-      if (id) $('h1').wrapInner($('<span>').attr('id', id));
       unlinkSync(input);
       rmdirSync(dirname(input));
+    }
+    const id = path === 'index.html' ? 'oce-title' : path === '404.html' ? 'document-not-found-404'
+      : path === 'quickstart.html' ? 'embed-the-engine' : $('div.reference').attr('data-title-id');
+    if (id) {
+      $('h1').attr('id', id).wrapInner('<span id="_top" tabindex="-1"></span>');
     }
     // Old UI bookmarks land at the start of the new document, without
     // shipping the old interactive chrome or its scripts.

@@ -3,12 +3,14 @@ import { mkdir } from 'node:fs/promises';
 import { preview } from 'astro';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
-import { base, book, origin, sidebar, source, repository, revision } from '../src/guide.mjs';
+import { base, book, origin, sidebar, revision } from '../src/guide.mjs';
+import { checkExternal } from './links.mjs';
+import { assets } from '../src/chapters.mjs';
 import legacy from './book-v0.11.0.json' with { type: 'json' };
 
 const routes = [base, ...sidebar.flatMap(group => group.items.map(item => `${base}${item.slug}/`))];
-const chapters = [`${book}architecture.html`, `${book}design/replay.html`];
-const destinations = new Set([...routes, ...Object.keys(legacy.pages).map(p => base + p)]);
+const chapters = [`${book}architecture.html`, `${book}design/replay.html`, `${base}quickstart.html`, `${base}toc.html`, `${base}print.html`];
+const destinations = new Set([...routes, ...[...Object.keys(legacy.pages), ...assets].map(p => base + p)]);
 const missingPath = `${base}nested/absent/`;
 const screenshots = process.env.DOCS_SCREENSHOTS;
 if (screenshots) await mkdir(screenshots, { recursive: true });
@@ -21,12 +23,12 @@ const problems = [];
 /** @param {import('playwright').Page} page */
 async function checkLinks(page) {
   const links = await page.locator('a[href]').evaluateAll(nodes =>
-    nodes.map(node => /** @type {HTMLAnchorElement} */ (node).href));
-  for (const href of links) {
+    nodes.map(node => ({ href: /** @type {HTMLAnchorElement} */ (node).href, citation: node.getAttribute('data-citation') })));
+  const file = new URL(page.url()).pathname.slice(base.length);
+  for (const { href, citation } of links) {
     const url = new URL(href);
     if (url.origin !== local) {
-      assert.equal(url.protocol, 'https:', href);
-      if (href.startsWith(`${repository}/blob/`)) assert(href.startsWith(source), href);
+      checkExternal(file, url, citation ?? undefined);
       external.add(href);
       continue;
     }
@@ -100,7 +102,7 @@ async function sweep(browser) {
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
         if (overflow) problems.push(`${width} ${path} overflows`);
         if (width === 320 || width === 1440) {
-          if ((missing || theme === 'light') && !chapters.includes(path)) await checkLinks(page);
+          if (missing || theme === 'light') await checkLinks(page);
           const { violations } = await new AxeBuilder({ page })
             .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
           for (const v of violations) {
@@ -169,6 +171,16 @@ async function journeys(browser) {
   await plain.locator('main').getByText('test an economizer', { exact: true }).first().click();
   assert((await plain.locator('main').innerText()).includes('cool_outside_air'));
   await plain.getByRole('link', { name: 'Engineering contents', exact: true }).click();
+  await plain.locator('main').getByRole('link', { name: 'Embed the engine' }).press('Enter');
+  await plain.waitForURL(local + base + 'quickstart.html');
+  await plain.locator('blockquote a').press('Enter');
+  await plain.waitForURL(local + book + 'host-responsibilities.html');
+  await plain.locator('.chapter-links').getByText('Print all').press('Enter');
+  await plain.waitForURL(local + base + 'print.html');
+  await plain.locator('.oce-actions a').first().press('Enter');
+  await plain.waitForURL(local + base + 'quickstart.html');
+  await plain.locator('.guide-end').getByText('Engineering contents').press('Enter');
+  await plain.waitForURL(local + base + 'toc.html');
   await plain.locator('main ol').getByText('Architecture', { exact: true }).click();
   assert.equal(new URL(plain.url()).pathname, book + 'architecture.html');
   await plain.goto(local + book + 'architecture.html#the-crate-map');
@@ -191,9 +203,28 @@ async function journeys(browser) {
   console.log('Mobile menu, keyboard, Pagefind, reload, 404 and no-script journey passed');
 }
 
+/** @param {import('playwright').Browser} browser */
+async function printIdentity(browser) {
+  const page = await browser.newPage();
+  for (const path of [`${base}print.html`, `${book}architecture.html`]) {
+    await page.goto(local + path);
+    const notice = page.locator('main .print-identity');
+    assert(await notice.isHidden(), path);
+    await page.emulateMedia({ media: 'print' });
+    assert(await notice.isVisible(), path);
+    assert.equal(await notice.innerText(), `Unreleased · ${revision}`);
+    assert(await page.locator('main h1').isVisible());
+    if (screenshots) await page.screenshot({ path: `${screenshots}/${path.split('/').at(-1)}-print.png` });
+    await page.emulateMedia({ media: 'screen' });
+  }
+  await page.close();
+  console.log('Print identity visible on the combined reference and individual chapter');
+}
+
 try {
   const browser = await chromium.launch();
   try {
+    await printIdentity(browser);
     await journeys(browser);
     await sweep(browser);
     if (process.env.CHECK_EXTERNAL) {

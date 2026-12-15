@@ -23,6 +23,6 @@ export default defineConfig({
     // Deep Rust indentation otherwise leaves no room to wrap at phone widths.
     expressiveCode: { defaultProps: { wrap: true, preserveIndent: false } },
     customCss: ['./src/guide.css'],
-    components: { Hero: './src/Welcome.astro', Footer: './src/Footer.astro' },
+    components: { Hero: './src/Welcome.astro', Footer: './src/Footer.astro', Banner: './src/Banner.astro' },
   })],
 });
