@@ -124,6 +124,8 @@ struct Names<'a> {
     ranks: HashMap<&'a str, usize>,
     #[cfg(test)]
     lookup_bytes: usize,
+    #[cfg(test)]
+    edge_counts: Vec<(usize, usize, usize)>,
 }
 
 struct Edges {
@@ -171,6 +173,12 @@ impl<'a> Names<'a> {
             .map(|(a, b)| (rank(a.as_str()), rank(b.as_str())))
             .collect();
         connections.sort_unstable();
+        #[cfg(test)]
+        self.edge_counts.push((
+            connections.len(),
+            drivers.iter().flatten().count(),
+            links.iter().map(Vec::len).sum(),
+        ));
         Edges {
             links,
             drivers,
@@ -180,7 +188,11 @@ impl<'a> Names<'a> {
     }
 }
 
-fn compare(first: &Edition, second: &Edition) -> Result<(), Failure> {
+fn compare<'a>(
+    first: &'a Edition,
+    second: &'a Edition,
+    names: &mut Names<'a>,
+) -> Result<(), Failure> {
     let (a, b) = (&first.inventory, &second.inventory);
     if a.root != b.root {
         return Err(Failure::Root);
@@ -212,7 +224,6 @@ fn compare(first: &Edition, second: &Edition) -> Result<(), Failure> {
             return Err(Failure::Settings);
         }
     }
-    let mut names = Names::default();
     let left = names.edges(first);
     let right = names.edges(second);
     if left.links != right.links {
@@ -253,7 +264,7 @@ fn run(input: impl Read, mut output: impl Write) -> Result<(), Failure> {
     }
     let original = load(&bytes, Failure::Load)?;
     let reloaded = load(&original.bytes, Failure::Reload)?;
-    compare(&original, &reloaded)?;
+    compare(&original, &reloaded, &mut Names::default())?;
     output
         .write_all(&original.bytes)
         .and_then(|()| output.flush())

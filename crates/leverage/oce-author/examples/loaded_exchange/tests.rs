@@ -94,7 +94,10 @@ fn equal_execution_id_does_not_hide_changed_opaque_evidence() {
     let first = load(&raw, Failure::Load).unwrap();
     let second = load(changed.as_bytes(), Failure::Load).unwrap();
     assert_eq!(first.id, second.id);
-    assert_eq!(compare(&first, &second), Err(Failure::Records));
+    assert_eq!(
+        compare(&first, &second, &mut Names::default()),
+        Err(Failure::Records)
+    );
 }
 
 // One long output drives both short Abs inputs and short aliases. Count bytes
@@ -137,14 +140,10 @@ fn fanout_cost(width: usize, length: usize) -> usize {
     let first = load(&raw, Failure::Load).unwrap();
     let mut second = load(&first.bytes, Failure::Reload).unwrap();
     second.connections.reverse();
-    compare(&first, &second).unwrap();
     let mut names = Names::default();
-    for e in [&first, &second] {
-        let edges = names.edges(e);
-        assert_eq!(edges.connections.len(), width);
-        assert_eq!(edges.drivers.iter().flatten().count(), width);
-        assert_eq!(edges.links.iter().map(Vec::len).sum::<usize>(), width);
-    }
+    compare(&first, &second, &mut names).unwrap();
+    assert_eq!(names.edge_counts, [(width, width, width); 2]);
+    assert!(names.lookup_bytes > 0);
     names.lookup_bytes
 }
 
@@ -163,7 +162,10 @@ fn each_exchange_dimension_is_checked_before_bytes() {
     let check = |failure, edit: fn(&mut Edition)| {
         let mut changed = load(&raw, Failure::Load).unwrap();
         edit(&mut changed);
-        assert_eq!(compare(&original, &changed), Err(failure));
+        assert_eq!(
+            compare(&original, &changed, &mut Names::default()),
+            Err(failure)
+        );
     };
     check(Failure::Root, |e| {
         e.inventory.root = DomainKey::new("urn:other")
@@ -237,7 +239,10 @@ fn tuple_spelling_order_and_multiplicity_are_exact() {
             5 => records.push(records[0].clone()),
             _ => records.swap(1, 2),
         }
-        assert_eq!(compare(&original, &changed), Err(Failure::Records));
+        assert_eq!(
+            compare(&original, &changed, &mut Names::default()),
+            Err(Failure::Records)
+        );
     }
 }
 
@@ -281,15 +286,26 @@ fn annotated_fanout_refuses_at_the_declaration_before_general_endpoint_loss() {
     );
     // The PID is deferred; gain survives. Without the annotation the general
     // guard names con.u_s, which would not prove the fan-out declaration path.
-    let error = engine.export_cxf().unwrap_err();
-    let diagnostics = error.diagnostics();
-    assert_eq!(diagnostics.len(), 1);
-    assert_eq!(diagnostics[0].code, DiagCode::IoIdentityLoss);
-    assert_eq!(
-        diagnostics[0].subject.as_deref(),
-        Some("http://example.org#Mini.bIn")
+    let check = |bytes: &[u8], subject: &str| {
+        let mut engine = Engine::new();
+        engine.load_cxf(bytes).unwrap();
+        let error = engine.export_cxf().unwrap_err();
+        let diagnostics = error.diagnostics();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, DiagCode::IoIdentityLoss);
+        assert_eq!(diagnostics[0].subject.as_deref(), Some(subject));
+        refuses(bytes, Failure::EndpointLoss);
+    };
+    check(&raw, "http://example.org#Mini.bIn");
+    for node in doc["@graph"].as_array_mut().unwrap() {
+        node.as_object_mut()
+            .unwrap()
+            .remove("urn:oce:semantic-records");
+    }
+    check(
+        &serde_json::to_vec(&doc).unwrap(),
+        "http://example.org#Mini.con.u_s",
     );
-    refuses(&raw, Failure::EndpointLoss);
 }
 
 #[test]
