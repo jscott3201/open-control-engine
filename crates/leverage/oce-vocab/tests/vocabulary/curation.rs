@@ -289,10 +289,9 @@ fn note_kinds_are_the_closed_set_of_five() {
     }
 }
 
-/// Class path (without `CDL.`) to the kinds of its notes, in file order.
-fn seeded_notes() -> BTreeMap<String, Vec<(NoteKind, String)>> {
-    curated()
-        .classes
+/// Full class path to the kinds and subjects of its notes, in file order.
+fn note_inventory(file: &CuratedVocabulary) -> BTreeMap<String, Vec<(NoteKind, String)>> {
+    file.classes
         .iter()
         .filter(|class| !class.notes.is_empty())
         .map(|class| {
@@ -307,7 +306,7 @@ fn seeded_notes() -> BTreeMap<String, Vec<(NoteKind, String)>> {
 }
 
 #[test]
-fn the_notes_are_the_prototypes_three_rules_over_eleven_classes_and_two_pitfalls() {
+fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     let class_note = |kind: NoteKind| (kind, String::new());
     let expected: BTreeMap<String, Vec<(NoteKind, String)>> = [
         // Rule 5, port order.
@@ -334,7 +333,22 @@ fn the_notes_are_the_prototypes_three_rules_over_eleven_classes_and_two_pitfalls
             "CDL.Discrete.ZeroOrderHold",
             vec![class_note(NoteKind::Loop)],
         ),
-        // The pitfall written from the engine's tests.
+        (
+            "CDL.Discrete.FirstOrderHold",
+            vec![class_note(NoteKind::Pitfall)],
+        ),
+        (
+            "CDL.Discrete.TriggeredMax",
+            vec![(NoteKind::Pitfall, "trigger".to_owned())],
+        ),
+        (
+            "CDL.Discrete.TriggeredMovingMean",
+            vec![(NoteKind::Pitfall, "n".to_owned())],
+        ),
+        (
+            "CDL.Discrete.TriggeredSampler",
+            vec![(NoteKind::Pitfall, "y_start".to_owned())],
+        ),
         (
             "CDL.Discrete.Sampler",
             vec![class_note(NoteKind::Pitfall), class_note(NoteKind::Loop)],
@@ -348,8 +362,23 @@ fn the_notes_are_the_prototypes_three_rules_over_eleven_classes_and_two_pitfalls
     .into_iter()
     .map(|(class, notes)| (class.to_owned(), notes))
     .collect();
-    assert_eq!(expected.len(), 12);
-    assert_eq!(seeded_notes(), expected);
+    assert_eq!(expected.len(), 16);
+    assert_eq!(note_inventory(&curated()), expected);
+
+    // The join permits generated-only classes. The independent inventory must still
+    // catch losing a whole entry, a single note or a valid but wrong subject.
+    let mut omitted = curated();
+    omitted
+        .classes
+        .retain(|c| c.class_path != "CDL.Discrete.FirstOrderHold");
+    Vocabulary::from_parts(generated(), omitted.clone()).expect("valid but incomplete");
+    assert_ne!(note_inventory(&omitted), expected);
+    let mut partial = curated();
+    class(&mut partial, "CDL.Discrete.Sampler").notes.remove(0);
+    assert_ne!(note_inventory(&partial), expected);
+    let mut moved = curated();
+    class(&mut moved, "CDL.Discrete.TriggeredSampler").notes[0].subject = "trigger".to_owned();
+    assert_ne!(note_inventory(&moved), expected);
 }
 
 #[test]

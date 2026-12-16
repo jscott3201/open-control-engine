@@ -241,9 +241,8 @@ fn every_class_carries_the_vocabularys_text_and_the_catalogs_ranges() {
     }
     // Volume pins: a join that silently found nothing must not leave this green.
     assert_eq!(vocabulary().classes().count(), 133);
-    // 187 parameters and 99 ranged since issue #773 removed `MatrixGain`'s `nin` and `nout`; 14
-    // notes since issue #874 added `Integers.Stage`'s zero-hold pitfall.
-    assert_eq!((linked, notes, parameters, ranged), (132, 14, 187, 99));
+    // The four new Discrete pitfalls bring the full JSON listing to 18 notes.
+    assert_eq!((linked, notes, parameters, ranged), (132, 18, 187, 99));
     assert!(ports > 500, "only {ports} ports were compared");
 }
 

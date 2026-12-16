@@ -131,8 +131,16 @@ A note is advice an agent acts on, so every seeded claim the engine can decide i
 a loaded engine in `tests/vocabulary/engine_agreement.rs`: each `loop` note against a self-loop
 through the class, each `port-order` note against a frame with the inputs swapped, the
 `delayOnInit` convention against both settings, `TrueHoldWithReset`'s descriptions and the
-`Sampler` and `Stage` pitfalls against runs of frames. Add a case there with a new note of those
-kinds.
+Discrete and `Stage` pitfalls against runs of frames. Add a case there with a new note of
+those kinds.
+
+For example, `oce catalog CDL.Discrete.TriggeredMax` explains why an initial `u = -8`
+can produce `y = -8`, then `y = 2` when the first rising edge samples `-2`. The trigger
+notes describe a Boolean boundary input. A high initial level is not a rising edge;
+an upstream pulse can fire during initialization. The
+[Discrete traces](tests/vocabulary/engine_agreement/discrete.rs) also contrast the two
+holds at and between sample instants, distinguish `TriggeredSampler`'s `y_start` from
+its first sample, and check when `TriggeredMovingMean` evicts its initial sample.
 
 ## The view
 
@@ -189,7 +197,7 @@ Every `CatalogRule` is named in one total `match`, so a new rule kind does not c
 is rendered or listed with the twelve. `tests/vocabulary/ranges.rs` pins one catalog example per
 kind and checks every kind of line against the engine at its boundary: `class_ports` accepts the
 bound and refuses the next `f64` past it, and a load warns exactly where a `warns` line says.
-101 of the 189 parameters have a range.
+99 of the 187 parameters have a range.
 
 ## Unit scale factors
 
@@ -245,9 +253,11 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 | --- | --- | --- | --- | --- |
 | Classes | 133 (132 upstream, with links) | | | |
 | Connectors | 322 (265 named ports, 57 vector or positional connectors) | 319 generated, 3 curated | 21 | 11 |
-| Parameters | 189 | 186 generated, 3 curated | 52 | 41 |
+| Parameters | 187 | 186 generated, 1 curated | 52 | 41 |
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 14 notes over
-12 classes and 4 descriptions over 1. Unit conventions for the unit-free connectors are v2.
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 18 notes over
+16 classes, including all seven Discrete classes, and four descriptions on `TrueHoldWithReset`.
+That leaves 116 generated-only classes and 117 without a note under the
+[curation plan](../../../docs/design/vocabulary-curation.md).
