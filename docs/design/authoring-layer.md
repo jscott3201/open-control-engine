@@ -66,7 +66,7 @@ flattened array elements) and all resolved ports. Connections reuse these identi
 subject would be shortened before stage 2 could map it to the right declaration and source line.
 Shorten the namespace, prefix or names if the complete identity exceeds the limit.
 
-[Semantic records](semantic-records.md) preserve imported identities and ordered tuples.
+The model preserves imported identities and keeps each boundary’s semantic records in order.
 Literals are tagged: `Integer(i64)` when the
 token has no fraction or exponent, `Real(f64)` otherwise, `Boolean`, `Text`, `EnumMember` (now
 `Member`; the member's type and name). A Real parameter accepts an Integer literal, as CDL
@@ -507,7 +507,8 @@ reference the bare parameter name. Array parameters use the `isArray` / `numberD
 `sizeOfDimensions` form the library uses (decision 15). The emitter writes only parameters the
 author assigned and never fills a default (decision 16).
 
-**Semantics.** Connector attributes remain separate from [ordered metadata](semantic-records.md).
+**Semantics.** Connector attributes remain separate from the
+[ordered semantic records in CXF](../cxf-round-trip.md#project-semantic-records).
 The wire writer returns a `Result` and checks canonical expansion before returning bytes.
 
 **Writer.** The emitter owns a canonical writer: objects are ordered vectors with a fixed key order
@@ -609,7 +610,7 @@ byte-stable printer must be hand-written anyway) and brings a parser with its ow
 bounds; YAML as an import-only form (more surface). Why: byte-stable round trips and hostile-input
 discipline are easier to own than to inherit.
 
-**2. Ordered records.** [Semantic records](semantic-records.md) supersede the provisional slot.
+**2. Ordered records.** A list of semantic records replaces the provisional slot.
 
 **3. Parameter values: a literal or a named reference, never evaluated.** A reference names a
 sequence-level parameter, lowered onto the root block so the engine's scope rules (Rule 5)
