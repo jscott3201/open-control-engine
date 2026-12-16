@@ -1,6 +1,7 @@
 {
   "sequence": "econ_enable",
   "root_prefix": "",
+  "originRoot": "",
   "derived_from": "",
   "params": [
     {
@@ -18,16 +19,12 @@
       "display_unit": "degC",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "K",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "K",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     },
     {
       "name": "TOutCut",
@@ -37,16 +34,12 @@
       "display_unit": "",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "K",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": true
-      }
+      "unit": "K",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     }
   ],
   "outputs": [
@@ -58,16 +51,12 @@
       "display_unit": "",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "Enable_Command",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     }
   ],
   "blocks": [

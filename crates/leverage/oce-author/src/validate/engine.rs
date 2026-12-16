@@ -38,7 +38,7 @@ use oce_api::{
     ClassPorts, DiagnosticRecord, DiagnosticSeverity, DiagnosticSubject, Engine, ExecutionMode,
 };
 
-use crate::emit::{EmitOptions, Scheme, write};
+use crate::emit::{Scheme, write};
 use crate::identifier::Identifier;
 use crate::model::{Endpoint, Sequence};
 use crate::validate::catalog::{element_base, lookup_class};
@@ -71,12 +71,12 @@ fn intern(code: &str) -> &'static str {
 /// Run stage 2 over a sequence stage 1 passed; `ports` are stage 1's resolved interfaces.
 pub(super) fn check(sequence: &Sequence, ports: &[Option<ClassPorts>]) -> Vec<Finding> {
     let mut findings = Findings::default();
-    let options = EmitOptions::default();
-    let bytes = match write(sequence, &options, ports) {
+    let bytes = match write(sequence, sequence.namespace(), ports) {
         Ok(bytes) => bytes,
         Err(error) => {
             // Stage 1 passed, so the only refusal left is the document size.
             findings.push(Finding {
+                record: None,
                 code: DOCUMENT_TOO_LARGE,
                 severity: Severity::Error,
                 subject: "sequence".to_owned(),
@@ -88,7 +88,7 @@ pub(super) fn check(sequence: &Sequence, ports: &[Option<ClassPorts>]) -> Vec<Fi
             return findings.finish();
         }
     };
-    judge(sequence, &bytes, &options.namespace)
+    judge(sequence, &bytes, sequence.namespace())
 }
 
 /// Load `bytes` — the emission of `sequence` under `namespace` — in a throwaway engine and map
@@ -193,6 +193,7 @@ fn engine_finding(
     detail: String,
 ) -> Finding {
     Finding {
+        record: None,
         code,
         severity,
         subject: subject.into(),

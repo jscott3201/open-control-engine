@@ -4,7 +4,7 @@
 //! of the engine's `resolve_unit_spellings.rs` and `resolve_unit_iris.rs`, and each probe is also
 //! put to the engine through the facade, so the two readers are held to one verdict.
 //!
-//! - **Boundary:** `S231:unit`, `S231:hasUnit` and `qudt:hasUnit` go to `SemanticPoint.unit`, and
+//! - **Boundary:** `S231:unit`, `S231:hasUnit` and `qudt:hasUnit` go to `Boundary.unit`, and
 //!   `S231:displayUnit` and `S231:hasDisplayUnit` to `display_unit`. A string is the unit; an IRI
 //!   node, `wrong-shape` before, is read through the table.
 //! - **Block port:** every spelling is `port-attribute` (importer decision 8).
@@ -151,10 +151,7 @@ fn boundary_units(doc: &Json, id: &str) -> (Option<String>, Option<String>) {
         .chain(&sequence.outputs)
         .find(|boundary| boundary.name.as_str() == local)
         .unwrap_or_else(|| panic!("no boundary `{local}`"));
-    (
-        boundary.semantic.unit.clone(),
-        boundary.display_unit.clone(),
-    )
+    (boundary.unit.clone(), boundary.display_unit.clone())
 }
 
 fn reads(display: bool, unit: &str) -> (Option<String>, Option<String>) {
@@ -382,9 +379,8 @@ fn oversized_parameter_unit_iris_are_refused_by_both_readers() {
 }
 
 #[test]
-fn base_is_inert_so_no_binding_of_it_turns_an_identifier_into_a_unit() {
-    // `base` may be a visible string here, an IRI or not. Nothing is expanded through it, as a prefix
-    // or as a whole token, so the importer refuses each of these.
+fn base_expands_identity_but_never_turns_an_identifier_into_a_unit() {
+    // Only absolute bindings are admitted. Unit identifiers never expand through base.
     let cases = [
         // Both readers refuse the binding itself before considering the unit.
         (
@@ -422,7 +418,7 @@ fn base_is_inert_so_no_binding_of_it_turns_an_identifier_into_a_unit() {
                 let doc = with(document(context.clone()), node, key, json!({ "@id": id }));
                 assert_eq!(
                     refusal(&doc),
-                    if base.ends_with('\u{200B}') {
+                    if base.ends_with('\u{200B}') || base == "h" {
                         wrong_shape("document", "@context.base")
                     } else {
                         wrong_shape(node, key)

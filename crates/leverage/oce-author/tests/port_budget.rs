@@ -28,7 +28,7 @@ fn both_sides_count_and_all_routes_report_the_first_excess_port() {
     );
     assert_eq!(validate(&seq), expected);
     assert_eq!(
-        validate(&from_wire_str(&to_wire_string(&seq)).unwrap()),
+        validate(&from_wire_str(&to_wire_string(&seq).unwrap()).unwrap()),
         expected
     );
     let options = EmitOptions::new();

@@ -1234,12 +1234,21 @@ exit: 0
     {
       "code": "malformed-connection",
       "meaning": "v0 graph JSON: a connection that is not `source -> target` with exactly one ->"
+    },
+    {
+      "code": "semantic-record",
+      "meaning": "a boundary record failed the semantic codec"
+    },
+    {
+      "code": "semantic-placement",
+      "meaning": "an aliased or misplaced semantic property"
     }
   ],
   "input": null,
   "keywords": [
     "sequence",
     "derived_from",
+    "origin_root",
     "none",
     "param",
     "in",
@@ -1335,6 +1344,10 @@ exit: 0
       "meaning": "a token where the grammar allows none, or a missing one"
     },
     {
+      "code": "semantic-record",
+      "meaning": "a boundary record failed the semantic codec"
+    },
+    {
       "code": "unknown-keyword",
       "meaning": "a line that starts with no statement keyword and is not a connection"
     },
@@ -1344,7 +1357,7 @@ exit: 0
     },
     {
       "code": "duplicate-tag",
-      "meaning": "a boundary tag other than @haystack written twice on one statement"
+      "meaning": "a boundary tag other than @record written twice on one statement"
     },
     {
       "code": "unknown-type",
@@ -1689,13 +1702,8 @@ exit: 0
     "@unit",
     "@quantity",
     "@displayUnit",
-    "@brick",
-    "@s223",
-    "@qudt",
-    "@haystack",
-    "@name",
-    "@label",
-    "@provisional"
+    "@origin",
+    "@record"
   ],
   "tool": "oce",
   "types": [
@@ -2161,6 +2169,10 @@ exit: 0
     {
       "code": "malformed-connection",
       "meaning": "a connection is not `source -> target` with exactly one ->"
+    },
+    {
+      "code": "semantic-record",
+      "meaning": "a boundary record failed the semantic codec"
     }
   ]
 }

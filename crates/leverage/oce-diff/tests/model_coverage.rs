@@ -27,7 +27,7 @@ param hold : Real = 1 h
 param mode : SimpleController = SimpleController.PI
 
 # The supply temperature.
-in TSup : Real @unit K @quantity ThermodynamicTemperature @displayUnit degC @min 250 @max 350.5 @brick Supply_Air_Temperature_Sensor @s223 Sensor @qudt Temperature @haystack air @haystack temp @name \"Supply\" @label \"supply air\" @provisional
+in TSup : Real @unit K @quantity ThermodynamicTemperature @displayUnit degC @min 250 @max 350.5 @record(\"V\",\"1\",\"a/b\",\"air\") @record(\"V\",\"1\",\"a/b\",\"temp\")
 in uEna : Boolean
 # The command.
 out yCmd : Real @unit 1
@@ -158,11 +158,9 @@ fn edits() -> Vec<(&'static str, &'static str, Edit)> {
         ("input type", "interface", |m| {
             m.inputs[0].value_type = SignalType::Integer
         }),
-        ("input unit", "interface", |m| {
-            m.inputs[0].semantic.unit = None
-        }),
+        ("input unit", "interface", |m| m.inputs[0].unit = None),
         ("output unit", "interface", |m| {
-            m.outputs[0].semantic.unit = Some("K".into())
+            m.outputs[0].unit = Some("K".into())
         }),
         ("input quantity", "interface", |m| {
             m.inputs[0].quantity = Some("Other".into())
@@ -183,29 +181,32 @@ fn edits() -> Vec<(&'static str, &'static str, Edit)> {
         ("input max added", "interface", |m| {
             m.inputs[1].max = Some(Bound::Integer(1))
         }),
-        ("input name field", "metadata", |m| {
-            m.inputs[0].semantic.name = None
+        ("record language", "metadata", |m| {
+            m.inputs[0].records[0].language.push('x')
         }),
-        ("input label", "metadata", |m| {
-            m.inputs[0].semantic.label = Some("x".into())
+        ("record version", "metadata", |m| {
+            m.inputs[0].records[0].version.push('x')
         }),
-        ("input brick", "metadata", |m| {
-            m.inputs[0].semantic.brick = Some("x".into())
+        ("record format", "metadata", |m| {
+            m.inputs[0].records[0].format.push('x')
         }),
-        ("input s223", "metadata", |m| {
-            m.inputs[0].semantic.s223 = None
+        ("record payload", "metadata", |m| {
+            m.inputs[0].records[0].payload.push('x')
         }),
-        ("input qudt", "metadata", |m| {
-            m.inputs[0].semantic.qudt = Some("x".into())
+        ("record order", "metadata", |m| {
+            m.inputs[0].records.swap(0, 1)
         }),
-        ("input haystack order", "metadata", |m| {
-            m.inputs[0].semantic.haystack.swap(0, 1)
+        ("record removal", "metadata", |m| {
+            m.inputs[0].records.clear()
         }),
-        ("input haystack tag", "metadata", |m| {
-            m.inputs[0].semantic.haystack.push("x".into())
+        ("root provenance", "metadata", |m| {
+            m.origin_root = Some("urn:s".into())
         }),
-        ("input provisional", "metadata", |m| {
-            m.inputs[0].semantic.provisional = false
+        ("subject provenance", "metadata", |m| {
+            m.inputs[0].origin_subject = Some(oce_author::OriginSubject {
+                direction: oce_author::Dir::In,
+                iri: "urn:s.TSup".into(),
+            })
         }),
         ("input comment", "metadata", |m| {
             m.inputs[0].annotations.comments[0].push('!')

@@ -79,7 +79,7 @@ fn set(block: &mut Block, name: &str, value: ParamValue) {
 fn engine(s: &Sequence) -> Vec<Finding> {
     let options = EmitOptions::default();
     let bytes = emit_unchecked(s, &options).expect("bypass emits");
-    judge(s, &bytes, &options.namespace)
+    judge(s, &bytes, crate::DEFAULT_NAMESPACE)
 }
 
 fn pairs(findings: &[Finding]) -> Vec<(&'static str, String)> {
@@ -455,7 +455,7 @@ fn a_diagnostic_on_the_root_maps_to_the_sequence() {
         "\"@graph\": [{\"@id\": \"urn:oce:other:x\", \"@type\": \"S231:Block\", \"S231:containsBlock\": [{\"@id\": \"urn:oce:other:x.c\"}]}, {\"@id\": \"urn:oce:other:x.c\", \"@type\": \"http://example.org#Buildings.Controls.OBC.CDL.Logical.Sources.Constant\"},",
         1,
     );
-    let findings = judge(&s, doubled.as_bytes(), &options.namespace);
+    let findings = judge(&s, doubled.as_bytes(), crate::DEFAULT_NAMESPACE);
     let root: Vec<_> = findings
         .iter()
         .filter(|f| f.code == "malformed-document")
@@ -660,9 +660,9 @@ m.y -> y
 ";
     let (sequence, spans) = crate::text::parse_text_with_spans(text).expect("parses");
     assert!(validate_author_side(&sequence).is_empty());
-    let options = EmitOptions::default();
-    let scheme = Scheme::new(&options.namespace, &sequence.qualified_name());
-    let emitted = String::from_utf8(emit(&sequence, &options).expect("emits")).expect("UTF-8");
+    let scheme = Scheme::new(crate::DEFAULT_NAMESPACE, &sequence.qualified_name());
+    let emitted =
+        String::from_utf8(emit(&sequence, &EmitOptions::default()).expect("emits")).expect("UTF-8");
     let node = scheme.member("m", "k");
     assert!(emitted.contains(&format!("\"{node}\"")), "{emitted}");
     for element in ["k_1", "k_2"] {

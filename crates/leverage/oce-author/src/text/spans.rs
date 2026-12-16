@@ -36,6 +36,21 @@ pub struct SourceMap {
 }
 
 impl SourceMap {
+    /// A printer limit concerns the statement, not a possibly repeated name.
+    pub(super) fn target_limit(&self, limit: super::printer::TargetLimit) -> super::ParseError {
+        let at = match limit.anchor {
+            Anchor::Sequence => self.sequence,
+            Anchor::DerivedFrom => self.derived_from,
+            Anchor::Param(i) => self.params[i],
+            Anchor::Input(i) => self.inputs[i],
+            Anchor::Output(i) => self.outputs[i],
+            Anchor::Block(i, _) => self.blocks[i],
+            Anchor::Port(i, j) => self.ports[i][j],
+            Anchor::Connection(i) => self.connections[i],
+        };
+        super::ParseError::new(limit.code, at, limit.detail)
+    }
+
     pub(super) fn new(sequence: Location) -> Self {
         Self {
             sequence,

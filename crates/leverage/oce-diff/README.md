@@ -253,7 +253,7 @@ written as a kebab-case string; every object is closed.
 | `parameters` | `added`, `removed`, `changed`, `type-changed`, `reordered` | a sequence parameter, or `params` |
 | `interface` | `added`, `removed`, `type-changed`, `unit-changed`, `quantity-changed`, `display-unit-changed`, `min-changed`, `max-changed`, `reordered` | a boundary, or `inputs` / `outputs` |
 | `graph` | `added`, `removed`, `renamed`, `reparameterized`, `rewired`, `reordered`, `parameter-defaulted` | a block, `block.param`, `block.port`, a boundary output, `blocks` or `connections` |
-| `metadata` | `sequence-renamed`, `derived-from-changed`, `semantic-changed`, `comment-changed`, `literal-respelled` | `sequence`, `derived_from`, `boundary.field`, a statement, `sequence.trailing` |
+| `metadata` | `sequence-renamed`, `derived-from-changed`, `semantic-changed`, `comment-changed`, `literal-respelled` | `sequence`, `derived_from`, `originRoot`, `boundary.originSubject.field`, `boundary.records[ordinal].field`, a statement, `sequence.trailing` |
 
 - **`summary`** holds `equal`, the four section flags `graph_equal`, `interface_equal`,
   `parameters_equal` and `metadata_equal` (the last two `null` from a level that cannot tell),

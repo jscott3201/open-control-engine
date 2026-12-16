@@ -230,6 +230,10 @@ pub(crate) const WIRE_MEANINGS: &[(&str, &str)] = &[
         "malformed-connection",
         "a connection is not `source -> target` with exactly one ->",
     ),
+    (
+        "semantic-record",
+        "a boundary record failed the semantic codec",
+    ),
 ];
 
 /// The importer's refusal codes (`oce_author::IMPORT_ERROR_CODES`, in order) and their meanings.
@@ -347,6 +351,14 @@ pub(crate) const IMPORT_MEANINGS: &[(&str, &str)] = &[
         "malformed-connection",
         "v0 graph JSON: a connection that is not `source -> target` with exactly one ->",
     ),
+    (
+        "semantic-record",
+        "a boundary record failed the semantic codec",
+    ),
+    (
+        "semantic-placement",
+        "an aliased or misplaced semantic property",
+    ),
 ];
 
 /// The text form's refusal codes (`oce_author::PARSE_CODES`, in order) and their meanings.
@@ -416,13 +428,17 @@ pub(crate) const PARSE_MEANINGS: &[(&str, &str)] = &[
         "a token where the grammar allows none, or a missing one",
     ),
     (
+        "semantic-record",
+        "a boundary record failed the semantic codec",
+    ),
+    (
         "unknown-keyword",
         "a line that starts with no statement keyword and is not a connection",
     ),
     ("unknown-tag", "a boundary tag the grammar does not name"),
     (
         "duplicate-tag",
-        "a boundary tag other than @haystack written twice on one statement",
+        "a boundary tag other than @record written twice on one statement",
     ),
     ("unknown-type", "a type other than Real, Integer or Boolean"),
     (
@@ -563,18 +579,8 @@ pub(crate) const STAGE_TWO_MEANINGS: &[(&str, &str)] = &[
 ];
 
 /// The boundary tags of the text form, in the grammar's order.
-pub(crate) const TEXT_FORM_TAGS: &[&str] = &[
-    "@unit",
-    "@quantity",
-    "@displayUnit",
-    "@brick",
-    "@s223",
-    "@qudt",
-    "@haystack",
-    "@name",
-    "@label",
-    "@provisional",
-];
+pub(crate) const TEXT_FORM_TAGS: &[&str] =
+    &["@unit", "@quantity", "@displayUnit", "@origin", "@record"];
 
 /// The exit statuses and their meanings.
 pub(crate) const EXIT_MEANINGS: &[(u8, &str)] = &[

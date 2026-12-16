@@ -31,6 +31,7 @@ fn declaration_index(error: &WireError) -> usize {
         WireError::Syntax { .. } => 13,
         WireError::BoundListTooLong { .. } => 14,
         WireError::MalformedConnection { .. } => 15,
+        WireError::Record { .. } => 16,
     }
 }
 
@@ -43,7 +44,13 @@ fn every_variant() -> Vec<(WireError, Option<Location>)> {
         (WireError::TooLarge { bytes: 9, limit: 8 }, None),
         (WireError::TooDeep { at, limit: 8 }, Some(at)),
         (WireError::ListTooLong { at, limit: 8 }, Some(at)),
-        (WireError::StringTooLong { at, limit: 8 }, Some(at)),
+        (
+            WireError::StringTooLong {
+                at: Some(at),
+                limit: 8,
+            },
+            Some(at),
+        ),
         (
             WireError::DuplicateKey {
                 key: "k".into(),
@@ -91,6 +98,19 @@ fn every_variant() -> Vec<(WireError, Option<Location>)> {
             },
             None,
         ),
+        (
+            WireError::Record {
+                fault: crate::RecordFault {
+                    subject: "urn:s.u".into(),
+                    kind: oce_api::semantic::Fault::Shape,
+                    ordinal: 0,
+                    field: "format",
+                },
+                path: "inputs[0].records[0].format".into(),
+                at: Some(at),
+            },
+            Some(at),
+        ),
     ]
 }
 
@@ -125,6 +145,7 @@ fn every_variant_has_its_pinned_code_in_declaration_order() {
         "json-syntax",
         "bound-list-too-long",
         "malformed-connection",
+        "semantic-record",
     ];
     let codes: Vec<&str> = every_variant()
         .iter()
@@ -152,7 +173,7 @@ fn every_code_is_kebab_case_and_unique() {
         );
         assert!(seen.insert(*code), "{code} twice");
     }
-    assert_eq!(seen.len(), 16);
+    assert_eq!(seen.len(), 17);
 }
 
 #[test]
@@ -260,6 +281,7 @@ fn the_codes_shared_with_another_list_are_exactly_the_documented_ones() {
             crate::NON_FINITE_NUMBER,
             crate::INTEGER_OUT_OF_RANGE,
             crate::CONTROL_CHARACTER,
+            crate::SEMANTIC_RECORD,
         ]
     );
     assert_eq!(
@@ -268,6 +290,11 @@ fn the_codes_shared_with_another_list_are_exactly_the_documented_ones() {
     );
     assert_eq!(
         shared(crate::IMPORT_ERROR_CODES),
-        ["unknown-key", "missing-key", "malformed-connection"]
+        [
+            "unknown-key",
+            "missing-key",
+            "malformed-connection",
+            "semantic-record"
+        ]
     );
 }

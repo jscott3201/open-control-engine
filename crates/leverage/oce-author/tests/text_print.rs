@@ -6,10 +6,9 @@
 use crate::support;
 
 use oce_author::{
-    Endpoint, Identifier, Literal, MAX_COMMENT_BYTES, MAX_HAYSTACK_TAGS, MAX_IDENTIFIER_BYTES,
-    MAX_LINE_BYTES, MAX_SEMANTIC_FIELD_BYTES, MAX_STRING_BYTES, MemberRef, ParamValue, PrintError,
-    ProvenanceId, Sequence, check_declared_name, fmt_text, parse_text, print_text,
-    validate_author_side,
+    Endpoint, Identifier, Literal, MAX_COMMENT_BYTES, MAX_IDENTIFIER_BYTES, MAX_LINE_BYTES,
+    MAX_SEMANTIC_FIELD_BYTES, MAX_STRING_BYTES, MemberRef, ParamValue, PrintError, ProvenanceId,
+    Sequence, check_declared_name, fmt_text, parse_text, print_text, validate_author_side,
 };
 
 use support::fixture;
@@ -100,7 +99,7 @@ fn every_value_the_lexer_cannot_read_back_is_refused_by_subject() {
             "printable ASCII",
         ),
         (
-            |s| s.inputs[0].semantic.unit = Some("deg C".to_owned()),
+            |s| s.inputs[0].unit = Some("deg C".to_owned()),
             "TOut",
             "deg C",
         ),
@@ -110,7 +109,7 @@ fn every_value_the_lexer_cannot_read_back_is_refused_by_subject() {
             "a#b",
         ),
         (
-            |s| s.inputs[0].semantic.label = Some("rtl \u{202e}".to_owned()),
+            |s| s.inputs[0].guard = Some("rtl \u{202e}".to_owned()),
             "TOut",
             "U+202E",
         ),
@@ -226,13 +225,9 @@ fn clean_models() -> Vec<Sequence> {
     b.name = Identifier::unchecked(format!("T{}", "s".repeat(MAX_IDENTIFIER_BYTES - 1)));
     b.quantity = Some(atom('q'));
     b.display_unit = Some(atom('d'));
-    b.semantic.unit = Some(atom('u'));
-    b.semantic.brick = Some(atom('b'));
-    b.semantic.s223 = Some(atom('s'));
-    b.semantic.qudt = Some(atom('k'));
-    b.semantic.haystack = (0..MAX_HAYSTACK_TAGS).map(|_| atom('h')).collect();
-    b.semantic.name = Some("\"".repeat(MAX_SEMANTIC_FIELD_BYTES));
-    b.semantic.label = Some("\\".repeat(MAX_SEMANTIC_FIELD_BYTES));
+    b.unit = Some(atom('u'));
+    b.records = vec![crate::support::record(&"p".repeat(360)); 16];
+
     let old = "TSup";
     let new = b.name.clone();
     for c in &mut wide.connections {
@@ -362,26 +357,10 @@ fn a_statement_too_long_for_one_line_is_refused_not_printed() {
     // The re-review's cases: each model loads (the first from the wire form) and each prints a
     // statement past the line bound, which `parse_text` would refuse.
     let mut wide = econ_enable();
-    wide.inputs[0].semantic.haystack = (0..40).map(|_| "h".repeat(256)).collect();
-    let wire = oce_author::to_wire_string(&wide);
-    let loaded = oce_author::from_wire_str(&wire).expect("the wire form loads 40 tags");
-    assert!(
-        !validate_author_side(&loaded).is_empty(),
-        "stage 1 refuses it"
-    );
+    wide.inputs[0].records = vec![crate::support::record(&"h".repeat(512)); 16];
+    let wire = oce_author::to_wire_string(&wide).unwrap();
+    let loaded = oce_author::from_wire_str(&wire).expect("wire admits a wider boundary");
     unspellable(&loaded, "TOut", "printed statement exceeds 8192 bytes");
-
-    // Past the 16-tag cap beside every other field at its bound: 17 tags still fit one line, so
-    // the model prints (stage 1 refuses it); 30 do not, so it is refused.
-    let mut full = clean_models().swap_remove(2);
-    let tag = "h".repeat(MAX_SEMANTIC_FIELD_BYTES);
-    full.inputs[0].semantic.haystack.push(tag.clone());
-    let text = print_text(&full).expect("17 full-width tags fit one line");
-    assert!(within_line_bound(&text));
-    assert_eq!(parse_text(&text).expect("parses"), full);
-    full.inputs[0].semantic.haystack = vec![tag; 30];
-    let name = full.inputs[0].name.as_str().to_owned();
-    unspellable(&full, &name, "printed statement exceeds");
 
     // A class path and a port of forty dotted 256-byte words: each word is a legal token, the
     // statement is not.
@@ -488,18 +467,34 @@ fn slots() -> Vec<(&'static str, Slot)> {
         ("output name", |s, v| s.outputs[0].name = id(v)),
         ("quantity", |s, v| s.inputs[0].quantity = some(v)),
         ("display unit", |s, v| s.inputs[0].display_unit = some(v)),
-        ("unit", |s, v| s.inputs[0].semantic.unit = some(v)),
-        ("brick", |s, v| s.inputs[0].semantic.brick = some(v)),
-        ("s223", |s, v| s.inputs[0].semantic.s223 = some(v)),
-        ("qudt", |s, v| s.inputs[0].semantic.qudt = some(v)),
-        ("haystack tag", |s, v| {
-            s.inputs[0].semantic.haystack = vec![v.to_owned()]
+        ("unit", |s, v| s.inputs[0].unit = some(v)),
+        ("guard", |s, v| s.inputs[0].guard = some(v)),
+        ("origin root", |s, v| s.origin_root = some(v)),
+        ("origin subject", |s, v| {
+            s.origin_root = Some("urn:test:econ_enable".into());
+            s.inputs[0].origin_subject = Some(oce_author::OriginSubject {
+                direction: oce_author::Dir::In,
+                iri: v.into(),
+            });
         }),
-        ("forty haystack tags", |s, v| {
-            s.inputs[0].semantic.haystack = vec![v.to_owned(); 40]
+        ("language", |s, v| {
+            let mut record = support::record("a");
+            record.language = v.into();
+            s.inputs[0].records.push(record);
         }),
-        ("name", |s, v| s.inputs[0].semantic.name = some(v)),
-        ("label", |s, v| s.inputs[0].semantic.label = some(v)),
+        ("version", |s, v| {
+            let mut record = support::record("a");
+            record.version = v.into();
+            s.inputs[0].records.push(record);
+        }),
+        ("format", |s, v| {
+            let mut record = support::record("a");
+            record.format = v.into();
+            s.inputs[0].records.push(record);
+        }),
+        ("payload", |s, v| {
+            s.inputs[0].records = vec![crate::support::record(v)]
+        }),
         ("boundary comment", |s, v| {
             s.inputs[0].annotations.comments = vec![v.to_owned()]
         }),
@@ -599,7 +594,7 @@ fn every_string_slot_with_hostile_text_is_refused_or_reads_back_equal() {
             set(&mut model, value);
             let label = format!("{slot} = {:?}", value.chars().take(20).collect::<String>());
             match print_text(&model) {
-                Err(PrintError::Unspellable { .. }) => refused += 1,
+                Err(PrintError::Unspellable { .. } | PrintError::Record(_)) => refused += 1,
                 Err(other) => panic!("{label}: {other}"),
                 Ok(text) => {
                     printed += 1;

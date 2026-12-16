@@ -53,10 +53,10 @@ fn rows(kind: EnumerationKind) -> Vec<&'static EnumerationClass> {
 
 /// Both forms carry `s` exactly.
 fn round_trips(s: &Sequence) {
-    let wire = to_wire_string(s);
+    let wire = to_wire_string(s).unwrap();
     let read = from_wire_str(&wire).unwrap_or_else(|e| panic!("{wire}\n{e}"));
     assert_eq!(&read, s);
-    assert_eq!(to_wire_string(&read), wire);
+    assert_eq!(to_wire_string(&read).unwrap(), wire);
     let text = print_text(s).expect("spellable");
     let parsed = parse_text(&text).unwrap_or_else(|e| panic!("{text}\n{e}"));
     assert_eq!(&parsed, s, "{text}");

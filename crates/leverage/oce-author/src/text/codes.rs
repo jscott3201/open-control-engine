@@ -49,11 +49,13 @@ pub const UNIT_NOT_BASE: &str = "unit-not-base";
 pub const MALFORMED_ATOM: &str = "malformed-atom";
 /// A token where the grammar allows none, or a missing one (`expected ... found ...`).
 pub const STRAY_TOKEN: &str = "stray-token";
+/// A record failed the shared semantic codec.
+pub const SEMANTIC_RECORD: &str = "semantic-record";
 /// A line starts with a word that is not a statement keyword and is not a connection.
 pub const UNKNOWN_KEYWORD: &str = "unknown-keyword";
 /// A boundary tag other than the thirteen the grammar names.
 pub const UNKNOWN_TAG: &str = "unknown-tag";
-/// A boundary tag other than `@haystack` written twice on one statement.
+/// A boundary tag other than `@record` written twice on one statement.
 pub const DUPLICATE_TAG: &str = "duplicate-tag";
 /// A boundary type other than `Real`, `Integer` or `Boolean` (a sequence parameter's type may
 /// also be an enumeration type name, which the validator resolves).
@@ -98,6 +100,7 @@ pub const PARSE_CODES: &[&str] = &[
     UNIT_NOT_BASE,
     MALFORMED_ATOM,
     STRAY_TOKEN,
+    SEMANTIC_RECORD,
     UNKNOWN_KEYWORD,
     UNKNOWN_TAG,
     DUPLICATE_TAG,

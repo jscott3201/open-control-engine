@@ -1,7 +1,6 @@
 //! The human-readable rendering on stderr never carries a format, control or separator
-//! character a document wrote (GitHub #688). A wire file's strings may hold a right-to-left
-//! override, a zero-width space or a line separator (the wire reader refuses only control
-//! characters), and a finding quotes them: `class-not-found` names the class as written. Until
+//! character a document wrote (GitHub #688). A wire file's strings may hold a zero-width
+//! space or a line separator, and a finding quotes them: `class-not-found` names the class as written. Until
 //! #688 `oce validate` and `oce emit` wrote such a string to the terminal as it was, so a wire
 //! file could reorder or hide part of the line a person reads. Each is now written as a
 //! `\u{…}` escape, in the engine's spelling; the JSON report on stdout still carries the string
@@ -11,12 +10,27 @@ mod support;
 
 use support::{author_fixture, crate_dir, oce};
 
-/// A right-to-left override, a zero-width space, a line separator, a paragraph separator, a
+/// A zero-width space, a line separator, a paragraph separator, a
 /// soft hyphen and a byte-order mark: none is a control character, so the wire reader carries
 /// every one.
-const HOSTILE: &str = "\u{202e}\u{200b}\u{2028}\u{2029}\u{ad}\u{feff}\u{FE0F}\u{A0}";
+const HOSTILE: &str = "\u{200b}\u{2028}\u{2029}\u{ad}\u{feff}\u{FE0F}\u{A0}";
 /// The same characters as the rendering writes them.
-const ESCAPED: &str = "\\u{202E}\\u{200B}\\u{2028}\\u{2029}\\u{00AD}\\u{FEFF}\\u{FE0F}\\u{00A0}";
+const ESCAPED: &str = "\\u{200B}\\u{2028}\\u{2029}\\u{00AD}\\u{FEFF}\\u{FE0F}\\u{00A0}";
+
+#[test]
+fn bidi_in_a_class_is_refused_before_rendering() {
+    let wire = String::from_utf8(wire_with_a_hostile_class()).unwrap();
+    for spelling in ["\u{202e}", r"\u202e"] {
+        let input = wire.replace(HOSTILE, spelling);
+        let run = oce(
+            &["validate", "-", "--from", "wire", "--render", "always"],
+            input.as_bytes(),
+        );
+        assert_eq!(run.code, 2);
+        assert_eq!(run.report()["errors"][0]["code"], "control-character");
+        assert!(carries_none(std::str::from_utf8(&run.stderr).unwrap()));
+    }
+}
 
 /// The worked example's wire form with a block class that carries [`HOSTILE`].
 fn wire_with_a_hostile_class() -> Vec<u8> {

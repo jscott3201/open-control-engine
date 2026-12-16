@@ -11,7 +11,7 @@ param second : Real = 2.0
 in uGone : Real @unit K
 in uType : Real
 in uUnit : Real @unit K @quantity ThermodynamicTemperature @displayUnit degC @min 0 @max 10
-in uTags : Real @brick Zone_Air_Temperature_Sensor
+in uTags : Real @record("V","1","text/plain","Zone_Air_Temperature_Sensor")
 in uFirst : Boolean
 in uSecond : Boolean
 out yOne : Real

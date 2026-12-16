@@ -17,6 +17,13 @@ pub(super) fn document(base: &Sequence, head: &Sequence, metadata: &mut Vec<Meta
             new: Some(head.qualified_name()),
         });
     }
+    if base.origin_root != head.origin_root {
+        metadata.push(MetadataChange::SemanticChanged {
+            subject: "originRoot".into(),
+            old: base.origin_root.clone(),
+            new: head.origin_root.clone(),
+        });
+    }
     if base.derived_from != head.derived_from {
         let id = |sequence: &Sequence| {
             sequence

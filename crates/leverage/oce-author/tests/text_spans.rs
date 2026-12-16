@@ -444,7 +444,7 @@ fn wire_findings_keep_no_span() {
     assert!(validate(&model).iter().all(|f| f.span.is_none()));
     // The same model through the text form (where it can be spelled) gains spans, nothing else.
     let mut spellable = model.clone();
-    spellable.inputs[0].semantic.unit = Some("degC".to_owned());
+    spellable.inputs[0].unit = Some("degC".to_owned());
     for block in &mut spellable.blocks {
         if block.class_path.starts_with("urn:") {
             block.class_path = "CDL.Reals.Abs".to_owned();

@@ -5,8 +5,8 @@ param dTHys : Real = 100000.0 s
 param big : Real = 1.2345678901234567e19
 param tiny : Real = 1e-6
 in TOut : Real @unit K @quantity ThermodynamicTemperature @displayUnit degC
-in TSet : Real @haystack sp @haystack temp @name "Set point" @label "Label \"q\" \\ x"
-out ecoEna : Boolean @brick Enable_Command @provisional
+in TSet : Real @record("V","1","a/b","sp") @record("V","1","a/b","temp")
+out ecoEna : Boolean @record("V","1","a/b","test")
 block hys = CDL.Reals.Hysteresis(uLow = 1.5, uHigh = dTHys)
 block sub = CDL.Reals.Subtract
 block con = CDL.Reals.Sources.Constant(

@@ -58,6 +58,7 @@ fn the_refusal_codes_are_pinned_in_order() {
             "unit-not-base",
             "malformed-atom",
             "stray-token",
+            "semantic-record",
             "unknown-keyword",
             "unknown-tag",
             "duplicate-tag",
@@ -76,20 +77,20 @@ fn the_refusal_codes_are_pinned_in_order() {
 #[test]
 fn an_unterminated_string_is_refused_at_its_opening_quote() {
     refused(
-        &body("in u : Real @name \"open\n"),
+        &body("in u : Real @if   \"open\n"),
         UNTERMINATED_STRING,
         3,
         19,
     );
     refused(
-        &body("in u : Real @name \"open"),
+        &body("in u : Real @if   \"open"),
         UNTERMINATED_STRING,
         3,
         19,
     );
     // A backslash at the end of the line does not continue the string.
     refused(
-        &body("in u : Real @name \"open\\\n\"\n"),
+        &body("in u : Real @if   \"open\\\n\"\n"),
         UNTERMINATED_STRING,
         3,
         19,
@@ -100,7 +101,7 @@ fn an_unterminated_string_is_refused_at_its_opening_quote() {
 fn a_bad_escape_is_refused_at_its_backslash() {
     for escape in ["\\t", "\\u0041", "\\'", "\\/", "\\r", "\\\u{e9}"] {
         let detail = refused(
-            &body(&format!("in u : Real @name \"ab{escape}\"\n")),
+            &body(&format!("in u : Real @if   \"ab{escape}\"\n")),
             BAD_ESCAPE,
             3,
             22,
@@ -108,11 +109,8 @@ fn a_bad_escape_is_refused_at_its_backslash() {
         assert!(detail.contains("only"), "{detail}");
     }
     // The three escapes the note allows read back as their characters.
-    let model = parse_text(&body("in u : Real @name \"q\\\" b\\\\ n\\n\"\n")).expect("parses");
-    assert_eq!(
-        model.inputs[0].semantic.name.as_deref(),
-        Some("q\" b\\ n\n")
-    );
+    let model = parse_text(&body("in u : Real @if   \"q\\\" b\\\\ n\\n\"\n")).expect("parses");
+    assert_eq!(model.inputs[0].guard.as_deref(), Some("q\" b\\ n\n"));
 }
 
 #[test]
@@ -248,7 +246,7 @@ fn a_stray_token_is_refused_where_it_stands() {
     refused(&body("block h = C(k = 1 j = 2)\n"), UNIT_NOT_BASE, 3, 19);
     refused(&body("block h = C(k = [1,])\n"), STRAY_TOKEN, 3, 20);
     refused(&body("in u : Real @unit\n"), STRAY_TOKEN, 3, 18);
-    refused(&body("in u : Real @name K\n"), STRAY_TOKEN, 3, 19);
+    refused(&body("in u : Real @if   K\n"), STRAY_TOKEN, 3, 19);
     refused(&body("in u : Real \u{e9}\n"), STRAY_TOKEN, 3, 13);
     refused("sequence s\nderived_from\n", STRAY_TOKEN, 2, 13);
     refused(&body("block h = C(k = -x)\n"), STRAY_TOKEN, 3, 17);
@@ -278,16 +276,14 @@ fn an_unknown_tag_type_or_repeated_tag_is_refused() {
         24,
     );
     refused(
-        &body("in u : Real @provisional @provisional\n"),
+        &body("in u : Real @unit Kelvin @unit\n"),
         DUPLICATE_TAG,
         3,
         26,
     );
     refused(&body("in u : Float\n"), UNKNOWN_TYPE, 3, 8);
     refused(&body("in u : real\n"), UNKNOWN_TYPE, 3, 8);
-    // `@haystack` repeats.
-    let model = parse_text(&body("in u : Real @haystack a @haystack b\n")).expect("parses");
-    assert_eq!(model.inputs[0].semantic.haystack, ["a", "b"]);
+    refused(&body("in u : Real @provisional\n"), UNKNOWN_TAG, 3, 13);
 }
 
 #[test]
@@ -471,7 +467,7 @@ fn lexical_refusals_name_the_byte() {
     // A control character inside a comment or a string is refused too.
     refused(&body("# a\tb\n"), CONTROL_CHARACTER, 3, 4);
     refused(
-        &body("in u : Real @name \"a\tb\"\n"),
+        &body("in u : Real @if   \"a\tb\"\n"),
         CONTROL_CHARACTER,
         3,
         21,
@@ -491,7 +487,7 @@ fn lexical_refusals_name_the_byte() {
     );
     // Non-ASCII is fine in strings and comments.
     parse_text(&body(
-        "# \u{e9}t\u{e9} \u{1f321}\nin u : Real @label \"\u{b0}C\"\n",
+        "# \u{e9}t\u{e9} \u{1f321}\nin u : Real @if \"\u{b0}C\"\n",
     ))
     .expect("parses");
 }
@@ -526,7 +522,7 @@ fn a_dotted_name_has_no_space_around_its_dots() {
 fn an_atom_is_printable_ascii_and_stops_at_a_hash() {
     refused(&body("in u : Real @unit d\u{e9}g\n"), MALFORMED_ATOM, 3, 19);
     refused(
-        &body("in u : Real @haystack \u{1f321}\n"),
+        &body("in u : Real @quantity \u{1f321}\n"),
         MALFORMED_ATOM,
         3,
         23,
@@ -544,7 +540,7 @@ fn an_atom_is_printable_ascii_and_stops_at_a_hash() {
         model.derived_from.as_ref().map(|id| id.as_str()),
         Some("cxf:a#b")
     );
-    assert_eq!(model.inputs[0].semantic.unit.as_deref(), Some("K"));
+    assert_eq!(model.inputs[0].unit.as_deref(), Some("K"));
     assert_eq!(model.inputs[0].annotations.comments, ["c"]);
 }
 
@@ -556,7 +552,7 @@ fn bidirectional_overrides_and_isolates_are_refused_in_comments_and_strings() {
     ] {
         refused(&body(&format!("# a{ch}b\n")), CONTROL_CHARACTER, 3, 4);
         refused(
-            &body(&format!("in u : Real @name \"a{ch}b\"\n")),
+            &body(&format!("in u : Real @if   \"a{ch}b\"\n")),
             CONTROL_CHARACTER,
             3,
             21,
@@ -620,7 +616,7 @@ fn every_parse_code_is_produced_by_some_input() {
             oce_author::TOKEN_TOO_LONG,
         ),
         (
-            body(&format!("in u : Real @name \"{}\"\n", "x".repeat(4_097))).into_bytes(),
+            body(&format!("in u : Real @if   \"{}\"\n", "x".repeat(4_097))).into_bytes(),
             oce_author::STRING_TOO_LONG,
         ),
         (
@@ -636,10 +632,10 @@ fn every_parse_code_is_produced_by_some_input() {
             oce_author::TOO_MANY_STATEMENTS,
         ),
         (
-            body("in u : Real @name \"x\n").into_bytes(),
+            body("in u : Real @if   \"x\n").into_bytes(),
             UNTERMINATED_STRING,
         ),
-        (body("in u : Real @name \"\\t\"\n").into_bytes(), BAD_ESCAPE),
+        (body("in u : Real @if   \"\\t\"\n").into_bytes(), BAD_ESCAPE),
         (body("param p : Real = 01\n").into_bytes(), MALFORMED_NUMBER),
         (
             body("param p : Integer = 9223372036854775808\n").into_bytes(),
@@ -662,6 +658,10 @@ fn every_parse_code_is_produced_by_some_input() {
             MALFORMED_ATOM,
         ),
         (body("$\n").into_bytes(), STRAY_TOKEN),
+        (
+            body("in u : Real @record(\"V\",\"1\",\"bad\",\"x\")\n").into_bytes(),
+            oce_author::SEMANTIC_RECORD,
+        ),
         (body("blok h = C\n").into_bytes(), UNKNOWN_KEYWORD),
         (body("in u : Real @colour red\n").into_bytes(), UNKNOWN_TAG),
         (

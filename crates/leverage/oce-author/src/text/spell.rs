@@ -18,8 +18,7 @@
 use std::fmt;
 
 use crate::model::{
-    Annotations, Bound, Endpoint, Literal, MemberRef, ParamValue, ParameterType, SemanticPoint,
-    Sequence,
+    Annotations, Bound, Boundary, Endpoint, Literal, MemberRef, ParamValue, ParameterType, Sequence,
 };
 
 use super::codes::{MAX_COMMENT_BYTES, MAX_STATEMENTS_PER_KIND, MAX_STRING_BYTES, MAX_TOKEN_BYTES};
@@ -30,6 +29,8 @@ use super::units::agreement;
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PrintError {
+    /// A boundary record failed the shared codec.
+    Record(crate::RecordFault),
     /// A name, class path, atom, suffix, string, value, comment or `derived_from` id that the
     /// text form's lexer could not read back as the same value.
     Unspellable {
@@ -44,6 +45,7 @@ pub enum PrintError {
 impl fmt::Display for PrintError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Record(e) => e.fmt(f),
             Self::Unspellable { subject, detail } => {
                 write!(f, "unspellable at {subject}: {detail}")
             }
@@ -57,6 +59,7 @@ impl std::error::Error for PrintError {}
 const STATEMENT_WORDS: &[&str] = &[
     "sequence",
     "derived_from",
+    "origin_root",
     "param",
     "in",
     "out",
@@ -229,13 +232,32 @@ fn annotations(a: &Annotations) -> Checked {
     comment_lines(&a.comments)
 }
 
-fn semantic(b: &SemanticPoint, quantity: Option<&String>, display: Option<&String>) -> Checked {
-    let atoms = [&b.unit, &b.brick, &b.s223, &b.qudt];
-    for value in atoms.into_iter().flatten().chain(quantity).chain(display) {
-        atom(value)?;
+fn semantic(b: &Boundary) -> Checked {
+    for v in [&b.unit, &b.quantity, &b.display_unit]
+        .into_iter()
+        .flatten()
+    {
+        atom(v)?;
     }
-    b.haystack.iter().try_for_each(|t| atom(t))?;
-    b.name.iter().chain(&b.label).try_for_each(|t| string(t))
+    Ok(())
+}
+
+/// Short JSON escapes such as `\t` expand to six bytes in canonical text.
+pub(super) fn payload_limit(
+    s: &Sequence,
+    b: &Boundary,
+    ordinal: usize,
+    payload: &str,
+) -> Result<(), crate::RecordFault> {
+    if super::printer::quoted(payload).len() - 2 > MAX_STRING_BYTES {
+        return Err(crate::RecordFault {
+            subject: format!("{}{}.{}", s.namespace(), s.qualified_name(), b.name),
+            kind: oce_api::semantic::Fault::Limit,
+            ordinal,
+            field: "payload",
+        });
+    }
+    Ok(())
 }
 
 fn endpoint(e: &Endpoint, source: bool) -> Checked {
@@ -260,6 +282,11 @@ fn endpoint(e: &Endpoint, source: bool) -> Checked {
 
 /// Refuse a model with no text spelling; see the module documentation.
 pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
+    s.check_evidence()
+        .map_err(|(_, subject, problem)| match problem {
+            crate::EvidenceError::Record(e) => PrintError::Record(e),
+            crate::EvidenceError::Invalid(detail) => PrintError::Unspellable { subject, detail },
+        })?;
     let at = |subject: &str| {
         let subject = subject.to_owned();
         move |detail: String| PrintError::Unspellable {
@@ -329,8 +356,11 @@ pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
     }
     for b in s.inputs.iter().chain(&s.outputs) {
         let name = b.name.as_str();
+        for (i, record) in b.records.iter().enumerate() {
+            payload_limit(s, b, i, &record.payload).map_err(PrintError::Record)?;
+        }
         word(name)
-            .and_then(|()| semantic(&b.semantic, b.quantity.as_ref(), b.display_unit.as_ref()))
+            .and_then(|()| semantic(b))
             .and_then(|()| bounds(b.min, b.max))
             .and_then(|()| guard(b.guard.as_deref()))
             .and_then(|()| annotations(&b.annotations))

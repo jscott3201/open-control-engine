@@ -337,8 +337,7 @@ pub enum MetadataChange {
     },
     /// A semantic field of a boundary other than `unit` differs.
     SemanticChanged {
-        /// `boundary.field`: `name`, `label`, `brick`, `s223`, `qudt`, `haystack` (the tags
-        /// joined by one space, in authored order) or `provisional` (`true` or `false`).
+        /// `originRoot`, `boundary.originSubject.field` or `boundary.records[ordinal].field`.
         subject: String,
         /// The base value.
         #[serde(deserialize_with = "crate::read::nullable")]

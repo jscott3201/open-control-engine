@@ -182,7 +182,8 @@ fn a_document_in_the_earlier_extends_spelling_is_refused_by_every_reading_comman
         format!("sequence s\nextends none\n{body}"),
     )
     .expect("write");
-    let wire = oce_author::to_wire_string(&oce_author::parse_text(&current).expect("parses"));
+    let wire =
+        oce_author::to_wire_string(&oce_author::parse_text(&current).expect("parses")).unwrap();
     let earlier = wire.replacen("\"derived_from\":", "\"extends\":", 1);
     assert_ne!(earlier, wire);
     std::fs::write(dir.join("current.json"), &wire).expect("write");
@@ -227,19 +228,14 @@ fn an_object_spelled_another_way_is_refused_by_every_reading_command_at_its_path
         crate_dir().join("../oce-author/tests/fixtures/wire/econ_enable.json"),
     )
     .expect("the econ_enable bundle");
-    let semantic = "{\n        \"name\": \"\",\n        \"label\": \"\",\n        \"unit\": \"K\",\n        \
-                    \"brick\": \"\",\n        \"s223\": \"\",\n        \"qudt\": \"\",\n        \
-                    \"haystack\": [],\n        \"provisional\": false\n      }";
-    assert!(
-        bundle.contains(semantic),
-        "the first boundary's semantic slot"
-    );
+    let origin = "{\n        \"direction\": \"\",\n        \"iri\": \"\"\n      }";
+    assert!(bundle.contains(origin), "the first boundary's origin");
     let cases = [
         (
-            "semantic.json",
-            bundle.replacen(semantic, r#"["", "", "K", "", "", "", [], false]"#, 1),
-            "inputs[0].semantic",
-            21,
+            "origin.json",
+            bundle.replacen(origin, r#"["", ""]"#, 1),
+            "inputs[0].originSubject",
+            23,
         ),
         (
             "type.json",
@@ -249,11 +245,11 @@ fn an_object_spelled_another_way_is_refused_by_every_reading_command_at_its_path
                 1,
             ),
             "inputs[0].type",
-            15,
+            16,
         ),
         (
             "root.json",
-            r#"["econ_enable", "", "", [], [], [], [], []]"#.to_owned(),
+            r#"["econ_enable", "", "", "", [], [], [], [], []]"#.to_owned(),
             "document",
             1,
         ),
@@ -296,17 +292,17 @@ fn every_wire_refusal_is_reported_under_its_published_code_detail_and_span() {
     // here. `Some((line, column))` is the span; `None` is `"span": null`.
     let with_connections = |connections: &str| {
         format!(
-            r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":{connections},"root_prefix":""}}"#
+            r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":{connections},"root_prefix":"","originRoot":""}}"#
         )
     };
     let with_value = |value: &str| {
         format!(
-            r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[{{"name":"b","class":"CDL.Reals.Sources.Constant","params":[{{"name":"k","value":{value}}}],"guard":"","ports":[]}}],"connections":[],"root_prefix":""}}"#
+            r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[{{"name":"b","class":"CDL.Reals.Sources.Constant","params":[{{"name":"k","value":{value}}}],"guard":"","ports":[]}}],"connections":[],"root_prefix":"","originRoot":""}}"#
         )
     };
     let with_min = |min: &str| {
         format!(
-            r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[{{"name":"u","type":"Real","quantity":"","display_unit":"","min":{min},"max":[],"semantic":{{"name":"","label":"","unit":"","brick":"","s223":"","qudt":"","haystack":[],"provisional":false}},"guard":""}}],"outputs":[],"blocks":[],"connections":[],"root_prefix":""}}"#
+            r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[{{"name":"u","type":"Real","quantity":"","display_unit":"","min":{min},"max":[],"unit":"","originSubject":{{"direction":"","iri":""}},"records":[],"guard":""}}],"outputs":[],"blocks":[],"connections":[],"root_prefix":"","originRoot":""}}"#
         )
     };
     let plain = with_connections("[]");
@@ -390,8 +386,8 @@ fn every_wire_refusal_is_reported_under_its_published_code_detail_and_span() {
         (
             "missing-key",
             plain.replacen("\"derived_from\":\"\",", "", 1).into_bytes(),
-            "missing key `derived_from` at line 1 column 99",
-            Some((1, 99)),
+            "missing key `derived_from` at line 1 column 115",
+            Some((1, 115)),
         ),
         (
             "wrong-type",
@@ -417,6 +413,17 @@ fn every_wire_refusal_is_reported_under_its_published_code_detail_and_span() {
             "connection 0 `a.y b.u` is not `source -> target` with exactly one `->`",
             None,
         ),
+        (
+            "semantic-record",
+            with_min("[]")
+                .replace(
+                    r#""records":[]"#,
+                    r#""records":[{"language":"V","version":"1","format":"bad","payload":"x"}]"#,
+                )
+                .into_bytes(),
+            "semantic-records Shape on urn:oce:author:s.u at record 0, field format at inputs[0].records[0].format, line 1 column 235",
+            Some((1, 235)),
+        ),
     ];
     let listed: Vec<&str> = cases.iter().map(|case| case.0).collect();
     assert_eq!(listed, oce_author::WIRE_CODES, "one document per code");
@@ -427,6 +434,15 @@ fn every_wire_refusal_is_reported_under_its_published_code_detail_and_span() {
             assert_eq!(refusal(&run), *code, "{command}");
             let error = &run.report()["errors"][0];
             assert_eq!(error["detail"], *detail, "{command} {code}");
+            if *code == "semantic-record" {
+                assert_eq!(error["path"], "inputs[0].records[0].format");
+                assert_eq!(
+                    error["record"],
+                    serde_json::json!({
+                        "kind":"shape", "subject":"urn:oce:author:s.u", "ordinal":0, "field":"format"
+                    })
+                );
+            }
             let expected = span.map_or(
                 serde_json::Value::Null,
                 |(line, column)| serde_json::json!({ "column": column, "line": line }),
@@ -446,7 +462,7 @@ fn diff_refuses_hostile_bytes_on_either_side_about_that_side() {
         .collect();
     let good = "sequence s\nderived_from none\nin u : Real\nout y : Real\nblock abs = CDL.Reals.Abs\nu -> abs.u\nabs.y -> y\n";
     let parsed = oce_author::parse_text(good).expect("parses");
-    let wire = oce_author::to_wire_string(&parsed);
+    let wire = oce_author::to_wire_string(&parsed).unwrap();
     let cxf = oce_author::emit(&parsed, &oce_author::EmitOptions::default()).expect("emits");
     std::fs::write(dir.join("good.oce"), good).expect("write");
     std::fs::write(dir.join("good.json"), &wire).expect("write");

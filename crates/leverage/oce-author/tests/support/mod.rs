@@ -69,17 +69,26 @@ pub fn id(name: &str) -> Identifier {
     Identifier::new(name).expect("test identifier")
 }
 
+pub fn record(payload: &str) -> oce_author::SemanticRecord {
+    oce_author::SemanticRecord {
+        language: "Vendor".into(),
+        version: "1".into(),
+        format: "text/plain".into(),
+        payload: payload.into(),
+    }
+}
+
 /// The authoring note's worked example (economizer enable), complete.
 pub fn econ_enable() -> Sequence {
     let mut t_out = Boundary::new(id("TOut"), SignalType::Real);
     t_out.quantity = Some("ThermodynamicTemperature".to_owned());
     t_out.display_unit = Some("degC".to_owned());
-    t_out.semantic.unit = Some("K".to_owned());
+    t_out.unit = Some("K".to_owned());
     let mut t_out_cut = Boundary::new(id("TOutCut"), SignalType::Real);
-    t_out_cut.semantic.unit = Some("K".to_owned());
-    t_out_cut.semantic.provisional = true;
-    let mut eco_ena = Boundary::new(id("ecoEna"), SignalType::Boolean);
-    eco_ena.semantic.brick = Some("Enable_Command".to_owned());
+    t_out_cut.unit = Some("K".to_owned());
+
+    let eco_ena = Boundary::new(id("ecoEna"), SignalType::Boolean);
+
     SequenceBuilder::new("econ_enable")
         .and_then(|b| b.parameter("dTHys", SignalType::Real, Literal::Integer(1)))
         .and_then(|b| b.input(t_out))
@@ -110,19 +119,16 @@ pub fn every_element() -> Sequence {
     supply.display_unit = Some("degC".to_owned());
     supply.min = Some(Bound::Integer(223));
     supply.max = Some(Bound::Real(353.15));
-    let semantic = &mut supply.semantic;
-    semantic.name = Some("Supply air temperature".to_owned());
-    semantic.label = Some("TSup \"AHU-1\" \u{b0}C".to_owned());
-    semantic.unit = Some("K".to_owned());
-    semantic.brick = Some("brick:Supply_Air_Temperature_Sensor".to_owned());
-    semantic.s223 = Some("s223:Sensor".to_owned());
-    semantic.qudt = Some("quantitykind:Temperature".to_owned());
-    semantic.haystack = vec!["air".to_owned(), "temp".to_owned(), "sensor".to_owned()];
+    supply.unit = Some("K".into());
+    supply.records = vec![
+        record("Supply air temperature"),
+        record("TSup \"AHU-1\" °C"),
+    ];
     let mut setpoint = Boundary::new(id("TSupSet"), SignalType::Real);
     setpoint.max = Some(Bound::Real(303.15));
     let enable = Boundary::new(id("uEna"), SignalType::Boolean);
     let mut stage = Boundary::new(id("yStage"), SignalType::Integer);
-    stage.semantic.provisional = true;
+
     stage.min = Some(Bound::Integer(0));
     stage.max = Some(Bound::Integer(3));
     let mut total = Boundary::new(id("ySum"), SignalType::Real);

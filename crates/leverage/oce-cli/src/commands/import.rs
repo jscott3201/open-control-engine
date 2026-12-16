@@ -188,6 +188,9 @@ fn record(report: &mut Report, error: &ImportError) {
     } else {
         report.error_at(code, detail, None, &Facts::about(&error.subject));
     }
+    if let oce_author::ImportErrorKind::Record(record) = &error.kind {
+        report.record_fault(record);
+    }
 }
 
 /// One dropped property as the report spells it.
@@ -212,7 +215,12 @@ fn normalised_json(normalised: &Normalised) -> Value {
 /// form has no spelling for it.
 fn spelled(sequence: &Sequence, wire: bool) -> Result<Vec<u8>, String> {
     let (written, read_back) = if wire {
-        let written = to_wire_string(sequence);
+        let written = to_wire_string(sequence).map_err(|e| {
+            format!(
+                "the wire form cannot carry the imported sequence ({}): {e}",
+                e.code()
+            )
+        })?;
         let read_back = from_wire_str(&written).map_err(|error| {
             format!(
                 "the wire form cannot carry the imported sequence; its reader refuses what would \

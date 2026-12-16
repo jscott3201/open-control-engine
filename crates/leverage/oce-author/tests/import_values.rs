@@ -133,7 +133,7 @@ fn the_same_unscaled_bound_agrees_across_text_wire_import_and_engine() {
     use oce_author::{from_wire_str, parse_text, to_wire_string};
 
     let source = |token: &str| format!("sequence s\nderived_from none\nin u : Real @min {token}\n");
-    let wire = to_wire_string(&parse_text(&source("7")).unwrap());
+    let wire = to_wire_string(&parse_text(&source("7")).unwrap()).unwrap();
     let limit = 1_i64 << 53;
     for (token, literal, widened) in [
         ("-0", Bound::Integer(0), Some(0.0_f64)),

@@ -69,7 +69,7 @@ fn every_covered_fixture_round_trips_to_the_committed_identity() {
     for name in IMPORTED {
         let text = committed(name);
         let sequence = imported(text.as_bytes());
-        let wire = oce_author::to_wire_string(&sequence);
+        let wire = oce_author::to_wire_string(&sequence).unwrap();
         let source = oce_author::print_text(&sequence).expect("print");
         let path = format!("crates/oce-cxf/tests/fixtures/g36/{name}.jsonld");
         let pin = include_str!("../../../oce-api/tests/fixtures/content_id/pin.tsv")
@@ -86,7 +86,7 @@ fn every_covered_fixture_round_trips_to_the_committed_identity() {
             oce_author::from_wire_str(&wire).expect("wire"),
             oce_author::parse_text(&source).expect("text"),
         ] {
-            assert_eq!(oce_author::to_wire_string(&model), wire, "{name}");
+            assert_eq!(oce_author::to_wire_string(&model).unwrap(), wire, "{name}");
             assert_eq!(
                 oce_author::print_text(&model).expect("print"),
                 source,

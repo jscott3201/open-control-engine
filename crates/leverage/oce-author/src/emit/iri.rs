@@ -99,7 +99,7 @@ pub(crate) fn namespace_problem(namespace: &str) -> Option<&'static str> {
 }
 
 /// Whether `text` is an RFC 3986 scheme: a letter, then letters, digits, `+`, `-` or `.`.
-fn is_scheme(text: &str) -> bool {
+pub(crate) fn is_scheme(text: &str) -> bool {
     let mut bytes = text.bytes();
     bytes
         .next()

@@ -1,6 +1,7 @@
 {
   "sequence": "defects",
   "root_prefix": "",
+  "originRoot": "",
   "derived_from": "CXF:abc",
   "params": [
     {
@@ -34,16 +35,12 @@
       "max": [
         -10
       ],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "deg C",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "deg C",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     },
     {
       "name": "TOutCut",
@@ -53,16 +50,12 @@
       "display_unit": "",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "K",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": true
-      }
+      "unit": "K",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     }
   ],
   "outputs": [
@@ -76,16 +69,12 @@
       "max": [
         1
       ],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "Enable_Command",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     },
     {
       "name": "sub",
@@ -95,16 +84,12 @@
       "display_unit": "",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     }
   ],
   "blocks": [

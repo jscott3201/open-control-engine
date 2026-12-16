@@ -572,10 +572,10 @@ fn unknown_port_follows_the_configured_width() {
 #[test]
 fn invalid_semantic_point() {
     let mut s = econ_enable();
-    s.inputs[0].semantic.unit = Some("deg C".to_owned());
-    s.inputs[1].semantic.haystack = vec!["air".to_owned(), "#temp".to_owned()];
+    s.inputs[0].unit = Some("deg C".to_owned());
+    s.inputs[1].display_unit = Some("#temp".to_owned());
     s.outputs[0].quantity = Some(String::new());
-    s.outputs[0].semantic.label = Some("bad\u{7}".to_owned());
+    s.outputs[0].unit = Some("bad\u{7}".to_owned());
     let findings = validate(&s);
     assert_eq!(
         codes(&findings),
@@ -591,15 +591,13 @@ fn invalid_semantic_point() {
         .map(|f: &Finding| f.detail.as_str())
         .collect();
     assert!(details[0].starts_with("`unit`"), "{details:?}");
-    assert!(details[1].starts_with("`haystack[1]`"), "{details:?}");
+    assert!(details[1].starts_with("`display_unit`"), "{details:?}");
     assert!(
         details.iter().any(|d| d.starts_with("`quantity` is empty")),
         "{details:?}"
     );
     assert!(
-        details
-            .iter()
-            .any(|d| d.starts_with("`label` carries a control character")),
+        details.iter().any(|d| d.starts_with("`unit` byte")),
         "{details:?}"
     );
 }
