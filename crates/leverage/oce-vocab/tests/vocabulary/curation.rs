@@ -214,13 +214,11 @@ fn every_connector_and_parameter_is_described_after_the_merge() {
         let error = refused(|curated| {
             let curated_class = class(curated, class_path);
             curated_class.descriptions.retain(|d| d.subject != subject);
-            // Keep the class non-empty so the refusal is the missing description.
-            curated_class.notes.push(note(""));
         });
         let (class, subject) = about(class_path, subject);
         assert_eq!(error, VocabError::Undescribed { class, subject });
     }
-    // The six are exactly the generated entries with no text.
+    // These are exactly the generated entries with no text.
     let undescribed: Vec<(String, String)> = generated()
         .classes
         .iter()
@@ -308,12 +306,34 @@ fn note_inventory(file: &CuratedVocabulary) -> BTreeMap<String, Vec<(NoteKind, S
 #[test]
 fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     let class_note = |kind: NoteKind| (kind, String::new());
+    let pitfall = |subject: &str| vec![(NoteKind::Pitfall, subject.to_owned())];
     let expected: BTreeMap<String, Vec<(NoteKind, String)>> = [
         // Rule 5, port order.
         ("CDL.Reals.Subtract", vec![class_note(NoteKind::PortOrder)]),
         ("CDL.Reals.Divide", vec![class_note(NoteKind::PortOrder)]),
         ("CDL.Reals.Greater", vec![class_note(NoteKind::PortOrder)]),
         ("CDL.Reals.Less", vec![class_note(NoteKind::PortOrder)]),
+        ("CDL.Logical.And", pitfall("")),
+        ("CDL.Logical.Or", pitfall("")),
+        ("CDL.Logical.MultiAnd", pitfall("nin")),
+        ("CDL.Logical.MultiOr", pitfall("nin")),
+        ("CDL.Logical.Not", pitfall("")),
+        ("CDL.Logical.Nand", pitfall("")),
+        ("CDL.Logical.Nor", pitfall("")),
+        ("CDL.Logical.Xor", pitfall("")),
+        (
+            "CDL.Logical.Switch",
+            vec![(NoteKind::PortOrder, "u2".to_owned())],
+        ),
+        ("CDL.Logical.Edge", pitfall("pre_u_start")),
+        ("CDL.Logical.Proof", pitfall("debounce")),
+        ("CDL.Logical.VariablePulse", pitfall("period")),
+        ("CDL.Logical.FallingEdge", pitfall("pre_u_start")),
+        ("CDL.Logical.Change", pitfall("pre_u_start")),
+        ("CDL.Logical.Toggle", pitfall("clr")),
+        ("CDL.Logical.Timer", pitfall("passed")),
+        ("CDL.Logical.TimerAccumulating", pitfall("reset")),
+        ("CDL.Logical.TrueHoldWithReset", pitfall("clr")),
         // Rule 7, the library convention, and rule 9, which classes break a loop.
         (
             "CDL.Logical.TrueDelay",
@@ -362,7 +382,7 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     .into_iter()
     .map(|(class, notes)| (class.to_owned(), notes))
     .collect();
-    assert_eq!(expected.len(), 16);
+    assert_eq!(expected.len(), 34);
     assert_eq!(note_inventory(&curated()), expected);
 
     // The join permits generated-only classes. The independent inventory must still
@@ -379,6 +399,45 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     let mut moved = curated();
     class(&mut moved, "CDL.Discrete.TriggeredSampler").notes[0].subject = "trigger".to_owned();
     assert_ne!(note_inventory(&moved), expected);
+
+    // Descriptions alone used to count for the engine-local hold. The join still
+    // accepts them, but the reviewed inventory must reject that regression.
+    let mut descriptions_only = curated();
+    class(&mut descriptions_only, "CDL.Logical.TrueHoldWithReset")
+        .notes
+        .clear();
+    Vocabulary::from_parts(generated(), descriptions_only.clone()).expect("valid but incomplete");
+    assert_ne!(note_inventory(&descriptions_only), expected);
+    let mut duplicate = curated();
+    let switch = class(&mut duplicate, "CDL.Logical.Switch");
+    switch.notes.push(switch.notes[0].clone());
+    assert_ne!(note_inventory(&duplicate), expected);
+    let mut wrong = curated();
+    class(&mut wrong, "CDL.Logical.Switch").notes[0].subject = "u1".to_owned();
+    assert_ne!(note_inventory(&wrong), expected);
+}
+
+#[test]
+fn a_stale_logical_seed_and_a_reordered_pair_are_refused() {
+    let error = refused(|file| {
+        class(file, "CDL.Logical.Edge").notes[0].subject = "pre_y_start".to_owned();
+    });
+    let (class, subject) = about("CDL.Logical.Edge", "pre_y_start");
+    assert_eq!(error, VocabError::UnknownSubject { class, subject });
+    let error = refused(|file| {
+        let i = file
+            .classes
+            .iter()
+            .position(|c| c.class_path == "CDL.Logical.And")
+            .unwrap();
+        file.classes.swap(i, i + 1);
+    });
+    assert_eq!(
+        error,
+        VocabError::CuratedOutOfOrder {
+            class: "CDL.Logical.And".to_owned()
+        }
+    );
 }
 
 #[test]
