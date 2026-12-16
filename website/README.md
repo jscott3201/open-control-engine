@@ -203,9 +203,14 @@ map and three `development` links in archived design notes.
 ### Reproduce the migration comparison
 
 After `npm run build`, run `npm run parity` from `website/` (also part of
-`verify`). This temporary migration check verifies or downloads the pinned
-mdBook binary, stages the same checkout under `target/website-parity`, and
-compares the two HTML outputs. Production rendering does not run mdBook.
+`verify`). It compares the built pages against Markdown staged from the same
+checkout under `target/website-parity`, including navigation order. The source
+comparison uses the guide's Markdown parser. For the independent promotion
+comparison, run `bash scripts/docs/release-book.sh local` at the repository
+root after preview, then `npm --prefix website run parity -- --rendered`.
+This requires the checksum-pinned renderer, exercises the rendered authority
+controls, rejects warnings and checks the artifact and links before comparing
+both HTML outputs. Neither command publishes.
 Changes to current engineering prose, code or diagrams are not compared to
 frozen release bytes. The deployed destination checks still apply.
 

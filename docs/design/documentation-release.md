@@ -45,8 +45,9 @@ support. Retain search and source assets.
 Never ship CI’s private-item docs or assume crates.io or docs.rs availability.
 
 `docs-pages.yml` misses `website/` and can publish on a matching `main` push before
-tagging. `pr-gate.yml` checks mdBook on every PR; `website/` triggers the engine lane
-without browser coverage. Keep classification, including Rust-consumed Markdown
+tagging. The development gate checks staged sources and runs browser coverage on
+website changes; [legacy rendering](../ci-and-the-gate.md) gates promotion and publication.
+Keep classification, including Rust-consumed Markdown
 exceptions. Require read-only preview validation under `CI OK` for changes to either
 content tree, examples, API or builder, and on every promotion in `release-gate.yml`.
 Keep cheap content checks always on; measure cold/warm assembly cost, cache dependencies only, pin actions,

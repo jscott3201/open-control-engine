@@ -19,7 +19,7 @@
 # oce-api/oce-blocks/oce-expr in debug and release codegen, the blob round trip (x86_64, aarch64 and
 # wasm32-wasip1 from one recorded artifact), the macOS arm64 portable-snapshot platform cell, the
 # x86_64 debug suites of oce-graph/oce-validate/oce-model/oce-cxf, the documentation checks
-# (staging, mdBook build, links), the scoped strict-bit matrix, the facade contract and Quickstart,
+# (staging, authority, links), the scoped strict-bit matrix, the facade contract and Quickstart,
 # and the leverage lane. It does NOT run the full workspace test suite, the Windows cell or
 # `bash .agents/gate.sh`: the Windows std build/nextest cell runs in merge-gate.yml on every
 # merge into `development`, and the remaining crates' suites and the executed gate script in
@@ -827,31 +827,21 @@ jobs:
 
   # The documentation checks, run on every PR so `CI OK` covers them: docs-pages.yml runs the same
   # sequence but is path-filtered and not a required status, so GitHub #373 merged with it red
-  # under a green `CI OK`. Same steps and order as
-  # docs-pages.yml's build job, minus the Pages upload; that workflow keeps the publish from main.
-  # CI-only for now: .agents/gate.sh does not run these yet; .agents/project-facts.md gives the
-  # local commands.
+  # under a green `CI OK`. Legacy rendering belongs to promotion and Pages publication.
   docs:
-    name: docs (staging, mdBook build, links)
+    name: docs (staging, authority, links)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Restore verified mdBook binary
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/mdbook-bin
-          key: mdbook-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('site/mdbook-checksums.txt', 'scripts/docs/install-mdbook.sh') }}
-      - name: Install checksum-pinned mdBook
-        run: bash scripts/docs/install-mdbook.sh target/mdbook-bin
       - name: Test mdBook installer verify-or-reinstall contract
         run: bash scripts/docs/test-install-mdbook.sh
       - name: Test documentation checker contracts
         run: python3 scripts/docs/test_check_links.py
-      - name: Test authority literals through staging and mdBook
-        run: python3 scripts/docs/test_authority_literals.py --mdbook target/mdbook-bin/mdbook
+      - name: Test authority literals through staging
+        run: python3 scripts/docs/test_authority_literals.py --staged
       # The authority projection check itself runs in package-publication-contract.
       - name: Stage documentation without source writes
         env:
@@ -860,13 +850,8 @@ jobs:
           python3 scripts/docs/check_integrity.py
           --output target/docs-book
           --revision "$DOCS_REPOSITORY_REVISION"
-      - name: Build mdBook
-        run: target/mdbook-bin/mdbook build target/docs-book
-      - name: Check generated internal links and anchors
-        run: >-
-          python3 scripts/docs/check_links.py
-          target/docs-book/book
-          --site-prefix /open-control-engine/
+      - name: Check staged internal links and anchors
+        run: python3 scripts/docs/check_staged.py target/docs-book
 
   # Four native cells: (x86_64 on ubuntu-latest, aarch64 on ubuntu-24.04-arm) x (debug, release),
   # all four on every PR (issue #502 moved only the determinism matrix's release cells). Each takes two

@@ -771,11 +771,11 @@ cargo nextest run -p oce-graph -p oce-validate -p oce-model -p oce-cxf -p oce-st
   --locked --profile ci --no-tests=fail
 ```
 
-The `docs` job is no longer CI-only (issue #545): every gate mode runs its steps, the mdBook
-install included (`scripts/docs/install-mdbook.sh target/mdbook-bin`, which downloads the pinned
-release once and afterwards only re-verifies it; `cargo clean` removes it, and the next run
-downloads it again). That job runs the documentation checks `docs-pages.yml` also runs; that
-workflow is path-filtered and not required, and still builds and publishes the site from `main`.
+The nested gate modes mirror the `docs` job's source, staging, authority and link checks.
+Preview compares the production guide against staged Markdown. Until cutover, release PRs,
+main pushes and main dispatches also require rendered mdBook parity under `CI OK`. The
+path-filtered `docs-pages.yml` independently verifies the book before publishing from `main`.
+See [CI and the gate](../docs/ci-and-the-gate.md#what-runs-when) and `website/README.md` for rehearsal.
 
 ## Tests that build a tool workspace offline need the prefetch
 
