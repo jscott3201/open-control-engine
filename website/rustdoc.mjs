@@ -18,7 +18,7 @@ const waves = [
   ['oce-api'],
 ];
 const packages = waves.flat().sort();
-const selection = packages.flatMap(name => ['-p', name]);
+const selections = waves.map(wave => wave.flatMap(name => ['-p', name]));
 const crateNames = packages.map(name => name.replace('-', '_'));
 const manifest = 'preview.json';
 /** @param {string} tool @param {...string} args */
@@ -32,17 +32,45 @@ function sha(path) {
 }
 
 /** @param {string[]} args */
-function features(args) {
+function workspaceTree(args) {
   // An inherited color policy can put ANSI escapes around Cargo's (*) marker.
-  const tree = run('cargo', 'tree', '--color', 'never', '--locked', ...args, '-e', 'normal', '--prefix', 'none', '--format', '{p}|{f}');
-  const rows = tree.split('\n').filter(line => line.startsWith('oce-')).map(line => {
-    const [name, v] = line.split(' ');
+  const tree = run('cargo', 'tree', '--color', 'never', '--locked', ...args, '-e', 'normal', '--prefix', 'depth', '--format', '{p}|{f}');
+  return tree.split('\n').filter(line => /^\d+oce-/.test(line)).map(line => {
+    const [id, v] = line.split(' ');
     assert.equal(v, `v${version}`);
-    return [name, line.split('|')[1].replace(/ \(\*\)$/, '').split(',').filter(Boolean)];
+    const features = line.split('|')[1].replace(/ \(\*\)$/, '').split(',').filter(Boolean);
+    return { name: id.replace(/^\d+/, ''), root: id.startsWith('0'), features };
   });
-  const result = Object.fromEntries(rows);
-  assert.deepEqual(Object.keys(result).sort(), packages, 'Review workspace documentation closure');
-  return result;
+}
+
+/** @param {ReturnType<typeof workspaceTree>[]} trees */
+export function documentedFeatures(trees) {
+  /** @type {Record<string, string[]>} */
+  const rendered = {};
+  for (const tree of trees) {
+    // Check the entire wave before admitting any of its roots.
+    for (const { name, root, features } of tree) {
+      if (root) continue;
+      assert(rendered[name], `Document ${name} in an earlier wave`);
+      for (const feature of features) {
+        assert(rendered[name].includes(feature), `${name} documentation lacks feature ${feature}`);
+      }
+    }
+    for (const { name, root, features } of tree) {
+      if (root) rendered[name] = features;
+    }
+  }
+  return rendered;
+}
+
+function referenceFeatures() {
+  const trees = selections.map(workspaceTree);
+  const documented = documentedFeatures(trees);
+  const host = Object.fromEntries(workspaceTree(['-p', 'oce-api']).map(row => [row.name, row.features]));
+  for (const features of [host, documented]) {
+    assert.deepEqual(Object.keys(features).sort(), packages, 'Review workspace documentation closure');
+  }
+  return { hostFeatures: host, documentedFeatures: documented };
 }
 
 export function identity() {
@@ -56,7 +84,7 @@ export function identity() {
     rustdoc, rustc, cargo: run('cargo', '--version'), node: process.version,
     locks: { cargo: sha('../Cargo.lock'), npm: sha('package-lock.json') },
     surface: 'public', entry: 'oce-api', features: 'default',
-    hostFeatures: features(['-p', 'oce-api']), documentedFeatures: features(selection),
+    ...referenceFeatures(),
   };
 }
 
@@ -143,8 +171,7 @@ export function buildRustdoc(out, env) {
   mkdirSync('../target', { recursive: true });
   const target = mkdtempSync(resolve('../target/public-api-'));
   try {
-    for (const wave of waves) {
-      const args = wave.flatMap(name => ['-p', name]);
+    for (const args of selections) {
       execFileSync('cargo', ['doc', '--locked', '--lib', '--no-deps', ...args, '--target-dir', target], {
         cwd: '..', stdio: 'inherit',
         env: { ...env, CARGO_ENCODED_RUSTDOCFLAGS: '-Dwarnings', RUSTDOCFLAGS: '-Dwarnings' },

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load } from 'cheerio';
-import { buildRustdoc, identity, integrate, reserveApi, verifyPreview } from '../rustdoc.mjs';
+import { buildRustdoc, documentedFeatures, identity, integrate, reserveApi, verifyPreview } from '../rustdoc.mjs';
 
 // Compare against this checkout's normal build, including re-export redirects
 // and associated items on otherwise public pages. No frozen symbol inventory.
@@ -23,6 +23,16 @@ function checkPointKey(html) {
 }
 
 verifyPreview('dist');
+const model = { name: 'oce-model', root: true, features: ['alloc', 'default', 'std'] };
+const semantics = { name: 'oce-semantics', root: true, features: [] };
+const dependency = { ...model, root: false, features: ['alloc', 'std'] };
+const consumer = [semantics, dependency];
+assert.deepEqual(documentedFeatures([[model], consumer])['oce-model'], model.features);
+assert.throws(() => documentedFeatures([consumer, [model]]), /oce-model in an earlier wave/);
+assert.throws(() => documentedFeatures([[model, ...consumer]]), /oce-model in an earlier wave/);
+assert.throws(() => documentedFeatures([[{ ...model, features: ['alloc'] }], consumer]),
+  /oce-model documentation lacks feature std/);
+console.log('Rejected reversed and same-wave dependencies and missing documented features');
 const pointKey = readFileSync('dist/api/oce_semantics/enum.PointKey.html', 'utf8');
 checkPointKey(pointKey);
 assert.throws(() => checkPointKey(pointKey.replace('../oce_model/struct.ConnectorId.html', '#')),
@@ -63,7 +73,7 @@ try {
     for (const path of expected) {
       assert(readFileSync(join(doc, path)).equals(readFileSync(join('dist/api', path))), `${flag}: ${path}`);
     }
-    console.log(`${flag}=--document-private-items: ${expected.length} public HTML files identical across ${crates.length} crates`);
+    console.log(`Sanitized inherited ${flag}=--document-private-items: ${expected.length} public HTML files identical across ${crates.length} crates`);
     rmSync(doc, { recursive: true });
   }
   mkdirSync(join(doc, 'oce_graph'), { recursive: true });
@@ -78,6 +88,7 @@ try {
   const record = JSON.parse(original);
   const check = () => verifyPreview(root);
   for (const patch of [{ revision: '0'.repeat(40) }, { features: 'all' }, { surface: 'private' },
+    { documentedFeatures: record.build.hostFeatures },
     { version: '0.0.0' }, { rustdoc: 'another toolchain' }]) {
     writeFileSync(manifest, JSON.stringify({ ...record, build: { ...record.build, ...patch } }));
     assert.throws(check, /identity mismatch/);
