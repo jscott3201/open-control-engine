@@ -315,7 +315,8 @@ pub struct Node {
     /// `displayUnit` are modeled typed fields above, not passthrough.) The resolver reads unit
     /// keys out of this map as modeled properties, on the document it reads: `qudt:hasUnit` and
     /// `S231:hasUnit` as `unit`, and `S231:hasDisplayUnit` as `displayUnit` (issue #631).
-    /// After role expansion it reads `qudt:hasQuantityKind` as `quantity` on connectors only.
+    /// After role expansion it reads QUDT `hasQuantityKind` with optional `isDeltaQuantity`
+    /// or literal `S231:hasQuantityKind` as `quantity` on connectors only.
     /// Each pass-through value is held as its
     /// canonical text (issue #875).
     #[serde(flatten)]

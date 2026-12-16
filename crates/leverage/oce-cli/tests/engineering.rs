@@ -40,6 +40,50 @@ fn row<'a>(rows: &'a Value, path: &str) -> &'a Value {
 }
 
 #[test]
+fn explicit_quantities_reach_check_and_connector_rows_without_changing_list_selection() {
+    let mut doc = gain();
+    doc["@graph"][5]["http://qudt.org/schema/qudt/hasQuantityKind"] =
+        json!({"@id":"http://qudt.org/vocab/quantitykind/Pressure"});
+    doc["@graph"][5]["http://qudt.org/schema/qudt#isDeltaQuantity"] = json!(true);
+    doc["@graph"][6]["S231:hasQuantityKind"] = json!("CustomQuantity");
+    let mut engine = oce_api::Engine::new();
+    engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let id = engine.content_id().unwrap().to_string();
+    assert_ne!(id, ID);
+    let export = engine.export_cxf().unwrap();
+    export.complete().unwrap();
+    for d in [doc, serde_json::from_slice(&export.bytes).unwrap()] {
+        let check = oce(
+            &["check", "--from", "cxf", "-"],
+            &serde_json::to_vec(&d).unwrap(),
+        );
+        assert_eq!(check.code, 0);
+        let r = check.report();
+        assert_eq!(r["content_id"], id);
+        assert_eq!(r["inputs"][0]["quantity"], "PressureDifference");
+        assert_eq!(r["outputs"][0]["quantity"], "CustomQuantity");
+        for args in [&["points"][..], &["points", "--all"], &["doc"]] {
+            let r = report(args, &d);
+            assert_eq!(r["content_id"], id);
+            assert_eq!(r["counts"]["listed"], 2);
+            if args[0] == "points" {
+                assert_eq!(r["points"], report(args, &gain())["points"]);
+            }
+            if args.len() > 1 || args[0] == "doc" {
+                assert_eq!(
+                    row(&r["connectors"], "urn:gain.u")["quantity"],
+                    "PressureDifference"
+                );
+                assert_eq!(
+                    row(&r["connectors"], "urn:gain.g.y")["quantity"],
+                    "CustomQuantity"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn guide_runs_verbatim_and_pins_the_facade_id_and_both_streams() {
     let dir = scratch("engineering_guide");
     let bytes = fence("json").as_bytes();

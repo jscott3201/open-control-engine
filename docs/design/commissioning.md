@@ -1003,6 +1003,11 @@ from topology, also after reload. For K, `ThermodynamicTemperature` permits abso
 degC/degF conversions and `TemperatureDifference` permits their offset-free `_delta`
 rows. Crossed pairs give `unit-refused`. Both permit identity. Other or absent quantities
 allow any otherwise valid row. Local-name comparison is confined to binding.
+This includes `S231:hasQuantityKind` text and normalized marked pressure on either
+port direction (#1116). Pressure differences keep the ordinary Pa rows. A mapping
+whose CDL unit disagrees with the port fails `port-unit-mismatch` before the
+quantity check; a pair outside the unit table may already fail during trend reading.
+Graph export writes the effective labels under `S231:quantity` for engine reload.
 
 **Masking — owner ruling, 2026-12-13 (#745).** This supersedes zero fill throughout
 this note and in vectors decision 46. Deliberately depart from OBC §12.7.2 step 8:

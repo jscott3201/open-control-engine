@@ -326,8 +326,17 @@ fn backslashes_can_replace_the_final_qudt_schema_separator() {
         assert_eq!(errors[0].code, DiagCode::VocabularyNamespaceMismatch);
     }
     let key = r"http:\\qudt.org\schema\qudt\hasQuantityKind";
+    let errors = refusal(&with(upstream(), PORT, key, Json::Null));
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].code, DiagCode::VocabularyNamespaceMismatch);
+    assert_eq!(errors[0].subject.as_deref(), Some(PORT));
     assert_eq!(
-        rendered(&with(upstream(), PORT, key, Json::Null)),
+        rendered(&with(
+            upstream(),
+            crate::unit_documents::PARAMETER,
+            key,
+            Json::Null
+        )),
         rendered(&upstream())
     );
 }

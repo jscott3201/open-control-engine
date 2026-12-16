@@ -149,7 +149,9 @@ modelica-json and `CXF-Core.jsonld` do not write a unit under `S231:unit`. They 
 | `S231:unit`, `S231:hasUnit`, and `hasUnit` in either QUDT schema namespace (`http://qudt.org/schema/qudt#`, as the translations bind `qudt`; `http://qudt.org/schema/qudt/`, as QUDT and CXF-Core do) | `unit` |
 | `S231:displayUnit`, `S231:hasDisplayUnit` | `displayUnit` |
 | `S231:quantity` | `quantity` |
-| `qudt:hasQuantityKind` | connector `quantity` in either QUDT schema namespace; one `@id` node only, expanded without inference. Parameters and unrelated classes stay opaque |
+| `qudt:hasQuantityKind` | connector `quantity` in either QUDT schema namespace; exactly one `@id`, expanded without inference |
+| `qudt:isDeltaQuantity` | on the same connector, true with exactly `http://qudt.org/vocab/quantitykind/Pressure` yields `PressureDifference`; false or another marked kind is `non-subset-construct` |
+| `S231:hasQuantityKind` | connector `quantity` from bare text or `@value` text with optional XML Schema `string` `@type`, never expanded |
 | `qudt:hasUnit` where the document binds no `qudt` prefix | refused, `malformed-document` (issue #675) |
 | `hasUnit` in a near miss of a QUDT schema namespace (`https:`, the scheme or host in another case, a default port, a missing, repeated or wrong separator, an empty path segment, and the path in another case with any of those) or in the QUDT unit vocabulary, in any letter case there (`unit:HasUnit`) | refused, `vocabulary-namespace-mismatch` (issue #675; the path's and the unit vocabulary's letter case and the empty segment since issue #830) |
 | A key one edit from any of these or from another modeled key: one carrying a CXF invisible character (`Cf`, `Cc`, default ignorables or non-ASCII separators), one in another letter case anywhere in its expansion (`S231:Unit`, `qudt:HasUnit`, `s231:unit` or `QUDT:hasUnit` under an unbound prefix, `http://data.ashrae.org/s231#unit`), a modeled name with no prefix that nothing reads (`unit`, `Unit`), a modeled term in a near miss of the S231 namespace (`HTTP://data.ashrae.org/S231#unit`, `http://data.ashrae.org:80/S231#hasUnit`, and since issue #830 the path in another case with another edit, `https://data.ashrae.org/s231#unit`, and an empty path segment, `http://data.ashrae.org//S231#unit`) | refused, `malformed-document` for the first three and `vocabulary-namespace-mismatch` for the fourth (issue #691) |
@@ -161,10 +163,35 @@ and the QUDT schema namespaces as `malformed-document`. Malformed authorities su
 `http:/data.ashrae.org/S231#unit` give `vocabulary-namespace-mismatch`.
 See [host responsibilities](host-responsibilities.md) for the pass-through boundary.
 
-The value's shape decides how it is read, not its key:
+Use only one quantity carrier per connector. A marker without a QUDT kind on that
+connector is malformed, even alongside native or fallback text. Supply a JSON
+boolean or exactly `@type` (XML Schema `boolean`) and `@value` (boolean or
+`"true"`, `"1"`, `"false"`, `"0"`). Bare strings are malformed; all false forms
+are unsupported. Neither the fallback nor the marker accepts extra members.
+
+An exact `@context` term for a quantity predicate wins as written, including
+internal spaces and outer padding. On a connector, if the whole key has no
+exact binding, padding or a single angle-bracket or blank-node wrapper around
+a non-modeled quantity alias (such as `<delta flag>` or `_:delta flag`) is
+diagnosed, never repaired. `@delta flag` and `@value` are not aliases. These
+quantity predicates remain opaque on parameters and other nonconnectors.
+Existing safeguards for modeled names apply on every node: `@unit` is refused
+even when `unit` alone is a valid quantity alias. On connectors, unbound Unicode
+case look-alikes such as `ſ231:hasQuantityKind` are refused for recognized
+reserved names only. Unrelated namespaces remain opaque.
+
+For these explicit quantity predicates, the DTO
+preserves members, while `import_cxf` retains source keys and exact value tokens once
+on their original signal endpoint. The graph exporter writes only the effective bare
+`S231:quantity` on each represented port. This targets engine reload: the
+[upstream reader probes](https://github.com/jscott3201/open-control-engine/pull/1115#issuecomment-7784332532)
+found that `fromCxf` ignores that native spelling. Parameters and unrelated classes
+keep the extra predicates opaque.
+
+For the native terms:
 
 - **A string or a typed XML Schema string** is literal text, even if it looks like a compact IRI.
-- **A quantity IRI node** contributes its expanded IRI to §7.10 and the content ID. With
+- **A quantity IRI node** contributes its expanded IRI to §7.10 and, on the executable boundary, the content ID. With
   `q` bound to `http://qudt.org/vocab/quantitykind#`, `{"@id":"q:Pressure"}` exports as the
   string `"http://qudt.org/vocab/quantitykind#Pressure"`, distinct from `"q:Pressure"`.
 - **An IRI node** for a unit or a display unit, under any of those keys and the engine's own
