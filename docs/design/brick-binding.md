@@ -22,28 +22,50 @@ tentative Library claims. Further relaxation requires separate review.
 
 ## What the sources establish
 
-Recount at [Library ebeca1a8](https://github.com/jscott3201/open-control-library/tree/ebeca1a8):
-walk root `S231:hasInput` in each `graph.cxf.jsonld`, not connector fan-out or unique
-names. Join faults to `points/<family>.points.json` and explicit imports only.
+[Library 5ce3e70e](https://github.com/jscott3201/open-control-library/tree/5ce3e70e)
+pins Engine `7be709bc` (0.12.0). The [annotation exchange](https://github.com/jscott3201/open-control-library/blob/5ce3e70e/docs/design/semantic-source-mapping.md)
+covers 916 records on 650 root subjects: one `OCE-Point/1` per subject plus
+266 opaque fault output descriptions. It preserves the input population at
+`ebeca1a8`. It proves neither site relationships nor a single binding.
+
+For each bundle, enumerate the root `S231:hasInput` references in `graph.cxf.jsonld`
+once each, excluding mutants and child ports. Compare expanded IRIs to the `keys`
+with `required: true` in `oce doc --json` for that file. The sets agree in all
+139 bundles. **All 376 required inputs are unlisted** (`off-by-default` throughout).
+Resolve each fault name in `points/<family>.points.json` and its direct imports
+only; take namespaces and equipment from the defining dictionary.
 
 | Population | Input uses | Source evidence |
 | --- | ---: | --- |
 | 137 faults | 367 | 179 distinct dictionary rows; 182 confirmed, 162 provisional, 23 unspecified uses |
 | 2 routines | 9 | Airflow setpoint 7, zone state 2; `interface.json` supplies types, not confirmed point mappings |
 
-Fault selectors: 228 unqualified, 78 part, 5 own equipment, 7 serving equipment,
+Each fault input has one typed record. Only explicit `provisional:false` confirms
+its claims. The 162 true and 23 omitted flags both project as tentative (185);
+retain the distinction in the source evidence. Fault selectors: 228 unqualified,
+78 part, 5 own equipment, 7 serving equipment,
 22 site, 8 space, 19 local role. Overlapping derivations: 33 named, 13 prose with
 inputs, 4 prose without. These are usage counts, not successful matches.
-[Ontology v0.1.0](https://github.com/jscott3201/open-control-ontology/tree/v0.1.0)
-pins Brick 1.5.0 in `pins/upstream.json`; `dist/brick-extension.nt` and Library
+
+Use the [Library ontology pins](https://github.com/jscott3201/open-control-library/blob/5ce3e70e/routines/ontology/ontology-pins.json).
+[Ontology v0.1.0](https://github.com/jscott3201/open-control-ontology/tree/3fcde558)
+pins Brick 1.5.0 in `pins/upstream.json` (`third_party/Brick.ttl` SHA-256
+`f665c93e5426a66257a8f34173ceb87a4674b9b15286e0390a5a61cfb905f8a9`);
+`dist/brick-extension.nt` and Library
 `routines/ontology/brick-extension.nt` share SHA-256
 `7a210a0df063cc3592bd677dbee8e8ba16a061a5fd23c2e2b182d798b8933ee7`.
 
 ## Proposed hand-authored fixture and expected rows
 
-Use [AHU-0031](https://github.com/jscott3201/open-control-library/tree/ebeca1a8/faults/ahu/AHU-0031)
-and `points/ahu.points.json`. Below, local IDs expand under `urn:example:`;
-classes and predicates are Brick unless prefixed `oco:` (`https://w3id.org/open-control/brick#`).
+Use [AHU-0031](https://github.com/jscott3201/open-control-library/tree/5ce3e70e/faults/ahu/AHU-0031)
+and [its dictionary](https://github.com/jscott3201/open-control-library/blob/5ce3e70e/points/ahu.points.json).
+In the shipped graph the Boolean fan input's `class`, `equipment`, `selector`
+(`part`, `Supply_Fan`) and `sourceUnit` (`bool`) all have effective ordinal 0.
+The other three inputs are Real; their claims have no effective ordinal. Pa and %
+are provisional source units, not execution limits or conversions.
+
+Below, local IDs expand under `urn:example:`; classes and predicates are Brick
+(`https://brickschema.org/schema/Brick#`) unless prefixed `oco:` (`https://w3id.org/open-control/brick#`).
 These are synthetic assertions, not installed wiring. Select `a` only.
 
 * `a` (Air_Handling_Unit) hasPart `f` (Supply_Fan); `f` hasPoint `s`
@@ -76,19 +98,38 @@ Discovery by exact `Fan_On_Off_Status` class returns `[]` → **insufficient**
 Base case: **1 match, 3 insufficient, 0 ambiguous, 0 incompatible**;
 all four inputs are required, so no executable plan.
 
-**Routine controls at `ebeca1a8`:** nine rows, each keyed by bundle and expanded
+**Routine controls at `5ce3e70e`:** nine rows, each keyed by bundle and expanded
 subject, each `[]` → **insufficient: no confirmed point mapping**. Resolve types,
 quantities, units and ordered enum members from each interface, retaining absence.
+Seven Real inputs carry `name` and `sourceUnit`; `cooling` and `group_mode` carry
+only `name`. None declares a point class or `provisional`.
 Reject guesses from names or types: `cooling_loop` in both bundles is `fraction`
 (Real, dimensionless, `1`), and airflow `group_mode` is a six-member interface
 enum carried as Integer in `graph.oce`.
 Changing these expectations requires separately reviewed mappings.
 
+## Landed inputs to the proposed binder
+
+After load, enumerate `engine.io().required_inputs()` by exact `InputDefinition.path`.
+Join `roles(path)` and `declarations()` by expanded input IRI, never by position.
+Use the frame admission domain, not an arbitrary fan-out target. Account separately
+for non-executable declarations; a required path without matching declaration
+evidence still needs a decision. `input_points()` also enumerates required keys
+but omits their bounds. In the [CLI reports](../../crates/leverage/oce-cli/engineering.md),
+`oce points` lists only selected declarations; `oce points --all --json` gives
+declarations, connectors and keys. `oce doc --json` adds records and evidence.
+None chooses a site point.
+
+Read the loaded `Engine::semantic_interface()` and the declaration's `records`
+and `projection` through `oce-api`. For each required field, `Evidence.effective`
+indexes `sources`; that source's `ordinal` indexes the ordered records, including
+opaque ones. Keep both indices and the expanded root, direction and subject.
+Only `OCE-Point` version `1` in `application/json` contributes claims. Evaluate
+`selector` and `derivation` as whole claims, not fragments to combine across records.
+
 ## Proposed decision rules
 
-1. Start from **every** [required frame input](io-inventory.md) (#1087), listed or
-   not. Reconcile declarations separately; report non-executable uses explicitly.
-   Apply [#1085 evidence](semantic-records.md) per required claim, retaining indices:
+1. Apply [semantic evidence](semantic-records.md) per required claim:
    conflicting confirmations block selection (insufficient, conflict); tentative-only,
    missing or opaque evidence leaves a gap. Report tentative dissent without overriding
    confirmation. Source confirmation alone proves no site fact.
@@ -124,6 +165,16 @@ Changing these expectations requires separately reviewed mappings.
 
 ## Separate issues after review
 
+Proposed exchange contract for the two issues: one baseline scenario per bundle
+contributes to the 376-use total; keep variants and synthetic controls separate.
+For each scenario supply the selected scope, explicit graph and host facts,
+constraints, and any explicit proposals separately from expected results.
+Compare by `(bundle, expanded input IRI)` within that scenario: require the same
+candidate IRIs (distinguish review-only leads), decision, selected IRI or host
+derivation if determinate, and exact reasons with supporting claim ordinals,
+source references and fact identifiers. Compare plan eligibility separately.
+The binder receives no expected answers.
+
 * **Evidence — Library consumer.** Check in the model, scope and domain facts,
   source revisions/digests and expected rows keyed by (bundle, expanded input IRI)
   per scenario. Before running a binder, a second reviewer traces each hand-written
@@ -131,11 +182,16 @@ Changing these expectations requires separately reviewed mappings.
   enumerate keys; fail duplicates, missing, surplus, reassignment and changed results.
   Mutate edges, evidence and domains; permute triples and compare stable reports.
   Neither generator nor binder output nor [#251 annotation round trips](https://github.com/jscott3201/open-control-library/issues/251)
-  supply expectations. Recount on pin changes; the consumer pins the producer.
+  supply expectations. Freeze and review the table before comparison. Once the
+  producer exists, Library pins it and runs the comparison; recount on pin changes.
 * **Implementation — Engine.** `oce-bind` (std leverage, sole engine dependency
   `oce-api`) and `oce bind` operate offline, with hard byte, term, triple, traversal,
   assignment and report budgets; refuse excess atomically. Sort by key and candidate
-  IRI. No Library dependency or tick-time annotation reads. The host owns deployment,
+  IRI. Prove API and CLI agreement on independent synthetic controls, including
+  conflicting confirmations, tentative dissent, missing evidence, equipment
+  subclass cycles and budget exhaustion. Distinguish a completed report with
+  refusals from invalid input or exhausted limits; neither yields a plan.
+  No Library dependency or tick-time annotation reads. The host owns deployment,
   conversions, derivations, sampling and quality. On every load, even at equal
   content ID, [revalidate](observation.md) exact subject and path, role, type,
   domain, targets, driver, policy, evidence and site facts. Expire engine-local
