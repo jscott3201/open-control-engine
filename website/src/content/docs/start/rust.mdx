@@ -4,11 +4,11 @@ description: Run the five-frame Quickstart and connect the same oce-api calls to
 ---
 import { Code } from '@astrojs/starlight/components';
 import Quickstart from '../../../Quickstart.astro';
-import { base, repository, source, quickstart, revision } from '../../../guide.mjs';
+import { base, dependency, repository, source, quickstart } from '../../../guide.mjs';
 
 ## Run the Quickstart
 
-From the <a href={`${base}start/install/`}>preview checkout root</a>, run the
+From the <a href={`${base}start/install/`}>matching checkout root</a>, run the
 <a href={source + quickstart}>complete, compiled Rust example</a>. No CLI build is required.
 
 ```sh
@@ -37,7 +37,7 @@ Once this commit is available remotely, add it to your application’s `Cargo.to
 adding a dependency doesn’t put the fixture in your working directory.
 
 <Code lang="toml" code={`[dependencies]
-oce-api = { git = "${repository}", rev = "${revision}" }`} />
+oce-api = { git = "${repository}", ${dependency} }`} />
 
 Follow the <a href={source + quickstart}>Quickstart loop</a> in order:
 

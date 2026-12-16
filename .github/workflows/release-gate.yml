@@ -181,6 +181,8 @@ jobs:
             expected="$DEVELOPMENT_SHA"
           fi
           bash scripts/ci/verify-preview.sh "$expected"
+      - name: Require legacy book and renderer parity for promotion
+        run: bash scripts/docs/release-book.sh promotion
 
   # The workspace suite in debug codegen, and the doctests. The release-codegen run of the same
   # suite is `gate (full)`'s (see the header): this job does not build the release workspace.
@@ -426,7 +428,7 @@ jobs:
         with:
           tool: nextest@0.9.143,cargo-deny,cargo-machete
       # The gate script adds no rustup target; its no_std + alloc build steps need these. (It does
-      # install two checksum-pinned tools itself: mdBook, and wasmtime for the round trip.)
+      # install checksum-pinned wasmtime itself for the round trip.)
       - name: Install the no_std targets
         run: rustup target add thumbv7em-none-eabihf riscv32imac-unknown-none-elf wasm32-unknown-unknown
       # `full` includes the blob round trip, whose wasm32 leg runs under wasmtime and fails closed

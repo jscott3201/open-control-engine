@@ -1,20 +1,50 @@
-// Temporary migration oracle. Rebuild the old renderer from THIS checkout, not
-// the release fixture: editing a source paragraph must change both sides.
+// Compare production output to staged Markdown on every preview. Promotion
+// additionally compares it to the independently rendered book of this commit.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { load } from 'cheerio';
 import { chapters } from '../src/chapters.mjs';
-import { base, origin, revision } from '../src/guide.mjs';
+import { base, origin, release, revision } from '../src/guide.mjs';
+import { headingId, markdown } from '../src/reference.mjs';
 
-const directory = 'target/website-parity';
+const rendered = process.argv[2] === '--rendered';
+const directory = rendered ? 'target/docs-book' : 'target/website-parity';
 const options = { cwd: '..', stdio: /** @type {const} */ ('inherit') };
-execFileSync('bash', ['scripts/docs/install-mdbook.sh', 'target/mdbook-bin'], options);
-execFileSync('python3', ['scripts/docs/check_integrity.py', '--output', directory, '--revision', revision], options);
-execFileSync('target/mdbook-bin/mdbook', ['build', directory], options);
+if (!rendered) {
+  execFileSync('python3', ['scripts/docs/check_integrity.py', '--output', directory, '--revision', revision], options);
+}
+assert.equal(readFileSync(`../${directory}/source-revision.txt`, 'utf8').trim(), revision);
 
 const headings = 'h1,h2,h3,h4,h5,h6';
+/** @param {string} file */
+const read = file => readFileSync(`../${directory}/src/${file}`, 'utf8');
+const files = markdown(read('SUMMARY.md'))('a').toArray().map(a => a.attribs.href);
+assert.deepEqual(files, ['index.md', 'quickstart.md', ...chapters.map(c => c.file)]);
+
+/** @param {string} path */
+function staged(path) {
+  // The default error page is renderer-owned; keep its old bookmark pinned.
+  if (path === '404.html') return load('<h1 id="document-not-found-404"></h1>', null, false);
+  const file = chapters.find(c => c.path === path)?.file ?? path.replace(/\.html$/, '.md');
+  const sources = path === 'print.html' ? files : [file];
+  const seen = new Map();
+  return load(sources.map(source => {
+    if (source === 'index.md') return read(source);
+    const $ = markdown(read(source));
+    $('pre code.language-rust\\,ignore').attr('class', 'language-rust ignore');
+    $(headings).each((_, h) => {
+      $(h).attr('id', headingId(seen, $(h).text()));
+    });
+    if (path === 'print.html') {
+      $('img').each((_, img) => {
+        img.attribs.src = new URL(img.attribs.src, origin + base + source).href;
+      });
+    }
+    return $.html().replaceAll('\r', '&#13;');
+  }).join('\n'), null, false);
+}
 /** @param {string} value */
 function prose(value) {
   return value.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replaceAll('…', '...')
@@ -23,6 +53,7 @@ function prose(value) {
 
 /** @param {string} path @param {boolean} book */
 function content(path, book) {
+  if (book && !rendered) return staged(path);
   const $ = load(readFileSync(`${book ? `../${directory}/book` : 'dist'}/${path}`));
   if (book) {
     $('main span.boring, main label.checkbox-label span img').remove();
@@ -101,7 +132,7 @@ for (const path of ['index.html', '404.html']) {
   const outline = (/** @type {typeof guide} */ page) =>
     page.outline.filter(h => h.id).map(h => [h.level, h.id]);
   assert.deepEqual(outline(guide), outline(prior), path);
-  const digest = createHash('sha256').update(guide.text.replaceAll(revision.slice(0, 8), 'HEAD')).digest('hex');
+  const digest = createHash('sha256').update(guide.text.replace(`${release} · ${revision.slice(0, 8)}`, 'Unreleased · HEAD')).digest('hex');
   const reviewed = path === 'index.html' ? '821d4b613915337580a0556d484b5cf1eac4cf8726091e9aba35c1d0c5da9081'
     : '453470bbb06c8fb1e456f50974ea768f7ebfc20276d55abfccd40b502eabc1be';
   console.log(`${path}: ${guide.outline.length} guide headings, ${outline(guide).length} legacy heading IDs, copy ${digest}`);

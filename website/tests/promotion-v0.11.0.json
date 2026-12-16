@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "promotion": 1064,
+  "base": "main",
+  "reviewed": "85036ffb56fff5d6e61fca34129d43618d444aad",
+  "merge": "ae0c91e42f491fc08f2c685111229ed7243a09a3",
+  "tree": "46381f392c177b9da5c755803fd95339069d57d1",
+  "version": "0.11.0",
+  "tagObject": "02d7ebb5a691aabe0e580c059360d7208fc3bc5b",
+  "publication": {
+    "databaseId": 482502891,
+    "isDraft": false,
+    "isPrerelease": false,
+    "publishedAt": "2026-12-15T00:41:38Z",
+    "tagName": "v0.11.0",
+    "url": "https://github.com/jscott3201/open-control-engine/releases/tag/v0.11.0"
+  },
+  "pins": {
+    "upgradeFrom": "0.10.0",
+    "libraryPin": {
+      "tag": "v0.3.0",
+      "revision": "81ca32f440a6c071e13d487ef089b8a43b5e7ef3",
+      "content": "oce:canon1:2c138913093068ab32184b8f2da806c632adebf2855f88b95882a13ebf6864f9"
+    }
+  }
+}

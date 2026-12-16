@@ -335,22 +335,13 @@ jobs:
       - run: cargo test -p oce-firmware-link --locked
   docs:
     steps:
-      - uses: actions/cache@89abcdef0123456789abcdef0123456789abcdef # v6
-        with:
-          path: target/mdbook-bin
-          key: mdbook-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('site/mdbook-checksums.txt', 'scripts/docs/install-mdbook.sh') }}
-      - run: bash scripts/docs/install-mdbook.sh target/mdbook-bin
       - run: python3 scripts/docs/test_check_links.py
-      - run: python3 scripts/docs/test_authority_literals.py --mdbook target/mdbook-bin/mdbook
+      - run: python3 scripts/docs/test_authority_literals.py --staged
       - run: >-
           python3 scripts/docs/check_integrity.py
           --output target/docs-book
           --revision "$DOCS_REPOSITORY_REVISION"
-      - run: target/mdbook-bin/mdbook build target/docs-book
-      - run: >-
-          python3 scripts/docs/check_links.py
-          target/docs-book/book
-          --site-prefix /open-control-engine/
+      - run: python3 scripts/docs/check_staged.py target/docs-book
   ci-ok:
     name: CI OK
     if: always()
@@ -401,14 +392,47 @@ EOF
 on:
   pull_request:
     branches: [development]
+    paths:
+      - ".github/workflows/docs-pages.yml"
+      - "docs/**"
+      - "README.md"
+      - "scripts/docs/**"
+      - "scripts/authority_claims/**"
+      - "site/**"
+  push:
+    branches: [development, main]
+    paths:
+      - ".github/workflows/docs-pages.yml"
+      - "docs/**"
+      - "README.md"
+      - "scripts/docs/**"
+      - "scripts/authority_claims/**"
+      - "site/**"
+  workflow_dispatch:
 jobs:
+  source:
+    steps:
+      - run: python3 scripts/docs/test_check_links.py
+      - run: python3 scripts/docs/test_authority_literals.py --staged
+      - run: python3 scripts/docs/check_integrity.py --output target/docs-book
+      - run: python3 scripts/docs/check_staged.py target/docs-book
   build:
+    needs: source
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     steps:
       - uses: actions/cache@89abcdef0123456789abcdef0123456789abcdef # v6
         with:
           path: target/mdbook-bin
           key: mdbook-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('site/mdbook-checksums.txt', 'scripts/docs/install-mdbook.sh') }}
-      - run: bash scripts/docs/install-mdbook.sh target/mdbook-bin
+      - run: bash scripts/docs/release-book.sh pages
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
+        with:
+          path: target/docs-book/book
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: build
+    environment:
+      name: github-pages
 EOF
   cat > "$dir/release-gate.yml" <<'EOF'
 on:
@@ -477,6 +501,8 @@ jobs:
             expected="$DEVELOPMENT_SHA"
           fi
           bash scripts/ci/verify-preview.sh "$expected"
+      - name: Require legacy book and renderer parity for promotion
+        run: bash scripts/docs/release-book.sh promotion
   test-suite:
     steps:
       - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v4
@@ -2866,7 +2892,7 @@ allow_zero_crate_suite_tests() {
 remove_docs_link_check() {
   dir="$1"
   _deny="$2"
-  grep -v 'scripts/docs/check_links.py' "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
+  grep -v 'scripts/docs/check_staged.py' "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
   mv "$dir/pr-gate.yml.tmp" "$dir/pr-gate.yml"
 }
 
@@ -2880,8 +2906,8 @@ remove_docs_checker_contracts() {
 mdbook_cache_restore_keys() {
   dir="$1"
   _deny="$2"
-  sed 's|^\(          key: mdbook-.*\)$|\1\n          restore-keys: mdbook-|' "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
-  mv "$dir/pr-gate.yml.tmp" "$dir/pr-gate.yml"
+  sed 's|^\(          key: mdbook-.*\)$|\1\n          restore-keys: mdbook-|' "$dir/docs-pages.yml" > "$dir/docs-pages.yml.tmp"
+  mv "$dir/docs-pages.yml.tmp" "$dir/docs-pages.yml"
 }
 
 mdbook_cache_after_install() {
@@ -2891,7 +2917,7 @@ mdbook_cache_after_install() {
     /^      - uses: actions\/cache@/ && !done { hold = 1 }
     hold { buf = buf $0 "\n"; if ($0 ~ /key: mdbook-/) { hold = 0; done = 1 } ; next }
     { print }
-    /install-mdbook\.sh target\/mdbook-bin/ && buf != "" { printf "%s", buf; buf = "" }
+    /release-book\.sh pages/ && buf != "" { printf "%s", buf; buf = "" }
   ' "$dir/docs-pages.yml" > "$dir/docs-pages.yml.tmp"
   mv "$dir/docs-pages.yml.tmp" "$dir/docs-pages.yml"
 }
@@ -2899,11 +2925,26 @@ mdbook_cache_after_install() {
 remove_mdbook_cache() {
   dir="$1"
   _deny="$2"
-  awk '/^  [^ ]/ { job = $0 } job == "  docs:" && /^      - uses: actions\/cache@/ { skip = 4 }
+  awk '/^  [^ ]/ { job = $0 } job == "  build:" && /^      - uses: actions\/cache@/ { skip = 4 }
     skip > 0 { skip--; next } { print }' \
-    "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
-  mv "$dir/pr-gate.yml.tmp" "$dir/pr-gate.yml"
+    "$dir/docs-pages.yml" > "$dir/docs-pages.yml.tmp"
+  mv "$dir/docs-pages.yml.tmp" "$dir/docs-pages.yml"
 }
+
+remove_book_promotion() { edit_release_gate "$1" '/release-book.sh promotion/d'; }
+remove_staged_authority() { edit_pr_gate "$1" '/test_authority_literals.py --staged/d'; }
+render_development() { edit_pr_gate "$1" 's/--staged/--staged\n      - run: bash scripts\/docs\/release-book.sh local/'; }
+edit_pages() {
+  sed "$2" "$1/docs-pages.yml" > "$1/docs-pages.yml.tmp"
+  mv "$1/docs-pages.yml.tmp" "$1/docs-pages.yml"
+}
+remove_pages_guard() { edit_pages "$1" '/^    if: github.ref/d'; }
+remove_pages_dispatch() { edit_pages "$1" '/^  workflow_dispatch:/d'; }
+remove_pages_push() { edit_pages "$1" '/^  push:/,/^      - "site/d'; }
+remove_pages_main() { edit_pages "$1" 's/\[development, main\]/[development]/'; }
+retarget_pages_pr() { edit_pages "$1" 's/\[development\]/[main]/'; }
+remove_pages_pr_path() { edit_pages "$1" '/^  pull_request:/,/^  push:/ { /"docs\//d; }'; }
+remove_pages_push_path() { edit_pages "$1" '/^  push:/,/^  workflow_dispatch:/ { /"site\//d; }'; }
 
 empty_crate_dir_only() {
   _dir="$1"
@@ -4046,7 +4087,17 @@ run_case missing-store-crate-suite fail remove_crate_suite \
 run_case crate-suite-allows-zero-tests fail allow_zero_crate_suite_tests \
   "run the oce-graph, oce-validate, oce-model, oce-cxf and oce-store suites per PR and hard-fail on zero tests"
 run_case missing-docs-link-check fail remove_docs_link_check \
-  "check generated internal links and anchors"
+  "check staged internal links and anchors"
+run_case missing-staged-authority fail remove_staged_authority "run the staged authority literal suite"
+run_case development-render fail render_development "without legacy rendering"
+run_case missing-pages-guard fail remove_pages_guard "restrict the legacy build to main publication"
+run_case missing-pages-dispatch fail remove_pages_dispatch "does not run on exactly the events: pull_request push workflow_dispatch"
+run_case missing-pages-push fail remove_pages_push "does not run on exactly the events: pull_request push workflow_dispatch"
+run_case missing-pages-main fail remove_pages_main "push trigger does not name branches [development, main]"
+run_case wrong-pages-pr fail retarget_pages_pr "pull_request trigger does not name branches [development]"
+run_case missing-pages-pr-path fail remove_pages_pr_path "pull_request must retain the Pages paths"
+run_case missing-pages-push-path fail remove_pages_push_path "push must retain the Pages paths"
+run_case missing-book-promotion fail remove_book_promotion "must run the pinned read-only docs-preview job"
 run_case missing-docs-checker-contracts fail remove_docs_checker_contracts \
   "run the documentation checker contracts"
 run_case mdbook-cache-restore-keys fail mdbook_cache_restore_keys \

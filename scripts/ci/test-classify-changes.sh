@@ -208,6 +208,8 @@ README_CHECKS=(
 # Sources the scan finds because they name a `README.md` that is not the root file, or name the root
 # path without opening it. An entry the scan no longer finds fails, so the list cannot go stale.
 OTHER_READMES=(
+  .github/scripts/check-workflow-gates.sh             # checks the Pages trigger path, not its contents
+  .github/scripts/test-workflow-gates.sh              # fixture for that trigger path
   website/tests/literals.mjs                         # Markdown parser fixture
   website/src/content/docs/explore/library.mdx        # source link
   scripts/changelog.py                                # skips the fragment guide
