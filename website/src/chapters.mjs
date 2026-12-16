@@ -16,7 +16,7 @@ const archive = [
   'periodic-sample-index', 'runtime-warnings', 'registry-index', 'internal-nonfinite',
 ];
 export const drafts = [
-  'aligned-grid-steps', 'connector-propagation', 'documentation-release',
+  'aligned-grid-steps', 'brick-binding', 'connector-propagation', 'documentation-release',
   'io-inventory', 'observation', 'semantic-records', 'state-verification', 'trend-gaps',
 ].map(name => `docs/design/${name}.md`);
 
