@@ -1138,6 +1138,12 @@ with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitH
    links throughout, since GitHub copies the Markdown verbatim. Review the section and commit
    `CHANGELOG.md`, the fragment deletions and README and roadmap updates together. Land the
    close-out PR on `development`. If more fragments land, include them before promotion.
+
+   **Block promotion** until the clean tree passes the
+   [documentation audit and identity rehearsal](../website/README.md#local-release-identity-audit).
+   Attach evidence to the PR. Require independent content/UX and technical reviews
+   and owner acceptance. Repeat on any tree change.
+
 2. Open the release PR from `development` into `main`. Once `release-gate.yml` reports `CI OK`
    on the release head, merge it **by merge commit** so `main` contains the milestone history.
 3. Put an **annotated** `v0.x.0` tag on that merge commit on `main` and push the tag. The tag

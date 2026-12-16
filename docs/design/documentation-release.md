@@ -89,11 +89,12 @@ Release. Rebuild there, test tag install and links, review differences from prev
 recheck refs before deploying the single tested bundle. Only deployment gets Pages
 write and identity permissions. Never deploy a preview or development build.
 
-Release maintainers retain every deployed bundle, manifest and frozen legacy assets
+For the [legacy mdBook](https://github.com/jscott3201/open-control-engine/issues/1073#issuecomment-7757515111),
+a verified local or branch copy and restore rehearsal suffice.
+
+Release maintainers retain every deployed Astro bundle, manifest and frozen legacy assets
 indefinitely in write-once, digest-addressed project object storage independent of CI
-expiry. Bootstrap from the exact live book deployment before switching; if unavailable,
-reconstruct from its revision and verify against live bytes or block cutover. Record
-SHA-256 digests in the protected release record. After download, verify manifest,
+expiry. Record SHA-256 digests in the protected release record. After download, verify manifest,
 bundle and file digests against that record before deployment **or rollback**; fail closed.
 
 Correct only while the deployed release is current on `main`. Review a PR into `main`;

@@ -2,9 +2,9 @@
 title: Preview scope
 description: Identify preview capabilities, compatibility limits and planned point-binding work.
 ---
-import { base, repository, source, revision, upgradeFrom, book } from '../../../guide.mjs';
+import { base, repository, source, revision, upgradeFrom, book, promotion } from '../../../guide.mjs';
 
-These guides target unreleased commit **{revision}**.
+These guides target {promotion ? `the local ${promotion.publication.tagName} rehearsal at` : 'unreleased commit'} **{revision}**.
 Use the <a href={`${base}start/install/`}>matching checkout</a>.
 There is no crates.io installation, release schedule or support commitment.
 
