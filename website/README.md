@@ -139,9 +139,9 @@ The proposed tag is a spelling check, never evidence of a published release.
 Check SHA pins, both renderers, links and frozen assets. Verify CLI success,
 refusal and recovery, the Quickstart and the standalone consumer. Exercise
 search, keyboard navigation, no-script use, nested 404s and accessibility on
-mobile and desktop in both themes. Before the first site switch, also rehearse
-restoring the archived book and verify durable retrieval. Pages still serves
-mdBook; the historical rehearsal does not authorize candidate publication.
+mobile and desktop in both themes. Before the first site switch, rehearse
+restoring the verified local or branch copy of the legacy mdBook. Keep mdBook
+live until cutover is approved. The rehearsal does not authorize publication.
 
 Attach the exact tree, manifests, commands, timings, run links, results,
 screenshots and outstanding hosted checks to the promotion PR. Require
@@ -307,12 +307,12 @@ Both paths run Chromium offline with requests intercepted at the project prefix:
 direct bookmark, search, transitive assets and marker 404. This models routing;
 it cannot prove host configuration. Record digests, timings and failures.
 
-Before cutover, release maintainers need independent technical and editorial
-review, owner acceptance and a verified durable copy. Choose the project store,
-custodians, write-once permissions and protected digest record; retain every
-deployment, manifest and frozen assets indefinitely outside CI expiry. Rehearse
-retrieval against that independent record. On failure stop promotion, select
-the prior deployment by digest, restore to an empty destination and verify
+Before cutover, require independent technical and editorial review and owner
+acceptance. A [verified local or branch archive](https://github.com/jscott3201/open-control-engine/issues/1073#issuecomment-7757515111)
+and restore rehearsal suffice for the legacy book. Future Astro deployments
+follow the [retention policy](../docs/design/documentation-release.md#publish-and-recover).
+On failure stop promotion, select the prior deployment by digest, restore
+to an empty destination and verify
 before a future protected `main` rollback. Repeat live bookmark, search, asset
 and recovery checks and record the incident. Neither this rehearsal nor the
 development preview publishes or corrects a release.
