@@ -170,10 +170,13 @@ boolean or exactly `@type` (XML Schema `boolean`) and `@value` (boolean or
 are unsupported. Neither the fallback nor the marker accepts extra members.
 
 An exact `@context` term for a quantity predicate wins as written, including
-internal spaces and outer padding. Otherwise, padding or a single wrapper
-such as `<delta flag>` around a declared connector quantity alias is diagnosed,
-never repaired. Modeled names such as `@unit` are refused on every node, even
-when `unit` alone is a valid quantity alias. On connectors, unbound Unicode
+internal spaces and outer padding. On a connector, if the whole key has no
+exact binding, padding or a single angle-bracket or blank-node wrapper around
+a non-modeled quantity alias (such as `<delta flag>` or `_:delta flag`) is
+diagnosed, never repaired. `@delta flag` and `@value` are not aliases. These
+quantity predicates remain opaque on parameters and other nonconnectors.
+Existing safeguards for modeled names apply on every node: `@unit` is refused
+even when `unit` alone is a valid quantity alias. On connectors, unbound Unicode
 case look-alikes such as `ſ231:hasQuantityKind` are refused for recognized
 reserved names only. Unrelated namespaces remain opaque.
 
