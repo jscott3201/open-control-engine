@@ -293,12 +293,20 @@ pub(super) fn load_in_mode(
     subject: &str,
     mode: ExecutionMode,
 ) -> Result<(Engine, LoadReport, ContentId), Unnamed> {
+    let (engine, report, _) = load_edition(cxf, subject, mode)?;
+    let id = content_id(&engine)?;
+    Ok((engine, report, id))
+}
+
+/// Keep the durable projection when the caller must reconcile original and lowered links.
+pub(super) fn load_edition(
+    cxf: &[u8],
+    subject: &str,
+    mode: ExecutionMode,
+) -> Result<(Engine, LoadReport, oce_api::LoadedModel), Unnamed> {
     let mut engine = Engine::with_execution_mode(mode);
     match engine.load_cxf(cxf) {
-        Ok((report, _)) => {
-            let id = content_id(&engine)?;
-            Ok((engine, report, id))
-        }
+        Ok((report, edition)) => Ok((engine, report, edition)),
         Err(error) => Err(Unnamed {
             code: codes::NOT_LOADABLE,
             detail: format!("the engine refused to load the {subject}: {error}"),
@@ -309,7 +317,7 @@ pub(super) fn load_in_mode(
 
 /// The canonical content id of the model `engine` loaded (`no-content-id` if the facade cannot
 /// name it, never expected).
-fn content_id(engine: &Engine) -> Result<ContentId, Unnamed> {
+pub(super) fn content_id(engine: &Engine) -> Result<ContentId, Unnamed> {
     engine.content_id().map_err(|error| Unnamed {
         code: codes::NO_CONTENT_ID,
         detail: format!("the loaded model has no content id: {error}"),

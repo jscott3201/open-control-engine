@@ -1,0 +1,14 @@
+exit: 0
+--- stdout
+List: off by default · 0 of 4 declarations listed · 4 connectors · 1 required input · 3 receipts · 3 aliases
+Connectors: AI 1 AO 3 DI 0 DO 0 EI 0 EO 0
+All views: oce points --all <file> or Engine::io() · Evidence: oce doc <file>
+Root: "urn:oce:author:stage_zero_hold" · ID: "oce:canon1:d115a5e6ca90df2382004a2150fcbe387330f26bcfe2a9bb575fe9cf329a3197" · Device: null
+Load warnings: 2 of 2
+  "stage-zero-hold"
+  "stage-zero-hold"
+Stages: ["author","engine"]
+findings: {"code": "stage-zero-hold","detail": "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block after each change","origin": "engine","severity": "warning","span": {"column": 42,"line": 12},"subject": "cooSta.holdDuration"}
+findings: {"code": "stage-zero-hold","detail": "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block after each change","origin": "engine","severity": "warning","span": {"column": 42,"line": 13},"subject": "heaSta.holdDuration"}
+Points
+--- stderr

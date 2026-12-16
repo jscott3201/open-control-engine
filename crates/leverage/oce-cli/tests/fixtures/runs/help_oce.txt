@@ -16,6 +16,8 @@ Commands:
   replay    Replay CSV observations and print the per-frame trace
   id        Print the canonical content id of a CXF document or an authored sequence
   check     Print the load report a vector set or a commissioning spec binds to
+  points    List requested executable declarations. Use --all for declarations, connectors and keys
+  doc       Document all declarations, executable roles, evidence and endpoint vocabulary
   import    Read a flat CXF document into the authoring form
   diff      Compare two sequences, or two CXF documents, and print the structural diff
   fetch     Fetch, verify and atomically publish a library bundle by exact id and content id

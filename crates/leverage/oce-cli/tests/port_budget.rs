@@ -19,7 +19,7 @@ fn oversized_port_sets_are_author_findings_in_text_and_wire() {
             author.report()["findings"][0]["code"],
             "resource-limit-exceeded"
         );
-        for verb in ["validate", "emit", "check", "id"] {
+        for verb in ["validate", "emit", "check", "points", "doc", "id"] {
             let run = oce(&[verb, "-", "--from", form], input.as_bytes());
             assert_eq!(
                 run.code,

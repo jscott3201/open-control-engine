@@ -1,0 +1,22 @@
+exit: 2
+--- stdout
+{
+  "command": "doc",
+  "errors": [
+    {
+      "code": "missing-sequence",
+      "detail": "a document starts with `sequence <name>`, found `no`",
+      "span": {
+        "column": 1,
+        "line": 1
+      }
+    }
+  ],
+  "findings": [],
+  "form": "text",
+  "input": "-",
+  "ok": false,
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr
