@@ -163,6 +163,32 @@ Only `OCE-Point` version `1` in `application/json` contributes claims. Evaluate
    With complete evidence, multiple valid choices for a use across assignments are
    ambiguous, one determinate. Retain all reasons; never pick first.
 
+## From an offline report to a live plan
+
+An offline report records decisions, not permission to execute. Before binding,
+the host [revalidates](observation.md) the current subject and path, role, type,
+domain, targets, driver, policy, evidence and site facts, even at equal content ID.
+The host owns deployment, conversions, derivations, sampling and quality. Replay
+checks supplied frames, not site selection.
+
+Under the [owner decision](https://github.com/jscott3201/open-control-engine/issues/1092#issuecomment-7781706676),
+each live plan retains its original [FrameSlots](../complete-frame-contract.md#current-slot-indexed-execution-api)
+from `Engine::frame_slots()`. Submit values in that order only through
+`Engine::execute_slots`. Never refresh slots under an old plan. At submission,
+`frame_preconditions` errors take precedence; on an otherwise ready engine,
+foreign or superseded slots return `OcError::StalePreparedFrame` before execution.
+This does not check freshness before input collection. No new facade API is needed.
+
+Require these lifecycle controls:
+
+* After successful reload (even identical bytes) or dirty resume (even a same-value
+  edit), discard the plan, revalidate and bind anew. Test old slots and cross-engine
+  use for stale refusal without execution or state advance, and test readiness
+  errors first. Clean resume and compatible restore alone preserve the incarnation.
+* Change evidence at equal content ID and require a fresh decision. Change site
+  facts without reloading: slots cannot detect that change. The host must suspend
+  use, revalidate the changed facts and rebind before resuming.
+
 ## Separate issues after review
 
 Proposed exchange contract for the two issues: one baseline scenario per bundle
@@ -177,24 +203,24 @@ The binder receives no expected answers.
 
 * **Evidence — Library consumer.** Check in the model, scope and domain facts,
   source revisions/digests and expected rows keyed by (bundle, expanded input IRI)
-  per scenario. Before running a binder, a second reviewer traces each hand-written
-  decision, candidate set and reason to source rows and model edges. Independently
-  enumerate keys; fail duplicates, missing, surplus, reassignment and changed results.
+  per scenario. A Library author independent of the binder implementer and the
+  annotation generator writes the expectations by hand. An independent reviewer
+  traces each decision, candidate set and reason to source rows and model edges.
+  Review and freeze the table **before binder implementation or comparison**.
+  Enumerate keys independently; fail duplicates, missing or surplus rows,
+  reassignment and changed results.
   Mutate edges, evidence and domains; permute triples and compare stable reports.
   Neither generator nor binder output nor [#251 annotation round trips](https://github.com/jscott3201/open-control-library/issues/251)
-  supply expectations. Freeze and review the table before comparison. Once the
-  producer exists, Library pins it and runs the comparison; recount on pin changes.
+  supply expectations. Library pins the producer and runs the comparison;
+  recount on pin changes.
 * **Implementation — Engine.** `oce-bind` (std leverage, sole engine dependency
   `oce-api`) and `oce bind` operate offline, with hard byte, term, triple, traversal,
   assignment and report budgets; refuse excess atomically. Sort by key and candidate
   IRI. Prove API and CLI agreement on independent synthetic controls, including
-  conflicting confirmations, tentative dissent, missing evidence, equipment
-  subclass cycles and budget exhaustion. Distinguish a completed report with
+  conflicting confirmations, tentative dissent, missing evidence and budget
+  exhaustion. For a `Damper` equipment qualifier accept `Zone_Damper`, reject
+  `Supply_Fan` and bound traversal of a synthetic subclass cycle with a visited
+  set; a cycle alone proves no match. Distinguish a completed report with
   refusals from invalid input or exhausted limits; neither yields a plan.
-  No Library dependency or tick-time annotation reads. The host owns deployment,
-  conversions, derivations, sampling and quality. On every load, even at equal
-  content ID, [revalidate](observation.md) exact subject and path, role, type,
-  domain, targets, driver, policy, evidence and site facts. Expire engine-local
-  handles on every successful reload or dirty resume, even a same-value edit.
-  Clean resume and compatible restore alone preserve the incarnation.
-  Replay checks supplied frames, not site selection.
+  Exercise the live-plan controls above. No Library dependency or tick-time
+  annotation reads.
