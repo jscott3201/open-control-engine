@@ -335,22 +335,13 @@ jobs:
       - run: cargo test -p oce-firmware-link --locked
   docs:
     steps:
-      - uses: actions/cache@89abcdef0123456789abcdef0123456789abcdef # v6
-        with:
-          path: target/mdbook-bin
-          key: mdbook-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('site/mdbook-checksums.txt', 'scripts/docs/install-mdbook.sh') }}
-      - run: bash scripts/docs/install-mdbook.sh target/mdbook-bin
       - run: python3 scripts/docs/test_check_links.py
-      - run: python3 scripts/docs/test_authority_literals.py --mdbook target/mdbook-bin/mdbook
+      - run: python3 scripts/docs/test_authority_literals.py --staged
       - run: >-
           python3 scripts/docs/check_integrity.py
           --output target/docs-book
           --revision "$DOCS_REPOSITORY_REVISION"
-      - run: target/mdbook-bin/mdbook build target/docs-book
-      - run: >-
-          python3 scripts/docs/check_links.py
-          target/docs-book/book
-          --site-prefix /open-control-engine/
+      - run: python3 scripts/docs/check_staged.py target/docs-book
   ci-ok:
     name: CI OK
     if: always()
@@ -402,13 +393,29 @@ on:
   pull_request:
     branches: [development]
 jobs:
+  source:
+    steps:
+      - run: python3 scripts/docs/test_check_links.py
+      - run: python3 scripts/docs/test_authority_literals.py --staged
+      - run: python3 scripts/docs/check_integrity.py --output target/docs-book
+      - run: python3 scripts/docs/check_staged.py target/docs-book
   build:
+    needs: source
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     steps:
       - uses: actions/cache@89abcdef0123456789abcdef0123456789abcdef # v6
         with:
           path: target/mdbook-bin
           key: mdbook-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('site/mdbook-checksums.txt', 'scripts/docs/install-mdbook.sh') }}
-      - run: bash scripts/docs/install-mdbook.sh target/mdbook-bin
+      - run: bash scripts/docs/release-book.sh pages
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
+        with:
+          path: target/docs-book/book
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: build
+    environment:
+      name: github-pages
 EOF
   cat > "$dir/release-gate.yml" <<'EOF'
 on:
@@ -477,6 +484,8 @@ jobs:
             expected="$DEVELOPMENT_SHA"
           fi
           bash scripts/ci/verify-preview.sh "$expected"
+      - name: Require legacy book and renderer parity for promotion
+        run: bash scripts/docs/release-book.sh promotion
   test-suite:
     steps:
       - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v4
@@ -2866,7 +2875,7 @@ allow_zero_crate_suite_tests() {
 remove_docs_link_check() {
   dir="$1"
   _deny="$2"
-  grep -v 'scripts/docs/check_links.py' "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
+  grep -v 'scripts/docs/check_staged.py' "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
   mv "$dir/pr-gate.yml.tmp" "$dir/pr-gate.yml"
 }
 
@@ -2880,8 +2889,8 @@ remove_docs_checker_contracts() {
 mdbook_cache_restore_keys() {
   dir="$1"
   _deny="$2"
-  sed 's|^\(          key: mdbook-.*\)$|\1\n          restore-keys: mdbook-|' "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
-  mv "$dir/pr-gate.yml.tmp" "$dir/pr-gate.yml"
+  sed 's|^\(          key: mdbook-.*\)$|\1\n          restore-keys: mdbook-|' "$dir/docs-pages.yml" > "$dir/docs-pages.yml.tmp"
+  mv "$dir/docs-pages.yml.tmp" "$dir/docs-pages.yml"
 }
 
 mdbook_cache_after_install() {
@@ -2891,7 +2900,7 @@ mdbook_cache_after_install() {
     /^      - uses: actions\/cache@/ && !done { hold = 1 }
     hold { buf = buf $0 "\n"; if ($0 ~ /key: mdbook-/) { hold = 0; done = 1 } ; next }
     { print }
-    /install-mdbook\.sh target\/mdbook-bin/ && buf != "" { printf "%s", buf; buf = "" }
+    /release-book\.sh pages/ && buf != "" { printf "%s", buf; buf = "" }
   ' "$dir/docs-pages.yml" > "$dir/docs-pages.yml.tmp"
   mv "$dir/docs-pages.yml.tmp" "$dir/docs-pages.yml"
 }
@@ -2899,10 +2908,18 @@ mdbook_cache_after_install() {
 remove_mdbook_cache() {
   dir="$1"
   _deny="$2"
-  awk '/^  [^ ]/ { job = $0 } job == "  docs:" && /^      - uses: actions\/cache@/ { skip = 4 }
+  awk '/^  [^ ]/ { job = $0 } job == "  build:" && /^      - uses: actions\/cache@/ { skip = 4 }
     skip > 0 { skip--; next } { print }' \
-    "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
-  mv "$dir/pr-gate.yml.tmp" "$dir/pr-gate.yml"
+    "$dir/docs-pages.yml" > "$dir/docs-pages.yml.tmp"
+  mv "$dir/docs-pages.yml.tmp" "$dir/docs-pages.yml"
+}
+
+remove_book_promotion() { edit_release_gate "$1" '/release-book.sh promotion/d'; }
+remove_staged_authority() { edit_pr_gate "$1" '/test_authority_literals.py --staged/d'; }
+render_development() { edit_pr_gate "$1" 's/--staged/--staged\n      - run: bash scripts\/docs\/release-book.sh local/'; }
+remove_pages_guard() {
+  sed '/^    if: github.ref/d' "$1/docs-pages.yml" > "$1/docs-pages.yml.tmp"
+  mv "$1/docs-pages.yml.tmp" "$1/docs-pages.yml"
 }
 
 empty_crate_dir_only() {
@@ -4046,7 +4063,11 @@ run_case missing-store-crate-suite fail remove_crate_suite \
 run_case crate-suite-allows-zero-tests fail allow_zero_crate_suite_tests \
   "run the oce-graph, oce-validate, oce-model, oce-cxf and oce-store suites per PR and hard-fail on zero tests"
 run_case missing-docs-link-check fail remove_docs_link_check \
-  "check generated internal links and anchors"
+  "check staged internal links and anchors"
+run_case missing-staged-authority fail remove_staged_authority "run the staged authority literal suite"
+run_case development-render fail render_development "without legacy rendering"
+run_case missing-pages-guard fail remove_pages_guard "restrict the legacy build to main publication"
+run_case missing-book-promotion fail remove_book_promotion "must run the pinned read-only docs-preview job"
 run_case missing-docs-checker-contracts fail remove_docs_checker_contracts \
   "run the documentation checker contracts"
 run_case mdbook-cache-restore-keys fail mdbook_cache_restore_keys \

@@ -1586,7 +1586,7 @@ require_mdbook_cache() {
   fi
   cache_line="$(grep -En 'uses:[[:space:]]*actions/cache@' <<< "$body")"
   cache_line="$(head -n 1 <<< "$cache_line" | cut -d: -f1)"
-  install_line="$(grep -En 'run: bash scripts/docs/install-mdbook\.sh target/mdbook-bin$' <<< "$body")"
+  install_line="$(grep -En '^      - run: bash scripts/docs/release-book\.sh pages$' <<< "$body" || true)"
   install_line="$(head -n 1 <<< "$install_line" | cut -d: -f1)"
   if [ -z "$cache_line" ] || [ -z "$install_line" ] || [ "$cache_line" -ge "$install_line" ]; then
     echo "FAIL: $path job $job must restore the mdBook cache before the install step"
@@ -1976,24 +1976,39 @@ require_job_pattern "$ci" 'no-std-build' '^[[:space:]]*(- )?run: cargo test -p o
 require_job_order "$ci" 'no-std-build' "$no_std_targets" 'run: bash scripts/ci/check-no-std.sh' \
   'the bare-metal cell installs its targets before building for them'
 # Documentation checks under CI OK (issue #377); docs-pages.yml is path-filtered and not required.
-require_job_pattern "$ci" 'docs' '^[[:space:]]*(- )?run: bash scripts/docs/install-mdbook\.sh target/mdbook-bin$' \
-  'install the checksum-pinned mdBook'
-require_job_pattern "$ci" 'docs' '^[[:space:]]*(- )?run: python3 scripts/docs/test_check_links\.py$' \
-  'run the documentation checker contracts'
-require_job_pattern "$ci" 'docs' \
-  '^[[:space:]]*(- )?run: python3 scripts/docs/test_authority_literals\.py --mdbook target/mdbook-bin/mdbook$' \
-  'run the authority literal suite through mdBook'
-require_job_pattern "$ci" 'docs' '^[[:space:]]*python3 scripts/docs/check_integrity\.py$' \
-  'stage the documentation'
-require_job_pattern "$ci" 'docs' '^[[:space:]]*(- )?run: target/mdbook-bin/mdbook build target/docs-book$' \
-  'build the mdBook'
-require_job_pattern "$ci" 'docs' '^[[:space:]]*python3 scripts/docs/check_links\.py$' \
-  'check generated internal links and anchors'
-require_mdbook_cache "$ci" docs
 docs_pages="$WORKFLOW_DIR/docs-pages.yml"
 require_file "$docs_pages"
 require_pinned_actions "$docs_pages"
+for workflow in "$ci" "$docs_pages"; do
+  source_job=docs
+  if [ "$workflow" = "$docs_pages" ]; then source_job=source; fi
+  require_job_pattern "$workflow" "$source_job" '^[[:space:]]*(- )?run: python3 scripts/docs/test_check_links\.py$' \
+    'run the documentation checker contracts'
+  require_job_pattern "$workflow" "$source_job" '^[[:space:]]*(- )?run: python3 scripts/docs/test_authority_literals\.py --staged$' \
+    'run the staged authority literal suite'
+  require_job_order "$workflow" "$source_job" 'python3 scripts/docs/check_integrity.py' \
+    'run: python3 scripts/docs/check_staged.py target/docs-book' 'check staged internal links and anchors'
+  if job_definition "$workflow" "$source_job" | grep -E '/install-mdbook|mdbook build|release-book\.sh|--mdbook|^[[:space:]]*(- )?if:'; then
+    echo "FAIL: $workflow requires unconditional source checks without legacy rendering"
+    exit 1
+  fi
+done
 require_mdbook_cache "$docs_pages" build
+for pages_job in build deploy; do
+  if ! grep -Fx "    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')" \
+    <<< "$(job_definition "$docs_pages" "$pages_job")" >/dev/null; then
+    echo "FAIL: restrict the legacy build to main publication ($pages_job)"
+    exit 1
+  fi
+done
+refuse_pattern "$docs_pages" 'continue-on-error' 'Pages publication must propagate failures'
+require_job_pattern "$docs_pages" build '^    needs: source$' 'require source validation before publication'
+require_job_order "$docs_pages" build 'run: bash scripts/docs/release-book.sh pages' \
+  'uses: actions/upload-pages-artifact@' 'verify the legacy book before upload'
+require_job_pattern "$docs_pages" build '^          path: target/docs-book/book$' 'upload only the verified book'
+require_job_pattern "$docs_pages" deploy '^    needs: build$' 'require the verified Pages build'
+require_job_pattern "$docs_pages" deploy '^      name: github-pages$' 'retain the protected Pages environment'
+require_static_step_conditions "$docs_pages"
 require_job_pattern "$ci" 'ci-ok' '^[[:space:]]*if:[[:space:]]*always\(\)' \
   'CI OK aggregate reports on every run'
 require_job_pattern "$ci" 'ci-ok' 'toJSON\(needs\)' 'CI OK aggregate inspects every needed result'
@@ -2224,6 +2239,8 @@ JOB
             expected="$DEVELOPMENT_SHA"
           fi
           bash scripts/ci/verify-preview.sh "$expected"
+      - name: Require legacy book and renderer parity for promotion
+        run: bash scripts/docs/release-book.sh promotion
 JOB
     else
       echo '      - run: bash scripts/ci/verify-preview.sh "$GITHUB_SHA"'

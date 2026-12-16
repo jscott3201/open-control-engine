@@ -1,0 +1,101 @@
+"""Check navigation and local destinations in the staged documentation corpus."""
+
+import re
+import sys
+from pathlib import Path
+
+from check_links import agreed_site_prefix, normalized_target
+
+
+def chapters(root: Path) -> dict[str, str]:
+    """Map published sources (not drafts) to their legacy output names."""
+    summary = (root / "SUMMARY.md").read_text()
+    paths = re.findall(r"\]\(([^)]+)\)", summary)
+    if paths[:2] != ["index.md", "quickstart.md"] or len(set(paths)) != len(paths):
+        raise ValueError("missing introductions or duplicate chapter in SUMMARY.md")
+    routes = {}
+    for path in paths:
+        if not path.endswith(".md") or normalized_target("SUMMARY.md", path, "/") != (
+            path,
+            "",
+        ):
+            raise ValueError(f"invalid chapter: {path}")
+        routes[path] = re.sub(r"/README\.html$", "/index.html", path[:-3] + ".html")
+    if len(set(routes.values())) != len(routes):
+        raise ValueError("duplicate output route")
+    return routes
+
+
+def check(book: Path, rendered: bool = False) -> None:
+    root = book / "src"
+    prefix = agreed_site_prefix(root, "/open-control-engine/")
+    routes = chapters(root)
+    anchors: dict[str, set[str]] = {}
+    links = []
+    for path in routes:
+        text = (root / path).read_text()
+        # The staged corpus uses ATX headings, fenced examples, inline links
+        # and a hand-authored HTML introduction. Astro checks the parsed DOM.
+        text = re.sub(
+            r"^(`{3,}|~{3,})[^\n]*\n.*?^\1\s*$",
+            "",
+            text,
+            flags=re.MULTILINE | re.DOTALL,
+        )
+        ids = set(re.findall(r'\bid="([^"]+)"', text))
+        for title in re.findall(r"^#{1,6} +(.+)$", text, re.MULTILINE):
+            slug = re.sub(r"[^a-z0-9_ -]", "", title.lower()).replace(" ", "-")
+            key = slug
+            suffix = 0
+            while key in ids:
+                suffix += 1
+                key = f"{slug}-{suffix}"
+            ids.add(key)
+        anchors[path] = ids
+        for match in re.finditer(
+            r"""\]\(\s*<?([^\s)>]+)|(?:href|src)=["']([^"']+)|^\[[^\]]+\]:\s*(\S+)""",
+            text,
+            re.MULTILINE,
+        ):
+            links.append((path, next(value for value in match.groups() if value)))
+    if not links or not anchors.get("docs/authority-claims.md"):
+        raise ValueError("missing navigation or authority chapter")
+    aliases = {route: source for source, route in routes.items()}
+    for path, href in links:
+        resolved = normalized_target(path, href, prefix)
+        if resolved is None:
+            continue
+        target, fragment = resolved
+        target = aliases.get(target, target)
+        if target in anchors:
+            if fragment and fragment not in anchors[target]:
+                raise ValueError(f"{path}: missing anchor: {href}")
+        elif target.endswith((".md", ".html")) or not (root / target).is_file():
+            raise ValueError(f"{path}: missing target: {href}")
+    if rendered:
+        output = book / "book"
+        expected = [*routes.values(), "print.html", "404.html", "toc.html"]
+        for name in expected:
+            page = output / name
+            if page.is_symlink() or not page.is_file() or not page.stat().st_size:
+                raise ValueError(f"missing or empty rendered page: {name}")
+        # mdBook loads this asset via JavaScript, not a src/href attribute.
+        indexes = re.findall(
+            r'window\.path_to_searchindex_js = "(searchindex-[0-9a-f]+\.js)";',
+            (output / "index.html").read_text(),
+        )
+        if (
+            len(indexes) != 1
+            or not (output / indexes[0]).is_file()
+            or not (output / indexes[0]).stat().st_size
+        ):
+            raise ValueError("missing or empty search index")
+        if output.is_symlink() or any(path.is_symlink() for path in output.rglob("*")):
+            raise ValueError("symlink in book artifact")
+    print(f"Staged navigation: {len(routes)} chapters, {len(links)} references checked")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 and sys.argv[2:] != ["--rendered"]:
+        raise SystemExit("usage: check_staged.py BOOK [--rendered]")
+    check(Path(sys.argv[1]), len(sys.argv) == 3)
