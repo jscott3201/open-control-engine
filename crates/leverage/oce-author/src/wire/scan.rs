@@ -46,7 +46,9 @@ use crate::validate::Anchor;
 #[derive(Default)]
 pub(super) struct Scan {
     pub(super) negative_zeros: Vec<usize>,
-    // Four positions per record at most, bounded by the document record limit.
+    /// First source string that fits as written but exceeds the canonical bound.
+    pub(super) expanded_string: Option<Location>,
+    // Only evidence fields, bounded by the record and boundary counts.
     fields: Vec<(Anchor, usize, &'static str, Location)>,
 }
 
@@ -65,6 +67,7 @@ enum Site {
     Inputs,
     Outputs,
     Boundary(Anchor),
+    Origin(Anchor),
     Records(Anchor),
     Record(Anchor, usize),
     Payload,
@@ -186,6 +189,7 @@ impl<'a> Scanner<'a> {
             let field = match (site, key.as_str()) {
                 (Site::Root, "inputs") => Site::Inputs,
                 (Site::Root, "outputs") => Site::Outputs,
+                (Site::Boundary(anchor), "originSubject") => Site::Origin(anchor),
                 (Site::Boundary(anchor), "records") => Site::Records(anchor),
                 (Site::Record(..), "payload") => Site::Payload,
                 _ => Site::Other,
@@ -197,11 +201,20 @@ impl<'a> Scanner<'a> {
             self.skip_whitespace();
             self.expect(b':')?;
             self.skip_whitespace();
-            if let Site::Record(anchor, ordinal) = site
-                && let Some(name) = ["language", "version", "format", "payload"]
+            let evidence = match site {
+                Site::Root if key == "originRoot" => Some((Anchor::Sequence, 0, "originRoot")),
+                Site::Boundary(anchor) if key == "name" => Some((anchor, 0, "name")),
+                Site::Origin(anchor) => ["direction", "iri"]
                     .into_iter()
                     .find(|s| *s == key)
-            {
+                    .map(|name| (anchor, 0, name)),
+                Site::Record(anchor, ordinal) => ["language", "version", "format", "payload"]
+                    .into_iter()
+                    .find(|s| *s == key)
+                    .map(|name| (anchor, ordinal, name)),
+                _ => None,
+            };
+            if let Some((anchor, ordinal, name)) = evidence {
                 self.result
                     .fields
                     .push((anchor, ordinal, name, self.position()));
@@ -331,9 +344,23 @@ impl<'a> Scanner<'a> {
         let end = self.at;
         if end - start > MAX_WIRE_STRING_BYTES {
             return Err(Halt::Refuse(WireError::StringTooLong {
-                at: opened,
+                at: Some(opened),
                 limit: MAX_WIRE_STRING_BYTES,
             }));
+        }
+        // UTF-8 and short JSON escapes can grow at most threefold (é or
+        // `\t` becomes six bytes). Keep the original opening quote, not the
+        // position in the reordered, pretty-printed output. Defer refusal
+        // until after the typed reader and semantic codec have succeeded.
+        if self.result.expanded_string.is_none()
+            && end - start > MAX_WIRE_STRING_BYTES / 3
+            && self.bytes[start..end]
+                .iter()
+                .any(|b| !b.is_ascii() || *b == b'\\')
+            && let Ok(text) = serde_json::from_slice::<String>(&self.bytes[start - 1..=end])
+            && crate::json::wire_string_len(&text) > MAX_WIRE_STRING_BYTES
+        {
+            self.result.expanded_string = Some(opened);
         }
         self.at += 1;
         Ok((start, end))

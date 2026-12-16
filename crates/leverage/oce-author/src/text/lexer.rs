@@ -294,7 +294,7 @@ impl<'a> Lexer<'a> {
     }
 
     /// Only the fourth record argument admits JSON escapes.
-    pub(super) fn payload(&mut self) -> Result<String, ParseError> {
+    pub(super) fn payload(&mut self) -> Result<(String, Location), ParseError> {
         let start = self.skip_spaces();
         let at = self.loc(start);
         if self.bytes.get(start) != Some(&b'"') {
@@ -308,7 +308,7 @@ impl<'a> Lexer<'a> {
         let text = serde_json::from_str(token.text(self.src))
             .map_err(|_| ParseError::new(BAD_ESCAPE, at, "invalid JSON payload escape"))?;
         self.bump(&token);
-        Ok(text)
+        Ok((text, at))
     }
 
     fn string(&self, start: usize, at: Location, payload: bool) -> Result<Token, ParseError> {

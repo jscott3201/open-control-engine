@@ -69,7 +69,8 @@ impl WireError {
     /// carries, or `None` for a refusal with no line and column ([`WireError::NotUtf8`], which
     /// carries a byte offset; [`WireError::ByteOrderMark`] and [`WireError::TooLarge`], which
     /// concern the whole document; [`WireError::MalformedConnection`], which carries an index;
-    /// and [`WireError::Record`] when writing). The position is returned as the reader recorded it: a document that
+    /// and [`WireError::Record`] or [`WireError::StringTooLong`] when writing).
+    /// The position is returned as the reader recorded it: a document that
     /// ends where a value is expected is placed at column 0 today (GitHub issue #560). Never
     /// panics.
     #[must_use]
@@ -79,10 +80,9 @@ impl WireError {
             | Self::ByteOrderMark
             | Self::TooLarge { .. }
             | Self::MalformedConnection { .. } => None,
-            Self::Record { at, .. } => *at,
+            Self::Record { at, .. } | Self::StringTooLong { at, .. } => *at,
             Self::TooDeep { at, .. }
             | Self::ListTooLong { at, .. }
-            | Self::StringTooLong { at, .. }
             | Self::DuplicateKey { at, .. }
             | Self::NonFiniteNumber { at }
             | Self::IntegerOutOfRange { at }

@@ -413,7 +413,11 @@ impl WireType {
 }
 
 impl WireBoundary {
-    fn model(self) -> Result<Boundary, WireError> {
+    fn model(
+        self,
+        anchor: crate::validate::Anchor,
+        source: &super::scan::Scan,
+    ) -> Result<Boundary, WireError> {
         let mut boundary = Boundary::new(Identifier::unchecked(self.name), self.value_type.model());
         boundary.guard = optional(self.guard);
         boundary.quantity = optional(self.quantity);
@@ -434,7 +438,9 @@ impl WireBoundary {
             }),
             _ => {
                 return Err(super::invalid(
-                    "originSubject",
+                    Some(source),
+                    anchor,
+                    "direction",
                     "expected in/out and IRI, or two empty strings".into(),
                 ));
             }
@@ -476,7 +482,7 @@ pub(crate) fn split_connection(text: &str) -> Option<Connection> {
 
 impl WireSequence {
     /// Convert into the model. Names are kept unchecked for the validator.
-    pub(super) fn into_model(self) -> Result<Sequence, WireError> {
+    pub(super) fn into_model(self, source: &super::scan::Scan) -> Result<Sequence, WireError> {
         let params = self
             .params
             .into_iter()
@@ -521,12 +527,14 @@ impl WireSequence {
         sequence.inputs = self
             .inputs
             .into_iter()
-            .map(WireBoundary::model)
+            .enumerate()
+            .map(|(i, boundary)| boundary.model(crate::validate::Anchor::Input(i), source))
             .collect::<Result<_, _>>()?;
         sequence.outputs = self
             .outputs
             .into_iter()
-            .map(WireBoundary::model)
+            .enumerate()
+            .map(|(i, boundary)| boundary.model(crate::validate::Anchor::Output(i), source))
             .collect::<Result<_, _>>()?;
         sequence.blocks = blocks;
         sequence.connections = connections;

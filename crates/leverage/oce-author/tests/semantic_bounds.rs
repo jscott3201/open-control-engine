@@ -19,6 +19,123 @@ fn with(set: impl Fn(&mut Sequence, String)) -> Vec<(&'static str, String)> {
 type Setter = fn(&mut Sequence, String);
 
 #[test]
+fn wire_origin_errors_follow_the_decoded_field_in_the_original_input() {
+    use oce_author::{Location, WireError, from_wire_str, to_wire_string};
+    let mut s = econ_enable();
+    s.rebase("urn:plant:", |_, _, _| true).unwrap();
+    let original: serde_json::Value = serde_json::from_str(&to_wire_string(&s).unwrap()).unwrap();
+    for (side, index, field, bad) in [
+        ("inputs", 1, "direction", "sideways"),
+        ("inputs", 1, "direction", "out"),
+        ("outputs", 0, "direction", "in"),
+        ("inputs", 1, "iri", "urn:plant:wrong"),
+        ("outputs", 0, "iri", ""),
+    ] {
+        let mut doc = original.clone();
+        doc[side][index]["originSubject"][field] = serde_json::json!("marker");
+        let source = doc
+            .to_string()
+            .replace("\"marker\"", &format!("\n   \"{bad}\""))
+            .replace("\"direction\"", r#""dir\u0065ction""#);
+        let WireError::WrongType { path, at, .. } = from_wire_str(&source).unwrap_err() else {
+            panic!("expected a field error");
+        };
+        assert_eq!(path, format!("{side}[{index}].originSubject.{field}"));
+        assert_eq!(at, Location::new(2, 4));
+    }
+}
+
+#[test]
+fn canonical_text_payload_limit_names_the_record_and_source_string() {
+    use oce_author::{Location, PrintError, STRING_TOO_LONG, parse_text, print_text};
+    let prefix = r#"out y : Real @record("V","1","a/b","ok") @record("V","1","a/b","#;
+    let text = format!(
+        "# header\nsequence s\nderived_from none\n{prefix}\"{}\")\n",
+        r"\t".repeat(683)
+    );
+    let error = parse_text(&text).unwrap_err();
+    assert_eq!(error.code, STRING_TOO_LONG);
+    assert_eq!(error.location, Location::new(4, prefix.len() + 1));
+    let fault = error.record.unwrap();
+    assert_eq!(fault.kind, oce_api::semantic::Fault::Limit);
+    assert_eq!(fault.subject, "urn:oce:author:s.y");
+    assert_eq!((fault.ordinal, fault.field), (1, "payload"));
+    let mut s = parse_text(&text.replace(&r"\t".repeat(683), "small")).unwrap();
+    s.outputs[0].records[1].payload = "\t".repeat(683);
+    assert_eq!(print_text(&s).unwrap_err(), PrintError::Record(fault));
+}
+
+#[test]
+fn canonical_text_line_and_document_limits_have_statement_not_record_coordinates() {
+    use oce_author::{
+        INPUT_TOO_LARGE, LINE_TOO_LONG, Location, MAX_LINE_BYTES, MAX_TEXT_BYTES, parse_text,
+    };
+    let header = "# note\nsequence s\nderived_from none\norigin_root \"urn:plant:s\"\n";
+    let prefix = format!(
+        "in u:Real @record(\"V\",\"1\",\"a/b\",\"{}\") @record(\"V\",\"1\",\"a/b\",\"",
+        "a".repeat(4096)
+    );
+    let line = format!(
+        "{prefix}{}\")",
+        "b".repeat(MAX_LINE_BYTES - prefix.len() - 2)
+    );
+    assert_eq!(line.len(), MAX_LINE_BYTES);
+    let err = parse_text(&format!("{header}{line}\n")).unwrap_err();
+    assert_eq!(
+        (err.code, err.location),
+        (LINE_TOO_LONG, Location::new(5, 4))
+    );
+    assert!(err.record.is_none());
+
+    let mut doc = format!("{header}in u : Real\n");
+    let comment = format!("#{}\n", "x".repeat(4094));
+    while doc.len() + comment.len() < MAX_TEXT_BYTES {
+        doc.push_str(&comment);
+    }
+    doc.push('#');
+    doc.push_str(&"x".repeat(MAX_TEXT_BYTES - doc.len()));
+    let err = parse_text(&doc).unwrap_err();
+    assert_eq!(
+        (err.code, err.location),
+        (INPUT_TOO_LARGE, Location::new(2, 10))
+    );
+    assert!(err.record.is_none());
+}
+
+#[test]
+fn canonical_payload_expansion_reports_only_the_original_opening_quote() {
+    use oce_author::{Location, WireError, from_wire_str, to_wire_string};
+    let mut s = econ_enable();
+    s.inputs[1].records = vec![support::record("first"), support::record("replace-me")];
+    let original: serde_json::Value = serde_json::from_str(&to_wire_string(&s).unwrap()).unwrap();
+    let compact = original.to_string();
+    let column = compact.find("\"replace-me\"").unwrap() + 1;
+    let payload = "é".repeat(1024);
+    let source = compact.replace("replace-me", &payload);
+    assert_eq!(source.lines().count(), 1);
+    let error = from_wire_str(&source).unwrap_err();
+    assert_eq!(
+        error,
+        WireError::StringTooLong {
+            at: Some(Location::new(1, column)),
+            limit: 4096
+        }
+    );
+    assert_eq!(error.location(), Some(Location::new(1, column)));
+    s.inputs[1].records[1].payload = payload;
+    let error = to_wire_string(&s).unwrap_err();
+    assert_eq!(
+        error,
+        WireError::StringTooLong {
+            at: None,
+            limit: 4096
+        }
+    );
+    assert_eq!(error.location(), None);
+    assert!(!error.to_string().contains("line "));
+}
+
+#[test]
 fn every_semantic_field_is_bounded_at_256_bytes() {
     assert_eq!(MAX_SEMANTIC_FIELD_BYTES, 256);
     let refused = vec![("invalid-semantic-point", "TOut".to_owned())];

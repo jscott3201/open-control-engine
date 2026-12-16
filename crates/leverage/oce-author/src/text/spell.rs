@@ -232,19 +232,30 @@ fn annotations(a: &Annotations) -> Checked {
     comment_lines(&a.comments)
 }
 
-pub(super) fn semantic(b: &Boundary) -> Checked {
+fn semantic(b: &Boundary) -> Checked {
     for v in [&b.unit, &b.quantity, &b.display_unit]
         .into_iter()
         .flatten()
     {
         atom(v)?;
     }
-    for (i, r) in b.records.iter().enumerate() {
-        if super::printer::quoted(&r.payload).len() - 2 > MAX_STRING_BYTES {
-            return Err(format!(
-                "record {i} payload exceeds {MAX_STRING_BYTES} written text bytes"
-            ));
-        }
+    Ok(())
+}
+
+/// Short JSON escapes such as `\t` expand to six bytes in canonical text.
+pub(super) fn payload_limit(
+    s: &Sequence,
+    b: &Boundary,
+    ordinal: usize,
+    payload: &str,
+) -> Result<(), crate::RecordFault> {
+    if super::printer::quoted(payload).len() - 2 > MAX_STRING_BYTES {
+        return Err(crate::RecordFault {
+            subject: format!("{}{}.{}", s.namespace(), s.qualified_name(), b.name),
+            kind: oce_api::semantic::Fault::Limit,
+            ordinal,
+            field: "payload",
+        });
     }
     Ok(())
 }
@@ -345,6 +356,9 @@ pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
     }
     for b in s.inputs.iter().chain(&s.outputs) {
         let name = b.name.as_str();
+        for (i, record) in b.records.iter().enumerate() {
+            payload_limit(s, b, i, &record.payload).map_err(PrintError::Record)?;
+        }
         word(name)
             .and_then(|()| semantic(b))
             .and_then(|()| bounds(b.min, b.max))

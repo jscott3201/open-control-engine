@@ -142,7 +142,7 @@ cannot be added without a code, and `tests/wire_codes.rs` produces each code fro
 | `input-too-large` | `TooLarge` | a document larger than `MAX_WIRE_BYTES` (4 MiB) |
 | `nesting-too-deep` | `TooDeep` | objects and arrays nested deeper than `MAX_WIRE_DEPTH` (8) |
 | `list-too-long` | `ListTooLong` | a list longer than `MAX_WIRE_LIST_LEN` (65,536) |
-| `string-too-long` | `StringTooLong` | a string longer than `MAX_WIRE_STRING_BYTES` (4,096) as written |
+| `string-too-long` | `StringTooLong` | a string longer than `MAX_WIRE_STRING_BYTES` (4,096) in the source or canonical spelling |
 | `duplicate-key` | `DuplicateKey` | an object that repeats a key |
 | `non-finite-number` | `NonFiniteNumber` | `NaN` or `Infinity` as a number, or a real that overflows binary64 |
 | `integer-out-of-range` | `IntegerOutOfRange` | an integer token outside the `i64` range |
@@ -159,6 +159,8 @@ cannot be added without a code, and `tests/wire_codes.rs` produces each code fro
 carries. Four read refusals have none: `not-utf8` (it carries a byte offset), `byte-order-mark` and
 `input-too-large` (the whole document) and `malformed-connection` (connection index).
 `semantic-record` includes an indexed path and, when reading, the original value's opening quote.
+`StringTooLong.at` also points to the original opening quote, even if only the canonical
+ASCII spelling exceeds the limit. It is `None` when writing a model without source text.
 
 The list is a contract of its own, beside `PARSE_CODES`, `STAGE_ONE_CODES` and
 `IMPORT_ERROR_CODES`: a code is unique within its list, not across them. Nine wire codes are

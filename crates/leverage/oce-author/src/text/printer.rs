@@ -27,19 +27,39 @@
 use crate::model::{
     Annotations, Assignment, Block, Bound, Boundary, Literal, ParamValue, Sequence,
 };
+use crate::validate::Anchor;
 use crate::validate::catalog::{is_template, lookup_class, lookup_parameter, match_template};
 
-use super::codes::{MAX_LINE_BYTES, MAX_TEXT_BYTES, MAX_TEXT_LINES};
+use super::codes::{
+    INPUT_TOO_LARGE, LINE_TOO_LONG, MAX_LINE_BYTES, MAX_TEXT_BYTES, MAX_TEXT_LINES, TOO_MANY_LINES,
+};
 use super::parser::{TAGS, template_base};
 use super::spell::PrintError;
 
 /// The widest one-line block, in columns (characters).
 pub const MAX_ONE_LINE_COLUMNS: usize = 100;
 
-/// Print a sequence canonically, refusing (as [`PrintError::Unspellable`]) a statement whose
+/// Keep the source anchor until the caller chooses a model or text diagnostic.
+pub(super) struct TargetLimit {
+    pub(super) code: &'static str,
+    pub(super) anchor: Anchor,
+    subject: String,
+    pub(super) detail: String,
+}
+
+impl From<TargetLimit> for PrintError {
+    fn from(limit: TargetLimit) -> Self {
+        Self::Unspellable {
+            subject: limit.subject,
+            detail: limit.detail,
+        }
+    }
+}
+
+/// Print a sequence canonically, refusing a statement whose
 /// printed line would exceed [`MAX_LINE_BYTES`] and a document that would exceed
 /// [`MAX_TEXT_BYTES`] or [`MAX_TEXT_LINES`]: what this returns, `parse_text` always reads.
-pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
+pub(super) fn print(sequence: &Sequence) -> Result<String, TargetLimit> {
     let mut out = String::new();
     let mut start = 0;
     comments(&mut out, &sequence.annotations.comments, "");
@@ -56,8 +76,8 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
     if let Some(root) = &sequence.origin_root {
         out.push_str(&format!("origin_root {}\n", quoted(root)));
     }
-    fits(&out, &mut start, "sequence")?;
-    for param in &sequence.params {
+    fits(&out, &mut start, "sequence", Anchor::Sequence)?;
+    for (i, param) in sequence.params.iter().enumerate() {
         annotations(&mut out, &param.annotations, "");
         out.push_str(&format!(
             "param {} : {} = {}\n",
@@ -68,18 +88,28 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
                 param.suffix.as_deref()
             )
         ));
-        fits(&out, &mut start, param.name.as_str())?;
+        fits(&out, &mut start, param.name.as_str(), Anchor::Param(i))?;
     }
     for (keyword, list) in [("in", &sequence.inputs), ("out", &sequence.outputs)] {
-        for b in list {
+        for (i, b) in list.iter().enumerate() {
             boundary(&mut out, keyword, b);
-            fits(&out, &mut start, b.name.as_str())?;
+            let anchor = if keyword == "in" {
+                Anchor::Input(i)
+            } else {
+                Anchor::Output(i)
+            };
+            fits(&out, &mut start, b.name.as_str(), anchor)?;
         }
     }
-    for block in &sequence.blocks {
+    for (i, block) in sequence.blocks.iter().enumerate() {
         print_block(&mut out, block);
-        fits(&out, &mut start, block.name.as_str())?;
-        for port in &block.ports {
+        fits(
+            &out,
+            &mut start,
+            block.name.as_str(),
+            Anchor::Block(i, None),
+        )?;
+        for (j, port) in block.ports.iter().enumerate() {
             annotations(&mut out, &port.annotations, "");
             let subject = format!("{}.{}", block.name, port.name);
             out.push_str(&format!("port {subject}"));
@@ -89,23 +119,34 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
                 }
             }
             out.push('\n');
-            fits(&out, &mut start, &subject)?;
+            fits(&out, &mut start, &subject, Anchor::Port(i, j))?;
         }
     }
     for (i, connection) in sequence.connections.iter().enumerate() {
         annotations(&mut out, &connection.annotations, "");
         out.push_str(&connection.spelling());
         out.push('\n');
-        fits(&out, &mut start, &format!("connection[{i}]"))?;
+        fits(
+            &out,
+            &mut start,
+            &format!("connection[{i}]"),
+            Anchor::Connection(i),
+        )?;
     }
     if !sequence.trailing_comments.is_empty() {
         out.push('\n');
         comments(&mut out, &sequence.trailing_comments, "");
-        fits(&out, &mut start, "sequence")?;
+        fits(&out, &mut start, "sequence", Anchor::Sequence)?;
     }
     let lines = out.bytes().filter(|&b| b == b'\n').count();
     if out.len() > MAX_TEXT_BYTES || lines > MAX_TEXT_LINES {
-        return Err(PrintError::Unspellable {
+        return Err(TargetLimit {
+            code: if out.len() > MAX_TEXT_BYTES {
+                INPUT_TOO_LARGE
+            } else {
+                TOO_MANY_LINES
+            },
+            anchor: Anchor::Sequence,
             subject: "sequence".to_owned(),
             detail: format!(
                 "the printed document is {} bytes and {lines} lines; the text form reads at most {MAX_TEXT_BYTES} bytes and {MAX_TEXT_LINES} lines",
@@ -118,11 +159,13 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
 
 /// Refuse the statement printed since `start` (its comments included) if any of its lines exceeds
 /// [`MAX_LINE_BYTES`]; then move `start` past it.
-fn fits(out: &str, start: &mut usize, subject: &str) -> Result<(), PrintError> {
+fn fits(out: &str, start: &mut usize, subject: &str, anchor: Anchor) -> Result<(), TargetLimit> {
     let chunk = out.get(*start..).unwrap_or("");
     *start = out.len();
     match chunk.split('\n').map(str::len).max() {
-        Some(longest) if longest > MAX_LINE_BYTES => Err(PrintError::Unspellable {
+        Some(longest) if longest > MAX_LINE_BYTES => Err(TargetLimit {
+            code: LINE_TOO_LONG,
+            anchor,
             subject: subject.to_owned(),
             detail: format!(
                 "printed statement exceeds {MAX_LINE_BYTES} bytes (a {longest}-byte line)"

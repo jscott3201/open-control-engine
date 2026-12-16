@@ -27,6 +27,7 @@ use std::fmt;
 use crate::json::Json;
 pub use crate::location::Location;
 use crate::model::{Bound, Boundary, Literal, ParamValue, Sequence};
+use crate::validate::Anchor;
 
 pub use codes::WIRE_CODES;
 pub(crate) use dto::{WireSequence, split_connection};
@@ -83,8 +84,8 @@ pub enum WireError {
     },
     /// A string is longer than [`MAX_WIRE_STRING_BYTES`].
     StringTooLong {
-        /// Where the string opens.
-        at: Location,
+        /// Where the source string opens; absent when writing a model.
+        at: Option<Location>,
         /// The limit.
         limit: usize,
     },
@@ -194,8 +195,14 @@ impl fmt::Display for WireError {
             Self::ListTooLong { at, limit } => {
                 write!(f, "the list at {at} has more than {limit} entries")
             }
-            Self::StringTooLong { at, limit } => {
+            Self::StringTooLong {
+                at: Some(at),
+                limit,
+            } => {
                 write!(f, "the string at {at} is longer than {limit} bytes")
+            }
+            Self::StringTooLong { at: None, limit } => {
+                write!(f, "a canonical wire string is longer than {limit} bytes")
             }
             Self::DuplicateKey { key, at } => write!(f, "duplicate key `{key}` at {at}"),
             Self::NonFiniteNumber { at } => write!(f, "a non-finite number at {at}"),
@@ -283,7 +290,7 @@ pub fn from_wire_str(text: &str) -> Result<Sequence, WireError> {
         read_closed(&unsigned, &track)
     }
     .map_err(|error| classify(&error, &track))?;
-    let model = dto.into_model()?;
+    let model = dto.into_model(&scan)?;
     checked_wire(&model, Some(&scan))?;
     Ok(model)
 }
@@ -335,11 +342,27 @@ fn classify(error: &serde_json::Error, track: &closed::Track) -> WireError {
     }
 }
 
-fn invalid(path: &str, detail: String) -> WireError {
+fn boundary_path(anchor: Anchor) -> String {
+    match anchor {
+        Anchor::Input(i) => format!("inputs[{i}]"),
+        Anchor::Output(i) => format!("outputs[{i}]"),
+        _ => "originRoot".into(),
+    }
+}
+
+fn invalid(source: Option<&scan::Scan>, anchor: Anchor, field: &str, detail: String) -> WireError {
+    let owner = boundary_path(anchor);
+    let path = match field {
+        "originRoot" => owner,
+        "name" => format!("{owner}.name"),
+        _ => format!("{owner}.originSubject.{field}"),
+    };
     WireError::WrongType {
-        path: oce_api::quoted_identifier(path),
+        path,
         detail,
-        at: Location::new(1, 1),
+        at: source
+            .and_then(|s| s.location(anchor, 0, field))
+            .unwrap_or_else(|| Location::new(1, 1)),
     }
 }
 
@@ -351,16 +374,11 @@ pub fn to_wire_string(sequence: &Sequence) -> Result<String, WireError> {
 }
 
 fn checked_wire(sequence: &Sequence, source: Option<&scan::Scan>) -> Result<String, WireError> {
-    sequence.check_evidence().map_err(|(anchor, _, detail)| {
-        use crate::validate::Anchor;
-        let path = match anchor {
-            Anchor::Input(i) => format!("inputs[{i}]"),
-            Anchor::Output(i) => format!("outputs[{i}]"),
-            _ => "originRoot".into(),
-        };
-        match detail {
+    sequence
+        .check_evidence()
+        .map_err(|(anchor, _, detail)| match detail {
             crate::EvidenceError::Record(fault) => {
-                let mut path = format!("{path}.records[{}]", fault.ordinal);
+                let mut path = format!("{}.records[{}]", boundary_path(anchor), fault.ordinal);
                 let field = match fault.field {
                     "language" | "version" | "format" | "payload" => fault.field,
                     "records" if fault.kind == oce_api::semantic::Fault::Limit => "",
@@ -373,9 +391,15 @@ fn checked_wire(sequence: &Sequence, source: Option<&scan::Scan>) -> Result<Stri
                 let at = source.and_then(|s| s.location(anchor, fault.ordinal, field));
                 WireError::Record { fault, path, at }
             }
-            crate::EvidenceError::Invalid(reason) => invalid(&path, reason),
-        }
-    })?;
+            crate::EvidenceError::Invalid(reason) => {
+                let field = match anchor {
+                    Anchor::Input(i) => origin_field(&sequence.inputs[i], crate::Dir::In),
+                    Anchor::Output(i) => origin_field(&sequence.outputs[i], crate::Dir::Out),
+                    _ => "originRoot",
+                };
+                invalid(source, anchor, field, reason)
+            }
+        })?;
     let output = canonical(sequence);
     if output.len() > MAX_WIRE_BYTES {
         return Err(WireError::TooLarge {
@@ -383,8 +407,22 @@ fn checked_wire(sequence: &Sequence, source: Option<&scan::Scan>) -> Result<Stri
             limit: MAX_WIRE_BYTES,
         });
     }
-    scan::scan(&output)?;
+    scan::scan(&output).map_err(|error| match error {
+        WireError::StringTooLong { limit, .. } => WireError::StringTooLong {
+            at: source.and_then(|scan| scan.expanded_string),
+            limit,
+        },
+        other => other,
+    })?;
     Ok(output)
+}
+
+fn origin_field(boundary: &Boundary, expected: crate::Dir) -> &'static str {
+    match &boundary.origin_subject {
+        Some(origin) if origin.direction != expected => "direction",
+        Some(_) => "iri",
+        None => "name",
+    }
 }
 
 fn canonical(sequence: &Sequence) -> String {

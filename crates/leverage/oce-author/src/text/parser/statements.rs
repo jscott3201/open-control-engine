@@ -296,8 +296,19 @@ impl Parser<'_> {
                 self.punct(b',', "before format")?;
                 let format = self.quoted_argument()?;
                 self.punct(b',', "before payload")?;
-                let payload = self.lx.payload()?;
+                let (payload, at) = self.lx.payload()?;
                 self.punct(b')', "after payload")?;
+                super::super::spell::payload_limit(
+                    &self.sequence,
+                    boundary,
+                    boundary.records.len(),
+                    &payload,
+                )
+                .map_err(|fault| {
+                    let mut error = ParseError::from_record(at, fault);
+                    error.code = crate::STRING_TOO_LONG;
+                    error
+                })?;
                 boundary.records.push(crate::SemanticRecord {
                     language,
                     version,

@@ -44,7 +44,13 @@ fn every_variant() -> Vec<(WireError, Option<Location>)> {
         (WireError::TooLarge { bytes: 9, limit: 8 }, None),
         (WireError::TooDeep { at, limit: 8 }, Some(at)),
         (WireError::ListTooLong { at, limit: 8 }, Some(at)),
-        (WireError::StringTooLong { at, limit: 8 }, Some(at)),
+        (
+            WireError::StringTooLong {
+                at: Some(at),
+                limit: 8,
+            },
+            Some(at),
+        ),
         (
             WireError::DuplicateKey {
                 key: "k".into(),

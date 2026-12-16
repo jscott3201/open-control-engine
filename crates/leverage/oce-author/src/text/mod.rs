@@ -144,11 +144,7 @@ pub fn parse_text_with_spans(text: &str) -> Result<(Sequence, SourceMap), ParseE
                 }
             }
         })?;
-        printer::print(s)
-            .map_err(|e| ParseError::new(STRAY_TOKEN, Location::new(1, 1), e.to_string()))?;
-        for b in s.inputs.iter().chain(&s.outputs) {
-            spell::semantic(b).map_err(|e| ParseError::new(STRAY_TOKEN, Location::new(1, 1), e))?;
-        }
+        printer::print(s).map_err(|limit| parsed.1.target_limit(limit))?;
     }
     Ok(parsed)
 }
@@ -176,7 +172,7 @@ pub fn parse_text_with_spans(text: &str) -> Result<(Sequence, SourceMap), ParseE
 /// [`PrintError::Unspellable`] for a model the text form cannot spell.
 pub fn print_text(sequence: &Sequence) -> Result<String, PrintError> {
     spell::check(sequence)?;
-    printer::print(sequence)
+    printer::print(sequence).map_err(PrintError::from)
 }
 
 /// Parse then print: the canonical spelling of a text document. Idempotent:
@@ -184,18 +180,17 @@ pub fn print_text(sequence: &Sequence) -> Result<String, PrintError> {
 ///
 /// # Errors
 ///
-/// As [`parse_text`]. A parsed model is always spellable, so printing refuses only a document that
-/// would format past 4 MiB or 100,000 lines; that refusal is returned as a [`STRAY_TOKEN`] error
-/// at line 1 naming the bound, never a panic and never unparseable text.
+/// As [`parse_text`]. Canonical line and document limits name the source statement or header.
 pub fn fmt_text(text: &str) -> Result<String, ParseError> {
-    let sequence = parse_text(text)?;
-    print_text(&sequence).map_err(|error| {
+    let (sequence, spans) = parse_text_with_spans(text)?;
+    spell::check(&sequence).map_err(|error| {
         ParseError::new(
             STRAY_TOKEN,
-            Location::new(1, 1),
+            spans.sequence,
             format!("the parsed document cannot be printed: {error}"),
         )
-    })
+    })?;
+    printer::print(&sequence).map_err(|limit| spans.target_limit(limit))
 }
 
 /// Parse, then both validator stages ([`crate::validate()`]), with every finding's
