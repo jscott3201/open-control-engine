@@ -1026,6 +1026,11 @@ exit: 0
       "stage": 1
     },
     {
+      "code": "io-settings",
+      "meaning": "engineering settings failed the checked codec",
+      "stage": 1
+    },
+    {
       "code": "invalid-bound",
       "meaning": "a boundary bound the boundary's type cannot take",
       "stage": 1
@@ -1242,6 +1247,10 @@ exit: 0
     {
       "code": "semantic-placement",
       "meaning": "an aliased or misplaced semantic property"
+    },
+    {
+      "code": "io-settings",
+      "meaning": "engineering settings failed the checked codec"
     }
   ],
   "input": null,
@@ -1346,6 +1355,10 @@ exit: 0
     {
       "code": "semantic-record",
       "meaning": "a boundary record failed the semantic codec"
+    },
+    {
+      "code": "io-settings",
+      "meaning": "engineering settings failed the checked codec"
     },
     {
       "code": "unknown-keyword",
@@ -1702,6 +1715,7 @@ exit: 0
     "@unit",
     "@quantity",
     "@displayUnit",
+    "@io",
     "@origin",
     "@record"
   ],
@@ -2173,6 +2187,10 @@ exit: 0
     {
       "code": "semantic-record",
       "meaning": "a boundary record failed the semantic codec"
+    },
+    {
+      "code": "io-settings",
+      "meaning": "engineering settings failed the checked codec"
     }
   ]
 }

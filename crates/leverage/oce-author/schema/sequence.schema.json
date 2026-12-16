@@ -206,6 +206,55 @@
           "description": "A Boolean declaration guard using sequence parameters, or \"\".",
           "type": "string"
         },
+        "io": {
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "physical"
+              ]
+            },
+            {
+              "required": [
+                "hardwired"
+              ]
+            },
+            {
+              "required": [
+                "trend"
+              ]
+            }
+          ],
+          "properties": {
+            "hardwired": {
+              "type": "boolean"
+            },
+            "physical": {
+              "enum": [
+                "sensor",
+                "actuator",
+                "software"
+              ],
+              "type": "string"
+            },
+            "trend": {
+              "additionalProperties": false,
+              "properties": {
+                "enable": {
+                  "type": "boolean"
+                },
+                "interval": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "interval"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
         "max": {
           "description": "The CXF maximum: [] for none, or a list of exactly one number (at most one item; a second\nis refused). Real or Integer boundaries only; an Integer boundary takes an Integer.",
           "items": {
@@ -478,6 +527,30 @@
         "$ref": "#/$defs/Boundary"
       },
       "type": "array"
+    },
+    "io": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "generatePointlist"
+          ]
+        },
+        {
+          "required": [
+            "controlledDevice"
+          ]
+        }
+      ],
+      "properties": {
+        "controlledDevice": {
+          "type": "string"
+        },
+        "generatePointlist": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
     },
     "originRoot": {
       "description": "Expanded imported root, or an empty string.",

@@ -101,6 +101,23 @@ impl<'a> Context<'a> {
                 (_, Value::String(iri)) if iri == RETIRED_S231_IRI => {
                     return Err(wrong_namespace(term, iri));
                 }
+                (_, Value::String(iri))
+                    if matches!(
+                        iri.as_str(),
+                        oce_api::engineering::PROPERTY
+                            | "http://data.ashrae.org/S231#generatePointlist"
+                            | "http://data.ashrae.org/S231#controlledDevice"
+                    ) =>
+                {
+                    return Err(refuse(
+                        "document",
+                        Kind::Io(crate::IoFault::at(
+                            "document",
+                            crate::IoFaultKind::Placement,
+                            "io",
+                        )),
+                    ));
+                }
                 (_, Value::String(iri)) if iri == oce_api::semantic::PROPERTY => {
                     return Err(refuse("document", Kind::SemanticPlacement));
                 }

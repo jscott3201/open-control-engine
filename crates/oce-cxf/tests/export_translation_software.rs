@@ -63,8 +63,8 @@ fn the_root_of_every_export_names_this_engine_and_the_workspace_version() {
             include_str!("fixtures/pass_through_miniature.jsonld"),
         ),
         (
-            "enum_deferral_miniature",
-            include_str!("fixtures/enum_deferral_miniature.jsonld"),
+            "enum_free_survivors",
+            include_str!("fixtures/export/enum_deferral_miniature.export.cxf.json"),
         ),
         (
             "declared_input_attrs",

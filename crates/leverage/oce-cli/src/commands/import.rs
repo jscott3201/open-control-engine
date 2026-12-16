@@ -188,6 +188,9 @@ fn record(report: &mut Report, error: &ImportError) {
     } else {
         report.error_at(code, detail, None, &Facts::about(&error.subject));
     }
+    if let oce_author::ImportErrorKind::Io(io) = &error.kind {
+        report.io_fault(io, None);
+    }
     if let oce_author::ImportErrorKind::Record(record) = &error.kind {
         report.record_fault(record);
     }

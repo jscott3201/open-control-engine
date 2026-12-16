@@ -41,7 +41,7 @@ pub mod types;
 /// model's enum registry. Resolved at flatten time; stable for the run.
 ///
 /// Literal construction is part of the API (#367): callers identify classes in the enum registry.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub struct EnumClassId(pub u32);
 
 impl EnumClassId {
@@ -234,7 +234,7 @@ impl Value {
 /// Direction of a connector (String has no connector type per §7.8).
 ///
 /// Deliberately exhaustive (#367): connection validation depends on direction.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Dir {
     /// Input connector (in-degree exactly 1 under single assignment, §7.10).
     In,

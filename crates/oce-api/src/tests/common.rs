@@ -18,7 +18,7 @@ pub(super) use oce_model::{
     ValueType,
 };
 
-pub(super) use crate::{Engine, IoClass, OcError, PhysicalKind, PointDirection, RunMode};
+pub(super) use crate::{Engine, OcError, PointDirection, RunMode};
 
 /// Owned inspection image for lifecycle tests, not a public receipt or raw-output API.
 pub(super) fn output_image(engine: &Engine) -> Vec<(String, Value)> {

@@ -35,8 +35,8 @@ stateful transition independent of its prior state or imply unrestricted cross-b
   Internal driven connectors and read-only output aliases are not extra host determinants.
 - Values MUST match the executable schema's types and declared domains, including enum identity
   and legal enum values where applicable, without lossy coercion through a projection carrier. Point
-  metadata is not that schema: current `IoInventory` includes internal points, projects enums to
-  `Int`, and omits strings. It cannot by itself establish the required executable input set.
+  rows include internal points and omit strings. Use `io().required_inputs()` for the
+  exact executable input set, including enum classes and legal ordinals.
 - Type seeds, previously staged values, held stored samples, absent quality metadata and host
   substitutions MUST NOT become implicit defaults. Engine-level optionality is executable schema
   semantics, not permission for OCE to invent sensor quality, freshness or fallback policy.
@@ -410,8 +410,8 @@ and `input_slot(path)` / `output_slot(path)` resolve a canonical identity (exact
 `j` is the exact native type of output slot `j`, the declared type of the connector that drives it
 (for a pass-through declared output, the type of the boundary input it copies), fixed at load
 (issue #460). It is the type alone, as `InputDefinition::value_type` is for an input: no unit or
-bound, and an Enum output is `ValueType::Enum` with its class identity, never the `Int` the point
-projection carries. For every frame accepted in the load the map was built from, through either
+bound, and an Enum output is `ValueType::Enum` with its class identity, as in the connector
+inventory. For every frame accepted in the load the map was built from, through either
 entry, the `j`-th output value has exactly that type, so a host types a comparison, a trace column
 or a second executable's boundary before the first frame runs instead of probing one. An executable with no boundary output gives an
 empty slice. Reading it does not allocate.

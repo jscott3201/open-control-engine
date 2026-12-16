@@ -43,7 +43,10 @@ fn record_placement(graph: &Graph<'_>, root: &str) -> Result<(), ImportError> {
         .order
         .iter()
         .copied()
-        .filter(|id| graph.nodes[id].contains_key(oce_api::semantic::PROPERTY))
+        .filter(|id| {
+            graph.nodes[id].contains_key(oce_api::semantic::PROPERTY)
+                || graph.nodes[id].contains_key(oce_api::engineering::PROPERTY)
+        })
         .peekable();
     if holders.peek().is_some() {
         let mut boundaries = BTreeSet::new();
@@ -51,7 +54,17 @@ fn record_placement(graph: &Graph<'_>, root: &str) -> Result<(), ImportError> {
             boundaries.extend(nodes::references(root, graph.nodes[root], key)?);
         }
         for id in holders {
-            if !boundaries.contains(id) {
+            if id != root
+                && !boundaries.contains(id)
+                && graph.nodes[id].contains_key(oce_api::engineering::PROPERTY)
+            {
+                return Err(refuse(
+                    id,
+                    Kind::Io(crate::IoFault::at(id, crate::IoFaultKind::Placement, "io")),
+                ));
+            }
+            if !boundaries.contains(id) && graph.nodes[id].contains_key(oce_api::semantic::PROPERTY)
+            {
                 return Err(refuse(id, Kind::SemanticPlacement));
             }
         }

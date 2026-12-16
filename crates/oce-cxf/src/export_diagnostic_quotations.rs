@@ -36,6 +36,21 @@ fn names_and_iris_are_bounded_before_escaping_in_rejections_and_deferrals() {
                 .params
                 .values
                 .push((name.as_str().into(), value.clone()));
+            if matches!(value, Value::Enum { .. }) {
+                // Imported loss names the endpoint; the flat warning names the block.
+                let endpoint = graph.blocks[0].outputs[0].0 as usize;
+                let source = std::sync::Arc::make_mut(graph.interface.as_mut().unwrap());
+                let port = format!("\t{}{tail}", "e".repeat(507));
+                let shown_port = format!("\\u{{0009}}{}{shown_tail}", "e".repeat(507));
+                source.endpoints[endpoint].as_mut().unwrap().iri = port.into();
+                let Err(CxfError::Validation(errors)) = crate::export_with_report(&graph) else {
+                    panic!("a captured endpoint cannot be dropped");
+                };
+                assert_eq!(errors.len(), 1);
+                assert_eq!(errors[0].code, DiagCode::IoIdentityLoss);
+                assert_eq!(errors[0].subject.as_deref(), Some(shown_port.as_str()));
+                graph.interface = None;
+            }
             let findings = match crate::export_with_report(&graph) {
                 Err(CxfError::Validation(list)) => list,
                 Ok(report) => report.warnings,
@@ -46,11 +61,14 @@ fn names_and_iris_are_bounded_before_escaping_in_rejections_and_deferrals() {
             } else {
                 DiagCode::ExportUnsupported
             };
-            assert!(findings.iter().any(|d| d.code == expected
-                && d.subject.as_deref() == Some(shown.as_str())
-                && d.message.contains(&format!("{slot} `{displayed}`"))
-                && (expected != DiagCode::ExportDeferred
-                    || d.message.contains(&format!("block `{shown}`")))));
+            assert!(
+                findings.iter().any(|d| d.code == expected
+                    && d.subject.as_deref() == Some(shown.as_str())
+                    && d.message.contains(&format!("{slot} `{displayed}`"))
+                    && (expected != DiagCode::ExportDeferred
+                        || d.message.contains(&format!("block `{shown}`")))),
+                "{tail:?} {value:?}: {findings:?}"
+            );
 
             // The defensive Enum rejection is unreachable after the deferral pre-pass.
             if matches!(value, Value::Enum { .. }) {

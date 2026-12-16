@@ -32,6 +32,105 @@ fn load(bytes: &[u8]) -> ModelGraph {
     import_cxf(bytes, &ResolveOptions::default()).unwrap().0
 }
 
+#[test]
+fn engineering_settings_keep_each_alias_and_unlinked_subject_independent() {
+    const IO: &str = "urn:oce:io";
+    let mut doc = graph();
+    let cases = [
+        (0, r#"{"generatePointlist":false,"controlledDevice":"AHU"}"#),
+        (5, r#"{"physical":"sensor","hardwired":false}"#),
+        (6, r#"{"hardwired":true}"#),
+        (7, r#"{"trend":{"interval":0,"enable":false}}"#),
+        (8, r#"{"trend":{"interval":0.125}}"#),
+        (10, r#"{"physical":"actuator"}"#),
+    ];
+    for (i, s) in cases {
+        doc["@graph"][i][IO] = json!(s);
+    }
+    doc["@graph"][8][IO] = json!(r#"{ "trend": { "interval":125e-3 } }"#);
+    doc["@graph"][5][IO] = json!(r#"{"hardwired":false,"physical":"sensor"}"#);
+    let raw = serde_json::to_vec(&doc).unwrap();
+    let m = load(&raw);
+    let dto = |bytes: &[u8]| write_document(&parse_document(bytes).unwrap()).unwrap();
+    for (i, bytes) in [
+        dto(&raw),
+        export(&m).unwrap(),
+        export_with_report(&m).unwrap().bytes,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let actual: Value = serde_json::from_slice(&bytes).unwrap();
+        let nodes = actual["@graph"].as_array().unwrap();
+        assert_eq!(
+            nodes.iter().filter(|n| n.get(IO).is_some()).count(),
+            cases.len()
+        );
+        for (index, text) in cases {
+            let id = doc["@graph"][index]["@id"].as_str().unwrap();
+            let id = if i == 0 {
+                id.to_owned()
+            } else {
+                id.replace("m:", "urn:site:Plant.")
+            };
+            assert_eq!(nodes.iter().find(|n| n["@id"] == id).unwrap()[IO], text);
+        }
+        let reloaded = load(&bytes);
+        oracle(&reloaded, "urn:site:");
+        assert_eq!(
+            bytes,
+            if i == 0 {
+                dto(&bytes)
+            } else {
+                export(&reloaded).unwrap()
+            }
+        );
+    }
+}
+
+#[test]
+fn engineering_profiles_reject_misplacement_aliases_and_conflicts() {
+    const IO: &str = "urn:oce:io";
+    for (i, s, code) in [
+        (0, r#"{"physical":"sensor"}"#, DiagCode::IoPlacement),
+        (2, r#"{"hardwired":false}"#, DiagCode::IoPlacement),
+        (
+            5,
+            r#"{"hardwired":false,"\u0068ardwired":false}"#,
+            DiagCode::IoDuplicate,
+        ),
+        (5, r#"{"trend":{"enable":true}}"#, DiagCode::IoShape),
+        (
+            5,
+            r#"{"physical":"software","hardwired":true}"#,
+            DiagCode::IoConflict,
+        ),
+        (7, r#"{"physical":"sensor"}"#, DiagCode::IoConflict),
+        (
+            7,
+            r#"{"trend":{"interval":4294967295.000000001}}"#,
+            DiagCode::IoValue,
+        ),
+    ] {
+        let mut v = graph();
+        v["@graph"][i][IO] = json!(s);
+        refusal(&v, code);
+    }
+    let mut v = graph();
+    v["@context"]["p"] = json!("urn:oce:");
+    v["@graph"][5]["p:io"] = json!(r#"{"hardwired":true}"#);
+    refusal(&v, DiagCode::IoPlacement);
+    let mut v = graph();
+    v["@graph"][0]["S231:generatePointlist"] = json!(true);
+    refusal(&v, DiagCode::IoPlacement);
+    let mut v = graph();
+    v["@graph"][0]["S231:hasInput"][0][IO] = json!(r#"{"hardwired":true}"#);
+    refusal(&v, DiagCode::IoPlacement);
+}
+
+#[path = "engineering_limits.rs"]
+mod engineering_limits;
+
 fn oracle(model: &ModelGraph, ns: &str) {
     let i = model.interface.as_ref().unwrap();
     assert_eq!(&*i.root, format!("{ns}Plant.M"));
@@ -357,6 +456,112 @@ fn verification_names_the_first_stale_link_even_after_reordering() {
                 .declarations
                 .reverse();
         }
+    }
+}
+
+#[test]
+fn partial_deferral_distinguishes_structural_errors_and_annotated_loss() {
+    let mut doc: Value =
+        serde_json::from_str(include_str!("fixtures/enum_deferral_miniature.jsonld")).unwrap();
+    for annotated in [false, true] {
+        if annotated {
+            let input = doc["@graph"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|n| n["@id"] == "http://example.org#Mini.bIn")
+                .unwrap();
+            input[KEY] = json!(ARRAY);
+        }
+        let mut model = load(&serde_json::to_vec(&doc).unwrap());
+        for duplicate in [false, true] {
+            if duplicate {
+                model.boundary_inputs.push(model.boundary_inputs[0].clone());
+            }
+            let (code, subject) = if annotated {
+                (DiagCode::IoIdentityLoss, "http://example.org#Mini.bIn")
+            } else if duplicate {
+                (DiagCode::ExportUnsupported, "http://example.org#Mini.bIn")
+            } else {
+                (DiagCode::IoIdentityLoss, "http://example.org#Mini.con.u_s")
+            };
+            for err in [
+                export(&model).unwrap_err(),
+                export_with_report(&model).unwrap_err(),
+            ] {
+                let CxfError::Validation(d) = err else {
+                    panic!("{err:?}")
+                };
+                let errors: Vec<_> = d
+                    .iter()
+                    .filter(|e| e.severity == oce_diag::Severity::Error)
+                    .collect();
+                assert_eq!(errors.len(), 1, "{d:?}");
+                assert_eq!(errors[0].code, code);
+                assert_eq!(errors[0].subject.as_deref(), Some(subject));
+            }
+        }
+    }
+}
+
+#[test]
+fn total_deferral_distinguishes_captured_endpoints_from_flat_graphs() {
+    // Keep just the PID. Its enum parameter defers the entire model, without
+    // any engineering or semantic annotation on the imported interface.
+    let mut doc: Value =
+        serde_json::from_str(include_str!("fixtures/enum_deferral_miniature.jsonld")).unwrap();
+    let nodes = doc["@graph"].as_array_mut().unwrap();
+    nodes.retain(|node| {
+        let id = node["@id"].as_str().unwrap();
+        !["Mini.cons", "Mini.src", "Mini.gain"]
+            .iter()
+            .any(|name| id.contains(name))
+    });
+    nodes[0]["S231:containsBlock"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    for node in nodes {
+        match node["@id"].as_str().unwrap() {
+            "http://example.org#Mini.con.y" => {
+                node["S231:isConnectedTo"] = json!({"@id":"http://example.org#Mini.yOut"});
+            }
+            "http://example.org#Mini.bIn" => {
+                node["S231:isConnectedTo"] = json!([
+                    {"@id":"http://example.org#Mini.con.u_s"},
+                    {"@id":"http://example.org#Mini.con.u_m"}
+                ]);
+            }
+            _ => (),
+        }
+    }
+    let mut model = load(&serde_json::to_vec(&doc).unwrap());
+    assert_eq!(model.blocks.len(), 1);
+    for err in [
+        export(&model).unwrap_err(),
+        export_with_report(&model).unwrap_err(),
+    ] {
+        let CxfError::Validation(d) = err else {
+            panic!("{err:?}")
+        };
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].code, DiagCode::IoIdentityLoss);
+        assert_eq!(
+            d[0].subject.as_deref(),
+            Some("http://example.org#Mini.con.u_s")
+        );
+    }
+    model.interface = None;
+    for err in [
+        export(&model).unwrap_err(),
+        export_with_report(&model).unwrap_err(),
+    ] {
+        let CxfError::Validation(d) = err else {
+            panic!("{err:?}")
+        };
+        assert!(d.iter().any(|e| e.code == DiagCode::ExportDeferred));
+        assert!(d.iter().any(|e| e.code == DiagCode::ExportUnsupported));
+        assert!(!d.iter().any(|e| e.code == DiagCode::IoIdentityLoss));
     }
 }
 

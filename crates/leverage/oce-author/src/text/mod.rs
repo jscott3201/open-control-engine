@@ -39,6 +39,8 @@ pub(crate) use units::{SuffixKind, agreement, check_suffix};
 pub struct ParseError {
     /// Structured cause when a boundary record failed the shared codec.
     pub record: Option<crate::RecordFault>,
+    /// Structured engineering setting refusal.
+    pub io: Option<Box<crate::IoFault>>,
     /// The exact refusal code (`unterminated-string`, …).
     pub code: &'static str,
     /// Where the refused construct starts (1-based line and byte column).
@@ -55,18 +57,29 @@ pub(crate) fn is_bidi_control(c: char) -> bool {
 }
 
 impl ParseError {
+    fn from_io(location: Location, error: crate::IoFault) -> Self {
+        Self {
+            code: crate::IO_SETTINGS,
+            location,
+            detail: error.to_string(),
+            io: Some(Box::new(error)),
+            record: None,
+        }
+    }
     fn from_record(location: Location, error: crate::RecordFault) -> Self {
         Self {
             code: SEMANTIC_RECORD,
             location,
             detail: error.to_string(),
             record: Some(error),
+            io: None,
         }
     }
 
     pub(crate) fn new(code: &'static str, location: Location, detail: impl Into<String>) -> Self {
         Self {
             record: None,
+            io: None,
             code,
             location,
             detail: detail.into(),
@@ -124,11 +137,12 @@ pub fn parse_text_with_spans(text: &str) -> Result<(Sequence, SourceMap), ParseE
     lexer::prescan(text)?;
     let parsed = parser::Parser::new(text).run()?;
     let s = &parsed.0;
-    if s.origin_root.is_some()
+    if s.io.is_some()
+        || s.origin_root.is_some()
         || s.inputs
             .iter()
             .chain(&s.outputs)
-            .any(|b| b.origin_subject.is_some() || !b.records.is_empty())
+            .any(|b| b.io.is_some() || b.origin_subject.is_some() || !b.records.is_empty())
     {
         s.check_evidence().map_err(|(anchor, subject, detail)| {
             use crate::validate::Anchor;
@@ -139,6 +153,7 @@ pub fn parse_text_with_spans(text: &str) -> Result<(Sequence, SourceMap), ParseE
             };
             match detail {
                 crate::EvidenceError::Record(e) => ParseError::from_record(at, e),
+                crate::EvidenceError::Io(e) => ParseError::from_io(at, e),
                 crate::EvidenceError::Invalid(reason) => {
                     ParseError::new(STRAY_TOKEN, at, format!("{subject}: {reason}"))
                 }

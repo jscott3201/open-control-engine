@@ -28,12 +28,13 @@ pub(in crate::text) const TAGS: &[&str] = &[
     "displayUnit",
     "min",
     "max",
+    "io",
     "origin",
     "record",
     "if",
 ];
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     /// `":" type`.
     fn signal_type(&mut self) -> Result<SignalType, ParseError> {
         self.punct(b':', "before the type")?;
@@ -148,6 +149,21 @@ impl Parser<'_> {
                 ));
             };
             self.lx.bump(&token);
+            if tag == "io" {
+                let dir = if input {
+                    crate::Dir::In
+                } else {
+                    crate::Dir::Out
+                };
+                let subject = self.sequence.io_subject(Some(boundary.name.as_str()));
+                let argument = self.io_argument()?;
+                let text =
+                    argument.decode(&subject, boundary.io.is_some(), &mut self.written_io)?;
+                boundary.io = Some(self.io.decode_port(&text, dir).map_err(|e| {
+                    ParseError::from_io(argument.at, crate::IoFault::new(&subject, e))
+                })?);
+                continue;
+            }
             if tag != "record" && seen.contains(&tag) {
                 return Err(ParseError::new(
                     DUPLICATE_TAG,
@@ -223,6 +239,13 @@ impl Parser<'_> {
             ));
         }
         Ok(bound)
+    }
+
+    pub(super) fn io_argument(&mut self) -> Result<super::IoArgument<'a>, ParseError> {
+        self.punct(b'(', "after @io")?;
+        let argument = self.lx.io()?;
+        self.punct(b')', "after engineering settings")?;
+        Ok(argument)
     }
 
     pub(super) fn quoted_argument(&mut self) -> Result<String, ParseError> {
@@ -366,7 +389,20 @@ impl Parser<'_> {
             self.assignments(index)?;
         }
         if self.lx.peek()?.tok == Tok::Punct(b'@') {
-            self.tag_name("if")?;
+            self.lx.next()?;
+            let token = self.lx.next()?;
+            if self.is_word(&token, "io") {
+                let subject = self
+                    .sequence
+                    .io_subject(Some(self.sequence.blocks[index].name.as_str()));
+                return Err(ParseError::from_io(
+                    token.at,
+                    crate::IoFault::at(&subject, crate::IoFaultKind::Placement, "io"),
+                ));
+            }
+            if !self.is_word(&token, "if") {
+                return Err(ParseError::new(UNKNOWN_TAG, token.at, "expected `@if`"));
+            }
             self.sequence.blocks[index].guard = Some(self.guard_string()?);
         }
         if let Some(comment) = self.end_statement()? {
@@ -410,6 +446,16 @@ impl Parser<'_> {
             let token = self.lx.next()?;
             let tag = token.text(self.lx.src());
             let bound = match tag {
+                "io" => {
+                    return Err(ParseError::from_io(
+                        sigil.at,
+                        crate::IoFault::at(
+                            &self.sequence.io_subject(Some(&path)),
+                            crate::IoFaultKind::Placement,
+                            "io",
+                        ),
+                    ));
+                }
                 "min" => &mut port.min,
                 "max" => &mut port.max,
                 _ => {

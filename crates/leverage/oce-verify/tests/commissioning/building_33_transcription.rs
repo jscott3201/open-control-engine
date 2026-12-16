@@ -16,7 +16,7 @@
 
 use std::collections::BTreeSet;
 
-use oce_api::{Engine, Value, ValueType};
+use oce_api::{Engine, SignalDomain, Value, ValueType};
 
 use super::building_33_day::example_file;
 use super::support;
@@ -187,6 +187,9 @@ fn boundary(engine: &Engine) -> Vec<Declared> {
             .iter()
             .find(|point| *point.path == *output.driver_path)
             .expect("the output's driver is a point");
+        let SignalDomain::Real { min, max } = driver.domain else {
+            panic!("expected a Real valve output, got {:?}", driver.domain);
+        };
         declared.push(Declared {
             path: output.path.to_string(),
             input: false,
@@ -194,8 +197,8 @@ fn boundary(engine: &Engine) -> Vec<Declared> {
             unit: output.unit.as_deref().map(str::to_owned),
             quantity: output.quantity.as_deref().map(str::to_owned),
             display_unit: output.display_unit.as_deref().map(str::to_owned),
-            min: driver.min,
-            max: driver.max,
+            min: min.map(f64::from_bits),
+            max: max.map(f64::from_bits),
         });
     }
     declared

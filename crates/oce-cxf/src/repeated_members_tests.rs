@@ -319,6 +319,7 @@ fn every_message_holds_at_least_the_text_its_bound_counts_beside_what_it_quotes(
         ] {
             for holder in [None, Some(0), Some(1)] {
                 let repeat = Found {
+                    engineering: false,
                     key: "".into(),
                     term: None,
                     count: 2,

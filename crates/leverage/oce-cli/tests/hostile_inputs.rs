@@ -424,6 +424,12 @@ fn every_wire_refusal_is_reported_under_its_published_code_detail_and_span() {
             "semantic-records Shape on urn:oce:author:s.u at record 0, field format at inputs[0].records[0].format, line 1 column 235",
             Some((1, 235)),
         ),
+        (
+            "io-settings",
+            with_min("[]").replacen('{', r#"{"io":{},"#, 1).into_bytes(),
+            "io-shape on urn:oce:author:s at field object at io, line 1 column 7",
+            Some((1, 7)),
+        ),
     ];
     let listed: Vec<&str> = cases.iter().map(|case| case.0).collect();
     assert_eq!(listed, oce_author::WIRE_CODES, "one document per code");
@@ -434,6 +440,10 @@ fn every_wire_refusal_is_reported_under_its_published_code_detail_and_span() {
             assert_eq!(refusal(&run), *code, "{command}");
             let error = &run.report()["errors"][0];
             assert_eq!(error["detail"], *detail, "{command} {code}");
+            if *code == "io-settings" {
+                assert_eq!(error["io"]["code"], "io-shape");
+                assert_eq!(error["path"], "io");
+            }
             if *code == "semantic-record" {
                 assert_eq!(error["path"], "inputs[0].records[0].format");
                 assert_eq!(

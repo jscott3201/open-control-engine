@@ -42,6 +42,10 @@ pub(crate) struct WireSequence {
     /// Expanded imported root, or an empty string.
     #[serde(rename = "originRoot")]
     origin_root: String,
+    // The lexical pass retains the exact settings slice, including decimal spelling.
+    #[serde(rename = "io")]
+    #[schemars(skip)]
+    _io: Option<de::IgnoredAny>,
     /// The provenance id this sequence derives from (`<format>:<id>`), or "" for none.
     derived_from: String,
     /// Sequence-level parameters, in authored order; block parameters may reference them.
@@ -113,6 +117,10 @@ pub(crate) struct WireBoundary {
     /// Expanded imported identity; both strings empty for a new declaration.
     #[serde(rename = "originSubject")]
     origin_subject: WireOrigin,
+    // The lexical pass retains the exact settings slice, including decimal spelling.
+    #[serde(rename = "io")]
+    #[schemars(skip)]
+    _io: Option<de::IgnoredAny>,
     /// Ordered source tuples, preserving repeated entries.
     records: Vec<WireRecord>,
 }

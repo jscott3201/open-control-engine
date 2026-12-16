@@ -51,6 +51,8 @@ pub enum EvidenceError {
     Invalid(String),
     /// A record failed the shared codec.
     Record(RecordFault),
+    /// Engineering settings failed the shared codec.
+    Io(crate::IoFault),
 }
 
 impl From<&str> for EvidenceError {
@@ -64,6 +66,7 @@ impl std::fmt::Display for EvidenceError {
         match self {
             Self::Invalid(reason) => f.write_str(reason),
             Self::Record(error) => error.fmt(f),
+            Self::Io(error) => error.fmt(f),
         }
     }
 }
@@ -83,6 +86,7 @@ impl Sequence {
         b: &Boundary,
         direction: Dir,
         budget: &mut RecordBudget,
+        io: &mut oce_api::engineering::IoBudget,
     ) -> Result<(), EvidenceError> {
         if let Some(origin) = &b.origin_subject {
             let root = self
@@ -96,6 +100,12 @@ impl Sequence {
                 return Err("stale or mismatched originSubject".into());
             }
         }
+        b.io_json(direction, io).map_err(|e| {
+            EvidenceError::Io(crate::IoFault::new(
+                &self.io_subject(Some(b.name.as_str())),
+                e,
+            ))
+        })?;
         budget.check(&b.records).map_err(|e| {
             let iri = format!("{}{}.{}", self.namespace(), self.qualified_name(), b.name);
             EvidenceError::Record(RecordFault::new(iri, e))
@@ -120,6 +130,9 @@ impl Sequence {
             }
         }
         let mut budget = RecordBudget::default();
+        let mut io = oce_api::engineering::IoBudget::default();
+        self.root_json(&mut io)
+            .map_err(|e| (Anchor::Sequence, "sequence".into(), EvidenceError::Io(e)))?;
         let mut seen = BTreeSet::new();
         for (direction, list) in [(Dir::In, &self.inputs), (Dir::Out, &self.outputs)] {
             for (index, b) in list.iter().enumerate() {
@@ -137,7 +150,7 @@ impl Sequence {
                         "invalid or duplicate subject".into(),
                     ));
                 }
-                self.check_subject(b, direction, &mut budget)
+                self.check_subject(b, direction, &mut budget, &mut io)
                     .map_err(|problem| (anchor, b.name.to_string(), problem))?;
             }
         }

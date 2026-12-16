@@ -65,7 +65,7 @@ pub struct LoadedModel {
 }
 
 impl LoadedModel {
-    /// Every input point as `(canonical path, value type)`, in inventory order: the plain-data
+    /// Required frame keys as `(canonical path, value type)`, in frame order: the plain-data
     /// view a host's persistence or point-binding layer validates against. Borrows only;
     /// allocates nothing; never panics.
     pub fn input_points(&self) -> impl Iterator<Item = (&str, PointValueType)> + '_ {

@@ -41,14 +41,30 @@ pub const MAX_ONE_LINE_COLUMNS: usize = 100;
 
 /// Keep the source anchor until the caller chooses a model or text diagnostic.
 pub(super) struct TargetLimit {
+    pub(super) io: Option<Box<crate::IoFault>>,
     pub(super) code: &'static str,
     pub(super) anchor: Anchor,
     subject: String,
     pub(super) detail: String,
 }
 
+impl TargetLimit {
+    fn engineering(anchor: Anchor, fault: crate::IoFault) -> Self {
+        Self {
+            anchor,
+            code: crate::IO_SETTINGS,
+            subject: fault.subject.clone(),
+            detail: fault.to_string(),
+            io: Some(Box::new(fault)),
+        }
+    }
+}
+
 impl From<TargetLimit> for PrintError {
     fn from(limit: TargetLimit) -> Self {
+        if let Some(fault) = limit.io {
+            return Self::Io(*fault);
+        }
         Self::Unspellable {
             subject: limit.subject,
             detail: limit.detail,
@@ -67,6 +83,18 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, TargetLimit> {
     if !sequence.root_prefix.is_empty() {
         out.push_str(" @rootPrefix ");
         out.push_str(&sequence.root_prefix);
+    }
+    let mut budget = oce_api::engineering::IoBudget::default();
+    // Text also escapes directional controls in the device label. Charge that exact
+    // spelling, which can be longer than the codec's normal outer JSON spelling.
+    let mut written = 0;
+    if let Some(json) = sequence
+        .root_json(&mut budget)
+        .map_err(|e| TargetLimit::engineering(Anchor::Sequence, e))?
+    {
+        let argument = quoted(&json);
+        written = argument.len() - 2;
+        out.push_str(&format!(" @io({argument})"));
     }
     out.push('\n');
     match &sequence.derived_from {
@@ -92,12 +120,37 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, TargetLimit> {
     }
     for (keyword, list) in [("in", &sequence.inputs), ("out", &sequence.outputs)] {
         for (i, b) in list.iter().enumerate() {
-            boundary(&mut out, keyword, b);
             let anchor = if keyword == "in" {
                 Anchor::Input(i)
             } else {
                 Anchor::Output(i)
             };
+            let dir = if keyword == "in" {
+                crate::Dir::In
+            } else {
+                crate::Dir::Out
+            };
+            let io = b.io_json(dir, &mut budget).map_err(|e| {
+                TargetLimit::engineering(
+                    anchor,
+                    crate::IoFault::new(&sequence.io_subject(Some(b.name.as_str())), e),
+                )
+            })?;
+            let argument = io.as_deref().map(quoted);
+            if let Some(text) = &argument {
+                written += text.len() - 2;
+                if written > oce_api::engineering::MAX_TOTAL {
+                    return Err(TargetLimit::engineering(
+                        anchor,
+                        crate::IoFault::at(
+                            &sequence.io_subject(Some(b.name.as_str())),
+                            crate::IoFaultKind::Limit,
+                            "bytes",
+                        ),
+                    ));
+                }
+            }
+            boundary(&mut out, keyword, b, argument.as_deref());
             fits(&out, &mut start, b.name.as_str(), anchor)?;
         }
     }
@@ -141,6 +194,7 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, TargetLimit> {
     let lines = out.bytes().filter(|&b| b == b'\n').count();
     if out.len() > MAX_TEXT_BYTES || lines > MAX_TEXT_LINES {
         return Err(TargetLimit {
+            io: None,
             code: if out.len() > MAX_TEXT_BYTES {
                 INPUT_TOO_LARGE
             } else {
@@ -164,6 +218,7 @@ fn fits(out: &str, start: &mut usize, subject: &str, anchor: Anchor) -> Result<(
     *start = out.len();
     match chunk.split('\n').map(str::len).max() {
         Some(longest) if longest > MAX_LINE_BYTES => Err(TargetLimit {
+            io: None,
             code: LINE_TOO_LONG,
             anchor,
             subject: subject.to_owned(),
@@ -251,7 +306,7 @@ fn element(assignment: &Assignment) -> String {
     with_suffix(&value, assignment.suffix.as_deref())
 }
 
-fn boundary(out: &mut String, keyword: &str, b: &Boundary) {
+fn boundary(out: &mut String, keyword: &str, b: &Boundary, io: Option<&str>) {
     annotations(out, &b.annotations, "");
 
     let mut line = format!("{keyword} {} : {}", b.name, b.value_type.as_str());
@@ -263,6 +318,12 @@ fn boundary(out: &mut String, keyword: &str, b: &Boundary) {
             "min" => b.min.iter().map(|v| bound(*v)).collect(),
             "max" => b.max.iter().map(|v| bound(*v)).collect(),
             "if" => b.guard.iter().map(|t| quoted(t)).collect(),
+            "io" => {
+                if let Some(argument) = io {
+                    line.push_str(&format!(" @io({argument})"));
+                }
+                Vec::new()
+            }
             "origin" => {
                 if let Some(o) = &b.origin_subject {
                     line.push_str(&format!(

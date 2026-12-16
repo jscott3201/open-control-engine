@@ -161,7 +161,7 @@ round-trips as a bare number. It is still excluded from §7.10 unification (R13.
 while executing a frame; it does not bound input values. A `nominal` on an Integer, Boolean, String
 or Enumeration connector is a `malformed-document` error, since only Real declares one.
 
-On a **deferred ordinary** block, none of that runs. The block is omitted from the document and
+On a **deferred ordinary** block of a provenance-free flat graph, none of that runs. The block is omitted from the document and
 therefore contributes no error diagnostic of its own — not from its connector attributes, not from
 its parameters, not from its boundary entries (`crates/oce-cxf/src/lib.rs`). A reserved
 pass-through with hidden state is the exception: the resolver-produced lowering shape is the only
@@ -174,7 +174,10 @@ way, because they are attributable to no single block's presence in the document
 
 ## The deferral trap
 
-This is the most important thing on this page.
+Imported graphs preserve the expanded root, declarations and original child endpoints.
+If deferral would omit a captured endpoint, `export`, `export_with_report` and
+`Engine::export_cxf` refuse with `io-identity-loss`, even without annotations.
+The survivor-cone behavior below applies to flat graphs without a captured interface.
 
 Ordinary enum-carrying blocks — any `ValueType::Enum` connector or `Value::Enum` parameter — are
 **deferred, not rejected**. The block *and its entire transitive downstream cone* are omitted from
@@ -192,7 +195,7 @@ How large does that get in practice? The G36 corpus pins two cases as tripwires
 | `cooling_only_controller` | 213 (`crates/oce-api/tests/g36_cooling_only_controller.rs`) | 83 | 39 % |
 | `multizone_vav_relief_fan_group` | 226 (`crates/oce-api/tests/g36_relief_fan_group.rs`) | 63 | 28 % |
 
-Rejection fires only on **total** deferral — a graph with no emitted runtime block left after
+For such flat graphs, deferral itself rejects only on **total** deferral — a graph with no emitted runtime block left after
 deferred and reserved lowering-only blocks are removed, which would be an unloadable root-only
 shell (`crates/oce-cxf/src/export.rs`). In principle, then, all but one block can vanish
 from an export that returns `Ok`.
@@ -253,9 +256,10 @@ Every graph the resolver produces is correct by construction on both axes.
 
 ## Export completeness and the canonical content id
 
-`ExportReport::complete()` is the export's completeness check: `Ok(())` when nothing was deferred,
-or the typed `ExportIncomplete { warning_count, .. }` when the emitted document is a partial
-survivor cone. The report carries no identity. The retired `content_id_complete()` and `content_id()`
+`Engine::export_cxf()` refuses loss of a captured endpoint with `io-identity-loss` and returns
+no bytes or report. On success, `ExportReport::complete()` returns `Ok(())` when nothing was
+deferred, or `ExportIncomplete { warning_count, .. }` for a partial survivor cone from a flat
+graph without provenance. The report carries no identity. The retired `content_id_complete()` and `content_id()`
 methods, which tagged the emitted bytes with `cxf:fnv1a128:`, are gone (GitHub #470).
 
 The identity of a loaded model is `Engine::content_id()`, `oce:canon1:` and the SHA-256 of a
@@ -268,13 +272,13 @@ worth internalizing:
   so two sources that differ only in authored order, JSON spelling or instance namespace share an
   id. Pinned by `content_id_is_independent_of_authored_graph_order` and the corpus-wide
   `content_id_permutations.rs`.
-- It is **defined for a partial export too**: the 13 G36 fixtures whose export is partial each have
-  one. A host that wants "the id of a completely exportable model" calls both
-  `Engine::content_id()` and `ExportReport::complete()`.
+- It is **defined after export refusal too**: the 13 G36 fixtures whose export loses endpoints each have
+  one. To require a completely exportable model, first require `engine.export_cxf()` to
+  succeed, then check `report.complete()` before using `engine.content_id()`.
 - **Load → export → load** of a complete export reproduces the canonical bytes exactly (the 34
   complete exports of the swept corpus, `a_complete_export_reloads_to_byte_identical_canonical_bytes`).
 - It is **not** `LoadReport::model_id`, which keeps the authored root `@id` for diagnostics: the
-  exporter replaces that root with a synthetic URN, and resumed parameter edits move the content id
+  exporter preserves that expanded root, and resumed parameter edits move the content id
   without moving `model_id`. It is not a signature either; authenticity stays the host's.
 
 ## The import side

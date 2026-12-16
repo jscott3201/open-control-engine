@@ -2,19 +2,26 @@
 
 use std::sync::Arc;
 
-use oce_model::resolved_model::TrendInterval as ProjectedTrend;
 use oce_model::{
     Attrs, BlockId, BlockInstance, Connection, Connector, ConnectorId, Dir, EnumClassId, NoAttrs,
     ParamTable, RealAttrs, Value, ValueType,
 };
-use oce_semantics::{
-    PointKey, PointType as SemanticPointType, ResolvedSemantics,
-    TrendInterval as SemanticTrendInterval, TrendSpec,
-};
+use oce_semantics::{PointKey, ResolvedSemantics};
 
 use super::common::*;
 use crate::io::IoInventory;
-use crate::projection::project_resolved_model;
+fn project_resolved_model(
+    model: &ModelGraph,
+    semantics: &ResolvedSemantics,
+    iri: Option<&str>,
+) -> Result<ResolvedModel, OcError> {
+    crate::projection::project_resolved_model(
+        model,
+        semantics,
+        iri,
+        &IoInventory::build_at_load(model),
+    )
+}
 
 const PROJECTION_GOLDEN: &str = include_str!("fixtures/golden/projection.resolved_model.json");
 const MINIMAL_LOOP_PROJECTION_GOLDEN: &str =
@@ -50,35 +57,6 @@ fn projection_maps_effective_metadata_to_resolved_model_golden() {
     let resolved = project_resolved_model(&model, &semantics, None).expect("projection succeeds");
 
     assert_eq!(canonical_json(&resolved), PROJECTION_GOLDEN);
-    assert_eq!(
-        resolved
-            .points
-            .iter()
-            .map(|point| point.trend_interval_s)
-            .collect::<Vec<_>>(),
-        vec![
-            ProjectedTrend::OnChange,
-            ProjectedTrend::EverySeconds(60),
-            ProjectedTrend::EverySeconds(5),
-            ProjectedTrend::OnChange,
-        ]
-    );
-    assert_eq!(
-        resolved
-            .points
-            .iter()
-            .map(|point| point.hardwired)
-            .collect::<Vec<_>>(),
-        vec![true, false, false, true]
-    );
-    assert_eq!(
-        resolved
-            .points
-            .iter()
-            .map(|point| point.in_pointlist)
-            .collect::<Vec<_>>(),
-        vec![true, true, false, true]
-    );
 }
 
 #[test]
@@ -342,27 +320,6 @@ fn string_to_store_visible_connection_is_rejected_before_projection() {
 }
 
 #[test]
-fn zero_second_semantic_trend_projects_as_on_change_with_stable_model_id() {
-    let (model, on_change_semantics) = fully_populated_projection_fixture();
-    let mut zero_seconds_semantics = on_change_semantics.clone();
-    zero_seconds_semantics.points[0].trend.interval = SemanticTrendInterval::EverySeconds(0);
-
-    let on_change =
-        project_resolved_model(&model, &on_change_semantics, None).expect("OnChange projects");
-    let zero_seconds = project_resolved_model(&model, &zero_seconds_semantics, None)
-        .expect("zero seconds projects");
-
-    assert_eq!(
-        zero_seconds.points[0].trend_interval_s,
-        ProjectedTrend::OnChange
-    );
-    assert_eq!(
-        zero_seconds.model_id, on_change.model_id,
-        "raw interval 0 and OnChange must share durable identity"
-    );
-}
-
-#[test]
 fn load_cxf_returns_resolved_model_matching_golden() {
     let mut engine = Engine::new();
     let (report, loaded) = engine
@@ -476,19 +433,11 @@ fn fully_populated_projection_fixture() -> (ModelGraph, ResolvedSemantics) {
         boundary_outputs: vec![],
     };
     let mut semantics = oce_semantics::resolve(&model).expect("fixture semantics resolve");
-    let [sat, mode, enable, command] = semantics.points.as_mut_slice() else {
+    let [sat, mode, _, _] = semantics.points.as_mut_slice() else {
         panic!("expected the four non-String connectors in arena order");
     };
-    sat.hardwired = true;
-    sat.trend = TrendSpec::from_interval_seconds(0, true);
     sat.description = Some(Arc::from("Supply air temperature"));
-    mode.point_type = SemanticPointType::Mode;
-    mode.trend = TrendSpec::from_interval_seconds(60, true);
-    mode.controlled_device = Some(Arc::from("AHU-1"));
     mode.description = Some(Arc::from("Operating mode"));
-    enable.trend = TrendSpec::from_interval_seconds(5, false);
-    enable.in_pointlist = false;
-    command.hardwired = true;
     (model, semantics)
 }
 

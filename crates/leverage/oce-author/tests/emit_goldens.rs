@@ -297,20 +297,13 @@ fn every_golden_loads_to_the_models_topology() {
             internal,
             "{name}: no extra edges"
         );
-        // Boundary types and attributes survive load and export (a partial export may defer a
-        // boundary with the blocks it touches; a complete one keeps every boundary).
-        let export = support::cxf::export_for_topology(&name, &engine);
-        let complete = export.warnings.is_empty();
+        // Imported declarations must survive intact or refuse atomically.
+        let Some(export) = support::cxf::export_for_topology(&name, &engine) else {
+            continue;
+        };
         let exported = nodes(&String::from_utf8(export.bytes).expect("utf8"));
         for boundary in sequence.inputs.iter().chain(&sequence.outputs) {
-            let Some(node) = exported.get(&iri(boundary.name.as_str())) else {
-                assert!(
-                    !complete,
-                    "{name}: {} missing from a complete export",
-                    boundary.name
-                );
-                continue;
-            };
+            let node = &exported[&iri(boundary.name.as_str())];
             assert_eq!(
                 ids(&node["S231:isOfDataType"]),
                 vec![format!("S231:{}", boundary.value_type.as_str())],

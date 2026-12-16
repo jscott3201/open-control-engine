@@ -34,6 +34,7 @@ pub(super) fn scan(text: &str) -> Result<Scan, WireError> {
         line_start: 0,
         result: Scan::default(),
         records: 0,
+        written_io: 0,
     };
     match scanner.document() {
         Ok(()) | Err(Halt::Defer) => Ok(scanner.result),
@@ -45,6 +46,7 @@ use crate::validate::Anchor;
 
 #[derive(Default)]
 pub(super) struct Scan {
+    io: Vec<(Anchor, Location, std::ops::Range<usize>)>,
     pub(super) negative_zeros: Vec<usize>,
     /// First source string that fits as written but exceeds the canonical bound.
     pub(super) expanded_string: Option<Location>,
@@ -52,7 +54,56 @@ pub(super) struct Scan {
     fields: Vec<(Anchor, usize, &'static str, Location)>,
 }
 
+pub(super) fn io_path(anchor: Anchor) -> String {
+    match anchor {
+        Anchor::Input(i) => format!("inputs[{i}].io"),
+        Anchor::Output(i) => format!("outputs[{i}].io"),
+        _ => "io".into(),
+    }
+}
+
 impl Scan {
+    // A canonical ASCII label can expand. Only the original document has reportable positions.
+    pub(super) fn io_location(&self, path: &str) -> Option<Location> {
+        self.io
+            .iter()
+            .find(|(a, _, _)| io_path(*a) == path)
+            .map(|(_, at, _)| *at)
+    }
+
+    pub(super) fn apply_io(
+        &self,
+        text: &str,
+        model: &mut crate::Sequence,
+    ) -> Result<(), WireError> {
+        let mut budget = oce_api::engineering::IoBudget::default();
+        for (anchor, at, range) in &self.io {
+            let raw = &text[range.clone()];
+            let fail = |name: Option<&str>, e| WireError::Io {
+                fault: crate::IoFault::new(&model.io_subject(name), e),
+                path: io_path(*anchor),
+                at: Some(*at),
+            };
+            let (b, dir) = match *anchor {
+                Anchor::Input(i) => (&model.inputs[i], crate::Dir::In),
+                Anchor::Output(i) => (&model.outputs[i], crate::Dir::Out),
+                _ => {
+                    model.io = Some(budget.decode_root(raw).map_err(|e| fail(None, e))?);
+                    continue;
+                }
+            };
+            let settings = budget
+                .decode_port(raw, dir)
+                .map_err(|e| fail(Some(b.name.as_str()), e))?;
+            match *anchor {
+                Anchor::Input(i) => model.inputs[i].io = Some(settings),
+                Anchor::Output(i) => model.outputs[i].io = Some(settings),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn location(&self, anchor: Anchor, ordinal: usize, field: &str) -> Option<Location> {
         self.fields
             .iter()
@@ -81,6 +132,7 @@ struct Scanner<'a> {
     line_start: usize,
     result: Scan,
     records: usize,
+    written_io: usize,
 }
 
 impl<'a> Scanner<'a> {
@@ -194,6 +246,27 @@ impl<'a> Scanner<'a> {
                 (Site::Record(..), "payload") => Site::Payload,
                 _ => Site::Other,
             };
+            if key == "io" {
+                let anchor = match site {
+                    Site::Root => Anchor::Sequence,
+                    Site::Boundary(a) => a,
+                    _ => Anchor::Sequence,
+                };
+                let fail = |kind, at| {
+                    let path = io_path(anchor);
+                    Halt::Refuse(WireError::Io {
+                        fault: crate::IoFault::at(&path, kind, "io"),
+                        path,
+                        at: Some(at),
+                    })
+                };
+                if !matches!(site, Site::Root | Site::Boundary(_)) {
+                    return Err(fail(crate::IoFaultKind::Placement, key_at));
+                }
+                if keys.contains(&key) {
+                    return Err(fail(crate::IoFaultKind::Duplicate, key_at));
+                }
+            }
             if !keys.insert(key.clone()) {
                 let key = oce_api::quoted_identifier(&key);
                 return Err(Halt::Refuse(WireError::DuplicateKey { key, at: key_at }));
@@ -202,6 +275,8 @@ impl<'a> Scanner<'a> {
             self.expect(b':')?;
             self.skip_whitespace();
             let evidence = match site {
+                Site::Root if key == "io" => Some((Anchor::Sequence, 0, "io")),
+                Site::Boundary(anchor) if key == "io" => Some((anchor, 0, "io")),
                 Site::Root if key == "originRoot" => Some((Anchor::Sequence, 0, "originRoot")),
                 Site::Boundary(anchor) if key == "name" => Some((anchor, 0, "name")),
                 Site::Origin(anchor) => ["direction", "iri"]
@@ -219,7 +294,16 @@ impl<'a> Scanner<'a> {
                     .fields
                     .push((anchor, ordinal, name, self.position()));
             }
-            self.value(depth, field)?;
+            if key == "io" {
+                let anchor = if let Site::Boundary(a) = site {
+                    a
+                } else {
+                    Anchor::Sequence
+                };
+                self.settings(anchor)?;
+            } else {
+                self.value(depth, field)?;
+            }
             self.skip_whitespace();
             match self.peek() {
                 Some(b',') => self.at += 1,
@@ -364,6 +448,65 @@ impl<'a> Scanner<'a> {
         }
         self.at += 1;
         Ok((start, end))
+    }
+
+    // Keep raw decimals and duplicate keys intact. The typed reader still checks JSON syntax;
+    // the shared codec checks the object after the enclosing identity is known.
+    fn settings(&mut self, anchor: Anchor) -> Step<()> {
+        let start = self.at;
+        let at = self.position();
+        let fail = |kind, field| {
+            let path = io_path(anchor);
+            Halt::Refuse(WireError::Io {
+                fault: crate::IoFault::at(&path, kind, field),
+                path,
+                at: Some(at),
+            })
+        };
+        if self.peek() != Some(b'{') {
+            return Err(fail(crate::IoFaultKind::Shape, "object"));
+        }
+        let mut depth = 0;
+        let mut quoted = false;
+        let mut escaped = false;
+        while let Some(c) = self.peek() {
+            self.at += 1;
+            if self.at - start > oce_api::engineering::MAX_SUBJECT {
+                return Err(fail(crate::IoFaultKind::Limit, "bytes"));
+            }
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match c {
+                b'\\' if quoted => escaped = true,
+                b'"' => quoted = !quoted,
+                b'{' if !quoted => {
+                    depth += 1;
+                    if depth > 2 {
+                        return Err(fail(crate::IoFaultKind::Shape, "object"));
+                    }
+                }
+                b'[' if !quoted => return Err(fail(crate::IoFaultKind::Shape, "object")),
+                b'}' if !quoted => {
+                    depth -= 1;
+                    if depth == 0 {
+                        self.written_io += self.at - start;
+                        if self.written_io > oce_api::engineering::MAX_TOTAL {
+                            return Err(fail(crate::IoFaultKind::Limit, "bytes"));
+                        }
+                        self.result.io.push((anchor, at, start..self.at));
+                        return Ok(());
+                    }
+                }
+                b'\n' => {
+                    self.line += 1;
+                    self.line_start = self.at;
+                }
+                _ => {}
+            }
+        }
+        Err(Halt::Defer)
     }
 
     fn number(&mut self) -> Step<()> {

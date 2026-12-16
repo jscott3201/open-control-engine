@@ -274,7 +274,7 @@ fn an_input_bound_moves_the_content_id_and_an_output_bound_does_not() {
 }
 
 #[test]
-fn an_output_bound_reaches_the_loaded_point_list_bit_for_bit() {
+fn an_output_bound_reaches_the_connector_inventory_bit_for_bit() {
     for (low, high) in [(-0.0, 1.5), (5e-324, f64::MAX), (-273.15, 0.1 + 0.2)] {
         let s = bounded(
             NONE,
@@ -287,8 +287,8 @@ fn an_output_bound_reaches_the_loaded_point_list_bit_for_bit() {
         );
         assert_eq!(validate(&s), vec![], "{low:?} {high:?}");
         let engine = load_clean(&emit(&s, &EmitOptions::new()).expect("emit"));
-        let points = engine.point_list(None).expect("point list");
-        // The loaded point list names an output point by the block output that drives it.
+        let points = engine.io().to_vec();
+        // The connector inventory names an output point by the block output that drives it.
         let out = |suffix: &str| {
             points
                 .iter()
@@ -296,15 +296,20 @@ fn an_output_bound_reaches_the_loaded_point_list_bit_for_bit() {
                 .unwrap_or_else(|| panic!("{suffix}: {points:?}"))
         };
         let y = out(".abs.y");
-        assert_eq!(y.min.map(f64::to_bits), Some(low.to_bits()), "{y:?}");
-        assert_eq!(y.max.map(f64::to_bits), Some(high.to_bits()), "{y:?}");
-        let m = out(".absInt.y");
         assert_eq!(
-            m.min.map(f64::to_bits),
-            Some(f64::from(i32::MIN).to_bits()),
-            "{m:?}"
+            y.domain,
+            oce_api::SignalDomain::Real {
+                min: Some(low.to_bits()),
+                max: Some(high.to_bits())
+            }
         );
-        assert_eq!(m.max.map(f64::to_bits), Some(7.0_f64.to_bits()), "{m:?}");
+        assert_eq!(
+            out(".absInt.y").domain,
+            oce_api::SignalDomain::Integer {
+                min: i64::from(i32::MIN),
+                max: 7
+            }
+        );
     }
 }
 

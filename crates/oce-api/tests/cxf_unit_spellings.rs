@@ -158,9 +158,8 @@ fn refusal(doc: &Json) -> Vec<Reported> {
 /// The host's row for the point `local`.
 fn row(engine: &Engine, local: &str) -> PointInfo {
     engine
-        .point_list(None)
-        .expect("point inventory")
-        .into_iter()
+        .io()
+        .iter()
         .find(|point| point.path == id(local))
         .unwrap_or_else(|| panic!("no point `{local}`"))
 }
@@ -198,7 +197,7 @@ fn unit_mismatch(source: &str, values: &[&str]) -> Vec<Reported> {
 #[test]
 fn the_probe_carries_no_unit_until_a_case_writes_one() {
     let engine = loaded(&probe());
-    for point in engine.point_list(None).expect("point inventory") {
+    for point in engine.io().to_vec() {
         assert_eq!(
             (point.unit, point.quantity, point.display_unit),
             (None, None, None),
@@ -554,10 +553,7 @@ fn every_spelling_of_a_cluster_gives_one_point_list_content_id_and_export() {
         json!("K"),
     );
     let (upstream, own) = (loaded(&upstream), loaded(&own));
-    assert_eq!(
-        upstream.point_list(None).expect("points"),
-        own.point_list(None).expect("points")
-    );
+    assert_eq!(upstream.io().to_vec(), own.io().to_vec());
     assert_eq!(
         columns(&upstream, "gai1.y"),
         (Some("K".to_owned()), None, Some("degC".to_owned()))
@@ -634,9 +630,6 @@ fn a_load_in_the_upstream_spellings_is_byte_identical_every_time() {
             again.export_cxf().expect("exports").bytes,
             export_first.bytes
         );
-        assert_eq!(
-            again.point_list(None).expect("points"),
-            first.point_list(None).expect("points")
-        );
+        assert_eq!(again.io().to_vec(), first.io().to_vec());
     }
 }

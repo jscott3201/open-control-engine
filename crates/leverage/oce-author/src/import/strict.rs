@@ -33,9 +33,12 @@ pub(super) struct Bounds {
 
 /// Parse `bytes` strictly, without read bounds (the CXF reader).
 pub(super) fn parse(bytes: &[u8]) -> Result<Value, ImportErrorKind> {
-    let occurrences = record_spellings(bytes)?;
+    let (occurrences, settings) = spellings(bytes)?;
     let document = parse_bounded(bytes, None).map_err(|mut error| {
         if let ImportErrorKind::NotStrictJson(StrictJson::DuplicateKey { key }) = &mut error {
+            if key == oce_api::engineering::PROPERTY {
+                return io_error(crate::IoFaultKind::Duplicate, "io");
+            }
             *key = oce_api::quoted_identifier(key);
         }
         error
@@ -52,6 +55,19 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Value, ImportErrorKind> {
         .flatten();
     // Only base can be a prefix of the reserved property in the closed
     // context. Compare suffixes without ever building expanded keys.
+    if settings != 0
+        && document.get("@context").is_some_and(|c| {
+            c.get("urn").is_some() || c.get(oce_api::engineering::PROPERTY).is_some()
+        })
+        || settings
+            != nodes
+                .clone()
+                .filter(|n| n.get(oce_api::engineering::PROPERTY).is_some())
+                .count()
+        || competing(&document, document.get("@context"))
+    {
+        return Err(io_error(crate::IoFaultKind::Placement, "io"));
+    }
     let alias = document
         .get("@context")
         .and_then(|c| c.get("base"))
@@ -80,9 +96,47 @@ fn contains_alias(value: &Value, suffix: &str) -> bool {
     }
 }
 
+fn io_error(kind: crate::IoFaultKind, field: &'static str) -> ImportErrorKind {
+    ImportErrorKind::Io(crate::IoFault::at("document", kind, field))
+}
+
+// Match aliases by prefix and suffix without allocating expanded keys.
+fn competing(value: &Value, context: Option<&Value>) -> bool {
+    const RESERVED: [&str; 3] = [
+        oce_api::engineering::PROPERTY,
+        "http://data.ashrae.org/S231#generatePointlist",
+        "http://data.ashrae.org/S231#controlledDevice",
+    ];
+    match value {
+        Value::Object(map) => map.iter().any(|(key, v)| {
+            matches!(
+                key.as_str(),
+                "S231:generatePointlist" | "S231:controlledDevice"
+            ) || RESERVED[1..].contains(&key.as_str())
+                || key.split_once(':').is_some_and(|(prefix, suffix)| {
+                    context
+                        .and_then(|c| c.get(prefix))
+                        .and_then(Value::as_str)
+                        .is_some_and(|base| {
+                            RESERVED
+                                .iter()
+                                .any(|iri| iri.strip_prefix(base) == Some(suffix))
+                        })
+                })
+                || competing(v, context)
+        }),
+        Value::Array(a) => a.iter().any(|v| competing(v, context)),
+        _ => false,
+    }
+}
+
 /// Count even escaped keys in nested objects and cap the *outer* spelling before
 /// allocating the string. The shared codec checks the decoded array separately.
-fn record_spellings(bytes: &[u8]) -> Result<usize, ImportErrorKind> {
+fn spellings(bytes: &[u8]) -> Result<(usize, usize), ImportErrorKind> {
+    use oce_api::engineering as io;
+    let mut settings = 0;
+    let mut total = 0;
+    let mut pending_io = false;
     use oce_api::semantic::{MAX_ARRAY, PROPERTY};
     let mut count = 0;
     let mut at = 0;
@@ -91,6 +145,7 @@ fn record_spellings(bytes: &[u8]) -> Result<usize, ImportErrorKind> {
         if b != b'"' {
             if !b.is_ascii_whitespace() && b != b':' {
                 pending = false;
+                pending_io = false;
             }
             at += 1;
             continue;
@@ -107,6 +162,12 @@ fn record_spellings(bytes: &[u8]) -> Result<usize, ImportErrorKind> {
             break;
         }
         let written = at - start - 1;
+        if pending_io {
+            total += written;
+            if written > io::MAX_SUBJECT || total > io::MAX_TOTAL {
+                return Err(io_error(crate::IoFaultKind::Limit, "bytes"));
+            }
+        }
         if pending && written > MAX_ARRAY {
             return Err(ImportErrorKind::TooLarge {
                 bytes: written,
@@ -121,9 +182,13 @@ fn record_spellings(bytes: &[u8]) -> Result<usize, ImportErrorKind> {
         pending = bytes.get(at) == Some(&b':')
             && (PROPERTY.len()..=6 * PROPERTY.len()).contains(&written)
             && serde_json::from_slice::<String>(token).is_ok_and(|s| s == PROPERTY);
+        pending_io = bytes.get(at) == Some(&b':')
+            && (io::PROPERTY.len()..=6 * io::PROPERTY.len()).contains(&written)
+            && serde_json::from_slice::<String>(token).is_ok_and(|s| s == io::PROPERTY);
+        settings += usize::from(pending_io);
         count += usize::from(pending);
     }
-    Ok(count)
+    Ok((count, settings))
 }
 
 /// Parse `bytes` strictly under `bounds`, when given.

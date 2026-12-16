@@ -144,6 +144,9 @@ pub(super) fn import(bytes: &[u8], options: &ImportOptions) -> Result<Imported, 
         .sequence
         .check_evidence()
         .map_err(|(_, _, problem)| match problem {
+            crate::EvidenceError::Io(e) => {
+                ImportError::new(SourceForm::Cxf, e.subject.clone(), Kind::Io(e))
+            }
             crate::EvidenceError::Record(e) => ImportError::new(
                 SourceForm::Cxf,
                 oce_api::quoted_identifier(&e.subject),
@@ -167,6 +170,7 @@ struct Reader<'a> {
     claimed: BTreeSet<&'a str>,
     report: ImportReport,
     records: oce_api::semantic::RecordBudget,
+    io: oce_api::engineering::IoBudget,
     guards: BTreeMap<&'a str, Option<String>>,
 }
 
@@ -193,6 +197,7 @@ impl<'a> Reader<'a> {
             claimed: BTreeSet::from([root_id]),
             report: ImportReport::new(SourceForm::Cxf),
             records: Default::default(),
+            io: Default::default(),
         })
     }
 
@@ -263,6 +268,15 @@ impl<'a> Reader<'a> {
         let mut sequence = Sequence::new(Identifier::unchecked(name));
         sequence.root_prefix = prefix.to_owned();
         sequence.origin_root = Some(self.root_id.to_owned());
+        if let Some(v) = self.root.get(oce_api::engineering::PROPERTY) {
+            sequence.io = Some(
+                self.io
+                    .decode_root(v.as_str().unwrap_or_default())
+                    .map_err(|e| {
+                        refuse(self.root_id, Kind::Io(crate::IoFault::new(self.root_id, e)))
+                    })?,
+            );
+        }
         for iri in references(self.root_id, self.root, "S231:hasParameter")? {
             let node = self.node(self.root_id, iri)?;
             let param = self.sequence_parameter(iri, node)?;
@@ -433,6 +447,18 @@ impl<'a> Reader<'a> {
             iri: iri.to_owned(),
         });
         boundary.guard = self.guard(iri);
+        if let Some(v) = node.get(oce_api::engineering::PROPERTY) {
+            let dir = if output {
+                crate::Dir::Out
+            } else {
+                crate::Dir::In
+            };
+            boundary.io = Some(
+                self.io
+                    .decode_port(v.as_str().unwrap_or_default(), dir)
+                    .map_err(|e| refuse(iri, Kind::Io(crate::IoFault::new(iri, e))))?,
+            );
+        }
         if let Some(value) = node.get(oce_api::semantic::PROPERTY) {
             let failure = |e| {
                 let subject = iri.to_owned();

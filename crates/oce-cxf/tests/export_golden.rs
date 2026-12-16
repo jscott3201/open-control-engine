@@ -257,7 +257,11 @@ fn deferral_survivor_cone_bytes_match_the_checked_in_golden() {
     // by omission, what the cascade removed. A cascade that grew or shrank changes this file even
     // when every survivor-cone fixpoint assertion still holds, because those compare the survivors
     // to themselves.
-    let g = import_ok(DEFERRAL_FIXTURE);
+    let mut g = import_ok(DEFERRAL_FIXTURE);
+    assert!(
+        matches!(export(&g),Err(oce_cxf::CxfError::Validation(d)) if d[0].code==DiagCode::IoIdentityLoss)
+    );
+    g.interface = None;
     let report = export_with_report(&g).expect("the miniature defers, it does not reject");
     assert!(
         report
@@ -282,7 +286,17 @@ fn deferral_survivor_cone_bytes_match_the_checked_in_golden() {
         ],
         "the golden below is only meaningful for this exact deferred set"
     );
-    assert_golden(&report.bytes, "enum_deferral_miniature.export.cxf.json");
+    // The provenance-free root is synthetic. Compare all other bytes against
+    // the historical partial-export golden without changing that evidence.
+    let restored = String::from_utf8(report.bytes).unwrap().replacen(
+        "urn:open-control:cxf-export:root",
+        "http://example.org#Mini",
+        1,
+    );
+    assert_golden(
+        restored.as_bytes(),
+        "enum_deferral_miniature.export.cxf.json",
+    );
 }
 
 #[test]

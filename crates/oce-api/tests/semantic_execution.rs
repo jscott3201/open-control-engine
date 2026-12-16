@@ -9,6 +9,18 @@ use oce_graph::blob::Executable;
 use serde_json::json;
 
 const MODEL: &str = include_str!("../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
+fn engineered(device: &str, port: &str) -> Vec<u8> {
+    let mut doc: serde_json::Value = serde_json::from_str(MODEL).unwrap();
+    for n in doc["@graph"].as_array_mut().unwrap() {
+        let io = oce_api::engineering::PROPERTY;
+        if n["@id"] == "http://example.org#MinLoop" {
+            n[io] = json!(json!({"generatePointlist":true,"controlledDevice":device}).to_string());
+        } else if n["@id"] == "http://example.org#MinLoop.uSet" {
+            n[io] = json!(port);
+        }
+    }
+    serde_json::to_vec(&doc).unwrap()
+}
 fn annotated(records: &str) -> Vec<u8> {
     let mut doc: serde_json::Value = serde_json::from_str(MODEL).unwrap();
     for n in doc["@graph"].as_array_mut().unwrap() {
@@ -30,6 +42,11 @@ fn named_slots_and_decoded_entry_keep_the_same_bits_state_refusals_and_allocatio
         MODEL.as_bytes().to_vec(),
         annotated(changed),
         annotated(&full),
+        engineered("AHU", r#"{"hardwired":false}"#),
+        engineered(
+            &"é".repeat(128),
+            r#"{"physical":"sensor","hardwired":true,"trend":{"interval":0.125,"enable":false}}"#,
+        ),
     ] {
         let mut dual = DualEntry::load(&bytes);
         let blob = dual.named.compile_blob().unwrap();
@@ -82,6 +99,43 @@ fn named_slots_and_decoded_entry_keep_the_same_bits_state_refusals_and_allocatio
             reference = Some(image)
         }
     }
+}
+
+#[test]
+fn engineering_refusal_preserves_slots_but_equal_id_replacement_invalidates_them() {
+    let mut e = Engine::new();
+    e.load_cxf(&engineered("original", r#"{"hardwired":false}"#))
+        .unwrap();
+    let id = e.content_id().unwrap();
+    let slots = e.frame_slots().unwrap();
+    let values = [Value::Real(-0.)];
+    e.execute_slots(&slots, 0., &values).unwrap();
+    let before = e.state_snapshot().unwrap();
+    let bad = engineered("rejected", r#"{"physical":"software","hardwired":true}"#);
+    assert_eq!(
+        e.load_cxf(&bad).unwrap_err().diagnostics()[0].code,
+        DiagCode::IoConflict
+    );
+    assert_eq!(e.state_snapshot().unwrap().as_bytes(), before.as_bytes());
+    let label = |e: &Engine| {
+        e.semantic_interface()
+            .unwrap()
+            .io
+            .as_ref()
+            .unwrap()
+            .controlled_device
+            .clone()
+            .unwrap()
+    };
+    assert_eq!(label(&e), "original");
+    e.execute_slots(&slots, 1., &values).unwrap();
+    e.load_cxf(&engineered("replacement", r#"{"physical":"sensor"}"#))
+        .unwrap();
+    assert_eq!(e.content_id().unwrap(), id);
+    assert_eq!(label(&e), "replacement");
+    assert!(e.execute_slots(&slots, 2., &values).is_err());
+    let fresh = e.frame_slots().unwrap();
+    e.execute_slots(&fresh, 2., &values).unwrap();
 }
 
 #[test]

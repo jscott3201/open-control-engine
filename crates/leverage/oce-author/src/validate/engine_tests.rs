@@ -171,6 +171,7 @@ const NOTE_TABLE: &[(&str, &str, Option<&str>)] = &[
     ("unknown-target", "author", Some("unresolved-reference")),
     ("unknown-port", "author", Some("unresolved-reference")),
     ("invalid-semantic-point", "author", None),
+    ("io-settings", "author", None),
     ("invalid-bound", "author", Some("malformed-document")),
     ("non-finite-bound", "engine", None),
     ("crossed-bounds", "engine", None),

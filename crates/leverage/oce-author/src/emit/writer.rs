@@ -102,7 +102,18 @@ pub(super) fn document(
         list.push(endpoint_iri(scheme, &connection.target));
     }
     let mut graph: Vec<Json> = Vec::new();
-    graph.push(root(sequence, scheme));
+    let mut io = oce_api::engineering::IoBudget::default();
+    let mut written = 0;
+    let mut root_node = root(sequence, scheme);
+    write_io(
+        &mut root_node,
+        sequence.io.as_ref().map(|s| io.encode_root(s)).transpose(),
+        &mut written,
+        Anchor::Sequence,
+        "sequence",
+        scheme.root(),
+    )?;
+    graph.push(root_node);
     for param in &sequence.params {
         graph.push(Json::Obj(vec![
             (
@@ -183,14 +194,22 @@ pub(super) fn document(
             } else {
                 Anchor::Output(i)
             };
-            graph.push(boundary_node(
-                &mut budget,
-                &iri,
-                side,
-                boundary,
+            let mut node =
+                boundary_node(&mut budget, &iri, side, boundary, at, targets.remove(&iri))?;
+            let dir = if side == "Input" {
+                crate::Dir::In
+            } else {
+                crate::Dir::Out
+            };
+            write_io(
+                &mut node,
+                boundary.io_json(dir, &mut io),
+                &mut written,
                 at,
-                targets.remove(&iri),
-            )?);
+                boundary.name.as_str(),
+                &iri,
+            )?;
+            graph.push(node);
         }
     }
     // Connections whose source names no emitted node (only the stage-1 bypass writes one): a
@@ -211,6 +230,35 @@ pub(super) fn document(
         ("@graph".to_owned(), Json::Arr(graph)),
     ]);
     Ok(document.to_document())
+}
+
+fn write_io(
+    node: &mut Json,
+    settings: Result<Option<String>, oce_api::engineering::IoError>,
+    written: &mut usize,
+    at: Anchor,
+    subject: &str,
+    iri: &str,
+) -> Result<(), EmitError> {
+    // SourceMap indexes the authored path; the fault identifies the emitted node.
+    let refuse = |e| {
+        let mut findings = Findings::default();
+        let fault = crate::IoFault::new(iri, e);
+        findings.evidence(at, subject.into(), crate::EvidenceError::Io(fault));
+        EmitError::Invalid(findings.finish())
+    };
+    if let (Json::Obj(entries), Some(raw)) = (node, settings.map_err(refuse)?) {
+        let size = crate::json::wire_string_len(&raw);
+        *written += size;
+        if size > oce_api::engineering::MAX_SUBJECT || *written > oce_api::engineering::MAX_TOTAL {
+            return Err(refuse(oce_api::engineering::IoError {
+                kind: crate::IoFaultKind::Limit,
+                field: "bytes",
+            }));
+        }
+        entries.push((oce_api::engineering::PROPERTY.into(), Json::Str(raw)));
+    }
+    Ok(())
 }
 
 fn root(sequence: &Sequence, scheme: &Scheme) -> Json {

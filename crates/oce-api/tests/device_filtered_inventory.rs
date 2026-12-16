@@ -1,11 +1,9 @@
-//! Device-filtered point lists are outside the supported profile: every filter refuses with the
-//! existing `OcError::Load`, and neither the refusal nor the unfiltered inventory changes the run.
-//! The engine has no equipment index or storage port to delegate a filter to.
+//! Opt-in engineering listing never mutates execution.
 
 use oce_api::{Engine, OcError, Value};
 
 #[test]
-fn device_filtered_inventory_refuses_without_engine_mutation() {
+fn unrequested_list_is_empty_without_engine_mutation() {
     let mut engine = Engine::new();
     engine
         .load_cxf(include_bytes!("fixtures/assertion_model.jsonld"))
@@ -17,17 +15,12 @@ fn device_filtered_inventory_refuses_without_engine_mutation() {
     let before = engine.state_snapshot().unwrap();
     let output = engine.get_output("urn:assert#invert.y").unwrap();
     for _ in 0..3 {
-        for device in ["AHU-1", "", "unknown", "\0\n设备"] {
-            assert!(
-                matches!(engine.point_list(Some(device)), Err(OcError::Load { .. })),
-                "{device:?}"
-            );
-        }
-        let own = engine.point_list(None).unwrap();
+        assert!(engine.point_list().is_empty());
+        let own = engine.io().to_vec();
         // One declared boundary input fans out to both sinks; it remains one host point.
         assert_eq!(
             own.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(),
-            ["urn:assert#u", "urn:assert#invert.y"]
+            ["urn:assert#invert.y", "urn:assert#u"]
         );
         assert_eq!(
             engine.state_snapshot().unwrap().as_bytes(),

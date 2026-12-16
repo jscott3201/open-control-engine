@@ -392,6 +392,18 @@ pub enum DiagCode {
     SemanticProjection,
     /// A planned export would lose imported point identity or source evidence.
     IoIdentityLoss,
+    /// Unsupported engineering subject or alias.
+    IoPlacement,
+    /// Repeated engineering setting.
+    IoDuplicate,
+    /// Malformed engineering object.
+    IoShape,
+    /// Engineering value outside its domain.
+    IoValue,
+    /// Inconsistent engineering requests.
+    IoConflict,
+    /// Engineering spelling exceeds a byte limit.
+    IoLimit,
 
     // --- Export-time `shall`-errors (oce-cxf exporter) ---
     /// CXF export was requested but the exporter has not landed; the whole operation is rejected,
@@ -464,6 +476,12 @@ impl DiagCode {
             DiagCode::SemanticEncoding => "semantic-encoding",
             DiagCode::SemanticProjection => "semantic-projection",
             DiagCode::IoIdentityLoss => "io-identity-loss",
+            DiagCode::IoPlacement => "io-placement",
+            DiagCode::IoDuplicate => "io-duplicate",
+            DiagCode::IoShape => "io-shape",
+            DiagCode::IoValue => "io-value",
+            DiagCode::IoConflict => "io-conflict",
+            DiagCode::IoLimit => "io-limit",
             DiagCode::ExportDeferred => "export-deferred",
         }
     }
@@ -655,6 +673,12 @@ mod tests {
         SemanticEncoding => "semantic-encoding",
         SemanticProjection => "semantic-projection",
         IoIdentityLoss => "io-identity-loss",
+        IoPlacement => "io-placement",
+        IoDuplicate => "io-duplicate",
+        IoShape => "io-shape",
+        IoValue => "io-value",
+        IoConflict => "io-conflict",
+        IoLimit => "io-limit",
         ExportDeferred => "export-deferred",
     }
 

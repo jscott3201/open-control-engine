@@ -96,6 +96,7 @@ fn the_stage_one_code_table_is_the_notes() {
             "unknown-target",
             "unknown-port",
             "invalid-semantic-point",
+            "io-settings",
             "invalid-bound",
             "non-finite-bound",
             "crossed-bounds",

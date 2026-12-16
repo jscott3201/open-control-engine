@@ -40,8 +40,8 @@
 //! same outputs from the engine. The facade also provides latest-state `get_output` / `watch`, the live parameter table
 //! (`get_param` / `set_param` / `halt` / `resume` / `mode`), and the typed IO inventory (`io` /
 //! `io_summary` / `point_list`). Executable ingest is CXF only; there is no source Modelica or
-//! semantic-template loader. Only `point_list(None)` is supported: device filtering is outside the
-//! supported profile and is refused directly with [`OcError::Load`].
+//! semantic-template loader. [`Engine::io`] exposes all connector rows; [`Engine::point_list`]
+//! selects executable root declarations only on explicit opt-in. Hosts filter by controlled device.
 
 // The in-crate tests read integration-test support files in place, which name this crate
 // `oce_api`.
@@ -77,6 +77,7 @@ mod frame_slots;
 mod guards;
 mod input_policy;
 mod io;
+pub use oce_semantics::engineering;
 mod loading;
 mod observations;
 mod params;
@@ -144,8 +145,8 @@ pub use run_seed::RunSeed;
 // The HostTick v1 time limit and the non-finite input policy are the core frame driver's own
 // (`oce_graph::frame`), re-exported so the facade names no second copy.
 pub use io::{
-    IoClass, IoInventory, IoSummary, PhysicalKind, PointDirection, PointInfo, PointValueType,
-    TrendCfg, TrendInterval,
+    DeclarationView, IoClass, IoInventory, IoSummary, KeyRoles, PointDirection, PointInfo,
+    PointValueType, SignalDomain,
 };
 pub use loading::{LoadReport, LoadedModel};
 pub use observations::{AssertEvent, AssertLevel};

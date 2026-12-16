@@ -136,7 +136,7 @@ fn empty_engine_surface_is_inert_not_panicking() {
     assert!(eng.io().is_empty());
     assert_eq!(eng.io_summary().total, 0);
     assert_eq!(eng.params().iter().count(), 0);
-    assert_eq!(eng.point_list(None).unwrap().len(), 0);
+    assert_eq!(eng.point_list().len(), 0);
     assert!(matches!(eng.get_output("x"), Err(OcError::UnknownPoint(_))));
     assert!(matches!(eng.get_param("x"), Err(OcError::UnknownPoint(_))));
     assert_eq!(eng.mode(), RunMode::Running);
@@ -195,16 +195,6 @@ fn get_output_on_input_point_is_unknown_point() {
     assert!(matches!(
         eng.get_output("conn#0"),
         Err(OcError::UnknownPoint(_))
-    ));
-}
-
-#[test]
-fn device_filtered_inventory_preserves_the_load_typed_refusal() {
-    let eng = Engine::new();
-    // Device filtering is outside the supported profile; the in-memory mirror still works.
-    assert!(matches!(
-        eng.point_list(Some("AHU-1")),
-        Err(OcError::Load { .. })
     ));
 }
 
@@ -464,18 +454,8 @@ fn io_inventory_is_built_from_connectors() {
     assert_eq!(s.analog_outputs, 5);
     assert_eq!(s.digital_outputs, 1);
     assert_eq!(s.digital_inputs, 0);
-    assert_eq!(s.network, 0);
-    for p in eng.io().iter() {
-        assert_eq!(p.physical, PhysicalKind::SoftwarePoint, "current default");
-        assert!(p.in_pointlist);
-        assert!(!p.hardwired);
-        assert!(p.trend.is_none());
-        assert_ne!(
-            p.io_class,
-            IoClass::Network,
-            "Network classification is semantic"
-        );
-    }
+    assert_eq!((s.enumerated_inputs, s.enumerated_outputs), (0, 0));
+    assert!(eng.point_list().is_empty());
     assert_eq!(eng.io().to_vec().len(), 12);
 }
 

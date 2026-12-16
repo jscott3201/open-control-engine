@@ -543,7 +543,19 @@ fn enum_deferral_miniature_reaches_the_rt2_fixpoint_for_the_survivor_cone() {
     //   T4 — the emitted `@graph` contains NO node (block OR port) whose `@id` corresponds to ANY
     //        deferred block (pins the strengthened subset-escape fix; the failure mode is a silent
     //        `Real` type-mutation or a dangling port node, NOT an arity failure).
-    let g1 = import_ok(ENUM_MINIATURE.as_bytes());
+    let mut g1 = import_ok(ENUM_MINIATURE.as_bytes());
+    for result in [export(&g1), export_with_report(&g1).map(|r| r.bytes)] {
+        let Err(oce_cxf::CxfError::Validation(d)) = result else {
+            panic!("a partial interface escaped")
+        };
+        assert_eq!(d[0].code, DiagCode::IoIdentityLoss);
+        assert_eq!(
+            d[0].subject.as_deref(),
+            Some("http://example.org#Mini.con.u_s")
+        );
+    }
+    // Deferral remains available on a flat graph without captured identities.
+    g1.interface = None;
     let report = export_with_report(&g1).expect("T1: enum deferral must be Ok, not Err");
 
     // T3: ≥1 ExportDeferred warning, all warnings are ExportDeferred + Warning severity, and the

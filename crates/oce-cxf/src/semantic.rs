@@ -2,6 +2,7 @@
 use crate::{CxfDocument, CxfError, JsonText, json_text::measure_document};
 use oce_diag::{DiagCode, Diagnostic};
 use oce_model::interface::{Projection, SemanticRecord};
+use oce_semantics::engineering::{IoBudget, MAX_SUBJECT, MAX_TOTAL, PROPERTY as IO};
 use oce_semantics::records::{Fault, MAX_ARRAY, PROPERTY, RecordBudget, RecordError};
 use std::collections::BTreeMap;
 
@@ -57,9 +58,9 @@ pub(crate) fn read(
 /// Check the outer spelling before even the generic budget visitor unescapes
 /// the string. Leave syntax errors to the ordinary reader.
 pub(crate) fn preflight(bytes: &[u8]) -> Result<(), CxfError> {
-    if bytes.len() > MAX_ARRAY
-        && let Err(d) = scan(bytes, &BTreeMap::new())
-        && d.code == DiagCode::ResourceLimitExceeded
+    if bytes.len() > MAX_SUBJECT
+        && let Err(d) = scan(bytes, None)
+        && matches!(d.code, DiagCode::ResourceLimitExceeded | DiagCode::IoLimit)
     {
         return Err(CxfError::Validation(vec![d]));
     }
@@ -91,21 +92,51 @@ pub(crate) fn placement(
     if table.values().any(|v| v == PROPERTY) {
         return Err(bad());
     }
-    if scan(bytes, table)? != expected {
+    let io = doc
+        .graph
+        .iter()
+        .filter(|n| n.other.contains_key(IO))
+        .count();
+    let (records, settings) = scan(bytes, Some(table))?;
+    if settings != io
+        || (io != 0 && (table.contains_key("urn") || table.contains_key(IO)))
+        || table.values().any(|v| v == IO)
+    {
+        return Err(io_placement());
+    }
+    if records != expected {
         return Err(bad());
     }
     Ok(())
 }
 
-fn scan(bytes: &[u8], table: &BTreeMap<String, String>) -> Result<usize, Diagnostic> {
-    let aliases = table.values().any(|v| PROPERTY.starts_with(v));
+fn io_placement() -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::IoPlacement,
+        "use literal urn:oce:io on the root or a scalar root port",
+    )
+}
+fn scan(
+    bytes: &[u8],
+    bindings: Option<&BTreeMap<String, String>>,
+) -> Result<(usize, usize), Diagnostic> {
+    let empty = BTreeMap::new();
+    let table = bindings.unwrap_or(&empty);
+    let aliases = table.values().any(|v| {
+        PROPERTY.starts_with(v)
+            || IO.starts_with(v)
+            || competing(v)
+            || S231_LIST.iter().any(|name| name.starts_with(v))
+    });
     let mut found = 0;
+    let mut settings = 0;
+    let mut written = 0;
     let mut i = 0;
-    let mut pending = false;
+    let mut pending = None;
     while i < bytes.len() {
         if bytes[i] != b'"' {
             if !bytes[i].is_ascii_whitespace() && bytes[i] != b':' {
-                pending = false;
+                pending = None;
             }
             i += 1;
             continue;
@@ -120,13 +151,23 @@ fn scan(bytes: &[u8], table: &BTreeMap<String, String>) -> Result<usize, Diagnos
         }
         i += 1;
         let end = i;
-        if pending && end - start - 2 > MAX_ARRAY {
+        if pending == Some(IO) {
+            let n = end - start - 2;
+            if n > MAX_SUBJECT || n > MAX_TOTAL - written {
+                return Err(Diagnostic::error(
+                    DiagCode::IoLimit,
+                    "urn:oce:io exceeds 4 KiB per subject or 1 MiB total",
+                ));
+            }
+            written += n;
+        }
+        if pending == Some(PROPERTY) && end - start - 2 > MAX_ARRAY {
             return Err(Diagnostic::error(
                 DiagCode::ResourceLimitExceeded,
                 "semantic-records: written array exceeds 512 KiB",
             ));
         }
-        pending = false;
+        pending = None;
         while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
             i += 1
         }
@@ -134,7 +175,12 @@ fn scan(bytes: &[u8], table: &BTreeMap<String, String>) -> Result<usize, Diagnos
             continue;
         }
         let token = &bytes[start..end];
-        if !aliases && !(PROPERTY.len() + 2..=PROPERTY.len() * 6 + 2).contains(&token.len()) {
+        let longest = if bindings.is_some() {
+            64
+        } else {
+            PROPERTY.len()
+        };
+        if !aliases && !(IO.len() + 2..=longest * 6 + 2).contains(&token.len()) {
             continue;
         }
         let key: std::borrow::Cow<'_, str> = if token.contains(&b'\\') {
@@ -146,22 +192,45 @@ fn scan(bytes: &[u8], table: &BTreeMap<String, String>) -> Result<usize, Diagnos
         };
         if key == PROPERTY {
             found += 1;
-            pending = true
+            pending = Some(PROPERTY)
+        } else if key == IO {
+            settings += 1;
+            pending = Some(IO)
+        } else if bindings.is_none() {
+            continue;
+        } else if table.get(key.as_ref()).is_some_and(|s| competing(s)) || competing(&key) {
+            return Err(io_placement());
         } else if aliases
             && let Some((p, s)) = key.split_once(':')
-            && table
-                .get(p)
-                .is_some_and(|v| PROPERTY.strip_prefix(v) == Some(s))
+            && let Some(v) = table.get(p)
         {
-            return Err(bad());
+            if PROPERTY.strip_prefix(v) == Some(s) {
+                return Err(bad());
+            }
+            if IO.strip_prefix(v) == Some(s)
+                || S231_LIST.iter().any(|name| name.strip_prefix(v) == Some(s))
+            {
+                return Err(io_placement());
+            }
         }
     }
-    Ok(found)
+    Ok((found, settings))
+}
+
+const S231_LIST: [&str; 2] = [
+    "http://data.ashrae.org/S231#generatePointlist",
+    "http://data.ashrae.org/S231#controlledDevice",
+];
+fn competing(key: &str) -> bool {
+    S231_LIST.contains(&key) || matches!(key, "S231:generatePointlist" | "S231:controlledDevice")
 }
 
 /// Layer A remains a generic DTO unless the project property is present.
 pub(crate) fn write(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
-    let annotated = doc.graph.iter().any(|n| n.other.contains_key(PROPERTY));
+    let annotated = doc
+        .graph
+        .iter()
+        .any(|n| n.other.contains_key(PROPERTY) || n.other.contains_key(IO));
     if annotated && doc.graph.len() > crate::MAX_DOCUMENT_NODES {
         return Err(limit("annotated DTO exceeds the reader node limit"));
     }
@@ -187,7 +256,14 @@ pub(crate) fn write(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
     crate::import_cxf(&bytes, &crate::ResolveOptions::default())?;
     drop(bytes);
     let mut canonical = doc.clone();
+    let mut budget = IoBudget::default();
     for n in &mut canonical.graph {
+        if let Some(value) = n.other.remove(IO) {
+            n.other.insert(
+                IO,
+                crate::engineering::canonical(&n.id, &value, &mut budget)?,
+            );
+        }
         if let Some(value) = n.other.remove(PROPERTY) {
             let (records, _) = read(&n.id, &value, &mut RecordBudget::default())?;
             if let Some(text) = RecordBudget::default()
