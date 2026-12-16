@@ -189,7 +189,7 @@ pub(crate) fn expand_document(
 #[derive(Default)]
 pub(crate) struct Sources {
     table: PrefixTable,
-    kinds: std::collections::HashMap<usize, String>,
+    kinds: std::collections::HashMap<usize, quantity_kind::Keys>,
     pub(crate) declared: Vec<bool>,
     pub(crate) sites: Vec<(usize, usize, usize)>,
 }
@@ -215,11 +215,12 @@ impl Sources {
                     if node != index {
                         return;
                     }
-                    let field = if self.kinds.get(&index).is_some_and(|k| k == key) {
-                        "quantity"
-                    } else if let Some(field) = signal_field(key, &self.table) {
-                        field
-                    } else {
+                    let Some(field) = self
+                        .kinds
+                        .get(&index)
+                        .and_then(|k| k.field(key))
+                        .or_else(|| signal_field(key, &self.table))
+                    else {
                         return;
                     };
                     graph.signals[group][slot]
@@ -319,40 +320,39 @@ pub(crate) fn expand_with_sources(
             break;
         }
     }
-    let mut kinds = std::collections::HashMap::new();
-    if diags.is_empty() {
-        quantity_kind::read(&mut expanded, &table, &mut budget, &mut diags, &mut kinds);
-    }
+    // Read presence before choosing any carrier: even a native null dropped
+    // by the DTO competes with a malformed or unsupported second declaration.
+    let mut null_quantities = Vec::new();
     if diags.is_empty()
         && let Some(raw) = raw
     {
         sources.declared.resize(expanded.graph.len(), false);
         let result =
             crate::integer_tokens::visit_properties(raw, expanded.graph.len(), |index, key, _| {
-                let kind = kinds.get(&index);
                 if let Some(field) = signal_field(key, &table) {
-                    if field == "quantity" && kind.is_some() {
-                        // The DTO drops an explicit null, but it is still a dual spelling.
-                        diags.raise(|| {
-                            Diagnostic::error(
-                                DiagCode::MalformedDocument,
-                                "duplicate quantity declaration",
-                            )
-                            .with_subject(oce_diag::quoted_identifier(&expanded.graph[index].id))
-                        });
+                    sources.declared[index] = true;
+                    if field == "quantity" && expanded.graph[index].quantity.is_none() {
+                        null_quantities.resize(expanded.graph.len(), false);
+                        null_quantities[index] = true;
                     }
-                } else if !kind.is_some_and(|k| k == key) {
-                    return;
                 }
-                sources.declared[index] = true;
             });
         if let Err(error) = result {
             diags.push(error);
         }
-        sources.table = table;
-        sources.kinds = kinds;
     }
     if diags.is_empty() {
+        quantity_kind::read(
+            &mut expanded,
+            &table,
+            &mut budget,
+            &mut diags,
+            &null_quantities,
+            sources,
+        );
+    }
+    if diags.is_empty() {
+        sources.table = table;
         Ok(expanded)
     } else {
         Err(diags)

@@ -293,6 +293,13 @@ fn qudt_quantity_kinds_preserve_pressure_on_connectors_only() {
     }
     for key in ["S231:hasQuantityKind", "S231:hasQuantity"] {
         for role in ROLES {
+            if key == "S231:hasQuantityKind" && CONNECTOR_ROLES.contains(&role) {
+                let errors = refusal(&with(base(), role, key, json!(5)));
+                assert_eq!(errors.len(), 1);
+                assert_eq!(errors[0].code, DiagCode::MalformedDocument);
+                assert_eq!(errors[0].subject.as_deref(), Some(role));
+                continue;
+            }
             assert_eq!(
                 rendered(&with(base(), role, key, json!(5))),
                 rendered(&base())

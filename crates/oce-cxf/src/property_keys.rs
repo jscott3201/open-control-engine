@@ -32,8 +32,8 @@
 //!   QUDT and CXF-Core do) moves into `unit`, and `S231:hasDisplayUnit` into `displayUnit`. The
 //!   QUDT key is matched by its expanded IRI alone. (Bound to the S231 namespace, `qudt:hasUnit`
 //!   is `S231:hasUnit` under another prefix, and is read as that.) `qudt:hasQuantityKind`
-//!   awaits expanded connector roles; the quantity reader preserves the supplied IRI,
-//!   including `Pressure` where a translator may have lost `PressureDifference`.
+//!   awaits expanded connector roles; the quantity reader preserves unmarked IRIs
+//!   and handles explicit delta markers and S231 literal fallback there only.
 //! - **A `hasUnit` key that reading does not reach is refused** (issue #675,
 //!   [`super::unread_qudt_has_unit`]): `qudt:hasUnit` under a `qudt` prefix the document binds
 //!   nowhere (`malformed-document`), and `hasUnit`, in any letter case, in a near miss of a QUDT

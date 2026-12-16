@@ -659,8 +659,16 @@ is matched after the same expansion, on every node that carries one:
 - **`displayUnit`** is also `S231:hasDisplayUnit`.
 - **`quantity`** also accepts `hasQuantityKind` in either QUDT schema namespace on
   connectors, including signature-resolved members. Supply one `@id` node, never both
-  spellings. The expanded IRI is authoritative: `Pressure` is not `PressureDifference`,
-  even beside `Pa`. Kinds on parameters and unrelated classes stay opaque.
+  spellings. Unmarked IRIs stay distinct, even beside `Pa`. Only a true QUDT
+  `isDeltaQuantity` on the same node as exactly `http://qudt.org/vocab/quantitykind/Pressure`
+  means `PressureDifference`. A marker is a JSON boolean or an XML Schema boolean
+  object (`@type` and `@value`, boolean or `"true"`, `"1"`, `"false"`, `"0"`).
+  Explicit false and other marked kinds are unsupported. Alternatively supply
+  `S231:hasQuantityKind` as text or `@value` text with optional XML Schema string
+  `@type`. For these two new predicates only, unbound lowercase `xsd:` works too;
+  a binding must expand exactly. Recheck IDs, point labels and snapshot compatibility
+  after loading older inputs. Kinds and markers on parameters and unrelated classes
+  stay opaque. See [round trips](cxf-round-trip.md).
 
 A unit read under any of these keys reaches the §7.10 unit gate, the connector inventory, the content id
 and the export exactly as one read under `S231:unit` does.
@@ -692,7 +700,7 @@ through a closed table:
   Write such a unit as a string.
 
 So `{"@id": "unit:K"}` and `"K"` are one unit to the gate and to the host, under any key. A
-`quantity` is not read through any table: its IRI node is its prefix-expanded `@id`. A
+Native `S231:quantity` uses no table: its IRI node is its prefix-expanded `@id`. A
 parameter's unit goes through the same reading where the parameter is read, though it is used
 for nothing.
 Export writes every unit back as a bare string under `S231:unit` or `S231:displayUnit`

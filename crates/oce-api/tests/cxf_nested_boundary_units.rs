@@ -438,6 +438,31 @@ fn expanded_role_aliases_and_signature_members_decide_which_keys_count() {
         }
     }
     let engine = load(&d);
+    let marked = with(
+        with(
+            d.clone(),
+            POST_INPUT,
+            "kind",
+            json!({"@id":"http://qudt.org/vocab/quantitykind/Pressure"}),
+        ),
+        POST_INPUT,
+        "http://qudt.org/schema/qudt/isDeltaQuantity",
+        json!(true),
+    );
+    let internal = load(&marked);
+    assert_eq!(
+        internal.content_id().unwrap(),
+        load(&document()).content_id().unwrap()
+    );
+    assert_ne!(
+        internal.state_snapshot().unwrap().as_bytes(),
+        engine.state_snapshot().unwrap().as_bytes()
+    );
+    for p in internal.io().iter() {
+        let expected =
+            matches!(p.path.as_str(), INNER_OUTPUT | POST_INPUT).then_some("PressureDifference");
+        assert_eq!(p.quantity.as_deref(), expected, "{}", p.path);
+    }
     let points = engine.io().to_vec();
     for path in [INNER_OUTPUT, POST_INPUT] {
         assert_eq!(
@@ -483,6 +508,26 @@ fn unused_and_undriven_kinds_obey_derived_type_and_shape_without_adding_points()
     for input in [true, false] {
         for ty in ["Integer", "Boolean", "Real"] {
             let d = spare_root(input, ty);
+            let fallback = with(d.clone(), &id("z"), "S231:hasQuantityKind", json!("Custom"));
+            if ty == "Real" {
+                let (model, _) =
+                    oce_cxf::import_cxf(fallback.to_string().as_bytes(), &Default::default())
+                        .unwrap();
+                let z = model
+                    .signals
+                    .iter()
+                    .flatten()
+                    .find(|e| e.iri.as_ref() == id("z"))
+                    .unwrap();
+                assert_eq!(z.declarations.len(), 1);
+                assert_eq!(z.declarations[0].token.as_ref(), r#""Custom""#);
+                assert_eq!(load(&fallback).io().to_vec(), plain.io().to_vec());
+            } else {
+                assert_eq!(
+                    refusal(&fallback),
+                    [(DiagCode::MalformedDocument, Some(id("z")))]
+                );
+            }
             let valid = with(d.clone(), &id("z"), key, json!({"@id":"urn:kind:Pressure"}));
             if ty == "Real" {
                 let e = load(&valid);
@@ -522,6 +567,25 @@ fn a_display_only_erased_signal_keeps_its_root_even_when_other_ports_declare_not
         json!({"@id":id("sub.a")}),
     );
     d = with(d, &id("z"), "S231:displayUnit", json!("degC"));
+    let erased = with(
+        d.clone(),
+        &id("sub.a"),
+        "S231:hasQuantityKind",
+        json!("Custom"),
+    );
+    assert_eq!(
+        load(&erased).content_id().unwrap(),
+        load(&document()).content_id().unwrap()
+    );
+    assert_eq!(
+        refusal(&with(
+            erased,
+            &id("z"),
+            "S231:hasQuantityKind",
+            json!("Other")
+        )),
+        [(DiagCode::UnitQuantityMismatch, Some(id("z")))]
+    );
     for doc in [d.clone(), with_unit(d, NESTED_INPUT, "K")] {
         let mut e = Engine::new();
         let (report, _) = e.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();

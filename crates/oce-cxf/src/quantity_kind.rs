@@ -13,6 +13,33 @@ use crate::{
 };
 
 const KIND: &str = "hasQuantityKind";
+const DELTA: &str = "isDeltaQuantity";
+const S231: &str = crate::export::S231_CONTEXT_IRI;
+const PRESSURE: &str = "http://qudt.org/vocab/quantitykind/Pressure";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Claim {
+    Kind,
+    Marker,
+    Literal,
+}
+
+pub(super) struct Keys {
+    carrier: String,
+    marker: Option<String>,
+}
+
+impl Keys {
+    pub(super) fn field(&self, key: &str) -> Option<&'static str> {
+        if self.carrier == key {
+            Some("quantity")
+        } else if self.marker.as_deref() == Some(key) {
+            Some("isDeltaQuantity")
+        } else {
+            None
+        }
+    }
+}
 
 fn classify(
     key: &str,
@@ -20,7 +47,7 @@ fn classify(
     budget: &mut ExpansionBudget,
     diags: &mut AuthoredDiagnostics,
     subject: &str,
-) -> Result<bool, DiagCode> {
+) -> Result<Option<Claim>, DiagCode> {
     let ignored = |c: char| c.is_whitespace() || oce_diag::is_cxf_invisible(c);
     let compact = key
         .contains(ignored)
@@ -29,19 +56,33 @@ fn classify(
     let iri = match expand_token(candidate, table) {
         Expansion::Expanded(iri) => iri,
         Expansion::Verbatim => Iri::whole(candidate),
-        Expansion::Relative => return Ok(false),
+        Expansion::Relative => return Ok(None),
     };
-    if !ends_in_any_case(iri, KIND) {
-        return Ok(false);
-    }
-    if QUDT_SCHEMA_NAMESPACES
+    let (name, claim) = if ends_in_any_case(iri, KIND) {
+        (KIND, Claim::Kind)
+    } else if ends_in_any_case(iri, DELTA) {
+        (DELTA, Claim::Marker)
+    } else {
+        return Ok(None);
+    };
+    let exact = if QUDT_SCHEMA_NAMESPACES
         .iter()
-        .any(|ns| iri.strip_prefix(ns).is_some_and(|local| local.is(KIND)))
+        .any(|ns| iri.strip_prefix(ns).is_some_and(|local| local.is(name)))
     {
+        Some(claim)
+    } else if name == KIND
+        && (iri.strip_prefix(S231).is_some_and(|local| local.is(KIND))
+            || iri.is("S231:hasQuantityKind"))
+    {
+        Some(Claim::Literal)
+    } else {
+        None
+    };
+    if exact.is_some() {
         return if compact.is_some() {
             Err(DiagCode::MalformedDocument)
         } else {
-            Ok(true)
+            Ok(exact)
         };
     }
     let expanded;
@@ -54,29 +95,31 @@ fn classify(
             node: Some(subject),
         };
         let Some(joined) = budget.expand(iri, candidate, site, diags) else {
-            return Ok(false);
+            return Ok(None);
         };
         expanded = joined;
         &expanded
     };
     // Namespace case is ASCII, but local names use the same Unicode mappings
     // as the suffix filter and hasUnit (including the Kelvin sign for K).
-    let is_kind = |local: &str| is_in_any_case(local.chars(), KIND);
-    if QUDT_SCHEMA_NAMESPACES
+    let is_kind = |local: &str| is_in_any_case(local.trim_start_matches(':').chars(), name);
+    let schemas = QUDT_SCHEMA_NAMESPACES
         .into_iter()
+        .chain((name == KIND).then_some(S231));
+    if schemas
+        .clone()
         .any(|ns| text.strip_prefix(ns).is_some_and(is_kind))
     {
         return Err(DiagCode::MalformedDocument);
     }
-    let schema_case = QUDT_SCHEMA_NAMESPACES.into_iter().any(|ns| {
+    let schema_case = schemas.clone().any(|ns| {
         text.get(..ns.len())
             .is_some_and(|s| s.eq_ignore_ascii_case(ns))
             && text.get(ns.len()..).is_some_and(is_kind)
     });
     // As for hasUnit, a case-only path edit belongs to the case rule.
     // Scheme and host case alone are namespace errors, not local spelling errors.
-    if let Some(miss) = QUDT_SCHEMA_NAMESPACES
-        .into_iter()
+    if let Some(miss) = schemas
         .chain(QUDT_UNIT_NAMESPACES)
         .chain([
             "http://qudt.org/vocab/quantitykind#",
@@ -89,13 +132,135 @@ fn classify(
         return Err(DiagCode::VocabularyNamespaceMismatch);
     }
     if schema_case
-        || text
-            .split_once(':')
-            .is_some_and(|(prefix, local)| prefix.eq_ignore_ascii_case("qudt") && is_kind(local))
+        || text.split_once(':').is_some_and(|(prefix, local)| {
+            (prefix.eq_ignore_ascii_case("qudt")
+                || (name == KIND && prefix.eq_ignore_ascii_case("s231")))
+                && is_kind(local)
+        })
     {
         return Err(DiagCode::MalformedDocument);
     }
-    Ok(false)
+    Ok(None)
+}
+
+// Compare split expansions directly: a long binding reused by many literals must
+// not be copied or scanned for every occurrence. No expansion bytes are added.
+fn datatype(token: &str, name: &str, table: &PrefixTable) -> bool {
+    match expand_token(token, table) {
+        Expansion::Expanded(iri) => iri
+            .strip_prefix("http://www.w3.org/2001/XMLSchema#")
+            .is_some_and(|local| local.is(name)),
+        Expansion::Verbatim => {
+            token.strip_prefix("http://www.w3.org/2001/XMLSchema#") == Some(name)
+                || (!table.contains_key("xsd") && token.strip_prefix("xsd:") == Some(name))
+        }
+        Expansion::Relative => false,
+    }
+}
+
+fn literal(value: &crate::JsonText, table: &PrefixTable) -> Option<String> {
+    if value.is_string() {
+        return value.as_string();
+    }
+    let members = value.members()?;
+    let text = members.get("@value")?.as_string()?;
+    match members.len() {
+        1 => Some(text),
+        2 if datatype(&members.get("@type")?.as_string()?, "string", table) => Some(text),
+        _ => None,
+    }
+}
+
+fn marker(value: &crate::JsonText, table: &PrefixTable) -> Option<bool> {
+    match value.as_str() {
+        "true" => return Some(true),
+        "false" => return Some(false),
+        _ => {}
+    }
+    let members = value.members()?;
+    if members.len() != 2 || !datatype(&members.get("@type")?.as_string()?, "boolean", table) {
+        return None;
+    }
+    match members.get("@value")?.as_str() {
+        "true" | "\"true\"" | "\"1\"" => Some(true),
+        "false" | "\"false\"" | "\"0\"" => Some(false),
+        _ => None,
+    }
+}
+
+/// Decode only after uniqueness is known. A marker can refine a QUDT reference,
+/// never literal text (even text that happens to look like that reference).
+fn quantity(
+    carrier: Option<(&crate::JsonText, Claim)>,
+    delta: Option<&crate::JsonText>,
+    subject: &str,
+    table: &PrefixTable,
+    budget: &mut ExpansionBudget,
+    diags: &mut AuthoredDiagnostics,
+) -> Option<TermAttr> {
+    let malformed = |message: &str| {
+        Diagnostic::error(DiagCode::MalformedDocument, message).with_subject(subject.to_owned())
+    };
+    if delta.is_some() && !matches!(carrier, Some((_, Claim::Kind))) {
+        diags.raise(|| malformed("isDeltaQuantity requires a QUDT kind on the same connector"));
+        return None;
+    }
+    let (value, claim) = carrier?;
+    let mut term = if claim == Claim::Literal {
+        let Some(text) = literal(value, table) else {
+            diags.raise(|| malformed("S231:hasQuantityKind requires a string literal"));
+            return None;
+        };
+        TermAttr::Bare(text)
+    } else {
+        let Some(id) = value
+            .members()
+            .filter(|m| m.len() == 1)
+            .and_then(|m| m.get("@id")?.as_string())
+        else {
+            diags.raise(|| malformed("QUDT hasQuantityKind requires exactly one @id"));
+            return None;
+        };
+        TermAttr::Iri {
+            id,
+            extra: Default::default(),
+        }
+    };
+    if let Some(problem) = term_shape::problem(&term) {
+        diags.raise(|| malformed(&format!("quantity is {problem} — malformed term")));
+        return None;
+    }
+    if let TermAttr::Iri { id, .. } = &mut term {
+        let start = diags.len();
+        expand_identity(
+            id,
+            "qudt:hasQuantityKind",
+            Some(subject),
+            table,
+            budget,
+            diags,
+        );
+        if diags.len() != start {
+            return None;
+        }
+        if let Some(value) = delta {
+            match marker(value, table) {
+                Some(true) if id == PRESSURE => {
+                    return Some(TermAttr::Bare("PressureDifference".into()));
+                }
+                None => diags.raise(|| malformed("isDeltaQuantity requires a boolean")),
+                Some(_) => diags.raise(|| {
+                    Diagnostic::error(
+                        DiagCode::NonSubsetConstruct,
+                        "only true isDeltaQuantity with QUDT slash Pressure is supported",
+                    )
+                    .with_subject(subject.to_owned())
+                }),
+            }
+            return None;
+        }
+    }
+    Some(term)
 }
 
 pub(super) fn read(
@@ -103,7 +268,8 @@ pub(super) fn read(
     table: &PrefixTable,
     budget: &mut ExpansionBudget,
     diags: &mut AuthoredDiagnostics,
-    kinds: &mut std::collections::HashMap<usize, String>,
+    null_quantities: &[bool],
+    sources: &mut super::Sources,
 ) {
     let ports = crate::resolve::connector_ids(doc);
     let roles: Vec<_> = doc
@@ -117,7 +283,8 @@ pub(super) fn read(
         }
         let subject = oce_diag::quoted_identifier(&node.id);
         let start = diags.len();
-        let mut found = None;
+        let mut carrier = None;
+        let mut delta = None;
         for (key, value) in node.other.iter() {
             if budget.has_ended() {
                 return;
@@ -129,64 +296,64 @@ pub(super) fn read(
                 )
                 .with_subject(subject.clone())
             };
-            match classify(key, table, budget, diags, &subject) {
-                Ok(false) => continue,
+            let claim = match classify(key, table, budget, diags, &subject) {
+                Ok(None) => continue,
                 Err(code) => {
                     diags.raise(|| {
                         refuse(
                             code,
-                            "must spell hasQuantityKind in the QUDT schema namespace",
+                            "must spell a quantity predicate in its schema namespace",
                         )
                     });
                     continue;
                 }
-                Ok(true) => {}
-            }
-            if node.quantity.is_some() || found.is_some() {
+                Ok(Some(claim)) => claim,
+            };
+            if claim == Claim::Marker {
+                if delta.is_some() {
+                    diags
+                        .raise(|| refuse(DiagCode::MalformedDocument, "duplicates a delta marker"));
+                } else {
+                    delta = Some((key, value));
+                }
+            } else if node.quantity.is_some()
+                || null_quantities.get(index) == Some(&true)
+                || carrier.is_some()
+            {
                 diags.raise(|| {
                     refuse(
                         DiagCode::MalformedDocument,
                         "duplicates a quantity declaration",
                     )
                 });
-                continue;
+            } else {
+                carrier = Some((key, value, claim));
             }
-            let Some(id) = value
-                .members()
-                .filter(|v| v.len() == 1)
-                .and_then(|v| v.get("@id")?.as_string())
-            else {
-                diags.raise(|| refuse(DiagCode::MalformedDocument, "requires exactly one @id"));
-                continue;
-            };
-            let mut term = TermAttr::Iri {
-                id,
-                extra: Default::default(),
-            };
-            if let Some(problem) = term_shape::problem(&term) {
-                diags.raise(|| {
-                    refuse(
-                        DiagCode::MalformedDocument,
-                        &format!("is {problem} — malformed term"),
-                    )
-                });
-                continue;
-            }
-            if let TermAttr::Iri { id, .. } = &mut term {
-                expand_identity(
-                    id,
-                    "qudt:hasQuantityKind",
-                    Some(&subject),
-                    table,
-                    budget,
-                    diags,
-                );
-            }
-            found = Some((key.to_owned(), term));
         }
-        if let Some((key, term)) = found {
-            node.other.remove(&key);
-            kinds.insert(index, key);
+        if diags.len() == start
+            && !budget.has_ended()
+            && let Some(term) = quantity(
+                carrier.map(|(_, v, c)| (v, c)),
+                delta.map(|(_, v)| v),
+                &subject,
+                table,
+                budget,
+                diags,
+            )
+            && let Some((key, _, _)) = carrier
+        {
+            let keys = Keys {
+                carrier: key.to_owned(),
+                marker: delta.map(|(k, _)| k.to_owned()),
+            };
+            node.other.remove(&keys.carrier);
+            if let Some(key) = &keys.marker {
+                node.other.remove(key);
+            }
+            if let Some(declared) = sources.declared.get_mut(index) {
+                *declared = true;
+            }
+            sources.kinds.insert(index, keys);
             node.quantity = Some(Box::new(term));
         }
         diags.remember_source(start, &node.id);
