@@ -85,9 +85,11 @@ After draft PR review, for each batch:
   both sides of the boundary. Keep `widths.rs` mappings, `.mo` checks and `freshness.rs`
   double regeneration byte-stable. Hand-edit `curated.json` only for text; never replace
   generated descriptions or copy catalog defaults/ranges.
-- Preserve engine signatures, catalog ID and fixture/provenance goldens. Review and
-  update only affected CLI catalog transcripts. Update docs, add a changelog fragment
-  and run changed-crate proof. CLI rendering (#534) and resource limits (#533) stay separate.
+- Preserve engine signatures, catalog ID and fixture/provenance goldens. Review and update
+  affected CLI catalog transcripts and both note-count assertions (currently 14) in
+  `oce-cli/tests/vocabulary.rs:246` and `oce-cli/tests/catalog_text.rs:209`. Run the
+  `oce-cli` suite every batch alongside changed-crate proof. Update docs and add a
+  changelog fragment. CLI rendering (#534) and resource limits (#533) stay separate.
 
 Recount after #1087. At exit require both files to match the live authorable class set
 exactly, with no generated-only or note-free classes.
