@@ -8,13 +8,27 @@ fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn capture(bytes: &[u8]) -> Json {
+fn capture(bytes: &[u8], control: bool) -> Json {
     let mut row = json!({"sha256":digest(bytes)});
     match oce_cxf::import_cxf(bytes, &Default::default()) {
         Err(error) => row["import"] = json!(format!("{error:?}")),
         Ok((mut graph, diagnostics)) => {
             row["import"] = json!(format!("{diagnostics:?}"));
             row["sources"] = json!(digest(format!("{:?}", graph.signals).as_bytes()));
+            if control {
+                let mut sources: Vec<_> = graph
+                    .signals
+                    .iter()
+                    .flatten()
+                    .flat_map(|end| {
+                        end.declarations.iter().map(move |d| {
+                            (end.iri.as_ref(), d.field, d.key.as_ref(), d.token.as_ref())
+                        })
+                    })
+                    .collect();
+                sources.sort();
+                row["sources"] = json!(sources);
+            }
             for field in ["declared", "effective"] {
                 if field == "effective" {
                     let outcome = oce_validate::unify_and_validate(&mut graph);
@@ -25,6 +39,38 @@ fn capture(bytes: &[u8]) -> Json {
                     graph.connectors, graph.boundary_inputs, graph.boundary_outputs
                 );
                 row[field] = json!(digest(labels.as_bytes()));
+                if control {
+                    // The root input owns the declaration, the minted output
+                    // owns the other end. Read both minted ports after validation.
+                    let port = |suffix: &str| {
+                        graph
+                            .connectors
+                            .iter()
+                            .find(|c| c.iri.as_deref() == Some(suffix))
+                            .unwrap()
+                            .attrs
+                            .as_real()
+                            .unwrap()
+                    };
+                    let a = "http://example.org#ex.pass.a";
+                    let b = port("http://example.org#ex.pass.b");
+                    let input = if field == "declared" {
+                        graph
+                            .boundary_inputs
+                            .iter()
+                            .find(|p| p.iri.as_ref() == a)
+                            .unwrap()
+                            .attrs
+                            .as_real()
+                            .unwrap()
+                    } else {
+                        port(a)
+                    };
+                    row[field] = json!([
+                        [input.quantity.as_deref(), input.unit.as_deref()],
+                        [b.quantity.as_deref(), b.unit.as_deref()]
+                    ]);
+                }
             }
         }
     }
@@ -135,6 +181,9 @@ fn main() {
         let (name, expected) = line.split_once('\t').unwrap();
         let bytes = fs::read(dir.join("inputs").join(name)).unwrap();
         assert_eq!(digest(&bytes), expected);
-        println!("{}", json!([name, capture(&bytes)]));
+        println!(
+            "{}",
+            json!([name, capture(&bytes, name.starts_with("control/"))])
+        );
     }
 }

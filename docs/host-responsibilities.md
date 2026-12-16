@@ -663,7 +663,9 @@ is matched after the same expansion, on every node that carries one:
   `isDeltaQuantity` on the same node as exactly `http://qudt.org/vocab/quantitykind/Pressure`
   means `PressureDifference`. A marker is a JSON boolean or an XML Schema boolean
   object (`@type` and `@value`, boolean or `"true"`, `"1"`, `"false"`, `"0"`).
-  Explicit false and other marked kinds are unsupported. Alternatively supply
+  Explicit false and other marked kinds are unsupported. A marker without a QUDT
+  kind on that connector is malformed, even beside a native or literal quantity.
+  Alternatively supply
   `S231:hasQuantityKind` as text or `@value` text with optional XML Schema string
   `@type`. For these two new predicates only, unbound lowercase `xsd:` works too;
   a binding must expand exactly. Recheck IDs, point labels and snapshot compatibility
@@ -699,7 +701,7 @@ through a closed table:
   and `unit:IN_H2O_60DEG_F`, which it writes for `inH2O` and which is the inch of water at 60 °F.
   Write such a unit as a string.
 
-So `{"@id": "unit:K"}` and `"K"` are one unit to the gate and to the host, under any key. A
+So `{"@id": "unit:K"}` and `"K"` are one unit to the gate and to the host, under any key.
 Native `S231:quantity` uses no table: its IRI node is its prefix-expanded `@id`. A
 parameter's unit goes through the same reading where the parameter is read, though it is used
 for nothing.

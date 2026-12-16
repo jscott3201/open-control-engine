@@ -10,7 +10,7 @@ use crate::unit_iri::QUDT_SCHEMA_NAMESPACES;
 
 /// A binding can contribute part or all of a local name to many keys. Scan its bytes once,
 /// retaining only offending scalars and long local names, in prefix table order.
-pub(super) struct LocalNames<'a> {
+pub(in crate::expand) struct LocalNames<'a> {
     non_ascii: Vec<(&'a str, char)>,
     long: Vec<(&'a str, Edges<'a>)>,
 }
@@ -56,7 +56,7 @@ impl<'a> Edges<'a> {
 }
 
 impl<'a> LocalNames<'a> {
-    pub(super) fn new(table: &'a PrefixTable) -> Self {
+    pub(in crate::expand) fn new(table: &'a PrefixTable) -> Self {
         let mut result = Self {
             non_ascii: Vec::new(),
             long: Vec::new(),
@@ -132,6 +132,26 @@ impl<'a> LocalNames<'a> {
         let Some(local) = local else {
             return authority_miss(iri);
         };
+        let (edges, suffix) = self.edges(key, local, written, table);
+        if edges.core.len() == local.pieces().0.len()
+            && !suffix.starts_with(EDGE)
+            && !suffix.ends_with(EDGE)
+        {
+            return KeyMeaning::Unrelated;
+        }
+        edges
+            .name(suffix)
+            .filter(|name| s231.is_some() || *name == "hasUnit")
+            .map_or(KeyMeaning::Unrelated, KeyMeaning::Punctuation)
+    }
+
+    fn edges<'b>(
+        &'b self,
+        key: &str,
+        local: Iri<'b>,
+        written: bool,
+        table: &PrefixTable,
+    ) -> (Edges<'b>, &'b str) {
         let (head, suffix) = local.pieces();
         let edges = if !written && head.len() > CACHE_AFTER {
             let term = if table.contains_key(key) {
@@ -146,14 +166,31 @@ impl<'a> LocalNames<'a> {
         } else {
             None
         };
-        let edges = edges.unwrap_or_else(|| Edges::of(head));
-        if edges.core.len() == head.len() && !suffix.starts_with(EDGE) && !suffix.ends_with(EDGE) {
-            return KeyMeaning::Unrelated;
+        (edges.unwrap_or_else(|| Edges::of(head)), suffix)
+    }
+
+    /// Check connector-only reserved names using the same cached edges. A
+    /// repeated namespace separator is left for the namespace diagnostic.
+    pub(in crate::expand) fn reserved_local(
+        &self,
+        key: &str,
+        iri: Iri<'_>,
+        table: &PrefixTable,
+        names: &[&str],
+    ) -> Option<bool> {
+        let local = schema(iri)?;
+        if matches!(local.chars().next(), Some('#' | '/')) {
+            return None;
         }
-        edges
-            .name(suffix)
-            .filter(|name| s231.is_some() || *name == "hasUnit")
-            .map_or(KeyMeaning::Unrelated, KeyMeaning::Punctuation)
+        let (left, suffix) = self.edges(key, local, iri.is(key), table);
+        let right = suffix.trim_matches(EDGE);
+        if !left.core.is_empty() && !right.is_empty() && (left.trailing || suffix.starts_with(EDGE))
+        {
+            return Some(false);
+        }
+        Some(names.iter().any(|name| {
+            super::unread_modeled_key::is_in_any_case(left.core.chars().chain(right.chars()), name)
+        }))
     }
 }
 
@@ -239,6 +276,22 @@ impl KeyScope<'_> {
 /// Malformed web authorities, including scheme-relative and schemeless spellings. Compare
 /// the entire host and path; never match a suffix of another host, port or versioned path.
 fn authority(key: &str) -> Option<KeyMeaning> {
+    let (local, qudt) = malformed_authority(key)?;
+    let name = bare_modeled_name(local)?;
+    let written = key[..key.len() - local.len()].to_owned();
+    if qudt {
+        return (name == "hasUnit")
+            .then_some(KeyMeaning::Unread(UnreadHasUnit::Namespace(written)));
+    }
+    Some(KeyMeaning::Namespace(NamespaceMiss {
+        name,
+        cased: local != name,
+        written,
+    }))
+}
+
+/// Return the local spelling and whether the malformed authority names QUDT.
+pub(in crate::expand) fn malformed_authority(key: &str) -> Option<(&str, bool)> {
     let rest = match key.split_once(':') {
         Some((scheme, rest))
             if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") =>
@@ -269,15 +322,5 @@ fn authority(key: &str) -> Option<KeyMeaning> {
     {
         return None;
     }
-    let name = bare_modeled_name(local)?;
-    let written = key[..key.len() - local.len()].to_owned();
-    if qudt {
-        return (name == "hasUnit")
-            .then_some(KeyMeaning::Unread(UnreadHasUnit::Namespace(written)));
-    }
-    Some(KeyMeaning::Namespace(NamespaceMiss {
-        name,
-        cased: local != name,
-        written,
-    }))
+    Some((local, qudt))
 }

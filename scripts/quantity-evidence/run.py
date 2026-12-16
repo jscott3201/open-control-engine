@@ -17,7 +17,6 @@ TREE = OUT / "workspace"
 INPUTS = OUT / "inputs"
 HERE = Path(__file__).parent
 READER = Path("crates/oce-cxf/src/quantity_kind.rs")
-EXPAND = READER.with_name("expand.rs")
 
 
 def git(repo, *args):
@@ -114,6 +113,13 @@ def run():
     example.parent.mkdir(exist_ok=True)
     shutil.copyfile(HERE / "capture.rs", example)
     source = READER.read_text()
+    changed = (
+        git(".", "diff", "--name-only", BASE, "--", ":(glob)crates/**/src/**")
+        .decode()
+        .splitlines()
+    )
+    assert str(READER) in changed
+    (OUT / "overlay.txt").write_text("".join(f"{name}\n" for name in changed))
     anchor = "Ok(Some(claim)) => claim,"
     assert source.count(anchor) == 1
     for mode, skip in [
@@ -123,7 +129,10 @@ def run():
         ("combined", ""),
     ]:
         if mode != "base":
-            shutil.copyfile(EXPAND, TREE / EXPAND)
+            for name in changed:
+                dest = TREE / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(name, dest)
             isolated = (
                 source.replace(
                     anchor,
@@ -134,25 +143,24 @@ def run():
             )
             (TREE / READER).write_text(isolated)
         shutil.copyfile(TREE / READER, OUT / f"{mode}.rs")
-        with (OUT / f"{mode}.jsonl").open("w") as log:
-            subprocess.run(
-                [
-                    *sys.argv[3:],
-                    "cargo",
-                    "run",
-                    "--locked",
-                    "--manifest-path",
-                    TREE / "Cargo.toml",
-                    "-p",
-                    "oce-api",
-                    "--example",
-                    "quantity_capture",
-                    "--",
-                    OUT,
-                ],
-                stdout=log,
-                check=True,
-            )
+        command = [
+            *sys.argv[3:],
+            "cargo",
+            "run",
+            "--locked",
+            "--manifest-path",
+            TREE / "Cargo.toml",
+            "-p",
+            "oce-api",
+            "--example",
+            "quantity_capture",
+            "--",
+            OUT,
+        ]
+        # Separate processes exercise new hash seeds even for refused inputs.
+        for suffix in ("", "-repeat"):
+            with (OUT / f"{mode}{suffix}.jsonl").open("w") as log:
+                subprocess.run(command, stdout=log, check=True)
     subprocess.run([sys.executable, HERE / "compare.py", OUT], check=True)
 
 

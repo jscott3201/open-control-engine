@@ -1,9 +1,11 @@
-//! QUDT quantity kinds are connector declarations only. Resolve roles after property
+//! Connector-only QUDT kinds and delta markers, or literal S231 fallback. Resolve roles after property
 //! aliases, typing tokens and reference identities have all been expanded. Never interpret
 //! a parameter, catalog label, or an unrelated class merely because its name ends in Input.
 use super::{
     AuthoredDiagnostics, CxfDocument, DiagCode, Diagnostic, Expansion, ExpansionBudget, Iri,
-    PrefixTable, Site, TermAttr, expand_identity, term_shape,
+    PrefixTable, Site, TermAttr, expand_identity,
+    property_keys::property_spelling::{LocalNames, malformed_authority},
+    term_shape,
     token_expansion::expand_token,
     unread_modeled_key::{ends_in_any_case, is_in_any_case},
 };
@@ -43,47 +45,123 @@ impl Keys {
 
 fn classify(
     key: &str,
+    locals: &LocalNames<'_>,
     table: &PrefixTable,
     budget: &mut ExpansionBudget,
     diags: &mut AuthoredDiagnostics,
     subject: &str,
 ) -> Result<Option<Claim>, DiagCode> {
+    let mut probe = |candidate: &str| spelling(candidate, locals, table, budget, diags, subject);
+    let direct = probe(key)?;
+    // Whole terms may contain spaces. A foreign binding shadows even a compact
+    // spelling that would otherwise be a reserved predicate.
+    if direct.is_some() || table.contains_key(key) {
+        return Ok(direct);
+    }
     let ignored = |c: char| c.is_whitespace() || oce_diag::is_cxf_invisible(c);
     let compact = key
         .contains(ignored)
         .then(|| key.chars().filter(|&c| !ignored(c)).collect::<String>());
     let candidate = compact.as_deref().unwrap_or(key);
+    if compact.is_some() && probe(candidate)?.is_some() {
+        return Err(DiagCode::MalformedDocument);
+    }
+    let inner = candidate
+        .strip_prefix('@')
+        .filter(|k| k.contains(':') || reserved(k))
+        .or_else(|| candidate.strip_prefix("_:"))
+        .or_else(|| candidate.strip_prefix('<')?.strip_suffix('>'));
+    if let Some(inner) = inner
+        && probe(inner)?.is_some()
+    {
+        return Err(DiagCode::MalformedDocument);
+    }
+    Ok(None)
+}
+
+const EDGE: [char; 4] = ['.', '_', ';', ':'];
+
+fn reserved(local: &str) -> bool {
+    let name = local.trim_matches(EDGE);
+    [KIND, DELTA]
+        .iter()
+        .any(|term| is_in_any_case(name.chars(), term))
+}
+
+/// Exclude foreign authorities without charging a long, shared vendor prefix
+/// for every dotted key. A lead consisting only of separators is inconclusive.
+fn possible_namespace(iri: Iri<'_>) -> bool {
+    let (bytes, len) = iri.lead::<64>();
+    let lead = &bytes[..len];
+    let Some(colon) = lead.iter().position(|&b| b == b':') else {
+        return false;
+    };
+    let scheme = &lead[..colon];
+    if scheme.eq_ignore_ascii_case(b"qudt") || scheme.eq_ignore_ascii_case(b"s231") {
+        return true;
+    }
+    if !scheme.eq_ignore_ascii_case(b"http") && !scheme.eq_ignore_ascii_case(b"https") {
+        return false;
+    }
+    let rest = &lead[colon + 1..];
+    let Some(start) = rest.iter().position(|b| !matches!(b, b'/' | b'\\')) else {
+        return true;
+    };
+    let authority = &rest[start..];
+    [b"qudt.org".as_slice(), b"data.ashrae.org"]
+        .iter()
+        .any(|host| {
+            let n = authority.len().min(host.len());
+            authority[..n].eq_ignore_ascii_case(&host[..n])
+                && matches!(authority.get(n), None | Some(b':' | b'/' | b'\\'))
+        })
+}
+
+fn spelling(
+    candidate: &str,
+    locals: &LocalNames<'_>,
+    table: &PrefixTable,
+    budget: &mut ExpansionBudget,
+    diags: &mut AuthoredDiagnostics,
+    subject: &str,
+) -> Result<Option<Claim>, DiagCode> {
     let iri = match expand_token(candidate, table) {
         Expansion::Expanded(iri) => iri,
-        Expansion::Verbatim => Iri::whole(candidate),
-        Expansion::Relative => return Ok(None),
+        Expansion::Verbatim | Expansion::Relative => Iri::whole(candidate),
     };
-    let (name, claim) = if ends_in_any_case(iri, KIND) {
-        (KIND, Claim::Kind)
-    } else if ends_in_any_case(iri, DELTA) {
-        (DELTA, Claim::Marker)
-    } else {
-        return Ok(None);
-    };
-    let exact = if QUDT_SCHEMA_NAMESPACES
+    if QUDT_SCHEMA_NAMESPACES
         .iter()
-        .any(|ns| iri.strip_prefix(ns).is_some_and(|local| local.is(name)))
+        .any(|ns| iri.strip_prefix(ns).is_some_and(|local| local.is(KIND)))
     {
-        Some(claim)
-    } else if name == KIND
-        && (iri.strip_prefix(S231).is_some_and(|local| local.is(KIND))
-            || iri.is("S231:hasQuantityKind"))
+        return Ok(Some(Claim::Kind));
+    }
+    if QUDT_SCHEMA_NAMESPACES
+        .iter()
+        .any(|ns| iri.strip_prefix(ns).is_some_and(|local| local.is(DELTA)))
     {
-        Some(Claim::Literal)
-    } else {
-        None
-    };
-    if exact.is_some() {
-        return if compact.is_some() {
+        return Ok(Some(Claim::Marker));
+    }
+    if iri.strip_prefix(S231).is_some_and(|local| local.is(KIND)) || iri.is("S231:hasQuantityKind")
+    {
+        return Ok(Some(Claim::Literal));
+    }
+    if let Some(miss) = locals.reserved_local(candidate, iri, table, &[KIND, DELTA]) {
+        return if miss {
             Err(DiagCode::MalformedDocument)
         } else {
-            Ok(exact)
+            Ok(None)
         };
+    }
+    // Reject impossible suffixes before joining. Never trim or scan a shared
+    // binding per use: only a budgeted copy may undergo the full lexical checks.
+    if !ends_in_any_case(iri, KIND)
+        && !ends_in_any_case(iri, DELTA)
+        && !iri.chars().next_back().is_some_and(|c| EDGE.contains(&c))
+    {
+        return Ok(None);
+    }
+    if !iri.is(candidate) && !possible_namespace(iri) {
+        return Ok(None);
     }
     let expanded;
     let text = if iri.is(candidate) {
@@ -102,23 +180,26 @@ fn classify(
     };
     // Namespace case is ASCII, but local names use the same Unicode mappings
     // as the suffix filter and hasUnit (including the Kelvin sign for K).
-    let is_kind = |local: &str| is_in_any_case(local.trim_start_matches(':').chars(), name);
-    let schemas = QUDT_SCHEMA_NAMESPACES
-        .into_iter()
-        .chain((name == KIND).then_some(S231));
+    let schemas = QUDT_SCHEMA_NAMESPACES.into_iter().chain([S231]);
+    if reserved(text) {
+        return Err(DiagCode::MalformedDocument);
+    }
     if schemas
         .clone()
-        .any(|ns| text.strip_prefix(ns).is_some_and(is_kind))
+        .any(|ns| text.strip_prefix(ns).is_some_and(reserved))
     {
         return Err(DiagCode::MalformedDocument);
     }
     let schema_case = schemas.clone().any(|ns| {
         text.get(..ns.len())
             .is_some_and(|s| s.eq_ignore_ascii_case(ns))
-            && text.get(ns.len()..).is_some_and(is_kind)
+            && text.get(ns.len()..).is_some_and(reserved)
     });
     // As for hasUnit, a case-only path edit belongs to the case rule.
     // Scheme and host case alone are namespace errors, not local spelling errors.
+    if malformed_authority(text).is_some_and(|(local, _)| reserved(local)) {
+        return Err(DiagCode::VocabularyNamespaceMismatch);
+    }
     if let Some(miss) = schemas
         .chain(QUDT_UNIT_NAMESPACES)
         .chain([
@@ -126,16 +207,15 @@ fn classify(
             "http://qudt.org/vocab/quantitykind/",
         ])
         .filter_map(|ns| namespace_near_miss(text, ns))
-        .find(|m| is_kind(m.local))
+        .find(|m| reserved(m.local))
         && !(miss.path_cased && schema_case)
     {
         return Err(DiagCode::VocabularyNamespaceMismatch);
     }
     if schema_case
         || text.split_once(':').is_some_and(|(prefix, local)| {
-            (prefix.eq_ignore_ascii_case("qudt")
-                || (name == KIND && prefix.eq_ignore_ascii_case("s231")))
-                && is_kind(local)
+            (prefix.eq_ignore_ascii_case("qudt") || prefix.eq_ignore_ascii_case("s231"))
+                && reserved(local)
         })
     {
         return Err(DiagCode::MalformedDocument);
@@ -231,7 +311,7 @@ fn quantity(
         return None;
     }
     if let TermAttr::Iri { id, .. } = &mut term {
-        let start = diags.len();
+        let start = diags.raised();
         expand_identity(
             id,
             "qudt:hasQuantityKind",
@@ -240,7 +320,7 @@ fn quantity(
             budget,
             diags,
         );
-        if diags.len() != start {
+        if diags.raised() != start {
             return None;
         }
         if let Some(value) = delta {
@@ -272,6 +352,7 @@ pub(super) fn read(
     sources: &mut super::Sources,
 ) {
     let ports = crate::resolve::connector_ids(doc);
+    let locals = LocalNames::new(table);
     let roles: Vec<_> = doc
         .graph
         .iter()
@@ -283,6 +364,7 @@ pub(super) fn read(
         }
         let subject = oce_diag::quoted_identifier(&node.id);
         let start = diags.len();
+        let raised = diags.raised();
         let mut carrier = None;
         let mut delta = None;
         for (key, value) in node.other.iter() {
@@ -296,7 +378,7 @@ pub(super) fn read(
                 )
                 .with_subject(subject.clone())
             };
-            let claim = match classify(key, table, budget, diags, &subject) {
+            let claim = match classify(key, &locals, table, budget, diags, &subject) {
                 Ok(None) => continue,
                 Err(code) => {
                     diags.raise(|| {
@@ -330,7 +412,7 @@ pub(super) fn read(
                 carrier = Some((key, value, claim));
             }
         }
-        if diags.len() == start
+        if diags.raised() == raised
             && !budget.has_ended()
             && let Some(term) = quantity(
                 carrier.map(|(_, v, c)| (v, c)),

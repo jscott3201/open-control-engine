@@ -102,13 +102,31 @@ fn alias_flood_has_one_bounded_duplicate_per_extra_key_and_a_last_truncation_rec
         aliases.insert(alias, json!("Same"));
     }
     node_mut(&mut doc, &long).extend(aliases);
+    // Process these after the flood. A duplicate suppresses decoding, and a
+    // relative IRI suppresses the marker check even after the list closes.
+    doc["@graph"]
+        .as_array_mut()
+        .unwrap()
+        .sort_by_key(|n| n["@id"] != long);
+    let doc = with(
+        with(doc, ROOT_OUTPUT, "kind", json!({"@id":"relative"})),
+        ROOT_OUTPUT,
+        "literal",
+        json!(5),
+    );
+    let doc = with(
+        with(doc, ROOT_INPUT, "kind", json!({"@id":"relative"})),
+        ROOT_INPUT,
+        "flag",
+        json!(false),
+    );
     let errors = refusal(&doc);
     let (closing, listed) = errors.split_last().unwrap();
     assert_eq!(closing.code, DiagCode::ResourceLimitExceeded);
     assert!(
         closing
             .message
-            .starts_with(&format!("{} more diagnostic(s)", 15999 - listed.len()))
+            .starts_with(&format!("{} more diagnostic(s)", 15999 + 2 - listed.len()))
     );
     let subject = oce_diag::quoted_identifier(&long);
     let mut total = 0;
@@ -327,6 +345,109 @@ fn literal_and_marker_grammars_are_closed_and_local() {
         ),
     ] {
         refused(&with(doc, PORT, MARK, json!(true)), MalformedDocument);
+    }
+}
+
+#[test]
+fn whole_terms_with_spaces_win_over_compaction() {
+    let mut doc = pressure();
+    doc["@context"]["delta flag"] = json!(format!("{QUDT_SLASH}isDeltaQuantity"));
+    doc["@context"]["deltaflag"] = json!("urn:other");
+    doc["@context"]["literal name"] = json!(format!("{S231}hasQuantityKind"));
+    let doc = with(doc, PORT, "delta flag", json!(true));
+    assert_eq!(
+        terms(&loaded(&doc), PORT).1.as_deref(),
+        Some("PressureDifference")
+    );
+    let mut doc = with(doc, MEMBER, "literal name", json!("Custom"));
+    assert_eq!(terms(&loaded(&doc), MEMBER).1.as_deref(), Some("Custom"));
+    doc["@context"]["delta flag"] = json!("urn:vendor:flag");
+    doc["@context"]["deltaflag"] = json!(format!("{QUDT_SLASH}isDeltaQuantity"));
+    assert_eq!(
+        terms(&loaded(&doc), PORT).1.as_deref(),
+        Some(format!("{Q}Pressure").as_str())
+    );
+}
+
+#[test]
+fn long_joined_quantity_misspellings_do_not_spend_the_expansion_budget() {
+    let mut doc = pressure();
+    doc["@context"]["long"] = json!(format!("{QUDT_SLASH}{}isDelta", ".".repeat(1 << 20)));
+    for n in 1..=12 {
+        doc = with(
+            doc,
+            PORT,
+            &format!("long:Quantity{}", ";".repeat(n)),
+            json!(true),
+        );
+    }
+    let errors = refusal(&doc);
+    assert_eq!(errors.len(), 12);
+    assert!(
+        errors
+            .iter()
+            .all(|e| e.code == MalformedDocument && e.subject.as_deref() == Some(PORT))
+    );
+}
+
+#[test]
+fn unread_reserved_claims_never_silently_leave_plain_pressure() {
+    let mut base = pressure();
+    base["@context"]["ash"] = json!(S231);
+    base["@context"]["miss"] = json!("http:/qudt.org/schema/qudt/isDelta");
+    base["@context"]["bad"] = json!(format!("{QUDT_SLASH}isDeltaQuantity."));
+    for (code, key) in [
+        (MalformedDocument, "isDeltaQuantity"),
+        (MalformedDocument, "HASQUANTITYKIND"),
+        (MalformedDocument, "qudt:isDeltaQuantity."),
+        (MalformedDocument, "qudt:_hasQuantityKind;"),
+        (MalformedDocument, "b:Quantity."),
+        (MalformedDocument, "bad"),
+        (MalformedDocument, "S231:isDeltaQuantity"),
+        (MalformedDocument, "ash:isDeltaQuantity"),
+        (MalformedDocument, "s231:ISDELTAQUANTITY"),
+        (
+            MalformedDocument,
+            "http://data.ashrae.org/S231#isDeltaQuantity",
+        ),
+        (MalformedDocument, "@isDeltaQuantity"),
+        (MalformedDocument, "<qudt:hasQuantityKind>"),
+        (
+            VocabularyNamespaceMismatch,
+            "http:/qudt.org/schema/qudt/isDeltaQuantity",
+        ),
+        (VocabularyNamespaceMismatch, "miss:Quantity"),
+        (
+            VocabularyNamespaceMismatch,
+            "//data.ashrae.org/S231#hasQuantityKind",
+        ),
+        (
+            VocabularyNamespaceMismatch,
+            "https://data.ashrae.org/S231#isDeltaQuantity",
+        ),
+    ] {
+        let errors = refusal(&with(base.clone(), PORT, key, json!(true)));
+        assert_eq!(
+            errors,
+            [oce_diag::Diagnostic::error(
+                code,
+                format!("property `{key}` must spell a quantity predicate in its schema namespace")
+            )
+            .with_subject(PORT)],
+            "{key}"
+        );
+        for role in [PARAMETER, ORPHAN] {
+            loaded(&with(base.clone(), role, key, json!(true)));
+        }
+    }
+    for key in [
+        "urn:vendor:isDeltaQuantity.",
+        "http:/vendor.org/schema/qudt/isDeltaQuantity",
+        "qudt:isDelta.Quantity",
+        "http://qudt.org/schema/qudt/v2/isDeltaQuantity",
+    ] {
+        let doc = with(base.clone(), PORT, key, json!(true));
+        assert_eq!(terms(&loaded(&doc), PORT).1, Some(format!("{Q}Pressure")));
     }
 }
 

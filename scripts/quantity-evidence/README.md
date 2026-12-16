@@ -6,14 +6,16 @@ after the Library path are the local serialization wrapper, prepended to each bu
 
 ```sh
 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
-  python3 scripts/quantity-evidence/run.py _proof/1116/final-ledger \
+  python3 scripts/quantity-evidence/run.py _proof/1116/replay \
   ../../open-control-library bash ../../open-control-engine/.agents/time-heavy.sh
-python3 scripts/quantity-evidence/compare.py _proof/1116/final-ledger
+python3 scripts/quantity-evidence/compare.py _proof/1116/replay
 ```
 
 `run.py` archives Engine `68bd425a7005e1e71d1821b4db8730830b1644f7`
 and adds the capture example only there. Base uses that reader unchanged. The other
-builds overlay the candidate's `expand.rs` and `quantity_kind.rs`; marker-only skips
+builds overlay all changed production sources under `crates/**/src/` relative to
+that base (`overlay.txt`), including the shared spelling checks. The intervening
+Logical vocabulary change at `a8f3de3d` changes no loader sources. Marker-only skips
 literal claims, fallback-only skips marker claims, combined skips neither. Isolation
 is at claim collection, after shared namespace checks. Inspect `<mode>.rs` for the
 exact readers. No producer runs: namespace, unit and display spellings come from
@@ -34,21 +36,34 @@ engine refuses both. Upstream reads fallback text but ignores the engine's nativ
 `S231:quantity` export.
 
 `manifest.tsv` pins all 954 paths by SHA-256. Each `<mode>.jsonl` records one
-path and result per line. Compare full path sets and input hashes, import and
+path and result per line. A second process must reproduce the entire file
+byte-for-byte in `<mode>-repeat.jsonl`. Reject duplicate rows and manifest paths.
+Compare full path sets and input hashes, import and
 validation diagnostics, signal evidence, declared and unified attributes, facade
 errors or warnings, IDs, labels, point and interface data, topology, domains,
 exports, blobs, snapshots and frame results. Structured debug digests are for
 this same-toolchain comparison only. Probe time is zero; Real inputs use 1.25
 clamped to bounds, others use minimum, maximum or zero in that order. Compare
 Real output bits exactly. The comparator must catch an omitted path, a changed
-quantity and one flipped output bit.
+quantity, one flipped output bit, substitution of a bare marker for its typed
+source token, and substitution of the unlabeled export for the fallback export.
 
-All four runs matched on every tracked row. Engine loaded and executed 163/300;
+The initial four runs matched on every tracked row. Engine loaded and executed 163/300;
 137 load refusals matched. Library loaded 640/640; 612 frames succeeded and
-28 returned identical numeric faults. All three comparator mutations were detected.
+28 returned identical numeric faults.
 Both blob lists and the nine original direct-wire inputs matched #1111 byte for byte.
 
 ## Direct-wire controls
+
+These rows expose the sorted source tuples (original endpoint, field, key and
+unmodified JSON token), the input declaration and output attributes, and both
+minted ports after validation. `compare.py` specifies them independently, including
+rollback for conflicts and the exact fields absent on refusal. It pins both output
+bits, all four point labels and the IDs below. Successful point, topology, export,
+blob and snapshot digests must match the unchanged base's corresponding plain,
+hash, native, authored or missing reference. Input definitions, domains and the
+interface must always match the base's missing case. The facade fan-out test
+also repeats import and load with a padded marker and 128 peers.
 
 Start with `oce-api/tests/fixtures/content_id/pass_through.jsonld`, Pa on
 `ex.pass.b`. A success symbol means **both** `ex.pass.a` and `ex.pass.b` have

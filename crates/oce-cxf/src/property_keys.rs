@@ -76,7 +76,7 @@
 //! export always writes the compact spelling.
 
 #[path = "property_spelling.rs"]
-mod property_spelling;
+pub(super) mod property_spelling;
 
 use std::collections::{BTreeMap, BTreeSet};
 

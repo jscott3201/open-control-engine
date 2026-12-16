@@ -425,7 +425,7 @@ fn a_shared_prefix_and_padded_marker_leave_one_pair_of_source_tokens() {
     let mut doc = wire();
     doc["@graph"][4][KIND] = json!({"@id":"q:Pressure"});
     doc["@graph"][4][MARK] = json!({"@type":"xsd:boolean","@value":true});
-    doc["@context"]["long"] = json!(format!("urn:{}", "x".repeat(65536)));
+    doc["@context"]["long"] = json!(format!("https://vendor.example/{}", "x".repeat(65536)));
     let flag = format!(
         r#"{{"@type":"xsd:boolean","@value":{}true}}"#,
         " ".repeat(65536)
@@ -434,6 +434,7 @@ fn a_shared_prefix_and_padded_marker_leave_one_pair_of_source_tokens() {
         for n in 0..count {
             add_abs(&mut doc, n);
             doc["@graph"][10 + 3 * n]["long:unrelated"] = json!(true);
+            doc["@graph"][10 + 3 * n]["long:isDeltaQuantity."] = json!(true);
         }
         let bytes = doc
             .to_string()
@@ -455,6 +456,26 @@ fn a_shared_prefix_and_padded_marker_leave_one_pair_of_source_tokens() {
             [(KIND, r#"{"@id":"q:Pressure"}"#), (MARK, flag.as_str())]
         );
         let engine = load(bytes.as_bytes());
+        let snapshot = engine.state_snapshot().unwrap();
+        let export = engine.export_cxf().unwrap();
+        for _ in 0..3 {
+            let fresh = load(bytes.as_bytes());
+            assert_eq!(fresh.content_id().unwrap(), engine.content_id().unwrap());
+            assert_eq!(
+                fresh.state_snapshot().unwrap().as_bytes(),
+                snapshot.as_bytes()
+            );
+            let out = fresh.export_cxf().unwrap();
+            assert_eq!(out.bytes, export.bytes);
+            assert_eq!(out.warnings, export.warnings);
+            let (mut again, _) =
+                oce_cxf::import_cxf(bytes.as_bytes(), &Default::default()).unwrap();
+            oce_validate::unify_and_validate(&mut again).unwrap();
+            assert_eq!(
+                format!("{:?}", again.signals),
+                format!("{:?}", graph.signals)
+            );
+        }
         for n in 0..count {
             let path = format!("urn:f{n}.u");
             assert_eq!(

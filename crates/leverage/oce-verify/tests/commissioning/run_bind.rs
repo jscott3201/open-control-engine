@@ -67,6 +67,15 @@ fn explicit_quantities_bind_both_directions_before_and_after_normalization() {
                     inputs
                 };
                 let _ = commissioned(&run_spec(), &inputs(unit, unit));
+                if label == "TemperatureDifference" {
+                    // degF → degC is a valid absolute conversion. Both its
+                    // quantity and its CDL unit (port K) disagree here.
+                    let error = refused_run(&run_spec(), &inputs("degC", "degF"));
+                    assert_eq!(
+                        (error.code(), error.cause()),
+                        ("unit-refused", Some("port-unit-mismatch"))
+                    );
+                }
                 for from in ["degC", "degF", "degC_delta", "degF_delta"] {
                     let expected = match (label, from.ends_with("_delta")) {
                         ("ThermodynamicTemperature", true) => Some("difference-for-absolute"),
