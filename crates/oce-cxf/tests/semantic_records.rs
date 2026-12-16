@@ -159,7 +159,10 @@ fn literal_key_placement_context_and_budget_are_checked_before_normalization() {
 
 #[test]
 fn canonical_expansion_admits_exactly_eight_mib_and_refuses_one_more_byte() {
-    let mut doc = parse_document(&serde_json::to_vec(&graph()).unwrap()).unwrap();
+    let mut source = graph();
+    let rows = json!([{"language":"V","version":"1","format":"a/b","payload":"\n".repeat(128)}]);
+    source["@graph"][5][KEY] = json!(rows.to_string());
+    let mut doc = parse_document(&serde_json::to_vec(&source).unwrap()).unwrap();
     doc.other.insert("padding", oce_cxf::JsonText::string(""));
     let length = write_document(&doc).unwrap().len();
     let cap = 8 * 1024 * 1024;
