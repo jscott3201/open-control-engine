@@ -117,6 +117,28 @@ fn possible_namespace(iri: Iri<'_>) -> bool {
         })
 }
 
+/// Defer a whole-term binding to role discovery, without rewriting its DTO key.
+pub(super) fn is_predicate(binding: &str) -> bool {
+    exact(Iri::whole(binding)).is_some()
+}
+
+fn exact(iri: Iri<'_>) -> Option<Claim> {
+    if let Some(local) = QUDT_SCHEMA_NAMESPACES
+        .iter()
+        .find_map(|ns| iri.strip_prefix(ns))
+    {
+        return if local.is(KIND) {
+            Some(Claim::Kind)
+        } else if local.is(DELTA) {
+            Some(Claim::Marker)
+        } else {
+            None
+        };
+    }
+    (iri.strip_prefix(S231).is_some_and(|local| local.is(KIND)) || iri.is("S231:hasQuantityKind"))
+        .then_some(Claim::Literal)
+}
+
 fn spelling(
     candidate: &str,
     locals: &LocalNames<'_>,
@@ -129,21 +151,8 @@ fn spelling(
         Expansion::Expanded(iri) => iri,
         Expansion::Verbatim | Expansion::Relative => Iri::whole(candidate),
     };
-    if QUDT_SCHEMA_NAMESPACES
-        .iter()
-        .any(|ns| iri.strip_prefix(ns).is_some_and(|local| local.is(KIND)))
-    {
-        return Ok(Some(Claim::Kind));
-    }
-    if QUDT_SCHEMA_NAMESPACES
-        .iter()
-        .any(|ns| iri.strip_prefix(ns).is_some_and(|local| local.is(DELTA)))
-    {
-        return Ok(Some(Claim::Marker));
-    }
-    if iri.strip_prefix(S231).is_some_and(|local| local.is(KIND)) || iri.is("S231:hasQuantityKind")
-    {
-        return Ok(Some(Claim::Literal));
+    if let Some(claim) = exact(iri) {
+        return Ok(Some(claim));
     }
     if let Some(miss) = locals.reserved_local(candidate, iri, table, &[KIND, DELTA]) {
         return if miss {
@@ -214,7 +223,7 @@ fn spelling(
     }
     if schema_case
         || text.split_once(':').is_some_and(|(prefix, local)| {
-            (prefix.eq_ignore_ascii_case("qudt") || prefix.eq_ignore_ascii_case("s231"))
+            (is_in_any_case(prefix.chars(), "qudt") || is_in_any_case(prefix.chars(), "S231"))
                 && reserved(local)
         })
     {

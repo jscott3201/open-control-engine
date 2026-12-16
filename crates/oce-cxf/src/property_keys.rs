@@ -413,14 +413,10 @@ impl KeyScope<'_> {
     /// pass does, by its `@id` as written, where a slot's names it expanded: keys are read
     /// before any `@id` is.
     ///
-    /// A key with no prefix that is a modeled name in any letter case, and that nothing else
-    /// reads or refuses, is [`KeyMeaning::Bare`]: no `@context` term of that name binds a
-    /// modeled property, and this engine reads no `@vocab`. Where a term of that name binds
-    /// something else, the refusal names the binding (issue #830). A key that holds whitespace
-    /// inside it and is something this reads or refuses once all of it is removed is
-    /// [`KeyMeaning::Spaced`] (issue #830, [`super::malformed_key`]); the key is copied without
-    /// its whitespace for that, and the copy read as any key is. A key whose expansion did not fit
-    /// the budget is [`KeyMeaning::Ended`], refused there and nowhere else.
+    /// An exact quantity binding awaits connector roles. Otherwise a modeled name
+    /// nothing reads is [`KeyMeaning::Bare`], even if bound to a vendor property.
+    /// Removing internal whitespace to find a modeled key gives [`KeyMeaning::Spaced`]
+    /// (issue #830). An over-budget expansion is refused once as [`KeyMeaning::Ended`].
     ///
     /// Before any of that, a key with an empty prefix, whatever follows it, or with a doubled colon
     /// after `S231`, `qudt` or a prefix the `@context` binds is [`KeyMeaning::Colon`] (the owner's
@@ -432,6 +428,12 @@ impl KeyScope<'_> {
         budget: &mut ExpansionBudget,
         diags: &mut AuthoredDiagnostics,
     ) -> KeyMeaning {
+        if self
+            .binding(key)
+            .is_some_and(super::quantity_kind::is_predicate)
+        {
+            return KeyMeaning::Unrelated;
+        }
         let mut classify = |candidate: &str| {
             if let Some(found) = self.locals.non_ascii(candidate, self.table) {
                 return KeyMeaning::NonAscii(found);
@@ -518,9 +520,7 @@ impl KeyScope<'_> {
         }
     }
 
-    /// What the `@context` term named `key` binds, where one is: asked only to word the refusal
-    /// of a bare modeled name ([`KeyMeaning::Bare`]) and of a key with whitespace inside it that
-    /// is itself a term ([`KeyMeaning::Spaced`]), while the list has room for it.
+    /// The exact whole-term binding, before guessing at a bare or spaced spelling.
     fn binding(&self, key: &str) -> Option<&str> {
         self.table.get(key).map(String::as_str)
     }

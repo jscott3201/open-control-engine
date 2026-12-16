@@ -370,6 +370,101 @@ fn whole_terms_with_spaces_win_over_compaction() {
 }
 
 #[test]
+fn exact_quantity_terms_shadow_native_spelling_guesses_only_for_their_own_binding() {
+    for (key, predicate, value, expected) in [
+        (
+            "delta flag",
+            format!("{QUDT_SLASH}isDeltaQuantity"),
+            json!(true),
+            "PressureDifference",
+        ),
+        (
+            "literal name",
+            format!("{S231}hasQuantityKind"),
+            json!("Custom"),
+            "Custom",
+        ),
+        (
+            "kind name",
+            format!("{QUDT_HASH}hasQuantityKind"),
+            json!({"@id":"q:Pressure"}),
+            "http://qudt.org/vocab/quantitykind/Pressure",
+        ),
+    ] {
+        for (alias, native) in [
+            (key, "quantity"),
+            (key, "unit"),
+            ("display Unit", "displayUnit"),
+            ("unit", "unit"),
+        ] {
+            let mut doc = if key == "delta flag" {
+                pressure()
+            } else {
+                base(QUDT_HASH)
+            };
+            doc["@context"][alias.replace(' ', "")] = json!(format!("{S231}{native}"));
+            doc["@context"][alias] = json!(predicate);
+            for role in [PARAMETER, ORPHAN] {
+                doc = with(doc, role, alias, json!([42]));
+            }
+            let doc = with(doc, PORT, alias, value.clone());
+            let graph = loaded(&doc);
+            assert_eq!(terms(&graph, PORT), (None, Some(expected.into()), None));
+            let sources: Vec<_> = graph
+                .signals
+                .iter()
+                .flatten()
+                .filter(|end| end.iri.as_ref() == PORT)
+                .flat_map(|end| &end.declarations)
+                .filter(|d| d.key.as_ref() == alias)
+                .collect();
+            assert_eq!(sources.len(), 1);
+            assert_eq!(sources[0].token.as_ref(), value.to_string());
+        }
+    }
+    for binding in ["urn:vendor:label", "http://qudt.org/schema/qudt/other"] {
+        let mut doc = pressure();
+        doc["@context"]["delta flag"] = json!(binding);
+        doc["@context"]["deltaflag"] = json!(format!("{S231}quantity"));
+        refused(
+            &with(doc, PORT, "delta flag", json!(true)),
+            MalformedDocument,
+        );
+    }
+}
+
+#[test]
+fn unbound_unicode_prefixes_refuse_but_declared_foreign_prefixes_stay_opaque() {
+    for key in [
+        "ſ231:hasQuantityKind",
+        "ſ231:isDeltaQuantity",
+        "ſ231:ISDELTAQUANTITY",
+        "ſ231:hasQuantityKind",
+    ] {
+        let mut doc = with(pressure(), PORT, key, json!(true));
+        refused(&doc, MalformedDocument);
+        doc["@context"]["ſ231"] = json!("urn:vendor:");
+        assert_eq!(terms(&loaded(&doc), PORT).1, Some(format!("{Q}Pressure")));
+    }
+    let mut split = pressure();
+    split["@context"]["ſ231"] = json!(format!("{S231}isDelta"));
+    refused(
+        &with(split.clone(), PORT, "ſ231:Quantity", json!(true)),
+        MalformedDocument,
+    );
+    split["@context"]["ſ231"] = json!(format!("{QUDT_SLASH}isDelta"));
+    assert_eq!(
+        terms(
+            &loaded(&with(split, PORT, "ſ231:Quantity", json!(true))),
+            PORT
+        )
+        .1
+        .as_deref(),
+        Some("PressureDifference")
+    );
+}
+
+#[test]
 fn long_joined_quantity_misspellings_do_not_spend_the_expansion_budget() {
     let mut doc = pressure();
     doc["@context"]["long"] = json!(format!("{QUDT_SLASH}{}isDelta", ".".repeat(1 << 20)));
