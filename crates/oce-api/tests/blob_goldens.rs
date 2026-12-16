@@ -111,8 +111,8 @@ fn decoding_and_re_encoding_reproduces_every_golden() {
 }
 
 #[test]
-fn the_content_id_field_is_the_canonical_digest_for_every_fixture_partial_export_or_not() {
-    let mut partial = Vec::new();
+fn the_content_id_field_is_the_canonical_digest_for_every_fixture_refused_export_or_not() {
+    let mut refused = Vec::new();
     for name in FIXTURES {
         let compiled = compile(name);
         let decoded = decode(&compiled.bytes).unwrap();
@@ -129,11 +129,15 @@ fn the_content_id_field_is_the_canonical_digest_for_every_fixture_partial_export
         let mut engine = oce_api::Engine::new();
         engine.load_cxf(&blob_corpus::fixture_bytes(name)).unwrap();
         assert_eq!(engine.content_id().unwrap(), *id, "{name}");
-        if engine.export_cxf().unwrap().complete().is_err() {
-            partial.push(*name);
+        if let Err(error) = engine.export_cxf() {
+            assert_eq!(
+                error.diagnostics()[0].code,
+                oce_diag::DiagCode::IoIdentityLoss
+            );
+            refused.push(*name);
         }
     }
-    assert_eq!(partial.len(), 13, "the 13 partial exports: {partial:?}");
+    assert_eq!(refused.len(), 13, "the 13 refused exports: {refused:?}");
 }
 
 #[test]
@@ -143,7 +147,7 @@ fn the_worked_example_has_the_design_note_layout() {
     assert_eq!(bytes.len(), 418);
     assert_eq!(&bytes[..4], b"OCEB");
     assert_eq!(&bytes[4..8], [1, 0, 1, 0]);
-    assert_eq!(&bytes[8..14], [0, 0, 11, 0, 0, 0]);
+    assert_eq!(&bytes[8..14], [0, 0, 12, 0, 0, 0]);
     assert_eq!(&bytes[14..20], [0, 0, 0xa2, 0x01, 0, 0]);
     assert_eq!(compiled.content_id.as_str(), WORKED_EXAMPLE_CONTENT_ID);
     // Section frames at the offsets the note's dump shows.

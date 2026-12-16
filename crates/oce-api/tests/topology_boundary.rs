@@ -85,9 +85,8 @@ fn output_mut<'a>(topology: &'a mut Topology, local: &str) -> &'a mut DeclaredOu
         .unwrap()
 }
 
-/// Two documents that differ in one boundary fact: their ids differ, their topologies differ,
-/// and putting that one fact back on a copy of the second topology gives the first, so nothing
-/// else moved.
+/// One signal edit moves both identity and topology. Restore every affected boundary
+/// projection of that fact (both ends for a direct wire) to prove nothing else moved.
 fn one_fact_moved(base: &Json, head: &Json, restore: impl FnOnce(&mut Topology, &Topology)) {
     let (base, head) = (loaded(base), loaded(head));
     assert_ne!(
@@ -149,10 +148,16 @@ fn an_input_display_unit_change_moves_the_topology() {
 
 #[test]
 fn the_unit_of_an_input_that_feeds_only_a_pass_through_moves_the_topology() {
-    let base = with(&small(), "a", "S231:unit", json!("K"));
-    let head = with(&small(), "a", "S231:unit", json!("Pa"));
+    let mut bare = small();
+    node_mut(&mut bare, &id("b"))
+        .as_object_mut()
+        .unwrap()
+        .remove("S231:unit");
+    let base = with(&bare, "a", "S231:unit", json!("K"));
+    let head = with(&bare, "a", "S231:unit", json!("Pa"));
     let topology = loaded(&head).topology();
     assert_eq!(input(&topology, "a").unit.as_deref(), Some("Pa"));
+    assert_eq!(output(&topology, "b").unit.as_deref(), Some("Pa"));
     // The input has no block to feed, and is a boundary input all the same.
     assert!(
         topology
@@ -162,6 +167,7 @@ fn the_unit_of_an_input_that_feeds_only_a_pass_through_moves_the_topology() {
     );
     one_fact_moved(&base, &head, |topology, old| {
         input_mut(topology, "a").unit = input(old, "a").unit.clone();
+        output_mut(topology, "b").unit = output(old, "b").unit.clone();
     });
 }
 
@@ -205,6 +211,10 @@ fn a_pass_through_output_unit_change_moves_the_topology() {
     let base = small();
     let head = with(&base, "b", "S231:unit", json!("degC"));
     assert_eq!(
+        input(&loaded(&head).topology(), "a").unit.as_deref(),
+        Some("degC")
+    );
+    assert_eq!(
         output(&loaded(&base).topology(), "b").unit.as_deref(),
         Some("K")
     );
@@ -213,6 +223,7 @@ fn a_pass_through_output_unit_change_moves_the_topology() {
         Some("degC")
     );
     one_fact_moved(&base, &head, |topology, old| {
+        input_mut(topology, "a").unit = input(old, "a").unit.clone();
         output_mut(topology, "b").unit = output(old, "b").unit.clone();
     });
 }
@@ -357,9 +368,11 @@ fn an_integer_inputs_lower_and_upper_bound_move_the_topology() {
 
 #[test]
 fn an_inputs_bounds_are_its_effective_domain_and_not_its_declarations() {
-    // The declaration admits 0 and up; the one connector it feeds admits 5 and up.
+    // A target can supply a missing bound, but cannot override an explicit one.
     let declared = with(&small(), "u", "S231:min", double("0.0"));
-    let narrowed = with(&declared, "gai.u", "S231:min", double("5.0"));
+    let conflict = with(&declared, "gai.u", "S231:min", double("5.0"));
+    assert!(try_load(&to_bytes(&conflict)).is_none());
+    let narrowed = with(&small(), "gai.u", "S231:min", double("5.0"));
     let engine = loaded(&narrowed);
     let topology = engine.topology();
     let bound = input(&topology, "u").min.clone();
@@ -374,7 +387,7 @@ fn an_inputs_bounds_are_its_effective_domain_and_not_its_declarations() {
 }
 
 #[test]
-fn an_inputs_labels_are_its_declarations_and_not_a_connectors_it_feeds() {
+fn an_inputs_display_unit_stays_local_to_its_declaration() {
     // `displayUnit` is presentation: unification never copies it from a connector to the
     // declaration, and an internal connector's attributes are outside the id.
     let base = small();

@@ -62,4 +62,5 @@ rustix = { workspace = true }
 renamore = "0.3.2"
 
 [dev-dependencies]
+allocation-counter = "0.8.1"
 oce-bless = { workspace = true }

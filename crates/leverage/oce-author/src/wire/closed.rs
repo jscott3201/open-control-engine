@@ -1,15 +1,15 @@
 //! The closed-shape adapter between `serde_json` and the wire DTOs (GitHub #544).
 //!
 //! `serde_json` reads a `serde`-derived struct from a JSON list as well as from an object: the
-//! derive reads a list positionally as the struct's fields, so `"semantic": ["", "", "K", …]`
+//! derive reads a list positionally as the struct's fields, so `"originSubject": ["", ""]`
 //! would load as the object it abbreviates. It reads a derived enum from `{"Real": null}` as well
 //! as from `"Real"`. The wire form defines neither spelling. [`Closed`] wraps the deserializer of
 //! every value in the document, at every depth, and narrows the three requests whose `serde_json`
 //! implementation accepts more than the wire form defines:
 //!
 //! - a struct is read only from an object: a list, a string, a number, a boolean or `null` is a
-//!   wrong type at the value, naming the object the schema defines there (`expected a
-//!   SemanticPoint object`);
+//!   wrong type at the value, naming the object the schema defines there (`expected an
+//!   OriginSubject object`);
 //! - an enum is read only from a string naming one of its variants;
 //! - an option never reads `null` as absent: the wire form has no nullable value (an absent value
 //!   is `""`, `[]` or `false`), so the inner type judges `null` and refuses it.

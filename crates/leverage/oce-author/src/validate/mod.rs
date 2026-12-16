@@ -4,7 +4,7 @@
 //! the model against the catalog alone: names, the sequence shape, connection syntax and
 //! endpoints, class and parameter lookup, parameter kinds and catalog rules, unit suffixes against
 //! declared units (through `oce-vocab`), references, arity and port names, duplicates,
-//! enumeration types and members, boundary bounds, `SemanticPoint` and `derived_from` syntax.
+//! enumeration types and members, boundary bounds, records, origins and `derived_from` syntax.
 //! **Stage 2**
 //! ([`Stage::Engine`], the `engine` module) runs only when stage 1 found no error: emit, load in a
 //! throwaway engine and map each engine diagnostic back onto the model, every engine warning
@@ -33,15 +33,15 @@ mod suffixes;
 
 pub use engine::{DOCUMENT_TOO_LARGE, LOAD_FAILED};
 pub use names::MAX_EXACT_INTEGER;
+pub use semantic::MAX_SEMANTIC_FIELD_BYTES;
 pub(crate) use semantic::boundary_problems as boundary_syntax_problems;
-pub use semantic::{MAX_HAYSTACK_TAGS, MAX_SEMANTIC_FIELD_BYTES};
 
 use std::fmt;
 
 use oce_api::ClassPorts;
 
 use crate::counted::compared;
-use crate::emit::{EmitError, EmitOptions, check_namespace, write};
+use crate::emit::{EmitError, EmitOptions, write};
 use crate::location::Location;
 use crate::model::Sequence;
 
@@ -98,7 +98,7 @@ mod codes {
     pub const UNKNOWN_TARGET: &str = "unknown-target";
     /// A connection names a port the block, as configured, does not have on that side.
     pub const UNKNOWN_PORT: &str = "unknown-port";
-    /// A `SemanticPoint`, `quantity` or `display_unit` field is malformed.
+    /// A boundary attribute, source identity or semantic record is malformed.
     pub const INVALID_SEMANTIC_POINT: &str = "invalid-semantic-point";
     /// A boundary bound the boundary cannot take: a bound on a Boolean boundary, a Real literal on
     /// an Integer boundary, or an Integer above 2^53 in magnitude on a Real boundary (pre-empts the
@@ -142,6 +142,7 @@ mod codes {
         UNKNOWN_TARGET,
         UNKNOWN_PORT,
         INVALID_SEMANTIC_POINT,
+        crate::IO_SETTINGS,
         INVALID_BOUND,
         NON_FINITE_BOUND,
         CROSSED_BOUNDS,
@@ -194,6 +195,10 @@ pub enum Origin {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
+    /// Structured cause when a boundary record failed the shared codec.
+    pub record: Option<crate::RecordFault>,
+    /// Checked engineering fault, with its original subject and field.
+    pub io: Option<crate::IoFault>,
     /// The exact code (`duplicate-name`, …): a stage-1 code ([`STAGE_ONE_CODES`]), an engine
     /// `DiagCode` spelling passed through verbatim by stage 2, or [`LOAD_FAILED`] /
     /// [`DOCUMENT_TOO_LARGE`].
@@ -255,6 +260,8 @@ impl Findings {
         detail: impl Into<String>,
     ) {
         self.items.push(Finding {
+            record: None,
+            io: None,
             code,
             severity: Severity::Error,
             subject: subject.into(),
@@ -262,6 +269,35 @@ impl Findings {
             detail: detail.into(),
             origin: Origin::Author,
             anchor: position,
+        });
+    }
+
+    pub(crate) fn evidence(
+        &mut self,
+        anchor: Anchor,
+        subject: String,
+        problem: crate::EvidenceError,
+    ) {
+        let detail = problem.to_string();
+        let (record, io) = match problem {
+            crate::EvidenceError::Invalid(_) => (None, None),
+            crate::EvidenceError::Record(error) => (Some(error), None),
+            crate::EvidenceError::Io(error) => (None, Some(error)),
+        };
+        self.push(Finding {
+            record,
+            anchor,
+            subject,
+            detail,
+            code: if io.is_some() {
+                crate::IO_SETTINGS
+            } else {
+                INVALID_SEMANTIC_POINT
+            },
+            io,
+            severity: Severity::Error,
+            span: None,
+            origin: Origin::Author,
         });
     }
 
@@ -287,7 +323,7 @@ impl Findings {
 /// then detail, and deduplicated. Never panics and never touches an engine the caller owns.
 #[must_use]
 pub fn validate(sequence: &Sequence) -> Vec<Finding> {
-    let (findings, ports) = author_side_with_ports(sequence, crate::DEFAULT_NAMESPACE);
+    let (findings, ports) = author_side_with_ports(sequence, sequence.namespace());
     if findings.iter().any(|f| f.severity == Severity::Error) {
         return findings;
     }
@@ -325,14 +361,14 @@ pub struct Validated {
 /// What [`emit`](fn@crate::emit) refuses, in its order: [`EmitError::InvalidNamespace`],
 /// [`EmitError::Invalid`] with every stage-1 finding, and [`EmitError::TooLarge`]. Never panics.
 pub fn emit_validated(sequence: &Sequence, options: &EmitOptions) -> Result<Validated, EmitError> {
-    check_namespace(options)?;
-    let (findings, ports) = author_side_with_ports(sequence, &options.namespace);
+    let namespace = options.resolve(sequence)?;
+    let (findings, ports) = author_side_with_ports(sequence, namespace);
     if findings.iter().any(|f| f.severity == Severity::Error) {
         return Err(EmitError::Invalid(findings));
     }
-    let bytes = write(sequence, options, &ports)?;
+    let bytes = write(sequence, namespace, &ports)?;
     let mut all = findings;
-    all.extend(engine::judge(sequence, &bytes, &options.namespace));
+    all.extend(engine::judge(sequence, &bytes, namespace));
     Ok(Validated {
         bytes,
         findings: all,
@@ -347,7 +383,7 @@ pub fn emit_validated(sequence: &Sequence, options: &EmitOptions) -> Result<Vali
 /// result is sorted by authored position, then code, then detail, and deduplicated.
 #[must_use]
 pub fn validate_author_side(sequence: &Sequence) -> Vec<Finding> {
-    author_side_with_ports(sequence, crate::DEFAULT_NAMESPACE).0
+    author_side_with_ports(sequence, sequence.namespace()).0
 }
 
 /// Stage 1, also returning each block's resolved ports: `Some` where the class and every
@@ -360,6 +396,21 @@ pub(crate) fn author_side_with_ports(
     let mut findings = Findings::default();
     let declared = index::Declared::new(sequence);
     names::check(sequence, &mut findings);
+    if let Err((anchor, subject, problem)) = sequence.check_evidence() {
+        let mut problem = problem;
+        if let crate::EvidenceError::Record(error) = &mut problem {
+            error.subject = format!("{namespace}{}.{subject}", sequence.qualified_name());
+        }
+        if let crate::EvidenceError::Io(error) = &mut problem {
+            let mut id = format!("{namespace}{}", sequence.qualified_name());
+            if anchor != Anchor::Sequence {
+                id.push('.');
+                id.push_str(&subject);
+            }
+            error.subject = oce_api::quoted_identifier(&id);
+        }
+        findings.evidence(anchor, subject, problem);
+    }
     let Ok(resolved) = blocks::check(sequence, &declared, &mut findings) else {
         return (findings.finish(), Vec::new());
     };

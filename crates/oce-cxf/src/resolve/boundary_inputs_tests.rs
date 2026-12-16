@@ -177,17 +177,13 @@ fn every_block_under_one_instance_iri_mints_its_own_identities() {
         .iter()
         .map(|d| d.subject.as_deref().expect("a declaration"))
         .collect();
-    assert_eq!(subjects, ["urn:a.m", "urn:a.in0"]);
+    assert_eq!(subjects, ["urn:a.m"]);
     assert!(diags.iter().all(|d| d.code == DiagCode::MalformedDocument
         && d.message == "boundary input collides with a canonical export node identity"));
 }
 
 #[test]
-fn a_boundary_driven_input_listed_twice_mints_at_its_first_position_only() {
-    // `urn:a` lists its boundary-driven input 0 at positions 0 and 2, so the export mints
-    // `urn:a.in0` for it, where its owner first lists it, as searching the owner's list found it.
-    // Input 0's own boundary is `urn:a.in2` and input 1's (on `urn:other`) is `urn:a.in0`: only
-    // the second collides with an identity the export mints.
+fn repeated_input_positions_do_not_reserve_synthetic_names() {
     use std::collections::{BTreeSet, HashSet};
     use std::sync::Arc;
 
@@ -237,5 +233,5 @@ fn a_boundary_driven_input_listed_twice_mints_at_its_first_position_only() {
         .iter()
         .map(|d| d.subject.as_deref().expect("a declaration"))
         .collect();
-    assert_eq!(subjects, ["urn:a.in0"]);
+    assert!(subjects.is_empty());
 }

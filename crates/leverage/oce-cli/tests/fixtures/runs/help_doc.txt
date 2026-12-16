@@ -1,0 +1,17 @@
+exit: 0
+--- stdout
+Document all declarations, executable roles, evidence and endpoint vocabulary
+
+Usage: oce doc [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  The input: CXF (`.jsonld`, `.cxf.json`), text (`.oce`) or wire (`.json`), or `-` for stdin
+
+Options:
+      --from <FROM>            The input form; overrides the name, and is required for stdin [possible values: cxf, text, wire]
+      --render <RENDER>        When to write a human-readable rendering of the report to stderr [default: auto] [possible values: auto, always, never]
+      --namespace <NAMESPACE>  The instance namespace a text or wire file is emitted under, as for emit. It moves the paths in the report, never content_id
+      --json                   Print the JSON report instead of human rows
+  -h, --help                   Print help
+  -V, --version                Print version
+--- stderr

@@ -42,6 +42,7 @@ pub const REPORT_SCHEMA: &str = "oce-report/1";
 /// One run's report.
 #[derive(Debug)]
 pub(crate) struct Report {
+    finding_bytes: usize,
     command: &'static str,
     input: Option<String>,
     findings: Vec<Value>,
@@ -53,10 +54,27 @@ pub(crate) struct Report {
     places: Vec<(&'static str, String)>,
 }
 
+fn io_json(fault: &oce_author::IoFault) -> Value {
+    json!({"code":fault.code(),"subject":fault.subject,"field":fault.field})
+}
+
+fn record_json(record: &oce_author::RecordFault) -> Value {
+    use oce_api::semantic::Fault;
+    let kind = match record.kind {
+        Fault::Shape => "shape",
+        Fault::Encoding => "encoding",
+        Fault::Duplicate => "duplicate",
+        Fault::Projection => "projection",
+        Fault::Limit => "limit",
+    };
+    json!({"kind": kind, "subject": record.subject, "ordinal": record.ordinal, "field": record.field})
+}
+
 impl Report {
     /// An empty report for `command` over `input` (`None` for commands that read no sequence).
     pub(crate) fn new(command: &'static str, input: Option<String>) -> Self {
         Self {
+            finding_bytes: 0,
             command,
             input,
             findings: Vec::new(),
@@ -85,14 +103,32 @@ impl Report {
 
     /// Record a validator finding.
     pub(crate) fn finding(&mut self, finding: &Finding) {
-        self.findings.push(json!({
+        if self.findings_overflowed() {
+            return;
+        }
+        let mut entry = json!({
             "code": finding.code,
             "detail": finding.detail,
             "origin": origin_name(finding.origin),
             "severity": severity_name(finding.severity),
             "span": span(finding.span),
             "subject": finding.subject,
-        }));
+        });
+        if let Some(io) = &finding.io {
+            entry["io"] = io_json(io);
+        }
+        if let Some(record) = &finding.record {
+            entry["record"] = record_json(record);
+        }
+        if self.bounded() {
+            // A lower bound on either spelling: stop retaining diagnostics as soon
+            // as even the unescaped fields cannot fit the selected product.
+            self.finding_bytes = self.finding_bytes.saturating_add(raw_size(&entry));
+            if self.findings_overflowed() {
+                return;
+            }
+        }
+        self.findings.push(entry);
     }
 
     /// Record a finding the tool states itself (an emitter or class-rule refusal), always an error.
@@ -191,6 +227,35 @@ impl Report {
     /// Record a text-form parse refusal.
     pub(crate) fn parse_error(&mut self, error: &ParseError) {
         self.error(error.code, error.detail.clone(), Some(error.location));
+        if let Some(io) = &error.io {
+            self.io_fault(io, None);
+        }
+        if let Some(record) = &error.record {
+            self.record_fault(record);
+        }
+    }
+
+    /// Attach the codec facts to the refusal just recorded.
+    pub(crate) fn wire_fault(&mut self, record: &oce_author::RecordFault, path: &str) {
+        self.record_fault(record);
+        if let Some(entry) = self.errors.last_mut() {
+            entry["path"] = Value::from(path);
+        }
+    }
+
+    pub(crate) fn io_fault(&mut self, io: &oce_author::IoFault, path: Option<&str>) {
+        if let Some(entry) = self.errors.last_mut() {
+            entry["io"] = io_json(io);
+            if let Some(path) = path {
+                entry["path"] = Value::from(path);
+            }
+        }
+    }
+
+    pub(crate) fn record_fault(&mut self, record: &oce_author::RecordFault) {
+        if let Some(entry) = self.errors.last_mut() {
+            entry["record"] = record_json(record);
+        }
     }
 
     /// Whether any finding is an error.
@@ -208,6 +273,33 @@ impl Report {
     /// Set the verdict line of the human-readable rendering.
     pub(crate) fn verdict(&mut self, verdict: impl Into<String>) {
         self.verdict = verdict.into();
+    }
+
+    pub(crate) fn command(&self) -> &'static str {
+        self.command
+    }
+
+    /// Engineering commands stage the selected document before writing.
+    pub(crate) fn bounded(&self) -> bool {
+        matches!(self.command, "points" | "doc")
+    }
+
+    pub(crate) fn findings_overflowed(&self) -> bool {
+        self.finding_bytes > crate::commands::check::MAX_CHECK_REPORT_BYTES
+    }
+
+    /// Move the diagnostic envelope without duplicating its strings.
+    pub(crate) fn into_envelope(mut self, ok: bool) -> Map<String, Value> {
+        self.fields.insert("command".into(), self.command.into());
+        self.fields
+            .insert("errors".into(), Value::Array(self.errors));
+        self.fields
+            .insert("findings".into(), Value::Array(self.findings));
+        self.fields.insert("input".into(), self.input.into());
+        self.fields.insert("ok".into(), ok.into());
+        self.fields.insert("schema".into(), REPORT_SCHEMA.into());
+        self.fields.insert("tool".into(), "oce".into());
+        self.fields
     }
 
     /// The common envelope, also used when serializing replay's columns directly.
@@ -300,6 +392,15 @@ fn printable(text: &str) -> String {
         }
     }
     out
+}
+
+fn raw_size(value: &Value) -> usize {
+    match value {
+        Value::Object(map) => map.iter().map(|(k, v)| k.len() + raw_size(v)).sum(),
+        Value::Array(a) => a.iter().map(raw_size).sum(),
+        Value::String(s) => s.len(),
+        _ => 1,
+    }
 }
 
 /// `text` with each of its lines written by [`printable`]: its line feeds are kept and every

@@ -97,6 +97,15 @@ impl fmt::Display for PortId<'_> {
 }
 
 impl EmittedId<'_> {
+    /// The writer binds only `S231`. An absolute scheme with that spelling
+    /// would become a compact IRI, except for `//` (see `expand_curie`).
+    /// Synthetic suffixes start with `.`, so the first part decides this.
+    pub(super) fn rebound(&self) -> bool {
+        self.parts(&mut [0; 20])[0]
+            .strip_prefix("S231:")
+            .is_some_and(|rest| !rest.starts_with("//"))
+    }
+
     /// The `@id` in three parts, some of them empty, a port's digits spelled into `buf`.
     fn parts<'s>(&'s self, buf: &'s mut Digits) -> [&'s str; 3] {
         match self {

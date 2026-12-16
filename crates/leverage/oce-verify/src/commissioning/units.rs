@@ -109,9 +109,8 @@ impl QuantityRule {
     /// (the content id's rule for a relative name), byte for byte: the bare
     /// `TemperatureDifference`, the compact IRI `q:TemperatureDifference` and a full QUDT IRI
     /// `http://qudt.org/vocab/quantitykind/TemperatureDifference` are one quantity (owner ruling
-    /// of 2026-11-21). A port with no quantity takes every row: the modelica-json translations
-    /// write theirs as `qudt:hasQuantityKind`, which the importer does not read yet, so for
-    /// them the mapping's spelling decides.
+    /// of 2026-11-21). A port with no quantity takes every otherwise valid row.
+    /// Connector QUDT kinds reach this check as expanded IRIs; only binding uses local names.
     pub(crate) fn of(quantity: Option<&str>) -> Self {
         let Some(quantity) = quantity else {
             return Self::Any;

@@ -143,6 +143,7 @@ mod resolve_utilities_optimal_start;
 mod resolve_vocabulary_namespace;
 mod resolve_vocabulary_namespace_near_miss;
 mod resolve_vocabulary_terms;
+mod semantic_records;
 mod vendored_unit_iris;
 
 #[test]

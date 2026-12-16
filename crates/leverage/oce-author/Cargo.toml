@@ -60,3 +60,7 @@ path = "tests/authoring.rs"
 [[test]]
 name = "import_cost"
 path = "tests/import_cost.rs"
+
+[[example]]
+name = "loaded_exchange"
+test = true

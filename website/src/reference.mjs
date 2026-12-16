@@ -107,7 +107,7 @@ print(json.dumps({
 }
 
 /** @param {Map<string,number>} seen @param {string} text */
-function headingId(seen, text) {
+export function headingId(seen, text) {
   const key = text.toLowerCase().replace(/[^a-z0-9_ -]/g, '').replaceAll(' ', '-');
   const index = seen.get(key) ?? 0;
   seen.set(key, index + 1);

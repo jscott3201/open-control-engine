@@ -209,10 +209,10 @@ fn neither_the_provenance_keyword_nor_the_cdl_extends_is_a_declared_name() {
 #[test]
 fn a_malformed_semantic_field_is_refused() {
     let mut boundary = Boundary::new(Identifier::unchecked("u"), SignalType::Real);
-    boundary.semantic.haystack = vec![String::new()];
+    boundary.unit = Some(String::new());
     let error = builder().input(boundary).expect_err("refused");
     assert!(
-        matches!(error, BuildError::InvalidSemanticPoint { ref name, ref problem } if name == "u" && problem.starts_with("`haystack[0]`")),
+        matches!(error, BuildError::InvalidSemanticPoint { ref name, ref problem } if name == "u" && problem.starts_with("`unit`")),
         "{error}"
     );
 }

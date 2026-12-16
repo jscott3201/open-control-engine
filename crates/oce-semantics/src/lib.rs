@@ -2,40 +2,19 @@
 //! `oce-semantics` — effective-metadata resolution for the Open Control Engine
 //! (`05-semantics-and-point-graph.md`).
 //!
-//! The active M3 resolver derives the *effective* per-point metadata the store projects from the
-//! data currently carried by `oce-model`: connector attributes, direction, value type, and
-//! defaults. It records point type AI/AO/DI/DO/Mode, hardwired flag, trend interval with the
-//! `interval=0` on-change sentinel, quantity/unit, and description. Raw `__cdl(...)`/`__CDL(...)`
-//! vendor annotation parsing and higher-overrides-lower propagation are deferred until those
-//! annotation blobs are carried through ingest. The resolved metadata is **non-computational** data
-//! (OBC §7.17): it is never read on the tick. The crate is **Group A** (no store, no database).
-//!
-//! The metadata enums and error seam are reserved; the annotation resolver is deferred to the
-//! semantic projection layer.
+//! Connector classifications and attributes are independent of requests on root declarations.
 
+pub mod engineering;
+pub mod records;
 use std::sync::Arc;
 
 use oce_diag::Diagnostic;
-use oce_model::{Attrs, ConnectorId, Dir, ModelGraph, ValueType};
+#[cfg(test)]
+use oce_model::ValueType;
+use oce_model::{Attrs, ConnectorId, Dir, ModelGraph};
 
-/// The point type inferred for a connector (`05` §5; `06` §2.1). `Mode` is an open-control
-/// extension to the §7.7.5 Table 7.3 column (collapsed to AI/AO by direction in a conformant
-/// export).
-///
-/// Deliberately exhaustive (#367): each point type needs an explicit projection.
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub enum PointType {
-    /// Analog input (`RealInput`).
-    Ai,
-    /// Analog output (`RealOutput`).
-    Ao,
-    /// Digital input (`BooleanInput`).
-    Di,
-    /// Digital output (`BooleanOutput`).
-    Do,
-    /// Operating-mode signal (an Integer connector whose quantity/enum indicates a mode).
-    Mode,
-}
+pub use oce_model::resolved_model::PointType;
+use oce_model::resolved_model::PointValueType;
 
 /// A stable resolver key for one connector's effective metadata.
 ///
@@ -80,57 +59,6 @@ impl PointKey {
 }
 
 /// Trend interval resolved from CDL semantic metadata. `OnChange` is the `interval=0` COV
-/// sentinel and is kept distinct from periodic intervals.
-///
-/// Deliberately exhaustive (#367): each interval needs a persistence policy.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TrendInterval {
-    /// Record on every value change (`interval=0`).
-    OnChange,
-    /// Record every non-zero N seconds. Use [`TrendSpec::from_interval_seconds`] to map raw
-    /// `0` values to [`TrendInterval::OnChange`].
-    EverySeconds(u32),
-}
-
-/// Effective trend configuration for one point.
-///
-/// ```compile_fail,E0639
-/// use oce_semantics::TrendSpec;
-/// fn rebuild(row: TrendSpec) { let _ = TrendSpec { ..row }; }
-/// ```
-///
-/// ```
-/// use oce_semantics::TrendSpec;
-/// fn inspect(row: TrendSpec) { let TrendSpec { .. } = row; }
-/// ```
-#[non_exhaustive]
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct TrendSpec {
-    /// The resolved interval.
-    pub interval: TrendInterval,
-    /// Whether trending is enabled.
-    pub enabled: bool,
-}
-
-impl TrendSpec {
-    /// Construct a trend spec from the raw CDL `interval` seconds value.
-    #[must_use]
-    pub fn from_interval_seconds(interval: u32, enabled: bool) -> Self {
-        let interval = if interval == 0 {
-            TrendInterval::OnChange
-        } else {
-            TrendInterval::EverySeconds(interval)
-        };
-        Self { interval, enabled }
-    }
-}
-
-impl Default for TrendSpec {
-    fn default() -> Self {
-        Self::from_interval_seconds(0, false)
-    }
-}
-
 /// Effective non-computational metadata for one store-visible point.
 ///
 /// ```compile_fail,E0639
@@ -149,22 +77,14 @@ pub struct EffectivePoint {
     pub key: PointKey,
     /// The connector this metadata describes.
     pub connector_id: ConnectorId,
-    /// AI/AO/DI/DO/Mode classification.
+    /// Native signal class by direction.
     pub point_type: PointType,
-    /// Effective §7.11 hardwired flag.
-    pub hardwired: bool,
-    /// Effective §7.11 trend configuration.
-    pub trend: TrendSpec,
     /// Physical quantity, if declared.
     pub quantity: Option<Arc<str>>,
     /// Computation unit, if declared.
     pub unit: Option<Arc<str>>,
     /// Presentation-only display unit, if declared.
     pub display_unit: Option<Arc<str>>,
-    /// Effective §7.7.5 point-list membership.
-    pub in_pointlist: bool,
-    /// Effective §7.7.5 controlled-device label.
-    pub controlled_device: Option<Arc<str>>,
     /// Human-readable description.
     pub description: Option<Arc<str>>,
 }
@@ -212,9 +132,9 @@ pub enum SemanticsError {
 pub fn resolve(model: &ModelGraph) -> Result<ResolvedSemantics, SemanticsError> {
     let mut points = Vec::with_capacity(model.connectors.len());
     for connector in &model.connectors {
-        if connector.value_type == ValueType::String {
+        let Some(signal) = PointValueType::signal(connector.value_type) else {
             continue;
-        }
+        };
         let (quantity, unit, display_unit) = match &connector.attrs {
             Attrs::Real(attrs) => (
                 attrs.quantity.clone(),
@@ -228,14 +148,10 @@ pub fn resolve(model: &ModelGraph) -> Result<ResolvedSemantics, SemanticsError> 
         points.push(EffectivePoint {
             key: PointKey::from_connector(connector.iri.as_ref(), connector.id),
             connector_id: connector.id,
-            point_type: infer_point_type(connector.dir, connector.value_type),
-            hardwired: false,
-            trend: TrendSpec::default(),
+            point_type: signal_class(connector.dir, signal),
             quantity,
             unit,
             display_unit,
-            in_pointlist: true,
-            controlled_device: None,
             description: None,
         });
     }
@@ -245,12 +161,16 @@ pub fn resolve(model: &ModelGraph) -> Result<ResolvedSemantics, SemanticsError> 
     })
 }
 
-fn infer_point_type(dir: Dir, value_type: ValueType) -> PointType {
+/// Classify a native signal independently of physical deployment.
+#[must_use]
+pub fn signal_class(dir: Dir, value_type: PointValueType) -> PointType {
     match (dir, value_type) {
-        (Dir::In, ValueType::Boolean) => PointType::Di,
-        (Dir::Out, ValueType::Boolean) => PointType::Do,
-        (Dir::In, _) => PointType::Ai,
-        (Dir::Out, _) => PointType::Ao,
+        (Dir::In, PointValueType::Bool) => PointType::Di,
+        (Dir::Out, PointValueType::Bool) => PointType::Do,
+        (Dir::In, PointValueType::Enum(_)) => PointType::Ei,
+        (Dir::Out, PointValueType::Enum(_)) => PointType::Eo,
+        (Dir::In, PointValueType::Real | PointValueType::Int) => PointType::Ai,
+        (Dir::Out, PointValueType::Real | PointValueType::Int) => PointType::Ao,
     }
 }
 
@@ -279,24 +199,6 @@ mod tests {
             EFFECTIVE_METADATA_GOLDEN
         );
         assert!(resolved.diagnostics.is_empty());
-    }
-
-    #[test]
-    fn zero_trend_interval_is_on_change_sentinel() {
-        assert_eq!(
-            TrendSpec::from_interval_seconds(0, true),
-            TrendSpec {
-                interval: TrendInterval::OnChange,
-                enabled: true
-            }
-        );
-        assert_eq!(
-            TrendSpec::from_interval_seconds(15, false),
-            TrendSpec {
-                interval: TrendInterval::EverySeconds(15),
-                enabled: false
-            }
-        );
     }
 
     fn representative_model() -> ModelGraph {
@@ -338,6 +240,8 @@ mod tests {
             .with_iri("iri:mode_ordinal"),
         ];
         ModelGraph {
+            interface: None,
+            signals: Vec::new(),
             blocks: vec![BlockInstance {
                 id: block,
                 class_iri: Arc::from("CDL.Test.Semantics"),
@@ -364,18 +268,13 @@ mod tests {
         out.push('\n');
         for point in &resolved.points {
             out.push_str(&format!(
-                "connector={} key={} type={:?} hardwired={} trend={:?}/{} pointlist={} quantity={:?} unit={:?} display_unit={:?} controlled_device={:?} description={:?}\n",
+                "connector={} key={} type={:?} quantity={:?} unit={:?} display_unit={:?} description={:?}\n",
                 point.connector_id.0,
                 render_key(&point.key),
                 point.point_type,
-                point.hardwired,
-                point.trend.interval,
-                point.trend.enabled,
-                point.in_pointlist,
                 point.quantity.as_deref(),
                 point.unit.as_deref(),
                 point.display_unit.as_deref(),
-                point.controlled_device.as_deref(),
                 point.description.as_deref()
             ));
         }

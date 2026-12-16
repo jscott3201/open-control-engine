@@ -100,7 +100,7 @@ fn an_analog_nested_port_warns_as_a_connector_does_and_loads_as_real() {
     for node in [OUTER_INPUT, OUTER_OUTPUT] {
         let doc = retyped(base(), node, "Analog");
         let bytes = serde_json::to_vec(&doc).expect("serialize");
-        let (graph, report) = oce_cxf::import_cxf(&bytes, &oce_cxf::ResolveOptions::default())
+        let (mut graph, report) = oce_cxf::import_cxf(&bytes, &oce_cxf::ResolveOptions::default())
             .unwrap_or_else(|error| panic!("{node}: expected a load: {error:?}"));
         assert_eq!(
             report.diagnostics,
@@ -111,6 +111,8 @@ fn an_analog_nested_port_warns_as_a_connector_does_and_loads_as_real() {
             .with_subject(node)],
             "{node}"
         );
+        oce_validate::unify_attributes(&mut graph).unwrap();
+        graph.signals.clear();
         assert_eq!(format!("{graph:?}"), plain, "{node}");
     }
 }

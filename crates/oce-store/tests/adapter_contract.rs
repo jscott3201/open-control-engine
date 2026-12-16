@@ -148,8 +148,7 @@ fn point_metadata_is_optional_for_rows_and_template_requirements() {
         DomainKey::new(POINT),
         "Outside temperature",
         PointType::Ai,
-        false,
-        TrendInterval::OnChange,
+        None,
     );
     assert!(row.controlled_device.is_none());
     assert!(row.description.is_none());
@@ -202,8 +201,14 @@ impl SemanticStore for Adapter<'_> {
                 rel.dst.clone(),
                 "Outside temperature",
                 PointType::Ai,
-                true,
-                TrendInterval::EverySeconds(60),
+                Some(PortSettings {
+                    hardwired: Some(true),
+                    trend: Some(TrendRequest {
+                        interval: 0.25,
+                        enable: Some(false),
+                    }),
+                    physical: Some(Physical::Sensor),
+                }),
             )
             .with_controlled_device(rel.src.as_str())
             .with_description("North wall sensor"),
@@ -247,10 +252,82 @@ impl SemanticStore for Adapter<'_> {
 }
 
 #[test]
+fn populated_inventory_survives_commit_and_recovery() -> StoreResult<()> {
+    // Hand-authored storage contract: one sensor fans out to both Add inputs,
+    // and the output alias owns a disabled trend. No engine projection is needed.
+    let raw = include_bytes!("fixtures/fanout_inventory.json");
+    let durable = Mutex::default();
+    let expected = {
+        let model: ResolvedModel = serde_json::from_slice(raw).unwrap();
+        let writer = Adapter::open(&durable);
+        writer.save_model(&model)?;
+        writer.commit()?;
+        serde_json::to_vec(&model).unwrap()
+    };
+    let reader = Adapter::open(&durable);
+    reader.recover()?;
+    let key = DomainKey::new("urn:site:Plant.M");
+    let model = reader.load_model(&key)?;
+    assert_eq!(serde_json::to_vec(&model).unwrap(), expected);
+    let inventory = model.inventory.unwrap();
+    assert_eq!(inventory.root, key);
+    let root = inventory.settings.unwrap();
+    assert_eq!(root.generate_pointlist, Some(true));
+    assert_eq!(root.controlled_device.as_deref(), Some("AHU"));
+    let [input, output] = inventory.declarations.as_slice() else {
+        panic!("expected input and output")
+    };
+    assert_eq!(input.key.as_str(), "urn:site:Plant.M.u");
+    assert!(input.required && input.listed && output.receipt && output.listed);
+    let settings = input.settings.unwrap();
+    assert_eq!(settings.physical, Some(Physical::Sensor));
+    assert!(settings.requests_hardwiring());
+    assert_eq!(
+        input
+            .records
+            .iter()
+            .map(|r| r.payload.as_str())
+            .collect::<Vec<_>>(),
+        ["z", "a"]
+    );
+    let point = model.points.iter().find(|p| p.key == input.key).unwrap();
+    assert_eq!(
+        point.domain,
+        SignalDomain::Real {
+            min: Some((-0.0_f64).to_bits()),
+            max: Some(12.5_f64.to_bits())
+        }
+    );
+    assert_eq!(input.domain, Some(point.domain));
+    assert_eq!(input.links.len(), 2);
+    assert_eq!(point.endpoints.len(), 2);
+    for (port, endpoint) in point.endpoints.iter().enumerate() {
+        assert_eq!(endpoint.owner.as_ref(), "urn:site:Plant.M.add");
+        assert_eq!(endpoint.port, port);
+        assert_eq!(
+            endpoint.iri.as_ref(),
+            format!("urn:site:Plant.M.add.u{}", port + 1)
+        );
+        assert_eq!(input.links[port].as_str(), endpoint.iri.as_ref());
+    }
+    let driver = DomainKey::new("urn:site:Plant.M.add.y");
+    assert_eq!(output.driver.as_ref(), Some(&driver));
+    assert_eq!(output.links, [driver]);
+    let settings = output.settings.unwrap();
+    assert_eq!(settings.hardwired, None);
+    assert!(!settings.requests_hardwiring());
+    let trend = settings.trend.unwrap();
+    assert_eq!(trend.cadence(), TrendCadence::Periodic(0.25));
+    assert!(!trend.enabled());
+    Ok(())
+}
+
+#[test]
 fn recovery_precedes_the_fresh_save_and_minted_handles_read_durable_quality() -> StoreResult<()> {
     let durable = Mutex::default();
     let inputs = [(POINT, PointValueType::Real)];
     let mut model = ResolvedModel {
+        inventory: None,
         model_id: DomainKey::new("ahu"),
         schema_rev: 1,
         classes: vec![],
@@ -329,8 +406,15 @@ fn semantic_requests_and_returned_rows_use_the_public_adapter_contract() -> Stor
     assert_eq!(row.name, "Outside temperature");
     assert_eq!(row.point_type, PointType::Ai);
     assert_eq!(row.controlled_device.as_deref(), Some("ahu"));
-    assert!(row.hardwired);
-    assert_eq!(row.trend_interval_s, TrendInterval::EverySeconds(60));
+    let settings = row.settings.unwrap();
+    assert_eq!(settings.hardwired, Some(true));
+    assert_eq!(
+        settings.trend,
+        Some(TrendRequest {
+            interval: 0.25,
+            enable: Some(false)
+        })
+    );
     assert_eq!(row.description.as_deref(), Some("North wall sensor"));
 
     let hits = store.retrieve(&SemanticQuery::TagContains {

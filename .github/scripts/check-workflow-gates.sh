@@ -453,8 +453,7 @@ require_event_branches() {
     echo "FAIL: $path $event trigger does not name branches $expected (got: ${branches:-none}); $reason"
     exit 1
   fi
-  # `branches:` is the event's only filter. A `paths:`, `paths-ignore:`, `branches-ignore:` or
-  # `tags:` key beside it would let the event skip commits the branch list says it runs on.
+  # Only the path-filtered Pages workflow opts into a second filter.
   local filters
   filters="$(awk -v header="  $event:" '
     /^on:[[:space:]]*$/ { in_on = 1; next }
@@ -463,6 +462,30 @@ require_event_branches() {
     /^  [A-Za-z_]+:/ { line = $0; sub(/[[:space:]]+$/, "", line); in_event = (line == header); next }
     in_event && /^    [^[:space:]]/ { key = $0; sub(/^    /, "", key); sub(/:.*/, "", key); print key }
   ' "$path" | sort | tr '\n' ' ')"
+  if [ "${5:-}" = pages ]; then
+    local paths
+    paths="$(awk -v header="  $event:" '
+      /^on:$/ { in_on = 1; next }
+      in_on && /^[^[:space:]#]/ { in_on = 0 }
+      !in_on || /^[[:space:]]*#/ { next }
+      /^  [^ ]/ { active = ($0 == header); path_list = 0 }
+      active && /^    [^ ]/ { path_list = ($0 == "    paths:"); next }
+      active && path_list && NF { print }
+    ' "$path" | LC_ALL=C sort)"
+    if [ "$filters" != 'branches paths ' ] || [ "$paths" != "$(cat <<'PATHS'
+      - ".github/workflows/docs-pages.yml"
+      - "README.md"
+      - "docs/**"
+      - "scripts/authority_claims/**"
+      - "scripts/docs/**"
+      - "site/**"
+PATHS
+    )" ]; then
+      echo "FAIL: $path $event must retain the Pages paths"
+      exit 1
+    fi
+    return 0
+  fi
   if [ "$filters" != 'branches ' ]; then
     echo "FAIL: $path $event trigger carries a filter other than branches: (got: $filters); $reason"
     exit 1
@@ -1586,7 +1609,7 @@ require_mdbook_cache() {
   fi
   cache_line="$(grep -En 'uses:[[:space:]]*actions/cache@' <<< "$body")"
   cache_line="$(head -n 1 <<< "$cache_line" | cut -d: -f1)"
-  install_line="$(grep -En 'run: bash scripts/docs/install-mdbook\.sh target/mdbook-bin$' <<< "$body")"
+  install_line="$(grep -En '^      - run: bash scripts/docs/release-book\.sh pages$' <<< "$body" || true)"
   install_line="$(head -n 1 <<< "$install_line" | cut -d: -f1)"
   if [ -z "$cache_line" ] || [ -z "$install_line" ] || [ "$cache_line" -ge "$install_line" ]; then
     echo "FAIL: $path job $job must restore the mdBook cache before the install step"
@@ -1976,24 +1999,47 @@ require_job_pattern "$ci" 'no-std-build' '^[[:space:]]*(- )?run: cargo test -p o
 require_job_order "$ci" 'no-std-build' "$no_std_targets" 'run: bash scripts/ci/check-no-std.sh' \
   'the bare-metal cell installs its targets before building for them'
 # Documentation checks under CI OK (issue #377); docs-pages.yml is path-filtered and not required.
-require_job_pattern "$ci" 'docs' '^[[:space:]]*(- )?run: bash scripts/docs/install-mdbook\.sh target/mdbook-bin$' \
-  'install the checksum-pinned mdBook'
-require_job_pattern "$ci" 'docs' '^[[:space:]]*(- )?run: python3 scripts/docs/test_check_links\.py$' \
-  'run the documentation checker contracts'
-require_job_pattern "$ci" 'docs' \
-  '^[[:space:]]*(- )?run: python3 scripts/docs/test_authority_literals\.py --mdbook target/mdbook-bin/mdbook$' \
-  'run the authority literal suite through mdBook'
-require_job_pattern "$ci" 'docs' '^[[:space:]]*python3 scripts/docs/check_integrity\.py$' \
-  'stage the documentation'
-require_job_pattern "$ci" 'docs' '^[[:space:]]*(- )?run: target/mdbook-bin/mdbook build target/docs-book$' \
-  'build the mdBook'
-require_job_pattern "$ci" 'docs' '^[[:space:]]*python3 scripts/docs/check_links\.py$' \
-  'check generated internal links and anchors'
-require_mdbook_cache "$ci" docs
 docs_pages="$WORKFLOW_DIR/docs-pages.yml"
 require_file "$docs_pages"
 require_pinned_actions "$docs_pages"
+require_workflow_events "$docs_pages" 'pull_request push workflow_dispatch'
+require_event_branches "$docs_pages" pull_request '[development]' 'validate development PRs' pages
+require_event_branches "$docs_pages" push '[development, main]' 'retain main publication and development validation' pages
+for workflow in "$ci" "$docs_pages"; do
+  source_job=docs
+  if [ "$workflow" = "$docs_pages" ]; then source_job=source; fi
+  require_job_pattern "$workflow" "$source_job" '^[[:space:]]*(- )?run: python3 scripts/docs/test_check_links\.py$' \
+    'run the documentation checker contracts'
+  require_job_pattern "$workflow" "$source_job" '^[[:space:]]*(- )?run: python3 scripts/docs/test_authority_literals\.py --staged$' \
+    'run the staged authority literal suite'
+  require_job_order "$workflow" "$source_job" 'python3 scripts/docs/check_integrity.py' \
+    'run: python3 scripts/docs/check_staged.py target/docs-book' 'check staged internal links and anchors'
+  # require_lane_filter owns the PR job's always-on diagnostic.
+  if job_definition "$workflow" "$source_job" | grep -E '/install-mdbook|mdbook build|release-book\.sh|--mdbook|^      [[:space:]]*(- )?if:'; then
+    echo "FAIL: $workflow requires unconditional source checks without legacy rendering"
+    exit 1
+  fi
+done
+if job_definition "$docs_pages" source | grep -E '^    if:'; then
+  echo 'FAIL: Pages source checks must be unconditional'
+  exit 1
+fi
 require_mdbook_cache "$docs_pages" build
+for pages_job in build deploy; do
+  if ! grep -Fx "    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')" \
+    <<< "$(job_definition "$docs_pages" "$pages_job")" >/dev/null; then
+    echo "FAIL: restrict the legacy build to main publication ($pages_job)"
+    exit 1
+  fi
+done
+refuse_pattern "$docs_pages" 'continue-on-error' 'Pages publication must propagate failures'
+require_job_pattern "$docs_pages" build '^    needs: source$' 'require source validation before publication'
+require_job_order "$docs_pages" build 'run: bash scripts/docs/release-book.sh pages' \
+  'uses: actions/upload-pages-artifact@' 'verify the legacy book before upload'
+require_job_pattern "$docs_pages" build '^          path: target/docs-book/book$' 'upload only the verified book'
+require_job_pattern "$docs_pages" deploy '^    needs: build$' 'require the verified Pages build'
+require_job_pattern "$docs_pages" deploy '^      name: github-pages$' 'retain the protected Pages environment'
+require_static_step_conditions "$docs_pages"
 require_job_pattern "$ci" 'ci-ok' '^[[:space:]]*if:[[:space:]]*always\(\)' \
   'CI OK aggregate reports on every run'
 require_job_pattern "$ci" 'ci-ok' 'toJSON\(needs\)' 'CI OK aggregate inspects every needed result'
@@ -2224,6 +2270,8 @@ JOB
             expected="$DEVELOPMENT_SHA"
           fi
           bash scripts/ci/verify-preview.sh "$expected"
+      - name: Require legacy book and renderer parity for promotion
+        run: bash scripts/docs/release-book.sh promotion
 JOB
     else
       echo '      - run: bash scripts/ci/verify-preview.sh "$GITHUB_SHA"'

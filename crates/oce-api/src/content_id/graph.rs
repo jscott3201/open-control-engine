@@ -48,7 +48,7 @@ pub(super) enum Driver<'a> {
     Input(Name<'a>),
 }
 
-/// A boundary's `quantity`, `unit` and `displayUnit`, each optional, as loaded.
+/// The signal's effective `quantity` and `unit` and the boundary's own `displayUnit`, each optional.
 #[derive(Default)]
 pub(crate) struct Labels<'a> {
     pub(crate) quantity: Option<&'a str>,
@@ -327,8 +327,8 @@ fn records<'a>(
         let block_index = source_connector.block.0 as usize;
         let block = owner(block_index)?;
         let (attrs, driver) = if reserved.get(block_index).copied().unwrap_or(false) {
-            // A pass-through: the minted output connector carries the declared output's authored
-            // attributes, and the driver is the boundary input feeding the block's input.
+            // A pass-through: the minted output carries the signal's effective quantity and
+            // unit and the output's own display unit. The boundary input is the driver.
             let feed = block
                 .inputs
                 .first()

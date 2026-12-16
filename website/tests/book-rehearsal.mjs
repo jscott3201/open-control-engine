@@ -195,7 +195,7 @@ async function stage(source, output, preview = 'dist') {
     await smoke(site, true);
     rmSync(book, { recursive: true });
     verifyPreview(preview);
-    console.log('Added 32 renderer assets; unreleased preview digests:', sha256);
+    console.log(`Added 32 renderer assets; ${record.build.release} ${record.build.revision} digests:`, sha256);
   });
 }
 

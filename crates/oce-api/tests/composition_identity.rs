@@ -92,12 +92,7 @@ fn transpositions_keep_the_content_id_but_move_dense_execution_identity() {
         }
         let mut target = load(&serde_json::to_vec(&doc).unwrap());
         let names = |engine: &Engine| {
-            let mut names: Vec<_> = engine
-                .point_list(None)
-                .unwrap()
-                .into_iter()
-                .map(|p| p.path)
-                .collect();
+            let mut names: Vec<_> = engine.io().iter().map(|p| p.path).collect();
             names.sort();
             names
         };

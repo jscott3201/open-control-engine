@@ -49,9 +49,14 @@ fn loaded_model_agrees_with_its_report_and_engine_across_the_corpus() {
         let inputs: Vec<_> = loaded.input_points().collect();
         let expected: Vec<_> = engine
             .io()
+            .required_inputs()
             .iter()
-            .filter(|point| point.direction == PointDirection::In)
-            .map(|point| (point.path, point.value_type))
+            .map(|d| {
+                (
+                    d.path.clone(),
+                    crate::PointValueType::signal(d.value_type).unwrap(),
+                )
+            })
             .collect();
         assert_eq!(
             inputs

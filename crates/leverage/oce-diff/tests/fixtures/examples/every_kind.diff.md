@@ -30,4 +30,4 @@
 | comment-changed | `gain` |  The gain, before. |  The gain, after. |
 | sequence-renamed | `sequence` | `every_kind_base` | `every_kind_head` |
 | comment-changed | `sequence` |  Every kind of change, base. |  Every kind of change, head. |
-| semantic-changed | `uTags.brick` | `Zone_Air_Temperature_Sensor` | `Zone_Air_Temperature_Setpoint` |
+| semantic-changed | `uTags.records[0].payload` | `Zone_Air_Temperature_Sensor` | `Zone_Air_Temperature_Setpoint` |

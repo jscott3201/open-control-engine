@@ -1,0 +1,46 @@
+exit: 0
+--- stdout
+{
+  "command": "points",
+  "content_id": "oce:canon1:56272e98c6bb3cb5c3f5feb92f2001ed5237f9348e28e2fe9879ae1f4d829bb1",
+  "controlled_device": null,
+  "counts": {
+    "aliases": 1,
+    "connectors": 5,
+    "declarations": 3,
+    "listed": 0,
+    "receipts": 1,
+    "required_inputs": 2,
+    "signal_classes": {
+      "AI": 3,
+      "AO": 1,
+      "DI": 0,
+      "DO": 1,
+      "EI": 0,
+      "EO": 0
+    }
+  },
+  "discovery": {
+    "all": "oce points --all <file>",
+    "api": "Engine::io()",
+    "evidence": "oce doc <file>"
+  },
+  "enabled_empty": false,
+  "errors": [],
+  "findings": [],
+  "form": "wire",
+  "input": "../oce-author/tests/fixtures/wire/econ_enable.json",
+  "list_request": "off-by-default",
+  "load_warnings": [],
+  "load_warnings_total": 0,
+  "ok": true,
+  "points": [],
+  "root": "urn:oce:author:econ_enable",
+  "schema": "oce-report/1",
+  "stages": [
+    "author",
+    "engine"
+  ],
+  "tool": "oce"
+}
+--- stderr

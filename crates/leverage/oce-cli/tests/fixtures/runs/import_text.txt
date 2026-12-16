@@ -2,6 +2,7 @@ exit: 0
 --- stdout
 sequence multizone_vav_economizer_limits_common @rootPrefix g36.source
 derived_from none
+origin_root "http://example.org#g36.source.multizone_vav_economizer_limits_common"
 param controllerType : SimpleController = SimpleController.PI
 param k : Real = 0.05
 param Ti : Real = 120.0
@@ -11,16 +12,16 @@ param retDamPhy_max : Real = 1.0
 param retDamPhy_min : Real = 0.0
 param outDamPhy_max : Real = 1.0
 param outDamPhy_min : Real = 0.0
-in VOut_flow_normalized : Real @unit 1
-in VOutMinSet_flow_normalized : Real @unit 1
-in uOpeMod : Integer
-in u1SupFan : Boolean
-out yOutDam_min : Real @unit 1 @min 0.0 @max 1.0
-out yOutDam_max : Real @unit 1 @min 0.0 @max 1.0
-out yRetDam_min : Real @unit 1 @min 0.0 @max 1.0
-out yRetDam_max : Real @unit 1 @min 0.0 @max 1.0
-out yRetDamPhy_max : Real @unit 1 @min 0.0 @max 1.0
-out yEnaMinOut : Boolean
+in VOut_flow_normalized : Real @unit 1 @origin("in","http://example.org#g36.source.multizone_vav_economizer_limits_common.VOut_flow_normalized")
+in VOutMinSet_flow_normalized : Real @unit 1 @origin("in","http://example.org#g36.source.multizone_vav_economizer_limits_common.VOutMinSet_flow_normalized")
+in uOpeMod : Integer @origin("in","http://example.org#g36.source.multizone_vav_economizer_limits_common.uOpeMod")
+in u1SupFan : Boolean @origin("in","http://example.org#g36.source.multizone_vav_economizer_limits_common.u1SupFan")
+out yOutDam_min : Real @unit 1 @min 0.0 @max 1.0 @origin("out","http://example.org#g36.source.multizone_vav_economizer_limits_common.yOutDam_min")
+out yOutDam_max : Real @unit 1 @min 0.0 @max 1.0 @origin("out","http://example.org#g36.source.multizone_vav_economizer_limits_common.yOutDam_max")
+out yRetDam_min : Real @unit 1 @min 0.0 @max 1.0 @origin("out","http://example.org#g36.source.multizone_vav_economizer_limits_common.yRetDam_min")
+out yRetDam_max : Real @unit 1 @min 0.0 @max 1.0 @origin("out","http://example.org#g36.source.multizone_vav_economizer_limits_common.yRetDam_max")
+out yRetDamPhy_max : Real @unit 1 @min 0.0 @max 1.0 @origin("out","http://example.org#g36.source.multizone_vav_economizer_limits_common.yRetDamPhy_max")
+out yEnaMinOut : Boolean @origin("out","http://example.org#g36.source.multizone_vav_economizer_limits_common.yEnaMinOut")
 block damLimCon = CDL.Reals.PIDWithReset(
   controllerType = controllerType,
   k = k,

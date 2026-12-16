@@ -32,6 +32,20 @@ const LIBRARY_NAMESPACE: &str = "http://example.org#";
 /// emitter's export bytes cannot equal the committed fixture's (GitHub #458).
 const ORDER_DIFFERS: &[&str] = &["multizone_vav_outdoor_airflow_sumzone"];
 
+/// Independently enumerated intersection of the admitted corpus and the deferred
+/// rows in `g36_export_content.txt`. Neither export decides what the other must do.
+const DEFERRED: &[&str] = &[
+    "cooling_only_dampers",
+    "multizone_vav_economizer_limits_common",
+    "multizone_vav_freeze_protection",
+    "multizone_vav_relief_damper",
+    "multizone_vav_relief_fan_group",
+    "multizone_vav_return_fan_airflow_tracking",
+    "multizone_vav_return_fan_direct_pressure",
+    "multizone_vav_supply_signals",
+    "thermal_zones_control_loops",
+];
+
 fn committed(name: &str) -> String {
     let path = corpus_fixture(name);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
@@ -69,7 +83,7 @@ fn every_covered_fixture_round_trips_to_the_committed_identity() {
     for name in IMPORTED {
         let text = committed(name);
         let sequence = imported(text.as_bytes());
-        let wire = oce_author::to_wire_string(&sequence);
+        let wire = oce_author::to_wire_string(&sequence).unwrap();
         let source = oce_author::print_text(&sequence).expect("print");
         let path = format!("crates/oce-cxf/tests/fixtures/g36/{name}.jsonld");
         let pin = include_str!("../../../oce-api/tests/fixtures/content_id/pin.tsv")
@@ -86,7 +100,7 @@ fn every_covered_fixture_round_trips_to_the_committed_identity() {
             oce_author::from_wire_str(&wire).expect("wire"),
             oce_author::parse_text(&source).expect("text"),
         ] {
-            assert_eq!(oce_author::to_wire_string(&model), wire, "{name}");
+            assert_eq!(oce_author::to_wire_string(&model).unwrap(), wire, "{name}");
             assert_eq!(
                 oce_author::print_text(&model).expect("print"),
                 source,
@@ -96,12 +110,29 @@ fn every_covered_fixture_round_trips_to_the_committed_identity() {
             assert_eq!(again, emitted, "{name}");
             assert_eq!(identity(&load_clean(&again)), pin, "{name}");
         }
-        if !ORDER_DIFFERS.contains(name) {
-            assert_eq!(
-                export_text(&direct),
-                export_text(&load_clean(&emitted)),
-                "{name}"
-            );
+        let reloaded = load_clean(&emitted);
+        if DEFERRED.contains(name) {
+            let original = direct.export_cxf().expect_err(name);
+            let authored = reloaded.export_cxf().expect_err(name);
+            for error in [&original, &authored] {
+                let diagnostics = error.diagnostics();
+                assert_eq!(diagnostics.len(), 1, "{name}");
+                assert_eq!(
+                    diagnostics[0].code,
+                    oce_api::DiagCode::IoIdentityLoss,
+                    "{name}"
+                );
+                assert!(diagnostics[0].subject.is_some(), "{name}");
+            }
+            assert_eq!(original.diagnostics(), authored.diagnostics(), "{name}");
+        } else {
+            let original = direct.export_cxf().expect(name);
+            let authored = reloaded.export_cxf().expect(name);
+            original.complete().expect(name);
+            authored.complete().expect(name);
+            if !ORDER_DIFFERS.contains(name) {
+                assert_eq!(original.bytes, authored.bytes, "{name}");
+            }
         }
     }
 }

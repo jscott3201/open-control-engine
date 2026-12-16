@@ -59,10 +59,10 @@ fn bounded(
 const NONE: (Option<Bound>, Option<Bound>) = (None, None);
 
 fn round_trips(s: &Sequence) {
-    let wire = to_wire_string(s);
+    let wire = to_wire_string(s).unwrap();
     let read = from_wire_str(&wire).unwrap_or_else(|e| panic!("{wire}\n{e}"));
     assert_eq!(&read, s);
-    assert_eq!(to_wire_string(&read), wire);
+    assert_eq!(to_wire_string(&read).unwrap(), wire);
     let text = print_text(s).expect("spellable");
     let parsed = parse_text(&text).unwrap_or_else(|e| panic!("{text}\n{e}"));
     assert_eq!(&parsed, s, "{text}");
@@ -101,7 +101,7 @@ fn the_wire_and_text_spellings_are_the_ones_the_note_gives() {
         (Some(Bound::Integer(-3)), None),
         NONE,
     );
-    let wire = to_wire_string(&s);
+    let wire = to_wire_string(&s).unwrap();
     assert!(
         wire.contains("\"min\": [\n        0\n      ],\n      \"max\": [\n        1.5\n      ],"),
         "{wire}"
@@ -117,12 +117,13 @@ fn the_wire_and_text_spellings_are_the_ones_the_note_gives() {
     // `@min` and `@max` print right after `@displayUnit`, before the semantic tags.
     let mut tagged = s.clone();
     tagged.inputs[0].display_unit = Some("degC".to_owned());
-    tagged.inputs[0].semantic.unit = Some("K".to_owned());
-    tagged.inputs[0].semantic.brick = Some("brick:Sensor".to_owned());
+    tagged.inputs[0].unit = Some("K".to_owned());
+
+    tagged.inputs[0].records.push(crate::support::record("air"));
     let text = print_text(&tagged).expect("spellable");
     assert!(
         text.contains(
-            "in u : Real @unit K @displayUnit degC @min 0 @max 1.5 @brick brick:Sensor\n"
+            "in u : Real @unit K @displayUnit degC @min 0 @max 1.5 @record(\"Vendor\",\"1\",\"text/plain\",\"air\")\n"
         ),
         "{text}"
     );
@@ -222,7 +223,7 @@ fn the_emitter_writes_bounds_as_the_corpus_does() {
         (Some(Bound::Integer(1)), Some(Bound::Integer(4))),
         NONE,
     );
-    s.inputs[0].semantic.unit = Some("1".to_owned());
+    s.inputs[0].unit = Some("1".to_owned());
     s.inputs[0].display_unit = Some("1".to_owned());
     let text = String::from_utf8(emit(&s, &EmitOptions::new()).expect("emit")).expect("utf8");
     // A typed xsd:double on a Real boundary (an Integer widened), after `displayUnit`; a bare JSON
@@ -273,7 +274,7 @@ fn an_input_bound_moves_the_content_id_and_an_output_bound_does_not() {
 }
 
 #[test]
-fn an_output_bound_reaches_the_loaded_point_list_bit_for_bit() {
+fn an_output_bound_reaches_the_connector_inventory_bit_for_bit() {
     for (low, high) in [(-0.0, 1.5), (5e-324, f64::MAX), (-273.15, 0.1 + 0.2)] {
         let s = bounded(
             NONE,
@@ -286,8 +287,8 @@ fn an_output_bound_reaches_the_loaded_point_list_bit_for_bit() {
         );
         assert_eq!(validate(&s), vec![], "{low:?} {high:?}");
         let engine = load_clean(&emit(&s, &EmitOptions::new()).expect("emit"));
-        let points = engine.point_list(None).expect("point list");
-        // The loaded point list names an output point by the block output that drives it.
+        let points = engine.io().to_vec();
+        // The connector inventory names an output point by the block output that drives it.
         let out = |suffix: &str| {
             points
                 .iter()
@@ -295,15 +296,20 @@ fn an_output_bound_reaches_the_loaded_point_list_bit_for_bit() {
                 .unwrap_or_else(|| panic!("{suffix}: {points:?}"))
         };
         let y = out(".abs.y");
-        assert_eq!(y.min.map(f64::to_bits), Some(low.to_bits()), "{y:?}");
-        assert_eq!(y.max.map(f64::to_bits), Some(high.to_bits()), "{y:?}");
-        let m = out(".absInt.y");
         assert_eq!(
-            m.min.map(f64::to_bits),
-            Some(f64::from(i32::MIN).to_bits()),
-            "{m:?}"
+            y.domain,
+            oce_api::SignalDomain::Real {
+                min: Some(low.to_bits()),
+                max: Some(high.to_bits())
+            }
         );
-        assert_eq!(m.max.map(f64::to_bits), Some(7.0_f64.to_bits()), "{m:?}");
+        assert_eq!(
+            out(".absInt.y").domain,
+            oce_api::SignalDomain::Integer {
+                min: i64::from(i32::MIN),
+                max: 7
+            }
+        );
     }
 }
 
@@ -376,7 +382,7 @@ fn each_bound_refusal_has_its_code() {
             ),
             vec![pair("invalid-bound", "u")],
         ),
-        // The engine's Integer domain is `i32`; it narrows a wider bound without a warning
+        // The authoring subset retains its i32 limit even for a wider engine domain
         // (decision 6, amended by #493; parity row in `validate/engine_tests.rs`).
         (
             "an Integer input bound one above the i32 range",
@@ -479,6 +485,7 @@ fn wire() -> String {
         NONE,
         NONE,
     ))
+    .unwrap()
 }
 
 #[test]
@@ -595,7 +602,7 @@ fn the_text_parser_refuses_every_malformed_bound() {
             Some(Bound::Real(1.0)),
         ),
         (
-            "in u : Real @provisional @min -2.5\n",
+            "in u : Real @unit K @min -2.5\n",
             Some(Bound::Real(-2.5)),
             None,
         ),
@@ -618,7 +625,7 @@ fn the_printer_refuses_a_non_finite_bound_rather_than_printing_another_model() {
         let error = print_text(&s).expect_err("unspellable");
         assert!(error.to_string().contains("u"), "{error}");
         // The wire writer writes the non-finite bound as `null`, which the reader refuses.
-        let wire = to_wire_string(&s);
+        let wire = to_wire_string(&s).unwrap();
         assert!(from_wire_str(&wire).is_err(), "{value}");
     }
 }
@@ -634,9 +641,9 @@ fn a_bound_is_carried_on_a_boundary_with_every_other_field() {
     let b = &mut s.inputs[0];
     b.quantity = Some("ThermodynamicTemperature".to_owned());
     b.display_unit = Some("degC".to_owned());
-    b.semantic.unit = Some("K".to_owned());
-    b.semantic.haystack = vec!["air".to_owned()];
-    b.semantic.provisional = true;
+    b.unit = Some("K".to_owned());
+    b.records.push(support::record("air"));
+
     round_trips(&s);
     assert_eq!(validate(&s), vec![]);
 }

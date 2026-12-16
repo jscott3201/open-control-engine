@@ -3,15 +3,13 @@
 //! under the **Bare-Scalar Canonical** wire shape.
 //!
 //! The contract is the RT-2 fixpoint, not source recovery: for a graph `G1` produced by
-//! [`import_cxf`](crate::import_cxf), `import(export(G1))` lowers to a graph that renders
-//! bit-identically (floats compared by IEEE-754 bits) to `G1` — or, when enum deferral fires, to
-//! `G1` restricted to its surviving blocks, since the deferred ones are never emitted (see
-//! Rejection surface below). Cosmetic source content (labels, layout, line numbers) is not in
+//! [`import_cxf`](crate::import_cxf), a successful `import(export(G1))` renders
+//! bit-identically (floats compared by IEEE-754 bits) to `G1`. Loss of a captured endpoint
+//! refuses export. Cosmetic source content (labels, layout, line numbers) is not in
 //! `ModelGraph`, so none of it comes back.
 //!
 //! ## Naming model
-//! - The original root `@id` is not recorded in `ModelGraph`; the fixed synthetic
-//!   [`EXPORT_ROOT_IRI`] stands in for it — re-import needs *a* root, not the original.
+//! - Imported roots and port names come from the pre-elision interface.
 //! - Block node `@id`s are [`oce_model::BlockInstance::instance_iri`] verbatim (absent →
 //!   rejected).
 //! - Parameter node `@id`s are `<instance_iri>.<name>`; the importer recovers the parameter name
@@ -19,7 +17,7 @@
 //! - Ordinary imported connectors retain their authored IRI, which is emitted verbatim so port
 //!   identity survives an RT-2 round trip. A port `@id` is minted deterministically as
 //!   `<instance_iri>.in<k>` / `<instance_iri>.out<k>` only when the connector has no usable own
-//!   IRI, including a boundary-driven child whose stored IRI belongs to the boundary node.
+//!   IRI on a fresh graph.
 //! - Each `external_inputs` connector's stored boundary IRI is emitted verbatim as a boundary
 //!   node listed under the root's `hasInput` and wired `isConnectedTo` → the child
 //!   port. The boundary node carries the driven child connector's `isOfDataType` and, when
@@ -32,10 +30,9 @@
 //! ## §7.4.1 connector attributes (Bare-Scalar Canonical)
 //! The six in-subset §7.4.1 attrs live on the **child port node** and, per the #233 owner
 //! ruling (2026-08-05), on each **declared boundary-output node**. The exporter emits each node's
-//! stored attrs. Declared boundary inputs keep their declaration attrs separate from every driven
-//! child connector, so direct import/export preserves both authored sets independently. In an
-//! engine-loaded graph, §7.10 unification may have filled an unset child or boundary-output value
-//! from its peer; boundary-input unification is a separately reviewed acceptance change. Each attr
+//! stored attrs. Direct import keeps declarations separate. After §7.10 agreement the stored
+//! quantity, computation unit and explicit bounds are effective across the signal, including
+//! boundary inputs and direct outputs. Display units remain local to each node. Each attr
 //! is emitted as a **bare JSON scalar/string** — `S231:unit`/`quantity`/
 //! `displayUnit` as bare strings ([`crate::dto::TermAttr::Bare`], Real only), `S231:min`/`max`
 //! as bare numbers ([`crate::CxfValue::Float`] for Real, [`crate::CxfValue::Int`] for
@@ -66,9 +63,10 @@
 //! as quoted CDL string-literal expressions (`oce-expr` grounds them back to `Value::String`).
 //!
 //! ## Rejection surface
-//! Everything outside the subset is a typed [`CxfError::Validation`] carrying
-//! [`oce_diag::DiagCode::ExportUnsupported`] error diagnostics whose `subject` identifies the
-//! offending block, connector owner, or declared boundary node — never a panic.
+//! Structural subset violations return [`CxfError::Validation`] with
+//! [`oce_diag::DiagCode::ExportUnsupported`]. Deferral that loses a captured endpoint returns
+//! [`oce_diag::DiagCode::IoIdentityLoss`] without bytes or a report, even on total deferral
+//! and even without annotations.
 //!
 //! The list is held to the budget the reader's and the validator's lists are held to
 //! ([`oce_diag::DiagnosticList`], 8 MiB of message and subject text; issue #753). A finding
@@ -86,8 +84,7 @@
 //! checks are judged over the **survivor cone** for ordinary blocks, so a defect sitting entirely
 //! inside a deferred ordinary block never aborts an export whose document omits that block.
 //!
-//! Enum deferral is the ordinary non-aborting axis: a deferred ordinary block contributes no error
-//! diagnostics, so a partly enum-bearing graph exports its enum-free remainder with
+//! On flat graphs without provenance, partial enum deferral exports the remainder with
 //! `ExportDeferred` **warnings**. Reserved pass-through shape and hidden-state checks run
 //! independently of deferral; the resolver-produced lowering shape is the only valid form in the
 //! reserved namespace. A non-empty graph with zero emitted runtime blocks after deferred and
@@ -115,6 +112,8 @@ use crate::{CxfError, bridge};
 mod boundary_lookups;
 #[path = "export_emitted_ids.rs"]
 mod emitted_ids;
+#[path = "export_interface.rs"]
+mod interface;
 #[path = "export_single_assignment.rs"]
 mod single_assignment;
 #[path = "export_write.rs"]
@@ -126,9 +125,7 @@ mod diagnostic_quotations;
 
 use emitted_ids::{EmittedId, PortId};
 
-/// `@id` of the synthesized root composite. `ModelGraph` does not record the source document's
-/// root IRI, so every export uses this fixed, collision-improbable URN. A (contrived) block whose
-/// `instance_iri` equals it would surface as a loud `DuplicateId` on re-import, never silently.
+/// Synthetic root only for fresh graphs without imported provenance.
 pub(crate) const EXPORT_ROOT_IRI: &str = "urn:open-control:cxf-export:root";
 
 /// The `S231` prefix binding emitted in `@context`, and the only namespace the importer reads the
@@ -219,6 +216,9 @@ const MSG_DUPLICATE_ID: &str =
 /// Everything [`write::write`] needs, fully validated: no `Option` left to unwrap, no index that
 /// can miss. Produced by [`plan`] only when the subset checks all pass.
 struct Plan<'g> {
+    root: &'g str,
+    records: std::collections::BTreeMap<&'g str, String>,
+    io: std::collections::BTreeMap<&'g str, String>,
     blocks: Vec<PlannedBlock<'g>>,
     ports: Vec<PlannedPort<'g>>,
     boundaries: Vec<PlannedBoundary<'g>>,
@@ -359,7 +359,8 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
     // never iteration, so emission order still derives from the ModelGraph vectors alone. A
     // parameter's is held as its block's IRI and its name, borrowed (`EmittedId`).
     let mut seen: BTreeSet<EmittedId<'_>> = BTreeSet::new();
-    seen.insert(EmittedId::Whole(Cow::Borrowed(EXPORT_ROOT_IRI)));
+    let root = g.interface.as_ref().map_or(EXPORT_ROOT_IRI, |i| &*i.root);
+    seen.insert(EmittedId::Whole(Cow::Borrowed(root)));
 
     // Phase 2 — per-block plan loop. The `deferred.contains(bi)` continue is the FIRST statement
     // of the loop body, BEFORE the subject mint, `claim_emitted_id`, the class-bridge check, the
@@ -423,10 +424,14 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
 
         let mut input_ports = Vec::with_capacity(b.inputs.len());
         for (k, cid) in b.inputs.iter().enumerate() {
-            // Boundary-input elision intentionally replaces the child input's IRI with the
-            // boundary IRI. Keep synthesising that child port so the boundary node and child port
-            // remain distinct; all other imported connectors retain their authored identity.
-            let minted = if boundary_driven.contains(&cid.0) {
+            let minted = if let Some(endpoint) = g
+                .interface
+                .as_ref()
+                .and_then(|i| i.endpoints.get(cid.0 as usize))
+                .and_then(Option::as_ref)
+            {
+                PortId::Authored(&endpoint.iri)
+            } else if boundary_driven.contains(&cid.0) {
                 PortId::minted(subject.clone(), true, k)
             } else {
                 g.connectors
@@ -487,15 +492,10 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
         });
     }
 
-    // Phase 2b — TOTAL-DEFERRAL gate. Phase 2 pushed one `PlannedBlock` per survivor, so an empty
-    // `blocks` here means the cascade swallowed every block of a non-empty graph (the `is_empty`
-    // guard at the top of `plan` sees only the INPUT graph, which is why this second check is
-    // needed). Left alone, `write` emits a root with no `containsBlock` and the exporter returns
-    // `Ok` with bytes that fail re-import as `MalformedDocument`. An error-severity diagnostic is
-    // the only honest result: total deferral has nothing to emit. PARTIAL deferral is untouched —
-    // it still returns `Ok` with `ExportDeferred` warnings. Pushed rather than returned early so
-    // the deferral warnings (already in `diags`) and every other offender still reach the caller.
-    if blocks.is_empty() {
+    // A root-only shell cannot be re-imported. Keep the flat graph's diagnostic
+    // order, but reserve a more specific refusal for lost imported endpoints.
+    let endpoints = interface::check_deferred_endpoints(g, &deferred);
+    if blocks.is_empty() && endpoints.is_ok() {
         diags.raise(|| Diagnostic::error(DiagCode::ExportUnsupported, MSG_TOTAL_DEFERRAL));
     }
 
@@ -859,12 +859,41 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
         }
     }
 
+    let declarations = interface::ordered(g);
+    let io = interface::settings(g, &declarations)?;
+    let records = interface::complete(
+        g,
+        &declarations,
+        &deferred,
+        &mut seen,
+        &mut boundaries,
+        &mut boundary_outputs,
+        &mut diags,
+    )?;
     // Phase 8 — three-state gate. Abort ONLY on error-severity diagnostics (the
     // `ExportDeferred` warnings are non-aborting). The gate flip alone is insufficient — the
     // Phase 3 orphan-scan skip is load-bearing to keep deferred connectors from injecting
     // `MSG_STRUCTURE` Errors.
     if has_errors(&diags) {
         return Err(listed(diags));
+    }
+    // Annotated loss above names the declaration. Preserve structural errors
+    // (e.g. duplicate sidecars) before reporting other captured endpoint loss.
+    endpoints?;
+
+    // Includes the root, restored unlinked declarations, parameter nodes and
+    // every port referenced by an edge. Compare under the *output* context.
+    if seen.iter().any(EmittedId::rebound) {
+        return Err(vec![Diagnostic::error(
+            DiagCode::IoIdentityLoss,
+            "export context would reinterpret an absolute S231: identity",
+        )]);
+    }
+    if (!records.is_empty() || !io.is_empty()) && seen.len() > crate::MAX_DOCUMENT_NODES {
+        return Err(vec![Diagnostic::error(
+            DiagCode::ResourceLimitExceeded,
+            "annotated export exceeds the reader's 65536-node limit",
+        )]);
     }
 
     // All error checks passed. `port_iri` may still hold `None` for deferred connectors (never
@@ -903,15 +932,17 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
         });
     }
 
-    Ok((
-        Plan {
-            blocks,
-            ports,
-            boundaries,
-            boundary_outputs,
-        },
-        listed(diags),
-    ))
+    let plan = Plan {
+        root,
+        records,
+        io,
+        blocks,
+        ports,
+        boundaries,
+        boundary_outputs,
+    };
+    interface::verify(g, &declarations, &plan, &deferred)?;
+    Ok((plan, listed(diags)))
 }
 
 /// The diagnostics `diags` raised as one vector: the listed ones in the order raised, then the

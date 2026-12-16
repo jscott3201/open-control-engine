@@ -41,7 +41,10 @@ pub fn bundles() -> Vec<(String, String)> {
     for name in CORPUS_BUNDLES {
         let bytes = std::fs::read(corpus_fixture(name)).expect("corpus fixture");
         let model = super::imported(&bytes);
-        all.push(((*name).to_owned(), oce_author::to_wire_string(&model)));
+        all.push((
+            (*name).to_owned(),
+            oce_author::to_wire_string(&model).unwrap(),
+        ));
     }
     all
 }
@@ -249,22 +252,21 @@ pub fn enumerated_models() -> Vec<Sequence> {
         let bit = |n: usize| (i >> n) & 1 == 1;
         let atom = |a: &str| Some(a.to_owned());
         if bit(0) {
-            b.semantic.unit = atom("K");
+            b.unit = atom("K");
             b.quantity = atom("ThermodynamicTemperature");
         }
         if bit(1) {
             b.display_unit = atom("degC");
-            b.semantic.brick = atom("brick:Temperature_Sensor");
-            b.semantic.haystack = vec!["air".to_owned(), "temp".to_owned()];
+
+            b.records.push(crate::support::record("air"));
         }
         if bit(2) {
-            b.semantic.s223 = atom("s223:Sensor");
-            b.semantic.qudt = atom("quantitykind:Temperature");
-            b.semantic.name = Some("Name with \"quotes\" \u{b0}".to_owned());
+            b.records
+                .push(crate::support::record("Name with \"quotes\" °"));
         }
         if bit(3) {
-            b.semantic.label = Some("label # not a comment".to_owned());
-            b.semantic.provisional = true;
+            b.records
+                .push(crate::support::record("label # not a comment"));
         }
         if i % 3 != 2 {
             b.min = Some(bounds[i % bounds.len()]);
@@ -274,7 +276,10 @@ pub fn enumerated_models() -> Vec<Sequence> {
         }
         s.inputs.push(b);
         let mut o = Boundary::new(id("yOut"), types[(i + 1) % 3]);
-        o.semantic.provisional = bit(4);
+
+        if bit(4) {
+            o.records.push(crate::support::record("provisional"));
+        }
         if bit(5) {
             o.max = Some(bounds[(i + 2) % bounds.len()]);
         }

@@ -9,7 +9,6 @@
 
 mod support;
 
-use oce_api::Engine;
 use support::diff_inputs::{emitted, example, example_forms, own, text_of, write};
 use support::{author_fixture, case, case_in, input, scratch};
 
@@ -216,19 +215,20 @@ fn a_cxf_document_the_engine_refuses_is_an_error_with_the_engines_codes() {
 }
 
 #[test]
-fn a_document_the_engine_exported_is_outside_its_root() {
+fn a_mismatched_root_is_refused_on_the_head() {
     let dir = scratch("diff_runs_outside_root");
     let original = emitted(&text_of(&reference()));
-    let mut engine = Engine::new();
-    engine.load_cxf(&original).expect("the reference loads");
-    let export = engine.export_cxf().expect("the model exports");
     write(&dir, "reference.jsonld", &original);
-    write(&dir, "exported.jsonld", &export.bytes);
+    write(
+        &dir,
+        "mismatched.jsonld",
+        &support::diff_inputs::outside_root(&original),
+    );
     case_in(
         &dir,
         "diff_outside_root",
         2,
-        &["diff", "reference.jsonld", "exported.jsonld"],
+        &["diff", "reference.jsonld", "mismatched.jsonld"],
     );
 }
 

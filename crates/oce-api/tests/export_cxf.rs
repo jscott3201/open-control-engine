@@ -80,9 +80,16 @@ fn export_bytes_are_unchanged_by_the_canonical_id() {
     let mut engine = Engine::new();
     engine.load_cxf(MINIMAL.as_bytes()).expect("fixture loads");
     let exported = engine.export_cxf().expect("fixture exports");
+    let historical = String::from_utf8(exported.bytes)
+        .unwrap()
+        .replace(
+            "\"http://example.org#MinLoop\"",
+            "\"urn:open-control:cxf-export:root\"",
+        )
+        .replace("MinLoop.gt.u2", "MinLoop.gt.in1");
     assert_eq!(
-        independent_fnv1a128(&exported.bytes),
-        0x9df9_3eec_b326_2bf7_c305_18d8_4700_dcec
+        independent_fnv1a128(historical.as_bytes()),
+        0x00a4_776b_a18a_b955_bccf_d6fd_6dac_8c39
     );
 }
 
@@ -102,9 +109,13 @@ fn completeness_boundary_distinguishes_zero_from_one_warning() {
     partial_engine
         .load_cxf(DEFERRED.as_bytes())
         .expect("deferred fixture loads");
-    let mut exactly_one = partial_engine.export_cxf().expect("survivor cone exports");
-    assert_eq!(exactly_one.warnings.len(), 2);
-    exactly_one.warnings.truncate(1);
+    let refusal = partial_engine.export_cxf().unwrap_err();
+    assert_eq!(refusal.diagnostics()[0].code, DiagCode::IoIdentityLoss);
+    let mut exactly_one = complete;
+    exactly_one.warnings.push(oce_diag::Diagnostic::warning(
+        DiagCode::ExportDeferred,
+        "host-edited report",
+    ));
     assert_eq!(exactly_one.warnings.len(), 1);
     assert!(matches!(
         exactly_one.complete(),
@@ -132,8 +143,8 @@ fn content_id_tracks_applied_parameter_edits_while_model_id_stays_authored() {
         .expect("the constant has a value");
     let rendered = engine.export_cxf().expect("fixture exports").bytes;
     let rendered = std::str::from_utf8(&rendered).expect("export is UTF-8 JSON-LD");
-    assert!(rendered.contains(r#""@id":"urn:open-control:cxf-export:root""#));
-    assert!(!rendered.contains(r#""@id":"http://example.org#MinLoop""#));
+    assert!(!rendered.contains(r#""@id":"urn:open-control:cxf-export:root""#));
+    assert!(rendered.contains(r#""@id":"http://example.org#MinLoop""#));
 
     engine.halt().expect("loaded engine halts");
     assert_eq!(engine.content_id().unwrap(), before, "halt edits nothing");
@@ -164,27 +175,14 @@ fn content_id_tracks_applied_parameter_edits_while_model_id_stays_authored() {
 }
 
 #[test]
-fn a_warning_bearing_export_is_incomplete_while_the_content_id_stays_defined() {
+fn identity_loss_refuses_export_while_the_content_id_stays_defined() {
     let mut engine = Engine::new();
     engine.load_cxf(DEFERRED.as_bytes()).expect("fixture loads");
-    let exported = engine.export_cxf().expect("survivor cone exports");
-    assert!(!exported.warnings.is_empty());
-    assert!(
-        exported
-            .warnings
-            .iter()
-            .all(|warning| warning.code == DiagCode::ExportDeferred)
-    );
-    let expected_warning_count = exported.warnings.len();
-    assert!(matches!(
-        exported.complete(),
-        Err(ExportIncomplete { warning_count, .. })
-            if warning_count == expected_warning_count
-    ));
-    // The canonical id names the loaded model, partial export or not.
+    let refusal = engine.export_cxf().unwrap_err();
+    assert_eq!(refusal.diagnostics()[0].code, DiagCode::IoIdentityLoss);
     let id = engine
         .content_id()
-        .expect("a partial export still has a content id");
+        .expect("a refused export still has a content id");
     assert_eq!(engine.content_id().unwrap(), id);
     assert_eq!(
         engine.compile_blob().unwrap().content_id,
@@ -249,13 +247,22 @@ fn content_id_is_independent_of_authored_graph_order() {
     // `@graph` node order is still order-bearing for dense ids (docs/cxf-composite-subset.md):
     // the swapped port nodes receive different connector ids, so the emitted documents differ,
     // exactly as the retired order-bearing export tags did (issue #338).
+    let historical = |b: Vec<u8>| {
+        String::from_utf8(b)
+            .unwrap()
+            .replace(
+                "\"urn:example:m#m\"",
+                "\"urn:open-control:cxf-export:root\"",
+            )
+            .replace("m.abs.u", "m.abs.in0")
+    };
     assert_eq!(
-        independent_fnv1a128(&export_a),
-        0xf091_c37b_d745_0634_84a8_242d_826f_0058
+        independent_fnv1a128(historical(export_a).as_bytes()),
+        0xde28_d26d_bd7c_991c_88b1_dcfe_79a7_224f
     );
     assert_eq!(
-        independent_fnv1a128(&export_b),
-        0xc49d_5b2c_8192_c638_815b_7fd3_a0ef_91ec
+        independent_fnv1a128(historical(export_b).as_bytes()),
+        0x309e_e71f_c6c5_4306_fbaf_611c_844f_ee47
     );
     // The canonical id names the loaded graph, so authored order no longer moves it.
     assert_eq!(id_a, id_b);

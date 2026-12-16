@@ -1,0 +1,34 @@
+exit: 0
+--- stdout
+List: on · 2 of 2 declarations listed · 2 connectors · 1 required input · 1 receipt · 1 alias
+Connectors: AI 1 AO 1 DI 0 DO 0 EI 0 EO 0
+All views: oce points --all <file> or Engine::io() · Evidence: oce doc <file>
+Root: "urn:gain" · ID: "oce:canon1:f72ce40b820ae73b38b66f7013779a8ccd3c5740f73f26516cec93d1c0e12f1f" · Device: null
+Load warnings: 0 of 0
+Declarations
+  in "urn:gain.u" Real [null,null] listed=true driver=null execution_omission=null list_omission=null
+    physical=sensor hardwired=false trend=periodic 0.25 s (3fd0000000000000) enable=null enabled=true
+    endpoint "urn:gain.g.u" owner="urn:gain.g" in[0]
+    vocabulary "CDL.Reals.MultiplyByParameter" port="u" matched class_notes=[]
+      connector="u" element=[] origin=generated "Input to be multiplied with gain" unit="" quantity="" notes=[]
+    record 0 opaque=true "V" "1" "a/b" "keep"
+    record 1 opaque=false "OCE-Point" "1" "application/json" "{\"label\":\"Fan\",\"provisional\":false}"
+    record 2 opaque=false "OCE-Point" "1" "application/json" "{\"label\":\"Other\"}"
+    label confirmed effective_ordinal=1 conflict=false tentative_disagreement=true
+      ordinal=1 provisional=false text "Fan"
+      ordinal=2 provisional=null text "Other"
+    missing: class derivation equipment name s223 selector sourceUnit tags unit
+  out "urn:gain.y" Real [null,null] listed=true driver="urn:gain.g.y" execution_omission=null list_omission=null
+    settings=null
+    endpoint "urn:gain.g.y" owner="urn:gain.g" out[0]
+    vocabulary "CDL.Reals.MultiplyByParameter" port="y" matched class_notes=[]
+      connector="y" element=[] origin=generated "Product of the parameter times the input" unit="" quantity="" notes=[]
+    missing: class derivation equipment label name s223 selector sourceUnit tags unit
+Connectors
+  AO "urn:gain.g.y" out Real [null,null] quantity=null unit=null display_unit=null
+  AI "urn:gain.u" in Real [null,null] quantity=null unit=null display_unit=null
+Keys
+  "urn:gain.g.y" declaration=false connector=true direction=out required=false receipt=false diagnostic_output=true driver=null Real [null,null]
+  "urn:gain.u" declaration=true connector=true direction=in required=true receipt=false diagnostic_output=false driver=null Real [null,null]
+  "urn:gain.y" declaration=true connector=false direction=null required=false receipt=true diagnostic_output=false driver="urn:gain.g.y" Real [null,null]
+--- stderr

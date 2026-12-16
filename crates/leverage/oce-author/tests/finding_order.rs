@@ -17,8 +17,8 @@ fn defective() -> Sequence {
     s.name = Identifier::unchecked("bad name");
     s.derived_from = Some(ProvenanceId::unchecked("X:1"));
     s.params[0].value = Literal::Text("one".to_owned());
-    s.inputs[0].semantic.unit = Some("deg C".to_owned());
-    s.inputs[0].semantic.brick = Some(String::new());
+    s.inputs[0].unit = Some("deg C".to_owned());
+    s.inputs[0].display_unit = Some(String::new());
     s.inputs[1].name = Identifier::unchecked("hys");
     let hys = &mut s.blocks[1];
     hys.assignments[0].value = ParamValue::Literal(Literal::Boolean(true));
@@ -97,8 +97,8 @@ fn validation_is_deterministic_across_runs_and_clones() {
 fn findings_are_deduplicated() {
     let mut s = econ_enable();
     // The same defect twice on one subject: two identical `invalid-semantic-point` details.
-    s.inputs[0].semantic.haystack = vec!["a b".to_owned()];
-    s.inputs[0].semantic.qudt = Some("a b".to_owned());
+    s.inputs[0].display_unit = Some("a b".to_owned());
+    s.inputs[0].unit = Some("a b".to_owned());
     let findings = validate(&s);
     assert_eq!(findings.len(), 2, "{:#?}", summary(&findings));
     let mut seen = std::collections::BTreeSet::new();

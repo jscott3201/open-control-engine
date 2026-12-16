@@ -41,6 +41,100 @@ fn descriptors_cover_every_domain_with_explicit_shapes_and_semantic_limits() {
 }
 
 #[test]
+fn packaged_io_descriptor_names_current_fields_domains_and_refusals() {
+    use oce_diag::DiagCode::*;
+    let descriptor = contract_descriptors()
+        .iter()
+        .find(|d| d.domain == ContractDomain::Io)
+        .unwrap();
+    let doc: serde_json::Value = serde_json::from_str(descriptor.schema).unwrap();
+    let types = &doc["types"];
+    let fields = |name: &str, expected: &[&str]| {
+        let row = types[name].as_object().unwrap();
+        assert_eq!(row.len(), expected.len(), "{name}");
+        for field in expected {
+            assert!(row.contains_key(*field), "{name}.{field}");
+        }
+    };
+    fields(
+        "IoSummary",
+        &[
+            "list_request",
+            "declarations",
+            "required_inputs",
+            "receipts",
+            "aliases",
+            "listed",
+            "analog_inputs",
+            "analog_outputs",
+            "digital_inputs",
+            "digital_outputs",
+            "enumerated_inputs",
+            "enumerated_outputs",
+            "total",
+        ],
+    );
+    fields(
+        "PointInfo",
+        &[
+            "direction",
+            "display_unit",
+            "domain",
+            "io_class",
+            "path",
+            "quantity",
+            "unit",
+            "value_type",
+        ],
+    );
+    fields(
+        "SignalDomain",
+        &["Real", "Integer", "Boolean", "Enumeration"],
+    );
+    fields(
+        "KeyRoles",
+        &[
+            "connector",
+            "direction",
+            "diagnostic_output",
+            "required",
+            "receipt",
+            "driver",
+            "domain",
+        ],
+    );
+    fields("DeclarationView", &["source", "roles", "listed"]);
+    fields("RootSettings", &["generate_pointlist", "controlled_device"]);
+    fields("PortSettings", &["physical", "hardwired", "trend"]);
+    fields("TrendRequest", &["enable", "interval"]);
+    fields("TrendCadence", &["OnChange", "Periodic"]);
+    assert_eq!(types["TrendCadence"]["Periodic"], "f64 positive seconds");
+    assert_eq!(
+        types["PointInfo"]["value_type"],
+        "Real | Int | Bool | Enum(EnumClassId)"
+    );
+    assert_eq!(
+        types["PointInfo"]["io_class"],
+        "Ai | Ao | Di | Do | Ei | Eo"
+    );
+    assert_eq!(
+        doc["diagnostics"],
+        serde_json::json!(
+            [
+                IoPlacement,
+                IoDuplicate,
+                IoShape,
+                IoValue,
+                IoConflict,
+                IoLimit,
+                IoIdentityLoss
+            ]
+            .map(|code| code.as_str())
+        )
+    );
+}
+
+#[test]
 fn io_schema_keeps_enum_projection_string_omission_and_available_attributes() {
     let mut model = ModelGraph::new();
     let kinds = [
@@ -80,31 +174,44 @@ fn io_schema_keeps_enum_projection_string_omission_and_available_attributes() {
             PointValueType::Real,
             PointValueType::Int,
             PointValueType::Bool,
-            PointValueType::Int
+            PointValueType::Enum(EnumClassId::SIMPLE_CONTROLLER)
         ]
     );
     assert_eq!(
         rows.iter().map(|row| row.info.io_class).collect::<Vec<_>>(),
-        [
-            IoClass::AnalogInput,
-            IoClass::AnalogInput,
-            IoClass::DigitalInput,
-            IoClass::AnalogInput
-        ]
+        [IoClass::Ai, IoClass::Ai, IoClass::Di, IoClass::Ei]
     );
     assert!(
         rows.iter()
             .all(|row| row.info.direction == PointDirection::In)
     );
-    assert_eq!(rows[0].info.min.unwrap().to_bits(), (-0.0_f64).to_bits());
-    assert_eq!(rows[0].info.max.unwrap().to_bits(), 400.0_f64.to_bits());
+    assert_eq!(
+        rows[0].info.domain,
+        crate::SignalDomain::Real {
+            min: Some((-0.0_f64).to_bits()),
+            max: Some(400.0_f64.to_bits())
+        }
+    );
     assert_eq!(rows[0].info.unit.as_deref(), Some("K"));
     assert_eq!(rows[0].info.quantity.as_deref(), Some("Temperature"));
     assert_eq!(rows[0].info.display_unit.as_deref(), Some("degC"));
     assert!(rows[3].info.unit.is_none());
-    assert!(
-        rows.iter()
-            .all(|row| row.info.trend.is_none() && row.info.in_pointlist && !row.info.hardwired)
+    model.connectors.push(Connector::new(
+        crate::ConnectorId(5),
+        BlockId(0),
+        Dir::Out,
+        ValueType::Enum(EnumClassId::SIMPLE_CONTROLLER),
+        5,
+    ));
+    let summary = crate::IoInventory::build_at_load(&model).summary();
+    assert_eq!(
+        (
+            summary.enumerated_inputs,
+            summary.enumerated_outputs,
+            summary.analog_inputs,
+            summary.analog_outputs
+        ),
+        (1, 1, 2, 0)
     );
 }
 

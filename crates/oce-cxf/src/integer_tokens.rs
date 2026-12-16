@@ -79,6 +79,37 @@ fn mismatch() -> Diagnostic {
 /// A suffix of the original JSON. Separators and whitespace have already been validated.
 struct Cursor<'a>(&'a [u8]);
 
+/// Visit direct node properties in already-validated JSON. Reuse the literal
+/// reader's token boundaries: no second tree, no expansion, no float reprinting.
+pub(crate) fn visit_properties(
+    bytes: &[u8],
+    nodes: usize,
+    mut visit: impl FnMut(usize, &str, &str),
+) -> Result<(), Diagnostic> {
+    let mut cursor = Cursor(bytes);
+    cursor.expect(b'{')?;
+    while let Some(key) = cursor.key()? {
+        if key != "@graph" {
+            cursor.take::<IgnoredAny>()?;
+            continue;
+        }
+        cursor.expect(b'[')?;
+        for index in 0..nodes {
+            cursor.expect(b'{')?;
+            while let Some(key) = cursor.key()? {
+                let (_, token) = cursor.take::<IgnoredAny>()?;
+                visit(
+                    index,
+                    &key,
+                    std::str::from_utf8(token).map_err(|_| mismatch())?,
+                );
+            }
+        }
+        return cursor.expect(b']');
+    }
+    Err(mismatch())
+}
+
 impl<'a> Cursor<'a> {
     fn skip(&mut self) {
         while let Some((b' ' | b'\t' | b'\n' | b'\r' | b',', rest)) = self.0.split_first() {

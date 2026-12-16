@@ -60,7 +60,7 @@ pub fn import_cxf(bytes: &[u8], options: &ImportOptions) -> Result<Imported, Imp
 ///
 /// Lossy by construction: v0 has no sequence parameters, references, bounds, quantity or display
 /// unit, so none are produced. A boundary's `unit` and `description` become comment lines on its
-/// annotations (and [`Dropped`] entries), never `SemanticPoint.unit`; the sequence gets the one
+/// annotations (and [`Dropped`] entries), never `Boundary.unit`; the sequence gets the one
 /// comment line [`V0_PROVENANCE_COMMENT`]. Block classes are `CDL.` plus the v0 class.
 ///
 /// # Errors

@@ -227,6 +227,14 @@ fn emit_validated_returns_the_bytes_emit_writes_and_validates_findings() {
             "urn:plant:ahu1#",
             "https://example.org/site/",
         ] {
+            let mut s = s.clone();
+            if s.origin_root.is_some() {
+                assert!(matches!(
+                    emit_validated(&s, &options(namespace)),
+                    Err(EmitError::InvalidNamespace { .. })
+                ));
+                s.rebase(namespace, |_, _, _| true).unwrap();
+            }
             let Validated {
                 bytes, findings, ..
             } = emit_validated(&s, &options(namespace)).expect("emitted");

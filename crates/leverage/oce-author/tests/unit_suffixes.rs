@@ -105,7 +105,10 @@ fn the_wire_form_and_the_emitter_see_only_the_base_value() {
     let hours = parse_text(&delay("1 h")).expect("parses");
     let seconds = parse_text(&delay("3600.0")).expect("parses");
     assert_eq!(validate(&hours), vec![], "clean in both stages");
-    assert_eq!(to_wire_string(&hours), to_wire_string(&seconds));
+    assert_eq!(
+        to_wire_string(&hours).unwrap(),
+        to_wire_string(&seconds).unwrap()
+    );
     let options = EmitOptions::default();
     assert_eq!(
         emit(&hours, &options).expect("emits"),
@@ -113,11 +116,14 @@ fn the_wire_form_and_the_emitter_see_only_the_base_value() {
     );
     // Text to wire to text drops the suffix (text-only, decision 13); wire to text to wire is
     // byte-stable.
-    let wire = to_wire_string(&hours);
+    let wire = to_wire_string(&hours).unwrap();
     let back = from_wire_str(&wire).expect("reads");
     let text = print_text(&back).expect("prints");
     assert!(text.contains("delayTime = 3600.0)"), "{text}");
-    assert_eq!(to_wire_string(&parse_text(&text).expect("parses")), wire);
+    assert_eq!(
+        to_wire_string(&parse_text(&text).expect("parses")).unwrap(),
+        wire
+    );
 }
 
 #[test]

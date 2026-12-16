@@ -50,9 +50,8 @@ Every instance and boundary IRI is reduced to a **name** before it enters the by
    The remainder is the name, form 0 (relative). `http://example.org#g36.source.vav.TZon` and
    `urn:oce:author:g36.source.vav.TZon` both become `g36.source.vav.TZon`.
 2. **The sequence stays in the name.** The authoring scheme is `{namespace}{sequence}.{local}`, but
-   the sequence part cannot be separated reliably: the engine's own exporter replaces the root `@id`
-   with `urn:open-control:cxf-export:root` while keeping every instance IRI, and sequence names
-   contain dots. So the name is `{sequence}.{local}`, and renaming a sequence moves the id
+   the sequence part cannot be separated reliably: older exports used a fixed root, and sequence
+   names contain dots. So the name is `{sequence}.{local}`, and renaming a sequence moves the id
    (decision 5).
 3. **Fall back to the whole IRI, never refuse.** An IRI whose remainder is empty (it ends in a
    delimiter) is kept whole, form 1 (absolute). If two IRIs of one kind (blocks, inputs or outputs)
@@ -72,8 +71,7 @@ Names compare and sort by `(form, UTF-8 bytes)`.
 Every G36 fixture uses the one namespace `http://example.org#`, and no node `@id` in them has a
 `#`, `/` or `:` after it, so no fixture needs form 1. A namespace that does not end in a delimiter
 (`http://example.org/lib.`) would leak its tail into every name; `oce-author` therefore refuses an
-`--namespace` override that does not end in `#`, `/` or `:` (review ruling 2). The exporter's
-synthetic root is unchanged.
+`--namespace` override that does not end in `#`, `/` or `:` (review ruling 2). Loaded export now preserves the source root (#1085).
 
 ### Interface
 
@@ -83,9 +81,10 @@ sorted by name:
 
 - the name;
 - the value type, Enum with its class path;
-- `quantity`, `unit` and `displayUnit` as loaded, each optional;
+- the signal's effective `quantity` and `unit` and the input's own `displayUnit`, each optional;
 - the **effective** acceptance domain, min then max, exactly as `Engine::input_definitions` reports
-  it and the blob carries it: the declaration's bounds intersected with every target connector's;
+  it and the blob carries it: explicit bounds at each end must agree across the signal
+  (including direct outputs) or loading fails. Only a still-missing Integer end defaults to i32;
 - the fan-out targets as `(block name, input port index)`, sorted, pass-through blocks excluded.
   An input whose only target is a pass-through still has a record, with an empty target list: the
   resolver pushes the pass-through's input connector onto `external_inputs` before
@@ -101,9 +100,8 @@ pass-through lowering (`pass_through.rs`) mints the output connector and the blo
 - the name: the declaration's IRI, or for a pass-through the minted output connector's IRI (the
   declared output's `@id`);
 - the value type;
-- `quantity`, `unit` and `displayUnit` as loaded: the declaration's attributes after §7.10
-  unification, or for a pass-through the minted output connector's, which carry the declared
-  output node's authored attributes;
+- the signal's effective `quantity` and `unit` and the output's own `displayUnit`, including
+  on a pass-through, where the minted output connector carries these values;
 - the driver: `(block name, output port index)`, or for a pass-through the name of the boundary
   input whose connector feeds the pass-through's input (that connector's IRI is the input's).
 
@@ -773,7 +771,7 @@ document has one, and every dialect has already been reduced to it.
 
 **5. Namespace = through the last `#`, `/` or `:`; the sequence name stays inside each name;
 collisions and empty remainders fall back to the whole IRI.** Rejected: stripping the root `@id`
-(the engine's exporter replaces it with a fixed URN, so an id would move under its own round trip);
+(older exports replaced it with a fixed URN, so an id would move under its own round trip);
 refusing an IRI outside `{namespace}{sequence}.{local}` (the id must exist for every loadable
 document); stripping the longest common prefix (the result would depend on which other names are
 present). Why: it is local, it survives export, and both namespaces in use end in a delimiter.
@@ -800,7 +798,8 @@ class's ports, defaults or state layout change in a new engine build, the same d
 differently, and its id must say so. The re-stamp that follows is deliberate, like a blob re-bless.
 
 **10. Boundaries carry type, `quantity`, `unit` and `displayUnit`, and inputs their effective
-domain.** Rejected: every §7.4.1 attribute (the exporter drops `nominal` and `unbounded`, so the id
+domain.** Quantity and computation unit reflect agreement across the signal. Display units
+stay local to each boundary. Rejected: every §7.4.1 attribute (the exporter drops `nominal` and `unbounded`, so the id
 would move under a round trip); declared bounds instead of effective ones (an internal target's
 bound would change the refusal domain without changing the id); every connector's attributes,
 internal ones included (renaming or annotating an internal port node would then move the id with
@@ -964,7 +963,7 @@ The orchestrator's review of the draft PR ruled on the eleven questions it raise
 
 1. **Hash:** SHA-256 via `sha2`, `default-features = false`, on `oce-api` only, accepted (decision
    12). Keeping FNV-1a-128 and hand-writing SHA-256 rejected.
-2. **Namespace rule:** accepted as drafted; the exporter's synthetic root is unchanged, and
+2. **Namespace rule:** accepted as drafted; the synthetic root was retained at review time (superseded by #1085), and
    `oce-author` refuses a `--namespace` override that does not end in `#`, `/` or `:`. A sequence
    rename moves the id, consistent with names inside it.
 3. **Collisions:** the whole-IRI fallback stands; no authored or library document reaches it.

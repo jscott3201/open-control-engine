@@ -35,8 +35,8 @@ stateful transition independent of its prior state or imply unrestricted cross-b
   Internal driven connectors and read-only output aliases are not extra host determinants.
 - Values MUST match the executable schema's types and declared domains, including enum identity
   and legal enum values where applicable, without lossy coercion through a projection carrier. Point
-  metadata is not that schema: current `IoInventory` includes internal points, projects enums to
-  `Int`, and omits strings. It cannot by itself establish the required executable input set.
+  rows include internal points and omit strings. Use `io().required_inputs()` for the
+  exact executable input set, including enum classes and legal ordinals.
 - Type seeds, previously staged values, held stored samples, absent quality metadata and host
   substitutions MUST NOT become implicit defaults. Engine-level optionality is executable schema
   semantics, not permission for OCE to invent sensor quality, freshness or fallback policy.
@@ -220,10 +220,10 @@ declaration that no connection reads is such a discarded declaration: it has no 
 it is refused as an unknown input, and the load receipt carries an `unused-boundary-input` warning
 whose subject is its expanded `@id`, so a host can detect the omission before preparing a frame.
 Every row is required; the current schema has no optionality/default declaration. Fan-out yields
-one row, with the intersection of the boundary declaration's and all targets' bounds. Empty
-intersections accept no value. Real zero-bound ties have deterministic bits; a NaN bound never disappears in intersection.
-Integer bounds remain exact i64 values; absent Integer bounds use the documented i32 defaults,
-while explicit bounds are retained. Enum bounds carry the class and legal ordinal endpoints.
+one row. For each end, explicit bounds across the signal, including directly connected
+outputs, must agree or loading fails. The agreed bound fills missing values. Integer bounds
+remain exact i64 values; only an end still absent after agreement takes its i32 default.
+Enum bounds carry the class and legal ordinal endpoints.
 No storage carrier, handle or public connector index is involved.
 
 Keys are the expanded identities retained by ingest. The current resolver admits **no input
@@ -410,8 +410,8 @@ and `input_slot(path)` / `output_slot(path)` resolve a canonical identity (exact
 `j` is the exact native type of output slot `j`, the declared type of the connector that drives it
 (for a pass-through declared output, the type of the boundary input it copies), fixed at load
 (issue #460). It is the type alone, as `InputDefinition::value_type` is for an input: no unit or
-bound, and an Enum output is `ValueType::Enum` with its class identity, never the `Int` the point
-projection carries. For every frame accepted in the load the map was built from, through either
+bound, and an Enum output is `ValueType::Enum` with its class identity, as in the connector
+inventory. For every frame accepted in the load the map was built from, through either
 entry, the `j`-th output value has exactly that type, so a host types a comparison, a trace column
 or a second executable's boundary before the first frame runs instead of probing one. An executable with no boundary output gives an
 empty slice. Reading it does not allocate.

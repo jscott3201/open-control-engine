@@ -198,6 +198,12 @@ fn parse(form: Form, bytes: &[u8], side: &'static str, report: &mut Report) -> O
             Ok(sequence) => Some(sequence),
             Err(error) => {
                 report.error_at(error.code, error.detail, Some(error.location), &facts);
+                if let Some(io) = error.io {
+                    report.io_fault(&io, None);
+                }
+                if let Some(record) = error.record {
+                    report.record_fault(&record);
+                }
                 None
             }
         },
@@ -205,6 +211,12 @@ fn parse(form: Form, bytes: &[u8], side: &'static str, report: &mut Report) -> O
             Ok(sequence) => Some(sequence),
             Err(error) => {
                 report.error_at(error.code(), error.to_string(), error.location(), &facts);
+                if let oce_author::WireError::Io { fault, path, .. } = &error {
+                    report.io_fault(fault, Some(path));
+                }
+                if let oce_author::WireError::Record { fault, path, .. } = error {
+                    report.wire_fault(&fault, &path);
+                }
                 None
             }
         },

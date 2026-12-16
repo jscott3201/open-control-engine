@@ -111,7 +111,7 @@ fn every_unit_and_description_is_a_comment_and_a_dropped_entry_never_a_point_uni
         let sequence = &imported.sequence;
         assert_eq!(sequence.annotations.comments, [V0_PROVENANCE_COMMENT]);
         for boundary in sequence.inputs.iter().chain(&sequence.outputs) {
-            assert_eq!(boundary.semantic.unit, None, "{name}.{}", boundary.name);
+            assert_eq!(boundary.unit, None, "{name}.{}", boundary.name);
             let dropped: Vec<DroppedProperty> = imported
                 .report
                 .dropped
@@ -150,7 +150,7 @@ fn without_annotations(mut sequence: Sequence) -> Sequence {
 fn v0_to_model_to_wire_to_model_is_identity() {
     for name in PAIRS {
         let model = import(&read(name, "graph.json")).sequence;
-        let wire = to_wire_string(&model);
+        let wire = to_wire_string(&model).unwrap();
         let back = from_wire_str(&wire).expect("the wire form reads back");
         assert_eq!(back, without_annotations(model), "{name}");
     }
@@ -176,7 +176,7 @@ fn the_options_set_derived_from_and_the_provenance_never_reaches_the_wire_or_the
         .expect("import")
         .sequence;
     assert_eq!(with.derived_from, Some(id));
-    let wire = to_wire_string(&plain);
+    let wire = to_wire_string(&plain).unwrap();
     assert!(!wire.contains("imported from"), "{wire}");
     let emitted =
         String::from_utf8(emit(&plain, &EmitOptions::new()).expect("emit")).expect("UTF-8");

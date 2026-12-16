@@ -507,11 +507,13 @@ fn a_serialised_projection_spells_a_fanned_out_source_once_a_wire() {
     // one copy a wire, the format's and no budget's (`docs/host-responsibilities.md`). Pinned
     // to within half a copy, so a further copy per reference shows. [measured, copies a
     // reference: fan-out 1, fan-in 1, both ends long 2, boundary input fanned out 0, boundary
-    // outputs 0, passed through 0; the same before GitHub #814, which changes only what is held]
+    // outputs 2, passed through 1; held keys share storage independently of JSON spelling]
     let measured = |shape| match shape {
         Shape::FanOut | Shape::FanIn => 1.0,
         Shape::Between => 2.0,
-        Shape::BoundaryFanOut | Shape::BoundaryOutputs | Shape::PassThrough => 0.0,
+        Shape::BoundaryFanOut => 0.0,
+        Shape::BoundaryOutputs => 2.0, // link and alias driver
+        Shape::PassThrough => 1.0,     // opposite declaration key
     };
     for shape in SHAPES {
         let grid = grid(shape);

@@ -28,6 +28,7 @@ mod routing_defaulted_selectors;
 mod routing_real;
 mod routing_typed;
 mod shared_paths;
+mod signal_components;
 mod source_timetable;
 mod source_timetable_absent_cells;
 mod structural;

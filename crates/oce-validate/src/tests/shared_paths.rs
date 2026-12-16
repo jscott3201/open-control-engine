@@ -67,10 +67,7 @@ fn interleaved(shared: bool) -> ModelGraph {
 }
 
 #[test]
-fn each_boundarys_combined_domain_is_refused_once_whatever_its_allocations() {
-    let combined = "the combined S231:min (5) exceeds the combined S231:max (3) across the Real \
-                    boundary input and the child inputs it drives; no input value satisfies them \
-                    all";
+fn each_conflicting_end_is_refused_once_whatever_its_allocations() {
     for shared in [true, false] {
         let mut model = interleaved(shared);
         let error = unify_and_validate(&mut model).expect_err("both domains are empty");
@@ -81,17 +78,24 @@ fn each_boundarys_combined_domain_is_refused_once_whatever_its_allocations() {
                 (
                     d.code,
                     d.subject.as_deref().unwrap_or_default(),
-                    &*d.message,
+                    d.message
+                        .split_once("conflicting ")
+                        .unwrap()
+                        .1
+                        .split_once(" values")
+                        .unwrap()
+                        .0,
                 )
             })
             .collect();
-        // The rule raises them in path order; the pass then sorts connector subjects by the
-        // connector each path resolves to, the last carrying it: 8 for `urn:b:c`, 10 for `urn:b:a`.
+        // Explicit disagreement takes precedence over crossing, in subject then field order.
         assert_eq!(
             rendered,
             [
-                (DiagCode::CrossedBounds, "urn:b:c", combined),
-                (DiagCode::CrossedBounds, "urn:b:a", combined),
+                (DiagCode::BoundMismatch, "urn:b:a", "min"),
+                (DiagCode::BoundMismatch, "urn:b:a", "max"),
+                (DiagCode::BoundMismatch, "urn:b:c", "min"),
+                (DiagCode::BoundMismatch, "urn:b:c", "max"),
             ],
             "shared: {shared}"
         );

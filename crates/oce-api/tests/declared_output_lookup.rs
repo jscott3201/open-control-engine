@@ -241,16 +241,17 @@ fn no_drift_render() -> String {
         let io = engine.io_summary();
         let _ = writeln!(
             out,
-            "io_summary: ai={} ao={} di={} do={} network={} total={}",
+            "io_summary: ai={} ao={} di={} do={} ei={} eo={} total={}",
             io.analog_inputs,
             io.analog_outputs,
             io.digital_inputs,
             io.digital_outputs,
-            io.network,
+            io.enumerated_inputs,
+            io.enumerated_outputs,
             io.total
         );
-        let rows = engine.point_list(None).expect("point inventory");
-        let _ = writeln!(out, "point_list: {}", rows.len());
+        let rows = engine.io().to_vec();
+        let _ = writeln!(out, "connectors: {}", rows.len());
         for row in &rows {
             let _ = writeln!(
                 out,

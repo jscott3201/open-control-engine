@@ -133,9 +133,9 @@ fn the_retired_namespace_is_refused_under_any_term_beside_the_right_binding() {
             .expect_err("refused");
         assert_eq!(error.kind, mismatch(term, RETIRED), "{term}");
     }
-    // The inert `base` term with any other value still reads.
+    // The corpus's absolute identity prefix still reads.
     let members = format!("{right}, \"base\": \"http://example.org#\"");
-    import(&with_context(&members)).expect("the corpus's inert base term is accepted");
+    import(&with_context(&members)).expect("the corpus's base prefix is accepted");
 }
 
 #[test]
@@ -283,8 +283,10 @@ fn every_emitted_document_carries_the_engines_label_on_its_root_and_nowhere_else
 
         // The engine's exporter writes the same two values on its own root.
         let engine = load_clean(&bytes);
-        let exported: Value =
-            serde_json::from_slice(&engine.export_cxf().expect("exports").bytes).expect("JSON");
+        let Some(export) = support::cxf::export_for_topology(name, &engine) else {
+            continue;
+        };
+        let exported: Value = serde_json::from_slice(&export.bytes).expect("JSON");
         assert_eq!(
             exported["@graph"][0][SOFTWARE_KEY], root[SOFTWARE_KEY],
             "{name}"

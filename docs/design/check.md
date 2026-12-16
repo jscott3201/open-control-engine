@@ -143,17 +143,18 @@ warnings loads (exit 0), with `findings` and `stages` beside the load keys and t
 | `type` | `Real`, `Integer`, `Boolean`, `String`, `Enum` | `catalog_params::type_name`, the spelling `oce catalog` prints |
 | `enumeration` | string or `null` | `catalog::enumeration_of`: an Enum input's class path, as `oce catalog` prints it |
 | `min`, `max` | value or `null` | `DeclaredInput::min`, `max`: the inclusive effective domain `prepare_frame` holds a value to; `null` where absent |
-| `unit`, `quantity`, `display_unit` | string or `null` | `DeclaredInput::unit`, `quantity`, `display_unit`, as loaded; `null` where unset or not a Real |
+| `unit`, `quantity`, `display_unit` | string or `null` | The signal's effective computation unit and quantity and the input's own display unit; `null` where unset or not a Real |
 
 **An output** is `{ "path", "driver_path", "type", "enumeration", "unit", "quantity",
 "display_unit" }`, one per `oce_api::DeclaredOutput` of `Topology::boundary_outputs`: the top
-composite's declared outputs, each with its driving connector's path and the labels after §7.10
-unification with its driver. The point inventory cannot give these: a declared boundary output's
+composite's declared outputs, each with its driving connector's path, the signal's effective
+unit and quantity and the output's own display unit, including on direct wires.
+The point inventory cannot give these: a declared boundary output's
 IRI and the connector paths `Engine::point_list` is keyed by are disjoint by construction (CXF
 ingest refuses a collision, `BoundaryOutputShadowsConnector`; the `output_alias_by_path` comment in
 `crates/oce-api/src/io.rs`), so a join on the output's path would give `null` labels for every
-elided root output. An output has no `min` or `max`: the engine holds no output to a bound, and the
-content id leaves output bounds out (the doc of `DeclaredOutput`). An undriven declared output is
+elided root output. Outputs have no separate `min` or `max` fields. A directly connected output's
+bounds can change the input's effective domain and thus the content ID. An undriven declared output is
 absent, as it is from the topology; its `undriven-boundary-output` warning is in `load_warnings`.
 
 **A parameter** is `{ "path", "type", "enumeration", "value", "min", "max" }`, from one row of
@@ -333,7 +334,8 @@ In `TESTING.md`'s four pillars, all in `crates/leverage/oce-cli`:
    agree on the exit, and `check`'s `content_id` equals `id`'s output byte for byte. For every
    in-repo CXF rule, each key equals the facade accessor it is read from in a fresh engine
    (`topology`, `input_definitions`, `params`, `content_id`); the `inputs` table's paths, types and
-   bounds equal `input_definitions()`'s, and an elided root output carries its declared labels.
+   bounds equal `input_definitions()`'s, and an elided root output carries the effective
+   quantity and unit and its own display unit.
 4. **Determinism.** Two runs, stdin and a file, and two `--namespace` values give identical bytes
    apart from paths; the arrays' order is the facade's lexical order or the stated sort, pinned by
    a fixture whose authored order is reversed.

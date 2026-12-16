@@ -75,7 +75,7 @@ fn wire_to_text_to_wire_is_byte_identical_for_every_bundle() {
     for (name, wire) in all {
         let text = print(&from_wire_str(&wire).expect("reads"));
         let back = parse_text(&text).unwrap_or_else(|e| panic!("{name}: {e}\n{text}"));
-        assert_eq!(to_wire_string(&back), wire, "{name}");
+        assert_eq!(to_wire_string(&back).unwrap(), wire, "{name}");
     }
 }
 
@@ -92,7 +92,7 @@ fn text_round_trip_failure(name: &str) -> Option<String> {
         Ok(imported) => imported.sequence,
         Err(error) => return Some(format!("import: {error}")),
     };
-    let wire = to_wire_string(&model);
+    let wire = to_wire_string(&model).unwrap();
     let read = match from_wire_str(&wire) {
         Ok(read) => read,
         Err(error) => return Some(format!("wire read: {error}")),
@@ -105,7 +105,7 @@ fn text_round_trip_failure(name: &str) -> Option<String> {
         Ok(parsed) => parsed,
         Err(error) => return Some(format!("parse: {error}")),
     };
-    let again = to_wire_string(&parsed);
+    let again = to_wire_string(&parsed).unwrap();
     if again != wire {
         return Some(first_difference("the wire form after text", &wire, &again));
     }
@@ -207,7 +207,7 @@ fn the_worked_text_example_carries_the_same_sequence_as_the_wire_form() {
     // The full model: the reference sequence and its checked-in wire bundle.
     assert_eq!(without_text_facts(&text_model), econ_enable());
     let wire = std::fs::read_to_string(fixture("wire/econ_enable.json")).expect("bundle");
-    assert_eq!(to_wire_string(&text_model), wire);
+    assert_eq!(to_wire_string(&text_model).unwrap(), wire);
     // The note's abridged wire example: every element it lists equals the text's.
     let abridged = std::fs::read_to_string(fixture("note/wire_example.json")).expect("example");
     let note = from_wire_str(&abridged).expect("the note's wire example reads");
@@ -246,7 +246,10 @@ fn every_enumerated_model_survives_print_then_parse() {
         let parsed = parse_text(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
         assert_eq!(parsed, model, "model → text → model\n{text}");
         assert_eq!(print(&parsed), text, "text → model → text\n{text}");
-        assert_eq!(to_wire_string(&parsed), to_wire_string(&model));
+        assert_eq!(
+            to_wire_string(&parsed).unwrap(),
+            to_wire_string(&model).unwrap()
+        );
     }
     assert_eq!(
         clean, 0,
@@ -275,7 +278,7 @@ fn enumerated_models_exercise_both_array_spellings_and_both_block_layouts() {
         "\n#  indented # with a hash\n",
         "derived_from cxf:fnv1a128:0123#abc\n",
         "\n# the end\n##\n",
-        "@haystack air @haystack temp",
+        "@record(",
         "-9223372036854775808",
         "5e-324",
         "1.7976931348623157e308",
@@ -297,7 +300,10 @@ fn header_and_trailing_comments_never_reach_the_wire_form_the_schema_or_the_emit
     annotated.annotations.blank_line_before = true;
     annotated.trailing_comments = vec![" trailing".to_owned()];
     assert_ne!(annotated, plain, "equality is structural and compares them");
-    assert_eq!(to_wire_string(&annotated), to_wire_string(&plain));
+    assert_eq!(
+        to_wire_string(&annotated).unwrap(),
+        to_wire_string(&plain).unwrap()
+    );
     let options = EmitOptions::default();
     assert_eq!(
         emit(&annotated, &options).expect("emits"),
@@ -307,6 +313,6 @@ fn header_and_trailing_comments_never_reach_the_wire_form_the_schema_or_the_emit
     assert_eq!(emit(&annotated, &options).expect("emits"), golden);
     assert_eq!(wire_schema(), WIRE_SCHEMA);
     // A wire document and an import read with both empty.
-    let read = from_wire_str(&to_wire_string(&annotated)).expect("reads");
+    let read = from_wire_str(&to_wire_string(&annotated).unwrap()).expect("reads");
     assert!(read.annotations.comments.is_empty() && read.trailing_comments.is_empty());
 }

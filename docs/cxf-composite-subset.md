@@ -341,7 +341,7 @@ an expanded IRI/name maintained by the producer and used by the host, not an arr
 | `hasInstance` member array | Normalized | Array order is load-bearing for nothing: derived ports use names/class signature, classified parameters append in class-signature order, and synthesized connectors append after authored connectors ordered by `(owner @graph position, class-signature position)`. This does not make owner node order or authored connector node order inert. |
 | Inactive conditionals | Pruned | Inactive children and entire subtrees contribute no leaf or connector positions. Moving an inactive child among active siblings does not move the active order. An `S231:isConnectedTo` edge with an inactive end is dropped with the node (CDL §7.7.4) after its active end is checked, and adds no connection, external input or read. See Active nodes for those checks and for declaration/guard exceptions. |
 | Resolver diagnostics | Deterministically finalized | Sort by numeric connector dense ID first (including recognized `connector#N` subjects), then subject, code string and message. Non-connector subjects use the final ID bucket: no subject before named subjects, then lexical subject/code/message order. Early failures with no connector index use that non-connector handling. Severity is not a sort key. Export warnings retain their separate block/cascade order, not this resolver sort. |
-| Export | Derived from `ModelGraph` vectors | Emit the synthetic root, surviving blocks and their parameters, surviving connectors, then boundary nodes in their vector-derived order. Deferral filters the survivor cone without lexically sorting it. Export is flat, not source recovery; a partial export is not the whole model (`ExportReport::complete` says which). See the [round-trip contract](cxf-round-trip.md#the-deferral-trap). |
+| Export | Derived from `ModelGraph` vectors | Emit the expanded imported root, blocks and parameters, connectors, then boundary nodes. Loss of a captured endpoint refuses the export. Flat graphs without provenance can still emit a survivor cone. See the [round-trip contract](cxf-round-trip.md#the-deferral-trap). |
 | Dense IDs versus authored identity | Derived storage versus stable authored identity | `BlockId`, `ConnectorId`, `decl_order`, schedule/vector positions and synthetic positional port names are **never stable external identities**. Hosts key by authored expanded IRI/name, preserving that identity across producer revisions deliberately. Authored identity does not imply executable compatibility: unchanged names can accompany incompatible storage/order. The [canonical content id](design/content-id.md) (`Engine::content_id`) names the loaded graph by authored names and port indices, so none of these orders reach it; it remains distinct from state compatibility and replay identity. |
 
 #### Emitter guidance and qualification limits
@@ -584,8 +584,9 @@ and output connectors" like any block's, and OBC §7.10 requires that where the 
 set to a non-default value for both connector variables, then they must be equal". A malformed
 attribute is refused with a connector's code (`MalformedDocument`, `GroundingFailed` for a bound
 that does not ground, `NonSubsetConstruct` for a unit IRI outside the closed table), and a
-disagreement is `UnitQuantityMismatch`, once per group and attribute, subject the first such port
-of the group in `@graph` order. `nominal` is held to its shape and compared with nothing, as
+disagreement at validation is `UnitQuantityMismatch` for labels or `BoundMismatch` for
+bounds, once per signal and field. The subject is the root input, then the driver, then
+the least expanded endpoint IRI, in priority order. `nominal` is held to its shape and compared with nothing, as
 §7.10 does not name it.
 
 Agreement reuses the values validated on nested ports. An ordinary peer can be read
@@ -620,13 +621,11 @@ subject the nested end (the driven one where both are nested), once per subject 
 types. A relation with an inactive end is checked where it is dropped
 ([Active nodes](#active-nodes)).
 
-**Propagation from an erased port is not built.** §7.10 goes on that a value set on one connector
-variable "is applied to both". What an erased port declares is compared and dropped with it,
-never copied to a peer, so a document that loads is the model it would be without the port's
-attributes. Whether it should be applied is deferred to issue #829, which decides it together
-with a root input's (issue #632) in one change that regenerates the goldens. So an emitter that
-declares `K` on `…#M.sub.u` and `degC` on the port behind it is refused, and one that declares
-`K` on `…#M.sub.u` alone imports the model it would without it.
+**Propagation survives elision.** The resolver retains original endpoint roles, keys and
+tokens in a load-only sidecar. Validation shares explicit unit, quantity and bound values
+across each active component, including root inputs. `K` on `…#M.sub.u` alone reaches
+both sides; `degC` behind it conflicts. Erased ports add no points. Divergent display
+units warn without spreading. Export writes effective values on surviving nodes.
 [Host responsibilities](host-responsibilities.md#cxf-point-identities-are-the-authored-ids) has
 the rule in full.
 

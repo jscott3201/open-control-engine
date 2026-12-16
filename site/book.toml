@@ -17,3 +17,7 @@ site-url = "/open-control-engine/"
 git-repository-url = "https://github.com/jscott3201/open-control-engine"
 no-section-label = true
 hash-files = true
+
+# Keep this historical note in navigation and print, outside legacy search.
+[output.html.search.chapter]
+"docs/design/pulse-event-inputs.md" = { enable = false }

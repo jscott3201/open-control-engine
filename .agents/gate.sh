@@ -330,23 +330,17 @@ step 'wasmtime installer destination fixtures' bash scripts/ci/test-install-wasm
 # ── Documentation checks ─────────────────────────────────────────────────────
 # pr-gate.yml's always-on `docs` job, step for step (issue #545: they were CI-only until the
 # docs-only proof row needed them, and a docs PR's own check was the one thing its author could
-# not run from here). The installer is the job's first step: it downloads the checksum-pinned
-# mdBook once, and afterwards only re-verifies the binary's digest. The staged book is removed
-# when the link check has read it.
+# not run from here). Legacy rendering runs separately at promotion, never in the nightly full row.
 documentation_staging() {
   local revision
   revision="$(git rev-parse HEAD)" || return 1
   python3 scripts/docs/check_integrity.py --output target/docs-book --revision "$revision"
 }
-step 'mdBook, checksum-pinned' bash scripts/docs/install-mdbook.sh target/mdbook-bin
 step 'mdBook installer verify-or-reinstall contract' bash scripts/docs/test-install-mdbook.sh
 step 'documentation checker contracts' python3 scripts/docs/test_check_links.py
-step 'authority literals through staging and mdBook' \
-  python3 scripts/docs/test_authority_literals.py --mdbook target/mdbook-bin/mdbook
+step 'authority literals through staging' python3 scripts/docs/test_authority_literals.py --staged
 step 'documentation staging without source writes' documentation_staging
-step 'mdBook build' target/mdbook-bin/mdbook build target/docs-book
-step 'generated internal links and anchors' \
-  python3 scripts/docs/check_links.py target/docs-book/book --site-prefix /open-control-engine/
+step 'staged internal links and anchors' python3 scripts/docs/check_staged.py target/docs-book
 rm -rf target/docs-book
 
 if compiled_lanes; then

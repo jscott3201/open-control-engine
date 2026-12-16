@@ -119,10 +119,10 @@ assignments).
 **Parameters** (sequence-level `param`): `added`, `removed`, `changed`, `type-changed`, `reordered`.
 **Interface** (boundary inputs and outputs): `added`, `removed`, `type-changed`, `unit-changed`,
 `quantity-changed`, `display-unit-changed`, `min-changed`, `max-changed`, `reordered`. **Metadata**: `sequence-renamed`,
-`derived-from-changed`, `semantic-changed` (subject such as `TOut.brick`), `comment-changed` and
+`derived-from-changed`, `semantic-changed` (subject such as `TOut.records[0].payload`, `TOut.originSubject.iri` or `originRoot`), `comment-changed` and
 `literal-respelled` (an Integer literal on a Real parameter, or a unit suffix, changed with the
-value unchanged). `unit` is interface because the emitter writes it as `S231:unit`; the other
-`SemanticPoint` fields are not emitted before M8 and are metadata (decision 14).
+value unchanged). `unit` is interface because the emitter writes it as `S231:unit`.
+Imported identities and ordered source tuples are metadata (decision 14).
 
 ## Site parameters and the graph
 
@@ -181,7 +181,7 @@ PC-021 keeps it apart from the authored model id.
 content-id review). So the CXF adapter and the blob comparison may return graph-equal without
 matching, and an authoring diff whose two sides load to equal ids may skip its rename pass. They do
 **not** prove an empty authoring diff: a sequence-parameter rename, a literal against a reference
-with the same ground value, `derived_from`, comments, `SemanticPoint` fields and `reordered` entries
+with the same ground value, `derived_from`, comments, source records, origins and `reordered` entries
 are all outside the id. Unequal ids still need the full diff.
 
 ## Rust API sketch
@@ -577,7 +577,7 @@ never facts scraped from prose.
 **8. Equal canonical ids are a graph-level fast path**, narrowed by the content-id review (ruling
 11, 2026-11-09): equal ids prove equal loaded graphs, so the CXF and blob comparisons return
 graph-equal and the authoring diff skips its rename pass; they do not prove an empty authoring diff
-(sequence parameters, literal-against-reference, `derived_from`, comments, `SemanticPoint` fields
+(sequence parameters, literal-against-reference, `derived_from`, comments, source records, origins
 and `reordered` are outside the id). M3 decided names are inside the id
 ([content-id note](content-id.md), decision 2).
 
@@ -604,9 +604,9 @@ endpoints. Why: an input has exactly one driver, and nothing is reported twice.
 **13. Reals as spelling plus bits.** Rejected: JSON numbers. Why: a consumer's float
 parse can lose `-0.0` or a NaN payload; the receipt states exactly what the engine compares.
 
-**14. `unit` is interface, other `SemanticPoint` fields are metadata;** a one-sided
+**14. `unit` is interface, records and origins are metadata;** a one-sided
 assignment is `parameter-defaulted` only against a literal catalog default, never an expression
-default. Why: `unit` reaches the CXF and the rest does not before M8; the diff never evaluates.
+default. Why: records reach CXF but never affect execution; the diff never evaluates.
 
 **15. the CXF adapter** strips the root prefix, ignores order, reports
 `parameters_equal: null`, and matches an unnamed block (`b<id>`) only through the rename pass (note
@@ -636,7 +636,7 @@ the same way by every subcommand; the authoring note is aligned in the same PR a
   `derived_from` resolution in the registry, the base's canonical id (so "based on X" is checkable),
   `oce fetch <id>@<content-id>`, and a rule for what a derived sequence may change. Until then the
   `derived_from` view is two two-way diffs: base to derived, and base to its newer revision.
-- **M8 (semantics).** Filled `SemanticPoint` records are diffed field by field as metadata; their
+- **M8 (semantics).** Ordered source records are diffed field by field as metadata; their
   shape is M8's.
 - **Library bundle cards and agent explanations.** A card's "changes from base" section is
   `render_markdown`; an agent quotes `kind`, `subject` and the old and new values.
@@ -763,9 +763,8 @@ building decisions 3, 8 and 15 against the facade as it stands, not a new decisi
   not is the typed refusal `outside-root`, which is how "blocks under two root prefixes" is
   refused. The delimiters are refused because the content id names an IRI by what follows its
   last one: a name holding one would let two documents with equal ids differ here (`s.x/g`
-  against `s.y/g`) or two with unequal ids diff empty. So is every block of a document the
-  engine exported, whose root is the exporter's fixed `@id`: it has the original's content id
-  and cannot be diffed at this level until GitHub #717.
+  against `s.y/g`) or two with unequal ids diff empty. Loaded export preserves the expanded source
+  root (#1085), so it does not introduce a namespace mismatch.
 - **Ports are named by index**, from `oce_api::class_ports` over the class and the ground
   parameters, never from a path; a block whose ports cannot be named so is the refusal
   `unresolved-ports`, which no loaded document reaches. Fixed ports and named vector or matrix
@@ -806,9 +805,8 @@ Ruled by the owner on 2026-11-21, on the review of GitHub #715:
   as for an authoring rename. `metadata_equal` is `false` beside that entry and `null` (unknown)
   otherwise.
 - **A path outside its root stays refused** (`outside-root`). Diffing by whole path is rejected:
-  an export against its source would read as a total rewrite. Making an engine-exported document
-  diffable is GitHub #717, with two options: fall back to the content id's own names on both
-  sides when either side is outside its root, or have the exporter keep the source root `@id`.
+  changing namespaces would look like a total rewrite. Of the options in GitHub #717,
+  #1085 keeps the source root `@id` on loaded export.
 
 What building the blob comparison (issue #667, GitHub #723) showed, under decisions 3 and 15; the
 [crate README](../../crates/leverage/oce-diff/README.md#the-blob-comparison) states each in full:

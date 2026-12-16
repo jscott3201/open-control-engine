@@ -55,7 +55,7 @@ type ScheduleSignature = (Vec<u32>, Vec<u32>, Vec<u32>);
 #[derive(Clone, Copy)]
 struct OutputRef {
     label: &'static str,
-    ordinal: usize,
+    path: &'static str,
 }
 
 fn pair(path: &str, value: Value) -> (String, Value) {
@@ -85,23 +85,18 @@ fn load(src: &str, expected_blocks: usize, expected_stateful: usize) -> (Engine,
 }
 
 fn output_paths(engine: &Engine, refs: &[OutputRef]) -> Vec<String> {
-    let outputs = engine
-        .io()
-        .iter()
-        .filter(|point| point.direction == PointDirection::Out)
-        .collect::<Vec<_>>();
     refs.iter()
         .map(|r| {
-            outputs
-                .get(r.ordinal)
-                .unwrap_or_else(|| {
-                    panic!(
-                        "fixture output ordinal {} for {} is missing; outputs: {:?}",
-                        r.ordinal, r.label, outputs
-                    )
-                })
-                .path
-                .clone()
+            assert!(
+                engine
+                    .io()
+                    .iter()
+                    .any(|p| p.path == r.path && p.direction == PointDirection::Out),
+                "{} missing: {}",
+                r.label,
+                r.path
+            );
+            r.path.to_owned()
         })
         .collect()
 }
@@ -315,11 +310,11 @@ fn ahu_supply_air_temp_reset_loads_simulates_and_is_deterministic() {
     let outputs = [
         OutputRef {
             label: "sat_setpoint",
-            ordinal: 6,
+            path: "http://example.org#g36.ahu_supply_air_temp_reset.satLine.y",
         },
         OutputRef {
             label: "cooling_demand",
-            ordinal: 1,
+            path: "http://example.org#g36.ahu_supply_air_temp_reset.demandLimiter.y",
         },
     ];
     let (schedule_a, paths, metrics_a) = simulate(engine, sat_inputs, &outputs, 4.0);
@@ -361,7 +356,7 @@ fn multizone_vav_supply_temperature_loads_simulates_and_is_deterministic() {
     let (engine, _) = load(SUPPLY_TEMPERATURE, 62, 5);
     let outputs = [OutputRef {
         label: "supply_air_temperature_setpoint",
-        ordinal: 50,
+        path: "http://example.org#g36.source.multizone_vav_supply_temperature.swi3.y",
     }];
     let (schedule_a, paths, metrics_a) =
         simulate(engine, supply_temperature_inputs, &outputs, 900.0);
@@ -395,15 +390,15 @@ fn multizone_vav_supply_fan_loads_simulates_and_is_deterministic() {
     let outputs = [
         OutputRef {
             label: "supply_fan_speed",
-            ordinal: 44,
+            path: "http://example.org#g36.source.multizone_vav_supply_fan.swi.y",
         },
         OutputRef {
             label: "supply_fan_status",
-            ordinal: 45,
+            path: "http://example.org#g36.source.multizone_vav_supply_fan.or1.y",
         },
         OutputRef {
             label: "duct_static_pressure_setpoint",
-            ordinal: 8,
+            path: "http://example.org#g36.source.multizone_vav_supply_fan.staPreSetRes.swi.y",
         },
     ];
     let (schedule_a, paths, metrics_a) = simulate(engine, supply_fan_inputs, &outputs, 3000.0);
@@ -491,15 +486,15 @@ fn multizone_vav_supply_signals_loads_simulates_and_is_deterministic() {
     let outputs = [
         OutputRef {
             label: "uTSup",
-            ordinal: 1,
+            path: "http://example.org#g36.source.multizone_vav_supply_signals.swi.y",
         },
         OutputRef {
             label: "yCooCoi",
-            ordinal: 7,
+            path: "http://example.org#g36.source.multizone_vav_supply_signals.conSigCoo.y",
         },
         OutputRef {
             label: "yHeaCoi",
-            ordinal: 8,
+            path: "http://example.org#g36.source.multizone_vav_supply_signals.conSigHea.y",
         },
     ];
     let (schedule_a, paths, metrics_a) = simulate(engine, supply_signals_inputs, &outputs, 9.0);
@@ -547,19 +542,19 @@ fn ahu_economizer_loads_simulates_and_is_deterministic() {
     let outputs = [
         OutputRef {
             label: "economizer_enabled",
-            ordinal: 8,
+            path: "http://example.org#g36.ahu_economizer.enableLatch.y",
         },
         OutputRef {
             label: "damper_command",
-            ordinal: 11,
+            path: "http://example.org#g36.ahu_economizer.damperSwitch.y",
         },
         OutputRef {
             label: "operating_mode_real",
-            ordinal: 4,
+            path: "http://example.org#g36.ahu_economizer.modeToReal.y",
         },
         OutputRef {
             label: "oa_temperature_delta",
-            ordinal: 0,
+            path: "http://example.org#g36.ahu_economizer.returnMinusOutdoor.y",
         },
     ];
     let (schedule_a, paths, metrics_a) = simulate(engine, economizer_inputs, &outputs, 5.0);
@@ -614,19 +609,19 @@ fn vav_single_zone_loads_simulates_and_is_deterministic() {
     let outputs = [
         OutputRef {
             label: "damper_command",
-            ordinal: 7,
+            path: "http://example.org#g36.vav_single_zone.damperLimiter.y",
         },
         OutputRef {
             label: "airflow_setpoint",
-            ordinal: 6,
+            path: "http://example.org#g36.vav_single_zone.airflowSwitch.y",
         },
         OutputRef {
             label: "cooling_signal",
-            ordinal: 1,
+            path: "http://example.org#g36.vav_single_zone.coolingPid.y",
         },
         OutputRef {
             label: "heating_enabled",
-            ordinal: 4,
+            path: "http://example.org#g36.vav_single_zone.heatingNeed.y",
         },
     ];
     let (schedule_a, paths, metrics_a) = simulate(engine, vav_inputs, &outputs, 5.0);
