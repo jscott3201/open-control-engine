@@ -484,14 +484,13 @@ fn the_coverage_counts_are_the_design_notes() {
             "Time"
         ]
     );
-    // Curation: thirteen classes named, fourteen notes, four descriptions (issue #773 removed
-    // `MatrixGain` with its curated `nin` and `nout`; issue #874 added `Integers.Stage`'s
-    // zero-hold pitfall).
+    // TrueHoldWithReset has descriptions only; Sampler and TrueDelay have two notes each.
     let curated_file = curated();
-    assert_eq!(curated_file.classes.len(), 13);
+    assert_eq!(curated_file.classes.len(), 17);
+    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 16);
     assert_eq!(
         classes.iter().map(|class| class.notes.len()).sum::<usize>(),
-        14
+        18
     );
     let descriptions: usize = curated_file
         .classes
@@ -499,6 +498,46 @@ fn the_coverage_counts_are_the_design_notes() {
         .map(|c| c.descriptions.len())
         .sum();
     assert_eq!(descriptions, 4);
+}
+
+#[test]
+fn every_discrete_catalog_class_has_a_sourced_note_in_catalog_order() {
+    let paths = [
+        "CDL.Discrete.FirstOrderHold",
+        "CDL.Discrete.Sampler",
+        "CDL.Discrete.TriggeredMax",
+        "CDL.Discrete.TriggeredMovingMean",
+        "CDL.Discrete.TriggeredSampler",
+        "CDL.Discrete.UnitDelay",
+        "CDL.Discrete.ZeroOrderHold",
+    ];
+    let discrete: Vec<_> = catalog()
+        .iter()
+        .filter(|entry| !entry.reserved && entry.class_path.starts_with("CDL.Discrete."))
+        .map(|entry| entry.class_path)
+        .collect();
+    assert_eq!(discrete, paths);
+    let file = curated();
+    let mut texts = BTreeSet::new();
+    let named: Vec<_> = file
+        .classes
+        .iter()
+        .filter(|c| c.class_path.starts_with("CDL.Discrete."))
+        .map(|c| {
+            assert!(c.descriptions.is_empty());
+            assert!(!c.notes.is_empty(), "{}", c.class_path);
+            for note in &c.notes {
+                assert!(
+                    note.evidence.contains("engine_agreement"),
+                    "{}",
+                    c.class_path
+                );
+                assert!(texts.insert(&note.text), "repeated note: {}", note.text);
+            }
+            c.class_path.as_str()
+        })
+        .collect();
+    assert_eq!(named, paths);
 }
 
 #[test]

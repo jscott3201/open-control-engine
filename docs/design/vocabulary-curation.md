@@ -1,14 +1,18 @@
 # Vocabulary curation: which classes still need evidence?
 
 **Draft for review · #1090 under #1066.** [Decision 15](vocabulary.md) counts a class
-when `curated.json` names it. At development commit `7be709bc`, **120 of 133 authorable classes are
-generated-only**. The other three of 136 catalog entries are reserved lowering identities
+when `curated.json` names it. For current counts see the
+[`oce-vocab` coverage table](../../crates/leverage/oce-vocab/README.md#coverage)
+or run the recount below on your checkout.
+
+## Historical baseline at `7be709bc`
+
+Before the first curation batch, **120 of 133 authorable classes were generated-only**.
+The other three of 136 catalog entries were reserved lowering identities
 `urn:oce:lowering#PassThrough.{Real,Integer,Boolean}`; exclude them from both files.
-After #1087 and #1091, all three inputs below still match `9947a0e5` byte for byte.
+After #1087 and #1091, all three inputs below still matched `9947a0e5` byte for byte.
 
-## Recount and proposed batches
-
-Each row groups work by exact `CDL.` namespace. Generated covers every authorable
+The baseline table groups work by exact `CDL.` namespace. Generated covers every authorable
 class in catalog order. C/P counts connector declarations and base parameters, not
 expanded slots. Start with Discrete; split Reals by arithmetic, arrays, then control.
 Evidence leads are test topics in `crates/oce-blocks/src/`, not claims of coverage.
@@ -48,19 +52,26 @@ for k in a:
 PY
 ```
 
-**Subject check.** 265 named ports plus 57 connectors on 28 shaped classes give 177
+**Baseline subjects.** 265 named ports plus 57 connectors on 28 shaped classes gave 177
 inputs and 145 outputs. Strip index templates from 184 `param_defaults` names and add
 the three rule-only `TimeTableMatrix.base` entries (`table`). Of 509 descriptions,
 505 come from vendored `cxf-core/CXF-Core.jsonld` across 132 classes. Only
 `Logical.TrueHoldWithReset` lacks upstream text: `logical_timing_tests.rs` and loaded
 engine checks support `u`, `clr`, `y`, `duration`. The old count of six predates removal
-of `MatrixGain.nin` and `.nout` (#773). The 14 notes cover 12 other classes:
+of `MatrixGain.nin` and `.nout` (#773). The 14 notes covered 12 other classes:
 12 class-wide, two on parameters (`TrueDelay.delayOnInit`, `Stage.holdDuration`).
+The baseline kind counts were seven loop, four port-order, two pitfall and one convention.
+
+**Baseline CLI counts.** Both assertions in `oce-cli/tests/` counted 14 notes at
+`7be709bc`. `vocabulary.rs` checked `oce catalog --json` across all 136 entries
+(133 authorable, 132 linked, 187 parameters, 99 ranged). `catalog_text.rs` compared
+133 resolved classes **including the three reserved identities** (94 ranged parameters).
+Its parameter fixture could not resolve the three `TimeTable` sources.
 
 ## Evidence boundary and exit
 
 `oce-vocab/tests/vocabulary/` pairs `generator/units.rs` with `declared_units.rs` to check
-declarations: units on 21 connectors/52 parameters, quantities on 11/41. Use only
+declarations (at baseline: units on 21 connectors/52 parameters, quantities on 11/41). Use only
 `oce_api::QUDT_UNITS` for unit correspondences; a fallback like `1/s` is source text.
 `q:Pressure` loses the pressure/difference distinction; only the pinned
 `SpecificEnthalpy_TDryBulPhi.pAtm` declaration resolves it here.
@@ -76,10 +87,11 @@ class coverage. Names, direction and units cannot establish Brick
 class, equipment, wiring, trend or binding. Require explicit producer evidence and a
 separate Brick/OCO binding oracle; mark unsupported claims as gaps.
 
-**Proposed stronger exit:** Decision 15 already counts `Logical.TrueHoldWithReset`
-for its descriptions. Requiring a sourced, class-specific typed note on every authorable
-class adds it to the 120 missing above (**121 note targets**). Cite a pinned declaration
-or named test and show a distinguishing input/result or refusal. If evidence is missing,
+**Proposed stronger exit:** Require a sourced, class-specific typed note on every
+authorable class. At baseline, Decision 15 counted `Logical.TrueHoldWithReset` for
+its descriptions alone, so the stronger rule added it to the 120 missing classes
+(**121 initial note targets**). Cite a pinned declaration or named test and show a
+distinguishing input/result or refusal. If evidence is missing,
 block that class and escalate on #1090; boilerplate or guesses cannot close the gap.
 
 After draft PR review, for each batch:
@@ -88,17 +100,13 @@ After draft PR review, for each batch:
   subject and kind sets. Delete a required note, substitute a stale subject or reserved
   class, duplicate or reorder entries: each must fail. Check canonical rewrite equality.
 - Exercise behavioral notes in `engine_agreement.rs` against hand-derived cases on
-  both sides of the boundary. Reconcile its kind counts (seven loop, four port-order,
-  two pitfall, one convention). Keep `widths.rs` mappings, `.mo` checks and `freshness.rs`
+  both sides of the boundary. Reconcile its kind counts with the live notes.
+  Keep `widths.rs` mappings, `.mo` checks and `freshness.rs`
   double regeneration byte-stable. Hand-edit `curated.json` only for text; never replace
   generated descriptions or copy catalog defaults/ranges.
 - Preserve engine signatures, catalog ID and fixture/provenance goldens. Review affected
-  CLI catalog transcripts and recount the two assertions independently. In `oce-cli/tests/`,
-  `vocabulary.rs` checks `oce catalog --json` across all 136 entries (133 authorable,
-  132 linked, 187 parameters, 99 ranged). `catalog_text.rs` compares 133 resolved
-  classes **including the three reserved identities** (94 ranged parameters). Its
-  parameter fixture cannot resolve the three `TimeTable` sources. Both count 14 notes
-  today; new `TimeTable` notes count only in the JSON total with that fixture.
+  CLI catalog transcripts and recount the two assertions independently. While the text
+  fixture omits the `TimeTable` sources, their notes count only in the JSON total.
   Run the `oce-cli` suite every batch alongside changed-crate proof. Update docs and add a
   changelog fragment. CLI rendering (#534) and resource limits (#533) stay separate.
 
