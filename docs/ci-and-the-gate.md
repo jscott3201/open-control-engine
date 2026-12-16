@@ -1139,21 +1139,10 @@ with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitH
    `CHANGELOG.md`, the fragment deletions and README and roadmap updates together. Land the
    close-out PR on `development`. If more fragments land, include them before promotion.
 
-   **Documentation audit — block promotion here.** Compare changes since the last tag
-   with tasks, supported versions, CLI and public `oce-api`, installation, examples,
-   migrations and limitations. Review the Library revision and content ID separately
-   from the upgrade baseline. Correct premature claims. From the exact clean tree run
-   the [production preview and local identity rehearsal](../website/README.md#local-release-identity-audit).
-   Check SHA pins and proposed tag spelling, both renderers, frozen assets and links,
-   CLI success, refusal and recovery, Quickstart and standalone consumer. Exercise
-   search, keyboard, no-script navigation, nested 404 and accessibility on mobile
-   and desktop in both themes. Record the tree, manifests, commands, timings, run
-   links, results, screenshots and remaining hosted checks. Require independent
-   content/UX and technical reviews and owner acceptance. Attach the evidence to
-   the promotion PR; repeat the audit and reviews on any tree change.
-   Before the first site switch also rehearse restoring the archived book and
-   verify durable retrieval. The historical rendering exercise does not authorize
-   publication of a candidate; Pages still serves mdBook.
+   **Block promotion** until the clean tree passes the
+   [documentation audit and identity rehearsal](../website/README.md#local-release-identity-audit).
+   Attach evidence to the PR. Require independent content/UX and technical reviews
+   and owner acceptance. Repeat on any tree change.
 
 2. Open the release PR from `development` into `main`. Once `release-gate.yml` reports `CI OK`
    on the release head, merge it **by merge commit** so `main` contains the milestone history.

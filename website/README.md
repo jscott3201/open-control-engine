@@ -111,6 +111,12 @@ checkout to recover. The manifest checks consistency, not authenticity.
 
 ## Local release identity audit
 
+**Block promotion until this audit passes.** Compare changes since the last tag
+and the changelog with user tasks, supported versions, installation, examples,
+CLI and public `oce-api` behavior, migrations and limitations. Correct premature
+claims. Check the Library revision and content ID separately from the engine
+upgrade baseline.
+
 Use a clean full-history checkout with the existing annotated `v0.11.0`
 tag and the verified two-file archive from [the rollback rehearsal](#local-rollback-rehearsal-1086).
 Set `ARCHIVE` to its absolute directory. Allow space for two disposable
@@ -129,6 +135,18 @@ private. Inspect both manifests and the test output; capture both browser
 journeys separately with `DOCS_SCREENSHOTS` as described above. The preview
 uses the exact tested SHA even when its version already has a release.
 The proposed tag is a spelling check, never evidence of a published release.
+
+Check SHA pins, both renderers, links and frozen assets. Verify CLI success,
+refusal and recovery, the Quickstart and the standalone consumer. Exercise
+search, keyboard navigation, no-script use, nested 404s and accessibility on
+mobile and desktop in both themes. Before the first site switch, also rehearse
+restoring the archived book and verify durable retrieval. Pages still serves
+mdBook; the historical rehearsal does not authorize candidate publication.
+
+Attach the exact tree, manifests, commands, timings, run links, results,
+screenshots and outstanding hosted checks to the promotion PR. Require
+independent content/UX and technical reviews and owner acceptance. Repeat the
+audit and reviews and obtain fresh acceptance if the tree changes.
 
 The second command exercises a detached checkout and standalone Rust project
 for each identity. It substitutes only a local Git URL for the rendered
