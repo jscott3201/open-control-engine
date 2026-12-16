@@ -234,7 +234,7 @@ impl Engine {
             semantics.diagnostics = capture.semantic_warnings(semantics.diagnostics)?;
             diagnostics.extend(semantics.diagnostics.iter().cloned());
             capture.enter(DiagnosticStage::Projection);
-            let resolved_model = project_resolved_model(&model, &semantics, model_iri)?;
+            let resolved_model = project_resolved_model(&model, &semantics, model_iri, &io)?;
             // The last refusal before the commit: the model must have a durable snapshot (issue
             // #817), and the one it would write, counted and not built, must fit
             // `MAX_SNAPSHOT_BYTES` (issue #815). Capture separately validates live state.

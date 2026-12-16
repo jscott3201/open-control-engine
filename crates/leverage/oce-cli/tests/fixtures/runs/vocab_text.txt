@@ -7,7 +7,7 @@ types:
   Real Integer Boolean
 
 tags:
-  @unit @quantity @displayUnit @origin @record
+  @unit @quantity @displayUnit @io @origin @record
 
 base units:
   m kg s A K mol cd rad sr Hz N Pa J W C V F Ohm S Wb T H lm lx Bq Gy Sv kat
@@ -39,6 +39,7 @@ parse codes (text form, exit 2):
   malformed-atom        a tag atom or provenance id with a byte outside printable ASCII
   stray-token           a token where the grammar allows none, or a missing one
   semantic-record       a boundary record failed the semantic codec
+  io-settings           engineering settings failed the checked codec
   unknown-keyword       a line that starts with no statement keyword and is not a connection
   unknown-tag           a boundary tag the grammar does not name
   duplicate-tag         a boundary tag other than @record written twice on one statement
@@ -73,6 +74,7 @@ finding codes, stage 1 (exit 1):
   unknown-target               a connection target is neither a boundary output nor a block input
   unknown-port                 a connection names a port the configured block does not have on that side
   invalid-semantic-point       a semantic, quantity or displayUnit field is malformed
+  io-settings                  engineering settings failed the checked codec
   invalid-bound                a boundary bound the boundary's type cannot take
   non-finite-bound             a boundary bound is NaN or infinite
   crossed-bounds               a boundary's min exceeds its max
@@ -103,6 +105,7 @@ wire codes (exit 2):
   bound-list-too-long   a boundary's min or max list has more than one number
   malformed-connection  a connection is not `source -> target` with exactly one ->
   semantic-record       a boundary record failed the semantic codec
+  io-settings           engineering settings failed the checked codec
 
 import codes (import, exit 2):
   too-large                 the document is over the importer's size limit (the tool's bounded read refuses an over-size input first, as input-too-large)
@@ -138,6 +141,7 @@ import codes (import, exit 2):
   malformed-connection      v0 graph JSON: a connection that is not `source -> target` with exactly one ->
   semantic-record           a boundary record failed the semantic codec
   semantic-placement        an aliased or misplaced semantic property
+  io-settings               engineering settings failed the checked codec
 
 error codes (exit 2):
   missing-from              stdin (-) was given without --from

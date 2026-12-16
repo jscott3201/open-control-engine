@@ -41,6 +41,8 @@ pub struct Sequence {
     pub root_prefix: String,
     /// Expanded imported root, independent of derivation.
     pub origin_root: Option<String>,
+    /// Explicit root list request and device label. Absence writes no property.
+    pub io: Option<crate::RootSettings>,
     /// The opaque provenance id this sequence derives from (decision 5), or `None`. Named
     /// `derived_from`, not `extends`: that word is kept for CDL's composite inheritance
     /// (OBC specification §7.15; issue #529).
@@ -84,6 +86,7 @@ impl Sequence {
             name,
             root_prefix: String::new(),
             origin_root: None,
+            io: None,
             derived_from: None,
             params: Vec::new(),
             inputs: Vec::new(),
@@ -256,6 +259,8 @@ pub struct Boundary {
     pub records: Vec<SemanticRecord>,
     /// Original direction and absolute subject of an imported declaration.
     pub origin_subject: Option<OriginSubject>,
+    /// Explicit engineering requests for this declaration only.
+    pub io: Option<crate::PortSettings>,
     /// Text-form annotations.
     pub annotations: Annotations,
 }
@@ -275,6 +280,7 @@ impl Boundary {
             unit: None,
             records: Vec::new(),
             origin_subject: None,
+            io: None,
             annotations: Annotations::default(),
         }
     }

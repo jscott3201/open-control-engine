@@ -5,6 +5,8 @@ use alloc::{collections::BTreeMap, string::String, sync::Arc, vec::Vec};
 /// Expanded identities captured before boundary elision.
 #[derive(Clone, Debug)]
 pub struct Interface {
+    /// Root-only engineering request; absent means no profile was supplied.
+    pub io: Option<RootSettings>,
     /// Expanded root node.
     pub root: Arc<str>,
     /// Inputs then outputs, each sorted by expanded IRI.
@@ -14,7 +16,7 @@ pub struct Interface {
 }
 
 /// Identity of a child port in the bound block signature.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Endpoint {
     /// Expanded child port.
     pub iri: Arc<str>,
@@ -29,6 +31,8 @@ pub struct Endpoint {
 /// One root subject, independent of whether it has an executable key.
 #[derive(Clone, Debug)]
 pub struct Declaration {
+    /// Explicit settings on this subject only, never inherited from a driver.
+    pub io: Option<PortSettings>,
     /// Input or output on the root.
     pub direction: Dir,
     /// Expanded subject.
@@ -43,8 +47,83 @@ pub struct Declaration {
     pub projection: Projection,
 }
 
+/// Engineering list request, preserving omission separately from false.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct RootSettings {
+    /// Select all executable root declarations when explicitly true.
+    pub generate_pointlist: Option<bool>,
+    /// Printed label only, never a filter or an installation claim.
+    pub controlled_device: Option<String>,
+}
+
+/// Explicit physical classification. Absence means unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Physical {
+    /// Input sensor.
+    Sensor,
+    /// Output actuator.
+    Actuator,
+    /// Software signal of either direction.
+    Software,
+}
+
+/// Trend request; the host owns sampling.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TrendRequest {
+    /// Zero means on change, positive means periodic in seconds.
+    pub interval: f64,
+    /// Absent means enabled within a present trend.
+    pub enable: Option<bool>,
+}
+
+/// Sampling cadence requested by a checked declaration. The host owns scheduling.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TrendCadence {
+    /// Sample on a change in value.
+    OnChange,
+    /// Positive interval in seconds, including fractional seconds.
+    Periodic(f64),
+}
+
+impl TrendRequest {
+    /// Interpret the interval without discarding it when disabled.
+    #[must_use]
+    pub fn cadence(self) -> TrendCadence {
+        if self.interval == 0.0 {
+            TrendCadence::OnChange
+        } else {
+            TrendCadence::Periodic(self.interval)
+        }
+    }
+
+    /// Omission enables a present request. `enable` retains explicitness.
+    #[must_use]
+    pub fn enabled(self) -> bool {
+        self.enable.unwrap_or(true)
+    }
+}
+
+/// Explicit declaration fields. No inferred medium or actual wiring.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PortSettings {
+    /// Unknown when omitted.
+    pub physical: Option<Physical>,
+    /// Requested wiring, default false.
+    pub hardwired: Option<bool>,
+    /// Unspecified when omitted.
+    pub trend: Option<TrendRequest>,
+}
+
+impl PortSettings {
+    /// Requested connection, defaulting to false. Never evidence of installation.
+    #[must_use]
+    pub fn requests_hardwiring(self) -> bool {
+        self.hardwired.unwrap_or(false)
+    }
+}
+
 /// Exact decoded text of one project metadata tuple.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SemanticRecord {
     /// Case-sensitive language.
     pub language: String,

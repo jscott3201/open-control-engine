@@ -142,6 +142,7 @@ mod codes {
         UNKNOWN_TARGET,
         UNKNOWN_PORT,
         INVALID_SEMANTIC_POINT,
+        crate::IO_SETTINGS,
         INVALID_BOUND,
         NON_FINITE_BOUND,
         CROSSED_BOUNDS,
@@ -196,6 +197,8 @@ pub enum Origin {
 pub struct Finding {
     /// Structured cause when a boundary record failed the shared codec.
     pub record: Option<crate::RecordFault>,
+    /// Checked engineering fault, with its original subject and field.
+    pub io: Option<crate::IoFault>,
     /// The exact code (`duplicate-name`, …): a stage-1 code ([`STAGE_ONE_CODES`]), an engine
     /// `DiagCode` spelling passed through verbatim by stage 2, or [`LOAD_FAILED`] /
     /// [`DOCUMENT_TOO_LARGE`].
@@ -258,6 +261,7 @@ impl Findings {
     ) {
         self.items.push(Finding {
             record: None,
+            io: None,
             code,
             severity: Severity::Error,
             subject: subject.into(),
@@ -275,16 +279,22 @@ impl Findings {
         problem: crate::EvidenceError,
     ) {
         let detail = problem.to_string();
-        let record = match problem {
-            crate::EvidenceError::Invalid(_) => None,
-            crate::EvidenceError::Record(error) => Some(error),
+        let (record, io) = match problem {
+            crate::EvidenceError::Invalid(_) => (None, None),
+            crate::EvidenceError::Record(error) => (Some(error), None),
+            crate::EvidenceError::Io(error) => (None, Some(error)),
         };
         self.push(Finding {
             record,
             anchor,
             subject,
             detail,
-            code: INVALID_SEMANTIC_POINT,
+            code: if io.is_some() {
+                crate::IO_SETTINGS
+            } else {
+                INVALID_SEMANTIC_POINT
+            },
+            io,
             severity: Severity::Error,
             span: None,
             origin: Origin::Author,
@@ -390,6 +400,14 @@ pub(crate) fn author_side_with_ports(
         let mut problem = problem;
         if let crate::EvidenceError::Record(error) = &mut problem {
             error.subject = format!("{namespace}{}.{subject}", sequence.qualified_name());
+        }
+        if let crate::EvidenceError::Io(error) = &mut problem {
+            let mut id = format!("{namespace}{}", sequence.qualified_name());
+            if anchor != Anchor::Sequence {
+                id.push('.');
+                id.push_str(&subject);
+            }
+            error.subject = oce_api::quoted_identifier(&id);
         }
         findings.evidence(anchor, subject, problem);
     }

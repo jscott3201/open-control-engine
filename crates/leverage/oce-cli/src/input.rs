@@ -245,6 +245,9 @@ pub(crate) fn decode_text<'b>(bytes: &'b [u8], report: &mut Report) -> Option<&'
 /// `oce-author` adds is reported under its own code.
 pub(crate) fn wire_error(error: &WireError, report: &mut Report) {
     report.error(error.code(), error.to_string(), error.location());
+    if let WireError::Io { fault, path, .. } = error {
+        report.io_fault(fault, Some(path));
+    }
     if let WireError::Record { fault, path, .. } = error {
         report.wire_fault(fault, path);
     }

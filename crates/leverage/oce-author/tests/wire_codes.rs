@@ -114,6 +114,11 @@ fn cases() -> Vec<(&'static str, Vec<u8>, bool)> {
             ),
             true,
         ),
+        text(
+            "io-settings",
+            with_min("[]").replace(r#""records":[]"#, r#""records":[],"io":{}"#),
+            true,
+        ),
     ]
 }
 
@@ -155,6 +160,7 @@ fn the_table_is_the_published_codes_in_order() {
             "bound-list-too-long",
             "malformed-connection",
             "semantic-record",
+            "io-settings",
         ]
     );
 }

@@ -397,15 +397,17 @@ fn deferred_boundary_aliases_do_not_collide_with_unemitted_nodes() {
     ] {
         let document = enum_deferral_with_boundary_alias(alias, rename_parameter);
         let bytes = serde_json::to_vec(&document).expect("document serializes");
-        let graph = import_ok("deferred boundary alias", &bytes);
+        let mut graph = import_ok("deferred boundary alias", &bytes);
         assert_eq!(graph.boundary_inputs[0].iri.as_ref(), alias);
+        assert_eq!(export_diagnostics(&graph)[0].code, DiagCode::IoIdentityLoss);
+        graph.interface = None;
 
         let report = export_with_report(&graph).expect("deferred alias does not reach the wire");
         assert!(!report.warnings.is_empty(), "the target owner is deferred");
         let exported: JsonValue =
             serde_json::from_slice(&report.bytes).expect("exported JSON parses");
         let graph_nodes = exported["@graph"].as_array().expect("@graph array");
-        let expected_nodes = 0;
+        let expected_nodes = usize::from(alias == "urn:open-control:cxf-export:root");
         assert_eq!(
             graph_nodes
                 .iter()
@@ -414,7 +416,7 @@ fn deferred_boundary_aliases_do_not_collide_with_unemitted_nodes() {
             expected_nodes,
             "deferred boundary `{alias}` does not add an emitted node"
         );
-        let root = node_by_id(&exported, "http://example.org#Mini");
+        let root = node_by_id(&exported, "urn:open-control:cxf-export:root");
         assert!(
             !reference_ids(root.get("S231:hasInput")).contains(alias),
             "deferred boundary `{alias}` is absent from the emitted root interface"
@@ -439,14 +441,16 @@ fn surviving_boundary_can_reuse_identity_minted_only_by_a_deferred_owner() {
         ]);
 
         let bytes = serde_json::to_vec(&document).expect("document serializes");
-        let graph = import_ok("mixed survivor boundary alias", &bytes);
+        let mut graph = import_ok("mixed survivor boundary alias", &bytes);
+        assert_eq!(export_diagnostics(&graph)[0].code, DiagCode::IoIdentityLoss);
+        graph.interface = None;
         let report =
             export_with_report(&graph).expect("only the live boundary identity is emitted");
         assert!(!report.warnings.is_empty(), "one target owner is deferred");
         let exported: JsonValue =
             serde_json::from_slice(&report.bytes).expect("exported JSON parses");
         node_by_id(&exported, alias);
-        let root = node_by_id(&exported, "http://example.org#Mini");
+        let root = node_by_id(&exported, "urn:open-control:cxf-export:root");
         assert!(
             reference_ids(root.get("S231:hasInput")).contains(alias),
             "surviving boundary `{alias}` remains on the emitted root interface"
@@ -614,6 +618,7 @@ fn sidecar_checks_do_not_turn_an_omitted_owner_into_an_export_error() {
     attrs.min = Some(f64::NAN);
     attrs.nominal = Some(1.0);
 
+    graph.interface = None;
     let report =
         export_with_report(&graph).expect("the invalid attrs belong only to a deferred owner");
     assert!(

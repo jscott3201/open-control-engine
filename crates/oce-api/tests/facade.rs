@@ -95,6 +95,7 @@ mod engine_0_6_0_artefacts;
 mod engine_0_7_0_artefacts;
 mod engine_0_8_0_artefacts;
 mod engine_0_9_0_artefacts;
+mod engineering_inventory;
 mod enumerations;
 mod event_input_feedback;
 mod event_input_ordering;

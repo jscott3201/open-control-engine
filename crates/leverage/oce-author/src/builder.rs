@@ -47,6 +47,8 @@ pub enum BuildError {
     },
     /// A boundary record failed the shared codec.
     Record(crate::RecordFault),
+    /// Invalid or repeated engineering settings.
+    Io(crate::IoFault),
     /// A boundary's semantic slot, `quantity` or `display_unit` is malformed.
     InvalidSemanticPoint {
         /// The boundary name.
@@ -96,6 +98,7 @@ impl BuildError {
     fn evidence(name: String, problem: crate::EvidenceError) -> Self {
         match problem {
             crate::EvidenceError::Record(e) => Self::Record(e),
+            crate::EvidenceError::Io(e) => Self::Io(e),
             crate::EvidenceError::Invalid(problem) => Self::InvalidSemanticPoint { name, problem },
         }
     }
@@ -105,6 +108,7 @@ impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Record(e) => e.fmt(f),
+            Self::Io(e) => e.fmt(f),
             Self::InvalidRootPrefix => write!(f, "invalid local root qualifier"),
             Self::InvalidName { name, error } => write!(f, "name `{name}`: {error}"),
             Self::DuplicateName { name } => write!(f, "name `{name}` is already declared"),
@@ -166,6 +170,7 @@ impl std::error::Error for BuildError {}
 pub struct SequenceBuilder {
     sequence: Sequence,
     budget: oce_api::semantic::RecordBudget,
+    io: oce_api::engineering::IoBudget,
 }
 
 fn declared(name: &str) -> Result<Identifier, BuildError> {
@@ -185,6 +190,7 @@ impl SequenceBuilder {
         Ok(Self {
             sequence: Sequence::new(declared(name)?),
             budget: Default::default(),
+            io: Default::default(),
         })
     }
 
@@ -217,6 +223,24 @@ impl SequenceBuilder {
             error,
         })?;
         self.sequence.derived_from = Some(id);
+        Ok(self)
+    }
+
+    /// Set explicit root engineering requests once. Set `Boundary::io` before adding a port.
+    /// # Errors
+    /// Invalid, repeated or over-budget settings return [`BuildError::Io`].
+    pub fn io(mut self, settings: crate::RootSettings) -> Result<Self, BuildError> {
+        if self.sequence.io.is_some() {
+            return Err(BuildError::Io(crate::IoFault::at(
+                &self.sequence.io_subject(None),
+                crate::IoFaultKind::Duplicate,
+                "io",
+            )));
+        }
+        self.sequence.io = Some(settings);
+        self.sequence
+            .root_json(&mut self.io)
+            .map_err(BuildError::Io)?;
         Ok(self)
     }
 
@@ -271,7 +295,7 @@ impl SequenceBuilder {
     fn boundary(&mut self, boundary: &Boundary, direction: crate::Dir) -> Result<(), BuildError> {
         self.fresh(boundary.name.as_str())?;
         self.sequence
-            .check_subject(boundary, direction, &mut self.budget)
+            .check_subject(boundary, direction, &mut self.budget, &mut self.io)
             .map_err(|problem| BuildError::evidence(boundary.name.to_string(), problem))?;
         if let Some(problem) = boundary_syntax_problems(boundary).into_iter().next() {
             return Err(BuildError::InvalidSemanticPoint {

@@ -30,9 +30,9 @@ impl ExportReport {
     /// Check that the emitted document is the whole loaded model: no block was deferred.
     ///
     /// This is a completeness check only; the export carries no identity. The canonical content
-    /// id of the loaded model comes from [`Engine::content_id`], which is defined whether or not
-    /// the export is complete. A host that wants "the id of a completely exportable model" calls
-    /// both. The check reads [`Self::warnings`] as it is now: the report is plain host-owned data,
+    /// id of the loaded model comes from [`Engine::content_id`], even if [`Engine::export_cxf`]
+    /// refuses identity loss and returns no report. Only a successful export can be checked here.
+    /// The check reads [`Self::warnings`] as it is now: the report is plain host-owned data,
     /// so a host that edits it is answered about the edited report.
     ///
     /// # Errors
@@ -58,7 +58,8 @@ impl Engine {
     ///
     /// # Errors
     /// Returns [`OcError::Cxf`] when the model cannot be exported, including an unloaded engine.
-    /// With semantic records, this includes reader admission of the emitted graph:
+    /// Losing a captured endpoint, including by enum deferral, yields `IoIdentityLoss`
+    /// without a partial document. With semantic records, this includes reader admission of the emitted graph:
     /// a surviving class absent from the registry yields `ClassNotFound`.
     /// Never panics for an unloaded engine.
     pub fn export_cxf(&self) -> Result<ExportReport, OcError> {
@@ -67,8 +68,8 @@ impl Engine {
 
     /// Export through the existing pipeline with immutable, machine-ordered producer evidence.
     ///
-    /// Partial exports remain successful with warnings; [`ExportReport::complete`] tells them
-    /// apart. No engine or store mutation occurs.
+    /// Endpoint loss returns the same typed refusal as [`Engine::export_cxf`].
+    /// No engine or store mutation occurs.
     ///
     /// # Errors
     /// Returns [`OperationFailure`] with the export stage and original error chain, even when the

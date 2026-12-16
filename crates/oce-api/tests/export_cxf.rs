@@ -109,9 +109,13 @@ fn completeness_boundary_distinguishes_zero_from_one_warning() {
     partial_engine
         .load_cxf(DEFERRED.as_bytes())
         .expect("deferred fixture loads");
-    let mut exactly_one = partial_engine.export_cxf().expect("survivor cone exports");
-    assert_eq!(exactly_one.warnings.len(), 2);
-    exactly_one.warnings.truncate(1);
+    let refusal = partial_engine.export_cxf().unwrap_err();
+    assert_eq!(refusal.diagnostics()[0].code, DiagCode::IoIdentityLoss);
+    let mut exactly_one = complete;
+    exactly_one.warnings.push(oce_diag::Diagnostic::warning(
+        DiagCode::ExportDeferred,
+        "host-edited report",
+    ));
     assert_eq!(exactly_one.warnings.len(), 1);
     assert!(matches!(
         exactly_one.complete(),
@@ -171,27 +175,14 @@ fn content_id_tracks_applied_parameter_edits_while_model_id_stays_authored() {
 }
 
 #[test]
-fn a_warning_bearing_export_is_incomplete_while_the_content_id_stays_defined() {
+fn identity_loss_refuses_export_while_the_content_id_stays_defined() {
     let mut engine = Engine::new();
     engine.load_cxf(DEFERRED.as_bytes()).expect("fixture loads");
-    let exported = engine.export_cxf().expect("survivor cone exports");
-    assert!(!exported.warnings.is_empty());
-    assert!(
-        exported
-            .warnings
-            .iter()
-            .all(|warning| warning.code == DiagCode::ExportDeferred)
-    );
-    let expected_warning_count = exported.warnings.len();
-    assert!(matches!(
-        exported.complete(),
-        Err(ExportIncomplete { warning_count, .. })
-            if warning_count == expected_warning_count
-    ));
-    // The canonical id names the loaded model, partial export or not.
+    let refusal = engine.export_cxf().unwrap_err();
+    assert_eq!(refusal.diagnostics()[0].code, DiagCode::IoIdentityLoss);
     let id = engine
         .content_id()
-        .expect("a partial export still has a content id");
+        .expect("a refused export still has a content id");
     assert_eq!(engine.content_id().unwrap(), id);
     assert_eq!(
         engine.compile_blob().unwrap().content_id,

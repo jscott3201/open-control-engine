@@ -242,6 +242,8 @@ pub(crate) fn ended_under(container: Container<'_>, holder: Holder<'_>) {
 
 /// One repeat found, waiting for the subject and holder its diagnostic names.
 struct Found {
+    /// Match the decoded member before quoting or truncating its display spelling.
+    engineering: bool,
     /// The displayed property key or context term.
     key: Box<str>,
     /// The complete term, when the term is also this finding's subject.
@@ -305,6 +307,7 @@ impl Recorder {
             self.uncounted = self.uncounted.saturating_add(1);
             return;
         }
+        let engineering = place == Place::NodeKeys && key == oce_semantics::engineering::PROPERTY;
         let term = (place == Place::ContextTerms).then(|| Arc::from(key));
         let key: Box<str> = if term.is_some() {
             oce_diag::quoted_identifier(key)
@@ -316,6 +319,7 @@ impl Recorder {
             .floor
             .saturating_add(key.len().saturating_add(SHORTEST_TEXT));
         self.found.push(Found {
+            engineering,
             key,
             term,
             count,
@@ -482,7 +486,12 @@ fn describe(
             subject.cloned(),
         ),
     };
-    let diagnostic = Diagnostic::error(DiagCode::MalformedDocument, message);
+    let code = if repeat.engineering && matches!(container, Container::Node(_)) {
+        DiagCode::IoDuplicate
+    } else {
+        DiagCode::MalformedDocument
+    };
+    let diagnostic = Diagnostic::error(code, message);
     match about {
         Some(about) => diagnostic.with_subject(about),
         None => diagnostic,

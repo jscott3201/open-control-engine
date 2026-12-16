@@ -200,6 +200,32 @@ fn semantic(old: &Boundary, new: &Boundary, metadata: &mut Vec<MetadataChange>) 
             });
         }
     };
+    let fields = |b: &Boundary| {
+        let io = b.io.unwrap_or_default();
+        let physical = io.physical.map(|p| match p {
+            oce_author::Physical::Sensor => "sensor",
+            oce_author::Physical::Actuator => "actuator",
+            oce_author::Physical::Software => "software",
+        });
+        [
+            physical.map(str::to_owned),
+            io.hardwired.map(|v| v.to_string()),
+            io.trend.map(|t| t.interval.to_string()),
+            io.trend.and_then(|t| t.enable).map(|v| v.to_string()),
+        ]
+    };
+    for ((field, a), b) in [
+        "io.physical",
+        "io.hardwired",
+        "io.trend.interval",
+        "io.trend.enable",
+    ]
+    .into_iter()
+    .zip(fields(old))
+    .zip(fields(new))
+    {
+        changed(field, a.as_deref(), b.as_deref());
+    }
     changed(
         "originSubject.direction",
         old.origin_subject.as_ref().map(|o| o.side()),

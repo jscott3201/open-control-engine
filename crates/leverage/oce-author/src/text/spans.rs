@@ -48,6 +48,9 @@ impl SourceMap {
             Anchor::Port(i, j) => self.ports[i][j],
             Anchor::Connection(i) => self.connections[i],
         };
+        if let Some(fault) = limit.io {
+            return super::ParseError::from_io(at, *fault);
+        }
         super::ParseError::new(limit.code, at, limit.detail)
     }
 

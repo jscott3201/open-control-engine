@@ -1,11 +1,13 @@
 //! Capture active source identities before lowering replaces target names. Bind
 //! the surviving roles only after pass-through connectors have been allocated.
 use super::{CxfDocument, CxfError, Node};
+use crate::engineering;
 use crate::semantic::{invalid, read};
 use oce_model::{
     Dir, ModelGraph, ValueType,
     interface::{Declaration, Endpoint, Interface},
 };
+use oce_semantics::engineering::{Fault, IoBudget, IoError, PROPERTY as IO};
 use oce_semantics::records::{PROPERTY, RecordBudget};
 use std::{
     collections::{HashMap, HashSet},
@@ -21,10 +23,24 @@ pub(super) fn capture(
     let mut candidates: Vec<_> = doc
         .graph
         .iter()
-        .filter(|n| types.contains_key(n.id.as_str()) || n.other.contains_key(PROPERTY))
+        .filter(|n| {
+            types.contains_key(n.id.as_str())
+                || n.other.contains_key(PROPERTY)
+                || n.other.contains_key(IO)
+        })
         .collect();
     candidates.sort_by_key(|n| (!inputs.contains(n.id.as_str()), &n.id));
     let mut budget = RecordBudget::default();
+    let mut io_budget = IoBudget::default();
+    let root_io = top
+        .other
+        .get(IO)
+        .map(|v| {
+            io_budget
+                .decode_root(&engineering::text(&top.id, v)?)
+                .map_err(|e| engineering::invalid(&top.id, e))
+        })
+        .transpose()?;
     let mut declarations = Vec::new();
     let mut counts = HashMap::new();
     for r in top.has_input.iter().chain(top.has_output.iter()) {
@@ -33,13 +49,38 @@ pub(super) fn capture(
     for n in candidates {
         let id = n.id.as_str();
         let ty = types.get(id).copied().flatten();
+        let direction = if inputs.contains(id) {
+            Dir::In
+        } else {
+            Dir::Out
+        };
+        let scalar = ty.is_some()
+            && counts.get(id) == Some(&1)
+            && n.is_array != Some(true)
+            && n.size_dims.is_none()
+            && n.n_dims.is_none_or(|d| d == 0);
+        let io = if let Some(v) = n.other.get(IO)
+            && id != top.id
+        {
+            if !scalar {
+                return Err(engineering::invalid(
+                    id,
+                    IoError {
+                        kind: Fault::Placement,
+                        field: "scalar root port",
+                    },
+                ));
+            }
+            Some(
+                io_budget
+                    .decode_port(&engineering::text(id, v)?, direction)
+                    .map_err(|e| engineering::invalid(id, e))?,
+            )
+        } else {
+            None
+        };
         let (records, projection) = if let Some(value) = n.other.get(PROPERTY) {
-            if ty.is_none()
-                || counts.get(id) != Some(&1)
-                || n.is_array == Some(true)
-                || n.size_dims.is_some()
-                || n.n_dims.is_some_and(|d| d != 0)
-            {
+            if !scalar {
                 return Err(invalid(
                     id,
                     "placement: expected one surviving scalar root port",
@@ -51,11 +92,8 @@ pub(super) fn capture(
         };
         if let Some(value_type) = ty {
             declarations.push(Declaration {
-                direction: if inputs.contains(id) {
-                    Dir::In
-                } else {
-                    Dir::Out
-                },
+                direction,
+                io,
                 iri: id.into(),
                 value_type,
                 links: Vec::new(),
@@ -65,6 +103,7 @@ pub(super) fn capture(
         }
     }
     Ok(Interface {
+        io: root_io,
         root: top.id.as_str().into(),
         declarations,
         endpoints: Vec::new(),

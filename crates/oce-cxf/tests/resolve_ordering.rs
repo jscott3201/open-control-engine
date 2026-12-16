@@ -341,6 +341,10 @@ fn export_survivors_keep_nonlexical_vector_order_across_spellings() {
                     ordinal: 1,
                 },
             ));
+            assert!(
+                matches!(oce_cxf::export(&graph),Err(oce_cxf::CxfError::Validation(d)) if d[0].code==oce_diag::DiagCode::IoIdentityLoss)
+            );
+            graph.interface = None;
             let report = oce_cxf::export_with_report(&graph).unwrap();
             assert_eq!(report.warnings.len(), 1);
             assert_eq!(report.warnings[0].code, oce_diag::DiagCode::ExportDeferred);
@@ -359,7 +363,7 @@ fn export_survivors_keep_nonlexical_vector_order_across_spellings() {
             assert_eq!(
                 ids,
                 [
-                    "urn:order:M",
+                    "urn:open-control:cxf-export:root",
                     "urn:order:M.branch.zSource",
                     "urn:order:M.branch.zSource.k",
                     "urn:order:M.tail",

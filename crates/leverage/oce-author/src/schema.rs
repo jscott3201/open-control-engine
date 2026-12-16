@@ -7,9 +7,9 @@
 //! `schema/sequence.schema.json`; a test regenerates it and compares byte for byte, and only the
 //! `OCE_BLESS_AUTHOR` switch rewrites it.
 //!
-//! The schema keeps to a strict profile that structured-output decoders accept: every object is
-//! closed (`additionalProperties: false`) with every property required, `anyOf` appears only over
-//! the value shapes, and there is no `oneOf`, `allOf`, `pattern` or `minItems`.
+//! Every object is closed (`additionalProperties: false`). Outside the optional `io` extension
+//! all properties are required. `anyOf` describes value shapes and requires at least one
+//! explicit engineering field. There is no `oneOf`, `allOf`, `pattern` or `minItems`.
 //! [`SCHEMA_PROFILE_KEYWORDS`] lists every keyword the profile allows.
 
 use schemars::generate::SchemaSettings;
@@ -82,5 +82,27 @@ pub fn wire_schema() -> String {
     let schema = SchemaSettings::draft2020_12()
         .into_generator()
         .into_root_schema_for::<WireSequence>();
-    json::sorted(schema.as_value()).to_document()
+    let mut value = schema.as_value().clone();
+    // The DTO skips these values so that only the codec interprets the raw number tokens.
+    value["properties"]["io"] = serde_json::json!({
+        "type": "object", "additionalProperties": false,
+        "properties": {
+            "generatePointlist": {"type": "boolean"},
+            "controlledDevice": {"type": "string"}
+        },
+        "anyOf": [{"required": ["generatePointlist"]}, {"required": ["controlledDevice"]}]
+    });
+    value["$defs"]["Boundary"]["properties"]["io"] = serde_json::json!({
+        "type": "object", "additionalProperties": false,
+        "properties": {
+            "physical": {"type": "string", "enum": ["sensor", "actuator", "software"]},
+            "hardwired": {"type": "boolean"},
+            "trend": {
+                "type": "object", "additionalProperties": false, "required": ["interval"],
+                "properties": {"interval": {"type": "number"}, "enable": {"type": "boolean"}}
+            }
+        },
+        "anyOf": [{"required": ["physical"]}, {"required": ["hardwired"]}, {"required": ["trend"]}]
+    });
+    json::sorted(&value).to_document()
 }

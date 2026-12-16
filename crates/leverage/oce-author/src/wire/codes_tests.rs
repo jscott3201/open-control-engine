@@ -32,6 +32,7 @@ fn declaration_index(error: &WireError) -> usize {
         WireError::BoundListTooLong { .. } => 14,
         WireError::MalformedConnection { .. } => 15,
         WireError::Record { .. } => 16,
+        WireError::Io { .. } => 17,
     }
 }
 
@@ -111,6 +112,14 @@ fn every_variant() -> Vec<(WireError, Option<Location>)> {
             },
             Some(at),
         ),
+        (
+            WireError::Io {
+                fault: crate::IoFault::at("io", crate::IoFaultKind::Shape, "object"),
+                path: "io".into(),
+                at: Some(at),
+            },
+            Some(at),
+        ),
     ]
 }
 
@@ -146,6 +155,7 @@ fn every_variant_has_its_pinned_code_in_declaration_order() {
         "bound-list-too-long",
         "malformed-connection",
         "semantic-record",
+        "io-settings",
     ];
     let codes: Vec<&str> = every_variant()
         .iter()
@@ -173,7 +183,7 @@ fn every_code_is_kebab_case_and_unique() {
         );
         assert!(seen.insert(*code), "{code} twice");
     }
-    assert_eq!(seen.len(), 17);
+    assert_eq!(seen.len(), 18);
 }
 
 #[test]
@@ -282,11 +292,12 @@ fn the_codes_shared_with_another_list_are_exactly_the_documented_ones() {
             crate::INTEGER_OUT_OF_RANGE,
             crate::CONTROL_CHARACTER,
             crate::SEMANTIC_RECORD,
+            crate::IO_SETTINGS,
         ]
     );
     assert_eq!(
         shared(crate::STAGE_ONE_CODES),
-        [crate::MALFORMED_CONNECTION]
+        [crate::MALFORMED_CONNECTION, crate::IO_SETTINGS]
     );
     assert_eq!(
         shared(crate::IMPORT_ERROR_CODES),
@@ -294,7 +305,8 @@ fn the_codes_shared_with_another_list_are_exactly_the_documented_ones() {
             "unknown-key",
             "missing-key",
             "malformed-connection",
-            "semantic-record"
+            "semantic-record",
+            "io-settings"
         ]
     );
 }

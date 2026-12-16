@@ -359,6 +359,7 @@ fn vocab_tags_are_exactly_the_tags_the_text_form_reads() {
     for tag in report["tags"].as_array().expect("tags") {
         let tag = tag.as_str().unwrap();
         let operand = match tag {
+            "@io" => r#"("{\"hardwired\":false}")"#,
             "@record" => r#"("V","1","a/b","x")"#,
             "@origin" => r#"("in","urn:s.u")"#,
             _ => " x",

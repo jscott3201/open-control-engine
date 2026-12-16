@@ -219,6 +219,7 @@ impl NodeKind {
     fn allowed(self) -> &'static [&'static str] {
         match self {
             Self::Root => &[
+                oce_api::engineering::PROPERTY,
                 "S231:hasParameter",
                 "S231:hasInput",
                 "S231:hasOutput",
@@ -262,6 +263,7 @@ impl NodeKind {
             ],
             Self::Boundary => &[
                 oce_api::semantic::PROPERTY,
+                oce_api::engineering::PROPERTY,
                 "S231:isConditionalComponent",
                 "S231:conditionalExpression",
                 "S231:isOfDataType",

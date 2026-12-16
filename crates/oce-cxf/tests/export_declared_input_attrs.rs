@@ -23,6 +23,24 @@ use serde_json::Value as JsonValue;
 
 use document::node_mut;
 
+/// Check the stricter imported-graph contract before using the provenance-free
+/// survivor projection for the frozen attribute and byte censuses.
+pub fn census_bytes(mut graph: oce_model::ModelGraph) -> (Vec<u8>, bool) {
+    let flat = graph.blocks.iter().any(|b| {
+        b.params
+            .values
+            .iter()
+            .any(|(_, v)| matches!(v, oce_model::Value::Enum { .. }))
+    });
+    if flat {
+        assert!(
+            matches!(oce_cxf::export(&graph),Err(oce_cxf::CxfError::Validation(d)) if d[0].code==oce_diag::DiagCode::IoIdentityLoss)
+        );
+        graph.interface = None;
+    }
+    (oce_cxf::export(&graph).unwrap(), flat)
+}
+
 const ATTR_KEYS: [&str; 5] = [
     "S231:unit",
     "S231:quantity",
@@ -554,8 +572,7 @@ fn current_census() -> (Census, Vec<String>) {
         let fixture = fixture_name(&path);
         let bytes = fs::read(&path).unwrap_or_else(|error| panic!("`{fixture}` reads: {error}"));
         let graph = import_ok(fixture, &bytes);
-        let exported =
-            export(&graph).unwrap_or_else(|error| panic!("`{fixture}` exports: {error:?}"));
+        let (exported, _) = census_bytes(graph);
         let authored_doc: JsonValue = serde_json::from_slice(&bytes).expect("authored JSON");
         let exported_doc: JsonValue = serde_json::from_slice(&exported).expect("exported JSON");
         let authored_inputs = reference_ids(top_composite(&authored_doc).get("S231:hasInput"));
@@ -678,9 +695,12 @@ fn rendered_normalized_expectations() -> Vec<u8> {
             .expect("UTF-8 fixture stem");
         let bytes = fs::read(&path).unwrap_or_else(|error| panic!("`{fixture}` reads: {error}"));
         let graph = import_ok(fixture, &bytes);
-        let exported =
-            export(&graph).unwrap_or_else(|error| panic!("`{fixture}` exports: {error:?}"));
-        let historical = legacy_names::historical(&bytes, &exported);
+        let (exported, flat) = census_bytes(graph);
+        let historical = if flat {
+            exported
+        } else {
+            legacy_names::historical(&bytes, &exported)
+        };
         let document = parse_document(&historical).expect("exported CXF parses");
         let normalized =
             write_document(&strip_scoped_attrs(document)).expect("normalized CXF writes");

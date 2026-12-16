@@ -10,10 +10,10 @@
 //! Every object is closed in shape as well as in keys (GitHub #544): an object is read only from a
 //! JSON object, never from a list of its values or from any other type, a signal type only from a
 //! string, and `null` is never a value (an absent value is `""`, `[]` or `false`). Each such
-//! refusal is a [`WireError::WrongType`] carrying the path of the offending value.
+//! refusal carries a path. Optional `io` objects use [`WireError::Io`] and the shared codec.
 //!
 //! The canonical spelling is fixed: the key order of the schema, two-space indentation, one
-//! entry per line, one trailing newline, ASCII-only strings, integers without a fraction and reals
+//! entry per line (compact `io` objects), one trailing newline, ASCII-only strings, integers without a fraction and reals
 //! in the shortest round-trip spelling. For every document `d` this module writes,
 //! `to_wire_string(&from_wire_str(d)?)? == d`.
 
@@ -169,11 +169,27 @@ pub enum WireError {
         /// Opening quote of the source value, absent when writing a model.
         at: Option<Location>,
     },
+    /// Engineering settings failed the shared codec.
+    Io {
+        /// Bounded subject, category and field.
+        fault: crate::IoFault,
+        /// Indexed wire path of the settings object.
+        path: String,
+        /// Start of the value when reading.
+        at: Option<Location>,
+    },
 }
 
 impl fmt::Display for WireError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Io { fault, path, at } => {
+                write!(f, "{fault} at {path}")?;
+                if let Some(at) = at {
+                    write!(f, ", {at}")?;
+                }
+                Ok(())
+            }
             Self::Record { fault, path, at } => {
                 write!(f, "{fault} at {path}")?;
                 if let Some(at) = at {
@@ -290,7 +306,8 @@ pub fn from_wire_str(text: &str) -> Result<Sequence, WireError> {
         read_closed(&unsigned, &track)
     }
     .map_err(|error| classify(&error, &track))?;
-    let model = dto.into_model(&scan)?;
+    let mut model = dto.into_model(&scan)?;
+    scan.apply_io(text, &mut model)?;
     checked_wire(&model, Some(&scan))?;
     Ok(model)
 }
@@ -377,6 +394,11 @@ fn checked_wire(sequence: &Sequence, source: Option<&scan::Scan>) -> Result<Stri
     sequence
         .check_evidence()
         .map_err(|(anchor, _, detail)| match detail {
+            crate::EvidenceError::Io(fault) => WireError::Io {
+                fault,
+                path: scan::io_path(anchor),
+                at: source.and_then(|s| s.location(anchor, 0, "io")),
+            },
             crate::EvidenceError::Record(fault) => {
                 let mut path = format!("{}.records[{}]", boundary_path(anchor), fault.ordinal);
                 let field = match fault.field {
@@ -400,20 +422,26 @@ fn checked_wire(sequence: &Sequence, source: Option<&scan::Scan>) -> Result<Stri
                 invalid(source, anchor, field, reason)
             }
         })?;
-    let output = canonical(sequence);
+    let source_error = |error| match error {
+        WireError::Io { fault, path, .. } => WireError::Io {
+            at: source.and_then(|s| s.io_location(&path)),
+            fault,
+            path,
+        },
+        WireError::StringTooLong { limit, .. } => WireError::StringTooLong {
+            at: source.and_then(|scan| scan.expanded_string),
+            limit,
+        },
+        other => other,
+    };
+    let output = canonical(sequence).map_err(source_error)?;
     if output.len() > MAX_WIRE_BYTES {
         return Err(WireError::TooLarge {
             bytes: output.len(),
             limit: MAX_WIRE_BYTES,
         });
     }
-    scan::scan(&output).map_err(|error| match error {
-        WireError::StringTooLong { limit, .. } => WireError::StringTooLong {
-            at: source.and_then(|scan| scan.expanded_string),
-            limit,
-        },
-        other => other,
-    })?;
+    scan::scan(&output).map_err(source_error)?;
     Ok(output)
 }
 
@@ -425,7 +453,7 @@ fn origin_field(boundary: &Boundary, expected: crate::Dir) -> &'static str {
     }
 }
 
-fn canonical(sequence: &Sequence) -> String {
+fn canonical(sequence: &Sequence) -> Result<String, WireError> {
     let params = sequence
         .params
         .iter()
@@ -480,7 +508,34 @@ fn canonical(sequence: &Sequence) -> String {
         .iter()
         .map(|c| Json::Str(c.spelling()))
         .collect();
-    Json::obj([
+    let mut budget = oce_api::engineering::IoBudget::default();
+    let root_error = |fault| WireError::Io {
+        fault,
+        path: "io".into(),
+        at: None,
+    };
+    let root = if let Some(raw) = sequence
+        .root_json(&mut Default::default())
+        .map_err(root_error)?
+    {
+        // Preserve the codec's key order and compact spelling, with the wire's ASCII escapes.
+        let mut ascii = String::new();
+        for unit in raw.encode_utf16() {
+            if unit < 127 {
+                ascii.push(char::from(unit as u8));
+            } else {
+                ascii.push_str(&format!("\\u{unit:04x}"));
+            }
+        }
+        // The wire reader charges this exact spelling, including the ASCII escapes.
+        budget
+            .decode_root(&ascii)
+            .map_err(|e| root_error(crate::IoFault::new(&sequence.io_subject(None), e)))?;
+        Some(ascii)
+    } else {
+        None
+    };
+    let mut document = Json::obj([
         ("sequence", Json::str(sequence.name.as_str())),
         ("root_prefix", Json::str(&sequence.root_prefix)),
         ("originRoot", text(sequence.origin_root.as_ref())),
@@ -489,12 +544,18 @@ fn canonical(sequence: &Sequence) -> String {
             Json::str(sequence.derived_from.as_ref().map_or("", |id| id.as_str())),
         ),
         ("params", Json::Arr(params)),
-        ("inputs", boundaries(&sequence.inputs)),
-        ("outputs", boundaries(&sequence.outputs)),
+        ("inputs", boundaries(sequence, crate::Dir::In, &mut budget)?),
+        (
+            "outputs",
+            boundaries(sequence, crate::Dir::Out, &mut budget)?,
+        ),
         ("blocks", Json::Arr(blocks)),
         ("connections", Json::Arr(connections)),
-    ])
-    .to_document()
+    ]);
+    if let (Json::Obj(fields), Some(ascii)) = (&mut document, root) {
+        fields.insert(3, ("io".into(), Json::Raw(ascii)));
+    }
+    Ok(document.to_document())
 }
 
 fn literal(value: &Literal) -> Json {
@@ -523,48 +584,65 @@ fn text(value: Option<&String>) -> Json {
     Json::str(value.map_or("", String::as_str))
 }
 
-fn boundaries(list: &[Boundary]) -> Json {
-    Json::Arr(
-        list.iter()
-            .map(|b| {
-                let origin = b.origin_subject.as_ref();
-                Json::obj([
-                    ("name", Json::str(b.name.as_str())),
-                    ("type", Json::str(b.value_type.as_str())),
-                    ("guard", text(b.guard.as_ref())),
-                    ("quantity", text(b.quantity.as_ref())),
-                    ("display_unit", text(b.display_unit.as_ref())),
-                    ("min", bound(b.min)),
-                    ("max", bound(b.max)),
-                    ("unit", text(b.unit.as_ref())),
-                    (
-                        "originSubject",
-                        Json::obj([
-                            (
-                                "direction",
-                                Json::str(origin.map_or("", crate::OriginSubject::side)),
-                            ),
-                            ("iri", text(origin.map(|o| &o.iri))),
-                        ]),
-                    ),
-                    (
-                        "records",
-                        Json::Arr(
-                            b.records
-                                .iter()
-                                .map(|r| {
-                                    Json::obj([
-                                        ("language", Json::str(&r.language)),
-                                        ("version", Json::str(&r.version)),
-                                        ("format", Json::str(&r.format)),
-                                        ("payload", Json::str(&r.payload)),
-                                    ])
-                                })
-                                .collect(),
+fn boundaries(
+    sequence: &Sequence,
+    dir: crate::Dir,
+    budget: &mut oce_api::engineering::IoBudget,
+) -> Result<Json, WireError> {
+    let (list, key) = match dir {
+        crate::Dir::In => (&sequence.inputs, "inputs"),
+        crate::Dir::Out => (&sequence.outputs, "outputs"),
+    };
+    list.iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let origin = b.origin_subject.as_ref();
+            let mut node = Json::obj([
+                ("name", Json::str(b.name.as_str())),
+                ("type", Json::str(b.value_type.as_str())),
+                ("guard", text(b.guard.as_ref())),
+                ("quantity", text(b.quantity.as_ref())),
+                ("display_unit", text(b.display_unit.as_ref())),
+                ("min", bound(b.min)),
+                ("max", bound(b.max)),
+                ("unit", text(b.unit.as_ref())),
+                (
+                    "originSubject",
+                    Json::obj([
+                        (
+                            "direction",
+                            Json::str(origin.map_or("", crate::OriginSubject::side)),
                         ),
+                        ("iri", text(origin.map(|o| &o.iri))),
+                    ]),
+                ),
+                (
+                    "records",
+                    Json::Arr(
+                        b.records
+                            .iter()
+                            .map(|r| {
+                                Json::obj([
+                                    ("language", Json::str(&r.language)),
+                                    ("version", Json::str(&r.version)),
+                                    ("format", Json::str(&r.format)),
+                                    ("payload", Json::str(&r.payload)),
+                                ])
+                            })
+                            .collect(),
                     ),
-                ])
-            })
-            .collect(),
-    )
+                ),
+            ]);
+            if let Some(raw) = b.io_json(dir, budget).map_err(|e| WireError::Io {
+                fault: crate::IoFault::new(&sequence.io_subject(Some(b.name.as_str())), e),
+                path: format!("{key}[{i}].io"),
+                at: None,
+            })? && let Json::Obj(entries) = &mut node
+            {
+                entries.push(("io".into(), Json::Raw(raw)));
+            }
+            Ok(node)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Json::Arr)
 }

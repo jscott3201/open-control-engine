@@ -9,13 +9,13 @@ and loads only throwaway engines of its own (validation stage 2), never one a ho
 | --- | --- |
 | `Sequence` and its statements | The typed model: one flat sequence of parameters (typed `ParameterType`: `Real`, `Integer`, `Boolean` or an enumeration type name), boundary inputs and outputs (with `quantity`, `display_unit`, optional `min` and `max` bounds (`Bound`) and `unit`, `origin_subject` and ordered `records`), leaf blocks with ordered assignments and typed connections, in authored order. Each statement carries text-form `Annotations` (comments, a blank line before it), the sequence its header comments (`annotations`) and `trailing_comments`, and assignments and parameters a text-only unit suffix; the wire form and the emitter ignore them. The model types are `#[non_exhaustive]`: build through the constructors or `SequenceBuilder`. |
 | `SequenceBuilder` | A checked builder; refuses with a typed `BuildError` what it can see without the catalog. |
-| `from_wire_str`, `from_wire_bytes`, `to_wire_string` | The strict-JSON wire form: closed objects, every key required, absent values `""`/`[]`/`false` (never `null`), an object read from a JSON object only (never from the list of its values; any other type is `WireError::WrongType` with the path of the value, GitHub #544), connections as `"a.y -> b.u"`, boundary bounds as a list of at most one number (`"min": []` or `[0]`; a second item is `WireError::BoundListTooLong`). Reads are bounded (4 MiB, depth 8, 65,536 entries per list, 4,096-byte strings) and refuse hostile input with a typed `WireError`, which names itself with a stable `code()` (`WIRE_CODES`, pinned in order) and gives its `location()`; see [below](#wire-refusal-codes). Writes are canonical and byte-stable. |
+| `from_wire_str`, `from_wire_bytes`, `to_wire_string` | The strict-JSON wire form: closed objects, optional `io` settings, all other top-level and boundary keys required, absent ordinary values `""`/`[]`/`false` (never `null`), an object read from a JSON object only (never from the list of its values; any other type is `WireError::WrongType` with the path of the value, GitHub #544), connections as `"a.y -> b.u"`, boundary bounds as a list of at most one number (`"min": []` or `[0]`; a second item is `WireError::BoundListTooLong`). Reads are bounded (4 MiB, depth 8, 65,536 entries per list, 4,096-byte strings) and refuse hostile input with a typed `WireError`, which names itself with a stable `code()` (`WIRE_CODES`, pinned in order) and gives its `location()`; see [below](#wire-refusal-codes). Writes are canonical and byte-stable. |
 | `WIRE_SCHEMA`, `wire_schema()` | The JSON Schema (draft 2020-12) derived from the wire DTOs with `schemars`, published at [`schema/sequence.schema.json`](schema/sequence.schema.json) and pinned byte for byte; the `class` enum is the catalog's authorable class paths and a sequence parameter's `type` enum is `parameter_type_names()` (`Real`, `Integer`, `Boolean` and every enumeration of `oce_api::enumeration_types()`, never a constant package). Strict profile: closed objects, all required, `anyOf` only over the value shapes. |
-| `validate`, `validate_author_side`, `Finding` | Stage 1 checks the model and catalog (`STAGE_ONE_CODES`, 28 codes), including the [sequence budget](#sequence-budget), guard syntax and declared types (`invalid-guard`), repeated unconditional drivers of an unconditional target (`single-assignment`), unit suffixes, exact integers, enumeration members and numeric bounds on root and instance ports. Stage 2 emits and loads a clean model in a throwaway engine, then maps diagnostics to authored subjects. Every engine warning becomes an error finding except `stage-zero-hold`, which remains advisory (decision 14, issue #879). A subject outside the IRI scheme maps to `sequence` with the raw subject in `detail`. Findings are sorted by authored position, code and detail. |
+| `validate`, `validate_author_side`, `Finding` | Stage 1 checks the model and catalog (`STAGE_ONE_CODES`, 29 codes), including the [sequence budget](#sequence-budget), guard syntax and declared types (`invalid-guard`), repeated unconditional drivers of an unconditional target (`single-assignment`), unit suffixes, exact integers, enumeration members and numeric bounds on root and instance ports. Stage 2 emits and loads a clean model in a throwaway engine, then maps diagnostics to authored subjects. Every engine warning becomes an error finding except `stage-zero-hold`, which remains advisory (decision 14, issue #879). A subject outside the IRI scheme maps to `sequence` with the raw subject in `detail`. Findings are sorted by authored position, code and detail. |
 | `emit_validated`, `Validated` | Emit under the caller's `EmitOptions` and run both validation stages over exactly the bytes returned: stage 2 loads those bytes and maps each diagnostic back by the caller's namespace (issue #677; `validate` judges the emission under the default namespace, so a namespace whose IRIs the engine refuses, or one that moves the document past `oce_api::MAX_CXF_BYTES`, went unseen). Refuses as `emit` does, in its order; an error finding in `Validated::findings` is stage 2's and the bytes must not be used. `oce emit`, `oce id` and `oce check` use it. |
 | `emit`, `EmitOptions`, `EmitError` | The emitter to flat CXF: authored order, never sorted; member IRIs `{root}.{local}`, where `root` includes the namespace, any local qualifier, and the sequence name. Imported roots retain their namespace. For fresh models the default namespace is `urn:oce:author:`; an override must start with a scheme other than `S231` before its first `:` (a letter, then letters, digits, `+`, `-` or `.`, issue #677) and end in `#`, `/` or `:`. Block `@type` uses the fixed class base `http://example.org#Buildings.Controls.OBC.`. The emitter writes only authored assignments; arrays use the CXF array form (element by element under the flattened names when the author left a gap). An enumeration-typed sequence parameter uses its class IRI as `isOfDataType` and the full member path as value; a library constant uses its package IRI as `isOfDataType`. The emitter writes boundary `unit`, `quantity`, `displayUnit`, `min` and `max`, instance-port bounds, and declaration guards. It emits nonempty record arrays as a string under `urn:oce:semantic-records`. The canonical writer uses fixed key order, two-space indentation, ASCII and shortest round-trip reals. It binds `S231` to `http://data.ashrae.org/S231#` and writes `S231:translationSoftware` (`open-control-engine`) and `S231:translationSoftwareVersion` (the workspace version; OBC §8.4) on the root; these labels change with the workspace version and are not read back. Refuses stage-1 errors (`EmitError::Invalid`), a malformed namespace (`EmitError::InvalidNamespace`) and documents above `oce_api::MAX_CXF_BYTES` (`EmitError::TooLarge`). |
 | `import_cxf`, `import_graph_v0`, `ImportOptions`, `Imported`, `ImportReport`, `ImportError` | The importer (importer note [`docs/design/importer.md`](../../../docs/design/importer.md), issue #496): the in-subset library CXF and the frozen prototype's v0 graph JSON into the model, a report of what was read and not carried, and a closed `ImportErrorKind` with a stable `code()` for every refusal; see below. |
-| `parse_text`, `parse_text_bytes`, `print_text`, `fmt_text`, `ParseError`, `PrintError` | The text form (issue #482): a hand-written recursive-descent parser over `&str` or raw bytes, bounded at parse, refusing each malformed construct with one typed `ParseError { code, location, detail, record }` (`PARSE_CODES`, pinned in order); a canonical printer that is total or refusing (`PrintError::Unspellable` or `PrintError::Record`); `fmt_text` = parse then print, idempotent. See below. |
+| `parse_text`, `parse_text_bytes`, `print_text`, `fmt_text`, `ParseError`, `PrintError` | The text form (issue #482): a hand-written recursive-descent parser over `&str` or raw bytes, bounded at parse, refusing each malformed construct with one typed `ParseError { code, location, detail, record, io }` (`PARSE_CODES`, pinned in order); a canonical printer that is total or refusing (`PrintError::Unspellable`, `PrintError::Record` or `PrintError::Io`); `fmt_text` = parse then print, idempotent. See below. |
 | `validate_text`, `parse_text_with_spans`, `SourceMap` | Validation of a text document: both stages, with every finding's `span` set to its subject's line and column. |
 
 ## The importer
@@ -65,7 +65,7 @@ kinds `nested-composite`, `instance-member`, `constant-member`, `conditional-com
 `connector-attribute` (`nominal`, `unbounded`), then `two-spellings` (one property under two keys
 on one node, `S231:unit` beside `qudt:hasUnit`), `driving-sink`, `class-outside-obc`,
 `datatype-mismatch`, `unknown-datatype`, `unknown-member-type`, `malformed-literal`,
-`array-shape`, `string-value`, `malformed-connection`, `semantic-record` and `semantic-placement`. A document with several out-of-subset
+`array-shape`, `string-value`, `malformed-connection`, `semantic-record`, `semantic-placement` and `io-settings`. A document with several out-of-subset
 constructs is refused for the first of nested composite, conditional component, expression value,
 port attribute and name, whatever its node order.
 
@@ -154,6 +154,7 @@ cannot be added without a code, and `tests/wire_codes.rs` produces each code fro
 | `bound-list-too-long` | `BoundListTooLong` | a boundary's `min` or `max` list with a second item |
 | `malformed-connection` | `MalformedConnection` | a connection string without exactly one `->` |
 | `semantic-record` | `Record` | a shared codec failure with expanded subject, fault kind, zero-based ordinal and field |
+| `io-settings` | `Io` | a checked engineering fault with subject, field, codec code and wire path |
 
 `WireError::location(&self) -> Option<Location>` is the 1-based line and byte column the refusal
 carries. Four read refusals have none: `not-utf8` (it carries a byte offset), `byte-order-mark` and
@@ -163,11 +164,12 @@ carries. Four read refusals have none: `not-utf8` (it carries a byte offset), `b
 ASCII spelling exceeds the limit. It is `None` when writing a model without source text.
 
 The list is a contract of its own, beside `PARSE_CODES`, `STAGE_ONE_CODES` and
-`IMPORT_ERROR_CODES`: a code is unique within its list, not across them. Nine wire codes are
+`IMPORT_ERROR_CODES`: a code is unique within its list, not across them. Ten wire codes are
 spelled as the text form's code for the same defect (`not-utf8`, `byte-order-mark`,
 `input-too-large`, `nesting-too-deep`, `string-too-long`, `non-finite-number`,
-`integer-out-of-range`, `control-character`, `semantic-record`), `malformed-connection` is also a stage-1 finding
-code, and `unknown-key`, `missing-key`, `malformed-connection` and `semantic-record` are also import codes.
+`integer-out-of-range`, `control-character`, `semantic-record`, `io-settings`). Stage 1 shares
+`malformed-connection` and `io-settings`. Import shares `unknown-key`, `missing-key`,
+`malformed-connection`, `semantic-record` and `io-settings`.
 
 ## Enumeration types, members and bounds (issue #492)
 
@@ -232,7 +234,7 @@ hys.y -> ecoEna
 
 ```text
 file        = sequence-stmt derived-from-stmt [ "origin_root" string ] { statement }
-sequence-stmt = "sequence" name [ "@rootPrefix" path ]
+sequence-stmt = "sequence" name [ "@rootPrefix" path ] [ "@io(" payload ")" ]
 derived-from-stmt = "derived_from" ( "none" | provenance-id )
 statement   = param-stmt | in-stmt | out-stmt | block-stmt | port-stmt | connection
 param-stmt  = "param" name ":" ( type | name ) "=" scalar   (a name: an enumeration type)
@@ -244,7 +246,7 @@ connection  = path "->" path                    (an endpoint: name or block.port
 scalar      = number [ suffix ] | "true" | "false" | string | path
 list        = "[" item { "," item } "]"         (items scalars, or rows of scalars)
 tag         = "@unit" atom | "@quantity" atom | "@displayUnit" atom | "@min" number
-            | "@max" number | "@origin(" string "," string ")"
+            | "@max" number | "@io(" payload ")" | "@origin(" string "," string ")"
             | "@record(" string "," string "," string "," payload ")" | "@if" string
 payload     = JSON string
 type        = "Real" | "Integer" | "Boolean"
@@ -377,6 +379,30 @@ within every parse bound that `parse_text` reads back as `m` (up to the three no
 Canonical expansion can refuse a record string or a whole declaration even when the
 model passes stage 1. A successful `fmt_text` is idempotent.
 
+### Engineering settings
+
+Use `SequenceBuilder::io(RootSettings { … })` once and set `Boundary.io` before adding
+that boundary. Omit `io` in wire JSON for no request. Otherwise supply a nonempty object:
+`generatePointlist` and/or `controlledDevice` on the sequence; `physical`, `hardwired`
+and/or `trend` on a boundary. A trend requires `interval` in seconds and permits `enable`.
+Text carries the same compact object inside a quoted string:
+
+```text
+sequence fan @io("{\"generatePointlist\":true,\"controlledDevice\":\"AHU\"}")
+derived_from none
+in reading : Real @io("{\"physical\":\"sensor\",\"hardwired\":false,\"trend\":{\"interval\":0.125,\"enable\":false}}")
+out result : Real
+reading -> result
+```
+
+The CXF property is literally `urn:oce:io`. The checked codec limits the written spelling to
+4 KiB per subject and 1 MiB in total. The CLI's `io-settings` refusal carries `io.code`,
+`io.subject` and `io.field`; `IoFault::code()` names the engine category. The text location
+points at the opening quote and wire at the object, or the offending key for a duplicate.
+`oce-diff` compares explicit fields: omission differs from false. Only an explicit true list
+switch selects executable declarations. Keep disabled intervals; the host owns sampling.
+See the [I/O inventory design note](../../../docs/design/io-inventory.md).
+
 ### Semantic records and migration
 
 Move `semantic.unit` to `Boundary.unit` (wire `unit`, text `@unit`). Remove the old
@@ -393,7 +419,7 @@ origin_root "urn:plant:fan"
 in enabled : Boolean @origin("in","urn:plant:fan.enabled") @record("Vendor","1","text/plain","A\u000d\nB")
 ```
 
-Only the payload accepts JSON escapes for arbitrary Unicode. Preserve decoded bytes,
+Record payloads and `@io` arguments accept JSON escapes for arbitrary Unicode. Preserve decoded bytes,
 including controls and repeated tuples, independently of the connector unit. Keep
 4,096 bytes per written string in each form and 8,192 per text line. Wire is ASCII;
 text escapes controls and bidi formatting characters. Check each target independently.

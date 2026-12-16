@@ -59,6 +59,7 @@ fn the_refusal_codes_are_pinned_in_order() {
             "malformed-atom",
             "stray-token",
             "semantic-record",
+            "io-settings",
             "unknown-keyword",
             "unknown-tag",
             "duplicate-tag",
@@ -661,6 +662,10 @@ fn every_parse_code_is_produced_by_some_input() {
         (
             body("in u : Real @record(\"V\",\"1\",\"bad\",\"x\")\n").into_bytes(),
             oce_author::SEMANTIC_RECORD,
+        ),
+        (
+            body("in u : Real @io(\"{}\")\n").into_bytes(),
+            oce_author::IO_SETTINGS,
         ),
         (body("blok h = C\n").into_bytes(), UNKNOWN_KEYWORD),
         (body("in u : Real @colour red\n").into_bytes(), UNKNOWN_TAG),

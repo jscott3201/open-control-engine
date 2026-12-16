@@ -106,9 +106,8 @@ fn refusal(doc: &Json) -> Vec<(DiagCode, Option<String>)> {
 /// The unit of every point of `engine`, by path.
 fn units(engine: &Engine) -> Vec<(String, Option<String>)> {
     engine
-        .point_list(None)
-        .expect("the point list")
-        .into_iter()
+        .io()
+        .iter()
         .map(|point| (point.path, point.unit))
         .collect()
 }
@@ -264,12 +263,7 @@ fn a_pressure_kind_is_the_supplied_iri_even_beside_pa() {
             assert_eq!(reloaded.export_cxf().unwrap().bytes, exported);
             assert_eq!(engine.content_id().unwrap(), reloaded.content_id().unwrap());
             for e in [engine, reloaded] {
-                let point = e
-                    .point_list(None)
-                    .unwrap()
-                    .into_iter()
-                    .find(|p| p.path == id("u"))
-                    .unwrap();
+                let point = e.io().iter().find(|p| p.path == id("u")).unwrap();
                 assert_eq!(
                     point.quantity.as_deref(),
                     Some("http://qudt.org/vocab/quantitykind/Pressure")
@@ -444,7 +438,7 @@ fn expanded_role_aliases_and_signature_members_decide_which_keys_count() {
         }
     }
     let engine = load(&d);
-    let points = engine.point_list(None).unwrap();
+    let points = engine.io().to_vec();
     for path in [INNER_OUTPUT, POST_INPUT] {
         assert_eq!(
             points

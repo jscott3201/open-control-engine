@@ -7,10 +7,10 @@
 //! exhaustive match, so a variant cannot be added without a code. [`WireError::location`] is the
 //! position a report prints beside the code.
 //!
-//! Nine codes are spelled as the text form's code for the same defect (`not-utf8`,
+//! Ten codes are spelled as the text form's code for the same defect (`not-utf8`,
 //! `byte-order-mark`, `input-too-large`, `nesting-too-deep`, `string-too-long`,
-//! `non-finite-number`, `integer-out-of-range`, `control-character`, `semantic-record`), and `malformed-connection`
-//! is also a stage-1 finding code. The lists are separate contracts: a code is unique within
+//! `non-finite-number`, `integer-out-of-range`, `control-character`, `semantic-record`, `io-settings`).
+//! `malformed-connection` and `io-settings` are also stage-1 codes. A code is unique within
 //! [`WIRE_CODES`], not across the crate.
 
 use super::WireError;
@@ -35,6 +35,7 @@ pub const WIRE_CODES: &[&str] = &[
     "bound-list-too-long",
     "malformed-connection",
     crate::SEMANTIC_RECORD,
+    crate::IO_SETTINGS,
 ];
 
 impl WireError {
@@ -62,6 +63,7 @@ impl WireError {
             Self::BoundListTooLong { .. } => "bound-list-too-long",
             Self::MalformedConnection { .. } => "malformed-connection",
             Self::Record { .. } => crate::SEMANTIC_RECORD,
+            Self::Io { .. } => crate::IO_SETTINGS,
         }
     }
 
@@ -80,7 +82,7 @@ impl WireError {
             | Self::ByteOrderMark
             | Self::TooLarge { .. }
             | Self::MalformedConnection { .. } => None,
-            Self::Record { at, .. } | Self::StringTooLong { at, .. } => *at,
+            Self::Io { at, .. } | Self::Record { at, .. } | Self::StringTooLong { at, .. } => *at,
             Self::TooDeep { at, .. }
             | Self::ListTooLong { at, .. }
             | Self::DuplicateKey { at, .. }

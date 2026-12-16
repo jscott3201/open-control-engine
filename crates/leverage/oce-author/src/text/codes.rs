@@ -101,6 +101,7 @@ pub const PARSE_CODES: &[&str] = &[
     MALFORMED_ATOM,
     STRAY_TOKEN,
     SEMANTIC_RECORD,
+    crate::IO_SETTINGS,
     UNKNOWN_KEYWORD,
     UNKNOWN_TAG,
     DUPLICATE_TAG,

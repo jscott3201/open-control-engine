@@ -234,6 +234,10 @@ pub(crate) const WIRE_MEANINGS: &[(&str, &str)] = &[
         "semantic-record",
         "a boundary record failed the semantic codec",
     ),
+    (
+        "io-settings",
+        "engineering settings failed the checked codec",
+    ),
 ];
 
 /// The importer's refusal codes (`oce_author::IMPORT_ERROR_CODES`, in order) and their meanings.
@@ -359,6 +363,10 @@ pub(crate) const IMPORT_MEANINGS: &[(&str, &str)] = &[
         "semantic-placement",
         "an aliased or misplaced semantic property",
     ),
+    (
+        "io-settings",
+        "engineering settings failed the checked codec",
+    ),
 ];
 
 /// The text form's refusal codes (`oce_author::PARSE_CODES`, in order) and their meanings.
@@ -430,6 +438,10 @@ pub(crate) const PARSE_MEANINGS: &[(&str, &str)] = &[
     (
         "semantic-record",
         "a boundary record failed the semantic codec",
+    ),
+    (
+        "io-settings",
+        "engineering settings failed the checked codec",
     ),
     (
         "unknown-keyword",
@@ -543,6 +555,10 @@ pub(crate) const STAGE_ONE_MEANINGS: &[(&str, &str)] = &[
         "a semantic, quantity or displayUnit field is malformed",
     ),
     (
+        "io-settings",
+        "engineering settings failed the checked codec",
+    ),
+    (
         "invalid-bound",
         "a boundary bound the boundary's type cannot take",
     ),
@@ -579,8 +595,14 @@ pub(crate) const STAGE_TWO_MEANINGS: &[(&str, &str)] = &[
 ];
 
 /// The boundary tags of the text form, in the grammar's order.
-pub(crate) const TEXT_FORM_TAGS: &[&str] =
-    &["@unit", "@quantity", "@displayUnit", "@origin", "@record"];
+pub(crate) const TEXT_FORM_TAGS: &[&str] = &[
+    "@unit",
+    "@quantity",
+    "@displayUnit",
+    "@io",
+    "@origin",
+    "@record",
+];
 
 /// The exit statuses and their meanings.
 pub(crate) const EXIT_MEANINGS: &[(u8, &str)] = &[

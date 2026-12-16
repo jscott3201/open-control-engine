@@ -199,6 +199,39 @@ fn edits() -> Vec<(&'static str, &'static str, Edit)> {
         ("record removal", "metadata", |m| {
             m.inputs[0].records.clear()
         }),
+        ("explicit list off", "metadata", |m| {
+            m.io = Some(oce_author::RootSettings {
+                generate_pointlist: Some(false),
+                ..Default::default()
+            })
+        }),
+        ("device only", "metadata", |m| {
+            m.io = Some(oce_author::RootSettings {
+                controlled_device: Some("AHU".into()),
+                ..Default::default()
+            })
+        }),
+        ("explicit wiring off", "metadata", |m| {
+            m.inputs[0].io = Some(oce_author::PortSettings {
+                hardwired: Some(false),
+                ..Default::default()
+            })
+        }),
+        ("physical actuator", "metadata", |m| {
+            m.outputs[0].io = Some(oce_author::PortSettings {
+                physical: Some(oce_author::Physical::Actuator),
+                ..Default::default()
+            })
+        }),
+        ("disabled trend", "metadata", |m| {
+            m.outputs[0].io = Some(oce_author::PortSettings {
+                trend: Some(oce_author::TrendRequest {
+                    interval: 0.125,
+                    enable: Some(false),
+                }),
+                ..Default::default()
+            })
+        }),
         ("root provenance", "metadata", |m| {
             m.origin_root = Some("urn:s".into())
         }),

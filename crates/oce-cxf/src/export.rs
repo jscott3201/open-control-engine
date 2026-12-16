@@ -3,10 +3,9 @@
 //! under the **Bare-Scalar Canonical** wire shape.
 //!
 //! The contract is the RT-2 fixpoint, not source recovery: for a graph `G1` produced by
-//! [`import_cxf`](crate::import_cxf), `import(export(G1))` lowers to a graph that renders
-//! bit-identically (floats compared by IEEE-754 bits) to `G1` — or, when enum deferral fires, to
-//! `G1` restricted to its surviving blocks, since the deferred ones are never emitted (see
-//! Rejection surface below). Cosmetic source content (labels, layout, line numbers) is not in
+//! [`import_cxf`](crate::import_cxf), a successful `import(export(G1))` renders
+//! bit-identically (floats compared by IEEE-754 bits) to `G1`. Loss of a captured endpoint
+//! refuses export. Cosmetic source content (labels, layout, line numbers) is not in
 //! `ModelGraph`, so none of it comes back.
 //!
 //! ## Naming model
@@ -64,9 +63,10 @@
 //! as quoted CDL string-literal expressions (`oce-expr` grounds them back to `Value::String`).
 //!
 //! ## Rejection surface
-//! Everything outside the subset is a typed [`CxfError::Validation`] carrying
-//! [`oce_diag::DiagCode::ExportUnsupported`] error diagnostics whose `subject` identifies the
-//! offending block, connector owner, or declared boundary node — never a panic.
+//! Structural subset violations return [`CxfError::Validation`] with
+//! [`oce_diag::DiagCode::ExportUnsupported`]. Deferral that loses a captured endpoint returns
+//! [`oce_diag::DiagCode::IoIdentityLoss`] without bytes or a report, even on total deferral
+//! and even without annotations.
 //!
 //! The list is held to the budget the reader's and the validator's lists are held to
 //! ([`oce_diag::DiagnosticList`], 8 MiB of message and subject text; issue #753). A finding
@@ -84,8 +84,7 @@
 //! checks are judged over the **survivor cone** for ordinary blocks, so a defect sitting entirely
 //! inside a deferred ordinary block never aborts an export whose document omits that block.
 //!
-//! Enum deferral is the ordinary non-aborting axis: a deferred ordinary block contributes no error
-//! diagnostics, so a partly enum-bearing graph exports its enum-free remainder with
+//! On flat graphs without provenance, partial enum deferral exports the remainder with
 //! `ExportDeferred` **warnings**. Reserved pass-through shape and hidden-state checks run
 //! independently of deferral; the resolver-produced lowering shape is the only valid form in the
 //! reserved namespace. A non-empty graph with zero emitted runtime blocks after deferred and
@@ -219,6 +218,7 @@ const MSG_DUPLICATE_ID: &str =
 struct Plan<'g> {
     root: &'g str,
     records: std::collections::BTreeMap<&'g str, String>,
+    io: std::collections::BTreeMap<&'g str, String>,
     blocks: Vec<PlannedBlock<'g>>,
     ports: Vec<PlannedPort<'g>>,
     boundaries: Vec<PlannedBoundary<'g>>,
@@ -492,15 +492,10 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
         });
     }
 
-    // Phase 2b — TOTAL-DEFERRAL gate. Phase 2 pushed one `PlannedBlock` per survivor, so an empty
-    // `blocks` here means the cascade swallowed every block of a non-empty graph (the `is_empty`
-    // guard at the top of `plan` sees only the INPUT graph, which is why this second check is
-    // needed). Left alone, `write` emits a root with no `containsBlock` and the exporter returns
-    // `Ok` with bytes that fail re-import as `MalformedDocument`. An error-severity diagnostic is
-    // the only honest result: total deferral has nothing to emit. PARTIAL deferral is untouched —
-    // it still returns `Ok` with `ExportDeferred` warnings. Pushed rather than returned early so
-    // the deferral warnings (already in `diags`) and every other offender still reach the caller.
-    if blocks.is_empty() {
+    // A root-only shell cannot be re-imported. Keep the flat graph's diagnostic
+    // order, but reserve a more specific refusal for lost imported endpoints.
+    let endpoints = interface::check_deferred_endpoints(g, &deferred);
+    if blocks.is_empty() && endpoints.is_ok() {
         diags.raise(|| Diagnostic::error(DiagCode::ExportUnsupported, MSG_TOTAL_DEFERRAL));
     }
 
@@ -865,6 +860,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
     }
 
     let declarations = interface::ordered(g);
+    let io = interface::settings(g, &declarations)?;
     let records = interface::complete(
         g,
         &declarations,
@@ -881,6 +877,9 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
     if has_errors(&diags) {
         return Err(listed(diags));
     }
+    // Annotated loss above names the declaration. Preserve structural errors
+    // (e.g. duplicate sidecars) before reporting other captured endpoint loss.
+    endpoints?;
 
     // Includes the root, restored unlinked declarations, parameter nodes and
     // every port referenced by an edge. Compare under the *output* context.
@@ -890,7 +889,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
             "export context would reinterpret an absolute S231: identity",
         )]);
     }
-    if !records.is_empty() && seen.len() > crate::MAX_DOCUMENT_NODES {
+    if (!records.is_empty() || !io.is_empty()) && seen.len() > crate::MAX_DOCUMENT_NODES {
         return Err(vec![Diagnostic::error(
             DiagCode::ResourceLimitExceeded,
             "annotated export exceeds the reader's 65536-node limit",
@@ -936,6 +935,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
     let plan = Plan {
         root,
         records,
+        io,
         blocks,
         ports,
         boundaries,

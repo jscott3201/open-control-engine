@@ -2,64 +2,22 @@
 //! **the tick never reads it** (OBC §7.17). It is the host's metadata surface for point-schedule
 //! export (use case 4.2.1), complete-frame bindings and latest-state output name resolution.
 //!
-//! The inventory derives every field that is structurally available from `oce-model` connectors
-//! (path, direction, value type, min/max/unit/quantity). Semantic classifications that require
-//! `oce-semantics` (physical sensor/actuator, network-vs-field classification, point-list
-//! membership, trend config) use documented defaults until semantic projection is wired.
+//! Engineering settings belong to declarations, never to a representative driver.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use oce_model::{Attrs, Connector, ConnectorId, Dir, ModelGraph, ValueType};
+use oce_model::{Attrs, Connector, ConnectorId, Dir, ModelGraph};
 
 use crate::engine::Engine;
+#[cfg(test)]
 use crate::error::OcError;
 use crate::frame_inputs::{InputBinding, InputDefinition, build_inputs};
+mod subjects;
+pub use subjects::{DeclarationView, KeyRoles, SignalDomain};
 
-// Re-export the resolved-model point enums (R-PUB-1) so a host names one type space. These are
-// the canonical direction/value-type/trend-interval enums of the plain-data load projection
-// (`oce_model::resolved_model`); `oce-api` owns only the IO-class + physical-kind
-// classifications that have no projection equivalent.
-pub use oce_model::resolved_model::{PointDirection, PointValueType, TrendInterval};
-
-/// AI/AO/DI/DO/Network (use case 4.2.1). `oce-api`-owned (distinct from the projection's
-/// [`oce_model::resolved_model::PointType`],
-/// whose variants are `Ai/Ao/Di/Do/Mode`). Derive set matches `08` §6 (no `Hash` — counted by
-/// `match`, never used as a map key).
-///
-/// ```compile_fail,E0004
-/// use oce_api::IoClass::{self, *};
-/// fn inspect(value: IoClass) {
-///     match value {
-///         AnalogInput | AnalogOutput | DigitalInput | DigitalOutput | Network => (),
-///     }
-/// }
-/// ```
-///
-/// ```
-/// use oce_api::IoClass::{self, *};
-/// fn inspect(value: IoClass) {
-///     match value {
-///         AnalogInput | AnalogOutput | DigitalInput | DigitalOutput | Network => (),
-///         _ => (),
-///     }
-/// }
-/// ```
-#[non_exhaustive]
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub enum IoClass {
-    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
-    /// A physical analog input (sensor).
-    AnalogInput,
-    /// A physical analog output (actuator).
-    AnalogOutput,
-    /// A physical digital input.
-    DigitalInput,
-    /// A physical digital output.
-    DigitalOutput,
-    /// A logical / inter-controller (network) point.
-    Network,
-}
+// Use one classification for the facade, semantic resolver and store.
+pub use oce_model::resolved_model::{PointDirection, PointType as IoClass, PointValueType};
 
 #[cfg(test)]
 mod frame_alias_tests {
@@ -76,7 +34,7 @@ mod frame_alias_tests {
                 ConnectorId(id),
                 oce_model::BlockId(id),
                 Dir::In,
-                ValueType::Real,
+                oce_model::ValueType::Real,
                 id,
             );
             connector.iri = Some(Arc::clone(&path));
@@ -122,60 +80,6 @@ mod frame_alias_tests {
     }
 }
 
-/// Sensor | Actuator | SoftwarePoint (CDL req 5.2.7/5.2.8). `oce-api`-owned. The current default is
-/// `SoftwarePoint` everywhere; sensor/actuator classification belongs to the semantic projection.
-///
-/// ```compile_fail,E0004
-/// use oce_api::PhysicalKind::{self, *};
-/// fn inspect(value: PhysicalKind) {
-///     match value {
-///         Sensor | Actuator | SoftwarePoint => (),
-///     }
-/// }
-/// ```
-///
-/// ```
-/// use oce_api::PhysicalKind::{self, *};
-/// fn inspect(value: PhysicalKind) {
-///     match value {
-///         Sensor | Actuator | SoftwarePoint => (),
-///         _ => (),
-///     }
-/// }
-/// ```
-#[non_exhaustive]
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub enum PhysicalKind {
-    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
-    /// A physical sensor input.
-    Sensor,
-    /// A physical actuator output.
-    Actuator,
-    /// A logical software point (the current default).
-    SoftwarePoint,
-}
-
-/// §7.11 trend metadata. Reuses [`TrendInterval`] (the `OnChange` == interval-0 COV sentinel).
-/// [`PointInfo::trend`] is currently `None` until trend config is projected from semantic metadata.
-///
-/// ```compile_fail,E0639
-/// use oce_api::TrendCfg;
-/// fn rebuild(row: TrendCfg) { let _ = TrendCfg { ..row }; }
-/// ```
-///
-/// ```
-/// use oce_api::TrendCfg;
-/// fn inspect(row: TrendCfg) { let TrendCfg { .. } = row; }
-/// ```
-#[non_exhaustive]
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub struct TrendCfg {
-    /// The trend recording interval.
-    pub interval: TrendInterval,
-    /// Whether trending is enabled for this point.
-    pub enabled: bool,
-}
-
 /// One typed point in the inventory (`08` §6). `Clone` so a PyO3 binder can own it (R-PUB-6). `path`
 /// is an owned `String` (no `Arc<str>` / `DomainKey` leak, R-API-8). `String`-typed connectors are
 /// excluded (CDL §7.8: a String signal is metadata, not a control point).
@@ -204,28 +108,18 @@ pub struct PointInfo {
     pub path: String,
     /// `In` | `Out` (CDL §7.8).
     pub direction: PointDirection,
-    /// `Real` | `Int` | `Bool` (CDL §7.4; `String` is metadata-only and excluded).
+    /// `Real` | `Int` | `Bool` | `Enum(class)`; `String` is metadata-only and excluded.
     pub value_type: PointValueType,
-    /// `AI` | `AO` | `DI` | `DO` | `Network` (use case 4.2.1).
+    /// Direction and signal class, independent of deployment.
     pub io_class: IoClass,
-    /// `Sensor` | `Actuator` | `SoftwarePoint` (currently always `SoftwarePoint`).
-    pub physical: PhysicalKind,
     /// Physical quantity (e.g. `"ThermodynamicTemperature"`); `None` if unset (CDL §7.4.1).
     pub quantity: Option<String>,
     /// SI computation unit; `None` if unset (OBC §7.17.1).
     pub unit: Option<String>,
     /// UI-only display unit; **never** affects computation (OBC §7.4.1 / §7.17).
     pub display_unit: Option<String>,
-    /// Lower validation bound, if declared.
-    pub min: Option<f64>,
-    /// Upper validation bound, if declared.
-    pub max: Option<f64>,
-    /// Effective §7.7.5 point-list membership (currently always `true`).
-    pub in_pointlist: bool,
-    /// §7.11 hardwired-connection flag (currently always `false`).
-    pub hardwired: bool,
-    /// §7.11 trend metadata (currently always `None`).
-    pub trend: Option<TrendCfg>,
+    /// Exact native bounds and enum identity.
+    pub domain: SignalDomain,
 }
 
 /// Counts by [`IoClass`] + total (`08` §3/§6). `Copy + Clone + Default`; lands in `LoadReport.io`.
@@ -242,6 +136,18 @@ pub struct PointInfo {
 #[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub struct IoSummary {
+    /// Explicit root switch; `None` is off by default.
+    pub list_request: Option<bool>,
+    /// All scalar root declarations, including unused or undriven subjects.
+    pub declarations: usize,
+    /// Distinct complete-frame input keys.
+    pub required_inputs: usize,
+    /// Distinct boundary receipt keys.
+    pub receipts: usize,
+    /// Receipt keys which name a distinct driver.
+    pub aliases: usize,
+    /// Executable declarations selected by the root switch.
+    pub listed: usize,
     /// Number of analog-input points.
     pub analog_inputs: usize,
     /// Number of analog-output points.
@@ -250,8 +156,10 @@ pub struct IoSummary {
     pub digital_inputs: usize,
     /// Number of digital-output points.
     pub digital_outputs: usize,
-    /// Number of logical/network points.
-    pub network: usize,
+    /// Enumerated input connectors.
+    pub enumerated_inputs: usize,
+    /// Enumerated output connectors.
+    pub enumerated_outputs: usize,
     /// Total points in the inventory.
     pub total: usize,
 }
@@ -263,6 +171,7 @@ pub struct IoSummary {
 /// while `input_by_path` preserves every staging target at load time.
 #[derive(Clone, Debug, Default)]
 pub struct IoInventory {
+    subjects: Arc<subjects::Subjects>,
     points: Vec<PointInfo>,
     input_by_path: HashMap<String, InputBinding>,
     pub(crate) frame_definitions: Vec<InputDefinition>,
@@ -271,7 +180,7 @@ pub struct IoInventory {
     output_by_path: HashMap<String, ConnectorId>,
     /// Declared boundary-output alias keys (`_spec/18` R18-2): the authored root `hasOutput`
     /// IRI of each elided boundary output, resolving to its driving connector's slot. Read-only
-    /// aliases — they never enter `points`, so inventory rows and summaries are untouched.
+    /// aliases — counted separately, never duplicated in `points`.
     /// A pass-through declared output needs no entry here: its
     /// lowered output connector already carries the declared IRI in `output_by_path`.
     output_alias_by_path: HashMap<String, ConnectorId>,
@@ -328,40 +237,19 @@ pub(crate) fn point_row_with_path(
     c: &Connector,
     path: impl FnOnce() -> String,
 ) -> Option<PointInventoryRow> {
-    let value_type = match c.value_type {
-        ValueType::Real => PointValueType::Real,
-        ValueType::Integer | ValueType::Enum(_) => PointValueType::Int,
-        ValueType::Boolean => PointValueType::Bool,
-        ValueType::String => return None,
-    };
+    let value_type = PointValueType::signal(c.value_type)?;
     let direction = match c.dir {
         Dir::In => PointDirection::In,
         Dir::Out => PointDirection::Out,
     };
-    // Current IO-class mapping from direction + signal type. Bool ⇒ digital; else analog.
-    // Network/physical classification belongs to the semantic projection (R-IO-1).
-    let io_class = match (direction, value_type) {
-        (PointDirection::In, PointValueType::Bool) => IoClass::DigitalInput,
-        (PointDirection::In, _) => IoClass::AnalogInput,
-        (PointDirection::Out, PointValueType::Bool) => IoClass::DigitalOutput,
-        (PointDirection::Out, _) => IoClass::AnalogOutput,
-    };
-    let (quantity, unit, display_unit, min, max) = match &c.attrs {
+    let io_class = oce_semantics::signal_class(c.dir, value_type);
+    let (quantity, unit, display_unit) = match &c.attrs {
         Attrs::Real(a) => (
             a.quantity.as_deref().map(str::to_owned),
             a.unit.as_deref().map(str::to_owned),
             a.display_unit.as_deref().map(str::to_owned),
-            a.min,
-            a.max,
         ),
-        Attrs::Integer(a) => (
-            None,
-            None,
-            None,
-            a.min.map(|v| v as f64),
-            a.max.map(|v| v as f64),
-        ),
-        Attrs::Boolean(_) | Attrs::String(_) | Attrs::Enum(_) => (None, None, None, None, None),
+        _ => (None, None, None),
     };
     Some(PointInventoryRow {
         info: PointInfo {
@@ -369,15 +257,10 @@ pub(crate) fn point_row_with_path(
             direction,
             value_type,
             io_class,
-            physical: PhysicalKind::SoftwarePoint,
             quantity,
             unit,
             display_unit,
-            min,
-            max,
-            in_pointlist: true,
-            hardwired: false,
-            trend: None,
+            domain: SignalDomain::effective(c.value_type, &c.attrs)?,
         },
         connector_id: c.id,
     })
@@ -477,11 +360,21 @@ impl IoInventory {
                     .or_insert(boundary.source);
             }
         }
+        points.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        let frame_outputs = executable_boundary_outputs(model);
+        let subjects = subjects::Subjects::build(
+            model,
+            &frame_definitions,
+            &frame_outputs,
+            &output_by_path,
+            &output_alias_by_path,
+        );
         IoInventory {
+            subjects,
             points,
             input_by_path,
             frame_definitions,
-            frame_outputs: executable_boundary_outputs(model),
+            frame_outputs,
             output_by_path,
             output_alias_by_path,
         }
@@ -508,14 +401,11 @@ impl IoInventory {
             .copied()
     }
 
-    /// Every input point as `(canonical path, value type)`, in inventory order. This is the
-    /// plain-data view a host hands its own persistence or point-binding layer; the engine never
-    /// resolves handles for it. Borrows only; allocates nothing; never panics.
+    /// Only required frame keys, in frame order, independently of list selection.
     pub fn input_points(&self) -> impl Iterator<Item = (&str, PointValueType)> + '_ {
-        self.points
+        self.frame_definitions
             .iter()
-            .filter(|p| p.direction == PointDirection::In)
-            .map(|p| (p.path.as_str(), p.value_type))
+            .filter_map(|d| Some((d.path.as_str(), PointValueType::signal(d.value_type)?)))
     }
 
     /// Owned iterator over every [`PointInfo`] (R-PUB-6; a PyO3 binder copies without the borrow).
@@ -541,7 +431,7 @@ impl IoInventory {
         self.points.is_empty()
     }
 
-    /// The point at index `idx` (declaration/inventory order), if in range.
+    /// The point at index `idx` (expanded-key order), if in range.
     #[must_use]
     pub fn get(&self, idx: usize) -> Option<&PointInfo> {
         self.points.get(idx)
@@ -550,27 +440,27 @@ impl IoInventory {
     /// Count points by [`IoClass`] into an [`IoSummary`] (the `LoadReport.io` summary).
     #[must_use]
     pub(crate) fn summary(&self) -> IoSummary {
-        let mut s = IoSummary::default();
+        let mut s = IoSummary {
+            list_request: self.list_request(),
+            declarations: self.declarations().count(),
+            required_inputs: self.required_inputs().len(),
+            receipts: self.frame_outputs.len(),
+            aliases: self.output_alias_by_path.len(),
+            listed: self.listed().count(),
+            ..IoSummary::default()
+        };
         for p in &self.points {
             match p.io_class {
-                IoClass::AnalogInput => s.analog_inputs += 1,
-                IoClass::AnalogOutput => s.analog_outputs += 1,
-                IoClass::DigitalInput => s.digital_inputs += 1,
-                IoClass::DigitalOutput => s.digital_outputs += 1,
-                IoClass::Network => s.network += 1,
+                IoClass::Ai => s.analog_inputs += 1,
+                IoClass::Ao => s.analog_outputs += 1,
+                IoClass::Di => s.digital_inputs += 1,
+                IoClass::Do => s.digital_outputs += 1,
+                IoClass::Ei => s.enumerated_inputs += 1,
+                IoClass::Eo => s.enumerated_outputs += 1,
             }
         }
         s.total = self.points.len();
         s
-    }
-
-    /// The in-memory point-list mirror: every point flagged `in_pointlist` (CDL §7.7.5).
-    pub(crate) fn point_list_mirror(&self) -> Vec<PointInfo> {
-        self.points
-            .iter()
-            .filter(|p| p.in_pointlist)
-            .cloned()
-            .collect()
     }
 }
 
@@ -613,23 +503,10 @@ impl Engine {
         self.io.summary()
     }
 
-    /// The effective point list (CDL §7.7.5). `None` returns the full in-memory inventory mirror
-    /// (R-IO-3). Device filtering (`Some`) is outside the supported profile and is refused
-    /// directly; the engine has no equipment index to delegate to.
-    ///
-    /// # Errors
-    /// [`OcError::Load`] for any unsupported `controlled_device` query; `point_list(None)` is
-    /// infallible. Never panics (R-ERR-1).
-    pub fn point_list(&self, controlled_device: Option<&str>) -> Result<Vec<PointInfo>, OcError> {
-        match controlled_device {
-            None => Ok(self.io.point_list_mirror()),
-            Some(dev) => Err(OcError::Load {
-                detail: format!(
-                    "point_list(controlled_device={dev:?}) requires the §7.7.5 equipment traversal \
-                     (oce-semantics equipment index), deferred to M2; call \
-                     point_list(None) for the full in-memory inventory mirror"
-                ),
-            }),
-        }
+    /// Executable declarations selected by the explicit root switch. Host filters
+    /// and equipment traversal are outside the engine. Use `io()` for all keys.
+    #[must_use]
+    pub fn point_list(&self) -> Vec<DeclarationView<'_>> {
+        self.io.listed().collect()
     }
 }

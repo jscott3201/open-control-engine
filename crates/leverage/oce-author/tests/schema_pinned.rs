@@ -76,6 +76,14 @@ fn profile_violations(schema: &Value, path: &str, out: &mut Vec<String>) {
             .and_then(Value::as_array)
             .map(|r| r.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
+        let optional: &[&str] = match path {
+            "#" | "#/$defs/Boundary" => &["io"],
+            "#/properties/io" => &["generatePointlist", "controlledDevice"],
+            "#/$defs/Boundary/properties/io" => &["physical", "hardwired", "trend"],
+            "#/$defs/Boundary/properties/io/properties/trend" => &["enable"],
+            _ => &[],
+        };
+        properties.retain(|key| !optional.contains(key));
         properties.sort_unstable();
         required.sort_unstable();
         if properties != required {

@@ -72,6 +72,7 @@ fn cold_access_trips_on_an_explicit_read_but_not_named_or_slot_ticks() {
         .unwrap();
     node[PROPERTY] =
         serde_json::json!(r#"[{"language":"V","version":"1","format":"a/b","payload":"cold"}]"#);
+    node[crate::engineering::PROPERTY] = serde_json::json!(r#"{"trend":{"interval":0.5}}"#);
     e.load_cxf(&serde_json::to_vec(&document).unwrap()).unwrap();
     let slots = e.frame_slots().unwrap();
     FORBID_READ.with(|guard| {
@@ -87,5 +88,15 @@ fn cold_access_trips_on_an_explicit_read_but_not_named_or_slot_ticks() {
     assert_eq!(
         e.semantic_interface().unwrap().declarations[0].records[0].payload,
         "cold"
+    );
+    assert_eq!(
+        e.semantic_interface().unwrap().declarations[0]
+            .io
+            .unwrap()
+            .trend
+            .unwrap()
+            .interval
+            .to_bits(),
+        0.5f64.to_bits()
     );
 }

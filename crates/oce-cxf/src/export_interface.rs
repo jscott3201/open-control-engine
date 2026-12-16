@@ -20,6 +20,35 @@ fn loss(iri: &str) -> Vec<Diagnostic> {
     ]
 }
 
+pub(super) fn settings<'g>(
+    g: &'g ModelGraph,
+    declarations: &[&'g Declaration],
+) -> Result<BTreeMap<&'g str, String>, Vec<Diagnostic>> {
+    let mut out = BTreeMap::new();
+    let mut budget = oce_semantics::engineering::IoBudget::default();
+    if let Some(source) = &g.interface
+        && let Some(root) = &source.io
+    {
+        out.insert(
+            source.root.as_ref(),
+            budget
+                .encode_root(root)
+                .map_err(|e| vec![crate::engineering::diagnostic(&source.root, e)])?,
+        );
+    }
+    for &d in declarations {
+        if let Some(port) = d.io {
+            let text = budget
+                .encode_port(port, d.direction)
+                .map_err(|e| vec![crate::engineering::diagnostic(&d.iri, e)])?;
+            if out.insert(&d.iri, text).is_some() {
+                return Err(loss(&d.iri));
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub(super) fn complete<'g>(
     g: &'g ModelGraph,
     declarations: &[&'g Declaration],
@@ -86,9 +115,32 @@ pub(super) fn complete<'g>(
     Ok(records)
 }
 
-/// Compare actual names, direction, position and edges. Never infer a subject
-/// from the last path segment. The warning-bearing survivor cone may omit
-/// unannotated ports; even one omitted target invalidates an annotated port.
+/// Check before the total-deferral gate can mask a lost imported endpoint.
+/// The ordered set preserves block order even when the cascade found blocks out of order.
+pub(super) fn check_deferred_endpoints(
+    g: &ModelGraph,
+    deferred: &BTreeSet<usize>,
+) -> Result<(), Vec<Diagnostic>> {
+    if let Some(source) = &g.interface {
+        for &index in deferred {
+            let Some(block) = g.blocks.get(index) else {
+                continue;
+            };
+            if let Some(endpoint) = block
+                .inputs
+                .iter()
+                .chain(&block.outputs)
+                .find_map(|id| source.endpoints.get(id.0 as usize).and_then(Option::as_ref))
+            {
+                return Err(loss(&endpoint.iri));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Compare actual names, direction, position and edges of the surviving blocks.
+/// Never infer a subject from the last path segment.
 pub(super) fn verify(
     g: &ModelGraph,
     declarations: &[&Declaration],
@@ -142,14 +194,12 @@ pub(super) fn verify(
     }
     for &d in declarations {
         let iri = d.iri.as_ref();
-        if d.records.is_empty()
-            && d.links.iter().any(|id| {
-                g.connectors
-                    .get(id.0 as usize)
-                    .is_some_and(|c| deferred.contains(&(c.block.0 as usize)))
-            })
-        {
-            continue;
+        if d.links.iter().any(|id| {
+            g.connectors
+                .get(id.0 as usize)
+                .is_some_and(|c| deferred.contains(&(c.block.0 as usize)))
+        }) {
+            return Err(loss(iri));
         }
         match d.direction {
             Dir::In => {

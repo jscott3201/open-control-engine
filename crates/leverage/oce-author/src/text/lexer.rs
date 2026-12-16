@@ -145,6 +145,38 @@ impl Token {
     }
 }
 
+/// Original outer spelling and opening quote. Decode only once the subject is known.
+pub(super) struct IoArgument<'a> {
+    raw: &'a str,
+    pub(super) at: Location,
+}
+
+impl IoArgument<'_> {
+    pub(super) fn decode(
+        &self,
+        subject: &str,
+        duplicate: bool,
+        total: &mut usize,
+    ) -> Result<String, ParseError> {
+        use crate::{IoFault, IoFaultKind};
+        let fail = |kind, field| ParseError::from_io(self.at, IoFault::at(subject, kind, field));
+        if duplicate {
+            return Err(fail(IoFaultKind::Duplicate, "io"));
+        }
+        if !self.raw.starts_with('"') {
+            return Err(fail(IoFaultKind::Shape, "object"));
+        }
+        let size = self.raw.len() - 2;
+        if size > oce_api::engineering::MAX_SUBJECT
+            || size > oce_api::engineering::MAX_TOTAL - *total
+        {
+            return Err(fail(IoFaultKind::Limit, "bytes"));
+        }
+        *total += size;
+        serde_json::from_str(self.raw).map_err(|_| fail(IoFaultKind::Shape, "object"))
+    }
+}
+
 /// The pull lexer.
 pub(super) struct Lexer<'a> {
     src: &'a str,
@@ -293,7 +325,47 @@ impl<'a> Lexer<'a> {
         })
     }
 
-    /// Only the fourth record argument admits JSON escapes.
+    /// Borrow the argument without decoding or allocating. The line prescan bounds this
+    /// walk, including over-limit strings whose diagnostic needs the rest of the header.
+    pub(super) fn io(&mut self) -> Result<IoArgument<'a>, ParseError> {
+        let start = self.skip_spaces();
+        let at = self.loc(start);
+        let mut end = start;
+        if self.bytes.get(start) == Some(&b'"') {
+            end += 1;
+            loop {
+                match self.bytes.get(end) {
+                    Some(b'"') => {
+                        end += 1;
+                        break;
+                    }
+                    Some(b'\\') if !matches!(self.bytes.get(end + 1), None | Some(b'\n')) => {
+                        end += 2
+                    }
+                    Some(b'\n') | None => {
+                        return Err(ParseError::new(
+                            UNTERMINATED_STRING,
+                            at,
+                            "the string has no closing `\"` on its line",
+                        ));
+                    }
+                    _ => end += 1,
+                }
+            }
+        } else {
+            // Keep a malformed argument as a shape fault until its owner is known.
+            while !matches!(self.bytes.get(end), None | Some(b')' | b'\n')) {
+                end += 1;
+            }
+        }
+        self.pos = end;
+        Ok(IoArgument {
+            raw: &self.src[start..end],
+            at,
+        })
+    }
+
+    /// The fourth record argument admits JSON escapes.
     pub(super) fn payload(&mut self) -> Result<(String, Location), ParseError> {
         let start = self.skip_spaces();
         let at = self.loc(start);

@@ -73,7 +73,7 @@ impl EmitOptions {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EmitError {
-    /// Stage 1 found at least one error; every stage-1 finding is carried, in validator order.
+    /// Stage 1 or the target writer refused the model. Carries the original author findings.
     Invalid(Vec<Finding>),
     /// The namespace in [`EmitOptions`] is malformed.
     InvalidNamespace {

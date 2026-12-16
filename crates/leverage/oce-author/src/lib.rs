@@ -34,6 +34,7 @@
 mod builder;
 mod counted;
 mod emit;
+mod engineering;
 mod guard;
 mod identifier;
 mod import;
@@ -51,6 +52,7 @@ pub use emit::{
     CLASS_BASE, DEFAULT_NAMESPACE, EmitError, EmitOptions, MAX_NAMESPACE_BYTES,
     TRANSLATION_SOFTWARE_VERSION, emit,
 };
+pub use engineering::{IO_SETTINGS, IoFault};
 pub use identifier::{
     Identifier, IdentifierError, MAX_IDENTIFIER_BYTES, MAX_PROVENANCE_ID_BYTES,
     MODELICA_RESERVED_WORDS, NON_FINITE_WORDS, ProvenanceId, ProvenanceIdError, TEXT_FORM_KEYWORDS,
@@ -66,6 +68,9 @@ pub use model::{
     Annotations, Assignment, Block, Bound, Boundary, Connection, Dir, Endpoint, Literal, MemberRef,
     OriginSubject, ParamValue, ParameterType, PortBounds, SemanticRecord, Sequence,
     SequenceParameter, SignalType,
+};
+pub use oce_api::engineering::{
+    Fault as IoFaultKind, Physical, PortSettings, RootSettings, TrendCadence, TrendRequest,
 };
 pub use provenance::{EvidenceError, RecordFault};
 pub use schema::{

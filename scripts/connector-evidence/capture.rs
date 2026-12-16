@@ -21,7 +21,7 @@ fn main() {
             Ok((r, _)) => {
                 row["diagnostics"] = json!(format!("{:?}", r.warnings));
                 row["id"] = json!(e.content_id().unwrap().to_string());
-                row["points"] = json!(format!("{:?}", e.point_list(None)));
+                row["points"] = json!(format!("{:?}", e.io().to_vec()));
                 row["topology"] = json!(format!("{:?}", e.topology()));
                 row["domains"] = json!(
                     e.input_definitions()

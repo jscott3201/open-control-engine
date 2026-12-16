@@ -53,6 +53,10 @@ pub(crate) struct Report {
     places: Vec<(&'static str, String)>,
 }
 
+fn io_json(fault: &oce_author::IoFault) -> Value {
+    json!({"code":fault.code(),"subject":fault.subject,"field":fault.field})
+}
+
 fn record_json(record: &oce_author::RecordFault) -> Value {
     use oce_api::semantic::Fault;
     let kind = match record.kind {
@@ -105,6 +109,9 @@ impl Report {
             "span": span(finding.span),
             "subject": finding.subject,
         });
+        if let Some(io) = &finding.io {
+            entry["io"] = io_json(io);
+        }
         if let Some(record) = &finding.record {
             entry["record"] = record_json(record);
         }
@@ -207,6 +214,9 @@ impl Report {
     /// Record a text-form parse refusal.
     pub(crate) fn parse_error(&mut self, error: &ParseError) {
         self.error(error.code, error.detail.clone(), Some(error.location));
+        if let Some(io) = &error.io {
+            self.io_fault(io, None);
+        }
         if let Some(record) = &error.record {
             self.record_fault(record);
         }
@@ -217,6 +227,15 @@ impl Report {
         self.record_fault(record);
         if let Some(entry) = self.errors.last_mut() {
             entry["path"] = Value::from(path);
+        }
+    }
+
+    pub(crate) fn io_fault(&mut self, io: &oce_author::IoFault, path: Option<&str>) {
+        if let Some(entry) = self.errors.last_mut() {
+            entry["io"] = io_json(io);
+            if let Some(path) = path {
+                entry["path"] = Value::from(path);
+            }
         }
     }
 

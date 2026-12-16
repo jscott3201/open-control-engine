@@ -55,7 +55,7 @@ mod tests;
 /// [`CxfError::Validation`] with one [`MSG_STRUCTURE`] error if a planned parameter has no
 /// binding, which the plan rules out (kept total, never a panic).
 pub(super) fn write(plan: &Plan<'_>) -> Result<Vec<u8>, CxfError> {
-    let annotated = !plan.records.is_empty();
+    let annotated = !plan.records.is_empty() || !plan.io.is_empty();
     let size = ByteCount::measure(annotated, |sink| emit(plan, sink))?;
     let mut out = Vec::with_capacity(size);
     emit(plan, &mut out)?;
@@ -106,6 +106,7 @@ fn emit<W: io::Write>(plan: &Plan<'_>, out: &mut W) -> Result<(), CxfError> {
         let node = PortNode {
             id: &port.iri,
             records: None,
+            io: None,
             targets: &port.targets,
             datatype: port.datatype,
             attrs: &port.attrs,
@@ -116,6 +117,7 @@ fn emit<W: io::Write>(plan: &Plan<'_>, out: &mut W) -> Result<(), CxfError> {
         let node = PortNode {
             id: &boundary.iri,
             records: plan.records.get(boundary.iri),
+            io: plan.io.get(boundary.iri),
             targets: &boundary.targets,
             datatype: boundary.datatype,
             attrs: &boundary.attrs,
@@ -126,6 +128,7 @@ fn emit<W: io::Write>(plan: &Plan<'_>, out: &mut W) -> Result<(), CxfError> {
         let node = PortNode {
             id: &output.iri,
             records: plan.records.get(output.iri),
+            io: plan.io.get(output.iri),
             targets: &[],
             datatype: output.datatype,
             attrs: &output.attrs,
@@ -233,6 +236,9 @@ impl Serialize for RootNode<'_, '_> {
         let plan = self.0;
         let mut node = serializer.serialize_map(None)?;
         node.serialize_entry("@id", plan.root)?;
+        if let Some(io) = plan.io.get(plan.root) {
+            node.serialize_entry(oce_semantics::engineering::PROPERTY, io)?;
+        }
         node.serialize_entry("@type", "S231:Block")?;
         if !plan.boundaries.is_empty() {
             node.serialize_entry("S231:hasInput", &Refs(&plan.boundaries))?;
@@ -386,6 +392,7 @@ impl Display for CdlLiteral<'_> {
 /// Bare-Scalar Canonical keys, in [`Node`](crate::Node)'s order.
 struct PortNode<'a, I> {
     records: Option<&'a String>,
+    io: Option<&'a String>,
     id: &'a I,
     targets: &'a [PortId<'a>],
     datatype: &'static str,
@@ -437,6 +444,9 @@ impl<I: Display> Serialize for PortNode<'_, I> {
                 }
             }
             PortAttrs::None => {}
+        }
+        if let Some(io) = self.io {
+            node.serialize_entry(oce_semantics::engineering::PROPERTY, io)?;
         }
         if let Some(records) = self.records {
             node.serialize_entry(oce_semantics::records::PROPERTY, records)?;

@@ -31,6 +31,8 @@ use super::units::agreement;
 pub enum PrintError {
     /// A boundary record failed the shared codec.
     Record(crate::RecordFault),
+    /// Invalid engineering settings.
+    Io(crate::IoFault),
     /// A name, class path, atom, suffix, string, value, comment or `derived_from` id that the
     /// text form's lexer could not read back as the same value.
     Unspellable {
@@ -46,6 +48,7 @@ impl fmt::Display for PrintError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Record(e) => e.fmt(f),
+            Self::Io(e) => e.fmt(f),
             Self::Unspellable { subject, detail } => {
                 write!(f, "unspellable at {subject}: {detail}")
             }
@@ -285,6 +288,7 @@ pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
     s.check_evidence()
         .map_err(|(_, subject, problem)| match problem {
             crate::EvidenceError::Record(e) => PrintError::Record(e),
+            crate::EvidenceError::Io(e) => PrintError::Io(e),
             crate::EvidenceError::Invalid(detail) => PrintError::Unspellable { subject, detail },
         })?;
     let at = |subject: &str| {

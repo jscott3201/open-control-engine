@@ -232,6 +232,11 @@ fn one_document_per_code() -> Vec<(&'static str, String, Vec<u8>)> {
                 node(d, "")["S231:translationSoftware"] = json!({"base:semantic-records":"[]"});
             }),
         ),
+        (
+            "io-settings",
+            at(".TOut"),
+            edited(|d| node(d, ".TOut")["urn:oce:io"] = json!("{}")),
+        ),
     ]
 }
 
@@ -259,6 +264,12 @@ fn every_code_a_cxf_document_can_earn_is_reported_under_that_code_at_its_subject
         let error = refusal(&file);
         assert_eq!(error["code"], *code, "{}", file.transcript());
         assert_eq!(error["at"], at.as_str(), "{code}");
+        if *code == "io-settings" {
+            assert_eq!(
+                error["io"],
+                json!({"subject":at,"code":"io-shape","field":"object"})
+            );
+        }
         if *code == "semantic-record" {
             assert_eq!(
                 error["record"],
@@ -288,7 +299,7 @@ fn every_code_a_cxf_document_can_earn_is_reported_under_that_code_at_its_subject
         earned.len() + NOT_EARNED.len(),
         oce_author::IMPORT_ERROR_CODES.len()
     );
-    assert_eq!((earned.len(), NOT_EARNED.len()), (29, 4));
+    assert_eq!((earned.len(), NOT_EARNED.len()), (30, 4));
     for (code, why) in NOT_EARNED {
         assert!(oce_author::IMPORT_ERROR_CODES.contains(&code), "{code}");
         assert!(!why.is_empty());

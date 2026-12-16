@@ -117,13 +117,13 @@ fn is_derived_member_identity(path: &str, owners: &BTreeSet<String>) -> bool {
     })
 }
 
-/// Every point path visible on the seven facade surfaces: point_list, topology block ports,
+/// Every point path visible on the seven facade surfaces: connector_inventory, topology block ports,
 /// connection endpoints, external_inputs, pass_through pairs, boundary_outputs, and `to_map`
 /// keys.
 fn facade_surface_paths(engine: &Engine) -> Vec<(&'static str, String)> {
     let mut paths = Vec::new();
-    for point in engine.point_list(None).expect("point inventory") {
-        paths.push(("point_list", point.path));
+    for point in engine.io().to_vec() {
+        paths.push(("connector_inventory", point.path));
     }
     let topology: Topology = engine.topology();
     for block in &topology.blocks {
@@ -155,11 +155,10 @@ fn facade_surface_paths(engine: &Engine) -> Vec<(&'static str, String)> {
     paths
 }
 
-fn point_list_paths(engine: &Engine, direction: PointDirection) -> BTreeSet<String> {
+fn connector_inventory_paths(engine: &Engine, direction: PointDirection) -> BTreeSet<String> {
     engine
-        .point_list(None)
-        .expect("point inventory")
-        .into_iter()
+        .io()
+        .iter()
         .filter(|point: &PointInfo| point.direction == direction)
         .map(|point| point.path)
         .collect()
@@ -198,17 +197,17 @@ fn no_facade_surface_of_a_loaded_document_emits_a_positional_connector_path() {
 }
 
 #[test]
-fn external_inputs_are_a_subset_of_point_list_input_paths() {
+fn external_inputs_are_a_subset_of_connector_inventory_input_paths() {
     for fixture in corpus_fixtures() {
         let (fixture_name, _bytes, engine) = load_fixture(&fixture);
-        let in_paths = point_list_paths(&engine, PointDirection::In);
+        let in_paths = connector_inventory_paths(&engine, PointDirection::In);
         for input in &engine.topology().external_inputs {
             assert!(
                 in_paths.contains(&**input),
-                "{fixture_name}: external input {input} is missing from point_list In paths"
+                "{fixture_name}: external input {input} is missing from connector_inventory In paths"
             );
         }
-        // The reverse inclusion is false by construction: point_list enumerates every
+        // The reverse inclusion is false by construction: connector_inventory enumerates every
         // non-String connector, external_inputs only the boundary inputs.
     }
 }
@@ -217,7 +216,7 @@ fn external_inputs_are_a_subset_of_point_list_input_paths() {
 fn every_inventory_output_is_available_for_latest_state_inspection() {
     for fixture in corpus_fixtures() {
         let (fixture_name, _bytes, engine) = load_fixture(&fixture);
-        let out_paths = point_list_paths(&engine, PointDirection::Out);
+        let out_paths = connector_inventory_paths(&engine, PointDirection::Out);
         let names: Vec<_> = out_paths.iter().map(String::as_str).collect();
         let watched_keys: BTreeSet<String> = engine
             .watch(&names)
@@ -228,7 +227,7 @@ fn every_inventory_output_is_available_for_latest_state_inspection() {
         // These selected latest-state reads are not committed boundary-output receipts.
         assert_eq!(
             watched_keys, out_paths,
-            "{fixture_name}: inspected keys diverge from point_list Out paths"
+            "{fixture_name}: inspected keys diverge from connector_inventory Out paths"
         );
     }
 }
@@ -339,12 +338,12 @@ fn economizer_point_sets_match_the_hand_derived_document_reading() {
         ],
     );
     assert_eq!(
-        point_list_paths(&engine, PointDirection::In),
+        connector_inventory_paths(&engine, PointDirection::In),
         expected_in,
         "ahu_economizer In point set moved from the document reading"
     );
     assert_eq!(
-        point_list_paths(&engine, PointDirection::Out),
+        connector_inventory_paths(&engine, PointDirection::Out),
         expected_out,
         "ahu_economizer Out point set moved from the document reading"
     );
@@ -389,12 +388,12 @@ fn return_fan_airflow_tracking_point_sets_pin_the_boundary_fan_out_collapse() {
         ],
     );
     assert_eq!(
-        point_list_paths(&engine, PointDirection::In),
+        connector_inventory_paths(&engine, PointDirection::In),
         expected_in,
         "return_fan_airflow_tracking In point set moved from the document reading"
     );
     assert_eq!(
-        point_list_paths(&engine, PointDirection::Out),
+        connector_inventory_paths(&engine, PointDirection::Out),
         expected_out,
         "return_fan_airflow_tracking Out point set moved from the document reading"
     );
