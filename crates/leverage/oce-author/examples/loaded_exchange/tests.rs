@@ -97,6 +97,65 @@ fn equal_execution_id_does_not_hide_changed_opaque_evidence() {
     assert_eq!(compare(&first, &second), Err(Failure::Records));
 }
 
+// One long output drives both short Abs inputs and short aliases. Count bytes
+// presented to exact dictionary lookup, not elapsed time or allocated copies:
+// a repeated scan of shared text need not allocate anything.
+fn fanout_cost(width: usize, length: usize) -> usize {
+    let targets: Vec<_> = (0..width)
+        .map(|i| json!({"@id":format!("urn:a{i}.u")}))
+        .collect();
+    let aliases: Vec<_> = (0..width)
+        .map(|i| json!({"@id":format!("urn:y{i}")}))
+        .collect();
+    let mut blocks = vec![json!({"@id":"p:c"})];
+    let mut nodes = vec![
+        json!({"@id":"p:c","@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+            "S231:hasParameter":{"@id":"p:c.k"},"S231:hasOutput":{"@id":"p:c.y"}}),
+        json!({"@id":"p:c.k","S231:value":1.0}),
+        json!({"@id":"p:c.y","@type":"S231:RealOutput",
+            "S231:isConnectedTo":([targets,aliases.clone()].concat())}),
+    ];
+    for i in 0..width {
+        let id = format!("urn:a{i}");
+        blocks.push(json!({"@id":id}));
+        nodes.push(
+            json!({"@id":id,"@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.Abs",
+            "S231:hasInput":{"@id":format!("{id}.u")},"S231:hasOutput":{"@id":format!("{id}.y")}}),
+        );
+        nodes.push(json!({"@id":format!("{id}.u"),"@type":"S231:RealInput"}));
+        nodes.push(json!({"@id":format!("{id}.y"),"@type":"S231:RealOutput"}));
+        nodes.push(json!({"@id":format!("urn:y{i}"),"@type":"S231:RealOutput"}));
+    }
+    nodes.insert(
+        0,
+        json!({"@id":"urn:root","@type":"S231:Block","S231:containsBlock":blocks,
+        "S231:hasOutput":aliases}),
+    );
+    let raw = serde_json::to_vec(&json!({"@context":{"S231":"http://data.ashrae.org/S231#",
+        "p":format!("urn:x:{}", "k".repeat(length))},"@graph":nodes}))
+    .unwrap();
+    let first = load(&raw, Failure::Load).unwrap();
+    let mut second = load(&first.bytes, Failure::Reload).unwrap();
+    second.connections.reverse();
+    compare(&first, &second).unwrap();
+    let mut names = Names::default();
+    for e in [&first, &second] {
+        let edges = names.edges(e);
+        assert_eq!(edges.connections.len(), width);
+        assert_eq!(edges.drivers.iter().flatten().count(), width);
+        assert_eq!(edges.links.iter().map(Vec::len).sum::<usize>(), width);
+    }
+    names.lookup_bytes
+}
+
+#[test]
+fn long_identity_lookup_cost_is_independent_of_fanout() {
+    let extra = |n| fanout_cost(n, 8192) - fanout_cost(n, 1024);
+    let small = extra(8);
+    assert!(small >= 2 * (8192 - 1024));
+    assert_eq!(extra(128), small);
+}
+
 #[test]
 fn each_exchange_dimension_is_checked_before_bytes() {
     let raw = graph();
@@ -189,18 +248,53 @@ fn refuses(raw: &[u8], failure: Failure) {
 }
 
 #[test]
-fn refusal_never_releases_a_survivor_document() {
-    refuses(LOSS, Failure::EndpointLoss);
+fn annotated_fanout_refuses_at_the_declaration_before_general_endpoint_loss() {
     let mut doc: Value = serde_json::from_slice(LOSS).unwrap();
     for n in doc["@graph"].as_array_mut().unwrap() {
         if n["@id"] == "http://example.org#Mini.src.y" {
             n["S231:isConnectedTo"].as_array_mut().unwrap().remove(0);
         }
         if n["@id"] == "http://example.org#Mini.bIn" {
+            n["urn:oce:semantic-records"] = json!(format!("[{A}]"));
             n["S231:isConnectedTo"] = json!([{"@id":"http://example.org#Mini.gain.u"},{"@id":"http://example.org#Mini.con.u_s"}]);
         }
     }
-    refuses(&serde_json::to_vec(&doc).unwrap(), Failure::EndpointLoss);
+    let raw = serde_json::to_vec(&doc).unwrap();
+    let mut engine = Engine::new();
+    let (_, loaded) = engine.load_cxf(&raw).unwrap();
+    let inventory = loaded.model.inventory.unwrap();
+    let input = inventory
+        .declarations
+        .iter()
+        .find(|d| d.direction == Dir::In)
+        .unwrap();
+    assert_eq!(
+        input
+            .links
+            .iter()
+            .map(DomainKey::as_str)
+            .collect::<Vec<_>>(),
+        [
+            "http://example.org#Mini.con.u_s",
+            "http://example.org#Mini.gain.u"
+        ]
+    );
+    // The PID is deferred; gain survives. Without the annotation the general
+    // guard names con.u_s, which would not prove the fan-out declaration path.
+    let error = engine.export_cxf().unwrap_err();
+    let diagnostics = error.diagnostics();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].code, DiagCode::IoIdentityLoss);
+    assert_eq!(
+        diagnostics[0].subject.as_deref(),
+        Some("http://example.org#Mini.bIn")
+    );
+    refuses(&raw, Failure::EndpointLoss);
+}
+
+#[test]
+fn refusal_never_releases_a_survivor_document() {
+    refuses(LOSS, Failure::EndpointLoss);
     let mut engine = Engine::new();
     engine.load_cxf(MINIMAL).unwrap();
     let mut report = engine.export_cxf().unwrap();

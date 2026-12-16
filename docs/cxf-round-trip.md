@@ -64,7 +64,9 @@ Export refuses context rebinding, loss of annotated links or annotated output pa
 
 ### Repository proof for a loaded exchange
 
-From the engine checkout at the consumer's exact pin, run one graph per process:
+Library's pin `ae0c91e4` at `04a41c35` lacks this example. Library must advance
+to a qualified engine revision containing it before running this proof from
+its exact pin. From that engine checkout, run one graph per process:
 
 ```sh
 cargo build --locked -p oce-author --example loaded_exchange
@@ -89,8 +91,9 @@ alias drivers and resolved connection pairs. Local connector indices never serve
 as identity. Execution content IDs must agree and the second export must equal
 the first byte for byte. The input need not use the loaded writer's layout.
 
-At Library `04a41c35`, all 139 tracked `graph.cxf.jsonld` subjects passed this
-route read-only: 137 faults (367 inputs, 266 outputs) and two reference routines
+The initial run used engine candidate `c934d6f4` with Library `04a41c35` data.
+All 139 tracked `graph.cxf.jsonld` subjects passed this route read-only:
+137 faults (367 inputs, 266 outputs) and two reference routines
 (9 inputs, 8 outputs), no refusals or partial results. Mutants were excluded.
 All 650 declarations were **unannotated**. This baseline gives no evidence for
 the planned 916 tuples. Library must repeat the run on fresh annotated graphs

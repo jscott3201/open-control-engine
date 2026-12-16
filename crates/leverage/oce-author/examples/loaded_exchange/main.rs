@@ -4,6 +4,7 @@ use oce_api::{
     ContentId, DiagCode, DomainKey, Engine, ExportReport, LoadedModel, MAX_CXF_BYTES, ValueType,
     resolved_model::InventoryDto, semantic::Endpoint,
 };
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
@@ -79,7 +80,7 @@ fn edition(loaded: LoadedModel, id: ContentId, bytes: Vec<u8>) -> Result<Edition
         return Err(Failure::Unsupported);
     }
     let mut types = Vec::with_capacity(rows.len());
-    for (row, d) in rows.iter_mut().zip(declarations) {
+    for (row, d) in rows.iter().zip(declarations) {
         if row.key.as_str() != d.iri.as_ref()
             || row.direction != d.direction
             || row.records != d.records
@@ -93,22 +94,18 @@ fn edition(loaded: LoadedModel, id: ContentId, bytes: Vec<u8>) -> Result<Edition
             return Err(Failure::Unsupported);
         }
         types.push(d.value_type);
-        row.links
-            .sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
     }
     let mut endpoints: Vec<_> = source.endpoints.iter().flatten().cloned().collect();
     endpoints.sort_unstable_by(|a, b| a.iri.cmp(&b.iri));
     if endpoints.windows(2).any(|pair| pair[0].iri == pair[1].iri) {
         return Err(Failure::Unsupported);
     }
-    let mut connections: Vec<_> = loaded
+    let connections = loaded
         .model
         .connections
         .into_iter()
         .map(|c| (c.from_point, c.to_point))
         .collect();
-    connections
-        .sort_unstable_by(|(a, b), (c, d)| (a.as_str(), b.as_str()).cmp(&(c.as_str(), d.as_str())));
     Ok(Edition {
         inventory,
         types,
@@ -117,6 +114,70 @@ fn edition(loaded: LoadedModel, id: ContentId, bytes: Vec<u8>) -> Result<Edition
         id,
         bytes,
     })
+}
+
+// One exact dictionary for the pair. Ranks are assigned in encounter order,
+// never by hash iteration. Only the per-edition cache sees allocation addresses;
+// both editions stay borrowed, so a cached view cannot be recycled.
+#[derive(Default)]
+struct Names<'a> {
+    ranks: HashMap<&'a str, usize>,
+    #[cfg(test)]
+    lookup_bytes: usize,
+}
+
+struct Edges {
+    links: Vec<Vec<usize>>,
+    drivers: Vec<Option<usize>>,
+    owners: Vec<usize>,
+    connections: Vec<(usize, usize)>,
+}
+
+impl<'a> Names<'a> {
+    fn edges(&mut self, edition: &'a Edition) -> Edges {
+        let rows = &edition.inventory.declarations;
+        // Bound distinct names by references so growing the dictionary does
+        // not rehash a long early entry as the fan-out grows.
+        self.ranks.reserve(
+            rows.iter()
+                .map(|r| r.links.len() + usize::from(r.driver.is_some()))
+                .sum::<usize>()
+                + edition.endpoints.len()
+                + 2 * edition.connections.len(),
+        );
+        let mut views = HashMap::new();
+        let mut rank = |text: &'a str| {
+            *views.entry((text.as_ptr(), text.len())).or_insert_with(|| {
+                #[cfg(test)]
+                {
+                    self.lookup_bytes += text.len();
+                }
+                let next = self.ranks.len();
+                *self.ranks.entry(text).or_insert(next)
+            })
+        };
+        let mut links = Vec::with_capacity(rows.len());
+        let mut drivers = Vec::with_capacity(rows.len());
+        for row in rows {
+            let mut targets: Vec<_> = row.links.iter().map(|k| rank(k.as_str())).collect();
+            targets.sort_unstable();
+            links.push(targets);
+            drivers.push(row.driver.as_ref().map(|k| rank(k.as_str())));
+        }
+        let owners = edition.endpoints.iter().map(|e| rank(&e.owner)).collect();
+        let mut connections: Vec<_> = edition
+            .connections
+            .iter()
+            .map(|(a, b)| (rank(a.as_str()), rank(b.as_str())))
+            .collect();
+        connections.sort_unstable();
+        Edges {
+            links,
+            drivers,
+            owners,
+            connections,
+        }
+    }
 }
 
 fn compare(first: &Edition, second: &Edition) -> Result<(), Failure> {
@@ -137,24 +198,39 @@ fn compare(first: &Edition, second: &Edition) -> Result<(), Failure> {
         if x.records != y.records {
             return Err(Failure::Records);
         }
-        if x.links != y.links {
-            return Err(Failure::Links);
-        }
-        if x.driver != y.driver {
-            return Err(Failure::Driver);
-        }
         // Include roles, domains, explicit omission and even signed zero.
         let interval = |row: &oce_api::resolved_model::DeclarationDto| {
             row.settings?.trend.map(|t| t.interval.to_bits())
         };
-        if x != y || interval(x) != interval(y) {
+        if x.settings != y.settings
+            || interval(x) != interval(y)
+            || x.domain != y.domain
+            || x.required != y.required
+            || x.receipt != y.receipt
+            || x.listed != y.listed
+        {
             return Err(Failure::Settings);
         }
     }
-    if first.endpoints != second.endpoints {
+    let mut names = Names::default();
+    let left = names.edges(first);
+    let right = names.edges(second);
+    if left.links != right.links {
+        return Err(Failure::Links);
+    }
+    if left.drivers != right.drivers {
+        return Err(Failure::Driver);
+    }
+    if left.owners != right.owners
+        || first
+            .endpoints
+            .iter()
+            .zip(&second.endpoints)
+            .any(|(x, y)| x.iri != y.iri || x.direction != y.direction || x.port != y.port)
+    {
         return Err(Failure::Endpoints);
     }
-    if first.connections != second.connections {
+    if left.connections != right.connections {
         return Err(Failure::Connections);
     }
     if first.id != second.id {
