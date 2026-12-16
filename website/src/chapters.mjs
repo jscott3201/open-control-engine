@@ -1,3 +1,5 @@
+import { promotion } from './guide.mjs';
+
 // Publication order is also the reading order of the printable reference.
 const current = [
   'README', 'status-and-roadmap', 'product-contract', 'complete-frame-contract',
@@ -15,10 +17,10 @@ const archive = [
   'stage-settled-state', 'restored-clock', 'stage-clock-policy', 'dwell-expiry-tolerance',
   'periodic-sample-index', 'runtime-warnings', 'registry-index', 'internal-nonfinite',
 ];
-export const drafts = [
+export const drafts = (promotion ? ['aligned-grid-steps', 'trend-gaps'] : [
   'aligned-grid-steps', 'connector-propagation', 'documentation-release',
   'io-inventory', 'observation', 'semantic-records', 'state-verification', 'trend-gaps',
-].map(name => `docs/design/${name}.md`);
+]).map(name => `docs/design/${name}.md`);
 
 // Titles come from the canonical first heading, including inline code.
 export const chapters = [

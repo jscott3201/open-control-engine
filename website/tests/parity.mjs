@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { load } from 'cheerio';
 import { chapters } from '../src/chapters.mjs';
-import { base, origin, revision } from '../src/guide.mjs';
+import { base, origin, release, revision } from '../src/guide.mjs';
 import { headingId, markdown } from '../src/reference.mjs';
 
 const rendered = process.argv[2] === '--rendered';
@@ -132,7 +132,7 @@ for (const path of ['index.html', '404.html']) {
   const outline = (/** @type {typeof guide} */ page) =>
     page.outline.filter(h => h.id).map(h => [h.level, h.id]);
   assert.deepEqual(outline(guide), outline(prior), path);
-  const digest = createHash('sha256').update(guide.text.replaceAll(revision.slice(0, 8), 'HEAD')).digest('hex');
+  const digest = createHash('sha256').update(guide.text.replace(`${release} · ${revision.slice(0, 8)}`, 'Unreleased · HEAD')).digest('hex');
   const reviewed = path === 'index.html' ? '821d4b613915337580a0556d484b5cf1eac4cf8726091e9aba35c1d0c5da9081'
     : '453470bbb06c8fb1e456f50974ea768f7ebfc20276d55abfccd40b502eabc1be';
   console.log(`${path}: ${guide.outline.length} guide headings, ${outline(guide).length} legacy heading IDs, copy ${digest}`);

@@ -58,8 +58,9 @@ when changing references.
 
 ## Refresh the guide
 
-Update navigation in `src/guide.mjs`. Review its historical upgrade baseline
-against the changelog. Independently verify its library pin, rule card and
+Update navigation in `src/guide.mjs`. Review `src/pins.mjs` against the
+changelog: the 0.12.0 candidate uses the explicit 0.11.0 upgrade baseline.
+Add a reviewed baseline for each new version. Independently verify its library pin, rule card and
 verification procedure against the engine README's bundle revision and content ID.
 These pins do not track the current engine version. `Quickstart.astro`
 reads the guarded README fence, checked against the compiled example without
@@ -77,14 +78,20 @@ captures and dependencies out of Git. Building the guide does not publish it.
 `npm run build` (or `heavy npm run build`) creates `dist/` from scratch.
 After Pagefind indexes the guide, `rustdoc.mjs` reserves `api/` and runs
 `cargo doc --locked --lib --no-deps` with default features and explicit
-package selection in a fresh temporary target. It removes the target afterward.
-With dependencies cached here, allow about 5–6 seconds and 145 MiB of temporary
+package selection in a fresh temporary target. It finishes dependency pages
+before rendering their consumers so rustdoc can resolve local links. Keep
+dependent crates in later groups when updating the list. The manifest records
+each crate's features from its own group's Cargo selection. Earlier groups
+must cover the features their consumers use. The builder removes the target
+afterward.
+With dependencies cached here, allow about 7–8 seconds and 145 MiB of temporary
 space for Cargo, plus the assembled 45 MiB preview (36 MiB of Rust reference).
 Times vary by machine. The dev server does not generate rustdoc.
 
-`npm test` (also in `verify`) adds two sequential fresh rustdoc builds with
-`--document-private-items` inherited separately via `RUSTDOCFLAGS` and
-`CARGO_ENCODED_RUSTDOCFLAGS`. Allow roughly another 10–12 seconds with a
+`npm test` (also in `verify`) challenges two fresh public builds by setting
+`--document-private-items` in the inherited `RUSTDOCFLAGS` and
+`CARGO_ENCODED_RUSTDOCFLAGS` separately. The builder overrides both variables
+with `-Dwarnings` before invoking Cargo. Allow roughly another 14–16 seconds with a
 warm dependency cache. The builds must reproduce the normal checkout's crate
 HTML, including redirects and associated items, byte for byte. Assembly also
 rejects rustdoc's restricted-visibility labels on crate pages.
@@ -100,11 +107,84 @@ third-party references can still leave the site. Public docs include source
 files (including internal code), not a private-item symbol index.
 
 `dist/preview.json` records the unreleased commit, tree, version, lock hashes,
+renderer revision, proposed tag, checkout and dependency selectors, Library
+tag, revision and content ID, upgrade baseline,
 tools, normal workspace features for the host and documentation selections,
 and separate SHA-256 digests of the sorted guide and API file paths and bytes
 (excluding the manifest itself). `npm run preview` and `npm test` reject a
 different checkout, tool identity or altered output. Rebuild from a clean
 checkout to recover. The manifest checks consistency, not authenticity.
+
+## Local release identity audit
+
+**Block promotion until this audit passes.** Compare changes since the last tag
+and the changelog with user tasks, supported versions, installation, examples,
+CLI and public `oce-api` behavior, migrations and limitations. Correct premature
+claims. Check the Library revision and content ID separately from the engine
+upgrade baseline.
+
+Use a clean full-history checkout with the existing annotated `v0.11.0`
+tag and the verified two-file archive from [the rollback rehearsal](#local-rollback-rehearsal-1086).
+Set `ARCHIVE` to its absolute directory. Allow space for two disposable
+checkouts, Cargo builds and browser evidence. Start at the repository root:
+
+```sh
+bash .agents/gate.sh preview
+cd website
+node tests/release.mjs "$ARCHIVE"
+```
+
+Run both through the local build wrapper where installed. The preview primes
+the npm cache and Chromium. The Rust consumer needs registry dependencies.
+Keep the generated evidence under the printed `_proof/identity-…` directory
+private. Inspect both manifests and the test output; capture both browser
+journeys separately with `DOCS_SCREENSHOTS` as described above. The preview
+uses the exact tested SHA even when its version already has a release.
+The proposed tag is a spelling check, never evidence of a published release.
+
+Check SHA pins, both renderers, links and frozen assets. Verify CLI success,
+refusal and recovery, the Quickstart and the standalone consumer. Exercise
+search, keyboard navigation, no-script use, nested 404s and accessibility on
+mobile and desktop in both themes. Before the first site switch, rehearse
+restoring the verified local or branch copy of the legacy mdBook. Keep mdBook
+live until cutover is approved. The rehearsal does not authorize publication.
+
+Attach the exact tree, manifests, commands, timings, run links, results,
+screenshots and outstanding hosted checks to the promotion PR. Require
+independent content/UX and technical reviews and owner acceptance. Repeat the
+audit and reviews and obtain fresh acceptance if the tree changes.
+
+The second command exercises a detached checkout and standalone Rust project
+for each identity. It substitutes only a local Git URL for the rendered
+dependency, checks the resolved lockfile commit, and compares all five frames.
+For the historical tag the runner peels the existing ref in the original
+repository and checks out its commit without creating a tag in either clone.
+It checks the CLI version, both scenarios, the missing-file exit and recovery.
+
+The local release fixture predates the guide. Its ignored `_renderer` directory
+receives only tracked website inputs from the reviewed checkout, whose SHA is
+recorded separately. Source chapters, examples, workspace version, Cargo lock
+and public rustdoc come from the actual promotion merge. The historical draft
+list is explicit. The runner stages the 32 frozen assets before repeating the
+production browser, accessibility, compatibility and parity suites on that copy.
+Its **Rehearsal** labels and tag selectors are confined to the historical
+fixture. Compare `preview.json` under both `dist/` directories. Review any
+differences; never upload either tree.
+
+`tests/promotion-v0.11.0.json` records [promotion #1064](https://github.com/jscott3201/open-control-engine/pull/1064)
+and the [existing GitHub Release](https://github.com/jscott3201/open-control-engine/releases/tag/v0.11.0).
+To independently review the snapshot, compare `gh pr view 1064 --json
+baseRefName,headRefOid,mergeCommit,state` and `gh release view v0.11.0 --json
+databaseId,isDraft,isPrerelease,publishedAt,tagName,url` with the recorded
+fields and the local annotated object and reviewed/merged trees. A protected
+release cannot rely on the snapshot: Git proves neither the PR base nor
+GitHub Release existence. The frozen Library pins and upgrade-from version
+come from that tag's README and changelog, independent of `src/pins.mjs`.
+The fixture digest pins those reviewed fields, not current hosted state. A protected
+publisher must retrieve fresh authoritative records itself, verify main,
+promotion, release gate, tag, changelog and publication again immediately
+before deployment, and test remote install and live links. Local fixtures
+cannot prove those checks, retention or deployment. Keep mdBook live.
 
 ## Engineering compatibility
 
@@ -238,12 +318,12 @@ Both paths run Chromium offline with requests intercepted at the project prefix:
 direct bookmark, search, transitive assets and marker 404. This models routing;
 it cannot prove host configuration. Record digests, timings and failures.
 
-Before cutover, release maintainers need independent technical and editorial
-review, owner acceptance and a verified durable copy. Choose the project store,
-custodians, write-once permissions and protected digest record; retain every
-deployment, manifest and frozen assets indefinitely outside CI expiry. Rehearse
-retrieval against that independent record. On failure stop promotion, select
-the prior deployment by digest, restore to an empty destination and verify
+Before cutover, require independent technical and editorial review and owner
+acceptance. A [verified local or branch archive](https://github.com/jscott3201/open-control-engine/issues/1073#issuecomment-7757515111)
+and restore rehearsal suffice for the legacy book. Future Astro deployments
+follow the [retention policy](../docs/design/documentation-release.md#publish-and-recover).
+On failure stop promotion, select the prior deployment by digest, restore
+to an empty destination and verify
 before a future protected `main` rollback. Repeat live bookmark, search, asset
 and recovery checks and record the incident. Neither this rehearsal nor the
 development preview publishes or corrects a release.
