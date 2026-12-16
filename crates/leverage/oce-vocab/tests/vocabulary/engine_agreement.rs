@@ -2,8 +2,8 @@
 //!
 //! A curated note is advice an agent acts on, so each seeded claim that the engine can decide
 //! is decided here: which classes break an algebraic loop, which input is which, what
-//! `delayOnInit` changes, how `TrueHoldWithReset`'s connectors behave, what `Sampler` does
-//! between sample instants and where `Stage` with a zero hold stops following its input. Each
+//! `delayOnInit` changes, how `TrueHoldWithReset`'s connectors behave, what the Discrete blocks
+//! sample and where `Stage` with a zero hold stops following its input. Each
 //! case is one block in a flat CXF document, loaded with
 //! `Engine::load_cxf` and run with complete frames.
 
@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 use oce_api::{CatalogDefault, CatalogPortKind, Engine, Value, catalog, class_metadata};
 use oce_vocab::{NoteKind, class_vocab, vocabulary};
 use serde_json::{Value as Json, json};
+
+mod discrete;
 
 /// The sequence every case is written as.
 const ROOT: &str = "urn:oce:vocab:case";
@@ -628,7 +630,7 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 2),
+            (NoteKind::Pitfall, 6),
             (NoteKind::PortOrder, 4),
             (NoteKind::Loop, 7),
         ]

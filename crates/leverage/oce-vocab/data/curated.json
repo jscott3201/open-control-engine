@@ -141,6 +141,18 @@
       ]
     },
     {
+      "class": "CDL.Discrete.FirstOrderHold",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "crates/oce-blocks/src/discrete_tests.rs (first_order_hold_seeds_from_initial_input_and_extrapolates_after_samples); loaded frames in oce-vocab's engine_agreement::discrete",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "The first frame passes u through. At the next sample instant y still shows the previous sample. With samplePeriod = 1 s and samples 2 at 0 s and 8 at 1 s, y is 2 at 1 s and 5 at 1.5 s, regardless of the input at 1.5 s."
+        }
+      ]
+    },
+    {
       "class": "CDL.Discrete.Sampler",
       "descriptions": [],
       "notes": [
@@ -155,6 +167,42 @@
           "kind": "loop",
           "subject": "",
           "text": "Passes the current input through on the first frame and at every sample instant: a feedback loop through Sampler alone is an algebraic loop and the engine refuses it. Break the loop with Discrete.UnitDelay."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Discrete.TriggeredMax",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "crates/oce-blocks/src/discrete_tests.rs (triggered_max_trigger_true_at_frame_zero_emits_the_initial_input); loaded frames in oce-vocab's engine_agreement::discrete",
+          "kind": "pitfall",
+          "subject": "trigger",
+          "text": "With a Boolean boundary input as trigger, y starts at u, even if trigger starts true. An initial -8 stays -8 until the first rising edge. If u is -2 then, y becomes 2: each rise compares abs(u) with the previous y, not its magnitude."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Discrete.TriggeredMovingMean",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "crates/oce-blocks/src/discrete_tests.rs (triggered_moving_mean_initial_sample_is_included_before_trigger_edges and triggered_moving_mean_initial_true_samples_once_not_twice); loaded frames in oce-vocab's engine_agreement::discrete",
+          "kind": "pitfall",
+          "subject": "n",
+          "text": "With a Boolean boundary input as trigger, the initial u counts once even if trigger starts true. The window counts samples, not frames. For n = 2, an initial 6 followed by 2 and 16 on rising edges gives means 6, 4 and 9. Holding trigger high adds no samples."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Discrete.TriggeredSampler",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "crates/oce-blocks/src/discrete_tests.rs (trigger_true_at_frame_zero_emits_y_start_and_samples_at_the_next_rise); loaded frames in oce-vocab's engine_agreement::discrete",
+          "kind": "pitfall",
+          "subject": "y_start",
+          "text": "A Boolean boundary trigger that starts true does not sample u. The output holds y_start until trigger goes false and then true. That rising edge captures the current u; keeping trigger true holds the captured value."
         }
       ]
     },
