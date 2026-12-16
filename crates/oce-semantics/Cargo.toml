@@ -13,6 +13,7 @@ homepage.workspace = true
 workspace = true
 
 [dependencies]
+serde_json = { workspace = true }
 oce-diag = { workspace = true }
 oce-model = { workspace = true, features = ["std"] }
 thiserror = { workspace = true, features = ["std"] }

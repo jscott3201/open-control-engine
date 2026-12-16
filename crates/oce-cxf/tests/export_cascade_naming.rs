@@ -288,6 +288,7 @@ fn every_cascade_warning_names_an_input_whose_drivers_are_all_deferred() {
 /// constant is wrong for one of them. `mid` cascades on its input 1 and `tail` on its input 0.
 fn staggered_cascade_graph() -> ModelGraph {
     ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks: vec![
             block(
@@ -334,6 +335,7 @@ fn staggered_cascade_graph() -> ModelGraph {
 /// to land at 2.
 fn deep_position_cascade_graph() -> ModelGraph {
     ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks: vec![
             block(

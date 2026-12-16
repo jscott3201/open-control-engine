@@ -592,6 +592,7 @@ fn an_input_that_was_never_driven_does_not_cascade() {
     // and must not be read as "all drivers deferred". Treating zero drivers as a vacuous truth
     // would defer every boundary-fed block the moment anything else in the graph carried an enum.
     let g = ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks: vec![
             block(
@@ -809,6 +810,7 @@ fn boundary_entry_for_a_deferred_block_is_dropped_not_rejected() {
     // dropped silently. Delete the `deferred.contains` skip in Phase 6 and the missing-IRI check
     // below it fires, turning this export into an abort.
     let g = ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks: vec![
             block(

@@ -17,7 +17,6 @@ use oce_model::{
 use super::super::{S231_CONTEXT_IRI, param_binding, plan};
 use super::{ByteCount, Plan, emit, write};
 use crate::dto::{Context, CxfDocument, IriRef, Node, OneOrMany};
-use crate::export::EXPORT_ROOT_IRI;
 use crate::export_attrs::emit_port_attrs;
 use crate::{ResolveOptions, import_cxf, write_document};
 
@@ -83,7 +82,7 @@ fn spelled<T: ToString>(ids: &[T]) -> Vec<String> {
 /// `crate::translation_software::stamp`.
 fn document_built_in_full(plan: &Plan<'_>) -> CxfDocument {
     let mut graph = Vec::new();
-    let mut root = blank_node(EXPORT_ROOT_IRI.to_owned());
+    let mut root = blank_node(plan.root.to_owned());
     root.r#type = Some(OneOrMany::One("S231:Block".to_owned()));
     root.has_input = refs(plan.boundaries.iter().map(|b| b.iri.to_owned()).collect());
     root.has_output = refs(

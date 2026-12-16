@@ -276,6 +276,12 @@ pub(crate) fn expand_with_sources(
 ) -> Result<CxfDocument, AuthoredDiagnostics> {
     let mut context_diags = AuthoredDiagnostics::new();
     let table = prefix_table(&doc.context, &mut context_diags);
+    if context_diags.is_empty()
+        && let Some(bytes) = raw
+        && let Err(error) = crate::semantic::placement(&doc, bytes, &table)
+    {
+        context_diags.push_with_source(error, None);
+    }
     let mut expanded = doc;
     // A well-formed `@context` must spell the S231 vocabulary in the one namespace this engine
     // reads (GitHub #527). The check needs the whole prefix table, so a document whose context

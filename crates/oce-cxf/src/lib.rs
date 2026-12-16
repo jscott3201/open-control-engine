@@ -67,6 +67,7 @@ mod resolve;
 mod scope_chain;
 #[cfg(test)]
 mod scope_chain_tests;
+mod semantic;
 mod sibling_bindings;
 #[cfg(test)]
 mod tests;
@@ -183,7 +184,7 @@ fn read_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
 /// # Errors
 /// Returns [`CxfError::Json`] if serialization fails.
 pub fn write_document(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
-    Ok(serde_json::to_vec(doc)?)
+    semantic::write(doc)
 }
 
 /// Inclusive deterministic work budget shared by all expression parses and evaluations in

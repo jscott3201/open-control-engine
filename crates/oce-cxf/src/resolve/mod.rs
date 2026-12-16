@@ -74,6 +74,7 @@ mod inactive_edges;
 mod instance_interface;
 mod instance_params;
 mod instance_paths;
+mod interface;
 mod nested_boundaries;
 mod nested_port_types;
 mod parameter_attrs;
@@ -714,6 +715,14 @@ fn resolve_expanded(
     // External input lowering replaces the child IRI with its host path. Keep
     // the original allocation for agreement diagnostics, including flat graphs.
     let original_iris: Vec<_> = connectors.iter().map(|c| c.iri.clone()).collect();
+    let mut interface = interface::capture(
+        doc,
+        top,
+        &boundary_in,
+        &boundary_types,
+        &blocks,
+        &original_iris,
+    )?;
     // What an edge dropped for an inactive end is checked against (`inactive_edges`).
     let inactive_dirs = inactive_edges::declared_dirs(&expanded, &top.id, &specialization);
     let erased_boundaries = lowered.erased_boundaries();
@@ -797,6 +806,7 @@ fn resolve_expanded(
         &mut diags,
     );
     let mut graph = ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks,
         connectors,
@@ -897,6 +907,8 @@ fn resolve_expanded(
     if has_errors(&diags) || (opts.deny_warnings && !diags.is_empty()) {
         return Err(CxfError::Validation(diags));
     }
+    interface::link(&mut interface, &graph);
+    graph.interface = Some(Arc::new(interface));
     Ok((
         graph,
         ValidationReport {

@@ -35,8 +35,8 @@ use crate::export_attrs::PortAttrs;
 use crate::translation_software::LABEL;
 
 use super::{
-    EXPORT_ROOT_IRI, MSG_STRUCTURE, Plan, PlannedBlock, PlannedBoundary, PlannedBoundaryOutput,
-    PortId, S231_CONTEXT_IRI,
+    MSG_STRUCTURE, Plan, PlannedBlock, PlannedBoundary, PlannedBoundaryOutput, PortId,
+    S231_CONTEXT_IRI,
 };
 
 #[cfg(test)]
@@ -56,6 +56,12 @@ mod tests;
 pub(super) fn write(plan: &Plan<'_>) -> Result<Vec<u8>, CxfError> {
     let mut size = ByteCount(0);
     emit(plan, &mut size)?;
+    if !plan.records.is_empty() && size.0 > 8 * 1024 * 1024 {
+        return Err(CxfError::Validation(vec![oce_diag::Diagnostic::error(
+            oce_diag::DiagCode::ResourceLimitExceeded,
+            "semantic-records: canonical CXF exceeds 8 MiB",
+        )]));
+    }
     let mut out = Vec::with_capacity(size.0);
     emit(plan, &mut out)?;
     // The two passes write the same bytes, so the buffer never grew.
@@ -99,6 +105,7 @@ fn emit<W: io::Write>(plan: &Plan<'_>, out: &mut W) -> Result<(), CxfError> {
     for port in &plan.ports {
         let node = PortNode {
             id: &port.iri,
+            records: None,
             targets: &port.targets,
             datatype: port.datatype,
             attrs: &port.attrs,
@@ -108,6 +115,7 @@ fn emit<W: io::Write>(plan: &Plan<'_>, out: &mut W) -> Result<(), CxfError> {
     for boundary in &plan.boundaries {
         let node = PortNode {
             id: &boundary.iri,
+            records: plan.records.get(boundary.iri),
             targets: &boundary.targets,
             datatype: boundary.datatype,
             attrs: &boundary.attrs,
@@ -117,6 +125,7 @@ fn emit<W: io::Write>(plan: &Plan<'_>, out: &mut W) -> Result<(), CxfError> {
     for output in &plan.boundary_outputs {
         let node = PortNode {
             id: &output.iri,
+            records: plan.records.get(output.iri),
             targets: &[],
             datatype: output.datatype,
             attrs: &output.attrs,
@@ -237,7 +246,7 @@ impl Serialize for RootNode<'_, '_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let plan = self.0;
         let mut node = serializer.serialize_map(None)?;
-        node.serialize_entry("@id", EXPORT_ROOT_IRI)?;
+        node.serialize_entry("@id", plan.root)?;
         node.serialize_entry("@type", "S231:Block")?;
         if !plan.boundaries.is_empty() {
             node.serialize_entry("S231:hasInput", &Refs(&plan.boundaries))?;
@@ -390,6 +399,7 @@ impl Display for CdlLiteral<'_> {
 /// `S231:isConnectedTo`, `S231:isOfDataType` and the classified attributes set: the
 /// Bare-Scalar Canonical keys, in [`Node`](crate::Node)'s order.
 struct PortNode<'a, I> {
+    records: Option<&'a String>,
     id: &'a I,
     targets: &'a [PortId<'a>],
     datatype: &'static str,
@@ -441,6 +451,9 @@ impl<I: Display> Serialize for PortNode<'_, I> {
                 }
             }
             PortAttrs::None => {}
+        }
+        if let Some(records) = self.records {
+            node.serialize_entry(oce_semantics::records::PROPERTY, records)?;
         }
         node.end()
     }

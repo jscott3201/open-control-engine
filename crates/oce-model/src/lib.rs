@@ -33,6 +33,7 @@ use alloc::{sync::Arc, vec::Vec};
 
 pub mod determinism;
 pub mod enumerations;
+pub mod interface;
 pub mod resolved_model;
 pub mod types;
 
@@ -601,6 +602,8 @@ pub struct BoundaryInput {
 /// Literal construction is part of the API (#367): graph authors assemble the raw arenas.
 #[derive(Clone, Debug, Default)]
 pub struct ModelGraph {
+    /// Cold import provenance, absent on fresh hand-built graphs.
+    pub interface: Option<Arc<interface::Interface>>,
     /// Block instances, indexed by `BlockId.0`.
     pub blocks: Vec<BlockInstance>,
     /// Connector instances, indexed by `ConnectorId.0`.
