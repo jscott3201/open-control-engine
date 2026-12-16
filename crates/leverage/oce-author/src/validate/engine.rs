@@ -76,6 +76,7 @@ pub(super) fn check(sequence: &Sequence, ports: &[Option<ClassPorts>]) -> Vec<Fi
         Err(error) => {
             // Stage 1 passed, so the only refusal left is the document size.
             findings.push(Finding {
+                record: None,
                 code: DOCUMENT_TOO_LARGE,
                 severity: Severity::Error,
                 subject: "sequence".to_owned(),
@@ -192,6 +193,7 @@ fn engine_finding(
     detail: String,
 ) -> Finding {
     Finding {
+        record: None,
         code,
         severity,
         subject: subject.into(),

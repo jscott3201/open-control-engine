@@ -53,6 +53,18 @@ pub(crate) struct Report {
     places: Vec<(&'static str, String)>,
 }
 
+fn record_json(record: &oce_author::RecordFault) -> Value {
+    use oce_api::semantic::Fault;
+    let kind = match record.kind {
+        Fault::Shape => "shape",
+        Fault::Encoding => "encoding",
+        Fault::Duplicate => "duplicate",
+        Fault::Projection => "projection",
+        Fault::Limit => "limit",
+    };
+    json!({"kind": kind, "subject": record.subject, "ordinal": record.ordinal, "field": record.field})
+}
+
 impl Report {
     /// An empty report for `command` over `input` (`None` for commands that read no sequence).
     pub(crate) fn new(command: &'static str, input: Option<String>) -> Self {
@@ -85,14 +97,18 @@ impl Report {
 
     /// Record a validator finding.
     pub(crate) fn finding(&mut self, finding: &Finding) {
-        self.findings.push(json!({
+        let mut entry = json!({
             "code": finding.code,
             "detail": finding.detail,
             "origin": origin_name(finding.origin),
             "severity": severity_name(finding.severity),
             "span": span(finding.span),
             "subject": finding.subject,
-        }));
+        });
+        if let Some(record) = &finding.record {
+            entry["record"] = record_json(record);
+        }
+        self.findings.push(entry);
     }
 
     /// Record a finding the tool states itself (an emitter or class-rule refusal), always an error.
@@ -191,6 +207,23 @@ impl Report {
     /// Record a text-form parse refusal.
     pub(crate) fn parse_error(&mut self, error: &ParseError) {
         self.error(error.code, error.detail.clone(), Some(error.location));
+        if let Some(record) = &error.record {
+            self.record_fault(record);
+        }
+    }
+
+    /// Attach the codec facts to the refusal just recorded.
+    pub(crate) fn wire_fault(&mut self, record: &oce_author::RecordFault, path: &str) {
+        self.record_fault(record);
+        if let Some(entry) = self.errors.last_mut() {
+            entry["path"] = Value::from(path);
+        }
+    }
+
+    pub(crate) fn record_fault(&mut self, record: &oce_author::RecordFault) {
+        if let Some(entry) = self.errors.last_mut() {
+            entry["record"] = record_json(record);
+        }
     }
 
     /// Whether any finding is an error.

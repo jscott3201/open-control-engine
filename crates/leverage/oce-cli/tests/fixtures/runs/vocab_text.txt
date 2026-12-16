@@ -38,6 +38,7 @@ parse codes (text form, exit 2):
   unit-not-base         a unit suffix that is neither built from base SI units nor one of the scaled symbols min, h and d alone
   malformed-atom        a tag atom or provenance id with a byte outside printable ASCII
   stray-token           a token where the grammar allows none, or a missing one
+  semantic-record       a boundary record failed the semantic codec
   unknown-keyword       a line that starts with no statement keyword and is not a connection
   unknown-tag           a boundary tag the grammar does not name
   duplicate-tag         a boundary tag other than @record written twice on one statement
@@ -101,6 +102,7 @@ wire codes (exit 2):
   json-syntax           the document is not JSON
   bound-list-too-long   a boundary's min or max list has more than one number
   malformed-connection  a connection is not `source -> target` with exactly one ->
+  semantic-record       a boundary record failed the semantic codec
 
 import codes (import, exit 2):
   too-large                 the document is over the importer's size limit (the tool's bounded read refuses an over-size input first, as input-too-large)
@@ -134,6 +136,8 @@ import codes (import, exit 2):
   array-shape               an array's sizes, rank or catalog template disagree with its value
   string-value              v0 graph JSON: a string parameter value
   malformed-connection      v0 graph JSON: a connection that is not `source -> target` with exactly one ->
+  semantic-record           a boundary record failed the semantic codec
+  semantic-placement        an aliased or misplaced semantic property
 
 error codes (exit 2):
   missing-from              stdin (-) was given without --from

@@ -191,23 +191,38 @@ fn every_emitted_bundle_loads_warning_free_in_a_throwaway_engine() {
         if oce(&["validate", &fixture], b"").code != 0 {
             continue;
         }
-        for namespace in [None, Some("https://example.org/plant/")] {
-            let mut args = vec!["emit", fixture.as_str()];
-            if let Some(namespace) = namespace {
-                args.extend(["--namespace", namespace]);
+        let bytes = read(&fixture);
+        let mut model = if fixture.ends_with(".oce") {
+            oce_author::parse_text_bytes(&bytes).unwrap()
+        } else {
+            oce_author::from_wire_bytes(&bytes).unwrap()
+        };
+        let ns = "https://example.org/plant/";
+        let mut runs = vec![oce(&["emit", &fixture], b"")];
+        if model.origin_root.is_some() {
+            model.rebase(ns, |_, _, _| true).unwrap();
+            for (form, source) in [
+                ("wire", oce_author::to_wire_string(&model).unwrap()),
+                ("text", oce_author::print_text(&model).unwrap()),
+            ] {
+                runs.push(oce(
+                    &["emit", "-", "--from", form, "--namespace", ns],
+                    source.as_bytes(),
+                ));
             }
-            let mut run = oce(&args, b"");
-            if namespace.is_some() && read(&fixture).windows(12).any(|w| w == b"origin_root ") {
-                assert_eq!(run.code, 2);
-                assert_eq!(run.report()["errors"][0]["code"], "invalid-namespace");
-                run = oce(
-                    &["emit", &fixture, "--namespace", "http://example.org#"],
-                    b"",
-                );
-            }
+        } else {
+            runs.push(oce(&["emit", &fixture, "--namespace", ns], b""));
+        }
+        for (index, run) in runs.into_iter().enumerate() {
             assert_eq!(run.code, 0, "{fixture}\n{}", run.transcript());
             let mut engine = oce_api::Engine::new();
             let (report, _) = engine.load_cxf(&run.stdout).expect("the emitted CXF loads");
+            if index != 0 {
+                assert_eq!(
+                    &*engine.semantic_interface().unwrap().root,
+                    format!("{ns}{}", model.qualified_name())
+                );
+            }
             assert!(
                 report.warnings.is_empty(),
                 "{fixture}: {:?}",
@@ -220,4 +235,27 @@ fn every_emitted_bundle_loads_warning_free_in_a_throwaway_engine() {
         emitted >= 16,
         "only {emitted} emitted documents were loaded"
     );
+}
+
+#[test]
+fn a_namespace_override_cannot_rebase_imported_text_or_wire() {
+    let source = read(&author_fixture("text/reheat_overrides.oce"));
+    let model = oce_author::parse_text_bytes(&source).unwrap();
+    assert!(model.origin_root.is_some());
+    let wire = oce_author::to_wire_string(&model).unwrap();
+    for (form, bytes) in [("text", source.as_slice()), ("wire", wire.as_bytes())] {
+        let run = oce(
+            &[
+                "emit",
+                "-",
+                "--from",
+                form,
+                "--namespace",
+                "https://example.org/plant/",
+            ],
+            bytes,
+        );
+        assert_eq!(run.code, 2);
+        assert_eq!(run.report()["errors"][0]["code"], "invalid-namespace");
+    }
 }

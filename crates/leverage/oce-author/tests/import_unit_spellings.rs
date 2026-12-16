@@ -379,9 +379,8 @@ fn oversized_parameter_unit_iris_are_refused_by_both_readers() {
 }
 
 #[test]
-fn base_is_inert_so_no_binding_of_it_turns_an_identifier_into_a_unit() {
-    // `base` may be a visible string here, an IRI or not. Nothing is expanded through it, as a prefix
-    // or as a whole token, so the importer refuses each of these.
+fn base_expands_identity_but_never_turns_an_identifier_into_a_unit() {
+    // Only absolute bindings are admitted. Unit identifiers never expand through base.
     let cases = [
         // Both readers refuse the binding itself before considering the unit.
         (
@@ -419,7 +418,7 @@ fn base_is_inert_so_no_binding_of_it_turns_an_identifier_into_a_unit() {
                 let doc = with(document(context.clone()), node, key, json!({ "@id": id }));
                 assert_eq!(
                     refusal(&doc),
-                    if base.ends_with('\u{200B}') {
+                    if base.ends_with('\u{200B}') || base == "h" {
                         wrong_shape("document", "@context.base")
                     } else {
                         wrong_shape(node, key)

@@ -230,6 +230,10 @@ pub(crate) const WIRE_MEANINGS: &[(&str, &str)] = &[
         "malformed-connection",
         "a connection is not `source -> target` with exactly one ->",
     ),
+    (
+        "semantic-record",
+        "a boundary record failed the semantic codec",
+    ),
 ];
 
 /// The importer's refusal codes (`oce_author::IMPORT_ERROR_CODES`, in order) and their meanings.
@@ -347,6 +351,14 @@ pub(crate) const IMPORT_MEANINGS: &[(&str, &str)] = &[
         "malformed-connection",
         "v0 graph JSON: a connection that is not `source -> target` with exactly one ->",
     ),
+    (
+        "semantic-record",
+        "a boundary record failed the semantic codec",
+    ),
+    (
+        "semantic-placement",
+        "an aliased or misplaced semantic property",
+    ),
 ];
 
 /// The text form's refusal codes (`oce_author::PARSE_CODES`, in order) and their meanings.
@@ -414,6 +426,10 @@ pub(crate) const PARSE_MEANINGS: &[(&str, &str)] = &[
     (
         "stray-token",
         "a token where the grammar allows none, or a missing one",
+    ),
+    (
+        "semantic-record",
+        "a boundary record failed the semantic codec",
     ),
     (
         "unknown-keyword",

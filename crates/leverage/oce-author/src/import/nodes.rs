@@ -386,6 +386,9 @@ pub(super) fn check_keys(
             },
         ));
     }
+    if !matches!(kind, NodeKind::Boundary) && node.contains_key(oce_api::semantic::PROPERTY) {
+        return Err(refuse(id, Kind::SemanticPlacement));
+    }
     let allowed = kind.allowed();
     let qudt_has_unit = context.reads_qudt();
     let known = |key: &str| {
@@ -652,10 +655,7 @@ pub(super) struct ConnectorType<'a> {
     pub(super) package: Option<&'a str>,
 }
 
-/// The type of a connector node from its `@type` (`S231:<Kind><side>`) and its `isOfDataType`.
-/// An Integer connector typed by a constant package is read as an Integer and the package IRI
-/// returned for the report (decision 21); a Real or Boolean one, or one typed by an enumeration,
-/// is [`Kind::DatatypeMismatch`].
+/// Only Integer connectors can name a constant package (reported under decision 21).
 pub(super) fn connector_type<'a>(
     iri: &str,
     node: &'a Map<String, Value>,

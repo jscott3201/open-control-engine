@@ -1,11 +1,74 @@
 //! Imported identity and the one explicit operation that changes it.
 use std::collections::{BTreeMap, BTreeSet};
 
-use oce_api::semantic::RecordBudget;
+use oce_api::semantic::{Fault, RecordBudget, RecordError};
 
 use crate::emit::iri::namespace_problem;
 use crate::validate::Anchor;
 use crate::{Boundary, DEFAULT_NAMESPACE, Dir, OriginSubject, SemanticRecord, Sequence};
+
+/// A facade codec failure with its expanded boundary identity. Never includes payload text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordFault {
+    /// Expanded declaration IRI.
+    pub subject: String,
+    /// Codec failure category.
+    pub kind: Fault,
+    /// Zero-based source record index.
+    pub ordinal: usize,
+    /// Failed field or budget.
+    pub field: &'static str,
+}
+
+impl RecordFault {
+    pub(crate) fn new(subject: String, e: RecordError) -> Self {
+        Self {
+            subject,
+            kind: e.kind,
+            ordinal: e.ordinal,
+            field: e.field,
+        }
+    }
+}
+
+impl std::fmt::Display for RecordFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "semantic-records {:?} on {} at record {}, field {}",
+            self.kind,
+            oce_api::quoted_identifier(&self.subject),
+            self.ordinal,
+            self.field
+        )
+    }
+}
+
+/// Why an identity or its attached evidence cannot be preserved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EvidenceError {
+    /// Invalid provenance, model or acknowledgement.
+    Invalid(String),
+    /// A record failed the shared codec.
+    Record(RecordFault),
+}
+
+impl From<&str> for EvidenceError {
+    fn from(reason: &str) -> Self {
+        Self::Invalid(reason.to_owned())
+    }
+}
+
+impl std::fmt::Display for EvidenceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid(reason) => f.write_str(reason),
+            Self::Record(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for EvidenceError {}
 
 impl Sequence {
     pub(crate) fn namespace(&self) -> &str {
@@ -20,7 +83,7 @@ impl Sequence {
         b: &Boundary,
         direction: Dir,
         budget: &mut RecordBudget,
-    ) -> Result<(), String> {
+    ) -> Result<(), EvidenceError> {
         if let Some(origin) = &b.origin_subject {
             let root = self
                 .origin_root
@@ -33,11 +96,14 @@ impl Sequence {
                 return Err("stale or mismatched originSubject".into());
             }
         }
-        budget.check(&b.records).map_err(|e| e.to_string())?;
+        budget.check(&b.records).map_err(|e| {
+            let iri = format!("{}{}.{}", self.namespace(), self.qualified_name(), b.name);
+            EvidenceError::Record(RecordFault::new(iri, e))
+        })?;
         Ok(())
     }
 
-    pub(crate) fn check_evidence(&self) -> Result<(), (Anchor, String, String)> {
+    pub(crate) fn check_evidence(&self) -> Result<(), (Anchor, String, EvidenceError)> {
         if let Some(root) = &self.origin_root {
             let ns = self.namespace();
             if root.len() > 512
@@ -87,7 +153,7 @@ impl Sequence {
         &mut self,
         namespace: &str,
         mut acknowledge: impl FnMut(&str, usize, &SemanticRecord) -> bool,
-    ) -> Result<BTreeMap<String, String>, String> {
+    ) -> Result<BTreeMap<String, String>, EvidenceError> {
         if let Some(problem) = namespace_problem(namespace) {
             return Err(problem.into());
         }
@@ -108,13 +174,15 @@ impl Sequence {
             .into_iter()
             .find(|f| f.severity == crate::Severity::Error)
         {
-            return Err(f.detail);
+            return Err(EvidenceError::Invalid(f.detail));
         }
         for b in self.inputs.iter().chain(&self.outputs) {
             let iri = format!("{old}.{}", b.name);
             for (i, r) in b.records.iter().enumerate() {
                 if !acknowledge(&iri, i, r) {
-                    return Err(format!("unacknowledged {iri} record {i}"));
+                    return Err(EvidenceError::Invalid(format!(
+                        "unacknowledged {iri} record {i}"
+                    )));
                 }
             }
         }

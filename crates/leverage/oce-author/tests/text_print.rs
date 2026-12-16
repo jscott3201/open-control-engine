@@ -594,7 +594,7 @@ fn every_string_slot_with_hostile_text_is_refused_or_reads_back_equal() {
             set(&mut model, value);
             let label = format!("{slot} = {:?}", value.chars().take(20).collect::<String>());
             match print_text(&model) {
-                Err(PrintError::Unspellable { .. }) => refused += 1,
+                Err(PrintError::Unspellable { .. } | PrintError::Record(_)) => refused += 1,
                 Err(other) => panic!("{label}: {other}"),
                 Ok(text) => {
                     printed += 1;

@@ -40,21 +40,44 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Value, ImportErrorKind> {
         }
         error
     })?;
+    // A non-object cannot carry a document context or graph. Preserve the
+    // document-shape refusal before classifying any nested property.
+    if !document.is_object() {
+        return Ok(document);
+    }
     let nodes = document
         .get("@graph")
         .and_then(Value::as_array)
         .into_iter()
         .flatten();
-    if occurrences
-        != nodes
-            .filter(|n| n.get(oce_api::semantic::PROPERTY).is_some())
-            .count()
+    // Only base can be a prefix of the reserved property in the closed
+    // context. Compare suffixes without ever building expanded keys.
+    let alias = document
+        .get("@context")
+        .and_then(|c| c.get("base"))
+        .and_then(Value::as_str)
+        .and_then(|base| oce_api::semantic::PROPERTY.strip_prefix(base));
+    if alias.is_some_and(|suffix| contains_alias(&document, suffix))
+        || occurrences
+            != nodes
+                .filter(|n| n.get(oce_api::semantic::PROPERTY).is_some())
+                .count()
     {
-        return Err(ImportErrorKind::WrongShape {
-            key: oce_api::semantic::PROPERTY.into(),
-        });
+        return Err(ImportErrorKind::SemanticPlacement);
     }
     Ok(document)
+}
+
+/// The strict reader has already bounded nesting. Visit keys even in ignored
+/// objects; a string (including a record envelope) is always a leaf.
+fn contains_alias(value: &Value, suffix: &str) -> bool {
+    match value {
+        Value::Object(map) => map
+            .iter()
+            .any(|(k, v)| k.strip_prefix("base:") == Some(suffix) || contains_alias(v, suffix)),
+        Value::Array(items) => items.iter().any(|v| contains_alias(v, suffix)),
+        _ => false,
+    }
 }
 
 /// Count even escaped keys in nested objects and cap the *outer* spelling before

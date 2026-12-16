@@ -67,6 +67,7 @@ pub use model::{
     OriginSubject, ParamValue, ParameterType, PortBounds, SemanticRecord, Sequence,
     SequenceParameter, SignalType,
 };
+pub use provenance::{EvidenceError, RecordFault};
 pub use schema::{
     SCHEMA_PROFILE_KEYWORDS, WIRE_SCHEMA, authorable_class_paths, parameter_type_names, wire_schema,
 };
@@ -77,10 +78,11 @@ pub use text::{
     MAX_LINE_BYTES, MAX_LIST_DEPTH, MAX_ONE_LINE_COLUMNS, MAX_STATEMENTS_PER_KIND,
     MAX_STRING_BYTES, MAX_TEXT_BYTES, MAX_TEXT_LINES, MAX_TOKEN_BYTES, MISPLACED_STATEMENT,
     MISPLACED_VALUE, MISSING_DERIVED_FROM, MISSING_SEQUENCE, NESTING_TOO_DEEP, NON_FINITE_NUMBER,
-    NOT_UTF8, PARSE_CODES, ParseError, PrintError, STRAY_TOKEN, STRING_TOO_LONG, SourceMap,
-    TOKEN_TOO_LONG, TOO_MANY_LINES, TOO_MANY_STATEMENTS, UNCLOSED_BRACKET, UNIT_NOT_BASE,
-    UNKNOWN_KEYWORD, UNKNOWN_TAG, UNKNOWN_TYPE, UNTERMINATED_STRING, fmt_text, parse_text,
-    parse_text_bytes, parse_text_with_spans, print_text, validate_text, validate_text_author_side,
+    NOT_UTF8, PARSE_CODES, ParseError, PrintError, SEMANTIC_RECORD, STRAY_TOKEN, STRING_TOO_LONG,
+    SourceMap, TOKEN_TOO_LONG, TOO_MANY_LINES, TOO_MANY_STATEMENTS, UNCLOSED_BRACKET,
+    UNIT_NOT_BASE, UNKNOWN_KEYWORD, UNKNOWN_TAG, UNKNOWN_TYPE, UNTERMINATED_STRING, fmt_text,
+    parse_text, parse_text_bytes, parse_text_with_spans, print_text, validate_text,
+    validate_text_author_side,
 };
 pub use validate::{
     CLASS_NOT_AUTHORABLE, CLASS_NOT_FOUND, CROSSED_BOUNDS, DOCUMENT_TOO_LARGE, DUPLICATE_NAME,

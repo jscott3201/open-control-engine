@@ -1234,6 +1234,14 @@ exit: 0
     {
       "code": "malformed-connection",
       "meaning": "v0 graph JSON: a connection that is not `source -> target` with exactly one ->"
+    },
+    {
+      "code": "semantic-record",
+      "meaning": "a boundary record failed the semantic codec"
+    },
+    {
+      "code": "semantic-placement",
+      "meaning": "an aliased or misplaced semantic property"
     }
   ],
   "input": null,
@@ -1334,6 +1342,10 @@ exit: 0
     {
       "code": "stray-token",
       "meaning": "a token where the grammar allows none, or a missing one"
+    },
+    {
+      "code": "semantic-record",
+      "meaning": "a boundary record failed the semantic codec"
     },
     {
       "code": "unknown-keyword",
@@ -2157,6 +2169,10 @@ exit: 0
     {
       "code": "malformed-connection",
       "meaning": "a connection is not `source -> target` with exactly one ->"
+    },
+    {
+      "code": "semantic-record",
+      "meaning": "a boundary record failed the semantic codec"
     }
   ]
 }

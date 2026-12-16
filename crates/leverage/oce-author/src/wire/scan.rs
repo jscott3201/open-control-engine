@@ -26,28 +26,47 @@ type Step<T> = Result<T, Halt>;
 /// "valid JSON", and carries the byte offsets of every integer token spelled `-0`: `serde_json`
 /// reads that token as the real `-0.0`, but it has no fraction or exponent, so it is the Integer
 /// zero, and the caller blanks its sign before the typed parse.
-pub(super) fn scan(text: &str) -> Result<Vec<usize>, WireError> {
+pub(super) fn scan(text: &str) -> Result<Scan, WireError> {
     let mut scanner = Scanner {
         bytes: text.as_bytes(),
         at: 0,
         line: 1,
         line_start: 0,
-        negative_zeros: Vec::new(),
+        result: Scan::default(),
         records: 0,
     };
     match scanner.document() {
-        Ok(()) | Err(Halt::Defer) => Ok(scanner.negative_zeros),
+        Ok(()) | Err(Halt::Defer) => Ok(scanner.result),
         Err(Halt::Refuse(error)) => Err(error),
+    }
+}
+
+use crate::validate::Anchor;
+
+#[derive(Default)]
+pub(super) struct Scan {
+    pub(super) negative_zeros: Vec<usize>,
+    // Four positions per record at most, bounded by the document record limit.
+    fields: Vec<(Anchor, usize, &'static str, Location)>,
+}
+
+impl Scan {
+    pub(super) fn location(&self, anchor: Anchor, ordinal: usize, field: &str) -> Option<Location> {
+        self.fields
+            .iter()
+            .find(|(a, i, key, _)| *a == anchor && *i == ordinal && *key == field)
+            .map(|entry| entry.3)
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Site {
     Root,
-    Boundaries,
-    Boundary,
-    Records,
-    Record,
+    Inputs,
+    Outputs,
+    Boundary(Anchor),
+    Records(Anchor),
+    Record(Anchor, usize),
     Payload,
     Other,
 }
@@ -57,7 +76,7 @@ struct Scanner<'a> {
     at: usize,
     line: usize,
     line_start: usize,
-    negative_zeros: Vec<usize>,
+    result: Scan,
     records: usize,
 }
 
@@ -165,9 +184,10 @@ impl<'a> Scanner<'a> {
             let key: String =
                 serde_json::from_slice(&bytes[start - 1..=end]).map_err(|_| Halt::Defer)?;
             let field = match (site, key.as_str()) {
-                (Site::Root, "inputs" | "outputs") => Site::Boundaries,
-                (Site::Boundary, "records") => Site::Records,
-                (Site::Record, "payload") => Site::Payload,
+                (Site::Root, "inputs") => Site::Inputs,
+                (Site::Root, "outputs") => Site::Outputs,
+                (Site::Boundary(anchor), "records") => Site::Records(anchor),
+                (Site::Record(..), "payload") => Site::Payload,
                 _ => Site::Other,
             };
             if !keys.insert(key.clone()) {
@@ -177,6 +197,15 @@ impl<'a> Scanner<'a> {
             self.skip_whitespace();
             self.expect(b':')?;
             self.skip_whitespace();
+            if let Site::Record(anchor, ordinal) = site
+                && let Some(name) = ["language", "version", "format", "payload"]
+                    .into_iter()
+                    .find(|s| *s == key)
+            {
+                self.result
+                    .fields
+                    .push((anchor, ordinal, name, self.position()));
+            }
             self.value(depth, field)?;
             self.skip_whitespace();
             match self.peek() {
@@ -199,20 +228,21 @@ impl<'a> Scanner<'a> {
             self.at += 1;
             return Ok(());
         }
-        let field = match site {
-            Site::Boundaries => Site::Boundary,
-            Site::Records => Site::Record,
-            _ => Site::Other,
-        };
-        let limit = if site == Site::Records {
+        let limit = if matches!(site, Site::Records(_)) {
             oce_api::semantic::MAX_SUBJECT
         } else {
             MAX_WIRE_LIST_LEN
         };
         let mut len = 0usize;
         loop {
+            let field = match site {
+                Site::Inputs => Site::Boundary(Anchor::Input(len)),
+                Site::Outputs => Site::Boundary(Anchor::Output(len)),
+                Site::Records(anchor) => Site::Record(anchor, len),
+                _ => Site::Other,
+            };
             len += 1;
-            if site == Site::Records {
+            if matches!(site, Site::Records(_)) {
                 self.records += 1;
                 if self.records > oce_api::semantic::MAX_RECORDS {
                     return Err(Halt::Refuse(WireError::ListTooLong {
@@ -325,7 +355,7 @@ impl<'a> Scanner<'a> {
                 return Err(Halt::Refuse(WireError::NonFiniteNumber { at }));
             }
         } else if token == "-0" {
-            self.negative_zeros.push(start);
+            self.result.negative_zeros.push(start);
         } else if token.parse::<i64>().is_err() {
             let digits = token.strip_prefix('-').unwrap_or(token);
             if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {

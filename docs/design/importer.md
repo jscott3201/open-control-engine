@@ -284,7 +284,7 @@ and quantity identities on attributes the importer drops after checking their sh
 | `qudt:hasUnit` with no `qudt` binding | `malformed-document` (issue #675) | `unknown-key` |
 | `hasUnit` in a near miss of a QUDT schema namespace or in the QUDT unit vocabulary, in any letter case there, through a `qudt` binding or by full IRI | `vocabulary-namespace-mismatch` (issue #675; the unit vocabulary's letter case since issue #830) | `unknown-key` naming the `@context` term, or the full-IRI key |
 | a `qudt` or `unit` prefix bound to any other IRI, a near miss of a QUDT namespace included | accepted: the engine does not judge the binding, and a key or identifier through it is whatever it expands to (for any namespace but the S231 one, an unread key and an unmapped identifier; a `hasUnit` key through a near miss of a QUDT namespace is refused, the row above) | `unknown-key` naming the term, whatever the nodes write |
-| a unit IRI node through the `base:` prefix (`{"@id": "base:K"}` with `base` bound to a unit namespace) | read through the table | `wrong-shape`: `base` is inert, and only `S231:`, `qudt:` and `unit:` identifiers and full IRIs are looked up |
+| a unit IRI node through the `base:` prefix (`{"@id": "base:K"}` with `base` bound to a unit namespace) | read through the table | `wrong-shape`: `base` expands structural identities only; unit lookup accepts `S231:`, `qudt:`, `unit:` and full IRIs |
 | a unit, in any spelling, on a block port | read | `port-attribute` (decision 8) |
 | a `unit`, `quantity` or `displayUnit` on an Integer or Boolean boundary | `malformed-document` | **imported** (found by the review of GitHub #674 and filed as #679) |
 | object bound that is no typed literal (`{}`, `{"@id": …}`, `{"@value": "30"}`) | the whole document fails to parse (`CxfError::Json`, no code or subject) | `wrong-shape` naming the key |
@@ -449,6 +449,13 @@ Loaded exports can omit connector `@type`: the containing `hasInput` or `hasOutp
 edge supplies direction and `isOfDataType` must then specify a scalar. If both type
 declarations are present they must agree. Records never supply a missing type.
 
+Before indexing, expand node IDs and structural references exactly once. `base`
+must be absolute, with a nonempty remainder and no nested context prefix; a
+`//` remainder is literal. Charge positive growth before joining each token,
+up to `MAX_CXF_BYTES` across the document. Mixed compact and absolute spellings
+resolve to one subject, so two declarations of it are `duplicate-id`. This
+pass never follows strings into semantic payloads.
+
 - **Sequence name.** The trailing identifier of the root `@id` after its last non-identifier
   character. The corpus namespace is `http://example.org#`, with local qualifiers `g36.source`
   and `g36`. Four in-subset sequence names are exactly 64 bytes. Names longer than
@@ -511,6 +518,8 @@ impl ImportErrorKind { pub fn code(&self) -> &'static str }   // stable kebab-ca
 | `ArrayShape` | `array-shape` | sizes that disagree with the value, no catalog template, a rank the catalog does not have |
 | `StringValue` | `string-value` | a v0 string parameter value |
 | `MalformedConnection` | `malformed-connection` | a v0 connection the model's parser refuses |
+| `Record` | `semantic-record` | shared codec fault with expanded subject, ordinal and field |
+| `SemanticPlacement` | `semantic-placement` | reserved property aliased or misplaced, even in ignored objects |
 
 The out-of-subset kinds map one to one onto the authoring note's out-of-scope list, so the round-trip
 test's exclusion table matches on `kind`, not on a substring of a message. `Display` stays for

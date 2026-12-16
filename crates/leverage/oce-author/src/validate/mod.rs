@@ -194,6 +194,8 @@ pub enum Origin {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
+    /// Structured cause when a boundary record failed the shared codec.
+    pub record: Option<crate::RecordFault>,
     /// The exact code (`duplicate-name`, …): a stage-1 code ([`STAGE_ONE_CODES`]), an engine
     /// `DiagCode` spelling passed through verbatim by stage 2, or [`LOAD_FAILED`] /
     /// [`DOCUMENT_TOO_LARGE`].
@@ -255,6 +257,7 @@ impl Findings {
         detail: impl Into<String>,
     ) {
         self.items.push(Finding {
+            record: None,
             code,
             severity: Severity::Error,
             subject: subject.into(),
@@ -262,6 +265,29 @@ impl Findings {
             detail: detail.into(),
             origin: Origin::Author,
             anchor: position,
+        });
+    }
+
+    pub(crate) fn evidence(
+        &mut self,
+        anchor: Anchor,
+        subject: String,
+        problem: crate::EvidenceError,
+    ) {
+        let detail = problem.to_string();
+        let record = match problem {
+            crate::EvidenceError::Invalid(_) => None,
+            crate::EvidenceError::Record(error) => Some(error),
+        };
+        self.push(Finding {
+            record,
+            anchor,
+            subject,
+            detail,
+            code: INVALID_SEMANTIC_POINT,
+            severity: Severity::Error,
+            span: None,
+            origin: Origin::Author,
         });
     }
 
@@ -361,7 +387,11 @@ pub(crate) fn author_side_with_ports(
     let declared = index::Declared::new(sequence);
     names::check(sequence, &mut findings);
     if let Err((anchor, subject, problem)) = sequence.check_evidence() {
-        findings.error(anchor, INVALID_SEMANTIC_POINT, &subject, problem);
+        let mut problem = problem;
+        if let crate::EvidenceError::Record(error) = &mut problem {
+            error.subject = format!("{namespace}{}.{subject}", sequence.qualified_name());
+        }
+        findings.evidence(anchor, subject, problem);
     }
     let Ok(resolved) = blocks::check(sequence, &declared, &mut findings) else {
         return (findings.finish(), Vec::new());

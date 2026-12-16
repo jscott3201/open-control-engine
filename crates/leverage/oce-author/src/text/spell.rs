@@ -29,6 +29,8 @@ use super::units::agreement;
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PrintError {
+    /// A boundary record failed the shared codec.
+    Record(crate::RecordFault),
     /// A name, class path, atom, suffix, string, value, comment or `derived_from` id that the
     /// text form's lexer could not read back as the same value.
     Unspellable {
@@ -43,6 +45,7 @@ pub enum PrintError {
 impl fmt::Display for PrintError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Record(e) => e.fmt(f),
             Self::Unspellable { subject, detail } => {
                 write!(f, "unspellable at {subject}: {detail}")
             }
@@ -269,7 +272,10 @@ fn endpoint(e: &Endpoint, source: bool) -> Checked {
 /// Refuse a model with no text spelling; see the module documentation.
 pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
     s.check_evidence()
-        .map_err(|(_, subject, detail)| PrintError::Unspellable { subject, detail })?;
+        .map_err(|(_, subject, problem)| match problem {
+            crate::EvidenceError::Record(e) => PrintError::Record(e),
+            crate::EvidenceError::Invalid(detail) => PrintError::Unspellable { subject, detail },
+        })?;
     let at = |subject: &str| {
         let subject = subject.to_owned();
         move |detail: String| PrintError::Unspellable {

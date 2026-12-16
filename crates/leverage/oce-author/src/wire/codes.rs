@@ -7,16 +7,16 @@
 //! exhaustive match, so a variant cannot be added without a code. [`WireError::location`] is the
 //! position a report prints beside the code.
 //!
-//! Eight codes are spelled as the text form's code for the same defect (`not-utf8`,
+//! Nine codes are spelled as the text form's code for the same defect (`not-utf8`,
 //! `byte-order-mark`, `input-too-large`, `nesting-too-deep`, `string-too-long`,
-//! `non-finite-number`, `integer-out-of-range`, `control-character`), and `malformed-connection`
+//! `non-finite-number`, `integer-out-of-range`, `control-character`, `semantic-record`), and `malformed-connection`
 //! is also a stage-1 finding code. The lists are separate contracts: a code is unique within
 //! [`WIRE_CODES`], not across the crate.
 
 use super::WireError;
 use crate::location::Location;
 
-/// Every [`WireError::code`], in declaration order: sixteen codes, one per variant.
+/// Every [`WireError::code`], in declaration order, one per variant.
 pub const WIRE_CODES: &[&str] = &[
     "not-utf8",
     "byte-order-mark",
@@ -34,6 +34,7 @@ pub const WIRE_CODES: &[&str] = &[
     "json-syntax",
     "bound-list-too-long",
     "malformed-connection",
+    crate::SEMANTIC_RECORD,
 ];
 
 impl WireError {
@@ -60,14 +61,15 @@ impl WireError {
             Self::Syntax { .. } => "json-syntax",
             Self::BoundListTooLong { .. } => "bound-list-too-long",
             Self::MalformedConnection { .. } => "malformed-connection",
+            Self::Record { .. } => crate::SEMANTIC_RECORD,
         }
     }
 
     /// Where in the document the refusal sits: the 1-based line and byte column the variant
     /// carries, or `None` for a refusal with no line and column ([`WireError::NotUtf8`], which
     /// carries a byte offset; [`WireError::ByteOrderMark`] and [`WireError::TooLarge`], which
-    /// concern the whole document; and [`WireError::MalformedConnection`], which carries the
-    /// connection's index). The position is returned as the reader recorded it: a document that
+    /// concern the whole document; [`WireError::MalformedConnection`], which carries an index;
+    /// and [`WireError::Record`] when writing). The position is returned as the reader recorded it: a document that
     /// ends where a value is expected is placed at column 0 today (GitHub issue #560). Never
     /// panics.
     #[must_use]
@@ -77,6 +79,7 @@ impl WireError {
             | Self::ByteOrderMark
             | Self::TooLarge { .. }
             | Self::MalformedConnection { .. } => None,
+            Self::Record { at, .. } => *at,
             Self::TooDeep { at, .. }
             | Self::ListTooLong { at, .. }
             | Self::StringTooLong { at, .. }

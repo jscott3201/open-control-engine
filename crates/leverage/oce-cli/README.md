@@ -544,7 +544,7 @@ oce import rule.cxf.jsonld | oce emit - --from text | oce id - --from cxf
   form cannot spell, `--wire` is the way to get the sequence out and let `oce validate` name
   what is wrong with it.
 - **A refusal by the importer** is exit `2` under the importer's own code
-  (`oce_author::ImportError::code`, one of the thirty-one in `oce_author::IMPORT_ERROR_CODES`),
+  (`oce_author::ImportError::code`, one of `oce_author::IMPORT_ERROR_CODES`),
   with what the kind says as `detail` and the refusal's subject as `at`: a node `@id`, or
   `document`. In CXF refusals the importer bounds node IDs, keys, context terms, namespace
   IRIs and unresolved references to 512 bytes before escaping invisible characters as `\u{…}`.
@@ -552,8 +552,8 @@ oce import rule.cxf.jsonld | oce emit - --from text | oce id - --from cxf
   covers padded terms and terms on Integer or Boolean parameters. Wire refusal keys, paths
   and details and unknown parameter type names also use bounded, escaped excerpts. These
   are display excerpts in JSON and on the terminal; retain the input for lookup.
-  The tool matches no kind, so a kind `oce-author` adds is reported under its own
-  code. `oce vocab` lists all thirty-one under `import_codes` with their meanings, in the
+  Semantic codec errors carry a `record` object with `kind`, expanded `subject`,
+  zero-based `ordinal` and `field`. `oce vocab` lists all codes under `import_codes` in the
   importer's order. Four of them no run earns: the three of the v0 graph JSON reader
   (`limit-exceeded`, `string-value`, `malformed-connection`), and `too-large`, because the
   tool's bounded read stops at the importer's own limit and reports `input-too-large`.
@@ -818,7 +818,7 @@ The tool's own error codes: `missing-from`, `unknown-form`, `not-found`, `not-a-
 `unspellable` is `fmt`'s for a wire file the text form cannot spell and `import`'s for a
 sequence the output form cannot spell. The wire-form refusal codes are `oce-author`'s: the tool reports
 `oce_author::WireError::code()` and `location()` and names no refusal itself (issue #495), so the
-sixteen codes of `oce_author::WIRE_CODES` are documented once, in the
+codes of `oce_author::WIRE_CODES` are documented once, in the
 [`oce-author` README](../oce-author/README.md#wire-refusal-codes). `oce vocab --json` lists them
 with their meanings under `wire_codes`, in that order. There is no fallback code: `wire-refused`,
 which named a refusal the tool did not know and which no run could produce, is gone from the
@@ -1221,7 +1221,7 @@ For `import`:
   the transcripts. It asserts one split by hand, the G36 catalog's, and builds the two shapes
   of issue #683 that no tracked fixture writes: an Integer element of a Real array, which
   keeps its id, and an Integer above 2^53 on a Real parameter, which has none;
-- `tests/import_refusals.rs` earns each of the twenty-seven importer codes a CXF document can
+- `tests/import_refusals.rs` earns each of the importer codes a CXF document can
   earn, from a file and from stdin and in both output forms, names the four no run earns, and
   holds hostile bytes and the escaped rendering;
 - `tests/output_guards.rs` holds the two `-o` guards, for `import` and for `emit`: the input

@@ -413,6 +413,17 @@ fn every_wire_refusal_is_reported_under_its_published_code_detail_and_span() {
             "connection 0 `a.y b.u` is not `source -> target` with exactly one `->`",
             None,
         ),
+        (
+            "semantic-record",
+            with_min("[]")
+                .replace(
+                    r#""records":[]"#,
+                    r#""records":[{"language":"V","version":"1","format":"bad","payload":"x"}]"#,
+                )
+                .into_bytes(),
+            "semantic-records Shape on urn:oce:author:s.u at record 0, field format at inputs[0].records[0].format, line 1 column 235",
+            Some((1, 235)),
+        ),
     ];
     let listed: Vec<&str> = cases.iter().map(|case| case.0).collect();
     assert_eq!(listed, oce_author::WIRE_CODES, "one document per code");
@@ -423,6 +434,15 @@ fn every_wire_refusal_is_reported_under_its_published_code_detail_and_span() {
             assert_eq!(refusal(&run), *code, "{command}");
             let error = &run.report()["errors"][0];
             assert_eq!(error["detail"], *detail, "{command} {code}");
+            if *code == "semantic-record" {
+                assert_eq!(error["path"], "inputs[0].records[0].format");
+                assert_eq!(
+                    error["record"],
+                    serde_json::json!({
+                        "kind":"shape", "subject":"urn:oce:author:s.u", "ordinal":0, "field":"format"
+                    })
+                );
+            }
             let expected = span.map_or(
                 serde_json::Value::Null,
                 |(line, column)| serde_json::json!({ "column": column, "line": line }),

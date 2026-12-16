@@ -106,6 +106,14 @@ fn cases() -> Vec<(&'static str, Vec<u8>, bool)> {
             with_connections("[\"a.y b.u\"]"),
             false,
         ),
+        text(
+            "semantic-record",
+            with_min("[]").replace(
+                r#""records":[]"#,
+                r#""records":[{"language":"V","version":"1","format":"bad","payload":"x"}]"#,
+            ),
+            true,
+        ),
     ]
 }
 
@@ -126,7 +134,7 @@ fn every_code_is_produced_by_a_document_and_the_cases_are_the_table_in_order() {
 }
 
 #[test]
-fn the_table_is_the_sixteen_published_codes() {
+fn the_table_is_the_published_codes_in_order() {
     assert_eq!(
         WIRE_CODES,
         [
@@ -146,6 +154,7 @@ fn the_table_is_the_sixteen_published_codes() {
             "json-syntax",
             "bound-list-too-long",
             "malformed-connection",
+            "semantic-record",
         ]
     );
 }

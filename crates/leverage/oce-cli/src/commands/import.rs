@@ -188,6 +188,9 @@ fn record(report: &mut Report, error: &ImportError) {
     } else {
         report.error_at(code, detail, None, &Facts::about(&error.subject));
     }
+    if let oce_author::ImportErrorKind::Record(record) = &error.kind {
+        report.record_fault(record);
+    }
 }
 
 /// One dropped property as the report spells it.

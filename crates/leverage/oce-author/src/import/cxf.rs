@@ -54,7 +54,7 @@ pub(super) fn import(bytes: &[u8], options: &ImportOptions) -> Result<Imported, 
         ));
     }
     let document = strict::parse(bytes).map_err(|kind| refuse("document", kind))?;
-    let Value::Object(top) = &document else {
+    let Value::Object(mut top) = document else {
         return Err(refuse(
             "document",
             Kind::WrongShape {
@@ -62,8 +62,9 @@ pub(super) fn import(bytes: &[u8], options: &ImportOptions) -> Result<Imported, 
             },
         ));
     };
-    let context = Context::read(top)?;
-    let graph = match top.get("@graph") {
+    let graph = top.remove("@graph");
+    let context = Context::read(&top)?;
+    let mut graph = match graph {
         Some(Value::Array(graph)) => graph,
         Some(_) => {
             return Err(refuse(
@@ -82,9 +83,10 @@ pub(super) fn import(bytes: &[u8], options: &ImportOptions) -> Result<Imported, 
             ));
         }
     };
+    context.normalize(&mut graph)?;
     let mut nodes: BTreeMap<&str, &Map<String, Value>> = BTreeMap::new();
     let mut order: Vec<&str> = Vec::new();
-    for node in graph {
+    for node in &graph {
         let Value::Object(map) = node else {
             return Err(refuse(
                 "document",
@@ -141,7 +143,14 @@ pub(super) fn import(bytes: &[u8], options: &ImportOptions) -> Result<Imported, 
     imported
         .sequence
         .check_evidence()
-        .map_err(|_| refuse(root_id, Kind::InvalidName))?;
+        .map_err(|(_, _, problem)| match problem {
+            crate::EvidenceError::Record(e) => ImportError::new(
+                SourceForm::Cxf,
+                oce_api::quoted_identifier(&e.subject),
+                Kind::Record(e),
+            ),
+            crate::EvidenceError::Invalid(_) => refuse(root_id, Kind::InvalidName),
+        })?;
     Ok(imported)
 }
 
@@ -231,8 +240,7 @@ impl<'a> Reader<'a> {
 
     fn read(mut self) -> Result<Imported, ImportError> {
         check_keys(self.root_id, self.root, NodeKind::Root, self.context)?;
-        let root = self.context.expanded(self.root_id);
-        if root.len() > 512 {
+        if self.root_id.len() > 512 {
             return Err(refuse(self.root_id, Kind::InvalidName));
         }
         let (prefix, name) = root_parts(self.root_id)?;
@@ -254,7 +262,7 @@ impl<'a> Reader<'a> {
         self.label(self.root_id, self.root, name)?;
         let mut sequence = Sequence::new(Identifier::unchecked(name));
         sequence.root_prefix = prefix.to_owned();
-        sequence.origin_root = Some(root);
+        sequence.origin_root = Some(self.root_id.to_owned());
         for iri in references(self.root_id, self.root, "S231:hasParameter")? {
             let node = self.node(self.root_id, iri)?;
             let param = self.sequence_parameter(iri, node)?;
@@ -422,23 +430,26 @@ impl<'a> Reader<'a> {
             } else {
                 crate::Dir::In
             },
-            iri: self.context.expanded(iri),
+            iri: iri.to_owned(),
         });
         boundary.guard = self.guard(iri);
         if let Some(value) = node.get(oce_api::semantic::PROPERTY) {
-            let array = value.as_str().ok_or_else(|| {
-                refuse(
-                    iri,
-                    Kind::WrongShape {
-                        key: oce_api::semantic::PROPERTY.into(),
-                    },
+            let failure = |e| {
+                let subject = iri.to_owned();
+                ImportError::new(
+                    SourceForm::Cxf,
+                    oce_api::quoted_identifier(&subject),
+                    Kind::Record(crate::RecordFault::new(subject, e)),
                 )
+            };
+            let array = value.as_str().ok_or_else(|| {
+                failure(oce_api::semantic::RecordError {
+                    kind: oce_api::semantic::Fault::Shape,
+                    ordinal: 0,
+                    field: "records",
+                })
             })?;
-            boundary.records = self
-                .records
-                .decode(array)
-                .map_err(|e| refuse(iri, Kind::WrongShape { key: e.to_string() }))?
-                .0;
+            boundary.records = self.records.decode(array).map_err(failure)?.0;
         }
         boundary.unit = unit_attribute(iri, node, UNIT, self.context)?;
         boundary.quantity = term_attribute(iri, node, "S231:quantity")?.map(str::to_owned);

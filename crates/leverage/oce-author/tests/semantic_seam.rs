@@ -243,6 +243,232 @@ fn confirmed_conflict_and_tentative_disagreement_ignore_graph_order() {
 }
 
 #[test]
+fn identity_is_normalized_before_lookup_and_duplicate_detection() {
+    let mut model = econ_enable();
+    model.inputs[0]
+        .records
+        .push(support::record("base:econ_enable.TOut"));
+    let source = emitted(&model);
+    let expected = support::imported(source.as_bytes());
+    let mut doc: serde_json::Value = serde_json::from_str(&source).unwrap();
+    doc["@context"]["base"] = serde_json::json!("urn:oce:author:");
+    let absolute = "urn:oce:author:econ_enable";
+    for compact_root in [false, true] {
+        let mut mixed = doc.clone();
+        for node in mixed["@graph"].as_array_mut().unwrap() {
+            let id = node["@id"].as_str().unwrap();
+            if (id == absolute) == compact_root {
+                node["@id"] = serde_json::json!(id.replace(absolute, "base:econ_enable"));
+            }
+        }
+        // Reference spellings are independent of the node declarations.
+        for compact_refs in [false, true] {
+            let mut graph = mixed.clone();
+            if compact_refs {
+                for node in graph["@graph"].as_array_mut().unwrap() {
+                    for (key, value) in node.as_object_mut().unwrap() {
+                        if key.starts_with("S231:") {
+                            *value = serde_json::from_str(
+                                &value.to_string().replace(absolute, "base:econ_enable"),
+                            )
+                            .unwrap();
+                        }
+                    }
+                }
+            }
+            let text = graph.to_string();
+            assert_eq!(support::imported(text.as_bytes()), expected);
+            let engine = load_clean(text.as_bytes());
+            assert_eq!(&*engine.semantic_interface().unwrap().root, absolute);
+        }
+    }
+    doc["@graph"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"@id":"base:econ_enable.TOut"}));
+    let text = doc.to_string();
+    let err = import_cxf(text.as_bytes(), &ImportOptions::new()).unwrap_err();
+    assert_eq!(err.kind, oce_author::ImportErrorKind::DuplicateId);
+    assert_eq!(err.subject, "urn:oce:author:econ_enable.TOut");
+    assert!(oce_api::Engine::new().load_cxf(text.as_bytes()).is_err());
+}
+
+#[test]
+fn repeated_compact_references_cannot_amplify_an_unbounded_prefix() {
+    let base = format!("urn:{}:", "x".repeat(65536));
+    let refs = vec![serde_json::json!({"@id":"base:u"}); 129];
+    let doc = serde_json::json!({"@context":{"base":base},"@graph":[
+        {"@id":"urn:s", "S231:containsBlock":[], "S231:hasInput":refs}
+    ]});
+    let err = import_cxf(doc.to_string().as_bytes(), &ImportOptions::new()).unwrap_err();
+    assert_eq!(err.code(), "too-large");
+}
+
+#[test]
+fn layout_belongs_to_the_optional_origin_only_when_present() {
+    let header = "sequence s\nderived_from none\n\n# before\n";
+    for clause in ["", "origin_root \"urn:plant:s\"\n"] {
+        let s = parse_text(&format!("{header}{clause}in u : Real\n")).unwrap();
+        assert_eq!(s.inputs[0].annotations.blank_line_before, clause.is_empty());
+        let (header, input) = (&s.annotations.comments, &s.inputs[0].annotations.comments);
+        let (owner, other) = if clause.is_empty() {
+            (input, header)
+        } else {
+            (header, input)
+        };
+        assert_eq!(owner.len(), 1);
+        assert!(owner[0].contains("before"));
+        assert!(other.is_empty());
+        assert_eq!(parse_text(&print_text(&s).unwrap()).unwrap(), s);
+    }
+}
+
+#[test]
+fn compact_subjects_agree_with_engine_binding_admission() {
+    let compact = emitted(&econ_enable()).replace("urn:oce:author:econ_enable", "base:s");
+    for (base, accepted) in [
+        ("base:plant:", false),
+        ("S231:plant:", false),
+        ("relative/", false),
+        ("urn:", false),
+        ("9abc:plant:", false),
+        ("urn:bad name:", false),
+        ("urn:plant:", true),
+        ("base://plant/", true),
+        ("https://plant/", true),
+    ] {
+        let mut doc: serde_json::Value = serde_json::from_str(&compact).unwrap();
+        doc["@context"]["base"] = serde_json::json!(base);
+        let bytes = doc.to_string();
+        let mut engine = oce_api::Engine::new();
+        let load = engine.load_cxf(bytes.as_bytes());
+        let author = import_cxf(bytes.as_bytes(), &ImportOptions::new());
+        assert_eq!(load.is_ok(), accepted, "{base}: {:?}", load.err());
+        assert_eq!(
+            author.is_ok(),
+            accepted,
+            "{base}: {:?}",
+            author.as_ref().err()
+        );
+        if accepted {
+            let root = author.unwrap().sequence.origin_root.unwrap();
+            assert_eq!(root, format!("{base}s"));
+            assert_eq!(&*engine.semantic_interface().unwrap().root, root);
+        }
+    }
+}
+
+#[test]
+fn aliases_are_keys_even_in_ignored_values_but_never_inside_payloads() {
+    let mut s = econ_enable();
+    let opaque = support::record(r#"{"base:semantic-records":[]}"#);
+    s.inputs[0].records.push(opaque.clone());
+    let mut doc: serde_json::Value = serde_json::from_str(&emitted(&s)).unwrap();
+    doc["@context"]["base"] = serde_json::json!("urn:oce:");
+    let clean = doc.to_string();
+    assert_eq!(
+        support::imported(clean.as_bytes()).inputs[0].records,
+        [opaque]
+    );
+    load_clean(clean.as_bytes());
+    doc["@graph"][0]["S231:translationSoftware"] =
+        serde_json::json!([{"nested":[{"base:semantic-records":"[]"}]}]);
+    for text in [
+        doc.to_string(),
+        doc.to_string()
+            .replace("base:semantic-records", r"b\u0061se:semantic-records"),
+    ] {
+        let error = import_cxf(text.as_bytes(), &ImportOptions::new()).unwrap_err();
+        assert_eq!(error.code(), "semantic-placement");
+        let error = oce_api::Engine::new()
+            .load_cxf(text.as_bytes())
+            .err()
+            .unwrap();
+        assert!(
+            error
+                .diagnostics()
+                .iter()
+                .any(|d| d.code == oce_api::DiagCode::SemanticPlacement)
+        );
+    }
+}
+
+#[test]
+fn the_same_second_record_fault_survives_each_adapter() {
+    use oce_author::{
+        BuildError, EmitError, EvidenceError, ImportErrorKind, PrintError, RecordFault, WireError,
+    };
+    let mut s = econ_enable();
+    s.inputs[0].records = vec![support::record("first"), support::record("second")];
+    s.inputs[0].records[1].format = "test/example".into();
+    let text = print_text(&s).unwrap().replace("test/example", "bad");
+    let wire = to_wire_string(&s).unwrap().replace("test/example", "bad");
+    let cxf = emitted(&s)
+        .replace("test/example", "bad")
+        .replace("urn:oce:author:econ_enable", "base:econ_enable")
+        .replacen(
+            "\"@context\": {",
+            "\"@context\": {\"base\":\"urn:oce:author:\",",
+            1,
+        );
+    let expected = RecordFault {
+        subject: "urn:oce:author:econ_enable.TOut".into(),
+        kind: oce_api::semantic::Fault::Shape,
+        ordinal: 1,
+        field: "format",
+    };
+    let error = import_cxf(cxf.as_bytes(), &ImportOptions::new()).unwrap_err();
+    assert_eq!(error.subject, expected.subject);
+    assert_eq!(error.kind, ImportErrorKind::Record(expected.clone()));
+    let parsed = parse_text(&text).unwrap_err();
+    assert_eq!(parsed.code, "semantic-record");
+    assert_eq!(parsed.record.as_ref(), Some(&expected));
+    let (line, value) = wire
+        .lines()
+        .enumerate()
+        .find(|(_, l)| l.contains("\"bad\""))
+        .unwrap();
+    let path = "inputs[0].records[1].format".to_owned();
+    let at = oce_author::Location {
+        line: (line + 1).try_into().unwrap(),
+        column: (value.find("\"bad\"").unwrap() + 1).try_into().unwrap(),
+    };
+    assert_eq!(
+        from_wire_str(&wire).unwrap_err(),
+        WireError::Record {
+            fault: expected.clone(),
+            path: path.clone(),
+            at: Some(at)
+        }
+    );
+    s.inputs[0].records[1].format = "bad".into();
+    assert_eq!(
+        print_text(&s).unwrap_err(),
+        PrintError::Record(expected.clone())
+    );
+    assert_eq!(
+        to_wire_string(&s).unwrap_err(),
+        WireError::Record {
+            fault: expected.clone(),
+            path,
+            at: None
+        }
+    );
+    let build = SequenceBuilder::new("econ_enable")
+        .unwrap()
+        .input(s.inputs[0].clone());
+    assert_eq!(build.err().unwrap(), BuildError::Record(expected.clone()));
+    let EmitError::Invalid(findings) = emit(&s, &EmitOptions::new()).unwrap_err() else {
+        panic!("expected findings")
+    };
+    assert_eq!(findings[0].record.as_ref(), Some(&expected));
+    assert_eq!(
+        s.rebase("urn:new:", |_, _, _| true).unwrap_err(),
+        EvidenceError::Record(expected)
+    );
+}
+
+#[test]
 fn escaped_property_and_outer_spelling_are_counted_before_decoding() {
     let mut s = econ_enable();
     s.inputs[0].records.push(support::record("opaque"));

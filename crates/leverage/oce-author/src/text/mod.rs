@@ -37,6 +37,8 @@ pub(crate) use units::{SuffixKind, agreement, check_suffix};
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
+    /// Structured cause when a boundary record failed the shared codec.
+    pub record: Option<crate::RecordFault>,
     /// The exact refusal code (`unterminated-string`, …).
     pub code: &'static str,
     /// Where the refused construct starts (1-based line and byte column).
@@ -53,8 +55,18 @@ pub(crate) fn is_bidi_control(c: char) -> bool {
 }
 
 impl ParseError {
+    fn from_record(location: Location, error: crate::RecordFault) -> Self {
+        Self {
+            code: SEMANTIC_RECORD,
+            location,
+            detail: error.to_string(),
+            record: Some(error),
+        }
+    }
+
     pub(crate) fn new(code: &'static str, location: Location, detail: impl Into<String>) -> Self {
         Self {
+            record: None,
             code,
             location,
             detail: detail.into(),
@@ -125,7 +137,12 @@ pub fn parse_text_with_spans(text: &str) -> Result<(Sequence, SourceMap), ParseE
                 Anchor::Output(i) => parsed.1.outputs[i],
                 _ => parsed.1.sequence,
             };
-            ParseError::new(STRAY_TOKEN, at, format!("{subject}: {detail}"))
+            match detail {
+                crate::EvidenceError::Record(e) => ParseError::from_record(at, e),
+                crate::EvidenceError::Invalid(reason) => {
+                    ParseError::new(STRAY_TOKEN, at, format!("{subject}: {reason}"))
+                }
+            }
         })?;
         printer::print(s)
             .map_err(|e| ParseError::new(STRAY_TOKEN, Location::new(1, 1), e.to_string()))?;

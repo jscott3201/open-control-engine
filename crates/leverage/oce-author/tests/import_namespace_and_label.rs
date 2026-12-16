@@ -133,9 +133,9 @@ fn the_retired_namespace_is_refused_under_any_term_beside_the_right_binding() {
             .expect_err("refused");
         assert_eq!(error.kind, mismatch(term, RETIRED), "{term}");
     }
-    // The inert `base` term with any other value still reads.
+    // The corpus's absolute identity prefix still reads.
     let members = format!("{right}, \"base\": \"http://example.org#\"");
-    import(&with_context(&members)).expect("the corpus's inert base term is accepted");
+    import(&with_context(&members)).expect("the corpus's base prefix is accepted");
 }
 
 #[test]

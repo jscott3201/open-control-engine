@@ -337,11 +337,10 @@ fn boundary_node(
     }
     if let Some(array) = budget.encode(&boundary.records).map_err(|e| {
         let mut findings = Findings::default();
-        findings.error(
+        findings.evidence(
             at,
-            crate::INVALID_SEMANTIC_POINT,
-            boundary.name.as_str(),
-            e.to_string(),
+            boundary.name.to_string(),
+            crate::EvidenceError::Record(crate::RecordFault::new(iri.to_owned(), e)),
         );
         EmitError::Invalid(findings.finish())
     })? {

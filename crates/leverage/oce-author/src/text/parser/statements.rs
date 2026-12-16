@@ -273,10 +273,19 @@ impl Parser<'_> {
                 if boundary.records.len() >= oce_api::semantic::MAX_SUBJECT
                     || self.records >= oce_api::semantic::MAX_RECORDS
                 {
-                    return Err(ParseError::new(
-                        STRAY_TOKEN,
+                    return Err(ParseError::from_record(
                         self.lx.peek()?.at,
-                        format!("{}: record count exceeds limit", boundary.name),
+                        crate::RecordFault {
+                            subject: format!(
+                                "{}{}.{}",
+                                self.sequence.namespace(),
+                                self.sequence.qualified_name(),
+                                boundary.name
+                            ),
+                            kind: oce_api::semantic::Fault::Limit,
+                            ordinal: boundary.records.len(),
+                            field: "records",
+                        },
                     ));
                 }
                 self.records += 1;

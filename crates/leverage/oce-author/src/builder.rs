@@ -45,6 +45,8 @@ pub enum BuildError {
         /// The rule it breaks.
         error: ProvenanceIdError,
     },
+    /// A boundary record failed the shared codec.
+    Record(crate::RecordFault),
     /// A boundary's semantic slot, `quantity` or `display_unit` is malformed.
     InvalidSemanticPoint {
         /// The boundary name.
@@ -90,9 +92,19 @@ pub enum BuildError {
     },
 }
 
+impl BuildError {
+    fn evidence(name: String, problem: crate::EvidenceError) -> Self {
+        match problem {
+            crate::EvidenceError::Record(e) => Self::Record(e),
+            crate::EvidenceError::Invalid(problem) => Self::InvalidSemanticPoint { name, problem },
+        }
+    }
+}
+
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Record(e) => e.fmt(f),
             Self::InvalidRootPrefix => write!(f, "invalid local root qualifier"),
             Self::InvalidName { name, error } => write!(f, "name `{name}`: {error}"),
             Self::DuplicateName { name } => write!(f, "name `{name}` is already declared"),
@@ -215,7 +227,7 @@ impl SequenceBuilder {
         self.sequence.origin_root = Some(root.to_owned());
         self.sequence
             .check_evidence()
-            .map_err(|(_, name, problem)| BuildError::InvalidSemanticPoint { name, problem })?;
+            .map_err(|(_, name, problem)| BuildError::evidence(name, problem))?;
         Ok(self)
     }
 
@@ -260,10 +272,7 @@ impl SequenceBuilder {
         self.fresh(boundary.name.as_str())?;
         self.sequence
             .check_subject(boundary, direction, &mut self.budget)
-            .map_err(|problem| BuildError::InvalidSemanticPoint {
-                name: boundary.name.to_string(),
-                problem,
-            })?;
+            .map_err(|problem| BuildError::evidence(boundary.name.to_string(), problem))?;
         if let Some(problem) = boundary_syntax_problems(boundary).into_iter().next() {
             return Err(BuildError::InvalidSemanticPoint {
                 name: boundary.name.as_str().to_owned(),

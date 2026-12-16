@@ -56,6 +56,7 @@ impl<'a> Parser<'a> {
     /// Parse the whole document.
     pub(crate) fn run(mut self) -> Result<(Sequence, SourceMap), ParseError> {
         self.header()?;
+        let mut before_body = true;
         loop {
             let token = self.lx.peek()?;
             match &token.tok {
@@ -70,7 +71,21 @@ impl<'a> Parser<'a> {
                     self.pending.comments.push(text.clone());
                     self.lx.bump(&token);
                 }
-                Tok::Word => self.statement(token)?,
+                Tok::Word if before_body && self.is_word(&token, "origin_root") => {
+                    before_body = false;
+                    self.sequence
+                        .annotations
+                        .comments
+                        .append(&mut self.pending.comments);
+                    self.pending.blank_line_before = false;
+                    self.lx.bump(&token);
+                    self.sequence.origin_root = Some(self.quoted_argument()?);
+                    self.end_header_statement()?;
+                }
+                Tok::Word => {
+                    before_body = false;
+                    self.statement(token)?;
+                }
                 _ => {
                     return Err(ParseError::new(
                         STRAY_TOKEN,
@@ -169,11 +184,6 @@ impl<'a> Parser<'a> {
         self.spans.derived_from = at;
         self.sequence.derived_from = (id != "none").then(|| ProvenanceId::unchecked(id));
         self.end_header_statement()?;
-        if self.is_word(&self.lx.peek()?, "origin_root") {
-            self.lx.next()?;
-            self.sequence.origin_root = Some(self.quoted_argument()?);
-            self.end_header_statement()?;
-        }
         Ok(())
     }
 

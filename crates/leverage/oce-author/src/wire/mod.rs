@@ -159,11 +159,27 @@ pub enum WireError {
         /// The string as written.
         text: String,
     },
+    /// A boundary record failed the shared codec.
+    Record {
+        /// Shared codec coordinates.
+        fault: crate::RecordFault,
+        /// Indexed wire field, including the boundary and record positions.
+        path: String,
+        /// Opening quote of the source value, absent when writing a model.
+        at: Option<Location>,
+    },
 }
 
 impl fmt::Display for WireError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Record { fault, path, at } => {
+                write!(f, "{fault} at {path}")?;
+                if let Some(at) = at {
+                    write!(f, ", {at}")?;
+                }
+                Ok(())
+            }
             Self::NotUtf8 { offset } => write!(f, "byte {offset} is not UTF-8"),
             Self::ByteOrderMark => f.write_str("the document starts with a byte-order mark"),
             Self::TooLarge { bytes, limit } => {
@@ -251,14 +267,14 @@ pub fn from_wire_str(text: &str) -> Result<Sequence, WireError> {
     if text.starts_with('\u{feff}') {
         return Err(WireError::ByteOrderMark);
     }
-    let negative_zeros = scan::scan(text)?;
+    let scan = scan::scan(text)?;
     let track = closed::Track::default();
-    let dto = if negative_zeros.is_empty() {
+    let dto = if scan.negative_zeros.is_empty() {
         read_closed(text, &track)
     } else {
         // Blank the sign of each integer `-0` token (same length, so positions hold).
         let mut bytes = text.as_bytes().to_vec();
-        for at in negative_zeros {
+        for &at in &scan.negative_zeros {
             bytes[at] = b' ';
         }
         let unsigned = String::from_utf8(bytes).map_err(|error| WireError::NotUtf8 {
@@ -268,7 +284,7 @@ pub fn from_wire_str(text: &str) -> Result<Sequence, WireError> {
     }
     .map_err(|error| classify(&error, &track))?;
     let model = dto.into_model()?;
-    to_wire_string(&model)?;
+    checked_wire(&model, Some(&scan))?;
     Ok(model)
 }
 
@@ -331,6 +347,10 @@ fn invalid(path: &str, detail: String) -> WireError {
 /// # Errors
 /// Refuses invalid evidence and output above any wire spelling limit before returning bytes.
 pub fn to_wire_string(sequence: &Sequence) -> Result<String, WireError> {
+    checked_wire(sequence, None)
+}
+
+fn checked_wire(sequence: &Sequence, source: Option<&scan::Scan>) -> Result<String, WireError> {
     sequence.check_evidence().map_err(|(anchor, _, detail)| {
         use crate::validate::Anchor;
         let path = match anchor {
@@ -338,7 +358,23 @@ pub fn to_wire_string(sequence: &Sequence) -> Result<String, WireError> {
             Anchor::Output(i) => format!("outputs[{i}]"),
             _ => "originRoot".into(),
         };
-        invalid(&path, detail)
+        match detail {
+            crate::EvidenceError::Record(fault) => {
+                let mut path = format!("{path}.records[{}]", fault.ordinal);
+                let field = match fault.field {
+                    "language" | "version" | "format" | "payload" => fault.field,
+                    "records" if fault.kind == oce_api::semantic::Fault::Limit => "",
+                    _ => "payload",
+                };
+                if !field.is_empty() {
+                    path.push('.');
+                    path.push_str(field);
+                }
+                let at = source.and_then(|s| s.location(anchor, fault.ordinal, field));
+                WireError::Record { fault, path, at }
+            }
+            crate::EvidenceError::Invalid(reason) => invalid(&path, reason),
+        }
     })?;
     let output = canonical(sequence);
     if output.len() > MAX_WIRE_BYTES {
