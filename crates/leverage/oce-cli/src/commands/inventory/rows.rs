@@ -119,84 +119,89 @@ fn settings(w: &mut Writer, io: Option<PortSettings>) -> Result<()> {
 impl Inventory<'_> {
     pub fn declarations(&self, w: &mut Writer) -> Result<()> {
         let listed = self.view == View::Listed;
-        let doc = self.view == View::Doc;
         if w.human {
             w.write_str(if listed { "Points\n" } else { "Declarations\n" })?;
         } else {
             w.begin('[')?;
         }
         for row in self.io.declarations().filter(|r| !listed || r.listed) {
-            let d = row.source;
-            let role = row.roles;
-            let dir = direction(d.direction);
-            let kind = match d.value_type {
-                ValueType::Real => "Real",
-                ValueType::Integer => "Integer",
-                ValueType::Boolean => "Boolean",
-                ValueType::Enum(_) => "Enum",
-                ValueType::String => "String",
-            };
-            let execution = match d.direction {
-                Dir::In if role.required => None,
-                Dir::Out if role.receipt => None,
-                _ if d.value_type == ValueType::String => Some("metadata-only"),
-                Dir::In => Some("unused-input"),
-                Dir::Out => Some("undriven-output"),
-            };
-            let omission = if row.listed {
-                None
-            } else if self.request == "on" {
-                Some("not-executable")
-            } else {
-                Some(self.request)
-            };
-            if w.human {
-                write!(w, "  {dir} ")?;
-                w.string(&d.iri)?;
-                w.write_char(' ')?;
-                if role.domain.is_none() {
-                    w.write_str(kind)?;
-                } else {
-                    domain(w, role.domain)?;
-                }
-                write!(w, " listed={} driver=", row.listed)?;
-                w.optional(role.driver.as_deref())?;
-                writeln!(
-                    w,
-                    " execution_omission={} list_omission={}",
-                    execution.unwrap_or("null"),
-                    omission.unwrap_or("null")
-                )?;
-                settings(w, d.io)?;
-                self.links.write(w, self.interface, d, doc)?;
-                if doc {
-                    evidence::write(w, d)?;
-                }
-            } else {
-                w.item()?;
-                w.begin('{')?;
-                w.text("direction", Some(dir))?;
-                w.key("domain")?;
-                domain(w, role.domain)?;
-                w.text("driver", role.driver.as_deref())?;
-                if doc {
-                    w.key("evidence")?;
-                    evidence::write(w, d)?;
-                }
-                w.text("execution_omission", execution)?;
-                w.key("links")?;
-                self.links.write(w, self.interface, d, doc)?;
-                w.text("list_omission", omission)?;
-                w.field("listed", &json!(row.listed))?;
-                w.text("path", Some(&d.iri))?;
-                w.key("settings")?;
-                settings(w, d.io)?;
-                w.text("type", Some(kind))?;
-                w.end('}')?;
-            }
+            self.declaration(w, row)?;
         }
         if !w.human {
             w.end(']')?;
+        }
+        Ok(())
+    }
+
+    fn declaration(&self, w: &mut Writer, row: oce_api::DeclarationView<'_>) -> Result<()> {
+        let doc = self.view == View::Doc;
+        let d = row.source;
+        let role = row.roles;
+        let dir = direction(d.direction);
+        let kind = match d.value_type {
+            ValueType::Real => "Real",
+            ValueType::Integer => "Integer",
+            ValueType::Boolean => "Boolean",
+            ValueType::Enum(_) => "Enum",
+            ValueType::String => "String",
+        };
+        let execution = match d.direction {
+            Dir::In if role.required => None,
+            Dir::Out if role.receipt => None,
+            _ if d.value_type == ValueType::String => Some("metadata-only"),
+            Dir::In => Some("unused-input"),
+            Dir::Out => Some("undriven-output"),
+        };
+        let omission = if row.listed {
+            None
+        } else if self.request == "on" {
+            Some("not-executable")
+        } else {
+            Some(self.request)
+        };
+        if w.human {
+            write!(w, "  {dir} ")?;
+            w.string(&d.iri)?;
+            w.write_char(' ')?;
+            if role.domain.is_none() {
+                write!(w, "{kind} domain=null")?;
+            } else {
+                domain(w, role.domain)?;
+            }
+            write!(w, " listed={} driver=", row.listed)?;
+            w.optional(role.driver.as_deref())?;
+            writeln!(
+                w,
+                " execution_omission={} list_omission={}",
+                execution.unwrap_or("null"),
+                omission.unwrap_or("null")
+            )?;
+            settings(w, d.io)?;
+            self.links.write(w, d, doc)?;
+            if doc {
+                evidence::write(w, d)?;
+            }
+        } else {
+            w.item()?;
+            w.begin('{')?;
+            w.text("direction", Some(dir))?;
+            w.key("domain")?;
+            domain(w, role.domain)?;
+            w.text("driver", role.driver.as_deref())?;
+            if doc {
+                w.key("evidence")?;
+                evidence::write(w, d)?;
+            }
+            w.text("execution_omission", execution)?;
+            w.key("links")?;
+            self.links.write(w, d, doc)?;
+            w.text("list_omission", omission)?;
+            w.field("listed", &json!(row.listed))?;
+            w.text("path", Some(&d.iri))?;
+            w.key("settings")?;
+            settings(w, d.io)?;
+            w.text("type", Some(kind))?;
+            w.end('}')?;
         }
         Ok(())
     }
@@ -209,46 +214,51 @@ impl Inventory<'_> {
         }
         for i in 0..self.io.len() {
             let p = self.io.get(i).ok_or(Failure::Inconsistent)?;
-            let dir = match p.direction {
-                PointDirection::In => "in",
-                PointDirection::Out => "out",
-            };
-            let bucket = match p.io_class {
-                IoClass::Ai => "AI",
-                IoClass::Ao => "AO",
-                IoClass::Di => "DI",
-                IoClass::Do => "DO",
-                IoClass::Ei => "EI",
-                IoClass::Eo => "EO",
-            };
-            if w.human {
-                write!(w, "  {bucket} ")?;
-                w.string(&p.path)?;
-                write!(w, " {dir} ")?;
-                domain(w, Some(p.domain))?;
-                w.write_str(" quantity=")?;
-                w.optional(p.quantity.as_deref())?;
-                w.write_str(" unit=")?;
-                w.optional(p.unit.as_deref())?;
-                w.write_str(" display_unit=")?;
-                w.optional(p.display_unit.as_deref())?;
-                w.write_char('\n')?;
-            } else {
-                w.item()?;
-                w.begin('{')?;
-                w.text("direction", Some(dir))?;
-                w.text("display_unit", p.display_unit.as_deref())?;
-                w.key("domain")?;
-                domain(w, Some(p.domain))?;
-                w.text("path", Some(&p.path))?;
-                w.text("quantity", p.quantity.as_deref())?;
-                w.text("signal_class", Some(bucket))?;
-                w.text("unit", p.unit.as_deref())?;
-                w.end('}')?;
-            }
+            Self::connector(w, p)?;
         }
         if !w.human {
             w.end(']')?;
+        }
+        Ok(())
+    }
+
+    fn connector(w: &mut Writer, p: &oce_api::PointInfo) -> Result<()> {
+        let dir = match p.direction {
+            PointDirection::In => "in",
+            PointDirection::Out => "out",
+        };
+        let bucket = match p.io_class {
+            IoClass::Ai => "AI",
+            IoClass::Ao => "AO",
+            IoClass::Di => "DI",
+            IoClass::Do => "DO",
+            IoClass::Ei => "EI",
+            IoClass::Eo => "EO",
+        };
+        if w.human {
+            write!(w, "  {bucket} ")?;
+            w.string(&p.path)?;
+            write!(w, " {dir} ")?;
+            domain(w, Some(p.domain))?;
+            w.write_str(" quantity=")?;
+            w.optional(p.quantity.as_deref())?;
+            w.write_str(" unit=")?;
+            w.optional(p.unit.as_deref())?;
+            w.write_str(" display_unit=")?;
+            w.optional(p.display_unit.as_deref())?;
+            w.write_char('\n')?;
+        } else {
+            w.item()?;
+            w.begin('{')?;
+            w.text("direction", Some(dir))?;
+            w.text("display_unit", p.display_unit.as_deref())?;
+            w.key("domain")?;
+            domain(w, Some(p.domain))?;
+            w.text("path", Some(&p.path))?;
+            w.text("quantity", p.quantity.as_deref())?;
+            w.text("signal_class", Some(bucket))?;
+            w.text("unit", p.unit.as_deref())?;
+            w.end('}')?;
         }
         Ok(())
     }
@@ -303,5 +313,108 @@ impl Inventory<'_> {
             w.end(']')?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::inventory::{Report, product};
+    use oce_api::{Engine, EnumClassId, KeyRoles, PointValueType};
+
+    #[test]
+    fn metadata_only_and_enumerated_rows_preserve_native_types() {
+        // Current CXF rejects String ports and direct Enum wires; registered
+        // block signatures have no Enum signals. Exercise the row writers on
+        // facade views with these fields supplied at the rendering boundary.
+        let mut engine = Engine::new();
+        let mut graph: Value = serde_json::from_slice(include_bytes!(
+            "../../../../../oce-api/tests/fixtures/content_id/pass_through.jsonld"
+        ))
+        .unwrap();
+        graph["@graph"][0]["S231:hasInput"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"@id":"urn:unused"}));
+        graph["@graph"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"@id":"urn:unused","@type":"S231:RealInput"}));
+        let (load, edition) = engine
+            .load_cxf(&serde_json::to_vec(&graph).unwrap())
+            .unwrap();
+        let mut inv = Inventory::new(
+            &engine,
+            &load,
+            &edition.model.inventory.unwrap(),
+            engine.content_id().unwrap().to_string(),
+            View::All,
+        )
+        .unwrap();
+        let mut row = inv
+            .io
+            .declarations()
+            .find(|d| d.source.iri.as_ref() == "urn:unused")
+            .unwrap();
+        let mut source = row.source.clone();
+        source.value_type = ValueType::String;
+        row.source = &source;
+        let roles = KeyRoles::default();
+        row.roles = &roles;
+        let mut human = Writer::new(true, 4096);
+        inv.declaration(&mut human, row).unwrap();
+        let line = human.finish().unwrap();
+        assert!(line.contains(
+            " String domain=null listed=false driver=null execution_omission=metadata-only"
+        ));
+        let mut json = Writer::new(false, 4096);
+        json.begin('[').unwrap();
+        inv.declaration(&mut json, row).unwrap();
+        json.end(']').unwrap();
+        let data: Value = serde_json::from_str(&json.finish().unwrap()).unwrap();
+        assert_eq!(data[0]["type"], "String");
+        assert_eq!(data[0].get("domain"), Some(&Value::Null));
+        let class = EnumClassId::SIMPLE_CONTROLLER;
+        for (direction, bucket, label) in [
+            (PointDirection::In, IoClass::Ei, "EI"),
+            (PointDirection::Out, IoClass::Eo, "EO"),
+        ] {
+            let mut p = inv.io.get(0).unwrap().clone();
+            p.io_class = bucket;
+            p.direction = direction;
+            p.value_type = PointValueType::Enum(class);
+            p.domain = SignalDomain::Enumeration { class, last: 4 };
+            let mut w = Writer::new(false, 4096);
+            w.begin('[').unwrap();
+            Inventory::connector(&mut w, &p).unwrap();
+            w.end(']').unwrap();
+            let rows: Value = serde_json::from_str(&w.finish().unwrap()).unwrap();
+            assert_eq!(rows[0]["signal_class"], label);
+            assert_eq!(
+                rows[0]["domain"],
+                json!({"kind":"Enum","class":"CDL.Types.SimpleController","min":1,"max":4})
+            );
+            let mut w = Writer::new(true, 4096);
+            Inventory::connector(&mut w, &p).unwrap();
+            assert!(w.finish().unwrap().starts_with(&format!("  {label} ")));
+        }
+        inv.summary.enumerated_inputs = 1;
+        inv.summary.enumerated_outputs = 2;
+        inv.view = View::Listed;
+        for json in [true, false] {
+            let mut report = Report::new("points", Some("-".into()));
+            report.set("form", json!("cxf"));
+            let out = product(report, Some(&inv), json, false, 4096)
+                .unwrap()
+                .document
+                .unwrap();
+            if json {
+                let r: Value = serde_json::from_slice(&out).unwrap();
+                assert_eq!(r["counts"]["signal_classes"]["EI"], 1);
+                assert_eq!(r["counts"]["signal_classes"]["EO"], 2);
+            } else {
+                assert!(String::from_utf8(out).unwrap().contains("EI 1 EO 2"));
+            }
+        }
     }
 }

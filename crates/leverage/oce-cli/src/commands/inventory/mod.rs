@@ -49,7 +49,7 @@ struct Inventory<'a> {
     io: &'a IoInventory,
     summary: IoSummary,
     request: &'static str,
-    links: Links,
+    links: Links<'a>,
     content_id: String,
     load: &'a LoadReport,
 }
@@ -58,6 +58,7 @@ impl<'a> Inventory<'a> {
     fn new(
         engine: &'a Engine,
         load: &'a LoadReport,
+        durable: &oce_api::resolved_model::InventoryDto,
         content_id: String,
         view: View,
     ) -> Result<Self> {
@@ -74,7 +75,7 @@ impl<'a> Inventory<'a> {
             io,
             summary: engine.io_summary(),
             request,
-            links: Links::new(engine.topology(), interface, view)?,
+            links: Links::new(engine.topology(), interface, durable, view)?,
             content_id,
             load,
         })
@@ -324,19 +325,31 @@ pub(crate) fn run(
         ) else {
             return product(report, None, true, render, LIMIT);
         };
-        let (engine, load, id) = match id::load(&cxf, "document") {
-            Ok(loaded) => loaded,
+        let (engine, load, mut edition) =
+            match id::load_edition(&cxf, "document", oce_api::ExecutionMode::Reference) {
+                Ok(loaded) => loaded,
+                Err(fault) => {
+                    fault.record(&mut report, "input");
+                    return product(report, None, true, render, LIMIT);
+                }
+            };
+        drop(cxf);
+        let durable = edition
+            .model
+            .inventory
+            .take()
+            .ok_or(Failure::Inconsistent)?;
+        drop(edition);
+        let id = match id::content_id(&engine) {
+            Ok(id) => id,
             Err(fault) => {
                 fault.record(&mut report, "input");
                 return product(report, None, true, render, LIMIT);
             }
         };
-        drop(cxf);
-        let inventory = match Inventory::new(&engine, &load, id.to_string(), view) {
-            Ok(rows) => rows,
-            Err(failure) => return refusal(report, failure, render),
-        };
-        product(report, Some(&inventory), json, render, LIMIT)
+        let inventory = Inventory::new(&engine, &load, &durable, id.to_string(), view);
+        drop(durable);
+        assembled(report, inventory, json, render)
     };
     let failure = match attempt() {
         Ok(out) => return out,
@@ -348,6 +361,18 @@ pub(crate) fn run(
         fallback.set("form", Value::Null);
         refusal(fallback, Failure::Size, render).expect("constant refusal fits")
     })
+}
+
+fn assembled(
+    report: Report,
+    inventory: Result<Inventory<'_>>,
+    json: bool,
+    render: bool,
+) -> Result<Outcome> {
+    match inventory {
+        Ok(rows) => product(report, Some(&rows), json, render, LIMIT),
+        Err(failure) => refusal(report, failure, render),
+    }
 }
 
 fn refusal(mut report: Report, failure: Failure, render: bool) -> Result<Outcome> {

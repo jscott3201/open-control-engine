@@ -436,6 +436,80 @@ fn matrix_elements_follow_the_configured_side_and_index() {
 }
 
 #[test]
+fn mixed_boundary_links_keep_the_child_and_both_wire_ends() {
+    let graph: Value = serde_json::from_slice(include_bytes!(
+        "../../../oce-cxf/tests/fixtures/g36/multizone_vav_return_fan_airflow_tracking.jsonld"
+    ))
+    .unwrap();
+    let path = |suffix: &str| {
+        format!("http://example.org#g36.source.multizone_vav_return_fan_airflow_tracking.{suffix}")
+    };
+    let input = path("u1SupFan");
+    let output = path("y1RetFan");
+    for args in [&["points", "--all"][..], &["doc"]] {
+        let r = report(args, &graph);
+        let links = &row(&r["declarations"], &input)["links"];
+        assert_eq!(links.as_array().unwrap().len(), 2);
+        assert_eq!(links[0]["iri"], path("swi.u2"));
+        assert_eq!(links[0]["owner"], path("swi"));
+        assert_eq!(links[0]["port"], 1);
+        assert_eq!(links[0]["direction"], "in");
+        assert_eq!(links[1], json!({"kind":"wire","peer":output}));
+        assert_eq!(
+            row(&r["declarations"], &output)["links"],
+            json!([{"kind":"wire","peer":input}])
+        );
+        if args[0] == "doc" {
+            assert_eq!(links[0]["vocabulary"]["port"], "u2");
+        }
+    }
+}
+
+#[test]
+fn a_folded_child_can_change_without_changing_the_computation_id() {
+    let mut graph = gain();
+    let id = json!("urn:renamed.u");
+    graph["@graph"][1]["S231:hasInput"][0]["@id"] = id.clone();
+    graph["@graph"][3]["@id"] = id.clone();
+    graph["@graph"][5]["S231:isConnectedTo"][0]["@id"] = id.clone();
+    for args in [&["points"][..], &["points", "--all"], &["doc"]] {
+        let mut expected = report(args, &gain());
+        let rows = if expected.get("points").is_some() {
+            "points"
+        } else {
+            "declarations"
+        };
+        let iri = &mut expected[rows][0]["links"][0]["iri"];
+        assert_eq!(iri, "urn:gain.g.u");
+        *iri = id.clone();
+        assert_eq!(expected["content_id"], ID);
+        assert_eq!(report(args, &graph), expected);
+    }
+}
+
+#[test]
+fn warning_only_wire_and_cxf_keep_their_own_diagnostics() {
+    let text = include_str!("fixtures/inputs/stage_zero_hold.oce");
+    let wire = support::diff_inputs::wire(text);
+    let cxf = support::diff_inputs::emitted(text);
+    for (form, bytes) in [("wire", wire.as_bytes()), ("cxf", cxf.as_slice())] {
+        let args = ["points", "--json", "--from", form, "-"];
+        case(&format!("points_warning_{form}"), 0, &args, bytes);
+        let r = oce(&args, bytes).report();
+        assert_eq!(
+            r["load_warnings"],
+            json!(["stage-zero-hold", "stage-zero-hold"])
+        );
+        assert_eq!(r["load_warnings_total"], 2);
+        assert_eq!(
+            r["findings"].as_array().unwrap().len(),
+            if form == "wire" { 2 } else { 0 }
+        );
+        assert_eq!(r.get("stages").is_some(), form == "wire");
+    }
+}
+
+#[test]
 fn every_loaded_corpus_document_joins_without_losing_a_role() {
     let mut count = 0;
     for path in support::tracked_cxf_documents() {

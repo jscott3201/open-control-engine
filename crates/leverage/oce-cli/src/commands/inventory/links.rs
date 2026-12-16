@@ -2,17 +2,20 @@
 use super::{Failure, Result, View, Writer};
 use oce_api::{
     ClassPorts, ClassPortsBudget, ClassPortsError, Topology, TopologyBlock, Value,
+    resolved_model::InventoryDto,
     semantic::{Declaration, Dir, Endpoint, Interface},
 };
 use oce_vocab::{ClassVocab, PortElement, Side, TextOrigin};
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fmt::Write,
     rc::Rc,
     sync::Arc,
 };
 
+#[cfg(test)]
+mod cost;
 #[cfg(test)]
 mod tests;
 
@@ -97,83 +100,195 @@ fn refusal(error: ClassPortsError) -> Failure {
     )
 }
 
-pub(super) struct Links {
-    blocks: BTreeMap<Arc<str>, TopologyBlock>,
-    ports: BTreeMap<Arc<str>, Rc<ClassPorts>>,
-    vocabulary: BTreeMap<Arc<str>, Option<ClassVocab<'static>>>,
-    wires: BTreeMap<(bool, Arc<str>), Vec<Arc<str>>>,
+/// Address and length only memoize a lookup. All slices live through the join;
+/// equal text in separate allocations still resolves to the same exact key.
+#[derive(Default)]
+struct Names<'a> {
+    allocations: HashMap<(*const u8, usize), usize>,
+    text: HashMap<&'a str, usize>,
+    #[cfg(test)]
+    scanned: usize,
 }
+
+impl<'a> Names<'a> {
+    fn key(&mut self, s: &'a str) -> usize {
+        *self
+            .allocations
+            .entry((s.as_ptr(), s.len()))
+            .or_insert_with(|| {
+                #[cfg(test)]
+                {
+                    self.scanned += s.len();
+                }
+                let next = self.text.len();
+                *self.text.entry(s).or_insert(next)
+            })
+    }
+}
+
+pub(super) struct Links<'a> {
+    blocks: Vec<TopologyBlock>,
+    ports: BTreeMap<usize, Rc<ClassPorts>>,
+    vocabulary: BTreeMap<Arc<str>, Option<ClassVocab<'static>>>,
+    rows: BTreeMap<&'a str, Vec<Link<'a>>>,
+    #[cfg(test)]
+    scanned: usize,
+}
+#[derive(Clone, Copy)]
 enum Link<'a> {
-    Child(&'a Endpoint),
+    Child(&'a Endpoint, usize),
     Wire(&'a str),
 }
-impl Link<'_> {
-    fn key(&self) -> (&str, bool, &str, bool, usize) {
+impl<'a> Link<'a> {
+    fn key(self) -> (&'a str, bool, &'a str, bool, usize) {
         match self {
-            Self::Child(e) => (&e.iri, false, &e.owner, e.direction == Dir::Out, e.port),
+            Self::Child(e, _) => (&e.iri, false, &e.owner, e.direction == Dir::Out, e.port),
             Self::Wire(peer) => (peer, true, "", false, 0),
         }
     }
 }
-impl Links {
-    pub fn new(topology: Topology, interface: &Interface, view: View) -> Result<Self> {
+impl<'a> Links<'a> {
+    pub fn new(
+        topology: Topology,
+        interface: &'a Interface,
+        durable: &InventoryDto,
+        view: View,
+    ) -> Result<Self> {
         let mut budget = ClassPortsBudget::default();
-        Self::with_probe(topology, interface, view, |c, p| budget.resolve(c, p))
+        Self::with_probe(topology, interface, durable, view, |c, p| {
+            budget.resolve(c, p)
+        })
     }
 
     fn with_probe(
-        topology: Topology,
-        interface: &Interface,
+        mut topology: Topology,
+        interface: &'a Interface,
+        durable: &InventoryDto,
         view: View,
         mut probe: impl FnMut(
             &str,
             &[(&str, Value)],
         ) -> std::result::Result<ClassPorts, ClassPortsError>,
     ) -> Result<Self> {
-        let mut links = Self {
-            blocks: BTreeMap::new(),
-            ports: BTreeMap::new(),
-            vocabulary: BTreeMap::new(),
-            wires: BTreeMap::new(),
+        // Reserve for every distinct identity of a consistent join so growing
+        // the text table cannot rehash a long shared key as more targets arrive.
+        let mut names = Names {
+            text: HashMap::with_capacity(
+                topology.blocks.len()
+                    + interface.declarations.len()
+                    + durable
+                        .declarations
+                        .iter()
+                        .map(|d| d.links.len())
+                        .sum::<usize>(),
+            ),
+            ..Names::default()
         };
-        for block in topology.blocks {
-            if links
-                .blocks
-                .insert(block.instance_path.clone(), block)
-                .is_some()
-            {
+        topology
+            .blocks
+            .sort_unstable_by(|a, b| a.instance_path.cmp(&b.instance_path));
+        let mut blocks = HashMap::new();
+        for (i, block) in topology.blocks.iter().enumerate() {
+            if blocks.insert(names.key(&block.instance_path), i).is_some() {
                 return Err(Failure::Inconsistent);
             }
         }
-        for pair in topology.pass_through {
-            links
-                .wires
-                .entry((false, pair.input.clone()))
-                .or_default()
-                .push(pair.output.clone());
-            links
-                .wires
-                .entry((true, pair.output))
-                .or_default()
-                .push(pair.input);
-        }
-        if view == View::Doc {
-            let mut owners = BTreeSet::new();
-            for d in &interface.declarations {
-                for id in &d.links {
-                    if let Some(Some(e)) = interface.endpoints.get(id.0 as usize) {
-                        owners.insert(&e.owner);
-                    }
-                }
+        let mut declarations = HashMap::new();
+        for d in &interface.declarations {
+            if declarations.insert(names.key(&d.iri), d).is_some() {
+                return Err(Failure::Inconsistent);
             }
+        }
+        let mut wires = HashMap::<usize, Vec<Link<'a>>>::new();
+        for pair in &topology.pass_through {
+            let input = names.key(&pair.input);
+            let output = names.key(&pair.output);
+            let a = declarations.get(&input).ok_or(Failure::Inconsistent)?;
+            let b = declarations.get(&output).ok_or(Failure::Inconsistent)?;
+            if a.direction != Dir::In || b.direction != Dir::Out {
+                return Err(Failure::Inconsistent);
+            }
+            wires.entry(input).or_default().push(Link::Wire(&b.iri));
+            wires.entry(output).or_default().push(Link::Wire(&a.iri));
+        }
+        let mut rows = BTreeMap::new();
+        let mut owners = BTreeSet::new();
+        let mut lowered = BTreeSet::new();
+        for dto in &durable.declarations {
+            let key = names.key(dto.key.as_str());
+            let d = declarations.remove(&key).ok_or(Failure::Inconsistent)?;
+            if dto.direction != d.direction || dto.links.len() != d.links.len() {
+                return Err(Failure::Inconsistent);
+            }
+            let mut links = wires.remove(&key).unwrap_or_default();
+            let mut missing = links.len();
+            for id in &d.links {
+                let index = id.0 as usize;
+                let e = match interface.endpoints.get(index) {
+                    Some(Some(e)) => e,
+                    Some(None) => return Err(Failure::Inconsistent),
+                    None => {
+                        // Lowering appends connectors outside the original arena.
+                        // No positional relationship between the two ends is needed.
+                        if !lowered.insert(index) {
+                            return Err(Failure::Inconsistent);
+                        }
+                        missing = missing.checked_sub(1).ok_or(Failure::Inconsistent)?;
+                        continue;
+                    }
+                };
+                let owner = *blocks
+                    .get(&names.key(&e.owner))
+                    .ok_or(Failure::Inconsistent)?;
+                let block = &topology.blocks[owner];
+                let (paths, expected) = match e.direction {
+                    Dir::In => (&block.inputs, key),
+                    Dir::Out => (&block.outputs, names.key(&e.iri)),
+                };
+                let path = paths.get(e.port).ok_or(Failure::Inconsistent)?;
+                if e.direction != d.direction || names.key(path) != expected {
+                    return Err(Failure::Inconsistent);
+                }
+                owners.insert(owner);
+                links.push(Link::Child(e, owner));
+            }
+            if missing != 0 {
+                return Err(Failure::Inconsistent);
+            }
+            // The durable projection maps a lowered connector to its opposite
+            // declaration. Compare multisets independently of local ID order.
+            let mut actual: Vec<_> = links.iter().map(|l| names.key(l.key().0)).collect();
+            let mut expected: Vec<_> = dto.links.iter().map(|p| names.key(p.as_str())).collect();
+            actual.sort_unstable();
+            expected.sort_unstable();
+            if actual != expected {
+                return Err(Failure::Inconsistent);
+            }
+            links.sort_unstable_by(|a, b| a.key().cmp(&b.key()));
+            rows.insert(d.iri.as_ref(), links);
+        }
+        if !declarations.is_empty() || !wires.is_empty() {
+            return Err(Failure::Inconsistent);
+        }
+        #[cfg(test)]
+        let scanned = names.scanned;
+        drop(names);
+        let mut links = Self {
+            blocks: topology.blocks,
+            ports: BTreeMap::new(),
+            vocabulary: BTreeMap::new(),
+            rows,
+            #[cfg(test)]
+            scanned,
+        };
+        if view == View::Doc {
             let mut cache = Cache::default();
             for owner in owners {
-                let block = links.blocks.get(owner).ok_or(Failure::Inconsistent)?;
+                let block = &links.blocks[owner];
                 let path = &block.class_iri;
-                links.ports.insert(
-                    owner.clone(),
-                    cache.resolve(path, &block.params, &mut probe)?,
-                );
+                links
+                    .ports
+                    .insert(owner, cache.resolve(path, &block.params, &mut probe)?);
                 links
                     .vocabulary
                     .entry(path.clone())
@@ -182,30 +297,12 @@ impl Links {
         }
         Ok(links)
     }
-    pub fn write(
-        &self,
-        w: &mut Writer,
-        interface: &Interface,
-        d: &Declaration,
-        doc: bool,
-    ) -> Result<()> {
-        let mut rows = Vec::with_capacity(d.links.len());
-        for id in &d.links {
-            if let Some(Some(e)) = interface.endpoints.get(id.0 as usize) {
-                rows.push(Link::Child(e));
-            }
-        }
-        if let Some(peers) = self.wires.get(&(d.direction == Dir::Out, d.iri.clone())) {
-            rows.extend(peers.iter().map(|p| Link::Wire(p)));
-        }
-        if rows.len() != d.links.len() {
-            return Err(Failure::Inconsistent);
-        }
-        rows.sort_unstable_by(|a, b| a.key().cmp(&b.key()));
+    pub fn write(&self, w: &mut Writer, d: &Declaration, doc: bool) -> Result<()> {
+        let rows = self.rows.get(d.iri.as_ref()).ok_or(Failure::Inconsistent)?;
         if !w.human {
             w.begin('[')?;
         }
-        for row in rows {
+        for &row in rows {
             if !w.human {
                 w.item()?;
                 w.begin('{')?;
@@ -221,15 +318,12 @@ impl Links {
                         w.text("peer", Some(peer))?;
                     }
                 }
-                Link::Child(e) => {
-                    let block = self.blocks.get(&e.owner).ok_or(Failure::Inconsistent)?;
-                    let (side, paths, expected) = match e.direction {
-                        Dir::In => (Side::Input, &block.inputs, &d.iri),
-                        Dir::Out => (Side::Output, &block.outputs, &e.iri),
+                Link::Child(e, owner) => {
+                    let block = &self.blocks[owner];
+                    let side = match e.direction {
+                        Dir::In => Side::Input,
+                        Dir::Out => Side::Output,
                     };
-                    if d.direction != e.direction || paths.get(e.port) != Some(expected) {
-                        return Err(Failure::Inconsistent);
-                    }
                     let dir = super::direction(e.direction);
                     if w.human {
                         w.write_str("    endpoint ")?;
@@ -245,7 +339,7 @@ impl Links {
                         w.field("port", &json!(e.port))?;
                     }
                     if doc {
-                        let ports = self.ports.get(&e.owner).ok_or(Failure::Inconsistent)?;
+                        let ports = self.ports.get(&owner).ok_or(Failure::Inconsistent)?;
                         let named = match e.direction {
                             Dir::In => &ports.inputs,
                             Dir::Out => &ports.outputs,

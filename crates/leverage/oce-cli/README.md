@@ -417,7 +417,7 @@ oce id rule.cxf.jsonld --json     # the report, with content_id
   id is printed, and the finding is in the report (`--json`, or the stderr rendering).
 - **`--namespace`** follows `emit`'s rule (a malformed one is `invalid-namespace`): printable
   ASCII, a scheme other than `S231` before its first `:` (a letter, then letters, digits, `+`,
-  `-` or `.`), and an ending of `#`, `/` or `:`. For `emit`, `check` and `id`, the namespace
+  `-` or `.`), and an ending of `#`, `/` or `:`. For `emit`, `check`, `id`, `points` and `doc`, the namespace
   and root prefix count toward the 512-byte limit on each qualified identity (`invalid-name`).
   A namespace never moves the id, because the id
   leaves the instance namespace out. Until issue #677 the rule asked for no scheme, so `#`, `/`,
@@ -723,7 +723,7 @@ nearest-first `bases`, `snapshot` (`commit`, `index_sha256`), `stamped_engine_ve
 | --- | --- | --- |
 | `0` | yes | `fetch`: verified and published; `validate` and `emit`: no error finding (warning findings, today only `stage-zero-hold`, included); `fmt --check`: canonical; `catalog`: the ports resolve; `verify`: every scenario passed, under `--require-mutants-caught` the set lists a mutant and none survived, under `--deny-warnings` no warning; `verify --commission`: every compared output passed, under `--deny-warnings` no load or run-time warning; `replay`: nonempty trace with every frame executed, including substitutions; `id`: the input has an id; `points` and `doc`: the requested report fits and succeeds; `check`: the document loads, with or without load warnings; `import`: the document is imported and written; `diff`: the diff is `equal`; `fmt`, `fmt --write`, `vocab`, `--help`, `--version` |
 | `1` | no | `fetch`: unknown id, unstamped row or content-id mismatch; an error finding (`validate`, `emit`, which then writes nothing, and `check`, `points` or `doc` of a text or wire file); `fmt --check`: not canonical; `catalog`: an unknown class, or the class rules refuse the parameter table (including a required parameter with no default); `verify`: a scenario failed or the set is `no_data`, or, under their flags, a surviving mutant, a set that lists no mutant, or a warning; `verify --commission`: an output failed or the run is `no_data`, or, under `--deny-warnings`, a warning; `replay`: empty trace or any skipped or refused frame; `diff`: any difference, a reordering or a comment included |
-| `2` | error | `fetch`: invalid selector, corrupt snapshot, limit, transport or publication failure; the question could not be answered: a usage error (clap), stdin without `--from`, an unknown extension, a missing path or a directory, an unreadable or over-size input, a parse refusal, a malformed `--namespace` or `--param`, `--write` on stdin or a wire file, a failed write, or a stdout that cannot be written; for `verify`, also a refused vector file, a subject that does not load, an unresolved name, an uncovered window, an invalid or unreadable mutant, or a run refusal; for `verify --commission`, also a refused spec, mapping, unit or key, a spec with several references and no `--reference`, a reference with no `cxf` or `window`, an unreadable, over-size or refused trend source, a path out of the spec's directory, a CXF that does not load, an engine refusal of a frame, a comparison the limits refuse, an `--out` whose `outputs/` or a regular `receipt.json` exists; for both forms of `verify`, an `--out` whose `receipt.json` is an input; for `replay`, also stdin twice, a subject that does not load, `replay-refused` (options, mapping, CSV or run), or `report-too-large`; for `id`, also a document the engine does not load, an authored file with an error finding, or `--namespace` beside a CXF document; for `points` and `doc`, also an inconsistent inventory or refused class probe; for `check`, `points` and `doc`, also a CXF document the engine does not load, `--namespace` beside a CXF document, or a report over 32 MiB (`report-too-large`); for `import`, also a document the importer refuses, a sequence the output form cannot spell, or an `-o` name that reads as another form (`import` never exits `1`); for `emit` and `import`, an `-o` that is the input file; for `emit`, `import`, `fmt --write` and both forms of `verify --out`, an output that is a symbolic link, a directory or another non-file; for `diff`, also a mixed pair, stdin on both sides, a CXF side the engine does not load, or a document whose blocks are not named under its root |
+| `2` | error | `fetch`: invalid selector, corrupt snapshot, limit, transport or publication failure; the question could not be answered: a usage error (clap), stdin without `--from`, an unknown extension, a missing path or a directory, an unreadable or over-size input, a parse refusal, a malformed `--namespace` or `--param`, `--write` on stdin or a wire file, a failed write, or a stdout that cannot be written; for `verify`, also a refused vector file, a subject that does not load, an unresolved name, an uncovered window, an invalid or unreadable mutant, or a run refusal; for `verify --commission`, also a refused spec, mapping, unit or key, a spec with several references and no `--reference`, a reference with no `cxf` or `window`, an unreadable, over-size or refused trend source, a path out of the spec's directory, a CXF that does not load, an engine refusal of a frame, a comparison the limits refuse, an `--out` whose `outputs/` or a regular `receipt.json` exists; for both forms of `verify`, an `--out` whose `receipt.json` is an input; for `replay`, also stdin twice, a subject that does not load, `replay-refused` (options, mapping, CSV or run), or `report-too-large`; for `id`, also a document the engine does not load, an authored file with an error finding, or `--namespace` beside a CXF document; for `points` and `doc`, also an inconsistent inventory; for `doc` alone, a refused class probe; for `check`, `points` and `doc`, also a CXF document the engine does not load, `--namespace` beside a CXF document, or a report over 32 MiB (`report-too-large`); for `import`, also a document the importer refuses, a sequence the output form cannot spell, or an `-o` name that reads as another form (`import` never exits `1`); for `emit` and `import`, an `-o` that is the input file; for `emit`, `import`, `fmt --write` and both forms of `verify --out`, an output that is a symbolic link, a directory or another non-file; for `diff`, also a mixed pair, stdin on both sides, a CXF side the engine does not load, or a document whose blocks are not named under its root |
 
 ## Output
 
@@ -789,9 +789,15 @@ validator's order (authored position, code, detail).
 An **error** is `{ "code", "detail", "span" }`: a text-form parse code (`oce_author::PARSE_CODES`,
 with the refusal's span), a wire-form code (`oce_author::WIRE_CODES`, with the refusal's span
 where it has one), or one of
-the tool's own codes (`span` `null`). `oce vocab` lists every code with one line of meaning. An
-`id` or `check` document the engine refuses carries `at` (`"input"`) and `diagnostic_codes` from
-the keys below. An `import` refusal by the importer carries one of `oce_author::IMPORT_ERROR_CODES` and
+the tool's own codes (`span` `null`). `oce vocab` lists every code with one line of meaning.
+For `id`, `check`, `points` and `doc`, `--namespace` on CXF is `namespace-needs-authored`;
+a malformed authored namespace is `invalid-namespace`. An engine load refusal is `not-loadable`
+with `at: "input"` and `diagnostic_codes` when present. `points` and `doc` refuse a broken
+inventory join as `inventory-inconsistent`. Only `doc` probes configured signatures:
+`class-ports-refused` has `at: "input"` and a `cause` of `unknown-class`, `invalid-parameters`,
+`name-collision`, `unresolvable`, `constructed-words-exceeded` or `scalar-ports-exceeded`.
+The last two include attempted and limit counts in `detail`. `points --all` skips these probes.
+An `import` refusal by the importer carries one of `oce_author::IMPORT_ERROR_CODES` and
 `at`, the refusal's subject (a node `@id`, or `document`; absent when the subject is an empty
 `@id`). A `verify` refusal adds optional keys, each written only when it has a value (owner rulings of
 2026-11-11; pinned by `tests/report_shape.rs`):
@@ -917,11 +923,11 @@ ordinal or another type's member is `malformed-value`.
 `resource-limit-exceeded` at stage 1 names the first block past 4,194,304 constructed
 64-bit words or 65,536 scalar inputs and outputs combined across the sequence.
 Reduce widths or table sizes before retrying: later blocks have not been probed.
-For authored inputs `validate` (including `--author-side`), `emit` and `check` exit 1;
+For authored inputs `validate` (including `--author-side`), `emit`, `check`, `points` and `doc` exit 1;
 `id` exits 2 with `not-loadable` and the finding. No CXF is written.
 
 Every read is bounded by its form's limit (`oce_author::MAX_TEXT_BYTES`, `MAX_WIRE_BYTES`, 4 MiB;
-for a CXF document given to `id`, `check`, `import` or `diff`, `oce_api::MAX_CXF_BYTES`, 8 MiB):
+for a CXF document given to `id`, `check`, `points`, `doc`, `import` or `diff`, `oce_api::MAX_CXF_BYTES`, 8 MiB):
 a file's size is checked from its metadata before a byte is read (a 100 MB file costs one `stat`),
 and every read, stdin included, stops one byte past the limit. Stdin is bounded in size, not in
 time: a pipe that never closes keeps `oce` waiting. Non-UTF-8, binary junk, an empty file, a
@@ -940,6 +946,8 @@ An `import` report quotes the document: a refusal's `at`, and each `dropped` ent
 and `value`. Its size is bounded by the input's, which is bounded at 8 MiB. A `check` report
 can repeat one long IRI many times, so it has a bound of its own, 32 MiB, refused as
 `report-too-large` before anything is printed ([above](#oce-check)).
+`points` and `doc` apply that same byte limit to the selected stdout spelling, including
+escapes and the final line feed ([engineering reports](engineering.md)).
 
 ### Writing a file
 
@@ -1195,8 +1203,8 @@ For `id`:
   emitted CXF. It also covers stdin against a file, the name rule, the namespace, both size
   bounds, hostile CXF, and the agreement of `oce emit` and `oce id` over every tracked authored
   fixture, with their counts pinned;
-- `tests/namespace_rule.rs` holds `emit`, `id` and `check` to the namespace rule (issue #677):
-  the issue's scheme-less namespaces and the `S231` scheme are `invalid-namespace` in all three,
+- `tests/namespace_rule.rs` holds `emit`, `id`, `check`, `points` and `doc` to the namespace rule (issue #677):
+  the issue's scheme-less namespaces and the `S231` scheme are `invalid-namespace` for each,
   and every document `emit` writes under an accepted namespace loads, with the id `id` prints.
 
 For `check`:

@@ -16,7 +16,18 @@ impl Write for Writer {
         if s.len() > self.limit - self.bytes.len() {
             return Err(fmt::Error);
         }
-        self.bytes.try_reserve(s.len()).map_err(|_| fmt::Error)?;
+        let needed = self.bytes.len() + s.len();
+        if needed > self.bytes.capacity() {
+            // A large first chunk need not be a power of two. Cap geometric
+            // growth too, so the last reserve cannot overshoot the allowance.
+            let target = needed
+                .checked_next_power_of_two()
+                .unwrap_or(self.limit)
+                .min(self.limit);
+            self.bytes
+                .try_reserve_exact(target - self.bytes.len())
+                .map_err(|_| fmt::Error)?;
+        }
         self.bytes.push_str(s);
         Ok(())
     }

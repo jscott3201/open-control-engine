@@ -165,11 +165,11 @@ error codes (exit 2):
   mutant-outside-directory  a mutant path resolves, through a link or a drive prefix, outside the vector file's directory
   reference-required        verify --commission: the spec has several references and --reference was not given; the detail lists each
   file-outside-directory    verify --commission: a CXF, mapping or trend source path resolves, through a link or a drive prefix, outside the spec's directory
-  namespace-needs-authored  id or check --namespace was given beside a CXF document; only a text or wire file is emitted
-  not-loadable              id, check, replay or a CXF side of diff: the engine refused the document; id or replay: or the sequence has error findings
+  namespace-needs-authored  id, check, points or doc: --namespace was given beside a CXF document; only a text or wire file is emitted
+  not-loadable              id, check, points, doc, replay or a CXF side of diff: the engine refused the document; id or replay: or the sequence has error findings
   no-content-id             the facade could not name a model it loaded
   report-too-large          check, replay, points or doc: the selected report exceeds 32 MiB; nothing of it is printed
-  class-ports-refused       doc: a configured port signature or its cumulative budget was refused; try points --all
+  class-ports-refused       doc: unknown-class, invalid-parameters, name-collision, unresolvable, constructed-words-exceeded or scalar-ports-exceeded; try points --all
   inventory-inconsistent    points or doc: inventory, topology or signal identity could not be joined exactly
   output-form-mismatch      import -o or emit -o names a file whose name reads as another form than the one written (.oce text, .json wire, .jsonld and .cxf.json CXF)
   output-is-input           emit -o or import -o is the input file itself (another spelling of its path, the file an input link names, or on Unix a hard link to it), or, on Unix, the regular file standard input reads; or verify --out DIR (vector or --commission) would write DIR/receipt.json over a file the run reads, by path, through a link or as a hard link; nothing is written
@@ -394,9 +394,9 @@ fetch codes (exit 1 or 2):
   transport-error       Snapshot discovery or HTTPS transfer failed.
 
 exit codes:
-  0  yes: clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), a document imported, nothing differs, a bundle verified and published (fetch)
-  1  no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff), an unknown id, unstamped bundle or content-id mismatch (fetch)
-  2  error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff), or a selector, transport, verification or publication failure (fetch); the question was not answered
+  0  yes: clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), an engineering report produced (points, doc), a document imported, nothing differs, a bundle verified and published (fetch)
+  1  no: an error finding (including check, points or doc on text or wire), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff), an unknown id, unstamped bundle or content-id mismatch (fetch)
+  2  error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF load or namespace refusal (id, check, points, doc), a report over its bound (check, points, doc), inventory-inconsistent (points, doc), class-ports-refused (doc), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff), or a selector, transport, verification or publication failure (fetch); the question was not answered
 
 enumerations (Type.Member values; a constant package's members are Integers):
   CDL.Types.SimpleController (enumeration): P=1 PI=2 PD=3 PID=4

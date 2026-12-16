@@ -62,7 +62,8 @@ in the [points](tests/fixtures/runs/points_gain_json.txt),
   an off switch. When on, an omitted declaration is `not-executable`.
 * Effective domains have inclusive bounds: Integer decimal strings, Real nullable ends
   with finite `value` and exact 16-digit binary64 `bits`, Boolean no bounds, Enum class
-  and ordinals 1 through `max`. Output bounds describe signals. `settings` belongs to
+  and ordinals 1 through `max`. A metadata-only String has `domain: null` (`String domain=null`
+  in text). Output bounds describe signals. `settings` belongs to
   that declaration alone. Null physical means unknown; `hardwired` is a request (null
   defaults false), not installation evidence. A null trend is unspecified. Zero seconds
   requests on-change, positive seconds periodic. Missing `enable` is null with `enabled`

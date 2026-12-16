@@ -88,22 +88,24 @@ fn nested_arrays_stop_at_the_first_overflow_not_the_end_of_the_row() {
 #[test]
 fn points_all_needs_no_class_resolution_but_doc_refuses_an_unknown_class() {
     let mut e = Engine::new();
-    e.load_cxf(include_bytes!(
-        "../../../../../oce-api/tests/fixtures/content_id/pass_through.jsonld"
-    ))
-    .unwrap();
+    let (_, edition) = e
+        .load_cxf(include_bytes!(
+            "../../../../../oce-api/tests/fixtures/content_id/pass_through.jsonld"
+        ))
+        .unwrap();
     let interface = e.semantic_interface().unwrap();
+    let durable = edition.model.inventory.unwrap();
     let mut topology = e.topology();
     topology.blocks[0].class_iri = "unknown.CDL.Reals.MultiplyByParameter".into();
-    assert!(Links::new(topology.clone(), interface, View::All).is_ok());
+    assert!(Links::new(topology.clone(), interface, &durable, View::All).is_ok());
     assert!(matches!(
-        Links::new(topology, interface, View::Doc),
+        Links::new(topology, interface, &durable, View::Doc),
         Err(Failure::Ports("unknown-class", _))
     ));
     let mut missing = e.topology();
     missing.blocks.clear();
     assert!(matches!(
-        Links::new(missing, interface, View::Doc),
+        Links::new(missing, interface, &durable, View::Doc),
         Err(Failure::Inconsistent)
     ));
 }

@@ -1,4 +1,4 @@
-//! The emitter's namespace rule through the binary (issue #677): `emit`, `id` and `check` refuse
+//! The emitter's namespace rule through the binary (issue #677): all emitting verbs refuse
 //! a namespace with no scheme, or with the scheme `S231`, as `invalid-namespace` before anything
 //! is emitted, and every document `emit` writes with exit 0 loads in a fresh engine.
 //!
@@ -29,7 +29,7 @@ fn a_namespace_without_a_scheme_is_refused_by_every_verb_that_emits() {
         author_fixture("wire/econ_enable.json"),
     ] {
         for namespace in REFUSED {
-            for verb in ["emit", "id", "check"] {
+            for verb in ["emit", "id", "check", "points", "doc"] {
                 let run = oce(&[verb, &file, "--namespace", namespace], b"");
                 assert_eq!(run.code, 2, "{verb} {namespace}\n{}", run.transcript());
                 assert!(run.stderr.is_empty(), "{verb} {namespace}");

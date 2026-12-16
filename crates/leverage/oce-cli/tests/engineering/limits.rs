@@ -1,5 +1,66 @@
-//! One long prefix expanded once per alias; a device label controls the last byte.
+//! Selected output byte limits and cumulative signature limits on real CXF.
 use super::*;
+
+// Fixed-size hasInstance members need no graph nodes. The four distinct
+// arithmetic signatures add 12 ports to the replicator's 65,525 while the
+// source still fits the reader's node, byte and plain-value limits.
+fn wide_signatures() -> Vec<u8> {
+    use std::fmt::Write;
+    const WIDTH: usize = 65524;
+    let mut doc = String::from(
+        r#"{"@context":{"S231":"http://data.ashrae.org/S231#","c":"http://example.org#Buildings.Controls.OBC.CDL."},"@graph":[
+        {"@id":"urn:g","@type":"S231:Block","S231:hasInput":{"@id":"urn:u"},
+        "S231:containsBlock":[{"@id":"urn:r"},{"@id":"urn:Add"},{"@id":"urn:Subtract"},{"@id":"urn:Multiply"},{"@id":"urn:Divide"}]},
+        {"@id":"urn:u","@type":"S231:RealInput","S231:isConnectedTo":[{"@id":"urn:r.u"}"#,
+    );
+    let classes = ["Add", "Subtract", "Multiply", "Divide"];
+    for c in classes {
+        write!(doc, r#",{{"@id":"urn:{c}.u1"}},{{"@id":"urn:{c}.u2"}}"#).unwrap();
+    }
+    doc.push_str("]},");
+    for c in classes {
+        write!(doc,r#"{{"@id":"urn:{c}","@type":"c:Reals.{c}","S231:hasInstance":[{{"@id":"urn:{c}.u1"}},{{"@id":"urn:{c}.u2"}},{{"@id":"urn:{c}.y"}}]}},"#).unwrap();
+    }
+    write!(doc, r#"{{"@id":"urn:r.nout","S231:value":{WIDTH}}},"#).unwrap();
+    doc.push_str(r#"{"@id":"urn:r.u","@type":"S231:RealInput"},
+        {"@id":"urn:r","@type":"c:Routing.RealScalarReplicator","S231:hasParameter":{"@id":"urn:r.nout"},
+        "S231:hasInput":{"@id":"urn:r.u"},"S231:hasOutput":["#);
+    for i in 1..=WIDTH {
+        if i != 1 {
+            doc.push(',');
+        }
+        write!(doc, r#"{{"@id":"urn:r.y_{i}"}}"#).unwrap();
+    }
+    doc.push_str("]}");
+    for i in 1..=WIDTH {
+        write!(doc, r#",{{"@id":"urn:r.y_{i}","@type":"S231:RealOutput"}}"#).unwrap();
+    }
+    doc.push_str("]}");
+    doc.into_bytes()
+}
+
+#[test]
+fn signature_excess_refuses_doc_but_all_points_still_fit() {
+    let input = wide_signatures();
+    let doc = oce(&["doc", "--from", "cxf", "-"], &input);
+    assert_eq!(doc.code, 2);
+    assert!(doc.stderr.is_empty() && doc.stdout.len() < 512);
+    assert_eq!(
+        doc.report(),
+        json!({"command":"doc","errors":[{"at":"input","cause":"scalar-ports-exceeded","code":"class-ports-refused","detail":"resolved scalar ports: attempted 65537, limit 65536; inspect with oce points --all <file>","span":null}],"findings":[],"form":"cxf","input":"-","ok":false,"schema":"oce-report/1","tool":"oce"})
+    );
+    let all = oce(&["points", "--all", "--from", "cxf", "-"], &input);
+    assert_eq!(
+        all.code,
+        0,
+        "{}",
+        String::from_utf8_lossy(&all.stdout[..all.stdout.len().min(512)])
+    );
+    let text = std::str::from_utf8(&all.stdout).unwrap();
+    assert!(text.contains("65529 connectors"));
+    assert!(text.contains("AO \"urn:r.y_65524\""));
+    assert!(all.stderr.is_empty());
+}
 
 fn amplified(long: usize, label: usize) -> Vec<u8> {
     let mut d = gain();
