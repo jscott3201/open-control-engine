@@ -484,13 +484,13 @@ fn the_coverage_counts_are_the_design_notes() {
             "Time"
         ]
     );
-    // TrueHoldWithReset has descriptions only; Sampler and TrueDelay have two notes each.
+    // Every curated class has a note; Sampler and TrueDelay have two each.
     let curated_file = curated();
-    assert_eq!(curated_file.classes.len(), 17);
-    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 16);
+    assert_eq!(curated_file.classes.len(), 34);
+    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 34);
     assert_eq!(
         classes.iter().map(|class| class.notes.len()).sum::<usize>(),
-        18
+        36
     );
     let descriptions: usize = curated_file
         .classes
@@ -498,6 +498,64 @@ fn the_coverage_counts_are_the_design_notes() {
         .map(|c| c.descriptions.len())
         .sum();
     assert_eq!(descriptions, 4);
+}
+
+#[test]
+fn every_direct_logical_class_has_distinct_sourced_notes_in_catalog_order() {
+    let paths = [
+        "CDL.Logical.And",
+        "CDL.Logical.Or",
+        "CDL.Logical.MultiAnd",
+        "CDL.Logical.MultiOr",
+        "CDL.Logical.Not",
+        "CDL.Logical.Nand",
+        "CDL.Logical.Nor",
+        "CDL.Logical.Xor",
+        "CDL.Logical.Switch",
+        "CDL.Logical.Pre",
+        "CDL.Logical.Edge",
+        "CDL.Logical.Proof",
+        "CDL.Logical.VariablePulse",
+        "CDL.Logical.FallingEdge",
+        "CDL.Logical.Change",
+        "CDL.Logical.Latch",
+        "CDL.Logical.Toggle",
+        "CDL.Logical.Timer",
+        "CDL.Logical.TimerAccumulating",
+        "CDL.Logical.TrueDelay",
+        "CDL.Logical.TrueFalseHold",
+        "CDL.Logical.TrueHoldWithReset",
+    ];
+    let direct = |path: &str| {
+        path.rsplit_once('.')
+            .is_some_and(|(family, _)| family == "CDL.Logical")
+    };
+    let authorable: Vec<_> = catalog()
+        .iter()
+        .filter(|entry| !entry.reserved && direct(entry.class_path))
+        .map(|entry| entry.class_path)
+        .collect();
+    assert_eq!(authorable, paths);
+    let file = curated();
+    let mut texts = BTreeSet::new();
+    let named: Vec<_> = file
+        .classes
+        .iter()
+        .filter(|c| direct(&c.class_path))
+        .map(|c| {
+            assert!(!c.notes.is_empty(), "{}", c.class_path);
+            for note in &c.notes {
+                assert!(
+                    note.evidence.contains("engine_agreement"),
+                    "{}",
+                    c.class_path
+                );
+                assert!(texts.insert(&note.text), "repeated note: {}", note.text);
+            }
+            c.class_path.as_str()
+        })
+        .collect();
+    assert_eq!(named, paths);
 }
 
 #[test]

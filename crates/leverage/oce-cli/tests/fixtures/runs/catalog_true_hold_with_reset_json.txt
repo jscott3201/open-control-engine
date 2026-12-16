@@ -21,7 +21,13 @@ exit: 0
       }
     ],
     "links": null,
-    "notes": [],
+    "notes": [
+      {
+        "kind": "pitfall",
+        "subject": "clr",
+        "text": "Clear cancels the hold. Releasing clr with u false does not resume it; releasing clr with u still true starts a fresh hold without a new rise on u."
+      }
+    ],
     "outputs": [
       {
         "description": "True while u is true and until duration has elapsed since the output turned true; false while clr is true",
