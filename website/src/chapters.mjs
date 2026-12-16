@@ -18,7 +18,7 @@ const archive = [
   'periodic-sample-index', 'runtime-warnings', 'registry-index', 'internal-nonfinite',
 ];
 export const drafts = (promotion ? ['aligned-grid-steps', 'trend-gaps'] : [
-  'aligned-grid-steps', 'connector-propagation', 'documentation-release',
+  'aligned-grid-steps', 'brick-binding', 'connector-propagation', 'documentation-release',
   'explicit-quantity-evidence',
   'io-inventory', 'observation', 'semantic-records', 'state-verification', 'trend-gaps',
   'vocabulary-curation',
