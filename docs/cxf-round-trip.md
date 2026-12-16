@@ -64,7 +64,7 @@ contexts, nested subjects, arrays, duplicate keys and malformed known records fa
 an annotated subject or one of its targets to deferral fails the export before bytes return.
 Other languages and versions stay opaque, including apparent remote references.
 
-The [profile and examples](design/semantic-records.md#what-a-projection-means) define the
+The [profile and examples](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/semantic-records.md#what-a-projection-means) define the
 closed claims. `Engine::semantic_interface()` borrows the loaded edition; `LoadedModel.interface`
 retains it across reloads. For persistence use edition, expanded root, direction, expanded
 declaration IRI and zero-based record ordinal. A declaration's `links` are local connector
