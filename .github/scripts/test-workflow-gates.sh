@@ -392,6 +392,23 @@ EOF
 on:
   pull_request:
     branches: [development]
+    paths:
+      - ".github/workflows/docs-pages.yml"
+      - "docs/**"
+      - "README.md"
+      - "scripts/docs/**"
+      - "scripts/authority_claims/**"
+      - "site/**"
+  push:
+    branches: [development, main]
+    paths:
+      - ".github/workflows/docs-pages.yml"
+      - "docs/**"
+      - "README.md"
+      - "scripts/docs/**"
+      - "scripts/authority_claims/**"
+      - "site/**"
+  workflow_dispatch:
 jobs:
   source:
     steps:
@@ -2917,10 +2934,17 @@ remove_mdbook_cache() {
 remove_book_promotion() { edit_release_gate "$1" '/release-book.sh promotion/d'; }
 remove_staged_authority() { edit_pr_gate "$1" '/test_authority_literals.py --staged/d'; }
 render_development() { edit_pr_gate "$1" 's/--staged/--staged\n      - run: bash scripts\/docs\/release-book.sh local/'; }
-remove_pages_guard() {
-  sed '/^    if: github.ref/d' "$1/docs-pages.yml" > "$1/docs-pages.yml.tmp"
+edit_pages() {
+  sed "$2" "$1/docs-pages.yml" > "$1/docs-pages.yml.tmp"
   mv "$1/docs-pages.yml.tmp" "$1/docs-pages.yml"
 }
+remove_pages_guard() { edit_pages "$1" '/^    if: github.ref/d'; }
+remove_pages_dispatch() { edit_pages "$1" '/^  workflow_dispatch:/d'; }
+remove_pages_push() { edit_pages "$1" '/^  push:/,/^      - "site/d'; }
+remove_pages_main() { edit_pages "$1" 's/\[development, main\]/[development]/'; }
+retarget_pages_pr() { edit_pages "$1" 's/\[development\]/[main]/'; }
+remove_pages_pr_path() { edit_pages "$1" '/^  pull_request:/,/^  push:/ { /"docs\//d; }'; }
+remove_pages_push_path() { edit_pages "$1" '/^  push:/,/^  workflow_dispatch:/ { /"site\//d; }'; }
 
 empty_crate_dir_only() {
   _dir="$1"
@@ -4067,6 +4091,12 @@ run_case missing-docs-link-check fail remove_docs_link_check \
 run_case missing-staged-authority fail remove_staged_authority "run the staged authority literal suite"
 run_case development-render fail render_development "without legacy rendering"
 run_case missing-pages-guard fail remove_pages_guard "restrict the legacy build to main publication"
+run_case missing-pages-dispatch fail remove_pages_dispatch "does not run on exactly the events: pull_request push workflow_dispatch"
+run_case missing-pages-push fail remove_pages_push "does not run on exactly the events: pull_request push workflow_dispatch"
+run_case missing-pages-main fail remove_pages_main "push trigger does not name branches [development, main]"
+run_case wrong-pages-pr fail retarget_pages_pr "pull_request trigger does not name branches [development]"
+run_case missing-pages-pr-path fail remove_pages_pr_path "pull_request must retain the Pages paths"
+run_case missing-pages-push-path fail remove_pages_push_path "push must retain the Pages paths"
 run_case missing-book-promotion fail remove_book_promotion "must run the pinned read-only docs-preview job"
 run_case missing-docs-checker-contracts fail remove_docs_checker_contracts \
   "run the documentation checker contracts"

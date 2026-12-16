@@ -105,14 +105,32 @@ npm() { record "$@"; }
         book, _, _ = stage.stage_book(self.root / "stage", "a" * 40)
         page = book / "src/quickstart.md"
         original = page.read_text()
+        page.write_text(
+            original + "\n## Use `code`\n\n[Jump](#use-code) `[example](absent.md)` "
+            "`` `x` [example](absent.md) ``\n"
+            "## Read [the `code`](docs/architecture.md)\n\n[Jump](#read-the-code)\n"
+            "[Proof](docs/design/restored-clock.md#independent-proof-for-the-implementation-1051)\n"
+            r"\{{#include missing.rs}}"
+            "\n"
+        )
         check_staged.check(book)
+        for example in (
+            "{{#include missing.rs}}",
+            "`{{#playground file}}`",
+            "```\n{{#rustdoc_include file}}\n```",
+        ):
+            page.write_text(original + "\n" + example)
+            with self.assertRaisesRegex(ValueError, "active mdBook helper"):
+                check_staged.check(book)
         for href, reason in (
             ("absent.md", "missing target"),
             ("#absent", "missing anchor"),
             ("docs/architecture.md#absent", "missing anchor"),
             ("../escape", "escapes"),
         ):
-            page.write_text(original + f"\n[broken]({href})\n")
+            page.write_text(
+                original + f'\n`id="absent"` [**broken** `link`]({href}) `example`\n'
+            )
             with self.assertRaisesRegex(ValueError, reason):
                 check_staged.check(book)
         page.write_text(original)

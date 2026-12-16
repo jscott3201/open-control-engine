@@ -453,8 +453,7 @@ require_event_branches() {
     echo "FAIL: $path $event trigger does not name branches $expected (got: ${branches:-none}); $reason"
     exit 1
   fi
-  # `branches:` is the event's only filter. A `paths:`, `paths-ignore:`, `branches-ignore:` or
-  # `tags:` key beside it would let the event skip commits the branch list says it runs on.
+  # Only the path-filtered Pages workflow opts into a second filter.
   local filters
   filters="$(awk -v header="  $event:" '
     /^on:[[:space:]]*$/ { in_on = 1; next }
@@ -463,6 +462,30 @@ require_event_branches() {
     /^  [A-Za-z_]+:/ { line = $0; sub(/[[:space:]]+$/, "", line); in_event = (line == header); next }
     in_event && /^    [^[:space:]]/ { key = $0; sub(/^    /, "", key); sub(/:.*/, "", key); print key }
   ' "$path" | sort | tr '\n' ' ')"
+  if [ "${5:-}" = pages ]; then
+    local paths
+    paths="$(awk -v header="  $event:" '
+      /^on:$/ { in_on = 1; next }
+      in_on && /^[^[:space:]#]/ { in_on = 0 }
+      !in_on || /^[[:space:]]*#/ { next }
+      /^  [^ ]/ { active = ($0 == header); path_list = 0 }
+      active && /^    [^ ]/ { path_list = ($0 == "    paths:"); next }
+      active && path_list && NF { print }
+    ' "$path" | LC_ALL=C sort)"
+    if [ "$filters" != 'branches paths ' ] || [ "$paths" != "$(cat <<'PATHS'
+      - ".github/workflows/docs-pages.yml"
+      - "README.md"
+      - "docs/**"
+      - "scripts/authority_claims/**"
+      - "scripts/docs/**"
+      - "site/**"
+PATHS
+    )" ]; then
+      echo "FAIL: $path $event must retain the Pages paths"
+      exit 1
+    fi
+    return 0
+  fi
   if [ "$filters" != 'branches ' ]; then
     echo "FAIL: $path $event trigger carries a filter other than branches: (got: $filters); $reason"
     exit 1
@@ -1979,6 +2002,9 @@ require_job_order "$ci" 'no-std-build' "$no_std_targets" 'run: bash scripts/ci/c
 docs_pages="$WORKFLOW_DIR/docs-pages.yml"
 require_file "$docs_pages"
 require_pinned_actions "$docs_pages"
+require_workflow_events "$docs_pages" 'pull_request push workflow_dispatch'
+require_event_branches "$docs_pages" pull_request '[development]' 'validate development PRs' pages
+require_event_branches "$docs_pages" push '[development, main]' 'retain main publication and development validation' pages
 for workflow in "$ci" "$docs_pages"; do
   source_job=docs
   if [ "$workflow" = "$docs_pages" ]; then source_job=source; fi
@@ -1988,11 +2014,16 @@ for workflow in "$ci" "$docs_pages"; do
     'run the staged authority literal suite'
   require_job_order "$workflow" "$source_job" 'python3 scripts/docs/check_integrity.py' \
     'run: python3 scripts/docs/check_staged.py target/docs-book' 'check staged internal links and anchors'
-  if job_definition "$workflow" "$source_job" | grep -E '/install-mdbook|mdbook build|release-book\.sh|--mdbook|^[[:space:]]*(- )?if:'; then
+  # require_lane_filter owns the PR job's always-on diagnostic.
+  if job_definition "$workflow" "$source_job" | grep -E '/install-mdbook|mdbook build|release-book\.sh|--mdbook|^      [[:space:]]*(- )?if:'; then
     echo "FAIL: $workflow requires unconditional source checks without legacy rendering"
     exit 1
   fi
 done
+if job_definition "$docs_pages" source | grep -E '^    if:'; then
+  echo 'FAIL: Pages source checks must be unconditional'
+  exit 1
+fi
 require_mdbook_cache "$docs_pages" build
 for pages_job in build deploy; do
   if ! grep -Fx "    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')" \

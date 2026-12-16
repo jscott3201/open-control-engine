@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { load } from 'cheerio';
 import { chapters } from '../src/chapters.mjs';
 import { base, origin, revision } from '../src/guide.mjs';
-import { markdown } from '../src/reference.mjs';
+import { headingId, markdown } from '../src/reference.mjs';
 
 const rendered = process.argv[2] === '--rendered';
 const directory = rendered ? 'target/docs-book' : 'target/website-parity';
@@ -35,10 +35,7 @@ function staged(path) {
     const $ = markdown(read(source));
     $('pre code.language-rust\\,ignore').attr('class', 'language-rust ignore');
     $(headings).each((_, h) => {
-      const key = $(h).text().toLowerCase().replace(/[^a-z0-9_ -]/g, '').replaceAll(' ', '-');
-      const count = seen.get(key) ?? 0;
-      $(h).attr('id', count ? `${key}-${count}` : key);
-      seen.set(key, count + 1);
+      $(h).attr('id', headingId(seen, $(h).text()));
     });
     if (path === 'print.html') {
       $('img').each((_, img) => {

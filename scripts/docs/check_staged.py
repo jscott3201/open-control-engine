@@ -4,7 +4,17 @@ import re
 import sys
 from pathlib import Path
 
-from check_links import agreed_site_prefix, normalized_target
+from check_links import PageParser, agreed_site_prefix, normalized_target
+
+# This source check covers the corpus's ATX headings and inline links. Preview
+# checks the parsed, rendered DOM; release also checks mdBook's actual IDs.
+CODE = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n\s*\n).)*?)(?<!`)\1(?!`)", re.DOTALL)
+HEADING_INLINE = re.compile(CODE.pattern + r"|\[([^\]]+)\]\([^)]+\)")
+
+
+def heading_text(title: str) -> str:
+    """Keep code and link labels, never a link's destination, in heading IDs."""
+    return HEADING_INLINE.sub(lambda match: match[2] or match[3], title)
 
 
 def chapters(root: Path) -> dict[str, str]:
@@ -34,6 +44,17 @@ def check(book: Path, rendered: bool = False) -> None:
     links = []
     for path in routes:
         text = (root / path).read_text()
+        # Helpers run before Markdown, even in inline and fenced code.
+        if re.search(r"(?<!\\)\{\{\s*#", text):
+            raise ValueError(f"{path}: active mdBook helper")
+        if path == "index.md":
+            # This adapter-owned introduction is the only authored HTML page.
+            parser = PageParser(path)
+            parser.feed(text)
+            parser.close()
+            anchors[path] = set(parser.identifiers)
+            links.extend((path, ref.value) for ref in parser.references)
+            continue
         # The staged corpus uses ATX headings, fenced examples, inline links
         # and a hand-authored HTML introduction. Astro checks the parsed DOM.
         text = re.sub(
@@ -42,9 +63,11 @@ def check(book: Path, rendered: bool = False) -> None:
             text,
             flags=re.MULTILINE | re.DOTALL,
         )
-        ids = set(re.findall(r'\bid="([^"]+)"', text))
+        ids = set()
         for title in re.findall(r"^#{1,6} +(.+)$", text, re.MULTILINE):
-            slug = re.sub(r"[^a-z0-9_ -]", "", title.lower()).replace(" ", "-")
+            slug = re.sub(r"[^a-z0-9_ -]", "", heading_text(title).lower()).replace(
+                " ", "-"
+            )
             key = slug
             suffix = 0
             while key in ids:
@@ -52,6 +75,9 @@ def check(book: Path, rendered: bool = False) -> None:
                 key = f"{slug}-{suffix}"
             ids.add(key)
         anchors[path] = ids
+        # Code contributes to heading text, but its examples are not links.
+        # Match whole delimiter runs so a single backtick can appear inside ``…``.
+        text = CODE.sub(" ", text)
         for match in re.finditer(
             r"""\]\(\s*<?([^\s)>]+)|(?:href|src)=["']([^"']+)|^\[[^\]]+\]:\s*(\S+)""",
             text,
