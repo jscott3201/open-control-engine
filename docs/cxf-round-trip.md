@@ -62,6 +62,44 @@ version and format above yield interpreted claims. Other payloads stay opaque.
 Each port allows up to 16 records, each payload up to 4,096 decoded UTF-8 bytes.
 Export refuses context rebinding, loss of annotated links or annotated output past reader limits.
 
+### Repository proof for a loaded exchange
+
+Library's pin `ae0c91e4` at `04a41c35` lacks this example. Library must advance
+to a qualified engine revision containing it before running this proof from
+its exact pin. From that engine checkout, run one graph per process:
+
+```sh
+cargo build --locked -p oce-author --example loaded_exchange
+target/debug/examples/loaded_exchange < graph.cxf.jsonld > loaded.cxf.jsonld
+```
+
+Run `bash crates/leverage/oce-author/examples/loaded_exchange/smoke.sh` after
+the build to check the executable's streams, status and repeatability.
+
+Use a fresh destination and consume it only on exit zero. This unpublished example
+reads at most `MAX_CXF_BYTES` (8 MiB) plus one detection byte. It stages the entire
+product before writing stdout. A refused proof exits nonzero with a fixed reason
+on stderr and no CXF. Discard the destination on I/O failure too.
+
+Two fresh engines load the input and its `export_cxf()` result. Both exports must
+pass `complete()`. The proof checks expanded root and declaration IRIs, direction,
+scalar type (Real, Integer or Boolean), roles, domains, explicit engineering
+settings and all four decoded strings at every record ordinal, including repeats.
+It compares child IRIs with owner, direction and signature position, declaration
+link multisets (including every fan-out target and both ends of direct wires),
+alias drivers and resolved connection pairs. Local connector indices never serve
+as identity. Execution content IDs must agree and the second export must equal
+the first byte for byte. The input need not use the loaded writer's layout.
+
+The initial run used engine candidate `c934d6f4` with Library `04a41c35` data.
+All 139 tracked `graph.cxf.jsonld` subjects passed this route read-only:
+137 faults (367 inputs, 266 outputs) and two reference routines
+(9 inputs, 8 outputs), no refusals or partial results. Mutants were excluded.
+All 650 declarations were **unannotated**. This baseline gives no evidence for
+the planned 916 tuples. Library must repeat the run on fresh annotated graphs
+and check both writers against its independent source table; projection and
+execution scenarios are separate checks.
+
 ## The export subset
 
 Export accepts the **flat, ground, single-root, scalar-parameter** subset — the shape the resolver
