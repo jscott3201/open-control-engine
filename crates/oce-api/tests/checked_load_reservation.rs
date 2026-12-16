@@ -22,13 +22,31 @@ const MESSAGE_PATH: &str = "urn:assert#check.message";
 const MESSAGE_BYTES: usize = 1_000_000;
 
 // One harness thread owns the process-wide cap across all scenarios.
+#[cfg(not(oce_state_verification))]
 #[test]
 fn reservation_refusals_preserve_the_installed_executable_or_seed() {
     let bytes = moving_mean_document();
-    candidate_reservation(bytes.as_bytes());
-    fresh_engine_state_reservation(bytes.as_bytes());
+    candidate_reservation(bytes.as_bytes(), |_| {});
+    fresh_engine_state_reservation(bytes.as_bytes(), |_| (), |_, _, _| {});
     warning_reservation_on_load();
     warning_reservation_on_resume();
+}
+
+#[cfg(oce_state_verification)]
+#[test]
+fn reservation_retries_preserve_state() {
+    use oce_api::state_verification::Reservations;
+    let mut checks = Reservations::default();
+    let bytes = moving_mean_document();
+    candidate_reservation(bytes.as_bytes(), |engine| checks.installed(engine));
+    fresh_engine_state_reservation(
+        bytes.as_bytes(),
+        Reservations::initial,
+        |image, engine, mode| checks.retry(image, engine, mode),
+    );
+    warning_reservation_on_load();
+    warning_reservation_on_resume();
+    checks.verify();
 }
 
 fn with_slack<T>(bytes: usize, operation: impl FnOnce() -> T) -> T {
@@ -62,11 +80,16 @@ fn moving_mean_document() -> String {
     )
 }
 
-fn fresh_engine_state_reservation(bytes: &[u8]) {
+fn fresh_engine_state_reservation<S>(
+    bytes: &[u8],
+    capture: impl Fn(&Engine) -> S,
+    mut compare: impl FnMut(S, &Engine, ExecutionMode),
+) {
     for mode in [ExecutionMode::Reference, ExecutionMode::Checked] {
         let mut engine = Engine::with_execution_mode(mode);
         engine.load_cxf(bytes).unwrap();
-        let initial = engine.state_words().to_vec();
+        let initial = capture(&engine);
+        let before = engine.state_snapshot().unwrap();
         let seed = engine.into_run_seed().map_err(|(_, err)| err).unwrap();
         // Allow block construction and error reporting, but not the 1 MiB state arena.
         let result = with_slack(256 * 1024, || seed.fresh_engine());
@@ -78,11 +101,15 @@ fn fresh_engine_state_reservation(bytes: &[u8]) {
             }))
         ));
         let retry = seed.fresh_engine().unwrap();
-        assert_eq!(retry.state_words(), initial);
+        assert_eq!(
+            retry.state_snapshot().unwrap().as_bytes(),
+            before.as_bytes()
+        );
+        compare(initial, &retry, mode);
     }
 }
 
-fn candidate_reservation(bytes: &[u8]) {
+fn candidate_reservation(bytes: &[u8], mut installed: impl FnMut(&Engine)) {
     for mode in [ExecutionMode::Reference, ExecutionMode::Checked] {
         let mut engine = Engine::with_execution_mode(mode);
         engine.load_cxf(ASSERTION.as_bytes()).unwrap();
@@ -98,7 +125,7 @@ fn candidate_reservation(bytes: &[u8]) {
             );
         } else {
             result.unwrap();
-            assert_eq!(engine.state_words().len(), 131072);
+            installed(&engine);
         }
     }
 }

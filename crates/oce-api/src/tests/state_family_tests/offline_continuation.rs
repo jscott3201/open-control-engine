@@ -78,12 +78,14 @@ fn four_weeks_offline_count_once_for_timer_and_integral_unless_reset() {
             checked.execute_frame(t, &row, &NoopDiagnostics).unwrap();
         }
         for words in [blob.state_words(), checked.state_words()] {
-            assert_ne!(words, live.state_words());
+            assert_ne!(words, live.verification_words());
         }
-        blob.restore_state_words(live.state_words()).unwrap();
-        checked.restore_state_words(live.state_words()).unwrap();
+        blob.restore_state_words(live.verification_words()).unwrap();
+        checked
+            .restore_state_words(live.verification_words())
+            .unwrap();
         for words in [blob.state_words(), checked.state_words()] {
-            assert_eq!(words, live.state_words());
+            assert_eq!(words, live.verification_words());
         }
 
         for step in 0..2 {
@@ -115,11 +117,11 @@ fn four_weeks_offline_count_once_for_timer_and_integral_unless_reset() {
                     assert!(other.bit_eq(actual), "{class} step {step} output {i}");
                 }
             }
-            assert_eq!(live.state_words(), words, "{class} step {step}");
+            assert_eq!(live.verification_words(), words, "{class} step {step}");
             assert_same_state(&live, &named, class);
             assert_same_state(&live, &slotted, class);
-            assert_eq!(blob.state_words(), live.state_words());
-            assert_eq!(checked.state_words(), live.state_words());
+            assert_eq!(blob.state_words(), live.verification_words());
+            assert_eq!(checked.state_words(), live.verification_words());
         }
     }
 }

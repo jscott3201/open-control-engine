@@ -220,10 +220,10 @@ declaration that no connection reads is such a discarded declaration: it has no 
 it is refused as an unknown input, and the load receipt carries an `unused-boundary-input` warning
 whose subject is its expanded `@id`, so a host can detect the omission before preparing a frame.
 Every row is required; the current schema has no optionality/default declaration. Fan-out yields
-one row, with the intersection of the boundary declaration's and all targets' bounds. Empty
-intersections accept no value. Real zero-bound ties have deterministic bits; a NaN bound never disappears in intersection.
-Integer bounds remain exact i64 values; absent Integer bounds use the documented i32 defaults,
-while explicit bounds are retained. Enum bounds carry the class and legal ordinal endpoints.
+one row. For each end, explicit bounds across the signal, including directly connected
+outputs, must agree or loading fails. The agreed bound fills missing values. Integer bounds
+remain exact i64 values; only an end still absent after agreement takes its i32 default.
+Enum bounds carry the class and legal ordinal endpoints.
 No storage carrier, handle or public connector index is involved.
 
 Keys are the expanded identities retained by ingest. The current resolver admits **no input
@@ -462,12 +462,13 @@ of the engine allocates.
 
 - [Dual-entry equivalence](../crates/oce-api/tests/slot_frames.rs): the 46 G36 fixtures' 160-frame
   schedule through both entries, with the same sequence, time bits, output identities and bits,
-  warnings, state words and latest outputs after every frame and byte-identical state snapshots
+  warnings and latest outputs after every frame. The [private unit driver](../crates/oce-api/src/tests/word_checks/mod.rs)
+  compares the live words on the same histories, including refusals. Both compare snapshot bytes
   every sixteenth frame; the map's order equals the compiled blob's I/O tables. The
   [four-caller dual-path test](../crates/oce-api/src/tests/blob_dual_path_tests.rs) adds the slot
   entry beside the named path, the bare core driver and the blob entry and compares the whole
   `RunState` after every frame and every bad frame.
-- [Refusal parity](../crates/oce-api/tests/slot_frame_refusals.rs): on every fixture, every
+- [Refusal parity](../crates/oce-api/tests/support/slot_refusals.rs) and [lifecycle cases](../crates/oce-api/tests/slot_frame_refusals.rs): on every fixture, every
   shorter arity, every wrong type in every slot, NaN and both infinities in every Real slot under
   each policy, and every bad time refuse both entries with the same independently derived error and
   leave snapshot bytes unchanged; precedence across classes, lifecycle refusals (no load, pending

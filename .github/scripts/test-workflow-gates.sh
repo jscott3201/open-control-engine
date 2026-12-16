@@ -158,6 +158,8 @@ jobs:
     if: needs.changes.outputs.leverage == 'true'
     steps:
       - run: bash scripts/ci/leverage-members.sh lane
+      - name: Verify refused replay state
+        run: python3 scripts/ci/state_verification.py replay
   default-no-db:
     needs: changes
     if: needs.changes.outputs.core == 'true'
@@ -272,8 +274,8 @@ jobs:
         run: |
           wasmtime --version
           test "$(ls target/round-trip-recorded/round-trip | wc -l | tr -d ' ')" = 94
-          cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1 --locked --profile ci --no-tests=fail
-      - run: test -s target/nextest/ci/junit.xml
+          python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1 --locked --profile ci --no-tests=fail
+      - run: test -s target/state-verification/nextest/ci/blob_round_trip-exact.xml
   portable-snapshot-macos:
     needs: changes
     if: needs.changes.outputs.core == 'true'
@@ -587,18 +589,30 @@ jobs:
       - if: matrix.codegen == 'debug'
         env:
           OCE_ROUND_TRIP_OUT: target/determinism/round-trip
-        run: cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci --no-tests=fail
+        run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci --no-tests=fail
+      - name: Verify isolated reservation recovery
+        if: matrix.codegen == 'debug'
+        run: python3 scripts/ci/state_verification.py reservation
+      - name: Verify isolated reservation recovery (release codegen)
+        if: matrix.codegen == 'release'
+        run: python3 scripts/ci/state_verification.py reservation --release
+      - name: Verify replay refusal state (release codegen)
+        if: matrix.codegen == 'release'
+        run: python3 scripts/ci/state_verification.py replay --release
+      - name: Exercise state verification inventory controls
+        if: matrix.codegen == 'debug'
+        run: python3 scripts/ci/test_state_verification.py
       - if: matrix.codegen == 'release'
         env:
           OCE_ROUND_TRIP_OUT: target/determinism/round-trip
-        run: cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail
+        run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail
       - run: |
           test -s "target/nextest/$profile/junit.xml"
           test -s "target/portable-state-$CELL_CODEGEN.bin"
           test "$(ls target/determinism/round-trip | wc -l | tr -d ' ')" = 94
       - if: matrix.codegen == 'debug'
         run: |
-          cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst
+          python3 scripts/ci/state_verification.py cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst
       - uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567 # v7
         with:
           name: determinism-${{ matrix.arch }}-${{ matrix.codegen }}
@@ -653,7 +667,7 @@ jobs:
           diff -rq determinism-x86_64-debug/round-trip determinism-aarch64-release/round-trip
       - run: |
           export OCE_ROUND_TRIP_EXPECT="$PWD/target/determinism/determinism-x86_64-debug/round-trip"
-          cargo nextest run --archive-file "target/determinism/determinism-$CELL_ARCH-debug/blob-round-trip.tar.zst" \
+          python3 scripts/ci/state_verification.py cargo nextest run --archive-file "target/determinism/determinism-$CELL_ARCH-debug/blob-round-trip.tar.zst" \
             --workspace-remap . --profile ci --no-tests=fail
   std-build-windows:
     runs-on: windows-latest
@@ -745,6 +759,8 @@ step 'structural oracle (input hygiene)' \
   cargo nextest run -p oce-cxf --locked --profile ci \
   -E 'binary(fixture_structural_oracle)' --no-tests=fail
 if release_codegen; then
+  step 'isolated reservation state (release codegen)' python3 scripts/ci/state_verification.py reservation --release
+  step 'replay refusal state (release codegen)' python3 scripts/ci/state_verification.py replay --release
   step 'determinism subset (release codegen)' \
     cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci-release \
       --cargo-profile release --no-tests=fail
@@ -3151,6 +3167,38 @@ no_std_build_out_of_ci_ok() {
 }
 
 # The blob round trip (issue #403): three legs from one recording, each of which can fail closed.
+drop_reservation_witness() {
+  edit_pr_gate "$1" '/state_verification.py reservation$/d'
+}
+
+drop_release_reservation() {
+  edit_pr_gate "$1" '/state_verification.py reservation --release$/d'
+}
+
+misroute_release_replay() {
+  edit_release_gate "$1" "/Verify replay refusal state (release codegen)/,+1s/'release'/'debug'/"
+}
+
+drop_inventory_controls() {
+  edit_release_gate "$1" '/test_state_verification.py$/d'
+}
+
+drop_local_release_reservation() {
+  edit_gate_script "$1" '/state_verification.py reservation --release$/d'
+}
+
+drop_local_release_replay() {
+  edit_gate_script "$1" '/state_verification.py replay --release$/d'
+}
+
+drop_replay_witness() {
+  edit_pr_gate "$1" '/state_verification.py replay$/d'
+}
+
+unflagged_blob_archive() {
+  edit_release_gate "$1" 's|python3 scripts/ci/state_verification.py cargo nextest archive|cargo nextest archive|'
+}
+
 round_trip_recording_dropped() {
   edit_pr_gate "$1" '/^  determinism-matrix:$/,/^  [^ ]/ {/--test blob_round_trip --locked --profile ci --no-tests=fail$/d;}'
 }
@@ -4121,6 +4169,14 @@ run_case release-gate-without-no-std-targets fail release_gate_without_no_std_ta
   "the executed full gate script has the no_std targets it builds for"
 run_case release-gate-installs-targets-after-the-script fail release_gate_installs_targets_after_the_script \
   "the executed full gate script has the no_std targets it builds for"
+run_case missing-reservation-witness fail drop_reservation_witness "require the isolated reservation witness"
+run_case missing-release-reservation fail drop_release_reservation "must run reservation --release"
+run_case misrouted-release-replay fail misroute_release_replay "must run replay --release"
+run_case missing-inventory-controls fail drop_inventory_controls "require the inventory controls"
+run_case missing-local-release-reservation fail drop_local_release_reservation "must run the release reservation witness"
+run_case missing-local-release-replay fail drop_local_release_replay "must run the release replay witness"
+run_case missing-replay-witness fail drop_replay_witness "require the replay witness"
+run_case unflagged-blob-archive fail unflagged_blob_archive "debug blob round trip for the fan-in"
 run_case round-trip-recording-dropped fail round_trip_recording_dropped \
   "record the debug blob round trip in every determinism cell"
 run_case round-trip-recordings-not-compared fail round_trip_recordings_not_compared \

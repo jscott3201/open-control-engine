@@ -519,7 +519,7 @@ fn what_only_resembles_an_unread_has_unit_stays_a_pass_through_key() {
         }
     }
     // Under no `qudt` binding, only the key itself is refused here: another prefix and another
-    // local name are other keys, and so is `hasQuantityKind`, which is never read. (The key in
+    // local name are other keys. Quantity kinds have a separate role check below. (The key in
     // another letter case, `QUDT:hasUnit` or `qudt:HasUnit`, is refused since issue #691, and so
     // are the bare `hasUnit` and a schema namespace whose path is in another case:
     // `resolve_unread_modeled_keys.rs`, `resolve_unread_modeled_key_expansions.rs`; and the key
@@ -531,7 +531,6 @@ fn what_only_resembles_an_unread_has_unit_stays_a_pass_through_key() {
         "qudts:hasUnit",
         "qudt:hasUnits",
         "qudt:unit",
-        "qudt:hasQuantityKind",
         "qudt:has Units",
     ] {
         for node in nodes() {
@@ -539,13 +538,34 @@ fn what_only_resembles_an_unread_has_unit_stays_a_pass_through_key() {
             assert_eq!(rendered(&doc), unset, "{key} {node}");
         }
     }
-    // In a near-miss namespace, only `hasUnit`, in any letter case, is refused.
+    // Unrelated locals in a near-miss namespace remain opaque.
     let near = context_binding("https://qudt.org/schema/qudt#");
     let unset = rendered(&document(near.clone()));
-    for key in ["qudt:hasQuantityKind", "qudt:hasUnits", "qudt:symbol"] {
+    for key in ["qudt:hasUnits", "qudt:symbol"] {
         for node in nodes() {
             let doc = with(document(near.clone()), node, key, json!("K"));
             assert_eq!(rendered(&doc), unset, "{key} {node}");
+        }
+    }
+    for (ctx, code) in [
+        (unbound_context(), DiagCode::MalformedDocument),
+        (near, DiagCode::VocabularyNamespaceMismatch),
+    ] {
+        for node in nodes() {
+            let doc = with(
+                document(ctx.clone()),
+                node,
+                "qudt:hasQuantityKind",
+                json!("K"),
+            );
+            if crate::unit_documents::CONNECTOR_ROLES.contains(&node) || node == INTEGER_OUTPUT {
+                let errors = refusal(&doc);
+                assert_eq!(errors.len(), 1);
+                assert_eq!(errors[0].code, code);
+                assert_eq!(errors[0].subject.as_deref(), Some(node));
+            } else {
+                assert_eq!(rendered(&doc), rendered(&document(ctx.clone())));
+            }
         }
     }
 }

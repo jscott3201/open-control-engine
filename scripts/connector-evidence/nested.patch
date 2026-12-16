@@ -1,0 +1,92 @@
+diff --git a/crates/oce-cxf/src/resolve/nested_boundaries.rs b/crates/oce-cxf/src/resolve/nested_boundaries.rs
+index 4593b4ae..6afcb1bc 100644
+--- a/crates/oce-cxf/src/resolve/nested_boundaries.rs
++++ b/crates/oce-cxf/src/resolve/nested_boundaries.rs
+@@ -85,6 +85,7 @@ pub(super) fn check(
+     canonical: &CanonicalConnections<'_>,
+     diags: &mut ResolverDiagnostics,
+ ) -> NestedPortTypes {
++    let mut erased = HashMap::new();
+     let mut declares = false;
+     let mut declared = HashMap::new();
+     let mut validated = HashMap::new();
+@@ -95,12 +96,62 @@ pub(super) fn check(
+         }
+         let value_type = try_derive_value_type(node, diags);
+         declared.insert(iri, value_type);
+-        let values = read_values(node, value_type, diags);
++        let values = if let Some(ty) = value_type {
++            let attrs = connector_attrs(node, ty, diags);
++            let values = compared(&attrs);
++            erased.insert(iri, attrs);
++            values
++        } else {
++            read_values(node, value_type, diags)
++        };
+         declares |= values.iter().any(Option::is_some);
+         validated.insert(iri, values);
+     }
+     if declares {
+         refuse_disagreement(by_id, canonical, validated, diags);
+     }
+-    NestedPortTypes::of(canonical, &declared)
++    let mut ports = NestedPortTypes::of(canonical, &declared);
++    if !std::env::var("OCE_MATRIX")
++        .unwrap_or_default()
++        .contains('N')
++        || erased.is_empty()
++    {
++        return ports;
++    }
++    let ends = &canonical.endpoints;
++    let mut groups = Groups::of(ends.len());
++    for source in (0..ends.len()).map(EndpointIx) {
++        if ends.get(source).inactive {
++            continue;
++        }
++        for &target in canonical.targets(source) {
++            if !ends.get(target).inactive {
++                groups.join(source.0, target.0);
++            }
++        }
++    }
++    let mut members = std::collections::BTreeMap::<usize, Vec<_>>::new();
++    for i in 0..ends.len() {
++        let end = ends.get(EndpointIx(i));
++        if end.inactive {
++            continue;
++        }
++        members
++            .entry(groups.representative(i))
++            .or_default()
++            .push(oce_model::SignalEndpoint {
++                iri: Arc::from(end.iri),
++                connector: None,
++                erased: erased.remove(end.iri),
++            });
++    }
++    ports.signals = members
++        .into_values()
++        .filter(|g| g.iter().any(|e| e.erased.is_some()))
++        .collect();
++    for g in &mut ports.signals {
++        g.sort_by(|a, b| a.iri.cmp(&b.iri));
++    }
++    ports.signals.sort_by(|a, b| a[0].iri.cmp(&b[0].iri));
++    ports
+ }
+@@ -297,6 +348,14 @@ fn refuse_disagreement(
+         }
+     }
+     diags.comparison_failure = unraised.0;
++    // In joint mode validation gathers every source, including nested-only
++    // components. Keep the budgeted reads even for endpoints with no survivor.
++    if std::env::var("OCE_MATRIX")
++        .unwrap_or_default()
++        .contains("RN")
++    {
++        return;
++    }
+     declarations.sort_unstable_by(|a, b| {
+         #[cfg(test)]
+         DECLARATION_COMPARISONS.with(|count| count.set(count.get() + 1));

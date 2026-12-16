@@ -33,6 +33,16 @@ pub(crate) fn check_finite_bounds(model: &ModelGraph, diags: &mut Findings) {
     for output in &model.boundary_outputs {
         report(&output.attrs, "boundary output", &output.iri, diags);
     }
+    for endpoint in model.signals.iter().flatten() {
+        if let Some(attrs) = &endpoint.erased {
+            let owner = match endpoint.root {
+                Some(oce_model::Dir::In) => "boundary input",
+                Some(oce_model::Dir::Out) => "boundary output",
+                None => "nested boundary",
+            };
+            report(attrs, owner, &endpoint.iri, diags);
+        }
+    }
 }
 
 fn report(attrs: &Attrs, owner: &str, subject: &Arc<str>, diags: &mut Findings) {

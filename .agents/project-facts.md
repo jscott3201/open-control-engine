@@ -184,6 +184,12 @@ The release-codegen cells ran only after the merge from issue #502 until issue #
 cell then took 11 to 18 minutes, and about three once the integration tests of four crates were
 built as a few binaries each. `bash .agents/gate.sh determinism` runs the subset under release
 codegen on your machine, to reproduce a red release cell; no PR owes it.
+Raw facade words stay private. `scripts/ci/state_verification.py` uses an isolated
+compiler cfg and target for the repository witnesses; do not export that cfg globally.
+Preserve the full binaries and the exact checks, including the isolated allocator test.
+Check changes to `scripts/ci/state_verification_inventory.json` against ordinary nextest
+listings. Release determinism cells and the local release modes run reservation and
+replay with `--release` independently of the ordinary workspace suite.
 The blob round trip (issue #403) rides on the same cells: each records
 `crates/oce-conformance/tests/blob_round_trip.rs` (facade against the `no_std` entry, every output,
 warning and raw state word after every frame of the 47 determinism fixtures) into `OCE_ROUND_TRIP_OUT`, the
@@ -365,14 +371,15 @@ a second 0.6.0 snapshot, of a `Stage` whose state words changed meaning in the s
 version-only bump ahead of issue #919; `tests/engine_0_8_0_artefacts.rs` does the same for
 release 0.8.0 ahead of the API pass, issue #949; `tests/engine_0_9_0_artefacts.rs` covers
 release 0.9.0 for library integration, issue #984; `tests/engine_0_10_0_artefacts.rs`
-covers release 0.10.0 for the bare `-0` change of meaning, issue #719).
+covers release 0.10.0 for the bare `-0` change of meaning, issue #719;
+`tests/engine_0_11_0_artefacts.rs` covers release 0.11.0 for connector agreement, issue #829).
 A version bump is not a release: it cuts no tag
 and leaves the unreleased fragments in `changelog.d/`. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
 `[workspace.dependencies]`) and `Cargo.lock`, the 47 determinism blob goldens (version bytes
 and CRC), the Stage trace header (the new blob hash), and the 46 G36 summaries under `blob_summary/`
 (the `engine_version` line). After the blob bless, regenerate the Stage trace and digest with
-`OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test blob_round_trip
+`CARGO_TARGET_DIR=target/state-verification RUSTFLAGS="--cfg oce_state_verification" OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test blob_round_trip
 the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`; do not run this unfiltered.
 The version bump also moves `compatibility.txt` and `compatibility_export.txt`, the content-id pin's
 `# Engine version:` line (`content_id/pin.tsv`), the header table's engine-version row and the
@@ -391,10 +398,10 @@ and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtu
 (`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`,
 `state_engine_0_6_0.hex`, `state_engine_0_6_0_stage.hex`, `state_engine_0_7_0.hex`,
 `state_engine_0_8_0.hex`, `state_engine_0_9_0.hex`, `state_engine_0_10_0.hex`,
-`state_before_settled_rule.hex`) and the blobs beside them
+`state_engine_0_11_0.hex`, `state_before_settled_rule.hex`) and the blobs beside them
 (`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`, `blob_engine_0_6_0.oceb`, `blob_engine_0_7_0.oceb`,
 `blob_engine_0_8_0.oceb`, `blob_engine_0_9_0.oceb`, `blob_engine_0_10_0.oceb`,
-and the three 0.6.0 development blobs kept for another refusal,
+`blob_engine_0_11_0.oceb`, and the three 0.6.0 development blobs kept for another refusal,
 `blob_trigger_scheduled_after_its_reader.oceb`,
 `blob_triggered_sampler_pre_trigger_false.oceb` and `blob_matrix_gain_with_counts.oceb`) are
 artefacts of earlier layouts or versions and never move. A test that keeps a frozen blob to
@@ -402,7 +409,7 @@ show a refusal other than its version restamps it in memory after the bump
 (`support/blob_image.rs`, `restamped`), so the refusal it observes stays the one it is about. A bump also moves the "another version" literals so
 they stay different from the current one (`compatibility_tests.rs` names the next minor), and
 the version-field arithmetic in `state_old_layout.rs` and `docs/state-compatibility.md` (the body
-length whose low six bytes spell the version: 720,896 for 0.11.0). It also moves the five golden receipts under
+length whose low six bytes spell the version: 786,432 for 0.12.0). It also moves the five golden receipts under
 `crates/leverage/oce-verify/tests/fixtures/receipts/`, whose `engine_version` is inside the hashed
 part of every `receipt_id` (vectors note decision 33):
 `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, then again without the switch. The same
@@ -728,7 +735,7 @@ trajectory, like the Tier-2 traces. Bless deliberately with
 both tests without the switch, and say in the PR which fixtures moved and why.
 
 `tests/fixtures/determinism/stage_holds.trace.tsv` and `stage_holds.digest.tsv` use a different
-schedule and writer. Bless them together with `OCE_BLESS_FRAME_DIGESTS=1 cargo test -p
+schedule and writer. Bless them together with `CARGO_TARGET_DIR=target/state-verification RUSTFLAGS="--cfg oce_state_verification" OCE_BLESS_FRAME_DIGESTS=1 cargo test -p
 oce-conformance --locked --test blob_round_trip the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`.
 Do not run this unfiltered: the full round trip reads the files that the filtered test writes.
 Rerun `blob_round_trip` with the switch unset to verify them.

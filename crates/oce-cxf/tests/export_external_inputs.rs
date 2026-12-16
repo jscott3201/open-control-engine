@@ -122,6 +122,7 @@ fn a_connector_listed_twice_in_external_inputs_is_rejected() {
     // and the boundary node carried the same `isConnectedTo` target twice; re-import collapsed it
     // to one entry, so the survivor cone did not come back bit-identical and nothing said so.
     let g = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![
             block(
                 0,
@@ -162,6 +163,7 @@ fn a_connector_listed_twice_in_external_inputs_is_rejected() {
 #[test]
 fn an_empty_boundary_iri_is_rejected_before_emitting_an_unloadable_node_id() {
     let g = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![block(0, "CDL.Reals.Abs", "sink", &[0], &[1], vec![])],
         connectors: vec![
             conn(0, 0, Dir::In, ValueType::Real).with_iri(""),
@@ -195,6 +197,7 @@ fn one_boundary_driving_several_distinct_inputs_still_exports() {
     // fan-out: both entries group onto one boundary node, and re-import rebuilds both. A
     // duplicate check keyed on the boundary IRI rather than the connector would break this.
     let g = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![
             block(0, "CDL.Reals.Abs", "left", &[0], &[1], vec![]),
             block(1, "CDL.Reals.Abs", "right", &[2], &[3], vec![]),
@@ -224,6 +227,7 @@ fn one_boundary_driving_several_distinct_inputs_still_exports() {
 #[test]
 fn one_boundary_driving_different_value_types_is_rejected() {
     let g = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![
             block(0, "CDL.Reals.Abs", "left", &[0], &[1], vec![]),
             block(1, "CDL.Reals.Abs", "right", &[2], &[3], vec![]),
@@ -264,6 +268,7 @@ fn a_duplicate_external_input_on_a_cascade_deferred_block_does_not_abort_the_exp
     // A cascade-deferred block is as absent from the document as the block that doomed it, so
     // its boundary entries cannot reach the wire either.
     let g = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![
             block(
                 0,
@@ -347,6 +352,7 @@ fn a_duplicate_external_input_on_an_enum_bearing_deferred_block_does_not_abort_t
     // only defect sits in bytes nobody writes, which is the rule every other deferred-block arm
     // already follows.
     let g = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![
             block(
                 0,
@@ -400,6 +406,7 @@ fn a_single_external_input_entry_round_trips_unchanged() {
     // The positive control. Without it the rejection above could pass by rejecting every
     // `external_inputs` graph, and the two negatives would look just as green.
     let g = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![block(0, "CDL.Reals.Abs", "sink", &[0], &[1], vec![])],
         connectors: vec![
             conn(0, 0, Dir::In, ValueType::Real).with_iri("http://example.org#Bound.uSet"),

@@ -12,6 +12,8 @@ what to do with them. **The engine has no fail-safe policy.**
 | Check an existing HVAC fault rule | [Verify a library bundle](#verify-a-library-bundle) and compare its evidence with your building signals. |
 | Connect physical equipment | Read [Before you drive equipment](#before-you-drive-equipment) before using any output. |
 
+**Development: 0.12.0.** Connector agreement changes effective metadata and input bounds. Recompile from source and start with fresh state when moving from the release.
+
 **Current release: [v0.11.0](CHANGELOG.md#0110---2026-12-14).** The correctness pass
 tightens CXF loading, commissioning comparisons and `Stage` clock checks.
 Upgrading from 0.10.0? Recompile blobs from source, start with fresh state and
@@ -57,7 +59,8 @@ checks the files and runs the scenarios and deliberately broken variants
 (mutants) **on the engine you run**. Look for `"ok": true` and, under `fetch`,
 `"differing_catches": []`: the two runs agree on the first expectation
 that caught each mutant. The downloaded `AHU-0016/receipt.json` records the library's
-stamped engine (0.9.0), not the running engine (0.11.0).
+stamped engine (0.9.0). The running engine is 0.12.0 in this workspace or
+0.11.0 in the latest release.
 
 To see the current run's totals, verify the downloaded files locally:
 

@@ -67,6 +67,7 @@ fn rejection(graph: &ModelGraph) -> Vec<Diagnostic> {
 #[test]
 fn malformed_reserved_block_rejects_loudly() {
     let graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![pass_block(vec![]), survivor()],
         connectors: vec![
             connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -90,6 +91,7 @@ fn malformed_reserved_block_rejects_loudly() {
 #[test]
 fn missing_reserved_external_input_membership_rejects_loudly() {
     let valid = || ModelGraph {
+        signals: Vec::new(),
         blocks: vec![pass_block(vec![ConnectorId(0)]), survivor()],
         connectors: vec![
             connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -126,6 +128,7 @@ fn reserved_input_owned_by_another_block_rejects_loudly() {
         instance_iri: Some(Arc::from("http://example.org#PassExport.keep")),
     };
     let graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![pass_block(vec![ConnectorId(0)]), keep],
         connectors: vec![
             connector(0, 1, Dir::In, Some("http://example.org#PassExport.u")),
@@ -149,6 +152,7 @@ fn reserved_input_owned_by_another_block_rejects_loudly() {
 #[test]
 fn boundary_output_iri_collision_rejects_at_plan_time() {
     let graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![pass_block(vec![ConnectorId(0)]), survivor()],
         connectors: vec![
             connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -173,6 +177,7 @@ fn boundary_output_iri_collision_rejects_at_plan_time() {
 fn boundary_alias_on_reserved_output_rejects_instead_of_disappearing() {
     const ALIAS: &str = "http://example.org#PassExport.alias";
     let graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![pass_block(vec![ConnectorId(0)]), survivor()],
         connectors: vec![
             connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -212,6 +217,7 @@ fn connection_from_reserved_output_rejects_instead_of_disappearing() {
         instance_iri: Some(Arc::from("http://example.org#PassExport.keep")),
     };
     let graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![pass_block(vec![ConnectorId(0)]), gain],
         connectors: vec![
             connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -240,6 +246,7 @@ fn connection_from_reserved_output_rejects_instead_of_disappearing() {
 #[test]
 fn connection_to_reserved_input_rejects_instead_of_disappearing() {
     let graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![pass_block(vec![ConnectorId(0)]), survivor()],
         connectors: vec![
             connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -268,6 +275,7 @@ fn connection_to_reserved_input_rejects_instead_of_disappearing() {
 fn alias_on_unclaimed_output_reports_structure_before_loss() {
     const ALIAS: &str = "http://example.org#PassExport.orphanAlias";
     let graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![pass_block(vec![ConnectorId(0)]), survivor()],
         connectors: vec![
             connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -299,6 +307,7 @@ fn alias_on_unclaimed_output_reports_structure_before_loss() {
 #[test]
 fn undeclared_connector_on_reserved_block_rejects_instead_of_disappearing() {
     let graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![pass_block(vec![ConnectorId(0)]), survivor()],
         connectors: vec![
             connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -334,6 +343,7 @@ fn every_reserved_class_rejects_both_wrong_scalar_types() {
 
     for (class_path, wrong_type) in cases {
         let mut graph = ModelGraph {
+            signals: Vec::new(),
             blocks: vec![pass_block(vec![ConnectorId(0)]), survivor()],
             connectors: vec![
                 connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -386,6 +396,7 @@ fn every_reserved_class_rejects_asymmetric_connector_types() {
         for wrong_type in wrong_types {
             for wrong_position in [0, 1] {
                 let mut graph = ModelGraph {
+                    signals: Vec::new(),
                     blocks: vec![pass_block(vec![ConnectorId(0)]), survivor()],
                     connectors: vec![
                         connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -436,6 +447,7 @@ fn every_parameter_value_on_reserved_block_rejects_instead_of_disappearing() {
     for value in values {
         let is_enum = matches!(value, Value::Enum { .. });
         let mut graph = ModelGraph {
+            signals: Vec::new(),
             blocks: vec![pass_block(vec![ConnectorId(0)]), survivor()],
             connectors: vec![
                 connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -479,6 +491,7 @@ fn every_parameter_value_on_reserved_block_rejects_instead_of_disappearing() {
 fn authored_identity_on_reserved_block_rejects_instead_of_disappearing() {
     const AUTHORED_IRI: &str = "http://example.org#PassExport.reserved";
     let mut graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![pass_block(vec![ConnectorId(0)]), survivor()],
         connectors: vec![
             connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -572,6 +585,7 @@ fn representable_attributes_on_reserved_input_reject_instead_of_disappearing() {
 
     for (class_path, value_type, input_attrs) in cases {
         let mut graph = ModelGraph {
+            signals: Vec::new(),
             blocks: vec![pass_block(vec![ConnectorId(0)]), survivor()],
             connectors: vec![
                 connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -638,6 +652,7 @@ fn out_of_subset_attributes_on_reserved_input_reject_instead_of_disappearing() {
 
     for (input_attrs, message) in cases {
         let mut graph = ModelGraph {
+            signals: Vec::new(),
             blocks: vec![pass_block(vec![ConnectorId(0)]), survivor()],
             connectors: vec![
                 connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -682,6 +697,7 @@ fn pass_through_plus_only_deferred_blocks_rejects_total_deferral() {
         instance_iri: Some(Arc::from("http://example.org#PassExport.deferred")),
     };
     let graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![pass_block(vec![ConnectorId(0)]), deferred],
         connectors: vec![
             connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),
@@ -705,6 +721,7 @@ fn pass_through_plus_only_deferred_blocks_rejects_total_deferral() {
 #[test]
 fn only_reserved_pass_through_blocks_reject_with_truthful_message() {
     let graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![pass_block(vec![ConnectorId(0)])],
         connectors: vec![
             connector(0, 0, Dir::In, Some("http://example.org#PassExport.u")),

@@ -376,7 +376,7 @@ fn each_bound_refusal_has_its_code() {
             ),
             vec![pair("invalid-bound", "u")],
         ),
-        // The engine's Integer domain is `i32`; it narrows a wider bound without a warning
+        // The authoring subset retains its i32 limit even for a wider engine domain
         // (decision 6, amended by #493; parity row in `validate/engine_tests.rs`).
         (
             "an Integer input bound one above the i32 range",

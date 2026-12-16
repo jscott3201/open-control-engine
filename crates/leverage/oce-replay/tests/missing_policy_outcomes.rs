@@ -24,8 +24,25 @@ use oce_replay::{
 const FIXTURE: &str = "generic_time_suppression";
 const TZON: &str = "http://example.org#g36.source.generic_time_suppression.TZon";
 
+#[cfg(not(oce_state_verification))]
 #[test]
 fn stage_clock_refusals_precede_scheduled_capture_and_can_continue() {
+    run_refusals(|_, _| {});
+}
+
+#[cfg(oce_state_verification)]
+#[test]
+fn refused_replay_preserves_stage_state() {
+    let mut checks = oce_api::state_verification::Refusals::default();
+    run_refusals(|engine, scheduled| checks.finished(engine, scheduled));
+    assert!(checks.complete());
+    // The public checks alone succeed, but must not satisfy the witness gate.
+    let skipped = oce_api::state_verification::Refusals::default();
+    run_refusals(|_, _| {});
+    assert!(!skipped.complete());
+}
+
+fn run_refusals(mut check: impl FnMut(&Engine, bool)) {
     // Both holds disappear. Before preflight, row 1 latched at the top
     // and its scheduled capture failed. Now even the quiet row is refused.
     let t = 1_152_921_504_606_846_976.0;
@@ -48,6 +65,7 @@ fn stage_clock_refusals_precede_scheduled_capture_and_can_continue() {
         if scheduled {
             options.trace.snapshot_at = vec![1];
         }
+        let pristine = engine.state_snapshot().unwrap();
         let mut replay = Replay::new(engine, map, source, options).unwrap();
         assert_eq!(replay.advance(4).unwrap(), Progress::Done { frames: 3 });
         let (engine, trace) = replay.finish();
@@ -69,7 +87,11 @@ fn stage_clock_refusals_precede_scheduled_capture_and_can_continue() {
                 engine.state_snapshot().unwrap().as_bytes()
             );
         }
-        assert_eq!(engine.state_words()[6], 0);
+        assert_eq!(
+            engine.state_snapshot().unwrap().as_bytes(),
+            pristine.as_bytes()
+        );
+        check(&engine, scheduled);
     }
 }
 

@@ -1,9 +1,9 @@
 # One signal, one connector contract
 
-**Draft for review · #829, #632, #743 · M8 #1066.** Apply public OBC §7.10 at load, before
+**Approved · #829, #632, #743 · M8 #1066.** Apply public OBC §7.10 at load, before
 flattening can erase evidence. The [December ruling](https://github.com/jscott3201/open-control-engine/issues/829#issuecomment-7719136484)
 supersedes #632's separate PR, fixed counts and no-ID/no-bump guard. #631 landed; keep its
-[unit rules](unit-spellings.md). Review before implementation or regeneration.
+[unit rules](unit-spellings.md).
 
 ## Which declarations meet?
 

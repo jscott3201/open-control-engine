@@ -147,9 +147,10 @@ exactly as at the authoring level, and it builds a `Diff` with `source: cxf`.
   no entry: the engine holds both as the one Real and they have one content id (issue #683,
   engine 0.6.0). An entry lists a block's ground parameters by name.
 - **Interface.** A boundary input is in a topology only when something reads it and an output
-  only when something drives it. An input's `min` and `max` are its effective bounds (the
-  declaration's intersected with every port it feeds; an Integer input left open is the `i32`
-  range). An output carries no bounds: the engine enforces none and the id leaves them out.
+  only when something drives it. Both report effective `unit` and `quantity` and their own
+  `displayUnit`. Explicit bounds must agree across the signal or loading fails. A direct output
+  can therefore change the input's `min` or `max` and its content ID, but carries no separate
+  bounds in topology. Each missing Integer end defaults to `i32` after agreement.
 - **Not seen.** Comments, semantic fields other than `unit`, `derived_from` (always `null`) and
   authored order are not in a loaded graph, so no entry is `reordered`. Neither are a `unit`,
   `quantity` or `displayUnit` on a boundary that is not a Real, the spelling of an
