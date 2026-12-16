@@ -22,8 +22,7 @@
 //! golden input schedules cover only the fixtures with reference traces, so they are not reused
 //! here; `oce-conformance`'s blob round trip drives this schedule across targets (issue #403).
 
-#[path = "../../../oce-graph/tests/support/frame_schedule.rs"]
-mod frame_schedule;
+use super::frame_schedule;
 
 use frame_schedule::{DIGEST_TABLE, RunDigest, STEPS, TICKS, input_value, parse_digests, time_at};
 use oce_graph::RunState;
@@ -209,11 +208,8 @@ impl Paths<'_> {
         compare_states(when, &self.facade.state, &self.slotted.state)?;
         compare_states(when, &self.facade.state, &self.core.state)?;
         compare_states(when, &self.facade.state, &self.entry.decoded().state)?;
-        // The public raw-word views the round-trip suite compares (GitHub #403) are these words.
-        if self.facade.state_words() != self.facade.state.words.as_slice()
-            || self.entry.state_words() != self.facade.state_words()
-        {
-            return Err(format!("{when}: the public state-word views differ"));
+        if self.entry.state_words() != self.facade.verification_words() {
+            return Err(format!("{when}: entry and facade state words differ"));
         }
         let clocks = [
             self.facade.prev_t,

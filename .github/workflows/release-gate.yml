@@ -508,12 +508,24 @@ jobs:
         if: matrix.codegen == 'debug'
         env:
           OCE_ROUND_TRIP_OUT: target/determinism/round-trip
-        run: cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci --no-tests=fail
+        run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci --no-tests=fail
+      - name: Verify isolated reservation recovery
+        if: matrix.codegen == 'debug'
+        run: python3 scripts/ci/state_verification.py reservation
+      - name: Verify isolated reservation recovery (release codegen)
+        if: matrix.codegen == 'release'
+        run: python3 scripts/ci/state_verification.py reservation --release
+      - name: Verify replay refusal state (release codegen)
+        if: matrix.codegen == 'release'
+        run: python3 scripts/ci/state_verification.py replay --release
+      - name: Exercise state verification inventory controls
+        if: matrix.codegen == 'debug'
+        run: python3 scripts/ci/test_state_verification.py
       - name: blob round trip, recorded (release codegen)
         if: matrix.codegen == 'release'
         env:
           OCE_ROUND_TRIP_OUT: target/determinism/round-trip
-        run: cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail
+        run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail
       # OCE_BLOB_OUT receives the 47 compiled-schedule blob goldens' bytes as this cell encodes them
       # (oce-api tests/blob_goldens.rs), concatenated in fixture order, for the fan-in comparison.
       - name: cargo nextest determinism subset (debug codegen)
@@ -556,7 +568,7 @@ jobs:
         if: matrix.codegen == 'debug'
         run: |
           cargo nextest archive -p oce-api --lib --locked --archive-file target/determinism/oce-api-lib.tar.zst
-          cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst
+          python3 scripts/ci/state_verification.py cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst
       - name: Upload the cell's state vectors
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -662,7 +674,7 @@ jobs:
         run: |
           export OCE_ROUND_TRIP_EXPECT="$PWD/target/determinism/determinism-x86_64-debug/round-trip"
           test -s "$OCE_ROUND_TRIP_EXPECT/ahu_economizer.trace.tsv"
-          cargo nextest run --archive-file "target/determinism/determinism-$CELL_ARCH-debug/blob-round-trip.tar.zst" \
+          python3 scripts/ci/state_verification.py cargo nextest run --archive-file "target/determinism/determinism-$CELL_ARCH-debug/blob-round-trip.tar.zst" \
             --workspace-remap . --profile ci --no-tests=fail
       - name: Refuse a target-bound snapshot from the other architecture
         env:

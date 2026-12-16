@@ -36,3 +36,7 @@ mod state_restore_validation_tests;
 mod state_tests;
 mod state_time_boundary_tests;
 mod watch_tests;
+
+#[path = "../../../oce-graph/tests/support/frame_schedule.rs"]
+mod frame_schedule;
+mod word_checks;

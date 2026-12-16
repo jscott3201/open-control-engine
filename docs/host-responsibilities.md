@@ -45,15 +45,14 @@ even equal model time advances state again. `get_output` and `watch` inspect lat
 retained receipt; load, restore and resume can replace that state without executing a frame.
 
 If a host catches an unwind during staging or evaluation, the interrupted frame has no receipt.
-Inputs, outputs and block state may already have changed. Do not deliver those values or save
-the raw words. `prepare_frame`, `execute_frame`, `execute_slots`, `get_output`, `watch`,
+Inputs, outputs and block state may already have changed. Do not deliver those values or attempt to recover partial writes. `prepare_frame`, `execute_frame`, `execute_slots`, `get_output`, `watch`,
 `checkpoint` and `state_snapshot` return `OcError::State(EngineStateError::FrameTainted)`.
 Reload successfully or restore a trusted, compatible checkpoint. A trusted durable snapshot
 also works while the usual startup restore
 window is open. Failed recovery and halt/resume do not clear taint. The flag is process-local:
 refusing capture keeps partial state out of both recovery formats. On a blob target, decode a
 fresh `Executable`; restoring only state words cannot repair connector values and model time.
-`Engine::state_words` and the blob's `output`, `output_values`, `decoded` and `state_words` remain
+Only the embedded blob's `output`, `output_values`, `decoded` and `state_words` remain
 available for inspection only. Never pass words from a tainted executable to `restore_state_words`.
 
 `Engine::new()`, `Engine::default()` and the blob's opt-in `CheckedExecutable`
@@ -349,8 +348,8 @@ If an older run lost a positive hold at either sign of `Stage`'s deadline and th
 settled firing condition stays true, snapshot and checkpoint capture and restore
 return `InvalidBlockState`, even at that instant. This includes genuine states:
 a middle stage may clear on a later input while a top stage can stay latched.
-Direct capture failure leaves the engine runnable. `state_words()` remains readable;
-both blob modes reject those same latched words on import. In `oce-replay`,
+Direct capture failure leaves the engine runnable, but gives the host no continuation
+image. Both embedded blob modes reject those same latched words on import. In `oce-replay`,
 the live refusal follows the frame refusal policy; a scheduled snapshot on
 that row captures the unchanged state. A separate capture error still ends replay.
 

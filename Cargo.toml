@@ -42,6 +42,7 @@ repository = "https://github.com/jscott3201/open-control-engine"
 homepage = "https://github.com/jscott3201/open-control-engine"
 
 [workspace.lints.rust]
+unexpected_cfgs = { level = "deny", check-cfg = ['cfg(oce_state_verification)'] }
 unsafe_code = "forbid"
 missing_docs = "deny"
 unused_must_use = "deny"

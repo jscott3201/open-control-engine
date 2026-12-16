@@ -325,10 +325,11 @@ or a host `NO_EVAL` window, is host frame policy.
   this version by hand it has the length of this build's capture and differs from it in words 4
   and 6 alone, and the block's state contract refuses it with `InvalidBlockState`, because its
   condition word (the firing frame's own, 1) is not the condition of its other words.
-- `tests/sample_trigger_negative_start.rs`: a capture before `t = 0` restores and continues bit
+- `tests/sample_trigger_negative_start.rs` and `src/tests/word_checks/sample_trigger_negative_start.rs`: a capture before `t = 0` restores and continues bit
   for bit, and a resealed snapshot whose `SampleTrigger` region holds another index, no
   `started` flag or an unknown flag bit is refused with `InvalidBlockState`.
-- `tests/stage_settled_state.rs`: resealed `Stage` snapshots must satisfy settled equality,
+- `tests/stage_settled_state.rs` and `src/tests/word_checks/stage_images.rs` share
+  `tests/support/stage_histories.rs`: resealed `Stage` snapshots must satisfy settled equality,
   deadline and stage/threshold checks. Among previously accepted regions, exactly those with
   a positive hold and true settled condition now fail capture and restore (`InvalidBlockState`,
   #1051). This includes genuine latches at either sign, even recoverable ones. Both signed-zero

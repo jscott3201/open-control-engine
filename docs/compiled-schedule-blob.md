@@ -122,10 +122,9 @@ word restore refuse with `FrameTainted`. The raw views (`state_words`, `output`,
 and `decoded`) remain available for inspection only. Do not deliver these values or use the
 words to restore another executable. Decode the original blob again to recover.
 
-On the host, `Engine::state_words` borrows the facade's words in the same layout, so a verifier can
-compare the two paths word for word after the same frames (the [round trip](#the-blob-round-trip)
-does). It is a read-only verification view, not a continuation format: continue state with
-`state_snapshot` or `checkpoint`.
+The host facade keeps its state words private. Use the completed receipt for delivered
+outputs, and a compatible `state_snapshot` or `checkpoint` for approved continuation.
+Neither exposes an inspection API for offsets or partial writes.
 
 ## Inspecting a blob
 
@@ -502,12 +501,16 @@ compare bit for bit after every frame:
 - every boundary output, by tag and raw bits (Reals as IEEE-754 hex, never formatted);
 - every warning the frame emitted, in order: class, executable-local block index, cause code,
   exact message, time bits and Warning level;
-- the raw state words, `Engine::state_words` against `Executable::state_words`, after load and
-  after every frame. The portable snapshot is not part of the blob path and is not compared here.
+- every raw state word after load and each frame. In a repository verification build,
+  an opaque witness checks independent named and slot engines, then compares each saved
+  row with the live `Executable::state_words`. The entry drives its own decoded input table.
+  Only the entry record is serialized, after parity succeeds. No snapshot is parsed.
 
 The suite also requires the encoded blob to equal the checked-in golden and the entry's run to
 reproduce the pinned run digest. A difference is reported as the fixture, the frame, the output
-slot (and its path) or the state word index, and both bit patterns.
+slot (and its path) or the state word index. Artifact differences include both patterns;
+private arena comparisons keep them internal. Recording, replay against a recording and
+Stage blessing require `--cfg oce_state_verification` in the repository checkout.
 
 `stage_holds` is purpose-built, outside the G36 import and conformance catalog. Two
 `CDL.Integers.Stage` blocks share one input. The nominal three-frame hold (0.3 s) fires at
@@ -516,7 +519,7 @@ frame 3, one ulp after expiry, and again at frame 6, one ulp before its re-armed
 before blessing. The source, blob, trace and digest live in the workspace's `tests/fixtures/determinism/`,
 outside the crate document censuses.
 Regenerate the blob with the usual `OCE_BLESS_BLOB=1` `blob_goldens` test. Regenerate the Stage
-trace and digest with `OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test
+trace and digest with `CARGO_TARGET_DIR=target/state-verification RUSTFLAGS="--cfg oce_state_verification" OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test
 blob_round_trip the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`. Then run
 `blob_round_trip` without blessing to compare the checked-in pins.
 
