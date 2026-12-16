@@ -168,6 +168,15 @@ connector is malformed, even alongside native or fallback text. Supply a JSON
 boolean or exactly `@type` (XML Schema `boolean`) and `@value` (boolean or
 `"true"`, `"1"`, `"false"`, `"0"`). Bare strings are malformed; all false forms
 are unsupported. Neither the fallback nor the marker accepts extra members.
+
+An exact `@context` term for a quantity predicate wins as written, including
+internal spaces and outer padding. Otherwise, padding or a single wrapper
+such as `<delta flag>` around a declared connector quantity alias is diagnosed,
+never repaired. Modeled names such as `@unit` are refused on every node, even
+when `unit` alone is a valid quantity alias. On connectors, unbound Unicode
+case look-alikes such as `ſ231:hasQuantityKind` are refused for recognized
+reserved names only. Unrelated namespaces remain opaque.
+
 For the [explicit quantity predicates](design/explicit-quantity-evidence.md), the DTO
 preserves members, while `import_cxf` retains source keys and exact value tokens once
 on their original signal endpoint. The graph exporter writes only the effective bare

@@ -413,8 +413,8 @@ impl KeyScope<'_> {
     /// pass does, by its `@id` as written, where a slot's names it expanded: keys are read
     /// before any `@id` is.
     ///
-    /// An exact quantity binding awaits connector roles. Otherwise a modeled name
-    /// nothing reads is [`KeyMeaning::Bare`], even if bound to a vendor property.
+    /// A modeled name nothing reads is [`KeyMeaning::Bare`], even when a
+    /// wrapper or padding probe finds a binding for the inner name.
     /// Removing internal whitespace to find a modeled key gives [`KeyMeaning::Spaced`]
     /// (issue #830). An over-budget expansion is refused once as [`KeyMeaning::Ended`].
     ///
@@ -428,9 +428,6 @@ impl KeyScope<'_> {
         budget: &mut ExpansionBudget,
         diags: &mut AuthoredDiagnostics,
     ) -> KeyMeaning {
-        if super::quantity_kind::quantity_binding(key, self.table) {
-            return KeyMeaning::Unrelated;
-        }
         let mut classify = |candidate: &str| {
             if let Some(found) = self.locals.non_ascii(candidate, self.table) {
                 return KeyMeaning::NonAscii(found);
@@ -636,7 +633,9 @@ impl KeyScope<'_> {
                 diags.raise(|| invisible_key(found));
                 continue;
             }
-            if trimmed != key && super::quantity_kind::quantity_binding(key, self.table) {
+            // Only the authored key can defer to connector role discovery.
+            // Trimmed and unwrapped probes still need the modeled-name guards.
+            if super::quantity_kind::quantity_binding(key, self.table) {
                 continue;
             }
             if !scoped && self.refuse_wrapped(key, budget, diags) {

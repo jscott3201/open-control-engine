@@ -33,6 +33,75 @@ fn source(name: &str) -> Json {
 }
 
 #[test]
+fn keyword_shaped_modeled_names_are_not_direct_quantity_aliases() {
+    for (name, predicate, value, label) in claims() {
+        for alias in ["unit", "quantity", "display Unit"] {
+            let mut doc = source(name);
+            doc["@context"][alias] = json!(predicate);
+            let exact = with(doc.clone(), PORT, alias, value.clone());
+            assert_eq!(terms(&loaded(&exact), PORT).1.as_deref(), Some(label));
+            for role in [PORT, PARAMETER, ORPHAN] {
+                let key = format!("@{alias}");
+                let errors = refusal(&with(doc.clone(), role, &key, value.clone()));
+                assert_eq!(errors.len(), 1);
+                assert_eq!(
+                    (errors[0].code, errors[0].subject.as_deref()),
+                    (MalformedDocument, Some(role))
+                );
+                assert!(errors[0].message.contains(&key));
+            }
+        }
+    }
+}
+
+#[test]
+fn generic_wrapper_and_padding_guards_still_apply_on_nonconnectors() {
+    for (name, predicate, value, _) in claims() {
+        for alias in ["unit", "quantity", "display Unit", "native name"] {
+            let mut doc = source(name);
+            doc["@context"]["nativename"] = json!(format!("{S231}unit"));
+            doc["@context"][alias] = json!(predicate);
+            for role in [PARAMETER, ORPHAN, PORT] {
+                for key in [
+                    format!("<{alias}>"),
+                    format!("_:{alias}"),
+                    format!(" {alias} "),
+                    format!(" <{alias}> "),
+                ] {
+                    let errors = refusal(&with(doc.clone(), role, &key, value.clone()));
+                    assert_eq!(errors.len(), 1, "{key}");
+                    assert_eq!(
+                        (errors[0].code, errors[0].subject.as_deref()),
+                        (MalformedDocument, Some(role)),
+                        "{key}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn generic_guards_do_not_promote_arbitrary_terms_or_json_ld_keywords() {
+    let mut doc = pressure();
+    for alias in ["value", "delta flag", "unit"] {
+        doc["@context"][alias] = json!(format!("{QUDT_SLASH}isDeltaQuantity"));
+    }
+    doc["@context"]["<unit>"] = json!("urn:vendor:flag");
+    for role in [PORT, PARAMETER, ORPHAN] {
+        for key in ["@value", "@delta flag", "<unit>"] {
+            let graph = loaded(&with(doc.clone(), role, key, json!(true)));
+            assert_eq!(terms(&graph, PORT).1, Some(format!("{Q}Pressure")));
+        }
+        if role != PORT {
+            for key in ["unit", "<delta flag>", "_:delta flag", " delta flag "] {
+                loaded(&with(doc.clone(), role, key, json!([42])));
+            }
+        }
+    }
+}
+
+#[test]
 fn outer_spaces_do_not_erase_an_exact_inner_term() {
     for (name, predicate, value, _) in claims() {
         let mut doc = source(name);
