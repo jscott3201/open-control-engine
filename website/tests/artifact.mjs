@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { load } from 'cheerio';
 import { buildRustdoc, identity, integrate, reserveApi, verifyPreview } from '../rustdoc.mjs';
 
 // Compare against this checkout's normal build, including re-export redirects
@@ -11,7 +12,21 @@ function pages(doc) {
     .filter(path => path.startsWith('oce_') && path.endsWith('.html')).sort();
 }
 
+// Equal bytes alone would also accept three builds missing the same links.
+/** @param {string} html */
+function checkPointKey(html) {
+  const $ = load(html);
+  for (const section of ['.item-decl', '.top-doc', '[id="variant.Connector"]', '[id="method.from_connector"]']) {
+    assert($(`${section} a[href="../oce_model/struct.ConnectorId.html"]`).length,
+      `PointKey must link to ConnectorId locally in ${section}`);
+  }
+}
+
 verifyPreview('dist');
+const pointKey = readFileSync('dist/api/oce_semantics/enum.PointKey.html', 'utf8');
+checkPointKey(pointKey);
+assert.throws(() => checkPointKey(pointKey.replace('../oce_model/struct.ConnectorId.html', '#')),
+  /PointKey must link/);
 // Challenge metadata generation outside the CI wrapper. Comparing two
 // identities alone would miss an equally malformed duplicate marker in both.
 const build = JSON.parse(readFileSync('dist/preview.json', 'utf8')).build;

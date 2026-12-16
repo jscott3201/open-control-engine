@@ -77,14 +77,17 @@ captures and dependencies out of Git. Building the guide does not publish it.
 `npm run build` (or `heavy npm run build`) creates `dist/` from scratch.
 After Pagefind indexes the guide, `rustdoc.mjs` reserves `api/` and runs
 `cargo doc --locked --lib --no-deps` with default features and explicit
-package selection in a fresh temporary target. It removes the target afterward.
-With dependencies cached here, allow about 5–6 seconds and 145 MiB of temporary
+package selection in a fresh temporary target. It finishes dependency pages
+before rendering their consumers so rustdoc can resolve local links. Keep
+dependent crates in later groups when updating the list. The builder removes
+the target afterward.
+With dependencies cached here, allow about 7–8 seconds and 145 MiB of temporary
 space for Cargo, plus the assembled 45 MiB preview (36 MiB of Rust reference).
 Times vary by machine. The dev server does not generate rustdoc.
 
 `npm test` (also in `verify`) adds two sequential fresh rustdoc builds with
 `--document-private-items` inherited separately via `RUSTDOCFLAGS` and
-`CARGO_ENCODED_RUSTDOCFLAGS`. Allow roughly another 10–12 seconds with a
+`CARGO_ENCODED_RUSTDOCFLAGS`. Allow roughly another 14–16 seconds with a
 warm dependency cache. The builds must reproduce the normal checkout's crate
 HTML, including redirects and associated items, byte for byte. Assembly also
 rejects rustdoc's restricted-visibility labels on crate pages.

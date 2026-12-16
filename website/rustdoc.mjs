@@ -8,9 +8,18 @@ import { requireCleanCheckout } from './assemble.mjs';
 import { base, revision, version } from './src/guide.mjs';
 
 // Reviewed normal workspace dependencies, not additional host entry points.
-const packages = ['oce-api', 'oce-blocks', 'oce-cxf', 'oce-diag', 'oce-expr',
-  'oce-graph', 'oce-model', 'oce-semantics', 'oce-validate'];
+// Rustdoc links to a local dependency only if its output directory exists.
+// Cargo clears each crate's directory as its job starts, so finish dependency
+// docs first. Only independent crates can share a wave.
+const waves = [
+  ['oce-diag', 'oce-model'],
+  ['oce-blocks', 'oce-expr', 'oce-semantics'],
+  ['oce-cxf', 'oce-graph', 'oce-validate'],
+  ['oce-api'],
+];
+const packages = waves.flat().sort();
 const selection = packages.flatMap(name => ['-p', name]);
+const crateNames = packages.map(name => name.replace('-', '_'));
 const manifest = 'preview.json';
 /** @param {string} tool @param {...string} args */
 function run(tool, ...args) {
@@ -83,7 +92,7 @@ export function reserveApi(root) {
 /** @param {string} doc */
 export function integrate(doc) {
   const crates = readFileSync(join(doc, 'crates.js'), 'utf8').split(' = ')[1].split(';')[0];
-  assert.deepEqual(JSON.parse(crates), packages.map(name => name.replace('-', '_')));
+  assert.deepEqual(JSON.parse(crates), crateNames);
   for (const file of readdirSync(doc, { recursive: true, encoding: 'utf8' })) {
     if (!file.endsWith('.html')) continue;
     const path = join(doc, file);
@@ -134,10 +143,13 @@ export function buildRustdoc(out, env) {
   mkdirSync('../target', { recursive: true });
   const target = mkdtempSync(resolve('../target/public-api-'));
   try {
-    execFileSync('cargo', ['doc', '--locked', '--lib', '--no-deps', ...selection, '--target-dir', target], {
-      cwd: '..', stdio: 'inherit',
-      env: { ...env, CARGO_ENCODED_RUSTDOCFLAGS: '-Dwarnings', RUSTDOCFLAGS: '-Dwarnings' },
-    });
+    for (const wave of waves) {
+      const args = wave.flatMap(name => ['-p', name]);
+      execFileSync('cargo', ['doc', '--locked', '--lib', '--no-deps', ...args, '--target-dir', target], {
+        cwd: '..', stdio: 'inherit',
+        env: { ...env, CARGO_ENCODED_RUSTDOCFLAGS: '-Dwarnings', RUSTDOCFLAGS: '-Dwarnings' },
+      });
+    }
     const doc = join(target, 'doc');
     rmSync(join(doc, '.lock'), { force: true });
     integrate(doc);
