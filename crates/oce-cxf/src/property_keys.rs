@@ -428,10 +428,7 @@ impl KeyScope<'_> {
         budget: &mut ExpansionBudget,
         diags: &mut AuthoredDiagnostics,
     ) -> KeyMeaning {
-        if self
-            .binding(key)
-            .is_some_and(super::quantity_kind::is_predicate)
-        {
+        if super::quantity_kind::quantity_binding(key, self.table) {
             return KeyMeaning::Unrelated;
         }
         let mut classify = |candidate: &str| {
@@ -637,6 +634,9 @@ impl KeyScope<'_> {
             // it (issue #691): the key escapes every other check, in any namespace.
             if let Some(found) = unread_modeled_key::invisible(trimmed) {
                 diags.raise(|| invisible_key(found));
+                continue;
+            }
+            if trimmed != key && super::quantity_kind::quantity_binding(key, self.table) {
                 continue;
             }
             if !scoped && self.refuse_wrapped(key, budget, diags) {

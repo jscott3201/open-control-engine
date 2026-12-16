@@ -58,25 +58,44 @@ fn classify(
     if direct.is_some() || table.contains_key(key) {
         return Ok(direct);
     }
-    let ignored = |c: char| c.is_whitespace() || oce_diag::is_cxf_invisible(c);
-    let compact = key
-        .contains(ignored)
-        .then(|| key.chars().filter(|&c| !ignored(c)).collect::<String>());
-    let candidate = compact.as_deref().unwrap_or(key);
-    if compact.is_some() && probe(candidate)?.is_some() {
-        return Err(DiagCode::MalformedDocument);
+    // The remaining probes can refuse, never supply a claim. Stop at a
+    // foreign whole term rather than looking through it for another alias.
+    let mut shadowed = |candidate: &str| {
+        if probe(candidate)?.is_some() {
+            return Err(DiagCode::MalformedDocument);
+        }
+        Ok(table.contains_key(candidate))
+    };
+    let trimmed = key.trim();
+    if trimmed != key && shadowed(trimmed)? {
+        return Ok(None);
     }
-    let inner = candidate
-        .strip_prefix('@')
-        .filter(|k| k.contains(':') || reserved(k))
-        .or_else(|| candidate.strip_prefix("_:"))
-        .or_else(|| candidate.strip_prefix('<')?.strip_suffix('>'));
+    // Only one wrapper. Preserve spaces in its contents for term lookup;
+    // arbitrary @keywords must not pick up the binding of their bare name.
+    let inner = unwrapped(trimmed);
     if let Some(inner) = inner
-        && probe(inner)?.is_some()
+        && (shadowed(inner)? || (inner.trim() != inner && shadowed(inner.trim())?))
     {
-        return Err(DiagCode::MalformedDocument);
+        return Ok(None);
+    }
+    if let Some(compact) = super::malformed_key::without_whitespace(trimmed) {
+        if shadowed(&compact)? {
+            return Ok(None);
+        }
+        if let Some(bare) = unwrapped(&compact)
+            && Some(bare) != inner.map(str::trim)
+        {
+            shadowed(bare)?;
+        }
     }
     Ok(None)
+}
+
+fn unwrapped(key: &str) -> Option<&str> {
+    key.strip_prefix('@')
+        .filter(|k| k.contains(':') || reserved(k))
+        .or_else(|| key.strip_prefix("_:"))
+        .or_else(|| key.strip_prefix('<')?.strip_suffix('>'))
 }
 
 const EDGE: [char; 4] = ['.', '_', ';', ':'];
@@ -118,8 +137,10 @@ fn possible_namespace(iri: Iri<'_>) -> bool {
 }
 
 /// Defer a whole-term binding to role discovery, without rewriting its DTO key.
-pub(super) fn is_predicate(binding: &str) -> bool {
-    exact(Iri::whole(binding)).is_some()
+pub(super) fn quantity_binding(key: &str, table: &PrefixTable) -> bool {
+    table
+        .get(key)
+        .is_some_and(|binding| exact(Iri::whole(binding)).is_some())
 }
 
 fn exact(iri: Iri<'_>) -> Option<Claim> {

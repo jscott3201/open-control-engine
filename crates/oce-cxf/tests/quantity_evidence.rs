@@ -1,4 +1,6 @@
 //! Independent extractor spellings and negative controls, before propagation.
+mod aliases;
+
 use crate::unit_documents::*;
 use oce_cxf::{CxfError, import_cxf, parse_document, write_document};
 use oce_diag::DiagCode::{
