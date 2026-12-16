@@ -148,50 +148,12 @@ impl fmt::Debug for JsonText {
     }
 }
 
-thread_local! {
-    static COUNTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Only for the compact, byte-counting DTO sink. Do not materialize a
-/// `Value` tree just to count a canonical extension whose size is known.
-pub(crate) fn counting<T>(write: impl FnOnce() -> T) -> T {
-    struct Restore(bool);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            COUNTING.set(self.0);
-        }
-    }
-    let _restore = Restore(COUNTING.replace(true));
-    write()
-}
-
-/// A quoted ASCII run costs exactly `2 + self.0` bytes. Stream it in
-/// fixed pieces so the counting sink can refuse before reading the tail.
-struct CountedBody(usize);
-impl fmt::Display for CountedBody {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        const CHUNK: &str = "                                                                ";
-        for _ in 0..self.0 / CHUNK.len() {
-            f.write_str(CHUNK)?;
-        }
-        f.write_str(&CHUNK[..self.0 % CHUNK.len()])
-    }
-}
+#[path = "json_text_write.rs"]
+mod write;
 
 impl Serialize for JsonText {
-    /// Writes the value, not a string of its text: to `serde_json`'s compact writer, the text
-    /// byte for byte. The value is parsed for the write and dropped after it.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        if COUNTING.get() {
-            return if self.0.len() == 1 {
-                serializer.serialize_u8(0)
-            } else {
-                serializer.collect_str(&CountedBody(self.0.len() - 2))
-            };
-        }
-        self.to_value()
-            .map_err(serde::ser::Error::custom)?
-            .serialize(serializer)
+        write::stream(&self.0, serializer)
     }
 }
 

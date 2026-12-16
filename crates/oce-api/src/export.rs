@@ -58,6 +58,8 @@ impl Engine {
     ///
     /// # Errors
     /// Returns [`OcError::Cxf`] when the model cannot be exported, including an unloaded engine.
+    /// With semantic records, this includes reader admission of the emitted graph:
+    /// a surviving class absent from the registry yields `ClassNotFound`.
     /// Never panics for an unloaded engine.
     pub fn export_cxf(&self) -> Result<ExportReport, OcError> {
         self.export_cxf_pipeline(&mut DiagnosticCapture::new(false, DiagnosticStage::Export))

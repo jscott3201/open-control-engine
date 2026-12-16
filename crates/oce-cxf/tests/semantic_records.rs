@@ -153,6 +153,8 @@ fn literal_key_placement_context_and_budget_are_checked_before_normalization() {
         let mut v = graph();
         v["@graph"][idx][KEY] = json!(ARRAY);
         refusal(&v, DiagCode::SemanticPlacement);
+        v["@graph"][idx][KEY] = json!("not an array");
+        refusal(&v, DiagCode::SemanticPlacement);
     }
     let mut v = graph();
     v["@graph"][1]["unread"] = json!({(KEY):ARRAY});
@@ -236,24 +238,68 @@ fn canonical_expansion_admits_exactly_eight_mib_and_refuses_one_more_byte() {
 }
 
 #[test]
+fn only_annotated_exports_require_the_registry_to_admit_the_result() {
+    let mut source = graph();
+    let mut annotated = load(&serde_json::to_vec(&source).unwrap());
+    for node in source["@graph"].as_array_mut().unwrap() {
+        node.as_object_mut().unwrap().remove(KEY);
+    }
+    let mut plain = load(&serde_json::to_vec(&source).unwrap());
+    for model in [&mut annotated, &mut plain] {
+        let block = model
+            .blocks
+            .iter_mut()
+            .find(|b| b.class_iri.as_ref() == "CDL.Reals.Add")
+            .unwrap();
+        block.class_iri = "CDL.Reals.Unknown".into();
+    }
+    let bytes = export(&plain).unwrap();
+    assert_eq!(bytes, export_with_report(&plain).unwrap().bytes);
+    for err in [
+        import_cxf(&bytes, &ResolveOptions::default()).unwrap_err(),
+        export(&annotated).unwrap_err(),
+        export_with_report(&annotated).unwrap_err(),
+    ] {
+        assert!(
+            matches!(err,CxfError::Validation(ref d) if d.iter().any(|e|e.code==DiagCode::ClassNotFound)),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
 fn shuffled_failures_choose_the_same_expanded_subject_and_ordinal() {
     let mut v = graph();
+    let mut model = load(&serde_json::to_vec(&v).unwrap());
+    let interface = std::sync::Arc::make_mut(model.interface.as_mut().unwrap());
+    for index in [0, 1, 5] {
+        interface.declarations[index].records[1].payload.clear();
+    }
     for idx in [5, 6, 7] {
         v["@graph"][idx][KEY] = json!(
             r#"[{"language":"V","version":"1","format":"a/b","payload":"ok"},{"language":"V","version":"1","format":"a/b","payload":""}]"#
         );
     }
     for _ in 0..2 {
-        let err =
-            import_cxf(&serde_json::to_vec(&v).unwrap(), &ResolveOptions::default()).unwrap_err();
-        let CxfError::Validation(d) = err else {
-            panic!("{err:?}")
-        };
-        assert_eq!(d.len(), 1);
-        assert_eq!(d[0].code, DiagCode::SemanticShape);
-        assert_eq!(d[0].subject.as_deref(), Some("urn:site:Plant.M.u"));
-        assert!(d[0].message.contains("record 1, field payload"));
+        let raw = serde_json::to_vec(&v).unwrap();
+        for err in [
+            import_cxf(&raw, &ResolveOptions::default()).unwrap_err(),
+            write_document(&parse_document(&raw).unwrap()).unwrap_err(),
+            export(&model).unwrap_err(),
+            export_with_report(&model).unwrap_err(),
+        ] {
+            let CxfError::Validation(d) = err else {
+                panic!("{err:?}")
+            };
+            assert_eq!(d.len(), 1);
+            assert_eq!(d[0].code, DiagCode::SemanticShape);
+            assert_eq!(d[0].subject.as_deref(), Some("urn:site:Plant.M.u"));
+            assert!(d[0].message.contains("record 1, field payload"));
+        }
         v["@graph"].as_array_mut().unwrap().reverse();
+        std::sync::Arc::make_mut(model.interface.as_mut().unwrap())
+            .declarations
+            .reverse();
     }
 }
 

@@ -152,6 +152,28 @@ fn dto_size_refusal_does_not_materialize_the_extension() {
 }
 
 #[test]
+fn dense_dto_extensions_cross_the_reader_budget_before_tree_allocation() {
+    let mut doc = oce_cxf::parse_document(&annotated(
+        r#"[{"language":"V","version":"1","format":"a/b","payload":"ok"}]"#,
+    ))
+    .unwrap();
+    // Each array fits alone (one array, 16,384 objects and their scalars).
+    // Together they exceed the document's 65,536 held values in under 256 KiB.
+    let dense = format!("[{}]", vec![r#"{"":0}"#; 16_384].join(","));
+    assert!(2 * dense.len() + MODEL.len() + 1024 < 8 << 20);
+    for key in ["a", "b"] {
+        doc.other.insert(key, serde_json::from_str(&dense).unwrap());
+    }
+    let info = measure(|| {
+        let err = oce_cxf::write_document(&doc).unwrap_err();
+        assert!(matches!(err,oce_cxf::CxfError::Validation(ref d)
+            if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("values as plain JSON")));
+    });
+    // One compact source buffer for reader admission, not a map per object.
+    assert!(info.bytes_total < 2 * dense.len() + 64 * 1024, "{info:?}");
+}
+
+#[test]
 fn hostile_string_and_record_counts_stop_before_allocating_the_tail() {
     let mut b = RecordBudget::default();
     let over = format!(r#"[{{"payload":"{}"}}]"#, "x".repeat(500_000));

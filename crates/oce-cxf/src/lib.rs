@@ -319,17 +319,14 @@ pub fn import_cxf(
 /// pass-through document's `containsBlock` count is less than `ModelGraph::blocks.len()`. An empty
 /// warning list does not mean the emitted document explicitly lists every internal lowering block.
 ///
-/// One carve-out, and it is a real gap rather than a definition: export does **not** check a
-/// block's port ARITY against the class its `class_path` names, because it takes no registry
-/// dependency at all. A hand-built block naming a registered class while declaring fewer ports
-/// than that class requires exports `Ok`, and the bytes then fail re-import with
-/// `MalformedDocument` — the same "bytes that do not load" class the single-assignment rejection
-/// above exists to prevent, reached by a different route. Every graph the resolver produces has
-/// correct arity by construction, so this is reachable only from a hand-built graph.
+/// **Registry admission.** Without semantic records the writer does not consult the registry.
+/// A hand-built graph with the wrong port arity or an unknown class can therefore export
+/// successfully and fail on re-import with `MalformedDocument` or `ClassNotFound`.
+/// When the survivor cone carries records, the writer runs [`import_cxf`] with default
+/// options before releasing bytes. This checks the registry and all reader budgets on
+/// the flattened result. Failure returns the reader's error instead of any bytes.
 ///
-/// Export deliberately takes no registry
-/// dependency, so a hand-built graph with an unregistered class path still exports; its bytes
-/// then fail re-import loudly with `ClassNotFound` — never silently. Imported graphs preserve
+/// Imported graphs preserve
 /// the expanded root and child port identities. Only graphs without a source interface use
 /// `urn:open-control:cxf-export:root` and mint missing names. An annotated declaration or link
 /// that cannot survive export refuses the whole operation. Parameter bindings are bare JSON literals;
@@ -389,6 +386,10 @@ pub fn import_cxf(
 /// (`docs/host-responsibilities.md`).
 ///
 /// # Errors
+/// - [`CxfError::Validation`] for invalid semantic records, [`oce_diag::DiagCode::IoIdentityLoss`]
+///   for lost identities or links, or [`oce_diag::DiagCode::ResourceLimitExceeded`] for
+///   oversized annotated output. Annotated admission propagates [`import_cxf`] errors,
+///   including [`oce_diag::DiagCode::ClassNotFound`] in [`CxfError::Validation`].
 /// - [`CxfError::Validation`] with [`oce_diag::DiagCode::ExportUnsupported`] error diagnostics
 ///   (subject identifies the offending block, connector owner, or declared boundary node) for
 ///   anything outside the subset that is not an ordinary enum deferral: non-finite parameters,
@@ -470,6 +471,8 @@ pub struct ExportReport {
 /// What it holds while it writes, and what bounds it, is as for [`export()`] (its `# Memory`).
 ///
 /// # Errors
+/// - The same identity, semantic and annotated reader admission errors as [`export()`],
+///   including [`CxfError::Validation`] for an unregistered surviving class with records.
 /// - [`CxfError::Validation`] with [`oce_diag::DiagCode::ExportUnsupported`] error diagnostics
 ///   for any error-severity subset failure (same surface as [`export()`]), with the deferral
 ///   warnings raised before them; ordinary enum deferrals are warnings and on their own do NOT

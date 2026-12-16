@@ -107,6 +107,9 @@ fn agree(input: &[u8]) -> Option<String> {
             );
             let written = serde_json::to_string(&value).expect("a value writes");
             assert_eq!(text.as_str(), written, "{}", String::from_utf8_lossy(input));
+            // Exercise the streaming writer too, including generated values
+            // and both container kinds at the reader's nesting boundary.
+            assert_eq!(serde_json::to_string(&text).unwrap(), written);
             Some(written)
         }
         (Err(text), Err(value)) => {

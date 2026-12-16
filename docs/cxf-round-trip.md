@@ -229,10 +229,12 @@ reconciling counts between a `ModelGraph` and an emitted document, that is the d
 
 ## Two ways an `Ok` export produces bytes that fail re-import
 
-Both are documented, and both are reachable only from a hand-built `ModelGraph` — never from one the
-resolver produced.
+These cases concern hand-built or edited graphs **without semantic records**. With records,
+the writer re-imports the flattened document before releasing bytes. An unknown surviving
+class then fails export with `CxfError::Validation` (`ClassNotFound`); the facade wraps
+the error in `OcError::Cxf`.
 
-1. **Port arity contradicting the class.** Export takes no registry dependency, so it does not check
+1. **Port arity contradicting the class.** Unannotated export skips the registry, so it does not check
    a block's declared port count against the class its `class_path` names. A hand-built block naming
    a registered class while declaring fewer ports than that class requires exports `Ok`; the bytes
    then fail re-import with `MalformedDocument` (`crates/oce-cxf/src/lib.rs`).

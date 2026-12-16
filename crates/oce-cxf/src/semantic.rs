@@ -172,55 +172,30 @@ pub(crate) fn write(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
     } else {
         None
     };
-    let mut replacements = Vec::new();
-    let mut budget = RecordBudget::default();
-    let mut removed = 0usize;
-    let mut added = 0usize;
-    if annotated {
-        for (index, n) in doc.graph.iter().enumerate() {
-            if let Some(v) = n.other.get(PROPERTY) {
-                let (records, _) = read(&n.id, v, &mut budget)?;
-                let replacement = RecordBudget::default()
-                    .encode(&records)
-                    .map_err(|e| CxfError::Validation(vec![diagnostic(&n.id, e)]))?
-                    .map(|value| JsonText::string(&value));
-                removed += v.as_str().len();
-                if let Some(value) = &replacement {
-                    added += value.as_str().len()
-                } else {
-                    removed += PROPERTY.len() + 4;
-                } // comma, quotes, colon
-                replacements.push((index, replacement));
-            }
-        }
-    }
-    let bytes = if let Some(size) = source_size {
-        if size.saturating_sub(removed).saturating_add(added) > MAX_OUTPUT {
-            return Err(limit(OUTPUT_LIMIT));
-        }
-        let mut bytes = Vec::with_capacity(size);
-        serde_json::to_writer(&mut bytes, doc)?;
-        bytes
-    } else {
-        serde_json::to_vec(doc)?
-    };
-    let table = crate::expand::prefix_table(
-        &doc.context,
-        &mut crate::authored_diagnostics::AuthoredDiagnostics::new(),
-    );
-    placement(doc, &bytes, &table).map_err(|e| CxfError::Validation(vec![e]))?;
+    let mut bytes = Vec::with_capacity(source_size.unwrap_or_default());
+    serde_json::to_writer(&mut bytes, doc)?;
     if !annotated {
+        let table = crate::expand::prefix_table(
+            &doc.context,
+            &mut crate::authored_diagnostics::AuthoredDiagnostics::new(),
+        );
+        placement(doc, &bytes, &table).map_err(|e| CxfError::Validation(vec![e]))?;
         return Ok(bytes);
     }
+    // The resolver owns first refusal: it expands subjects and visits inputs,
+    // then outputs, in IRI order. Never diagnose records in DTO storage order.
     crate::import_cxf(&bytes, &crate::ResolveOptions::default())?;
     drop(bytes);
     let mut canonical = doc.clone();
-    for (index, replacement) in replacements {
-        let other = &mut canonical.graph[index].other;
-        if let Some(v) = replacement {
-            other.insert(PROPERTY, v);
-        } else {
-            other.remove(PROPERTY);
+    for n in &mut canonical.graph {
+        if let Some(value) = n.other.remove(PROPERTY) {
+            let (records, _) = read(&n.id, &value, &mut RecordBudget::default())?;
+            if let Some(text) = RecordBudget::default()
+                .encode(&records)
+                .map_err(|e| CxfError::Validation(vec![diagnostic(&n.id, e)]))?
+            {
+                n.other.insert(PROPERTY, JsonText::string(&text));
+            }
         }
     }
     let size = measure_document(&canonical)?;
@@ -231,7 +206,7 @@ pub(crate) fn write(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
 
 fn measure_document(doc: &CxfDocument) -> Result<usize, CxfError> {
     ByteCount::measure(true, |sink| {
-        crate::json_text::counting(|| serde_json::to_writer(sink, doc))?;
+        serde_json::to_writer(sink, doc)?;
         Ok(())
     })
 }

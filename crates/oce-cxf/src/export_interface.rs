@@ -29,7 +29,11 @@ pub(super) fn complete<'g>(
             .flatten()
             .filter_map(|e| e.erased.as_ref().map(|a| (&e.iri, a)))
             .collect();
-        for d in &interface.declarations {
+        // Hosts can reorder the public rows. Use the resolver's refusal order
+        // even for edited models, independent of their storage order.
+        let mut declarations: Vec<_> = interface.declarations.iter().collect();
+        declarations.sort_unstable_by_key(|d| (d.direction == Dir::Out, &d.iri));
+        for d in declarations {
             let iri = &*d.iri;
             if d.links.is_empty() {
                 let datatype = match d.value_type {
