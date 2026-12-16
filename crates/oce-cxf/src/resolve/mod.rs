@@ -74,6 +74,7 @@ mod inactive_edges;
 mod instance_interface;
 mod instance_params;
 mod instance_paths;
+mod interface;
 mod nested_boundaries;
 mod nested_port_types;
 mod parameter_attrs;
@@ -244,18 +245,25 @@ pub(crate) fn resolve(
         Ok(expanded) => expanded,
         Err(diags) => return Err(CxfError::Validation(sorted_refusals(diags))),
     };
-    let (mut graph, report) = resolve_expanded(expanded, opts, &mut sources)?;
+    let (mut graph, report, mut pending) = resolve_expanded(expanded, opts, &mut sources)?;
     sources
         .collect(raw, &mut graph)
         .map_err(|d| CxfError::Validation(vec![d]))?;
+    interface::link(&mut pending.interface, &graph, &pending.originals);
+    graph.interface = Some(Arc::new(pending.interface));
     Ok((graph, report))
+}
+
+struct PendingInterface {
+    interface: oce_model::interface::Interface,
+    originals: Vec<Option<Arc<str>>>,
 }
 
 fn resolve_expanded(
     mut expanded: CxfDocument,
     opts: &ResolveOptions,
     sources: &mut crate::expand::Sources,
-) -> Result<(ModelGraph, ValidationReport), CxfError> {
+) -> Result<(ModelGraph, ValidationReport, PendingInterface), CxfError> {
     // The source pass retains the resolved prefix table. Lowering reads only
     // expanded identities, so release the original (potentially large) bindings.
     expanded.context = crate::dto::Context::List(Vec::new());
@@ -714,6 +722,7 @@ fn resolve_expanded(
     // External input lowering replaces the child IRI with its host path. Keep
     // the original allocation for agreement diagnostics, including flat graphs.
     let original_iris: Vec<_> = connectors.iter().map(|c| c.iri.clone()).collect();
+    let interface = interface::capture(doc, top, &boundary_in, &boundary_types)?;
     // What an edge dropped for an inactive end is checked against (`inactive_edges`).
     let inactive_dirs = inactive_edges::declared_dirs(&expanded, &top.id, &specialization);
     let erased_boundaries = lowered.erased_boundaries();
@@ -797,6 +806,7 @@ fn resolve_expanded(
         &mut diags,
     );
     let mut graph = ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks,
         connectors,
@@ -902,6 +912,10 @@ fn resolve_expanded(
         ValidationReport {
             model_iri: Some(top.id.clone()),
             diagnostics: diags,
+        },
+        PendingInterface {
+            interface,
+            originals: original_iris,
         },
     ))
 }

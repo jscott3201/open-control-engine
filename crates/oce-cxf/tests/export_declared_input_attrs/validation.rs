@@ -245,21 +245,27 @@ fn boundary_input_identity_cannot_also_name_an_instance_parameter() {
 }
 
 #[test]
-fn boundary_input_identity_cannot_collide_with_a_minted_child_port() {
-    let mut document = attr_input_document("Real", "CDL.Reals.Add", serde_json::json!({}));
-    node_mut(&mut document, "AttrInput")["S231:hasInput"][0]["@id"] =
-        serde_json::json!("http://example.org#AttrInput.add.in0");
-    node_mut(&mut document, "uExt")["@id"] =
-        serde_json::json!("http://example.org#AttrInput.add.in0");
-
-    assert_import_diagnostic(
-        document,
-        Diagnostic::error(
-            DiagCode::MalformedDocument,
-            "boundary input collides with a canonical export node identity",
+fn former_synthetic_names_are_ordinary_imported_subjects() {
+    for alias in [
+        "urn:open-control:cxf-export:root",
+        "http://example.org#AttrInput.add.in0",
+    ] {
+        let doc = aliased_boundary_document(alias, None);
+        let (graph, _) = import_cxf(
+            &serde_json::to_vec(&doc).unwrap(),
+            &ResolveOptions::default(),
         )
-        .with_subject("http://example.org#AttrInput.add.in0".to_owned()),
-    );
+        .unwrap();
+        let bytes = export(&graph).unwrap();
+        let emitted: JsonValue = serde_json::from_slice(&bytes).unwrap();
+        let subject = node_by_id(&emitted, alias);
+        assert!(
+            reference_ids(subject.get("S231:isConnectedTo"))
+                .contains("http://example.org#AttrInput.add.u1")
+        );
+        let (again, _) = import_cxf(&bytes, &ResolveOptions::default()).unwrap();
+        assert_eq!(export(&again).unwrap(), bytes);
+    }
 }
 
 #[test]
@@ -309,10 +315,7 @@ fn aliased_boundary_document(alias: &str, parameter: Option<&str>) -> JsonValue 
 
 #[test]
 fn only_an_identity_the_export_spells_collides_with_a_boundary_input() {
-    // The export mints `<block>.in<position>` for each boundary-driven input, the position in
-    // decimal as written, and `<block>.<name>` for each parameter with a name. A declaration is
-    // split at its last `.` to be compared with them (issue #807): these are the spellings that
-    // split must refuse and the ones it must leave alone.
+    // Only actual parameter names are minted, never a positional input name.
     let add = "http://example.org#AttrInput.add";
     // The document with the block renamed `block`, its ports and wiring with it.
     let collides_under = |block: &str, alias: &str, parameter: Option<&str>| {
@@ -340,11 +343,8 @@ fn only_an_identity_the_export_spells_collides_with_a_boundary_input() {
         }
     };
     let collides = |alias: &str, parameter: Option<&str>| collides_under(add, alias, parameter);
-    for suffix in ["in0", "in1"] {
-        assert!(collides(&format!("{add}.{suffix}"), None), "{suffix}");
-    }
     for suffix in [
-        "in00", "in01", "in2", "in", "in+1", "in-0", "in1x", "IN0", "0", "u3",
+        "in0", "in1", "in00", "in01", "in2", "in", "in+1", "in-0", "in1x", "IN0", "0", "u3",
     ] {
         assert!(!collides(&format!("{add}.{suffix}"), None), "{suffix}");
     }
@@ -356,39 +356,22 @@ fn only_an_identity_the_export_spells_collides_with_a_boundary_input() {
     // The block's IRI must be the whole text before the last `.`.
     assert!(!collides("http://example.org#AttrInput.in0", None));
     assert!(!collides(&format!("{add}.u1.in0"), None));
-    // A block whose own IRI ends in `.in0`: only the last `.` splits, so its parameter and its
-    // driven input collide under it, and the text before its `.in0` names no block.
+    // A block whose own IRI ends in `.in0`: only the last `.` splits, so its
+    // parameter still collides under it, but its driven inputs do not.
     let block = "http://example.org#AttrInput.in0";
     assert!(collides_under(
         block,
         &format!("{block}.k"),
         Some("urn:elsewhere.k")
     ));
-    assert!(collides_under(block, &format!("{block}.in0"), None));
-    assert!(collides_under(block, &format!("{block}.in1"), None));
+    assert!(!collides_under(block, &format!("{block}.in0"), None));
+    assert!(!collides_under(block, &format!("{block}.in1"), None));
     assert!(!collides_under(
         block,
         &format!("{block}.in0.k"),
         Some("urn:elsewhere.k")
     ));
     assert!(!collides_under(block, &format!("{block}.in2"), None));
-}
-
-#[test]
-fn boundary_input_identity_cannot_collide_with_the_canonical_export_root() {
-    let mut document = attr_input_document("Real", "CDL.Reals.Add", serde_json::json!({}));
-    node_mut(&mut document, "AttrInput")["S231:hasInput"][0]["@id"] =
-        serde_json::json!("urn:open-control:cxf-export:root");
-    node_mut(&mut document, "uExt")["@id"] = serde_json::json!("urn:open-control:cxf-export:root");
-
-    assert_import_diagnostic(
-        document,
-        Diagnostic::error(
-            DiagCode::MalformedDocument,
-            "boundary input collides with a canonical export node identity",
-        )
-        .with_subject("urn:open-control:cxf-export:root".to_owned()),
-    );
 }
 
 fn enum_deferral_with_boundary_alias(alias: &str, rename_parameter: bool) -> JsonValue {
@@ -422,7 +405,7 @@ fn deferred_boundary_aliases_do_not_collide_with_unemitted_nodes() {
         let exported: JsonValue =
             serde_json::from_slice(&report.bytes).expect("exported JSON parses");
         let graph_nodes = exported["@graph"].as_array().expect("@graph array");
-        let expected_nodes = usize::from(alias == "urn:open-control:cxf-export:root");
+        let expected_nodes = 0;
         assert_eq!(
             graph_nodes
                 .iter()
@@ -431,7 +414,7 @@ fn deferred_boundary_aliases_do_not_collide_with_unemitted_nodes() {
             expected_nodes,
             "deferred boundary `{alias}` does not add an emitted node"
         );
-        let root = node_by_id(&exported, "urn:open-control:cxf-export:root");
+        let root = node_by_id(&exported, "http://example.org#Mini");
         assert!(
             !reference_ids(root.get("S231:hasInput")).contains(alias),
             "deferred boundary `{alias}` is absent from the emitted root interface"
@@ -463,7 +446,7 @@ fn surviving_boundary_can_reuse_identity_minted_only_by_a_deferred_owner() {
         let exported: JsonValue =
             serde_json::from_slice(&report.bytes).expect("exported JSON parses");
         node_by_id(&exported, alias);
-        let root = node_by_id(&exported, "urn:open-control:cxf-export:root");
+        let root = node_by_id(&exported, "http://example.org#Mini");
         assert!(
             reference_ids(root.get("S231:hasInput")).contains(alias),
             "surviving boundary `{alias}` remains on the emitted root interface"
@@ -675,7 +658,10 @@ fn blocks_sharing_an_instance_iri_are_each_checked_for_a_colliding_boundary_inpu
     // reader refuses anyway (`shared-instance`). Every block under the IRI is looked up, never
     // only the first, and the refusal lists the collision once, as before the split (issue #807).
     for (alias, parameter) in [
-        ("http://example.org#AttrInput.add.in0", None),
+        (
+            "http://example.org#AttrInput.add.in0",
+            Some("urn:elsewhere.in0"),
+        ),
         (
             "http://example.org#AttrInput.add.k",
             Some("urn:elsewhere.k"),

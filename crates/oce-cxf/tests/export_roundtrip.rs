@@ -247,7 +247,7 @@ fn integer_literal_on_a_real_parameter_exports_as_a_real_and_regrounds_bit_ident
 #[test]
 fn boundary_input_reconstruction_reelides_to_the_original_iri() {
     // Shape A, pinned: the stored boundary IRI comes back as a root hasInput node wired to a
-    // DISTINCT minted child port, so re-import re-elides it (AD-2) and restores both the
+    // DISTINCT original child port, so re-import re-elides it (AD-2) and restores both the
     // external_inputs entry and the C9 iri overwrite.
     let g1 = import_ok(FIXTURE.as_bytes());
     let bytes = export_ok(&g1);
@@ -261,7 +261,7 @@ fn boundary_input_reconstruction_reelides_to_the_original_iri() {
     );
 
     // Structural pin on the emitted document: the boundary @id sits under the ROOT's hasInput
-    // only; the owning block's hasInput lists minted child ports. Sharing one @id between the
+    // only; the owning block's hasInput lists original child ports. Sharing one @id between the
     // two lists is the proven-rejected shape.
     let doc: serde_json::Value = serde_json::from_slice(&bytes).expect("export emits JSON");
     let graph = doc["@graph"].as_array().expect("@graph is an array");
@@ -271,7 +271,7 @@ fn boundary_input_reconstruction_reelides_to_the_original_iri() {
             .find(|n| n["@id"] == id)
             .unwrap_or_else(|| panic!("node {id} must be emitted"))
     };
-    let root = node("urn:open-control:cxf-export:root");
+    let root = node("http://example.org#MinLoop");
     assert_eq!(
         root["S231:hasInput"]["@id"], "http://example.org#MinLoop.uSet",
         "the root lists the boundary @id"
@@ -287,9 +287,9 @@ fn boundary_input_reconstruction_reelides_to_the_original_iri() {
         gt_inputs,
         vec![
             "http://example.org#MinLoop.gt.u1",
-            "http://example.org#MinLoop.gt.in1"
+            "http://example.org#MinLoop.gt.u2"
         ],
-        "the owning block retains authored ports and mints only the boundary-driven child"
+        "the owning block retains both authored ports"
     );
     let boundary = node("http://example.org#MinLoop.uSet");
     assert_eq!(
@@ -297,8 +297,8 @@ fn boundary_input_reconstruction_reelides_to_the_original_iri() {
         "the exported boundary carries the driven child input's value type"
     );
     assert_eq!(
-        boundary["S231:isConnectedTo"]["@id"], "http://example.org#MinLoop.gt.in1",
-        "the boundary drives the minted child port"
+        boundary["S231:isConnectedTo"]["@id"], "http://example.org#MinLoop.gt.u2",
+        "the boundary drives the original child port"
     );
     assert_eq!(
         g2.connectors[g2.external_inputs[0].0 as usize].value_type,
@@ -519,7 +519,7 @@ fn reimport_survivor(bytes: &[u8]) -> ModelGraph {
 }
 
 /// Collect every `@id` string in the emitted JSON-LD `@graph` (the set of all emitted nodes —
-/// block nodes, port nodes, boundary nodes, the synthetic root). Used by T4 to cross-reference
+/// block nodes, port nodes, boundary nodes, the root). Used by T4 to cross-reference
 /// against the deferred blocks' instance_iris and minted port IRIs: NO emitted node may belong
 /// to a deferred block.
 fn emitted_graph_ids(bytes: &[u8]) -> Vec<String> {

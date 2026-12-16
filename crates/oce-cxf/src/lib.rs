@@ -67,6 +67,7 @@ mod resolve;
 mod scope_chain;
 #[cfg(test)]
 mod scope_chain_tests;
+mod semantic;
 mod sibling_bindings;
 #[cfg(test)]
 mod tests;
@@ -158,6 +159,7 @@ pub enum CxfError {
 ///   same way, with one `MalformedDocument` error that says so, never returned as a document with
 ///   no repeat (issue #901; nothing in this crate can cause it).
 pub fn parse_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
+    semantic::preflight(bytes)?;
     let mut doc = read_document(bytes)?;
     expand::check_literal_tokens(&mut doc, bytes)
         .map_err(|error| CxfError::Validation(vec![error]))?;
@@ -180,10 +182,15 @@ fn read_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
 /// Serialize a [`CxfDocument`] Layer-A DTO back to JSON-LD bytes (the RT-1 round-trip partner of
 /// [`parse_document`]).
 ///
+/// For an annotated DTO both the compact source spelling (before normalizing
+/// the record arrays) and the canonical output must independently fit 8 MiB.
+/// The source must pass [`import_cxf`] with default options.
+///
 /// # Errors
-/// Returns [`CxfError::Json`] if serialization fails.
+/// Returns [`CxfError::Json`] if serialization fails or [`CxfError::Validation`]
+/// for invalid project property placement, records, model or output budget.
 pub fn write_document(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
-    Ok(serde_json::to_vec(doc)?)
+    semantic::write(doc)
 }
 
 /// Inclusive deterministic work budget shared by all expression parses and evaluations in
@@ -270,6 +277,7 @@ pub fn import_cxf(
     bytes: &[u8],
     opts: &ResolveOptions,
 ) -> Result<(ModelGraph, ValidationReport), CxfError> {
+    semantic::preflight(bytes)?;
     document_budget::refuse_past_budget(bytes)?;
     let doc = read_document(bytes)?;
     oce_expr::with_eval_budget(MAX_DOCUMENT_EVAL_FUEL, || {
@@ -315,21 +323,17 @@ pub fn import_cxf(
 /// pass-through document's `containsBlock` count is less than `ModelGraph::blocks.len()`. An empty
 /// warning list does not mean the emitted document explicitly lists every internal lowering block.
 ///
-/// One carve-out, and it is a real gap rather than a definition: export does **not** check a
-/// block's port ARITY against the class its `class_path` names, because it takes no registry
-/// dependency at all. A hand-built block naming a registered class while declaring fewer ports
-/// than that class requires exports `Ok`, and the bytes then fail re-import with
-/// `MalformedDocument` — the same "bytes that do not load" class the single-assignment rejection
-/// above exists to prevent, reached by a different route. Every graph the resolver produces has
-/// correct arity by construction, so this is reachable only from a hand-built graph.
+/// **Registry admission.** Without semantic records the writer does not consult the registry.
+/// A hand-built graph with the wrong port arity or an unknown class can therefore export
+/// successfully and fail on re-import with `MalformedDocument` or `ClassNotFound`.
+/// When the survivor cone carries records, the writer runs [`import_cxf`] with default
+/// options before releasing bytes. This checks the registry and all reader budgets on
+/// the flattened result. Failure returns the reader's error instead of any bytes.
 ///
-/// Export deliberately takes no registry
-/// dependency, so a hand-built graph with an unregistered class path still exports; its bytes
-/// then fail re-import loudly with `ClassNotFound` — never silently. The source root `@id` is
-/// not recorded in [`ModelGraph`], so the root composite is emitted under the fixed synthetic
-/// IRI `urn:open-control:cxf-export:root`; block nodes reuse their `instance_iri` verbatim, and
-/// port nodes get deterministically minted `@id`s (re-import rebuilds wiring from
-/// `isConnectedTo`, so port names never round-trip). Parameter bindings are bare JSON literals;
+/// Imported graphs preserve
+/// the expanded root and child port identities. Only graphs without a source interface use
+/// `urn:open-control:cxf-export:root` and mint missing names. An annotated declaration or link
+/// that cannot survive export refuses the whole operation. Parameter bindings are bare JSON literals;
 /// Reals always carry a fractional part or exponent, so a whole-number Real never re-grounds as
 /// an Integer.
 ///
@@ -345,7 +349,8 @@ pub fn import_cxf(
 /// an empty document.
 ///
 /// # Memory
-/// There is no limit (issue #803). The document is written one node at a time into a buffer of
+/// With semantic records the output is capped at 8 MiB. Otherwise there is no separate
+/// output limit (issue #803). The document is written one node at a time into a buffer of
 /// exactly its size, which a first pass that only counts the bytes measures, and the plan holds
 /// every `@id` borrowed from the graph or in parts, so the peak is the bytes returned and a small
 /// share more: measured, 1.001 times for `CDL.Reals.PID` instances listing shared parameter nodes,
@@ -385,6 +390,10 @@ pub fn import_cxf(
 /// (`docs/host-responsibilities.md`).
 ///
 /// # Errors
+/// - [`CxfError::Validation`] for invalid semantic records, [`oce_diag::DiagCode::IoIdentityLoss`]
+///   for lost identities or links, or [`oce_diag::DiagCode::ResourceLimitExceeded`] for
+///   oversized annotated output. Annotated admission propagates [`import_cxf`] errors,
+///   including [`oce_diag::DiagCode::ClassNotFound`] in [`CxfError::Validation`].
 /// - [`CxfError::Validation`] with [`oce_diag::DiagCode::ExportUnsupported`] error diagnostics
 ///   (subject identifies the offending block, connector owner, or declared boundary node) for
 ///   anything outside the subset that is not an ordinary enum deferral: non-finite parameters,
@@ -466,6 +475,8 @@ pub struct ExportReport {
 /// What it holds while it writes, and what bounds it, is as for [`export()`] (its `# Memory`).
 ///
 /// # Errors
+/// - The same identity, semantic and annotated reader admission errors as [`export()`],
+///   including [`CxfError::Validation`] for an unregistered surviving class with records.
 /// - [`CxfError::Validation`] with [`oce_diag::DiagCode::ExportUnsupported`] error diagnostics
 ///   for any error-severity subset failure (same surface as [`export()`]), with the deferral
 ///   warnings raised before them; ordinary enum deferrals are warnings and on their own do NOT

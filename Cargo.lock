@@ -414,6 +414,7 @@ dependencies = [
  "oce-diag",
  "oce-expr",
  "oce-model",
+ "oce-semantics",
  "oce-validate",
  "rustix",
  "serde",
@@ -507,6 +508,7 @@ version = "0.12.0"
 dependencies = [
  "oce-diag",
  "oce-model",
+ "serde_json",
  "thiserror",
 ]
 

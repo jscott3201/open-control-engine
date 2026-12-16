@@ -32,11 +32,12 @@ use serde::{Serialize, Serializer};
 use crate::CxfError;
 use crate::dto::CxfValue;
 use crate::export_attrs::PortAttrs;
+use crate::semantic::ByteCount;
 use crate::translation_software::LABEL;
 
 use super::{
-    EXPORT_ROOT_IRI, MSG_STRUCTURE, Plan, PlannedBlock, PlannedBoundary, PlannedBoundaryOutput,
-    PortId, S231_CONTEXT_IRI,
+    MSG_STRUCTURE, Plan, PlannedBlock, PlannedBoundary, PlannedBoundaryOutput, PortId,
+    S231_CONTEXT_IRI,
 };
 
 #[cfg(test)]
@@ -54,13 +55,18 @@ mod tests;
 /// [`CxfError::Validation`] with one [`MSG_STRUCTURE`] error if a planned parameter has no
 /// binding, which the plan rules out (kept total, never a panic).
 pub(super) fn write(plan: &Plan<'_>) -> Result<Vec<u8>, CxfError> {
-    let mut size = ByteCount(0);
-    emit(plan, &mut size)?;
-    let mut out = Vec::with_capacity(size.0);
+    let annotated = !plan.records.is_empty();
+    let size = ByteCount::measure(annotated, |sink| emit(plan, sink))?;
+    let mut out = Vec::with_capacity(size);
     emit(plan, &mut out)?;
     // The two passes write the same bytes, so the buffer never grew.
-    debug_assert_eq!(out.len(), size.0);
-    debug_assert_eq!(out.capacity(), size.0);
+    debug_assert_eq!(out.len(), size);
+    debug_assert_eq!(out.capacity(), size);
+    if annotated {
+        // Flattening can expand parameter and reference lists, identities
+        // and expression work. Require actual reader admission before release.
+        crate::import_cxf(&out, &crate::ResolveOptions::default())?;
+    }
     Ok(out)
 }
 
@@ -99,6 +105,7 @@ fn emit<W: io::Write>(plan: &Plan<'_>, out: &mut W) -> Result<(), CxfError> {
     for port in &plan.ports {
         let node = PortNode {
             id: &port.iri,
+            records: None,
             targets: &port.targets,
             datatype: port.datatype,
             attrs: &port.attrs,
@@ -108,6 +115,7 @@ fn emit<W: io::Write>(plan: &Plan<'_>, out: &mut W) -> Result<(), CxfError> {
     for boundary in &plan.boundaries {
         let node = PortNode {
             id: &boundary.iri,
+            records: plan.records.get(boundary.iri),
             targets: &boundary.targets,
             datatype: boundary.datatype,
             attrs: &boundary.attrs,
@@ -117,6 +125,7 @@ fn emit<W: io::Write>(plan: &Plan<'_>, out: &mut W) -> Result<(), CxfError> {
     for output in &plan.boundary_outputs {
         let node = PortNode {
             id: &output.iri,
+            records: plan.records.get(output.iri),
             targets: &[],
             datatype: output.datatype,
             attrs: &output.attrs,
@@ -143,20 +152,6 @@ fn unbound() -> CxfError {
         DiagCode::ExportUnsupported,
         MSG_STRUCTURE,
     )])
-}
-
-/// A sink that counts the bytes written to it and keeps none.
-struct ByteCount(usize);
-
-impl io::Write for ByteCount {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0 = self.0.saturating_add(buf.len());
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
 }
 
 /// Something a reference edge names: the `@id` it spells.
@@ -237,7 +232,7 @@ impl Serialize for RootNode<'_, '_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let plan = self.0;
         let mut node = serializer.serialize_map(None)?;
-        node.serialize_entry("@id", EXPORT_ROOT_IRI)?;
+        node.serialize_entry("@id", plan.root)?;
         node.serialize_entry("@type", "S231:Block")?;
         if !plan.boundaries.is_empty() {
             node.serialize_entry("S231:hasInput", &Refs(&plan.boundaries))?;
@@ -390,6 +385,7 @@ impl Display for CdlLiteral<'_> {
 /// `S231:isConnectedTo`, `S231:isOfDataType` and the classified attributes set: the
 /// Bare-Scalar Canonical keys, in [`Node`](crate::Node)'s order.
 struct PortNode<'a, I> {
+    records: Option<&'a String>,
     id: &'a I,
     targets: &'a [PortId<'a>],
     datatype: &'static str,
@@ -441,6 +437,9 @@ impl<I: Display> Serialize for PortNode<'_, I> {
                 }
             }
             PortAttrs::None => {}
+        }
+        if let Some(records) = self.records {
+            node.serialize_entry(oce_semantics::records::PROPERTY, records)?;
         }
         node.end()
     }

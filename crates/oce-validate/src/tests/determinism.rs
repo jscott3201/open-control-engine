@@ -39,6 +39,7 @@ fn t27_unify_and_validate_propagates_then_passes() {
     // A structurally valid Constant→Add graph where the Constant output declares "K" and the driven
     // Add input is unset → unify_and_validate propagates "K" AND passes every structural/type rule.
     let mut m = ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks: vec![
             constant_block(0, &[0]),
@@ -147,6 +148,7 @@ fn t44_block_subjects_sort_by_numeric_block_id() {
         blocks[3] = block(3, "CDL.Reals.Add", &[0], &[1]);
         blocks[10] = block(10, "CDL.Reals.Add", &[2], &[3]);
         ModelGraph {
+            interface: None,
             signals: Vec::new(),
             blocks,
             connectors: vec![

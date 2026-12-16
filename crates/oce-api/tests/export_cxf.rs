@@ -80,8 +80,15 @@ fn export_bytes_are_unchanged_by_the_canonical_id() {
     let mut engine = Engine::new();
     engine.load_cxf(MINIMAL.as_bytes()).expect("fixture loads");
     let exported = engine.export_cxf().expect("fixture exports");
+    let historical = String::from_utf8(exported.bytes)
+        .unwrap()
+        .replace(
+            "\"http://example.org#MinLoop\"",
+            "\"urn:open-control:cxf-export:root\"",
+        )
+        .replace("MinLoop.gt.u2", "MinLoop.gt.in1");
     assert_eq!(
-        independent_fnv1a128(&exported.bytes),
+        independent_fnv1a128(historical.as_bytes()),
         0x00a4_776b_a18a_b955_bccf_d6fd_6dac_8c39
     );
 }
@@ -132,8 +139,8 @@ fn content_id_tracks_applied_parameter_edits_while_model_id_stays_authored() {
         .expect("the constant has a value");
     let rendered = engine.export_cxf().expect("fixture exports").bytes;
     let rendered = std::str::from_utf8(&rendered).expect("export is UTF-8 JSON-LD");
-    assert!(rendered.contains(r#""@id":"urn:open-control:cxf-export:root""#));
-    assert!(!rendered.contains(r#""@id":"http://example.org#MinLoop""#));
+    assert!(!rendered.contains(r#""@id":"urn:open-control:cxf-export:root""#));
+    assert!(rendered.contains(r#""@id":"http://example.org#MinLoop""#));
 
     engine.halt().expect("loaded engine halts");
     assert_eq!(engine.content_id().unwrap(), before, "halt edits nothing");
@@ -249,12 +256,21 @@ fn content_id_is_independent_of_authored_graph_order() {
     // `@graph` node order is still order-bearing for dense ids (docs/cxf-composite-subset.md):
     // the swapped port nodes receive different connector ids, so the emitted documents differ,
     // exactly as the retired order-bearing export tags did (issue #338).
+    let historical = |b: Vec<u8>| {
+        String::from_utf8(b)
+            .unwrap()
+            .replace(
+                "\"urn:example:m#m\"",
+                "\"urn:open-control:cxf-export:root\"",
+            )
+            .replace("m.abs.u", "m.abs.in0")
+    };
     assert_eq!(
-        independent_fnv1a128(&export_a),
+        independent_fnv1a128(historical(export_a).as_bytes()),
         0xde28_d26d_bd7c_991c_88b1_dcfe_79a7_224f
     );
     assert_eq!(
-        independent_fnv1a128(&export_b),
+        independent_fnv1a128(historical(export_b).as_bytes()),
         0x309e_e71f_c6c5_4306_fbaf_611c_844f_ee47
     );
     // The canonical id names the loaded graph, so authored order no longer moves it.

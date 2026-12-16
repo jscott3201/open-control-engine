@@ -57,9 +57,8 @@ const DECLARED_OUTPUT_ATTRS_FIXTURE: &str = include_str!("fixtures/declared_outp
 /// Declared boundary inputs retaining attrs separately from child and pass-through output attrs.
 const DECLARED_INPUT_ATTRS_FIXTURE: &str = include_str!("fixtures/declared_input_attrs.jsonld");
 
-/// The synthesized root `@id` (`ModelGraph` does not record the source root IRI). Pinned here
-/// against the exporter's constant: changing it is a byte-format break.
-const EXPORT_ROOT_IRI: &str = "urn:open-control:cxf-export:root";
+/// Source identity of `minimal_loop`.
+const EXPORT_ROOT_IRI: &str = "http://example.org#MinLoop";
 
 fn import_ok(src: &str) -> ModelGraph {
     let (g, report) = import_cxf(src.as_bytes(), &ResolveOptions::default())
@@ -310,7 +309,7 @@ fn graph_node_order_follows_model_graph_vector_order() {
         for (k, cid) in b.inputs.iter().enumerate() {
             let connector = &g.connectors[cid.0 as usize];
             port_iri[cid.0 as usize] = Some(if g.external_inputs.contains(cid) {
-                format!("{iri}.in{k}")
+                "http://example.org#MinLoop.gt.u2".to_owned()
             } else {
                 connector
                     .iri

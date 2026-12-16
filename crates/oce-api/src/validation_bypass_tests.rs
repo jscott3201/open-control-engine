@@ -278,6 +278,7 @@ fn build_model_in_memory_rejects_duplicate_block_id_without_panic() {
 #[test]
 fn build_model_in_memory_rejects_out_of_range_port_connector_without_panic() {
     let model = ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks: vec![raw_block(0, "CDL.Reals.Add", &[0, 7], &[1])],
         connectors: vec![
@@ -302,6 +303,7 @@ fn build_model_in_memory_rejects_out_of_range_port_connector_without_panic() {
 #[test]
 fn build_model_in_memory_rejects_port_kind_mismatch_without_wrong_value() {
     let model = ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks: vec![raw_block(0, "CDL.Reals.Add", &[0, 1], &[2])],
         connectors: vec![
@@ -327,6 +329,7 @@ fn build_model_in_memory_rejects_port_kind_mismatch_without_wrong_value() {
 #[test]
 fn build_model_in_memory_rejects_missing_input_arity_without_panic() {
     let model = ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks: vec![raw_block(0, "CDL.Reals.Add", &[0], &[1])],
         connectors: vec![
@@ -349,6 +352,7 @@ fn build_model_in_memory_rejects_missing_input_arity_without_panic() {
 #[test]
 fn build_model_in_memory_rejects_missing_output_arity_without_release_panic() {
     let model = ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks: vec![raw_block(0, "CDL.Reals.Add", &[0, 1], &[])],
         connectors: vec![
@@ -371,6 +375,7 @@ fn build_model_in_memory_rejects_missing_output_arity_without_release_panic() {
 #[test]
 fn build_model_in_memory_rejects_extra_input_arity_without_panic() {
     let model = ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks: vec![raw_block(0, "CDL.Reals.Add", &[0, 1, 2], &[3])],
         connectors: vec![
@@ -395,6 +400,7 @@ fn build_model_in_memory_rejects_extra_input_arity_without_panic() {
 #[test]
 fn build_model_in_memory_rejects_extra_output_arity_without_panic() {
     let model = ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks: vec![raw_block(0, "CDL.Reals.Add", &[0, 1], &[2, 3])],
         connectors: vec![

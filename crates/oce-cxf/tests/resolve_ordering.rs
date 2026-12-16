@@ -359,7 +359,7 @@ fn export_survivors_keep_nonlexical_vector_order_across_spellings() {
             assert_eq!(
                 ids,
                 [
-                    "urn:open-control:cxf-export:root",
+                    "urn:order:M",
                     "urn:order:M.branch.zSource",
                     "urn:order:M.branch.zSource.k",
                     "urn:order:M.tail",
@@ -419,11 +419,11 @@ fn crossed_boundary_fanout_uses_boundary_node_then_dense_connector_order() {
     for (id, targets) in [
         (
             "urn:order:M.inputTail",
-            ["urn:order:M.tail.in0", "urn:order:M.tail.in1"],
+            ["urn:order:M.tail.u1", "urn:order:M.tail.u2"],
         ),
         (
             "urn:order:M.inputSum",
-            ["urn:order:M.branch.aSum.in1", "urn:order:M.branch.aSum.in0"],
+            ["urn:order:M.branch.aSum.u2", "urn:order:M.branch.aSum.u1"],
         ),
     ] {
         let node = emitted["@graph"]

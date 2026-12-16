@@ -44,9 +44,23 @@ re-imported graph is not structurally identical to the hand-built input even whe
 reported (`crates/oce-cxf/src/lib.rs`).
 
 What never round-trips at all: cosmetic source content. Labels, layout, and line numbers are not in
-`ModelGraph`, so none of them come back. The original root `@id` is not recorded either — the root
-composite is emitted under the fixed synthetic IRI `urn:open-control:cxf-export:root`
-(`crates/oce-cxf/src/export.rs`).
+`ModelGraph`, so none of them come back. Imported graphs keep the expanded root, boundary
+and child port IRIs, including input targets whose runtime path is the boundary name.
+Only hand-built graphs without source provenance use `urn:open-control:cxf-export:root`.
+
+## Project semantic records
+
+On a scalar root input or output, set `urn:oce:semantic-records` to a JSON **string**
+containing an ordered array. For example, the string decodes to:
+
+```json
+[{"language":"OCE-Point","version":"1","format":"application/json","payload":"{\"name\":\"fan\",\"provisional\":false}"}]
+```
+
+`Engine::semantic_interface()` preserves order and repeats. Only the exact language,
+version and format above yield interpreted claims. Other payloads stay opaque.
+Each port allows up to 16 records, each payload up to 4,096 decoded UTF-8 bytes.
+Export refuses context rebinding, loss of annotated links or annotated output past reader limits.
 
 ## The export subset
 
@@ -60,10 +74,9 @@ surviving output, and an `external_inputs` connector that a surviving output als
 refused rather than emitted, because either document would fail re-import with `single-assignment`
 (`crates/oce-cxf/src/export_single_assignment.rs`).
 
-Of the §7.4.1 connector attributes, five survive, each emitted as a bare JSON scalar on minted child
-ports and represented root boundary-input and boundary-output nodes. A root boundary input that no
-connection reads is not represented, so export omits it; its load-time `unused-boundary-input`
-warning is its only record. `Engine::load_cxf` validates each active signal as a whole, including
+Of the §7.4.1 connector attributes, six survive, each emitted as a bare JSON scalar on child
+ports and represented root boundary-input and boundary-output nodes. Imported unused inputs
+and undriven outputs remain declarations. `Engine::load_cxf` validates each active signal as a whole, including
 root inputs, fan-out, erased nested ports, direct wires and output aliases. Export writes
 effective unit, quantity and bounds wherever represented, even on previously unset peers.
 Display units stay local. Low-level callers must run `oce_validate::unify_and_validate`
@@ -224,10 +237,12 @@ reconciling counts between a `ModelGraph` and an emitted document, that is the d
 
 ## Two ways an `Ok` export produces bytes that fail re-import
 
-Both are documented, and both are reachable only from a hand-built `ModelGraph` — never from one the
-resolver produced.
+These cases concern hand-built or edited graphs **without semantic records**. With records,
+the writer re-imports the flattened document before releasing bytes. An unknown surviving
+class then fails export with `CxfError::Validation` (`ClassNotFound`); the facade wraps
+the error in `OcError::Cxf`.
 
-1. **Port arity contradicting the class.** Export takes no registry dependency, so it does not check
+1. **Port arity contradicting the class.** Unannotated export skips the registry, so it does not check
    a block's declared port count against the class its `class_path` names. A hand-built block naming
    a registered class while declaring fewer ports than that class requires exports `Ok`; the bytes
    then fail re-import with `MalformedDocument` (`crates/oce-cxf/src/lib.rs`).

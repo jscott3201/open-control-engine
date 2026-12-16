@@ -358,7 +358,7 @@ frame refusal classes (verify --commission, the cause of frame-refused, exit 2):
   run                         a refusal about the engine or the run, not the frame (run-refused carries it)
 
 diff codes (diff, exit 2):
-  outside-root        a CXF block or boundary is not named under its document's root (one the engine exported included); at names the side
+  outside-root        a CXF block or boundary is not named under its document's root; at names the side
   unresolved-ports    the ports of a CXF block cannot be named from its class and ground parameters (never expected for a loaded document)
   unreadable-blob     the facade reads no summary from a blob (the blob comparison; diff reads no blob)
   unexpected-refusal  the facade refused a blob with an error that is not a blob refusal (never expected; diff reads no blob)

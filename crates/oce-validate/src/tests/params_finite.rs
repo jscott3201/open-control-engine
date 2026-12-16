@@ -146,6 +146,7 @@ fn class_rules_are_suppressed_only_on_the_block_carrying_the_non_finite_value() 
         connectors.push(conn(id * 3 + 2, id, Dir::Out, ValueType::Real));
     }
     let model = ModelGraph {
+        interface: None,
         signals: Vec::new(),
         blocks: vec![ramp(0, f64::NAN), ramp(1, 1.0)],
         connectors,

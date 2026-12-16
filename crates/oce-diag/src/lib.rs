@@ -380,6 +380,18 @@ pub enum DiagCode {
     /// positive hold too small to move the frame clock is refused at frame admission,
     /// not warned at load, when the clock is unknown. This zero-hold warning is advisory.
     StageZeroHold,
+    /// A project semantic property is not on a unique active scalar root port.
+    SemanticPlacement,
+    /// A semantic record is missing a field or has an invalid header or shape.
+    SemanticShape,
+    /// An embedded semantic object repeats a decoded member.
+    SemanticDuplicate,
+    /// An embedded string is not valid Unicode JSON text.
+    SemanticEncoding,
+    /// A known semantic profile violates its closed grammar.
+    SemanticProjection,
+    /// A planned export would lose imported point identity or source evidence.
+    IoIdentityLoss,
 
     // --- Export-time `shall`-errors (oce-cxf exporter) ---
     /// CXF export was requested but the exporter has not landed; the whole operation is rejected,
@@ -446,6 +458,12 @@ impl DiagCode {
             DiagCode::UnusedBoundaryInput => "unused-boundary-input",
             DiagCode::StageZeroHold => "stage-zero-hold",
             DiagCode::ExportUnsupported => "export-unsupported",
+            DiagCode::SemanticPlacement => "semantic-placement",
+            DiagCode::SemanticShape => "semantic-shape",
+            DiagCode::SemanticDuplicate => "semantic-duplicate",
+            DiagCode::SemanticEncoding => "semantic-encoding",
+            DiagCode::SemanticProjection => "semantic-projection",
+            DiagCode::IoIdentityLoss => "io-identity-loss",
             DiagCode::ExportDeferred => "export-deferred",
         }
     }
@@ -631,6 +649,12 @@ mod tests {
         UnusedBoundaryInput => "unused-boundary-input",
         StageZeroHold => "stage-zero-hold",
         ExportUnsupported => "export-unsupported",
+        SemanticPlacement => "semantic-placement",
+        SemanticShape => "semantic-shape",
+        SemanticDuplicate => "semantic-duplicate",
+        SemanticEncoding => "semantic-encoding",
+        SemanticProjection => "semantic-projection",
+        IoIdentityLoss => "io-identity-loss",
         ExportDeferred => "export-deferred",
     }
 

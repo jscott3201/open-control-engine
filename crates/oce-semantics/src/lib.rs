@@ -13,6 +13,7 @@
 //! The metadata enums and error seam are reserved; the annotation resolver is deferred to the
 //! semantic projection layer.
 
+pub mod records;
 use std::sync::Arc;
 
 use oce_diag::Diagnostic;
@@ -338,6 +339,7 @@ mod tests {
             .with_iri("iri:mode_ordinal"),
         ];
         ModelGraph {
+            interface: None,
             signals: Vec::new(),
             blocks: vec![BlockInstance {
                 id: block,

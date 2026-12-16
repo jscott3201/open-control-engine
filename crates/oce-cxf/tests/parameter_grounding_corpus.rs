@@ -97,7 +97,10 @@ fn historical_model(rel: &str, mut graph: oce_model::ModelGraph) -> String {
         assert!(attrs.next().is_none());
     }
     graph.signals.clear();
-    let rendered = format!("{graph:?}");
+    // Invert the new cold field only, retaining the pre-interface Debug pin.
+    graph.interface = None;
+    let rendered =
+        format!("{graph:?}").replacen("ModelGraph { interface: None, ", "ModelGraph { ", 1);
     format!("{} }}", rendered.strip_suffix(", signals: [] }").unwrap())
 }
 

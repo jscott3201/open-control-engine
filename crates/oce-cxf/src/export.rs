@@ -10,8 +10,7 @@
 //! `ModelGraph`, so none of it comes back.
 //!
 //! ## Naming model
-//! - The original root `@id` is not recorded in `ModelGraph`; the fixed synthetic
-//!   [`EXPORT_ROOT_IRI`] stands in for it — re-import needs *a* root, not the original.
+//! - Imported roots and port names come from the pre-elision interface.
 //! - Block node `@id`s are [`oce_model::BlockInstance::instance_iri`] verbatim (absent →
 //!   rejected).
 //! - Parameter node `@id`s are `<instance_iri>.<name>`; the importer recovers the parameter name
@@ -19,7 +18,7 @@
 //! - Ordinary imported connectors retain their authored IRI, which is emitted verbatim so port
 //!   identity survives an RT-2 round trip. A port `@id` is minted deterministically as
 //!   `<instance_iri>.in<k>` / `<instance_iri>.out<k>` only when the connector has no usable own
-//!   IRI, including a boundary-driven child whose stored IRI belongs to the boundary node.
+//!   IRI on a fresh graph.
 //! - Each `external_inputs` connector's stored boundary IRI is emitted verbatim as a boundary
 //!   node listed under the root's `hasInput` and wired `isConnectedTo` → the child
 //!   port. The boundary node carries the driven child connector's `isOfDataType` and, when
@@ -114,6 +113,8 @@ use crate::{CxfError, bridge};
 mod boundary_lookups;
 #[path = "export_emitted_ids.rs"]
 mod emitted_ids;
+#[path = "export_interface.rs"]
+mod interface;
 #[path = "export_single_assignment.rs"]
 mod single_assignment;
 #[path = "export_write.rs"]
@@ -125,9 +126,7 @@ mod diagnostic_quotations;
 
 use emitted_ids::{EmittedId, PortId};
 
-/// `@id` of the synthesized root composite. `ModelGraph` does not record the source document's
-/// root IRI, so every export uses this fixed, collision-improbable URN. A (contrived) block whose
-/// `instance_iri` equals it would surface as a loud `DuplicateId` on re-import, never silently.
+/// Synthetic root only for fresh graphs without imported provenance.
 pub(crate) const EXPORT_ROOT_IRI: &str = "urn:open-control:cxf-export:root";
 
 /// The `S231` prefix binding emitted in `@context`, and the only namespace the importer reads the
@@ -218,6 +217,8 @@ const MSG_DUPLICATE_ID: &str =
 /// Everything [`write::write`] needs, fully validated: no `Option` left to unwrap, no index that
 /// can miss. Produced by [`plan`] only when the subset checks all pass.
 struct Plan<'g> {
+    root: &'g str,
+    records: std::collections::BTreeMap<&'g str, String>,
     blocks: Vec<PlannedBlock<'g>>,
     ports: Vec<PlannedPort<'g>>,
     boundaries: Vec<PlannedBoundary<'g>>,
@@ -358,7 +359,8 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
     // never iteration, so emission order still derives from the ModelGraph vectors alone. A
     // parameter's is held as its block's IRI and its name, borrowed (`EmittedId`).
     let mut seen: BTreeSet<EmittedId<'_>> = BTreeSet::new();
-    seen.insert(EmittedId::Whole(Cow::Borrowed(EXPORT_ROOT_IRI)));
+    let root = g.interface.as_ref().map_or(EXPORT_ROOT_IRI, |i| &*i.root);
+    seen.insert(EmittedId::Whole(Cow::Borrowed(root)));
 
     // Phase 2 — per-block plan loop. The `deferred.contains(bi)` continue is the FIRST statement
     // of the loop body, BEFORE the subject mint, `claim_emitted_id`, the class-bridge check, the
@@ -422,10 +424,14 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
 
         let mut input_ports = Vec::with_capacity(b.inputs.len());
         for (k, cid) in b.inputs.iter().enumerate() {
-            // Boundary-input elision intentionally replaces the child input's IRI with the
-            // boundary IRI. Keep synthesising that child port so the boundary node and child port
-            // remain distinct; all other imported connectors retain their authored identity.
-            let minted = if boundary_driven.contains(&cid.0) {
+            let minted = if let Some(endpoint) = g
+                .interface
+                .as_ref()
+                .and_then(|i| i.endpoints.get(cid.0 as usize))
+                .and_then(Option::as_ref)
+            {
+                PortId::Authored(&endpoint.iri)
+            } else if boundary_driven.contains(&cid.0) {
                 PortId::minted(subject.clone(), true, k)
             } else {
                 g.connectors
@@ -858,12 +864,37 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
         }
     }
 
+    let declarations = interface::ordered(g);
+    let records = interface::complete(
+        g,
+        &declarations,
+        &deferred,
+        &mut seen,
+        &mut boundaries,
+        &mut boundary_outputs,
+        &mut diags,
+    )?;
     // Phase 8 — three-state gate. Abort ONLY on error-severity diagnostics (the
     // `ExportDeferred` warnings are non-aborting). The gate flip alone is insufficient — the
     // Phase 3 orphan-scan skip is load-bearing to keep deferred connectors from injecting
     // `MSG_STRUCTURE` Errors.
     if has_errors(&diags) {
         return Err(listed(diags));
+    }
+
+    // Includes the root, restored unlinked declarations, parameter nodes and
+    // every port referenced by an edge. Compare under the *output* context.
+    if seen.iter().any(EmittedId::rebound) {
+        return Err(vec![Diagnostic::error(
+            DiagCode::IoIdentityLoss,
+            "export context would reinterpret an absolute S231: identity",
+        )]);
+    }
+    if !records.is_empty() && seen.len() > crate::MAX_DOCUMENT_NODES {
+        return Err(vec![Diagnostic::error(
+            DiagCode::ResourceLimitExceeded,
+            "annotated export exceeds the reader's 65536-node limit",
+        )]);
     }
 
     // All error checks passed. `port_iri` may still hold `None` for deferred connectors (never
@@ -902,15 +933,16 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
         });
     }
 
-    Ok((
-        Plan {
-            blocks,
-            ports,
-            boundaries,
-            boundary_outputs,
-        },
-        listed(diags),
-    ))
+    let plan = Plan {
+        root,
+        records,
+        blocks,
+        ports,
+        boundaries,
+        boundary_outputs,
+    };
+    interface::verify(g, &declarations, &plan, &deferred)?;
+    Ok((plan, listed(diags)))
 }
 
 /// The diagnostics `diags` raised as one vector: the listed ones in the order raised, then the

@@ -95,3 +95,16 @@ pub fn carried_diff(run: &Run) -> String {
     text.push('\n');
     text
 }
+
+/// Change only the root identity. All instance and boundary paths still name the original.
+pub fn outside_root(bytes: &[u8]) -> Vec<u8> {
+    let mut doc: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    let root = doc["@graph"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|n| n["@id"] == "urn:oce:author:plant_enable")
+        .unwrap();
+    root["@id"] = serde_json::json!("urn:other:plant");
+    serde_json::to_vec(&doc).unwrap()
+}

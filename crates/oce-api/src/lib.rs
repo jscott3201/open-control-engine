@@ -86,6 +86,7 @@ mod replay_codec;
 mod replay_descriptor;
 mod replay_wire;
 mod run_seed;
+pub mod semantic;
 mod snapshot_fit;
 mod stable_hash;
 mod state;

@@ -47,6 +47,9 @@ pub struct LoadReport {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct LoadedModel {
+    /// Source declarations and ordered evidence for this edition; separate from
+    /// the executable point rows. Retain the ordinal when projecting into storage.
+    pub interface: Option<std::sync::Arc<crate::semantic::Interface>>,
     /// Stable identity of the loaded model; equal to [`LoadReport::model_id`] and to
     /// `model.model_id`.
     pub model_id: DomainKey,

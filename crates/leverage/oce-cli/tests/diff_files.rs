@@ -317,11 +317,12 @@ fn the_base_is_read_parsed_and_loaded_before_the_head_and_each_refusal_names_its
     // refused, the refusal names that side, whichever it is.
     let dir = scratch("diff_files_side_order");
     let reference = emitted(&text_of(&own("reference.oce")));
-    let mut engine = oce_api::Engine::new();
-    engine.load_cxf(&reference).expect("the reference loads");
-    let exported = engine.export_cxf().expect("the model exports").bytes;
     write(&dir, "reference.jsonld", &reference);
-    write(&dir, "exported.jsonld", &exported);
+    write(
+        &dir,
+        "mismatched.jsonld",
+        &support::diff_inputs::outside_root(&reference),
+    );
     write(&dir, "junk1.jsonld", b"{}");
     write(&dir, "junk2.jsonld", b"[]");
     let malformed = text_of("tests/fixtures/inputs/malformed.oce");
@@ -342,17 +343,17 @@ fn the_base_is_read_parsed_and_loaded_before_the_head_and_each_refusal_names_its
             ["reference.jsonld", "junk2.jsonld"],
             named("not-loadable", "head"),
         ),
-        // Compare: a document the engine exported, outside its root, on either side.
+        // Compare: a deliberately mismatched root, on either side.
         (
-            ["exported.jsonld", "reference.jsonld"],
+            ["mismatched.jsonld", "reference.jsonld"],
             named("outside-root", "base"),
         ),
         (
-            ["reference.jsonld", "exported.jsonld"],
+            ["reference.jsonld", "mismatched.jsonld"],
             named("outside-root", "head"),
         ),
         (
-            ["exported.jsonld", "exported.jsonld"],
+            ["mismatched.jsonld", "mismatched.jsonld"],
             named("outside-root", "base"),
         ),
     ];
