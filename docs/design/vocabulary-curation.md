@@ -1,10 +1,10 @@
 # Vocabulary curation: which classes still need evidence?
 
 **Draft for review · #1090 under #1066.** [Decision 15](vocabulary.md) counts a class
-when `curated.json` names it. At `05305d85`, **120 of 133 authorable classes are
+when `curated.json` names it. At development commit `9947a0e5`, **120 of 133 authorable classes are
 generated-only**. The other three of 136 catalog entries are reserved lowering identities
 `urn:oce:lowering#PassThrough.{Real,Integer,Boolean}`; exclude them from both files.
-All three inputs below are byte-identical at connector tip `a9704a21`.
+All three inputs below match connector checkpoint `c93cb9df` byte for byte.
 
 ## Recount and proposed batches
 
@@ -28,7 +28,8 @@ Evidence leads are test topics in `crates/oce-blocks/src/`, not claims of covera
 | Utilities | 2 | 0 | 2 | 4/4 | utilities tests: assertion and solar-time behavior |
 | **Total** | **133** | **13** | **120** | **322/187** | |
 
-Exact missing paths, one per line in catalog order (repository root):
+Run at the repository root on `9947a0e5` to reproduce the baseline, or on a later
+checkout to enumerate its missing paths in catalog order:
 
 ```sh
 python3 - <<'PY'
@@ -62,25 +63,31 @@ of `MatrixGain.nin` and `.nout` (#773). The 14 notes cover 12 other classes:
 declarations: units on 21 connectors/52 parameters, quantities on 11/41. Use only
 `oce_api::QUDT_UNITS` for unit correspondences; a fallback like `1/s` is source text.
 `q:Pressure` loses the pressure/difference distinction; only the pinned
-`SpecificEnthalpy_TDryBulPhi.pAtm` declaration resolves it here. The connector tip
+`SpecificEnthalpy_TDryBulPhi.pAtm` declaration resolves it here. The connector checkpoint
 reads quantity-kind IRIs on connectors; that supplies no parameter defaults or inferred
 equivalences. Per [semantic records](semantic-records.md) and [inventory](io-inventory.md),
 missing declarations stay unknown. Names, direction and units cannot establish Brick
 class, equipment, wiring, trend or binding. Require explicit producer evidence and a
 separate Brick/OCO binding oracle; mark unsupported claims as gaps.
 
-After draft PR review, hand-edit `curated.json` for text. Require a useful typed note
-per missing class **and** the description-only class (121 targets). Cite a pinned
-declaration or named test and show a distinguishing input/result or refusal. Reject
-boilerplate, restated names and unsupported conventions; leave gaps open. Never replace
-generated text or copy catalog defaults/ranges. For each batch:
+**Proposed stronger exit:** Decision 15 already counts `Logical.TrueHoldWithReset`
+for its descriptions. Requiring a sourced, class-specific typed note on every authorable
+class adds it to the 120 missing above (**121 note targets**). Cite a pinned declaration
+or named test and show a distinguishing input/result or refusal. If evidence is missing,
+block that class and escalate on #1090; boilerplate or guesses cannot close the gap.
+
+After draft PR review, for each batch:
 
 - Extend `coverage.rs` and `curation.rs` with independently reviewed expected class,
   subject and kind sets. Delete a required note, substitute a stale subject or reserved
   class, duplicate or reorder entries: each must fail. Check canonical rewrite equality.
 - Exercise behavioral notes in `engine_agreement.rs` against hand-derived cases on
   both sides of the boundary. Keep `widths.rs` mappings, `.mo` checks and `freshness.rs`
-  double regeneration byte-stable. Run changed-crate proof and check CLI transcripts.
-- Recount after #1087 against the live catalog. Require exact authorable set equality,
-  no generated-only or note-free classes, unchanged signatures, catalog ID and goldens
-  for curation alone. Keep CLI rendering (#534) and resource limits (#533) separate.
+  double regeneration byte-stable. Hand-edit `curated.json` only for text; never replace
+  generated descriptions or copy catalog defaults/ranges.
+- Preserve engine signatures, catalog ID and fixture/provenance goldens. Review and
+  update only affected CLI catalog transcripts. Update docs, add a changelog fragment
+  and run changed-crate proof. CLI rendering (#534) and resource limits (#533) stay separate.
+
+Recount after #1087. At exit require both files to match the live authorable class set
+exactly, with no generated-only or note-free classes.
