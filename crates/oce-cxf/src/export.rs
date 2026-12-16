@@ -864,8 +864,10 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
         }
     }
 
+    let declarations = interface::ordered(g);
     let records = interface::complete(
         g,
+        &declarations,
         &deferred,
         &mut seen,
         &mut boundaries,
@@ -939,7 +941,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
         boundaries,
         boundary_outputs,
     };
-    interface::verify(g, &plan, &deferred)?;
+    interface::verify(g, &declarations, &plan, &deferred)?;
     Ok((plan, listed(diags)))
 }
 

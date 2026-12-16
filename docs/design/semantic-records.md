@@ -47,7 +47,9 @@ Use one `oce_api::semantic::RecordBudget` per document and conversion. Limits ar
 16 records per subject, 4,096 per document, 128 bytes per header, 4,096 per payload, 1 MiB
 decoded tuples total, 512 KiB per written array. Typed JSON allows depth 8, 256 values,
 16 list entries and 256 bytes per projected string (1,024 for `binds` and `computation`).
-Annotated CXF output must fit 8 MiB. A failed conversion consumes no codec budget.
+Annotated CXF output must fit 8 MiB. For `write_document` the compact DTO source spelling
+before record normalization must also fit 8 MiB, even if canonicalization shrinks it.
+A failed conversion consumes no codec budget.
 
 Export checks the actual `S231` output binding, including absolute `S231:` schemes.
 The reader reserves neither the former synthetic root nor positional input names on

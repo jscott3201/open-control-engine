@@ -134,21 +134,42 @@ fn loaded_writer_refuses_overlong_output_without_allocating_it() {
 
 #[test]
 fn dto_size_refusal_does_not_materialize_the_extension() {
-    let mut doc = oce_cxf::parse_document(&annotated(
+    let base = oce_cxf::parse_document(&annotated(
         r#"[{"language":"V","version":"1","format":"a/b","payload":"ok"}]"#,
     ))
     .unwrap();
-    for n in [9, 18] {
-        doc.other
-            .insert("unrelated", oce_cxf::JsonText::string(&"x".repeat(n << 20)));
+    let refused = |doc: &oce_cxf::CxfDocument| {
         let info = measure(|| {
-            let error = oce_cxf::write_document(&doc).unwrap_err();
+            let error = oce_cxf::write_document(doc).unwrap_err();
             assert!(
-                matches!(error,oce_cxf::CxfError::Validation(d) if d[0].code==DiagCode::ResourceLimitExceeded)
+                matches!(error,oce_cxf::CxfError::Validation(d) if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("8 MiB"))
             );
         });
         assert!(info.bytes_total < 64 * 1024, "{info:?}");
+    };
+    for n in [9, 18] {
+        for prefix in ["", "\n"] {
+            let mut doc = base.clone();
+            doc.other.insert(
+                "unrelated",
+                oce_cxf::JsonText::string(&format!("{prefix}{}", "x".repeat(n << 20))),
+            );
+            refused(&doc);
+        }
     }
+    // The escape forces scratch storage if a JSON reader visits the key or
+    // value. Each extension fits by itself; the surrounding DTO does not.
+    let tail = "x".repeat((8 << 20) - 128);
+    let mut context = base.clone();
+    context.context = oce_cxf::Context::List(vec![
+        serde_json::from_str(&format!(r#"{{"\n{tail}":0}}"#)).unwrap(),
+    ]);
+    refused(&context);
+    let mut nested = base;
+    nested.graph[0].unit = Some(Box::new(oce_cxf::TermAttr::Other(
+        serde_json::from_str(&format!(r#"[{{"key":"\n{tail}"}}]"#)).unwrap(),
+    )));
+    refused(&nested);
 }
 
 #[test]

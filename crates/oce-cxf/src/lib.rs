@@ -182,6 +182,10 @@ fn read_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
 /// Serialize a [`CxfDocument`] Layer-A DTO back to JSON-LD bytes (the RT-1 round-trip partner of
 /// [`parse_document`]).
 ///
+/// For an annotated DTO both the compact source spelling (before normalizing
+/// the record arrays) and the canonical output must independently fit 8 MiB.
+/// The source must pass [`import_cxf`] with default options.
+///
 /// # Errors
 /// Returns [`CxfError::Json`] if serialization fails or [`CxfError::Validation`]
 /// for invalid project property placement, records, model or output budget.

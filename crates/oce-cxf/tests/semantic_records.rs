@@ -212,6 +212,31 @@ fn output_context_must_not_rebind_an_absolute_scheme() {
 }
 
 #[test]
+fn source_limit_applies_even_when_canonical_records_shrink() {
+    let mut source = graph();
+    source["@graph"][5][KEY] = json!(format!("[{}]", " ".repeat(1024)));
+    let mut doc = parse_document(&serde_json::to_vec(&source).unwrap()).unwrap();
+    doc.other.insert("padding", oce_cxf::JsonText::string(""));
+    let cap = 8 << 20;
+    let padding = cap - serde_json::to_vec(&doc).unwrap().len();
+    for extra in [1, 0] {
+        doc.other.insert(
+            "padding",
+            oce_cxf::JsonText::string(&"x".repeat(padding + extra)),
+        );
+        assert_eq!(serde_json::to_vec(&doc).unwrap().len(), cap + extra);
+        let result = write_document(&doc);
+        if extra == 0 {
+            assert!(result.unwrap().len() < cap);
+        } else {
+            assert!(
+                matches!(result,Err(CxfError::Validation(d)) if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("source spelling"))
+            );
+        }
+    }
+}
+
+#[test]
 fn canonical_expansion_admits_exactly_eight_mib_and_refuses_one_more_byte() {
     let mut source = graph();
     let rows = json!([{"language":"V","version":"1","format":"a/b","payload":"\n".repeat(128)}]);
@@ -300,6 +325,38 @@ fn shuffled_failures_choose_the_same_expanded_subject_and_ordinal() {
         std::sync::Arc::make_mut(model.interface.as_mut().unwrap())
             .declarations
             .reverse();
+    }
+}
+
+#[test]
+fn verification_names_the_first_stale_link_even_after_reordering() {
+    let mut model = load(&serde_json::to_vec(&graph()).unwrap());
+    // Valid, surviving connector IDs let both rows through planning. Only
+    // checking their actual targets and drivers can detect these edits.
+    let rows = &mut std::sync::Arc::make_mut(model.interface.as_mut().unwrap()).declarations;
+    let wrong_driver = rows[0].links[0];
+    rows[2].links[0] = wrong_driver;
+    rows[5].links[0] = wrong_driver;
+    for expected in ["urn:site:Plant.M.alias", "urn:site:Plant.M.u"] {
+        if expected == "urn:site:Plant.M.u" {
+            std::sync::Arc::make_mut(model.interface.as_mut().unwrap()).declarations[0]
+                .links
+                .pop();
+        }
+        for _ in 0..2 {
+            for err in [
+                export(&model).unwrap_err(),
+                export_with_report(&model).unwrap_err(),
+            ] {
+                assert!(
+                    matches!(err,CxfError::Validation(ref d) if d.len()==1 && d[0].code==DiagCode::IoIdentityLoss && d[0].subject.as_deref()==Some(expected)),
+                    "{err:?}"
+                );
+            }
+            std::sync::Arc::make_mut(model.interface.as_mut().unwrap())
+                .declarations
+                .reverse();
+        }
     }
 }
 

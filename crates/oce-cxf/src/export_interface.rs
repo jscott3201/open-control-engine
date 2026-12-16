@@ -1,6 +1,14 @@
 //! Check the survivor plan against imported identities and restore unlinked declarations.
 use super::*;
+use oce_model::interface::Declaration;
 use std::collections::BTreeMap;
+
+/// Both passes use the resolver's refusal order, even after a host reorders rows.
+pub(super) fn ordered(g: &ModelGraph) -> Vec<&Declaration> {
+    let mut rows: Vec<_> = g.interface.iter().flat_map(|i| &i.declarations).collect();
+    rows.sort_unstable_by_key(|d| (d.direction == Dir::Out, &d.iri));
+    rows
+}
 
 fn loss(iri: &str) -> Vec<Diagnostic> {
     vec![
@@ -14,6 +22,7 @@ fn loss(iri: &str) -> Vec<Diagnostic> {
 
 pub(super) fn complete<'g>(
     g: &'g ModelGraph,
+    declarations: &[&'g Declaration],
     deferred: &BTreeSet<usize>,
     seen: &mut BTreeSet<EmittedId<'g>>,
     boundaries: &mut Vec<PlannedBoundary<'g>>,
@@ -21,7 +30,7 @@ pub(super) fn complete<'g>(
     diags: &mut DiagnosticList,
 ) -> Result<BTreeMap<&'g str, String>, Vec<Diagnostic>> {
     let mut records = std::collections::BTreeMap::new();
-    if let Some(interface) = &g.interface {
+    if !declarations.is_empty() {
         let mut budget = oce_semantics::records::RecordBudget::default();
         let erased: HashMap<_, _> = g
             .signals
@@ -29,11 +38,7 @@ pub(super) fn complete<'g>(
             .flatten()
             .filter_map(|e| e.erased.as_ref().map(|a| (&e.iri, a)))
             .collect();
-        // Hosts can reorder the public rows. Use the resolver's refusal order
-        // even for edited models, independent of their storage order.
-        let mut declarations: Vec<_> = interface.declarations.iter().collect();
-        declarations.sort_unstable_by_key(|d| (d.direction == Dir::Out, &d.iri));
-        for d in declarations {
+        for &d in declarations {
             let iri = &*d.iri;
             if d.links.is_empty() {
                 let datatype = match d.value_type {
@@ -86,6 +91,7 @@ pub(super) fn complete<'g>(
 /// unannotated ports; even one omitted target invalidates an annotated port.
 pub(super) fn verify(
     g: &ModelGraph,
+    declarations: &[&Declaration],
     plan: &Plan<'_>,
     deferred: &BTreeSet<usize>,
 ) -> Result<(), Vec<Diagnostic>> {
@@ -134,7 +140,7 @@ pub(super) fn verify(
             }
         }
     }
-    for d in &source.declarations {
+    for &d in declarations {
         let iri = d.iri.as_ref();
         if d.records.is_empty()
             && d.links.iter().any(|id| {

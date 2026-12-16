@@ -1,5 +1,5 @@
 //! Literal project property: validate authored sites before any key rewrite.
-use crate::{CxfDocument, CxfError, JsonText};
+use crate::{CxfDocument, CxfError, JsonText, json_text::measure_document};
 use oce_diag::{DiagCode, Diagnostic};
 use oce_model::interface::{Projection, SemanticRecord};
 use oce_semantics::records::{Fault, MAX_ARRAY, PROPERTY, RecordBudget, RecordError};
@@ -204,20 +204,14 @@ pub(crate) fn write(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
     Ok(out)
 }
 
-fn measure_document(doc: &CxfDocument) -> Result<usize, CxfError> {
-    ByteCount::measure(true, |sink| {
-        serde_json::to_writer(sink, doc)?;
-        Ok(())
-    })
-}
-
 /// Both writers count actual UTF-8 output before reserving the document.
 pub(crate) struct ByteCount {
     bytes: usize,
     limit: usize,
 }
 const MAX_OUTPUT: usize = 8 * 1024 * 1024;
-const OUTPUT_LIMIT: &str = "semantic-records: canonical CXF exceeds 8 MiB";
+const OUTPUT_LIMIT: &str =
+    "semantic-records: annotated DTO source spelling and canonical CXF output must each fit 8 MiB";
 fn limit(reason: &str) -> CxfError {
     CxfError::Validation(vec![Diagnostic::error(
         DiagCode::ResourceLimitExceeded,
@@ -225,6 +219,10 @@ fn limit(reason: &str) -> CxfError {
     )])
 }
 impl ByteCount {
+    pub(crate) fn charge(&mut self, bytes: usize) {
+        self.bytes = self.bytes.saturating_add(bytes);
+    }
+
     pub(crate) fn measure(
         bounded: bool,
         write: impl FnOnce(&mut Self) -> Result<(), CxfError>,
@@ -243,7 +241,7 @@ impl ByteCount {
 }
 impl std::io::Write for ByteCount {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.bytes = self.bytes.saturating_add(buf.len());
+        self.charge(buf.len());
         if self.bytes > self.limit {
             return Err(std::io::ErrorKind::FileTooLarge.into());
         }
