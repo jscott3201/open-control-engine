@@ -116,7 +116,7 @@
           "evidence": "Pinned Logical/Nand.mo (y=not (u1 and u2)); loaded truth table in engine_agreement::logical",
           "kind": "pitfall",
           "subject": "",
-          "text": "One false input makes y true even if the other is true. Only two true inputs make y false."
+          "text": "When the inputs swap true and false in one frame, y stays true. Only two true inputs make y false."
         }
       ]
     },
@@ -128,7 +128,7 @@
           "evidence": "Pinned Logical/Nor.mo (y=not (u1 or u2)); loaded truth table in engine_agreement::logical",
           "kind": "pitfall",
           "subject": "",
-          "text": "One true input makes y false even if the other is false. Only two false inputs make y true."
+          "text": "When u1 falls as u2 rises on the same frame, y stays false. Only two false inputs make y true."
         }
       ]
     },
@@ -173,7 +173,7 @@
       "descriptions": [],
       "notes": [
         {
-          "evidence": "Pinned Logical/Edge.mo (pre(u)=pre_u_start); tests/sources_and_logical.rs (edge_seed_suppresses_initial_edge); engine_agreement::logical",
+          "evidence": "Pinned Logical/Edge.mo (pre(u)=pre_u_start); crates/oce-blocks/src/tests/sources_and_logical.rs (edge_seed_suppresses_initial_edge); engine_agreement::logical",
           "kind": "pitfall",
           "subject": "pre_u_start",
           "text": "On HostTick, a true first input gives a rising pulse only if pre_u_start is false. Holding u true gives no further pulses."
