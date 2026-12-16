@@ -25,6 +25,7 @@ fn connector(id: u32, block: u32, dir: Dir, iri: Option<&'static str>) -> Connec
 
 fn cascade_deferred_pass_graph() -> ModelGraph {
     ModelGraph {
+        signals: Vec::new(),
         blocks: vec![
             BlockInstance {
                 id: BlockId(0),

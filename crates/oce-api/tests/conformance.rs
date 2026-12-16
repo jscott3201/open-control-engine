@@ -114,7 +114,8 @@ fn boundary_output_unit_mismatch_is_rejected_end_to_end() {
             DiagCode::UnitQuantityMismatch,
             Some("http://example.org#DriverUnitDivergence.con.y".to_owned()),
             "connected cluster members declare conflicting unit values [\"K\", \"Pa\"]; §7.10 \
-             (R13.1) requires agreement"
+             (R13.1) requires agreement (http://example.org#DriverUnitDivergence.con.y and \
+             http://example.org#DriverUnitDivergence.yDecl)"
                 .to_owned(),
         )]
     );

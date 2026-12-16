@@ -223,10 +223,8 @@ fn has_unit_under_a_qudt_prefix_bound_to_a_near_miss_namespace_is_refused_by_bot
 }
 
 #[test]
-fn a_near_miss_binding_with_no_has_unit_key_through_it_loads_in_the_engine_alone() {
-    // The engine does not judge the binding, only a `hasUnit` key through it: with no key, or
-    // with `qudt:hasQuantityKind`, which is never read, the document loads to the content id it
-    // has without them. The importer refuses the `@context` term whatever the nodes write.
+fn a_near_miss_binding_alone_loads_but_a_connector_kind_through_it_refuses() {
+    // Only the authoring importer rejects the unused context term.
     let identity = |doc: &Json| {
         let mut engine = Engine::new();
         engine
@@ -243,13 +241,55 @@ fn a_near_miss_binding_with_no_has_unit_key_through_it_loads_in_the_engine_alone
             "qudt:hasQuantityKind",
             json!({ "@id": "q:Pressure" }),
         );
+        assert_eq!(identity(&bare), without, "{binding}");
+        let unit = with(
+            bare.clone(),
+            BOUNDARY,
+            "qudt:hasUnit",
+            json!({"@id":"unit:K"}),
+        );
+        for doc in [&unit, &kind] {
+            assert_eq!(
+                engine_refusal(doc),
+                engine_refuses(DiagCode::VocabularyNamespaceMismatch, BOUNDARY),
+                "{binding}"
+            );
+        }
         for doc in [bare, kind] {
             assert_eq!(
                 importer_refusal(&doc),
                 unknown_key("document", "qudt"),
                 "{binding}"
             );
-            assert_eq!(identity(&doc), without, "{binding}");
+        }
+    }
+}
+
+#[test]
+fn unbound_and_case_only_path_or_local_edits_are_malformed_for_both_keys() {
+    for (context, keys) in [
+        (unbound_context(), ["qudt:hasUnit", "qudt:hasQuantityKind"]),
+        (
+            context_binding("http://qudt.org/schema/QUDT#"),
+            ["qudt:hasUnit", "qudt:hasQuantityKind"],
+        ),
+        (
+            context_binding(QUDT_HASH),
+            ["qudt:HasUnit", "qudt:HasQuantityKind"],
+        ),
+    ] {
+        for key in keys {
+            let doc = with(
+                document(context.clone()),
+                BOUNDARY,
+                key,
+                json!({"@id":"unit:K"}),
+            );
+            assert_eq!(
+                engine_refusal(&doc),
+                engine_refuses(DiagCode::MalformedDocument, BOUNDARY),
+                "{key}: {context}"
+            );
         }
     }
 }

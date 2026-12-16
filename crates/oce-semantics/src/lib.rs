@@ -338,6 +338,7 @@ mod tests {
             .with_iri("iri:mode_ordinal"),
         ];
         ModelGraph {
+            signals: Vec::new(),
             blocks: vec![BlockInstance {
                 id: block,
                 class_iri: Arc::from("CDL.Test.Semantics"),

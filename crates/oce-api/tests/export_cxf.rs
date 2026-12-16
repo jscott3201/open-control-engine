@@ -82,7 +82,7 @@ fn export_bytes_are_unchanged_by_the_canonical_id() {
     let exported = engine.export_cxf().expect("fixture exports");
     assert_eq!(
         independent_fnv1a128(&exported.bytes),
-        0x9df9_3eec_b326_2bf7_c305_18d8_4700_dcec
+        0x00a4_776b_a18a_b955_bccf_d6fd_6dac_8c39
     );
 }
 
@@ -251,11 +251,11 @@ fn content_id_is_independent_of_authored_graph_order() {
     // exactly as the retired order-bearing export tags did (issue #338).
     assert_eq!(
         independent_fnv1a128(&export_a),
-        0xf091_c37b_d745_0634_84a8_242d_826f_0058
+        0xde28_d26d_bd7c_991c_88b1_dcfe_79a7_224f
     );
     assert_eq!(
         independent_fnv1a128(&export_b),
-        0xc49d_5b2c_8192_c638_815b_7fd3_a0ef_91ec
+        0x309e_e71f_c6c5_4306_fbaf_611c_844f_ee47
     );
     // The canonical id names the loaded graph, so authored order no longer moves it.
     assert_eq!(id_a, id_b);

@@ -44,12 +44,14 @@ fn a_pass_through_output_is_driven_by_its_input_and_is_no_block() {
     let class = "CDL.Reals.MultiplyByParameter";
     let mut expected = Bytes::default();
     expected.raw(b"OCECANON").raw(&[1, 0, 0, 0]);
-    // Inputs: `a` feeds only the pass-through, so it has a record with no targets.
+    // `a` shares the output's K but has no computational targets.
     expected.u32(2);
     expected
         .name("ex.pass.a")
         .u8(0)
-        .raw(&[0, 0, 0, 0, 0])
+        .raw(&[0, 1])
+        .str("K")
+        .raw(&[0, 0, 0])
         .u32(0);
     expected
         .name("ex.pass.u")

@@ -238,7 +238,9 @@ pub(crate) fn display_only(unit: &str) -> (Option<String>, Option<String>, Optio
 /// The `(unit, quantity, displayUnit)` of a connector role that declares nothing.
 pub(crate) const NO_TERMS: (Option<String>, Option<String>, Option<String>) = (None, None, None);
 
-/// The complete rendering of the graph `doc` loads to, for comparing two documents' outcomes.
+/// Compare the resolved flat model, excluding source spellings which intentionally differ.
 pub(crate) fn rendered(doc: &Json) -> String {
-    format!("{:?}", loaded(doc))
+    let mut graph = loaded(doc);
+    graph.signals.clear();
+    format!("{graph:?}")
 }

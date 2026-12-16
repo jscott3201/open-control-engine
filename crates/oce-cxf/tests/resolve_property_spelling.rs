@@ -403,7 +403,7 @@ fn extensions_and_prefix_look_alikes_stay_unread() {
         "http:/data.ashrae.org/S231#description",
         "@language",
         "@value",
-        "qudt:hasQuantityKind",
+        "qudt:hasQuantityKinds",
     ] {
         assert_eq!(
             rendered(&with(upstream(), PORT, key, json!("K"))),
@@ -411,4 +411,8 @@ fn extensions_and_prefix_look_alikes_stay_unread() {
             "{key:?}"
         );
     }
+    let errors = refusal(&with(upstream(), PORT, "qudt:hasQuantityKind", json!("K")));
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].code, DiagCode::MalformedDocument);
+    assert_eq!(errors[0].subject.as_deref(), Some(PORT));
 }

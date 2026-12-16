@@ -32,10 +32,9 @@
 //! ## §7.4.1 connector attributes (Bare-Scalar Canonical)
 //! The six in-subset §7.4.1 attrs live on the **child port node** and, per the #233 owner
 //! ruling (2026-08-05), on each **declared boundary-output node**. The exporter emits each node's
-//! stored attrs. Declared boundary inputs keep their declaration attrs separate from every driven
-//! child connector, so direct import/export preserves both authored sets independently. In an
-//! engine-loaded graph, §7.10 unification may have filled an unset child or boundary-output value
-//! from its peer; boundary-input unification is a separately reviewed acceptance change. Each attr
+//! stored attrs. Direct import keeps declarations separate. After §7.10 agreement the stored
+//! quantity, computation unit and explicit bounds are effective across the signal, including
+//! boundary inputs and direct outputs. Display units remain local to each node. Each attr
 //! is emitted as a **bare JSON scalar/string** — `S231:unit`/`quantity`/
 //! `displayUnit` as bare strings ([`crate::dto::TermAttr::Bare`], Real only), `S231:min`/`max`
 //! as bare numbers ([`crate::CxfValue::Float`] for Real, [`crate::CxfValue::Int`] for

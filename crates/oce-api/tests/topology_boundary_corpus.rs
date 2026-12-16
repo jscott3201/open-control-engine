@@ -2,8 +2,8 @@
 //! `content_id/pin.tsv` pins, the 46 G36 catalog fixtures and `member_list_interface`.
 //!
 //! For every document the root id is the load report's and is not what the block paths share,
-//! the boundary inputs are the input definitions with the declarations' labels, and each
-//! declared output has its frame output's type and its authored labels. Then the property, in
+//! the boundary inputs are the input definitions and each output has its frame output's type.
+//! Both carry the signal's quantity and unit but only their own display unit. Then the property, in
 //! its contrapositive: every label or bound edit of a boundary that moves the canonical content
 //! id moves the topology. `topology_boundary.rs` holds the same one named edit at a time.
 
@@ -98,8 +98,101 @@ fn the_root_id_is_the_load_reports_model_id_and_the_block_paths_do_not_give_it()
     assert_eq!((catalog, one_block), (46, 12));
 }
 
+/// Independent oracle for these flat, absolute-IRI fixtures. Follow only authored
+/// wires in both directions, never a computation or a lowered connector alias.
+fn labels(document: &Json, path: &str) -> [Option<String>; 3] {
+    let mut signal = BTreeSet::from([path.to_owned()]);
+    loop {
+        let before = signal.len();
+        for entry in document["@graph"].as_array().unwrap() {
+            let Some(id) = entry["@id"].as_str() else {
+                continue;
+            };
+            for target in refs(entry.get("S231:isConnectedTo")) {
+                if signal.contains(id) || signal.contains(&target) {
+                    signal.insert(id.to_owned());
+                    signal.insert(target);
+                }
+            }
+        }
+        if before == signal.len() {
+            break;
+        }
+    }
+    let shared = |key: &str| {
+        let values: BTreeSet<_> = signal
+            .iter()
+            .filter_map(|id| node(document, id)?.get(key))
+            .map(|v| v.as_str().unwrap().to_owned())
+            .collect();
+        assert!(values.len() <= 1, "{path}: {key}: {values:?}");
+        values.into_iter().next()
+    };
+    [
+        shared("S231:quantity"),
+        shared("S231:unit"),
+        node(document, path)
+            .unwrap()
+            .get("S231:displayUnit")
+            .map(|v| v.as_str().unwrap().to_owned()),
+    ]
+}
+
 #[test]
-fn boundary_inputs_are_the_input_definitions_with_the_declarations_labels() {
+fn direct_wires_supply_missing_labels_in_both_directions_but_never_display_units() {
+    let mut gains = [0, 0];
+    for bytes in [
+        include_bytes!("../../oce-cxf/tests/fixtures/declared_input_attrs.jsonld").as_slice(),
+        include_bytes!("../../oce-cxf/tests/fixtures/declared_output_attrs.jsonld").as_slice(),
+    ] {
+        let document = serde_json::from_slice(bytes).unwrap();
+        let topology = load(bytes).topology();
+        let input = topology
+            .boundary_inputs
+            .iter()
+            .find(|b| b.path.ends_with(".uPass"))
+            .unwrap();
+        let output = topology
+            .boundary_outputs
+            .iter()
+            .find(|b| b.path.ends_with(".yPass"))
+            .unwrap();
+        for (index, (path, quantity, unit, display)) in [
+            (
+                &input.path,
+                &input.quantity,
+                &input.unit,
+                &input.display_unit,
+            ),
+            (
+                &output.path,
+                &output.quantity,
+                &output.unit,
+                &output.display_unit,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let expected = labels(&document, path);
+            assert_eq!(
+                [quantity.as_deref(), unit.as_deref(), display.as_deref()],
+                expected.each_ref().map(Option::as_deref)
+            );
+            gains[index] += usize::from(
+                quantity.is_some()
+                    && node(&document, path)
+                        .unwrap()
+                        .get("S231:quantity")
+                        .is_none(),
+            );
+        }
+    }
+    assert_eq!(gains, [1, 1]);
+}
+
+#[test]
+fn boundary_inputs_are_the_input_definitions_with_effective_signal_labels() {
     let (mut inputs, mut labelled, mut bounded, mut enums) = (0, 0, 0, 0);
     for name in corpus() {
         let document = fixture_json(&name);
@@ -117,23 +210,17 @@ fn boundary_inputs_are_the_input_definitions_with_the_declarations_labels() {
                     other => panic!("{name}: {}: {other:?}", input.path),
                 }
             }
-            // The labels are the ones the document writes on the declared node.
-            let declared = node(&document, &input.path).expect("the declaration is a node");
-            let authored = |key: &str| declared.get(key).map(|v| v.as_str().unwrap().to_owned());
             assert_eq!(
-                input.quantity.as_deref(),
-                authored("S231:quantity").as_deref(),
-                "{name}"
-            );
-            assert_eq!(
-                input.unit.as_deref(),
-                authored("S231:unit").as_deref(),
-                "{name}"
-            );
-            assert_eq!(
-                input.display_unit.as_deref(),
-                authored("S231:displayUnit").as_deref(),
-                "{name}"
+                [
+                    input.quantity.as_deref(),
+                    input.unit.as_deref(),
+                    input.display_unit.as_deref()
+                ],
+                labels(&document, &input.path)
+                    .each_ref()
+                    .map(Option::as_deref),
+                "{name}: {}",
+                input.path
             );
             inputs += 1;
             labelled += usize::from(input.unit.is_some());
@@ -157,7 +244,7 @@ fn boundary_inputs_are_the_input_definitions_with_the_declarations_labels() {
 }
 
 #[test]
-fn boundary_outputs_carry_the_frame_output_types_and_the_authored_labels() {
+fn boundary_outputs_carry_frame_output_types_and_effective_signal_labels() {
     let (mut outputs, mut authored_units, mut pass_through) = (0, 0, 0);
     for name in corpus() {
         let document = fixture_json(&name);
@@ -178,23 +265,20 @@ fn boundary_outputs_carry_the_frame_output_types_and_the_authored_labels() {
                 slots.output_types().get(slot),
                 "{name}"
             );
-            // What the declared node authors survives unification as written.
+            assert_eq!(
+                [
+                    output.quantity.as_deref(),
+                    output.unit.as_deref(),
+                    output.display_unit.as_deref()
+                ],
+                labels(&document, &output.path)
+                    .each_ref()
+                    .map(Option::as_deref),
+                "{name}: {}",
+                output.path
+            );
             let declared = node(&document, &output.path).expect("the declaration is a node");
-            for (key, label) in [
-                ("S231:quantity", &output.quantity),
-                ("S231:unit", &output.unit),
-                ("S231:displayUnit", &output.display_unit),
-            ] {
-                if let Some(written) = declared.get(key) {
-                    assert_eq!(
-                        label.as_deref(),
-                        written.as_str(),
-                        "{name}: {}",
-                        output.path
-                    );
-                    authored_units += usize::from(key == "S231:unit");
-                }
-            }
+            authored_units += usize::from(declared.get("S231:unit").is_some());
             outputs += 1;
             pass_through += usize::from(output.path == output.driver_path);
         }

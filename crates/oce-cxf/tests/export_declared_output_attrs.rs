@@ -591,6 +591,7 @@ fn host_constructed_attr_tag_mismatch_is_refused_at_export() {
     let mut output = Connector::new(output_id, block_id, Dir::Out, ValueType::Boolean, 0);
     output.iri = Some(Arc::from("http://example.org#Host.con.y"));
     let graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![BlockInstance {
             id: block_id,
             class_iri: Arc::from("CDL.Logical.Sources.Constant"),
@@ -636,6 +637,7 @@ fn host_constructed_empty_boundary_output_iri_is_refused_at_export() {
     let mut output = Connector::new(output_id, block_id, Dir::Out, ValueType::Boolean, 0);
     output.iri = Some(Arc::from("http://example.org#Host.con.y"));
     let graph = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![BlockInstance {
             id: block_id,
             class_iri: Arc::from("CDL.Logical.Sources.Constant"),

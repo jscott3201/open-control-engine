@@ -22,6 +22,7 @@ fn t1_empty_model_validates_clean() {
 fn t2_minimal_valid_graph_passes_all_rules() {
     // Constant.y(C0) → Add.u1(C1); Add.u2(C2) is a declared external boundary input; Add.y(C3).
     let m = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![
             constant_block(0, &[0]),
             block(1, "CDL.Reals.Add", &[1, 2], &[3]),
@@ -96,6 +97,7 @@ fn t7_output_with_zero_in_degree_is_fine() {
 fn t8_connection_from_input_is_direction_mismatch() {
     // from is an In connector (wrong), to is In.
     let m = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![block(0, "unknown.Class", &[0, 1], &[])],
         connectors: vec![
             conn(0, 0, Dir::In, ValueType::Real),
@@ -147,6 +149,7 @@ fn t10_cross_type_connection_is_type_mismatch() {
 fn t11_input_mistyped_against_signature_is_port_kind_mismatch() {
     // CDL.Reals.Add expects two Real inputs; type C1 as Boolean → mismatch on port 0.
     let m = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![block(0, "CDL.Reals.Add", &[0, 1], &[2])],
         connectors: vec![
             conn(0, 0, Dir::In, ValueType::Boolean), // wrong: Add.u1 must be Real
@@ -174,6 +177,7 @@ fn t11_input_mistyped_against_signature_is_port_kind_mismatch() {
 fn t12_switch_boolean_control_port_typed_real_is_mismatch() {
     // CDL.Reals.Switch inputs = [Real, Boolean, Real]; type the control port (1) as Real → mismatch.
     let m = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![block(0, "CDL.Reals.Switch", &[0, 1, 2], &[3])],
         connectors: vec![
             conn(0, 0, Dir::In, ValueType::Real),
@@ -284,6 +288,7 @@ fn t40_connector_block_at_blocks_len_boundary_is_malformed() {
 fn t25_block_port_out_of_range_connector_is_malformed() {
     // A block whose port list references a non-existent connector id → arena rule reports, no panic.
     let m = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![block(0, "CDL.Reals.Add", &[0, 7], &[1])], // 7 is out of range
         connectors: vec![
             conn(0, 0, Dir::In, ValueType::Real),
@@ -386,6 +391,7 @@ fn t30_output_port_mistyped_against_signature_is_port_kind_mismatch() {
     // CDL.Reals.Greater output is Boolean; type its output connector Real → exercises the OUTPUT
     // branch of check_port_types (T11/T12 only cover INPUT ports).
     let m = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![block(0, "CDL.Reals.Greater", &[0, 1], &[2])],
         connectors: vec![
             conn(0, 0, Dir::In, ValueType::Real),
@@ -670,6 +676,7 @@ fn t43_block_interface_arity_mismatch_covers_missing_and_extra_ports() {
 
     for (label, block, connectors, external_inputs) in cases {
         let m = ModelGraph {
+            signals: Vec::new(),
             blocks: vec![block],
             connectors,
             connections: vec![],

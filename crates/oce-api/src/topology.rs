@@ -61,8 +61,8 @@ pub struct Topology {
     pub external_inputs: Vec<Arc<str>>,
     /// The executable boundary inputs, one per distinct path of [`Topology::external_inputs`],
     /// in UTF-8 path order: the same inputs, in the same order, as
-    /// [`Engine::input_definitions`](crate::Engine::input_definitions), each with its declared
-    /// `quantity`, `unit` and `displayUnit`.
+    /// [`Engine::input_definitions`](crate::Engine::input_definitions), each with its effective
+    /// `quantity` and `unit` and its own `displayUnit`.
     ///
     /// A declared root input that no connection reads is not part of the executable and is
     /// absent, as it is from the input definitions. An input that feeds only a pass-through is
@@ -84,8 +84,8 @@ pub struct Topology {
     pub boundary_outputs: Vec<DeclaredOutput>,
 }
 
-/// One executable boundary input: its identity, its exact type, the declaration's `quantity`,
-/// `unit` and `displayUnit`, and its effective acceptance domain.
+/// One executable boundary input: its identity, exact type, effective `quantity` and `unit`,
+/// local `displayUnit` and effective acceptance domain.
 ///
 /// These are the boundary-input facts the canonical content id encodes, spelled as the facade
 /// spells them elsewhere: `path`, `value_type`, `min` and `max` are the fields of the
@@ -103,16 +103,17 @@ pub struct DeclaredInput {
     pub path: Arc<str>,
     /// The exact native type, an enumeration with its class.
     pub value_type: ValueType,
-    /// The declaration's physical quantity (`"ThermodynamicTemperature"`), as loaded; `None` if
+    /// The signal's effective physical quantity (`"ThermodynamicTemperature"`); `None` if
     /// unset or if the input is not a `Real`.
     pub quantity: Option<Arc<str>>,
-    /// The declaration's computation unit, as loaded; `None` if unset or not a `Real`.
+    /// The signal's effective computation unit; `None` if unset or not a `Real`.
     pub unit: Option<Arc<str>>,
     /// The declaration's display unit, as loaded; `None` if unset or not a `Real`.
     pub display_unit: Option<Arc<str>>,
-    /// The inclusive lower bound of the effective acceptance domain: the declaration's bound
-    /// intersected with the bound of every connector the input feeds, exactly as
-    /// [`InputDefinition::min`](crate::InputDefinition::min) reports it. `None` when unbounded.
+    /// The inclusive lower bound reported by [`InputDefinition::min`](crate::InputDefinition::min).
+    /// Explicit bounds at each end must agree across the signal, including directly connected
+    /// outputs, or loading fails. Each still-missing Integer end then takes its i32 default.
+    /// `None` when unbounded.
     pub min: Option<Value>,
     /// The inclusive upper bound of the effective acceptance domain, as
     /// [`InputDefinition::max`](crate::InputDefinition::max) reports it. `None` when unbounded.
@@ -183,12 +184,12 @@ pub struct DeclaredOutput {
     /// enumeration with its class. It is the type
     /// [`FrameSlots::output_types`](crate::FrameSlots::output_types) reports for this path.
     pub value_type: ValueType,
-    /// The declared output's physical quantity after §7.10 unification with its driver; for a
-    /// pass-through, the declared node's own. `None` if unset or if the output is not a `Real`.
+    /// The signal's effective physical quantity, including on a pass-through.
+    /// `None` if unset or if the output is not a `Real`.
     pub quantity: Option<Arc<str>>,
     /// The declared output's computation unit, read as `quantity` is.
     pub unit: Option<Arc<str>>,
-    /// The declared output's display unit, read as `quantity` is.
+    /// The output's own display unit, never inherited. `None` if unset or not a `Real`.
     pub display_unit: Option<Arc<str>>,
 }
 
@@ -273,9 +274,9 @@ impl Engine {
     /// Every connector path is the authored `@id` of its host-visible identity node, as written
     /// in the source document. The boundary lists carry what [`Engine::content_id`] encodes of
     /// the boundary, read from the same places: an input's type and effective bounds from the
-    /// input definitions, its labels from its declaration, an output's type from its driving
-    /// connector and its labels from its declaration (for a pass-through, from the lowered
-    /// output connector, which carries the declared node's attributes).
+    /// input definitions and an output's type from its driving connector. Both boundaries
+    /// report the signal's effective quantity and unit and their own display unit, including
+    /// on a pass-through.
     ///
     /// This off-tick-path accessor allocates the snapshot's lists, a pointer for each reference
     /// to an identity: every path and label is shared with the model, never copied, so a call's
@@ -359,8 +360,8 @@ impl Engine {
             })
             .collect();
         boundary_outputs.extend(pass_through_outputs);
-        // One entry per input definition, already in UTF-8 path order. The labels are the
-        // declaration's, never a target connector's: that is what the content id encodes.
+        // One entry per input definition, already in UTF-8 path order. The validated
+        // declaration holds the effective quantity and unit and the input's own display unit.
         // An input's path is its declaration's IRI, shared; it is spelled once, for the input
         // alone and never for the inputs it drives, only when no declaration names it.
         let declarations: BTreeMap<&str, (&Arc<str>, &Attrs)> = self
