@@ -50,8 +50,16 @@ Only hand-built graphs without source provenance use `urn:open-control:cxf-expor
 
 ## Project semantic records
 
-`Engine::semantic_interface()` exposes ordered `urn:oce:semantic-records` on scalar root
-ports. [Profile, limits and example](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/semantic-records.md#engine-contract).
+On a scalar root input or output, set `urn:oce:semantic-records` to a JSON **string**
+containing an ordered array. For example, the string decodes to:
+
+```json
+[{"language":"OCE-Point","version":"1","format":"application/json","payload":"{\"name\":\"fan\",\"provisional\":false}"}]
+```
+
+`Engine::semantic_interface()` preserves order and repeats. Only the exact language,
+version and format above yield interpreted claims. Other payloads stay opaque.
+Each port allows up to 16 records, each payload up to 4,096 decoded UTF-8 bytes.
 Export refuses context rebinding, loss of annotated links or annotated output past reader limits.
 
 ## The export subset
