@@ -157,6 +157,14 @@ chain_defects() {
   ! has "$docs" 'leverage lane' || echo 'docs runs the leverage lane'
   ! has "$docs" 'README Quickstart byte-pin' || echo 'docs runs the README lane'
   has "$leverage" 'leverage lane' || echo 'leverage does not run the leverage lane'
+  has "$leverage" 'replay refusal state' || echo 'leverage misses replay state'
+  has "$leverage" 'state verification inventory controls' || echo 'leverage misses inventory controls'
+  has "$light" 'isolated reservation state' || echo 'light misses reservation state'
+  for label in 'isolated reservation state (release codegen)' 'replay refusal state (release codegen)'; do
+    ! has "$light" "$label" || echo "light runs $label"
+    has "$determinism" "$label" || echo "determinism misses $label"
+    has "$full" "$label" || echo "full misses $label"
+  done
   has "$leverage" 'README Quickstart byte-pin' || echo 'leverage does not run the README lane'
   ! has "$leverage" 'determinism subset' || echo 'leverage runs the engine lane'
   ! has "$leverage" 'clippy (default — no DB)' || echo 'leverage runs the engine lane'

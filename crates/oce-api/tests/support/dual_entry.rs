@@ -6,7 +6,7 @@
 //! path the same values keyed by `FrameSlots::inputs()` paths (so a short vector omits the
 //! trailing inputs on both). The two must agree on the outcome — the same refusal (by `Debug`,
 //! which names the variant, every path and every time) or the same accepted sequence, time bits,
-//! output identities and values bit for bit, and warnings — and afterwards on the raw state words
+//! output identities and values bit for bit, and warnings — and afterwards on the raw state words (unit driver only)
 //! and every boundary output's latest value. [`DualEntry::compare_state`] adds the durable state
 //! snapshot bytes (every connector value, state word and clock); callers run it after every
 //! refusal and at intervals, because a snapshot costs milliseconds in debug codegen. The private
@@ -169,9 +169,7 @@ impl DualEntry {
 
     /// The two engines' raw state words and every boundary output's latest value, bit for bit.
     pub(crate) fn compare_words_and_outputs(&self) -> Result<(), String> {
-        if self.named.state_words() != self.slotted.state_words() {
-            return Err("state words differ".into());
-        }
+        super::check_live_words(&self.named, &self.slotted)?;
         for path in self.slots.outputs() {
             let (a, b) = (
                 self.named.get_output(path).map_err(|e| e.to_string())?,

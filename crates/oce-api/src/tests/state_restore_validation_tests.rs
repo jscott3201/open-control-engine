@@ -253,7 +253,7 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
                     Err(OcError::State(EngineStateError::InvalidBlockState { block, detail }))
                     if block == subject(0) && detail.contains("positive hold")));
             }
-            assert_eq!(source.state_words(), latched);
+            assert_eq!(source.verification_words(), latched);
 
             // A public checkpoint is opaque. Start with its valid manifest and
             // substitute the old words, first both slots, then just the second.
@@ -286,7 +286,13 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
                 .execute_slots(&target_slots, 1.0, &[Value::Real(0.8)])
                 .unwrap();
             assert_eq!(done.sequence(), 2);
-            assert_eq!((target.state_words()[0], target.state_words()[8]), (2, 2));
+            assert_eq!(
+                (
+                    target.verification_words()[0],
+                    target.verification_words()[8]
+                ),
+                (2, 2)
+            );
         }
     }
 }

@@ -25,26 +25,16 @@
 // `support/blob_corpus.rs`, `support/dual_entry.rs`
 // and `../../oce-graph/tests/support/frame_schedule.rs`.
 use crate::blob_corpus;
-use crate::dual_entry;
 use crate::frame_schedule;
+use crate::slot_history::frame;
 
 use std::hint::black_box;
 
 use allocation_counter::measure;
-use blob_corpus::{FIXTURES, fixture_bytes, fixture_names_on_disk, load};
-use dual_entry::{DualEntry, Outcome};
-use frame_schedule::{TICKS, input_value, time_at};
-use oce_api::{FrameSlots, Value};
+use blob_corpus::{FIXTURES, fixture_names_on_disk, load};
 
-/// Frame `k`'s values in slot order, from the map's own definitions.
-fn frame(slots: &FrameSlots, k: u32) -> Vec<Value> {
-    slots
-        .inputs()
-        .iter()
-        .enumerate()
-        .map(|(slot, d)| input_value(d.value_type, d.min.as_ref(), d.max.as_ref(), slot, k))
-        .collect()
-}
+use frame_schedule::{TICKS, time_at};
+use oce_api::Value;
 
 #[test]
 fn the_corpus_is_the_46_catalog_fixtures() {
@@ -56,62 +46,6 @@ fn the_corpus_is_the_46_catalog_fixtures() {
     listed.sort_unstable();
     assert_eq!(on_disk, listed);
     assert_eq!(listed.len(), 46);
-}
-
-/// The snapshot-byte comparison interval, in frames; `TICKS` is a multiple of it.
-const SNAPSHOT_EVERY: u32 = 16;
-
-#[test]
-fn both_entries_agree_bit_for_bit_after_every_frame_of_every_fixture() {
-    assert_eq!(
-        TICKS % SNAPSHOT_EVERY,
-        0,
-        "the last frame is snapshot-compared"
-    );
-    let mut frames = 0;
-    let mut warned = 0;
-    for name in FIXTURES {
-        let mut dual = DualEntry::load(&fixture_bytes(name));
-        dual.compare_state()
-            .unwrap_or_else(|error| panic!("{name}: after load: {error}"));
-        let mut outputs_moved = false;
-        let mut first: Option<Vec<Value>> = None;
-        for k in 0..TICKS {
-            let values = frame(&dual.slots, k);
-            match dual.step(time_at(k), &values) {
-                Ok(Outcome::Accepted {
-                    sequence,
-                    outputs,
-                    warnings,
-                }) => {
-                    assert_eq!(sequence, u64::from(k) + 1, "{name}: tick {k}");
-                    warned += warnings;
-                    match &first {
-                        None => first = Some(outputs),
-                        Some(first) => {
-                            outputs_moved |= first.iter().zip(&outputs).any(|(a, b)| !a.bit_eq(b));
-                        }
-                    }
-                }
-                Ok(Outcome::Refused(error)) => panic!("{name}: tick {k}: refused {error}"),
-                Err(error) => panic!("{name}: tick {k}: {error}"),
-            }
-            // Snapshot bytes every sixteenth frame and after the last (160 = 10 * 16).
-            if k % SNAPSHOT_EVERY == SNAPSHOT_EVERY - 1 {
-                dual.compare_state()
-                    .unwrap_or_else(|error| panic!("{name}: tick {k}: {error}"));
-            }
-            frames += 1;
-        }
-        // The eleven fixed-limit economizer fixtures have no boundary input, so their outputs are
-        // constant by construction; every other fixture's outputs must move.
-        assert!(
-            outputs_moved || dual.slots.inputs().is_empty(),
-            "{name}: no output ever moved"
-        );
-    }
-    assert_eq!(frames, 46 * TICKS);
-    println!("dual-entry equivalence: {frames} frames, {warned} warnings, all bit-identical");
 }
 
 #[test]
@@ -365,4 +299,9 @@ fn alternating_long_authored_paths_do_not_grow_slot_warning_records() {
             assert_eq!((allocations.count_total, allocations.bytes_total), (0, 0));
         }
     }
+}
+
+#[test]
+fn both_entries_agree_bit_for_bit_after_every_frame_of_every_fixture() {
+    super::slot_history::both_entries_agree_bit_for_bit_after_every_frame_of_every_fixture();
 }
