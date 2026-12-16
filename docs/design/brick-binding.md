@@ -5,6 +5,21 @@ replaces the earlier host demonstration with an independent Library binding tabl
 The semantic and inventory facade changes gate 1.0; the binder may follow it.
 Report any outstanding binding evidence explicitly at M8 exit.
 
+**[Approved evidence and matching policy](https://github.com/jscott3201/open-control-engine/issues/1092#issuecomment-7755709262).**
+Count independently verified decisions. For faults and routines separately, report
+matches plus refusals by reason (ambiguous, incompatible, insufficient evidence);
+totals must reconcile to **367 + 9 = 376** baseline uses. Require positive controls
+for each supported case and exact refusal reasons. Blanket refusal fails. **Any
+refused required input blocks an executable plan.**
+
+Require confirmed mappings and exact expanded point classes. The
+[N-B7 clarification](https://github.com/jscott3201/open-control-engine/issues/1092#issuecomment-7755755676)
+allows **equipment qualifiers only** to match exactly or by bounded traversal of
+explicit `rdfs:subClassOf` edges in the pinned ontology: `Zone_Damper` satisfies
+`Damper`; `Supply_Fan` does not. Require explicit ownership, service, scope and
+pairing. Host facts can establish relationships and derivations, never upgrade
+tentative Library claims. Further relaxation requires separate review.
+
 ## What the sources establish
 
 Recount at [Library ebeca1a8](https://github.com/jscott3201/open-control-library/tree/ebeca1a8):
@@ -14,7 +29,7 @@ names. Join faults to `points/<family>.points.json` and explicit imports only.
 | Population | Input uses | Source evidence |
 | --- | ---: | --- |
 | 137 faults | 367 | 179 distinct dictionary rows; 182 confirmed, 162 provisional, 23 unspecified uses |
-| 2 routines | 9 | Airflow setpoint 7, zone state 2. Resolve `interface.json` types separately: e.g. `heating_loop` is Real, unit `1`, not a verified point class. |
+| 2 routines | 9 | Airflow setpoint 7, zone state 2; `interface.json` supplies types, not confirmed point mappings |
 
 Fault selectors: 228 unqualified, 78 part, 5 own equipment, 7 serving equipment,
 22 site, 8 space, 19 local role. Overlapping derivations: 33 named, 13 prose with
@@ -47,10 +62,21 @@ the exact suffix. Candidate IDs remain visible even when selection is refused.
 | `Supply_Air_Static_Pressure_Setpoint` | `t` | Insufficient: setpoint mapping provisional |
 | `Max_Zone_Damper_Position` | `m` | Insufficient: provisional; no evidence of `oco:MaximumValue` over measured `Damper_Position_Sensor` points across **all** served zones |
 
-Independent fan-row variants: add another Boolean status `s2` to `f` → **ambiguous**
-`[s,s2]`; change only `s` to Real → **incompatible** (Boolean required); remove
-the part edge → **insufficient** (ownership unproved). A second AHU's fan never
-breaks a tie. The base case yields no complete plan.
+Independent fan-row variants: add `f` hasPoint `s2` (Fan_On_Off_Status, Boolean)
+→ **ambiguous** `[s,s2]`; change only `s` to Real or, separately, propose `s`
+as Boolean `Start_Stop_Command` → **incompatible** (wrong kind or class); remove
+the part edge → **insufficient** (ownership unproved); omit `s` entirely →
+**insufficient** (no candidate). A second AHU's fan never
+breaks a tie. Base case: **1 match, 3 insufficient, 0 ambiguous, 0 incompatible**;
+all four inputs are required, so no executable plan.
+
+**Routine controls at `ebeca1a8`:** nine rows, each keyed by bundle and expanded
+subject, each `[]` → **insufficient: no confirmed point mapping**. Resolve types,
+quantities, units and ordered enum members from each interface, retaining absence.
+Reject guesses from names or types: `cooling_loop` in both bundles is `fraction`
+(Real, dimensionless, `1`), and airflow `group_mode` is a six-member interface
+enum carried as Integer in `graph.oce`.
+Changing these expectations requires separately reviewed mappings.
 
 ## Proposed decision rules
 
@@ -60,22 +86,35 @@ breaks a tie. The base case yields no complete plan.
    conflicting confirmations block selection (insufficient, conflict); tentative-only,
    missing or opaque evidence leaves a gap. Report tentative dissent without overriding
    confirmation. Source confirmation alone proves no site fact.
-2. Require exact expanded classes and explicit links initially. For direct points
-   require the selected unit itself (including own equipment), a linked part, or
-   equipment explicitly feeding the subject as specified. Require explicit site or
-   space membership instead for scoped points. Missing links are unknown. Never infer
-   from labels, `__`, physical kind or list order. Require reviewed instance pairings
-   for local `role.binds` prose: AHU-0020 shares an actuator; VFD-0002 needs the
-   same loop and units, not just the same owner.
-3. Require host evidence for function, ordered inputs and population or for the
-   stated prose computation. AHU-0023 pairs `SoftwareSignal__sample_ok` (quality
-   and fan gate) with `SoftwareSignal__local_day` (civil calendar, `inputs: []`).
-   Neither prose nor a class authorizes execution. Check native kind, bounds, enum
-   identity, quantity and scale; distinguish absolute temperature from differences
-   (no offset for differences). No implicit conversion. Unknown required facts
-   block selection; proven domain mismatches reject candidates. With complete
-   evidence, all candidates rejected means incompatible, multiple valid assignments
-   ambiguous, exactly one determinate. Retain all reasons; never pick first.
+2. Check whole scenario assignments against card constraints even without `role`.
+   Record each direct point's anchor (same unit, part, serving equipment, site or
+   space). HW-0003 requires the `Hot_Water_Pump` serving the boiler on its
+   commissioned plant loop, not a boiler part. In SYS-0008 the exhaust status
+   belongs to the exhaust fan itself; the supply fan is part of a separately
+   paired AHU pressurizing the space exhausted.
+   Bind the schedule to that space. Reject another AHU serving a different space;
+   even the correct pairing leaves all three mappings unspecified. For local `role.binds`
+   require reviewed instance pairings: AHU-0020 shares an actuator; VFD-0002 needs
+   the same loop and units. Never infer from labels, `__`, physical kind or order.
+3. Preserve source order, but [OCO `inputClass`](https://github.com/jscott3201/open-control-ontology/blob/v0.1.0/extensions/brick_extension_oco.ttl)
+   covers the union of possible inputs, not an ordered checklist. Require host
+   evidence of method, selected sources, complete population and fallback policy:
+   * HP-0004 (all four provisional): for evaporation select refrigerant-specific
+     suction-pressure lookup or commissioned coil-temperature proxy. Reject mixing
+     or switching on missing data.
+   * CHW-0003: maximum over every modulating two-way coil valve on the setpoint's
+     loop. Prefer feedback; document command use where feedback is absent. Reject
+     partial populations or silent substitution. Only the maximum is provisional;
+     the differential pressure setpoint mapping is confirmed.
+   * Verify prose obligations too: AHU-0023 pairs `SoftwareSignal__sample_ok`
+     (quality and fan gate) with `SoftwareSignal__local_day` (civil calendar,
+     `inputs: []`). No sensor required for the date; prose never executes.
+4. Check native kind, bounds, enum identity, quantity and scale; distinguish absolute
+   temperature from differences (no offset for differences). No implicit conversion.
+   Empty candidate sets or unresolved required facts mean insufficient evidence.
+   Incompatible requires a nonempty set with every candidate proven unsuitable.
+   With complete evidence, multiple valid choices for a use across assignments are
+   ambiguous, one determinate. Retain all reasons; never pick first.
 
 ## Separate issues after review
 
@@ -91,10 +130,9 @@ breaks a tie. The base case yields no complete plan.
   `oce-api`) and `oce bind` operate offline, with hard byte, term, triple, traversal,
   assignment and report budgets; refuse excess atomically. Sort by key and candidate
   IRI. No Library dependency or tick-time annotation reads. The host owns deployment,
-  conversions, derivations, sampling and quality. [Revalidate](observation.md) paths,
-  targets, domains, records and site facts even at equal content ID; expire local
-  handles on successful reload. Replay checks supplied frames, not site selection.
-
-**Owner review:** accept reasoned refusals as coverage, reported separately from
-matches? Approve explicit facts only initially, and require separate review before
-site attestations can resolve tentative mappings or inferred class/relationship paths?
+  conversions, derivations, sampling and quality. On every load, even at equal
+  content ID, [revalidate](observation.md) exact subject and path, role, type,
+  domain, targets, driver, policy, evidence and site facts. Expire engine-local
+  handles on every successful reload or dirty resume, even a same-value edit.
+  Clean resume and compatible restore alone preserve the incarnation.
+  Replay checks supplied frames, not site selection.
