@@ -151,9 +151,8 @@ pub(super) fn assert_written_as_built_in_full(g: &ModelGraph, what: &str) -> usi
     // Sized by the counting pass: a count short of the bytes would have grown the buffer, and one
     // past them would leave capacity unused.
     assert_eq!(written.capacity(), written.len(), "{what}");
-    let mut counted = ByteCount(0);
-    emit(&plan, &mut counted).expect("the plan counts");
-    assert_eq!(counted.0, written.len(), "{what}");
+    let counted = ByteCount::measure(false, |sink| emit(&plan, sink)).expect("the plan counts");
+    assert_eq!(counted, written.len(), "{what}");
     plan.blocks.iter().map(|b| b.params.len()).sum()
 }
 

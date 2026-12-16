@@ -188,6 +188,47 @@ fn load(bytes: &[u8]) -> (Engine, Result<oce_api::LoadReport, OcError>, Allocati
 const MAX_DOCUMENT_ARRAY_ELEMENTS: u64 = 1 << 20;
 
 #[test]
+fn annotated_matrix_export_obeys_the_reader_node_limit_after_flattening() {
+    // 253*257 cells, 510 ports, one root, one block and one input: 65,534.
+    // Add two or three unused declarations to straddle the exact admission.
+    for (rows, cols, unused) in [(253, 257, 2), (253, 257, 3), (256, 256, 0)] {
+        let text = String::from_utf8(document(&[gain("g", rows, cols)]))
+            .unwrap()
+            .replace(ROOT, "u:M");
+        let mut doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let graph = doc["@graph"].as_array_mut().unwrap();
+        graph[1][oce_api::semantic::PROPERTY] =
+            serde_json::json!(r#"[{"language":"V","version":"1","format":"a/b","payload":"x"}]"#);
+        for k in 0..unused {
+            let id = format!("u:M.unused{k}");
+            graph[0]["S231:hasInput"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({"@id":id}));
+            graph.push(serde_json::json!({"@id":id,"@type":"S231:RealInput"}));
+        }
+        let mut e = Engine::new();
+        e.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
+        if unused == 2 {
+            let bytes = e.export_cxf().unwrap().bytes;
+            assert_eq!(oce_cxf::parse_document(&bytes).unwrap().graph.len(), 65536);
+            e.load_cxf(&bytes).unwrap();
+            assert_eq!(
+                e.semantic_interface().unwrap().declarations[0].records[0].payload,
+                "x"
+            );
+        } else {
+            let info = measure(|| {
+                let err = e.export_cxf().unwrap_err();
+                assert_eq!(err.diagnostics()[0].code, DiagCode::ResourceLimitExceeded);
+                assert!(err.diagnostics()[0].message.contains("65536"));
+            });
+            assert!(info.bytes_max < 32 * 1024 * 1024, "{info:?}");
+        }
+    }
+}
+
+#[test]
 fn the_largest_construction_a_valid_document_reaches_is_far_below_the_budget() {
     // A dense `K` written whole loads, holding one word per cell and its port kinds.
     let dense = document(&[gain("g0", 256, 256)]);

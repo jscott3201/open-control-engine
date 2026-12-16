@@ -50,38 +50,9 @@ Only hand-built graphs without source provenance use `urn:open-control:cxf-expor
 
 ## Project semantic records
 
-On a scalar root input or output, use the literal key `urn:oce:semantic-records`.
-Its value is a JSON **string** containing an ordered array, for example:
-
-```json
-{"@id":"urn:plant:ahu.fan","@type":"S231:BooleanInput","urn:oce:semantic-records":"[{\"language\":\"OCE-Point\",\"version\":\"1\",\"format\":\"application/json\",\"payload\":\"{\\\"name\\\":\\\"fan\\\",\\\"provisional\\\":false}\"}]"}
-```
-
-Missing means empty. Both `write_document` and loaded export omit empty lists, preserve
-repetitions and decoded UTF-8, and escape C0, DEL and C1 as lowercase Unicode escapes in the
-inner array. A DTO carrying records must pass model import before emission. Aliases, scoped
-contexts, nested subjects, arrays, duplicate keys and malformed known records fail. Losing
-an annotated subject or one of its targets to deferral fails the export before bytes return.
-Other languages and versions stay opaque, including apparent remote references.
-
-The [profile and examples](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/semantic-records.md#what-a-projection-means) define the
-closed claims. `Engine::semantic_interface()` borrows the loaded edition; `LoadedModel.interface`
-retains it across reloads. For persistence use edition, expanded root, direction, expanded
-declaration IRI and zero-based record ordinal. A declaration's `links` are local connector
-indices; `endpoints` names original child ports, not synthetic pass-through wires. Fan-out
-shares one list; output aliases have separate lists. Empty links add no execution slot.
-
-For each claim, `effective` indexes `sources`, whose `ordinal` indexes `records` including
-opaque entries. Only explicit `provisional:false` confirms a value. Conflicting confirmed
-values leave no effective value; tentative disagreement never overrides confirmation.
-No claim establishes a site binding, changes a calculation unit or enters an execution ID,
-blob or snapshot. Store evidence separately even for equal content IDs.
-
-Use one `oce_api::semantic::RecordBudget` per document and conversion. Limits are inclusive:
-16 records per subject, 4,096 per document, 128 bytes per header, 4,096 per payload, 1 MiB
-decoded tuples total, 512 KiB per written array. Typed JSON allows depth 8, 256 values,
-16 list entries and 256 bytes per projected string (1,024 for `binds` and `computation`).
-Annotated CXF output must fit 8 MiB. A failed conversion consumes no codec budget.
+`Engine::semantic_interface()` exposes ordered `urn:oce:semantic-records` on scalar root
+ports. [Profile, limits and example](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/semantic-records.md#engine-contract).
+Export refuses context rebinding, loss of annotated links or annotated output past reader limits.
 
 ## The export subset
 

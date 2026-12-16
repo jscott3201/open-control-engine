@@ -880,6 +880,21 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
         return Err(listed(diags));
     }
 
+    // Includes the root, restored unlinked declarations, parameter nodes and
+    // every port referenced by an edge. Compare under the *output* context.
+    if seen.iter().any(EmittedId::rebound) {
+        return Err(vec![Diagnostic::error(
+            DiagCode::IoIdentityLoss,
+            "export context would reinterpret an absolute S231: identity",
+        )]);
+    }
+    if !records.is_empty() && seen.len() > crate::MAX_DOCUMENT_NODES {
+        return Err(vec![Diagnostic::error(
+            DiagCode::ResourceLimitExceeded,
+            "annotated export exceeds the reader's 65536-node limit",
+        )]);
+    }
+
     // All error checks passed. `port_iri` may still hold `None` for deferred connectors (never
     // claimed); Phase 7 skips them, so the `let Some(iri) = minted` arm below never hits its
     // fallback for a deferred connector. Every survivor connector is claimed exactly once.

@@ -158,6 +158,36 @@ fn literal_key_placement_context_and_budget_are_checked_before_normalization() {
 }
 
 #[test]
+fn output_context_must_not_rebind_an_absolute_scheme() {
+    let mut doc = graph();
+    doc["@context"] = json!({"m":"urn:site:Plant."});
+    let full = doc
+        .to_string()
+        .replace("S231:", "http://data.ashrae.org/S231#");
+    for name in [
+        "M", "M.u", "M.add", "M.add.u2", "M.add.y", "M.wire", "M.unused",
+    ] {
+        let raw = full.replace(&format!("\"m:{name}\""), &format!("\"S231:Plant.{name}\""));
+        let model = load(raw.as_bytes());
+        let dto = write_document(&parse_document(raw.as_bytes()).unwrap()).unwrap();
+        assert!(
+            std::str::from_utf8(&dto)
+                .unwrap()
+                .contains(&format!("\"S231:Plant.{name}\""))
+        );
+        for result in [export(&model), export_with_report(&model).map(|r| r.bytes)] {
+            assert!(
+                matches!(result,Err(CxfError::Validation(ref d)) if d[0].code==DiagCode::IoIdentityLoss),
+                "{name}: {result:?}"
+            );
+        }
+    }
+    let safe = full.replace("urn:site:Plant.", "S231://site/Plant.");
+    let bytes = export(&load(safe.as_bytes())).unwrap();
+    oracle(&load(&bytes), "S231://site/");
+}
+
+#[test]
 fn canonical_expansion_admits_exactly_eight_mib_and_refuses_one_more_byte() {
     let mut source = graph();
     let rows = json!([{"language":"V","version":"1","format":"a/b","payload":"\n".repeat(128)}]);

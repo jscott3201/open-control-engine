@@ -55,16 +55,18 @@ mod tests;
 /// [`CxfError::Validation`] with one [`MSG_STRUCTURE`] error if a planned parameter has no
 /// binding, which the plan rules out (kept total, never a panic).
 pub(super) fn write(plan: &Plan<'_>) -> Result<Vec<u8>, CxfError> {
-    let mut size = ByteCount(0);
-    emit(plan, &mut size)?;
-    if !plan.records.is_empty() {
-        size.check_annotated()?;
-    }
-    let mut out = Vec::with_capacity(size.0);
+    let annotated = !plan.records.is_empty();
+    let size = ByteCount::measure(annotated, |sink| emit(plan, sink))?;
+    let mut out = Vec::with_capacity(size);
     emit(plan, &mut out)?;
     // The two passes write the same bytes, so the buffer never grew.
-    debug_assert_eq!(out.len(), size.0);
-    debug_assert_eq!(out.capacity(), size.0);
+    debug_assert_eq!(out.len(), size);
+    debug_assert_eq!(out.capacity(), size);
+    if annotated {
+        // Flattening can expand parameter and reference lists, identities
+        // and expression work. Require actual reader admission before release.
+        crate::import_cxf(&out, &crate::ResolveOptions::default())?;
+    }
     Ok(out)
 }
 

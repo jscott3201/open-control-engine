@@ -161,53 +161,117 @@ fn scan(bytes: &[u8], table: &BTreeMap<String, String>) -> Result<usize, Diagnos
 
 /// Layer A remains a generic DTO unless the project property is present.
 pub(crate) fn write(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
-    let bytes = serde_json::to_vec(doc)?;
+    let annotated = doc.graph.iter().any(|n| n.other.contains_key(PROPERTY));
+    if annotated && doc.graph.len() > crate::MAX_DOCUMENT_NODES {
+        return Err(limit("annotated DTO exceeds the reader node limit"));
+    }
+    // Bound the whole spelling before unescaping even the first array:
+    // whitespace-only empty lists spend no decoded tuple budget.
+    let source_size = if annotated {
+        Some(measure_document(doc)?)
+    } else {
+        None
+    };
+    let mut replacements = Vec::new();
+    let mut budget = RecordBudget::default();
+    let mut removed = 0usize;
+    let mut added = 0usize;
+    if annotated {
+        for (index, n) in doc.graph.iter().enumerate() {
+            if let Some(v) = n.other.get(PROPERTY) {
+                let (records, _) = read(&n.id, v, &mut budget)?;
+                let replacement = RecordBudget::default()
+                    .encode(&records)
+                    .map_err(|e| CxfError::Validation(vec![diagnostic(&n.id, e)]))?
+                    .map(|value| JsonText::string(&value));
+                removed += v.as_str().len();
+                if let Some(value) = &replacement {
+                    added += value.as_str().len()
+                } else {
+                    removed += PROPERTY.len() + 4;
+                } // comma, quotes, colon
+                replacements.push((index, replacement));
+            }
+        }
+    }
+    let bytes = if let Some(size) = source_size {
+        if size.saturating_sub(removed).saturating_add(added) > MAX_OUTPUT {
+            return Err(limit(OUTPUT_LIMIT));
+        }
+        let mut bytes = Vec::with_capacity(size);
+        serde_json::to_writer(&mut bytes, doc)?;
+        bytes
+    } else {
+        serde_json::to_vec(doc)?
+    };
     let table = crate::expand::prefix_table(
         &doc.context,
         &mut crate::authored_diagnostics::AuthoredDiagnostics::new(),
     );
     placement(doc, &bytes, &table).map_err(|e| CxfError::Validation(vec![e]))?;
-    if !doc.graph.iter().any(|n| n.other.contains_key(PROPERTY)) {
+    if !annotated {
         return Ok(bytes);
     }
     crate::import_cxf(&bytes, &crate::ResolveOptions::default())?;
+    drop(bytes);
     let mut canonical = doc.clone();
-    let mut b = RecordBudget::default();
-    for n in &mut canonical.graph {
-        if let Some(v) = n.other.remove(PROPERTY) {
-            let (records, _) = read(&n.id, &v, &mut b)?;
-            if let Some(value) = RecordBudget::default()
-                .encode(&records)
-                .map_err(|e| CxfError::Validation(vec![diagnostic(&n.id, e)]))?
-            {
-                n.other.insert(PROPERTY, JsonText::string(&value));
-            }
+    for (index, replacement) in replacements {
+        let other = &mut canonical.graph[index].other;
+        if let Some(v) = replacement {
+            other.insert(PROPERTY, v);
+        } else {
+            other.remove(PROPERTY);
         }
     }
-    let mut size = ByteCount(0);
-    serde_json::to_writer(&mut size, &canonical)?;
-    size.check_annotated()?;
-    let mut out = Vec::with_capacity(size.0);
+    let size = measure_document(&canonical)?;
+    let mut out = Vec::with_capacity(size);
     serde_json::to_writer(&mut out, &canonical)?;
     Ok(out)
 }
 
-/// Both writers count actual UTF-8 output before reserving the document.
-pub(crate) struct ByteCount(pub(crate) usize);
-impl ByteCount {
-    pub(crate) fn check_annotated(&self) -> Result<(), CxfError> {
-        if self.0 > 8 * 1024 * 1024 {
-            return Err(CxfError::Validation(vec![Diagnostic::error(
-                DiagCode::ResourceLimitExceeded,
-                "semantic-records: canonical CXF exceeds 8 MiB",
-            )]));
-        }
+fn measure_document(doc: &CxfDocument) -> Result<usize, CxfError> {
+    ByteCount::measure(true, |sink| {
+        crate::json_text::counting(|| serde_json::to_writer(sink, doc))?;
         Ok(())
+    })
+}
+
+/// Both writers count actual UTF-8 output before reserving the document.
+pub(crate) struct ByteCount {
+    bytes: usize,
+    limit: usize,
+}
+const MAX_OUTPUT: usize = 8 * 1024 * 1024;
+const OUTPUT_LIMIT: &str = "semantic-records: canonical CXF exceeds 8 MiB";
+fn limit(reason: &str) -> CxfError {
+    CxfError::Validation(vec![Diagnostic::error(
+        DiagCode::ResourceLimitExceeded,
+        reason,
+    )])
+}
+impl ByteCount {
+    pub(crate) fn measure(
+        bounded: bool,
+        write: impl FnOnce(&mut Self) -> Result<(), CxfError>,
+    ) -> Result<usize, CxfError> {
+        let mut count = Self {
+            bytes: 0,
+            limit: if bounded { MAX_OUTPUT } else { usize::MAX },
+        };
+        let result = write(&mut count);
+        if count.bytes > count.limit {
+            return Err(limit(OUTPUT_LIMIT));
+        }
+        result?;
+        Ok(count.bytes)
     }
 }
 impl std::io::Write for ByteCount {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0 = self.0.saturating_add(buf.len());
+        self.bytes = self.bytes.saturating_add(buf.len());
+        if self.bytes > self.limit {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {

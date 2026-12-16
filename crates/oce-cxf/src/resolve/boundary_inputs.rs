@@ -9,7 +9,6 @@ use oce_model::{
 };
 
 use crate::dto::{CxfDocument, Node};
-use crate::export::EXPORT_ROOT_IRI;
 use crate::export_defer::deferral_set;
 use crate::export_pass_through::is_pass_through_class;
 use crate::resolve::ResolverDiagnostics;
@@ -260,13 +259,9 @@ pub(super) fn materialize(
 
 /// Refuse emitted declaration IRIs that collide with identities synthesized for the survivor cone.
 ///
-/// The export spells the identities it synthesizes from parts: the root, each scalar parameter of
-/// a block it writes as `<instance IRI>.<name>` (a name with no `.`), and each input a boundary
-/// drives as `<instance IRI>.in<position>`. Neither suffix holds a `.`, so an `@id` is one of them
-/// only when the text after its last `.` is the suffix and the text before it a block's instance
-/// IRI. Each emitted declaration is split once there and its parts looked up, so no identity is
-/// built: before, every parameter's and every such input's identity was spelled in full, a copy
-/// of the block's IRI each, whatever the document wrote (issue #807).
+/// Imported roots and child ports retain their original names. Only parameters
+/// are synthesized from a block and a bare suffix; split once rather than
+/// copying the instance IRI for each listing (issue #807).
 fn refuse_minted_aliases<'a>(
     doc: &'a CxfDocument,
     represented: &HashSet<&str>,
@@ -309,44 +304,6 @@ fn refuse_minted_aliases<'a>(
             blocks_of.entry(instance).or_default().push(position);
         }
     }
-    // Each input's position among its owner's inputs (its first listing there), found in one pass
-    // over the blocks rather than by searching the owner's list for every boundary-driven input,
-    // which was quadratic in the width of a block every input of which a boundary drives.
-    let mut input_position: Vec<Option<usize>> = vec![None; graph.connectors.len()];
-    for (owner, block) in graph.blocks.iter().enumerate() {
-        for (position, input) in block.inputs.iter().enumerate() {
-            if let Some(slot) = input_position.get_mut(input.0 as usize)
-                && slot.is_none()
-                && graph
-                    .connectors
-                    .get(input.0 as usize)
-                    .is_some_and(|connector| connector.block.0 as usize == owner)
-            {
-                *slot = Some(position);
-            }
-        }
-    }
-    // Each boundary-driven input the export mints, as its block and its position there.
-    let mut minted_inputs: HashSet<(usize, usize)> = HashSet::new();
-    for connector_id in &graph.external_inputs {
-        let Some(connector) = graph.connectors.get(connector_id.0 as usize) else {
-            continue;
-        };
-        let owner = connector.block.0 as usize;
-        let Some(block) = graph.blocks.get(owner) else {
-            continue;
-        };
-        if block.instance_iri.is_none() || !mints(owner, &block.class_iri) {
-            continue;
-        }
-        if let Some(position) = input_position
-            .get(connector_id.0 as usize)
-            .copied()
-            .flatten()
-        {
-            minted_inputs.insert((owner, position));
-        }
-    }
     // The parameter names of each block some declaration's prefix names, so a declaration costs
     // a lookup however many parameters its block binds.
     let split = |id: &'a str| -> Option<(&[usize], &'a str)> {
@@ -370,17 +327,12 @@ fn refuse_minted_aliases<'a>(
         }
     }
     let collides = |id: &'a str| {
-        if id == EXPORT_ROOT_IRI {
-            return true;
-        }
         let Some((blocks, suffix)) = split(id) else {
             return false;
         };
-        let input = minted_input_position(suffix);
-        blocks.iter().any(|&position| {
-            named.contains(&(position, suffix))
-                || input.is_some_and(|k| minted_inputs.contains(&(position, k)))
-        })
+        blocks
+            .iter()
+            .any(|&position| named.contains(&(position, suffix)))
     };
 
     for id in candidates {
@@ -394,16 +346,6 @@ fn refuse_minted_aliases<'a>(
             );
         }
     }
-}
-
-/// The position `suffix` names when it is `in` and a position as the export spells one (decimal,
-/// no sign, no leading zero), else `None`.
-fn minted_input_position(suffix: &str) -> Option<usize> {
-    let digits = suffix.strip_prefix("in")?;
-    let canonical = !digits.is_empty()
-        && digits.bytes().all(|b| b.is_ascii_digit())
-        && (digits == "0" || !digits.starts_with('0'));
-    canonical.then(|| digits.parse().ok()).flatten()
 }
 
 /// Parse the declaration under its derived boundary type. A failed type derivation already carries

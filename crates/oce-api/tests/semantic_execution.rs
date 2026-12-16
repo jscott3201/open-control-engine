@@ -112,6 +112,45 @@ fn failed_reload_keeps_the_previous_edition_and_live_state() {
 }
 
 #[test]
+fn loaded_writer_refuses_overlong_output_without_allocating_it() {
+    let (mut graph, _) = oce_cxf::import_cxf(
+        &annotated(r#"[{"language":"V","version":"1","format":"a/b","payload":"ok"}]"#),
+        &Default::default(),
+    )
+    .unwrap();
+    for n in [9, 18] {
+        std::sync::Arc::make_mut(graph.interface.as_mut().unwrap()).root =
+            format!("urn:{}", "a".repeat(n << 20)).into();
+        let info = measure(|| {
+            let error = oce_cxf::export(&graph).unwrap_err();
+            assert!(
+                matches!(error,oce_cxf::CxfError::Validation(d) if d[0].code==DiagCode::ResourceLimitExceeded)
+            );
+        });
+        assert!(info.bytes_max < 64 * 1024, "{info:?}");
+    }
+}
+
+#[test]
+fn dto_size_refusal_does_not_materialize_the_extension() {
+    let mut doc = oce_cxf::parse_document(&annotated(
+        r#"[{"language":"V","version":"1","format":"a/b","payload":"ok"}]"#,
+    ))
+    .unwrap();
+    for n in [9, 18] {
+        doc.other
+            .insert("unrelated", oce_cxf::JsonText::string(&"x".repeat(n << 20)));
+        let info = measure(|| {
+            let error = oce_cxf::write_document(&doc).unwrap_err();
+            assert!(
+                matches!(error,oce_cxf::CxfError::Validation(d) if d[0].code==DiagCode::ResourceLimitExceeded)
+            );
+        });
+        assert!(info.bytes_total < 64 * 1024, "{info:?}");
+    }
+}
+
+#[test]
 fn hostile_string_and_record_counts_stop_before_allocating_the_tail() {
     let mut b = RecordBudget::default();
     let over = format!(r#"[{{"payload":"{}"}}]"#, "x".repeat(500_000));
