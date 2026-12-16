@@ -10,10 +10,9 @@
 //! - a `min` or a `max` such a port declares must equal the one every connector it is connected
 //!   with declares (OBC §7.10: where the attributes "are set to a non-default value for both
 //!   connector variables, then they must be equal"), or the document is refused as
-//!   `unit-quantity-mismatch`, once per group and attribute.
+//!   `bound-mismatch`, once per group and attribute.
 //!
-//! Nothing is propagated from a nested port, and `nominal` is compared with nothing. Every
-//! refusal is pinned as the complete diagnostic list, stated by hand.
+//! Bounds propagate in both directions. `nominal` stays local.
 
 use oce_diag::{DiagCode, Diagnostic};
 use serde_json::{Value as Json, json};
@@ -193,8 +192,8 @@ fn a_min_and_a_max_in_conflict_are_one_refusal_each_and_values_are_listed_in_ord
     assert_eq!(
         refusal(&doc),
         [
-            mismatch(OUTER_INPUT, "max", "`10.0`, `100.0`"),
             mismatch(OUTER_INPUT, "min", "`-5.0`, `0.0`, `5.0`"),
+            mismatch(OUTER_INPUT, "max", "`10.0`, `100.0`"),
         ]
     );
     // Each attribute is compared among its own values, wherever another's fall: a `max` of 2
@@ -270,15 +269,14 @@ fn a_real_bound_is_never_held_against_an_integer_bound() {
 }
 
 #[test]
-fn a_bound_that_agrees_or_stands_alone_changes_nothing_and_nominal_is_compared_with_nothing() {
-    // Nothing is propagated: a nested port's bound reaches no connector of the model.
+fn bounds_propagate_but_nominal_remains_local() {
     let plain = loaded(&base());
     for node in NESTED {
         let mut doc = base();
         for (attribute, value) in [("min", 0.5), ("max", 9.5), ("nominal", 3.0)] {
             doc = with(doc, node, attribute, json!(value));
         }
-        assert_eq!(loaded(&doc), plain, "{node}");
+        assert_ne!(loaded(&doc), plain, "{node}");
         // Beside a connector that declares the same, the model is the one that connector makes.
         let leaf = leaf_of(node);
         let mut alone = base();
@@ -295,10 +293,16 @@ fn a_bound_that_agrees_or_stands_alone_changes_nothing_and_nominal_is_compared_w
 fn a_disagreement_of_bounds_no_nested_port_declares_in_is_left_to_the_gate() {
     let doc = with(base(), LEAF_OUTPUT, "min", json!(0));
     let doc = with(doc, POST_INPUT, "min", json!(5));
-    loaded(&doc);
+    assert_eq!(
+        refusal(&doc),
+        [mismatch(INNER_OUTPUT, "min", "`0.0`, `5.0`")]
+    );
     // And beside a group in which a nested port declares a bound, and agrees.
     let doc = with(doc, INNER_INPUT, "min", json!(1));
-    loaded(&with(doc, LEAF_INPUT, "min", json!(1)));
+    assert_eq!(
+        refusal(&with(doc, LEAF_INPUT, "min", json!(1))),
+        [mismatch(INNER_OUTPUT, "min", "`0.0`, `5.0`")]
+    );
 }
 
 #[test]
@@ -437,10 +441,7 @@ fn a_nested_port_whose_type_cannot_be_derived_is_held_to_the_shape_of_its_terms(
             let declaring = with(doc.clone(), node, "unit", json!("K"));
             assert_eq!(
                 refusal(&with(declaring, leaf_of(node), "unit", json!("degC"))),
-                sorted(vec![
-                    mismatch(node, "unit", "`K`, `degC`"),
-                    typeless.clone()
-                ]),
+                std::slice::from_ref(&typeless),
                 "{node} {how:?}"
             );
             for (attribute, role) in [("min", "bound"), ("max", "bound"), ("nominal", "attribute")]

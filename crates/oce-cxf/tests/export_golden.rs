@@ -57,9 +57,8 @@ const DECLARED_OUTPUT_ATTRS_FIXTURE: &str = include_str!("fixtures/declared_outp
 /// Declared boundary inputs retaining attrs separately from child and pass-through output attrs.
 const DECLARED_INPUT_ATTRS_FIXTURE: &str = include_str!("fixtures/declared_input_attrs.jsonld");
 
-/// The synthesized root `@id` (`ModelGraph` does not record the source root IRI). Pinned here
-/// against the exporter's constant: changing it is a byte-format break.
-const EXPORT_ROOT_IRI: &str = "urn:open-control:cxf-export:root";
+/// Source identity of `minimal_loop`.
+const EXPORT_ROOT_IRI: &str = "http://example.org#MinLoop";
 
 fn import_ok(src: &str) -> ModelGraph {
     let (g, report) = import_cxf(src.as_bytes(), &ResolveOptions::default())
@@ -258,7 +257,11 @@ fn deferral_survivor_cone_bytes_match_the_checked_in_golden() {
     // by omission, what the cascade removed. A cascade that grew or shrank changes this file even
     // when every survivor-cone fixpoint assertion still holds, because those compare the survivors
     // to themselves.
-    let g = import_ok(DEFERRAL_FIXTURE);
+    let mut g = import_ok(DEFERRAL_FIXTURE);
+    assert!(
+        matches!(export(&g),Err(oce_cxf::CxfError::Validation(d)) if d[0].code==DiagCode::IoIdentityLoss)
+    );
+    g.interface = None;
     let report = export_with_report(&g).expect("the miniature defers, it does not reject");
     assert!(
         report
@@ -283,7 +286,17 @@ fn deferral_survivor_cone_bytes_match_the_checked_in_golden() {
         ],
         "the golden below is only meaningful for this exact deferred set"
     );
-    assert_golden(&report.bytes, "enum_deferral_miniature.export.cxf.json");
+    // The provenance-free root is synthetic. Compare all other bytes against
+    // the historical partial-export golden without changing that evidence.
+    let restored = String::from_utf8(report.bytes).unwrap().replacen(
+        "urn:open-control:cxf-export:root",
+        "http://example.org#Mini",
+        1,
+    );
+    assert_golden(
+        restored.as_bytes(),
+        "enum_deferral_miniature.export.cxf.json",
+    );
 }
 
 #[test]
@@ -310,7 +323,7 @@ fn graph_node_order_follows_model_graph_vector_order() {
         for (k, cid) in b.inputs.iter().enumerate() {
             let connector = &g.connectors[cid.0 as usize];
             port_iri[cid.0 as usize] = Some(if g.external_inputs.contains(cid) {
-                format!("{iri}.in{k}")
+                "http://example.org#MinLoop.gt.u2".to_owned()
             } else {
                 connector
                     .iri

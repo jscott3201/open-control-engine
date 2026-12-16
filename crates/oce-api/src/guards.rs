@@ -22,8 +22,8 @@ use crate::{
     AssertEvent, AssertLevel, ConnectorId, DeclaredInput, DeclaredOutput, Diagnostic, Engine,
     EngineCheckpoint, EngineStateError, EngineStateSnapshot, IoClass, IoInventory, IoSummary,
     LoadErrorContext, LoadReport, LoadedModel, OcError, ParamAttrs, ParamTable, PassThroughPair,
-    PhysicalKind, PointDirection, PointInfo, PointValueType, RunMode, RunSeed, Topology,
-    TopologyBlock, TopologyConnection, TrendCfg, TrendInterval, Value, ValueType,
+    PointDirection, PointInfo, PointValueType, RunMode, RunSeed, Topology, TopologyBlock,
+    TopologyConnection, Value, ValueType,
 };
 
 /// `T: Send + Sync` (used for the concrete thread-safety guards).
@@ -109,18 +109,18 @@ fn _assert_python_facing_types_are_clone() {
     needs_clone::<IoInventory>();
     needs_clone::<ParamTable>();
     needs_clone::<ParamAttrs>();
-    needs_clone::<TrendCfg>();
+    needs_clone::<crate::engineering::PortSettings>();
     needs_clone::<Diagnostic>();
     needs_clone::<Value>();
     // The `Copy` enums (also `Clone`).
     needs_clone::<RunMode>();
     needs_clone::<crate::NonFiniteInputPolicy>();
     needs_clone::<IoClass>();
-    needs_clone::<PhysicalKind>();
+    needs_clone::<crate::engineering::Physical>();
     needs_clone::<AssertLevel>();
     needs_clone::<PointDirection>();
     needs_clone::<PointValueType>();
-    needs_clone::<TrendInterval>();
+    needs_clone::<crate::engineering::TrendRequest>();
     needs_clone::<ValueType>();
     needs_clone::<ConnectorId>();
     // Every type reachable from the frozen `Engine::topology` return (absent here since #236).
@@ -182,7 +182,7 @@ fn _assert_frozen_signatures() {
     let _: fn(&Engine) -> RunMode = Engine::mode;
     let _: fn(&Engine) -> &IoInventory = Engine::io;
     let _: fn(&Engine) -> IoSummary = Engine::io_summary;
-    let _: fn(&Engine, Option<&str>) -> Result<Vec<PointInfo>, OcError> = Engine::point_list;
+    let _: fn(&Engine) -> Vec<crate::DeclarationView<'_>> = Engine::point_list;
     let _: fn(&Engine) -> Result<crate::ExportReport, OcError> = Engine::export_cxf;
     let _: fn(&Engine) -> crate::Topology = Engine::topology;
     // R-PUB-6 owned-snapshot accessors (also asserted by `_assert_outputs_enumerable`).

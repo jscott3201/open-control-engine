@@ -76,6 +76,14 @@ fn profile_violations(schema: &Value, path: &str, out: &mut Vec<String>) {
             .and_then(Value::as_array)
             .map(|r| r.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
+        let optional: &[&str] = match path {
+            "#" | "#/$defs/Boundary" => &["io"],
+            "#/properties/io" => &["generatePointlist", "controlledDevice"],
+            "#/$defs/Boundary/properties/io" => &["physical", "hardwired", "trend"],
+            "#/$defs/Boundary/properties/io/properties/trend" => &["enable"],
+            _ => &[],
+        };
+        properties.retain(|key| !optional.contains(key));
         properties.sort_unstable();
         required.sort_unstable();
         if properties != required {
@@ -194,6 +202,7 @@ fn root_requires_the_sequence_keys_in_wire_order() {
         serde_json::json!([
             "sequence",
             "root_prefix",
+            "originRoot",
             "derived_from",
             "params",
             "inputs",
@@ -265,7 +274,9 @@ fn boundary_bounds_are_number_lists_whose_description_says_at_most_one() {
             "display_unit",
             "min",
             "max",
-            "semantic"
+            "unit",
+            "originSubject",
+            "records"
         ]
     );
     for side in ["min", "max"] {

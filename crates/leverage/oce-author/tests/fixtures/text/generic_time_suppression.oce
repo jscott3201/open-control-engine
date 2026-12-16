@@ -1,12 +1,13 @@
 sequence generic_time_suppression @rootPrefix g36.source
 derived_from none
+origin_root "http://example.org#g36.source.generic_time_suppression"
 param chaRat : Real = 540.0
 param maxTim : Real = 1800.0
 param samplePeriod : Real = 120.0
 param dTHys : Real = 0.25
-in TSet : Real @unit K @quantity ThermodynamicTemperature
-in TZon : Real @unit K @quantity ThermodynamicTemperature
-out yAftSup : Boolean
+in TSet : Real @unit K @quantity ThermodynamicTemperature @origin("in","http://example.org#g36.source.generic_time_suppression.TSet")
+in TZon : Real @unit K @quantity ThermodynamicTemperature @origin("in","http://example.org#g36.source.generic_time_suppression.TZon")
+out yAftSup : Boolean @origin("out","http://example.org#g36.source.generic_time_suppression.yAftSup")
 block supTim = CDL.Reals.Min
 block samSet = CDL.Discrete.Sampler(samplePeriod = samplePeriod)
 block uniDel = CDL.Discrete.UnitDelay(samplePeriod = samplePeriod, y_start = 0.0)

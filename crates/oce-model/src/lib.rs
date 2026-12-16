@@ -33,6 +33,7 @@ use alloc::{sync::Arc, vec::Vec};
 
 pub mod determinism;
 pub mod enumerations;
+pub mod interface;
 pub mod resolved_model;
 pub mod types;
 
@@ -40,7 +41,7 @@ pub mod types;
 /// model's enum registry. Resolved at flatten time; stable for the run.
 ///
 /// Literal construction is part of the API (#367): callers identify classes in the enum registry.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
 pub struct EnumClassId(pub u32);
 
 impl EnumClassId {
@@ -233,7 +234,7 @@ impl Value {
 /// Direction of a connector (String has no connector type per §7.8).
 ///
 /// Deliberately exhaustive (#367): connection validation depends on direction.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Dir {
     /// Input connector (in-degree exactly 1 under single assignment, §7.10).
     In,
@@ -601,6 +602,11 @@ pub struct BoundaryInput {
 /// Literal construction is part of the API (#367): graph authors assemble the raw arenas.
 #[derive(Clone, Debug, Default)]
 pub struct ModelGraph {
+    /// Cold import provenance, absent on fresh hand-built graphs. Only the
+    /// host imports CXF; firmware decodes schedules without this field or its
+    /// drop code.
+    #[cfg(feature = "std")]
+    pub interface: Option<Arc<interface::Interface>>,
     /// Block instances, indexed by `BlockId.0`.
     pub blocks: Vec<BlockInstance>,
     /// Connector instances, indexed by `ConnectorId.0`.
@@ -618,8 +624,8 @@ pub struct ModelGraph {
     /// document's `@graph`. Hosts must key entries by IRI rather than vector position because a
     /// whole-`@graph` permutation may change this order. Fan-out does not duplicate entries:
     /// [`ModelGraph::external_inputs`] independently stores the ordered child connector targets.
-    /// These attributes are declaration metadata only; they do not participate in scheduling,
-    /// execution, connector identity, or durable engine state.
+    /// After validation these include shared signal attributes. Their effective bounds
+    /// constrain host admission, and boundary labels participate in content identity.
     pub boundary_inputs: Vec<BoundaryInput>,
     /// Authored top-composite boundary outputs driven by surviving child output connectors.
     ///
@@ -632,6 +638,38 @@ pub struct ModelGraph {
     /// resolver. Boundary IRIs are unique in a valid document. A source connector may occur more
     /// than once when it intentionally drives multiple distinct boundary outputs.
     pub boundary_outputs: Vec<BoundaryOutput>,
+    /// Load-only active signal components before nested boundary elision, ordered
+    /// by least expanded IRI. Singletons retain renamed external target identities.
+    /// Flat graph authors supply an empty vector; validation also reads ordinary edges.
+    pub signals: Vec<Vec<SignalEndpoint>>,
+}
+
+/// An expanded endpoint before lowering. Erased ports retain their typed declaration.
+#[derive(Clone, Debug)]
+pub struct SignalEndpoint {
+    /// Original expanded endpoint, before external targets acquire the root IRI.
+    pub iri: Arc<str>,
+    /// Root boundary role, retained even without a runtime target or driver.
+    pub root: Option<Dir>,
+    /// Authored declarations on this endpoint only, before expansion or propagation.
+    pub declarations: Vec<SignalDeclaration>,
+    /// Surviving instance endpoint, if any.
+    pub connector: Option<ConnectorId>,
+    /// Declaration of an erased boundary, never a new executable point.
+    pub erased: Option<Attrs>,
+}
+
+/// One source spelling, retained once on its original expanded endpoint.
+/// Never consulted for admission or execution.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignalDeclaration {
+    /// Connector attribute name, independent of its authored namespace or alias.
+    pub field: &'static str,
+    /// Original property key, before context expansion.
+    pub key: Arc<str>,
+    /// Original JSON value token, including compact identifiers, escapes, object
+    /// order, internal whitespace, expressions and numeric spelling.
+    pub token: Arc<str>,
 }
 
 /// Short alias for the scheduler-facing view of [`ModelGraph`] (`01` §3). Same in-memory type.

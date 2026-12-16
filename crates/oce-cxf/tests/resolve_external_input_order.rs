@@ -182,13 +182,7 @@ fn the_exported_boundary_target_array_follows_the_canonical_order() {
         "the emitted boundary fan-out array must not follow the input document's array order"
     );
     assert_eq!(forward.len(), 2, "both targets must reach the wire");
-    // Export MINTS port IRIs rather than round-tripping the authored names (`export.rs`: "re-import
-    // rebuilds wiring from `isConnectedTo`, so port names never need to round-trip"), and mints them
-    // in connector order — so the canonical order shows up as `in0` before `in1`.
-    assert!(
-        forward[0].ends_with(".in0") && forward[1].ends_with(".in1"),
-        "emitted in canonical connector order, got {forward:?}"
-    );
+    assert_eq!(forward, [iri("sum.u1"), iri("sum.u2")]);
 }
 
 /// The corpus's only fixture named for this shape had no checked-in expectation of any kind.

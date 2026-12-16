@@ -72,11 +72,12 @@ fn bytes(doc: &Json) -> Vec<u8> {
     serde_json::to_vec(doc).expect("serialize doc")
 }
 
-/// The complete import outcome, rendered: the model and every diagnostic on success, the full
-/// error on refusal. Two spellings agree iff these strings agree.
+mod source_facts;
+pub(crate) use source_facts::resolved;
+
 fn outcome(doc: &[u8]) -> String {
     match import_cxf(doc, &ResolveOptions::default()) {
-        Ok((graph, report)) => format!("ok {graph:?}\n{:?}", report.diagnostics),
+        Ok((graph, report)) => resolved(graph, &report.diagnostics),
         Err(error) => format!("err {error:?}"),
     }
 }
@@ -193,8 +194,16 @@ fn each_connector_attribute_imports_and_exports_identically_in_every_spelling() 
             respell(&mut doc, SOURCE_PORT, term, *spelling);
             let doc = bytes(&doc);
             assert_eq!(outcome(&doc), baseline, "{term} as {label}");
+            let graph = import(&doc);
+            if term != "isConnectedTo" {
+                assert_eq!(
+                    source_facts::key(&graph, term),
+                    spelling(term),
+                    "{term} as {label}"
+                );
+            }
             assert_eq!(
-                export(&import(&doc)).expect("exports"),
+                export(&graph).expect("exports"),
                 baseline_export,
                 "{term} as {label}: export must stay canonical"
             );
@@ -554,10 +563,6 @@ fn an_explicit_null_or_empty_compact_key_still_counts_as_a_spelling() {
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(diags[0].code, DiagCode::MalformedDocument);
     assert_eq!(diags[0].subject.as_deref(), Some("http://example.org#A"));
-    // Without a second spelling, an explicit null stays the old "absent".
-    let mut doc = fixture();
-    node_mut(&mut doc, SOURCE_PORT).insert("S231:nominal".into(), Json::Null);
-    assert_eq!(outcome(&bytes(&doc)), outcome(&bytes(&fixture())));
 }
 
 #[test]

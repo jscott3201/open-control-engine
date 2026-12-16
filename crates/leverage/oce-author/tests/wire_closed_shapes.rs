@@ -50,7 +50,10 @@ fn every_document() -> Vec<(String, String)> {
     for name in support::cxf::IMPORTED {
         let bytes = std::fs::read(support::cxf::corpus_fixture(name)).expect("corpus fixture");
         let model = support::imported(&bytes);
-        documents.push(((*name).to_owned(), oce_author::to_wire_string(&model)));
+        documents.push((
+            (*name).to_owned(),
+            oce_author::to_wire_string(&model).unwrap(),
+        ));
     }
     documents
 }
@@ -269,7 +272,8 @@ fn every_schema_object_is_swept() {
             "Member",
             "PortBounds",
             "Reference",
-            "SemanticPoint",
+            "OriginSubject",
+            "SemanticRecord",
             "Sequence",
             "SequenceParameter",
         ]
@@ -300,14 +304,14 @@ fn each_derived_struct_names_its_schema_object_when_given_a_list() {
         (&econ, "inputs[0]", "a Boundary object".to_owned()),
         (
             &econ,
-            "inputs[1].semantic",
-            "a SemanticPoint object".to_owned(),
+            "inputs[1].originSubject",
+            "an OriginSubject object".to_owned(),
         ),
         (&econ, "outputs[0]", "a Boundary object".to_owned()),
         (
             &econ,
-            "outputs[0].semantic",
-            "a SemanticPoint object".to_owned(),
+            "outputs[0].originSubject",
+            "an OriginSubject object".to_owned(),
         ),
         (&econ, "blocks[0]", "a Block object".to_owned()),
         (
@@ -343,21 +347,21 @@ fn each_derived_struct_names_its_schema_object_when_given_a_list() {
 #[test]
 fn the_refusal_is_placed_at_the_value_it_names() {
     let econ = std::fs::read_to_string(fixture("wire/econ_enable.json")).expect("econ");
-    let error = listed(&econ, "inputs[0].semantic");
+    let error = listed(&econ, "inputs[0].originSubject");
     // `serde_json` places a refused list at the byte before its `[`: the `[` of
-    // `"semantic": [` is column 19 of line 21.
+    // `"originSubject": [` is column 24 of line 23.
     assert_eq!(
         error,
         WireError::WrongType {
-            detail: "invalid type: sequence, expected a SemanticPoint object".to_owned(),
-            path: "inputs[0].semantic".to_owned(),
-            at: oce_author::Location::new(21, 18),
+            detail: "invalid type: sequence, expected an OriginSubject object".to_owned(),
+            path: "inputs[0].originSubject".to_owned(),
+            at: oce_author::Location::new(23, 23),
         }
     );
     assert_eq!(
         error.to_string(),
-        "invalid type: sequence, expected a SemanticPoint object at inputs[0].semantic, line 21 \
-         column 18"
+        "invalid type: sequence, expected an OriginSubject object at inputs[0].originSubject, line 23 \
+         column 23"
     );
 }
 
@@ -418,14 +422,14 @@ fn an_absent_value_is_spelled_empty_never_null() {
             .unwrap_or_else(|| panic!("{path}"))
     };
     // The absent spellings read as absent ...
-    let brick = at("inputs[0].semantic.brick");
-    let read = from_wire_str(&brick.replaced(&econ, "\"\"")).expect("an empty string");
-    assert_eq!(read.inputs[0].semantic.brick, None);
+    let unit = at("inputs[0].unit");
+    let read = from_wire_str(&unit.replaced(&econ, "\"\"")).expect("an empty string");
+    assert_eq!(read.inputs[0].unit, None);
     // ... and `null`, in the same positions and in every other kind of slot, is a wrong type.
     for path in [
-        "inputs[0].semantic.brick",
-        "inputs[0].semantic.haystack",
-        "inputs[0].semantic.provisional",
+        "inputs[0].unit",
+        "inputs[0].records",
+        "inputs[0].originSubject.iri",
         "inputs[0].min",
         "inputs[0].quantity",
         "derived_from",

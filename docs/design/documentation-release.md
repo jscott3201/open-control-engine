@@ -45,8 +45,9 @@ support. Retain search and source assets.
 Never ship CI’s private-item docs or assume crates.io or docs.rs availability.
 
 `docs-pages.yml` misses `website/` and can publish on a matching `main` push before
-tagging. `pr-gate.yml` checks mdBook on every PR; `website/` triggers the engine lane
-without browser coverage. Keep classification, including Rust-consumed Markdown
+tagging. The development gate checks staged sources and runs browser coverage on
+website changes; [legacy rendering](../ci-and-the-gate.md) gates promotion and publication.
+Keep classification, including Rust-consumed Markdown
 exceptions. Require read-only preview validation under `CI OK` for changes to either
 content tree, examples, API or builder, and on every promotion in `release-gate.yml`.
 Keep cheap content checks always on; measure cold/warm assembly cost, cache dependencies only, pin actions,
@@ -89,11 +90,12 @@ Release. Rebuild there, test tag install and links, review differences from prev
 recheck refs before deploying the single tested bundle. Only deployment gets Pages
 write and identity permissions. Never deploy a preview or development build.
 
-Release maintainers retain every deployed bundle, manifest and frozen legacy assets
+For the [legacy mdBook](https://github.com/jscott3201/open-control-engine/issues/1073#issuecomment-7757515111),
+a verified local or branch copy and restore rehearsal suffice.
+
+Release maintainers retain every deployed Astro bundle, manifest and frozen legacy assets
 indefinitely in write-once, digest-addressed project object storage independent of CI
-expiry. Bootstrap from the exact live book deployment before switching; if unavailable,
-reconstruct from its revision and verify against live bytes or block cutover. Record
-SHA-256 digests in the protected release record. After download, verify manifest,
+expiry. Record SHA-256 digests in the protected release record. After download, verify manifest,
 bundle and file digests against that record before deployment **or rollback**; fail closed.
 
 Correct only while the deployed release is current on `main`. Review a PR into `main`;

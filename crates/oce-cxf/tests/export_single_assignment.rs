@@ -461,6 +461,8 @@ fn a_boundary_input_that_is_also_driven_by_one_output_is_rejected() {
 /// `src → fed.in0` plus `fed.in0` listed in `external_inputs`: one wire and one frame driver.
 fn boundary_input_also_wired() -> ModelGraph {
     ModelGraph {
+        interface: None,
+        signals: Vec::new(),
         blocks: vec![
             source(0, "src", 0, 4.0),
             block(1, "CDL.Reals.Abs", "fed", &[1], &[2], vec![]),

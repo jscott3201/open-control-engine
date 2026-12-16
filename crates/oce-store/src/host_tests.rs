@@ -11,6 +11,7 @@ use crate::{
 
 fn model(id: &str) -> ResolvedModel {
     ResolvedModel {
+        inventory: None,
         model_id: DomainKey::new(id),
         schema_rev: 1,
         classes: Vec::new(),

@@ -688,7 +688,26 @@ fn point_value_kind(value_type: PointValueType) -> Result<ValueKind, DriverError
         PointValueType::Real => Ok(ValueKind::Real),
         PointValueType::Int => Ok(ValueKind::Integer),
         PointValueType::Bool => Ok(ValueKind::Boolean),
+        // Numeric trace cells cannot carry the class that gives an ordinal meaning.
+        PointValueType::Enum(_) => Err(DriverError::UnsupportedPointKind("Enum".into())),
     }
+}
+
+#[test]
+fn numeric_traces_reject_enumerations_instead_of_comparing_ordinals_as_integers() {
+    for class in [
+        oce_api::EnumClassId::SIMPLE_CONTROLLER,
+        oce_api::EnumClassId::SMOOTHNESS,
+    ] {
+        assert!(matches!(
+            point_value_kind(PointValueType::Enum(class)),
+            Err(DriverError::UnsupportedPointKind(kind)) if kind == "Enum"
+        ));
+    }
+    assert_eq!(
+        point_value_kind(PointValueType::Int).unwrap(),
+        ValueKind::Integer
+    );
 }
 
 fn point_end_kind(kind: Option<&str>) -> Result<ValueKind, DriverError> {

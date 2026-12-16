@@ -188,6 +188,22 @@ fn cases() -> Vec<(&'static str, Case)> {
         ),
         ("string-value", Case::V0(v0("\"two\"").into_bytes())),
         (
+            "io-settings",
+            cxf(econ().put(ROOT, oce_api::engineering::PROPERTY, json!("{}"))),
+        ),
+        (
+            "semantic-record",
+            cxf(econ().put(&id("TOut"), oce_api::semantic::PROPERTY, json!("[{}]"))),
+        ),
+        (
+            "semantic-placement",
+            cxf(econ().put(
+                ROOT,
+                "S231:translationSoftware",
+                json!({"urn:oce:semantic-records": "[]"}),
+            )),
+        ),
+        (
             "malformed-connection",
             Case::V0(v0("1").replacen("u -> g.u", "u => g.u", 1).into_bytes()),
         ),
@@ -203,7 +219,7 @@ fn every_import_error_code_is_produced_by_a_case() {
     }
     let listed: BTreeSet<&str> = IMPORT_ERROR_CODES.iter().copied().collect();
     assert_eq!(produced, listed);
-    assert_eq!(IMPORT_ERROR_CODES.len(), 31);
+    assert_eq!(IMPORT_ERROR_CODES.len(), 34);
 }
 
 #[test]

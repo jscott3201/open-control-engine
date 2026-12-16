@@ -3,7 +3,7 @@ exit: 0
 {
   "block_count": 1,
   "command": "check",
-  "content_id": "oce:canon1:b1ad08b2108a040b3e51426a4ac1c0ed15e5ac679f8ed69026ddf8eb577c0bee",
+  "content_id": "oce:canon1:f6711b9770ca4fb4454b032cdf95267f3051fc049572cdf29db6b4ee2740d37e",
   "errors": [],
   "findings": [],
   "form": "cxf",
@@ -17,7 +17,7 @@ exit: 0
       "path": "http://example.org#ex.pass.a",
       "quantity": null,
       "type": "Real",
-      "unit": null
+      "unit": "K"
     },
     {
       "display_unit": null,

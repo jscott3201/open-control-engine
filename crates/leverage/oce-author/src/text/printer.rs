@@ -27,19 +27,55 @@
 use crate::model::{
     Annotations, Assignment, Block, Bound, Boundary, Literal, ParamValue, Sequence,
 };
+use crate::validate::Anchor;
 use crate::validate::catalog::{is_template, lookup_class, lookup_parameter, match_template};
 
-use super::codes::{MAX_LINE_BYTES, MAX_TEXT_BYTES, MAX_TEXT_LINES};
+use super::codes::{
+    INPUT_TOO_LARGE, LINE_TOO_LONG, MAX_LINE_BYTES, MAX_TEXT_BYTES, MAX_TEXT_LINES, TOO_MANY_LINES,
+};
 use super::parser::{TAGS, template_base};
 use super::spell::PrintError;
 
 /// The widest one-line block, in columns (characters).
 pub const MAX_ONE_LINE_COLUMNS: usize = 100;
 
-/// Print a sequence canonically, refusing (as [`PrintError::Unspellable`]) a statement whose
+/// Keep the source anchor until the caller chooses a model or text diagnostic.
+pub(super) struct TargetLimit {
+    pub(super) io: Option<Box<crate::IoFault>>,
+    pub(super) code: &'static str,
+    pub(super) anchor: Anchor,
+    subject: String,
+    pub(super) detail: String,
+}
+
+impl TargetLimit {
+    fn engineering(anchor: Anchor, fault: crate::IoFault) -> Self {
+        Self {
+            anchor,
+            code: crate::IO_SETTINGS,
+            subject: fault.subject.clone(),
+            detail: fault.to_string(),
+            io: Some(Box::new(fault)),
+        }
+    }
+}
+
+impl From<TargetLimit> for PrintError {
+    fn from(limit: TargetLimit) -> Self {
+        if let Some(fault) = limit.io {
+            return Self::Io(*fault);
+        }
+        Self::Unspellable {
+            subject: limit.subject,
+            detail: limit.detail,
+        }
+    }
+}
+
+/// Print a sequence canonically, refusing a statement whose
 /// printed line would exceed [`MAX_LINE_BYTES`] and a document that would exceed
 /// [`MAX_TEXT_BYTES`] or [`MAX_TEXT_LINES`]: what this returns, `parse_text` always reads.
-pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
+pub(super) fn print(sequence: &Sequence) -> Result<String, TargetLimit> {
     let mut out = String::new();
     let mut start = 0;
     comments(&mut out, &sequence.annotations.comments, "");
@@ -48,13 +84,28 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
         out.push_str(" @rootPrefix ");
         out.push_str(&sequence.root_prefix);
     }
+    let mut budget = oce_api::engineering::IoBudget::default();
+    // Text also escapes directional controls in the device label. Charge that exact
+    // spelling, which can be longer than the codec's normal outer JSON spelling.
+    let mut written = 0;
+    if let Some(json) = sequence
+        .root_json(&mut budget)
+        .map_err(|e| TargetLimit::engineering(Anchor::Sequence, e))?
+    {
+        let argument = quoted(&json);
+        written = argument.len() - 2;
+        out.push_str(&format!(" @io({argument})"));
+    }
     out.push('\n');
     match &sequence.derived_from {
         Some(id) => out.push_str(&format!("derived_from {id}\n")),
         None => out.push_str("derived_from none\n"),
     }
-    fits(&out, &mut start, "sequence")?;
-    for param in &sequence.params {
+    if let Some(root) = &sequence.origin_root {
+        out.push_str(&format!("origin_root {}\n", quoted(root)));
+    }
+    fits(&out, &mut start, "sequence", Anchor::Sequence)?;
+    for (i, param) in sequence.params.iter().enumerate() {
         annotations(&mut out, &param.annotations, "");
         out.push_str(&format!(
             "param {} : {} = {}\n",
@@ -65,18 +116,53 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
                 param.suffix.as_deref()
             )
         ));
-        fits(&out, &mut start, param.name.as_str())?;
+        fits(&out, &mut start, param.name.as_str(), Anchor::Param(i))?;
     }
     for (keyword, list) in [("in", &sequence.inputs), ("out", &sequence.outputs)] {
-        for b in list {
-            boundary(&mut out, keyword, b);
-            fits(&out, &mut start, b.name.as_str())?;
+        for (i, b) in list.iter().enumerate() {
+            let anchor = if keyword == "in" {
+                Anchor::Input(i)
+            } else {
+                Anchor::Output(i)
+            };
+            let dir = if keyword == "in" {
+                crate::Dir::In
+            } else {
+                crate::Dir::Out
+            };
+            let io = b.io_json(dir, &mut budget).map_err(|e| {
+                TargetLimit::engineering(
+                    anchor,
+                    crate::IoFault::new(&sequence.io_subject(Some(b.name.as_str())), e),
+                )
+            })?;
+            let argument = io.as_deref().map(quoted);
+            if let Some(text) = &argument {
+                written += text.len() - 2;
+                if written > oce_api::engineering::MAX_TOTAL {
+                    return Err(TargetLimit::engineering(
+                        anchor,
+                        crate::IoFault::at(
+                            &sequence.io_subject(Some(b.name.as_str())),
+                            crate::IoFaultKind::Limit,
+                            "bytes",
+                        ),
+                    ));
+                }
+            }
+            boundary(&mut out, keyword, b, argument.as_deref());
+            fits(&out, &mut start, b.name.as_str(), anchor)?;
         }
     }
-    for block in &sequence.blocks {
+    for (i, block) in sequence.blocks.iter().enumerate() {
         print_block(&mut out, block);
-        fits(&out, &mut start, block.name.as_str())?;
-        for port in &block.ports {
+        fits(
+            &out,
+            &mut start,
+            block.name.as_str(),
+            Anchor::Block(i, None),
+        )?;
+        for (j, port) in block.ports.iter().enumerate() {
             annotations(&mut out, &port.annotations, "");
             let subject = format!("{}.{}", block.name, port.name);
             out.push_str(&format!("port {subject}"));
@@ -86,23 +172,35 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
                 }
             }
             out.push('\n');
-            fits(&out, &mut start, &subject)?;
+            fits(&out, &mut start, &subject, Anchor::Port(i, j))?;
         }
     }
     for (i, connection) in sequence.connections.iter().enumerate() {
         annotations(&mut out, &connection.annotations, "");
         out.push_str(&connection.spelling());
         out.push('\n');
-        fits(&out, &mut start, &format!("connection[{i}]"))?;
+        fits(
+            &out,
+            &mut start,
+            &format!("connection[{i}]"),
+            Anchor::Connection(i),
+        )?;
     }
     if !sequence.trailing_comments.is_empty() {
         out.push('\n');
         comments(&mut out, &sequence.trailing_comments, "");
-        fits(&out, &mut start, "sequence")?;
+        fits(&out, &mut start, "sequence", Anchor::Sequence)?;
     }
     let lines = out.bytes().filter(|&b| b == b'\n').count();
     if out.len() > MAX_TEXT_BYTES || lines > MAX_TEXT_LINES {
-        return Err(PrintError::Unspellable {
+        return Err(TargetLimit {
+            io: None,
+            code: if out.len() > MAX_TEXT_BYTES {
+                INPUT_TOO_LARGE
+            } else {
+                TOO_MANY_LINES
+            },
+            anchor: Anchor::Sequence,
             subject: "sequence".to_owned(),
             detail: format!(
                 "the printed document is {} bytes and {lines} lines; the text form reads at most {MAX_TEXT_BYTES} bytes and {MAX_TEXT_LINES} lines",
@@ -115,11 +213,14 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
 
 /// Refuse the statement printed since `start` (its comments included) if any of its lines exceeds
 /// [`MAX_LINE_BYTES`]; then move `start` past it.
-fn fits(out: &str, start: &mut usize, subject: &str) -> Result<(), PrintError> {
+fn fits(out: &str, start: &mut usize, subject: &str, anchor: Anchor) -> Result<(), TargetLimit> {
     let chunk = out.get(*start..).unwrap_or("");
     *start = out.len();
     match chunk.split('\n').map(str::len).max() {
-        Some(longest) if longest > MAX_LINE_BYTES => Err(PrintError::Unspellable {
+        Some(longest) if longest > MAX_LINE_BYTES => Err(TargetLimit {
+            io: None,
+            code: LINE_TOO_LONG,
+            anchor,
             subject: subject.to_owned(),
             detail: format!(
                 "printed statement exceeds {MAX_LINE_BYTES} bytes (a {longest}-byte line)"
@@ -160,6 +261,9 @@ pub(super) fn quoted(text: &str) -> String {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
+            c if c.is_control() || super::is_bidi_control(c) => {
+                out.push_str(&format!("\\u{:04x}", c as u32))
+            }
             _ => out.push(ch),
         }
     }
@@ -202,30 +306,47 @@ fn element(assignment: &Assignment) -> String {
     with_suffix(&value, assignment.suffix.as_deref())
 }
 
-fn boundary(out: &mut String, keyword: &str, b: &Boundary) {
+fn boundary(out: &mut String, keyword: &str, b: &Boundary, io: Option<&str>) {
     annotations(out, &b.annotations, "");
-    let s = &b.semantic;
+
     let mut line = format!("{keyword} {} : {}", b.name, b.value_type.as_str());
     for tag in TAGS {
         let atoms: Vec<String> = match *tag {
-            "unit" => s.unit.iter().cloned().collect(),
+            "unit" => b.unit.iter().cloned().collect(),
             "quantity" => b.quantity.iter().cloned().collect(),
             "displayUnit" => b.display_unit.iter().cloned().collect(),
             "min" => b.min.iter().map(|v| bound(*v)).collect(),
             "max" => b.max.iter().map(|v| bound(*v)).collect(),
-            "brick" => s.brick.iter().cloned().collect(),
-            "s223" => s.s223.iter().cloned().collect(),
-            "qudt" => s.qudt.iter().cloned().collect(),
-            "haystack" => s.haystack.clone(),
-            "name" => s.name.iter().map(|t| quoted(t)).collect(),
-            "label" => s.label.iter().map(|t| quoted(t)).collect(),
             "if" => b.guard.iter().map(|t| quoted(t)).collect(),
-            _ => {
-                if s.provisional {
-                    line.push_str(" @provisional");
+            "io" => {
+                if let Some(argument) = io {
+                    line.push_str(&format!(" @io({argument})"));
                 }
                 Vec::new()
             }
+            "origin" => {
+                if let Some(o) = &b.origin_subject {
+                    line.push_str(&format!(
+                        " @origin({},{})",
+                        quoted(o.side()),
+                        quoted(&o.iri)
+                    ));
+                }
+                Vec::new()
+            }
+            "record" => {
+                for r in &b.records {
+                    line.push_str(&format!(
+                        " @record({},{},{},{})",
+                        quoted(&r.language),
+                        quoted(&r.version),
+                        quoted(&r.format),
+                        quoted(&r.payload)
+                    ));
+                }
+                Vec::new()
+            }
+            _ => Vec::new(),
         };
         for atom in atoms {
             line.push_str(&format!(" @{tag} {atom}"));

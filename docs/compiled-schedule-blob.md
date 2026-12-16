@@ -292,6 +292,8 @@ for `blob_engine_0_9_0.oceb` from tag `v0.9.0` (`tests/engine_0_9_0_artefacts.rs
 For 0.11.0, `tests/engine_0_10_0_artefacts.rs` checks the refusal of a blob compiled by
 `v0.10.0` from a Real parameter written `-0`. That spelling now compiles to positive zero
 and changes the content id (issue #719); rebuild from source.
+On 0.12.0, `tests/engine_0_11_0_artefacts.rs` checks a frozen release blob and snapshot
+for `EngineVersionMismatch` before execution or state replacement.
 
 Each class carries an FNV-1a-64 **class signature hash** over a canonical record of the class: the
 default instance's kind, state length and state-contract revision, its port kinds and names, the

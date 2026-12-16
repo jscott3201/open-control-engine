@@ -6,8 +6,7 @@
 //! two gains in series, root input `TSup`, `gai1`, `gai2`, root output `ySup`. No tracked document
 //! mixes the engine's spelling with an upstream one in one connected cluster, so these are the
 //! only evidence that a `qudt:hasUnit` IRI and an `S231:unit` string are one reading. Expected
-//! outcomes are the note's "C or R" column, stated by hand; every refusal is the complete
-//! diagnostic list.
+//! outcomes include the later connector agreement ruling for cases 6, 8 and 9.
 //!
 //! Before, an upstream key was not read: cases 1 and 4 loaded, case 5 did not warn, and the
 //! `unit:K` of case 3 was a unit that equals no unit string.
@@ -159,9 +158,8 @@ fn refusal(doc: &Json) -> Vec<Reported> {
 /// The host's row for the point `local`.
 fn row(engine: &Engine, local: &str) -> PointInfo {
     engine
-        .point_list(None)
-        .expect("point inventory")
-        .into_iter()
+        .io()
+        .iter()
         .find(|point| point.path == id(local))
         .unwrap_or_else(|| panic!("no point `{local}`"))
 }
@@ -178,12 +176,20 @@ fn unit(text: &str) -> Columns {
 
 /// The refusal of the cluster driven by `source` whose members declare the units `values`.
 fn unit_mismatch(source: &str, values: &[&str]) -> Vec<Reported> {
+    let peer = match source {
+        "gai1.y" => "gai2.u",
+        "gai2.y" => "ySup",
+        "TSup" => "gai1.u",
+        _ => panic!("unknown probe source"),
+    };
     vec![(
         "unit-quantity-mismatch".to_owned(),
         Some(id(source)),
         format!(
             "connected cluster members declare conflicting unit values {values:?}; §7.10 (R13.1) \
-             requires agreement"
+             requires agreement ({} and {})",
+            id(source),
+            id(peer)
         ),
     )]
 }
@@ -191,7 +197,7 @@ fn unit_mismatch(source: &str, values: &[&str]) -> Vec<Reported> {
 #[test]
 fn the_probe_carries_no_unit_until_a_case_writes_one() {
     let engine = loaded(&probe());
-    for point in engine.point_list(None).expect("point inventory") {
+    for point in engine.io().to_vec() {
         assert_eq!(
             (point.unit, point.quantity, point.display_unit),
             (None, None, None),
@@ -386,9 +392,7 @@ fn quantity_identity_expands_for_content_and_connected_agreement_but_text_stays_
 }
 
 #[test]
-fn case_6_a_qudt_quantity_kind_is_not_read_so_it_conflicts_with_nothing() {
-    // modelica-json writes `PressureDifference` as `q:Pressure`. Read, it would refuse this
-    // cluster, or report `Pressure` to the host for a pressure difference.
+fn case_6_pressure_is_preserved_and_conflicts_with_pressure_difference() {
     let doc = with(
         with(
             probe(),
@@ -400,19 +404,27 @@ fn case_6_a_qudt_quantity_kind_is_not_read_so_it_conflicts_with_nothing() {
         "qudt:hasQuantityKind",
         json!({ "@id": "q:Pressure" }),
     );
-    let engine = loaded(&doc);
-    let quantity = (None, Some("PressureDifference".to_owned()), None);
-    assert_eq!(columns(&engine, "gai1.y"), quantity);
-    // The one declared quantity propagates to the port that declares none.
-    assert_eq!(columns(&engine, "gai2.u"), quantity);
-    // Alone, the kind sets no quantity anywhere.
+    let pressure = "http://qudt.org/vocab/quantitykind#Pressure";
+    let errors = refusal(&doc);
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].0, "unit-quantity-mismatch");
+    assert_eq!(errors[0].1, Some(id("gai1.y")));
+    for text in [pressure, "PressureDifference", &id("gai1.y"), &id("gai2.u")] {
+        assert!(errors[0].2.contains(text));
+    }
     let alone = with(
         probe(),
         "gai2.u",
         "qudt:hasQuantityKind",
         json!({ "@id": "q:Pressure" }),
     );
-    assert_eq!(columns(&loaded(&alone), "gai2.u"), (None, None, None));
+    let engine = loaded(&alone);
+    for path in ["gai1.y", "gai2.u"] {
+        assert_eq!(
+            columns(&engine, path),
+            (None, Some(pressure.to_owned()), None)
+        );
+    }
 }
 
 #[test]
@@ -449,10 +461,7 @@ fn case_7_the_s231_fallback_iri_unifies_with_its_unit_string() {
 }
 
 #[test]
-fn case_8_a_root_inputs_unit_still_does_not_meet_the_port_it_drives() {
-    // The documented limit, which this change does not move (its own issue closes it): a root
-    // input's declaration is outside the gate, and the host's row for it shows the unit of the
-    // port it drives. Both spellings of the declaration behave alike.
+fn case_8_a_root_inputs_unit_must_agree_with_the_port_it_drives() {
     for (key, value) in [
         ("S231:unit", json!("K")),
         ("qudt:hasUnit", unit_iri("K")),
@@ -464,26 +473,29 @@ fn case_8_a_root_inputs_unit_still_does_not_meet_the_port_it_drives() {
             "S231:unit",
             json!("degC"),
         );
-        assert_eq!(columns(&loaded(&doc), "TSup"), unit("degC"), "{key}");
+        assert_eq!(
+            refusal(&doc),
+            unit_mismatch("TSup", &["K", "degC"]),
+            "{key}"
+        );
     }
 }
 
 #[test]
-fn case_9_a_root_inputs_unit_still_reaches_no_point_row() {
+fn case_9_a_root_inputs_unit_reaches_its_point_row() {
     for (key, value) in [
         ("S231:unit", json!("K")),
         ("qudt:hasUnit", unit_iri("K")),
         ("S231:hasUnit", unit_iri("K")),
     ] {
         let doc = with(probe(), "TSup", key, value);
-        assert_eq!(columns(&loaded(&doc), "TSup"), (None, None, None), "{key}");
+        assert_eq!(columns(&loaded(&doc), "TSup"), unit("K"), "{key}");
     }
 }
 
 #[test]
 fn a_root_inputs_unit_reaches_the_content_id_the_same_in_every_spelling() {
-    // Cases 8 and 9 say where the declared unit does not go. It does go to the content id and
-    // the export, and there every spelling is the one reading.
+    // Every spelling also gives the same content id and export.
     let without = loaded(&probe()).content_id().expect("content id");
     let own = loaded(&with(probe(), "TSup", "S231:unit", json!("K")));
     let own_id = own.content_id().expect("content id");
@@ -541,10 +553,7 @@ fn every_spelling_of_a_cluster_gives_one_point_list_content_id_and_export() {
         json!("K"),
     );
     let (upstream, own) = (loaded(&upstream), loaded(&own));
-    assert_eq!(
-        upstream.point_list(None).expect("points"),
-        own.point_list(None).expect("points")
-    );
+    assert_eq!(upstream.io().to_vec(), own.io().to_vec());
     assert_eq!(
         columns(&upstream, "gai1.y"),
         (Some("K".to_owned()), None, Some("degC".to_owned()))
@@ -621,9 +630,6 @@ fn a_load_in_the_upstream_spellings_is_byte_identical_every_time() {
             again.export_cxf().expect("exports").bytes,
             export_first.bytes
         );
-        assert_eq!(
-            again.point_list(None).expect("points"),
-            first.point_list(None).expect("points")
-        );
+        assert_eq!(again.io().to_vec(), first.io().to_vec());
     }
 }

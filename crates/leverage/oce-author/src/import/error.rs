@@ -220,6 +220,12 @@ pub enum ImportErrorKind {
     StringValue,
     /// A v0 connection without exactly one `->`.
     MalformedConnection,
+    /// A boundary record failed the shared codec.
+    Record(crate::RecordFault),
+    /// The reserved property is aliased or outside a boundary declaration.
+    SemanticPlacement,
+    /// Engineering settings failed admission.
+    Io(crate::IoFault),
 }
 
 /// Every [`ImportErrorKind::code`], in declaration order.
@@ -255,6 +261,9 @@ pub const IMPORT_ERROR_CODES: &[&str] = &[
     "array-shape",
     "string-value",
     "malformed-connection",
+    crate::SEMANTIC_RECORD,
+    "semantic-placement",
+    "io-settings",
 ];
 
 impl ImportErrorKind {
@@ -293,6 +302,9 @@ impl ImportErrorKind {
             Self::ArrayShape => "array-shape",
             Self::StringValue => "string-value",
             Self::MalformedConnection => "malformed-connection",
+            Self::Io(_) => crate::IO_SETTINGS,
+            Self::Record(_) => crate::SEMANTIC_RECORD,
+            Self::SemanticPlacement => "semantic-placement",
         }
     }
 }
@@ -408,6 +420,11 @@ impl fmt::Display for ImportErrorKind {
                 f.write_str("the array's sizes, rank or catalog template disagree with its value")
             }
             Self::StringValue => f.write_str("a v0 string parameter value is not carried"),
+            Self::Io(e) => e.fmt(f),
+            Self::Record(e) => e.fmt(f),
+            Self::SemanticPlacement => {
+                f.write_str("use the literal semantic property only on a root boundary")
+            }
             Self::MalformedConnection => {
                 f.write_str("the connection is not `source -> target` with exactly one `->`")
             }
@@ -516,6 +533,18 @@ mod tests {
             ImportErrorKind::ArrayShape,
             ImportErrorKind::StringValue,
             ImportErrorKind::MalformedConnection,
+            ImportErrorKind::Record(crate::RecordFault {
+                subject: "urn:s.u".into(),
+                kind: oce_api::semantic::Fault::Shape,
+                ordinal: 0,
+                field: "format",
+            }),
+            ImportErrorKind::SemanticPlacement,
+            ImportErrorKind::Io(crate::IoFault::at(
+                "document",
+                crate::IoFaultKind::Placement,
+                "io",
+            )),
         ];
         for kind in &all {
             match kind {
@@ -549,7 +578,10 @@ mod tests {
                 | ImportErrorKind::MalformedLiteral
                 | ImportErrorKind::ArrayShape
                 | ImportErrorKind::StringValue
-                | ImportErrorKind::MalformedConnection => {}
+                | ImportErrorKind::MalformedConnection
+                | ImportErrorKind::Record(_)
+                | ImportErrorKind::Io(_)
+                | ImportErrorKind::SemanticPlacement => {}
             }
         }
         all
@@ -590,6 +622,9 @@ mod tests {
             "array-shape",
             "string-value",
             "malformed-connection",
+            "semantic-record",
+            "semantic-placement",
+            "io-settings",
         ];
         let codes: Vec<&str> = every_kind().iter().map(ImportErrorKind::code).collect();
         assert_eq!(codes, pinned);

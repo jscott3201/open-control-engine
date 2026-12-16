@@ -76,7 +76,7 @@ fn malformed_reserved_block_rejects_loudly() {
         connections: vec![],
         external_inputs: vec![ConnectorId(0)],
         boundary_inputs: vec![],
-        boundary_outputs: vec![],
+        ..ModelGraph::default()
     };
     let diagnostics = rejection(&graph);
     assert!(
@@ -99,7 +99,7 @@ fn missing_reserved_external_input_membership_rejects_loudly() {
         connections: vec![],
         external_inputs: vec![ConnectorId(0)],
         boundary_inputs: vec![],
-        boundary_outputs: vec![],
+        ..ModelGraph::default()
     };
     let mut missing_external = valid();
     missing_external.external_inputs.clear();
@@ -135,7 +135,7 @@ fn reserved_input_owned_by_another_block_rejects_loudly() {
         connections: vec![],
         external_inputs: vec![ConnectorId(0)],
         boundary_inputs: vec![],
-        boundary_outputs: vec![],
+        ..ModelGraph::default()
     };
     let diagnostics = rejection(&graph);
     assert!(
@@ -158,7 +158,7 @@ fn boundary_output_iri_collision_rejects_at_plan_time() {
         connections: vec![],
         external_inputs: vec![ConnectorId(0)],
         boundary_inputs: vec![],
-        boundary_outputs: vec![],
+        ..ModelGraph::default()
     };
     let diagnostics = rejection(&graph);
     assert!(
@@ -187,6 +187,7 @@ fn boundary_alias_on_reserved_output_rejects_instead_of_disappearing() {
             source: ConnectorId(1),
             attrs: Attrs::default_for(ValueType::Real),
         }],
+        ..ModelGraph::default()
     };
 
     assert_eq!(
@@ -225,7 +226,7 @@ fn connection_from_reserved_output_rejects_instead_of_disappearing() {
         }],
         external_inputs: vec![ConnectorId(0)],
         boundary_inputs: vec![],
-        boundary_outputs: vec![],
+        ..ModelGraph::default()
     };
 
     assert_eq!(
@@ -252,7 +253,7 @@ fn connection_to_reserved_input_rejects_instead_of_disappearing() {
         }],
         external_inputs: vec![ConnectorId(0)],
         boundary_inputs: vec![],
-        boundary_outputs: vec![],
+        ..ModelGraph::default()
     };
 
     assert_eq!(
@@ -283,6 +284,7 @@ fn alias_on_unclaimed_output_reports_structure_before_loss() {
             source: ConnectorId(3),
             attrs: Attrs::default_for(ValueType::Real),
         }],
+        ..ModelGraph::default()
     };
 
     assert_eq!(
@@ -309,7 +311,7 @@ fn undeclared_connector_on_reserved_block_rejects_instead_of_disappearing() {
         connections: vec![],
         external_inputs: vec![ConnectorId(0)],
         boundary_inputs: vec![],
-        boundary_outputs: vec![],
+        ..ModelGraph::default()
     };
 
     assert_eq!(
@@ -343,7 +345,7 @@ fn every_reserved_class_rejects_both_wrong_scalar_types() {
             connections: vec![],
             external_inputs: vec![ConnectorId(0)],
             boundary_inputs: vec![],
-            boundary_outputs: vec![],
+            ..ModelGraph::default()
         };
         graph.blocks[0].class_iri = Arc::from(class_path);
         graph.connectors[0].value_type = wrong_type;
@@ -395,7 +397,7 @@ fn every_reserved_class_rejects_asymmetric_connector_types() {
                     connections: vec![],
                     external_inputs: vec![ConnectorId(0)],
                     boundary_inputs: vec![],
-                    boundary_outputs: vec![],
+                    ..ModelGraph::default()
                 };
                 graph.blocks[0].class_iri = Arc::from(class_path);
                 for connector in &mut graph.connectors[..2] {
@@ -445,7 +447,7 @@ fn every_parameter_value_on_reserved_block_rejects_instead_of_disappearing() {
             connections: vec![],
             external_inputs: vec![ConnectorId(0)],
             boundary_inputs: vec![],
-            boundary_outputs: vec![],
+            ..ModelGraph::default()
         };
         graph.blocks[0]
             .params
@@ -488,7 +490,7 @@ fn authored_identity_on_reserved_block_rejects_instead_of_disappearing() {
         connections: vec![],
         external_inputs: vec![ConnectorId(0)],
         boundary_inputs: vec![],
-        boundary_outputs: vec![],
+        ..ModelGraph::default()
     };
     graph.blocks[0].instance_iri = Some(Arc::from(AUTHORED_IRI));
 
@@ -581,7 +583,7 @@ fn representable_attributes_on_reserved_input_reject_instead_of_disappearing() {
             connections: vec![],
             external_inputs: vec![ConnectorId(0)],
             boundary_inputs: vec![],
-            boundary_outputs: vec![],
+            ..ModelGraph::default()
         };
         graph.blocks[0].class_iri = Arc::from(class_path);
         for connector in &mut graph.connectors[..2] {
@@ -647,7 +649,7 @@ fn out_of_subset_attributes_on_reserved_input_reject_instead_of_disappearing() {
             connections: vec![],
             external_inputs: vec![ConnectorId(0)],
             boundary_inputs: vec![],
-            boundary_outputs: vec![],
+            ..ModelGraph::default()
         };
         graph.connectors[0].attrs = input_attrs;
 
@@ -691,7 +693,7 @@ fn pass_through_plus_only_deferred_blocks_rejects_total_deferral() {
         connections: vec![],
         external_inputs: vec![ConnectorId(0)],
         boundary_inputs: vec![],
-        boundary_outputs: vec![],
+        ..ModelGraph::default()
     };
     let diagnostics = rejection(&graph);
     assert!(
@@ -713,7 +715,7 @@ fn only_reserved_pass_through_blocks_reject_with_truthful_message() {
         connections: vec![],
         external_inputs: vec![ConnectorId(0)],
         boundary_inputs: vec![],
-        boundary_outputs: vec![],
+        ..ModelGraph::default()
     };
     let diagnostics = rejection(&graph);
     assert!(

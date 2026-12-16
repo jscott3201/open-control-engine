@@ -2,9 +2,10 @@ exit: 0
 --- stdout
 sequence ahu_0016
 derived_from none
-in htg_vlv_cmd : Real
-in clg_vlv_cmd : Real
-out yFault : Boolean
+origin_root "urn:open-control-library:bundle:ahu_0016"
+in htg_vlv_cmd : Real @origin("in","urn:open-control-library:bundle:ahu_0016.htg_vlv_cmd")
+in clg_vlv_cmd : Real @origin("in","urn:open-control-library:bundle:ahu_0016.clg_vlv_cmd")
+out yFault : Boolean @origin("out","urn:open-control-library:bundle:ahu_0016.yFault")
 block htgThr = CDL.Reals.GreaterThreshold(t = 5.0)
 block clgThr = CDL.Reals.GreaterThreshold(t = 5.0)
 block bothOpen = CDL.Logical.And

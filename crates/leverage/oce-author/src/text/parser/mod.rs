@@ -26,13 +26,16 @@ use super::codes::{
     MALFORMED_ATOM, MAX_STATEMENTS_PER_KIND, MISPLACED_STATEMENT, MISSING_DERIVED_FROM,
     MISSING_SEQUENCE, STRAY_TOKEN, TOO_MANY_STATEMENTS,
 };
-use super::lexer::{Lexer, Tok, Token};
+use super::lexer::{IoArgument, Lexer, Tok, Token};
 use super::spans::SourceMap;
 
 /// The parser state: the lexer, the model being built, the source map and the annotations
 /// waiting for the next statement.
 pub(crate) struct Parser<'a> {
     lx: Lexer<'a>,
+    records: usize,
+    io: oce_api::engineering::IoBudget,
+    written_io: usize,
     sequence: Sequence,
     spans: SourceMap,
     pending: Annotations,
@@ -44,6 +47,9 @@ impl<'a> Parser<'a> {
     pub(crate) fn new(text: &'a str) -> Self {
         Self {
             lx: Lexer::new(text),
+            records: 0,
+            io: Default::default(),
+            written_io: 0,
             sequence: Sequence::new(Identifier::unchecked("")),
             spans: SourceMap::new(Location::new(1, 1)),
             pending: Annotations::default(),
@@ -53,11 +59,16 @@ impl<'a> Parser<'a> {
 
     /// Parse the whole document.
     pub(crate) fn run(mut self) -> Result<(Sequence, SourceMap), ParseError> {
-        self.header()?;
+        let mut header = Some(self.header()?);
         loop {
             let token = self.lx.peek()?;
             match &token.tok {
-                Tok::Eof => break,
+                Tok::Eof => {
+                    if let Some(settings) = header {
+                        self.resolve_root_io(settings)?;
+                    }
+                    break;
+                }
                 Tok::Newline => {
                     if self.lx.line_is_empty() {
                         self.pending.blank_line_before = true;
@@ -68,7 +79,25 @@ impl<'a> Parser<'a> {
                     self.pending.comments.push(text.clone());
                     self.lx.bump(&token);
                 }
-                Tok::Word => self.statement(token)?,
+                Tok::Word if header.is_some() && self.is_word(&token, "origin_root") => {
+                    self.sequence
+                        .annotations
+                        .comments
+                        .append(&mut self.pending.comments);
+                    self.pending.blank_line_before = false;
+                    self.lx.bump(&token);
+                    self.sequence.origin_root = Some(self.quoted_argument()?);
+                    self.end_header_statement()?;
+                    if let Some(settings) = header.take() {
+                        self.resolve_root_io(settings)?;
+                    }
+                }
+                Tok::Word => {
+                    if let Some(settings) = header.take() {
+                        self.resolve_root_io(settings)?;
+                    }
+                    self.statement(token)?;
+                }
                 _ => {
                     return Err(ParseError::new(
                         STRAY_TOKEN,
@@ -113,7 +142,8 @@ impl<'a> Parser<'a> {
     }
 
     /// `sequence name` and `derived_from ( none | id )`, with the comments around them.
-    fn header(&mut self) -> Result<(), ParseError> {
+    fn header(&mut self) -> Result<Vec<IoArgument<'a>>, ParseError> {
+        let mut root_io = Vec::new();
         let keyword = self.skip_header_layout()?;
         if !self.is_word(&keyword, "sequence") {
             return Err(ParseError::new(
@@ -129,9 +159,24 @@ impl<'a> Parser<'a> {
         let (name, at) = self.name("the sequence name")?;
         self.sequence.name = name;
         self.spans.sequence = at;
-        if self.lx.peek()?.tok == Tok::Punct(b'@') {
-            self.tag_name("rootPrefix")?;
-            self.sequence.root_prefix = self.dotted("a root qualifier")?.0;
+        while self.lx.peek()?.tok == Tok::Punct(b'@') {
+            self.lx.next()?;
+            let tag = self.lx.next()?;
+            if self.is_word(&tag, "rootPrefix") && self.sequence.root_prefix.is_empty() {
+                self.sequence.root_prefix = self.dotted("a root qualifier")?.0;
+            } else if self.is_word(&tag, "io") {
+                // Keep at most the first value and the first duplicate, in source order.
+                let argument = self.io_argument()?;
+                if root_io.len() < 2 {
+                    root_io.push(argument);
+                }
+            } else {
+                return Err(ParseError::new(
+                    super::codes::UNKNOWN_TAG,
+                    tag.at,
+                    "expected @rootPrefix or @io",
+                ));
+            }
         }
         self.end_header_statement()?;
 
@@ -166,7 +211,22 @@ impl<'a> Parser<'a> {
         }
         self.spans.derived_from = at;
         self.sequence.derived_from = (id != "none").then(|| ProvenanceId::unchecked(id));
-        self.end_header_statement()
+        self.end_header_statement()?;
+        Ok(root_io)
+    }
+
+    /// Both a later qualifier and the optional origin statement determine the root IRI.
+    fn resolve_root_io(&mut self, pending: Vec<IoArgument<'a>>) -> Result<(), ParseError> {
+        for argument in pending {
+            let subject = self.sequence.io_subject(None);
+            let text =
+                argument.decode(&subject, self.sequence.io.is_some(), &mut self.written_io)?;
+            self.sequence.io =
+                Some(self.io.decode_root(&text).map_err(|e| {
+                    ParseError::from_io(argument.at, crate::IoFault::new(&subject, e))
+                })?);
+        }
+        Ok(())
     }
 
     /// Skip line feeds and collect comment lines into the header; return the next token.
@@ -195,7 +255,7 @@ impl<'a> Parser<'a> {
     fn statement(&mut self, keyword: Token) -> Result<(), ParseError> {
         let word = keyword.text(self.lx.src());
         match word {
-            "sequence" | "derived_from" => Err(ParseError::new(
+            "sequence" | "derived_from" | "origin_root" => Err(ParseError::new(
                 MISPLACED_STATEMENT,
                 keyword.at,
                 format!("`{word}` is written once, at the top of the document"),
@@ -255,19 +315,6 @@ impl<'a> Parser<'a> {
 
     fn is_word(&self, token: &Token, word: &str) -> bool {
         token.tok == Tok::Word && token.text(self.lx.src()) == word
-    }
-
-    fn tag_name(&mut self, expected: &str) -> Result<(), ParseError> {
-        self.punct(b'@', "before the tag")?;
-        let token = self.lx.next()?;
-        if !self.is_word(&token, expected) {
-            return Err(ParseError::new(
-                super::codes::UNKNOWN_TAG,
-                token.at,
-                format!("expected `@{expected}`"),
-            ));
-        }
-        Ok(())
     }
 
     /// A name: any word, kept unchecked so the validator judges it (`invalid-name`).

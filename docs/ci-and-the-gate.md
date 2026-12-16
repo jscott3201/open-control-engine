@@ -385,11 +385,26 @@ is starting. This holds under nextest (a process per test) and `cargo test` (a t
 because each run claims its directory. The scripts keep their own `cargo run`: their bytes are
 bound into the recorded evidence. A new test that runs either tool claims one too.
 
-**mdBook.** The `docs` job and `docs-pages.yml` get mdBook only from `scripts/docs/install-mdbook.sh`,
+**mdBook.** Until Astro cutover, development PRs, pushes, nightly runs and routine local
+checks validate staged sources without rendering the legacy book. Preview compares the
+production guide with staged Markdown. In `release-gate.yml`, PRs into `main`, pushes to
+`main` and dispatches on `main` additionally require the same checkout's rendered book
+and cross-renderer comparison in `docs-preview` under `CI OK`. Other dispatches run the
+ordinary preview. `docs-pages.yml` independently rebuilds on matching main pushes and
+main dispatches. Only a verified book reaches the upload and protected deployment.
+Both paths require rendered authority controls, a warning-free build, all expected pages
+and generated link and anchor checks. A warning blocks release; fix it before promotion.
+
+To keep the legacy search index below mdBook's warning threshold, only the historical
+[one-frame pulse design note](design/pulse-event-inputs.md) is omitted from that index.
+It remains in navigation, print and direct links. The rendered check verifies the index
+against every other published chapter. Astro's search policy is independent.
+
+`scripts/docs/release-book.sh` gets mdBook only from `scripts/docs/install-mdbook.sh`,
 which downloads the pinned upstream release archive, checks its SHA-256 against
 `site/mdbook-checksums.txt`, extracts it, and checks the extracted `mdbook` executable against a second
-digest in the same file (the second table, column 2 `<archive>:mdbook`) before installing it. Both
-workflows first restore `target/mdbook-bin` with `actions/cache`, keyed on the runner OS and architecture
+digest in the same file (the second table, column 2 `<archive>:mdbook`) before installing it.
+Pages first restores `target/mdbook-bin` with `actions/cache`, keyed on the runner OS and architecture
 plus `hashFiles('site/mdbook-checksums.txt', 'scripts/docs/install-mdbook.sh')` and with **no
 `restore-keys`**: an exact hit or nothing, so a binary cached for an older pin is never restored after
 the pin is bumped (`check-workflow-gates.sh` fails closed on a `restore-keys` line or a cache step after
@@ -428,9 +443,9 @@ and that re-run classifies only its own changes.
 
 Docs-site validation (`.github/workflows/docs-pages.yml`) is path-filtered to `docs/**`,
 `README.md`, `scripts/docs/**`, `scripts/authority_claims/**`, `site/**` and its own workflow
-file. It reports its own `build docs artifact` status and is **not** part of `CI OK`, so a PR that
-does not touch those paths shows no docs check at all. A push to `main` touching those paths also
-deploys the site to GitHub Pages.
+file. Its `validate staged documentation` status is separate from the always-on `docs`
+job under `CI OK`. Only matching pushes to `main` and dispatches there build and deploy
+the legacy Pages artifact.
 
 ### Platform cells: macOS and Windows
 
@@ -507,7 +522,7 @@ building release-codegen test binaries, about three times per PR.
 
 | The PR's changed paths | Local proof | What it adds to the row above |
 | --- | --- | --- |
-| docs only | `bash .agents/gate.sh docs` | fmt, the file-size cap, the no-secret scan, the package/authority/product contract and its controls, the changelog checks, the gate fixtures and the documentation checks (staging, mdBook build, links): the always-on jobs of `pr-gate.yml`. Nothing is compiled. |
+| docs only | `bash .agents/gate.sh docs` | fmt, the file-size cap, the no-secret scan, the package/authority/product contract and its controls, the changelog checks, the gate fixtures and the documentation checks (staging, authority literals, links): the always-on jobs of `pr-gate.yml`. Nothing is compiled. |
 | `crates/leverage/**`, docs, the root `README.md` | `bash .agents/gate.sh leverage` | the leverage lane (each member's fmt, clippy, rustdoc, nextest and cargo-machete) and the README lane (the Quickstart byte-pin and its execution) |
 | anything else (the engine lane), the core four, `oce-cxf` and `oce-api` included | `bash .agents/gate.sh` | everything that compiles the engine, in debug codegen: the database-free check, the golden-gen firewall, the facade compiler contract, cargo-machete, clippy, build, the bare-metal cell, rustdoc, cargo-deny, the determinism subset, the strict-bit corpus and the two input-hygiene audits |
 | a pin advance (`third_party/**`, `tools/reference-catalog/**`, or either of the two pin-guard files `scripts/ci/proof-row.sh` lists), `.agents/gate.sh` itself, `.config/nextest.toml` or `scripts/ci/install-wasmtime.sh` | `bash .agents/gate.sh full` | the determinism subset and the strict-bit step under release codegen, the workspace suite in debug and release codegen, the doctests, the blob matrix artifact and the blob round trip |
@@ -588,7 +603,7 @@ measured on 2026-11-10 at the head that introduced them:
 
 | Row | Command | Cold wall-clock | Measured |
 | --- | --- | --- | --- |
-| docs | `bash .agents/gate.sh docs` | 4.8 min (285 s) | with two unrelated builds running on the machine (load average 5 to 26); nothing is compiled, and mdBook was already installed |
+| docs | `bash .agents/gate.sh docs` | 4.8 min (285 s) | before staged-only checks, with two unrelated builds running on the machine (load average 5 to 26); nothing was compiled, and mdBook was already installed |
 | leverage | `bash .agents/gate.sh leverage` | 5.9 min (352 s) | under the same load |
 | engine | `bash .agents/gate.sh` | 7.1 min (423 s) | under the same load |
 | full | `bash .agents/gate.sh full` | 16.1 min (966 s) | on 2026-11-11, from an empty `target/` on an otherwise idle machine, at the head of GitHub #557, after GitHub #546, #551, #553 and #554 cut the release test binaries. The same mode took 30.1 min on `fdd70c0` before them, 15.9 min of it the release-codegen workspace suite |
@@ -1138,6 +1153,12 @@ with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitH
    links throughout, since GitHub copies the Markdown verbatim. Review the section and commit
    `CHANGELOG.md`, the fragment deletions and README and roadmap updates together. Land the
    close-out PR on `development`. If more fragments land, include them before promotion.
+
+   **Block promotion** until the clean tree passes the
+   [documentation audit and identity rehearsal](../website/README.md#local-release-identity-audit).
+   Attach evidence to the PR. Require independent content/UX and technical reviews
+   and owner acceptance. Repeat on any tree change.
+
 2. Open the release PR from `development` into `main`. Once `release-gate.yml` reports `CI OK`
    on the release head, merge it **by merge commit** so `main` contains the milestone history.
 3. Put an **annotated** `v0.x.0` tag on that merge commit on `main` and push the tag. The tag

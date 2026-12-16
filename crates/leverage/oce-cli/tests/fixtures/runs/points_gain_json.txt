@@ -1,0 +1,103 @@
+exit: 0
+--- stdout
+{
+  "command": "points",
+  "content_id": "oce:canon1:f72ce40b820ae73b38b66f7013779a8ccd3c5740f73f26516cec93d1c0e12f1f",
+  "controlled_device": null,
+  "counts": {
+    "aliases": 1,
+    "connectors": 2,
+    "declarations": 2,
+    "listed": 2,
+    "receipts": 1,
+    "required_inputs": 1,
+    "signal_classes": {
+      "AI": 1,
+      "AO": 1,
+      "DI": 0,
+      "DO": 0,
+      "EI": 0,
+      "EO": 0
+    }
+  },
+  "discovery": {
+    "all": "oce points --all <file>",
+    "api": "Engine::io()",
+    "evidence": "oce doc <file>"
+  },
+  "enabled_empty": false,
+  "errors": [],
+  "findings": [],
+  "form": "cxf",
+  "input": "gain.jsonld",
+  "list_request": "on",
+  "load_warnings": [],
+  "load_warnings_total": 0,
+  "ok": true,
+  "points": [
+    {
+      "direction": "in",
+      "domain": {
+        "kind": "Real",
+        "max": null,
+        "min": null
+      },
+      "driver": null,
+      "execution_omission": null,
+      "links": [
+        {
+          "direction": "in",
+          "iri": "urn:gain.g.u",
+          "kind": "endpoint",
+          "owner": "urn:gain.g",
+          "port": 0
+        }
+      ],
+      "list_omission": null,
+      "listed": true,
+      "path": "urn:gain.u",
+      "settings": {
+        "hardwired": false,
+        "physical": "sensor",
+        "trend": {
+          "cadence": "periodic",
+          "enable": null,
+          "enabled": true,
+          "interval_seconds": {
+            "bits": "3fd0000000000000",
+            "value": 0.25
+          }
+        }
+      },
+      "type": "Real"
+    },
+    {
+      "direction": "out",
+      "domain": {
+        "kind": "Real",
+        "max": null,
+        "min": null
+      },
+      "driver": "urn:gain.g.y",
+      "execution_omission": null,
+      "links": [
+        {
+          "direction": "out",
+          "iri": "urn:gain.g.y",
+          "kind": "endpoint",
+          "owner": "urn:gain.g",
+          "port": 0
+        }
+      ],
+      "list_omission": null,
+      "listed": true,
+      "path": "urn:gain.y",
+      "settings": null,
+      "type": "Real"
+    }
+  ],
+  "root": "urn:gain",
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

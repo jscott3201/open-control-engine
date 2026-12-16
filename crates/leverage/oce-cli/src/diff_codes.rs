@@ -11,7 +11,7 @@
 pub(crate) const DIFF_MEANINGS: &[(&str, &str)] = &[
     (
         "outside-root",
-        "a CXF block or boundary is not named under its document's root (one the engine exported included); at names the side",
+        "a CXF block or boundary is not named under its document's root; at names the side",
     ),
     (
         "unresolved-ports",

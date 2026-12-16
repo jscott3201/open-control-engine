@@ -34,9 +34,11 @@ pub use memory::MemStore;
 /// The resolved-model DTOs live in `oce-model` so that the engine facade can return them as plain
 /// load data without depending on this crate; they are re-exported here unchanged as the shapes
 /// the ports exchange.
+pub use oce_model::interface::{Physical, PortSettings, RootSettings, TrendCadence, TrendRequest};
 pub use oce_model::resolved_model::{
-    BlockClassDto, BlockInstanceDto, BlockKind, ConnectionDto, DomainKey, OcValue, PointDirection,
-    PointDto, PointType, PointValueType, ResolvedModel, TrendInterval,
+    BlockClassDto, BlockInstanceDto, BlockKind, ConnectionDto, DeclarationDto, DomainKey,
+    InventoryDto, OcValue, PointDirection, PointDto, PointType, PointValueType, ResolvedModel,
+    SignalDomain,
 };
 
 /// The kind of element a [`DomainKey`] identifies. Drives node-label selection in adapters but is
@@ -398,34 +400,30 @@ pub struct PointListRow {
     pub point: DomainKey,
     /// The point name.
     pub name: String,
-    /// AI/AO/DI/DO/Mode.
+    /// Native signal class.
     pub point_type: PointType,
-    /// Hardwired flag.
-    pub hardwired: bool,
-    /// Trend interval.
-    pub trend_interval_s: TrendInterval,
+    /// Explicit declaration requests, independent of commissioned policy.
+    pub settings: Option<PortSettings>,
     /// Description.
     pub description: Option<String>,
 }
 
 impl PointListRow {
-    /// Identify the point with its commissioned hardwired flag and trend interval.
+    /// Identify the point with its requested settings.
     /// The device and description are absent.
     #[must_use]
     pub fn new(
         point: DomainKey,
         name: impl Into<String>,
         point_type: PointType,
-        hardwired: bool,
-        trend_interval_s: TrendInterval,
+        settings: Option<PortSettings>,
     ) -> Self {
         Self {
             controlled_device: None,
             point,
             name: name.into(),
             point_type,
-            hardwired,
-            trend_interval_s,
+            settings,
             description: None,
         }
     }

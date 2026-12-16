@@ -38,7 +38,7 @@ fn integer_constant(value: Literal) -> Sequence {
 
 /// The value as written on the wire, and as read back.
 fn wire_value(sequence: &Sequence) -> (String, Literal) {
-    let text = to_wire_string(sequence);
+    let text = to_wire_string(sequence).unwrap();
     let line = text
         .lines()
         .find(|l| l.trim_start().starts_with("\"value\""))
@@ -74,6 +74,7 @@ fn signed_zero_survives_the_wire_and_the_validator() {
     // An integer token `-0` is the Integer zero; Integer has no signed zero.
     let read = from_wire_str(
         &to_wire_string(&integer_constant(Literal::Integer(0)))
+            .unwrap()
             .replace("\"value\": 0", "\"value\": -0"),
     )
     .expect("reads");
@@ -191,7 +192,7 @@ fn non_finite_reals_are_findings_in_the_model_and_null_on_the_wire() {
             codes(&validate(&s)),
             vec![("non-finite-parameter", "c.k".to_owned())]
         );
-        let text = to_wire_string(&s);
+        let text = to_wire_string(&s).unwrap();
         assert!(text.contains("\"value\": null"), "{text}");
         assert!(from_wire_str(&text).is_err(), "null is not a value");
     }
@@ -235,6 +236,7 @@ fn sequence_parameter_integer_widening_reaches_a_real_reference() {
 #[test]
 fn a_real_below_the_smallest_subnormal_underflows_to_zero() {
     let text = to_wire_string(&real_constant(Literal::Real(1.0)))
+        .unwrap()
         .replace("\"value\": 1.0", "\"value\": 1e-400");
     let read = from_wire_str(&text).expect("an underflowing real is finite");
     assert_eq!(

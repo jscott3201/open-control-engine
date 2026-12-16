@@ -70,10 +70,7 @@ fn authored_connector_iris_do_not_move_corpus_host_point_inventory() {
         engine
             .load_cxf(&bytes)
             .unwrap_or_else(|error| panic!("{fixture_name} loads: {error:?}"));
-        for point in engine
-            .point_list(None)
-            .expect("point inventory is available")
-        {
+        for point in engine.io().to_vec() {
             total_points += 1;
             actual.insert((
                 fixture_name.to_owned(),
@@ -111,18 +108,11 @@ fn nested_composite_loads_builds_and_ticks_through_frozen_facade() {
         "fixture should not warn: {:?}",
         report.warnings
     );
-    let output = engine
-        .io()
-        .iter()
-        .filter(|point| point.direction == PointDirection::Out)
-        .last()
-        .expect("post gain output is visible")
-        .path
-        .clone();
+    let output = "http://example.org#g36.profile.nested_composite.post.y";
 
     for row in 0..3 {
         advance(&mut engine, row as f64, &[(INPUT, Value::Real(8.0))]);
-        let value = engine.get_output(&output).unwrap();
+        let value = engine.get_output(output).unwrap();
         assert!(
             value.bit_eq(&Value::Real(8.0)),
             "row {row} should carry top input through 0.5 then 2.0 gains, got {value:?}"
@@ -164,19 +154,12 @@ fn boundary_input_fanout_loads_as_one_point_and_stages_every_target() {
         1,
         "the resolved-model projection should also coalesce the fanout key"
     );
-    let output = engine
-        .io()
-        .iter()
-        .filter(|point| point.direction == PointDirection::Out)
-        .last()
-        .expect("fanout output is visible")
-        .path
-        .clone();
+    let output = "http://example.org#g36.profile.boundary_fanout.add.y";
 
     advance(&mut engine, 0.0, &[(FANOUT_INPUT, Value::Real(4.0))]);
     assert!(
         engine
-            .get_output(&output)
+            .get_output(output)
             .expect("fanout output exists")
             .bit_eq(&Value::Real(20.0)),
         "fanout output should compute 2*u + 3*u"

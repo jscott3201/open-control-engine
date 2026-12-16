@@ -24,9 +24,8 @@ fn load(bytes: &[u8]) -> Engine {
 
 fn point_paths(engine: &Engine, direction: PointDirection) -> BTreeSet<String> {
     engine
-        .point_list(None)
-        .expect("point inventory")
-        .into_iter()
+        .io()
+        .iter()
         .filter(|point: &PointInfo| point.direction == direction)
         .map(|point| point.path)
         .collect()
@@ -82,7 +81,7 @@ fn modelica_json_style_document_loads_clean_with_expanded_point_paths() {
     // The fixture writes `gai.y`'s unit as the IRI node `unit:K` under `S231:unit`, with `unit`
     // bound to QUDT's unit namespace. The host reads the unit string it stands for (issue #631);
     // before, the row read the verbatim CURIE `unit:K`, and the content id covered that text.
-    let rows = engine.point_list(None).expect("point inventory");
+    let rows = engine.io().to_vec();
     let gai_y = rows
         .iter()
         .find(|point| point.path == format!("{prefix}.gai.y"))

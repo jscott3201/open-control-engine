@@ -6,8 +6,8 @@
 //! wrong. It then writes one flat, single-root document in the fixed layout of
 //! [`writer`](self): authored order everywhere, never sorted; instance IRIs
 //! `{root}.{local}` with the sequence's local qualifier retained; block classes under the fixed class base; only the
-//! assignments the author wrote; boundary `unit`, `quantity` and `displayUnit` and no semantic
-//! record. The bytes are checked against [`oce_api::MAX_CXF_BYTES`] before they are returned.
+//! assignments the author wrote; boundary `unit`, `quantity` and `displayUnit` and ordered semantic
+//! records. The bytes are checked against [`oce_api::MAX_CXF_BYTES`] before they are returned.
 //! Emitting one model twice yields identical bytes; text-form annotations and suffixes never
 //! reach the output.
 
@@ -28,25 +28,33 @@ pub use iri::{CLASS_BASE, DEFAULT_NAMESPACE, MAX_NAMESPACE_BYTES, TRANSLATION_SO
 
 /// How to emit: today, the instance namespace.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EmitOptions {
-    /// The instance namespace every IRI starts with; [`DEFAULT_NAMESPACE`] unless overridden.
-    /// Counts toward the 512-byte limit on each qualified diagnostic identity.
-    /// It must start with a scheme other than `S231` and end in `#`, `/` or `:` ([`emit`]
-    /// refuses it otherwise).
-    pub namespace: String,
-}
-
-impl Default for EmitOptions {
-    fn default() -> Self {
-        Self {
-            namespace: DEFAULT_NAMESPACE.to_owned(),
-        }
-    }
+    /// Explicit instance namespace. `None` preserves an imported root and uses
+    /// [`DEFAULT_NAMESPACE`] on fresh models. Use [`Sequence::rebase`] to move an import.
+    pub namespace: Option<String>,
 }
 
 impl EmitOptions {
-    /// The default options: [`DEFAULT_NAMESPACE`].
+    pub(crate) fn resolve<'a>(&'a self, sequence: &'a Sequence) -> Result<&'a str, EmitError> {
+        let namespace = self
+            .namespace
+            .as_deref()
+            .unwrap_or_else(|| sequence.namespace());
+        let problem = namespace_problem(namespace).or_else(|| {
+            (sequence.origin_root.is_some() && namespace != sequence.namespace())
+                .then_some("conflicts with origin; explicitly rebase first")
+        });
+        if let Some(problem) = problem {
+            return Err(EmitError::InvalidNamespace {
+                namespace: namespace.into(),
+                problem,
+            });
+        }
+        Ok(namespace)
+    }
+
+    /// Preserve an imported namespace or use [`DEFAULT_NAMESPACE`] for a fresh model.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -56,7 +64,7 @@ impl EmitOptions {
     /// path or a UUID-shaped value (decision 6); [`emit`] checks the spelling.
     #[must_use]
     pub fn with_namespace(mut self, namespace: impl Into<String>) -> Self {
-        self.namespace = namespace.into();
+        self.namespace = Some(namespace.into());
         self
     }
 }
@@ -65,7 +73,7 @@ impl EmitOptions {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EmitError {
-    /// Stage 1 found at least one error; every stage-1 finding is carried, in validator order.
+    /// Stage 1 or the target writer refused the model. Carries the original author findings.
     Invalid(Vec<Finding>),
     /// The namespace in [`EmitOptions`] is malformed.
     InvalidNamespace {
@@ -121,32 +129,21 @@ impl std::error::Error for EmitError {}
 /// malformed namespace and [`EmitError::TooLarge`] for a document above
 /// [`oce_api::MAX_CXF_BYTES`]. Never panics.
 pub fn emit(sequence: &Sequence, options: &EmitOptions) -> Result<Vec<u8>, EmitError> {
-    check_namespace(options)?;
-    let (findings, ports) = author_side_with_ports(sequence, &options.namespace);
+    let namespace = options.resolve(sequence)?;
+    let (findings, ports) = author_side_with_ports(sequence, namespace);
     if findings.iter().any(|f| f.severity == Severity::Error) {
         return Err(EmitError::Invalid(findings));
     }
-    write(sequence, options, &ports)
-}
-
-/// Refuse a malformed namespace ([`namespace_problem`]).
-pub(crate) fn check_namespace(options: &EmitOptions) -> Result<(), EmitError> {
-    match namespace_problem(&options.namespace) {
-        Some(problem) => Err(EmitError::InvalidNamespace {
-            namespace: options.namespace.clone(),
-            problem,
-        }),
-        None => Ok(()),
-    }
+    write(sequence, namespace, &ports)
 }
 
 /// Write the document from already-resolved ports and check its size.
 pub(crate) fn write(
     sequence: &Sequence,
-    options: &EmitOptions,
+    namespace: &str,
     ports: &[Option<ClassPorts>],
 ) -> Result<Vec<u8>, EmitError> {
-    let scheme = Scheme::new(&options.namespace, &sequence.qualified_name());
+    let scheme = Scheme::new(namespace, &sequence.qualified_name());
     let bytes = writer::document(sequence, &scheme, ports)?.into_bytes();
     check_size(bytes.len())?;
     Ok(bytes)
@@ -173,8 +170,8 @@ pub(crate) fn emit_unchecked(
     sequence: &Sequence,
     options: &EmitOptions,
 ) -> Result<Vec<u8>, EmitError> {
-    check_namespace(options)?;
-    let (findings, mut ports) = author_side_with_ports(sequence, &options.namespace);
+    let namespace = options.resolve(sequence)?;
+    let (findings, mut ports) = author_side_with_ports(sequence, namespace);
     if ports.len() != sequence.blocks.len() {
         return Err(EmitError::Invalid(findings));
     }
@@ -185,7 +182,7 @@ pub(crate) fn emit_unchecked(
                 .or_else(|| named_default_ports(&block.class_path));
         }
     }
-    write(sequence, options, &ports)
+    write(sequence, namespace, &ports)
 }
 
 /// The catalog's default ports of a class whose ports are all named.

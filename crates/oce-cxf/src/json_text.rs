@@ -148,13 +148,40 @@ impl fmt::Debug for JsonText {
     }
 }
 
+#[path = "json_text_write.rs"]
+mod write;
+
+thread_local! {
+    // Only the private compact sizing pass supplies a counter. Serde's
+    // derived field walk reaches JsonText at every nesting site.
+    static EXTRA_BYTES: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Count each extension as a single digit plus the remaining canonical bytes.
+/// The placeholder is never emitted to a caller. No token, including an
+/// escaped object key, needs to be decoded until the entire document fits.
+pub(crate) fn measure_document(doc: &crate::CxfDocument) -> Result<usize, crate::CxfError> {
+    struct Restore(Option<usize>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            EXTRA_BYTES.set(self.0);
+        }
+    }
+    let _restore = Restore(EXTRA_BYTES.replace(Some(0)));
+    crate::semantic::ByteCount::measure(true, |sink| {
+        serde_json::to_writer(&mut *sink, doc)?;
+        sink.charge(EXTRA_BYTES.get().unwrap_or_default());
+        Ok(())
+    })
+}
+
 impl Serialize for JsonText {
-    /// Writes the value, not a string of its text: to `serde_json`'s compact writer, the text
-    /// byte for byte. The value is parsed for the write and dropped after it.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.to_value()
-            .map_err(serde::ser::Error::custom)?
-            .serialize(serializer)
+        if let Some(extra) = EXTRA_BYTES.get() {
+            EXTRA_BYTES.set(Some(extra.saturating_add(self.0.len() - 1)));
+            return serializer.serialize_u8(0);
+        }
+        write::stream(&self.0, serializer)
     }
 }
 

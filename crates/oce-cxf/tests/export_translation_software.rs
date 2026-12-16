@@ -63,8 +63,8 @@ fn the_root_of_every_export_names_this_engine_and_the_workspace_version() {
             include_str!("fixtures/pass_through_miniature.jsonld"),
         ),
         (
-            "enum_deferral_miniature",
-            include_str!("fixtures/enum_deferral_miniature.jsonld"),
+            "enum_free_survivors",
+            include_str!("fixtures/export/enum_deferral_miniature.export.cxf.json"),
         ),
         (
             "declared_input_attrs",
@@ -79,7 +79,8 @@ fn the_root_of_every_export_names_this_engine_and_the_workspace_version() {
         let document: Json = serde_json::from_slice(&exported).expect("export is JSON");
         let graph = document["@graph"].as_array().expect("@graph");
         assert_eq!(
-            graph[0]["@id"], "urn:open-control:cxf-export:root",
+            graph[0]["@id"],
+            serde_json::from_str::<Json>(source).unwrap()["@graph"][0]["@id"],
             "{name}"
         );
         assert_eq!(graph[0][SOFTWARE_KEY], json!(SOFTWARE), "{name}");

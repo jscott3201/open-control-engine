@@ -64,6 +64,11 @@ fn row(out: &mut String, row: Row) {
     out.push_str("|\n");
 }
 
+/// A payload can contain escaped directional controls even when author tokens cannot.
+fn invisible(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 /// `text` as escaped prose that cannot end a cell or start markup.
 fn prose(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -77,7 +82,7 @@ fn prose(text: &str) -> String {
                 out.push('\\');
                 out.push(character);
             }
-            other if other.is_control() => {
+            other if invisible(other) => {
                 out.push_str(&format!("\\\\u{{{:x}}}", u32::from(other)));
             }
             other => out.push(other),
@@ -93,7 +98,7 @@ fn code(text: &str) -> String {
         && !text.ends_with(' ')
         && !text
             .chars()
-            .any(|character| character == '`' || character == '|' || character.is_control());
+            .any(|character| character == '`' || character == '|' || invisible(character));
     if text.is_empty() {
         String::new()
     } else if plain {

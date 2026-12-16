@@ -42,7 +42,6 @@ fn what_only_resembles_a_modeled_key_stays_a_pass_through_key() {
         "S231:Description",
         "S231:un_it",
         "qudt:hasUnits",
-        "qudt:HasQuantityKind",
         "qudt:unit",
         // Another path, the retired one and a long s for the `S` among them.
         "http://data.ashrae.org/S231P/unit",
@@ -92,6 +91,10 @@ fn what_only_resembles_a_modeled_key_stays_a_pass_through_key() {
 
 #[test]
 fn one_defect_is_one_diagnostic_beside_the_rules_that_were_there() {
+    let errors = refusal(&with(upstream(), PORT, "qudt:HasQuantityKind", json!("K")));
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].code, DiagCode::MalformedDocument);
+    assert_eq!(errors[0].subject.as_deref(), Some(PORT));
     // The whitespace near miss of a modeled key keeps its refusal.
     assert_eq!(
         refusal(&with(upstream(), PORT, "S231:min ", json!(1.0))),

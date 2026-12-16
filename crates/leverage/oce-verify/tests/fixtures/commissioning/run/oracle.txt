@@ -255,8 +255,8 @@ error	4270000000014000	0000000000000000
 error	4270000000019000	0000000000000000
 error	427000000001e000	3ff0000000000000
 error	4270000000021000	3ff0000000000000
-receipt	fail.receipt.json	receipt:fnv1a128:24ed3a75b414d248b829e2c08b79ee54
-receipt	gate_band.receipt.json	receipt:fnv1a128:201066e75d09e6da1a1d2afd6c4c6571
-receipt	gate_zero.receipt.json	receipt:fnv1a128:50e2d998103220b8fe60c30f76ed24b5
-receipt	no_data.receipt.json	receipt:fnv1a128:ef9902b47f38bfc957954d11ee16b4af
-receipt	pass.receipt.json	receipt:fnv1a128:85d25ce5862b1a6caa513019d2295fd2
+receipt	fail.receipt.json	receipt:fnv1a128:3004d14987f068b953799fa59bf14b5f
+receipt	gate_band.receipt.json	receipt:fnv1a128:02e012be426b7e97da6916c9ccb4bd08
+receipt	gate_zero.receipt.json	receipt:fnv1a128:9c8e678f86b1c8bb44553f3437f80d96
+receipt	no_data.receipt.json	receipt:fnv1a128:4ee0878e9ed9e9c18c690fefdd3f6d24
+receipt	pass.receipt.json	receipt:fnv1a128:376897fe8a842e459ead174f093c90f7

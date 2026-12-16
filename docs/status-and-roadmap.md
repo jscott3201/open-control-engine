@@ -301,8 +301,7 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-The workspace is at 0.11.0. The first change to format bytes or meaning after the tag
-bumps the engine version; format revisions stay at 1 until 1.0. See the
+The workspace is at 0.12.0 for connector agreement and QUDT quantities; format revisions stay at 1 until 1.0. See the
 [changelog fragments](../changelog.d/README.md) for changes since the release.
 
 ## Open follow-ups

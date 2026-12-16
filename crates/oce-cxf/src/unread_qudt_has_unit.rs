@@ -35,7 +35,7 @@
 //! and no near miss of one (`http://example.org/qudt#`, `http://www.qudt.org/schema/qudt#`, a
 //! versioned path such as `http://qudt.org/2.1/schema/qudt#`) is that vocabulary's property and
 //! passes through. So does a key that differs in its local name (`qudt:hasUnits`), and
-//! `hasQuantityKind`, which is not read under any binding. A key that differs in letter case
+//! `hasQuantityKind` is handled separately by the connector quantity reader. A key that differs in letter case
 //! alone, in its name, its prefix or a schema namespace's path (`qudt:HasUnit`, `QUDT:hasUnit`
 //! unbound, `http://qudt.org/schema/QUDT#hasUnit`), is refused by [`super::unread_modeled_key`]
 //! (issue #691), and so are `hasUnit` in another letter case in a near miss of a schema

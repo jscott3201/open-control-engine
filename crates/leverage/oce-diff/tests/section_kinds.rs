@@ -378,29 +378,30 @@ fn the_sequence_name_and_its_provenance_are_metadata() {
 }
 
 #[test]
-fn every_semantic_field_but_the_unit_is_metadata_under_boundary_dot_field() {
+fn records_are_metadata_by_ordinal_and_unit_is_independent() {
     let diff = diffed(
-        "in T : Real @unit K @brick Sensor @s223 Old @qudt Temp @haystack air @haystack temp @name \"Zone\" @label \"zone\"\n",
-        "in T : Real @unit K @brick Setpoint @s223 New @qudt Temperature @haystack air @haystack sp @name \"Room\" @label \"room\" @provisional\n",
+        "in T : Real @unit K @record(\"V\",\"1\",\"a/b\",\"a\")\n",
+        "in T : Real @unit K @record(\"V\",\"1\",\"a/b\",\"b\")\n",
     );
     assert_eq!(diff["interface"], json!([]));
     assert_eq!(
         diff["metadata"],
-        json!([
-          { "kind": "semantic-changed", "subject": "T.brick", "old": "Sensor", "new": "Setpoint" },
-          { "kind": "semantic-changed", "subject": "T.haystack", "old": "air temp", "new": "air sp" },
-          { "kind": "semantic-changed", "subject": "T.label", "old": "zone", "new": "room" },
-          { "kind": "semantic-changed", "subject": "T.name", "old": "Zone", "new": "Room" },
-          { "kind": "semantic-changed", "subject": "T.provisional", "old": "false", "new": "true" },
-          { "kind": "semantic-changed", "subject": "T.qudt", "old": "Temp", "new": "Temperature" },
-          { "kind": "semantic-changed", "subject": "T.s223", "old": "Old", "new": "New" }
-        ])
+        json!([{"kind":"semantic-changed","subject":"T.records[0].payload","old":"a","new":"b"}])
     );
-    let diff = diffed("in T : Real @haystack air\n", "in T : Real\n");
+}
+
+#[test]
+fn record_diff_keeps_decoded_evidence_and_quotes_directional_controls_for_display() {
+    let base = model("in T : Real @record(\"V\",\"1\",\"a/b\",\"old\")\n");
+    let head = model(r#"in T : Real @record("V","1","a/b","a\u202eb\u2069")"#);
+    let diff = compare(&base, &head);
     assert_eq!(
-        diff["metadata"],
-        json!([{ "kind": "semantic-changed", "subject": "T.haystack", "old": "air", "new": null }])
+        support::json(&diff)["metadata"][0]["new"],
+        "a\u{202e}b\u{2069}"
     );
+    let markdown = oce_diff::render_markdown(&diff);
+    assert!(!markdown.contains(['\u{202e}', '\u{2069}']));
+    assert!(markdown.contains(r"\\u{202e}b\\u{2069}"));
 }
 
 #[test]

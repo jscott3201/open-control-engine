@@ -89,6 +89,35 @@ pub fn export_text(engine: &Engine) -> String {
     String::from_utf8(export.bytes).expect("UTF-8 export")
 }
 
+/// A lost imported endpoint refuses export, with or without annotations.
+pub fn export_for_topology(name: &str, engine: &Engine) -> Option<oce_api::ExportReport> {
+    if !matches!(name, "every_element" | "multizone_vav_relief_fan_group") {
+        return Some(engine.export_cxf().expect("export"));
+    }
+    let error = engine.export_cxf().expect_err("imported endpoint lost");
+    let diagnostics = error.diagnostics();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].code, oce_api::DiagCode::IoIdentityLoss);
+    if name != "every_element" {
+        return None;
+    }
+    assert_eq!(
+        diagnostics[0].subject.as_deref(),
+        Some("urn:oce:author:every_element.TSup")
+    );
+    let mut plain = super::every_element();
+    plain.inputs[0].records.clear();
+    let bytes = oce_author::emit(&plain, &oce_author::EmitOptions::new()).unwrap();
+    let control = load_clean(&bytes);
+    assert_eq!(identity(engine), identity(&control));
+    let plain_error = control.export_cxf().expect_err("unannotated target lost");
+    assert_eq!(
+        plain_error.diagnostics()[0].code,
+        oce_api::DiagCode::IoIdentityLoss
+    );
+    None
+}
+
 /// The identity of a loaded model that gate item 1 compares: the canonical content id
 /// (`Engine::content_id`, GitHub #470), defined whether or not the export is partial and
 /// independent of authored order and instance namespace. Every comparison goes through this one

@@ -24,6 +24,7 @@ mod file_identity;
 pub(crate) mod fmt;
 pub(crate) mod id;
 pub(crate) mod import;
+pub(crate) mod inventory;
 pub(crate) mod replay;
 mod steps;
 pub(crate) mod validate;
@@ -136,6 +137,7 @@ pub(crate) fn finish(outcome: Outcome, render: bool, streams: &mut Streams<'_>) 
         // failed, so the report's, with that failure as its verdict, is rendered instead.
         let human = match rendering {
             Some(rendering) if written.is_ok() => rendering,
+            Some(_) if report.bounded() => "oce: stdout could not be written\n".into(),
             _ => {
                 if written.is_err() {
                     report.verdict("stdout could not be written");

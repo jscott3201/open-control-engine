@@ -126,12 +126,9 @@ exactly as at the authoring level, and it builds a `Diff` with `source: cxf`.
   or `:`: without one in the name, the id names the element `{sequence}.{name}` and this level
   names it `name`, so the two agree. A path that breaks the rule is refused with
   `DiffError::OutsideRoot` (`outside-root`): a block or boundary named in another namespace or
-  with a delimiter in its name, every block of a document the engine exported (whose root is the
-  exporter's fixed `@id` while its instance IRIs keep their own, so it has the original's content
-  id and is still refused; [#717](https://github.com/jscott3201/open-control-engine/issues/717)
-  is to make it diffable), and any block or boundary of a model with a synthetic root key. Diffing
-  by whole path instead is rejected: an export against its source would read as a total rewrite
-  (owner ruling of 2026-11-21). Base is checked first.
+  with a delimiter in its name. Loaded export preserves the expanded source root (#1085),
+  so a complete export of a conventionally named graph compares under the same names.
+  A mismatched root still fails; there is no whole-path fallback. Base is checked first.
 - **Unnamed blocks.** A path that is `b` and decimal digits is the facade's spelling of a block
   with no instance IRI. It is loader order, no identity across two documents, so such a block is
   never matched by name, only by the rename pass, its entries carry that spelling, and the diff
@@ -147,9 +144,10 @@ exactly as at the authoring level, and it builds a `Diff` with `source: cxf`.
   no entry: the engine holds both as the one Real and they have one content id (issue #683,
   engine 0.6.0). An entry lists a block's ground parameters by name.
 - **Interface.** A boundary input is in a topology only when something reads it and an output
-  only when something drives it. An input's `min` and `max` are its effective bounds (the
-  declaration's intersected with every port it feeds; an Integer input left open is the `i32`
-  range). An output carries no bounds: the engine enforces none and the id leaves them out.
+  only when something drives it. Both report effective `unit` and `quantity` and their own
+  `displayUnit`. Explicit bounds must agree across the signal or loading fails. A direct output
+  can therefore change the input's `min` or `max` and its content ID, but carries no separate
+  bounds in topology. Each missing Integer end defaults to `i32` after agreement.
 - **Not seen.** Comments, semantic fields other than `unit`, `derived_from` (always `null`) and
   authored order are not in a loaded graph, so no entry is `reordered`. Neither are a `unit`,
   `quantity` or `displayUnit` on a boundary that is not a Real, the spelling of an
@@ -255,7 +253,7 @@ written as a kebab-case string; every object is closed.
 | `parameters` | `added`, `removed`, `changed`, `type-changed`, `reordered` | a sequence parameter, or `params` |
 | `interface` | `added`, `removed`, `type-changed`, `unit-changed`, `quantity-changed`, `display-unit-changed`, `min-changed`, `max-changed`, `reordered` | a boundary, or `inputs` / `outputs` |
 | `graph` | `added`, `removed`, `renamed`, `reparameterized`, `rewired`, `reordered`, `parameter-defaulted` | a block, `block.param`, `block.port`, a boundary output, `blocks` or `connections` |
-| `metadata` | `sequence-renamed`, `derived-from-changed`, `semantic-changed`, `comment-changed`, `literal-respelled` | `sequence`, `derived_from`, `boundary.field`, a statement, `sequence.trailing` |
+| `metadata` | `sequence-renamed`, `derived-from-changed`, `semantic-changed`, `comment-changed`, `literal-respelled` | `sequence`, `derived_from`, `originRoot`, `boundary.originSubject.field`, `boundary.records[ordinal].field`, a statement, `sequence.trailing` |
 
 - **`summary`** holds `equal`, the four section flags `graph_equal`, `interface_equal`,
   `parameters_equal` and `metadata_equal` (the last two `null` from a level that cannot tell),

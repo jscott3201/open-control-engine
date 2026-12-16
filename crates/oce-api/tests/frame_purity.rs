@@ -17,6 +17,7 @@ fn projected_type(value_type: ValueType) -> PointValueType {
     match value_type {
         ValueType::Real => PointValueType::Real,
         ValueType::Boolean => PointValueType::Bool,
+        ValueType::Enum(class) => PointValueType::Enum(class),
         _ => PointValueType::Int,
     }
 }

@@ -15,21 +15,21 @@ use oce_author::{
 /// A one-line document with `connections` replaced by `connections`.
 fn with_connections(connections: &str) -> String {
     format!(
-        r#"{{"sequence":"s","root_prefix":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":{connections}}}"#
+        r#"{{"sequence":"s","root_prefix":"","originRoot":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":{connections}}}"#
     )
 }
 
 /// A one-line document whose one block has `value` as its one assignment's value.
 fn with_value(value: &str) -> String {
     format!(
-        r#"{{"sequence":"s","root_prefix":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[{{"name":"b","guard":"","ports":[],"class":"CDL.Reals.Sources.Constant","params":[{{"name":"k","value":{value}}}]}}],"connections":[]}}"#
+        r#"{{"sequence":"s","root_prefix":"","originRoot":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[{{"name":"b","guard":"","ports":[],"class":"CDL.Reals.Sources.Constant","params":[{{"name":"k","value":{value}}}]}}],"connections":[]}}"#
     )
 }
 
 /// A one-line document whose one input has `min` as its `min` list.
 fn with_min(min: &str) -> String {
     format!(
-        r#"{{"sequence":"s","root_prefix":"","derived_from":"","params":[],"inputs":[{{"name":"u","guard":"","type":"Real","quantity":"","display_unit":"","min":{min},"max":[],"semantic":{{"name":"","label":"","unit":"","brick":"","s223":"","qudt":"","haystack":[],"provisional":false}}}}],"outputs":[],"blocks":[],"connections":[]}}"#
+        r#"{{"sequence":"s","root_prefix":"","originRoot":"","derived_from":"","params":[],"inputs":[{{"name":"u","guard":"","type":"Real","quantity":"","display_unit":"","min":{min},"max":[],"unit":"","originSubject":{{"direction":"","iri":""}},"records":[]}}],"outputs":[],"blocks":[],"connections":[]}}"#
     )
 }
 
@@ -106,6 +106,19 @@ fn cases() -> Vec<(&'static str, Vec<u8>, bool)> {
             with_connections("[\"a.y b.u\"]"),
             false,
         ),
+        text(
+            "semantic-record",
+            with_min("[]").replace(
+                r#""records":[]"#,
+                r#""records":[{"language":"V","version":"1","format":"bad","payload":"x"}]"#,
+            ),
+            true,
+        ),
+        text(
+            "io-settings",
+            with_min("[]").replace(r#""records":[]"#, r#""records":[],"io":{}"#),
+            true,
+        ),
     ]
 }
 
@@ -126,7 +139,7 @@ fn every_code_is_produced_by_a_document_and_the_cases_are_the_table_in_order() {
 }
 
 #[test]
-fn the_table_is_the_sixteen_published_codes() {
+fn the_table_is_the_published_codes_in_order() {
     assert_eq!(
         WIRE_CODES,
         [
@@ -146,6 +159,8 @@ fn the_table_is_the_sixteen_published_codes() {
             "json-syntax",
             "bound-list-too-long",
             "malformed-connection",
+            "semantic-record",
+            "io-settings",
         ]
     );
 }

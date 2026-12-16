@@ -17,6 +17,27 @@ pub(super) fn document(base: &Sequence, head: &Sequence, metadata: &mut Vec<Meta
             new: Some(head.qualified_name()),
         });
     }
+    let switch = |s: &Sequence| s.io.as_ref()?.generate_pointlist.map(|v| v.to_string());
+    let label = |s: &Sequence| s.io.as_ref()?.controlled_device.clone();
+    for (field, old, new) in [
+        ("generatePointlist", switch(base), switch(head)),
+        ("controlledDevice", label(base), label(head)),
+    ] {
+        if old != new {
+            metadata.push(MetadataChange::SemanticChanged {
+                subject: format!("io.{field}"),
+                old,
+                new,
+            });
+        }
+    }
+    if base.origin_root != head.origin_root {
+        metadata.push(MetadataChange::SemanticChanged {
+            subject: "originRoot".into(),
+            old: base.origin_root.clone(),
+            new: head.origin_root.clone(),
+        });
+    }
     if base.derived_from != head.derived_from {
         let id = |sequence: &Sequence| {
             sequence

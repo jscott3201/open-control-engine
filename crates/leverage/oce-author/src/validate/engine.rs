@@ -26,10 +26,9 @@
 //!
 //! A load that fails with no coded error among its findings (no coded diagnostic, or only
 //! informational records and advice) adds one [`LOAD_FAILED`] finding on the sequence, so a
-//! failed load always has an error finding; an emitter refusal after a clean stage 1 (only the
-//! document size can fail) is one
-//! [`DOCUMENT_TOO_LARGE`] finding with `origin = author`. Every other finding here has
-//! `origin = engine`.
+//! failed load always has an error finding. Writer refusals retain their author findings,
+//! including target-specific escaping limits. Only an oversized document becomes
+//! [`DOCUMENT_TOO_LARGE`].
 
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
@@ -38,7 +37,7 @@ use oce_api::{
     ClassPorts, DiagnosticRecord, DiagnosticSeverity, DiagnosticSubject, Engine, ExecutionMode,
 };
 
-use crate::emit::{EmitOptions, Scheme, write};
+use crate::emit::{EmitError, Scheme, write};
 use crate::identifier::Identifier;
 use crate::model::{Endpoint, Sequence};
 use crate::validate::catalog::{element_base, lookup_class};
@@ -71,12 +70,22 @@ fn intern(code: &str) -> &'static str {
 /// Run stage 2 over a sequence stage 1 passed; `ports` are stage 1's resolved interfaces.
 pub(super) fn check(sequence: &Sequence, ports: &[Option<ClassPorts>]) -> Vec<Finding> {
     let mut findings = Findings::default();
-    let options = EmitOptions::default();
-    let bytes = match write(sequence, &options, ports) {
+    let bytes = match write(sequence, sequence.namespace(), ports) {
         Ok(bytes) => bytes,
-        Err(error) => {
-            // Stage 1 passed, so the only refusal left is the document size.
+        Err(EmitError::Invalid(errors)) => return errors,
+        Err(error @ EmitError::InvalidNamespace { .. }) => {
+            findings.error(
+                Anchor::Sequence,
+                super::INVALID_NAME,
+                "sequence",
+                error.to_string(),
+            );
+            return findings.finish();
+        }
+        Err(error @ EmitError::TooLarge { .. }) => {
             findings.push(Finding {
+                record: None,
+                io: None,
                 code: DOCUMENT_TOO_LARGE,
                 severity: Severity::Error,
                 subject: "sequence".to_owned(),
@@ -88,7 +97,7 @@ pub(super) fn check(sequence: &Sequence, ports: &[Option<ClassPorts>]) -> Vec<Fi
             return findings.finish();
         }
     };
-    judge(sequence, &bytes, &options.namespace)
+    judge(sequence, &bytes, sequence.namespace())
 }
 
 /// Load `bytes` — the emission of `sequence` under `namespace` — in a throwaway engine and map
@@ -193,6 +202,8 @@ fn engine_finding(
     detail: String,
 ) -> Finding {
     Finding {
+        record: None,
+        io: None,
         code,
         severity,
         subject: subject.into(),

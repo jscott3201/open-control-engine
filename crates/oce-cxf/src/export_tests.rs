@@ -149,7 +149,8 @@ fn enum_valued_parameter_defers_with_the_owning_block_subject_and_cascades() {
     // "≥1 warning" assertion still passed, and where a cascade that stopped short could emit a
     // block whose only driver the document omits. The cone here is two blocks — the enum-bearing
     // conPID, and swi2, whose u3 input conPID.y solely drives.
-    let graph = import(G36_ENUM_PARAM);
+    let mut graph = import(G36_ENUM_PARAM);
+    graph.interface = None; // Exercise the flat graph's deferral contract.
     let report = export_with_report(&graph).expect("enum-carrying graph defers, not rejects");
     assert!(
         !report.bytes.is_empty(),

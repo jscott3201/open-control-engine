@@ -1,20 +1,16 @@
 //! What reading the upstream unit spellings changes for the host, on the vendored modelica-json
 //! translations that load (issue #631; design note `docs/design/unit-spellings.md`, decision 4).
 //!
-//! Seven of the 44 translations under `third_party/modelica-buildings-cdl/cxf/` load. They write
-//! their units as `qudt:hasUnit` and `S231:hasDisplayUnit` IRI nodes, which the loader left
-//! unread: every one of their point rows had no unit. Read, 18 rows in five of them gain a unit
-//! (`1` on 11, `Pa` on 7) and three of those a display unit (`Pa`), and six content ids move,
-//! because those documents now carry the units they always declared.
+//! Seven G36 translations load. Relative to the unit-only reader, five gain point metadata;
+//! four of those also change boundary identity. Overrides gains point fields alone.
 //!
 //! The rows are stated by hand from the documents. Each row below is a connector whose own node
 //! carries a `qudt:hasUnit` in the vendored file (the three `conErr` members of `ReliefDamper`),
 //! or whose connected cluster holds a node that does: the source of a root output that declares
 //! a unit (`swi.y` drives `yRelDam`, declared `unit:UNITLESS`), and the inputs that source also
 //! drives. A display unit does not propagate, so only the three declaring `ReliefDamper` rows
-//! carry one. A root input's row shows the unit of the port it drives, never the unit it
-//! declares, so a root input that declares a unit on a unit-free port gains nothing here, and
-//! `TimeSuppression`, whose units all sit on root inputs, changes its content id and no row.
+//! carry one. Root inputs now share declarations with their targets. TimeSuppression's
+//! formerly ID-only units reach TSet and TZon, once each despite fan-out.
 //!
 //! The content ids are the engine's own output, pinned so that a change to what these documents
 //! read as shows as a one-line diff. They are a determinism pin, not an oracle. They move with a
@@ -23,7 +19,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use oce_api::Engine;
+use oce_api::{Engine, PointDirection};
 
 /// The class base every translation's `@id` shares.
 const BASE: &str = "http://example.org#Buildings.Controls.OBC.ASHRAE.G36.";
@@ -61,10 +57,11 @@ const TRANSLATIONS: [Translation; 7] = [
         rows: 46,
         with_unit: &[
             ("div1.u1", "Pa", None),
+            ("dpBui", "Pa", None),
             ("movMea.y", "Pa", None),
             ("pro1.y", "1", None),
         ],
-        content_id: "oce:canon1:689bf77b39bca3fe63b1aa7ba6a51ae93f26c3f6a573b20af9250758405006a6",
+        content_id: "oce:canon1:3a4f3fc59d855e44da3e77455a1c00e96ef8448a713a64f38e85d4e5e24647e8",
     },
     Translation {
         file: "AHUs/MultiZone/VAV/SetPoints/SupplySignals.jsonld",
@@ -72,33 +69,46 @@ const TRANSLATIONS: [Translation; 7] = [
         rows: 24,
         with_unit: &[
             ("conSigCoo.u", "1", None),
+            ("TAirSup", "K", None),
+            ("TAirSupSet", "K", None),
             ("conSigCoo.y", "1", None),
             ("conSigHea.u", "1", None),
             ("conSigHea.y", "1", None),
             ("swi.y", "1", None),
         ],
-        content_id: "oce:canon1:3052444e33e2e4e955831ddca0eac3202624ffacbbd560cafa0766d1b1f2bcc8",
+        content_id: "oce:canon1:5d33d033f1211aca155ece5963b5eb75f6079b10feb3b7f47c6311775b9a0f7e",
     },
     Translation {
         file: "Generic/TimeSuppression.jsonld",
         class: "Generic.TimeSuppression",
         rows: 56,
-        with_unit: &[],
-        content_id: "oce:canon1:c33293d7c13b387f37c5bb31d2440682ee381caced2a22c2aa873400f5815e60",
+        with_unit: &[("TSet", "K", None), ("TZon", "K", None)],
+        content_id: "oce:canon1:ba1adf7d2874549b791fb3d0b37c960778d40748fa5ea5b9e8b801919ba3148f",
     },
     Translation {
         file: "TerminalUnits/Reheat/Subsequences/Overrides.jsonld",
         class: "TerminalUnits.Reheat.Subsequences.Overrides",
         rows: 26,
-        with_unit: &[("pro.y", "1", None), ("swi1.y", "1", None)],
+        with_unit: &[
+            ("pro.y", "1", None),
+            ("swi1.y", "1", None),
+            ("uDam", "1", None),
+            ("uVal", "1", None),
+        ],
         content_id: "oce:canon1:d60aa8aa0bd97ddd407592aad67efbb7677a5521e82ccdb87bf0af016c86e104",
     },
     Translation {
         file: "ThermalZones/ControlLoops.jsonld",
         class: "ThermalZones.ControlLoops",
         rows: 37,
-        with_unit: &[("cooConSig.y", "1", None), ("heaConSig.y", "1", None)],
-        content_id: "oce:canon1:58d5fc96555aa21fc7f943c9dccd6ebc9a638f8fd44e6237b423f40b65af5fb8",
+        with_unit: &[
+            ("cooConSig.y", "1", None),
+            ("heaConSig.y", "1", None),
+            ("TCooSet", "K", None),
+            ("THeaSet", "K", None),
+            ("TZon", "K", None),
+        ],
+        content_id: "oce:canon1:ad949aef21e0ecd71039f8502ba46ecd75b61cbc465417eca10b23ec4256ba77",
     },
     // The seventh carries no unit in any spelling: nothing about it moved.
     Translation {
@@ -129,13 +139,13 @@ fn load(translation: &Translation) -> Engine {
 }
 
 #[test]
-fn eighteen_point_rows_in_five_translations_carry_the_unit_their_document_declares() {
+fn effective_units_and_display_units_match_the_declared_signals() {
     let mut units: BTreeMap<&str, usize> = BTreeMap::new();
     let mut display_units: BTreeMap<&str, usize> = BTreeMap::new();
     let mut documents_with_a_unit = 0;
     for translation in &TRANSLATIONS {
         let engine = load(translation);
-        let mut rows = engine.point_list(None).expect("point inventory");
+        let mut rows = engine.io().to_vec();
         rows.sort_by(|a, b| a.path.cmp(&b.path));
         assert_eq!(rows.len(), translation.rows, "{}", translation.file);
         let found: Vec<(String, String, Option<String>)> = rows
@@ -162,10 +172,6 @@ fn eighteen_point_rows_in_five_translations_carry_the_unit_their_document_declar
             .collect();
         expected.sort();
         assert_eq!(found, expected, "{}", translation.file);
-        // No quantity anywhere: `qudt:hasQuantityKind` is not read.
-        for row in &rows {
-            assert_eq!(row.quantity, None, "{}", row.path);
-        }
         documents_with_a_unit += usize::from(!translation.with_unit.is_empty());
         for (_, unit, display) in translation.with_unit {
             *units.entry(unit).or_default() += 1;
@@ -174,10 +180,54 @@ fn eighteen_point_rows_in_five_translations_carry_the_unit_their_document_declar
             }
         }
     }
-    // The issue's totals: 18 rows in 5 documents, unit `1` on 11 and `Pa` on 7, display `Pa` on 3.
-    assert_eq!(documents_with_a_unit, 5);
-    assert_eq!(units, BTreeMap::from([("1", 11), ("Pa", 7)]));
+    assert_eq!(documents_with_a_unit, 6);
+    assert_eq!(units, BTreeMap::from([("1", 13), ("Pa", 8), ("K", 7)]));
     assert_eq!(display_units, BTreeMap::from([("Pa", 3)]));
+}
+
+#[test]
+fn only_the_declared_pressure_and_temperature_signals_carry_quantities() {
+    use PointDirection::{In, Out};
+    let pressure = "http://qudt.org/vocab/quantitykind#Pressure";
+    let temperature = "http://qudt.org/vocab/quantitykind#ThermodynamicTemperature";
+    let mut expected = BTreeMap::new();
+    for (class, paths, kind) in [
+        (
+            "AHUs.MultiZone.VAV.SetPoints.ReliefFan",
+            &[("dpBui", In), ("movMea.y", Out), ("div1.u1", In)][..],
+            pressure,
+        ),
+        (
+            "AHUs.MultiZone.VAV.SetPoints.SupplySignals",
+            &[("TAirSup", In), ("TAirSupSet", In)][..],
+            temperature,
+        ),
+        (
+            "Generic.TimeSuppression",
+            &[("TSet", In), ("TZon", In)][..],
+            temperature,
+        ),
+        (
+            "ThermalZones.ControlLoops",
+            &[("TCooSet", In), ("THeaSet", In), ("TZon", In)][..],
+            temperature,
+        ),
+    ] {
+        for &(path, direction) in paths {
+            expected.insert(format!("{BASE}{class}.{path}"), (direction, kind));
+        }
+    }
+    for translation in &TRANSLATIONS {
+        for row in load(translation).io().to_vec() {
+            assert_eq!(
+                row.quantity.as_deref().map(|kind| (row.direction, kind)),
+                expected.remove(&row.path),
+                "{}",
+                row.path
+            );
+        }
+    }
+    assert!(expected.is_empty(), "{expected:?}");
 }
 
 #[test]
@@ -202,9 +252,24 @@ fn a_translation_exports_its_units_in_the_s231_spelling_and_reimports_to_the_sam
         .filter(|translation| !translation.with_unit.is_empty())
     {
         let engine = load(translation);
-        let export = engine.export_cxf().expect("the translation exports");
+        let export = match engine.export_cxf() {
+            Ok(report) => report,
+            Err(error) => {
+                assert_eq!(
+                    error.diagnostics()[0].code,
+                    oce_diag::DiagCode::IoIdentityLoss
+                );
+                continue;
+            }
+        };
         let text = std::str::from_utf8(&export.bytes).expect("UTF-8");
-        for absent in ["qudt:hasUnit", "hasDisplayUnit", "unit:", "qudt.org"] {
+        for absent in [
+            "qudt:hasUnit",
+            "hasDisplayUnit",
+            "unit:",
+            "hasQuantityKind",
+            "qudt.org/vocab/unit",
+        ] {
             assert!(
                 !text.contains(absent),
                 "{} exports `{absent}`",
@@ -229,13 +294,25 @@ fn a_translation_exports_its_units_in_the_s231_spelling_and_reimports_to_the_sam
                 translation.file
             );
             assert_eq!(
-                again.point_list(None).expect("points"),
-                engine.point_list(None).expect("points"),
+                again.io().to_vec(),
+                engine.io().to_vec(),
+                "{}",
+                translation.file
+            );
+            assert_eq!(
+                again.export_cxf().unwrap().bytes,
+                export.bytes,
                 "{}",
                 translation.file
             );
         }
     }
-    // Not vacuous: one of the five exports whole. The exports of the other four are partial.
-    assert_eq!(complete, ["TerminalUnits.Reheat.Subsequences.Overrides"]);
+    // TimeSuppression now has unit-bearing points and joins the complete-export cases.
+    assert_eq!(
+        complete,
+        [
+            "Generic.TimeSuppression",
+            "TerminalUnits.Reheat.Subsequences.Overrides"
+        ]
+    );
 }

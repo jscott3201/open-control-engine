@@ -5,8 +5,8 @@
 # lightest sufficient one.
 #
 # The real script is executed in each mode, in an empty directory, with every expensive child
-# replaced by a stub that succeeds or fails at once (cargo, bash, python3, env, git, rustup, and
-# the mdBook binary the docs steps run by path). Only `step` labels are read, so this proves which
+# replaced by a stub that succeeds or fails at once (cargo, bash, python3, env, git, rustup).
+# Only `step` labels are read, so this proves which
 # steps a mode REACHES, not that they pass. Four mutated copies prove the check can fail: a
 # `light` that runs the release-codegen steps, a `docs` that runs the compiled lanes, and a `full`
 # whose workspace suite is unreachable (the whole block, and the release-codegen step alone).
@@ -20,6 +20,8 @@ failures=0
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+
+python3 -B scripts/docs/test_release_book.py
 
 cat > "$tmp/stubs.sh" <<'STUBS'
 cargo() { return 0; }
@@ -122,10 +124,8 @@ done
 labels() {
   local script="$1" mode="$2" root="$tmp/run"
   rm -rf "$root"
-  mkdir -p "$root/.agents" "$root/target/mdbook-bin"
+  mkdir -p "$root/.agents"
   cp "$script" "$root/.agents/gate.sh"
-  printf '#!/bin/sh\nexit 0\n' > "$root/target/mdbook-bin/mdbook"
-  chmod +x "$root/target/mdbook-bin/mdbook"
   (cd "$root" && BASH_ENV="$tmp/stubs.sh" command bash .agents/gate.sh "$mode" 2>&1 || true) \
     | sed -e $'s/\033\\[[0-9;]*m//g' -n -e 's/^── //p' | sort -u
 }
@@ -149,7 +149,10 @@ chain_defects() {
     previous_labels="$current"
   done
   # Each boundary, by the step that defines it.
-  has "$docs" 'generated internal links and anchors' || echo 'docs does not run the documentation checks'
+  for label in 'staged internal links and anchors' 'authority literals through staging' 'documentation staging without source writes'; do
+    has "$docs" "$label" || echo "docs does not run $label"
+  done
+  ! has "$full" 'mdBook build' || echo 'routine gate renders the legacy book'
   has "$docs" 'workflow gate fixtures' || echo 'docs does not run the gate fixtures'
   for label in 'changelog fragments' 'changelog and commit pin tests' 'release notes tests'; do
     has "$docs" "$label" || echo "docs does not run $label"

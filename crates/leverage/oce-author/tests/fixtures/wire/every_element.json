@@ -1,6 +1,7 @@
 {
   "sequence": "every_element",
   "root_prefix": "",
+  "originRoot": "",
   "derived_from": "cxf:fnv1a128:00112233445566778899aabbccddeeff",
   "params": [
     {
@@ -58,20 +59,25 @@
       "max": [
         353.15
       ],
-      "semantic": {
-        "name": "Supply air temperature",
-        "label": "TSup \"AHU-1\" \u00b0C",
-        "unit": "K",
-        "brick": "brick:Supply_Air_Temperature_Sensor",
-        "s223": "s223:Sensor",
-        "qudt": "quantitykind:Temperature",
-        "haystack": [
-          "air",
-          "temp",
-          "sensor"
-        ],
-        "provisional": false
-      }
+      "unit": "K",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": [
+        {
+          "language": "Vendor",
+          "version": "1",
+          "format": "text/plain",
+          "payload": "Supply air temperature"
+        },
+        {
+          "language": "Vendor",
+          "version": "1",
+          "format": "text/plain",
+          "payload": "TSup \"AHU-1\" \u00b0C"
+        }
+      ]
     },
     {
       "name": "TSupSet",
@@ -83,16 +89,12 @@
       "max": [
         303.15
       ],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     },
     {
       "name": "uEna",
@@ -102,16 +104,12 @@
       "display_unit": "",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     }
   ],
   "outputs": [
@@ -127,16 +125,12 @@
       "max": [
         3
       ],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": true
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     },
     {
       "name": "ySum",
@@ -148,16 +142,12 @@
         -1000.0
       ],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     },
     {
       "name": "yGain1",
@@ -167,16 +157,12 @@
       "display_unit": "",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     },
     {
       "name": "yGain2",
@@ -186,16 +172,12 @@
       "display_unit": "",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     },
     {
       "name": "yTab",
@@ -205,16 +187,12 @@
       "display_unit": "",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     },
     {
       "name": "yCon",
@@ -224,16 +202,12 @@
       "display_unit": "",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     },
     {
       "name": "yMode",
@@ -245,16 +219,12 @@
       "max": [
         7
       ],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     }
   ],
   "blocks": [

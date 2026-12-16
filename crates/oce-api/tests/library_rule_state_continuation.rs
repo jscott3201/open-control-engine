@@ -213,9 +213,8 @@ fn scenarios(rule: &Rule) -> Vec<Scenario> {
 /// Every output connector the engine lists, in its own deterministic order.
 fn output_paths(engine: &Engine) -> Vec<String> {
     engine
-        .point_list(None)
-        .unwrap()
-        .into_iter()
+        .io()
+        .iter()
         .filter(|point| point.direction == PointDirection::Out)
         .map(|point| point.path)
         .collect()
