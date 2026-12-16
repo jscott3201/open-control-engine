@@ -95,6 +95,11 @@ proposal retains `[s]` for evaluation → **incompatible** (wrong point class).
 Discovery by exact `Fan_On_Off_Status` class returns `[]` → **insufficient**
 (no candidate). Neither accepts the command as status.
 
+Synthetic control only: give Boolean `s` only a strict subclass of
+`Fan_On_Off_Status`, with no other candidates. An explicit proposal of `s` is
+**incompatible** (wrong point class); exact discovery returns `[]` →
+**insufficient** (no candidate). N-B7 applies only to equipment.
+
 Base case: **1 match, 3 insufficient, 0 ambiguous, 0 incompatible**;
 all four inputs are required, so no executable plan.
 
