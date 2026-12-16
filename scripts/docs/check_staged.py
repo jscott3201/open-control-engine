@@ -1,5 +1,6 @@
 """Check navigation and local destinations in the staged documentation corpus."""
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -34,6 +35,32 @@ def chapters(root: Path) -> dict[str, str]:
     if len(set(routes.values())) != len(routes):
         raise ValueError("duplicate output route")
     return routes
+
+
+def check_search(path: Path, published: set[str]) -> None:
+    """Check the pinned renderer's actual search documents without running JS."""
+    script = path.read_text().strip()
+    prefix = "window.search = Object.assign(window.search, JSON.parse('"
+    suffix = "'));"
+    if not script.startswith(prefix) or not script.endswith(suffix):
+        raise ValueError("invalid search index wrapper")
+    # Undo the single-quoted JS string's escaping before parsing the JSON.
+    payload = script[len(prefix) : -len(suffix)]
+    data = json.loads(payload.replace("\\'", "'").replace("\\\\", "\\"))
+    urls = data["doc_urls"]
+    docs = data["index"]["documentStore"]["docs"]
+    if not isinstance(urls, list) or set(docs) != {str(i) for i in range(len(urls))}:
+        raise ValueError("search documents do not match URLs")
+    indexed = {url.partition("#")[0] for url in urls}
+    # Independent of book.toml: even a valid but overly broad exclusion must fail.
+    excluded = {"docs/design/pulse-event-inputs.html"}
+    if not excluded <= published or indexed != published - excluded:
+        raise ValueError(
+            f"search coverage: missing {sorted(published - excluded - indexed)}, "
+            f"unexpected {sorted(indexed - (published - excluded))}, "
+            f"unpublished exclusions {sorted(excluded - published)}"
+        )
+    print(f"Legacy search: {len(indexed)} chapters, {len(urls)} sections")
 
 
 def check(book: Path, rendered: bool = False) -> None:
@@ -118,6 +145,7 @@ def check(book: Path, rendered: bool = False) -> None:
             raise ValueError("missing or empty search index")
         if output.is_symlink() or any(path.is_symlink() for path in output.rglob("*")):
             raise ValueError("symlink in book artifact")
+        check_search(output / indexes[0], set(routes.values()))
     print(f"Staged navigation: {len(routes)} chapters, {len(links)} references checked")
 
 

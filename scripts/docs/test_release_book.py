@@ -1,5 +1,6 @@
 """Exercise the event policy, failure propagation and staged destination checks."""
 
+import json
 import os
 import subprocess
 import tempfile
@@ -137,12 +138,8 @@ npm() { record "$@"; }
         with self.assertRaisesRegex(ValueError, "missing or empty rendered page"):
             check_staged.check(book, rendered=True)
         output = book / "book"
-        for name in [
-            *check_staged.chapters(book / "src").values(),
-            "print.html",
-            "404.html",
-            "toc.html",
-        ]:
+        routes = set(check_staged.chapters(book / "src").values())
+        for name in [*routes, "print.html", "404.html", "toc.html"]:
             destination = output / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text("<main></main>")
@@ -151,8 +148,36 @@ npm() { record "$@"; }
         )
         with self.assertRaisesRegex(ValueError, "missing or empty search index"):
             check_staged.check(book, rendered=True)
-        (output / "searchindex-abcd.js").write_text("index")
+        index = output / "searchindex-abcd.js"
+        index.write_text("index")
+        with self.assertRaisesRegex(ValueError, "invalid search index wrapper"):
+            check_staged.check(book, rendered=True)
+
+        def write_index(paths: set[str]) -> None:
+            urls = [name + "#title" for name in sorted(paths)]
+            docs = {str(i): {"title": "Engine's guide"} for i in range(len(urls))}
+            data = {"doc_urls": urls, "index": {"documentStore": {"docs": docs}}}
+            payload = json.dumps(data).replace("'", "\\'")
+            index.write_text(
+                f"window.search = Object.assign(window.search, JSON.parse('{payload}'));"
+            )
+
+        historical = "docs/design/pulse-event-inputs.html"
+        searchable = routes - {historical}
+        write_index(searchable - {"docs/architecture.html"})
+        with self.assertRaisesRegex(ValueError, "missing .*docs/architecture.html"):
+            check_staged.check(book, rendered=True)
+        write_index(routes)
+        with self.assertRaisesRegex(ValueError, "unexpected .*pulse-event-inputs.html"):
+            check_staged.check(book, rendered=True)
+        write_index(searchable)
         check_staged.check(book, rendered=True)
+        (output / historical).unlink()
+        with self.assertRaisesRegex(
+            ValueError, "missing or empty rendered page: " + historical
+        ):
+            check_staged.check(book, rendered=True)
+        (output / historical).write_text("<main></main>")
         (output / "untrusted").symlink_to(page)
         with self.assertRaisesRegex(ValueError, "symlink in book artifact"):
             check_staged.check(book, rendered=True)
