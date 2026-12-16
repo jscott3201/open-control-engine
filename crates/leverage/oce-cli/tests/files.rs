@@ -196,7 +196,15 @@ fn every_emitted_bundle_loads_warning_free_in_a_throwaway_engine() {
             if let Some(namespace) = namespace {
                 args.extend(["--namespace", namespace]);
             }
-            let run = oce(&args, b"");
+            let mut run = oce(&args, b"");
+            if namespace.is_some() && read(&fixture).windows(12).any(|w| w == b"origin_root ") {
+                assert_eq!(run.code, 2);
+                assert_eq!(run.report()["errors"][0]["code"], "invalid-namespace");
+                run = oce(
+                    &["emit", &fixture, "--namespace", "http://example.org#"],
+                    b"",
+                );
+            }
             assert_eq!(run.code, 0, "{fixture}\n{}", run.transcript());
             let mut engine = oce_api::Engine::new();
             let (report, _) = engine.load_cxf(&run.stdout).expect("the emitted CXF loads");

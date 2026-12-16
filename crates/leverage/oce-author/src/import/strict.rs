@@ -33,12 +33,74 @@ pub(super) struct Bounds {
 
 /// Parse `bytes` strictly, without read bounds (the CXF reader).
 pub(super) fn parse(bytes: &[u8]) -> Result<Value, ImportErrorKind> {
-    parse_bounded(bytes, None).map_err(|mut error| {
+    let occurrences = record_spellings(bytes)?;
+    let document = parse_bounded(bytes, None).map_err(|mut error| {
         if let ImportErrorKind::NotStrictJson(StrictJson::DuplicateKey { key }) = &mut error {
             *key = oce_api::quoted_identifier(key);
         }
         error
-    })
+    })?;
+    let nodes = document
+        .get("@graph")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    if occurrences
+        != nodes
+            .filter(|n| n.get(oce_api::semantic::PROPERTY).is_some())
+            .count()
+    {
+        return Err(ImportErrorKind::WrongShape {
+            key: oce_api::semantic::PROPERTY.into(),
+        });
+    }
+    Ok(document)
+}
+
+/// Count even escaped keys in nested objects and cap the *outer* spelling before
+/// allocating the string. The shared codec checks the decoded array separately.
+fn record_spellings(bytes: &[u8]) -> Result<usize, ImportErrorKind> {
+    use oce_api::semantic::{MAX_ARRAY, PROPERTY};
+    let mut count = 0;
+    let mut at = 0;
+    let mut pending = false;
+    while let Some(&b) = bytes.get(at) {
+        if b != b'"' {
+            if !b.is_ascii_whitespace() && b != b':' {
+                pending = false;
+            }
+            at += 1;
+            continue;
+        }
+        let start = at;
+        at += 1;
+        while let Some(&c) = bytes.get(at) {
+            if c == b'"' {
+                break;
+            }
+            at += if c == b'\\' { 2 } else { 1 };
+        }
+        if at >= bytes.len() {
+            break;
+        }
+        let written = at - start - 1;
+        if pending && written > MAX_ARRAY {
+            return Err(ImportErrorKind::TooLarge {
+                bytes: written,
+                limit: MAX_ARRAY,
+            });
+        }
+        at += 1;
+        let token = &bytes[start..at];
+        while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
+            at += 1;
+        }
+        pending = bytes.get(at) == Some(&b':')
+            && (PROPERTY.len()..=6 * PROPERTY.len()).contains(&written)
+            && serde_json::from_slice::<String>(token).is_ok_and(|s| s == PROPERTY);
+        count += usize::from(pending);
+    }
+    Ok(count)
 }
 
 /// Parse `bytes` strictly under `bounds`, when given.

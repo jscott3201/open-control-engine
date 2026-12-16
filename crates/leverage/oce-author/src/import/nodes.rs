@@ -261,6 +261,7 @@ impl NodeKind {
                 "S231:sizeOfDimensions",
             ],
             Self::Boundary => &[
+                oce_api::semantic::PROPERTY,
                 "S231:isConditionalComponent",
                 "S231:conditionalExpression",
                 "S231:isOfDataType",
@@ -643,7 +644,7 @@ pub(super) fn root_parts(root: &str) -> Result<(&str, &str), ImportError> {
     Ok((prefix, name))
 }
 
-/// A connector's type, read from its `@type` and `isOfDataType`, which must agree.
+/// A connector's type. Its two declarations must agree when both exist.
 pub(super) struct ConnectorType<'a> {
     /// The type the connector is read as.
     pub(super) signal: SignalType,
@@ -661,45 +662,32 @@ pub(super) fn connector_type<'a>(
     side: &str,
 ) -> Result<ConnectorType<'a>, ImportError> {
     let mismatch = || refuse(iri, Kind::DatatypeMismatch);
-    let from_type = match node.get("@type") {
-        Some(Value::String(t)) => {
-            match t.strip_prefix("S231:").and_then(|k| k.strip_suffix(side)) {
-                Some("Real") => SignalType::Real,
-                Some("Integer") => SignalType::Integer,
-                Some("Boolean") => SignalType::Boolean,
-                _ => return Err(mismatch()),
-            }
-        }
-        Some(_) => {
-            return Err(refuse(
-                iri,
-                Kind::WrongShape {
-                    key: "@type".to_owned(),
-                },
-            ));
-        }
-        None => {
-            return Err(refuse(
-                iri,
-                Kind::MissingKey {
-                    key: "@type".to_owned(),
-                },
-            ));
-        }
+    let from_type = match text_attribute(iri, node, "@type")? {
+        Some(t) => match t.strip_prefix("S231:").and_then(|k| k.strip_suffix(side)) {
+            Some("Real") => Some(SignalType::Real),
+            Some("Integer") => Some(SignalType::Integer),
+            Some("Boolean") => Some(SignalType::Boolean),
+            _ => return Err(mismatch()),
+        },
+        None => None,
+    };
+    let scalar = |signal| ConnectorType {
+        signal,
+        package: None,
     };
     let Some(declared) = declared_type(iri, node)? else {
-        return Ok(ConnectorType {
-            signal: from_type,
-            package: None,
-        });
+        let missing = Kind::MissingKey {
+            key: "@type".into(),
+        };
+        return from_type.map(scalar).ok_or_else(|| refuse(iri, missing));
     };
+    // Loaded exports carry direction on hasInput/hasOutput and only a scalar
+    // datatype on the port. Never infer a missing type from its records.
     match data_type(iri, declared)? {
-        DataType::Scalar(signal) if signal == from_type => Ok(ConnectorType {
-            signal,
-            package: None,
-        }),
+        DataType::Scalar(signal) if from_type.is_none_or(|t| t == signal) => Ok(scalar(signal)),
         DataType::Named(row)
-            if row.kind == EnumerationKind::ConstantPackage && from_type == SignalType::Integer =>
+            if row.kind == EnumerationKind::ConstantPackage
+                && from_type == Some(SignalType::Integer) =>
         {
             Ok(ConnectorType {
                 signal: SignalType::Integer,

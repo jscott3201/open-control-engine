@@ -194,6 +194,7 @@ fn root_requires_the_sequence_keys_in_wire_order() {
         serde_json::json!([
             "sequence",
             "root_prefix",
+            "originRoot",
             "derived_from",
             "params",
             "inputs",
@@ -265,7 +266,9 @@ fn boundary_bounds_are_number_lists_whose_description_says_at_most_one() {
             "display_unit",
             "min",
             "max",
-            "semantic"
+            "unit",
+            "originSubject",
+            "records"
         ]
     );
     for side in ["min", "max"] {

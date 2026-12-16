@@ -153,6 +153,7 @@ impl std::error::Error for BuildError {}
 #[derive(Clone, Debug)]
 pub struct SequenceBuilder {
     sequence: Sequence,
+    budget: oce_api::semantic::RecordBudget,
 }
 
 fn declared(name: &str) -> Result<Identifier, BuildError> {
@@ -171,6 +172,7 @@ impl SequenceBuilder {
     pub fn new(name: &str) -> Result<Self, BuildError> {
         Ok(Self {
             sequence: Sequence::new(declared(name)?),
+            budget: Default::default(),
         })
     }
 
@@ -206,6 +208,17 @@ impl SequenceBuilder {
         Ok(self)
     }
 
+    /// Set an expanded origin after choosing the local qualifier, before adding subjects.
+    /// # Errors
+    /// Refuses a stale, conflicting or malformed identity.
+    pub fn origin_root(mut self, root: &str) -> Result<Self, BuildError> {
+        self.sequence.origin_root = Some(root.to_owned());
+        self.sequence
+            .check_evidence()
+            .map_err(|(_, name, problem)| BuildError::InvalidSemanticPoint { name, problem })?;
+        Ok(self)
+    }
+
     /// Keep a local qualifier between the namespace and sequence name.
     ///
     /// # Errors
@@ -215,6 +228,11 @@ impl SequenceBuilder {
             return Err(BuildError::InvalidRootPrefix);
         }
         self.sequence.root_prefix = prefix.to_owned();
+        if self.sequence.origin_root.is_some() {
+            self.sequence
+                .check_evidence()
+                .map_err(|_| BuildError::InvalidRootPrefix)?;
+        }
         Ok(self)
     }
 
@@ -238,8 +256,14 @@ impl SequenceBuilder {
         Ok(self)
     }
 
-    fn boundary(&self, boundary: &Boundary) -> Result<(), BuildError> {
+    fn boundary(&mut self, boundary: &Boundary, direction: crate::Dir) -> Result<(), BuildError> {
         self.fresh(boundary.name.as_str())?;
+        self.sequence
+            .check_subject(boundary, direction, &mut self.budget)
+            .map_err(|problem| BuildError::InvalidSemanticPoint {
+                name: boundary.name.to_string(),
+                problem,
+            })?;
         if let Some(problem) = boundary_syntax_problems(boundary).into_iter().next() {
             return Err(BuildError::InvalidSemanticPoint {
                 name: boundary.name.as_str().to_owned(),
@@ -266,7 +290,7 @@ impl SequenceBuilder {
     /// [`BuildError::InvalidName`], [`BuildError::DuplicateName`],
     /// [`BuildError::InvalidSemanticPoint`] or [`BuildError::NonFiniteBound`].
     pub fn input(mut self, boundary: Boundary) -> Result<Self, BuildError> {
-        self.boundary(&boundary)?;
+        self.boundary(&boundary, crate::Dir::In)?;
         self.sequence.inputs.push(boundary);
         Ok(self)
     }
@@ -277,7 +301,7 @@ impl SequenceBuilder {
     ///
     /// As [`SequenceBuilder::input`].
     pub fn output(mut self, boundary: Boundary) -> Result<Self, BuildError> {
-        self.boundary(&boundary)?;
+        self.boundary(&boundary, crate::Dir::Out)?;
         self.sequence.outputs.push(boundary);
         Ok(self)
     }

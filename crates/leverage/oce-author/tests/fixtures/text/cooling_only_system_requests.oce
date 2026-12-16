@@ -1,5 +1,6 @@
 sequence cooling_only_system_requests @rootPrefix g36.source
 derived_from none
+origin_root "http://example.org#g36.source.cooling_only_system_requests"
 param thrTemDif : Real = 3.0
 param twoTemDif : Real = 2.0
 param durTimTem : Real = 120.0
@@ -9,15 +10,15 @@ param floHys : Real = 0.01
 param looHys : Real = 0.01
 param damPosHys : Real = 0.01
 param samplePeriod : Real = 120.0
-in uAftSup : Boolean
-in TCooSet : Real @unit K @quantity ThermodynamicTemperature
-in TZon : Real @unit K @quantity ThermodynamicTemperature
-in uCoo : Real @unit 1
-in VSet_flow : Real @unit m3/s @quantity VolumeFlowRate
-in VDis_flow : Real @unit m3/s @quantity VolumeFlowRate
-in uDam : Real @unit 1
-out yZonTemResReq : Integer
-out yZonPreResReq : Integer
+in uAftSup : Boolean @origin("in","http://example.org#g36.source.cooling_only_system_requests.uAftSup")
+in TCooSet : Real @unit K @quantity ThermodynamicTemperature @origin("in","http://example.org#g36.source.cooling_only_system_requests.TCooSet")
+in TZon : Real @unit K @quantity ThermodynamicTemperature @origin("in","http://example.org#g36.source.cooling_only_system_requests.TZon")
+in uCoo : Real @unit 1 @origin("in","http://example.org#g36.source.cooling_only_system_requests.uCoo")
+in VSet_flow : Real @unit m3/s @quantity VolumeFlowRate @origin("in","http://example.org#g36.source.cooling_only_system_requests.VSet_flow")
+in VDis_flow : Real @unit m3/s @quantity VolumeFlowRate @origin("in","http://example.org#g36.source.cooling_only_system_requests.VDis_flow")
+in uDam : Real @unit 1 @origin("in","http://example.org#g36.source.cooling_only_system_requests.uDam")
+out yZonTemResReq : Integer @origin("out","http://example.org#g36.source.cooling_only_system_requests.yZonTemResReq")
+out yZonPreResReq : Integer @origin("out","http://example.org#g36.source.cooling_only_system_requests.yZonPreResReq")
 block greThr1 = CDL.Reals.GreaterThreshold(t = thrTemDif, h = dTHys)
 block greThr2 = CDL.Reals.GreaterThreshold(t = twoTemDif, h = dTHys)
 block greThr3 = CDL.Reals.GreaterThreshold(t = 0.95, h = damPosHys)

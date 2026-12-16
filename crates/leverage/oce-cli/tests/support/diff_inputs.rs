@@ -64,7 +64,7 @@ pub fn emitted(text: &str) -> Vec<u8> {
 
 /// The canonical wire form of an authoring text.
 pub fn wire(text: &str) -> String {
-    to_wire_string(&parse_text(text).unwrap_or_else(|error| panic!("parses: {error:?}")))
+    to_wire_string(&parse_text(text).unwrap_or_else(|error| panic!("parses: {error:?}"))).unwrap()
 }
 
 /// A scratch directory holding, for every worked example, `<name>.<side>.jsonld` (its CXF) and

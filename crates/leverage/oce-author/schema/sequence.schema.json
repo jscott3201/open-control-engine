@@ -224,17 +224,28 @@
           "description": "The connector name, an identifier.",
           "type": "string"
         },
+        "originSubject": {
+          "$ref": "#/$defs/OriginSubject",
+          "description": "Expanded imported identity; both strings empty for a new declaration."
+        },
         "quantity": {
           "description": "The CXF quantity (for example \"ThermodynamicTemperature\"), or \"\".",
           "type": "string"
         },
-        "semantic": {
-          "$ref": "#/$defs/SemanticPoint",
-          "description": "The semantic slot; every field optional (\"\" or [] or false when absent)."
+        "records": {
+          "description": "Ordered source tuples, preserving repeated entries.",
+          "items": {
+            "$ref": "#/$defs/SemanticRecord"
+          },
+          "type": "array"
         },
         "type": {
           "$ref": "#/$defs/SignalType",
           "description": "The connector type."
+        },
+        "unit": {
+          "description": "Computational unit, or an empty string.",
+          "type": "string"
         }
       },
       "required": [
@@ -245,7 +256,9 @@
         "display_unit",
         "min",
         "max",
-        "semantic"
+        "unit",
+        "originSubject",
+        "records"
       ],
       "type": "object"
     },
@@ -277,6 +290,22 @@
       },
       "required": [
         "member"
+      ],
+      "type": "object"
+    },
+    "OriginSubject": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "type": "string"
+        },
+        "iri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "direction",
+        "iri"
       ],
       "type": "object"
     },
@@ -344,55 +373,27 @@
       ],
       "type": "object"
     },
-    "SemanticPoint": {
+    "SemanticRecord": {
       "additionalProperties": false,
-      "description": "The semantic slot of a boundary connector. Checked for syntax only; only `unit` reaches the\nengine.",
       "properties": {
-        "brick": {
-          "description": "A Brick class, or \"\".",
+        "format": {
           "type": "string"
         },
-        "haystack": {
-          "description": "Haystack tags.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "label": {
-          "description": "A label, or \"\".",
+        "language": {
           "type": "string"
         },
-        "name": {
-          "description": "A display name, or \"\".",
+        "payload": {
           "type": "string"
         },
-        "provisional": {
-          "description": "Whether the slot is a placeholder still to be filled.",
-          "type": "boolean"
-        },
-        "qudt": {
-          "description": "A QUDT quantity kind, or \"\".",
-          "type": "string"
-        },
-        "s223": {
-          "description": "An ASHRAE 223P class, or \"\".",
-          "type": "string"
-        },
-        "unit": {
-          "description": "The unit (for example \"K\"), or \"\".",
+        "version": {
           "type": "string"
         }
       },
       "required": [
-        "name",
-        "label",
-        "unit",
-        "brick",
-        "s223",
-        "qudt",
-        "haystack",
-        "provisional"
+        "language",
+        "version",
+        "format",
+        "payload"
       ],
       "type": "object"
     },
@@ -478,6 +479,10 @@
       },
       "type": "array"
     },
+    "originRoot": {
+      "description": "Expanded imported root, or an empty string.",
+      "type": "string"
+    },
     "outputs": {
       "description": "Boundary outputs, in authored order.",
       "items": {
@@ -504,6 +509,7 @@
   "required": [
     "sequence",
     "root_prefix",
+    "originRoot",
     "derived_from",
     "params",
     "inputs",

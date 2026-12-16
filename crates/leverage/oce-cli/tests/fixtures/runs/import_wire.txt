@@ -3,6 +3,7 @@ exit: 0
 {
   "sequence": "ahu_0016",
   "root_prefix": "",
+  "originRoot": "urn:open-control-library:bundle:ahu_0016",
   "derived_from": "",
   "params": [],
   "inputs": [
@@ -14,16 +15,12 @@ exit: 0
       "display_unit": "",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "in",
+        "iri": "urn:open-control-library:bundle:ahu_0016.htg_vlv_cmd"
+      },
+      "records": []
     },
     {
       "name": "clg_vlv_cmd",
@@ -33,16 +30,12 @@ exit: 0
       "display_unit": "",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "in",
+        "iri": "urn:open-control-library:bundle:ahu_0016.clg_vlv_cmd"
+      },
+      "records": []
     }
   ],
   "outputs": [
@@ -54,16 +47,12 @@ exit: 0
       "display_unit": "",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "",
+      "originSubject": {
+        "direction": "out",
+        "iri": "urn:open-control-library:bundle:ahu_0016.yFault"
+      },
+      "records": []
     }
   ],
   "blocks": [

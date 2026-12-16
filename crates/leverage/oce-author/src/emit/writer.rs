@@ -174,6 +174,7 @@ pub(super) fn document(
             }
         }
     }
+    let mut budget = oce_api::semantic::RecordBudget::default();
     for (side, boundaries) in [("Input", &sequence.inputs), ("Output", &sequence.outputs)] {
         for (i, boundary) in boundaries.iter().enumerate() {
             let iri = scheme.local(boundary.name.as_str());
@@ -183,6 +184,7 @@ pub(super) fn document(
                 Anchor::Output(i)
             };
             graph.push(boundary_node(
+                &mut budget,
                 &iri,
                 side,
                 boundary,
@@ -301,6 +303,7 @@ fn port_node(
 }
 
 fn boundary_node(
+    budget: &mut oce_api::semantic::RecordBudget,
     iri: &str,
     side: &str,
     boundary: &Boundary,
@@ -323,7 +326,7 @@ fn boundary_node(
         at,
     )?;
     let attributes = [
-        ("S231:unit", boundary.semantic.unit.as_ref()),
+        ("S231:unit", boundary.unit.as_ref()),
         ("S231:quantity", boundary.quantity.as_ref()),
         ("S231:displayUnit", boundary.display_unit.as_ref()),
     ];
@@ -331,6 +334,18 @@ fn boundary_node(
         if let Some(value) = value {
             entries.push((key.to_owned(), Json::str(value)));
         }
+    }
+    if let Some(array) = budget.encode(&boundary.records).map_err(|e| {
+        let mut findings = Findings::default();
+        findings.error(
+            at,
+            crate::INVALID_SEMANTIC_POINT,
+            boundary.name.as_str(),
+            e.to_string(),
+        );
+        EmitError::Invalid(findings.finish())
+    })? {
+        entries.push((oce_api::semantic::PROPERTY.to_owned(), Json::str(&array)));
     }
     // Bounds after `displayUnit` (importer note, "Bounds on boundary declarations").
     write_bounds(

@@ -14,7 +14,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.TSet",
+      "path": "http://example.org#g36.source.generic_time_suppression.TSet",
       "quantity": "ThermodynamicTemperature",
       "type": "Real",
       "unit": "K"
@@ -24,7 +24,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.TZon",
+      "path": "http://example.org#g36.source.generic_time_suppression.TZon",
       "quantity": "ThermodynamicTemperature",
       "type": "Real",
       "unit": "K"
@@ -36,9 +36,9 @@ exit: 0
   "outputs": [
     {
       "display_unit": null,
-      "driver_path": "urn:oce:author:g36.source.generic_time_suppression.pasSupTim.y",
+      "driver_path": "http://example.org#g36.source.generic_time_suppression.pasSupTim.y",
       "enumeration": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.yAftSup",
+      "path": "http://example.org#g36.source.generic_time_suppression.yAftSup",
       "quantity": null,
       "type": "Boolean",
       "unit": null
@@ -49,7 +49,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.con1.k",
+      "path": "http://example.org#g36.source.generic_time_suppression.con1.k",
       "type": "Boolean",
       "value": {
         "kind": "boolean",
@@ -60,7 +60,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.con5.k",
+      "path": "http://example.org#g36.source.generic_time_suppression.con5.k",
       "type": "Boolean",
       "value": {
         "kind": "boolean",
@@ -71,7 +71,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.conZer.k",
+      "path": "http://example.org#g36.source.generic_time_suppression.conZer.k",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -82,7 +82,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.gai.k",
+      "path": "http://example.org#g36.source.generic_time_suppression.gai.k",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -93,7 +93,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.greThr.h",
+      "path": "http://example.org#g36.source.generic_time_suppression.greThr.h",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -104,7 +104,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.greThr.t",
+      "path": "http://example.org#g36.source.generic_time_suppression.greThr.t",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -115,7 +115,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.maxSupTim.k",
+      "path": "http://example.org#g36.source.generic_time_suppression.maxSupTim.k",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -126,7 +126,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.pasSup.h",
+      "path": "http://example.org#g36.source.generic_time_suppression.pasSup.h",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -137,7 +137,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.pre1.pre_u_start",
+      "path": "http://example.org#g36.source.generic_time_suppression.pre1.pre_u_start",
       "type": "Boolean",
       "value": {
         "kind": "boolean",
@@ -151,7 +151,7 @@ exit: 0
         "kind": "real",
         "value": 0.001
       },
-      "path": "urn:oce:author:g36.source.generic_time_suppression.samSet.samplePeriod",
+      "path": "http://example.org#g36.source.generic_time_suppression.samSet.samplePeriod",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -162,7 +162,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.tim.t",
+      "path": "http://example.org#g36.source.generic_time_suppression.tim.t",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -173,7 +173,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.triSam.y_start",
+      "path": "http://example.org#g36.source.generic_time_suppression.triSam.y_start",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -184,7 +184,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.triSam1.y_start",
+      "path": "http://example.org#g36.source.generic_time_suppression.triSam1.y_start",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -195,7 +195,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.truDel.delayOnInit",
+      "path": "http://example.org#g36.source.generic_time_suppression.truDel.delayOnInit",
       "type": "Boolean",
       "value": {
         "kind": "boolean",
@@ -206,7 +206,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.truDel.delayTime",
+      "path": "http://example.org#g36.source.generic_time_suppression.truDel.delayTime",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -220,7 +220,7 @@ exit: 0
         "kind": "real",
         "value": 0.001
       },
-      "path": "urn:oce:author:g36.source.generic_time_suppression.uniDel.samplePeriod",
+      "path": "http://example.org#g36.source.generic_time_suppression.uniDel.samplePeriod",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -231,7 +231,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:oce:author:g36.source.generic_time_suppression.uniDel.y_start",
+      "path": "http://example.org#g36.source.generic_time_suppression.uniDel.y_start",
       "type": "Real",
       "value": {
         "kind": "real",

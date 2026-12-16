@@ -53,7 +53,7 @@ pub const STRAY_TOKEN: &str = "stray-token";
 pub const UNKNOWN_KEYWORD: &str = "unknown-keyword";
 /// A boundary tag other than the thirteen the grammar names.
 pub const UNKNOWN_TAG: &str = "unknown-tag";
-/// A boundary tag other than `@haystack` written twice on one statement.
+/// A boundary tag other than `@record` written twice on one statement.
 pub const DUPLICATE_TAG: &str = "duplicate-tag";
 /// A boundary type other than `Real`, `Integer` or `Boolean` (a sequence parameter's type may
 /// also be an enumeration type name, which the validator resolves).

@@ -11,7 +11,7 @@
 //! The reader fills these through the closed-shape adapter (`super::closed`), which reads each
 //! struct from an object only and each enum from a string only (GitHub #544). Each is named for its
 //! schema definition with `#[serde(rename)]`, which `schemars` reads too, so a refusal names the
-//! object the schema defines there (`expected a SemanticPoint object`).
+//! object the schema defines there (`expected a SemanticRecord object`).
 
 use std::borrow::Cow;
 use std::fmt;
@@ -23,7 +23,7 @@ use serde::de::{self, MapAccess, Visitor};
 use crate::identifier::{Identifier, ProvenanceId};
 use crate::model::{
     Assignment, Block, Bound, Boundary, Connection, Endpoint, Literal, MemberRef, ParamValue,
-    ParameterType, PortBounds, SemanticPoint, Sequence, SequenceParameter, SignalType,
+    ParameterType, PortBounds, SemanticRecord, Sequence, SequenceParameter, SignalType,
 };
 
 use super::WireError;
@@ -39,6 +39,9 @@ pub(crate) struct WireSequence {
     sequence: String,
     /// The dot-separated local qualifier before the root name, or "".
     root_prefix: String,
+    /// Expanded imported root, or an empty string.
+    #[serde(rename = "originRoot")]
+    origin_root: String,
     /// The provenance id this sequence derives from (`<format>:<id>`), or "" for none.
     derived_from: String,
     /// Sequence-level parameters, in authored order; block parameters may reference them.
@@ -105,31 +108,29 @@ pub(crate) struct WireBoundary {
     /// The CXF maximum: [] for none, or a list of exactly one number (at most one item; a second
     /// is refused). Real or Integer boundaries only; an Integer boundary takes an Integer.
     max: WireBound,
-    /// The semantic slot; every field optional ("" or [] or false when absent).
-    semantic: WireSemantic,
+    /// Computational unit, or an empty string.
+    unit: String,
+    /// Expanded imported identity; both strings empty for a new declaration.
+    #[serde(rename = "originSubject")]
+    origin_subject: WireOrigin,
+    /// Ordered source tuples, preserving repeated entries.
+    records: Vec<WireRecord>,
 }
 
-/// The semantic slot of a boundary connector. Checked for syntax only; only `unit` reaches the
-/// engine.
 #[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields, rename = "SemanticPoint")]
-pub(crate) struct WireSemantic {
-    /// A display name, or "".
-    name: String,
-    /// A label, or "".
-    label: String,
-    /// The unit (for example "K"), or "".
-    unit: String,
-    /// A Brick class, or "".
-    brick: String,
-    /// An ASHRAE 223P class, or "".
-    s223: String,
-    /// A QUDT quantity kind, or "".
-    qudt: String,
-    /// Haystack tags.
-    haystack: Vec<String>,
-    /// Whether the slot is a placeholder still to be filled.
-    provisional: bool,
+#[serde(deny_unknown_fields, rename = "OriginSubject")]
+struct WireOrigin {
+    direction: String,
+    iri: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename = "SemanticRecord")]
+struct WireRecord {
+    language: String,
+    version: String,
+    format: String,
+    payload: String,
 }
 
 /// A leaf block instance.
@@ -412,25 +413,43 @@ impl WireType {
 }
 
 impl WireBoundary {
-    fn model(self) -> Boundary {
-        let s = self.semantic;
+    fn model(self) -> Result<Boundary, WireError> {
         let mut boundary = Boundary::new(Identifier::unchecked(self.name), self.value_type.model());
         boundary.guard = optional(self.guard);
         boundary.quantity = optional(self.quantity);
         boundary.display_unit = optional(self.display_unit);
         boundary.min = self.min.0;
         boundary.max = self.max.0;
-        boundary.semantic = SemanticPoint {
-            name: optional(s.name),
-            label: optional(s.label),
-            unit: optional(s.unit),
-            brick: optional(s.brick),
-            s223: optional(s.s223),
-            qudt: optional(s.qudt),
-            haystack: s.haystack,
-            provisional: s.provisional,
+        boundary.unit = optional(self.unit);
+        let WireOrigin { direction, iri } = self.origin_subject;
+        boundary.origin_subject = match direction.as_str() {
+            "" if iri.is_empty() => None,
+            "in" => Some(crate::OriginSubject {
+                direction: crate::Dir::In,
+                iri,
+            }),
+            "out" => Some(crate::OriginSubject {
+                direction: crate::Dir::Out,
+                iri,
+            }),
+            _ => {
+                return Err(super::invalid(
+                    "originSubject",
+                    "expected in/out and IRI, or two empty strings".into(),
+                ));
+            }
         };
-        boundary
+        boundary.records = self
+            .records
+            .into_iter()
+            .map(|r| SemanticRecord {
+                language: r.language,
+                version: r.version,
+                format: r.format,
+                payload: r.payload,
+            })
+            .collect();
+        Ok(boundary)
     }
 }
 
@@ -496,10 +515,19 @@ impl WireSequence {
             .collect::<Result<_, _>>()?;
         let mut sequence = Sequence::new(Identifier::unchecked(self.sequence));
         sequence.root_prefix = self.root_prefix;
+        sequence.origin_root = optional(self.origin_root);
         sequence.derived_from = optional(self.derived_from).map(ProvenanceId::unchecked);
         sequence.params = params;
-        sequence.inputs = self.inputs.into_iter().map(WireBoundary::model).collect();
-        sequence.outputs = self.outputs.into_iter().map(WireBoundary::model).collect();
+        sequence.inputs = self
+            .inputs
+            .into_iter()
+            .map(WireBoundary::model)
+            .collect::<Result<_, _>>()?;
+        sequence.outputs = self
+            .outputs
+            .into_iter()
+            .map(WireBoundary::model)
+            .collect::<Result<_, _>>()?;
         sequence.blocks = blocks;
         sequence.connections = connections;
         Ok(sequence)

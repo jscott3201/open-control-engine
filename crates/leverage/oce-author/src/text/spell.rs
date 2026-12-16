@@ -18,8 +18,7 @@
 use std::fmt;
 
 use crate::model::{
-    Annotations, Bound, Endpoint, Literal, MemberRef, ParamValue, ParameterType, SemanticPoint,
-    Sequence,
+    Annotations, Bound, Boundary, Endpoint, Literal, MemberRef, ParamValue, ParameterType, Sequence,
 };
 
 use super::codes::{MAX_COMMENT_BYTES, MAX_STATEMENTS_PER_KIND, MAX_STRING_BYTES, MAX_TOKEN_BYTES};
@@ -57,6 +56,7 @@ impl std::error::Error for PrintError {}
 const STATEMENT_WORDS: &[&str] = &[
     "sequence",
     "derived_from",
+    "origin_root",
     "param",
     "in",
     "out",
@@ -229,13 +229,21 @@ fn annotations(a: &Annotations) -> Checked {
     comment_lines(&a.comments)
 }
 
-fn semantic(b: &SemanticPoint, quantity: Option<&String>, display: Option<&String>) -> Checked {
-    let atoms = [&b.unit, &b.brick, &b.s223, &b.qudt];
-    for value in atoms.into_iter().flatten().chain(quantity).chain(display) {
-        atom(value)?;
+pub(super) fn semantic(b: &Boundary) -> Checked {
+    for v in [&b.unit, &b.quantity, &b.display_unit]
+        .into_iter()
+        .flatten()
+    {
+        atom(v)?;
     }
-    b.haystack.iter().try_for_each(|t| atom(t))?;
-    b.name.iter().chain(&b.label).try_for_each(|t| string(t))
+    for (i, r) in b.records.iter().enumerate() {
+        if super::printer::quoted(&r.payload).len() - 2 > MAX_STRING_BYTES {
+            return Err(format!(
+                "record {i} payload exceeds {MAX_STRING_BYTES} written text bytes"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn endpoint(e: &Endpoint, source: bool) -> Checked {
@@ -260,6 +268,8 @@ fn endpoint(e: &Endpoint, source: bool) -> Checked {
 
 /// Refuse a model with no text spelling; see the module documentation.
 pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
+    s.check_evidence()
+        .map_err(|(_, subject, detail)| PrintError::Unspellable { subject, detail })?;
     let at = |subject: &str| {
         let subject = subject.to_owned();
         move |detail: String| PrintError::Unspellable {
@@ -330,7 +340,7 @@ pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
     for b in s.inputs.iter().chain(&s.outputs) {
         let name = b.name.as_str();
         word(name)
-            .and_then(|()| semantic(&b.semantic, b.quantity.as_ref(), b.display_unit.as_ref()))
+            .and_then(|()| semantic(b))
             .and_then(|()| bounds(b.min, b.max))
             .and_then(|()| guard(b.guard.as_deref()))
             .and_then(|()| annotations(&b.annotations))

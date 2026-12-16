@@ -231,9 +231,10 @@ for a member path) and at validation (`unknown-enum-type`, `unknown-enum-literal
 
 | CXF | Model |
 | --- | --- |
-| root `@id` | `Sequence.name` = the trailing identifier; `root_prefix` keeps the local qualifier after the last namespace delimiter; the namespace itself is not kept |
+| root `@id` | `Sequence.name` = the trailing identifier; `root_prefix` keeps the local qualifier after the last namespace delimiter; `origin_root` keeps the expanded IRI |
 | root `hasParameter` | sequence parameters in order; `isOfDataType` names the type (scalar or enumeration); value a literal or a member |
-| root `hasInput` / `hasOutput` | boundaries in order; `@type` and `isOfDataType` must agree; `unit` to `SemanticPoint.unit`; `quantity`, `displayUnit`, `min`, `max` to their fields. A term (`unit`, `quantity`, `displayUnit`) must be nonblank, unpadded and free of CXF invisible characters; otherwise `wrong-shape` names the key. A `unit` is read under `S231:unit`, `S231:hasUnit` or `qudt:hasUnit`, and a `displayUnit` under `S231:displayUnit` or `S231:hasDisplayUnit`, and either may also be an IRI node the engine's closed unit table maps (issue #631, [below](#unit-spellings)) |
+| root `hasInput` / `hasOutput` | boundaries in order; `@type` and `isOfDataType` must agree; `unit` to `Boundary.unit`; `quantity`, `displayUnit`, `min`, `max` to their fields. A term (`unit`, `quantity`, `displayUnit`) must be nonblank, unpadded and free of CXF invisible characters; otherwise `wrong-shape` names the key. A `unit` is read under `S231:unit`, `S231:hasUnit` or `qudt:hasUnit`, and a `displayUnit` under `S231:displayUnit` or `S231:hasDisplayUnit`, and either may also be an IRI node the engine's closed unit table maps (issue #631, [below](#unit-spellings)) |
+| boundary `@id` and `urn:oce:semantic-records` | preserve expanded subject and direction, decode ordered [source records](semantic-records.md) through the facade; absent records mean an empty list |
 | root `containsBlock` | blocks in order; class path from the `@type` fragment after `Buildings.Controls.OBC.` |
 | block `hasParameter` | assignments in order; arrays row-major under the catalog's template names |
 | leaf or root port with a true `isConditionalComponent` and `conditionalExpression` | declaration guard with verified enum member paths shortened to `Type.Member`; the parameter binding is not evaluated |
@@ -388,7 +389,7 @@ with five required keys and closed objects throughout:
 | --- | --- |
 | `name` | `Sequence.name`; `derived_from` none unless `ImportOptions` sets it |
 | `inputs[]` / `outputs[]` `name`, `type` | boundaries; `bool`, `real`, `int` to `Boolean`, `Real`, `Integer` |
-| `inputs[].unit`, `*.description` | comment annotations on the boundary (see below) and a `Dropped` entry; never `SemanticPoint.unit` |
+| `inputs[].unit`, `*.description` | comment annotations on the boundary (see below) and a `Dropped` entry; never `Boundary.unit` |
 | `blocks[].id`, `class` | block name; class path `CDL.` + `class` |
 | `blocks[].params[]` | assignments in order; an integer token is `Integer`, a fraction or exponent `Real`, `true`/`false` `Boolean` |
 | `connections[]` | the model's connection parser, as the wire form uses it |
@@ -397,7 +398,7 @@ with five required keys and closed objects throughout:
 **Lossy, by construction.** v0 has no sequence parameters, references, bounds, quantity or display
 unit, so none are produced. `unit` and `description` existed for the model's own reasoning and the
 prototype's emitter dropped both; they become text-form comments (which the wire form drops) and
-report entries. `unit` never reaches `SemanticPoint.unit`: the emitter writes that as `S231:unit`,
+report entries. `unit` never reaches `Boundary.unit`: the emitter writes that as `S231:unit`,
 which would change the emitted CXF against what the prototype emitted, move the content id (`unit`
 is inside it) and put non-units such as `bool` into the engine.
 
@@ -444,6 +445,10 @@ added when #457 decides where the benchmark graphs live: the importer reads thei
 
 ## Names and namespace
 
+Loaded exports can omit connector `@type`: the containing `hasInput` or `hasOutput`
+edge supplies direction and `isOfDataType` must then specify a scalar. If both type
+declarations are present they must agree. Records never supply a missing type.
+
 - **Sequence name.** The trailing identifier of the root `@id` after its last non-identifier
   character. The corpus namespace is `http://example.org#`, with local qualifiers `g36.source`
   and `g36`. Four in-subset sequence names are exactly 64 bytes. Names longer than
@@ -452,7 +457,7 @@ added when #457 decides where the benchmark graphs live: the importer reads thei
 - **Local names.** Every node `@id` is `{root}.{local}`, with `local` one identifier (a root member)
   or `block.member`. A part that breaks the identifier **syntax** (a dot, a non-ASCII byte, more than
   128 bytes) is refused at import: the endpoint grammar cannot spell it. A Modelica reserved word, a
-  text-form keyword or a duplicate name is carried, because the model holds such names by design so
+  text-form keyword or a duplicate name outside root and boundary identities is carried so
   that the validator reports them as `invalid-name` / `duplicate-name` in the author's terms. The
   corpus has none. The importer never renames, suffixes or case-folds.
 - **Classes.** The class path is taken verbatim; a class the catalog lacks or reserves is reported
@@ -460,7 +465,8 @@ added when #457 decides where the benchmark graphs live: the importer reads thei
   `urn:oce:lowering#` class cannot be spelled in a CXF class IRI at all.
 - **Local qualifier.** The importer splits the local name after the final namespace delimiter
   (`#`, `/` or `:`). For `#g36.source.reheat_overrides` it carries `g36.source` separately from
-  `reheat_overrides`. The emitter rejoins them under the selected namespace. Neither the original
+  `reheat_overrides`. The emitter rejoins them under the original namespace unless the author
+  explicitly rebases the sequence and acknowledges each payload. Neither the original
   nor the emission is re-stamped when comparing to the committed content ID.
 
 ## `ImportError`

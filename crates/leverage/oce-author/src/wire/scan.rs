@@ -33,11 +33,23 @@ pub(super) fn scan(text: &str) -> Result<Vec<usize>, WireError> {
         line: 1,
         line_start: 0,
         negative_zeros: Vec::new(),
+        records: 0,
     };
     match scanner.document() {
         Ok(()) | Err(Halt::Defer) => Ok(scanner.negative_zeros),
         Err(Halt::Refuse(error)) => Err(error),
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Site {
+    Root,
+    Boundaries,
+    Boundary,
+    Records,
+    Record,
+    Payload,
+    Other,
 }
 
 struct Scanner<'a> {
@@ -46,6 +58,7 @@ struct Scanner<'a> {
     line: usize,
     line_start: usize,
     negative_zeros: Vec<usize>,
+    records: usize,
 }
 
 impl<'a> Scanner<'a> {
@@ -86,7 +99,7 @@ impl<'a> Scanner<'a> {
 
     fn document(&mut self) -> Step<()> {
         self.skip_whitespace();
-        self.value(0)?;
+        self.value(0, Site::Root)?;
         self.skip_whitespace();
         if self.at == self.bytes.len() {
             Ok(())
@@ -96,7 +109,7 @@ impl<'a> Scanner<'a> {
     }
 
     /// One value at nesting `depth` (the number of enclosing objects and arrays).
-    fn value(&mut self, depth: usize) -> Step<()> {
+    fn value(&mut self, depth: usize, site: Site) -> Step<()> {
         let rest = &self.bytes[self.at..];
         if rest.starts_with(b"NaN")
             || rest.starts_with(b"Infinity")
@@ -105,9 +118,9 @@ impl<'a> Scanner<'a> {
             return self.refuse(|at| WireError::NonFiniteNumber { at });
         }
         match self.peek() {
-            Some(b'{') => self.object(depth + 1),
-            Some(b'[') => self.array(depth + 1),
-            Some(b'"') => self.string().map(|_| ()),
+            Some(b'{') => self.object(depth + 1, site),
+            Some(b'[') => self.array(depth + 1, site),
+            Some(b'"') => self.string(site == Site::Payload).map(|_| ()),
             Some(b'-' | b'0'..=b'9') => self.number(),
             Some(b't') => self.word(b"true"),
             Some(b'f') => self.word(b"false"),
@@ -135,7 +148,7 @@ impl<'a> Scanner<'a> {
         Ok(())
     }
 
-    fn object(&mut self, depth: usize) -> Step<()> {
+    fn object(&mut self, depth: usize, site: Site) -> Step<()> {
         self.enter(depth)?;
         self.expect(b'{')?;
         let mut keys = BTreeSet::new();
@@ -147,17 +160,24 @@ impl<'a> Scanner<'a> {
         loop {
             self.skip_whitespace();
             let key_at = self.position();
-            let (start, end) = self.string()?;
+            let (start, end) = self.string(false)?;
             let bytes: &'a [u8] = self.bytes;
-            let key = &bytes[start..end];
-            if !keys.insert(key) {
-                let key = oce_api::quoted_identifier(&String::from_utf8_lossy(key));
+            let key: String =
+                serde_json::from_slice(&bytes[start - 1..=end]).map_err(|_| Halt::Defer)?;
+            let field = match (site, key.as_str()) {
+                (Site::Root, "inputs" | "outputs") => Site::Boundaries,
+                (Site::Boundary, "records") => Site::Records,
+                (Site::Record, "payload") => Site::Payload,
+                _ => Site::Other,
+            };
+            if !keys.insert(key.clone()) {
+                let key = oce_api::quoted_identifier(&key);
                 return Err(Halt::Refuse(WireError::DuplicateKey { key, at: key_at }));
             }
             self.skip_whitespace();
             self.expect(b':')?;
             self.skip_whitespace();
-            self.value(depth)?;
+            self.value(depth, field)?;
             self.skip_whitespace();
             match self.peek() {
                 Some(b',') => self.at += 1,
@@ -170,7 +190,7 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    fn array(&mut self, depth: usize) -> Step<()> {
+    fn array(&mut self, depth: usize, site: Site) -> Step<()> {
         self.enter(depth)?;
         let opened = self.position();
         self.expect(b'[')?;
@@ -179,17 +199,33 @@ impl<'a> Scanner<'a> {
             self.at += 1;
             return Ok(());
         }
+        let field = match site {
+            Site::Boundaries => Site::Boundary,
+            Site::Records => Site::Record,
+            _ => Site::Other,
+        };
+        let limit = if site == Site::Records {
+            oce_api::semantic::MAX_SUBJECT
+        } else {
+            MAX_WIRE_LIST_LEN
+        };
         let mut len = 0usize;
         loop {
             len += 1;
-            if len > MAX_WIRE_LIST_LEN {
-                return Err(Halt::Refuse(WireError::ListTooLong {
-                    at: opened,
-                    limit: MAX_WIRE_LIST_LEN,
-                }));
+            if site == Site::Records {
+                self.records += 1;
+                if self.records > oce_api::semantic::MAX_RECORDS {
+                    return Err(Halt::Refuse(WireError::ListTooLong {
+                        at: opened,
+                        limit: oce_api::semantic::MAX_RECORDS,
+                    }));
+                }
+            }
+            if len > limit {
+                return Err(Halt::Refuse(WireError::ListTooLong { at: opened, limit }));
             }
             self.skip_whitespace();
-            self.value(depth)?;
+            self.value(depth, field)?;
             self.skip_whitespace();
             match self.peek() {
                 Some(b',') => self.at += 1,
@@ -203,7 +239,7 @@ impl<'a> Scanner<'a> {
     }
 
     /// A string token; returns the byte range of its raw (still escaped) content.
-    fn string(&mut self) -> Step<(usize, usize)> {
+    fn string(&mut self, payload: bool) -> Step<(usize, usize)> {
         let opened = self.position();
         self.expect(b'"')?;
         let start = self.at;
@@ -217,6 +253,7 @@ impl<'a> Scanner<'a> {
                     self.at += 1;
                     match self.peek() {
                         Some(b'"' | b'\\' | b'/' | b'n') => self.at += 1,
+                        Some(b'b' | b'f' | b'r' | b't') if payload => self.at += 1,
                         Some(b'b' | b'f' | b'r' | b't') => {
                             return self.refuse(|at| WireError::ControlCharacter { at });
                         }
@@ -227,13 +264,25 @@ impl<'a> Scanner<'a> {
                                 .ok_or(Halt::Defer)?;
                             let hex = std::str::from_utf8(hex).map_err(|_| Halt::Defer)?;
                             let code = u32::from_str_radix(hex, 16).map_err(|_| Halt::Defer)?;
-                            if is_refused_control(code) {
+                            if !payload
+                                && (is_refused_control(code)
+                                    || char::from_u32(code)
+                                        .is_some_and(crate::text::is_bidi_control))
+                            {
                                 return self.refuse(|at| WireError::ControlCharacter { at });
                             }
                             self.at += 5;
                         }
                         _ => return Err(Halt::Defer),
                     }
+                }
+                0xe2 if self
+                    .bytes
+                    .get(self.at..self.at + 3)
+                    .and_then(|b| std::str::from_utf8(b).ok())
+                    .is_some_and(|s| s.contains(crate::text::is_bidi_control)) =>
+                {
+                    return self.refuse(|at| WireError::ControlCharacter { at });
                 }
                 0x00..=0x1F | 0x7F => {
                     return self.refuse(|at| WireError::ControlCharacter { at });

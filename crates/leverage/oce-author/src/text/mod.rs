@@ -110,7 +110,30 @@ pub fn parse_text_bytes(bytes: &[u8]) -> Result<Sequence, ParseError> {
 /// As [`parse_text`].
 pub fn parse_text_with_spans(text: &str) -> Result<(Sequence, SourceMap), ParseError> {
     lexer::prescan(text)?;
-    parser::Parser::new(text).run()
+    let parsed = parser::Parser::new(text).run()?;
+    let s = &parsed.0;
+    if s.origin_root.is_some()
+        || s.inputs
+            .iter()
+            .chain(&s.outputs)
+            .any(|b| b.origin_subject.is_some() || !b.records.is_empty())
+    {
+        s.check_evidence().map_err(|(anchor, subject, detail)| {
+            use crate::validate::Anchor;
+            let at = match anchor {
+                Anchor::Input(i) => parsed.1.inputs[i],
+                Anchor::Output(i) => parsed.1.outputs[i],
+                _ => parsed.1.sequence,
+            };
+            ParseError::new(STRAY_TOKEN, at, format!("{subject}: {detail}"))
+        })?;
+        printer::print(s)
+            .map_err(|e| ParseError::new(STRAY_TOKEN, Location::new(1, 1), e.to_string()))?;
+        for b in s.inputs.iter().chain(&s.outputs) {
+            spell::semantic(b).map_err(|e| ParseError::new(STRAY_TOKEN, Location::new(1, 1), e))?;
+        }
+    }
+    Ok(parsed)
 }
 
 /// Write the model in the canonical text spelling: the header comments, `sequence`,
@@ -128,12 +151,8 @@ pub fn parse_text_with_spans(text: &str) -> Result<(Sequence, SourceMap), ParseE
 /// each one the parser applies itself: a comment with a line feed prints as several comment lines,
 /// a comment loses its trailing spaces, and the header's `blank_line_before` (meaningless at the
 /// top of a file) is not printed. So for every `m` with `print_text(m) == Ok(t)`,
-/// `parse_text(&t) == Ok(m)` up to those normalizations. It succeeds for every model `parse_text`
-/// returns and every model stage 1 accepts whose comments are spellable (stage 1 refuses an
-/// unspellable suffix as `unit-suffix-mismatch` since issue #501), except when
-/// the printed document would pass 4 MiB or 100,000 lines (re-spacing a document already at a
-/// bound, or comments alone), which it refuses rather than emits. Stage 1 bounds every other
-/// field, so no clean statement exceeds the line bound.
+/// `parse_text(&t) == Ok(m)` up to those normalizations. Record escaping can expand a
+/// valid model beyond a text string or line limit independently of the wire budgets.
 ///
 /// # Errors
 ///

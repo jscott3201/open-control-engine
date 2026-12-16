@@ -27,7 +27,7 @@ fn defects() -> oce_author::Sequence {
         oce_author::ParameterType::parse("OperationModes"),
         Literal::Member(MemberRef::parse("OperationModes.occupied")),
     ));
-    s.inputs[0].semantic.unit = Some("deg C".to_owned());
+    s.inputs[0].unit = Some("deg C".to_owned());
     s.inputs[0].min = Some(oce_author::Bound::Real(30.0));
     s.inputs[0].max = Some(oce_author::Bound::Integer(-10));
     s.outputs[0].max = Some(oce_author::Bound::Integer(1));
@@ -97,7 +97,10 @@ fn report(sequence: &oce_author::Sequence) -> String {
 
 #[test]
 fn the_defects_bundle_is_checked_in() {
-    compare_or_bless(&fixture("wire/defects.json"), &to_wire_string(&defects()));
+    compare_or_bless(
+        &fixture("wire/defects.json"),
+        &to_wire_string(&defects()).unwrap(),
+    );
 }
 
 #[test]

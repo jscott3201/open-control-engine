@@ -359,11 +359,13 @@ fn vocab_tags_are_exactly_the_tags_the_text_form_reads() {
     for tag in report["tags"].as_array().expect("tags") {
         let tag = tag.as_str().unwrap();
         let operand = match tag {
-            "@provisional" => "",
-            "@name" | "@label" => " \"x\"",
+            "@record" => r#"("V","1","a/b","x")"#,
+            "@origin" => r#"("in","urn:s.u")"#,
             _ => " x",
         };
-        let text = format!("sequence s\nderived_from none\nin u : Real {tag}{operand}\n");
+        let text = format!(
+            "sequence s\nderived_from none\norigin_root \"urn:s\"\nin u : Real {tag}{operand}\n"
+        );
         assert!(oce_author::parse_text(&text).is_ok(), "{tag} is not read");
     }
     let unknown = oce_author::parse_text("sequence s\nderived_from none\nin u : Real @bogus x\n");

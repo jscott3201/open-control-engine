@@ -35,4 +35,4 @@
 ~ # comment on gain changed
 ~ sequence every_kind_head   # was every_kind_base
 ~ # comment on sequence changed
-~ # semantic uTags.brick changed
+~ # semantic uTags.records[0].payload changed

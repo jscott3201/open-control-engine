@@ -1,11 +1,12 @@
 sequence reheat_overrides @rootPrefix g36.source
 derived_from none
-in oveDamPos : Integer
-in uDam : Real @unit 1
-in uHeaOff : Boolean
-in uVal : Real @unit 1
-out yDam : Real @unit 1
-out yVal : Real @unit 1
+origin_root "http://example.org#g36.source.reheat_overrides"
+in oveDamPos : Integer @origin("in","http://example.org#g36.source.reheat_overrides.oveDamPos")
+in uDam : Real @unit 1 @origin("in","http://example.org#g36.source.reheat_overrides.uDam")
+in uHeaOff : Boolean @origin("in","http://example.org#g36.source.reheat_overrides.uHeaOff")
+in uVal : Real @unit 1 @origin("in","http://example.org#g36.source.reheat_overrides.uVal")
+out yDam : Real @unit 1 @origin("out","http://example.org#g36.source.reheat_overrides.yDam")
+out yVal : Real @unit 1 @origin("out","http://example.org#g36.source.reheat_overrides.yVal")
 block conInt3 = CDL.Integers.Sources.Constant(k = 1)
 block intEqu3 = CDL.Integers.Equal
 block intEqu4 = CDL.Integers.Equal

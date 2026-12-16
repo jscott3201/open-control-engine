@@ -72,7 +72,10 @@ fn the_default_namespace_and_an_override_both_load() {
         "urn:site:b2:",
         "http://example.org/library#",
     ] {
-        for (name, sequence) in goldens() {
+        for (name, mut sequence) in goldens() {
+            if sequence.origin_root.is_some() {
+                sequence.rebase(namespace, |_, _, _| true).unwrap();
+            }
             let text = emitted(&sequence, &EmitOptions::new().with_namespace(namespace));
             let local = if sequence.root_prefix.is_empty() {
                 sequence.name.to_string()
@@ -137,8 +140,7 @@ fn the_worked_example_follows_the_notes_node_table() {
     // `dTHys` is Real with an Integer literal: written as a Real; `uHigh` is the bare reference.
     assert!(text.contains("\"@value\": \"1.0\""));
     assert!(text.contains("\"S231:value\": \"dTHys\""));
-    // `@brick` and `@provisional` are not emitted (decision 2).
-    assert!(!text.contains("Enable_Command") && !text.contains("provisional"));
+    assert!(!text.contains(oce_api::semantic::PROPERTY));
 }
 
 #[test]
@@ -210,11 +212,13 @@ fn every_golden_loads_to_the_models_topology() {
         let emitted = nodes(&text);
         let engine = load_clean(text.as_bytes());
         let topology = engine.topology();
-        let root = format!(
-            "{}{}",
-            oce_author::DEFAULT_NAMESPACE,
-            sequence.qualified_name()
-        );
+        let root = sequence.origin_root.clone().unwrap_or_else(|| {
+            format!(
+                "{}{}",
+                oce_author::DEFAULT_NAMESPACE,
+                sequence.qualified_name()
+            )
+        });
         let iri = |local: &str| format!("{root}.{local}");
         // Blocks, in authored order, with their classes.
         let blocks: Vec<(String, String)> = topology
@@ -295,7 +299,7 @@ fn every_golden_loads_to_the_models_topology() {
         );
         // Boundary types and attributes survive load and export (a partial export may defer a
         // boundary with the blocks it touches; a complete one keeps every boundary).
-        let export = engine.export_cxf().expect("export");
+        let export = support::cxf::export_for_topology(&name, &engine);
         let complete = export.warnings.is_empty();
         let exported = nodes(&String::from_utf8(export.bytes).expect("utf8"));
         for boundary in sequence.inputs.iter().chain(&sequence.outputs) {
@@ -314,7 +318,7 @@ fn every_golden_loads_to_the_models_topology() {
                 boundary.name
             );
             for (key, value) in [
-                ("S231:unit", boundary.semantic.unit.as_deref()),
+                ("S231:unit", boundary.unit.as_deref()),
                 ("S231:quantity", boundary.quantity.as_deref()),
                 ("S231:displayUnit", boundary.display_unit.as_deref()),
             ] {

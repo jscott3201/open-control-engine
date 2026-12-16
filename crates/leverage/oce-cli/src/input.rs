@@ -258,7 +258,7 @@ mod tests {
             (b"{", "json-syntax", true),
             (b"[]", "wrong-type", true),
             (
-                br#"{"sequence":"s","root_prefix":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":["a b"]}"#,
+                br#"{"sequence":"s","root_prefix":"","originRoot":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":["a b"]}"#,
                 "malformed-connection",
                 false,
             ),

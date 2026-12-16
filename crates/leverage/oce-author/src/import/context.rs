@@ -103,7 +103,7 @@ impl<'a> Context<'a> {
                 (_, Value::String(iri)) if iri == RETIRED_S231_IRI => {
                     return Err(wrong_namespace(term, iri));
                 }
-                ("base", Value::String(iri)) => iri,
+                ("base", Value::String(iri)) if iri != oce_api::semantic::PROPERTY => iri,
                 ("qudt", Value::String(iri))
                     if oce_api::QUDT_SCHEMA_NAMESPACES.contains(&iri.as_str()) =>
                 {
@@ -126,6 +126,18 @@ impl<'a> Context<'a> {
             bindings.push((term.as_str(), iri.as_str()));
         }
         Ok(Self { bindings })
+    }
+
+    /// Expand a compact root once, before deriving absolute subjects.
+    pub(super) fn expanded(&self, root: &str) -> String {
+        if let Some((prefix, local)) = root.split_once(':')
+            && !local.starts_with("//")
+            && let Some(base) = self.binding(prefix)
+        {
+            format!("{base}{local}")
+        } else {
+            root.to_owned()
+        }
     }
 
     /// The IRI `term` is bound to, if the document binds it.

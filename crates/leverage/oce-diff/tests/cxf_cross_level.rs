@@ -241,7 +241,7 @@ fn relabel(model: &Sequence) -> Option<Sequence> {
         .inputs
         .iter_mut()
         .find(|input| input.value_type == SignalType::Real)?;
-    input.semantic.unit = Some(if input.semantic.unit.as_deref() == Some("K") {
+    input.unit = Some(if input.unit.as_deref() == Some("K") {
         "degC".to_owned()
     } else {
         "K".to_owned()
@@ -302,6 +302,13 @@ fn retune_parameter(model: &Sequence) -> Option<Sequence> {
 
 fn rename_root(model: &Sequence) -> Option<Sequence> {
     let mut model = model.clone();
+    // Construct a fresh graph for this edit; an imported root cannot be renamed in place.
+    if model.origin_root.take().is_some() {
+        for boundary in model.inputs.iter_mut().chain(&mut model.outputs) {
+            assert!(boundary.records.is_empty());
+            boundary.origin_subject = None;
+        }
+    }
     model.name = Identifier::unchecked("renamedRoot");
     Some(model)
 }

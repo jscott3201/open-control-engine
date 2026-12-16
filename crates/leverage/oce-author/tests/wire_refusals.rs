@@ -13,20 +13,20 @@ use oce_author::{
 use support::econ_enable;
 
 fn canonical() -> String {
-    to_wire_string(&econ_enable())
+    to_wire_string(&econ_enable()).unwrap()
 }
 
 /// A minimal valid document with `connections` replaced by `connections`.
 fn with_connections(connections: &str) -> String {
     format!(
-        r#"{{"sequence":"s","root_prefix":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":{connections}}}"#
+        r#"{{"sequence":"s","root_prefix":"","originRoot":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":{connections}}}"#
     )
 }
 
 /// A minimal valid document whose one block has `value` as its one assignment's value.
 fn with_value(value: &str) -> String {
     format!(
-        r#"{{"sequence":"s","root_prefix":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[{{"name":"b","guard":"","ports":[],"class":"CDL.Reals.Sources.Constant","params":[{{"name":"k","value":{value}}}]}}],"connections":[]}}"#
+        r#"{{"sequence":"s","root_prefix":"","originRoot":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[{{"name":"b","guard":"","ports":[],"class":"CDL.Reals.Sources.Constant","params":[{{"name":"k","value":{value}}}]}}],"connections":[]}}"#
     )
 }
 
@@ -42,8 +42,8 @@ fn an_unknown_key_is_refused_with_its_name() {
         Err(WireError::UnknownKey { ref key, .. }) if key == "comment"
     ));
     let nested = canonical().replacen(
-        "\"provisional\": false",
-        "\"provisional\": false, \"tags\": []",
+        "\"direction\": \"\"",
+        "\"direction\": \"\", \"tags\": []",
         1,
     );
     assert!(matches!(
@@ -67,6 +67,7 @@ fn a_missing_key_is_refused_with_its_name() {
     for key in [
         "sequence",
         "root_prefix",
+        "originRoot",
         "derived_from",
         "params",
         "inputs",
@@ -83,19 +84,19 @@ fn a_missing_key_is_refused_with_its_name() {
             from_wire_str(&text)
         );
     }
-    let semantic = canonical().replacen("\"provisional\": false", "\"provisional_\": false", 1);
+    let semantic = canonical().replacen("\"direction\": \"\"", "\"direction_\": \"\"", 1);
     assert!(matches!(
         from_wire_str(&semantic),
         Err(WireError::UnknownKey { .. })
     ));
     let mut value: serde_json::Value = serde_json::from_str(&canonical()).expect("json");
-    value["inputs"][0]["semantic"]
+    value["inputs"][0]["originSubject"]
         .as_object_mut()
         .expect("semantic")
-        .remove("haystack");
+        .remove("direction");
     assert!(matches!(
         from_wire_str(&value.to_string()),
-        Err(WireError::MissingKey { ref key, .. }) if key == "haystack"
+        Err(WireError::MissingKey { ref key, .. }) if key == "direction"
     ));
 }
 
@@ -136,7 +137,7 @@ fn the_cdl_word_extends_is_an_unknown_key() {
             "renamed",
             renamed,
             Location {
-                line: 4,
+                line: 5,
                 column: 11,
             },
         ),
@@ -144,7 +145,7 @@ fn the_cdl_word_extends_is_an_unknown_key() {
             "beside",
             beside,
             Location {
-                line: 5,
+                line: 6,
                 column: 11,
             },
         ),
@@ -164,12 +165,12 @@ fn the_cdl_word_extends_is_an_unknown_key() {
 fn a_wrong_type_is_refused() {
     for (from, to) in [
         ("\"sequence\": \"econ_enable\"", "\"sequence\": 7"),
-        ("\"provisional\": false", "\"provisional\": \"no\""),
+        ("\"direction\": \"\"", "\"direction\": false"),
         // A boundary type is one of the three scalars; a sequence parameter's type is any string
         // (an enumeration type name the validator resolves), but a string.
         ("\"type\": \"Boolean\"", "\"type\": \"Float\""),
         ("\"type\": \"Real\"", "\"type\": 7"),
-        ("\"haystack\": []", "\"haystack\": \"air\""),
+        ("\"records\": []", "\"records\": \"air\""),
         ("\"connections\": [", "\"connections\": [1, "),
     ] {
         let text = canonical().replacen(from, to, 1);
@@ -195,7 +196,7 @@ fn a_wrong_type_is_refused() {
             "{value}: {result:?}"
         );
     }
-    let reference_in_sequence_param = r#"{"sequence":"s","root_prefix":"","derived_from":"","params":[{"name":"p","type":"Real","value":{"ref":"q"}}],"inputs":[],"outputs":[],"blocks":[],"connections":[]}"#;
+    let reference_in_sequence_param = r#"{"sequence":"s","root_prefix":"","originRoot":"","derived_from":"","params":[{"name":"p","type":"Real","value":{"ref":"q"}}],"inputs":[],"outputs":[],"blocks":[],"connections":[]}"#;
     assert!(matches!(
         from_wire_str(reference_in_sequence_param),
         Err(WireError::WrongType { .. })
@@ -319,7 +320,7 @@ fn list_lengths_are_bounded() {
 fn string_lengths_are_bounded() {
     let named = |len: usize| {
         format!(
-            r#"{{"sequence":"{}","root_prefix":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":[]}}"#,
+            r#"{{"sequence":"{}","root_prefix":"","originRoot":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":[]}}"#,
             "a".repeat(len)
         )
     };
@@ -370,7 +371,7 @@ fn duplicate_keys_are_refused_at_every_level() {
     );
     assert!(matches!(
         from_wire_str(&root),
-        Err(WireError::DuplicateKey { ref key, at: Location { line: 5, .. } }) if key == "derived_from"
+        Err(WireError::DuplicateKey { ref key, at: Location { line: 6, .. } }) if key == "derived_from"
     ));
     let nested = canonical().replacen("\"unit\": \"K\",", "\"unit\": \"K\", \"unit\": \"Pa\",", 1);
     assert!(matches!(
@@ -507,7 +508,7 @@ fn a_mutation_sweep_over_the_every_element_bundle_never_panics() {
         for mutant in mutants {
             let outcome = std::panic::catch_unwind(|| {
                 if let Ok(model) = oce_author::from_wire_bytes(&mutant) {
-                    let written = to_wire_string(&model);
+                    let written = to_wire_string(&model).unwrap();
                     if let Ok(again) = from_wire_str(&written) {
                         assert_eq!(again, model);
                     }

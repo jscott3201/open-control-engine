@@ -4,7 +4,7 @@
 //! the engine, given the emission with the block's in-length ports, reports the same code at the
 //! same subject.
 
-use crate::emit::{EmitOptions, write};
+use crate::emit::write;
 use crate::validate::{Finding, validate_author_side};
 
 use super::judge;
@@ -129,9 +129,8 @@ fn an_array_element_past_its_length_meets_the_engines_parameter_out_of_range() {
             })
             .collect();
         let ports = oce_api::class_ports(class, &in_length).expect("the in-length ports");
-        let options = EmitOptions::default();
-        let bytes = write(&s, &options, &[Some(ports)]).expect("emits");
-        let engine = pairs(&judge(&s, &bytes, &options.namespace));
+        let bytes = write(&s, s.namespace(), &[Some(ports)]).expect("emits");
+        let engine = pairs(&judge(&s, &bytes, s.namespace()));
         assert_eq!(
             engine,
             vec![("parameter-out-of-range", subject)],

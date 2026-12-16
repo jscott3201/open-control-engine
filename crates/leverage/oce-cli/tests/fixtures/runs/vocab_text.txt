@@ -1,13 +1,13 @@
 exit: 0
 --- stdout
 keywords:
-  sequence derived_from none param in out block port true false Real Integer Boolean
+  sequence derived_from origin_root none param in out block port true false Real Integer Boolean
 
 types:
   Real Integer Boolean
 
 tags:
-  @unit @quantity @displayUnit @brick @s223 @qudt @haystack @name @label @provisional
+  @unit @quantity @displayUnit @origin @record
 
 base units:
   m kg s A K mol cd rad sr Hz N Pa J W C V F Ohm S Wb T H lm lx Bq Gy Sv kat
@@ -40,7 +40,7 @@ parse codes (text form, exit 2):
   stray-token           a token where the grammar allows none, or a missing one
   unknown-keyword       a line that starts with no statement keyword and is not a connection
   unknown-tag           a boundary tag the grammar does not name
-  duplicate-tag         a boundary tag other than @haystack written twice on one statement
+  duplicate-tag         a boundary tag other than @record written twice on one statement
   unknown-type          a type other than Real, Integer or Boolean
   missing-sequence      the file does not start with a sequence statement
   missing-derived-from  the sequence statement is not followed by a derived_from statement

@@ -242,7 +242,7 @@ impl<'a> Lexer<'a> {
                     end,
                 ))
             }
-            b'"' => self.string(start, at),
+            b'"' => self.string(start, at, false),
             b'-' if next == Some(b'>') => Ok(token(Tok::Arrow, start + 2)),
             b'0'..=b'9' => self.number(start, at),
             b'-' | b'+' | b'.' if next.is_some_and(|b| b.is_ascii_digit()) => {
@@ -293,7 +293,25 @@ impl<'a> Lexer<'a> {
         })
     }
 
-    fn string(&self, start: usize, at: Location) -> Result<Token, ParseError> {
+    /// Only the fourth record argument admits JSON escapes.
+    pub(super) fn payload(&mut self) -> Result<String, ParseError> {
+        let start = self.skip_spaces();
+        let at = self.loc(start);
+        if self.bytes.get(start) != Some(&b'"') {
+            return Err(ParseError::new(
+                super::codes::STRAY_TOKEN,
+                at,
+                "expected a quoted payload",
+            ));
+        }
+        let token = self.string(start, at, true)?;
+        let text = serde_json::from_str(token.text(self.src))
+            .map_err(|_| ParseError::new(BAD_ESCAPE, at, "invalid JSON payload escape"))?;
+        self.bump(&token);
+        Ok(text)
+    }
+
+    fn string(&self, start: usize, at: Location, payload: bool) -> Result<Token, ParseError> {
         let mut value = String::new();
         let mut run = start + 1;
         let mut i = start + 1;
@@ -324,6 +342,11 @@ impl<'a> Lexer<'a> {
                 }
                 Some(b'\\') => {
                     value.push_str(self.src.get(run..i).unwrap_or(""));
+                    if payload && !matches!(self.bytes.get(i + 1), None | Some(b'\n')) {
+                        i += 2;
+                        run = i;
+                        continue;
+                    }
                     let decoded = match self.bytes.get(i + 1) {
                         Some(b'"') => '"',
                         Some(b'\\') => '\\',

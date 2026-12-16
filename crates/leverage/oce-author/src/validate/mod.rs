@@ -4,7 +4,7 @@
 //! the model against the catalog alone: names, the sequence shape, connection syntax and
 //! endpoints, class and parameter lookup, parameter kinds and catalog rules, unit suffixes against
 //! declared units (through `oce-vocab`), references, arity and port names, duplicates,
-//! enumeration types and members, boundary bounds, `SemanticPoint` and `derived_from` syntax.
+//! enumeration types and members, boundary bounds, records, origins and `derived_from` syntax.
 //! **Stage 2**
 //! ([`Stage::Engine`], the `engine` module) runs only when stage 1 found no error: emit, load in a
 //! throwaway engine and map each engine diagnostic back onto the model, every engine warning
@@ -33,15 +33,15 @@ mod suffixes;
 
 pub use engine::{DOCUMENT_TOO_LARGE, LOAD_FAILED};
 pub use names::MAX_EXACT_INTEGER;
+pub use semantic::MAX_SEMANTIC_FIELD_BYTES;
 pub(crate) use semantic::boundary_problems as boundary_syntax_problems;
-pub use semantic::{MAX_HAYSTACK_TAGS, MAX_SEMANTIC_FIELD_BYTES};
 
 use std::fmt;
 
 use oce_api::ClassPorts;
 
 use crate::counted::compared;
-use crate::emit::{EmitError, EmitOptions, check_namespace, write};
+use crate::emit::{EmitError, EmitOptions, write};
 use crate::location::Location;
 use crate::model::Sequence;
 
@@ -98,7 +98,7 @@ mod codes {
     pub const UNKNOWN_TARGET: &str = "unknown-target";
     /// A connection names a port the block, as configured, does not have on that side.
     pub const UNKNOWN_PORT: &str = "unknown-port";
-    /// A `SemanticPoint`, `quantity` or `display_unit` field is malformed.
+    /// A boundary attribute, source identity or semantic record is malformed.
     pub const INVALID_SEMANTIC_POINT: &str = "invalid-semantic-point";
     /// A boundary bound the boundary cannot take: a bound on a Boolean boundary, a Real literal on
     /// an Integer boundary, or an Integer above 2^53 in magnitude on a Real boundary (pre-empts the
@@ -287,7 +287,7 @@ impl Findings {
 /// then detail, and deduplicated. Never panics and never touches an engine the caller owns.
 #[must_use]
 pub fn validate(sequence: &Sequence) -> Vec<Finding> {
-    let (findings, ports) = author_side_with_ports(sequence, crate::DEFAULT_NAMESPACE);
+    let (findings, ports) = author_side_with_ports(sequence, sequence.namespace());
     if findings.iter().any(|f| f.severity == Severity::Error) {
         return findings;
     }
@@ -325,14 +325,14 @@ pub struct Validated {
 /// What [`emit`](fn@crate::emit) refuses, in its order: [`EmitError::InvalidNamespace`],
 /// [`EmitError::Invalid`] with every stage-1 finding, and [`EmitError::TooLarge`]. Never panics.
 pub fn emit_validated(sequence: &Sequence, options: &EmitOptions) -> Result<Validated, EmitError> {
-    check_namespace(options)?;
-    let (findings, ports) = author_side_with_ports(sequence, &options.namespace);
+    let namespace = options.resolve(sequence)?;
+    let (findings, ports) = author_side_with_ports(sequence, namespace);
     if findings.iter().any(|f| f.severity == Severity::Error) {
         return Err(EmitError::Invalid(findings));
     }
-    let bytes = write(sequence, options, &ports)?;
+    let bytes = write(sequence, namespace, &ports)?;
     let mut all = findings;
-    all.extend(engine::judge(sequence, &bytes, &options.namespace));
+    all.extend(engine::judge(sequence, &bytes, namespace));
     Ok(Validated {
         bytes,
         findings: all,
@@ -347,7 +347,7 @@ pub fn emit_validated(sequence: &Sequence, options: &EmitOptions) -> Result<Vali
 /// result is sorted by authored position, then code, then detail, and deduplicated.
 #[must_use]
 pub fn validate_author_side(sequence: &Sequence) -> Vec<Finding> {
-    author_side_with_ports(sequence, crate::DEFAULT_NAMESPACE).0
+    author_side_with_ports(sequence, sequence.namespace()).0
 }
 
 /// Stage 1, also returning each block's resolved ports: `Some` where the class and every
@@ -360,6 +360,9 @@ pub(crate) fn author_side_with_ports(
     let mut findings = Findings::default();
     let declared = index::Declared::new(sequence);
     names::check(sequence, &mut findings);
+    if let Err((anchor, subject, problem)) = sequence.check_evidence() {
+        findings.error(anchor, INVALID_SEMANTIC_POINT, &subject, problem);
+    }
     let Ok(resolved) = blocks::check(sequence, &declared, &mut findings) else {
         return (findings.finish(), Vec::new());
     };

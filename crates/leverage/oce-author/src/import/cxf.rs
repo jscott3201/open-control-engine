@@ -138,6 +138,10 @@ pub(super) fn import(bytes: &[u8], options: &ImportOptions) -> Result<Imported, 
         .sequence
         .derived_from
         .clone_from(&options.derived_from);
+    imported
+        .sequence
+        .check_evidence()
+        .map_err(|_| refuse(root_id, Kind::InvalidName))?;
     Ok(imported)
 }
 
@@ -153,6 +157,7 @@ struct Reader<'a> {
     /// Every node the subset accounts for; any other node is refused.
     claimed: BTreeSet<&'a str>,
     report: ImportReport,
+    records: oce_api::semantic::RecordBudget,
     guards: BTreeMap<&'a str, Option<String>>,
 }
 
@@ -178,6 +183,7 @@ impl<'a> Reader<'a> {
             guards,
             claimed: BTreeSet::from([root_id]),
             report: ImportReport::new(SourceForm::Cxf),
+            records: Default::default(),
         })
     }
 
@@ -225,6 +231,10 @@ impl<'a> Reader<'a> {
 
     fn read(mut self) -> Result<Imported, ImportError> {
         check_keys(self.root_id, self.root, NodeKind::Root, self.context)?;
+        let root = self.context.expanded(self.root_id);
+        if root.len() > 512 {
+            return Err(refuse(self.root_id, Kind::InvalidName));
+        }
         let (prefix, name) = root_parts(self.root_id)?;
         match self.root.get("@type") {
             None => {}
@@ -244,6 +254,7 @@ impl<'a> Reader<'a> {
         self.label(self.root_id, self.root, name)?;
         let mut sequence = Sequence::new(Identifier::unchecked(name));
         sequence.root_prefix = prefix.to_owned();
+        sequence.origin_root = Some(root);
         for iri in references(self.root_id, self.root, "S231:hasParameter")? {
             let node = self.node(self.root_id, iri)?;
             let param = self.sequence_parameter(iri, node)?;
@@ -405,8 +416,31 @@ impl<'a> Reader<'a> {
             return Err(refuse(iri, Kind::DrivingSink));
         }
         let mut boundary = Boundary::new(Identifier::unchecked(local), typed.signal);
+        boundary.origin_subject = Some(crate::OriginSubject {
+            direction: if output {
+                crate::Dir::Out
+            } else {
+                crate::Dir::In
+            },
+            iri: self.context.expanded(iri),
+        });
         boundary.guard = self.guard(iri);
-        boundary.semantic.unit = unit_attribute(iri, node, UNIT, self.context)?;
+        if let Some(value) = node.get(oce_api::semantic::PROPERTY) {
+            let array = value.as_str().ok_or_else(|| {
+                refuse(
+                    iri,
+                    Kind::WrongShape {
+                        key: oce_api::semantic::PROPERTY.into(),
+                    },
+                )
+            })?;
+            boundary.records = self
+                .records
+                .decode(array)
+                .map_err(|e| refuse(iri, Kind::WrongShape { key: e.to_string() }))?
+                .0;
+        }
+        boundary.unit = unit_attribute(iri, node, UNIT, self.context)?;
         boundary.quantity = term_attribute(iri, node, "S231:quantity")?.map(str::to_owned);
         boundary.display_unit = unit_attribute(iri, node, DISPLAY_UNIT, self.context)?;
         if let Some(value) = node.get("S231:min") {

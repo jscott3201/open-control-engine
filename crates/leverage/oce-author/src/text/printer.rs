@@ -53,6 +53,9 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
         Some(id) => out.push_str(&format!("derived_from {id}\n")),
         None => out.push_str("derived_from none\n"),
     }
+    if let Some(root) = &sequence.origin_root {
+        out.push_str(&format!("origin_root {}\n", quoted(root)));
+    }
     fits(&out, &mut start, "sequence")?;
     for param in &sequence.params {
         annotations(&mut out, &param.annotations, "");
@@ -160,6 +163,9 @@ pub(super) fn quoted(text: &str) -> String {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
+            c if c.is_control() || super::is_bidi_control(c) => {
+                out.push_str(&format!("\\u{:04x}", c as u32))
+            }
             _ => out.push(ch),
         }
     }
@@ -204,28 +210,39 @@ fn element(assignment: &Assignment) -> String {
 
 fn boundary(out: &mut String, keyword: &str, b: &Boundary) {
     annotations(out, &b.annotations, "");
-    let s = &b.semantic;
+
     let mut line = format!("{keyword} {} : {}", b.name, b.value_type.as_str());
     for tag in TAGS {
         let atoms: Vec<String> = match *tag {
-            "unit" => s.unit.iter().cloned().collect(),
+            "unit" => b.unit.iter().cloned().collect(),
             "quantity" => b.quantity.iter().cloned().collect(),
             "displayUnit" => b.display_unit.iter().cloned().collect(),
             "min" => b.min.iter().map(|v| bound(*v)).collect(),
             "max" => b.max.iter().map(|v| bound(*v)).collect(),
-            "brick" => s.brick.iter().cloned().collect(),
-            "s223" => s.s223.iter().cloned().collect(),
-            "qudt" => s.qudt.iter().cloned().collect(),
-            "haystack" => s.haystack.clone(),
-            "name" => s.name.iter().map(|t| quoted(t)).collect(),
-            "label" => s.label.iter().map(|t| quoted(t)).collect(),
             "if" => b.guard.iter().map(|t| quoted(t)).collect(),
-            _ => {
-                if s.provisional {
-                    line.push_str(" @provisional");
+            "origin" => {
+                if let Some(o) = &b.origin_subject {
+                    line.push_str(&format!(
+                        " @origin({},{})",
+                        quoted(o.side()),
+                        quoted(&o.iri)
+                    ));
                 }
                 Vec::new()
             }
+            "record" => {
+                for r in &b.records {
+                    line.push_str(&format!(
+                        " @record({},{},{},{})",
+                        quoted(&r.language),
+                        quoted(&r.version),
+                        quoted(&r.format),
+                        quoted(&r.payload)
+                    ));
+                }
+                Vec::new()
+            }
+            _ => Vec::new(),
         };
         for atom in atoms {
             line.push_str(&format!(" @{tag} {atom}"));

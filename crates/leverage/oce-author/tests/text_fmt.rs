@@ -181,8 +181,8 @@ fn suffixes_survive_fmt_and_never_reach_the_wire() {
     let plain = text.replace("86400 s", "86400").replace("1.0 s", "1.0");
     assert_ne!(plain, text);
     assert_eq!(
-        to_wire_string(&parse_text(&text).expect("parses")),
-        to_wire_string(&parse_text(&plain).expect("parses"))
+        to_wire_string(&parse_text(&text).expect("parses")).unwrap(),
+        to_wire_string(&parse_text(&plain).expect("parses")).unwrap()
     );
 }
 

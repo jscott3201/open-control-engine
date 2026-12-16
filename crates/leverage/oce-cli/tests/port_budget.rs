@@ -8,7 +8,7 @@ use support::oce;
 #[test]
 fn oversized_port_sets_are_author_findings_in_text_and_wire() {
     let text = "sequence seq\nderived_from none\nblock wide = CDL.Reals.Sort(nin = 32768)\n";
-    let wire = oce_author::to_wire_string(&oce_author::parse_text(text).unwrap());
+    let wire = oce_author::to_wire_string(&oce_author::parse_text(text).unwrap()).unwrap();
     for (form, input) in [("text", text), ("wire", wire.as_str())] {
         let author = oce(
             &["validate", "--author-side", "-", "--from", form],

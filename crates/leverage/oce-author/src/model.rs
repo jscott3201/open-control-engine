@@ -39,6 +39,8 @@ pub struct Sequence {
     pub name: Identifier,
     /// The dot-separated local qualifier before the sequence name, or empty for an unqualified root.
     pub root_prefix: String,
+    /// Expanded imported root, independent of derivation.
+    pub origin_root: Option<String>,
     /// The opaque provenance id this sequence derives from (decision 5), or `None`. Named
     /// `derived_from`, not `extends`: that word is kept for CDL's composite inheritance
     /// (OBC specification §7.15; issue #529).
@@ -81,6 +83,7 @@ impl Sequence {
         Self {
             name,
             root_prefix: String::new(),
+            origin_root: None,
             derived_from: None,
             params: Vec::new(),
             inputs: Vec::new(),
@@ -247,8 +250,12 @@ pub struct Boundary {
     pub min: Option<Bound>,
     /// The CXF `max` attribute, if authored (as [`Boundary::min`]).
     pub max: Option<Bound>,
-    /// The semantic slot (decision 2).
-    pub semantic: SemanticPoint,
+    /// Computational unit, independent of semantic claims.
+    pub unit: Option<String>,
+    /// Ordered declarations; repeated tuples are significant.
+    pub records: Vec<SemanticRecord>,
+    /// Original direction and absolute subject of an imported declaration.
+    pub origin_subject: Option<OriginSubject>,
     /// Text-form annotations.
     pub annotations: Annotations,
 }
@@ -265,7 +272,9 @@ impl Boundary {
             display_unit: None,
             min: None,
             max: None,
-            semantic: SemanticPoint::default(),
+            unit: None,
+            records: Vec::new(),
+            origin_subject: None,
             annotations: Annotations::default(),
         }
     }
@@ -318,28 +327,25 @@ impl Bound {
     }
 }
 
-/// The semantic slot of a boundary connector (decision 2): a closed struct of optional fields,
-/// syntax-checked by the validator and never emitted as a semantic record before M8. `unit` is
-/// emitted as the CXF `unit` attribute.
-#[non_exhaustive]
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SemanticPoint {
-    /// A display name (free text).
-    pub name: Option<String>,
-    /// A label (free text).
-    pub label: Option<String>,
-    /// The unit, an atom (`K`, `Pa`).
-    pub unit: Option<String>,
-    /// A Brick class, an atom.
-    pub brick: Option<String>,
-    /// An ASHRAE 223P class, an atom.
-    pub s223: Option<String>,
-    /// A QUDT quantity kind, an atom.
-    pub qudt: Option<String>,
-    /// Haystack tags, each an atom, in authored order.
-    pub haystack: Vec<String>,
-    /// Whether the slot is a placeholder still to be filled.
-    pub provisional: bool,
+pub use oce_api::semantic::{Dir, SemanticRecord};
+
+/// Source identity of an imported scalar declaration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OriginSubject {
+    /// Direction at import.
+    pub direction: Dir,
+    /// Expanded boundary IRI.
+    pub iri: String,
+}
+
+impl OriginSubject {
+    /// Direction in author text and wire.
+    pub fn side(&self) -> &'static str {
+        match self.direction {
+            Dir::In => "in",
+            Dir::Out => "out",
+        }
+    }
 }
 
 /// A leaf block instance.

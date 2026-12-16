@@ -1240,6 +1240,7 @@ exit: 0
   "keywords": [
     "sequence",
     "derived_from",
+    "origin_root",
     "none",
     "param",
     "in",
@@ -1344,7 +1345,7 @@ exit: 0
     },
     {
       "code": "duplicate-tag",
-      "meaning": "a boundary tag other than @haystack written twice on one statement"
+      "meaning": "a boundary tag other than @record written twice on one statement"
     },
     {
       "code": "unknown-type",
@@ -1689,13 +1690,8 @@ exit: 0
     "@unit",
     "@quantity",
     "@displayUnit",
-    "@brick",
-    "@s223",
-    "@qudt",
-    "@haystack",
-    "@name",
-    "@label",
-    "@provisional"
+    "@origin",
+    "@record"
   ],
   "tool": "oce",
   "types": [

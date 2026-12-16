@@ -324,9 +324,40 @@ fn a_class_path_the_text_form_cannot_spell_is_carried_by_the_wire_form() {
 }
 
 #[test]
+fn record_expansion_refuses_wire_without_replacing_an_existing_output() {
+    let payload = "é".repeat(1024);
+    let cxf = edited(|doc| {
+        node(doc, ".TOut")[oce_api::semantic::PROPERTY] = json!(
+            json!([{
+                "language":"V","version":"1","format":"a/b","payload":payload
+            }])
+            .to_string()
+        );
+    });
+    let text = oce(&["import", "-"], &cxf);
+    let parsed = oce_author::parse_text(std::str::from_utf8(document(&text)).unwrap()).unwrap();
+    assert_eq!(parsed.inputs[0].records[0].payload, payload);
+    let dir = scratch("import_record_expansion");
+    fs::write(dir.join("existing.json"), b"original").unwrap();
+    let run = oce_in(
+        &dir,
+        &["import", "-", "--wire", "-o", "existing.json"],
+        &cxf,
+    );
+    let error = refusal(&run);
+    assert_eq!(error["code"], "unspellable");
+    assert!(
+        error["detail"]
+            .as_str()
+            .unwrap()
+            .contains("(string-too-long)")
+    );
+    assert_eq!(fs::read(dir.join("existing.json")).unwrap(), b"original");
+}
+
+#[test]
 fn a_string_past_the_wire_bound_has_no_spelling_in_either_form() {
-    // A 5,000-byte class path: longer than a text token and than a wire string. The wire
-    // writer would write it; the wire reader would not read it back, so nothing is written.
+    // A 5,000-byte class path exceeds both the text token and wire string budgets.
     let long = "A".repeat(5000);
     let cxf = edited(|document| {
         node(document, ".sub")["@type"] = json!(format!(

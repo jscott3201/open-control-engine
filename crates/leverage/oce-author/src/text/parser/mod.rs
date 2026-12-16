@@ -33,6 +33,7 @@ use super::spans::SourceMap;
 /// waiting for the next statement.
 pub(crate) struct Parser<'a> {
     lx: Lexer<'a>,
+    records: usize,
     sequence: Sequence,
     spans: SourceMap,
     pending: Annotations,
@@ -44,6 +45,7 @@ impl<'a> Parser<'a> {
     pub(crate) fn new(text: &'a str) -> Self {
         Self {
             lx: Lexer::new(text),
+            records: 0,
             sequence: Sequence::new(Identifier::unchecked("")),
             spans: SourceMap::new(Location::new(1, 1)),
             pending: Annotations::default(),
@@ -166,7 +168,13 @@ impl<'a> Parser<'a> {
         }
         self.spans.derived_from = at;
         self.sequence.derived_from = (id != "none").then(|| ProvenanceId::unchecked(id));
-        self.end_header_statement()
+        self.end_header_statement()?;
+        if self.is_word(&self.lx.peek()?, "origin_root") {
+            self.lx.next()?;
+            self.sequence.origin_root = Some(self.quoted_argument()?);
+            self.end_header_statement()?;
+        }
+        Ok(())
     }
 
     /// Skip line feeds and collect comment lines into the header; return the next token.
@@ -195,7 +203,7 @@ impl<'a> Parser<'a> {
     fn statement(&mut self, keyword: Token) -> Result<(), ParseError> {
         let word = keyword.text(self.lx.src());
         match word {
-            "sequence" | "derived_from" => Err(ParseError::new(
+            "sequence" | "derived_from" | "origin_root" => Err(ParseError::new(
                 MISPLACED_STATEMENT,
                 keyword.at,
                 format!("`{word}` is written once, at the top of the document"),

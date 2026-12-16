@@ -15,7 +15,7 @@
 //! The canonical spelling is fixed: the key order of the schema, two-space indentation, one
 //! entry per line, one trailing newline, ASCII-only strings, integers without a fraction and reals
 //! in the shortest round-trip spelling. For every document `d` this module writes,
-//! `to_wire_string(&from_wire_str(d)?) == d`.
+//! `to_wire_string(&from_wire_str(d)?)? == d`.
 
 mod closed;
 mod codes;
@@ -39,7 +39,7 @@ pub const MAX_WIRE_BYTES: usize = 4 * 1024 * 1024;
 /// misplaced value is reported as a wrong type, not as depth.
 pub const MAX_WIRE_DEPTH: usize = 8;
 
-/// The longest list (parameters, boundaries, blocks, assignments, connections or haystack tags).
+/// The longest list (parameters, boundaries, blocks, assignments, connections or port overrides).
 pub const MAX_WIRE_LIST_LEN: usize = 65_536;
 
 /// The longest string token, in bytes as written (escapes counted as written).
@@ -133,7 +133,7 @@ pub enum WireError {
         /// A bounded, escaped excerpt of what the parser found and expected.
         detail: String,
         /// A bounded, escaped path from the root: keys joined by dots and list indexes
-        /// in brackets, counted from zero (`inputs[0].semantic`, `blocks[1].params[0].value`), or
+        /// in brackets, counted from zero (`inputs[0].originSubject`, `blocks[1].params[0].value`), or
         /// `document` for the root itself.
         path: String,
         /// Where the parse stopped.
@@ -267,7 +267,9 @@ pub fn from_wire_str(text: &str) -> Result<Sequence, WireError> {
         read_closed(&unsigned, &track)
     }
     .map_err(|error| classify(&error, &track))?;
-    dto.into_model()
+    let model = dto.into_model()?;
+    to_wire_string(&model)?;
+    Ok(model)
 }
 
 /// The typed parse through the closed-shape adapter, refusing anything after the root value.
@@ -317,13 +319,39 @@ fn classify(error: &serde_json::Error, track: &closed::Track) -> WireError {
     }
 }
 
-/// Write the model in the canonical wire spelling (see the module documentation). Infallible: a
-/// name the validator would refuse is written as it is, and a non-finite Real as `null`. Text-form
-/// annotations and unit suffixes are never written. For a model [`crate::validate()`] accepts,
-/// [`from_wire_str`] reads the result back to an equal model (string values that would break a
-/// wire bound are findings), provided its lists and the document stay within the wire bounds.
-#[must_use]
-pub fn to_wire_string(sequence: &Sequence) -> String {
+fn invalid(path: &str, detail: String) -> WireError {
+    WireError::WrongType {
+        path: oce_api::quoted_identifier(path),
+        detail,
+        at: Location::new(1, 1),
+    }
+}
+
+/// Write canonical ASCII wire, omitting comments and unit suffixes.
+/// # Errors
+/// Refuses invalid evidence and output above any wire spelling limit before returning bytes.
+pub fn to_wire_string(sequence: &Sequence) -> Result<String, WireError> {
+    sequence.check_evidence().map_err(|(anchor, _, detail)| {
+        use crate::validate::Anchor;
+        let path = match anchor {
+            Anchor::Input(i) => format!("inputs[{i}]"),
+            Anchor::Output(i) => format!("outputs[{i}]"),
+            _ => "originRoot".into(),
+        };
+        invalid(&path, detail)
+    })?;
+    let output = canonical(sequence);
+    if output.len() > MAX_WIRE_BYTES {
+        return Err(WireError::TooLarge {
+            bytes: output.len(),
+            limit: MAX_WIRE_BYTES,
+        });
+    }
+    scan::scan(&output)?;
+    Ok(output)
+}
+
+fn canonical(sequence: &Sequence) -> String {
     let params = sequence
         .params
         .iter()
@@ -381,6 +409,7 @@ pub fn to_wire_string(sequence: &Sequence) -> String {
     Json::obj([
         ("sequence", Json::str(sequence.name.as_str())),
         ("root_prefix", Json::str(&sequence.root_prefix)),
+        ("originRoot", text(sequence.origin_root.as_ref())),
         (
             "derived_from",
             Json::str(sequence.derived_from.as_ref().map_or("", |id| id.as_str())),
@@ -424,7 +453,7 @@ fn boundaries(list: &[Boundary]) -> Json {
     Json::Arr(
         list.iter()
             .map(|b| {
-                let s = &b.semantic;
+                let origin = b.origin_subject.as_ref();
                 Json::obj([
                     ("name", Json::str(b.name.as_str())),
                     ("type", Json::str(b.value_type.as_str())),
@@ -433,21 +462,32 @@ fn boundaries(list: &[Boundary]) -> Json {
                     ("display_unit", text(b.display_unit.as_ref())),
                     ("min", bound(b.min)),
                     ("max", bound(b.max)),
+                    ("unit", text(b.unit.as_ref())),
                     (
-                        "semantic",
+                        "originSubject",
                         Json::obj([
-                            ("name", text(s.name.as_ref())),
-                            ("label", text(s.label.as_ref())),
-                            ("unit", text(s.unit.as_ref())),
-                            ("brick", text(s.brick.as_ref())),
-                            ("s223", text(s.s223.as_ref())),
-                            ("qudt", text(s.qudt.as_ref())),
                             (
-                                "haystack",
-                                Json::Arr(s.haystack.iter().map(|t| Json::str(t)).collect()),
+                                "direction",
+                                Json::str(origin.map_or("", crate::OriginSubject::side)),
                             ),
-                            ("provisional", Json::boolean(s.provisional)),
+                            ("iri", text(origin.map(|o| &o.iri))),
                         ]),
+                    ),
+                    (
+                        "records",
+                        Json::Arr(
+                            b.records
+                                .iter()
+                                .map(|r| {
+                                    Json::obj([
+                                        ("language", Json::str(&r.language)),
+                                        ("version", Json::str(&r.version)),
+                                        ("format", Json::str(&r.format)),
+                                        ("payload", Json::str(&r.payload)),
+                                    ])
+                                })
+                                .collect(),
+                        ),
                     ),
                 ])
             })

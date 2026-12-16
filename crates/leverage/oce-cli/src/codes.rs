@@ -422,7 +422,7 @@ pub(crate) const PARSE_MEANINGS: &[(&str, &str)] = &[
     ("unknown-tag", "a boundary tag the grammar does not name"),
     (
         "duplicate-tag",
-        "a boundary tag other than @haystack written twice on one statement",
+        "a boundary tag other than @record written twice on one statement",
     ),
     ("unknown-type", "a type other than Real, Integer or Boolean"),
     (
@@ -563,18 +563,8 @@ pub(crate) const STAGE_TWO_MEANINGS: &[(&str, &str)] = &[
 ];
 
 /// The boundary tags of the text form, in the grammar's order.
-pub(crate) const TEXT_FORM_TAGS: &[&str] = &[
-    "@unit",
-    "@quantity",
-    "@displayUnit",
-    "@brick",
-    "@s223",
-    "@qudt",
-    "@haystack",
-    "@name",
-    "@label",
-    "@provisional",
-];
+pub(crate) const TEXT_FORM_TAGS: &[&str] =
+    &["@unit", "@quantity", "@displayUnit", "@origin", "@record"];
 
 /// The exit statuses and their meanings.
 pub(crate) const EXIT_MEANINGS: &[(u8, &str)] = &[

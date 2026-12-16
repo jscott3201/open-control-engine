@@ -101,6 +101,7 @@ pub const MODELICA_RESERVED_WORDS: &[&str] = &[
 pub const TEXT_FORM_KEYWORDS: &[&str] = &[
     "sequence",
     "derived_from",
+    "origin_root",
     "none",
     "param",
     "in",

@@ -40,6 +40,7 @@ mod import;
 mod json;
 mod location;
 mod model;
+mod provenance;
 mod schema;
 mod text;
 mod validate;
@@ -62,8 +63,9 @@ pub use import::{
 };
 pub use location::Location;
 pub use model::{
-    Annotations, Assignment, Block, Bound, Boundary, Connection, Endpoint, Literal, MemberRef,
-    ParamValue, ParameterType, PortBounds, SemanticPoint, Sequence, SequenceParameter, SignalType,
+    Annotations, Assignment, Block, Bound, Boundary, Connection, Dir, Endpoint, Literal, MemberRef,
+    OriginSubject, ParamValue, ParameterType, PortBounds, SemanticRecord, Sequence,
+    SequenceParameter, SignalType,
 };
 pub use schema::{
     SCHEMA_PROFILE_KEYWORDS, WIRE_SCHEMA, authorable_class_paths, parameter_type_names, wire_schema,
@@ -84,12 +86,12 @@ pub use validate::{
     CLASS_NOT_AUTHORABLE, CLASS_NOT_FOUND, CROSSED_BOUNDS, DOCUMENT_TOO_LARGE, DUPLICATE_NAME,
     DUPLICATE_PARAMETER, EMPTY_SEQUENCE, Finding, INVALID_BOUND, INVALID_GUARD, INVALID_NAME,
     INVALID_PROVENANCE_ID, INVALID_SEMANTIC_POINT, LOAD_FAILED, MALFORMED_CONNECTION,
-    MAX_EXACT_INTEGER, MAX_HAYSTACK_TAGS, MAX_SEMANTIC_FIELD_BYTES, MISSING_REQUIRED_PARAMETER,
-    NON_FINITE_BOUND, NON_FINITE_PARAMETER, Origin, PARAMETER_KIND_MISMATCH,
-    PARAMETER_NOT_SETTABLE, PARAMETER_OUT_OF_RANGE, RESOURCE_LIMIT_EXCEEDED, SINGLE_ASSIGNMENT,
-    STAGE_ONE_CODES, Severity, Stage, UNIT_SUFFIX_MISMATCH, UNKNOWN_ENUM_LITERAL,
-    UNKNOWN_ENUM_TYPE, UNKNOWN_PARAMETER, UNKNOWN_PARAMETER_REFERENCE, UNKNOWN_PORT,
-    UNKNOWN_SOURCE, UNKNOWN_TARGET, Validated, emit_validated, validate, validate_author_side,
+    MAX_EXACT_INTEGER, MAX_SEMANTIC_FIELD_BYTES, MISSING_REQUIRED_PARAMETER, NON_FINITE_BOUND,
+    NON_FINITE_PARAMETER, Origin, PARAMETER_KIND_MISMATCH, PARAMETER_NOT_SETTABLE,
+    PARAMETER_OUT_OF_RANGE, RESOURCE_LIMIT_EXCEEDED, SINGLE_ASSIGNMENT, STAGE_ONE_CODES, Severity,
+    Stage, UNIT_SUFFIX_MISMATCH, UNKNOWN_ENUM_LITERAL, UNKNOWN_ENUM_TYPE, UNKNOWN_PARAMETER,
+    UNKNOWN_PARAMETER_REFERENCE, UNKNOWN_PORT, UNKNOWN_SOURCE, UNKNOWN_TARGET, Validated,
+    emit_validated, validate, validate_author_side,
 };
 pub use wire::{
     MAX_WIRE_BYTES, MAX_WIRE_DEPTH, MAX_WIRE_LIST_LEN, MAX_WIRE_STRING_BYTES, WIRE_CODES,
