@@ -763,9 +763,8 @@ building decisions 3, 8 and 15 against the facade as it stands, not a new decisi
   not is the typed refusal `outside-root`, which is how "blocks under two root prefixes" is
   refused. The delimiters are refused because the content id names an IRI by what follows its
   last one: a name holding one would let two documents with equal ids differ here (`s.x/g`
-  against `s.y/g`) or two with unequal ids diff empty. So is every block of a document the
-  engine exported, whose root is the exporter's fixed `@id`: it has the original's content id
-  and cannot be diffed at this level until GitHub #717.
+  against `s.y/g`) or two with unequal ids diff empty. Loaded export preserves the expanded source
+  root (#1085), so it does not introduce a namespace mismatch.
 - **Ports are named by index**, from `oce_api::class_ports` over the class and the ground
   parameters, never from a path; a block whose ports cannot be named so is the refusal
   `unresolved-ports`, which no loaded document reaches. Fixed ports and named vector or matrix
@@ -806,9 +805,8 @@ Ruled by the owner on 2026-11-21, on the review of GitHub #715:
   as for an authoring rename. `metadata_equal` is `false` beside that entry and `null` (unknown)
   otherwise.
 - **A path outside its root stays refused** (`outside-root`). Diffing by whole path is rejected:
-  an export against its source would read as a total rewrite. Making an engine-exported document
-  diffable is GitHub #717, with two options: fall back to the content id's own names on both
-  sides when either side is outside its root, or have the exporter keep the source root `@id`.
+  changing namespaces would look like a total rewrite. Of the options in GitHub #717,
+  #1085 keeps the source root `@id` on loaded export.
 
 What building the blob comparison (issue #667, GitHub #723) showed, under decisions 3 and 15; the
 [crate README](../../crates/leverage/oce-diff/README.md#the-blob-comparison) states each in full:

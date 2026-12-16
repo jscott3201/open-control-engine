@@ -110,33 +110,25 @@ fn a_boundary_outside_the_root_is_refused() {
 }
 
 #[test]
-fn an_exported_document_keeps_its_id_and_is_refused_as_outside_its_root() {
+fn loaded_export_preserves_the_root_content_id_and_graph() {
     let original = load(&emitted(&plant()));
     let export = original.engine.export_cxf().expect("the model exports");
     export.complete().expect("the export is complete");
     let exported = load(&export.bytes);
     assert_eq!(exported.id, original.id);
+    assert_eq!(exported.topology.model_id, original.topology.model_id);
     assert_eq!(
         exported.topology.model_id.as_str(),
-        "urn:open-control:cxf-export:root"
+        "urn:oce:author:chw_plant_reset"
     );
-    match refusal(&original.topology, &exported.topology) {
-        DiffError::OutsideRoot {
-            side,
-            root,
-            path,
-            delimiter,
-        } => {
-            assert_eq!(delimiter, None);
-            assert_eq!(side, Side::Head);
-            assert_eq!(root, "urn:open-control:cxf-export:root");
-            assert!(
-                path.starts_with("urn:oce:author:chw_plant_reset."),
-                "{path}"
-            );
-        }
-        other => panic!("{other:?}"),
-    }
+    let diff = compare_loaded(&original, &exported);
+    assert!(
+        diff.summary.equal && diff.summary.graph_equal,
+        "{}",
+        diff.to_json()
+    );
+    assert_eq!(diff.summary.blocks.by_name, 5);
+    assert_eq!(diff.base, diff.head);
 }
 
 #[test]

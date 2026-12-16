@@ -144,7 +144,7 @@ fn deferred_blocks(report: &ExportReport) -> Vec<String> {
 }
 
 /// Every `@id` in the emitted `@graph` — block nodes, parameter nodes, port nodes, boundary nodes,
-/// and the synthetic root.
+/// and the imported root.
 fn emitted_ids(bytes: &[u8]) -> Vec<String> {
     let doc: serde_json::Value = serde_json::from_slice(bytes).expect("export emits JSON");
     doc["@graph"]

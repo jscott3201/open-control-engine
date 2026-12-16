@@ -126,12 +126,9 @@ exactly as at the authoring level, and it builds a `Diff` with `source: cxf`.
   or `:`: without one in the name, the id names the element `{sequence}.{name}` and this level
   names it `name`, so the two agree. A path that breaks the rule is refused with
   `DiffError::OutsideRoot` (`outside-root`): a block or boundary named in another namespace or
-  with a delimiter in its name, every block of a document the engine exported (whose root is the
-  exporter's fixed `@id` while its instance IRIs keep their own, so it has the original's content
-  id and is still refused; [#717](https://github.com/jscott3201/open-control-engine/issues/717)
-  is to make it diffable), and any block or boundary of a model with a synthetic root key. Diffing
-  by whole path instead is rejected: an export against its source would read as a total rewrite
-  (owner ruling of 2026-11-21). Base is checked first.
+  with a delimiter in its name. Loaded export preserves the expanded source root (#1085),
+  so a complete export of a conventionally named graph compares under the same names.
+  A mismatched root still fails; there is no whole-path fallback. Base is checked first.
 - **Unnamed blocks.** A path that is `b` and decimal digits is the facade's spelling of a block
   with no instance IRI. It is loader order, no identity across two documents, so such a block is
   never matched by name, only by the rename pass, its entries carry that spelling, and the diff

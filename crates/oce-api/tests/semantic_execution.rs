@@ -34,6 +34,7 @@ fn named_slots_and_decoded_entry_keep_the_same_bits_state_refusals_and_allocatio
         let mut dual = DualEntry::load(&bytes);
         let blob = dual.named.compile_blob().unwrap();
         let mut entry = Executable::from_blob(&blob.bytes).unwrap();
+        assert!(entry.decoded().model.interface.is_none());
         assert!(entry.inputs().iter().all(|p| p.semantic_point.is_empty()));
         assert!(entry.outputs().iter().all(|p| p.semantic_point.is_empty()));
         let mut trace = Vec::new();

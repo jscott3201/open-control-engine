@@ -60,13 +60,26 @@ fn oracle(model: &ModelGraph, ns: &str) {
         assert!(d.projection.is_empty());
     }
     assert_eq!(i.declarations[2].links, i.declarations[5].links);
-    let endpoints: Vec<_> = i.declarations[0]
-        .links
+    let add = model
+        .blocks
         .iter()
-        .filter_map(|id| i.endpoints.get(id.0 as usize)?.as_ref())
-        .collect();
-    assert_eq!(endpoints.len(), 2);
-    for (k, e) in endpoints.into_iter().enumerate() {
+        .find(|b| b.instance_iri.as_deref() == Some(&format!("{ns}Plant.M.add")))
+        .unwrap();
+    let wire = model.blocks.iter().find(|b| b.id != add.id).unwrap();
+    assert_eq!(
+        i.declarations[0].links,
+        [add.inputs[0], add.inputs[1], wire.inputs[0]]
+    );
+    assert_eq!(i.declarations[4].links, [wire.outputs[0]]);
+    assert_eq!(i.declarations[5].links, [add.outputs[0]]);
+    let driver = i.endpoints[add.outputs[0].0 as usize].as_ref().unwrap();
+    assert_eq!(&*driver.iri, format!("{ns}Plant.M.add.y"));
+    assert_eq!((driver.direction, driver.port), (Dir::Out, 0));
+    for id in [wire.inputs[0], wire.outputs[0]] {
+        assert!(i.endpoints.get(id.0 as usize).is_none_or(Option::is_none));
+    }
+    for (k, id) in add.inputs.iter().enumerate() {
+        let e = i.endpoints[id.0 as usize].as_ref().unwrap();
         assert_eq!(&*e.owner, format!("{ns}Plant.M.add"));
         assert_eq!(&*e.iri, format!("{ns}Plant.M.add.u{}", k + 1));
         assert_eq!((e.direction, e.port), (Dir::In, k));
@@ -127,6 +140,15 @@ fn refusal(v: &Value, code: DiagCode) {
 
 #[test]
 fn literal_key_placement_context_and_budget_are_checked_before_normalization() {
+    let mut array = graph();
+    array["@graph"][5]["S231:isArray"] = json!(true);
+    refusal(&array, DiagCode::SemanticPlacement);
+    let mut duplicate = graph();
+    duplicate["@graph"][0]["S231:hasInput"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"@id":"urn:site:Plant.M.u"}));
+    refusal(&duplicate, DiagCode::SemanticPlacement);
     for idx in [0, 1, 2, 4] {
         let mut v = graph();
         v["@graph"][idx][KEY] = json!(ARRAY);
@@ -239,6 +261,20 @@ fn shuffled_failures_choose_the_same_expanded_subject_and_ordinal() {
 fn lost_targets_and_deferred_annotations_refuse_atomically() {
     let mut v: Value =
         serde_json::from_str(include_str!("fixtures/enum_deferral_miniature.jsonld")).unwrap();
+    let mut output = v.clone();
+    for n in output["@graph"].as_array_mut().unwrap() {
+        match n["@id"].as_str().unwrap() {
+            "http://example.org#Mini.gain.y" => {
+                n.as_object_mut().unwrap().remove("S231:isConnectedTo");
+            }
+            "http://example.org#Mini.cons.y" => {
+                n["S231:isConnectedTo"] = json!({"@id":"http://example.org#Mini.yOut"})
+            }
+            "http://example.org#Mini.yOut" => n[KEY] = json!(ARRAY),
+            _ => (),
+        }
+    }
+    let deferred_output = load(&serde_json::to_vec(&output).unwrap());
     for n in v["@graph"].as_array_mut().unwrap() {
         if n["@id"] == "http://example.org#Mini.bIn" {
             n[KEY] = json!(ARRAY)
@@ -251,7 +287,7 @@ fn lost_targets_and_deferred_annotations_refuse_atomically() {
     std::sync::Arc::make_mut(missing.interface.as_mut().unwrap()).endpoints[0] = None;
     let mut renamed = load(&serde_json::to_vec(&graph()).unwrap());
     renamed.blocks[0].instance_iri = Some("urn:site:Plant.M.renamed".into());
-    for g in [deferred, stale, missing, renamed] {
+    for g in [deferred, deferred_output, stale, missing, renamed] {
         for e in [export(&g).unwrap_err(), export_with_report(&g).unwrap_err()] {
             assert!(
                 matches!(e,CxfError::Validation(ref d) if d[0].code==DiagCode::IoIdentityLoss),

@@ -519,7 +519,7 @@ fn reimport_survivor(bytes: &[u8]) -> ModelGraph {
 }
 
 /// Collect every `@id` string in the emitted JSON-LD `@graph` (the set of all emitted nodes —
-/// block nodes, port nodes, boundary nodes, the synthetic root). Used by T4 to cross-reference
+/// block nodes, port nodes, boundary nodes, the root). Used by T4 to cross-reference
 /// against the deferred blocks' instance_iris and minted port IRIs: NO emitted node may belong
 /// to a deferred block.
 fn emitted_graph_ids(bytes: &[u8]) -> Vec<String> {

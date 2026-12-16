@@ -62,6 +62,34 @@ fn statuses_resolve_each_claim_independently_in_either_order() {
 }
 
 #[test]
+fn component_relations_roles_and_scopes_share_one_selector() {
+    let role = known(r#"{"role":{"name":"fan","binds":"supply"},"provisional":false}"#);
+    let site = known(r#"{"belonging":"site","provisional":false}"#);
+    for relation in ["part", "own equipment", "serving equipment"] {
+        let component = known(
+            &json!({"component":"urn:fan","relation":relation,"provisional":false}).to_string(),
+        );
+        let p = check(&component.payload).unwrap();
+        let e = &p["selector"];
+        assert_eq!(
+            e.sources[e.effective.unwrap()].claim,
+            Claim::Component("urn:fan".into(), relation.into())
+        );
+        for (a, b) in [(&component, &role), (&component, &site), (&role, &site)] {
+            for pair in [[a.clone(), b.clone()], [b.clone(), a.clone()]] {
+                let p = RecordBudget::default().check(&pair).unwrap();
+                let e = &p["selector"];
+                assert!(e.conflict && e.effective.is_none() && !e.tentative_disagreement);
+                assert_eq!(
+                    e.sources.iter().map(|s| s.ordinal).collect::<Vec<_>>(),
+                    [0, 1]
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn known_is_closed_and_future_or_remote_text_is_inert() {
     for s in [
         "{}",

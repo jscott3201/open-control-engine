@@ -639,9 +639,9 @@ oce import rule.cxf.jsonld | oce diff draft.oce - --from text
   with the engine's codes under `diagnostic_codes`; one that loads with warnings is diffed. The
   two topologies and canonical content ids go to `oce_diff::diff_topology_with_ids`, and its
   refusals pass through under their own codes (`oce vocab` lists them under `diff_codes`):
-  `outside-root` for a block or boundary not named under its document's root, which is every
-  block of a document the engine exported (GitHub #717), and `unresolved-ports`, which no loaded
-  document reaches. At this level sequence parameters are grounded into the blocks, so
+  `outside-root` for a block or boundary not named under its document's root, and
+  `unresolved-ports`, which no loaded document reaches. Loaded export preserves the source
+  root (#1085). At this level sequence parameters are grounded into the blocks, so
   `parameters_equal` is `null`, and authored order is not compared.
 - **`--no-renames`** turns the rename pass off: every unmatched block is removed or added, the diff
   carries the note `rename-pass-off`, and `summary.graph_equal` does not change.
@@ -1242,7 +1242,7 @@ For `diff`:
   worked examples, the envelope of each as CXF (emitted into a scratch directory, so no CXF is
   checked in), the stderr rendering, a `reordered`-only pair, `--no-renames`, an invalid draft,
   stdin on one side, and every refusal: a mixed pair, stdin twice, an unparsable base and head,
-  a CXF side the engine refuses, a document the engine exported (`outside-root`), stdin without
+  a CXF side the engine refuses, a mismatched root (`outside-root`), stdin without
   `--from`, a name with no form, a missing head, a refusal of each side rendered at that side's
   name, and two usage errors;
 - `tests/diff_files.rs` is the oracle: the diff the report carries is `oce-diff`'s golden byte

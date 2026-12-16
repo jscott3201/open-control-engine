@@ -602,7 +602,10 @@ pub struct BoundaryInput {
 /// Literal construction is part of the API (#367): graph authors assemble the raw arenas.
 #[derive(Clone, Debug, Default)]
 pub struct ModelGraph {
-    /// Cold import provenance, absent on fresh hand-built graphs.
+    /// Cold import provenance, absent on fresh hand-built graphs. Only the
+    /// host imports CXF; firmware decodes schedules without this field or its
+    /// drop code.
+    #[cfg(feature = "std")]
     pub interface: Option<Arc<interface::Interface>>,
     /// Block instances, indexed by `BlockId.0`.
     pub blocks: Vec<BlockInstance>,

@@ -25,9 +25,8 @@ pub enum DiffError {
     /// Identity at this level is the path with the root prefix stripped, and the canonical
     /// content id names an IRI by what follows its last `#`, `/` or `:`, so only such a name
     /// is the name the id gives the element. A document that names a block in another
-    /// namespace or with a delimiter in its name, a document the engine exported (whose root is
-    /// the exporter's fixed `@id` while its instance IRIs keep their own; issue #717 is to make
-    /// it diffable) and a model with a synthetic root key are refused this way. A block with no
+    /// namespace or with a delimiter in its name is refused. Loaded export preserves the
+    /// source root; an unrelated synthetic root still fails this check. A block with no
     /// instance IRI, which the facade spells `b<id>`, is not refused: it is matched by the
     /// rename pass only.
     OutsideRoot {
