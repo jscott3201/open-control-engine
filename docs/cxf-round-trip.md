@@ -180,7 +180,7 @@ even when `unit` alone is a valid quantity alias. On connectors, unbound Unicode
 case look-alikes such as `ſ231:hasQuantityKind` are refused for recognized
 reserved names only. Unrelated namespaces remain opaque.
 
-For the [explicit quantity predicates](design/explicit-quantity-evidence.md), the DTO
+For these explicit quantity predicates, the DTO
 preserves members, while `import_cxf` retains source keys and exact value tokens once
 on their original signal endpoint. The graph exporter writes only the effective bare
 `S231:quantity` on each represented port. This targets engine reload: the
