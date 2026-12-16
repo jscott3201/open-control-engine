@@ -26,6 +26,8 @@
 //! - `check`: the load report a binder needs (check note `docs/design/check.md`, GitHub issue
 //!   #574): the content id, block count, boundary inputs and outputs, parameters and load
 //!   warnings of the loaded model;
+//! - `points`: the requested point list, or all declarations, connectors and keys with `--all`;
+//! - `doc`: the full inventory with declaration evidence and configured endpoint vocabulary;
 //! - `import`: a flat CXF document into the authoring form, canonical text or wire;
 //! - `diff`: the structural diff of two authoring models or two CXF documents.
 //! - `fetch`: retrieve and verify a pinned library bundle over HTTPS.
@@ -488,6 +490,25 @@ enum Command {
     /// error finding is exit 1 with the findings. A CXF document the engine refuses, input that
     /// cannot be read or parsed, or a report larger than 32 MiB is exit 2.
     Check(CheckArgs),
+    /// List requested executable declarations. Use --all for declarations, connectors and keys.
+    Points {
+        #[command(flatten)]
+        input: CheckArgs,
+        /// Include the entire inventory even when the list is off.
+        #[arg(long)]
+        all: bool,
+        /// Print the JSON report instead of human rows.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Document all declarations, executable roles, evidence and endpoint vocabulary.
+    Doc {
+        #[command(flatten)]
+        input: CheckArgs,
+        /// Print the JSON report instead of human rows.
+        #[arg(long)]
+        json: bool,
+    },
     /// Read a flat CXF document into the authoring form.
     ///
     /// Stdout is the sequence as canonical text (the wire form with --wire), exit 0. With -o it
@@ -585,6 +606,24 @@ fn dispatch(
         Command::Replay(args) => commands::replay::run(&args, streams),
         Command::Id(args) => commands::id::run(&args, streams),
         Command::Check(args) => commands::check::run(&args, streams),
+        Command::Points { input, all, json } => commands::inventory::run(
+            &input,
+            if all {
+                commands::inventory::View::All
+            } else {
+                commands::inventory::View::Listed
+            },
+            json,
+            render,
+            streams,
+        ),
+        Command::Doc { input, json } => commands::inventory::run(
+            &input,
+            commands::inventory::View::Doc,
+            json,
+            render,
+            streams,
+        ),
         Command::Import(args) => commands::import::run(&args, streams),
         Command::Diff(args) => commands::diff::run(&args, render, streams),
         Command::Fetch(args) => fetch(args),

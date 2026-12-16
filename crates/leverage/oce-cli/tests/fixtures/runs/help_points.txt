@@ -1,0 +1,18 @@
+exit: 0
+--- stdout
+List requested executable declarations. Use --all for declarations, connectors and keys
+
+Usage: oce points [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  The input: CXF (`.jsonld`, `.cxf.json`), text (`.oce`) or wire (`.json`), or `-` for stdin
+
+Options:
+      --from <FROM>            The input form; overrides the name, and is required for stdin [possible values: cxf, text, wire]
+      --render <RENDER>        When to write a human-readable rendering of the report to stderr [default: auto] [possible values: auto, always, never]
+      --namespace <NAMESPACE>  The instance namespace a text or wire file is emitted under, as for emit. It moves the paths in the report, never content_id
+      --all                    Include the entire inventory even when the list is off
+      --json                   Print the JSON report instead of human rows
+  -h, --help                   Print help
+  -V, --version                Print version
+--- stderr

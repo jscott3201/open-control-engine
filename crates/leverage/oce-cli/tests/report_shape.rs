@@ -84,6 +84,41 @@ fn every_golden_report_keeps_the_contract() {
         let mut sorted = order.clone();
         sorted.sort();
         assert_eq!(order, sorted, "{name}: keys not written sorted");
+        if matches!(report["command"].as_str(), Some("points" | "doc")) {
+            // These transcripts have no invisible scalars; comparison also catches
+            // nested key order, accidental duplicate fields and indentation drift.
+            assert_eq!(
+                stdout,
+                format!("{}\n", serde_json::to_string_pretty(&report).unwrap()),
+                "{name}"
+            );
+            let mut fields = vec![
+                "command", "errors", "findings", "form", "input", "ok", "schema", "tool",
+            ];
+            if report.get("stages").is_some() {
+                fields.push("stages");
+            }
+            if exit == 0 {
+                fields.extend([
+                    "content_id",
+                    "controlled_device",
+                    "counts",
+                    "discovery",
+                    "enabled_empty",
+                    "list_request",
+                    "load_warnings",
+                    "load_warnings_total",
+                    "root",
+                ]);
+                if report["command"] == "points" && report.get("points").is_some() {
+                    fields.push("points");
+                } else {
+                    fields.extend(["connectors", "declarations", "keys"]);
+                }
+            }
+            fields.sort_unstable();
+            assert_eq!(order, fields, "{name}");
+        }
         assert_eq!(report["ok"] == true, exit == 0, "{name}: ok vs exit");
         let errors = report["errors"].as_array().expect("errors").len();
         assert_eq!(errors > 0, exit == 2, "{name}: errors vs exit");

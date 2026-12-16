@@ -42,6 +42,7 @@ pub const REPORT_SCHEMA: &str = "oce-report/1";
 /// One run's report.
 #[derive(Debug)]
 pub(crate) struct Report {
+    finding_bytes: usize,
     command: &'static str,
     input: Option<String>,
     findings: Vec<Value>,
@@ -73,6 +74,7 @@ impl Report {
     /// An empty report for `command` over `input` (`None` for commands that read no sequence).
     pub(crate) fn new(command: &'static str, input: Option<String>) -> Self {
         Self {
+            finding_bytes: 0,
             command,
             input,
             findings: Vec::new(),
@@ -101,6 +103,9 @@ impl Report {
 
     /// Record a validator finding.
     pub(crate) fn finding(&mut self, finding: &Finding) {
+        if self.findings_overflowed() {
+            return;
+        }
         let mut entry = json!({
             "code": finding.code,
             "detail": finding.detail,
@@ -114,6 +119,14 @@ impl Report {
         }
         if let Some(record) = &finding.record {
             entry["record"] = record_json(record);
+        }
+        if self.bounded() {
+            // A lower bound on either spelling: stop retaining diagnostics as soon
+            // as even the unescaped fields cannot fit the selected product.
+            self.finding_bytes = self.finding_bytes.saturating_add(raw_size(&entry));
+            if self.findings_overflowed() {
+                return;
+            }
         }
         self.findings.push(entry);
     }
@@ -262,6 +275,33 @@ impl Report {
         self.verdict = verdict.into();
     }
 
+    pub(crate) fn command(&self) -> &'static str {
+        self.command
+    }
+
+    /// Engineering commands stage the selected document before writing.
+    pub(crate) fn bounded(&self) -> bool {
+        matches!(self.command, "points" | "doc")
+    }
+
+    pub(crate) fn findings_overflowed(&self) -> bool {
+        self.finding_bytes > crate::commands::check::MAX_CHECK_REPORT_BYTES
+    }
+
+    /// Move the diagnostic envelope without duplicating its strings.
+    pub(crate) fn into_envelope(mut self, ok: bool) -> Map<String, Value> {
+        self.fields.insert("command".into(), self.command.into());
+        self.fields
+            .insert("errors".into(), Value::Array(self.errors));
+        self.fields
+            .insert("findings".into(), Value::Array(self.findings));
+        self.fields.insert("input".into(), self.input.into());
+        self.fields.insert("ok".into(), ok.into());
+        self.fields.insert("schema".into(), REPORT_SCHEMA.into());
+        self.fields.insert("tool".into(), "oce".into());
+        self.fields
+    }
+
     /// The common envelope, also used when serializing replay's columns directly.
     pub(crate) fn object(&self, ok: bool) -> Map<String, Value> {
         let mut object = self.fields.clone();
@@ -352,6 +392,15 @@ fn printable(text: &str) -> String {
         }
     }
     out
+}
+
+fn raw_size(value: &Value) -> usize {
+    match value {
+        Value::Object(map) => map.iter().map(|(k, v)| k.len() + raw_size(v)).sum(),
+        Value::Array(a) => a.iter().map(raw_size).sum(),
+        Value::String(s) => s.len(),
+        _ => 1,
+    }
 }
 
 /// `text` with each of its lines written by [`printable`]: its line feeds are kept and every

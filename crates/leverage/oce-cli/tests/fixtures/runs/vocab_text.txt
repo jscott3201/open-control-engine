@@ -168,7 +168,9 @@ error codes (exit 2):
   namespace-needs-authored  id or check --namespace was given beside a CXF document; only a text or wire file is emitted
   not-loadable              id, check, replay or a CXF side of diff: the engine refused the document; id or replay: or the sequence has error findings
   no-content-id             the facade could not name a model it loaded
-  report-too-large          check or replay: the JSON report would be larger than 32 MiB; nothing of it is printed
+  report-too-large          check, replay, points or doc: the selected report exceeds 32 MiB; nothing of it is printed
+  class-ports-refused       doc: a configured port signature or its cumulative budget was refused; try points --all
+  inventory-inconsistent    points or doc: inventory, topology or signal identity could not be joined exactly
   output-form-mismatch      import -o or emit -o names a file whose name reads as another form than the one written (.oce text, .json wire, .jsonld and .cxf.json CXF)
   output-is-input           emit -o or import -o is the input file itself (another spelling of its path, the file an input link names, or on Unix a hard link to it), or, on Unix, the regular file standard input reads; or verify --out DIR (vector or --commission) would write DIR/receipt.json over a file the run reads, by path, through a link or as a hard link; nothing is written
   output-not-a-file         fetch: the destination already exists or its parent cannot be opened or changed identity; other verbs: the path a verb would write (emit -o, import -o, fmt --write's file, verify --out's DIR/receipt.json) is a symbolic link, dangling or not, a directory, a named pipe, a socket or a device; oce never writes through a link (give the path of the file it names); nothing is read or written

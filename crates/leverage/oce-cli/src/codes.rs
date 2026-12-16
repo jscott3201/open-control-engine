@@ -57,6 +57,8 @@ pub(crate) const NO_CONTENT_ID: &str = "no-content-id";
 /// `check`'s load report would be larger than `MAX_CHECK_REPORT_BYTES`; nothing of it is printed
 /// (check note, ruling 8).
 pub(crate) const REPORT_TOO_LARGE: &str = "report-too-large";
+pub(crate) const CLASS_PORTS_REFUSED: &str = "class-ports-refused";
+pub(crate) const INVENTORY_INCONSISTENT: &str = "inventory-inconsistent";
 
 /// `verify --commission` over a spec with several references and no `--reference` (commissioning
 /// note, decision 35).
@@ -158,7 +160,15 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     (NO_CONTENT_ID, "the facade could not name a model it loaded"),
     (
         REPORT_TOO_LARGE,
-        "check or replay: the JSON report would be larger than 32 MiB; nothing of it is printed",
+        "check, replay, points or doc: the selected report exceeds 32 MiB; nothing of it is printed",
+    ),
+    (
+        CLASS_PORTS_REFUSED,
+        "doc: a configured port signature or its cumulative budget was refused; try points --all",
+    ),
+    (
+        INVENTORY_INCONSISTENT,
+        "points or doc: inventory, topology or signal identity could not be joined exactly",
     ),
     (
         OUTPUT_FORM_MISMATCH,

@@ -803,7 +803,15 @@ exit: 0
     },
     {
       "code": "report-too-large",
-      "meaning": "check or replay: the JSON report would be larger than 32 MiB; nothing of it is printed"
+      "meaning": "check, replay, points or doc: the selected report exceeds 32 MiB; nothing of it is printed"
+    },
+    {
+      "code": "class-ports-refused",
+      "meaning": "doc: a configured port signature or its cumulative budget was refused; try points --all"
+    },
+    {
+      "code": "inventory-inconsistent",
+      "meaning": "points or doc: inventory, topology or signal identity could not be joined exactly"
     },
     {
       "code": "output-form-mismatch",

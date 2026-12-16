@@ -1,0 +1,22 @@
+exit: 2
+--- stdout
+{
+  "command": "doc",
+  "errors": [
+    {
+      "at": "input",
+      "code": "not-loadable",
+      "detail": "the engine refused to load the document: CXF ingest error: CXF JSON parse error: missing field `@context` at line 1 column 2",
+      "span": null
+    }
+  ],
+  "findings": [],
+  "form": "cxf",
+  "input": "-",
+  "ok": false,
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr
+errors: {"at": "input","code": "not-loadable","detail": "the engine refused to load the document: CXF ingest error: CXF JSON parse error: missing field `@context` at line 1 column 2","span": null}
+oce doc "-": refused
