@@ -53,7 +53,8 @@ These are synthetic assertions, not installed wiring. Select `a` only.
   (oco:Max_Zone_Damper_Position, Real %). Types and scales are fixture side data.
 
 Each subject below expands as `urn:open-control-library:bundle:ahu_0031.` plus
-the exact suffix. Candidate IDs remain visible even when selection is refused.
+the exact suffix. Show provisional leads `p`, `t` and `m` for review only;
+they cannot establish a confirmed mapping.
 
 | Input suffix | Candidate | Expected decision and reason |
 | --- | --- | --- |
@@ -63,11 +64,16 @@ the exact suffix. Candidate IDs remain visible even when selection is refused.
 | `Max_Zone_Damper_Position` | `m` | Insufficient: provisional; no evidence of `oco:MaximumValue` over measured `Damper_Position_Sensor` points across **all** served zones |
 
 Independent fan-row variants: add `f` hasPoint `s2` (Fan_On_Off_Status, Boolean)
-→ **ambiguous** `[s,s2]`; change only `s` to Real or, separately, propose `s`
-as Boolean `Start_Stop_Command` → **incompatible** (wrong kind or class); remove
+→ **ambiguous** `[s,s2]`; change only `s` to Real → **incompatible** (wrong kind); remove
 the part edge → **insufficient** (ownership unproved); omit `s` entirely →
-**insufficient** (no candidate). A second AHU's fan never
-breaks a tie. Base case: **1 match, 3 insufficient, 0 ambiguous, 0 incompatible**;
+**insufficient** (no candidate). A second AHU's fan never breaks a tie.
+
+Retype `s` as Boolean `Start_Stop_Command`, the only point on `f`. An explicit
+proposal retains `[s]` for evaluation → **incompatible** (wrong point class).
+Discovery by exact `Fan_On_Off_Status` class returns `[]` → **insufficient**
+(no candidate). Neither accepts the command as status.
+
+Base case: **1 match, 3 insufficient, 0 ambiguous, 0 incompatible**;
 all four inputs are required, so no executable plan.
 
 **Routine controls at `ebeca1a8`:** nine rows, each keyed by bundle and expanded
@@ -88,8 +94,8 @@ Changing these expectations requires separately reviewed mappings.
    confirmation. Source confirmation alone proves no site fact.
 2. Check whole scenario assignments against card constraints even without `role`.
    Record each direct point's anchor (same unit, part, serving equipment, site or
-   space). HW-0003 requires the `Hot_Water_Pump` serving the boiler on its
-   commissioned plant loop, not a boiler part. In SYS-0008 the exhaust status
+   space). In HW-0003 the `Hot_Water_Pump` serves the commissioned plant loop;
+   it need not serve a single boiler or be a boiler part. In SYS-0008 the exhaust status
    belongs to the exhaust fan itself; the supply fan is part of a separately
    paired AHU pressurizing the space exhausted.
    Bind the schedule to that space. Reject another AHU serving a different space;
