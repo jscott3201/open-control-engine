@@ -63,13 +63,11 @@ refused rather than emitted, because either document would fail re-import with `
 Of the §7.4.1 connector attributes, five survive, each emitted as a bare JSON scalar on minted child
 ports and represented root boundary-input and boundary-output nodes. A root boundary input that no
 connection reads is not represented, so export omits it; its load-time `unused-boundary-input`
-warning is its only record. A boundary input keeps its declaration attrs separate from every child
-target, including fan-out; export never infers one from the other. `Engine::load_cxf` joins a
-declared output and its source in the same §7.10 cluster:
-conflicting values refuse the load, while a value declared on only one side propagates to the unset
-peer before export. Boundary-input declaration unification is a separate acceptance change and is
-not implemented. Low-level callers that compose `oce_cxf::import_cxf` and `export` directly must run
-the graph through `oce_validate` to apply the current output-side load contract
+warning is its only record. `Engine::load_cxf` validates each active signal as a whole, including
+root inputs, fan-out, erased nested ports, direct wires and output aliases. Export writes
+effective unit, quantity and bounds wherever represented, even on previously unset peers.
+Display units stay local. Low-level callers must run `oce_validate::unify_and_validate`
+between `oce_cxf::import_cxf` and `export` to obtain the same contract
 (`crates/oce-cxf/src/export.rs`):
 
 | Attribute | Emitted as | Applies to |
@@ -100,7 +98,7 @@ modelica-json and `CXF-Core.jsonld` do not write a unit under `S231:unit`. They 
 | `S231:unit`, `S231:hasUnit`, and `hasUnit` in either QUDT schema namespace (`http://qudt.org/schema/qudt#`, as the translations bind `qudt`; `http://qudt.org/schema/qudt/`, as QUDT and CXF-Core do) | `unit` |
 | `S231:displayUnit`, `S231:hasDisplayUnit` | `displayUnit` |
 | `S231:quantity` | `quantity` |
-| `qudt:hasQuantityKind` | not read: it stays in the pass-through map |
+| `qudt:hasQuantityKind` | connector `quantity` in either QUDT schema namespace; one `@id` node only, expanded without inference. Parameters and unrelated classes stay opaque |
 | `qudt:hasUnit` where the document binds no `qudt` prefix | refused, `malformed-document` (issue #675) |
 | `hasUnit` in a near miss of a QUDT schema namespace (`https:`, the scheme or host in another case, a default port, a missing, repeated or wrong separator, an empty path segment, and the path in another case with any of those) or in the QUDT unit vocabulary, in any letter case there (`unit:HasUnit`) | refused, `vocabulary-namespace-mismatch` (issue #675; the path's and the unit vocabulary's letter case and the empty segment since issue #830) |
 | A key one edit from any of these or from another modeled key: one carrying a CXF invisible character (`Cf`, `Cc`, default ignorables or non-ASCII separators), one in another letter case anywhere in its expansion (`S231:Unit`, `qudt:HasUnit`, `s231:unit` or `QUDT:hasUnit` under an unbound prefix, `http://data.ashrae.org/s231#unit`), a modeled name with no prefix that nothing reads (`unit`, `Unit`), a modeled term in a near miss of the S231 namespace (`HTTP://data.ashrae.org/S231#unit`, `http://data.ashrae.org:80/S231#hasUnit`, and since issue #830 the path in another case with another edit, `https://data.ashrae.org/s231#unit`, and an empty path segment, `http://data.ashrae.org//S231#unit`) | refused, `malformed-document` for the first three and `vocabulary-namespace-mismatch` for the fourth (issue #691) |
@@ -216,9 +214,10 @@ host-built boundary alias or connection involving a surviving reserved block is 
 than silently omitted. If cascade deferral omits the reserved owner, well-directed relationships
 follow the ordinary survivor-cone rule: they are omitted with `ExportDeferred` warnings. Structural
 direction errors still reject before survivor filtering. An authored instance identity, parameter,
-connector attribute, or class/type mismatch on the reserved block rejects because elision has no
-wire representation for that internal state. Declaration-side attrs remain representable on the
-emitted boundary input and output. If cascade deferral omits the reserved block, those declarations
+hidden attribute, or class/type mismatch on the reserved block rejects because elision has no
+wire representation for that internal state. Propagated attributes can be elided only when the corresponding emitted boundary
+represents them identically, including Real bits. Hidden or divergent state still refuses,
+even on a deferred block. If cascade deferral omits the reserved block, those declarations
 leave with it rather than appearing without a target. An empty warning list means nothing was
 deferred; it does not mean the document explicitly lists every internal lowering block. If you are
 reconciling counts between a `ModelGraph` and an emitted document, that is the difference to expect.

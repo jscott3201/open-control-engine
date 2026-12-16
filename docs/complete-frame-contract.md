@@ -220,10 +220,10 @@ declaration that no connection reads is such a discarded declaration: it has no 
 it is refused as an unknown input, and the load receipt carries an `unused-boundary-input` warning
 whose subject is its expanded `@id`, so a host can detect the omission before preparing a frame.
 Every row is required; the current schema has no optionality/default declaration. Fan-out yields
-one row, with the intersection of the boundary declaration's and all targets' bounds. Empty
-intersections accept no value. Real zero-bound ties have deterministic bits; a NaN bound never disappears in intersection.
-Integer bounds remain exact i64 values; absent Integer bounds use the documented i32 defaults,
-while explicit bounds are retained. Enum bounds carry the class and legal ordinal endpoints.
+one row. For each end, explicit bounds across the signal, including directly connected
+outputs, must agree or loading fails. The agreed bound fills missing values. Integer bounds
+remain exact i64 values; only an end still absent after agreement takes its i32 default.
+Enum bounds carry the class and legal ordinal endpoints.
 No storage carrier, handle or public connector index is involved.
 
 Keys are the expanded identities retained by ingest. The current resolver admits **no input

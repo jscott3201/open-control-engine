@@ -75,10 +75,10 @@
     "mode": "exact"
   },
   "content_id": "oce:canon1:41865936a4e3463cd7a8461cdbc3ba09c3e7109c688e2835bd86766d10be2725",
-  "engine_version": "0.11.0",
+  "engine_version": "0.12.0",
   "kind": "vectors",
   "passed": false,
-  "receipt_id": "receipt:fnv1a128:9457596d0daf4f23b1d21af52526bfae",
+  "receipt_id": "receipt:fnv1a128:d29825e78afc39b7b4ddbc1e340aed4d",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:263217015578d52c267fd270ad9e9d42",
   "timings": {

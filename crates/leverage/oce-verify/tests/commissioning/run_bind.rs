@@ -396,3 +396,44 @@ fn two_rules_selecting_one_output_gate_it_with_both_their_indicators() {
         (15.0, 30.0)
     );
 }
+
+/// The commissioning binder alone uses a quantity IRI's local name. A crossing must
+/// refuse at binding even if the time series would also fail comparison.
+#[test]
+fn qudt_readings_and_differences_bind_before_and_after_cxf_export() {
+    let source=String::from_utf8(support::subject("plant")).unwrap()
+        .replace("\"S231:quantity\": \"ThermodynamicTemperature\"",r#""http://qudt.org/schema/qudt/hasQuantityKind": {"@id":"http://qudt.org/vocab/quantitykind/ThermodynamicTemperature"}"#)
+        .replace("\"S231:quantity\": \"TemperatureDifference\"",r#""http://qudt.org/schema/qudt/hasQuantityKind": {"@id":"http://qudt.org/vocab/quantitykind/TemperatureDifference"}"#);
+    assert_eq!(source.matches("hasQuantityKind").count(), 3);
+    let mut engine = oce_api::Engine::new();
+    engine.load_cxf(source.as_bytes()).unwrap();
+    for doc in [source.into_bytes(), engine.export_cxf().unwrap().bytes] {
+        for (reading, delta) in [("degC", "degC_delta"), ("degF", "degF_delta"), ("K", "K")] {
+            let inputs = |absolute: &str, difference: &str| {
+                let mapping = String::from_utf8(run_file("points.json"))
+                    .unwrap()
+                    .replace(
+                        r#""Supply Temp", "unit": "degC""#,
+                        &format!(r#""Supply Temp", "unit": "{absolute}""#),
+                    )
+                    .replace(
+                        r#""Offset", "unit": "degC_delta""#,
+                        &format!(r#""Offset", "unit": "{difference}""#),
+                    );
+                let mut inputs = run_inputs(&[("points.json", mapping.as_bytes())]);
+                inputs.cxf = doc.clone();
+                inputs
+            };
+            let _ = commissioned(&run_spec(), &inputs(reading, delta));
+            if reading != "K" {
+                for (a, d, expected) in [
+                    (delta, delta, "difference-for-absolute"),
+                    (reading, reading, "absolute-for-difference"),
+                ] {
+                    let err = refused_run(&run_spec(), &inputs(a, d));
+                    assert_eq!((err.code(), err.cause()), ("unit-refused", Some(expected)));
+                }
+            }
+        }
+    }
+}

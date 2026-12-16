@@ -52,6 +52,8 @@ struct End {
 pub(super) struct NestedPortTypes {
     /// Every distinct end of a relation, in first-seen order.
     ends: Vec<End>,
+    /// Active canonical components, for agreement after lowering.
+    pub(super) signals: Vec<Vec<oce_model::SignalEndpoint>>,
     /// `(canonical source, canonical target)` as indices into `ends`, in canonical order, each
     /// pair of ends once.
     relations: Vec<(usize, usize)>,
@@ -106,7 +108,11 @@ impl NestedPortTypes {
                 }
             }
         }
-        Self { ends, relations }
+        Self {
+            ends,
+            relations,
+            signals: Vec::new(),
+        }
     }
 
     /// Refuse every recorded relation whose two ends' types are known and differ. `peer_type`

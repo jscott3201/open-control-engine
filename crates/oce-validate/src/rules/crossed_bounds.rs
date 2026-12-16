@@ -258,27 +258,35 @@ fn check_combined_input_domains(model: &ModelGraph, diags: &mut Findings) {
     }
 }
 
-/// Report a connected cluster whose bounds, after §7.10 propagation, admit no value — one
-/// [`DiagCode::CrossedBounds`] error per cluster, subject = the cluster's source output.
-///
-/// Called by unification only after the declared-attribute check found nothing, so any crossing
-/// here was created by propagation. Every member then carries the same agreed bounds (propagation
-/// fills unset sides from the one agreed value), so the source output's attributes stand for the
-/// whole cluster. Total and panic-free: an out-of-range `root` reports nothing.
-pub(crate) fn check_propagated_cluster(
-    model: &ModelGraph,
-    root: u32,
+/// Apply missing-end defaults only to the agreed pair, once per signal.
+pub(super) fn check_signal(
+    attrs: &Attrs,
+    subject: &Arc<str>,
+    declared_by: Option<&str>,
+    root_input: bool,
     connectors: usize,
     boundary_outputs: usize,
     diags: &mut Findings,
 ) {
-    let Some(source) = model.connectors.get(root as usize) else {
+    let Some(bounds) = Bounds::of(attrs).filter(|bounds| bounds.crossed()) else {
         return;
     };
-    let Some(bounds) = Bounds::of(&source.attrs).filter(|bounds| bounds.crossed()) else {
+    if let Some(owner) = declared_by {
+        report(attrs, owner, subject, diags);
         return;
-    };
+    }
     let (min, max, kind) = bounds.describe();
+    if root_input {
+        diags.push(Diagnostic::error(DiagCode::CrossedBounds, format!(
+            "the combined S231:min ({min}) exceeds the combined S231:max ({max}) across the \
+             {kind} boundary input and the child inputs it drives; no input value satisfies them all"
+        )).with_subject(subject.clone()));
+        return;
+    }
+    if connectors == 0 {
+        report(attrs, "nested signal", subject, diags);
+        return;
+    }
     let members = match connectors {
         1 => "1 connector".to_owned(),
         n => format!("{n} connectors"),
@@ -297,6 +305,6 @@ pub(crate) fn check_propagated_cluster(
                  above S231:max ({max}), which admits no value; no single member declares both"
             ),
         )
-        .with_subject(subject_of(source)),
+        .with_subject(subject.clone()),
     );
 }

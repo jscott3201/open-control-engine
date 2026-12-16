@@ -424,6 +424,7 @@ fn fully_populated_projection_fixture() -> (ModelGraph, ResolvedSemantics) {
             .with_iri("http://example.org#ahu.label"),
     ];
     let model = ModelGraph {
+        signals: Vec::new(),
         blocks: vec![
             BlockInstance {
                 id: source,
@@ -503,6 +504,7 @@ fn string_only_model() -> ModelGraph {
             .with_iri("http://example.org#label_in"),
     ];
     ModelGraph {
+        signals: Vec::new(),
         blocks: vec![BlockInstance {
             id: block,
             class_iri: Arc::from("CDL.Test.StringMetadata"),
@@ -532,6 +534,7 @@ fn duplicate_point_key_model() -> ModelGraph {
             .with_iri("http://example.org#dup"),
     ];
     ModelGraph {
+        signals: Vec::new(),
         blocks: vec![BlockInstance {
             id: block,
             class_iri: Arc::from("CDL.Test.Duplicate"),
