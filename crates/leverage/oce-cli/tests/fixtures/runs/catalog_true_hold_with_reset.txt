@@ -18,7 +18,7 @@ outputs:
       True while u is true and until duration has elapsed since the output turned true; false while clr is true
 
 notes:
-  (none)
+  pitfall (clr): Clear cancels the hold. Releasing clr with u false does not resume it; releasing clr with u still true starts a fresh hold without a new rise on u.
 
 links:
   (none)

@@ -49,6 +49,114 @@
       ]
     },
     {
+      "class": "CDL.Logical.And",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/And.mo (y=u1 and u2); loaded truth table in engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Both inputs must be true on the same frame. If u1 falls as u2 rises, y stays false."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Or",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Or.mo (y=u1 or u2); loaded truth table in engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Either input suffices. Unlike Xor, Or keeps y true when the second input joins the first."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.MultiAnd",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/MultiAnd.mo (size branches); logical_tests.rs (logical_multi_reducers_handle_empty_single_and_ordered_vectors); engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "nin",
+          "text": "With no inputs y is false, not vacuously true. With one or more inputs, all must be true."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.MultiOr",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/MultiOr.mo (size branches); logical_tests.rs (logical_multi_reducers_handle_empty_single_and_ordered_vectors); engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "nin",
+          "text": "With no inputs y is false. A single true input suffices even if it is the last element of a longer vector."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Not",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Not.mo (y=not u); loaded frames in engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Not inverts the current level. If u starts false and stays false, y is true on every frame, not just the first."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Nand",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Nand.mo (y=not (u1 and u2)); loaded truth table in engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "One false input makes y true even if the other is true. Only two true inputs make y false."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Nor",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Nor.mo (y=not (u1 or u2)); loaded truth table in engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "One true input makes y false even if the other is false. Only two false inputs make y true."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Xor",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Xor.mo (negated equality); loaded truth table in engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Exactly one input must be true. If both rise together from false, y stays false."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Switch",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Switch.mo (y=if u2 then u1 else u3); logical_tests.rs (logical_switch_selector_order_and_non_leakage_are_pinned); engine_agreement::logical",
+          "kind": "port-order",
+          "subject": "u2",
+          "text": "The middle input selects the branch: true selects u1, false selects u3. A true selector can therefore give a false output."
+        }
+      ]
+    },
+    {
       "class": "CDL.Logical.Pre",
       "descriptions": [],
       "notes": [
@@ -61,6 +169,66 @@
       ]
     },
     {
+      "class": "CDL.Logical.Edge",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Edge.mo (pre(u)=pre_u_start); tests/sources_and_logical.rs (edge_seed_suppresses_initial_edge); engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "pre_u_start",
+          "text": "On HostTick, a true first input gives a rising pulse only if pre_u_start is false. Holding u true gives no further pulses."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Proof",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "crates/oce-blocks/src/logical_proof_tests.rs (stable_false_feedback_latches_false_alarm and stable_true_feedback_latches_true_alarm); engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "debounce",
+          "text": "With debounce = 2 s and feedbackDelay = 5 s, starting with u_s true and u_m false sets yLocFal immediately. If u_m turns true at 2 s and stays true, yLocFal clears at 4 s, not at 2 s."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.VariablePulse",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "crates/oce-blocks/src/logical_variable_pulse_tests.rs (duty_ratio_boundaries_are_rising_inclusive_and_falling_exclusive); engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "period",
+          "text": "Starting at 0 s with period = 4 s, minTruFalHol = 0.04 s and constant u = 0.75, y is already false at 3 s and true again at 4 s."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.FallingEdge",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/FallingEdge.mo (pre(not_u)=not pre_u_start); logical_latch_tests.rs (logical_edge_latch_goldens); engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "pre_u_start",
+          "text": "On HostTick, a false first input gives a falling pulse only if pre_u_start is true. Holding u false gives no further pulses."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Change",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Change.mo (u.start and change(u)); logical_latch_tests.rs (logical_edge_latch_goldens); engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "pre_u_start",
+          "text": "On HostTick, Change compares the first input with pre_u_start, then detects both directions. A rise followed immediately by a fall gives two consecutive true frames."
+        }
+      ]
+    },
+    {
       "class": "CDL.Logical.Latch",
       "descriptions": [],
       "notes": [
@@ -69,6 +237,42 @@
           "kind": "loop",
           "subject": "",
           "text": "Passes the current input through: a feedback loop through Latch alone is an algebraic loop and the engine refuses it. Break the loop with Logical.Pre."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Toggle",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Toggle.mo (initial and change branches); logical_latch_tests.rs (logical_edge_latch_goldens); engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "clr",
+          "text": "With Boolean boundary inputs and clr false, an initial true sets y. A fall leaves it set and the next rise flips it off. If clr rises with u, clear wins."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Timer",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Timer.mo (not u branch); logical_timing_tests.rs (timer_goldens_pin_threshold_and_non_dyadic_dt); engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "passed",
+          "text": "With t = 1 s, one uninterrupted second of true sets passed. A false frame clears passed and returns y to zero; the next rise starts from zero."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.TimerAccumulating",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/TimerAccumulating.mo (passed=pre(passed)); logical_timing_tests.rs (timer_accumulating_passed_latch_holds_and_reset_sets_threshold_value); engine_agreement::logical",
+          "kind": "pitfall",
+          "subject": "reset",
+          "text": "With t = 1 s, once passed is true, turning u off leaves passed true. A later rising edge on reset while idle clears passed and zeroes y."
         }
       ]
     },
@@ -126,7 +330,14 @@
           "text": "Minimum time, in seconds, that the output stays true once it turns true, unless clr clears it"
         }
       ],
-      "notes": []
+      "notes": [
+        {
+          "evidence": "Engine-local: crates/oce-blocks/src/logical_timing_tests.rs (hold_delay_goldens_pin_boundaries_and_clear_priority); engine_agreement::true_hold_with_reset_behaves_as_its_curated_descriptions_say",
+          "kind": "pitfall",
+          "subject": "clr",
+          "text": "Clear cancels the hold. Releasing clr with u false does not resume it; releasing clr with u still true starts a fresh hold without a new rise on u."
+        }
+      ]
     },
     {
       "class": "CDL.Integers.Stage",

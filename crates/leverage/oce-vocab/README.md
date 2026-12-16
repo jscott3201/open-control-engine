@@ -96,7 +96,9 @@ drives the walk; the document only supplies text.
   "descriptions": [
     {"evidence": "…", "subject": "clr", "text": "Clear input: while true the output is false and the hold is cancelled"}
   ],
-  "notes": []
+  "notes": [
+    {"evidence": "…", "kind": "pitfall", "subject": "clr", "text": "Clear cancels the hold. Releasing clr with u false does not resume it; releasing clr with u still true starts a fresh hold without a new rise on u."}
+  ]
 }
 ```
 
@@ -131,7 +133,7 @@ A note is advice an agent acts on, so every seeded claim the engine can decide i
 a loaded engine in `tests/vocabulary/engine_agreement.rs`: each `loop` note against a self-loop
 through the class, each `port-order` note against a frame with the inputs swapped, the
 `delayOnInit` convention against both settings, `TrueHoldWithReset`'s descriptions and the
-Discrete and `Stage` pitfalls against runs of frames. Add a case there with a new note of
+Logical, Discrete and `Stage` pitfalls against runs of frames. Add a case there with a new note of
 those kinds.
 
 For example, `oce catalog CDL.Discrete.TriggeredMax` explains why an initial `u = -8`
@@ -141,6 +143,22 @@ an upstream pulse can fire during initialization. The
 [Discrete traces](tests/vocabulary/engine_agreement/discrete.rs) also contrast the two
 holds at and between sample instants, distinguish `TriggeredSampler`'s `y_start` from
 its first sample, and check when `TriggeredMovingMean` evicts its initial sample.
+
+The [Logical traces](tests/vocabulary/engine_agreement/logical.rs) use Boolean boundary
+levels for the edge detectors. A first `u = true` with `pre_u_start = false` makes
+`Edge.y` true on that frame. This describes a visible output, not whether a downstream
+trigger fires. See [HostTick v1](../../../docs/execution-profile.md) for event inputs.
+
+**Source comparison.** Between the [engine pin](https://github.com/lbl-srg/modelica-buildings/tree/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Logical)
+and [Buildings v14](https://github.com/lbl-srg/modelica-buildings/tree/ad48324b74e9751e2e49dac5fe3c4dcb546755a2/Buildings/Controls/OBC/CDL/Logical),
+`Edge` and `Pre` replace `pre(u) = pre_u_start` with `fixed=true, start=pre_u_start`
+on `u`. `FallingEdge` makes that change on `not_u` alone, with the inverted seed.
+`TrueFalseHold` moves both seeds to fixed starts, retaining its protected seed and
+the initial `y = u` branch. The loaded cases check both initial levels, both public
+seed values where available, subsequent transitions and hold expiry. `Pre` emits the
+seed first, then the previous frame's input. These are engine observations, not a
+v14 simulation or a claim about Modelica event iteration. `TrueHoldWithReset` is
+engine-local.
 
 ## The view
 
@@ -257,7 +275,8 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 18 notes over
-16 classes, including all seven Discrete classes, and four descriptions on `TrueHoldWithReset`.
-That leaves 116 generated-only classes and 117 without a note under the
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 36 notes over
+34 classes, including all seven Discrete and 22 direct Logical classes, and four descriptions on
+`TrueHoldWithReset`. The remaining 99 classes are generated-only and still need a note,
+including all four `Logical.Sources` classes, under the
 [curation plan](../../../docs/design/vocabulary-curation.md).

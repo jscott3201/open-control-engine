@@ -2,7 +2,7 @@
 //!
 //! A curated note is advice an agent acts on, so each seeded claim that the engine can decide
 //! is decided here: which classes break an algebraic loop, which input is which, what
-//! `delayOnInit` changes, how `TrueHoldWithReset`'s connectors behave, what the Discrete blocks
+//! `delayOnInit` changes, how Logical blocks respond to levels and transitions, what Discrete blocks
 //! sample and where `Stage` with a zero hold stops following its input. Each
 //! case is one block in a flat CXF document, loaded with
 //! `Engine::load_cxf` and run with complete frames.
@@ -14,6 +14,7 @@ use oce_vocab::{NoteKind, class_vocab, vocabulary};
 use serde_json::{Value as Json, json};
 
 mod discrete;
+mod logical;
 
 /// The sequence every case is written as.
 const ROOT: &str = "urn:oce:vocab:case";
@@ -69,16 +70,15 @@ pub fn one_block(
     parameters: &[(&str, Value)],
     feedback: Option<(&str, &str)>,
 ) -> Vec<u8> {
-    let entry = catalog()
-        .iter()
-        .find(|entry| entry.class_path == class_path)
-        .unwrap_or_else(|| panic!("{class_path} is a catalog class"));
+    // Resolve vector inputs too, including the empty MultiAnd and MultiOr vectors.
+    let entry = oce_api::class_ports(class_path, parameters)
+        .unwrap_or_else(|error| panic!("{class_path}: {error}"));
     let block = format!("{ROOT}.blk");
     let reference = |id: &String| json!({ "@id": id });
     let mut graph = Vec::new();
     let (mut boundary_inputs, mut block_inputs) = (Vec::new(), Vec::new());
     for port in &entry.inputs {
-        let name = port.name.expect("a named class");
+        let name = port.name.as_str();
         let block_port = format!("{block}.{name}");
         if feedback.is_none_or(|(_, into)| into != name) {
             let boundary = format!("{ROOT}.{name}");
@@ -95,7 +95,7 @@ pub fn one_block(
     }
     let (mut boundary_outputs, mut block_outputs) = (Vec::new(), Vec::new());
     for port in &entry.outputs {
-        let name = port.name.expect("a named class");
+        let name = port.name.as_str();
         let block_port = format!("{block}.{name}");
         let boundary = format!("{ROOT}.{name}Out");
         let mut targets = vec![boundary.clone()];
@@ -323,7 +323,8 @@ fn port_order_notes_agree_with_the_engine() {
             "CDL.Reals.Subtract",
             "CDL.Reals.Divide",
             "CDL.Reals.Greater",
-            "CDL.Reals.Less"
+            "CDL.Reals.Less",
+            "CDL.Logical.Switch", // Both selector positions and both branch orders in logical.
         ]
     );
     let inputs = [("u1", real(7.0)), ("u2", real(2.0))];
@@ -392,6 +393,12 @@ fn delay_on_init_defaults_to_false_and_true_makes_a_start_up_condition_wait() {
 #[test]
 fn true_hold_with_reset_behaves_as_its_curated_descriptions_say() {
     let hold = class_vocab("CDL.Logical.TrueHoldWithReset").expect("a class");
+    let clear = hold.notes_about("clr").next().expect("clear pitfall");
+    assert!(
+        clear
+            .text
+            .contains("starts a fresh hold without a new rise")
+    );
     let described: BTreeMap<&str, &str> = hold
         .connectors
         .iter()
@@ -431,6 +438,12 @@ fn true_hold_with_reset_behaves_as_its_curated_descriptions_say() {
     // clr cancels a hold in progress, and the hold does not resume when clr is released.
     assert_boolean(&at(2.0, false, true), false);
     assert_boolean(&at(2.25, false, false), false);
+    // A fresh hold extends beyond the original expiry (4 s).
+    assert_boolean(&at(3.0, true, false), true);
+    assert_boolean(&at(3.25, true, true), false);
+    assert_boolean(&at(3.5, true, false), true);
+    assert_boolean(&at(4.0, false, false), true);
+    assert_boolean(&at(4.5, false, false), false);
 }
 
 #[test]
@@ -630,8 +643,8 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 6),
-            (NoteKind::PortOrder, 4),
+            (NoteKind::Pitfall, 23),
+            (NoteKind::PortOrder, 5),
             (NoteKind::Loop, 7),
         ]
     );
