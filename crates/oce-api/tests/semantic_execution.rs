@@ -170,7 +170,8 @@ fn dense_dto_extensions_cross_the_reader_budget_before_tree_allocation() {
             if d[0].code==DiagCode::ResourceLimitExceeded && d[0].message.contains("values as plain JSON")));
     });
     // One compact source buffer for reader admission, not a map per object.
-    assert!(info.bytes_total < 2 * dense.len() + 64 * 1024, "{info:?}");
+    let source_bytes = u64::try_from(2 * dense.len()).unwrap();
+    assert!(info.bytes_total < source_bytes + 64 * 1024, "{info:?}");
 }
 
 #[test]
