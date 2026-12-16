@@ -159,6 +159,7 @@ pub enum CxfError {
 ///   same way, with one `MalformedDocument` error that says so, never returned as a document with
 ///   no repeat (issue #901; nothing in this crate can cause it).
 pub fn parse_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
+    semantic::preflight(bytes)?;
     let mut doc = read_document(bytes)?;
     expand::check_literal_tokens(&mut doc, bytes)
         .map_err(|error| CxfError::Validation(vec![error]))?;
@@ -182,7 +183,8 @@ fn read_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
 /// [`parse_document`]).
 ///
 /// # Errors
-/// Returns [`CxfError::Json`] if serialization fails.
+/// Returns [`CxfError::Json`] if serialization fails or [`CxfError::Validation`]
+/// for invalid project property placement, records, model or output budget.
 pub fn write_document(doc: &CxfDocument) -> Result<Vec<u8>, CxfError> {
     semantic::write(doc)
 }
@@ -271,6 +273,7 @@ pub fn import_cxf(
     bytes: &[u8],
     opts: &ResolveOptions,
 ) -> Result<(ModelGraph, ValidationReport), CxfError> {
+    semantic::preflight(bytes)?;
     document_budget::refuse_past_budget(bytes)?;
     let doc = read_document(bytes)?;
     oce_expr::with_eval_budget(MAX_DOCUMENT_EVAL_FUEL, || {
@@ -326,11 +329,10 @@ pub fn import_cxf(
 ///
 /// Export deliberately takes no registry
 /// dependency, so a hand-built graph with an unregistered class path still exports; its bytes
-/// then fail re-import loudly with `ClassNotFound` — never silently. The source root `@id` is
-/// not recorded in [`ModelGraph`], so the root composite is emitted under the fixed synthetic
-/// IRI `urn:open-control:cxf-export:root`; block nodes reuse their `instance_iri` verbatim, and
-/// port nodes get deterministically minted `@id`s (re-import rebuilds wiring from
-/// `isConnectedTo`, so port names never round-trip). Parameter bindings are bare JSON literals;
+/// then fail re-import loudly with `ClassNotFound` — never silently. Imported graphs preserve
+/// the expanded root and child port identities. Only graphs without a source interface use
+/// `urn:open-control:cxf-export:root` and mint missing names. An annotated declaration or link
+/// that cannot survive export refuses the whole operation. Parameter bindings are bare JSON literals;
 /// Reals always carry a fractional part or exponent, so a whole-number Real never re-grounds as
 /// an Integer.
 ///
@@ -346,7 +348,8 @@ pub fn import_cxf(
 /// an empty document.
 ///
 /// # Memory
-/// There is no limit (issue #803). The document is written one node at a time into a buffer of
+/// With semantic records the output is capped at 8 MiB. Otherwise there is no separate
+/// output limit (issue #803). The document is written one node at a time into a buffer of
 /// exactly its size, which a first pass that only counts the bytes measures, and the plan holds
 /// every `@id` borrowed from the graph or in parts, so the peak is the bytes returned and a small
 /// share more: measured, 1.001 times for `CDL.Reals.PID` instances listing shared parameter nodes,

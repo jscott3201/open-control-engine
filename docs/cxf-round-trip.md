@@ -44,9 +44,44 @@ re-imported graph is not structurally identical to the hand-built input even whe
 reported (`crates/oce-cxf/src/lib.rs`).
 
 What never round-trips at all: cosmetic source content. Labels, layout, and line numbers are not in
-`ModelGraph`, so none of them come back. The original root `@id` is not recorded either — the root
-composite is emitted under the fixed synthetic IRI `urn:open-control:cxf-export:root`
-(`crates/oce-cxf/src/export.rs`).
+`ModelGraph`, so none of them come back. Imported graphs keep the expanded root, boundary
+and child port IRIs, including input targets whose runtime path is the boundary name.
+Only hand-built graphs without source provenance use `urn:open-control:cxf-export:root`.
+
+## Project semantic records
+
+On a scalar root input or output, use the literal key `urn:oce:semantic-records`.
+Its value is a JSON **string** containing an ordered array, for example:
+
+```json
+{"@id":"urn:plant:ahu.fan","@type":"S231:BooleanInput","urn:oce:semantic-records":"[{\"language\":\"OCE-Point\",\"version\":\"1\",\"format\":\"application/json\",\"payload\":\"{\\\"name\\\":\\\"fan\\\",\\\"provisional\\\":false}\"}]"}
+```
+
+Missing means empty. Both `write_document` and loaded export omit empty lists, preserve
+repetitions and decoded UTF-8, and escape C0, DEL and C1 as lowercase Unicode escapes in the
+inner array. A DTO carrying records must pass model import before emission. Aliases, scoped
+contexts, nested subjects, arrays, duplicate keys and malformed known records fail. Losing
+an annotated subject or one of its targets to deferral fails the export before bytes return.
+Other languages and versions stay opaque, including apparent remote references.
+
+The [profile and examples](design/semantic-records.md#what-a-projection-means) define the
+closed claims. `Engine::semantic_interface()` borrows the loaded edition; `LoadedModel.interface`
+retains it across reloads. For persistence use edition, expanded root, direction, expanded
+declaration IRI and zero-based record ordinal. A declaration's `links` are local connector
+indices; `endpoints` names original child ports, not synthetic pass-through wires. Fan-out
+shares one list; output aliases have separate lists. Empty links add no execution slot.
+
+For each claim, `effective` indexes `sources`, whose `ordinal` indexes `records` including
+opaque entries. Only explicit `provisional:false` confirms a value. Conflicting confirmed
+values leave no effective value; tentative disagreement never overrides confirmation.
+No claim establishes a site binding, changes a calculation unit or enters an execution ID,
+blob or snapshot. Store evidence separately even for equal content IDs.
+
+Use one `oce_api::semantic::RecordBudget` per document and conversion. Limits are inclusive:
+16 records per subject, 4,096 per document, 128 bytes per header, 4,096 per payload, 1 MiB
+decoded tuples total, 512 KiB per written array. Typed JSON allows depth 8, 256 values,
+16 list entries and 256 bytes per projected string (1,024 for `binds` and `computation`).
+Annotated CXF output must fit 8 MiB. A failed conversion consumes no codec budget.
 
 ## The export subset
 
@@ -60,10 +95,9 @@ surviving output, and an `external_inputs` connector that a surviving output als
 refused rather than emitted, because either document would fail re-import with `single-assignment`
 (`crates/oce-cxf/src/export_single_assignment.rs`).
 
-Of the §7.4.1 connector attributes, five survive, each emitted as a bare JSON scalar on minted child
-ports and represented root boundary-input and boundary-output nodes. A root boundary input that no
-connection reads is not represented, so export omits it; its load-time `unused-boundary-input`
-warning is its only record. `Engine::load_cxf` validates each active signal as a whole, including
+Of the §7.4.1 connector attributes, six survive, each emitted as a bare JSON scalar on child
+ports and represented root boundary-input and boundary-output nodes. Imported unused inputs
+and undriven outputs remain declarations. `Engine::load_cxf` validates each active signal as a whole, including
 root inputs, fan-out, erased nested ports, direct wires and output aliases. Export writes
 effective unit, quantity and bounds wherever represented, even on previously unset peers.
 Display units stay local. Low-level callers must run `oce_validate::unify_and_validate`

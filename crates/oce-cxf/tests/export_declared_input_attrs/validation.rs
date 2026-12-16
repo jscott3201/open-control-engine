@@ -422,7 +422,7 @@ fn deferred_boundary_aliases_do_not_collide_with_unemitted_nodes() {
         let exported: JsonValue =
             serde_json::from_slice(&report.bytes).expect("exported JSON parses");
         let graph_nodes = exported["@graph"].as_array().expect("@graph array");
-        let expected_nodes = usize::from(alias == "urn:open-control:cxf-export:root");
+        let expected_nodes = 0;
         assert_eq!(
             graph_nodes
                 .iter()
@@ -431,7 +431,7 @@ fn deferred_boundary_aliases_do_not_collide_with_unemitted_nodes() {
             expected_nodes,
             "deferred boundary `{alias}` does not add an emitted node"
         );
-        let root = node_by_id(&exported, "urn:open-control:cxf-export:root");
+        let root = node_by_id(&exported, "http://example.org#Mini");
         assert!(
             !reference_ids(root.get("S231:hasInput")).contains(alias),
             "deferred boundary `{alias}` is absent from the emitted root interface"
@@ -463,7 +463,7 @@ fn surviving_boundary_can_reuse_identity_minted_only_by_a_deferred_owner() {
         let exported: JsonValue =
             serde_json::from_slice(&report.bytes).expect("exported JSON parses");
         node_by_id(&exported, alias);
-        let root = node_by_id(&exported, "urn:open-control:cxf-export:root");
+        let root = node_by_id(&exported, "http://example.org#Mini");
         assert!(
             reference_ids(root.get("S231:hasInput")).contains(alias),
             "surviving boundary `{alias}` remains on the emitted root interface"

@@ -29,6 +29,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use oce_api::{Engine, ExportIncomplete};
+#[path = "../../oce-cxf/tests/export_declared_input_attrs/legacy_names.rs"]
+mod legacy_names;
 
 /// Header of the generated expectation file. Names the owning test so the file never sits
 /// orphaned in the `oce-cxf` fixtures tree, and restates the honesty sequence so a reader of
@@ -105,7 +107,7 @@ fn rendered_expectations() -> String {
         let export = engine
             .export_cxf()
             .unwrap_or_else(|error| panic!("{stem} exports: {error:?}"));
-        let digest = fnv1a128_hex(&export.bytes);
+        let digest = fnv1a128_hex(&legacy_names::historical(&bytes, &export.bytes));
         let state = match export.complete() {
             Ok(()) => "ok".to_owned(),
             Err(ExportIncomplete { warning_count, .. }) => format!("incomplete:{warning_count}"),

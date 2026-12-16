@@ -42,8 +42,7 @@ pub struct Topology {
     ///
     /// - a document may name a block or a boundary anywhere (`http://other.org#seq.g1` under
     ///   the root `http://example.org#seq` loads);
-    /// - a document the engine exported carries the exporter's fixed root `@id`
-    ///   (`urn:open-control:cxf-export:root`) and keeps its instance IRIs;
+    /// - old exports can carry a synthetic root unrelated to their instance IRIs;
     /// - a model with no top-composite `@id` has a synthetic key, which is no IRI prefix.
     ///
     /// Where the convention holds, read the root from here: it cannot be recovered from the

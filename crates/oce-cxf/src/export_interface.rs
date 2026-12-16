@@ -2,6 +2,16 @@
 use super::*;
 use std::collections::BTreeMap;
 
+fn loss(iri: &str) -> Vec<Diagnostic> {
+    vec![
+        Diagnostic::error(
+            DiagCode::IoIdentityLoss,
+            "the export plan cannot preserve the imported interface",
+        )
+        .with_subject(oce_diag::quoted_identifier(iri)),
+    ]
+}
+
 pub(super) fn complete<'g>(
     g: &'g ModelGraph,
     deferred: &BTreeSet<usize>,
@@ -27,10 +37,7 @@ pub(super) fn complete<'g>(
                     ValueType::Boolean => "S231:Boolean",
                     ValueType::Integer => "S231:Integer",
                     _ => {
-                        return Err(vec![reject(
-                            "io-identity-loss: cannot represent unused port type",
-                            iri,
-                        )]);
+                        return Err(loss(iri));
                     }
                 };
                 claim_emitted_id(seen, EmittedId::Whole(Cow::Borrowed(iri)), iri, diags);
@@ -51,23 +58,143 @@ pub(super) fn complete<'g>(
                     }),
                 }
             }
-            if let Some(encoded) = budget
+            let Some(encoded) = budget
                 .encode(&d.records)
                 .map_err(|e| vec![crate::semantic::diagnostic(iri, e)])?
+            else {
+                continue;
+            };
+            if d.links.iter().any(|id| {
+                g.connectors
+                    .get(id.0 as usize)
+                    .is_none_or(|c| deferred.contains(&(c.block.0 as usize)))
+            }) || records.insert(iri, encoded).is_some()
             {
-                if d.links.iter().any(|id| {
-                    g.connectors
-                        .get(id.0 as usize)
-                        .is_none_or(|c| deferred.contains(&(c.block.0 as usize)))
-                }) || records.insert(iri, encoded).is_some()
-                {
-                    return Err(vec![reject(
-                        "io-identity-loss: deferred or duplicate annotated subject",
-                        iri,
-                    )]);
-                }
+                return Err(loss(iri));
             }
         }
     }
     Ok(records)
+}
+
+/// Compare actual names, direction, position and edges. Never infer a subject
+/// from the last path segment. The warning-bearing survivor cone may omit
+/// unannotated ports; even one omitted target invalidates an annotated port.
+pub(super) fn verify(
+    g: &ModelGraph,
+    plan: &Plan<'_>,
+    deferred: &BTreeSet<usize>,
+) -> Result<(), Vec<Diagnostic>> {
+    let Some(source) = &g.interface else {
+        return Ok(());
+    };
+    if plan.root != source.root.as_ref() {
+        return Err(loss(plan.root));
+    }
+    let mut planned = plan.blocks.iter();
+    for (bi, block) in g.blocks.iter().enumerate() {
+        if deferred.contains(&bi) || is_pass_through_class(&block.class_iri) {
+            continue;
+        }
+        let b = planned.next().ok_or_else(|| loss(plan.root))?;
+        for (direction, ids, names) in [
+            (Dir::In, &block.inputs, &b.input_ports),
+            (Dir::Out, &block.outputs, &b.output_ports),
+        ] {
+            for (port, id) in ids.iter().enumerate() {
+                let endpoint = source
+                    .endpoints
+                    .get(id.0 as usize)
+                    .and_then(Option::as_ref)
+                    .ok_or_else(|| loss(&b.iri))?;
+                if endpoint.direction != direction
+                    || endpoint.port != port
+                    || (!std::ptr::eq(endpoint.owner.as_ref(), b.iri.as_ref())
+                        && endpoint.owner.as_ref() != b.iri.as_ref())
+                    || !matches!(names.get(port),Some(PortId::Authored(id)) if *id==endpoint.iri.as_ref())
+                {
+                    return Err(loss(&endpoint.iri));
+                }
+            }
+        }
+    }
+    let inputs: BTreeMap<_, _> = plan.boundaries.iter().map(|b| (b.iri, b)).collect();
+    let outputs: BTreeSet<_> = plan.boundary_outputs.iter().map(|b| b.iri).collect();
+    let mut drivers = BTreeMap::new();
+    for p in &plan.ports {
+        for t in &p.targets {
+            if let PortId::Authored(target) = t
+                && outputs.contains(target)
+            {
+                drivers.insert(*target, &p.iri);
+            }
+        }
+    }
+    for d in &source.declarations {
+        let iri = d.iri.as_ref();
+        if d.records.is_empty()
+            && d.links.iter().any(|id| {
+                g.connectors
+                    .get(id.0 as usize)
+                    .is_some_and(|c| deferred.contains(&(c.block.0 as usize)))
+            })
+        {
+            continue;
+        }
+        match d.direction {
+            Dir::In => {
+                let Some(input) = inputs.get(iri) else {
+                    return Err(loss(iri));
+                };
+                let targets: BTreeSet<_> = input
+                    .targets
+                    .iter()
+                    .filter_map(|t| match t {
+                        PortId::Authored(id) => Some(*id),
+                        _ => None,
+                    })
+                    .collect();
+                if targets.len() != d.links.len() || targets.len() != input.targets.len() {
+                    return Err(loss(iri));
+                }
+                for id in &d.links {
+                    let i = id.0 as usize;
+                    let expected = source
+                        .endpoints
+                        .get(i)
+                        .and_then(Option::as_ref)
+                        .map(|e| &*e.iri)
+                        .or_else(|| {
+                            g.connectors
+                                .get(i.checked_add(1)?)
+                                .and_then(|c| c.iri.as_deref())
+                        });
+                    if expected.is_none_or(|id| !targets.contains(id)) {
+                        return Err(loss(iri));
+                    }
+                }
+            }
+            Dir::Out => {
+                if !outputs.contains(iri) {
+                    return Err(loss(iri));
+                }
+                for id in &d.links {
+                    if let Some(Some(e)) = source.endpoints.get(id.0 as usize) {
+                        if !matches!(drivers.get(iri),Some(PortId::Authored(driver)) if *driver==e.iri.as_ref())
+                        {
+                            return Err(loss(iri));
+                        }
+                    } else if g
+                        .connectors
+                        .get(id.0 as usize)
+                        .and_then(|c| c.iri.as_deref())
+                        != Some(iri)
+                    {
+                        return Err(loss(iri));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }

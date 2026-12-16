@@ -1,0 +1,129 @@
+//! Hold computation constant across changes to ordered, maximally filled metadata.
+use crate::dual_entry::{DualEntry, Outcome};
+use allocation_counter::measure;
+use oce_api::{
+    DiagCode, Engine, Value,
+    semantic::{Fault, PROPERTY, RecordBudget},
+};
+use oce_graph::blob::Executable;
+use serde_json::json;
+
+const MODEL: &str = include_str!("../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
+fn annotated(records: &str) -> Vec<u8> {
+    let mut doc: serde_json::Value = serde_json::from_str(MODEL).unwrap();
+    for n in doc["@graph"].as_array_mut().unwrap() {
+        if n["@id"] == "http://example.org#MinLoop.uSet"
+            || n["@id"] == "http://example.org#MinLoop.yAlarm"
+        {
+            n[PROPERTY] = json!(records)
+        }
+    }
+    serde_json::to_vec(&doc).unwrap()
+}
+
+#[test]
+fn named_slots_and_decoded_entry_keep_the_same_bits_state_refusals_and_allocations() {
+    let full=json!(vec![json!({"language":"V".repeat(128),"version":"1".repeat(128),"format":format!("a/{}","b".repeat(126)),"payload":"\0".repeat(4096)});16]).to_string();
+    let changed = r#"[{"language":"OCE-Point","version":"1","format":"application/json","payload":"{\"unit\":\"urn:not-the-calculation-unit\",\"provisional\":false}"}]"#;
+    let mut reference = None;
+    for bytes in [
+        MODEL.as_bytes().to_vec(),
+        annotated(changed),
+        annotated(&full),
+    ] {
+        let mut dual = DualEntry::load(&bytes);
+        let blob = dual.named.compile_blob().unwrap();
+        let mut entry = Executable::from_blob(&blob.bytes).unwrap();
+        assert!(entry.inputs().iter().all(|p| p.semantic_point.is_empty()));
+        assert!(entry.outputs().iter().all(|p| p.semantic_point.is_empty()));
+        let mut trace = Vec::new();
+        for (k, x) in [-0., 1., 0., -3., 2.5].into_iter().enumerate() {
+            let values = [Value::Real(x)];
+            let t = k as f64;
+            let mut result = None;
+            let alloc = measure(|| result = Some(dual.step(t, &values).unwrap()));
+            let Some(Outcome::Accepted {
+                outputs,
+                sequence,
+                warnings,
+            }) = result
+            else {
+                panic!("frame refused")
+            };
+            assert_eq!(
+                entry
+                    .execute_frame(t, &values, &oce_blocks::NoopDiagnostics)
+                    .unwrap(),
+                sequence
+            );
+            assert_eq!(outputs.len(), 1);
+            assert!(entry.output(0).unwrap().bit_eq(&outputs[0]));
+            let Value::Boolean(bit) = outputs[0] else {
+                panic!("wrong output type")
+            };
+            let Outcome::Refused(reason) = dual.step(t + 0.5, &[]).unwrap() else {
+                panic!("missing input accepted")
+            };
+            dual.compare_state().unwrap();
+            trace.push((
+                bit,
+                warnings,
+                reason,
+                alloc.count_total,
+                alloc.bytes_total,
+                dual.named.state_snapshot().unwrap().into_bytes(),
+            ));
+        }
+        let image = (dual.named.content_id().unwrap(), blob.bytes, trace);
+        if let Some(ref baseline) = reference {
+            assert_eq!(&image, baseline)
+        } else {
+            reference = Some(image)
+        }
+    }
+}
+
+#[test]
+fn failed_reload_keeps_the_previous_edition_and_live_state() {
+    let mut e = Engine::new();
+    let good = annotated(
+        r#"[{"language":"Opaque","version":"1","format":"text/plain","payload":"kept"}]"#,
+    );
+    e.load_cxf(&good).unwrap();
+    let slots = e.frame_slots().unwrap();
+    e.execute_slots(&slots, 0., &[Value::Real(-0.)]).unwrap();
+    let before = e.state_snapshot().unwrap();
+    let bad = annotated(
+        r#"[{"language":"OCE-Point","version":"1","format":"application/json","payload":"{}"}]"#,
+    );
+    let err = e.load_cxf(&bad).unwrap_err();
+    assert_eq!(err.diagnostics()[0].code, DiagCode::SemanticProjection);
+    assert_eq!(
+        e.semantic_interface().unwrap().declarations[0].records[0].payload,
+        "kept"
+    );
+    assert_eq!(e.state_snapshot().unwrap().as_bytes(), before.as_bytes());
+    assert_eq!(
+        e.execute_slots(&slots, 1., &[Value::Real(1.)])
+            .unwrap()
+            .sequence(),
+        2
+    );
+}
+
+#[test]
+fn hostile_string_and_record_counts_stop_before_allocating_the_tail() {
+    let mut b = RecordBudget::default();
+    let over = format!(r#"[{{"payload":"{}"}}]"#, "x".repeat(500_000));
+    let info = measure(|| assert_eq!(b.decode(&over).unwrap_err().kind, Fault::Limit));
+    assert!(info.bytes_max < 1024, "{info:?}");
+    let row = r#"{"language":"V","version":"1","format":"a/b","payload":"x"}"#;
+    let mut totals = Vec::new();
+    for n in [17, 8000] {
+        let text = format!("[{}]", vec![row; n].join(","));
+        let info = measure(|| assert_eq!(b.decode(&text).unwrap_err().ordinal, 16));
+        totals.push((info.count_total, info.bytes_total, info.bytes_max));
+    }
+    assert_eq!(totals[0], totals[1]);
+    assert!(totals[0].2 < 16 * 1024);
+}

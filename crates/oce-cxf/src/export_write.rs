@@ -32,6 +32,7 @@ use serde::{Serialize, Serializer};
 use crate::CxfError;
 use crate::dto::CxfValue;
 use crate::export_attrs::PortAttrs;
+use crate::semantic::ByteCount;
 use crate::translation_software::LABEL;
 
 use super::{
@@ -56,11 +57,8 @@ mod tests;
 pub(super) fn write(plan: &Plan<'_>) -> Result<Vec<u8>, CxfError> {
     let mut size = ByteCount(0);
     emit(plan, &mut size)?;
-    if !plan.records.is_empty() && size.0 > 8 * 1024 * 1024 {
-        return Err(CxfError::Validation(vec![oce_diag::Diagnostic::error(
-            oce_diag::DiagCode::ResourceLimitExceeded,
-            "semantic-records: canonical CXF exceeds 8 MiB",
-        )]));
+    if !plan.records.is_empty() {
+        size.check_annotated()?;
     }
     let mut out = Vec::with_capacity(size.0);
     emit(plan, &mut out)?;
@@ -152,20 +150,6 @@ fn unbound() -> CxfError {
         DiagCode::ExportUnsupported,
         MSG_STRUCTURE,
     )])
-}
-
-/// A sink that counts the bytes written to it and keeps none.
-struct ByteCount(usize);
-
-impl io::Write for ByteCount {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0 = self.0.saturating_add(buf.len());
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
 }
 
 /// Something a reference edge names: the `@id` it spells.

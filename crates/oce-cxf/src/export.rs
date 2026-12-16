@@ -916,17 +916,16 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
         });
     }
 
-    Ok((
-        Plan {
-            root,
-            records,
-            blocks,
-            ports,
-            boundaries,
-            boundary_outputs,
-        },
-        listed(diags),
-    ))
+    let plan = Plan {
+        root,
+        records,
+        blocks,
+        ports,
+        boundaries,
+        boundary_outputs,
+    };
+    interface::verify(g, &plan, &deferred)?;
+    Ok((plan, listed(diags)))
 }
 
 /// The diagnostics `diags` raised as one vector: the listed ones in the order raised, then the

@@ -3,7 +3,7 @@
 use super::{CxfDocument, CxfError, Node};
 use crate::semantic::{invalid, read};
 use oce_model::{
-    BlockInstance, Dir, ModelGraph, ValueType,
+    Dir, ModelGraph, ValueType,
     interface::{Declaration, Endpoint, Interface},
 };
 use oce_semantics::records::{PROPERTY, RecordBudget};
@@ -17,28 +17,7 @@ pub(super) fn capture(
     top: &Node,
     inputs: &HashSet<&str>,
     types: &HashMap<&str, Option<ValueType>>,
-    blocks: &[BlockInstance],
-    originals: &[Option<Arc<str>>],
 ) -> Result<Interface, CxfError> {
-    let mut endpoints = vec![None; originals.len()];
-    for b in blocks {
-        let Some(owner) = &b.instance_iri else {
-            continue;
-        };
-        for (direction, ports) in [(Dir::In, &b.inputs), (Dir::Out, &b.outputs)] {
-            for (port, id) in ports.iter().enumerate() {
-                let index = id.0 as usize;
-                if let Some(Some(iri)) = originals.get(index) {
-                    endpoints[index] = Some(Endpoint {
-                        iri: iri.clone(),
-                        owner: owner.clone(),
-                        direction,
-                        port,
-                    });
-                }
-            }
-        }
-    }
     let mut candidates: Vec<_> = doc
         .graph
         .iter()
@@ -88,16 +67,50 @@ pub(super) fn capture(
     Ok(Interface {
         root: top.id.as_str().into(),
         declarations,
-        endpoints,
+        endpoints: Vec::new(),
     })
 }
 
-pub(super) fn link(interface: &mut Interface, g: &ModelGraph) {
-    let mut links = HashMap::new();
+pub(super) fn link(interface: &mut Interface, g: &ModelGraph, originals: &[Option<Arc<str>>]) {
+    // Build the index after dropping the resolver's temporary arenas. Both the
+    // signature order and the original names were frozen before elision.
+    interface.endpoints.resize(originals.len(), None);
+    for b in &g.blocks {
+        let Some(owner) = &b.instance_iri else {
+            continue;
+        };
+        for (direction, ports) in [(Dir::In, &b.inputs), (Dir::Out, &b.outputs)] {
+            for (port, id) in ports.iter().enumerate() {
+                let index = id.0 as usize;
+                if let Some(Some(iri)) = originals.get(index) {
+                    interface.endpoints[index] = Some(Endpoint {
+                        iri: iri.clone(),
+                        owner: owner.clone(),
+                        direction,
+                        port,
+                    });
+                }
+            }
+        }
+    }
+    // The endpoint table interns the subject once. Group by allocation before
+    // touching its bytes: a long input name may drive thousands of short ports.
+    let mut groups = HashMap::new();
     for &id in &g.external_inputs {
         if let Some(iri) = &g.connectors[id.0 as usize].iri {
-            links.entry((false, iri)).or_insert_with(Vec::new).push(id);
+            groups
+                .entry(Arc::as_ptr(iri))
+                .or_insert_with(|| (iri, Vec::new()))
+                .1
+                .push(id);
         }
+    }
+    let mut links = HashMap::new();
+    for (iri, ids) in groups.into_values() {
+        links
+            .entry((false, iri))
+            .or_insert_with(Vec::new)
+            .extend(ids);
     }
     for b in &g.boundary_outputs {
         links.entry((true, &b.iri)).or_default().push(b.source);

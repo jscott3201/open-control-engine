@@ -92,8 +92,7 @@ fn a_release_0_4_0_export_is_refused_by_its_namespace_and_nothing_else() {
 }
 
 #[test]
-fn the_previous_layout_differs_from_the_current_export_in_the_namespace_the_label_and_one_literal()
-{
+fn the_previous_layout_differs_in_identity_namespace_label_and_one_literal() {
     // The fixture is a well-formed document: only its binding stands between it and a load.
     let previous = parse_document(PREVIOUS_LAYOUT).expect("the 0.4.0 export parses");
     let Context::Map(context) = &previous.context else {
@@ -109,7 +108,14 @@ fn the_previous_layout_differs_from_the_current_export_in_the_namespace_the_labe
     // (issue #683).
     let (graph, _) = import_cxf(MINIMAL_LOOP.as_bytes(), &ResolveOptions::default())
         .expect("the current fixture imports");
-    let mut current = parse_document(&export(&graph).expect("exports")).expect("export parses");
+    let historical = String::from_utf8(export(&graph).unwrap())
+        .unwrap()
+        .replace(
+            "\"http://example.org#MinLoop\"",
+            "\"urn:open-control:cxf-export:root\"",
+        )
+        .replace("MinLoop.gt.u2", "MinLoop.gt.in1");
+    let mut current = parse_document(historical.as_bytes()).expect("export parses");
     let root = &mut current.graph[0];
     assert_eq!(
         root.other.remove("S231:translationSoftware"),

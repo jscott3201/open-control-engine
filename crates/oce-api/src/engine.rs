@@ -252,6 +252,7 @@ impl Engine {
             // Commit boundary: every ordinary fallible stage is complete and nothing outside this
             // engine has been touched, so a refusal above leaves no external effect to compensate.
             let loaded = LoadedModel {
+                interface: model.interface.clone(),
                 model_id: resolved_model.model_id.clone(),
                 model: resolved_model,
                 io: io.clone(),

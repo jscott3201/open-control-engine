@@ -371,7 +371,7 @@ pub(crate) fn s231_term(token: &str) -> Option<&str> {
 /// values, a term spelled as an IRI that does not bind its own expansion, and a term a later map
 /// of a list binds to a different IRI (issue #902) are refused — see the module docs for why each
 /// is a refusal rather than a skip.
-fn prefix_table(context: &Context, diags: &mut AuthoredDiagnostics) -> PrefixTable {
+pub(crate) fn prefix_table(context: &Context, diags: &mut AuthoredDiagnostics) -> PrefixTable {
     let mut table = PrefixTable::new();
     let mut list = ListBindings::default();
     match context {

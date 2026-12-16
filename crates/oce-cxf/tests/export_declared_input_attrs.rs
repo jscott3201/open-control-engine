@@ -7,6 +7,8 @@
 mod bless;
 #[path = "export_declared_input_attrs/document.rs"]
 mod document;
+#[path = "export_declared_input_attrs/legacy_names.rs"]
+mod legacy_names;
 #[path = "export_declared_input_attrs/validation.rs"]
 mod validation;
 
@@ -222,13 +224,13 @@ fn fanout_and_pass_through_emit_one_attr_set_per_declaration() {
     assert_eq!(
         reference_ids(external.get("S231:isConnectedTo")),
         BTreeSet::from([
-            "http://example.org#DeclaredInputAttrs.add.in0".to_owned(),
-            "http://example.org#DeclaredInputAttrs.add.in1".to_owned(),
+            "http://example.org#DeclaredInputAttrs.add.u1".to_owned(),
+            "http://example.org#DeclaredInputAttrs.add.u2".to_owned(),
         ]),
         "fan-out remains one declaration with both child targets"
     );
 
-    let first_child = node_by_id(&document, "http://example.org#DeclaredInputAttrs.add.in0");
+    let first_child = node_by_id(&document, "http://example.org#DeclaredInputAttrs.add.u1");
     assert_eq!(
         (
             first_child["S231:unit"].as_str(),
@@ -678,7 +680,8 @@ fn rendered_normalized_expectations() -> Vec<u8> {
         let graph = import_ok(fixture, &bytes);
         let exported =
             export(&graph).unwrap_or_else(|error| panic!("`{fixture}` exports: {error:?}"));
-        let document = parse_document(&exported).expect("exported CXF parses");
+        let historical = legacy_names::historical(&bytes, &exported);
+        let document = parse_document(&historical).expect("exported CXF parses");
         let normalized =
             write_document(&strip_scoped_attrs(document)).expect("normalized CXF writes");
         rendered.extend_from_slice(format!("{stem} {}\n", normalized.len()).as_bytes());

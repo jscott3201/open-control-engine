@@ -1,6 +1,8 @@
 # Semantic records on CXF boundaries
 
-**Draft for review · #1067 under #1066.** Replace the provisional author slot with an ordered
+**Reviewed design · #1067 under #1066.** The [engine contract](../cxf-round-trip.md#project-semantic-records)
+implements the CXF, model and facade portions (#1085). Author text, wire and rebasing
+belong to #1088. Replace the provisional author slot with an ordered
 list of declarations. Keep their text, derive claims once and never turn a claim into a frame
 constraint. This proposes a project exchange profile, not an implementation or a conformance
 claim. It supersedes the planned emission of the existing struct in
@@ -246,7 +248,7 @@ the prose exception to 256 bytes. These are dictionary measurements, not binding
 | Surface | Proposed effect of changing only records |
 | --- | --- |
 | Author text, builder, wire, diff | Breaking replacement above; update schema, spelling checks, metadata diff and fixtures together. Keep ordinary unit diffs separate. |
-| CXF import/export | Both author and loaded routes preserve the canonical member on their shared subset. Unannotated emission stays byte-identical. No promise that either reader accepts the other's entire graph dialect. |
+| CXF import/export | Preserve the canonical member on the shared subset. The [identity ruling](https://github.com/jscott3201/open-control-engine/issues/1070#issuecomment-7721647229) supersedes the original byte-stability proposal: loaded export restores reminted roots and child names and unlinked declarations even without records. No promise that either reader accepts the other's entire graph dialect. |
 | Inventory | Join by declaration, expose raw and effective facts separately. #1040/#967 own observation and executable-local mapping; later inventory work owns aliases, physical, trend and point-list policy. No new slots. |
 | Catalog | `oce-api/src/catalog.rs` describes classes, not models. Expose class/port declarations through a `catalog()` entry accessor (empty without explicit class evidence), never instance data. Keep canonical catalog JSON, signatures and `catalog_content_id` unchanged. Recount live vocabulary separately. |
 | Store | Project subject and ordered records alongside resolved points. `oce-store::SemanticPayloadDto` has language, optional version, mime and payload but no ordinal. Host writes version separately and preserves ordinal and model edition; do not promise ordering from today's port or persistence from deferred `MemStore` methods. |

@@ -4,6 +4,8 @@ use std::fmt::Write;
 
 mod json;
 mod point;
+#[cfg(test)]
+mod tests;
 
 /// Literal project property, never a vocabulary alias.
 pub const PROPERTY: &str = "urn:oce:semantic-records";
