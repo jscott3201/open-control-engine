@@ -143,6 +143,7 @@ fn one_wrapper_probes_the_actual_inner_term_before_compaction() {
 #[test]
 fn the_exact_padded_key_wins_even_when_trimming_exposes_a_native_property() {
     for (name, predicate, value, label) in claims() {
+        let expected_token = value.to_string();
         for alias in [" display Unit ", " quantity ", " <unit> ", " delta flag "] {
             let mut doc = source(name);
             doc["@context"][alias] = json!(predicate);
@@ -154,7 +155,7 @@ fn the_exact_padded_key_wins_even_when_trimming_exposes_a_native_property() {
                     && end
                         .declarations
                         .iter()
-                        .any(|d| d.key.as_ref() == alias && d.token.as_ref() == value.to_string())
+                        .any(|d| d.key.as_ref() == alias && d.token.as_ref() == expected_token)
             }));
         }
     }
