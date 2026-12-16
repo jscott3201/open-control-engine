@@ -1,10 +1,10 @@
 # Vocabulary curation: which classes still need evidence?
 
 **Draft for review · #1090 under #1066.** [Decision 15](vocabulary.md) counts a class
-when `curated.json` names it. At development commit `9947a0e5`, **120 of 133 authorable classes are
+when `curated.json` names it. At development commit `7be709bc`, **120 of 133 authorable classes are
 generated-only**. The other three of 136 catalog entries are reserved lowering identities
 `urn:oce:lowering#PassThrough.{Real,Integer,Boolean}`; exclude them from both files.
-All three inputs below match connector checkpoint `c93cb9df` byte for byte.
+After #1087 and #1091, all three inputs below still match `9947a0e5` byte for byte.
 
 ## Recount and proposed batches
 
@@ -28,7 +28,7 @@ Evidence leads are test topics in `crates/oce-blocks/src/`, not claims of covera
 | Utilities | 2 | 0 | 2 | 4/4 | utilities tests: assertion and solar-time behavior |
 | **Total** | **133** | **13** | **120** | **322/187** | |
 
-Run at the repository root on `9947a0e5` to reproduce the baseline, or on a later
+Run at the repository root on `7be709bc` to reproduce the baseline, or on a later
 checkout to enumerate its missing paths in catalog order:
 
 ```sh
@@ -63,10 +63,16 @@ of `MatrixGain.nin` and `.nout` (#773). The 14 notes cover 12 other classes:
 declarations: units on 21 connectors/52 parameters, quantities on 11/41. Use only
 `oce_api::QUDT_UNITS` for unit correspondences; a fallback like `1/s` is source text.
 `q:Pressure` loses the pressure/difference distinction; only the pinned
-`SpecificEnthalpy_TDryBulPhi.pAtm` declaration resolves it here. The connector checkpoint
-reads quantity-kind IRIs on connectors; that supplies no parameter defaults or inferred
-equivalences. Per [semantic records](semantic-records.md) and [inventory](io-inventory.md),
-missing declarations stay unknown. Names, direction and units cannot establish Brick
+`SpecificEnthalpy_TDryBulPhi.pAtm` declaration resolves it here.
+
+`oce-cxf/src/quantity_kind.rs` reads `qudt:hasQuantityKind` on connectors only.
+Keep that separate from the generator's inversion of source quantities. Neither
+propagated labels nor loaded [semantic records](semantic-records.md) supply missing
+class declarations. The [inventory](io-inventory.md) describes a loaded model:
+`Engine::io().declarations()` includes non-executable root declarations, while
+`Engine::point_list()` selects executable declarations only on explicit opt-in.
+Use `oce points`, `oce points --all` and `oce doc` for instance evidence, not
+class coverage. Names, direction and units cannot establish Brick
 class, equipment, wiring, trend or binding. Require explicit producer evidence and a
 separate Brick/OCO binding oracle; mark unsupported claims as gaps.
 
@@ -82,14 +88,19 @@ After draft PR review, for each batch:
   subject and kind sets. Delete a required note, substitute a stale subject or reserved
   class, duplicate or reorder entries: each must fail. Check canonical rewrite equality.
 - Exercise behavioral notes in `engine_agreement.rs` against hand-derived cases on
-  both sides of the boundary. Keep `widths.rs` mappings, `.mo` checks and `freshness.rs`
+  both sides of the boundary. Reconcile its kind counts (seven loop, four port-order,
+  two pitfall, one convention). Keep `widths.rs` mappings, `.mo` checks and `freshness.rs`
   double regeneration byte-stable. Hand-edit `curated.json` only for text; never replace
   generated descriptions or copy catalog defaults/ranges.
-- Preserve engine signatures, catalog ID and fixture/provenance goldens. Review and update
-  affected CLI catalog transcripts and both note-count assertions (currently 14) in
-  `oce-cli/tests/vocabulary.rs:246` and `oce-cli/tests/catalog_text.rs:209`. Run the
-  `oce-cli` suite every batch alongside changed-crate proof. Update docs and add a
+- Preserve engine signatures, catalog ID and fixture/provenance goldens. Review affected
+  CLI catalog transcripts and recount the two assertions independently. In `oce-cli/tests/`,
+  `vocabulary.rs` checks `oce catalog --json` across all 136 entries (133 authorable,
+  132 linked, 187 parameters, 99 ranged). `catalog_text.rs` compares 133 resolved
+  classes **including the three reserved identities** (94 ranged parameters). Its
+  parameter fixture cannot resolve the three `TimeTable` sources. Both count 14 notes
+  today; new `TimeTable` notes count only in the JSON total with that fixture.
+  Run the `oce-cli` suite every batch alongside changed-crate proof. Update docs and add a
   changelog fragment. CLI rendering (#534) and resource limits (#533) stay separate.
 
-Recount after #1087. At exit require both files to match the live authorable class set
+Recount at each batch. At exit require both files to match the live authorable class set
 exactly, with no generated-only or note-free classes.
