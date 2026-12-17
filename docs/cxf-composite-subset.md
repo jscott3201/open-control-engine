@@ -73,6 +73,22 @@ the guard is evaluated against the owning composite's own grounded parameters an
 false guard makes the node — and, recursively, its inputs, outputs, parameters, constants, and
 contained blocks — **inactive**. Everything else is active.
 
+A guard is any Boolean parameter expression CDL allows (CDL §7.7.4, with the operators of §7.7.1
+and the functions of Table 7.2; issue #1156): Boolean literals and parameters, `and`, `or`,
+`not`, the relations `> >= < <= == <>` over Integer and Real expressions built with `+ - * /`,
+the Table 7.2 functions, and `==`/`<>` between Booleans, Strings or values of one enumeration
+type, written either way round. It is the language every parameter binding is evaluated in, with
+its bounds: the source is charged to the document work budget per byte before it is read, the
+parse refuses an expression nested past the parser's depth limit (31 levels of parentheses) or
+of more than 4,096 nodes, and evaluation draws on the same budget. The C-style `!` and `!=` are read as `not` and `<>` outside string literals. A guard that
+does not parse (an `if` expression, a function outside Table 7.2), compares two enumeration
+types, evaluates to anything but a Boolean scalar, or fails to evaluate is refused as
+`conditional-guard-unsupported`; each name the owner's scope does not ground (a connector,
+`time`, another block's parameter) is refused as `conditional-guard-unknown-parameter`, once per
+occurrence; an enumeration literal is checked as a parameter value's is (`unknown-enum-type`,
+`unknown-enum-literal`). A refused guard is not decided, so the node stays active and the
+document is refused.
+
 Rules 3, 4, 5, and 7 do not traverse inactive child components, so their whole subtree drops out
 of the leaf order. During lowering, an active composite's own scope excludes parameter or constant
 declarations marked inactive — an inactive array-valued declaration does **not** reject. Leaf

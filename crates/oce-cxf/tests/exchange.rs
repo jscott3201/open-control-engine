@@ -39,6 +39,7 @@ mod render;
 mod unit_documents;
 
 mod canonical_enumeration_paths;
+mod conditional_guard_expressions;
 mod export_cascade_naming;
 mod export_declared_output_attrs;
 mod export_deferral;
