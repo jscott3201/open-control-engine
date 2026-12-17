@@ -1,6 +1,9 @@
 //! Integer and conversion notes: literal outputs through the same checked frame path.
 
-use super::{Engine, Json, Value, boolean, frame, json, loaded, one_block, real};
+use super::{
+    CatalogPortKind, Engine, Json, ROOT, Value, boolean, connector, frame, json, loaded, one_block,
+    parameter, real,
+};
 use Value::Integer as int;
 
 const EXACT: i64 = 1 << 53;
@@ -186,7 +189,7 @@ fn change_compares_first_to_seed_then_to_previous_input() {
 }
 
 #[test]
-fn counter_counts_level_rises_after_initialization_unless_reset() {
+fn counter_distinguishes_initial_levels_from_samples_and_prioritizes_reset() {
     let mut engine = loaded("CDL.Integers.OnCounter", &[("y_start", int(3))]);
     let levels = [
         "10", "10", "00", "10", "00", "11", "01", "11", "10", "00", "10", "11",
@@ -202,6 +205,53 @@ fn counter_counts_level_rises_after_initialization_unless_reset() {
         ];
         check(&mut engine, step, &inputs, "y", int(y));
     }
+
+    // Same seed, but now t = 0 is a sample instant. Between instants the count holds.
+    let mut sampled = sampled_counter();
+    for (step, y) in [4, 4, 5, 5, 6].into_iter().enumerate() {
+        check(
+            &mut sampled,
+            step,
+            &[("reset", boolean(false))],
+            "y",
+            int(y),
+        );
+    }
+}
+
+fn sampled_counter() -> Engine {
+    let bytes = one_block("CDL.Integers.OnCounter", &[("y_start", int(3))], None);
+    let mut doc: Json = serde_json::from_slice(&bytes).unwrap();
+    let graph = doc["@graph"].as_array_mut().unwrap();
+    // Replace only the external trigger driver, keeping reset on the boundary.
+    let trigger = format!("{ROOT}.trigger");
+    graph.retain(|node| node["@id"] != trigger);
+    let root = graph.iter_mut().find(|node| node["@id"] == ROOT).unwrap();
+    root["S231:hasInput"] = json!([{"@id": format!("{ROOT}.reset")}]);
+    let source = format!("{ROOT}.sample");
+    root["S231:containsBlock"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"@id": source}));
+    let output = format!("{source}.y");
+    let period = format!("{source}.period");
+    graph.push(json!({
+        "@id": source,
+        "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Sources.SampleTrigger",
+        "S231:hasParameter": [{"@id": period}],
+        "S231:hasInput": [],
+        "S231:hasOutput": [{"@id": output}],
+    }));
+    graph.push(parameter(period, &real(2.0)));
+    graph.push(connector(
+        output,
+        CatalogPortKind::Boolean,
+        "Output",
+        &[format!("{ROOT}.blk.trigger")],
+    ));
+    let mut engine = Engine::new();
+    engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    engine
 }
 
 #[test]

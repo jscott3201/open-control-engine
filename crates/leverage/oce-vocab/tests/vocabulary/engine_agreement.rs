@@ -4,7 +4,7 @@
 //! is decided here: which classes break an algebraic loop, which input is which, what
 //! `delayOnInit` changes, how Logical blocks respond to levels and transitions, what Discrete blocks
 //! sample, where Integer arithmetic wraps and how conversions round. Each
-//! case is one block in a flat CXF document, loaded with
+//! case uses a flat CXF document (one block, plus a sample source for the counter contrast), loaded with
 //! `Engine::load_cxf` and run with complete frames.
 
 use std::collections::BTreeMap;
