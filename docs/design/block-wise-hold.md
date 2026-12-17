@@ -34,52 +34,101 @@ and nothing here is a claim about it.
 
 **How the forms were checked.** Every closed form below was compared with a fine-step
 fourth-order integration of the vendored equations by a throwaway Python script, kept out of the
-tree. That is a check of the mathematics in binary64, not an engine run, and no OpenModelica run
-was made for this note. §10 lists what is unverified.
+tree, and the PID step also with an independent event-driven solution in 60-digit decimal
+arithmetic. Those are checks of the mathematics in binary64, not engine runs, and no OpenModelica
+run was made for this note. §10 lists what was measured and §12 what is argued or not verified.
 
 ## 1. The convention
 
-Frames are at times `t(k)`; `h = t(k) − t(k−1)` is the step that ends at frame `k`. A continuous
-block keeps its state `x` as of `t(k−1)`, after any event there, and one **held word** per input
-it integrates: the value `v(k−1)` that input had at frame `k−1`.
+Frames are at times `t(k)`; `h` is the simulated step that ends at frame `k`: `t(k) − t(k−1)`
+less any interval the host re-anchored over (§7). A continuous block keeps its state `x` as of
+`t(k−1)`, after any event there, and one **held word** per input it integrates: the held value
+`v(k−1)` of that input after frame `k−1`.
 
-| At frame `k` | What happens |
+**Terms.** The event-iteration note
+([#1161](https://github.com/jscott3201/open-control-engine/issues/1161)) uses the same five; this
+table is the one definition for both notes.
+
+| Term | Meaning |
 | --- | --- |
-| **Advance** | `x⁻ = Φ(x, v(k−1), h)`: the block's exact response over `(t(k−1), t(k)]` to the held value. It reads no connector, only state words and `h`. |
-| **Emit** | The outputs are computed from `x⁻` and, where the class feeds through, the inputs of frame `k`. |
-| **Update** | A reset or other event at `t(k)` is applied to `x⁻`. The state and `v(k) = u(k)` are stored. |
+| Instant | One model time at which the sequence is evaluated: a frame time, and from slice 14 an internal event time. |
+| Interval state | State that describes what happened since the previous instant: an integral, a filter state, an averaging window, an accumulated time, a slew-limited output. |
+| Event memory | A stored previous value, or a variable a `when` assigns: the previous trigger, the previous `u`, `passed`. |
+| Held value | A connector's value once the instant is over: after the event iteration has settled and the instant's samples have fallen. It is the value the connector has over the open interval up to the next instant. Where no sample reaches the connector it is the settled value of the ruling above. Until slice 13 it is the frame's single-pass value (§4). |
+| Held word | The state word in which a block keeps the held value of an input it integrates. |
+
+**The four operations of a block at an instant.** This is the trait split, designed once for
+slices 12 and 13.
+
+| Operation | Runs | Reads | Writes |
+| --- | --- | --- | --- |
+| **Advance** | Once, before any pass. Skipped at the first frame. | State words and `h`. No connector. | The interval state: `x⁻ = Φ(x, v(k−1), h)`, the block's exact response over the interval to the held value. It raises no fault. |
+| **Emit** | In every pass. | `x⁻`, event memory, and the inputs that feed through. | The outputs. |
+| **Update** | In every pass, after the emit. | The pass's inputs. | Event memory. A reinitialisation is written here: in the pass where its trigger fires, the reset value computed from that pass's inputs replaces the interval state. |
+| **Commit** | Once, after the last pass. | The held values of the inputs. | The held words, `v(k) = u(k)`. In Checked execution the interval state and the held words are probed here. |
+
+Three rules hold for every class:
+
+1. Interval state is advanced once per instant and is never integrated a second time at that
+   instant, however many passes run.
+2. A reinitialisation replaces the advanced state in the pass where it fires. No later pass of
+   the instant restores the advanced value, and the next advance starts from the reset value.
+3. Commit stores held values, never a value from an earlier pass.
+
+Slice 12 runs one pass per instant, so update and commit run back to back and commit stores the
+single-pass value. Slice 13 repeats emit and update until the event memory is unchanged, adds the
+release of samples, and changes neither advance nor commit. A pass in which a reinitialisation
+fires changes the previous-trigger word, so it is never the settled pass.
 
 Today each frame's input is credited to the interval *before* it: the update of frame `k`
 computes `dt = t(k) − t(k−1)` from the block's own previous-time word (`dynamics.rs:24`) and steps
 with `u(k)`. The two-pass evaluator emits every block from prior state and then updates every
 stateful block (`oce-graph/src/tick.rs:489` and `:547`).
 
-**An advance pass (decision of this note, for review).** The evaluator gains a third pass, run
-first: one call per continuous block that advances its state words over the step the driver
-supplies (slice 11). Emit then reads the advanced state, and update applies events and stores the
-held words. The alternative keeps two passes and recomputes the advance in both emit and update,
-as `MovingAverage` does today (`reals_moving_average.rs:261` is called from `:274` and `:356`);
-that doubles every `expm1` and leaves slice 15 without the hook the audit's §3b asks for ("the
-states advance jointly … at the start of frame `k + 1`"). The pass is skipped at the initial
-frame, which ends no interval. Its cost is a `Block` method with an empty default and a fourth
-value of the fault receipt's pass.
+**An advance pass and a commit pass (decision of this note, for review).** The evaluator gains
+two passes: the advance, run first with the step the driver supplies (slice 11), and the commit,
+run last. Today's `update_state` stays as the per-pass update. The alternative keeps two passes
+and recomputes the advance in both emit and update, as `MovingAverage` does today
+(`reals_moving_average.rs:261` is called from `:274` and `:356`); that doubles every `expm1` and
+leaves slice 15 without the hook the audit's §3b asks for ("the states advance jointly … at the
+start of frame `k + 1`"), and slice 13 would then have to split the update itself. The cost is
+two `Block` methods with empty defaults and two more values of the fault receipt's pass.
 
 **Rules every class follows.**
 
 | Case | Rule |
 | --- | --- |
 | First frame | No interval ends, so nothing advances. The block emits from its start value, then stores its state and `v(0)`. |
-| `h = 0` (a repeated time) | The advance returns `x` bit for bit when `x` and `v` are finite. The frame's events are evaluated, and `v` is replaced by the new input: the last value supplied at an instant is the one held. |
+| `h = 0` (a repeated time) | The advance returns `x` when `x` and `v` are finite: every form below is `x` plus an increment that is exactly 0 for a zero step. The one bit that can move is the sign of a zero state, since `−0.0 + 0.0` is `+0.0`; today's `x + increment` does the same. The frame's events are evaluated, and `v` is replaced by the new input: the last value supplied at an instant is the one held. |
 | Reset at `t(k)` | The reset inputs keep the settled-value rule of issue #800 ([pulse-event inputs](pulse-event-inputs.md)) unchanged. The advance over the interval that ends at the event is computed and then replaced by the reset value, as upstream `reinit` does. The interval after the event starts from the reset value and `v(k)`. |
-| NaN held value | Where the block advances, the state is NaN from the next frame on, at `h = 0` too. Every form below is written so the NaN propagates: no comparison is allowed to absorb it. |
-| Infinite held value | The IEEE result of the stated form: an infinite state for `h > 0`, NaN at `h = 0` (`∞·0`), except the slew limiters, which move at their finite rate. |
-| Checked execution | The state and held words are written through the state probe, so a non-finite held value is refused at the frame that supplies it: the frame at which the same value enters today's step (read from the code, not run). |
+| NaN held value | Where the block advances, the state is NaN from the next frame on, at `h = 0` too. Every form below is written so the NaN propagates: no comparison is allowed to absorb it. Only a reinitialisation removes it; `LimitSlewRate` has none (owner question 7). |
+| Infinite held value | The IEEE result of the stated form: an infinite state for `h > 0`, NaN at `h = 0` (`∞·0`). Two exceptions: the slew limiters move at their finite rate, and the PID's state is NaN for any `h`, because its forms subtract infinities. |
+| Checked execution | Commit writes the interval state and the held words through the state probe. A non-finite held value is refused at the frame that supplies it, the frame at which the same value enters today's step. A non-finite advanced state is refused at the frame that ends the interval, unless a reinitialisation at that frame replaced it. A non-finite output is refused where it is emitted, as today. All three are read from the code, not run. |
 | Snapshot, blob, replay | The held words are state words. A snapshot taken between frames restores the pending interval exactly. |
 
-The advance is computed before the frame's inputs are known, so a step whose result is
-non-finite faults in Checked execution even when a reset at the same frame would discard it.
-Today a reset frame computes no step (`reals_integrator.rs:145`, `pid.rs:396`). Under the
-reference the state did reach that value before the event. This is owner question 6.
+**Where a non-finite advance is refused.** The advance runs before the frame's inputs are known,
+so it cannot itself know whether a reset will discard its result. It therefore raises no fault,
+and the probe sits at commit, after the frame's events. A reset frame is then accepted as it is
+today, when a reset frame computes no step (`reals_integrator.rs:145`, `pid.rs:396`). The probe
+covers the stored words, not the intermediate products: a slew step whose `v − y` overflows
+still has a finite, correct result. This is owner question 6.
+
+**A refusal that repeats, and what the host does.** A refused frame commits nothing, so the
+state and the held word stay, and the next frame advances from them over a longer step. A finite
+held value whose response overflows across the interval therefore refuses every later frame,
+whatever its inputs; today the next frame brings a new input. It needs a state within one step
+of the largest `f64`. The host has three ways out, in order of cost:
+
+- submit a frame at the last accepted time. The driver accepts a repeated time
+  (`oce-graph/src/frame.rs:275`); its step is 0, so nothing advances, and commit replaces the
+  held words with that frame's inputs;
+- submit a frame at which the block's reset fires (`IntegratorWithReset`, `PIDWithReset`,
+  `Ramp`'s rising `active`), which discards the advanced state;
+- restore a snapshot, or start again from the initial state.
+
+The fault receipt of such a refusal has to say that the pass was commit and name the block, so
+the host can tell it from a bad input. This recovery is argued from the rules above; no engine
+exists to run it on.
 
 ## 2. The classes
 
@@ -89,7 +138,7 @@ reference the state did reach that value before the event. This is owner questio
 the rule a long step lands one unit in the last place from the target in about 6 % of random
 cases (`72.0 + (21.3 − 72.0)` is `21.299999999999997`), and `Derivative` with its time constant
 at the `1e-13` floor multiplies that by `k/T`: an output of `0.0355` where the exact response is
-0. A zero step returns `x` without a branch.
+0. A zero step adds an exact zero, without a branch.
 
 | Class | Interval a sample is credited to today | Becomes | Feedthrough after |
 | --- | --- | --- | --- |
@@ -106,9 +155,10 @@ at the `1e-13` floor multiplies that by `k/T`: an output of `0.0355` where the e
 
 Source: `der(y) = k·u`, `when trigger then reinit(y, y_reset_in)` (`IntegratorWithReset.mo:26`).
 
-- Advance: `x⁻ = x + (k·v)·h`, the three operations and probe sites of today's step, so a frame
-  pairs the same product with a different interval and nothing else moves.
-- Emit: `y_reset_in(k)` at a reset, otherwise `x⁻`. Update: store the emitted value and `v = u(k)`.
+- Advance: `x⁻ = x + (k·v)·h`, the three operations of today's step, so a frame pairs the same
+  product with a different interval and nothing else moves.
+- Emit: `y_reset_in(k)` at a reset, otherwise `x⁻`. Update: at a reset, `y_reset_in(k)` replaces
+  the state. Commit: store `v = u(k)`.
 - First frame: emits `y_start`; a trigger true there does not reset (unchanged).
 - The lag `open_modelica_integrator_ramp.rs` documents (one frame of the input held at the start
   or the last reset) goes: with inputs held between frames the engine equals the continuous
@@ -158,7 +208,10 @@ initial equation `y = u` (`LimitSlewRate.mo:35`). Write `d = v − y`, `R` for t
   rounded state.
 - The comparisons are the source's chain, so a NaN `d` takes the last branch and `y⁻` is NaN.
   Today a NaN increment is dropped by `det_max` (`oce-model/src/determinism.rs:60`) and the
-  output moves at the falling rate; that changes, in Reference execution only.
+  output moves at the falling rate. The class has no reinitialisation after its first frame, so
+  under this form one NaN input makes the output NaN for the rest of the run, in Reference
+  execution; Checked execution refuses the input at its frame. Whether that is wanted is owner
+  question 7.
 - An infinite `v` slews at the finite rate (`t₁` is infinite).
 - First frame: `y(0) = u(0)`, the initial equation. Later frames of an enabled block do not read
   `u(k)` at emit. A disabled block is `y = u` at every frame and stores its words unprobed, as
@@ -201,31 +254,33 @@ ruling a block it feeds treats that signal like any other: it stores the value a
 evaluation instant and holds it. No class inspects its producer, so there is no special case in
 code.
 
-The error is the `CT-CHAIN` bound with `L = abs(c)`, the hold's slope
-`abs(uSample − pre_uSample)/samplePeriod`:
+The error is the `CT-CHAIN` bound with `L = abs(pre(c))`: the slope the output moves with over
+the step. The hold extrapolates with the difference of the two samples *before* the interval,
+over `samplePeriod`, so a bound on the input's own slope is not a bound on `L`. In this table
+`r_p` is the PID's parameter `r` and `H` a horizon; §5 uses `r` and `τ` for other quantities.
 
 | Downstream | Error from holding a signal of slope at most `L` over steps of `h` |
 | --- | --- |
 | `LimitSlewRate`, `Ramp` | at most `L·h` |
 | `Derivative` | at most `2·abs(k)/T·L·h` |
-| PID, proportional and derivative paths | at most `(k/r)·L·h` and `2·k·Nd/r·L·h` |
-| An integrator of gain `k`, the PID integral with gain `k/(Ti·r)` | drift at most `k·L·h·τ/2` over a horizon `τ` |
+| PID, proportional and derivative paths | at most `(k/r_p)·L·h` and `2·k·Nd/r_p·L·h` |
+| An integrator of gain `k`, the PID integral with gain `k/(Ti·r_p)` | drift at most `k·L·h·H/2` over the horizon `H` |
 
 The integrator figure is exact for a constant slope: the held sum is a left-rectangle rule, and
-over `n` steps it is short of `∫c·t dt` by `c·h·τ/2` (checked by the script: `70.0` for
+over `n` steps it is short of `∫c·t dt` by `c·h·H/2` (checked by the script: `70.0` for
 `c = 0.7`, `h = 2 s`, 50 steps). The error is first order in `h` and is removed only by
 integrating the chain jointly, which is deferred past 1.0 with `CT-CHAIN`. One G36 fixture,
 `multizone_vav_supply_fan`, feeds a `FirstOrderHold` into `PIDWithReset.u_s`; it is on no loop.
 
 ## 4. The stored value before event iteration
 
-Until slice 13 the held word stores the value the update pass gathers at frame `k`: the frame's
-single-pass value. After slice 13 it stores the settled value. The word and the layout are the
-same; only the value written differs.
+Until slice 13 the held word stores the value commit gathers after the frame's one pass: the
+single-pass value. After slice 13 it stores the held value of §1. The word, the layout and the
+commit operation are the same; only the value written differs.
 
 The two differ wherever a pulse, a sample or a `Pre` output reaches a continuous input: a
-converted pulse is held true over the next step where the settled value is false, and a `Pre`
-output holds the previous frame's input. They also differ in the fallback cones `EVT-ITERATE`
+converted pulse or sample is held true over the next step where the held value is false, and a
+`Pre` output holds the previous frame's input. They also differ in the fallback cones `EVT-ITERATE`
 lists. The audit measured the exposure (its §6); the numbers are taken from there and were not
 measured again:
 
@@ -248,13 +303,15 @@ their goldens are not re-blessed by slice 13.
 
 The [PID note](pid-anti-windup-discretisation.md) derives the step; this section adds what it
 left open. Notation is that note's: `T = Ti·Ni`, `τ = Td/Nd`, `r = k·e/Ti`, `c = k·Ni·e`,
-`P = k·e`, and `D₀ = k·Nd·(e − x_D)` is the derivative term at the start of the interval.
+`P = k·e`, and `D₀ = k·Nd·(e − x_D)` is the derivative term at the start of the interval. Here
+`r` is that note's integral rate, not the block's parameter `r`.
 
 **State and output.** The block holds one word more: the error `e(k−1)`. Everything the step
 needs follows from it and the two states. The advance moves the filter state and the integral
 over `(t(k−1), t(k)]`; frame `k` emits `lim(P(k) + k·Nd·(e(k) − x_D⁻) + x_I⁻)`. No regime word
 is stored: a new error re-classifies the regime at each frame by the limiter's own comparisons
-(`pid.rs:162`). A reset sets `x_I = y_reset − (P(k) + D(k))` from the advanced filter state.
+(`pid.rs:162`). A reset sets `x_I = y_reset − (P(k) + D(k))` from the advanced filter state. An
+infinite held error makes both states NaN, not infinite: the forms subtract infinities.
 
 **At most four switches per interval (new; proven here, checked by script).** Let
 `σ(t) = r − D(t)/τ`, the slope of the unlimited output `w` between the limits, and
@@ -277,25 +334,122 @@ A phase therefore holds at most two switches, in a fixed order, and an interval 
 phases: **four switches**. A PI has `D₀ = 0` and one phase, which is the PID note's two.
 The script's fine-step integration alone, with no closed form, found at most four in 4000
 random PID cases (216 reached four), and it agrees with the piecewise form to `2.1e-8`
-relative, the fine step's own error. The PID note records four in 5 of 120 cases.
+relative, the fine step's own error. The 60-digit solution of §10, which follows the regimes
+event by event with no bound built in, found at most four in 80,000 cases. The PID note records
+four in 5 of 120 cases. The round-1 review re-derived the bound independently.
 
-**The step, loop-free.** Split `[0, h]` at `t_σ` when it falls inside. In each phase, in order:
-if limited at the limit `σ` points away from, evaluate the excess at the phase end and, if it
-crossed zero, locate the instant; if between the limits, evaluate `w` at the phase end and, if
-it passed the limit `σ` points to, locate the instant; then stay at that limit to the phase end.
-Each located function is monotone on its bracket, which is the phase itself, so the PID note's
-bracket at the extremum of the two-exponential form, and that extremum's own resonant case, are
-not needed. At a located instant `t*` the state is set to `x_I = L − P − D(t*)` and the regime
-is carried across, as the PID note says. With equal limits the two limited regimes share one
-equation and the step is one piece.
+**The step, loop-free.** Split `[0, h]` at `t_σ` when it falls inside. Classify the start by
+the limiter's comparisons and carry two numbers from there on, never recomputing either from
+`x_I`: between the limits the unlimited output `w`, at a limit the excess `ε`. In each phase, in
+order:
 
-- **PI:** the instants are closed forms, `T·log1p(w/(−c))` to leave a limit and `(L − w)/r` to
-  reach one. No bisection.
-- **With a derivative term:** both are transcendental. Bisect the bracket 64 times, stopping
-  early when the midpoint equals an end. That is deterministic and has no tolerance; the instant
-  is within `(b − a)·2⁻⁶⁴` of the root or adjacent to it. Worst case four bisections a frame; a
-  frame with no switch evaluates one to three closed forms. No tracked or Library sequence has
-  a derivative term.
+- **A. Leave.** If limited at the limit `σ` points away from, decide whether the block has left
+  it by the phase end and, if so, locate the instant.
+- **B. Cross.** If between the limits, evaluate `w` at the phase end and, if it passed the limit
+  `σ` points to, locate the instant.
+- **C. Stay** at that limit to the phase end.
+
+Every piece adds an increment to `x_I` that is exactly 0 for a piece of zero length, so a zero
+step returns `x_I` and `x_D` bit for bit (0 of 80,000 script cases moved a bit). Over a piece of
+length `s` that starts with excess `ε₀` and derivative term `D_s`:
+
+- between the limits, `x_I` gains `r·s` and `w` gains `r·s − D_s·g(s/τ)`;
+- at a limit, `x_I` gains `(c − ε₀ + D_s)·g(s/T) − D_s·(s/T)·exp(−s/max(T, τ))·φ(s·abs(δ))`, and
+  the excess becomes `ε₀ + (c − ε₀)·g(s/T) − (D_s·s/τ)·exp(−s/max(T, τ))·φ(s·abs(δ))`.
+
+Here `δ = (T − τ)/(T·τ)` and `φ(z) = expm1(−z)/(−z)`, with `φ(0) = 1`. The form
+`F∞ + (x_I − F∞)·exp(−t/T) − …` of the PID note is the same function but does not return `x_I`
+at `t = 0`; the review counted 5,938 of 100,000 cases. At a leave the band starts from
+`w = L` exactly, and at a crossing the limited piece starts from `ε = 0` exactly. With equal
+limits the step is one limited piece from `ε₀ = w − L` of either sign, zero included: the
+limiter's strict comparisons would call `w = L` unlimited, and the one-piece path must not.
+
+**The leave test (corrected in round 1).** The excess at a limit tends to `c`. When the held
+error is zero, `c` is zero: the excess can cross zero early in the phase and then decay toward
+zero *from the other side*. Evaluated at the end of a long phase it is then zero or rounding
+noise, and a test on its sign there misses the crossing. The block is reported as still limited
+when it left long ago, and the output is wrong by up to the whole output range. The first
+version of this note had that defect. At the upstream defaults (`k = 1`, `Ti = 0.5`,
+`Ni = 0.9`, `Td = 0.1`, `Nd = 10`, limits 0 and 1) with `e = 0`, `x_D = −0.1` and `x_I = 0.5`,
+the output leaves `yMax` after about 7 ms and `x_I` ends at `0.496626126771527`; the first
+version returned that for steps of 0.25 s and 5 s, and an output of `1.0` for 20 s and longer.
+
+The test is therefore made on the excess scaled by the slower exponential, which has the sign
+of the excess at every `s` and does not decay:
+
+```text
+B(s) = (ε₀ − c)·E(s) − (D_s·s/τ)·φ(s·abs(δ)) + sign(c)·exp(s/max(T, τ) + ln(abs(c)))
+E(s) = exp(−s·abs(δ)) when T < τ, otherwise 1
+```
+
+The last term is absent when `c = 0`. `B(s) = ε(s)·exp(s/max(T, τ))`. The block has left the
+upper limit by `s` when `B(s) ≤ 0`, and the lower when `B(s) ≥ 0`. No decision of the step reads
+`P + D + x_I − L`, or the unscaled excess, at a phase end.
+
+**Every decision of the step, checked for the same weakness.**
+
+| Decision | Reads | Can it decay to rounding noise? |
+| --- | --- | --- |
+| The regime at the start | `w` against the limits | No. A tie is a continuous case: either answer gives the same result to rounding. |
+| Whether `t_σ` exists | The signs of `D₀` and `r`, and `abs(D₀)/τ > abs(r)` | No; they are start values. But `D₀/(r·τ)` divides by zero once `r·τ` underflows: the first version's script raised on `e = 5e-324`. `t_σ` is now `τ·log1p((D₀/τ − r)/r)` when `(D₀/τ)/r < 2` and `τ·((ln abs(D₀) − ln τ) − ln abs(r))` otherwise, which never forms `r·τ`. A quotient that overflows takes the second form. |
+| Leave, at either limit, for `T < τ` and `T > τ` | The excess at the phase end | **Yes**: for `c = 0`, and for a `c` smaller than the rounding of `ε₀`. Fixed by `B`. |
+| The bisection that locates a leave | The same excess at trial instants | Yes. It uses `B` too. |
+| Cross | `(w − L) + r·s − D_s·g(s/τ)` at the phase end | No. `w` is monotone in a phase and does not return, so an answer wrong by rounding means a crossing within rounding of the phase end, and both answers give the same state to rounding. |
+| The regime at the second phase's start | The carried `w` or `ε` | No: carried, not recomputed. An excess that rounded to zero leaves at once, which is the continuous limit of leaving a little later. |
+| `exp(−s/max(T, τ))` and `g(s/T)` in the increments | — | They underflow to 0 and round to 1; both are the correct limits. |
+| `E(s)` underflows (`T < τ`) | — | `B` is then the `φ` term plus the `c` term; `(s/τ)·φ` tends to `1/(τ·abs(δ))`, finite. |
+| The exponential in `B` overflows | — | `+∞` times the sign of `c`, which is the sign the excess tends to. |
+| `r` and `c` underflow separately for a subnormal error | — | Covered by the fuzz below; no case differed. |
+
+**Single crossing, not monotone.** The first version said each located function is monotone on
+its bracket. That is true of `w` in a phase and false of the excess. The excess does move
+monotonically toward zero while the block is limited (`ε′ = σ − ε/T`, and both terms have the
+sign of `σ` there). But the bracket is the whole phase, and past the crossing the formula turns
+back toward `c`; with a derivative term and `c = 0` it returns to zero from the far side, which
+is the case of the defect above. What holds is that it crosses zero at most once in a phase: at
+`ε = 0`, `ε′ = σ`, and `σ` keeps the sign that points away from this limit, so the excess
+cannot come back. "The block has left by `s`" is therefore false up to one instant and true
+after it, and a bisection on that predicate finds the instant whatever the shape of the
+function. The PID note's bracket at the extremum of the two-exponential form, and that
+extremum's own resonant case, are not needed.
+
+**Locating an instant.** Bisect the predicate over the phase, taking the midpoint on the bit
+patterns: for `0 ≤ a < b`, the `f64` whose bits are the integer mean of the bits of `a` and `b`.
+Non-negative doubles order as their bit patterns do, so this ends at two adjacent doubles in at
+most 63 steps for any bracket, with no tolerance, identically on every target. The review asked
+for the arithmetic midpoint `a + (b − a)·0.5` with 64 steps. That is not enough when the phase
+is much longer than the instant sought: locating 0.1 ms inside a step of `1e7` s spends 37
+halvings reaching the scale and leaves 27 bits. Measured on the same 80,000 cases, the
+arithmetic midpoint is off by up to `5.6e-8` of the output scale and the bit-pattern midpoint by
+at most `1.0e-13`.
+
+- **PI:** one phase and at most two instants. They have closed forms, `T·log1p(ε₀/(−c))` to leave
+  a limit and `(L − w)/r` to reach one, but the decision to leave still comes from `B`, which for
+  a PI is `(ε₀ − c) + sign(c)·exp(s/T + ln(abs(c)))`. The script of this round ran the PI through
+  the bisection; the closed forms were checked in the first round on ordinary magnitudes only.
+  The build takes one path for both unless its fuzz passes the closed forms on the cases of §11.
+- **Cost.** A frame with no switch evaluates one to three closed forms. The worst case is four
+  located instants of 63 predicate evaluations each, with at most three transcendental calls an
+  evaluation (one for a crossing): at most 756 `libm` calls in one block's advance, a fixed bound
+  with no allocation, for `no_std` targets too. No tracked or Library sequence has a derivative
+  term.
+
+**Fuzz of the corrected step (script, not an engine run).** 80,000 cases against the 60-digit
+solution: 60,000 PID and 20,000 PI; `e = 0` exactly in 27,896; `abs(e)` subnormal in 1,586 and
+between the smallest normal number and `1e-10` in a further 30,448; `h/T` log-uniform from
+`1e-2` to `1e6`, above `1e3` in 30,080; `T/τ` log-uniform from `1e-6` to `1e6`, with `T < τ` in
+30,162 of the PID cases and 5,862 of them within `1e-9` of `T = τ`; equal limits in 4,008.
+
+| Step | Differ by more than `1e-6` of the output scale | Worst of the rest |
+| --- | --- | --- |
+| This note's, corrected | 0 | `1.0e-13` |
+| The first version's | 2,408, and 33 more raised an arithmetic error | — |
+| Corrected, with the arithmetic midpoint | 0 | `5.6e-8` |
+
+One step against the same step in two parts: within `9.9e-14` in all 80,000. The corrected step
+took four switches in 96 cases and never more. Its switch count differs from the 60-digit
+solution's in 42 cases; their values agree within the figure above, and the cause was not
+examined.
 
 **A correction to the limited-regime form.** The PID note's
 `−D₀·(t/T)·exp(−t/T)·φ(t·δ)` fails when `T` is well below `τ` and the interval is long: once
@@ -304,7 +458,9 @@ negative argument is infinite, so the product is NaN. Factor the slower
 exponential instead: `−D₀·(t/T)·exp(−t/max(T, τ))·φ(t·abs(δ))`, `δ = (T − τ)/(T·τ)`. The two
 are the same function; the second has no overflow, and no singularity at `T = τ` either
 (script: `4.13e-44` against the direct two-exponential value at `T = 1 ms`, `τ = 10 ms`,
-`t = 1 s`, where the one-sided form overflows).
+`t = 1 s`, where the one-sided form overflows). The round-1 review compared the corrected form
+with an 80-digit evaluation in 20,000 cases: worst `5.9e-16·abs(D₀)`, where the PID note's form
+was NaN in 3,255.
 
 **The open questions of the PID note** are owner questions 1 to 5 in §9.
 
@@ -362,7 +518,7 @@ of them (the issue says "about 12"):
 | `Integers.Stage` | 7 (`integers_stage.rs:23`) |
 | `Reals.IntegratorWithReset`, `Derivative`, `LimitSlewRate` | 1 |
 | `Reals.Ramp`, `MovingAverage` | 2 |
-| `Reals.PID`, `PIDWithReset` | after the integral word, in the PI, PD and PID modes (`pid.rs:201`) |
+| `Reals.PID`, `PIDWithReset` | word 1, after the integral, in the PI and PID modes; word 0 in the PD mode (`pid.rs:201`) |
 
 Two things ride on the word besides the step, and slice 11 has to replace both:
 
@@ -370,7 +526,8 @@ Two things ride on the word besides the step, and slice 11 has to replace both:
   (`dynamics.rs:16`) to detect its first frame. The driver's initial flag (`Ctx::is_initial`,
   set when the driver has no previous accepted time, `oce-graph/src/frame.rs:464`) is the
   replacement. Slice 11 has to show the two agree on every path that seeds or installs state:
-  build, restore, and `resume`. This note did not check `resume`.
+  build, restore, and `resume`. This note did not check `resume`; the round-1 review read all
+  three paths and reports that they agree.
 - **The restore check.** `prev_word` (`state_contract.rs:309`) refuses a snapshot whose word
   differs from the engine's previous time, and `MovingAverage`'s validator ties its newest
   checkpoint to it. With the word gone the first check goes; the checkpoint check reads the
@@ -378,6 +535,26 @@ Two things ride on the word besides the step, and slice 11 has to replace both:
 
 The step the driver supplies must be the same subtraction as `tick_dt` (`dynamics.rs:24`), and 0
 at the initial frame, for slice 11's outputs to stay bit-identical.
+
+**The step is simulated time.** The audit's §4 gives the host a call that re-anchors time after
+an exceeded event budget: it evaluates nothing, changes no block state, and adds the interval to
+a skipped total `g` that the driver owns. The frame resubmitted after it is "an instant … with a
+zero step". For the classes of this note that fixes three things:
+
+- The `h` the advance receives never includes a re-anchored interval. No block integrates,
+  averages, slews or accumulates across the gap; the resubmitted frame advances nothing and its
+  commit replaces the held words, as at any `h = 0` frame.
+- `MovingAverage`'s checkpoints are stamped in simulated time `t − g`, so its window spans
+  `delta` of simulated time across a gap, which is the audit's gap rule.
+- A value held before the gap is not applied after it.
+
+For #1164 that scopes the skipped total as follows. `g` is a run-level word of the driver, zero
+until slice 14 adds the call, carried by snapshots from slice 11 on so that the layout moves
+once. The driver supplies the step and, to the classes that measure elapsed time against a
+stored instant, the simulated time `t − g`; classes CDL defines on absolute time read `t`. With
+`g = 0` both are today's values bit for bit. How `h` is formed from `t` and `g` when `g` is not
+zero, and its rounding against the dwell tolerance, is slice 10's to state; this note needs only
+that it is 0 for the resubmitted frame and excludes the gap.
 
 ## 8. The load refusal for continuous loops
 
@@ -396,8 +573,9 @@ Integer connectors are not in the graph, so a loop that passes through a compari
 is not one.
 
 The exception in rule 2 is needed because the engine declares feedthrough for `Sampler`,
-`ZeroOrderHold`, `FirstOrderHold` and the triggered classes
-(`discrete_sampled.rs:190`, `:298`, `:410`), and §3b says a discrete delay contributes no edge:
+`ZeroOrderHold` and `FirstOrderHold` (`discrete_sampled.rs:190`, `:298`, `:410`) and for the
+three triggered classes (`discrete.rs:252`, `:348`, `:488`), and §3b says a discrete delay
+contributes no edge:
 an integrator fed back through a `ZeroOrderHold` is a sampled-data loop and still loads.
 `UnitDelay` declares none. An enabled `LimitSlewRate` contributes its feedthrough edge and no
 state edge, as ruled.
@@ -425,13 +603,16 @@ note; that search is the first step of §11.
 Each has a recommendation and the cost of each option.
 
 1. **Switch instants in PID mode: is the bound of §5 accepted, so that the step has no cap?**
-   - **A (recommended).** Split at `t_σ`, monotone brackets, 64-step bisection, at most four
-     switches by the proof. The code is a fixed sequence with no loop over switches, so there is
-     no cap, no sub-stepping and no refusal for the PID; `SWITCH-CAP` stays for the nonlinear
-     loop components of slice 9. Cost: the proof is this note's and is checked only by a script,
-     so review has to re-derive it, and the build fuzzes the step against a fine-step reference.
-     If the proof were wrong the fixed sequence would stay in the regime it reached for the rest
-     of that frame.
+   - **A (recommended, on two conditions).** Split at `t_σ`, single-crossing predicates, the
+     63-step bisection, at most four switches by the proof. The code is a fixed sequence with no
+     loop over switches, so there is no cap, no sub-stepping and no refusal for the PID;
+     `SWITCH-CAP` stays for the nonlinear loop components of slice 9. The conditions: the leave
+     test is §5's scaled excess, and the build's fuzz holds the required cases of §11. Cost: the
+     proof is this note's; the round-1 review re-derived it and a script checks it, and nothing
+     else does. The first version of the step had a defect that neither the proof nor its fuzz
+     caught: the fuzz held `e = 0` in about a twentieth of 400 derivative cases, on steps of at
+     most 32 s, and none of them failed. If the proof were wrong the fixed sequence would stay in
+     the regime it reached for the rest of that frame.
    - **B.** Keep the audit's cap: halve the step to a fixed depth, then refuse. Cost: the
      sub-stepping, a refusal type and a host recovery path, for a mode no corpus sequence uses,
      and question 2 stays open.
@@ -451,7 +632,8 @@ Each has a recommendation and the cost of each option.
 4. **Strict-bit corpus before the re-bless.** Recommended: yes, and wider than the PID note
    asked. `Derivative`, `LimitSlewRate` and `Ramp` now also carry a transcendental in state, so
    the corpus gains a limited and a leaving PI frame, a decay frame of `Derivative`, and a
-   switch frame of `LimitSlewRate`. They land in the same PR as the step, and its four native
+   switch frame of `LimitSlewRate`, and the long zero-error leave of §5, whose decision hangs on
+   the sign of a sum of transcendentals. They land in the same PR as the step, and its four native
    cells are green on them before the re-blessed goldens are accepted. Standing rule 3 lets those
    tests change only when an issue says so, so #1165 has to say it. Cost: new observations to
    capture and review. Without them, the only cross-architecture evidence for state that carries
@@ -459,18 +641,61 @@ Each has a recommendation and the cost of each option.
 5. **`Expression` identifiers that lose their site.** Recommended: remove every identifier with
    no live site after the build, and never reuse a number. That is at least 119 and 120
    (`anti-windup-correction`, `corrected-integral-error`) and, once the implicit filter helper
-   (`dynamics.rs:39`) has no caller, its 27, 29 and 110 (`filter-numerator`, `filtered-value`,
-   `weighted-filter-input`). 117 and 118 keep their meaning if the build computes the excess
+   (`dynamics.rs:39`) and the clamp of its increment (`dynamics.rs:53`) have no caller, 27, 29
+   and 110 (`filter-numerator`, `filtered-value`, `weighted-filter-input`), 26
+   (`filter-increment`) and, unless a kernel still forms `dt/T` at a site, 28
+   (`filter-step-ratio`). Under question 6 the probes of an advance sit on the stored words, so
+   the identifiers of other intermediate products may lose their site as well; the build lists
+   them. 117 and 118 keep their meaning if the build computes the excess
    `y_u − y` and `k·Ni` at a site, which the forms of §5 do; the PID note expected them to go as
    well. Cost: a **Breaking (API)** removal of public
    enum variants in `oce-blocks`, and their labels leave fault receipts. Keeping dead identifiers
    costs an exemption list in the witness test, which requires a live site for each.
-6. **A discarded step that is not finite.** Recommended: the advance always runs, so in Checked
-   execution a non-finite step refuses the frame even when a reset at that frame would discard
-   it (§1). Cost: a refusal on a frame that is accepted today, reachable only when the state
-   overflows across one interval. The alternative computes the advance inside emit and update,
-   where the reset is known: no advance pass, twice the transcendental calls, and slice 15 adds
-   the pass anyway.
+6. **Where a non-finite advance is refused.**
+   - **A (recommended; changed in round 1).** The advance raises no fault; commit probes the
+     stored state and held words (§1). A reset at the frame discards a non-finite advance, as
+     today. A frame with no reset is refused, and keeps being refused until the host takes one
+     of the three steps of §1. Cost: the receipt names the stored word, not the product that
+     overflowed, and some intermediate `Expression` sites go (question 5).
+   - **B (the first version's recommendation).** The advance probes its own arithmetic and
+     refuses at once. Cost: a reset cannot recover the block, so a frame that is accepted today
+     is refused, and the only ways out are a zero-step frame or a restore.
+   - **C.** No advance pass: the step is computed inside emit and update, where the reset is
+     known. Cost: twice the transcendental calls, and slices 13 and 15 add the pass anyway.
+7. **A NaN input to `LimitSlewRate`, in Reference execution.** The class has no reset, so its
+   output state has no way back from NaN. Checked execution refuses the input and is not
+   affected by the choice.
+   - **A (recommended). Propagate and stick.** The output is NaN from the frame after the NaN
+     input, for the rest of the run; the host recovers by restoring a snapshot or rebuilding.
+     Safety meaning: the fault is loud and permanent. Everything downstream is NaN, which a
+     host must already map to a safe actuator position, and one bad sample takes the limiter
+     out until someone acts. It is the rule of §1, and the other continuous classes without a
+     reset (`PID`, `Derivative`, `MovingAverage`) follow it under this note; no guard that
+     drops a NaN input was found on their input paths today either (read, not run).
+   - **B. Propagate, with a defined recovery.** The output is NaN while the held input is NaN;
+     at the first frame after a finite held input returns, the block starts again as at its
+     first frame, `y = u`. Safety meaning: the fault is loud while it lasts and clears itself,
+     but the output then jumps to the input in one frame, which is the step the limiter exists
+     to prevent, and upstream has no such equation.
+   - **C. Keep today's drop.** A NaN held input is treated as today's dropped increment: the
+     output falls at the falling rate for that interval and stays finite. Safety meaning: the
+     fault is silent. The actuator is driven down at full rate with nothing downstream to show
+     that the input was invalid. It keeps a comparison that absorbs a NaN, against §1.
+8. **The contract shared with the event-iteration note.** Two parts, both stated in §1 so that
+   note can cite them; its branch was read at `e566d38c`, where its author had been told to
+   align.
+   - **The held value is the value after the instant's samples have fallen**, not the settled
+     value with a sample still true. Recommended: yes. The ruling says "settled value"; the two
+     differ only on a connector a sample reaches without being stored, such as
+     `BooleanToReal(SampleTrigger)` into an integrator, where the settled value would integrate
+     a signal that lasts no time. Cost: the ruling's wording is refined, and what release does
+     behind an edge detector or a `Pre` is that note's proposal and open question, not pilot
+     evidence. §10 adds the OpenModelica run that decides the integrator case.
+   - **Slice 12 introduces advance and commit; slice 13 only adds the loop over emit and
+     update.** Recommended: yes. Cost: slice 12 carries a commit pass that, with one pass per
+     instant, does nothing a combined update could not. The alternative leaves the held words in
+     the update for slice 12 and has slice 13 split it, which moves every continuous class
+     twice.
 
 ## 10. Validation
 
@@ -491,16 +716,38 @@ input held between frames:
 | `IntegratorWithResetRampPilot` (exists) | Equal at every frame; the documented one-frame lag and its test text go. |
 | The PID note's runs: the default PI held at its limit and released, leave-cross-reach, at 0.25, 1 and 2 s frames; Building 33; the `Ti = 1e20 s` pilots | Agreement at every frame period. |
 | New pilots: `MovingAverage` in warm-up and with a full window; `Derivative` after a step; `LimitSlewRate` with its switch inside a frame; `Ramp` with `active` toggling; `TimerAccumulating` with a falling edge after a crossing; a PID with a derivative term through four switches | Agreement at every frame. |
+| The zero-error leave of §5: the default PID with `e = 0` after a derivative kick, at frames of 0.25, 5, 20, 60 and 900 s, and its mirror | The output leaves the limit and ends at the value §5 gives, at every frame period. |
+| `BooleanToReal(SampleTrigger)` into `IntegratorWithReset` | The integral stays 0. This run decides the first part of question 8; it is a slice 13 expectation, and in the interim the engine integrates the sample for one frame. |
 
-Tolerance: responses that are piecewise linear in time (the integrator, `MovingAverage`,
-`TimerAccumulating`, the rate-limited branch) are compared as the existing integrator pilot
-is. For the exponential responses the harness's solver tolerance of `1e-6` (cvode) is the
-limit; the proposal is to run those pilots at `1e-10` and compare at `1e-8`, relative and
-absolute. Whether cvode reaches that on these models is unverified.
+**Tolerance, and why one solver setting proves nothing here.** Responses that are piecewise
+linear in time (the integrator, `MovingAverage`, `TimerAccumulating`, the rate-limited branch)
+are compared as the existing integrator pilot is. The others are not that simple. `Limiter.mo`,
+`LimitSlewRate.mo` and `Ramp.mo` write their switches as `smooth(…, noEvent(…))`, so cvode
+integrates through each kink without locating it, and the harness's solver tolerance is `1e-6`.
+An agreement of `1e-8` at a kink is not something one run can show. Two instruments replace the
+single tolerance:
+
+1. **A solver-tolerance sweep.** Each pilot with an exponential response or a switch is run at
+   solver tolerances of `1e-6`, `1e-8`, `1e-10` and `1e-12`, and the largest difference from
+   the engine over all frames is tabulated per tolerance. The pilot passes when the difference
+   shrinks as the tolerance does and is within the stated bound at the tightest setting. A
+   difference that stops shrinking above the bound is a finding about the engine or the model
+   and is investigated; the bound is not widened to absorb it. The bound itself is set from the
+   first sweep and recorded with it.
+2. **A high-precision oracle.** For the closed forms and the switch instants the reference is
+   not a solver at all: an event-driven solution of the vendored equations in at least 50-digit
+   arithmetic, written independently of the engine's forms (the naive two-exponential
+   expressions, with each exit bracketed at the regime function's own extremum). Its results
+   are recorded as fixtures with the generator beside them, in the way the golden generator
+   keeps its own forms. The engine's state is compared with it at every frame to a bound in
+   units in the last place, and each located instant to adjacent doubles. This is the kind of
+   reference that found the defect of §5; a solver at `1e-6` would have agreed with the wrong
+   answer only where the answer was right.
 
 **In the engine's own suites.** One interval against the same interval in parts, for every
-class; a fuzz of each step against a fine-step reference, the PID with a derivative term
-included, asserting the final regime; the edge rules of §1 one by one; the tests #1153 marked as
+class; a fuzz of each step against a fine-step reference, and of the PID step against the
+high-precision oracle on the required cases of §11, asserting the final regime; the edge rules
+of §1 one by one; the tests #1153 marked as
 pinning a defect, flipped to the continuous values their rustdoc states;
 `g36_freeze_protection_heating_coil_continuous_time.rs` tightened from an Euler bound to
 rounding, and the `frame_rate_dependence` labels removed where the dependence is gone.
@@ -523,15 +770,17 @@ descriptions cite times that move, and updating them is the Library's.
 | PID step with a derivative term against RK4, 400 cases, a quarter near `T = τ` | within `2.6e-9` relative; one step against two parts within `1.8e-15` |
 | Switch count by fine-step integration alone, 4000 cases | at most 4; one count differs from the piecewise form's |
 | The limited-regime form at `T < τ` | the PID note's form overflows; the form of §5 does not |
+| Round 1: the defaults case of §5 and its mirror, `e` of 0, `±1e-17` and `±5e-324`, seven steps from 0.25 s to `4.5e5` s | the first version returns the limit for `e = 0` at 20 s and longer, and divides by zero at `e = 5e-324`; the corrected step is within `7.1e-17` of the 60-digit solution in all 49 |
+| Round 1: the corrected PID and PI step against the 60-digit solution, 80,000 cases (§5) | none differs by more than `1e-6` of the output scale; worst `1.0e-13`; the first version differs in 2,408 and raises an arithmetic error in 33 |
+| Round 1: a zero step, 80,000 cases | returns both states bit for bit in all |
+| Round 1: one step against two parts, 80,000 cases | within `9.9e-14` |
+| Round 1: switch count, 80,000 cases | at most 4, reached in 96 |
+| Round 1: bit-pattern against arithmetic midpoint | worst `1.0e-13` against `5.6e-8`; at most 63 steps |
 
-**Unverified.** No engine code was run and no OpenModelica run was made. The proof of the
-four-switch bound has had no independent review. The step kernels exist only as a Python
-script; their operation order, probe sites and `libm` bits are the build's. The exposure and
-corpus counts are the audit's. Statements about what the code does today come from reading it at
-`8e795e34`; none was run. Whether the initial flag and the unset sentinel agree across
-`resume` (§7), whether the determinism subset exercises a limited PI frame (question 4), the
-OpenModelica tolerance above, and the search of programmatic test models for integrator loops
-(§8) are all open.
+The first six rows are the first version's and were not run again. Its PI and PID rows used the
+first version's step, which is wrong for `e = 0` with a derivative term on a long step; none of
+those 800 cases, on steps of at most 32 s, hit the defect, so the rows stand for what they
+covered and no more.
 
 ## 11. Build plan for slice 12
 
@@ -545,7 +794,25 @@ Slice 11 has landed first. Each step is one pull request.
    parity entries. Add the advance pass to the `Block` trait and the evaluator with an empty
    default, so no behaviour changes. Add the step kernels (integral, decay with saturation,
    slew, the PI and PID integral) with their unit, splitting and fuzz tests; they are not called
-   by a class yet, so the PR says how it satisfies the dead-code lint.
+   by a class yet, so the PR says how it satisfies the dead-code lint. Add the commit pass with
+   the advance. **Required tests of the PID kernel**, each against the high-precision oracle of
+   §10, which this PR also adds:
+   - the defaults case of §5 and its mirror at steps of 0.25, 5, 20, 60, 900, `1e5` and `4.5e5`
+     s: the output leaves the limit and `x_I` ends at `0.496626126771527` (mirror
+     `0.503373873228473`), at every step;
+   - the same with `e` of `−1e-17`, `1e-17`, `5e-324` and `−5e-324`;
+   - a fuzz that holds, as separate strata so none can be sampled away: `e = 0` exactly;
+     `abs(e)` log-uniform down to the smallest subnormal; `h/T` up to `1e6`; `T/τ` from `1e-6`
+     to `1e6` in both orders, and within `1e-9` of 1; both limits as the start regime; equal
+     limits; PI and PID. It asserts the state, the final regime and at most four switches;
+   - each exponential at its edge: `h/T` above 745, `h·abs(δ)` above 709, the exponential in `B`
+     overflowing, `E` underflowing with `T < τ`, and `g` rounding to 1;
+   - `t_σ` with `r` subnormal, with `(D₀/τ)/r` overflowing, and with that quotient within one
+     part in `1e12` of 1;
+   - a zero step returns both states bit for bit, and one step equals the same step in parts to
+     a stated bound;
+   - a located instant much smaller than its bracket (0.1 ms in `1e7` s), where the arithmetic
+     midpoint loses eight digits.
 3. **The switch.** All eight classes move to the kernels in one change, so each golden is
    re-blessed once: the layouts and state contracts of §7, `MovingAverage`'s edge, the
    `Expression` changes of question 5, the generator's independent forms, the strict-bit entries
@@ -557,3 +824,48 @@ Slice 11 has landed first. Each step is one pull request.
 5. **The Library.** In `open-control-library`: run the vectors of the eleven exposed routines
    unchanged, re-bless the evidence of the 13 routines with a continuous class, and update the
    three scenario descriptions.
+
+## 12. Not verified
+
+**Measured, by script.** The rows of §10's table, and nothing else. A script is binary64 Python
+and 60-digit decimal arithmetic on this note's formulas; it is not the engine, not `libm`, and
+not OpenModelica.
+
+**Argued, not measured.**
+
+- The four-switch bound (§5). The round-1 review re-derived it, and the oracle, which has no
+  bound built in, never exceeded four; neither is a proof check by a tool.
+- That the excess crosses zero at most once in a phase, so that bisecting the predicate is
+  sound (§5).
+- That every decision other than the leave is safe against rounding because a wrong answer
+  there is a continuous case (§5's table). The fuzz found no counter-example; the argument is
+  per row and was not reviewed.
+- That `B` has the sign of the excess when its terms nearly cancel at a phase end. In that case
+  the crossing is at a time when every term of the state is as small as the cancellation, so
+  either answer gives the same state to rounding. No case in the fuzz contradicts it.
+- The recovery from a repeated refusal (§1): the zero-step frame, the reset, the restore.
+- Where Checked execution refuses (§1), including that a non-finite output is refused at emit.
+  Read from `oce-graph/src/tick.rs`; not run.
+- The shared contract of §1 and the trait split. No code exists for either note.
+- That no block integrates across a re-anchored gap (§7). It follows from the audit's contract
+  for the call; slice 10 has not stated how the step is formed.
+- That cvode steps through the kinks of `smooth(noEvent(…))` without locating them (§10). The
+  sources were read; no run was made.
+- The cost bound of 756 calls (§5): counted from the formulas.
+
+**Not verified at all.**
+
+- No engine code was run and no OpenModelica run was made.
+- The step kernels exist only as Python. Their operation order, probe sites and `libm` bits
+  are the build's, and so is their agreement across the four native cells.
+- The exposure and corpus counts are the audit's.
+- Statements about what the code does today come from reading it at `8e795e34`; none was run.
+  The branch has since merged `69132b3b`, which changes no crate.
+- That the held value after release is what OpenModelica integrates for a sample into a
+  continuous block (question 8).
+- Whether the determinism subset exercises a limited PI frame (question 4).
+- The bound of the tolerance sweep, and whether cvode converges toward the engine on each pilot.
+- The search of programmatic test models for integrator loops (§8).
+- The PI closed forms for the instants on extreme magnitudes (§5).
+- Whether the initial flag and the unset sentinel agree across `resume`: reported by the review
+  from reading, not checked here (§7).
