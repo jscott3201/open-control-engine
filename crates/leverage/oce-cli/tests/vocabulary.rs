@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use oce_api::{class_metadata, class_ports};
 use oce_vocab::{SCALE_FACTORS, class_vocab, vocabulary};
 use serde_json::{Value, json};
-use support::{Run, case, describe, oce};
+use support::{Run, TIMETABLES, case, describe, describe_timetable, oce};
 
 // --- golden transcripts (the note's "Serving" list) ---
 
@@ -291,25 +291,45 @@ fn evidence_is_never_printed_as_text_or_json() {
     }
     // Every curated class alone, as text and as JSON, with its notes and descriptions shown.
     let curated = &vocabulary().curated().classes;
-    assert!(curated.len() >= 10);
+    assert_eq!(curated.len(), 133);
     for class in curated {
+        let path = class.class_path.as_str();
+        assert!(!class.notes.is_empty(), "{path}");
         let meta = class_metadata()
             .iter()
-            .find(|meta| meta.class_path == class.class_path)
+            .find(|meta| meta.class_path == path)
             .expect("a curated class is a catalog class");
         for json in [false, true] {
-            let run = describe(meta, json);
+            let run = if TIMETABLES.contains(&path) {
+                // The scalar-only fixture prints a diagnostic report in either mode.
+                let missing = describe(meta, json);
+                assert_eq!(missing.code, 1, "{path}");
+                assert_eq!(
+                    missing.report()["findings"][0]["code"],
+                    "missing-required-parameter",
+                    "{path}"
+                );
+                assert_no_evidence(&missing, &evidence, path);
+                describe_timetable(path, json)
+            } else {
+                describe(meta, json)
+            };
             assert_eq!(run.code, 0, "{}", run.transcript());
-            assert_no_evidence(&run, &evidence, &class.class_path);
+            assert_no_evidence(&run, &evidence, path);
             // The run did print the class's curated text, so the absence is not vacuous.
-            for note in &class.notes {
-                let text = serde_json::to_string(&note.text).unwrap();
-                let shown = if json {
-                    text.trim_matches('"')
-                } else {
-                    &note.text
-                };
-                assert!(run.stdout_text().contains(shown), "{}", class.class_path);
+            if json {
+                let report = run.report();
+                let shown = &report["class"];
+                assert_eq!(shown["class_path"], path);
+                let notes = shown["notes"].as_array().expect("notes");
+                assert_eq!(notes.len(), class.notes.len(), "{path}");
+                for (actual, note) in notes.iter().zip(&class.notes) {
+                    assert_eq!(actual["text"], note.text, "{path}");
+                }
+            } else {
+                for note in &class.notes {
+                    assert!(run.stdout_text().contains(&note.text), "{path}");
+                }
             }
             for description in &class.descriptions {
                 assert!(

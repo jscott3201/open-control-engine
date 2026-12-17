@@ -11,7 +11,7 @@ mod support;
 
 use oce_api::class_metadata;
 use serde_json::Value;
-use support::{case, describe, oce};
+use support::{TIMETABLES, case, describe, describe_timetable};
 
 #[test]
 fn catalog_describes_ports_with_declared_units_as_text_and_json() {
@@ -155,13 +155,6 @@ fn declared(entries: &[Value]) -> (usize, usize) {
     (count("unit"), count("quantity"))
 }
 
-/// The classes `support::describe` does not resolve, in catalog order.
-const UNRESOLVED: [&str; 3] = [
-    "CDL.Reals.Sources.TimeTable",
-    "CDL.Logical.Sources.TimeTable",
-    "CDL.Integers.Sources.TimeTable",
-];
-
 #[test]
 fn the_text_of_every_class_is_exactly_what_its_json_says() {
     let (mut classes, mut unresolved) = (0, Vec::new());
@@ -194,7 +187,7 @@ fn the_text_of_every_class_is_exactly_what_its_json_says() {
     }
     // The three `TimeTable` sources need a whole table, which the shared parameter table does
     // not write. Their JSON is still held to the vocabulary in `vocabulary.rs`.
-    assert_eq!(unresolved, UNRESOLVED);
+    assert_eq!(unresolved, TIMETABLES);
     assert_eq!(classes, 133);
     // Volume pins: the comparison must have had every kind of line to compare, ports with a
     // declared unit above all. All 21 connectors that declare a unit and all 11 that declare a
@@ -211,25 +204,9 @@ fn the_text_of_every_class_is_exactly_what_its_json_says() {
 
 #[test]
 fn explicit_matrices_expose_all_three_timetable_notes_in_text_and_json() {
-    for path in UNRESOLVED {
-        let mut args = vec![
-            "catalog",
-            path,
-            "--param",
-            "table_1_1=0",
-            "--param",
-            "table_1_2=1",
-            "--param",
-            "table_2_1=2",
-            "--param",
-            "table_2_2=0",
-        ];
-        if path != "CDL.Reals.Sources.TimeTable" {
-            args.extend(["--param", "period=4"]);
-        }
-        let text = oce(&args, b"");
-        args.push("--json");
-        let json = oce(&args, b"");
+    for path in TIMETABLES {
+        let text = describe_timetable(path, false);
+        let json = describe_timetable(path, true);
         assert_eq!((text.code, json.code), (0, 0), "{path}");
         let class = &json.report()["class"];
         assert_eq!(class["class_path"], path);

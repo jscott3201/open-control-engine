@@ -353,6 +353,36 @@ pub fn describe(meta: &ClassMetadata, json: bool) -> Run {
     oce(&args, b"")
 }
 
+/// The classes [`describe`] leaves unresolved, in catalog order.
+pub const TIMETABLES: [&str; 3] = [
+    "CDL.Reals.Sources.TimeTable",
+    "CDL.Logical.Sources.TimeTable",
+    "CDL.Integers.Sources.TimeTable",
+];
+
+/// Resolve the table separately from the scalar-only [`required_params`] fixture.
+pub fn describe_timetable(path: &str, json: bool) -> Run {
+    let mut args = vec![
+        "catalog",
+        path,
+        "--param",
+        "table_1_1=0",
+        "--param",
+        "table_1_2=1",
+        "--param",
+        "table_2_1=2",
+        "--param",
+        "table_2_2=0",
+    ];
+    if path != "CDL.Reals.Sources.TimeTable" {
+        args.extend(["--param", "period=4"]);
+    }
+    if json {
+        args.push("--json");
+    }
+    oce(&args, b"")
+}
+
 /// A scratch directory isolated from other processes sharing cargo's target, removed on drop.
 pub struct ProcessScratch(PathBuf);
 
