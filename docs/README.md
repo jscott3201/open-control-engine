@@ -8,7 +8,7 @@ For implementation contracts and contributor material, skip to the [reference ma
 
 This walkthrough uses **Engine 0.12.0**. Use the [tagged checkout](../README.md#try-the-oce-cli)
 for a release build or the exact commit shown in your preview. Coming from
-0.11.0? [Check the migration steps](status-and-roadmap.md#what-development-carries)
+0.11.0? [Check the migration steps](status-and-roadmap.md#move-from-0110-to-0120)
 before loading existing models. The 0.11.0 CLI lacks `points`, `doc` and `bind`.
 
 With Git, rustup and a native linker, start a POSIX shell at the checkout root.

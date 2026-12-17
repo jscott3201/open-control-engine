@@ -16,7 +16,7 @@ what to do with them. **The engine has no fail-safe policy.**
 trace their units and check proposed site bindings offline. A matching content ID
 doesn’t tell you which sensor to use.
 
-**[Upgrading from 0.11.0](docs/status-and-roadmap.md#what-development-carries)?**
+**[Upgrading from 0.11.0](docs/status-and-roadmap.md#move-from-0110-to-0120)?**
 Rebuild compiled schedules from source, start with fresh state and recheck
 connector bounds, IDs, bindings and receipts. APIs and formats can change
 before 1.0. Nothing is published to crates.io, and there is no release schedule

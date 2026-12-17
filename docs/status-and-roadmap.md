@@ -1,7 +1,7 @@
 # Status and roadmap
 
 The [README](../README.md) shows how to try and embed the engine. This page
-summarizes each version, [how to upgrade from 0.11.0](#what-development-carries)
+summarizes each version, [how to upgrade from 0.11.0](#move-from-0110-to-0120)
 and what each planned milestone is for.
 [`CHANGELOG.md`](../CHANGELOG.md) lists released changes with PR or commit references, and the
 design notes and crate READMEs linked below hold the detail.
@@ -31,7 +31,7 @@ release, not a current alias.
 | **0.9.0** API pass | Settle execution defaults, port and warning identities, and construction of public types before the bindings wrap them | Released as v0.9.0 ([below](#v090-the-api-pass-december-2026)) |
 | **M3b** Registry and library integration | Fetch and verify bundles by id, replay observations, check the library nightly and reuse validated loads | Released as v0.10.0 ([below](#v0100-registry-and-library-integration-m3b-december-2026)) |
 | **0.11.0** Correctness pass | CXF input checks, memory and CPU bounds, commissioning false passes, `Stage` clock and state checks, conformance bounds and CLI file safety | Released as v0.11.0 ([below](#v0110-correctness-pass-december-2026)) |
-| **M8** Semantics | Semantic records, physical and trend metadata, connector agreement and offline Brick binding | [v0.12.0](#v0120-semantics-and-site-binding-m8) |
+| **M8** Semantics | Semantic records, physical and trend metadata, connector agreement and offline Brick binding | Released as v0.12.0 ([below](#v0120-semantics-and-site-binding-m8)) |
 | **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Paused for owner assessment |
 | **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package and browser demo | Paused for owner assessment |
 | **1.0** API freeze | Settle the facade including semantic records and inventory; establish a `cargo public-api` baseline | Planned |
@@ -47,7 +47,9 @@ Sequences, routines and their test vectors live in the separate
 [open-control-library](https://github.com/jscott3201/open-control-library); this repository keeps
 only the minimal conformance corpus.
 
-## v0.12.0: semantics and site binding (M8)
+## Released
+
+### v0.12.0: semantics and site binding (M8)
 
 Use [`oce points --all` and `oce doc`](README.md#inspect-the-interface) to
 trace a required input to its connectors, units and supporting records. A
@@ -61,9 +63,9 @@ identifies the executable graph, not the site, the evidence behind a mapping
 or permission to drive equipment. Recheck those separately.
 
 See the [0.12.0 changes](../CHANGELOG.md#0120---2026-12-17) and the
-[upgrade checklist](#what-development-carries).
+[upgrade checklist](#move-from-0110-to-0120).
 
-### Library binding qualification
+#### Library binding qualification
 
 At Library commit `d660aa337ed784a5001d821b86db4b6e6847fa55`, the
 [independent consumer check](https://github.com/jscott3201/open-control-library/blob/d660aa337ed784a5001d821b86db4b6e6847fa55/docs/design/binding-exchange.md#qualification-against-engine-2fc24871)
@@ -77,8 +79,6 @@ These were synthetic sites at two development commits. The comparison does
 not qualify a building or another revision. The [AHU-0016 walkthrough](../README.md#verify-a-library-bundle)
 instead replays a released Library v0.3.0 bundle with a receipt stamped by
 Engine 0.9.0.
-
-## Released
 
 ### v0.11.0: correctness pass (December 2026)
 
@@ -333,7 +333,7 @@ print the same version. For a release build, use the matching tag. The
 [published book](https://jscott3201.github.io/open-control-engine/) follows
 `main`; the local preview pairs the guide and Rust reference with one checkout.
 
-### Move from 0.11.0 to the development build
+## Move from 0.11.0 to 0.12.0
 
 Use this checklist for **0.11.0 → 0.12.0**, whether building a preview or
 using the tag. The [migration notes](../CHANGELOG.md#0120---2026-12-17)
@@ -349,7 +349,8 @@ list the affected crates and field changes.
    and reviewed ordered records. Handle the `Result` from `to_wire_string`.
    For fresh wire documents set `originRoot` to `""`, both `originSubject`
    fields (`direction`, `iri`) to `""`, and include `unit` and `records`.
-   Use `records: []` for no records. Check `boundary.records[ordinal].field` in diffs.
+   Use `records: []` for no records. In author diffs, look for
+   `<boundary>.records[<ordinal>].<field>`, for example `uTags.records[0].payload`.
    Default emission keeps imported namespaces. Use `EmitOptions::with_namespace`
    for an explicit override; for an intentional move, acknowledge the payload
    in `Sequence::rebase` and renew bindings.
@@ -373,15 +374,46 @@ list the affected crates and field changes.
    `@io("…")` in text or a string under `urn:oce:io` in CXF. Use one
    `oce_api::engineering::IoBudget` per document. Inspect `io-settings` with
    `IoFault::code()` and correct missing endpoints on `io-identity-loss`.
-6. **Refresh consumers.** Replace `point_list(None)` with `io().iter()` for connectors,
-   `point_list()` for requested declarations or `LoadedModel::input_points()` for required
-   keys. Match `SignalDomain` and `PointType`, including Ei/Eo. Rebuild
-   `ResolvedModel.inventory` from source, join all endpoints and pass optional
-   `PortSettings` to `PointListRow::new`. In `oce check` JSON, accept effective
-   input units, quantities and bounds where you expected `null`, including
-   values shared with direct outputs. Check explicit quantities in `oce points --all`
-   and `oce doc`. Refresh expected IDs from `oce id` and `oce points`. Recheck
-   ID-keyed caches and site bindings even when the execution ID is unchanged.
+6. **Update inventory consumers.** Choose the view that answers your question:
+
+   - **Frame inputs.** `LoadedModel::input_points()` now returns only required
+     keys in frame order, not every input in inventory order.
+   - **Connectors and declarations.** Replace `point_list(None)` with
+     `io().iter()` for non-String connectors or `io().declarations()` for all
+     root declarations, including unused inputs and undriven outputs.
+     `point_list()` returns only executable declarations when the root requests
+     a list. Filter by controlled device in the host.
+   - **Signal types.** `IoClass` now re-exports `oce-model`’s `PointType`.
+     Replace `AnalogInput`/`AnalogOutput` with `Ai`/`Ao` and
+     `DigitalInput`/`DigitalOutput` with `Di`/`Do`. Replace `PointType::Mode`
+     with `Ei`/`Eo` by direction and match `PointValueType::Enum(EnumClassId)`.
+     Drop `Network`; signal type does not imply wiring or transport.
+   - **Bounds.** Replace `PointInfo.min` and `.max` with `PointInfo.domain`
+     (`SignalDomain`). Decode present Real endpoints with `f64::from_bits`;
+     Integer endpoints are exact integers.
+   - **Engineering requests.** Replace `in_pointlist` with `DeclarationView.listed`.
+     Read `physical`, `hardwired` and `trend` from `DeclarationView.source.io`
+     (`Option<PortSettings>`). Replace `PhysicalKind`, `TrendCfg` and `TrendInterval`
+     with `oce_api::engineering::{Physical, TrendRequest, TrendCadence}`.
+     `SoftwarePoint` becomes `Physical::Software`; an omitted kind is unknown.
+     Requests do not establish actual wiring or sampling.
+   - **Counts.** Drop `IoSummary.network`. Read `list_request` separately from
+     `listed` to distinguish an omitted request, an explicit opt-out and an
+     enabled but empty list. Account for `declarations`, `required_inputs`,
+     `receipts`, `aliases`, `enumerated_inputs` and `enumerated_outputs`.
+   - **Storage.** Rebuild `ResolvedModel.inventory` from source and persist it
+     per edition. Read `PointDto.domain` and join all `PointDto.endpoints`
+     instead of choosing one `owner_block`. Keep engineering requests on each
+     declaration, even for aliases of one driver. Pass `Option<PortSettings>`
+     to `PointListRow::new` and read `PointListRow.settings` instead of
+     `hardwired` and `trend_interval_s`.
+   - **CLI and bindings.** In `oce check` JSON, accept effective input units,
+     quantities and bounds where you expected `null`, including values shared
+     with direct outputs. Check explicit quantities in `oce points --all` and
+     `oce doc`. Refresh expected IDs from `oce id` and `oce points`. On every
+     load, refresh inventory, check ID-keyed caches and revalidate site bindings
+     even when the execution ID is unchanged.
+
 7. **Remove `Engine::state_words()` calls.** Read accepted outputs from frame
    receipts. Use compatible checkpoints or snapshots for continuation. The host
    API has no replacement for inspecting offsets or partial writes.

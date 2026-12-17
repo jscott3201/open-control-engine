@@ -37,7 +37,7 @@ shows why a sequence with an empty engineering point list still needs two readin
   rerun verification. Old blobs and snapshots fail with `EngineVersionMismatch`.
 - **Update Rust hosts and authoring tools.** Replace `Engine::state_words()`
   with frame receipts for accepted outputs and compatible snapshots or
-  checkpoints for continuation. Follow the [upgrade checklist](https://github.com/jscott3201/open-control-engine/blob/v0.12.0/docs/status-and-roadmap.md#what-development-carries)
+  checkpoints for continuation. Follow the [upgrade checklist](https://github.com/jscott3201/open-control-engine/blob/v0.12.0/docs/status-and-roadmap.md#move-from-0110-to-0120)
   for wire fields, inventory APIs and site bindings.
 
 ### Migration notes
@@ -60,20 +60,31 @@ shows why a sequence with an empty engineering point list still needs two readin
   `io-settings` and use `IoFault::code()` for the cause. Write `@io("…")`
   in text or a string under `urn:oce:io` in CXF (#1087). ([2e57020](https://github.com/jscott3201/open-control-engine/commit/2e57020a9d5664aae12bcb47e0283f21ab9922dd))
 
-- **Breaking (API):** Use one `oce_api::engineering::IoBudget` per document;
-  set `io: None` for absent requests. Handle `io-identity-loss`. Replace
-  `point_list(None)` with `io().iter()` for connectors, `point_list()` for
-  listed declarations or `input_points()` for bindings. Match `SignalDomain`
-  and `PointType` (including Ei/Eo). Rebuild `ResolvedModel.inventory` from
-  source; join all endpoints and pass optional `PortSettings` to
-  `PointListRow::new` (#1087). ([2e57020](https://github.com/jscott3201/open-control-engine/commit/2e57020a9d5664aae12bcb47e0283f21ab9922dd))
+- **Breaking (API):** In `oce-api`, use one `oce_api::engineering::IoBudget`
+  per document; set `io: None` for absent requests. Handle `io-identity-loss`.
+  Replace `point_list(None)` with `io().iter()` for connectors, `io().declarations()`
+  for root declarations or `point_list()` for listed declarations.
+  `LoadedModel::input_points()` now returns only required keys in frame order,
+  not every input in inventory order. Match `IoClass` (the `oce-model` `PointType`)
+  as `Ai`/`Ao`, `Di`/`Do` or `Ei`/`Eo` by direction and signal type. Drop `Network`,
+  `IoSummary.network` and `PointType::Mode`; handle `PointValueType::Enum`
+  and the new enumeration, declaration, role and listing counts.
+  Read `PointInfo.domain` (`SignalDomain`) for bounds, `DeclarationView.listed`
+  for membership and `DeclarationView.source.io` for optional `PortSettings`.
+  Use `Physical`, `TrendRequest` and `TrendCadence` instead of `PhysicalKind`,
+  `TrendCfg` and `TrendInterval`. Rebuild `ResolvedModel.inventory` from source;
+  use `PointDto.domain` and join all `endpoints` instead of choosing one
+  `owner_block`. Keep engineering requests on declarations. In `oce-store`, pass
+  optional `PortSettings` to `PointListRow::new` and read `settings` instead
+  of `hardwired` and `trend_interval_s` (#1087). ([2e57020](https://github.com/jscott3201/open-control-engine/commit/2e57020a9d5664aae12bcb47e0283f21ab9922dd))
 
 - Move `semantic.unit` to `Boundary.unit` and wire `unit`. Replace old tags with reviewed
   tuples; use `records: []` if absent. For fresh wire set `originRoot` to `""` and both
   `originSubject` strings (`direction`, `iri`) to `""`. Reimport original CXF to recover
   identity. Handle wire errors, use `EmitOptions::with_namespace` for an explicit
   namespace, use `rebase` for intentional moves and renew bindings.
-  Read `boundary.records[ordinal].field` in author diffs (#1088). ([2fe104f](https://github.com/jscott3201/open-control-engine/commit/2fe104f3df114e08c797c8f412391a8eb7bb23b3))
+  Read `<boundary>.records[<ordinal>].<field>` in author diffs, for example
+  `uTags.records[0].payload` (#1088). ([2fe104f](https://github.com/jscott3201/open-control-engine/commit/2fe104f3df114e08c797c8f412391a8eb7bb23b3))
 
 - Reload CXF with one quantity declaration per connector. Replace orphan, false or
   unsupported delta markers with the intended native `S231:quantity`; never infer
