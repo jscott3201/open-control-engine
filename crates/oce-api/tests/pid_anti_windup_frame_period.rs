@@ -80,7 +80,8 @@ fn default_pi_holds_its_limit_at_frame_periods_inside_the_bound() {
 }
 
 /// **Pins a defect (issue #1132).** At a 1 s frame the output leaves `yMax` on frame 7
-/// (`2 + xI` with the state swung to about -1.87) and keeps dipping, under a constant error.
+/// (`2 + xI` with the state swung to about -1.87) and keeps dipping, under a constant error. The
+/// continuous model holds `y = 1`.
 #[test]
 fn default_pi_dips_below_its_limit_at_one_second_frames() {
     for mode in MODES {
@@ -94,7 +95,7 @@ fn default_pi_dips_below_its_limit_at_one_second_frames() {
 }
 
 /// **Pins a defect (issue #1132).** At a 2 s frame the output flips between `yMax` and `yMin`
-/// every frame from frame 3, under a constant error.
+/// every frame from frame 3, under a constant error. The continuous model holds `y = 1`.
 #[test]
 fn default_pi_flips_between_its_limits_at_two_second_frames() {
     for mode in MODES {
@@ -108,7 +109,8 @@ fn default_pi_flips_between_its_limits_at_two_second_frames() {
 }
 
 /// **Pins a defect (issue #1132).** The state grows by about 3.44 a frame, so it passes `f64::MAX`
-/// after about 574 frames (19 minutes at a 2 s frame). Reference execution then emits NaN.
+/// after about 574 frames (19 minutes at a 2 s frame). Reference execution then emits NaN. The
+/// continuous model holds `y = 1` with the state at 0.8.
 #[test]
 fn reference_execution_emits_nan_once_the_integral_overflows() {
     let y = outputs(ExecutionMode::Reference, 2.0, 600);
@@ -119,7 +121,8 @@ fn reference_execution_emits_nan_once_the_integral_overflows() {
 
 /// **Pins a defect (issue #1132).** Checked execution, the host default, flips the output for the
 /// same frames and then refuses every frame with a numeric fault in the controller's update: its
-/// first and only signal that the frame period was past the bound.
+/// first and only signal that the frame period was past the bound. The continuous model holds
+/// `y = 1` and has nothing to refuse.
 #[test]
 fn checked_execution_flips_the_output_until_it_refuses_the_overflowing_frame() {
     let mut engine = loaded(ExecutionMode::Checked);
@@ -178,12 +181,13 @@ fn default_pi_with_reset() -> Doc {
 }
 
 /// **Pins a defect (issue #1132).** `PIDWithReset` at a 2 s frame flips its output like `PID`. A
-/// reset at frame 10 emits `lim(y_reset) = 0` there and re-seats the state at `0 - 2`; frame 11
-/// reads that state (`2 - 2 = 0`), and the flipping resumes at frame 12. The trigger stays true
-/// and does not reset again. The continuous model emits 0 at the reset and is back at `y = 1`
+/// reset at frame 10 emits `lim(y_reset) = 0` there, where the flip pattern had 1, and re-seats the
+/// state at `0 - 2`. Frame 11 reads that state (`2 - 2 = 0`), which is also what the pattern has
+/// there, so frame 10 is the only output the reset changes; the flipping carries on from frame
+/// 12. The trigger stays true and does not reset again. The continuous model emits 0 at the reset and is back at `y = 1`
 /// a quarter of a second later (`der(xI) = k*e/Ti = 4` per second), for good.
 #[test]
-fn reset_controller_flips_its_output_and_a_reset_interrupts_it_for_two_frames() {
+fn reset_controller_flips_its_output_and_a_reset_changes_only_its_own_frame() {
     for mode in MODES {
         let mut engine = Engine::with_execution_mode(mode);
         engine
@@ -207,7 +211,7 @@ fn reset_controller_flips_its_output_and_a_reset_interrupts_it_for_two_frames() 
         assert_eq!(y[..3], [1.0, 1.0, 1.0], "{mode:?}");
         for (index, y) in y.iter().enumerate().skip(3) {
             let want = match index {
-                10 | 11 => 0.0,
+                10 => 0.0,
                 _ if index.is_multiple_of(2) => 1.0,
                 _ => 0.0,
             };

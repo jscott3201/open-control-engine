@@ -242,7 +242,8 @@ fn saturated_step_factor_crosses_minus_one_at_twice_ti_times_ni_for_any_gain() {
         let error = 2.0 / k;
         for (ratio, factor) in [(1.9, -0.9), (2.1, -1.1)] {
             let dt = ratio * SLOW_TIME_CONSTANT;
-            // Eight steps: at 2.1x the ninth takes the unlimited output below `yMax`.
+            // Eight steps, all on the limited map: at 2.1x the state first drops the unlimited
+            // output below `yMax` after ten, so the eleventh step is the first off that map.
             let trace = drive(&pi(config), dt, &constant(error, 9));
             let mut distance = -FIXED_POINT;
             for frame in &trace[1..] {
@@ -340,7 +341,7 @@ fn default_tuning_diverges_and_flips_the_output_between_its_limits_at_two_second
 /// **Pins a defect (issue #1132).** The low limit behaves the same way: a constant error of -1 holds
 /// the continuous model at `yMin`; at a 2 s frame the state grows about the low limit's fixed point
 /// (`0 + 1 - 0.9 = 0.1`), crosses into the high limit's region on the third step, and the output
-/// flips between the limits from frame 4 on.
+/// flips between the limits from frame 4 on. The continuous model holds `y = 0`, state at 0.1.
 #[test]
 fn low_limit_saturation_diverges_and_flips_the_output() {
     let trace = drive(&pi(defaults()), 2.0, &constant(-1.0, 60));
@@ -366,7 +367,8 @@ fn low_limit_saturation_diverges_and_flips_the_output() {
 /// `ln(1.8e308) / ln(31/9)`, about 574, frames (19 minutes at a 2 s frame). The state then holds an
 /// infinity, the next step subtracts two infinities, and the block emits NaN from there on: the
 /// reference equations have no trap (the module's header), and checked execution refuses the frame
-/// instead (`oce-api`'s `pid_anti_windup_frame_period.rs`).
+/// instead (`oce-api`'s `pid_anti_windup_frame_period.rs`). The continuous model holds `y = 1`
+/// with the state at 0.8 and never overflows.
 #[test]
 fn diverged_integral_overflows_and_the_output_becomes_nan() {
     let trace = drive(&pi(defaults()), 2.0, &constant(2.0, 600));
@@ -442,7 +444,8 @@ fn settled_integral_releases_the_limit_when_the_error_returns_to_zero() {
 
 /// **Pins a defect (issue #1132).** `PIDWithReset` shares the update. A reset re-seats the state at
 /// `y_reset - k*e` (here `0 - 2`) on its frame, without a step, and the growth starts again from
-/// there on the next frame.
+/// there on the next frame. The continuous model emits `y_reset = 0` at the event and is back at
+/// `y = 1` a quarter of a second later (`der(xI) = k*e/Ti = 4` per second).
 #[test]
 fn reset_reseats_a_diverged_integral_and_the_growth_resumes() {
     let block = PidWithReset { config: defaults() };
@@ -508,8 +511,9 @@ fn integral_diverges_in_pid_mode_through_a_derivative_kick() {
 
 /// **Pins a defect (issue #1132).** With equal limits the output cannot show anything: it is the
 /// one limit on every frame, as in the continuous model, while the state behind it grows about
-/// that limit's fixed point (`0.5 - 2 + 1.8 = 0.3`) until it overflows. The continuous model
-/// settles the state at 0.3.
+/// that limit's fixed point (`0.5 - 2 + 1.8 = 0.3`) until it overflows. The same equations in
+/// continuous time settle the state at 0.3. There is no upstream oracle for this case: `PID.mo`
+/// asserts `yMin < yMax`, and the engine accepts equal limits.
 #[test]
 fn equal_limits_hide_the_growing_integral_behind_a_constant_output() {
     let config = ControllerConfig {
@@ -536,7 +540,7 @@ fn equal_limits_hide_the_growing_integral_behind_a_constant_output() {
 
 /// **Pins a defect (issue #1132).** A direct-acting controller negates the error and nothing else:
 /// with the setpoint 2 below the measurement it is the reverse-acting run bit for bit, growth and
-/// flipping output included.
+/// flipping output included. The continuous model holds `y = 1` in both.
 #[test]
 fn direct_acting_controller_diverges_bit_for_bit_like_its_mirror() {
     let direct = pi(ControllerConfig {
@@ -631,7 +635,10 @@ fn uneven_frames_settle_when_the_product_of_their_factors_contracts() {
 /// The derivative filter has no such bound. Its step is implicit, `x' = (x + a*e) / (1 + a)` with
 /// `a = dt/(Td/Nd)`, so the distance from the error is divided by `1 + a` each frame: it shrinks
 /// monotonically, without changing sign, at any frame period. In PD mode (state words: the clock,
-/// then the filter) after an error step from 2 to 0.5 with `Td/Nd = 0.01 s`.
+/// then the filter) after an error step from 2 to 0.5 with `Td/Nd = 0.01 s`. The first step after
+/// the error moves is the one that tells at every ratio (`1.5/(1 + a)`, never zero or negative);
+/// at the large ratios the distance is exactly zero within a few frames and the later pairs then
+/// only assert that it stays there.
 #[test]
 fn derivative_filter_state_approaches_the_error_monotonically_at_any_frame_period() {
     let config = ControllerConfig {
@@ -658,6 +665,10 @@ fn derivative_filter_state_approaches_the_error_monotonically_at_any_frame_perio
             }
         }
         assert_close(distances[0], 1.5, "the filter starts on the first error");
+        assert!(
+            distances[1] > 0.0 && distances[1] < 1.5,
+            "ratio {ratio}: one step lands strictly between the old state and the error"
+        );
         for pair in distances.windows(2) {
             assert_close(pair[1], pair[0] / (1.0 + ratio), &format!("ratio {ratio}"));
             assert!(

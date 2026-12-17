@@ -35,7 +35,7 @@ The issue's reading of the code is **confirmed** in the engine, through the bloc
 | 1.9 | `Ti = 10 s` at 17.1 s, `k` = 0.1, 1, 10 | factor −0.9 measured; settles | 1 |
 | 2 | `Ti = 10 s` at 18 s | alternates 0, 1.6 indefinitely | 1 |
 | 2.1 | same, 18.9 s | factor −1.1 measured | 1 while limited |
-| 2.2 | defaults (`Ti = 0.5 s`) at **1 s** | bounded in `[−2, 3]`, never settles | dips: 0.13 at frame 7, then about one frame in four |
+| 2.2 | defaults (`Ti = 0.5 s`) at **1 s** | bounded in `[−2, 3]`, never settles | dips: 0.13 at frame 7, then about one frame in three |
 | 4.4 | defaults at **2 s** | grows ×3.44 a frame | flips 1, 0, 1, 0 from frame 3 |
 | 10 | `Ti = 10 s` at 90 s | grows ×9 a frame | flips 1, 0 from frame 3 |
 
@@ -110,28 +110,47 @@ excess over the limit `L` in force.
 **PID mode: exact within a regime, not at the switch.** With `e` held the derivative
 filter is `x(t) = e + (x − e)·exp(−t/τ)`, `τ = Td/Nd`, so `S(t) = P + D₀·exp(−t/τ)` decays
 inside the interval. Between the limits `xI` is unaffected. Limited, the state is still closed
-form: `xI(t) = F∞ + B·exp(−t/τ) + (xI − F∞ − B)·exp(−t/T)`, `F∞ = L − P + c`,
-`B = D₀·τ/(T − τ)` (for `T = τ` the middle term is `−D₀·(t/T)·exp(−t/T)`); checked against a
-fine-step integration. But `y_u` is then a sum of exponentials, or of an exponential and a line,
-and it is not monotone: **the switch instant has no elementary closed form**, and the two-switch
-argument fails. What is established (re-derived here and verified independently in the review of
-the semantics audit): within one regime piece the unlimited output has at most one extremum,
-whose instant is closed form (one `ln`), so at most two crossings per piece, each bracketed by
-the piece's ends and that extremum. The resonant case `Nd/Td = 1/(Ti·Ni)` (`T = τ`) needs the
-separate formula above, selected by an exact comparison. No bound on the number of pieces in
-one interval is proven yet; until one is, the step carries a switch cap and refuses the frame
-with a typed numeric fault when the cap is reached (open question 1).
+form, written so that it has no singularity where the two time constants meet:
+
+`xI(t) = F∞ + (xI − F∞)·exp(−t/T) − D₀·(t/T)·exp(−t/T)·φ(t·δ)`, with `F∞ = L − P + c`,
+`δ = (T − τ)/(T·τ)`, `φ(z) = expm1(−z)/(−z)` and `φ(0) = 1`.
+
+This is the textbook two-exponential form `F∞ + B·exp(−t/τ) + (xI − F∞ − B)·exp(−t/T)`,
+`B = D₀·τ/(T − τ)`, rearranged. That form must not be evaluated: its two `B` terms cancel as
+`T → τ`, and a test for exact equality misses a nominally resonant tuning because `Ti·Ni` and
+`Td/Nd` round separately (`Ti = Ni = Td = 0.1`, `Nd = 10` gives `T = 0.010000000000000002`
+against `τ = 0.01`, where it returns −0.5 for a true −0.7358 at `D₀ = 2`, `t = 0.01`, `xI = F∞ = 0`). At
+resonance, `Nd/Td = 1/(Ti·Ni)`, `φ = 1`: the coefficient of `exp(−t/T)` is `(xI − F∞)` and the
+derivative contributes `−D₀·(t/T)·exp(−t/T)`. One formula, no branch on equality; re-derived
+here and checked against a fourth-order fine-step integration at, near and far from resonance.
+
+But `y_u` is then a sum of exponentials, or of an exponential and a line, and it is not
+monotone: **the switch instant has no elementary closed form**, and the two-switch argument
+fails. What is established (re-derived here, and verified independently in the review of
+`docs/design/cdl-semantics-audit.md`, PR #1152): within one regime piece the unlimited output
+has at most one extremum, whose instant is closed form (one `ln`), so at most two crossings per
+piece, each bracketed by the piece's ends and that extremum. No bound on the number of pieces in
+one interval is proven; that review's piecewise model reached four switches in 5 of 120 random
+cases. So the step carries a switch cap. At the cap, checked execution refuses the frame with a
+typed numeric fault; reference execution has no fault channel, so there the remainder of the
+interval is taken in the regime reached (open question 1). At each switch the regime is carried
+across, not re-classified from the rounded state: enter the limited regime with `w := 0` (and
+the band at the limit exactly), as `ContinuousPi::advance` in the freeze-protection
+continuous-time conformance oracle already does, so a state that rounds back past a limit cannot
+re-enter the regime it just left.
 
 **Edges.** The reset frame is unchanged: the step over the interval ending at the event is
 discarded and the state is set to `y_reset − S`. The first frame ends no interval and stores the
-start value. `h = 0` stores `xI` unchanged (guarded, so not even a zero's sign moves). The
-facade refuses time that runs backwards, and the step requires `h ≥ 0`. A NaN in `xI`, `e` or
-`S` stores NaN: unlike option (a), which would keep a finite state under a NaN `S`, the regime
-test is written so that a NaN excess propagates, as today. An infinite state stays non-finite
-and checked execution refuses it, as today. Uneven frames need nothing special: each interval is
-solved for its own `h`, and two intervals under one held input equal one interval of their sum
-up to rounding, which removes the product-of-factors effect above and is a property the build
-tests.
+start value. The facade refuses time that runs backwards, and the step requires `h ≥ 0`.
+Non-finite values follow one rule, which is today's observable one: **a NaN in `xI`, `e` or `S`
+makes the stored state NaN on every frame, an equal-time frame (`h = 0`) and the first frame
+included** (today `slope·0` is NaN for a NaN slope, in `forward_euler_accumulate`); the regime
+test is written so that a NaN excess propagates, where option (a) would keep a finite state
+under a NaN `S`. Only with all three finite does `h = 0` leave the value of `xI` unchanged. An
+infinite state stays non-finite and checked execution refuses it, as today. Uneven frames need
+nothing special: each interval is solved for its own `h`, and two intervals under one held input
+equal one interval of their sum up to rounding, which removes the product-of-factors effect
+above and is a property the build tests.
 
 **`libm` and strict-bit determinism.** The step needs `exp` (or `expm1`) on every limited frame
 and `ln` (or `log1p`) on a frame that leaves a limit. `crates/oce-blocks/src/math.rs` is the one
@@ -154,12 +173,13 @@ dozen new `Expression` identifiers; 117 to 120 lose their only site.
 that stays between the limits stores the same bits as today (`xI + ((k/Ti)·e)·h`, the same four
 operations). That is a statement about one frame. A trajectory is unchanged only if it never
 reaches a limit and the input-hold convention pairs each error with the same interval as today,
-which holds for a constant error only. In practice every golden that holds a PI moves.
+which holds for a constant error only. The prediction, not yet measured, is that every golden
+that holds a PI moves.
 
 **What this step needs from the input-hold decision**, and does not decide: which interval a
-sample is credited to (the audit's `INPUT-HOLD` row proposes `e(k)` over `[t(k), t(k+1)]`, which
-means storing the held error: a state word, and the version bump of standing rule 10); whether
-the stored value is the input before or after event iteration at `t(k)` (the plan, provisional,
+sample is credited to (the `INPUT-HOLD` row of `docs/design/cdl-semantics-audit.md`, PR #1152,
+proposes `e(k)` over `[t(k), t(k+1)]`, which means storing the held error: a state word, and
+the version bump of standing rule 10); whether the stored value is the input before or after event iteration at `t(k)` (the plan, provisional,
 lands this step before event iteration, so until then it is the frame's single-pass input);
 that the output of frame `k` is `lim(P(k) + D(k) + xI(t(k)))` with `xI` already advanced to
 `t(k)`; where the held value restarts at a reset and at the first frame; and the derivative
@@ -239,13 +259,15 @@ Open, each with a recommendation:
 
 1. **Switch instants in PID mode.** Recommended: keep the per-regime closed forms; bracket each
    crossing at the closed-form extremum and bisect with a fixed iteration count (deterministic,
-   no tolerance); keep the switch cap with its typed refusal until a bound on switches per
-   interval is proven, and state the bisection residual in the execution profile. Alternative:
-   hold `S` at its interval-start value in that mode and document it as approximate. No tracked
-   or library sequence uses the mode (PD has no integral to switch).
+   no tolerance); keep the switch cap until a bound on switches per interval is proven, with a
+   typed refusal in checked execution and the regime-reached fallback in reference execution;
+   state the bisection residual and the cap in the execution profile. Alternative: hold `S` at
+   its interval-start value in that mode and document it as approximate. No tracked or library
+   sequence uses the mode (PD has no integral to switch).
 2. **`expm1` and `log1p`, or `exp` and `log`?** Recommended: `expm1` and `log1p`, added to
-   `math.rs`. They keep precision when `h/T` or `w/c` is small and make the zero-interval and
-   long-interval results exact without special cases.
+   `math.rs`. They keep precision when `h/T` or `w/c` is small, a zero interval then returns
+   the state and a long one lands on the fixed point to rounding without a branch for either,
+   and the PID-mode form above needs `expm1` for `φ`.
 3. **Strict-bit evidence for a transcendental in state.** Recommended: the build adds limited
    and leaving PI frames to the strict-bit corpus and its four native cells before the goldens
    are re-blessed. The standing rule lets those tests change only when an issue says so, so the
