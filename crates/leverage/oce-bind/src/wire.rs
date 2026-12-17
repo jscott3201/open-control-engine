@@ -131,6 +131,7 @@ fn unique<T: Ord>(items: impl IntoIterator<Item = T>) -> bool {
     let mut seen = Set::new();
     items.into_iter().all(|x| seen.insert(x))
 }
+mod iri;
 mod json;
 #[derive(Default)]
 struct Checks<'a> {
@@ -151,15 +152,11 @@ impl<'a> Checks<'a> {
     fn iri(&mut self, x: &'a S) {
         self.long |= x.len() > 1024;
         self.terms.insert(x);
-        self.malformed |= !x.split_once(':').is_some_and(|(scheme, rest)| {
-            !rest.is_empty()
-                && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-                && scheme
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"+-.".contains(&b))
-        }) || x
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || "<>\"{}|\\^`".contains(c));
+        self.malformed |= !iri::absolute(x);
+    }
+    fn citations(&mut self, xs: &'a List, sources: &Set<&S>) {
+        self.malformed |= xs.is_empty();
+        self.refs(xs, sources, false);
     }
     fn refs(&mut self, xs: &'a List, allowed: &Set<&S>, iri: bool) {
         self.dup |= !unique(xs);
@@ -238,9 +235,14 @@ pub fn read(bytes: &[u8], subject: &[u8], index: &[u8]) -> Result<(Request, Inde
     let mut nodes = Set::new();
     let mut spo = Set::new();
     let mut sources = Set::new();
+    let mut subjects = Set::new();
+    let mut uncited_subject = false;
     for (id, commit, path, digest) in &r.sources {
         c.id(id);
         sources.insert(id);
+        if digest == &r.cxf_sha256 {
+            subjects.insert(id);
+        }
         c.malformed |= !hex(commit, 40) || path.is_empty() || !hex(digest, 64);
     }
     for (id, a, p, b) in &r.triples {
@@ -279,7 +281,8 @@ pub fn read(bytes: &[u8], subject: &[u8], index: &[u8]) -> Result<(Request, Inde
             c.dangling |= !scopes.contains(s)
         }
         c.eng(&u.engineering);
-        c.refs(&u.sources, &sources, false);
+        c.citations(&u.sources, &sources);
+        uncited_subject |= !u.sources.iter().any(|id| subjects.contains(id));
         let refs = u.sources.iter().collect();
         c.refs(&u.quantity_refs, &refs, false);
         c.refs(&u.scale_refs, &refs, false);
@@ -301,17 +304,22 @@ pub fn read(bytes: &[u8], subject: &[u8], index: &[u8]) -> Result<(Request, Inde
     let mut rules = Map::new();
     for q in &h.constraints {
         c.id(&q.id);
-        rules.insert(&q.id, q);
+        // A pairing must fit every declaration of its ID, even when a
+        // duplicate would otherwise mask a higher-priority shape error.
+        let arity = rules.entry(&q.id).or_insert(Some(q.inputs.len()));
+        if *arity != Some(q.inputs.len()) || &*q.relation == "distinct" {
+            *arity = None;
+        }
         c.unknown |= !matches!(&*q.relation, "pair" | "role" | "distinct");
         c.dangling |= !scopes.contains(&q.scope);
         c.malformed |= q.inputs.is_empty();
         c.refs(&q.inputs, &inputs, true);
-        c.refs(&q.sources, &sources, false);
+        c.citations(&q.sources, &sources);
     }
     for (id, k, ps, _) in &h.pairings {
         c.id(id);
-        if let Some(q) = rules.get(k) {
-            c.malformed |= ps.len() != q.inputs.len() || &*q.relation == "distinct"
+        if let Some(arity) = rules.get(k) {
+            c.malformed |= *arity != Some(ps.len())
         } else {
             c.dangling = true
         }
@@ -356,7 +364,7 @@ pub fn read(bytes: &[u8], subject: &[u8], index: &[u8]) -> Result<(Request, Inde
                 c.iri(t)
             }
         }
-        c.refs(&m.sources, &sources, false);
+        c.citations(&m.sources, &sources);
     }
     for d in &h.derivations {
         c.id(&d.id);
@@ -371,7 +379,7 @@ pub fn read(bytes: &[u8], subject: &[u8], index: &[u8]) -> Result<(Request, Inde
                 c.dangling |= !nodes.contains(n)
             }
         }
-        c.refs(&d.sources, &sources, false);
+        c.citations(&d.sources, &sources);
     }
     for (bad, key) in [
         (c.long, "term-bytes"),
@@ -383,8 +391,11 @@ pub fn read(bytes: &[u8], subject: &[u8], index: &[u8]) -> Result<(Request, Inde
             return Err(limit(key));
         }
     }
+    let mut engine = Engine::new();
+    if c.malformed || engine.load_cxf(subject).is_err() {
+        return Err(invalid("malformed"));
+    }
     for (bad, key) in [
-        (c.malformed, "malformed"),
         (c.dup, "duplicate"),
         (c.unknown, "unknown"),
         (c.dangling, "dangling"),
@@ -393,14 +404,13 @@ pub fn read(bytes: &[u8], subject: &[u8], index: &[u8]) -> Result<(Request, Inde
             return Err(invalid(key));
         }
     }
-    let mut engine = Engine::new();
-    engine.load_cxf(subject).map_err(|_| invalid("malformed"))?;
     let inputs: Set<&str> = inputs.into_iter().map(|x| x.as_ref()).collect();
     let defs = engine.io().required_inputs();
     if defs.len() != inputs.len() || defs.iter().any(|d| !inputs.contains(d.path.as_str())) {
         return Err(invalid("dangling"));
     }
-    if hash(index) != INDEX_SHA256
+    if uncited_subject
+        || hash(index) != INDEX_SHA256
         || &*r.index_sha256 != INDEX_SHA256
         || &*idx.brick_sha256 != "f665c93e5426a66257a8f34173ceb87a4674b9b15286e0390a5a61cfb905f8a9"
         || &*idx.oco_sha256 != "7a210a0df063cc3592bd677dbee8e8ba16a061a5fd23c2e2b182d798b8933ee7"

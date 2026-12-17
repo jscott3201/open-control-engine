@@ -87,6 +87,11 @@ pub fn check(site: &Site, u: &Use, x: &S, claim: &Claim, codes: &mut Codes) -> O
     for (member, _, _, ps) in &d.groups {
         for p in ps {
             let os = links(&site.owners, p);
+            // An asserted owner cannot be outside an unknown scalar scope.
+            // Absence of any owner is still independently observable.
+            if member.is_none() && u.anchor.is_none() && !os.is_empty() {
+                continue;
+            }
             let valid = os.iter().any(|(owner, _)| match member {
                 Some(n) => n == owner,
                 None => u.anchor.as_ref().is_some_and(|k| {

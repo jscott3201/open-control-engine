@@ -1,10 +1,6 @@
-//! Connected components and iterative depth-first extension. Never materialize a product.
+//! Connected components and exact depth-first extension counts. Never materialize a product.
 use super::{
-    local::{
-        self, Native,
-        Score::{self, *},
-        Work,
-    },
+    local::{self, Native, Score::*, Work},
     site::{Site, Witness},
     wire::*,
     *,
@@ -182,6 +178,7 @@ fn finish(v: &mut Work) {
         _ => "incompatible",
     };
 }
+mod joint;
 type Test<'a> = (&'a Constraint, Vec<usize>);
 fn search(
     work: &mut [Work],
@@ -190,72 +187,30 @@ fn search(
     w: &mut Witness,
     charged: &mut usize,
 ) -> Result<()> {
-    let mut pos = vec![0; work.len()];
-    let mut depth = 0;
-    loop {
-        if pos[depth] == work[depth].choices.len() {
-            pos[depth] = 0;
-            if depth == 0 {
-                break;
-            }
-            depth -= 1;
-            pos[depth] += 1;
-            continue;
-        }
-        if *charged == 1048576 {
+    // At depth d DFS attempts every local choice once for each surviving
+    // prefix. No joint predicate prunes prefixes. Charge exactly that count
+    // before projecting the full leaves, even when the last axis is empty.
+    let mut leaves = 1;
+    let mut axes = Vec::new();
+    for v in work.iter() {
+        if v.choices.len().saturating_mul(leaves) > 1048576 - *charged {
             return Err(limit("assignments"));
         }
-        *charged += 1;
-        if work[depth].choices[pos[depth]].local != Rejected {
-            if depth + 1 < work.len() {
-                depth += 1;
-                continue;
-            }
-            tuple(work, &pos, rules, site, w);
-        }
-        pos[depth] += 1;
-    }
-    Ok(())
-}
-fn tuple(work: &mut [Work], pos: &[usize], rules: &[Test], site: &Site, w: &mut Witness) {
-    let mut rank = Proven;
-    for (v, &i) in work.iter().zip(pos) {
-        rank = rank.min(v.choices[i].local)
-    }
-    for (q, indices) in rules {
-        let points: Vec<_> = indices
+        *charged += leaves * v.choices.len();
+        let axis: Vec<_> = v
+            .choices
             .iter()
-            .map(|&i| work[i].choices[pos[i]].point.clone())
+            .enumerate()
+            .filter_map(|(i, a)| (a.local != Rejected).then_some(i))
             .collect();
-        let reason = if &*q.relation == "distinct" {
-            (points.iter().collect::<Set<_>>().len() != points.len()).then_some("wrong-distinct")
-        } else {
-            let (missing, wrong) = if &*q.relation == "pair" {
-                ("missing-pair", "wrong-pair")
-            } else {
-                ("missing-role", "wrong-role")
-            };
-            if let Some(v) = site.pairings.get(&(q.id.clone(), points)) {
-                w.votes(v);
-                v.reason(missing, wrong)
-            } else {
-                Some(missing)
-            }
-        };
-        if let Some(k) = reason {
-            rank = Score::min(rank, local::score(k));
-            for &i in indices {
-                let v = &mut work[i];
-                v.row
-                    .reasons
-                    .insert((k, Some(v.choices[pos[i]].point.clone())));
-            }
+        if axis.is_empty() {
+            return Ok(());
         }
+        leaves *= axis.len();
+        axes.push(axis);
     }
-    for (v, &i) in work.iter_mut().zip(pos) {
-        let a = &mut v.choices[i];
-        a.joint = a.joint.max(rank)
-    }
+    joint::project(work, &axes, leaves, rules, site, w);
+    Ok(())
 }
 
 #[cfg(test)]

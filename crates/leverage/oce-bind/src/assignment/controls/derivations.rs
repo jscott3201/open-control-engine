@@ -155,6 +155,29 @@ fn commissioned_scalar_alternatives_and_exact_prose() {
         vec![SENSOR.into(), COMMAND.into()],
     ));
     assert!(run(r.clone(), &p, boolean).eligible);
+    let mut unknown = r.clone();
+    unknown["host"]["uses"][0][3] = Json::Null;
+    let out = run(unknown.clone(), &p, boolean);
+    assert_eq!(out.rows[0].decision, "insufficient");
+    assert_eq!(json!(out.rows[0].reasons), json!([["missing-scope", X]]));
+    unknown["triples"][4][3] = json!("urn:elsewhere");
+    assert_eq!(
+        json!(run(unknown.clone(), &p, boolean).rows[0].reasons),
+        json!([["missing-ownership", X], ["missing-scope", X]])
+    );
+    unknown["triples"][2][3] = json!(COMMAND);
+    let out = run(unknown, &p, boolean);
+    assert_eq!(out.rows[0].decision, "incompatible");
+    assert_eq!(
+        json!(out.rows[0].reasons),
+        json!([["missing-scope", X], ["wrong-class", X]])
+    );
+    let mut foreign = r.clone();
+    foreign["triples"][4][1] = json!("urn:other");
+    assert_eq!(
+        json!(run(foreign, &p, boolean).rows[0].reasons),
+        json!([["wrong-ownership", X]])
+    );
     r["host"]["derivations"][0][5][0][3] = json!(["urn:p", "urn:q"]);
     assert!(!run(r.clone(), &p, boolean).eligible);
     for cs in [vec![], vec![SENSOR.to_string()]] {

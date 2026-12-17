@@ -151,6 +151,89 @@ fn exercise(name: &str, r: &Value, g: &[u8]) -> support::Run {
     )
 }
 #[test]
+fn absolute_iris_are_checked_without_rewriting_identity() {
+    let subject = include_bytes!("../../oce-bind/tests/gain.jsonld");
+    let index = include_bytes!("../../oce-bind/tests/equipment.json");
+    for point in [
+        "urn:bad%ZZ",
+        "urn:%",
+        "urn:x%1",
+        "x",
+        "0:x",
+        "urn:x#y#z",
+        "urn:x[y]",
+        "https://[bad]/x",
+        "https://host:abc/x",
+        "urn:x\u{ffff}",
+        "urn:space x",
+        "urn:λ%2f",
+        "urn:λ%2F",
+        "https://例子.test/点?x=%ff#é",
+        "https://[::1]:8080/β",
+    ] {
+        let mut r: Value = serde_json::from_slice(REQUEST).unwrap();
+        r["triples"][1][1] = json!(point);
+        r["triples"][2][3] = json!(point);
+        r["host"]["domains"][0][1] = json!(point);
+        let b = serde_json::to_vec(&r).unwrap();
+        let api = oce_bind::bind(&b, subject, index);
+        let cli = oce(ARGS, &b);
+        if matches!(
+            point,
+            "urn:λ%2f" | "urn:λ%2F" | "https://例子.test/点?x=%ff#é" | "https://[::1]:8080/β"
+        ) {
+            assert_eq!(cli.code, 0, "{point}");
+            assert_eq!(cli.report()["result"], json!(api.unwrap()));
+            assert_eq!(
+                cli.report()["result"]["rows"][0]["selected"]["point"],
+                point
+            );
+        } else {
+            assert_eq!(api.unwrap_err().detail, "malformed", "{point}");
+            assert_eq!(cli.code, 2);
+            assert_eq!(cli.report()["errors"][0]["detail"], "malformed");
+        }
+    }
+}
+
+#[test]
+fn mixed_errors_have_the_same_priority_in_both_orders() {
+    let (mut r, g, paths) = gains(2);
+    let index = include_bytes!("../../oce-bind/tests/equipment.json");
+    r["host"]["constraints"] = json!([
+        ["A", "pair", "D", [paths[0]], ["c"]],
+        ["A", "pair", "D", paths, ["c"]]
+    ]);
+    r["host"]["pairings"] = json!([["vote", "A", ["urn:x"], true]]);
+    r["host"]["uses"][0][7] = json!(["c"]);
+    r["host"]["uses"][1][2] = json!("absent");
+    r["extra"] = json!(true);
+    let check = |r: &Value, subject: &[u8], expected: &str| {
+        let b = serde_json::to_vec(r).unwrap();
+        assert_eq!(
+            oce_bind::bind(&b, subject, index).unwrap_err().detail,
+            expected
+        );
+        let cli = exercise("binding-precedence", r, subject);
+        assert_eq!(cli.code, 2);
+        assert_eq!(cli.report()["errors"][0]["detail"], expected);
+    };
+    for _ in 0..2 {
+        check(&r, &g, "malformed");
+        let mut q = r.clone();
+        q["host"]["pairings"] = json!([]);
+        check(&q, b"{", "malformed");
+        check(&q, &g, "duplicate");
+        q["host"]["constraints"] = json!([]);
+        check(&q, &g, "unknown");
+        q.as_object_mut().unwrap().remove("extra");
+        check(&q, &g, "dangling");
+        q["host"]["uses"][1][2] = json!("D");
+        check(&q, &g, "mismatch");
+        r["host"]["constraints"].as_array_mut().unwrap().reverse();
+    }
+}
+#[test]
 fn final_envelope_including_lf_at_limit_and_one_beyond() {
     let (mut r, g, paths) = gains(10);
     r["host"]["constraints"] = json!([["pair", "pair", "D", paths, ["c"]]]);
@@ -191,6 +274,19 @@ fn extension_budget_counts_every_surviving_prefix() {
     // Unknown local deliveries survive. 1024 + 1024*1023 = 1048576;
     // an independent empty proposal costs nothing. One choice adds exactly one.
     r["host"]["constraints"] = json!([["distinct", "distinct", "D", &paths[..2], ["c"]]]);
+    // Same projection, independent obligations. A per-leaf scan would do
+    // more than ten billion lookups, even though only two tuples have votes.
+    let rules = r["host"]["constraints"].as_array_mut().unwrap();
+    for i in 0..10_000 {
+        rules.push(json!([format!("q{i}"), "pair", "D", &paths[..2], ["c"]]));
+    }
+    r["host"]["pairings"] = json!([
+        ["yes", "q0", ["urn:p1", "urn:p0"], true],
+        ["oppose", "q0", ["urn:p1", "urn:p0"], false],
+        ["deny", "q1", ["urn:p1", "urn:p0"], false],
+        ["last", "q9999", ["urn:p999", "urn:p998"], false],
+        ["outside", "q1", ["urn:p1", "urn:p1023"], true]
+    ]);
     r["proposals"] = json!([
         [paths[0], points],
         [paths[1], &points[..1023]],
@@ -198,6 +294,28 @@ fn extension_budget_counts_every_surviving_prefix() {
     ]);
     let exact = exercise("binding-extensions", &r, &g);
     assert_eq!(exact.code, 1, "{}", exact.stdout_text());
+    let report = exact.report();
+    for (i, p) in ["urn:p1", "urn:p0"].into_iter().enumerate() {
+        let row = &report["result"]["rows"][i];
+        let facts = row["facts"].as_array().unwrap();
+        for id in ["q0", "q9999", "yes", "oppose", "deny", "last"] {
+            assert!(facts.contains(&json!(id)));
+        }
+        assert!(!facts.contains(&json!("outside")));
+        for code in [
+            "wrong-distinct",
+            "missing-pair",
+            "wrong-pair",
+            "fact-conflict",
+        ] {
+            assert!(
+                row["reasons"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!([code, p]))
+            );
+        }
+    }
     assert_eq!(
         exact.report()["result"]["rows"][0]["candidates"]
             .as_array()

@@ -57,7 +57,7 @@ pub struct Site<'a> {
     pub recipes: Map<S, &'a Recipe>,
     pub populations: Map<S, &'a (S, S, Vec<S>)>,
     pub feedback: Map<(S, S), Votes>,
-    pub pairings: Map<(S, Vec<S>), Votes>,
+    pub pairings: Map<S, Map<Vec<S>, Votes>>,
     pub roles: Set<S>,
     pub proposals: Map<S, Vec<S>>,
     pub equipment: equipment::Equipment,
@@ -124,7 +124,9 @@ impl<'a> Site<'a> {
         }
         for (id, a, ps, v) in &h.pairings {
             s.pairings
-                .entry((a.clone(), ps.clone()))
+                .entry(a.clone())
+                .or_default()
+                .entry(ps.clone())
                 .or_default()
                 .add(id, *v)
         }

@@ -32,6 +32,48 @@ fn reason(r: &J, d: &str, reasons: J) {
     assert_eq!(result["eligible"], d == "determinate");
 }
 #[test]
+fn citations_are_required_by_obligation_and_subject_digest() {
+    let mut r = request();
+    r["sources"][0][0] = json!("subject-ref");
+    r["sources"][0][2] = json!("renamed");
+    r["host"]["uses"][0][7] = json!(["subject-ref", "c"]);
+    assert!(bind(&bytes(&r), G, I).unwrap().eligible());
+    r["host"]["uses"][0][7] = json!(["c"]);
+    assert_eq!(bind(&bytes(&r), G, I).unwrap_err().detail, "mismatch");
+    r["host"]["uses"][0][7] = json!(["subject-ref", "c"]);
+    r["host"]["constraints"] = json!([["q", "pair", "D", ["urn:gain.u"], ["c"]]]);
+    r["host"]["methods"] = json!([[
+        "m",
+        "urn:gain.u",
+        ["computation", "lookup"],
+        false,
+        [],
+        ["c"]
+    ]]);
+    r["host"]["derivations"] = json!([["d", "urn:out", "D", "m", null, [], ["c"]]]);
+    assert!(bind(&bytes(&r), G, I).is_ok());
+    for ptr in [
+        "/host/uses/0/7",
+        "/host/constraints/0/4",
+        "/host/methods/0/5",
+        "/host/derivations/0/6",
+    ] {
+        for (refs, why) in [(json!([]), "malformed"), (json!(["absent"]), "dangling")] {
+            let mut q = r.clone();
+            *q.pointer_mut(ptr).unwrap() = refs;
+            assert_eq!(bind(&bytes(&q), G, I).unwrap_err().detail, why, "{ptr}");
+        }
+    }
+    for (i, code) in [
+        (8, "missing-quantity-requirement"),
+        (9, "missing-scale-requirement"),
+    ] {
+        let mut q = request();
+        q["host"]["uses"][0][i] = json!([]);
+        reason(&q, "insufficient", json!([[code, null]]));
+    }
+}
+#[test]
 fn positive_oracle_and_permutation() {
     let mut r = request();
     let answer = report(&r);
@@ -161,6 +203,11 @@ fn equal_execution_identity_cannot_authorize_new_evidence() {
         assert!(a.prepare(&e, R, G, I).is_err());
         let mut r = request();
         r["cxf_sha256"] = json!(digest(&subject));
+        assert_eq!(
+            bind(&bytes(&r), &subject, I).unwrap_err().detail,
+            "mismatch"
+        );
+        r["sources"][0][3] = json!(digest(&subject));
         let out = json!(bind(&bytes(&r), &subject, I).unwrap());
         let row = &out["rows"][0];
         assert_eq!(row["claims"][0][3][0][1], 1);
@@ -266,6 +313,7 @@ fn inclusive_bytes_and_encoding_limits() {
     g.resize(oce_api::MAX_CXF_BYTES, b' ');
     let mut req = request();
     req["cxf_sha256"] = json!(digest(&g));
+    req["sources"][0][3] = json!(digest(&g));
     assert!(bind(&bytes(&req), &g, I).is_ok());
     g.push(b' ');
     assert_eq!(bind(R, &g, I).unwrap_err().detail, "subject-bytes");
