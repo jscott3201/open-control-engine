@@ -6,14 +6,21 @@ related [#347](https://github.com/jscott3201/open-control-engine/issues/347).** 
 scope: CDL-legal constructs load and run with CDL's synchronous meaning; every documented
 divergence is removed or recorded with the reason a sampled host cannot avoid it; time stays `f64`
 seconds unless only integer ticks can remove a divergence; a document may declare its own
-enumeration; nothing in the CDL namespace is the engine's. Three rulings made the same day, after
-the first review of this note, are written in as decided:
+enumeration; nothing in the CDL namespace is the engine's. Rulings made the same day, during two
+rounds of review of this note, are written in as decided:
 
-| Ruling (owner, 2026-12-17) | Effect in this note |
+| Ruling (owner, 2026-12-17) | Where |
 | --- | --- |
-| Continuous blocks: **block-wise hold now, composite later** | The reference of §1. `INPUT-HOLD` builds it. The composite cases are deferred past 1.0 (`CT-CHAIN`, `ZERO-CROSSING`). |
-| **Replace HostTick v1 in place** at the 0.13.0 version bump | `EVT-ITERATE` and `EVT-SNAP` change the one profile. The engine-version check refuses earlier blobs and snapshots (AGENTS.md rules 9 and 10). The execution-profile contract that a same-time profile carries its own identity is superseded; slice 11 rewrites it. |
-| Event budget exceeded: **refuse, with a defined recovery** | A typed refusal that names the gap, and one host call that re-anchors time (§4). |
+| Continuous blocks: block-wise hold now; open chains of continuous blocks and between-instant crossings are deferred past 1.0. | §1, `INPUT-HOLD`, `CT-CHAIN`, `ZERO-CROSSING` |
+| Feedback loops the sequence closes through continuous blocks only are solved jointly now, stable at any frame period. | `CT-LOOP`, §3b |
+| HostTick v1 is replaced in place at the 0.13.0 version bump; the engine-version check refuses earlier blobs and snapshots (AGENTS.md rules 9 and 10). | `EVT-ITERATE`, `EVT-SNAP`, slice 13 |
+| An exceeded event budget is a typed refusal that names the gap, with one host call that re-anchors time. | §4 |
+| Which blocks are evaluated at an internal instant is decided by the event-scheduling design note, both options costed against the G36 corpus. | `EVT-SNAP`, slice 10 |
+| A pulse reads true at frame `k` if it fired at any instant since the previous frame; blocks inside the sequence see the exact instant. | `PULSE-FRAME` |
+| The PID integral takes the exact held-input closed form, built once with the input-hold change, with no interim step. | `INPUT-HOLD`, slice 12 |
+| Engine-owned classes use the class-path prefix `OpenControlEngine` and the export namespace `urn:oce:ext#`. | §5 |
+| Declared enumerations: literals are identified by name; hosts get one-based ordinals in the order the document lists the literals; built-in types keep source order; the missing ordinal is reported upstream. | §5 |
+| Enum-typed connectors and partial arrays: corpus check, then refuse both. | slice 4 |
 
 This note proposes; it changes no code, golden or published claim.
 
@@ -26,7 +33,7 @@ This note proposes; it changes no code, golden or published claim.
 | Elementary blocks | The vendored Buildings sources (pin `a131864`) of `Pre`, `MovingAverage`, `LimitSlewRate`, `Derivative`, `Ramp`, `TimerAccumulating` and `G36.Types.HeatingCoil`; the vendored modelica-json translation of `HeatingCoil` and `CXF-Core.jsonld`. |
 | Engine docs | [Execution profile](../execution-profile.md) (every rule and all 17 `DVG-` entries of `crates/oce-conformance/tests/fixtures/known_divergence/register.json`), [CDL coverage](../cdl-coverage.md), [CXF composite subset](../cxf-composite-subset.md), [CXF round trip](../cxf-round-trip.md), [host responsibilities](../host-responsibilities.md); the PID note of [#1153](https://github.com/jscott3201/open-control-engine/pull/1153) on its branch. |
 | Engine code | `oce-graph`: `topo.rs`, `tick.rs`, `events.rs`, `blob/encode.rs`, `blob/decode.rs`. `oce-blocks`: the `Block` trait, `dynamics.rs`, `math.rs`, `reals_integrator.rs`, `pid.rs`, `reals_moving_average.rs`, `reals_filters.rs`, `reals_ramp.rs`, `logical_timing.rs`, `discrete*.rs`. `oce-model`: `enumerations.rs`, `types.rs`. `oce-cxf`: `resolve/specialize.rs`, `resolve/value_types.rs`, `export.rs`. `oce-validate`: `rules/unify.rs`. `oce-expr`: the crate header. |
-| Corpus | The 47 G36 fixture documents under `crates/oce-cxf/tests/fixtures/g36/` and the 688 documents of `open-control-library` at `d660aa3`, scanned by class name. |
+| Corpus | The 47 G36 fixture documents under `crates/oce-cxf/tests/fixtures/g36/`, the 46 vendored modelica-json documents, 173 other tracked CXF documents of this repository, and the 688 documents of `open-control-library` at `d660aa3`: scanned by class name, and for loops as §3b describes. |
 
 Not done: a fresh equation-by-equation audit of all 133 elementary classes (the per-class goldens
 and OpenModelica pilots own that), any run of code or of OpenModelica, and any CXF dialect question
@@ -35,13 +42,16 @@ that is not an execution or load-acceptance divergence (§6 lists those it found
 
 **The reference (owner ruling).** A host frame is a sampling instant, and the host's inputs hold
 between frames. Each block treats its own inputs as held between consecutive evaluation instants
-(the frames, and the internal event instants of `EVT-SNAP`) at their **settled** values, the values
-after event iteration at the instant. Each block computes its exact response to that held input. A
-continuous block fed by a host input, a constant or a discrete block is then exact. One fed by
-another continuous signal sees that signal held; the result is first order in the step
-(`CT-CHAIN`, with its bound). A divergence is **Tier 2** only when a sampled host cannot avoid it
-under this reference. Anything else is **Tier 1**, and the Tier 1 rows marked deferred wait until
-after 1.0 by the ruling.
+at their **settled** values, the values after event iteration at the instant, and computes its
+exact response to that held input. Evaluation instants are the frames plus the internal event
+instants of `EVT-SNAP`; which blocks those instants evaluate is slice 10's decision.
+
+A continuous block fed by a host input, a constant or a discrete block is then exact. One fed by
+another continuous signal in an open chain sees that signal held, first order in the step
+(`CT-CHAIN`). A loop closed through continuous blocks only is solved as one system (`CT-LOOP`).
+
+A divergence is **Tier 2** only when a sampled host cannot avoid it under this reference. Engine
+resource limits are listed separately; everything else is **Tier 1**.
 
 ## 2. The divergence table
 
@@ -52,50 +62,55 @@ Sizes: S (a few days), M (a PR of a week or two), L (several PRs), XL (a milesto
 | Id | OBC | CDL says (paraphrased) | Engine does | Where | Resolution | Size |
 | --- | --- | --- | --- | --- | --- | --- |
 | `BLK-ATOMIC` (#347) | §7.16 | Only the graph from inputs to the outputs that *directly* depend on them must be acyclic. | Fires each block whole. Feedback from one output into an input that output does not depend on is refused as `block-algebraic-loop` (12 classes under given parameters, among them P-mode `PIDWithReset`). | `topo.rs` `block_order_kahn`; [coverage](../cdl-coverage.md#atomic-block-firing-refuses-some-cdl-legal-feedback) | Per-output firing groups, only in the components where today's block order fails (§3). | M |
-| `FT-EXTRA` | §7.16, §7.6 | `MovingAverage` never feeds through (`u = der(mu)`; `y = 0` at the start). `LimitSlewRate` feeds through when the parameter `enable` is false (`y = u`). When it is true, only the initial equation `y = u` feeds through. | Declares `u → y` feedthrough for both at every instant. CDL-legal feedback through `MovingAverage` is refused as `algebraic-loop`, and both outputs read the frame's own input. | `reals_moving_average.rs`, `reals_filters.rs` (`feeds_through`) | `MovingAverage`: no feedthrough. `LimitSlewRate`: feedthrough follows `enable`, and an edit of `enable` is structural, as `ParamStructural` already treats a feedthrough change. When enabled, the edge stays as an initial-instant constraint: the order satisfies `y(0) = u(0)`, and a loop through it stays refused as an algebraic loop at initialisation (§7.16 read at the initial instant). Later frames read only the held input (`INPUT-HOLD`). `Ramp`, `Derivative` and the PID family feed through upstream too and are correct. | M |
-| `INPUT-HOLD` | §7.6; the reference of §1 | Same response as the elementary block for the same inputs and state. Under the reference, an interval's input is the settled value at its start. | Credits each frame's input to the interval *before* it, or steps it implicitly with that input. `IntegratorWithReset` and the PID integral take an explicit sum of `u(k)·(t(k) − t(k−1))`, and so does `MovingAverage`'s integral. `Derivative` and the PID derivative filter take an implicit step on `u(k)`. `LimitSlewRate` and `Ramp` take an implicit one-pole step, then a per-frame clamp. `TimerAccumulating` counts an interval only when `u` is true at both ends, so it drops the last interval of each true run; upstream `yAcc = pre(y)` keeps it. Under held inputs the integrators trail by one frame of input after the start and after each reset, and `MovingAverage`'s window shifts one frame. | `dynamics.rs`, `reals_integrator.rs`, `pid.rs`, `reals_moving_average.rs`, `reals_filters.rs`, `reals_ramp.rs`, `logical_timing.rs`; [profile](../execution-profile.md#events-on-a-boolean-input) | Store each input's settled value at an evaluation instant, after event iteration (a converted pulse has settled to false, so it adds nothing). Advance over the next interval with that value, in closed form. The integrators, `MovingAverage` and `TimerAccumulating` take a sum. `Derivative` and the derivative filter take `exp(−h/T)`. `LimitSlewRate`, `Ramp` and the limited PID integral take per-regime forms with a regime switch inside the frame (below). The state layout changes (AGENTS.md rules 9 and 10). | L |
-| `EVT-ITERATE` (`DVG-000003`, `006`, `007`, `009`, `012`) | §7.16, §7.2; `Pre.mo` | Computation at an instant takes no time. `Pre` delays by one *event iteration*, and iteration continues until `u = pre(u)`, so after the instant `y = u`. | `Pre` delays a whole frame. A cone holding a `Pre`, a data cone carrying a converted pulse, or a two-input consumer with a fallen-back input keeps the rising edge. A `Pre` loop that never settles is accepted and alternates each frame with no diagnostic. The appended `w`/`s` inputs and the cone classification approximate the iteration for stateless cones only. | `tick.rs`, `events.rs`; [profile](../execution-profile.md#cdllogicalpre), [boundary](../execution-profile.md#conformance-boundary) | Bounded fixed-point iteration of discrete state at each evaluation instant: `Pre` settles within the instant, and the settled-value rule's hidden inputs and fallbacks retire. Non-convergence within the bound is a typed frame refusal. This replaces HostTick v1 in place (ruling). | XL |
-| `EVT-SNAP` (`DVG-000004`, `005`, `013` second cause, `016`) | §7.16; `sample`, `when time >= …` in the block sources | Time events happen at their own instants. | Every internal time event inside a frame interval is applied at the frame, with the frame's inputs. Several sample instants in one frame fire once. An instant at 1.4 s samples `u(2 s)`. A deadline between frames lands at the next frame, and a class that re-arms from its firing (`Stage` at the top stage) re-arms from the frame time, so the lag accumulates. | [Pulses on an event input](../execution-profile.md#pulses-on-an-event-input), [`Integers.Stage`](../execution-profile.md#integersstage) | Process every internal time event in the **open** interval `(t(k−1), t(k))` in time order, with the inputs held from frame `k−1` and the `EVT-ITERATE` iteration at each, then frame `k`. An internal instant within the sample-index tolerance of `t(k)` is frame `k`'s own instant and uses frame `k`'s inputs (`ORDER-AT-INSTANT`). Near-coincident instants merge, and a per-frame budget bounds the work, with a typed refusal and a re-anchoring recovery (§4). Supersedes #1027. | XL |
+| `FT-EXTRA` | §7.16, §7.6 | `MovingAverage` never feeds through (`u = der(mu)`; `y = 0` at the start). `LimitSlewRate` feeds through when the parameter `enable` is false (`y = u`). When it is true, only the initial equation `y = u` feeds through. | Declares `u → y` feedthrough for both at every instant. CDL-legal feedback through `MovingAverage` is refused as `algebraic-loop`, and both outputs read the frame's own input. | `reals_moving_average.rs`, `reals_filters.rs` (`feeds_through`) | `MovingAverage`: no feedthrough, so its loops load and join `CT-LOOP`. `LimitSlewRate`: feedthrough follows `enable`, and an edit of `enable` is structural, as `ParamStructural` already treats a feedthrough change. When enabled, the edge stays as an initial-instant constraint `y(0) = u(0)`. A loop through it is refused until the loop slice solves that constraint at the first frame. Later frames read only the held input. `Ramp`, `Derivative` and the PID family feed through upstream too and are correct. | M |
+| `INPUT-HOLD` | §7.6; the reference of §1 | Same response as the elementary block for the same inputs and state. Under the reference, an interval's input is the settled value at its start. | Credits each frame's input to the interval *before* it, or steps it implicitly with that input. `IntegratorWithReset`, the PID integral and `MovingAverage`'s integral take an explicit sum of `u(k)·(t(k) − t(k−1))`. `Derivative` and the PID derivative filter take an implicit step on `u(k)`. `LimitSlewRate` and `Ramp` take an implicit one-pole step, then a per-frame clamp. `TimerAccumulating` counts an interval only when `u` is true at both ends, so it drops the last interval of each true run; upstream `yAcc = pre(y)` keeps it. Under held inputs the integrators trail by one frame of input after the start and after each reset, and `MovingAverage`'s window shifts one frame. | `dynamics.rs`, `reals_integrator.rs`, `pid.rs`, `reals_moving_average.rs`, `reals_filters.rs`, `reals_ramp.rs`, `logical_timing.rs`; [profile](../execution-profile.md#events-on-a-boolean-input) | Store each input's settled value at an evaluation instant and advance over the next interval with it, in closed form. A converted pulse has settled to false and adds nothing. Until slice 13 lands, the stored value is the frame's single-pass value, which differs from the settled one only in the fallback cones `EVT-ITERATE` lists (owner question 2). The integrators, `MovingAverage` and `TimerAccumulating` take a sum, `Derivative` and the derivative filter `exp(−h/T)`, and `LimitSlewRate`, `Ramp` and the limited PID integral per-regime forms with switches inside the frame (below). The state layout changes (AGENTS.md rules 9 and 10). | L |
+| `CT-LOOP` | §7.16, §7.6; OBC advises breaking an algebraic loop with a delay or an integrator | A loop closed through an integrator or other continuous block is one continuous system. | Steps each block alone, which is an explicit step of the loop. An integrator fed back through a gain `−a` becomes `x(k+1) = (1 − a·h)·x(k)` and diverges for `a·h > 2`, today and under block-wise hold alike. | `tick.rs` (the update pass) | Solve each such component jointly over each step (§3b). | L |
+| `EVT-ITERATE` (`DVG-000003`, `006`, `007`, `009`, `012`) | §7.16, §7.2; `Pre.mo` | Computation at an instant takes no time. `Pre` delays by one *event iteration*, and iteration continues until `u = pre(u)`, so after the instant `y = u`. | `Pre` delays a whole frame. A cone holding a `Pre`, a data cone carrying a converted pulse, or a two-input consumer with a fallen-back input keeps the rising edge. A `Pre` loop that never settles is accepted and alternates each frame with no diagnostic. The appended `w`/`s` inputs and the cone classification approximate the iteration for stateless cones only. | `tick.rs`, `events.rs`; [profile](../execution-profile.md#cdllogicalpre), [boundary](../execution-profile.md#conformance-boundary) | Bounded fixed-point iteration of discrete state at each evaluation instant: `Pre` settles within the instant, and the settled-value rule's hidden inputs and fallbacks retire. Non-convergence within the bound is a typed frame refusal. This replaces HostTick v1 in place. | XL |
+| `EVT-SNAP` (`DVG-000004`, `005`, `013` second cause, `016`) | §7.16; `sample`, `when time >= …` in the block sources | Time events happen at their own instants. | Every internal time event inside a frame interval is applied at the frame, with the frame's inputs. Several sample instants in one frame fire once. An instant at 1.4 s samples `u(2 s)`. A deadline between frames lands at the next frame, and a class that re-arms from its firing (`Stage` at the top stage) re-arms from the frame time, so the lag accumulates. | [Pulses on an event input](../execution-profile.md#pulses-on-an-event-input), [`Integers.Stage`](../execution-profile.md#integersstage) | Process every internal time event in the **open** interval `(t(k−1), t(k))` in time order, with the inputs held from frame `k−1` and the `EVT-ITERATE` iteration at each, then frame `k`. Instants merge and attach to a frame by the band of §4, a per-frame budget bounds the work (§4), and slice 10 decides which blocks an internal instant evaluates. Supersedes #1027. | XL |
 | `ENUM-CLOSED` | §7.4.1.5; CXF §8.2 | A document may declare `type E = enumeration(…)` with distinct literals; CXF has `EnumerationType`. | A closed table of 18 rows; any other enumeration is `unknown-enum-type`. Export defers every enum-carrying block and its downstream cone (83 of 213 blocks of `cooling_only_controller`). | `oce-model/src/enumerations.rs`; [coverage](../cdl-coverage.md#enumerations-and-constant-packages), [round trip](../cxf-round-trip.md#the-deferral-trap) | §5. | L |
 | `GUARD-SUBSET` | §7.7.4, §7.7.1 | A conditional instance's `if` takes a Boolean parameter expression (relations, `and`, `or`, `not`, the Table 7.2 functions). | Accepts only a Boolean parameter, `!parameter`, `and`/`or` of those, and enum `==`/`!=`; anything else is `conditional-guard-unsupported`. | `resolve/specialize.rs` `validate_guard_ast` | Accept every Boolean expression the parameter evaluator can evaluate from parameters; keep the typed refusals for unknown names and non-Boolean results. | S |
 | `EXPR-ARRAYS` | §7.4.4, §7.7.2 | Matrix literals `{{…},{…}}`, multi-iterator comprehensions, `fill(1, 3) + {0, 1, 2}` (the section's own example), `cat` along any dimension, `size(A, i)`. | The evaluator refuses 2-D constructors, multi-subscripts, multi-iterator comprehensions, element-wise array arithmetic, `cat` beyond dimension 1, `size(A, 2)`, multi-extent `fill` and slicing. A CXF document that preserves expressions (the default under CXF §8.6) fails there. | `oce-expr` crate header | Implement the 2-D subset under the existing fuel and size budgets. | M |
 | `ARRAY-STRUCT` (#369) | §7.4.4, §7.8, §7.10; CXF §8.6 | Connectors, instances and parameters may be vectors or matrices; CXF may preserve or flatten them. | Refuses array connectors and instances (`composite/array-connector`, `/array-instance`), array parameters on a composite (`composite/array-parameter`) and vector-port instance derivation. | [CXF composite subset](../cxf-composite-subset.md), Rules 5 and 7 | With the CXF stream: expand preserved arrays at load to the flattened form §8.6 defines. | XL |
 | `CROSS-DOC` (#369) | §7.12; CXF §8.5 | A sequence instantiates library composite blocks defined in their own classes. | Loads one self-contained document. 37 of 44 vendored modelica-json translations fail, for this reason or for `ARRAY-STRUCT`. | [coverage](../cdl-coverage.md#the-engine-does-not-read-modelica) | With the CXF stream: #1137 decides whether raw translator output is a load target. | XL |
-| `TRUEHOLD-NS` | §7.6 | The elementary set is the CDL library; users add blocks as composite or extension blocks, never as elementary ones. | Registers `CDL.Logical.TrueHoldWithReset` (absent from the Buildings pin and from CXF-Core) with a local `u`/`clr` interface. | `logical_timing.rs`; [registry note](../cdl-coverage.md#the-elementary-block-registry) | Move to the engine-owned namespace (§5). | S |
-| `ENUM-CONNECTOR` (extension) | §7.8 | Connectors are Boolean, Integer or Real only. | Types a connector whose `isOfDataType` names an enumeration as an enum connector. No corpus document has one. | `resolve/value_types.rs` | Refuse (owner question 5). | S |
-| `PARTIAL-ARRAY` (extension) | §7.4.4 | There is no spelling for a partial array. | Fills elements a document omits with the class default. | [coverage](../cdl-coverage.md#port-names-are-an-engine-contract) | Refuse after a corpus check (owner question 5). | S |
+| `TRUEHOLD-NS` | §7.6 | The elementary set is the CDL library; users add blocks as composite or extension blocks, never as elementary ones. | Registers `CDL.Logical.TrueHoldWithReset` (absent from the Buildings pin and from CXF-Core) with a local `u`/`clr` interface. | `logical_timing.rs`; [registry note](../cdl-coverage.md#the-elementary-block-registry) | Move to `OpenControlEngine.Logical.TrueHoldWithReset` (§5). | S |
+| `ENUM-CONNECTOR` (extension) | §7.8 | Connectors are Boolean, Integer or Real only. | Types a connector whose `isOfDataType` names an enumeration as an enum connector. No corpus document has one. | `resolve/value_types.rs` | Corpus check, then refuse (ruling). | S |
+| `PARTIAL-ARRAY` (extension) | §7.4.4 | There is no spelling for a partial array. | Fills elements a document omits with the class default. | [coverage](../cdl-coverage.md#port-names-are-an-engine-contract) | Corpus check, then refuse (ruling). | S |
 | `VARPULSE-ROUND` | §7.6 | Same response as `VariablePulse.mo`, which rounds each cycle start `k·period` to six decimals. | Does not round; a start can differ by up to 5e-7 s. | [Pulse lattice](../execution-profile.md#pulse-lattice) | Round as the source does, inside the lattice rule. | S |
-| `NEG-CLOCK` | §7.6 | Same response at any clock value. | On a clock running toward zero the tolerance unit shrinks. `TimerAccumulating` can show `passed` true, false, true. `Proof`'s inner timer needs steps of four units in the last place. Both limits were accepted by the lead session, not by an owner ruling. | [Dwell expiry](../execution-profile.md#dwell-expiry) | Take the tolerance scale from `max(abs(t), abs(t0))`, with `t0` the clock at the first frame, stored, as `MovingAverage` does with its stored start time. | S |
-| `PARAM-RESEED` (#1135) | §7.4.2, §7.7.1 | The two clauses disagree. Under §7.4.2 a parameter changes only by stopping execution, setting a value and restarting. Under §7.7.1 a non-structural parameter may change at run time. | `resume` re-seeds every block's state. That conforms under §7.4.2 and not under §7.7.1. | `oce-api` lifecycle | Open on #1135: reset everything, or carry the state of every block whose layout is unchanged. Carrying state needs slice 9. | M |
+| `NEG-CLOCK` | §7.6 | Same response at any clock value. | On a clock running toward zero the tolerance unit shrinks. `TimerAccumulating` can show `passed` true, false, true. `Proof`'s inner timer needs steps of four units in the last place. Both limits were accepted by the lead session, not by an owner ruling. | [Dwell expiry](../execution-profile.md#dwell-expiry) | Take the tolerance scale from `max(abs(t), abs(t0))`, with `t0` the clock at the first frame, stored, as `MovingAverage` does with its stored start time. This changes the state layout of `TimerAccumulating` and `Proof`. | S |
+| `PARAM-RESEED` (#1135) | §7.4.2, §7.7.1 | The two clauses disagree. Under §7.4.2 a parameter changes only by stopping execution, setting a value and restarting. Under §7.7.1 a non-structural parameter may change at run time. | `resume` re-seeds every block's state. That conforms under §7.4.2 and not under §7.7.1. | `oce-api` lifecycle | Open on #1135: reset everything, or carry the state of every block whose layout is unchanged. Carrying state needs slice 11. | M |
 
-**The PID integral under block-wise hold.** With the error `e` and `P = k·e` held, the limited
-PI integral is linear with constant forcing in each regime. Inside the limits it is a ramp of slope
-`(k/Ti)·e`. At a limit `L` it approaches `L − P + k·Ni·e` exponentially, with time constant
-`Ti·Ni`. Leaving a limit takes a `log`; reaching one takes a division. One frame holds at most two
-switches: out of one limit and across the band to the other.
+**The PID under block-wise hold (ruling: exact form, built once with `INPUT-HOLD`).** With the
+error `e` held, the derivative filter decays exactly toward `e`, with time constant `Td/Nd`. The
+integral is a closed form in each regime:
+- Inside the limits, the controller output `w = P + D + I` is the integral's ramp of slope
+  `(k/Ti)·e`, plus the filter's exponential if the derivative term is active.
+- At a limit `L`, the integral approaches its fixed point with time constant `Ti·Ni`, so `w` is a
+  constant plus one or two exponentials.
 
-Block-wise hold therefore requires this exact form. It does not accept the backward-Euler step
-that [#1153](https://github.com/jscott3201/open-control-engine/pull/1153) proposes as option (a)
-in `docs/design/pid-anti-windup-discretisation.md`. That step is stable and keeps the continuous
-fixed point, but it converges only at first order and is not the response to the held input.
+Either way, `w` has at most two crossings of a limit inside one regime piece and one extremum, and
+the extremum has a closed form.
 
-The cost of the exact form:
-- `exp` and `log` from the pinned pure-Rust `libm`, which the engine already calls in
-  `reals_transcendental.rs` and `psychrometrics.rs`;
-- the in-frame regime switches;
+Switch handling:
+- **PI:** leaving a limit takes a `log` and reaching one a division, and one frame holds at most
+  two switches.
+- **With a derivative term:** entering and leaving are both transcendental. The engine brackets
+  each crossing at the extremum and finds it by bisection with a fixed iteration count. A fixed cap
+  on switches per frame, with a typed refusal beyond it, stands until slice 7's note proves a bound.
+
+Costs:
+- `exp` and `log` from the pinned pure-Rust `libm` (already called in `reals_transcendental.rs` and
+  `psychrometrics.rs`);
 - new numeric-probe expression sites.
 
-With a derivative term active while limited, the crossing is the root of a sum of two
-exponentials and has no closed form. A bisection with a fixed iteration count finds it
-deterministically. No corpus instance has a derivative term (the exposure table of #1153). Owner
-question 2 is the order of the two changes.
+This replaces option (a) of #1153, the backward-Euler step in
+`docs/design/pid-anti-windup-discretisation.md`. No corpus instance has a derivative term.
 
 ### Tier 1, deferred past 1.0 (owner ruling)
 
 | Id | CDL | Engine under block-wise hold | Residue bound | Later fix |
 | --- | --- | --- | --- | --- |
-| `CT-CHAIN` | §7.6, §7.2: a chain of continuous blocks is one continuous system. | A continuous block fed by another continuous signal sees it held at evaluation instants. Such signals are an integrator, filter or PID output, or a `Sources.Ramp` or `Sources.Sin`. | Over a step `h` the held input is off by at most `L·h`, where `L` bounds the upstream signal's rate of change. A downstream block with input-to-output gain `G` is off by at most `G·L·h`. `G` is 1 for `LimitSlewRate` and `Ramp`, `2k/T` for `Derivative` (the L1 norm of its impulse response), and `k/r` for the PID's proportional path. An integrator of gain `k` drifts by at most `k·L·h·τ/2` over a horizon `τ`. The error is first order in `h` and vanishes as the frame period shrinks. | Integrate each continuous chain as one system per regime, or with a solver. |
-| `ZERO-CROSSING` | §7.16: a crossing of a continuous signal is a state event at the crossing. | A comparison on a continuous signal (a `Greater` on an integrator output, a `Hysteresis` on a filter) sees a crossing between instants at the next evaluation instant. | Up to one step `h` late. | Locate crossings per regime in closed form, or by root finding. |
+| `CT-CHAIN` | §7.6, §7.2: a chain of continuous blocks is one continuous system. | In an **open** chain, a block fed by another continuous signal sees that signal held at evaluation instants. An open chain is one that forms no loop through continuous blocks; loops are `CT-LOOP`. The upstream signal can be an integrator, filter or PID output, `Sources.Ramp`, `Sources.Sin`, `Sources.CivilTime` (the model clock), or a `Sources.TimeTable` with linear segments. | The held input is off by at most `L·h` over a step `h`, where `L` bounds the upstream signal's rate of change. A downstream block with input-to-output gain `G` is off by at most `G·L·h`. `G` is 1 for `LimitSlewRate` and `Ramp`, `2k/T` for `Derivative` (the L1 norm of its impulse response), and for the PID `k/r` on the proportional path and `2·k·Nd/r` on the derivative path. An integrator of gain `k` drifts by at most `k·L·h·τ/2` over a horizon `τ`, and the PID integral likewise with gain `k/(Ti·r)`. The error is first order in `h`. These bounds hold for open chains only. | Integrate each chain jointly, as `CT-LOOP` does for loops. |
+| `ZERO-CROSSING` | §7.16: a crossing of a continuous signal is a state event at the crossing. | A comparison on a continuous signal (a `Greater` on an integrator output, a `Hysteresis` on a filter) sees a crossing between instants at the next evaluation instant. | Up to one step `h` late. | Locate crossings per regime in closed form, or by root finding. Stays deferred unless the loop design (§3b) needs crossings inside a component. |
 
 ### Tier 2: inherent to a sampled host
 
@@ -103,12 +118,51 @@ question 2 is the order of the two changes.
 | --- | --- | --- | --- | --- | --- | --- |
 | `INPUT-AT-FRAME` (`DVG-000011`) | §7.16 | An input change between frames is seen at the next frame. | The host supplies inputs only at frames. | At most one frame period late. | Keep, documented as the reference of §1. | S |
 | `ORDER-AT-INSTANT` (`DVG-000013` first cause) | §7.16 | Host inputs of frame `k` take effect at the instant `t(k)` together with any internal event there; a reference table can change just after the instant. | One input vector per instant. The engine receives identical inputs for the two drivings OpenModelica tells apart. | Exact under the stated convention. | Keep `DVG-000013` open as a convention, not a defect. | S |
-| `PULSE-FRAME` | §7.16 | The host sees a zero-duration pulse (`Change`, `Edge`, a sample) for one frame. It is reported true at frame `k` when it fired at any instant in `(t(k−1), t(k)]`, off-grid instants of `EVT-SNAP` included (owner question 1). Inside the model it holds for zero time: continuous blocks and duration readers see the settled value. | Outputs exist only at frames, and a value that holds for no time has no sample. | Reported at most one frame after it fires. Several pulses in one interval show as one. | Adopt with slices 11 and 12. | S |
+| `PULSE-FRAME` (ruling) | §7.16 | The host sees a value that lasts no time for one frame (rule below). A level that changes and changes back between two frames, holding for a nonzero time, is a sampled level, and the host sees only frame values. | Outputs exist only at frames, and a value that holds for no time has no sample. | Reported at most one frame late. Several pulses in one interval show as one. | Slices 13 and 15. | S |
 | `SIMULTANEOUS` | §7.16 | Changes of two host inputs inside one frame interval are simultaneous (`And(Change(a), b)` fires). | The host samples both at the frame. | Frames shorter than the time between source changes remove it. | Keep. | S |
-| `MA-COALESCE` | §7.6 | `MovingAverage` keeps `clamp(2·⌈δ⌉, 2048, 131072)` checkpoint slots. Frames closer than `2r` coalesce, where `r = δ/slots` (at most 0.5 s for `δ ≤ 65536 s`), so `delay(mu, δ)` interpolates across a coarser gap. | The state arena is sized at build. The frame period, and with it the exact checkpoint count `δ/h`, is known only at run time. | `y` moves by at most `r·range/(2δ)` for an input spanning `range` over the coalesced gap. The first coalesce warns once. | Keep; state it in the execution profile. | S |
 | `TIME-DOMAIN` | §7.4.1.1 | Non-finite, regressing or out-of-range times are refused, and so is a `Stage` whose `t + holdDuration == t`. | The clock is a host-supplied binary64. | Typed refusals (`TimeRegression`, `TimeOutOfRange`, the `Stage` clock rule). | Keep. | none |
 | `TIME-TOLERANCE` | §7.4.1.1 | A dwell, pulse edge or sample instant can act up to `1e-9·d + 4 ulp` early, and a first frame just after an instant fires (owner ruling of 2026-12-01). | Frame instants such as `k·0.1 s` are not binary64 numbers. | The documented tolerance. A host clock built by adding the period drifts past it; supplying exact instants is a host obligation. | Keep; see §4. | none |
 | `REPEAT-TIME` | §7.16 | Each call is a new instant, even at an equal time. | The host decides what an instant is. | Documented. Under `EVT-ITERATE`, a repeat with unchanged inputs leaves the settled discrete state unchanged. | Keep. | none |
+
+**Evaluation at an internal instant (ruling: slice 10 decides).** The two options, to be costed
+against the G36 corpus:
+- **Every block.** Simple and uniform. Every continuous block's step is split at every instant, so
+  an unrelated sample trigger changes results elsewhere: in open chains, by changing the held
+  staircase; in exact closed forms, in the last bits, since `exp(−a)·exp(−b)` need not round as
+  `exp(−a−b)`. Cost grows with blocks times instants.
+- **The event's cone only.** The cone is the event's downstream blocks, plus a read of the upstream
+  values they need. Results stay local, so adding a block cannot move results elsewhere. An
+  upstream continuous block is read at the instant through its closed form, without committing a
+  split step. The plan needs cone sets, derived at decode like today's event plan. Cost follows
+  the cone.
+
+**Pulse report (ruling, defined generically).**
+- **What the host sees.** At frame `k` every output reports its settled value at `t(k)`, with one
+  exception. An output that, at an evaluation instant in `(t(k−1), t(k)]`, reached during iteration
+  a value it left again within that instant, different from its settled values on both sides,
+  reports the latest such value.
+- **What it covers.** `Change`, `Edge` and samples (a true pulse), their negations (`Not(Change(x))`
+  reports false), and their conversions (`BooleanToReal` of a pulse reports 1.0).
+- **Inside the model.** Blocks read the iterates at each exact instant and the settled values
+  between instants; the report changes only what the host sees.
+- **Outputs.** `get_output` and watches return the reported values.
+- **Snapshots.** A snapshot stores the settled state and the last report. Restoring returns the
+  same report and never re-fires it: the next frame reports only what happens after the restored
+  time.
+- **Replay.** The replay record carries the reported values.
+
+### Engine resource bounds
+
+These are limits of a bounded embeddable engine, not CDL semantics and not forced by sampling. Each
+one has a typed refusal or a documented error bound.
+
+| Id | Limit | Bound or refusal |
+| --- | --- | --- |
+| `MA-COALESCE` | `MovingAverage` keeps `clamp(2·⌈δ⌉, 2048, 131072)` checkpoint slots, sized at build, because the frame period is known only at run time. Frames closer than `2r` coalesce, where `r = δ/slots` (at most 0.5 s for `δ ≤ 65536 s`). | `y` moves by at most `r·range/(2δ)` for an input spanning `range` over the coalesced gap; the first coalesce warns once. |
+| `ITERATION-BOUND` | Event iterations per instant (`EVT-ITERATE`). | Typed frame refusal. |
+| `EVENT-BUDGET` | Merged internal instants per frame (`EVT-SNAP`). | Typed refusal and re-anchoring (§4). |
+| `SWITCH-CAP` | Regime switches per frame in a PID with a derivative term, or in a nonlinear loop component. | Typed frame refusal. |
+| `LOOP-SOLVE` | Iterations of the bounded solve for a nonlinear loop component (§3b). | Typed frame refusal. |
 
 ### Tier 3: only a continuous-time simulator has it
 
@@ -131,19 +185,21 @@ Checked and not divergent:
 - The Checked mode's non-finite refusals are a safety policy over values CDL gives no meaning to;
   Reference mode computes the IEEE result.
 
-Counts: **16 Tier 1 for 0.13.0 and 1.0, 2 Tier 1 deferred past 1.0, 8 Tier 2, 1 Tier 3.**
+Counts: **17 Tier 1, 2 Tier 1 deferred past 1.0, 7 Tier 2, 5 resource bounds, 1 Tier 3.**
 
 ## 3. Scheduling proposal for #347
 
 **Rule.** BUILD runs today's block-level sort first. When it succeeds, the schedule is the one
-built today, bit for bit. Only when it fails does BUILD split blocks into **firing groups**. It
-splits the blocks of each strongly connected component of the emit-before graph that has more than
-one block or a self-loop. A firing group is the set of outputs `j` that share the input set
+built today, bit for bit. Only when it fails does BUILD split blocks into **firing groups**: those
+of each strongly connected component of the emit-before graph that has more than one block or a
+self-loop.
+
+A firing group is the set of outputs `j` that share the input set
 `D(j) = {i : feeds_through(i, j)}`. The sets are taken for algebraic blocks too, so an input in no
 `D(j)`, such as P-mode `PIDWithReset.trigger`, orders nothing. Groups are numbered by their lowest
 output index. A Kahn sort over firings gives the order, keyed by (declaration order, group number).
 Merging only equal `D` sets cannot close a cycle that the connector-level sort did not already
-refuse. So after the split, the only load refusal left is the true `algebraic-loop`.
+refuse, so after the split the only load refusal left is the true `algebraic-loop`.
 
 **Occurrence rule, shared by encoder and decoder.** Walking the schedule, the `j`-th occurrence of
 a split block is its lowest-numbered unfired group whose inputs' producers have all fired. The
@@ -156,7 +212,7 @@ group waits on `u[2]`. That self-loop is refused today.
 
 | Concern | Effect |
 | --- | --- |
-| Execution | A firing gathers the block's inputs and stores only its group's outputs. Inputs whose producers have not fired still hold the previous value, which no output of the group reads. Only the twelve split-capable classes can be split, and each implements a masked step that computes, probes and warns for its group's outputs alone. Other classes need no masked step. A firing therefore costs its group, and Checked mode probes only the group's inputs `D(g)`. The update pass is unchanged: once per stateful block, after every firing. |
+| Execution | A firing gathers the block's inputs and stores only its group's outputs. Inputs whose producers have not fired still hold the previous value, which no output of the group reads. Only the twelve split-capable classes can be split; each implements a masked step that computes, probes and warns for its group's outputs alone, and no other class needs one. The update pass is unchanged: once per stateful block, after every firing. |
 | Event plan | Classification is unchanged. The shadow step runs per firing over the group's outputs, since a Boolean routing class in a cone can be split. The blob decoder derives the same plan from the same order. |
 | Atomic refusal | Unchanged: the Checked candidate takes every firing, and a refusal discards it whole. |
 | Goldens | Byte-identical for every model accepted today, because its schedule does not change. New evidence: the reproduction fixture loads; each of the 12 classes runs with feedback; and the split model is compared bit for bit with the same model split by hand (the documented remedy). |
@@ -169,6 +225,46 @@ Rejected alternatives:
 - Always firing per output. It moves every schedule and blob, and adds a call per group to every
   multi-output block.
 
+## 3b. Loops cut only by continuous blocks (ruling; sketch for slice 9's design note)
+
+**The class.** Take the graph of Real connectors with three kinds of edge:
+- every connection;
+- every feedthrough pair of a block;
+- the state edge `u → y` of each continuous class without feedthrough: `IntegratorWithReset`,
+  `MovingAverage` (after `FT-EXTRA`), and `LimitSlewRate` when enabled.
+
+A discrete delay contributes no edge: the `Discrete.*` classes (`UnitDelay`, the samplers,
+`ZeroOrderHold`, `FirstOrderHold`, the triggered classes), and every Boolean or Integer connector,
+which is how `Pre` loops are cut. A strongly connected component that contains a state edge is a
+**continuous loop**; one without a state edge is an algebraic loop, refused today.
+
+A loop with a discrete delay on it is a sampled-data loop. Its delayed value is piecewise constant
+between that delay's instants, so block-wise hold is already exact there and the loop stays
+explicit.
+
+| Topic | Proposal |
+| --- | --- |
+| Linear component | Every block in it is linear between events (gains, sums, routing, integrators, `Derivative`, `MovingAverage`). Its states `x` satisfy `x' = A·x + B·v`, with `v` the held inputs entering the component. The step is exact: one matrix exponential of the augmented matrix `[[A, B·v], [0, 0]]·h`, by scaling and squaring with a fixed Padé degree. That needs only `+ − × ÷` (no `libm`, no fused multiply-add) in a fixed operation order, so the result is bit-identical on every target. Cost is `O(n³)` per component per step, for `n` states. A stable `A` stays stable at every `h`. |
+| Nonlinear component | It contains a PID (its output limiter), `LimitSlewRate`, `Ramp`, a `Limiter`, `Max`/`Min` or a `Switch` data path. The note chooses between two methods. **Per-regime linear pieces:** exact, but crossings must be located inside the component; only this choice brings forward the part of `ZERO-CROSSING` confined to it. **A bounded implicit solve** (backward Euler or trapezoidal, with Newton iterations capped): stable at every `h` and second order at best. Both end in a typed refusal (`SWITCH-CAP` or `LOOP-SOLVE`). |
+| `MovingAverage` in a loop | Over a step no longer than `δ`, its delayed integral `mu(t − δ)` is known history, so the step stays an ordinary differential equation (method of steps). The history is read from checkpoints. A longer step is split into pieces of at most `δ`. |
+| Initial instant | The `y(0) = u(0)` constraint of an enabled `LimitSlewRate` is solved at the first frame by the same bounded solve, so such loops load. |
+| Finding and encoding | Tarjan's algorithm at BUILD over the graph above, with components ordered by their lowest block declaration index. The emit order is unchanged, because state edges cut every component's feedthrough cycles. The update pass advances a component's states jointly in place of block by block, and the state words stay per block. The decoder re-derives the components from the feedthrough map and the class kinds, so no blob byte is added. The load report lists each component and whether it is linear. |
+| With #347 | Components live on the connector graph and firing groups on emit, so the two are independent. A split routing block is linear inside a component. |
+| With internal instants | A component advances over each sub-interval between the evaluation instants slice 10's rule gives it, with its external inputs held. A discrete change at an instant (a reset, a `Switch` control, a regime) applies between sub-intervals. |
+| Corpus exposure | **None.** No continuous loop in 47 of 47 G36 fixtures, 46 of 46 vendored modelica-json documents, 173 of 173 other tracked CXF documents of this repository, or 688 of 688 Library documents. The PID loops of building control close through the plant, outside the sequence. |
+
+**How the corpus was scanned.** A throwaway script, not committed, built the Real graph above for
+every document:
+- connections are directed by connector role and containment;
+- every input-output pair of an elementary class gets a feedthrough edge (an over-approximation),
+  except the state edges and `Discrete.*`;
+- a class defined in another document is treated as feedthrough.
+
+Over-approximation can only add components. As a control, the same script with delays and Boolean
+connectors kept as edges finds the known loops: `UnitDelay` trim-and-respond loops and `Pre` loops
+in 6 G36 fixtures, and loops in 37 Library documents. It also finds the refusal fixtures of this
+repository, including the #347 reproduction.
+
 ## 4. Time
 
 | Divergence | From `f64`? | Guard today or proposed | Removes it? | Only integer ticks? |
@@ -176,26 +272,35 @@ Rejected alternatives:
 | A whole-frame dwell at 0.1 s frames ending a frame late (`DVG-000017`, resolved) | Yes | The dwell tolerance | Yes, for a host that supplies each instant to within a unit in the last place | No |
 | Acting up to the tolerance early (`TIME-TOLERANCE`) | Yes | Documented bound | Bounded, not removed | No: ticks are exact only for durations that are multiples of the tick, and CDL durations are `Real` seconds |
 | The ambiguity band of the periodic sample index | Yes | Deterministic band, documented | Bounded | No, for the same reason |
-| Near-coincident internal instants under catch-up (`0.1 + 0.2` against `0.3`) | Yes | Merge rule (proposed): starting from the earliest pending instant, every instant within the sample-index tolerance of it (relative `1e-9` plus four units in the last place) joins one instant at the earliest time; the same band decides that an instant belongs to frame `k` (`EVT-SNAP`) | Yes: one deterministic instant | No |
+| Near-coincident internal instants under catch-up (`0.1 + 0.2` against `0.3`) | Yes | Merge band (below) | Yes: one deterministic instant | No |
 | A host clock built by adding the period drifts | Yes (host side) | Host obligation: supply `t0 + k·p` | Yes | No |
 | `NEG-CLOCK` | Yes | Stored clock scale (proposed) | Yes | No |
 | `Stage` with `t + holdDuration == t`; frame time magnitude | Yes | Typed refusals | Yes (refused) | No |
 | Several instants in one frame (`DVG-000004`); instants between frames (`DVG-000005`, `016`) | No: frame grid against sample grid | `EVT-SNAP` catch-up | Yes | No |
 | `VARPULSE-ROUND` | No: the engine skips the source's rounding | Round as the source does | Yes | No |
 
+**Merge band.** Each pending instant `t_j` carries the band of its own source, as that source
+already uses it: `b_j = min(1e-9·D_j + 4·ulp(t_j), D_j/4)`. `D_j` is the source's period (a sample
+or pulse lattice) or duration (a dwell). A source with neither, such as a table breakpoint, uses
+`4·ulp(t_j)`. Starting from the earliest pending instant `t_0`, every `t_j` with `t_j − t_0 ≤ b_j`
+joins one instant at time `t_0`, so no source moves by more than its own band. An instant with
+`t(k) − t_j ≤ b_j` belongs to frame `k`. A merged group that includes the frame's own instant is
+evaluated at `t(k)` with the frame's inputs.
+
 **Event budget and re-anchoring (ruling).** Catch-up processes at most `B` merged instants per
-frame. `B` is a load option with an engine default, recorded in the state manifest; slice 7 sets
-the default from the corpus' densest sample rate at 60 s frames. A frame whose interval holds more
-is refused atomically, with nothing committed, by a typed error that names the gap, for example
+frame. `B` is a load option with an engine default, recorded in the state manifest; slice 10 sets
+the default from the corpus. A frame whose interval holds more is refused atomically, with nothing
+committed, by a typed error that names the gap, for example
 `EventBudgetExceeded { from: t(k−1), to: t(k), instants, budget }` (names illustrative).
 Repeating the frame cannot succeed, so the facade adds one recovery call:
 
 | `reanchor(t_a)` (name illustrative) | Contract |
 | --- | --- |
+| Pattern | On `EventBudgetExceeded` for the frame at `t(k)`: call `reanchor(t(k))`, then resubmit that frame unchanged. It is evaluated as an instant at `t(k)` with a zero step. |
 | Accepts | A finite `t_a` at or after the last accepted frame time `t_last`, between frames, whether or not a refusal preceded it. Anything else meets the existing time refusals. |
-| Does | Evaluates nothing and changes no block state word. It records `(t_last, t_a]` as not simulated and moves the frame driver's previous time to `t_a`; slice 9 gives the driver that time. No block integrates or accumulates across the gap, and no instant inside it fires. |
-| Gap rule | One rule, fixed by slice 7, covers what was pending inside the gap. The starting proposal: elapsed timers (holds, delays, `Stage` dwell) pause across it, and schedules CDL defines on absolute `time` (the sample lattice, `Sources.*`, `CalendarTime`) resume at their first instant after `t_a`. |
-| Reports | A receipt carrying `t_last`, `t_a` and, per block, the instants skipped and the deadlines moved. A replay recording carries the call, so replay reproduces it. |
+| Does | Evaluates nothing and changes no block state word. It adds `t_a − t_last` to the driver's skipped total `g`, a run-level word that snapshots carry, and records `(t_last, t_a)` as not simulated. No block integrates or accumulates across that interval, and no instant inside it fires. |
+| Gap rule | Blocks that measure elapsed time read `t − g`: timers, delays, holds, `Stage`'s dwell, and `MovingAverage`, whose window then spans `δ` of simulated time across the gap. These pause. Schedules CDL defines on absolute `time` read `t` and resume at their first instant after `t_a`: the sample lattice, `Sources.*`, `CalendarTime`. Slice 10's note confirms the rule. |
+| Reports | A receipt carrying `t_last`, `t_a` and, per block, the instants skipped. A replay recording carries the call, so replay reproduces it. |
 | Never | Approximates the gap silently. A later frame whose own interval fits the budget needs no call. |
 
 **Statement for the owner.** No divergence found needs integer ticks, so none is flagged. CDL's
@@ -204,7 +309,7 @@ Repeating the frame cannot succeed, so the facade adds one recovery call:
 that exists or is proposed, or bounded by a documented tolerance. Integer ticks would make only
 tick-multiple durations exact, and they would add a divergence of their own by rounding
 `Real`-second parameters to the tick. Time stays `f64` seconds. #1027 is superseded by the budget
-refusal of slice 12 and closes when that slice lands.
+refusal and closes when slice 15 lands.
 
 ## 5. Enumerations and the extension namespace
 
@@ -215,35 +320,42 @@ CXF §8.2 calls it an Integer enumeration starting at 1 whose elements map to un
 modelica-json writes one `S231:EnumerationType` node and one node per literal, typed by the type's
 IRI; `S231:label` and `S231:value` both carry the literal's name. It writes **no ordinal**, and it
 lists literals alphabetically: `HeatingCoil.mo` declares `None, WaterBased, Electric`, and the
-translation lists `Electric, None, WaterBased`. A JSON-LD graph is unordered anyway, so document
-order carries no meaning. No CDL expression observes an ordinal: §7.7.1 allows relations on Real
-and Integer expressions, and Table 7.2 has no enumeration conversion.
+translation lists `Electric, None, WaterBased`. No CDL expression observes an ordinal: §7.7.1
+allows relations on Real and Integer expressions, and Table 7.2 has no enumeration conversion.
 
-**What the engine does.**
+**What the engine does today.**
 - It refuses any enumeration outside its 18 rows (`unknown-enum-type`).
 - Hosts see `Value::Enum` with a one-based ordinal in Buildings source order.
 - Its descriptors are `&'static`.
 - The durable identity in snapshots, blobs, the replay wire and class signature hashes is
   `EnumDescriptor::class_path`.
 
+**Ordinals (ruling).** Literals are identified by name everywhere. A declared type's host ordinals
+are one-based in the order the document lists its literals, documented as carried by the document
+and not guaranteed to match the Modelica source. Built-in types keep source order, and the missing
+ordinal is reported upstream.
+
+A JSON-LD graph is unordered, so "the order the document lists" is defined on what the document
+actually carries: the order of the literal nodes in the serialized `@graph` array. The engine reads
+that array directly. A tool that re-serializes the graph may reorder it (owner question 1).
+
 | Layer | Change |
 | --- | --- |
-| Model | A per-model enumeration table: the 18 built-ins at their fixed ids, then the document's declared types, with owned literals. `ValueType::Enum` keeps its id. A declared type's ordinals follow owner question 4. |
-| CXF import | Read the document's `S231:EnumerationType` nodes and their literal nodes; identity is the full class path in the type's IRI fragment. Typed refusals: a repeated literal (§7.4.1.5), an empty type, a literal outside its type, a redeclared built-in whose literal set differs, and count and byte bounds (hostile input). Guards compare enumerations with `==` and `!=` only. |
-| Blob, snapshot, replay | Carry each declared type a model uses (path and literals); the decoder rebuilds the table. Blob bytes change (AGENTS.md rule 10). |
-| Content id | Declared types enter the canonical encoding. If `OCECANON` has room for an optional record, models without them keep their ids. If not, every pinned id moves, and the design note must show that to the owner before building. |
+| Model | A per-model enumeration table: the 18 built-ins at their fixed ids, then the document's declared types, with owned literals in document order. `ValueType::Enum` keeps its id. |
+| CXF import | Read the document's `S231:EnumerationType` nodes and their literal nodes; identity is the full class path in the type's IRI fragment. Typed refusals: a repeated literal (§7.4.1.5), an empty type, a literal outside its type, a redeclared built-in whose literal set differs (a matching one keeps source order), and count and byte bounds (hostile input). Guards compare enumerations with `==` and `!=` only. |
+| Blob, snapshot, replay | Carry each declared type a model uses (path and literals in order); the decoder rebuilds the table. Blob bytes change (AGENTS.md rule 10). |
+| Content id | Built-in ordinals do not change, so no pinned id moves on their account. A declared type enters the canonical encoding with its literals in order, so its ordinals follow from encoded content: reordering the literals changes what hosts see and changes the id. If `OCECANON` has room for an optional record, models without declared types keep their ids; if not, every pinned id moves, and the design note must show that to the owner before building. |
+| Frame wire | Once slice 4 refuses enum connectors, no enumeration value crosses the frame boundary. A parameter edit carries the ordinal under the rule above. |
 | Catalog | The static catalog keeps the built-ins as vocabulary; a loaded model's inventory and the `oce check` report list the declared types it uses. |
-| Export | Write an `S231:EnumerationType` node and its literal nodes for every enumeration the document uses, built-in or declared, and write enum parameters as references to literals. Enum deferral retires (the enumeration part of #1138). |
+| Export | Write an `S231:EnumerationType` node and its literal nodes, in table order, for every enumeration the document uses, and write enum parameters as references to literals. Enum deferral retires (the enumeration part of #1138). |
 
-**The extension namespace.** Proposed names (owner question 3):
-- **Class-path prefix:** the Modelica-style package `OpenControlEngine`. It is a valid class path
-  that cannot be read as `Buildings.Controls.OBC.CDL`, and the project owns it.
-- **Export namespace:** `urn:oce:ext#`, beside the existing `urn:oce:lowering#`.
-
-`CDL.Logical.TrueHoldWithReset` becomes `OpenControlEngine.Logical.TrueHoldWithReset`, and the
-extension's golden directory and docs follow. Export writes
-`urn:oce:ext#OpenControlEngine.Logical.TrueHoldWithReset` as a plain typed node; there is no FMU
-to name in `S231:ExtensionBlock`. Import resolves it by its IRI fragment, like any class.
+**The extension namespace (ruling).** Engine-owned classes take the class-path prefix
+`OpenControlEngine` and the export namespace `urn:oce:ext#`, beside the existing
+`urn:oce:lowering#`. `CDL.Logical.TrueHoldWithReset` becomes
+`OpenControlEngine.Logical.TrueHoldWithReset`, and the extension's golden directory and docs follow.
+Export writes `urn:oce:ext#OpenControlEngine.Logical.TrueHoldWithReset` as a plain typed node;
+there is no FMU to name in `S231:ExtensionBlock`. Import resolves it by its IRI fragment, like any
+class.
 
 Nothing else moves:
 - The three `urn:oce:lowering#PassThrough.*` identities are already outside the namespace and
@@ -259,26 +371,17 @@ fixtures.
 
 Everything else in this note follows from the rulings above.
 
-1. **Host-visible pulses.** Report a pulse output true at frame `k` when it fired at any instant
-   in `(t(k−1), t(k)]`, so an off-grid pulse of `EVT-SNAP` reaches the host one frame late
-   instead of never? *Recommendation: yes. Only what the host sees changes; inside the model a
-   pulse holds for zero time.*
-2. **PID anti-windup order.** Land #1153's backward-Euler step now as an interim stability fix and
-   replace it with the exact form in slice 10, or wait and build the exact form once?
-   *Recommendation: land it now. The defect is live from upstream defaults at frames of 1 s or
-   slower, and a flipping heating-coil command is pinned as a golden. Slice 10 re-blesses the same
-   limited frames a second time.*
-3. **Names.** Class-path prefix `OpenControlEngine` and export namespace `urn:oce:ext#` for
-   engine-owned classes? *Recommendation: yes.*
-4. **Ordinals of a declared enumeration.** CXF carries no ordinal, modelica-json sorts the
-   literals, and a JSON-LD graph is unordered. *Recommendation:*
-   - identity by literal name on every wire the engine defines;
-   - for hosts, one-based ordinals in the byte order of the literal names, documented as assigned
-     by the engine and not Modelica's `Integer()`;
-   - a redeclared built-in keeps its Buildings source order when its literal set matches;
-   - report the missing ordinal upstream.
-5. **Refuse the two extensions beyond CDL**, enum-typed connectors and partial arrays?
-   *Recommendation: refuse both after a corpus check (none found for the first).*
+1. **Document order of enumeration literals.** It is defined as the order of the literal nodes in
+   the serialized `@graph` array, which a re-serializing tool may change. Accept that definition,
+   or require an explicit ordinal key? *Recommendation:*
+   - accept it, because it is the only order a document carries;
+   - make the export write literals in table order, so the engine round-trips its own documents;
+   - include an explicit ordinal in the upstream report the lead drafts.
+2. **Block-wise hold before event iteration.** Land slice 12 (block-wise hold and the exact PID)
+   before slice 13 (event iteration), storing the frame's single-pass value until then, or make it
+   wait for slice 13? *Recommendation: land it first.* The PID defect is live from upstream
+   defaults at frames of 1 s or slower. The interim value differs only in the fallback cones
+   `EVT-ITERATE` lists, and slice 13 re-blesses those cases anyway.
 
 Also for the CXF stream (#1137, #1138), outside this audit:
 - The OBC CXF table names the relation `connectedTo`, while CXF-Core and the engine use
@@ -293,21 +396,25 @@ The table is in dependency order. Each slice updates the execution profile, CDL 
 divergence register for the entries it closes. The first slice that moves a byte bumps the
 workspace to 0.13.0 (AGENTS.md rule 10).
 
-| # | Slice | Closes | Depends on | Goldens | Size |
+| # | Slice | Closes | Depends on | Goldens and formats | Size |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Per-output firing groups | `BLK-ATOMIC` | none | none move | M |
-| 2 | Engine extension namespace | `TRUEHOLD-NS` | question 3 | `TrueHoldWithReset` per-class goldens, catalog, class signatures | S |
+| 2 | Engine extension namespace | `TRUEHOLD-NS` | none | `TrueHoldWithReset` per-class goldens, catalog, class signatures | S |
 | 3 | Full guard expressions | `GUARD-SUBSET` | none | none | S |
-| 4 | Refuse enum connectors and partial arrays | `ENUM-CONNECTOR`, `PARTIAL-ARRAY` | question 5 | none expected | S |
-| 5 | `VariablePulse` rounding; stored clock scale | `VARPULSE-ROUND`, `NEG-CLOCK` | none | pulse and timer per-class goldens | S |
-| 6 | Declared enumerations: design note, then model and import; blob, state and replay; export | `ENUM-CLOSED` | question 4 | blobs (layout); content ids only as the note decides | L |
-| 7 | Design note: block-wise hold and its per-class closed forms (PID included), the catch-up merge rule, the event budget and the re-anchor call | (design) | questions 1 and 2 | none | S |
-| 8 | Design note: event iteration at an instant | (design) | none | none | S |
-| 9 | The frame driver supplies each block's time step; the per-class previous-time words retire | (enables 10 to 12 and #1135) | 7 | blobs and snapshots (layout) | M |
-| 10 | Block-wise hold and the feedthrough fixes | `INPUT-HOLD`, `FT-EXTRA` | 9 | the 14 G36 fixtures with a PID or `MovingAverage`, and the Library's `MovingAverage` evidence | L |
-| 11 | Event iteration at each instant, with the host pulse report; rewrite the execution-profile passages on profile identity and HostTick v1 snapshots | `EVT-ITERATE` | 8, 9 (and builds on 1 if it has landed) | the 3 G36 fixtures with goldens among the 4 documents that hold a `Pre`; the `Pre` goldens | XL |
-| 12 | Internal time events between frames: merge rule, event budget, re-anchor call | `EVT-SNAP`, #1027 | 9, 10, 11 | the off-grid subset of the 15 G36 fixtures with time-event classes | XL |
-| 13 | Two-dimensional array expressions | `EXPR-ARRAYS` | none | none | M |
-| 14 | Arrays and the cross-document library | `ARRAY-STRUCT`, `CROSS-DOC` | #1137 | new fixtures only | XL |
+| 4 | Corpus check, then refuse enum connectors and partial arrays | `ENUM-CONNECTOR`, `PARTIAL-ARRAY` | none | none expected | S |
+| 5 | `VariablePulse` rounding; stored clock scale | `VARPULSE-ROUND`, `NEG-CLOCK` | none | pulse and timer per-class goldens; state layout of `TimerAccumulating` and `Proof` | S |
+| 6 | Declared enumerations: design note, then model and import; blob, state and replay; export | `ENUM-CLOSED` | question 1 | blobs (layout); content ids only as the note decides | L |
+| 7 | Design note: block-wise hold, with each class's closed form, the PID switch bound or cap, the interim stored value, and `FT-EXTRA` | (design) | question 2 | none | S |
+| 8 | Design note: event iteration at an instant, and the pulse report | (design) | none | none | S |
+| 9 | Design note: solving continuous loops (§3b), linear and nonlinear | (design) | 7 | none | S |
+| 10 | Design note: internal time events. Deliverables: which blocks an internal instant evaluates (the event's cone or every block), both options costed against the G36 corpus; the merge band; the budget default; the re-anchor gap rule | (design) | 7, 8 | none | S |
+| 11 | The frame driver supplies each block's time step and the skipped total `g`; the per-class previous-time words retire | (enables 12 to 15 and #1135) | 7 | blobs and snapshots (layout) | M |
+| 12 | Block-wise hold with the exact PID, and the feedthrough fixes | `INPUT-HOLD`, `FT-EXTRA` | 11 (and 13 if question 2 says wait) | the 14 G36 fixtures with a PID or `MovingAverage`, the continuous classes' per-class goldens, and the Library's `MovingAverage` evidence | L |
+| 13 | Event iteration at each instant, with the pulse report; rewrite the execution-profile passages that require a same-time profile to carry its own identity and refuse HostTick v1 snapshots | `EVT-ITERATE` | 8, 11 (and builds on 1 if it has landed) | the 3 G36 fixtures with goldens among the 4 documents that hold a `Pre`; the `Pre` goldens; snapshot layout | XL |
+| 14 | Joint solve of continuous loops | `CT-LOOP` | 9, 12 | new fixtures only (no corpus exposure) | L |
+| 15 | Internal time events between frames: merge band, event budget, re-anchor call | `EVT-SNAP`, #1027 | 10, 12, 13, 14 | the off-grid subset of the 15 G36 fixtures with time-event classes | XL |
+| 16 | Two-dimensional array expressions | `EXPR-ARRAYS` | none | none | M |
+| 17 | Arrays and the cross-document library | `ARRAY-STRUCT`, `CROSS-DOC` | #1137 | new fixtures only | XL |
 
-Deferred past 1.0 by the ruling, after slices 10 and 12: `CT-CHAIN` and `ZERO-CROSSING`.
+Deferred past 1.0 by the ruling, after slices 12 and 15: `CT-CHAIN`, and `ZERO-CROSSING` unless
+slice 9 brings part of it forward.
