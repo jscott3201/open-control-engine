@@ -8,8 +8,8 @@ limits and worked example see the [frozen exchange](https://github.com/jscott320
 From this directory, try the synthetic stroke example:
 
 ```sh
-cargo run --locked -p oce-cli --bin oce -- bind tests/request.json --subject tests/gain.jsonld --index tests/equipment.json --json
-cargo run --locked -p oce-bind --example decide -- tests/request.json tests/gain.jsonld tests/equipment.json
+cargo run --locked -p oce-cli --bin oce -- bind tests/request.json --subject tests/gain.cxf.json --index tests/equipment.json --json
+cargo run --locked -p oce-bind --example decide -- tests/request.json tests/gain.cxf.json tests/equipment.json
 ```
 
 The example prints just the result; the CLI wraps it in `oce-report/1`.

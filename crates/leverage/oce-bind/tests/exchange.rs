@@ -9,7 +9,7 @@ mod admission;
 mod claims;
 const R: &[u8] = include_bytes!("request.json");
 const I: &[u8] = include_bytes!("equipment.json");
-const G: &[u8] = include_bytes!("gain.jsonld");
+const G: &[u8] = include_bytes!("gain.cxf.json");
 fn request() -> J {
     serde_json::from_slice(R).unwrap()
 }

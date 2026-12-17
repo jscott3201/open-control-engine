@@ -2,7 +2,7 @@
 mod support;
 use serde_json::{Value, json};
 use support::{case, oce};
-const SUBJECT: &str = "../oce-bind/tests/gain.jsonld";
+const SUBJECT: &str = "../oce-bind/tests/gain.cxf.json";
 const INDEX: &str = "../oce-bind/tests/equipment.json";
 const REQUEST: &[u8] = include_bytes!("../../oce-bind/tests/request.json");
 const ARGS: &[&str] = &[
@@ -52,7 +52,7 @@ fn payload_matches_embedded_for_all_four_decisions() {
         let b = serde_json::to_vec(&r).unwrap();
         let result = oce_bind::bind(
             &b,
-            include_bytes!("../../oce-bind/tests/gain.jsonld"),
+            include_bytes!("../../oce-bind/tests/gain.cxf.json"),
             include_bytes!("../../oce-bind/tests/equipment.json"),
         )
         .unwrap();
@@ -100,7 +100,7 @@ fn invalid_and_oversize_have_no_result() {
 fn gains(n: usize) -> (Value, Vec<u8>, Vec<String>) {
     let mut r: Value = serde_json::from_slice(REQUEST).unwrap();
     let template: Value =
-        serde_json::from_slice(include_bytes!("../../oce-bind/tests/gain.jsonld")).unwrap();
+        serde_json::from_slice(include_bytes!("../../oce-bind/tests/gain.cxf.json")).unwrap();
     let mut subject = template.clone();
     let mut paths = vec!["urn:gain.u".to_string()];
     for i in 1..n {
@@ -164,7 +164,7 @@ fn semantic_conflict_dissent_and_absence_agree_across_both_entries() {
         ),
     ] {
         let mut subject: Value =
-            serde_json::from_slice(include_bytes!("../../oce-bind/tests/gain.jsonld")).unwrap();
+            serde_json::from_slice(include_bytes!("../../oce-bind/tests/gain.cxf.json")).unwrap();
         let input = &mut subject["@graph"][5];
         if let Some(provisional) = flag {
             let mut records: Vec<Value> =
@@ -241,7 +241,7 @@ fn exercise(name: &str, r: &Value, g: &[u8]) -> support::Run {
 }
 #[test]
 fn absolute_iris_are_checked_without_rewriting_identity() {
-    let subject = include_bytes!("../../oce-bind/tests/gain.jsonld");
+    let subject = include_bytes!("../../oce-bind/tests/gain.cxf.json");
     let index = include_bytes!("../../oce-bind/tests/equipment.json");
     for point in [
         "urn:bad%ZZ",
