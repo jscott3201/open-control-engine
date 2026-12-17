@@ -1,5 +1,5 @@
 //! The composite the conditional-guard tests share (`conditional_guard_expressions`,
-//! `conditional_guard_literals`): a root `Guarded` declaring Boolean, Integer, Real, String and
+//! `conditional_guard_literals`, `equality_operand_kinds`): a root `Guarded` declaring Boolean, Integer, Real, String and
 //! enumeration parameters, an unconditional constant `blk` driving the root output, and a
 //! constant `cond` conditional on the guard under test, with helpers that read the importer's
 //! decision on `cond` or its refusal.
@@ -160,6 +160,26 @@ pub(crate) fn refusal(guard: &str) -> Vec<(DiagCode, String)> {
         .into_iter()
         .map(|diagnostic| (diagnostic.code, diagnostic.message))
         .collect()
+}
+
+/// The evaluator's refusal of `left <op> right` for operand kinds it does not compare (issue
+/// #1186), as it reads after a guard's or a binding's own prefix. `op` is `==` or `<>`.
+pub(crate) fn equality_reason(op: &str, left: &str, right: &str) -> String {
+    format!(
+        "`{op}` between {left} and {right} is not a CDL parameter expression: `==` and `<>` \
+         compare two Integers, or two values of one enumeration type"
+    )
+}
+
+/// The one finding a guard comparing a `left` with a `right` by `op` is refused with.
+pub(crate) fn equality_refusal(op: &str, left: &str, right: &str) -> Vec<(DiagCode, String)> {
+    vec![(
+        DiagCode::ConditionalGuardUnsupported,
+        format!(
+            "conditional guard failed to evaluate: {}",
+            equality_reason(op, left, right)
+        ),
+    )]
 }
 
 /// Assert each guard decides as expected, and its negation the other way.

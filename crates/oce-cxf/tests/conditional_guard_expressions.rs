@@ -6,10 +6,11 @@
 //! basic arithmetic (printed `+, -, *, -` in the published text, whose source lists `/`), the
 //! relations `> >= < <= == <>` and the functions of Table 7.2 over Reals and Integers. Each such
 //! form below is decided both ways, through the importer, on a composite whose conditional
-//! constant `cond` is kept or pruned. So are the forms the evaluator reads beyond that text
-//! (enumeration, Boolean, String and Real equality, and the bare constants), each marked where it
-//! is pinned: the owner ruled on 2026-12-17 that the Boolean, String and Real equalities are
-//! refused after a corpus check (issue #1186), which will change those pins. Each form
+//! constant `cond` is kept or pruned. So are the two forms the evaluator reads beyond that text
+//! (enumeration equality and the bare constants), each marked where it is pinned. `==` and `<>`
+//! otherwise compare two Integers only: with a Boolean, String or Real operand they are refused
+//! (issue #1186; `equality_operand_kinds` holds every such form, in a guard and in a binding),
+//! so a Real result is tested here with orderings. Each form
 //! outside the language, each name the scope does not ground and each guard that cannot be
 //! decided is refused with a typed diagnostic on `cond`, and the parse and evaluation bounds hold
 //! at their boundaries. The literals and spellings at their edges are in
@@ -39,12 +40,11 @@ fn boolean_literals_parameters_and_their_connectives_are_decided() {
         ("not a and b", Pruned),
         ("b and a or a", Kept),
         ("b and (a or a)", Pruned),
-        // Boolean `==` and `<>`: legal Modelica, beyond the §7.7.1 text; ruled to be refused after
-        // a corpus check (issue #1186).
-        ("a == b", Pruned),
-        ("a <> b", Kept),
-        ("a != b", Kept),
-        ("(a or b) == true", Kept),
+        // Boolean equality and its negation, written with the connectives §7.7.1 gives (`a == b`
+        // and `a <> b` are refused, issue #1186).
+        ("(a and b) or (not a and not b)", Pruned),
+        ("(a and a) or (not a and not a)", Kept),
+        ("(a or b) and not (a and b)", Kept),
     ]);
 }
 
@@ -60,17 +60,21 @@ fn relations_over_integer_and_real_parameters_are_decided() {
         ("n != 2", Pruned),
         ("x > 1.5", Pruned),
         ("x >= 1.5", Kept),
-        // `==` and `<>` with a Real operand: listed by §7.7.1, forbidden by Modelica outside a
-        // function; ruled to be refused after a corpus check (issue #1186).
-        ("x == 1.5", Kept),
-        // Mixed Integer and Real operands compare as Reals.
+        ("x < 1.5", Pruned),
+        ("x <= 1.5", Kept),
+        // A Real against a value: two orderings, or a tolerance (`x == 1.5` is refused, issue
+        // #1186).
+        ("x >= 1.5 and x <= 1.5", Kept),
+        ("x < 1.5 or x > 1.5", Pruned),
+        ("abs(x - 1.5) <= 1e-9", Kept),
+        // Mixed Integer and Real operands order as Reals.
         ("n > x", Kept),
         ("x < n", Kept),
-        ("n == 2.0", Kept),
-        // A relation on either side of a connective, and relations chained through `==`.
+        ("n >= 2.0", Kept),
+        ("n > 2.0", Pruned),
+        // A relation on either side of a connective.
         ("n > 1 and x < 1", Pruned),
         ("n > 1 or x < 1", Kept),
-        ("(n > 1) == (x > 1)", Kept),
     ]);
 }
 
@@ -79,12 +83,13 @@ fn arithmetic_on_parameters_and_literals_is_decided() {
     assert_decisions(&[
         ("n + 1 == 3", Kept),
         ("n - 3 < 0", Kept),
-        ("n * x == 3", Kept),
+        ("n * x >= 3 and n * x <= 3", Kept),
         // `/` is a Real quotient for Integer operands too.
         ("n / 4 > 0.4", Kept),
         ("-n < 0", Kept),
         ("-x > -1", Pruned),
-        ("2 * (n + x) == 7", Kept),
+        ("2 * (n + x) >= 7", Kept),
+        ("2 * (n + x) > 7", Pruned),
         ("n + n * n == 6", Kept),
         // The bare constant names the evaluator reads, beyond the CDL text: issue #1184 decides
         // which spellings stay, and that a declared parameter of the same name wins.
@@ -99,17 +104,20 @@ fn every_scalar_function_of_table_seven_two_is_decided() {
         ("abs(-n) == 2", Kept),
         ("abs(x - 2) < 0.5", Pruned),
         ("sign(x - 2) == -1", Kept),
-        ("sqrt(x * 6) == 3", Kept),
+        ("sqrt(x * 6) >= 3 and sqrt(x * 6) <= 3", Kept),
         ("div(n + 3, 2) == 2", Kept),
         ("div(-7, 2) == -3", Kept),
         ("mod(-3, 2) == 1", Kept),
         ("rem(-3, 2) == -1", Kept),
-        ("mod(x, 1) == 0.5", Kept),
-        ("ceil(x) == 2", Kept),
-        ("floor(x) == 2", Pruned),
+        ("mod(x, 1) >= 0.5 and mod(x, 1) <= 0.5", Kept),
+        ("rem(-x, 1) >= -0.5 and rem(-x, 1) <= -0.5", Kept),
+        ("ceil(x) >= 2 and ceil(x) <= 2", Kept),
+        ("floor(x) >= 2", Pruned),
+        ("floor(x) >= 1 and floor(x) <= 1", Kept),
         ("integer(x) == 1", Kept),
-        ("min(n, x) == x", Kept),
-        ("max(n, x) == n", Kept),
+        ("min(n, x) >= x and min(n, x) <= x", Kept),
+        ("max(n, x) >= n and max(n, x) <= n", Kept),
+        ("max(n, x) > n", Pruned),
     ]);
 }
 
@@ -152,16 +160,24 @@ fn enumeration_comparisons_are_decided_written_either_way_round() {
 }
 
 #[test]
-fn string_comparisons_are_decided_and_a_negation_inside_a_string_is_text() {
-    // String `==` and `<>`: legal Modelica, beyond the §7.7.1 text; ruled to be refused after a
-    // corpus check (issue #1186).
-    assert_decisions(&[
-        (r#"s == "ab!""#, Kept),
-        (r#"s <> "ab""#, Kept),
-        // Respelling the `!` inside the literal would make these `"not " == "not "`.
-        (r#""!" == "not ""#, Pruned),
-        (r#""!" != "!""#, Pruned),
-    ]);
+fn a_string_is_lexed_and_no_guard_compares_one() {
+    // String `==` and `<>` are legal Modelica that §7.7.1 does not give a String parameter:
+    // refused since issue #1186, as a comparison the evaluator reached, not as a parse error.
+    for (guard, op) in [
+        (r#"s == "ab!""#, "=="),
+        (r#"s <> "ab""#, "<>"),
+        // The `!` inside a literal is text and the `!=` outside it is `<>` (the respelling
+        // itself is pinned in the reader's unit tests: no guard can show a String's content).
+        (r#""!" == "not ""#, "=="),
+        (r#""!" != "!""#, "<>"),
+        (r#"s != "a!=b""#, "<>"),
+    ] {
+        assert_eq!(
+            refusal(guard),
+            equality_refusal(op, "String", "String"),
+            "{guard}"
+        );
+    }
 }
 
 #[test]
@@ -255,8 +271,8 @@ fn a_guard_that_fails_to_evaluate_is_refused_with_the_evaluator_reason() {
         ("a + 1 == 2", "type error"),
         ("a < b", "type error"),
         ("ctl > ctl2", "type error"),
-        ("n == a", "type error"),
-        ("s == 1", "type error"),
+        ("s > 1", "type error"),
+        ("not n", "type error"),
         // Domain, division and range failures.
         ("sqrt(-x) > 0", "domain"),
         ("div(n, 0) == 0", "division by zero"),

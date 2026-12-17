@@ -1,7 +1,9 @@
 //! A conditional guard's literals and spellings at their edges (issue #1156): Integers and Reals
 //! at the limits of their types, String literals with escapes, and the C-style `!` and `!=`
 //! written against other tokens. Each case is decided both ways or refused through the importer,
-//! on the composite of `guard_documents`.
+//! on the composite of `guard_documents`. `==` and `<>` compare two Integers (or two values of
+//! one enumeration type) and are refused with a Real or a String operand (issue #1186), at these
+//! edges as anywhere.
 
 use oce_cxf::CxfError;
 use oce_diag::DiagCode;
@@ -34,32 +36,54 @@ fn assert_refused(guards: &[&str], prefix: &str, reason: &str) {
 }
 
 #[test]
-fn signed_zeros_are_equal_and_neither_is_below_the_other() {
-    // `==` with a Real operand is read today; the owner ruled that it is refused after a corpus
-    // check (issue #1186), which will change the first and fourth cases.
+fn signed_zeros_order_as_equal_and_their_equality_is_refused() {
     assert_decisions(&[
-        ("-0.0 == 0.0", Kept),
         ("-0.0 < 0.0", Pruned),
         ("-0.0 >= 0", Kept),
-        ("-(x * 0) == x * 0", Kept),
+        ("-0.0 >= 0.0 and -0.0 <= 0.0", Kept),
+        ("-(x * 0) >= x * 0 and -(x * 0) <= x * 0", Kept),
         ("abs(-0.0) <= 0", Kept),
     ]);
+    // Decided `Kept` before issue #1186: a signed zero is a Real like any other.
+    for (guard, op, right) in [
+        ("-0.0 == 0.0", "==", "Real"),
+        ("0.0 <> -0.0", "<>", "Real"),
+        ("-(x * 0) == x * 0", "==", "Real"),
+        ("-0.0 == 0", "==", "Integer"),
+    ] {
+        assert_eq!(
+            refusal(guard),
+            equality_refusal(op, "Real", right),
+            "{guard}"
+        );
+    }
 }
 
 #[test]
 fn an_integer_past_two_to_the_fifty_third_is_exact_against_an_integer_and_rounded_against_a_real() {
     // 2^53 + 1 has no f64. Against an Integer it compares exactly; in a relation with a Real it
     // is first converted to the nearest Real, 2^53, as Modelica converts the Integer operand of
-    // a mixed relation; and `/` is a Real quotient, so it rounds there too. The `==` cases with
-    // a Real operand are ruled to be refused after a corpus check (issue #1186).
+    // a mixed relation; and `/` is a Real quotient, so it rounds there too.
     assert_decisions(&[
         ("9007199254740993 > 9007199254740992", Kept),
         ("9007199254740993 == 9007199254740992", Pruned),
         ("9007199254740993 > 9007199254740992.0", Pruned),
-        ("9007199254740993 == 9007199254740992.0", Kept),
+        ("9007199254740993 >= 9007199254740992.0", Kept),
+        ("9007199254740993 <= 9007199254740992.0", Kept),
         ("9007199254740993 - 1 == 9007199254740992", Kept),
-        ("9007199254740993 / 1 == 9007199254740992", Kept),
+        ("9007199254740993 / 1 <= 9007199254740992", Kept),
+        ("9007199254740993 / 1 > 9007199254740992", Pruned),
     ]);
+    // Decided `Kept` before issue #1186, by the rounding above: an equality with a Real on
+    // either side is refused, and `/` makes its Integer operands a Real.
+    assert_eq!(
+        refusal("9007199254740993 == 9007199254740992.0"),
+        equality_refusal("==", "Integer", "Real")
+    );
+    assert_eq!(
+        refusal("9007199254740993 / 1 == 9007199254740992"),
+        equality_refusal("==", "Real", "Integer")
+    );
 }
 
 #[test]
@@ -110,27 +134,59 @@ fn a_real_at_the_limits_of_its_type_decides_and_a_non_finite_one_is_refused() {
         "conditional guard failed to evaluate: ",
         "non-finite",
     );
+    // An equality at the limits is refused as a Real comparison when both operands are finite,
+    // and as the non-finite operand when one is not: that operand is refused where it is
+    // produced, before `==` reads it.
+    for guard in [
+        "1.7976931348623157e308 == 1.7976931348623157e308",
+        "4.9e-324 <> 0.0",
+        "inf == Modelica.Constants.inf",
+    ] {
+        let op = if guard.contains("==") { "==" } else { "<>" };
+        assert_eq!(
+            refusal(guard),
+            equality_refusal(op, "Real", "Real"),
+            "{guard}"
+        );
+    }
+    assert_refused(
+        &[
+            "x / 0 == x / 0",
+            "0.0 / 0 <> 0.0 / 0",
+            "0.0 / 0 == 1.0",
+            "1.0 == 1e400",
+            "-x / 0 == x / 0",
+        ],
+        "conditional guard failed to evaluate: ",
+        "non-finite",
+    );
 }
 
 #[test]
-fn string_escapes_are_read_as_the_lexer_reads_them_today() {
-    // String `==` and `<>` are read today; the owner ruled that they are refused after a corpus
-    // check (issue #1186), which will turn these cases into refusals. `\"`, `\\`,
-    // `\n` and `\t` are read as Modelica reads them. Any other escape keeps the character after
-    // the backslash, so `\r` reads as `r` and the invalid `\q` as `q`, where Modelica reads `\r`
-    // as a carriage return and has no `\q`: issue #1185 tracks that, and the last two cases
-    // pin today's reading, not the intended one.
-    assert_decisions(&[
-        (r#""a\"b" <> "a\\b""#, Kept),
-        (r#""\\" == "\\""#, Kept),
-        (r#""a\nb" <> "anb""#, Kept),
-        (r#""a\tb" <> "atb""#, Kept),
+fn a_string_with_escapes_is_lexed_whole_and_its_comparison_is_refused() {
+    // Each of these decided before issue #1186, by the lexer's reading of the escapes. A String
+    // comparison is now refused, so a guard can no longer show what an escape was read as: the
+    // values are pinned in `oce-expr` (`eval_equality_tests`), where issue #1185 tracks that
+    // `\r` reads as `r` and the invalid `\q` as `q`. What a guard still shows is that each
+    // literal is lexed whole: both operands reach the comparison, where a literal ended early
+    // by an escaped quote would not parse.
+    for (guard, op) in [
+        (r#""a\"b" <> "a\\b""#, "<>"),
+        (r#""\\" == "\\""#, "=="),
+        (r#""a\nb" <> "anb""#, "<>"),
+        (r#""a\tb" <> "atb""#, "<>"),
         // An escaped quote does not end the literal, so the `!` after it is text.
-        (r#""\"!" == "\"!""#, Kept),
-        (r#""\"!" == "\"not ""#, Pruned),
-        (r#""a\rb" == "arb""#, Kept),
-        (r#""a\qb" == "aqb""#, Kept),
-    ]);
+        (r#""\"!" == "\"!""#, "=="),
+        (r#""\"!" == "\"not ""#, "=="),
+        (r#""a\rb" == "arb""#, "=="),
+        (r#""a\qb" == "aqb""#, "=="),
+    ] {
+        assert_eq!(
+            refusal(guard),
+            equality_refusal(op, "String", "String"),
+            "{guard}"
+        );
+    }
     assert_refused(
         &[r#""a\" == "a""#],
         "conditional guard did not parse: ",

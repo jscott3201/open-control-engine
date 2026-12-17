@@ -164,8 +164,17 @@ fn operator_precedence_and_associativity() {
 fn relational_and_boolean() {
     assert_bool("2 < 3", true);
     assert_bool("3.0 >= 3", true); // mixed numeric comparison
-    assert_bool("2 == 2.0", true); // Integer/Real equality by value
+    assert_bool("2 == 2", true); // Integer equality; the other kinds are in `eval_equality_tests`
     assert_bool("2 <> 3", true);
+    // A mixed Integer and Real pair is a Real comparison, refused since issue #1186.
+    assert_eq!(
+        run("2 == 2.0").unwrap_err(),
+        ExprError::UnsupportedEquality {
+            op: BinOp::Eq,
+            left: "Integer",
+            right: "Real",
+        }
+    );
     assert_bool("true and false", false);
     assert_bool("true or false", true);
     assert_bool("not true", false);
@@ -393,10 +402,15 @@ fn type_errors_have_no_implicit_coercion() {
     assert!(matches!(run("true + 1"), Err(ExprError::TypeError { .. })));
     assert!(matches!(run("1 and 2"), Err(ExprError::TypeError { .. })));
     assert!(matches!(run("not 1"), Err(ExprError::TypeError { .. })));
-    assert!(matches!(
-        run("\"a\" == 1"),
-        Err(ExprError::TypeError { .. })
-    ));
+    // An equality of unlike kinds names both, where it named the left one alone before.
+    assert_eq!(
+        run("\"a\" == 1").unwrap_err(),
+        ExprError::UnsupportedEquality {
+            op: BinOp::Eq,
+            left: "String",
+            right: "Integer",
+        }
+    );
 }
 
 // --- Deferred array constructs report a typed parse error (never a panic) ------------------
@@ -442,10 +456,29 @@ fn malformed_input_is_a_parse_error() {
 }
 
 #[test]
-fn string_equality() {
-    assert_bool("\"K\" == \"K\"", true);
-    assert_bool("\"K\" == \"degC\"", false);
-    assert_bool("\"K\" <> \"degC\"", true);
+fn string_equality_is_refused() {
+    // Read as a comparison before issue #1186; a String is still a value, and no operator
+    // reads one (its escapes are pinned in `eval_equality_tests`).
+    for (text, op) in [
+        ("\"K\" == \"K\"", BinOp::Eq),
+        ("\"K\" == \"degC\"", BinOp::Eq),
+        ("\"K\" <> \"degC\"", BinOp::Ne),
+    ] {
+        assert_eq!(
+            run(text).unwrap_err(),
+            ExprError::UnsupportedEquality {
+                op,
+                left: "String",
+                right: "String",
+            },
+            "{text}"
+        );
+    }
+    assert!(
+        run("\"degC\"")
+            .expect("a String literal evaluates")
+            .bit_eq(&Value::String(Arc::from("degC")))
+    );
 }
 
 // --- Regression tests for arithmetic and parser edge cases ---------------------------------

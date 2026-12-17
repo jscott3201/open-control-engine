@@ -82,18 +82,23 @@ specification's source lists `/` last, and the engine reads division as intended
 parsed and evaluated by the parameter evaluator every binding uses (issue #1156), so it may be any
 such expression, and is decided when it evaluates to a Boolean.
 
-That evaluator also reads forms the §7.7.1 text does not list, so a guard does too:
+That evaluator reads exactly two forms the §7.7.1 text does not list, so a guard does too:
 
 - `==` and `<>` between two values of one enumeration type, written either way round, which the
   guards of the reference G36 library use;
-- `==` and `<>` between two Booleans and between two Strings, legal Modelica;
-- `==` and `<>` with a Real operand, which §7.7.1 lists but Modelica forbids outside a function;
 - the bare names `pi`, `eps`, `small` and `inf`, which today hide a parameter of the same name
   (issue #1184).
 
-The owner ruled on 2026-12-17 that the Boolean, String and Real equalities are refused after a
-corpus check, in the evaluator, for bindings and guards alike (issue #1186); until that lands they
-are read as listed.
+`==` and `<>` otherwise compare two Integers and nothing else (issue #1186). With a Boolean, a
+String or a Real on either side they are refused by the evaluator, in a parameter binding and in
+a guard alike: §7.7.1 gives a Boolean parameter `and`, `or`, `not` and `fill(..)` only, and
+Modelica, whose expressions CDL limits, forbids `==` and `<>` on Reals outside a function. The
+rule reads the kind of each operand's value when it is evaluated, never its spelling: a mixed
+Integer and Real pair is a Real comparison, and so is `n / 2 == 1`, because `/` yields a Real.
+Every ordering (`> >= < <=`) is unchanged. Write a Boolean equality `a == b` as
+`(a and b) or (not a and not b)`, and a Real equality as two orderings (`x >= v and x <= v`) or
+against a tolerance (`abs(x - v) <= tol`). A corpus check before the change found no fixture,
+vendored translation or Library document using a refused form.
 
 The evaluator's bounds hold: the source is charged to the document work budget per byte before it
 is read, the parse refuses an expression nested past the parser's depth limit (31 levels of
@@ -102,7 +107,8 @@ and `!=` are read as `not` and `<>` outside string literals. A guard is refused,
 
 - as `conditional-guard-unsupported` when it does not parse (an `if` expression, a function
   outside Table 7.2), compares two enumeration types, evaluates to anything but a Boolean scalar,
-  or fails to evaluate;
+  or fails to evaluate, which includes `==` or `<>` on a Boolean, String or Real operand (the
+  message names the operator and both operand kinds);
 - as `conditional-guard-unknown-parameter` for each occurrence of a bare name the owner's scope
   does not ground: a connector, `time` or an undeclared name is an unknown parameter, and a
   parameter the owner declares but holds no scalar value for at load (an array, one with no

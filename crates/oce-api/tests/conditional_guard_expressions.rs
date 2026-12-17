@@ -125,6 +125,62 @@ fn the_decision_is_the_model_whatever_expression_writes_it() {
 }
 
 #[test]
+fn an_equality_on_a_boolean_or_real_operand_is_refused_through_the_facade() {
+    // Issue #1186: `==` and `<>` compare two Integers or two values of one enumeration type.
+    // The refusal is by the kind of each operand's value: `n / 3` is a Real though `n` is not.
+    for (guard, op, left, right) in [
+        ("flag == false", "==", "Boolean", "Boolean"),
+        ("flag <> (n > 2)", "<>", "Boolean", "Boolean"),
+        ("x == 0.25", "==", "Real", "Real"),
+        ("x != 0.25", "<>", "Real", "Real"),
+        ("n == 3.0", "==", "Integer", "Real"),
+        ("n / 3 == 1", "==", "Real", "Integer"),
+        ("abs(x) == x", "==", "Real", "Real"),
+        ("n > 2 and x <> 1", "<>", "Real", "Integer"),
+    ] {
+        let error = load(&document(guard, FAILING_GUARD))
+            .err()
+            .unwrap_or_else(|| panic!("{guard}: loaded"));
+        let refused: Vec<_> = error
+            .all_diagnostics()
+            .filter(|d| d.is_error())
+            .map(|d| {
+                (
+                    d.code.as_str().to_owned(),
+                    d.subject.as_deref().map(str::to_owned),
+                    d.message.to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            refused,
+            [(
+                "conditional-guard-unsupported".to_owned(),
+                Some(format!("{NS}S.on")),
+                format!(
+                    "conditional guard failed to evaluate: `{op}` between {left} and {right} is \
+                     not a CDL parameter expression: `==` and `<>` compare two Integers, or two \
+                     values of one enumeration type"
+                )
+            )],
+            "{guard}"
+        );
+    }
+    // The same tests written as CDL writes them decide the model.
+    let rewritten = "(flag and false) or (not flag and not false)";
+    for guard in [rewritten, "x >= 0.25 and x <= 0.25", "div(n, 3) == 1"] {
+        let engine =
+            load(&document(guard, FAILING_GUARD)).unwrap_or_else(|e| panic!("{guard}: {e:?}"));
+        let reference = load(&document("true", "false")).expect("the literal guards load");
+        assert_eq!(
+            engine.content_id().expect("an id").as_str(),
+            reference.content_id().expect("an id").as_str(),
+            "{guard}"
+        );
+    }
+}
+
+#[test]
 fn a_guard_outside_cdl_or_that_cannot_be_decided_is_refused_through_the_facade() {
     for (guard, code) in [
         (
