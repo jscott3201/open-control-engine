@@ -2,7 +2,7 @@
 // Run only known arguments, never execute HTML as shell input.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { load } from 'cheerio';
@@ -28,9 +28,21 @@ export function checkInstall(root) {
   assert.equal(rust.length, 3);
   assert.equal(rust[0], 'cargo run --locked -p oce-api --example quickstart');
   assert.equal(rust[2], dependency, 'Wrong dependency pin');
-  const workflow = blocks('workflow');
-  assert(workflow[0].includes(`sequence=${sequence}`));
-  assert(workflow[2].includes(`<<'CSV'\n${samples}CSV\n`), 'Wrong replay observations');
+  assert.deepEqual(blocks('workflow'), [
+    `sequence=${sequence}
+work=$(mktemp -d)
+sed 's/^param dTHys : Real = 1$/param dTHys : Real = 3/' "$sequence" > "$work/wide.oce"
+target/debug/oce validate "$work/wide.oce"
+target/debug/oce check "$work/wide.oce"`,
+    `target/debug/oce emit "$work/wide.oce" -o "$work/wide.jsonld"
+target/debug/oce import "$work/wide.jsonld" -o "$work/back.oce"
+target/debug/oce validate "$work/back.oce"
+target/debug/oce check "$work/back.oce"`,
+    `for model in "$sequence" "$work/back.oce"; do
+  target/debug/oce replay "$model" - --retain-inputs <<'CSV'
+${samples}CSV
+done`,
+  ], 'Wrong workflow commands');
   assert.deepEqual(blocks('sequence'), [`target/debug/oce check ${sequence}`,
     `target/debug/oce verify \\\n${vectors} \\\n--subject ${sequence}`, 'target/debug/oce check econ_enable.oce']);
   return rust[2];
@@ -72,13 +84,15 @@ function exercise(checkout, local) {
   assert.equal(refusal.errors[0].code, 'not-found');
   assert.equal(run(cli, 'check', sequence), check);
   console.log(`Detached ${revision}: oce ${version}, both 11-frame cases, exit 2 not-found and recovery passed`);
-  const wide = '_wide.oce';
-  const back = '_back.oce';
+  const work = mkdtempSync(join(env.CARGO_TARGET_DIR, 'guide-'));
+  const wide = join(work, 'wide.oce');
+  const cxf = join(work, 'wide.jsonld');
+  const back = join(work, 'back.oce');
   const original = readFileSync(join(cwd, sequence), 'utf8');
-  writeFileSync(join(cwd, wide), original.replace(/^param dTHys : Real = 1$/m, 'param dTHys : Real = 3'), { flag: 'wx' });
+  writeFileSync(wide, original.replace(/^param dTHys : Real = 1$/m, 'param dTHys : Real = 3'), { flag: 'wx' });
   run(cli, 'validate', wide);
-  run(cli, 'emit', wide, '-o', '_wide.jsonld');
-  run(cli, 'import', '_wide.jsonld', '-o', back);
+  run(cli, 'emit', wide, '-o', cxf);
+  run(cli, 'import', cxf, '-o', back);
   run(cli, 'validate', back);
   const variant = JSON.parse(run(cli, 'check', wide)).content_id;
   assert.notEqual(variant, JSON.parse(check).content_id);
@@ -121,7 +135,7 @@ function exercise(checkout, local) {
     assert(line.startsWith(`frame ${i + 1} at ${i}: `));
     assert(line.includes(`.oa_temperature_delta", Real(${6 - i}.0)`));
   }
-  const consumer = join(cwd, '_consumer');
+  const consumer = join(work, 'consumer');
   mkdirSync(join(consumer, 'src'), { recursive: true });
   const manifest = join(consumer, 'Cargo.toml');
   writeFileSync(manifest, `[package]\nname = "host-example"\nversion = "0.1.0"\nedition = "2024"\n[workspace]\n${rendered.replace(repository, pathToFileURL(local).href)}\n`, { flag: 'wx' });
@@ -130,6 +144,7 @@ function exercise(checkout, local) {
   const lock = readFileSync(join(consumer, 'Cargo.lock'), 'utf8');
   assert(lock.includes(`name = "oce-api"\nversion = "${version}"\nsource = "git+${pathToFileURL(local).href}?${tag ? `tag=${tag}` : `rev=${revision}`}#${revision}"`));
   assert.equal(run('cargo', 'run', '--locked', '--manifest-path', manifest), expected);
+  assert.equal(run('git', 'status', '--porcelain', '--untracked-files=all'), '', 'Guide exercise changed the detached checkout');
   console.log(`Standalone ${selector} resolved to ${revision}; Quickstart and consumer matched all five frames`);
 }
 

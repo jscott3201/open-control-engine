@@ -27,6 +27,16 @@ export function checkProse(root) {
   const install = readFileSync(join(root, 'start/install/index.html'), 'utf8');
   const scope = readFileSync(join(root, 'explore/scope/index.html'), 'utf8');
   verify(install, scope);
+  const limits = load(scope)('main').text().replace(/\s+/g, ' ');
+  const library = load(readFileSync(join(root, 'explore/library/index.html')))('main').text().replace(/\s+/g, ' ');
+  if (promotion) {
+    assert(limits.includes('inventory and frame methods and supply site mappings'));
+    assert(library.includes('This version has no offline binding command.'));
+  } else {
+    assert(limits.includes('inventory reports and offline binding decisions'));
+    assert(limits.includes('migration checklist for authoring'));
+    assert(library.includes('plan lifetime and revalidation before reusing'));
+  }
   assert.throws(() => verify(install.replace(checkout, 'another checkout'), scope), /Wrong checkout prose/);
   assert.throws(() => verify(install.replaceAll(revision, 'wrong'), scope), /Wrong expected SHA/);
   assert.throws(() => verify(install.replace(`oce ${version}`, 'oce wrong'), scope), /Wrong CLI version/);

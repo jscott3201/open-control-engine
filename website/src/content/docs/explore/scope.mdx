@@ -18,8 +18,8 @@ conformance or equipment qualification.
 
 {promotion ? <p>This release predates the <a href={`${repository}/issues/1066`}>M8 changes</a>.
 Use the <a href={`${base}explore/api/`}>inventory and frame methods</a> and supply
-site mappings in the host.</p> : <p>Development adds
-<a href={`${book}index.html#inspect-the-interface`}> ordered semantic records and inventory reports</a>
+site mappings in the host.</p> : <p>Development adds{' '}
+<a href={`${book}index.html#inspect-the-interface`}>ordered semantic records and inventory reports</a>{' '}
 and <a href={`${book}index.html#choose-a-site-point`}>offline binding decisions</a>.
 These are absent from the current v0.11.0 release. The host verifies site facts,
 converts values and enforces safety policy. Python and WebAssembly bindings are
@@ -33,5 +33,5 @@ recheck content IDs and verification receipts. A matching format revision alone
 doesn’t make artifacts interchangeable. See the
 <a href={`${book}state-compatibility.html`}>state compatibility chapter</a>.
 
-{!promotion && <p>Follow the <a href={`${book}status-and-roadmap.html#what-development-carries`}>migration checklist</a>
+{!promotion && <p>Follow the <a href={`${book}status-and-roadmap.html#what-development-carries`}>migration checklist</a>{' '}
 for authoring wire fields, connector agreement, inventory API changes and state.</p>}
