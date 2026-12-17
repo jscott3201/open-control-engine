@@ -20,23 +20,29 @@ Settled by the owner on 2026-12-17 and not argued here:
 | Internal time events between frames are slice 10's note and slice 14's build ([#1167](https://github.com/jscott3201/open-control-engine/issues/1167)). | §8 says what this note fixes for them. |
 | Time stays `f64` seconds. | Nothing here compares times. |
 
-Ten questions are left for the owner, each with a recommendation (§12).
+Ten questions are left for the owner, each with a recommendation (§12). **Question 6 changed in
+this revision and is the one that most needs a ruling:** the Modelica specification the CDL page
+cites and the one Modelica tool this repository runs disagree on when a sample falls, and every
+committed table that involves a sample's fall was taken from the tool.
 
 ## 1. What was read and run
 
 | Source | What |
 | --- | --- |
-| Public specification | OBC CDL §7.2 and §7.16 as published at obc.lbl.gov on 2026-12-17. §7.16 says computation and communication at an event instant take no time, variables keep their values until explicitly changed, and the graph from inputs to the outputs that directly depend on them is acyclic. §7.6 makes the CDL library the definition of each elementary block. The public text does not mention `pre` or event iteration: those come from the block sources. Quotations are paraphrased. |
-| Not read | The text of ANSI/ASHRAE Standard 231-2026, and the Modelica Language Specification. Nothing here is a claim about either. |
+| Public specification | OBC CDL §7.2 and §7.16 as published at obc.lbl.gov on 2026-12-17. §7.16 says computation and communication at an event instant take no time, variables keep their values until explicitly changed, and the graph from inputs to the outputs that directly depend on them is acyclic. §7.6 makes the CDL library the definition of each elementary block. The page says its syntax conforms to a subset of the Modelica Language Specification and its model of computation is consistent with it, cites it as `[Mod23]`, and names "Modelica 3.6" where it refers to a chapter. It does not mention `pre` or event iteration: those come from the block sources and from the language they are written in. Quotations are paraphrased. |
+| Modelica Language Specification | Read on 2026-12-17 at specification.modelica.org, version 3.6 (and 3.4, 3.5 and 3.7 for the one operator whose wording changed): §3.7.5, the operators `sample`, `pre`, `edge`, `change` and `reinit`; §8.3.5 and §8.3.5.1, `when`-equations; §8.3.6, `reinit`. Also the specification's issue 2118, "Clarification regarding sample", closed for version 3.5. Nothing else of it was read: not the chapter on events as a whole, and not the clocked operators. |
+| Not read | The text of ANSI/ASHRAE Standard 231-2026. Nothing here is a claim about it. |
 | Block sources | The vendored Buildings sources (pin `a131864`), equation sections: `Pre`, `Edge`, `FallingEdge`, `Logical.Change`, `Integers.Change`, `Latch`, `Toggle`, `OnCounter`, `TriggeredSampler`, `TriggeredMax`, `TriggeredMovingMean`, `UnitDelay`, `Sampler`, `ZeroOrderHold`, `FirstOrderHold`, `Timer`, `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`, `Hysteresis`, `Integers.Stage`, `SampleTrigger`, `IntegratorWithReset`, and the wiring of the composites `Proof` and `VariablePulse`. |
-| Engine code | `oce-graph`: `tick.rs`, `events.rs`, `topo.rs`, `frame.rs`, `frame/candidate.rs`, `RunState` in `lib.rs`, the blob header constants. `oce-blocks`: the `Block` trait, `settled.rs`, `Pre`, `Edge` and `SampleTrigger` in `logical.rs`, `logical_latch.rs`, `integers_edge.rs`, `Sampler` and `ZeroOrderHold` in `discrete_sampled.rs`, the feedthrough declarations of the event consumers. `oce-api`: `get_output`, `watch`, `CompletedFrame`, the snapshot codec's fields, the replay record's accessors, the compatibility descriptor. |
-| Block-wise hold | The slice 12 note as it stands on its draft branch (GitHub #1172). It is in review and may change; §8 lists where the two notes meet. |
+| Engine code | `oce-graph`: `tick.rs`, `events.rs`, `topo.rs`, `frame.rs`, `frame/candidate.rs`, `RunState` and `MAX_STATE_WORDS` in `lib.rs`, the blob header constants. `oce-blocks`: the `Block` trait, `settled.rs`, `Pre`, `Edge` and `SampleTrigger` in `logical.rs`, `logical_latch.rs`, `integers_edge.rs`, `Sampler` and `ZeroOrderHold` in `discrete_sampled.rs`, the feedthrough declarations of the event consumers. `oce-api`: `get_output`, `watch`, `CompletedFrame`, the snapshot codec's fields, the replay record's accessors, the compatibility descriptor. |
+| Block-wise hold | The slice 12 note at the head of its draft branch (GitHub #1172). Its §1 is the shared contract this note adopts (§2); §8 lists the three points where the two notes still differ. |
+| Committed evidence | The OpenModelica tables under `crates/oce-conformance/tests/fixtures/open_modelica/`, among them the two reset pilots of `tools/openmodelica-event-reference/events/` (`IntegratorWithResetPilot`, `PIDWithResetPilot`), and the divergence rows of [verification evidence](../verification-evidence.md) that concern a sample. |
 | Corpus | The 47 G36 fixture documents under `crates/oce-cxf/tests/fixtures/g36/`, by a throwaway script, and the 46 committed blob summaries under `crates/oce-api/tests/fixtures/blob_summary/` for state sizes (§7). |
-| Pass simulator | A throwaway Python model of the pass of §2 over literal ports of the vendored equations, with time abstracted to "hold expired or not". It gave the depths of §3, the counterexample that the first draft of this note refused, and the loop cases of §3. Not committed. |
-| OpenModelica | Six pilot runs, made for this note in the image the repository's evidence pins (§13). The tables are not committed evidence; step 1 of §11 commits them with provenance. |
+| Pass simulator | A throwaway Python model of the pass of §2 over literal ports of the vendored equations, with time abstracted to "hold expired or not". It gave the depths of §3, the counterexamples two drafts of this note refused, the loop cases of §3 and both readings of a sample's fall (§2). Not committed. |
+| OpenModelica | Twenty-six runs made for this revision in the image the repository's evidence pins: eight models under cvode, dassl and euler, and two traced runs (§13). The tables are not committed evidence; step 1 of §11 commits them with provenance. |
 
 No engine run was made. A statement about what a Modelica tool does rests on the block sources, on
-the committed OpenModelica tables this repository already holds, or on §13, and says which.
+the specification text named above, on the committed OpenModelica tables, or on §13, and says
+which.
 
 ## 2. The iteration at one instant
 
@@ -52,31 +58,39 @@ reads the appended `w` and `s` values and fires on `(v and not w(k-1)) or (not v
 (`crates/oce-blocks/src/settled.rs:102-114`). A cone with a `Pre`, a pulse of a pulse, or a block
 whose data input a pulse reaches keeps the rising edge (`events.rs:315-339`).
 
-### Terms
+### The contract shared with the block-wise hold note
+
+§1 of the block-wise hold note (`docs/design/block-wise-hold.md` on the branch of GitHub #1172,
+not yet on `development`) is the one definition, for both notes, of
+five terms (instant, interval state, event memory, held value, held word), of the four operations
+of a block at an instant (advance, emit, update, commit) and of three rules (interval state is
+advanced once per instant; a reinitialisation replaces the advanced state in the pass where it
+fires; commit stores held values). This note uses them as defined there and does not restate
+them. It adds three terms of its own:
 
 | Term | Meaning |
 | --- | --- |
-| Instant | One model time at which the sequence is evaluated: a frame time, and from slice 14 an internal event time. |
-| Pass | One evaluation of the schedule at the instant, followed by one update of event memory. Time does not advance between passes. |
-| Event memory | The state words a pass may write: a `pre(...)` value, a variable a `when` assigns (a latch's output, a count, a sample, an entry time), the previous value of a `when` condition, and a continuous state at the moment a reset replaces it. |
-| Interval state | State that describes what happened over the time since the previous instant: an integral, a filter state, an averaging window, an accumulated time. The advance writes it, once. A pass writes it only to apply a reset, and that write counts as event memory. |
-| Held value | A connector's value when the instant is over, which holds until the next instant. It is what the audit calls the settled value, with one refinement for samples (below). |
+| Pass | One emit of the schedule at the instant followed by one update. Time does not advance between passes. |
+| Settled | An update left every event-memory word as it found it, in a pass in which no sample was active. |
+| Transient | A value a connector took in a pass of an instant and no longer had when the instant was committed (§5). |
+
+Earlier drafts of this note called the commit "close" and the delivery of a frame "frame commit".
+The names are now the shared ones: **commit** is per instant, and the frame is **delivered** once.
 
 ### The phases of an instant, and the frame around them
 
 A frame call works on the run state with a way back (§3): every phase below writes that working
-state, and nothing is delivered to the host until the frame commits.
+state, and nothing reaches the host until the frame is delivered.
 
 | Phase | Runs | What happens |
 | --- | --- | --- |
-| A. Advance | once per instant | Each block with interval state advances it over `(t_prev, t]` from the held words it stored when the previous instant closed. This is slice 12's advance pass, unchanged: it reads no connector, and it is skipped at the first instant. |
-| B. Initial | first instant only | One initialisation pass with `Ctx::is_initial` set and every sample false, then event passes with samples still false until settled. |
-| C. Event | until settled | Passes with the time events of this instant active. |
-| D. Release | only when a sample was true in C; until settled | Passes with every sample false, in which no `when` fires and every edge detector emits false; event memory follows its inputs. |
-| E. Close | once per instant | Each block with interval state stores the held values of its inputs for the next advance; sample indices and the instant's time are written. The working state is now at rest at `t`. |
-| Frame commit | once per frame call | After the last instant: the report of §5 is taken, warnings are delivered, the accepted sequence advances, and the way back is dropped. |
+| A. Advance | once per instant | Each block with interval state advances it over `(t_prev, t]` from its held words. Slice 12's advance, unchanged: it reads no connector, and it is skipped at the first instant. |
+| B. Initial | first instant only | One initialisation pass with `Ctx::is_initial` set and no sample active, then passes until settled. |
+| C. Event | until settled | Passes at this instant. A sample that falls on the instant is active **in the first pass only** (below, and question 6). |
+| D. Commit | once per instant | Each block with interval state stores the held values of its inputs for the next advance; sample indices and the instant's time are written. The working state is now at rest at `t`. |
+| Deliver | once per frame call | After the last instant: the report of §5 is taken, warnings are delivered, the accepted sequence advances, and the way back is dropped. |
 
-Before slice 14 a frame call has one instant. From slice 14 it runs A to E at each internal
+Before slice 14 a frame call has one instant. From slice 14 it runs A to D at each internal
 instant and then at the frame time, so the advance after an internal instant starts from that
 instant's held words and a sample it reached does not fire again (§8).
 
@@ -87,27 +101,32 @@ A **pass** is:
    conditions, the body of a `when` whose condition is true now and was false in memory, and its
    outputs. **A firing is visible in the pass that fires it** on every output the assigned
    variable reaches. `And(Latch(u = Change(x)).y, Change(x))` is true in the first pass after `x`
-   changes, as it is in OpenModelica (§13, row H). The feedthrough declarations already say so for
-   the consumers read (`Latch`, `Toggle`, `OnCounter`, `TriggeredSampler`, `TriggeredMax`,
-   `TriggeredMovingMean`).
+   changes, as it is in OpenModelica under every solver tried (§13, row H). The feedthrough
+   declarations already say so for the consumers read (`Latch`, `Toggle`, `OnCounter`,
+   `TriggeredSampler`, `TriggeredMax`, `TriggeredMovingMean`).
 2. *Update.* Every block with event memory, in the same order, stores this pass's values as the
-   next pass's `pre`: its inputs, its conditions and the variables it assigned. An input that does
-   not feed through (`Pre.u`; the `u` of a sampled block) is read here. Where a `when` body reads
-   such an input, the assignment happens in this update and shows through `pre` one pass later
-   (`ZeroOrderHold`), or never in the same instant (`UnitDelay`).
+   next pass's `pre`: its inputs, its conditions and the variables it assigned. A reinitialisation
+   is written here (the shared contract's rule 2). An input that does not feed through (`Pre.u`;
+   the `u` of `ZeroOrderHold`) is read here.
+
+This is the specification's event iteration (§3.7.5, under `pre`): after the equations are
+evaluated at an event instant, a new event follows while some `pre(v)` differs from `v`, and
+integration restarts when they are all equal. A `when` body runs when its condition is true and
+its `pre` is false (§8.3.5.1 writes it as `edge(b)`).
 
 The instant is **settled** when an update leaves every event-memory word bit-for-bit as it found
-it. The driver makes that comparison itself, around each block's update, over the word ranges the
-class declares as event memory, so no block decides convergence and no tolerance is involved.
-Integer and Boolean words compare as integers, Real words by their bit pattern: `+0.0` and `-0.0`
-are different values here and in the report of §5, and so are two NaNs with different payloads.
+it, in a pass with no sample active. The driver makes that comparison itself, around each block's
+update, over the words the class declares for it (§3), so no block decides convergence and no
+tolerance is involved. Integer and Boolean words compare as integers, Real words by their bit
+pattern: `+0.0` and `-0.0` are different values here and in the report of §5, and so are two NaNs
+with different payloads.
 
 Why that is a fixed point: the values `V(p)` a pass emits are a function of the host inputs, the
-time, the advanced interval state and the event memory `M(p-1)`, and `M(p) = G(M(p-1), V(p))`.
-The first three are not written by any pass; a reset writes a word that belongs to `M`. So
-`M(p) = M(p-1)` gives `V(p+1) = V(p)` and `M(p+1) = M(p)`: one more pass would reproduce every
-bit. This is the condition `Pre.mo` states, iteration until `u = pre(u)`, applied to every `pre`
-at once.
+time, the sample flag, the interval state and the event memory `M(p-1)`, and
+`M(p) = G(M(p-1), V(p))`. A pass writes interval state only to apply a reinitialisation, and a
+pass in which one fires also changes the block's previous-trigger word, so it is never the
+settled pass (the hold note says the same). So `M(p) = M(p-1)` with no sample active gives
+`V(p+1) = V(p)` and `M(p+1) = M(p)`: one more pass would reproduce every bit.
 
 ### The result does not depend on the order inside a pass
 
@@ -133,84 +152,124 @@ comparison is of a word with its own previous value on the same platform, so the
 differ unless a block's branch reads a payload. The determinism matrix runs the synthetic models
 of §10 in all four cells and compares pass counts as well as outputs.
 
-**Checked execution gains a refusal surface.** It probes every pass, so it refuses a frame for a
-non-finite value that exists only in an intermediate pass and would not be in the held values. The
-numeric fault receipt names the phase and the pass.
+**Checked execution gains a refusal surface.** The hold note probes the interval state and the
+held words at commit. This note adds a probe of the connector values in every pass, so Checked
+execution refuses a frame for a non-finite value that exists only in an intermediate pass: a
+`when` may have read it, and the report may carry it. The numeric fault receipt names the phase
+and the pass.
+
+### When a sample falls
+
+`SampleTrigger.mo` is `y = sample(t0, period)`, and `Sampler`, `UnitDelay`, `ZeroOrderHold`,
+`FirstOrderHold`, `Sources.Pulse` and `Integers.Sources.TimeTable` use `sample(...)` as a `when`
+condition. There are two readings of when that operator goes back to false, and they give
+different results for anything that reacts to the fall.
+
+| | Reading T: the specification text | Reading O: what OpenModelica 1.25.1 does |
+| --- | --- | --- |
+| Source | Specification 3.5, 3.6 and 3.7, §3.7.5: `sample` is true only during the first event iteration at its instants, and false at later iterations of the same event and during continuous integration. Version 3.4 said only that it is false during continuous integration; issue 2118 was closed for 3.5 with the first-iteration wording | §13, rows A and C, the same under cvode, dassl and euler in the minimal models; and the committed tables, which were all taken from this tool |
+| In this engine | The sample is active in pass 1 of phase C. From pass 2 it is false, and that fall is an ordinary change: a `when not u` fires, a `FallingEdge` pulses, a `Pre` behind it rises in pass 2 and falls in pass 3 | The sample is active until phase C settles. Then a release phase runs passes with the sample false in which no `when` fires and every edge detector emits false |
+| Extra machinery | None: a sample source is a block of depth 1 (§3) | A release phase, a silent mode in every class with a `when`, and one more event-memory word in every block that samples itself |
+
+What each gives for a `SampleTrigger` `s` after three sample instants, by the pass simulator, and
+what OpenModelica gave (§13; the same at every sample instant and midway between them, under all
+three solvers):
+
+| Reader | Reading T | Reading O | OpenModelica 1.25.1, minimal models |
+| --- | --- | --- | --- |
+| `Latch.u`, `Toggle.u`, `OnCounter.trigger`, `TriggeredSampler.trigger` | set, toggled, counted, sampled once per instant | the same | the same |
+| `OnCounter(trigger = Not(s))` | counts once per instant, in pass 2 | never counts | never counts |
+| `OnCounter(trigger = FallingEdge(s))` | counts once per instant | never counts | never counts |
+| `OnCounter(trigger = Change(s))` | counts once per instant (`Change` is true in passes 1 and 2) | counts once per instant | counts once per instant |
+| `Timer(t = 0).passed` | false after the instant: it rose in pass 1 and `not u` cleared it in pass 2 | **true for good** from the first sample | true for good |
+| `TrueDelay(delayTime = 0).y` | false after the instant, true inside it | **true for good** | true for good |
+| `Latch(u = s, clr = Not(s))` | false: set in pass 1, cleared in pass 2 | true | true (committed table) |
+| `Pre(s)` into a counter | counts once per instant | the same | the same |
+| `Timer(t = 0).passed` and `TrueDelay(delayTime = 0).y` behind `Pre(s)` | false after the instant | true for good | true for good |
+| `FallingEdge(Pre(s))` into a counter | counts once per instant | never counts | never counts |
+
+**In a composite model OpenModelica does not keep to reading O.** In the larger pilot of §13 the
+`Timer` behind `Pre(s)` is cleared 0.1 s after every sample under cvode and dassl and never under
+euler, where the three minimal models that hold the same `Pre` and `Timer` never clear it under
+any solver. The traced runs show why the solvers differ: a zero crossing changes sign in the first
+integration step after the sample; cvode and dassl accept the step and handle a state event at its
+end, 0.1 s after the sample, in which `Pre(s).y` goes false and the `Timer`'s `not u` branch
+fires; euler locates the event `7.3e-13` s after the sample and no discrete variable changes in
+it. The repository already holds a case of the same kind: `DVG-000010`, where OpenModelica
+reinitialises an integrator when a negated sample falls although no `when`-only class behind the
+same signal fires. So the tool's result for a sample's fall depends on the solver and on what
+else is in the model, and reading O is a rule the engine would set, matching the tool only in
+models small enough.
+
+**This note proposes reading T** and puts it to the owner as question 6. The reasons:
+
+- It is what the language the blocks are written in says, in the version the CDL page cites.
+- It is one rule with no convention of this engine's in it, and it needs no release phase.
+- Its results are the plausible ones: a zero delay of a sample is a pulse, not a level that stays
+  true for the rest of the run.
+- Reading O cannot be matched to the tool exactly either (the paragraph above).
+- By the corpus script, the choice changes no G36 fixture: in the three documents that hold a
+  `SampleTrigger` the sample reaches only a `Latch.u` and, through an `And`, a `Latch.clr`, and
+  neither reacts to a fall.
+
+What it costs:
+
+- Every committed OpenModelica row that needs the sample still true in a second iteration, or
+  its fall silent, becomes a registered difference from OpenModelica 1.25.1 with the
+  specification section as its ground: `Not(SampleTrigger)` into each consumer,
+  `And(Not(Change(x)), SampleTrigger)`, `Latch` and `Toggle` with `u = SampleTrigger` and
+  `clr = Not(SampleTrigger)`, and whatever else step 1 of §11 finds among the thirteen pulse
+  pilot runs. Which of those rows move was not enumerated for this note.
+- The three facts the published profile takes from those tables
+  ([Pulses on an event input](../execution-profile.md#pulses-on-an-event-input): a sample is true
+  through every iteration, `Not` of a sample never fires, the next instant's previous trigger has
+  the sample false) are replaced by one: a sample is true in the first iteration.
+- No tool was run that implements the first-iteration wording. Whether Dymola does, which
+  produced the Buildings library's reference results, is not known to this note, and the note
+  cannot ask upstream.
+
+Reading O remains buildable as the alternative: it is this design plus the release phase the
+previous draft described, and the bound, the refusal and the report are the same under both. It
+is the choice if the owner takes the tool, not the text, as what the engine must agree with.
+
+**The held value** is the shared contract's: the connector's value once the instant is over. Under
+reading T the samples have fallen inside the iteration, so it is simply the settled value, and
+the audit's wording ("the values after event iteration at the instant") needs no refinement. A
+continuous block behind `BooleanToReal(SampleTrigger)` integrates nothing under either reading.
 
 ### Equivalence with the settled-value rule where that rule applies today
 
-For an event input whose cone is stateless logic over levels, primitive pulses and samples:
+For an event input whose cone is stateless logic over levels and primitive pulses, **with no
+sample in it**:
 
 | Settled-value rule | Iteration |
 | --- | --- |
-| `w(k-1)`: pulses and samples false, previous levels | The consumer's stored previous trigger, as the release phase (or the event phase) of the previous instant left it |
-| `v(k)`: the frame value | Pass 1: edge detectors compare the new input with their memory and are true; samples are true |
-| `s(k)`: pulses false, samples true | Pass 2: every edge detector's memory now equals its input, so it is false; samples are still true |
-| `w(k)` | The release phase |
+| `w(k-1)`: pulses false, previous levels | The consumer's stored previous trigger, as the previous instant left it |
+| `v(k)`: the frame value | Pass 1: edge detectors compare the new input with their memory and are true |
+| `s(k)`: pulses false | Pass 2: every edge detector's memory now equals its input, so it is false |
 | Fires on `(v and not w(k-1)) or (not v and s)`, the body reading that step's values | Fires in pass 1 on a rise from memory, in pass 2 on a rise from pass 1, the body reading that pass's inputs |
 
-The two agree, firing for firing. So the thirteen pilot runs of
-`crates/oce-conformance/tests/open_modelica_pulse_events.rs` and the tables under
-`crates/oce-conformance/tests/fixtures/open_modelica/` stay the oracle for slice 13, and a
-difference on them is a defect in the build. What changes is everything the rule sent to the rising
-edge: cones with a `Pre`, pulses of pulses, and consumers whose data input a pulse reaches.
-
-### Samples and the release phase
-
-`SampleTrigger.mo` is `y = sample(t0, period)`. The committed pilots fix three facts: a sample is
-true through every iteration of its instant; `Not` of a sample never fires a `when`; and a
-consumer's previous trigger for the next instant has the sample false
-([Pulses on an event input](../execution-profile.md#pulses-on-an-event-input)). So a sample falls
-after its instant without an event.
-
-The release phase models that. Once phase C has settled with the sample true, sample sources emit
-false and passes continue in which no `when` fires and every edge detector emits false. Event
-memory follows its inputs, so a consumer's previous trigger ends false and a `Pre` behind a sample
-falls one release pass later. A block that samples itself (`Sampler`, `UnitDelay`,
-`ZeroOrderHold`, `FirstOrderHold`) holds one event-memory word for this, the previous value of its
-own sample condition: true after the pass that fired, false again after release. Without it the
-block would sample again in every pass, because its sample index is written only at close.
-
-**What follows a sample directly** (pilots A of §13, and the committed tables): the reader acts on
-the rise and nothing acts on the fall.
-
-| Reader of `SampleTrigger.y` | After the instant | OpenModelica (§13) |
-| --- | --- | --- |
-| `Latch.u`, `Toggle.u`, `OnCounter.trigger` | Set, toggled, counted once | The same |
-| `Not`, then `TriggeredSampler.trigger` | Never samples | The same |
-| `TrueDelay(delayTime = 0)` | `y` goes true at the first sample and **stays true**: no `when not u` ever fires | The same |
-| `Timer(t = 0)` | `passed` **stays true**; `y` is 0 | The same |
-| `TrueFalseHold` | Goes true if its false hold has expired, and falls when the true hold expires, reading `u` false | The same |
-
-Today the engine clears the `TrueDelay` and the `Timer` at the next frame, because it sees the
-sample as a level that fell. Under this note they latch, as upstream does. That is the visible
-cost of the proposal and it is question 6.
-
-**What follows a stage behind a sample** (`Pre`, `Change`, `Edge` or `FallingEdge` of a sample) is
-where OpenModelica gives no single answer (§13, rows C): the stage's output stays at its event
-value for a time that depends on unrelated events elsewhere in the model, and whether its fall
-fires a `when` differed between runs of the same wiring. The release phase gives one answer that
-does not depend on anything outside the instant: the stage is at rest when the instant closes,
-and its fall fired nothing. Every counter and delay observed behind a stage agrees with that; one
-of three runs of a `Timer` behind the `Pre` does not.
-
-**Refinement of the audit.** The audit's reference holds each block's inputs "at their settled
-values, the values after event iteration at the instant". For a sample that would be true, and a
-continuous block behind `BooleanToReal(SampleTrigger)` would integrate a signal that lasts no time.
-This note defines the **held value** as the value after release and uses it wherever the audit
-says settled: for the next advance (slice 12), for the level the host is told (§5) and for the next
-instant's previous values. For every connector no sample reaches, the two are the same value.
+The two agree, firing for firing; that is an argument from the two definitions, not a run (§14).
+So the rows of the thirteen pilot runs of
+`crates/oce-conformance/tests/open_modelica_pulse_events.rs` that hold no sample stay the oracle
+for slice 13, and a difference on them is a defect in the build. The rows with a sample are
+decided by question 6: the rule's `s(k)` keeps samples true, which is reading O. What changes
+either way is everything the rule sent to the rising edge: cones with a `Pre`, pulses of pulses,
+and consumers whose data input a pulse reaches.
 
 ### The first frame
 
 The settled-value rule's initial frame takes each event input through `i -> w -> s`: the cone at
 initialisation, then with pulses and samples false, then with samples true, firing at most once
 (owner decision 3 as revised, after two OpenModelica probes). In the terms of this note that is an
-initialisation pass, then the initial event iterated to rest with samples inactive, then the time
-events of the start instant. Phase B is the first two and phase C the third. Each class's initial
+initialisation pass, then the initial event iterated to rest with no sample active, then the time
+events of the start instant: phase B, then phase C. Specification 3.7 states it for `sample`: the
+operator is false during initialisation, and the first event iteration follows initialisation
+even when the first sample is at the start time (3.6 has no such sentence). Each class's initial
 equations stay where they are today, behind `Ctx::is_initial`, which is true in the initialisation
-pass only. Pilot rows F of §13 agree: a counter behind `Pre(true)` with `pre_u_start = false`
-counts once at the start, and no counter reacts to the initialisation pulse of a `Change`.
+pass only. Pilot rows F of §13 agree under all three solvers: a counter behind `Pre(true)` with
+`pre_u_start = false` counts once at the start, and no counter reacts to the initialisation pulse
+of a `Change`.
 
 ## 3. Depth, the bound and the refusal
 
@@ -232,14 +291,16 @@ composites were handled apart: `Proof` is the sum along its longest internal pat
 
 | Depth | Classes | Why |
 | --- | --- | --- |
-| 0 | Stateless classes; `Latch`, `OnCounter`, `TriggeredSampler`, `TriggeredMax`, `TriggeredMovingMean`; `Hysteresis` and the four comparators with `h > 0`; `Sampler`, `UnitDelay`, `FirstOrderHold`; `Timer` with `t <= 0`; the continuous classes without a reset | A firing is in the outputs of its own pass, and the next pass finds every stored value equal |
+| 0 | Stateless classes; `Latch`, `OnCounter`, `TriggeredSampler`, `TriggeredMax`, `TriggeredMovingMean`; `Hysteresis` and the four comparators with `h > 0`; `Sampler`, `UnitDelay`; `Timer` with `t <= 0`; the continuous classes without a reset | A firing is in the outputs of its own pass, and the next pass finds every stored value equal |
+| 1 | `SampleTrigger`, under reading T | True in pass 1 of its instant and false from pass 2 |
 | 1 | `Pre`; `Edge`, `FallingEdge`, `Logical.Change`, `Integers.Change` | The output follows the input one pass later, or falls one pass after it rose |
 | 1 | `ZeroOrderHold` | `y = pre(ySample)` shows the sample one pass after it is taken |
+| 1 | `FirstOrderHold` | `y = pre_uSample + pre(c) * (time - tSample)`: at the sample instant the second pass multiplies the new slope by zero (below) |
 | 1 | `Timer` with `t > 0`, `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`, `Toggle` | The output is final in the first pass, but a stored `when` condition changes once more: `u and time >= t + pre(entryTime)` is recomputed from the entry time the pass just wrote. `TrueFalseHold` stores `edge(u)` itself as a condition (`TrueFalseHold.mo:52`) |
 | 1 | `IntegratorWithReset`, `PIDWithReset` | The reset value shows one pass after the trigger (below) |
 | 2 | `Proof` | A `TrueDelay` into the `Timer` into a `Latch`, or a `TrueDelay` into the `Edge` that clears it |
 | 2 | `VariablePulse` | Its internal `Pre` loop (`triSam`, `greThr`, `preBre`) closes in two passes, because the sample it takes makes the difference zero |
-| 0 | `Integers.Stage` | By the lemma of its [design note](stage-settled-state.md): it stores its own settled state in one update |
+| 0 | `Integers.Stage` | By the lemma of its [design note](stage-settled-state.md): it stores its own settled state in one update. That is the engine's port, not a literal one, and step 5 of §11 keeps it |
 | 1 | `TrueHoldWithReset` | The engine's own two-input class; no source at the pin. Taken as `TrueFalseHold`'s until its port is written |
 
 A port may store less than the source writes and declare a smaller depth, when it emits the same
@@ -248,29 +309,49 @@ condition that contains `edge(u)` cannot be true in two passes running. That low
 of a frame and is slice 13's to prove per class, as `Integers.Stage`'s note did. `TrueFalseHold`
 stays at depth 1 either way, for its expiry condition.
 
+**`FirstOrderHold` was wrong in the previous draft.** It was given depth 0 with `u` as a cut
+input, on the argument that `c * 0` adds nothing. That holds for a finite slope only. With
+`u = +inf` at a sample the new slope is infinite and the second pass emits
+`pre_uSample + inf * 0`, a NaN; with a slope of the other sign the product is `-0.0`, which
+changes the bits of a zero output. The reviewer's case, reproduced in the simulator:
+`FirstOrderHold -> GreaterThreshold -> Not -> Pre -> Timer(t > 0)` with `u = +inf` at a sample
+settles at pass 5, the hold emitting `1.0` in pass 1 and NaN from pass 2. The previous draft
+declared `R = 2`, `B = 4` for it and so refused a loop-free document; with the hold at depth 1 and
+its `u` an ordinary input, `R = 3`, `B = 5` and it is accepted. The literal port has depth 1 over
+every combination of `-inf`, `-1`, `-0.0`, `0.0`, `1`, `inf` and NaN in its memory and its input
+(9604 cases, compared bitwise). The other fix, a port that emits the stored sample itself at a
+sample instant, would keep depth 0 by departing from the source exactly where the source gives a
+NaN; this note takes the literal port.
+
 **The registry property test checks exactly the lemma.** For every class and its declared `s`:
 from memory reached by an arbitrary sequence of earlier passes, hold the inputs for `s + 3` passes
 and require identical outputs from pass `s + 1` on and no event-memory change after the update of
-pass `s + 1`. A class that fails is given its true depth or is fixed. The first draft of this note
-asked only that a third pass change nothing, which a `TrueFalseHold` passes while still changing
-memory in its second pass.
+pass `s + 1`. Real inputs and Real memory are drawn from a set that includes both infinities, NaN
+and both zeros, and every comparison is bitwise. A class that fails is given its true depth or is
+fixed.
 
-**A reset shows one pass after its trigger.** In pilot row G a `TriggeredSampler` fired by the
-trigger that resets an `IntegratorWithReset` captures the value from before the reset, and the
-integrator's output is the reset value after the instant. So a reinitialisation is applied at the
-end of the iteration that fires it. The engine today emits the reset value in the frame's single
-pass and declares `y_reset_in` and `trigger` as feeding through
-(`crates/oce-blocks/src/reals_integrator.rs:99-101`). Under iteration the update of the firing pass
-writes the state and the next pass emits it; the two inputs stop feeding through. The held value
-is unchanged. This is question 10, and §8 says how it meets slice 12.
+**A reset shows one pass after its trigger.** Specification §8.3.6: `reinit(x, expr)` evaluates
+`expr` and assigns it to `x` at the end of the current event iteration step, after all other
+evaluations of the model and before `x` is copied to `pre(x)`. OpenModelica does that: in the
+code it generates for the pilot the `reinit` is the last but one of the 145 equations its
+`functionDAE` calls and sets the flag that asks for another iteration, and in pilot row G a
+`TriggeredSampler` fired by the trigger that resets an `IntegratorWithReset` captures the value
+from before the reset, under all three solvers. The committed tables of `IntegratorWithResetPilot`
+and `PIDWithResetPilot` show the other half: the row kept at a reset frame has `y` at the reset
+value. The engine today emits the reset value in the frame's single pass and declares
+`y_reset_in` and `trigger` as feeding through (`crates/oce-blocks/src/reals_integrator.rs:99-101`).
+Under iteration the update of the firing pass writes the state and the next pass emits it; the two
+inputs stop feeding through. The held value is unchanged. This is question 10; §5 says what the
+host is told and §8 how it meets slice 12.
 
 ### The bound
 
-Build a graph of blocks with an edge for every input a block reads in a pass. Two kinds of input
-are **cut** and have no edge: one read only at close for the next advance (`IntegratorWithReset.u`,
-`MovingAverage.u` after slice 12), and one read only in the update of the pass in which the
-block's own sample fires and which cannot reach its output in the same instant (`UnitDelay.u`,
-`FirstOrderHold.u`).
+Build a graph of blocks with an edge for every input a block reads in a pass. A **cut** input has
+no edge. There are two kinds: one read only at commit for the next advance
+(`IntegratorWithReset.u`, `MovingAverage.u` after slice 12), and `UnitDelay.u`, whose `when` body
+is `u_internal = u; y = pre(u_internal)`: it stores this sample for the next one and emits the
+one before, in the pass that fires, so its input reaches neither its output at this instant nor
+any memory after the first update.
 
 In a graph without a cycle, the lemma composes along every path: if the blocks before `b` on its
 worst path have depths summing to `P`, then `b`'s inputs are final from pass `1 + P` and its
@@ -294,18 +375,41 @@ and `R` is the longest path over the acyclic graph of components.
 | Input | Proposed | Where it lives |
 | --- | --- | --- |
 | `L`, traversals of an event loop | 8 | An engine constant. BUILD and the blob decoder derive `B` from the same wiring with the same constant, so no blob or snapshot byte carries it, and a restore cannot meet a different `L` under the same engine version. |
-| Work cap | `B` times the size of the iterating set (§7) at most `2^20` block evaluations per phase | An engine constant. A document over it is **refused at load** with a typed error naming the bound, the set and the component that dominates. |
+| Settle words of a class | At most 16 | Declared per class and checked by the registry: the words the driver copies and compares around the class's update. |
+| Work cap | `B x (blocks + settle words)` over the iterating set (§7), at most `2^20` per phase | An engine constant. A document over it is **refused at load** with a typed error naming the bound, the set and the component that dominates. |
 
-The cap is what bounds a hostile document. The reader admits 65536 nodes; a ring of that many
-`Pre` blocks would otherwise be entitled to `8 x 65536` passes over 65536 blocks before its
-refusal. With the cap, the work of a frame is at most three phases of `2^20` evaluations at the
-first frame and two after it, times the instants slice 14's event budget allows. The largest G36
-document needs 3456 (§7). Both constants are proposals for slice 13's benchmark to confirm;
-question 1 is whether the bound is derived at all, and question 8 where `L` lives.
+**What a pass costs is counted in words as well as evaluations.** The previous draft capped
+evaluations only, and the settle comparison copied and compared every event-memory word. A
+`TriggeredMovingMean` keeps its window as event memory, bounded only by `MAX_STATE_WORDS`
+(`2^22`, `crates/oce-graph/src/lib.rs:360`): a window of `2^21` behind 500 `Pre` blocks passed
+that cap and cost about `10^9` word operations a phase. So a class declares **settle words**, at
+most 16, with this property: no update changes any event-memory word without changing a settle
+word. For every class read here the event memory is a few words and they are the settle words.
+`TriggeredMovingMean` adds one: a counter its `when` increments, declared with its index and
+count words in place of the window. The registry test checks the property against a comparison
+of the whole memory. The cap then counts what a pass does.
 
-**A document without an event loop can never be refused for iteration**, provided every class
-meets its declared depth. That proviso is the property test above; the refusal below is what
-happens if it fails anyway.
+**What the cap refuses.** A ring of 65536 `Pre` blocks, the most the reader admits, which would
+otherwise be entitled to `8 x 65536` passes over 65536 blocks. And, which the previous draft did
+not say, **some documents with no event loop**: a chain of 724 `Pre` blocks, a shift register,
+has `R = 724` and `2 x 724 x 726` word-and-block steps a phase, just over the cap, and is refused
+at load although every frame of it would settle. With the cap, the work of a frame is at most
+two phases of `2^20` steps at the first frame and one after it, times the instants slice 14's
+event budget allows. The largest G36 document needs 3456 evaluations (§7), and at most 17 times
+that with its settle words. Both constants are proposals for slice 13's benchmark to confirm.
+
+**A document without an event loop is never refused at a frame**, provided every class meets its
+declared depth. It can be refused at load, by the cap alone. That proviso is the property test
+above; the refusal below is what happens if it fails anyway.
+
+**The flat alternative (question 1)** is one number of passes for every document, as OpenModelica
+has (20, its `-mei` flag). It needs no depth table, no component analysis in BUILD or in the blob
+decoder, and no load refusal: the reader's node limit already bounds a phase at `20 x 65536`
+evaluations. It would run the whole G36 corpus, whose largest loop-free `B` is 6. Its costs: a
+loop-free document can be refused at a frame, and only on the frames where a change travels far
+enough (a chain of 19 `Pre` blocks is the smallest); such a refusal cannot be told from an engine
+defect, so question 9 has no answer; and the 724-stage shift register above is not refused at
+load but at its first busy frame.
 
 ### The refusal
 
@@ -316,7 +420,7 @@ illustrative:
 EventIterationUnsettled { time, phase, passes, bound, block, event_loop }
 ```
 
-`block` is the lowest block, in declaration order, whose event memory the last update changed;
+`block` is the lowest block, in declaration order, whose settle words the last update changed;
 the facade maps it to the instance path. `event_loop` says whether that block is in or behind an
 event loop. If it is not, the bound was a proof and the refusal is an engine defect, reported with
 the same error and the same guarantee. In `oce-graph` it is a new `FrameRefusal` variant, the
@@ -335,27 +439,29 @@ outputs or takes its fail-safe, as for any refusal
 | Checked | The existing candidate. The attempt runs on a copy and a refusal discards it, as a numeric fault does (`crates/oce-graph/src/frame/candidate.rs:364-374`). |
 | Reference | A rollback image of the connector values and state words, reserved at build or decode for every document that has event memory or a sample. The frame copies the state into it before phase A and copies it back on a refusal. Today the reference driver evaluates in place (`frame.rs:447-471`) and reserves nothing. The tainted flag stays for an unwind only. |
 
-The cost is a second copy of the state and one copy per frame. From the committed blob summaries,
-the 46 summarised G36 documents hold 12827 state words in all: three hold a `MovingAverage` ring
-and about 4100 words each (33 kB), and the other 43 hold 118 words or fewer. Connector values add
-16 bytes each; the largest document has 256 block output connectors by the script's count. So the
-image is about 37 kB for `multizone_vav_relief_fan_group` and under 5 kB for 43 of the 46. The 25
-documents with no event memory and no sample need no image, because they cannot be refused.
+The cost is a second copy of the state and one copy per frame. On the corpus, from the committed
+blob summaries: the 46 summarised G36 documents hold 12827 state words in all; three hold a
+`MovingAverage` ring and about 4100 words each (33 kB), and the other 43 hold 118 words or fewer.
+Connector values add 16 bytes each; the largest document has 256 block output connectors by the
+script's count. So the image is about 37 kB for `multizone_vav_relief_fan_group` and under 5 kB
+for 43 of the 46. **The legal worst case is far larger:** a document may hold `MAX_STATE_WORDS`,
+`2^22` words, so the image is up to 32 MB and Reference execution copies 32 MB every frame,
+refused or not. That is linear in a state the load already admitted, but it is every frame. The
+25 corpus documents with no event memory and no sample need no image, because they cannot be
+refused.
 
-**Recommendation (question 3):** atomic always, with no opt-out. The first draft reserved the
-image only for documents with an event loop and left a loop-free document's refusal to taint the
-driver; that made one error carry two guarantees, and the case it called unreachable was reachable
-(a single `TrueFalseHold`). If a target cannot afford the second copy of a large averaging ring,
-the remedy that keeps the guarantee is an undo journal of the words a frame writes, not an
-in-place mode. An in-place mode, if the owner wants one, is a load option whose refusal is a
-different error (`EventIterationAbandoned`: the frame was partly applied and the driver is tainted
-until a restore).
+**Recommendation (question 3):** atomic always, with no opt-out, built first as the whole-state
+copy and measured in slice 13's benchmark. If the copy costs too much on a large state, the
+remedy that keeps the guarantee is an undo journal of the words a frame writes, which for an
+averaging ring is a few words a frame, not an in-place mode. An in-place mode, if the owner wants
+one, is a load option whose refusal is a different error (`EventIterationAbandoned`: the frame
+was partly applied and the driver is tainted until a restore).
 
 ### A loop that cannot settle
 
 A `Pre -> Not -> Pre` loop loads and refuses every frame, as ruled. OpenModelica stops on it at
-initialisation after 20 iterations, its default (§13). The load report lists every event loop with
-its members, its depth sum and its share of `B`.
+initialisation after 20 iterations, its default, under each of the three solvers (§13). The load
+report lists every event loop with its members, its depth sum and its share of `B`.
 
 Whether a loop settles depends on the values that enter it and on the memory it starts from, so
 the existence of a fixed point proves nothing. A set-reset pair built from two `Nor` and two `Pre`
@@ -364,6 +470,11 @@ has fixed points for `s = r = 0`, and from the memory `(0, 0)`, which it reaches
 start from the initial memory, apply every valuation of the loop's entries to every memory at
 rest reached so far, and run the passes until the memory repeats. A repeat that is not a fixed
 point is a witness.
+
+Some loops settle and are still refused by any budget: an oscillator gated by a counter that
+stops it after `n` turns settles after about `n` traversals, and `n` is a parameter. No `L`
+admits them all; OpenModelica's limit of 20 refuses them too. Question 8 is asked with that in
+view.
 
 **Recommendation (question 2):** a finding on the load report, never a load refusal, and built
 only if it earns its place. It applies to a loop whose members are event delays and stateless
@@ -382,41 +493,41 @@ load acceptance on every target.
 
 ## 4. Which state changes when
 
-Read from the vendored sources and the engine's doc comments. Slice 12 adds the advance method to
-the `Block` trait; slice 13 splits today's single `update_state`
-(`crates/oce-blocks/src/lib.rs:671`) into the per-pass update and the close.
+Read from the vendored sources and the engine's doc comments. Slice 12 adds advance and commit to
+the `Block` trait and keeps today's `update_state` (`crates/oce-blocks/src/lib.rs:671`) as the
+per-pass update; slice 13 adds the loop over emit and update, as the shared contract has it.
 
-| Family | Classes | Every pass (event memory) | Advance and close |
+| Family | Classes | Every pass (event memory) | Advance and commit |
 | --- | --- | --- | --- |
 | Stateless | Every algebraic class | Re-evaluated; no state | Nothing |
 | Event delay | `Logical.Pre` | The stored input. Emits it, then stores this pass's input | Nothing |
-| Edge detectors | `Logical.Edge`, `Logical.FallingEdge`, `Logical.Change`, `Integers.Change` | The previous input. Emit false in release | Nothing |
-| Sample source | `Logical.Sources.SampleTrigger` | None. True in every pass of phase C at one of its instants, false in B and D | The reached index and the flag word, at close |
-| `when` consumers | `Logical.Latch`, `Logical.Toggle`, `Integers.OnCounter`, `Discrete.TriggeredSampler`, `Discrete.TriggeredMax`, `Discrete.TriggeredMovingMean` | The previous value of each condition, and the variable the `when` assigns (output, count, sample, maximum, the mean's buffer), in the pass that fires | Nothing |
-| Continuous with a reset | `Reals.IntegratorWithReset`, `Reals.PIDWithReset` | The previous trigger. The reinitialised state, written by the update of the pass in which the trigger rises, from that pass's `y_reset_in` or terms | The integral, the filter state: advance. The held inputs: close |
-| Continuous | `Reals.PID`, `Reals.Derivative`, `Reals.LimitSlewRate`, `Reals.Ramp`, `Reals.MovingAverage` | Nothing | All state: advance and close. Never integrated twice at one instant |
+| Edge detectors | `Logical.Edge`, `Logical.FallingEdge`, `Logical.Change`, `Integers.Change` | The previous input | Nothing |
+| Sample source | `Logical.Sources.SampleTrigger` | None. True in pass 1 of phase C at one of its instants | The reached index and the flag word, at commit |
+| `when` consumers | `Logical.Latch`, `Logical.Toggle`, `Integers.OnCounter`, `Discrete.TriggeredSampler`, `Discrete.TriggeredMax`, `Discrete.TriggeredMovingMean` | The previous value of each condition, and the variable the `when` assigns (output, count, sample, maximum, the mean's window), in the pass that fires | Nothing |
+| Continuous with a reset | `Reals.IntegratorWithReset`, `Reals.PIDWithReset` | The previous trigger. The update of the pass in which the trigger rises writes the reinitialised interval state, from that pass's `y_reset_in` or terms | The integral, the filter state: advance. The held words: commit |
+| Continuous | `Reals.PID`, `Reals.Derivative`, `Reals.LimitSlewRate`, `Reals.Ramp`, `Reals.MovingAverage` | Nothing | All state: advance and commit. Never integrated twice at one instant |
 | Timers and holds | `Logical.Timer`, `Logical.TrueDelay`, `Logical.TrueFalseHold`, `Logical.TrueHoldWithReset`, `Logical.Proof`, `Logical.VariablePulse` | The previous input and conditions, the entry or expiry time a `when u` assigns, the `passed` or output latch | Nothing accumulates: elapsed time is `time` less a stored instant |
-| Accumulating timer | `Logical.TimerAccumulating` | The previous `u` and `reset`, `passed`, and the accumulated total a `when` assigns | The time accumulated over the interval while the held `u` was true: advance. The previous `u` at rest is the held `u`, as slice 12 has it |
-| Sampled | `Discrete.Sampler`, `Discrete.UnitDelay`, `Discrete.FirstOrderHold` | The previous value of the block's own sample condition. The `when` fires in the first pass of a sample instant and reads that pass's input; the output does not change in later passes | The sample index: close |
-| Sampled with a delay | `Discrete.ZeroOrderHold` | The same word; samples in the first pass, and `y = pre(ySample)` shows the sample in the second | The sample index: close |
+| Accumulating timer | `Logical.TimerAccumulating` | The previous `u` and `reset`, `passed`, and the accumulated total a `when` assigns (`yAcc`; the source has no `reinit`) | The time accumulated over the interval while the held `u` was true: advance. The previous `u` at rest is the held `u`, as slice 12 has it |
+| Sampled | `Discrete.Sampler`, `Discrete.UnitDelay` | The `when` fires in pass 1 of a sample instant and reads that pass's input. `Sampler` emits it; `UnitDelay` stores it and emits the one stored at the previous sample. The output does not change in later passes | The sample index: commit |
+| Sampled with a delay | `Discrete.ZeroOrderHold`, `Discrete.FirstOrderHold` | Sample in pass 1; the output is a `pre` of what was sampled and shows it in pass 2 | The sample index: commit |
 | Hysteresis | `Reals.Hysteresis`, and `Greater`, `Less`, `GreaterThreshold`, `LessThreshold` with `h > 0` | The previous output | Nothing |
 | Stage | `Integers.Stage` | Keeps storing its own settled state in one update | Nothing |
-| Time sources | `Sources.Pulse`, `Sources.TimeTable`, `CalendarTime`, `SunRiseSet` | None: functions of time | Whatever they latch today: close |
+| Time sources | `Sources.Pulse`, `Sources.TimeTable`, `CalendarTime`, `SunRiseSet` | None: functions of time | Whatever they latch today: commit |
 
 Consequences a reader may not expect, all upstream's:
 
 - A sampled block reads its input in the first pass. Behind a `Pre` it samples the value from
-  before the instant (pilot row E).
+  before the instant (pilot row E, every solver).
 - `ZeroOrderHold` shows a new sample at the sample instant. Today the engine shows it a frame late
   (`crates/oce-blocks/src/discrete_sampled.rs:340`); pilot row D has it at the instant.
 - A converted pulse into a continuous block adds nothing: the held value is false.
 - A `Timer` or `TrueDelay` fed a pulse from a `Change` or an `Edge` starts and stops inside the
   instant and reports no time; a `Latch` behind it still catches the moment (pilot row B). Fed a
-  **sample** directly, the same blocks start and never stop (§2).
+  sample directly it does the same under reading T, and never stops under reading O (§2).
 
-The registry carries three facts per class that the driver uses: its signal kind (today's
+The registry carries four facts per class that the driver uses: its signal kind (today's
 `EventSignal`, `crates/oce-blocks/src/settled.rs:32-49`, with `ZeroOrderHold` joining `Pre` as a
-delay), its depth, and its event-memory word ranges.
+delay), its depth, its event-memory word ranges, and its settle words.
 
 Warnings: a block evaluated in several passes may meet its warning condition in any of them, as
 a Modelica `assert` would. The frame delivers at most one warning per block and code, from the
@@ -428,7 +539,7 @@ first pass that raises it, so the reservation of one record per warning-capable 
 For a connector `c`, let `h(k)` be its held value after frame `k`. During the frame call the
 driver keeps, for each connector that has a slot, a **transient**: the latest value `c` took in a
 pass of some instant in `(t(k-1), t(k)]` that it first took in that instant and no longer had when
-that instant closed.
+that instant was committed.
 
 ```text
 report(k) = h(k)         if h(k) differs from h(k-1)      (levels win)
@@ -446,22 +557,45 @@ frame; the host samples levels at frames (`PULSE-FRAME`).
 | `Not(Change(x))` | true | false, true | true | false |
 | `BooleanToReal(Change(x))` | 0.0 | 1.0, 0.0 | 0.0 | 1.0 |
 | `Pre(x)`, `x` rises | false | false, true | true | true (level) |
-| `SampleTrigger` at its instant | false | true, true; release false | false | true |
+| `SampleTrigger` at its instant | false | true, false | false | true |
 | A count `1`, then `2`, then `3` in one instant | 1 | 2, 3 | 3 | 3 (level) |
 | `And(x, Not(Pre(x)))`, `x` rises | false | true, false | false | true |
 
-**The same rule for Boolean, Integer and Real.** Nothing in it is specific to a type, and a
-conversion of a pulse has to report as the pulse does. The last row shows the cost: an output can
-report a value that existed only between two passes because one input arrived a pass before
-another. That value is what a `when` downstream would have seen. It is reported only when the
-level did not move.
+**The same rule for Boolean, Integer and Real.** The ruling speaks of a pulse output. Nothing in
+the rule is specific to a type, and a conversion of a pulse has to report as the pulse does, so
+this note applies it to all three; that extension is the note's, and it is put to the owner as
+part of question 4. The last row shows the cost: an output can report a value that existed only
+between two passes because one input arrived a pass before another. That value is what a `when`
+downstream would have seen. It is reported only when the level did not move.
 
-**Which connectors need a slot.** One that can take a value and leave it within an instant. That
-needs a pulse, a sample or a delay upstream, through any chain of blocks and uncut inputs: the set
-the event plan already computes as tainted (`events.rs:410-466`), with `ZeroOrderHold` added to the
-delays. Every output connector of a tainted block gets a slot, because `get_output` and `watch` can
-read any output connector (`crates/oce-api/src/observations.rs:175-182`,
-`crates/oce-api/src/watch.rs:125-146`), not only boundary outputs.
+**Which connectors need a slot.** One that a pulse, a sample or a delay reaches through any chain
+of blocks and uncut inputs: the set the event plan already computes as tainted
+(`events.rs:410-466`), with `ZeroOrderHold` added to the delays. Every output connector of a
+tainted block gets a slot, because `get_output` and `watch` can read any output connector
+(`crates/oce-api/src/observations.rs:175-182`, `crates/oce-api/src/watch.rs:125-146`), not only
+boundary outputs.
+
+**A reset is not a transient (decided here, and put to the owner with question 10).** Once a
+reset shows one pass after its trigger, an `IntegratorWithReset` or `PIDWithReset` emits its
+advanced value in the pass that fires and the reset value from the next. The advanced value is
+the left limit of a continuous state, the value from before the event, not a value the iteration
+produced. So the `trigger` and `y_reset_in` inputs of the two reset classes do not carry the
+taint, and a reset class is not a source of it: with nothing else upstream, the output has no
+slot and the report is the held value, which after a reset is the reset value.
+
+The requirement this meets: **the report must not depend on how the trigger was wired.** Take
+`IntegratorWithReset(trigger = T, y_reset_in = 0)` reset at every frame. Under the previous
+draft, `T` a `SampleTrigger` gave the output a slot (a sample is upstream) and the report was the
+integral from before the reset at every frame, while `T` a host input gave no slot and a report
+of 0. Now both report 0. The alternative gives every reset output a slot, so both report the
+integral from before the reset whenever the held value did not move; that tells the host a value
+the output never holds, on a Real that may drive an actuator, and by the script it raises the
+corpus's slots from 147 to 257.
+
+Two things the choice leaves, stated so the owner sees them. A connector that has a slot for
+another reason and also depends on a reset output (`Add(integrator.y, BooleanToReal(Change(x)))`)
+records as its transient whatever the pass showed, the value from before the reset included. And
+an integrator reset twice in one instant to two different values does not report the first.
 
 **Cost.**
 
@@ -469,11 +603,13 @@ read any output connector (`crates/oce-api/src/observations.rs:175-182`,
 | --- | --- |
 | State, carried by a snapshot | Per slot one word (the last report) and one flag bit: `slots + ceil(slots / 64)` words |
 | Run workspace, not state | Per slot two more words and two bits: the value entered in this instant, the transient so far |
-| Settle comparison | A scratch region as long as the largest event-memory region of any block; the driver copies a block's event memory before its update and compares after. No copy of the whole memory |
-| Per pass | Per slot one compare and at most two stores; per event-memory word one copy and one compare |
+| Settle comparison | A scratch region of 16 words, the largest settle-word set (§3); the driver copies a block's settle words before its update and compares after |
+| Per pass | Per slot one compare and at most two stores; per settle word one copy and one compare |
 
-On the G36 corpus 143 of 1238 output connectors need a slot, in 8 of 47 documents; the largest,
-`multizone_vav_relief_fan_group`, needs 57, which is 58 state words (§7).
+On the G36 corpus 147 of 1238 output connectors need a slot, in 7 of 47 documents; the largest,
+`multizone_vav_relief_fan_group`, needs 57, which is 58 state words (§7). The previous draft
+counted 143: `FirstOrderHold.u` is no longer a cut input, so a pulse upstream of one now reaches
+its output.
 
 **First frame (question 5).** There is no `h(-1)`. Recommendation: the values of the
 initialisation pass stand in for it. Then a `Pre` whose input is true from the start reports true
@@ -485,9 +621,9 @@ initial instant. The case for hiding it: it is the level the block was initialis
 event; no `when` reacts to it today or upstream
 ([Events on a Boolean input](../execution-profile.md#events-on-a-boolean-input)); and
 OpenModelica's result at the start time shows `Integers.Change.y` and `up` false for a constant
-input of 3 with `pre_u_start = 0`, and `Pre.y` true (pilot rows F). The alternative shows the
-initialisation pulse: the report at frame 0 is then the initialisation value wherever the held
-value differs from it, which keeps today's `Change` goldens and reports a `Pre` as its
+input of 3 with `pre_u_start = 0`, and `Pre.y` true (pilot rows F, every solver). The alternative
+shows the initialisation pulse: the report at frame 0 is then the initialisation value wherever
+the held value differs from it, which keeps today's `Change` goldens and reports a `Pre` as its
 `pre_u_start` at frame 0 while its held value is already its input. §10 lists the goldens that
 move under each.
 
@@ -502,7 +638,7 @@ record carries the receipt's outputs (`crates/oce-api/src/replay.rs:338`).
 | --- | --- | --- |
 | Connector arena (`RunState.values`) | Held values | What the next advance and the next instant read |
 | `CompletedFrame::outputs`, `SlotFrame` | The report | One value per boundary output, as ruled |
-| `CompletedFrame`, new accessor | The boundary outputs whose report is a transient, each with its held value | Question 4 |
+| `CompletedFrame`, new accessor | The boundary outputs whose report is a transient, each with its held value | Question 4. A reset is never one (§5) |
 | `get_output`, `watch` | The report of the last accepted frame | Latest-state inspection, as today; load, restore and resume can replace it |
 | Blob `Executable` outputs | The report, by slot | Same driver |
 | State snapshot | Held values, state words, and the last report where it is a transient | Event memory is always at rest in a snapshot |
@@ -520,8 +656,9 @@ restore starts from memory at rest: with unchanged inputs pass 1 changes nothing
 one pass, and its report is the held value. The same holds for a repeated timestamp
 (`REPEAT-TIME`): a sample instant already reached does not fire again, because its index is state.
 
-**Layout.** The snapshot gains the report section and the sampled blocks' previous-sample word;
-the event words of `Latch`, `Toggle` and the other consumers keep their place and change meaning
+**Layout.** The snapshot gains the report section and `TriggeredMovingMean`'s counter word (§3);
+under reading O of question 6 it would also gain a previous-sample word in each block that
+samples itself. The event words of `Latch`, `Toggle` and the other consumers keep their place and change meaning
 from `w` to the previous value at rest. Neither the blob nor the snapshot carries `B` or `L`
 (§3). Format and ABI revisions stay 1. The engine version, 0.13.0 by then, is what refuses a 0.12
 snapshot or blob (`EngineVersionMismatch`), and the slice that first moves a byte in 0.13.0 owns
@@ -547,7 +684,8 @@ kept. The name itself is the owner's to choose.
 documents, joined connections into nets, took each elementary block's class from its type IRI and
 followed every connection through every block except the cut inputs of §3. It over-approximates:
 it treats every other input as reaching every output, counts the four comparators as having
-hysteresis whatever `h` is, uses the literal-port depths of §3, and ignores conditional removal.
+hysteresis whatever `h` is, uses the literal-port depths of §3 with `SampleTrigger` at depth 1
+(reading T), and ignores conditional removal.
 
 | Documents | Count | Passes per frame |
 | --- | --- | --- |
@@ -558,7 +696,7 @@ hysteresis whatever `h` is, uses the literal-port depths of §3, and ignores con
 | Document | Blocks | Iterating set | `R` without loops | Event loops (members, depth sum) | `B` | `B` x set |
 | --- | --- | --- | --- | --- | --- | --- |
 | `multizone_vav_freeze_protection` | 61 | 43 | 4 | 0 | 6 | 258 |
-| `multizone_vav_supply_fan` | 67 | 32 | 1 | 0 | 3 | 96 |
+| `multizone_vav_supply_fan` | 67 | 32 | 3 | 0 | 5 | 160 |
 | `multizone_vav_supply_temperature` | 63 | 33 | 1 | 0 | 3 | 99 |
 | `trim_and_respond_have_hol_false` | 45 | 28 | 1 | 0 | 3 | 84 |
 | `generic_time_suppression` | 24 | 20 | 1 | 1 (11 blocks, 3) | 27 | 540 |
@@ -566,18 +704,25 @@ hysteresis whatever `h` is, uses the literal-port depths of §3, and ignores con
 | `multizone_vav_relief_fan_group` | 226 | 159 | 1 | 2 (4 blocks each, 2) | 18 | 2862 |
 | `member_list_interface` | 2 | 1 | 1 | 0 | 3 | 3 |
 
-The **iterating set** is every block downstream of a block with event memory, of a sample source
-or of a block that samples itself: the blocks that can emit a different value in a later pass or
-in the release phase. In `trim_and_respond_have_hol_false` the `SampleTrigger` reaches a latch's
-`clr` through an `And`; leaving the `And` out of the release phase would leave that latch's stored
-`clr` true and the latch would never clear again. The first pass of an instant runs the whole
-schedule and later passes run the set: 640 of the corpus's 1208 blocks. Four documents hold a
-`Pre` (five instances), three hold an edge detector, three a `SampleTrigger`; none holds a
-`ZeroOrderHold`.
+`multizone_vav_supply_fan` rose from `B = 3` to 5 in this revision: its `FirstOrderHold` now has
+depth 1 and an ordinary `u`, and it feeds a `PIDWithReset`.
 
-Across all 47 documents `R` without loops is 0 in 28, 1 in 13, 2 in 4 and 4 in 2. There are four
-event loops, in three documents. The three trim-and-respond documents also hold a ring through a
-`UnitDelay`; its `u` is a cut input, so it is not an event loop and needs no budget.
+The **iterating set** is every block downstream of a block with event memory, of a sample source
+or of a block that samples itself: the blocks that can emit a different value in a later pass.
+The first pass of an instant runs the whole schedule and later passes run the set: 640 of the
+corpus's 1208 blocks. (The first draft of this note counted 612; it left out the blocks behind a
+block that samples itself.) Four documents hold a `Pre` (five instances), three hold an edge
+detector, three a `SampleTrigger`; none holds a `ZeroOrderHold`.
+
+**What a sample reaches.** In each of the three documents with a `SampleTrigger`
+(`multizone_vav_supply_fan`, `multizone_vav_supply_temperature`,
+`trim_and_respond_have_hol_false`) the sample feeds a `Latch.u` directly and a `Latch.clr`
+through an `And`, and nothing else before a stateful block. Both inputs act on a rise only, so
+by this script the two readings of §2 give these documents the same results.
+
+Across all 47 documents `R` without loops is 0 in 28, 1 in 12, 2 in 4, 3 in 1 and 4 in 2. There
+are four event loops, in three documents. The three trim-and-respond documents also hold a ring
+through a `UnitDelay`; its `u` is a cut input, so it is not an event loop and needs no budget.
 
 **Pass counts actually taken** are below the bound. The first draft traced the four loops by hand
 at four passes on their worst frame: the expiry travels round and clears its own cause, then the
@@ -588,7 +733,7 @@ Against today: a frame costs one schedule pass plus, where the event plan is act
 evaluations of each marked logic block on every frame (`tick.rs:397`). Under iteration the 39
 documents without a pulse, sample or delay pay one pass on a quiet frame and a few passes over
 the iterating set on a frame where an input crosses a stored value. No frame rate was measured;
-slice 13 owes a benchmark on the three largest documents before and after, and it settles the two
+slice 13 owes a benchmark on the three largest documents before and after, and it settles the
 constants of §3.
 
 ## 8. How this composes with the other slices
@@ -608,25 +753,27 @@ appended `w` and `s` inputs, and `settled.rs`'s `Settled` and `fire`. `EventSign
 registry's signal kind, without `Logic`. These are public items of `oce-graph` and `oce-blocks`:
 a **Breaking (API)** change with migration notes.
 
-**Block-wise hold (slice 12).** Read from its draft, which may still change.
+**Block-wise hold (slice 12).** Read at the head of its draft branch. Its §1 is adopted by
+reference (§2 above): the five terms, the four operations and their order, the three rules, the
+advance skipped at the first frame, the held value as the value once the instant is over, the
+repeated time (`h = 0`: an empty advance, and the commit replaces the held words),
+`TimerAccumulating`'s previous-`u` word, and the split of the work (slice 12 adds advance and
+commit; slice 13 adds the loop over emit and update). Three points are not the same in the two
+notes:
 
 | Point | Slice 12's note | This note |
 | --- | --- | --- |
-| The advance | A third pass, run first, one call per continuous block, reading only state words and the step; skipped at the first frame | Phase A, the same pass, once per instant. Agreed |
-| Which input value is held | "Until slice 13 the held word stores … the frame's single-pass value. After slice 13 it stores the settled value" | The held value of §2: after release. It is the settled value on every connector no sample reaches, and false where the settled value of a sample is true. The two notes should use the one term |
-| When the held word is stored | In the update pass | At close, once per instant. Before slice 13 the two are the same moment |
-| A repeated time, `h = 0` | The advance returns the state bit for bit; the last value supplied at an instant is the one held | The same: a second frame at one time is a second instant whose advance is empty and whose close replaces the held words |
-| `TimerAccumulating` | Its previous-`u` word is the held `u` | The word is event memory, and at rest it is the held `u`. Agreed |
-| A reset's value | "Emit: `y_reset_in(k)` at a reset", and `y_reset_in`, `trigger` keep feeding through | **Not agreed.** Pilot row G shows the reset one iteration after the trigger. Slice 12 can keep today's behaviour, since a single pass cannot show the difference; slice 13 then moves the reset to the firing pass's update and drops the two feedthrough edges (question 10). Slice 12's note should not describe its emit rule as final |
-| A discarded advance that is not finite | Its question 6 | Unaffected: the advance runs before any pass either way |
+| Which pass shows a reset's value | "Emit: `y_reset_in(k)` at a reset", and `y_reset_in` and `trigger` keep feeding through `IntegratorWithReset` | **Not agreed.** The update of the firing pass writes the reset value, as that note's rule 2 says, but the emit of that pass still shows the advanced value; the next pass shows the reset value, and the two inputs stop feeding through (§3, question 10). With one pass per instant slice 12 cannot show the difference, so it can keep today's emit. Its note should mark that emit rule as provisional until slice 13 |
+| The fall of a sample | "Slice 13 … adds the release of samples" | Under reading T there is no release: the samples fall in pass 2 and the instant settles after it. The held value that note defines is the same under both readings, so nothing in slice 12 depends on question 6 |
+| What Checked execution probes | The interval state and the held words, at commit | The same, and in addition the connector values of every pass (§2). An addition for slice 13, not a conflict |
 
 **Internal time events (slices 10 and 14).** The iteration at one instant is the unit slice 14
 calls at each internal instant. This note fixes for it:
 
-- Phases A to E take the working state, the instant's time and the inputs, and leave the working
-  state at rest at that time, or return the refusal. E is per instant: it writes the held words,
-  the sample indices and the instant's time into the working state, which is what the next
-  instant's advance reads. Only the frame commit touches what the host sees.
+- Phases A to D take the working state, the instant's time and the inputs, and leave the working
+  state at rest at that time, or return the refusal. The commit is per instant: it writes the
+  held words, the sample indices and the instant's time into the working state, which is what the
+  next instant's advance reads. Only the delivery touches what the host sees.
 - A refusal at any instant refuses the frame: the way back of §3 restores the state from before
   the first instant.
 - `B` bounds the passes of one phase of one instant. The event budget of audit §4 bounds the
@@ -652,11 +799,11 @@ after the advance, and is the state the next advance starts from.
 | | HostTick v1 | Steps 2 and 3; "no hidden same-time evaluation, event queue processing, rollback, or fixed-point search"; the list of classes that settle their own equations; the sentence that every refusal precedes mutation; the heading if question 7 renames |
 | | `CDL.Logical.Pre` | The whole table; the `Pre -> Not -> Pre` paragraph becomes the refusal |
 | | Events on a Boolean input | The remedy paragraph: a `Pre` on the path into an event input no longer moves the event a frame later |
-| | Pulses on an event input | Replaced by the iteration; the cone, three-value, fallback and frame-0 rows retire; the cost paragraph |
+| | Pulses on an event input | Replaced by the iteration; the cone, three-value, fallback and frame-0 rows retire; the cost paragraph; the three statements about a sample, by question 6 |
 | | `Integers.Stage` | "the schedule is still evaluated once"; the table's column title |
 | | Host observation | "There are no intermediate event-iteration rows"; the advice against repeating a timestamp |
 | | Snapshots | Both paragraphs, including "A future same-time event-iteration profile must carry profile identity in the manifest and codec. It must not consume HostTick v1 snapshots as semantically equivalent state": identity is the engine version, and a 0.12 snapshot is refused by it |
-| | Conformance boundary | `DVG-000003`, `006`, `007`, `009`, `012` move to resolved; the "Not compared" paragraph on pulses read for their duration; the closing paragraphs on `Pre` and the Tier-A references |
+| | Conformance boundary | `DVG-000003`, `006`, `007`, `009`, `012` move to resolved; `DVG-000010` and any row registered under question 6; the "Not compared" paragraph on pulses read for their duration; the closing paragraphs on `Pre` and the Tier-A references |
 | `docs/cdl-coverage.md` | `CDL.Logical.Pre` uses HostTick v1 | Rewritten; the heading changes, so links to it move |
 | | Atomic block firing refuses some CDL-legal feedback | The delay remedy's wording; a loop through `y_reset_in` if question 10 is answered yes |
 | | What the coverage is evidence *of* | The exclusion of `Pre` from OpenModelica differentials |
@@ -683,7 +830,12 @@ history and get a superseded line, not a rewrite.
 **What OpenModelica can show.** Its result file holds a row before and a row after an event, not
 each iteration (seen in §13). So held values are compared directly, and iterates through blocks
 that record them: an `OnCounter` counts rises, a `TriggeredSampler` captures a value in the pass
-it fires, a `Latch` remembers one. The existing pilots work this way.
+it fires, a `Latch` remembers one. The existing pilots work this way. Two disciplines the first
+runs for this note broke, and step 1 keeps: the run ends off every sample instant, one frame
+past the last frame compared, and a frame's row is the last within `1e-6` s of the frame, as
+`tools/openmodelica-event-reference/events/canonicalize.py` takes it; and every table is taken
+under cvode, dassl and euler, a column that differs between them being recorded as dependent on
+the tool and compared with nothing.
 
 **Goldens that move.**
 
@@ -694,11 +846,30 @@ it fires, a `Latch` remembers one. The existing pilots work this way.
 | `CDL/Integers/Change/y.csv` and `up.csv` | Frame 0, from 1 to 0. `down.csv` does not move | Only under question 5's recommendation |
 | `generic_time_suppression`, `cooling_only_controller`, `multizone_vav_relief_fan_group` (20 signals) | To be found by the run | The three fixtures with a `Pre` loop |
 
-Each moves with its `reference.csv` and provenance record. The standalone goldens of `Edge`,
-`FallingEdge`, `Logical.Change`, `Latch`, `Toggle`, `OnCounter`, the triggered samplers, the
-timers, `UnitDelay`, `Sampler`, `FirstOrderHold` and the two reset classes are expected to stay
-byte-identical, because the report at a frame equals today's single-pass value for each; that is
-an expectation from reading, not a run.
+Each moves with its `reference.csv` and provenance record.
+
+**Standalone goldens expected to stay byte-identical.** Every one of these is driven by host
+levels alone, and its reference is a closed form of the block's source at the frame instants
+(`"depends_on_oce_blocks": false` in the provenance records read). The report at a frame is the
+held value unless a transient exists, and with level inputs the held value after iteration is
+what the source gives at the instant. So a difference found by the build means either that the
+port is wrong or that the closed form encoded the single pass, and it is investigated before
+anything is re-blessed. These are expectations from reading, not runs.
+
+| Goldens | Expectation | What could falsify it |
+| --- | --- | --- |
+| `Edge`, `FallingEdge`, `Logical.Change`, `Integers.Change` after frame 0 | Unchanged: the report is the pulse | Nothing known |
+| `Latch`, `Toggle`, `OnCounter`, the triggered samplers | Unchanged | Two inputs changing at one frame are both in pass 1, as they are in today's single pass |
+| `Timer` (9 files), `TrueDelay` | Unchanged | Nothing known |
+| `TimerAccumulating` (6 files, with `latch_reset`) | Unchanged | `reset` and `u` rising at one frame: the source's `when reset` branch has priority over `elsewhen u`, which a literal port keeps |
+| `TrueFalseHold`, `TrueHoldWithReset` (2 files each) | Unchanged | `TrueHoldWithReset` has no source at the pin; its port is written in step 5 and its golden is the only statement of what it must do |
+| `Proof` (15 files, five scenarios) | Unchanged | The engine's present class was not read; a literal port of the composite iterates its internal `TrueDelay`, `Timer`, `Edge` and `Latch`, and the scenarios with both inputs changing at one frame are where a single pass and the iteration could part |
+| `VariablePulse` (12 files) | Unchanged | Its internal loop and its period sampling; the port was not read |
+| `Integers.Stage` (20 files) | Unchanged | Step 5 keeps the engine's port, which already stores its settled state |
+| `Hysteresis`, and `Greater`, `Less`, `GreaterThreshold`, `LessThreshold` with `h > 0` | Unchanged: depth 0, the first pass's output is final | Nothing known |
+| `UnitDelay`, `Sampler`, `FirstOrderHold` | Unchanged for finite inputs | `FirstOrderHold` with a non-finite sample emits NaN at the sample instant under the literal port (§3) |
+| `SampleTrigger` | Unchanged: the report at an instant is true under both readings | Nothing known |
+| `IntegratorWithReset`, `PIDWithReset` | Unchanged: the held value at a reset frame is the reset value, and a reset is not a transient (§5) | The slot choice of question 10: with slots on reset outputs, a frame whose held value does not move would report the value from before the reset |
 
 **Tests that move**, found by a text search and not by running: the `ZeroOrderHold` unit test
 (`crates/oce-blocks/src/discrete_tests.rs:80`), its feedthrough test
@@ -712,10 +883,12 @@ of the stored words. The list is a starting point for slice 13, not a census.
 
 | Other evidence | Source | Slice 13 |
 | --- | --- | --- |
-| The thirteen pulse-event pilot runs and their tables | Committed | Must stay equal, with no re-bless (§2) |
-| `DVG-000003`, `006`, `007`, `009`, `012` | Their OpenModelica tables are already committed with the register | The engine must now equal them; the entries resolve and keep the earlier engine tables |
+| The thirteen pulse-event pilot runs and their tables, rows without a sample | Committed | Must stay equal, with no re-bless (§2) |
+| The same, rows with a `SampleTrigger` | Committed, from OpenModelica 1.25.1 | Decided by question 6. Under reading T, the rows that need the sample true in a second iteration or its fall silent are registered as differences from the tool, each with the specification section; under reading O they stay equal |
+| `DVG-000003`, `006`, `007`, `009`, `012` | Their OpenModelica tables are already committed with the register | The engine must now equal them where no sample's fall is involved; the entries resolve and keep the earlier engine tables. `DVG-000006` (`Pre(SampleTrigger)` into a counter) is equal under both readings |
 | `DVG-000004`, `005`, `011`, `016` | Committed | Unchanged: they are `EVT-SNAP`, slice 14 |
-| `DVG-000013`, `DVG-000010` | Committed | Unchanged: a convention, and Tier 3 |
+| `DVG-000013` | Committed | Unchanged: a convention |
+| `DVG-000010` | Committed | The tool reinitialises on a negated sample's fall and fires no `when`-only class there. Under reading T the engine fires both, so the entry changes its text; under reading O it stays |
 | The three G36 fixtures above | Tier-A goldens labelled HostTick v1 profile checks | Each is checked against a new OpenModelica run of the pinned `Generic.TimeSuppression`, `CoolingOnly.Controller` and `ReliefFanGroup` with the fixture's inputs held at the frame instants. No such run exists today. After it, the 22 signals (with the two of `Pre`) are source-semantics checks |
 | `member_list_interface` | No golden | Loads and runs; nothing to re-bless |
 | The other 43 G36 fixtures | Goldens | Expected to stay byte-identical, by the script of §7 and not by a run: none holds a `Pre` or a `ZeroOrderHold`, and none lets a pulse or sample reach an input that reads it for its duration, a consumer's data input or another edge detector. Two to watch: `multizone_vav_supply_fan`, where a `SampleTrigger` reaches `PIDWithReset.u_s` through a `Latch` and a `FirstOrderHold`; and frame 0 of `multizone_vav_freeze_protection`, whose edge detectors would report differently under question 5 if one starts off its `pre_u_start`. Any difference is checked against an OpenModelica run before a golden moves |
@@ -723,7 +896,7 @@ of the stored words. The list is a starting point for slice 13, not a census.
 
 **Synthetic models the corpus lacks.** Each is a Modelica pilot over the pinned Buildings classes
 with a committed OpenModelica table, a CXF document, and an engine test; each runs in the
-determinism matrix. The five pilots of §13 are the first drafts of the rows marked §13.
+determinism matrix. The eight pilots of §13 are the first drafts of the rows marked §13.
 
 | Model | Shows |
 | --- | --- |
@@ -733,13 +906,15 @@ determinism matrix. The five pilots of §13 are the first drafts of the rows mar
 | `OnCounter(trigger = Or(Change(a), Pre(Pre(Change(a)))))` (§13) | A count that moves twice in one instant, and a loop-free chain that takes exactly `R + 2 = 5` passes (simulator) |
 | `And(Latch(u = Change(x)).y, Change(x))` into an `OnCounter` (§13) | A firing is visible in its own pass |
 | A single `TrueFalseHold`, a single `Toggle`, a single `Timer`, each fed by a host input | Documents of `R = 1` that settle in three passes: the case the first draft refused |
-| A `SampleTrigger` directly into `Timer(t = 0)`, `TrueDelay(delayTime = 0)`, `TrueFalseHold`, `Latch`, `Toggle` (§13) | What latches after a sample (question 6) |
-| `Pre`, `Change`, `Edge`, `FallingEdge` of a `SampleTrigger`, each into an `OnCounter`; `Timer`, `TrueDelay` and `FallingEdge` behind the `Pre` (§13) | The release phase behind a stage (question 6). The OpenModelica table needs an unrelated event of each kind after the sample, since the outcome depends on it |
+| `FirstOrderHold -> GreaterThreshold -> Not -> Pre -> Timer(t > 0)` with a host `u` of `+inf` at a sample, in Reference execution | The loop-free document the second draft refused: five passes, within `B = 5` |
+| A `SampleTrigger` into `Timer(t = 0)`, `TrueDelay(delayTime = 0)`, `Latch`, `Toggle`, and through `Not`, `FallingEdge` and `Change` into counters, with nothing else in the model (§13) | The fall of a sample (question 6): the engine against the reading chosen, the tool's table beside it |
+| `Pre(SampleTrigger)` into a counter, `Timer(t = 0)`, `TrueDelay(delayTime = 0)` and a `FallingEdge` with a counter, with nothing else in the model (§13) | The same behind a `Pre` |
 | `ZeroOrderHold`, `Sampler`, `UnitDelay` on a ramp (§13) | Which sample each shows at its instant |
 | `Sampler` and `TriggeredSampler` behind `Pre(Toggle(SampleTrigger))` (§13) | A sampled block reads the first pass's input |
 | `Integers.Change` on a constant off its `pre_u_start`, with counters on `y` and `up`; `Pre(true)` and `Change(true)` with `pre_u_start = false`, each into a counter (§13) | The first frame (question 5) |
-| `IntegratorWithReset` and `PIDWithReset` with a `TriggeredSampler` on the output fired by the same trigger (§13); the same with `y_reset_in` behind a `Pre` of a signal the trigger changes | Which pass a reset shows in and which pass's `y_reset_in` it reads (question 10) |
+| `IntegratorWithReset` and `PIDWithReset` with a `TriggeredSampler` on the output fired by the same trigger (§13 for the first); the same with `y_reset_in` behind a `Pre` of a signal the trigger changes; each with the trigger from a `SampleTrigger` and from a host input, reset at every frame | Which pass a reset shows in, which pass's `y_reset_in` it reads, and that the report is the same however the trigger is wired (question 10) |
 | `Timer`, `TrueDelay(delayTime = 0)` and `MovingAverage(BooleanToReal(...))` behind `Change(x)` (§13 for the first two) | A pulse read for its duration lasts no time |
+| A `TriggeredMovingMean` with a window of one and with a long window, triggered twice in an instant | The settle words: the window is not compared, and no firing is missed |
 | A split routing block (#347) with `Pre` feedback into its other element | Composition with firing groups, once both have landed |
 
 **Engine properties, no oracle needed.**
@@ -752,12 +927,15 @@ determinism matrix. The five pilots of §13 are the first drafts of the rows mar
   refusal and for a defect refusal forced by a test class that misdeclares its depth.
 - Restore: capture after a frame that reported a pulse; the restored engine's `get_output` equals
   the original's; the next frame with unchanged inputs takes one pass and reports the level.
-- The registry property of §3, for every stateful class.
+- The registry property of §3, for every stateful class, over non-finite values and both zeros;
+  and the settle-word property, against a comparison of the whole event memory.
 - The bound: for every synthetic loop-free document, the passes taken never exceed `R + 2`.
 - A snapshot and a blob written by 0.12 are refused by version.
-- Hostile input: a ring of the largest admitted number of `Pre` blocks is refused at load by the
-  work cap, in time linear in its size; a ring just under the cap loads and refuses its frame
-  within the cap.
+- Hostile input: a ring of the largest admitted number of `Pre` blocks, and a loop-free chain of
+  724, are refused at load by the work cap, in time linear in their size; a chain of 723 loads
+  and settles; a ring just under the cap loads and refuses its frame within the cap; a
+  `TriggeredMovingMean` with the largest admitted window behind 500 `Pre` blocks loads and a
+  frame of it costs what the cap says.
 
 ## 11. Build plan for slice 13
 
@@ -765,17 +943,19 @@ In order; each step is one PR. Steps 2 and 3 are meant to change no frame result
 open-control-library#260.
 
 1. **Pilots.** The synthetic Modelica models of §10 and the three G36 sequences, run in the pinned
-   OpenModelica image, tables committed with their provenance. No engine change. Questions 5, 6
-   and 10 are confirmed or reopened on these tables before step 5.
-2. **Trait phases.** `Block` gains the per-pass update and the close beside slice 12's advance;
-   `Ctx` carries the phase; each class declares its event-memory words and its depth, and the
-   registry property test of §3 runs. The driver still calls the methods once, in today's order.
+   OpenModelica image under cvode, dassl and euler, projected as §10 says, tables committed with
+   their provenance. No engine change. Question 6 is ruled before this step, since it decides
+   which sample rows are an oracle and which a registered difference; questions 5 and 10 are
+   confirmed or reopened on these tables before step 5.
+2. **Trait phases.** Slice 12 has added advance and commit. `Ctx` gains the phase and the sample
+   flag; each class declares its event-memory words, its settle words and its depth, and the two
+   registry property tests of §3 run. The driver still calls the methods once, in today's order.
    Every golden byte-identical.
 3. **Load analysis.** Depths, the iterating set, components, `R`, `B`, the work cap and the slot
    set, derived at BUILD and in the blob decoder from one function. The load report lists the
    loops and the bound. The only observable change is the cap's load refusal, which no corpus
    document meets.
-4. **State and surfaces.** The report slots, the sampled blocks' new word and the rollback image
+4. **State and surfaces.** The report slots, `TriggeredMovingMean`'s counter word and the rollback image
    in `RunState`; the report section in the snapshot; the transient accessor and the replay field
    if question 4 says so; the label if question 7 says so. Every report still equals the held
    value, because nothing iterates yet. **This step moves snapshot and replay bytes**, so it
@@ -785,8 +965,8 @@ open-control-library#260.
    plan, the shadow pass and `settled.rs` are deleted; the typed refusal; warnings once per block.
    Re-bless the goldens of §10 against step 1's tables; resolve the five register entries; rewrite
    the passages of §9 that would otherwise be false, with the **Breaking (API)** and
-   **Breaking (format)** fragments and their migration notes. Benchmark before and after, and fix
-   the two constants.
+   **Breaking (format)** fragments and their migration notes. `Integers.Stage` keeps its present
+   port. Benchmark before and after, the rollback copy included, and fix the constants.
 6. **Evidence pages.** `docs/verification-evidence.md`, `docs/cdl-coverage.md` and the product
    contract revision, where step 5 left them true but thin.
 7. **Library fixtures.** Replace the three `AHU-0004` fixtures from the migrated Library.
@@ -799,16 +979,16 @@ hide a half-converted engine behind.
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| 1 | The iteration bound: derived from the document (`R + 2` over the strongly connected components, an event loop counted `L` times its depth sum, with a work cap refused at load), or one flat number as OpenModelica has (20)? | Derived (§3). A loop-free document can then never be refused, and the work of a frame is known and capped at load. |
+| 1 | The iteration bound: derived from the document (`R + 2` over the strongly connected components, an event loop counted `L` times its depth sum, with a work cap refused at load), or one flat number as OpenModelica has (20)? Derived: a loop-free document is never refused at a frame, but one with a very deep chain (724 `Pre` blocks in a row) is refused at load by the cap. Flat: no load analysis and no load refusal, the corpus runs, but a loop-free document can be refused at a frame, only on its busy frames (19 `Pre` blocks in a row suffice), and that refusal cannot be told from an engine defect. | Derived (§3). The work of a frame is known and capped at load, in words as well as evaluations. |
 | 2 | A loop that provably cannot settle: a finding on the load report, or a load refusal? The analysis must follow the pass map from reachable memory, and it covers none of the four corpus loops. | A finding, if built at all; the frame refusal stays the one refusal (§3). |
-| 3 | Reference execution is atomic for every refusal, at the price of a second copy of the state (about 37 kB for the largest G36 document, under 5 kB for 43 of 46). Always, or with an in-place option for small targets? | Always, no option. If an option is wanted, its refusal is a distinct error that says the frame was partly applied (§3). |
-| 4 | Does the receipt (and so the replay record) list which outputs reported a transient, with their held values, beside the report? | Yes (§6). |
-| 5 | First frame: do the initialisation values stand in for the previous frame's level? That hides a `Change` block's initialisation pulse from the host at frame 0, against a literal reading of the pulse ruling, and moves the `Integers.Change` `y` and `up` goldens at frame 0. The alternative shows the pulse and reports a `Pre` as its `pre_u_start` at frame 0. | Yes (§5). OpenModelica's result at the start shows the pulse false and the `Pre` at its input (§13). |
-| 6 | The release phase: after a sample's instant, is the sample false, is every stage behind it at rest, and did nothing fire as they fell? Then `TrueDelay(delayTime = 0)` and `Timer(t = 0).passed` fed directly by a `SampleTrigger` **latch true for good**, as in OpenModelica, where today the engine clears them a frame later. The alternative keeps today's reading for blocks that read a duration: the sample is a level that falls at the next frame. Behind a stage OpenModelica is not consistent, so there the engine sets the rule. | Yes (§2). Blocked on nothing for direct readers, where every pilot agrees. For stages behind a sample, step 1's tables are recorded as a convention, not an oracle. |
+| 3 | Reference execution is atomic for every refusal, at the price of a second copy of the state and a copy of it every frame: about 37 kB for the largest G36 document and under 5 kB for 43 of 46, but up to 32 MB a frame for the largest state a document may legally hold. Always, or with an in-place option? | Always, no option, as a whole copy first; an undo journal if the benchmark says the copy costs too much. If an option is wanted, its refusal is a distinct error that says the frame was partly applied (§3). |
+| 4 | Does the receipt (and so the replay record) list which outputs reported a transient, with their held values, beside the report? And does the report rule apply to Integer and Real outputs as it does to Boolean ones, so that a converted pulse reports as the pulse does? The ruling names a pulse output; the extension is this note's. A reset is excluded (question 10). | Yes to both (§5 and §6). |
+| 5 | First frame: do the initialisation values stand in for the previous frame's level? That hides a `Change` block's initialisation pulse from the host at frame 0, against a literal reading of the pulse ruling, and moves the `Integers.Change` `y` and `up` goldens at frame 0. The alternative shows the pulse and reports a `Pre` as its `pre_u_start` at frame 0. | Yes (§5). OpenModelica's result at the start shows the pulse false and the `Pre` at its input under every solver tried (§13). |
+| 6 | **When does a sample fall?** Reading T, the specification text (3.5 to 3.7, §3.7.5): a sample is true in the first event iteration only, so its fall is an ordinary change inside the instant. A `when not u` fires, `Timer(t = 0)` and `TrueDelay(delayTime = 0)` fed by a `SampleTrigger` pulse and end false, and `Latch(u = s, clr = Not(s))` ends false. Reading O, what OpenModelica 1.25.1 does in minimal models under three solvers, and what every committed table records: the sample stays true through the iteration and falls silently, so nothing reacts to the fall and the same `Timer` and `TrueDelay` stay true for good. In a composite model the tool departs from reading O in a way that depends on the solver (§2, §13). By the script the choice changes no G36 fixture. Reading T turns the committed rows that depend on the fall into registered differences from the tool and replaces three statements of the published profile; reading O keeps them, adds a release phase, and sets a rule of this engine's where the text has one. | Reading T (§2). It was not confirmed on any tool: before step 5 the owner may want one run in a tool that implements the first-iteration wording, or upstream's answer, neither of which this note could obtain. This reverses the previous draft's recommendation. |
 | 7 | The profile label, apart from its revision number, which stays 1: keep `HostTick-v1`, or rename it at revision 1? | Rename (§6). Kept, a 0.12 against 0.13 mismatch reads `Build`, and an old stamp names two semantics. |
-| 8 | Where the loop budget `L` lives: an engine constant, or a build option carried in the blob (and so in the content id)? | A constant, 8, with the work cap (§3). No blob or snapshot byte, and no restore under a different `L`. A blob field can be added when a real document needs a larger one. |
+| 8 | Where the loop budget `L` lives: an engine constant, or a build option carried in the blob (and so in the content id)? Some loops that do settle are refused by any `L` (an oscillator a counter stops after `n` turns); OpenModelica's 20 refuses them too. | A constant, 8, with the work cap (§3). No blob or snapshot byte, and no restore under a different `L`. A blob field can be added when a real document needs a larger one. |
 | 9 | A refusal in a document with no event loop is an engine defect. Same typed error and guarantee as a loop's refusal, or its own? | The same error and the same guarantee (the frame did not happen), with a field that says no event loop is involved (§3). |
-| 10 | A reset's new value shows one pass after the trigger, as OpenModelica shows it (§13, row G), so `y_reset_in` and `trigger` stop feeding through `IntegratorWithReset` and `PIDWithReset`. Held values do not change; a `when` that reads the output on the same trigger sees the value before the reset, and a loop through `y_reset_in` becomes legal. | Yes, in slice 13 (§3 and §8), subject to step 1's `PIDWithReset` table. |
+| 10 | **Reset timing, and what the host is told.** (a) A reset's new value shows one pass after the trigger, as the specification has it (§8.3.6: assigned at the end of the iteration step) and OpenModelica does (§13 row G, the generated code), so `y_reset_in` and `trigger` stop feeding through `IntegratorWithReset` and `PIDWithReset`. Held values do not change; a `when` that reads the output on the same trigger sees the value from before the reset, and a loop through `y_reset_in` becomes legal. The direction is not in doubt; the owner decides whether slice 13 makes the move. (b) The output then takes two values in the reset's instant. Either a reset is not a transient: the report is the held value, however the trigger is wired, and an intermediate value of a double reset goes unreported. Or reset outputs get slots like pulses: a Real output then reports its value from before the reset on every frame whose held value did not move, again however the trigger is wired, and the corpus's slots rise from 147 to 257. | (a) Yes, in slice 13 (§3 and §8). (b) A reset is not a transient (§5): the host is told the value the output holds. |
 
 ## 13. OpenModelica pilots run for this note
 
@@ -816,54 +996,117 @@ Run on 2026-12-17 in the image the repository's evidence scripts pin
 (`openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864`,
 `omc` 1.25.1), with Buildings at `a131864e` and the Standard Library at `7a4bf7de`, both checked
 by tree hash, with the container flags of `tools/openmodelica-event-reference/events/regenerate.sh`
-(no network, libraries read-only). Settings: cvode, tolerance `1e-6`, 0 to 10 s, 40 intervals,
-CSV, `-emit_protected -lv=LOG_EVENTS_V`. The models are in the pull request's description, not in
-the tree. `s2` is a `SampleTrigger` of period 2 s; `x` is a Boolean pulse that changes at 0.75,
-2.25, 3.75 s and so on.
+(no network, libraries read-only). Settings: tolerance `1e-6`, 0 to **9.3 s**, 93 intervals, CSV,
+`-emit_protected`, each model under `cvode`, `dassl` and `euler`. The stop time is on no sample
+instant and no half second. Values are projected as the repository's scripts do: at an instant,
+the last result row within `1e-6` s of it. "After" is at the sample instants 0, 2, 4, 6 and 8 s;
+"midway" is at 1, 3, 5, 7 and 9 s. The models are in the pull request's description, not in the
+tree. `s2` is a `SampleTrigger` of period 2 s; `x` is a Boolean pulse that changes at 0.75, 2.25,
+3.75 s and so on.
 
-| Row | Wiring | Observed |
+**The previous draft's runs stopped at 10 s, which is a sample instant**, and its tables were read
+with the last row in them. That row shows the falls firing (fed directly by the sample, the
+`Timer`'s `passed` and the `TrueDelay` go false and the `FallingEdge` counter counts), so the
+statements "never cleared", "latched in all four runs" and "every pilot agrees" were false as
+written, and "the same wiring" described three different models. The reviewer found both. The
+tables below replace them.
+
+Eight models: `MinDirectPilot` (the direct readers of `s2`, and nothing else), `MinPrePilot` (the
+readers behind `Pre(s2)`, and nothing else), `EventIterationPilot` (every row below in one model,
+with unrelated events at every half second), four variants of `SampledBehindPrePilot` (row E
+with and without a `Timer` behind the `Pre` and with and without a continuous state), and
+`PreNotLoopPilot`.
+
+**The same under all three solvers:**
+
+| Row | Wiring | After each sample | Midway |
+| --- | --- | --- | --- |
+| A | `s2` into `Timer(t = 0)`: `passed` | 1 1 1 1 1 | 1 1 1 1 1 |
+| A | `s2` into `TrueDelay(delayTime = 0)`: `y` | 1 1 1 1 1 | 1 1 1 1 1 |
+| A | `OnCounter(trigger = Not(s2))`; `OnCounter(trigger = FallingEdge(s2))` | 0 0 0 0 0 | 0 0 0 0 0 |
+| A | `OnCounter` on `Change(s2)`, on `Edge(s2)`, on `Pre(s2)` | 1 2 3 4 5 | 1 2 3 4 5 |
+| A | `Latch(u = s2)`; `Toggle(u = s2)` | 1 1 1 1 1; 1 0 1 0 1 | the same |
+| A | `TriggeredSampler(trigger = Not(s2))` | never samples | never samples |
+| A | `TrueFalseHold(0.25, 0.25)` on `s2` | 0 1 1 1 1 | 0 0 0 0 0 |
+| B | `Change(x)` into `Timer(t = 0)`: `passed`; into `TrueDelay(delayTime = 0)`: `y`; a `Latch` on the delay | 1 0 0 0 0; 0 throughout; 0 1 1 1 1 | 0; 0; 1 |
+| C | In `MinPrePilot` and the four `SampledBehindPre` variants: `Pre(s2).y` | 1 1 1 1 1 | 0 0 0 0 0 |
+| C | In the same five models: `TrueDelay(delayTime = 0)` behind `Pre(s2)`; a counter on `FallingEdge(Pre(s2))` | 1 1 1 1 1; 0 | 1 1 1 1 1; 0 |
+| C | In the three of them that hold one: `Timer(t = 0).passed` behind `Pre(s2)` | 1 1 1 1 1 | 1 1 1 1 1 |
+| D | `ZeroOrderHold`, `Sampler`, `UnitDelay`, period 2 s, on `10 + 10 t` | 10 30 50 70 90; the same; -1 10 30 50 70 | the same |
+| E | `Sampler` and `ZeroOrderHold` on `Toggle(s2)`; `Sampler` and `TriggeredSampler(trigger = s2)` on `Pre` of it | 1 0 1 0 1; 0 1 0 1 0 | the same |
+| F | `Integers.Change` on a constant 3, `pre_u_start = 0`: `y`, `up`, a counter on each; `Change` of constant true with a counter | all 0 | all 0 |
+| F | `Pre` of constant true, `pre_u_start = false`: `y`; its counter | 1; 1 | 1; 1 |
+| G | `IntegratorWithReset(u = 0, y_start = 5)`, `y_reset_in = 1`, `trigger = Change(x)`: `y`; a `TriggeredSampler` on it with the same trigger | 5 1 1 1 1; -1 5 1 1 1 | 1 1 1 1 1; 5 1 1 1 1 |
+| H | `And(Latch(u = Change(x)).y, Change(x))` into a counter | 0 1 3 4 5 | 1 2 3 5 6: one per change |
+| I | `Or(Change(x), Pre(Pre(Change(x))))` into a counter | 0 2 6 8 10 | 2 4 6 10 12: two per change |
+| J | `Pre -> Not -> Pre` | "Simulation terminated due to too many, i.e. 20, event iterations", at initialisation, in all three runs; the message names the runtime flag `-mei` | |
+
+**Different between solvers** (both in `EventIterationPilot` only):
+
+| Column | cvode and dassl | euler |
 | --- | --- | --- |
-| A | `s2` into `Timer(t = 0)`, `TrueDelay(delayTime = 0)`, `TrueFalseHold(0.25, 0.25)`, `Latch.u`, `Toggle.u`; `Not(s2)` into a `TriggeredSampler` | `Timer.passed` true throughout and `y` 0; `TrueDelay.y` true from the first sample on, never cleared, including across unrelated events at every half second; `TrueFalseHold.y` true at 2 s and false at 2.25 s; latch set; toggle alternates per sample; the sampler never samples |
-| B | `Change(x)` into `Timer(t = 0)` and `TrueDelay(delayTime = 0)`, a `Latch` on each output | After each change `passed` and `y` are false; the latch on the `TrueDelay` is set at the first change, so the output was true inside the instant. (`passed` starts true by its initial equation, so its latch shows nothing) |
-| C | `Pre(s2)`, `Change(s2)`, `Edge(s2)`, `FallingEdge(s2)`, each into an `OnCounter`; `Timer(t = 0)`, `TrueDelay(delayTime = 0)`, and `FallingEdge` with a counter, behind `Pre(s2)`; five runs, with the next unrelated event a hold expiry, a sample or a zero crossing | Counters: one per sample behind `Pre`, `Change` and `Edge`; none behind `FallingEdge(s2)`; none behind `FallingEdge(Pre(s2))` in the four runs that had one. `Pre(s2).y` stays true after the sample until a later result row, from a nanosecond to half a second later depending on the run, and `Change(s2).y` and `FallingEdge(s2).y` read true in the row before one such event. `TrueDelay` behind the `Pre`: latched true in all four runs that had one. `Timer.passed` behind the `Pre`: cleared in one run of three (at a `TrueFalseHold` expiry 0.25 s after the sample), not cleared in the other two |
-| D | `ZeroOrderHold`, `Sampler`, `UnitDelay`, period 2 s, on `10 + 10 t` | At 2 s after the event: hold 30, sampler 30, unit delay 10. At 4 s: 50, 50, 30 |
-| E | `Toggle(s2)` into `Pre`, both converted to Real; `Sampler` on each; `ZeroOrderHold` on the toggle; `TriggeredSampler(u = Pre(toggle), trigger = s2)` | At each sample the sampler on the toggle holds the new value, the two samplers behind the `Pre` hold the value from before the instant, and the hold shows the new value |
-| F | `Integers.Change` on a constant 3, `pre_u_start = 0`, counters on `y` and `up`; `Pre` and `Change` of constant true, `pre_u_start = false`, a counter on each | The log shows `ich.y`, `ich.up` and the `Change` going from true to false during initialisation; every result row at 0 s has them false and both `Change` counters at 0. `Pre.y` is true in every row at 0 s and its counter is 1 |
-| G | `IntegratorWithReset(u = 0, y_start = 5)`, `y_reset_in = 1`, `trigger = Change(x)`; a `TriggeredSampler` on its output with the same trigger | After the first change the integrator is 1 and the sampler holds 5. After the second, both are 1 |
-| H | `And(Latch(u = Change(x)).y, Change(x))` into a counter | Counts 1 at the first change and 1 more at each later one |
-| I | `Or(Change(x), Pre(Pre(Change(x))))` into a counter | Counts 2 per change |
-| J | `Pre -> Not -> Pre` | "Simulation terminated due to too many, i.e. 20, event iterations", at initialisation; the message names the runtime flag `-mei` |
+| `Pre(s2).y` after each sample | 1 1 0 1 1 | 0 0 0 0 0 |
+| `Pre(s2).y` midway | 0 0 0 0 0 | 0 0 0 0 0 |
+| `Timer(t = 0).passed` behind `Pre(s2)`, after each sample | 1 1 0 1 1 | 1 1 1 1 1 |
+| The same, midway | **0 0 0 0 0** | **1 1 1 1 1** |
 
-Row C is why question 6 calls the rule behind a stage a convention. Under the release phase of §2
-the engine gives: counters as observed; `Pre(s2)` false when the instant closes; `TrueDelay` and
-`Timer.passed` behind it latched; nothing behind `FallingEdge(Pre(s2))`. That matches every
-observation of row C except the one run in which the `Timer` cleared, and except that upstream
-keeps the stage's output at its event value for a while first. The simulator also ran the
-alternative in which only the first release pass is silent and later falls fire normally: it
-clears both the `Timer` and the `TrueDelay` and counts the falling edge, which no run showed for
-the last two.
+So in the composite model the `Timer` behind the `Pre` is cleared after every sample under cvode
+and dassl and after none under euler, and in the three smaller models that hold the same two
+blocks it is never cleared under any solver. Two more runs of the composite model with
+`-lv=LOG_SOLVER,LOG_EVENTS_V` show the difference at the first sample. Both solvers handle the
+time event at 0 and then call the integrator from 0 to 0.1. Under cvode the log then has "state
+event at time=0.1", and in that event `preS.y` goes from 1 to 0 and `timPreS.passed` from 1 to 0.
+Under euler it has "state event at time=7.27595761418e-13", no discrete variable is listed as
+changed in it, and `passed` stays 1; that event is inside the `1e-6` s window, which is why the
+projection reads `Pre(s2).y` as 0 after each sample under euler. The 0 at 4 s under cvode and
+dassl is the same effect at one instant. Why one solver places the event at the end of the step
+and the other at its start was not established: the runtime's event code is not in the image.
+The reviewer read the cause one level down in the runtime source that is: the stored `pre`
+values are refreshed after every accepted continuous step, and the `Timer`'s `when` condition is
+also evaluated as a zero crossing.
+
+**What the pilots support, and what they do not.** Rows B and D to J are the same under three
+solvers and are used in §2 to §5 as observations of the tool. Rows A and C in the minimal models
+are the same under three solvers and are reading O of §2. They are not the specification's
+reading, and the composite model shows that the tool itself does not hold to them. Question 6
+rests on the specification text; the pilots show what choosing it costs against this tool.
 
 ## 14. Not verified
 
 - No engine run was made. The corpus figures are a script's and the state sizes are read from
   committed blob summaries (46 of the 47 fixtures have one); the connector count per document is
   the script's count of block outputs, not the engine's arena length.
-- The pilots of §13 are single runs on one OpenModelica version and one architecture, read by
-  eye from the result files, and are not committed. Why row C differs between runs was not
-  established.
-- That OpenModelica applies a reinitialisation at the end of the iteration (row G) is one
-  observation. `PIDWithReset` was not run. The Modelica specification's wording on `reinit` was
-  not read.
+- **Reading T was not run on any Modelica tool.** Its column in §2 is the pass simulator's. The
+  specification was read for five operators and two sections of the chapter on equations, in
+  versions 3.4 to 3.7 for `sample` and 3.6 for the rest; the rest of it was not read. That the
+  CDL page's `[Mod23]` is version 3.6 is inferred from its naming "Modelica 3.6" elsewhere.
+  Whether Dymola, or a later OpenModelica, implements the first-iteration wording is not known.
+- Which committed OpenModelica rows change under reading T was not enumerated; §2 names the
+  kinds. That the choice changes no G36 fixture is the script's reading of what each sample
+  reaches, not a run.
+- The pilots of §13 are runs on one OpenModelica version and one architecture, projected by a
+  script and not committed. Why cvode and dassl place the event after a sample differently from
+  euler was not established.
+- "The two agree, firing for firing" (§2, the settled-value rule against the iteration on cones
+  without a sample) is an argument from the two definitions. No run compared them, and §10's
+  claim that those pilot rows need no re-bless depends on it.
+- That a reinitialisation is applied at the end of the iteration step is the specification's
+  §8.3.6, the generated code of one pilot, and row G under three solvers. `PIDWithReset` was not
+  run with a sampler on its output; its committed table shows only the held value.
 - The depths of §3 are those of the simulator's literal ports under a three-valued abstraction of
-  time, not of engine code. `Proof` is a sum along its wiring, not enumerated;
-  `VariablePulse` was enumerated with its cycle output reduced to a Boolean; `TimerAccumulating`
-  is by analogy with `Timer`. The engine's present `Proof`,
-  `VariablePulse` and `Toggle` were not read for how they would be re-expressed per pass.
+  time, not of engine code. `FirstOrderHold` was enumerated over seven Real values, non-finite
+  ones included; the other Real-valued classes were not. `Proof` is a sum along its wiring, not
+  enumerated; `VariablePulse` was enumerated with its cycle output reduced to a Boolean;
+  `TimerAccumulating` is by analogy with `Timer`. The engine's present `Proof`, `VariablePulse`
+  and `Toggle` were not read for how they would be re-expressed per pass.
+- The settle words are a design. No class was checked for the property except by reading, and
+  `TriggeredMovingMean`'s counter does not exist.
 - The pass counts of the four corpus event loops are the first draft's hand traces and were not
   repeated with literal ports.
 - The standalone goldens expected not to move, and the 43 G36 fixtures, are expectations from
   reading. The list of tests that move is a text search.
-- The two constants (`L = 8`, the cap `2^20`) are proposals without a benchmark.
+- The constants (`L = 8`, the cap `2^20`, 16 settle words) are proposals without a benchmark. The
+  cost of the rollback copy was not measured.
 - The convergence analysis of question 2 was run only on the set-reset pair.
-- Slice 12's note was read on its draft branch and may change.
+- Slice 12's note was read at the head of its draft branch and may change.
 - The count of about 85 files that name HostTick is a text search, not a review of each.
