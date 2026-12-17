@@ -277,6 +277,90 @@
       ]
     },
     {
+      "class": "CDL.Reals.MultiMax",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/MultiMax.mo and crates/oce-blocks/src/reals_vector_reductions.rs; engine_agreement::reals_arrays::empty_vectors_distinguish_zero_from_nonfinite_identities",
+          "kind": "pitfall",
+          "subject": "nin",
+          "text": "All-negative inputs stay negative: [-8,-2,-5] gives -2. With nin = 0 the maximum has no finite value. Checked mode refuses the block at load; reference mode gives negative infinity."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.MultiMin",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/MultiMin.mo and crates/oce-blocks/src/reals_vector_reductions.rs; engine_agreement::reals_arrays::empty_vectors_distinguish_zero_from_nonfinite_identities",
+          "kind": "pitfall",
+          "subject": "nin",
+          "text": "Zero is not an implicit candidate: [8,2,5] gives 2. An empty vector resolves, but checked mode refuses it at load. Reference mode publishes positive infinity for the empty minimum."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.MultiSum",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/MultiSum.mo and crates/oce-blocks/src/reals_vector_reductions.rs; engine_agreement::reals_arrays::unspecified_weights_are_one_and_empty_sums_are_zero",
+          "kind": "pitfall",
+          "subject": "k",
+          "text": "Set nin separately from the weights. With nin = 3 and only k_2 = -2, the engine weights [4,3,5] as 4 - 6 + 5 = 3. Omitted weights are 1, not 0. An empty sum is zero."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.MatrixGain",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/MatrixGain.mo and crates/oce-blocks/src/registry/reals.rs; engine_agreement::reals_arrays::gain_rows_drive_outputs_and_columns_select_inputs",
+          "kind": "port-order",
+          "subject": "K",
+          "text": "Each row of K drives one output. For K = [[1,2,0],[-1,0,3]], wire three inputs: [4,3,5] gives [10,11]. Supply every cell, including zeros. Omitting K entirely selects the two-by-two identity."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.MatrixMax",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/MatrixMax.mo and crates/oce-blocks/src/reals_matrix.rs; engine_agreement::reals_arrays::nonsquare_extrema_change_width_with_the_axis",
+          "kind": "pitfall",
+          "subject": "rowMax",
+          "text": "For rows [4,-2,7] and [1,9,-3], rowMax = true gives [7,9]. Set it false to compare down each column instead: three outputs [4,9,7], not two."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.MatrixMin",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/MatrixMin.mo and crates/oce-blocks/src/reals_matrix.rs; engine_agreement::reals_arrays::nonsquare_extrema_change_width_with_the_axis",
+          "kind": "pitfall",
+          "subject": "rowMin",
+          "text": "With rowMin = false, output j is the smallest entry in column j. Rows [4,-2,7] and [1,9,-3] give [1,-2,-3]. The row-wise setting gives [-2,-3]."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Sort",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Sort.mo and crates/oce-blocks/src/reals_matrix.rs; engine_agreement::reals_arrays::sorted_indices_point_back_to_the_original_slots",
+          "kind": "port-order",
+          "subject": "yIdx",
+          "text": "Read yIdx at the sorted position to find the original one-based input slot. Sorting [4,-2,7] descending gives [7,4,-2] and indices [3,1,2], not the rank of each input."
+        }
+      ]
+    },
+    {
       "class": "CDL.Reals.Greater",
       "descriptions": [],
       "notes": [

@@ -182,6 +182,12 @@ Checked execution refuses a nonfinite intermediate or output. For example,
 the output. The cases separately check the IEEE values and domain warnings
 that explicit reference execution publishes.
 
+The [Real array cases](tests/vocabulary/engine_agreement/reals_arrays.rs)
+use a two-by-three matrix so a row/column swap changes the output count.
+They check each named output, including `Sort`'s one-based source indices.
+An empty `MultiSum` returns zero; empty `MultiMin` and `MultiMax` resolve
+but fail at checked load because their identities are infinite.
+
 The [Routing cases](tests/vocabulary/engine_agreement/routing.rs) distinguish
 configuration errors from runtime warnings for Boolean, Integer and Real signals.
 `ExtractSignal` fixes the source of each output when the ports resolve: with three
@@ -307,9 +313,9 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 96 notes over
-94 classes, including all seven Discrete, 22 direct Logical, 21 direct Integers, four
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 103 notes over
+101 classes, including all seven Discrete, 22 direct Logical, 21 direct Integers, four
 Conversions and 15 Routing classes, and four descriptions on `TrueHoldWithReset`.
-The remaining 39 classes are generated-only: 20 direct Reals, 14 Sources across three namespaces,
+The remaining 32 classes are generated-only: 13 direct Reals, 14 Sources across three namespaces,
 three Psychrometrics and two Utilities. See the
 [curation plan](../../../docs/design/vocabulary-curation.md).

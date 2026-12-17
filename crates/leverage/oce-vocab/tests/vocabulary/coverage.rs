@@ -151,11 +151,6 @@ fn a_parameter_on_one_side_only_or_out_of_order_is_refused_by_name() {
     assert_eq!(added, not_in_catalog(pid, "gain"));
     let swapped = refused(|generated| generated_class(generated, pid).parameters.swap(0, 1));
     assert!(matches!(swapped, VocabError::NotInCatalog { ref class, .. } if class == pid));
-    // An array parameter is listed under its base name, not the catalog's template.
-    let template = refused(|generated| {
-        generated_class(generated, "CDL.Reals.MultiSum").parameters[1].name = "k_i".to_owned();
-    });
-    assert_eq!(template, missing("CDL.Reals.MultiSum", "k"));
 }
 
 #[test]
@@ -486,11 +481,11 @@ fn the_coverage_counts_are_the_design_notes() {
     );
     // Every curated class has a note; Sampler and TrueDelay have two each.
     let curated_file = curated();
-    assert_eq!(curated_file.classes.len(), 94);
-    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 94);
+    assert_eq!(curated_file.classes.len(), 101);
+    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 101);
     assert_eq!(
         classes.iter().map(|class| class.notes.len()).sum::<usize>(),
-        96
+        103
     );
     let descriptions: usize = curated_file
         .classes

@@ -335,6 +335,13 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
         ("CDL.Reals.Abs", pitfall("")),
         ("CDL.Reals.Min", pitfall("")),
         ("CDL.Reals.Max", pitfall("")),
+        ("CDL.Reals.MultiMax", pitfall("nin")),
+        ("CDL.Reals.MultiMin", pitfall("nin")),
+        ("CDL.Reals.MultiSum", pitfall("k")),
+        ("CDL.Reals.MatrixGain", order("K")),
+        ("CDL.Reals.MatrixMax", pitfall("rowMax")),
+        ("CDL.Reals.MatrixMin", pitfall("rowMin")),
+        ("CDL.Reals.Sort", order("yIdx")),
         ("CDL.Logical.And", pitfall("")),
         ("CDL.Logical.Or", pitfall("")),
         ("CDL.Logical.MultiAnd", pitfall("nin")),
@@ -443,7 +450,7 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     .into_iter()
     .map(|(class, notes)| (class.to_owned(), notes))
     .collect();
-    assert_eq!(expected.len(), 94);
+    assert_eq!(expected.len(), 101);
     assert_eq!(note_inventory(&curated()), expected);
 
     // The join permits generated-only classes. The independent inventory must still
@@ -518,11 +525,16 @@ fn a_real_note_cannot_silently_move_to_another_valid_port() {
 
 #[test]
 fn a_weight_note_names_the_declared_array_not_a_resolved_element() {
-    let error = refused(|file| {
-        class(file, "CDL.Integers.MultiSum").notes[0].subject = "k_1".to_owned();
-    });
-    let (class, subject) = about("CDL.Integers.MultiSum", "k_1");
-    assert_eq!(error, VocabError::UnknownSubject { class, subject });
+    for (path, element) in [
+        ("CDL.Integers.MultiSum", "k_1"),
+        ("CDL.Reals.MultiSum", "k_2"),
+        ("CDL.Reals.MatrixGain", "K_1_2"),
+        ("CDL.Reals.Sort", "yIdx_1"),
+    ] {
+        let error = refused(|file| class(file, path).notes[0].subject = element.to_owned());
+        let (class, subject) = about(path, element);
+        assert_eq!(error, VocabError::UnknownSubject { class, subject });
+    }
 }
 
 #[test]
