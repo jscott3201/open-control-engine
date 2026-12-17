@@ -252,19 +252,18 @@ fn host(values: Vec<Json>, c: &mut Checks) -> Result<Host> {
 }
 pub(super) fn read(bytes: &[u8], index: &[u8], c: &mut Checks) -> Result<(Request, Index)> {
     let mut r = document(bytes, c)?;
-    // Keep the structural byte limit ahead of malformed IRI syntax even
-    // when the long spelling is not the retained member.
+    // The retained root is checked with the rest of the request. Count
+    // discarded occurrences against the same decoded IRI set first.
     let mut roots = take(&mut r, "root")?;
-    for root in &roots {
-        let s = root.as_str().ok_or(BAD)?;
-        c.long |= s.len() > 1024;
-        c.malformed |= !iri::absolute(s);
+    let root = typed(roots.pop().ok_or(BAD)?)?;
+    for other in roots {
+        c.iri(&typed(other)?);
     }
     let request = Request {
         schema: scalar(&mut r, "schema", |_| true)?,
         bundle: scalar(&mut r, "bundle", |s| !s.is_empty())?,
         scenario: scalar(&mut r, "scenario", |s| !s.is_empty())?,
-        root: typed(roots.pop().ok_or(BAD)?)?,
+        root,
         cxf_sha256: scalar(&mut r, "cxf_sha256", |s| hex(s, 64))?,
         index_sha256: scalar(&mut r, "index_sha256", |s| hex(s, 64))?,
         sources: typed(Json::Array(table(&mut r, "sources")?))?,

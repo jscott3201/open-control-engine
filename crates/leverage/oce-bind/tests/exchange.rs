@@ -363,6 +363,10 @@ fn exact_term_and_index_edge_boundaries() {
         .unwrap()
         .push(json!(["urn:next", "urn:parent"]));
     assert_eq!(bind(R, G, &bytes(&index)).unwrap_err().detail, "edges");
+}
+
+#[test]
+fn all_root_spellings_count_before_duplicate_refusal() {
     let idx: J = serde_json::from_slice(I).unwrap();
     let mut terms = std::collections::BTreeSet::new();
     for e in idx["edges"].as_array().unwrap() {
@@ -387,11 +391,26 @@ fn exact_term_and_index_edge_boundaries() {
         ns.push(json!([format!("scope{i}"), "unit", format!("urn:node{i}")]));
     }
     assert!(bind(&bytes(&r), G, I).unwrap().eligible());
+    // urn:x is already a site point. Only the decoded urn:gain adds a
+    // distinct term, irrespective of which occurrence is retained.
+    let check = |r: &J, code: &str, detail: &str| {
+        let doc = r.to_string();
+        for pair in [
+            r#""root":"urn:gain","r\u006fot":"urn:\u0078""#,
+            r#""r\u006fot":"urn:\u0078","root":"urn:gain""#,
+        ] {
+            let repeated = doc.replacen(r#""root":"urn:gain""#, pair, 1);
+            let err = bind(repeated.as_bytes(), G, I).unwrap_err();
+            assert_eq!((err.code, err.detail), (code, detail), "{pair}");
+        }
+    };
+    check(&r, "invalid-request", "duplicate");
     r["host"]["scope"]
         .as_array_mut()
         .unwrap()
         .push(json!(["more", "site", "urn:extra"]));
     assert_eq!(bind(&bytes(&r), G, I).unwrap_err().detail, "terms");
+    check(&r, "binding-limit", "terms");
 }
 
 #[test]

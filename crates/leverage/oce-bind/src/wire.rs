@@ -135,7 +135,7 @@ mod iri;
 mod json;
 #[derive(Default)]
 struct Checks<'a> {
-    terms: Set<&'a str>,
+    terms: Set<S>,
     ids: Set<&'a str>,
     malformed: bool,
     dup: bool,
@@ -149,9 +149,9 @@ impl<'a> Checks<'a> {
         self.unknown |= x.starts_with("index:");
         self.dup |= !self.ids.insert(x);
     }
-    fn iri(&mut self, x: &'a S) {
+    fn iri(&mut self, x: &S) {
         self.long |= x.len() > 1024;
-        self.terms.insert(x);
+        self.terms.insert(x.clone());
         self.malformed |= !iri::absolute(x);
     }
     fn citations(&mut self, xs: &'a List, sources: &Set<&S>) {
