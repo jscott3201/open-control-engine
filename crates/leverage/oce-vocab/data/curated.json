@@ -625,6 +625,42 @@
       ]
     },
     {
+      "class": "CDL.Psychrometrics.DewPoint_TDryBulPhi",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Psychrometrics/DewPoint_TDryBulPhi.mo and crates/oce-blocks/src/psychrometrics.rs; engine_agreement::psychrometrics::dew_point_needs_positive_vapor_pressure",
+          "kind": "pitfall",
+          "subject": "phi",
+          "text": "At 293.15 K, enter 50% relative humidity as 0.5 for a dew point near 282.46 K. At zero humidity the vapor pressure is zero and checked execution refuses the result. The pin's 0 to 93 degC validity range refers to dew point, not dry bulb."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Psychrometrics.SpecificEnthalpy_TDryBulPhi",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Psychrometrics/SpecificEnthalpy_TDryBulPhi.mo and crates/oce-blocks/src/psychrometrics.rs; engine_agreement::psychrometrics::pressure_changes_moist_enthalpy_but_not_dry_air",
+          "kind": "units",
+          "subject": "pAtm",
+          "text": "Use atmospheric pressure in Pa, not a pressure difference. At 293.15 K, phi = 0.5 and pAtm = 90000 Pa, h is about 40912 J per kg of dry air. Positive pressure alone is insufficient: checked execution refuses a result when vapor pressure reaches or exceeds pAtm."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Psychrometrics.WetBulb_TDryBulPhi",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Psychrometrics/WetBulb_TDryBulPhi.mo and crates/oce-blocks/src/psychrometrics.rs; engine_agreement::psychrometrics::wet_bulb_evaluation_does_not_enforce_the_stull_range",
+          "kind": "units",
+          "subject": "phi",
+          "text": "Supply a fraction: the equation multiplies phi by 100. The pin gives the Stull range as 5% to 99% humidity and -20 to 50 degC at standard sea level pressure. At phi = 0.5 the engine still returns finite values at 252.15 K and 324.15 K, outside that range."
+        }
+      ]
+    },
+    {
       "class": "CDL.Logical.Sources.Constant",
       "descriptions": [],
       "notes": [

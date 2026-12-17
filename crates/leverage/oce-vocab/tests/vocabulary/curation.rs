@@ -293,6 +293,15 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     let pitfall = |subject: &str| vec![(NoteKind::Pitfall, subject.to_owned())];
     let order = |subject: &str| vec![(NoteKind::PortOrder, subject.to_owned())];
     let expected: BTreeMap<String, Vec<(NoteKind, String)>> = [
+        ("CDL.Psychrometrics.DewPoint_TDryBulPhi", pitfall("phi")),
+        (
+            "CDL.Psychrometrics.SpecificEnthalpy_TDryBulPhi",
+            vec![(NoteKind::Units, "pAtm".to_owned())],
+        ),
+        (
+            "CDL.Psychrometrics.WetBulb_TDryBulPhi",
+            vec![(NoteKind::Units, "phi".to_owned())],
+        ),
         ("CDL.Reals.Sources.Constant", pitfall("k")),
         ("CDL.Reals.Sources.CivilTime", pitfall("y")),
         ("CDL.Reals.Sources.Pulse", pitfall("amplitude")),
@@ -461,7 +470,7 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     .into_iter()
     .map(|(class, notes)| (class.to_owned(), notes))
     .collect();
-    assert_eq!(expected.len(), 128);
+    assert_eq!(expected.len(), 131);
     assert_eq!(note_inventory(&curated()), expected);
 
     // The join permits generated-only classes. The independent inventory must still

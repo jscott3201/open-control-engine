@@ -16,6 +16,7 @@ use serde_json::{Value as Json, json};
 mod discrete;
 mod integers;
 mod logical;
+mod psychrometrics;
 mod reals_arithmetic;
 mod reals_arrays;
 mod reals_control;
@@ -681,9 +682,10 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 100),
+            (NoteKind::Pitfall, 101),
             (NoteKind::PortOrder, 22),
             (NoteKind::Loop, 7),
+            (NoteKind::Units, 2),
         ]
     );
 }

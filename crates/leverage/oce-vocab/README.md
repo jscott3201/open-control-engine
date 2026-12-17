@@ -124,7 +124,7 @@ Curation is **additive** in v1:
 | `pitfall` | Something that looks right and is not | `Discrete.Sampler` is not a delay; `Integers.Stage` with `holdDuration = 0` can stop following its input |
 | `port-order` | Which input goes where, including matrix orientation and output source indices | `Reals.Subtract` gives `u1 - u2`; `Reals.Sort.yIdx` identifies the original slot |
 | `loop` | Whether a feedback loop through the class alone is an algebraic loop | `Logical.Pre` and `Discrete.UnitDelay` break one; `Latch`, `TrueDelay`, `TrueFalseHold`, `Sampler` and `ZeroOrderHold` do not |
-| `units` | A unit convention the declarations do not carry | none yet (v2) |
+| `units` | A unit convention the declarations do not carry | `WetBulb_TDryBulPhi` converts the input fraction to percent internally |
 
 The kind lets a tool pick the notes that matter: a repair message for an `algebraic-loop` finding
 can append the `loop` notes of the classes in the cycle.
@@ -228,6 +228,13 @@ For a `TimeTable`, the first column is time. The default Real table
 interpolates; Integer and Logical tables hold values and require a period.
 The shared CLI fixture leaves those three tables unresolved. A separate
 test supplies full matrices and compares every text line with JSON.
+
+The [psychrometric cases](tests/vocabulary/engine_agreement/psychrometrics.rs)
+distinguish formula evaluation from accuracy. At zero humidity dry air has
+finite enthalpy but checked execution refuses the dew point. The wet-bulb
+correlation can produce finite results outside its documented range. The
+`pAtm` declaration names atmospheric pressure; the pressure quantity alone
+cannot distinguish it from a pressure difference.
 
 ## The view
 
@@ -344,8 +351,9 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 130 notes over
-128 classes: all 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
-four Conversions, 15 Routing and 14 Sources. `TrueHoldWithReset` also has four curated descriptions.
-The remaining five classes are generated-only: three Psychrometrics and two Utilities. See the
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 133 notes over
+131 classes: all 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
+four Conversions, 15 Routing, 14 Sources and three Psychrometrics.
+`TrueHoldWithReset` also has four curated descriptions.
+Only the two Utilities classes remain generated-only. See the
 [curation plan](../../../docs/design/vocabulary-curation.md).
