@@ -34,7 +34,8 @@ Read in this order, every session, before the first change:
 3. [`docs/architecture.md`](docs/architecture.md) — the layers, the OBC §7.17 seam, what the engine
    will never do.
 4. [`TESTING.md`](TESTING.md) — the four pillars; thin coverage is a blocking defect.
-5. The GitHub issue you are assigned, then its milestone's tracking issue.
+5. The issue you are assigned (Linear team `OCE`, mirrored to GitHub Issues), then its project and
+   milestone; see "Planning and tracking" below.
 
 The owner's planning record is two documents kept out of the tree: the **Review & Growth
 Ideation** doc (reasoning and decisions) and the **Milestone Work Plan** (M1–M9, library track,
@@ -53,10 +54,10 @@ owns versioned product requirements and their evidence map.
 Milestone work is executed by coding agents starting cold, so the process is the same for every
 work item.
 
-**Pick up.** Work only from an open issue in the current milestone (GitHub Milestones; the
-`tracking` issue lists the order and the hard dependencies). An issue labelled `agent-ready`
-names its entry points, acceptance checks and a "do not touch" list — those are the contract. An
-issue labelled `blocked` waits on another; read the body. If the issue's spec is thin, write the
+**Pick up.** Work only from an issue in status **Ready** in the current milestone (Linear, team
+`OCE`; the milestone's project lists the order, and "blocked by" relations are the hard
+dependencies). A Ready issue names its entry points, acceptance checks and a "do not touch"
+list — those are the contract. An issue that is blocked by another waits on it; read the body. If the issue's spec is thin, write the
 one-page design note first (`docs/design/<topic>.md`), open it as a **draft PR**, and wait for a
 review comment before building (`design-note-first`).
 
@@ -73,7 +74,7 @@ the crates the PR changes, those crates' nextest suites and doctests, and whatev
 issue itself asks for, and **paste the tail of the real output** into the PR description. `CI OK`
 on the head is the gate. The gate script's row for the PR's paths (the table below) is batched
 (owner decision of 2026-11-21): whoever is landing runs it first-hand on `development` after every
-few merges and before a release PR, and records the result on the milestone's tracking issue. A
+few merges and before a release PR, and records the result in a Linear status update on the milestone's project. A
 red batch run is fixed forward or reverted before the next merge, like a red merge-gate run. A
 summary of a gate is a claim about a gate, and this engine controls physical equipment, so the PR
 body states plainly which commands ran and that the gate row is batched.
@@ -187,10 +188,37 @@ tagged `v0.x` at the end of each milestone.
 
 ---
 
+## 🗂️ Planning and tracking
+
+Since 2026-12-17 the tracker is **Linear** (workspace `aionforgelabs`), team **`OCE`**. GitHub
+Issues stay public and sync both ways; the GitHub Project board and GitHub Milestones are no
+longer kept.
+
+- **Where things live.** Issues, status, priority and estimates: Linear. Workstreams: Linear
+  projects. A release: a milestone of the release's name inside each project that contributes to
+  it. The road to 1.0: the initiative `Open Control Engine 1.0`, whose documents hold the roadmap,
+  assessments and hand-offs. Code, PRs and CI: GitHub.
+- **Numbers.** `#N` always means the GitHub issue or PR; a Linear issue is `OCE-N`. Issues open on
+  2026-12-17 kept their number (`OCE-1130` is `#1130`); later ones differ, and the Linear issue
+  links its GitHub twin. Changelog fragments keep citing the GitHub number.
+- **Status.** Triage, Backlog, **Ready**, In Progress, In Review, Done. Ready means shaped and
+  unblocked, and replaces the `agent-ready` label. Blocked is a "blocked by" relation, not a
+  status or a label.
+- **Owner decisions.** An issue labelled `Needs decision` is not started. The answer is a comment
+  that begins "Decision (owner, date)"; the label then comes off.
+- **Who writes.** Only the lead session writes to Linear. Implementers and reviewers get the issue
+  text in their brief and do not call Linear.
+- **Public mirror.** An `OCE` issue or comment appears on public GitHub: keep absolute paths and
+  private detail out, and cite a clause of the standard instead of copying it.
+
+The Linear team document "How agents work in Open Control" has the full conventions.
+
+---
+
 ## 🌐 Hosting and CI
 
 - **GitHub is the host**: `origin` is `github.com/jscott3201/open-control-engine`; branches, PRs,
-  issues, milestones, reviews and CI live there. Use `gh` for PR and issue operations. (Pull
+  reviews and CI live there, and its Issues mirror Linear. Use `gh` for PR operations. (Pull
   requests merged on the previous host before the October 2026 move share numbers with GitHub
   PRs, so cite PRs merged on GitHub as `(GitHub #N)` outside fragments.)
 - **CI is GitHub Actions** in `.github/workflows/`, on Linux runners plus two platform observation
