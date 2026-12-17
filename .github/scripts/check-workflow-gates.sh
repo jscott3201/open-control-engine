@@ -605,6 +605,20 @@ STRATEGY
     'the slice coverage check runs before the slice'
   require_job_pattern "$path" 'test-suite' "^          save-if: \\\$\\{\\{ matrix\\.slice == 1 \\}\\}\$" \
     'only the first slice saves the shared rust-cache entry'
+  require_job_pattern "$path" 'test-suite' '^    timeout-minutes: 60$' \
+    'each slice cell stops at 60 minutes, past a cold build and the 15-minute suite budget'
+  # Every cell runs every step. A step condition, even the static matrix selector other jobs may
+  # use (`if: matrix.slice == '1'`), would let the other cells run only the coverage check and
+  # go green: require_static_step_conditions admits that selector, so this job refuses them all.
+  if awk '
+    $0 == "  test-suite:" { found = 1; next }
+    found && /^  [^ ]/ { exit }
+    found && /^(      - |        )if:/ { hit = 1 }
+    END { exit !hit }
+  ' "$path"; then
+    echo "FAIL: $path job test-suite has a step-level if:; every slice cell must run every step"
+    exit 1
+  fi
 }
 
 # Three consecutive lines of one job: a step's `env:` holding exactly one key, then that step's
@@ -680,7 +694,8 @@ DELEGABLE
       "the job runs the command the gate job leaves to it: $command"
   done <<< "$expected"
   count=0
-  for workflow in "$WORKFLOW_DIR"/*.yml; do
+  for workflow in "$WORKFLOW_DIR"/*.yml "$WORKFLOW_DIR"/*.yaml; do
+    [ -e "$workflow" ] || continue
     count=$((count + $(count_code_lines "$workflow" 'OCE_GATE_DELEGATE_TO')))
   done
   if [ "$count" != 1 ]; then

@@ -56,7 +56,7 @@ The per-PR gate runs **once per change**, on the pull request:
   dispatch runs it against the ref it is dispatched on): the workspace suite in debug codegen, in
   three slices, one job each, and in release codegen, the doctests, the executed
   gate script, cargo-deny with advisories, the light gates again, the determinism matrix in all
-  four cells and the Windows cell. Each suite runs once a night: the executed gate script leaves to
+  four cells and the Windows cell. Each test suite runs once a night: the executed gate script leaves to
   the slice jobs and the determinism cells the steps they run verbatim (issue #1147,
   [what the release gate adds](#what-the-release-gate-adds)). It is where every crate's own tests run, and the safety net for what a run on
   a merge commit can miss: a run that was replaced while it waited, an advisory published since,
@@ -1006,16 +1006,14 @@ that no other line of the script or of any gating workflow names the profile. Wh
 proves is narrow: the command started and nextest wrote a report. The script's exit status is what
 says the suite passed.
 
-**Each suite runs once a night** (issue #1147). The debug workspace suite used to run twice, in
-`test-suite` and again inside `gate (full)`, each time as one nextest run of about 540 seconds
-(535–545 s in the runs of 2026-12-16 and 2026-12-17) against the `ci` profile's 15-minute suite
-timeout, and it reached that timeout in both jobs (875 s on 2026-12-16; cancelled at 900 s in
-run 49993419565 and in the nightly run 50009275974, issue #1130). The determinism subset ran in
-the four cells and twice more inside `gate (full)`. Now the suite runs in three nextest slices
-(`--partition slice:K/3`), each its own `test-suite` cell under its own timeout. In the first run
-of this layout (run 50114465462) the slices ran 184, 323 and 180 seconds: the second holds the
-slowest constructed-budget test (77 s), and its run took 36% of the limit, against 59–97% for the
-whole suite as one run. `gate (full)` sets `OCE_GATE_DELEGATE_TO=release-gate.yml` on its script step, and the
+**Each test suite runs once a night** (issue #1147). The debug workspace suite used to run twice,
+in `test-suite` and again inside `gate (full)`, each time as one nextest run close to the `ci`
+profile's 15-minute suite timeout, which it reached in both jobs (issue #1130). The determinism
+subset ran in the four cells and twice more inside `gate (full)`. Now the suite runs in three
+nextest slices (`--partition slice:K/3`), each its own `test-suite` cell with that timeout to
+itself, and a slice takes well under half of it. Which slice runs longest changes from run to run
+with the runner: the spread is runner variance, not a heavy slice. `gate (full)` sets
+`OCE_GATE_DELEGATE_TO=release-gate.yml` on its script step, and the
 script then leaves its `delegable_step`s to the job each names: the slices and their coverage
 check to `test-suite`, the debug and release determinism subset to `determinism-matrix`, whose
 x86_64 cells run the same commands on the same platform. The script refuses the variable in any
@@ -1024,10 +1022,27 @@ every step, the slices one after another. `check-workflow-gates.sh` pins the del
 exactly, requires each command, verbatim, in the job it names, and allows the variable on that one
 step; `scripts/ci/test-gate-modes.sh` proves what a delegating run reaches and leaves, and that
 each refusal holds. `CI OK` requires `test-suite`, and a matrix job's result is the result of all
-its cells, so one red slice is a red gate. The slice matrix is pinned to `[1, 2, 3]` with
-`fail-fast: false`, so no cell can go missing while the others stay green. What `gate (full)`
-still runs that another job also runs: the reservation and replay state witnesses, in both
-codegens, which take about two minutes together.
+its cells, so one red slice is a red gate. The checker pins the slice matrix to `[1, 2, 3]` with
+`fail-fast: false`, and refuses any step condition in `test-suite`, so every cell runs every step
+and none can go missing while the others stay green.
+
+One gap remains, on scheduled runs only: `CHECKOUT_REF` there is the branch name `development`,
+which each job resolves when it checks out. A merge that lands while the run's jobs are starting
+can leave the three slice cells on different commits. Each cell's coverage check then passes for
+its own commit, while together the cells miss a test that merge added or removed, or run another
+twice. Likewise `gate (full)` leaves the determinism subset to cells that may hold another commit
+than its own. A dispatched run and a push run check out the event's own commit in every job. A
+release PR's merge ref changes mid-run only if `main` moves under it (a new head cancels the run
+instead), which nothing but a release does. The next night's run tests the later commit in full, so what one night misses the next covers.
+Resolving one SHA for every job of a run is issue #506.
+
+What `gate (full)` still repeats from the workflow's other jobs is everything but the test suites:
+the always-on checks the release gate also runs as jobs of their own (fmt, the file-size cap, the
+no-secret scan, the database-free check, the golden-gen firewall, clippy, build, rustdoc,
+cargo-machete, cargo-deny over bans, licenses and sources, and the gate fixtures), and the
+reservation and replay state witnesses, in both codegens, which the determinism cells run too.
+Those are cheap beside the suites, and running them is what makes the job the script's whole
+`full` mode.
 
 `--no-tests=fail` is explicit on the nextest steps: a run that discovers zero tests hard-fails
 rather than passing, which catches tests that silently stop compiling or being found.
@@ -1080,7 +1095,7 @@ Every cell, on both architectures, uses `.config/nextest.toml`.
 
 Partitioning is used in one place, the debug workspace suite (issue #1147, [above](#what-the-release-gate-adds)),
 where test execution, not compilation, dominates: each slice cell builds every test binary in
-one to two minutes from a warm cache, then runs its third of the 8,210 tests. `slice:` deals the
+one to two minutes from a warm cache, then runs its third of the tests. `slice:` deals the
 tests out one at a time across every binary, so neighbouring heavy tests of one binary land in
 different slices; `scripts/ci/workspace_slices.py` lists all three slices before the run and
 refuses unless every test the `ci` profile selects is in exactly one, no slice is empty, and every

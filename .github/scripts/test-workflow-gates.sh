@@ -505,6 +505,7 @@ jobs:
       - name: Require legacy book and renderer parity for promotion
         run: bash scripts/docs/release-book.sh promotion
   test-suite:
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -3048,7 +3049,7 @@ release_canary_on_push() {
 
 release_step_condition_on_event() {
   edit_release_gate "$1" \
-    "s/^      - run: python3 scripts\/ci\/workspace_slices\.py 3$/      - if: github.event_name != 'push'\n        run: python3 scripts\/ci\/workspace_slices.py 3/"
+    "s/^      - run: cargo machete$/      - if: github.event_name != 'push'\n        run: cargo machete/"
 }
 
 step_condition_on_lane_output() {
@@ -3215,6 +3216,30 @@ release_gate_every_slice_saves_the_cache() {
 
 pr_gate_without_the_slice_controls() {
   edit_pr_gate "$1" '/^      - run: python3 scripts\/ci\/test_workspace_slices\.py$/d'
+}
+
+# A step condition in test-suite, even the static matrix selector require_static_step_conditions
+# admits elsewhere, lets the other cells run only the coverage check and go green (the review of
+# GitHub #1154 passed both of these through the checker as it then stood).
+release_gate_slice_run_on_one_cell() {
+  edit_release_gate "$1" "s/^      - name: cargo nextest run, this job's slice$/&\n        if: matrix.slice == '1'/"
+}
+
+release_gate_slice_report_on_one_cell() {
+  edit_release_gate "$1" "/^  test-suite:\$/,/^  [^ ]/ s/^      - run: test -s target\/nextest\/ci\/junit\.xml\$/      - if: matrix.slice == '1'\n        run: test -s target\/nextest\/ci\/junit.xml/"
+}
+
+release_gate_slice_cell_without_a_timeout() {
+  edit_release_gate "$1" '/^  test-suite:$/,/^  [^ ]/ {/^    timeout-minutes: 60$/d;}'
+}
+
+release_gate_slice_cell_timeout_raised() {
+  edit_release_gate "$1" '/^  test-suite:$/,/^  [^ ]/ s/^    timeout-minutes: 60$/    timeout-minutes: 360/'
+}
+
+# The delegation variable counted in a workflow of either extension GitHub runs.
+delegation_set_in_a_yaml_workflow() {
+  printf '%s\n' 'on: workflow_dispatch' 'env:' '  OCE_GATE_DELEGATE_TO: release-gate.yml' > "$1/other.yaml"
 }
 
 # The steps the gate job leaves to the workflow's other jobs (issue #1147): the gate script names
@@ -4211,6 +4236,16 @@ run_case release-gate-every-slice-saves-the-cache fail release_gate_every_slice_
   "release-gate.yml job test-suite is missing required gate pattern: only the first slice saves the shared rust-cache entry"
 run_case pr-gate-without-the-slice-controls fail pr_gate_without_the_slice_controls \
   "pr-gate.yml job gate-fixtures is missing required gate pattern: run the workspace slice coverage controls on every PR"
+run_case release-gate-slice-run-on-one-cell fail release_gate_slice_run_on_one_cell \
+  "release-gate.yml job test-suite has a step-level if:; every slice cell must run every step"
+run_case release-gate-slice-report-on-one-cell fail release_gate_slice_report_on_one_cell \
+  "release-gate.yml job test-suite has a step-level if:; every slice cell must run every step"
+run_case release-gate-slice-cell-without-a-timeout fail release_gate_slice_cell_without_a_timeout \
+  "release-gate.yml job test-suite is missing required gate pattern: each slice cell stops at 60 minutes"
+run_case release-gate-slice-cell-timeout-raised fail release_gate_slice_cell_timeout_raised \
+  "release-gate.yml job test-suite is missing required gate pattern: each slice cell stops at 60 minutes"
+run_case delegation-set-in-a-yaml-workflow fail delegation_set_in_a_yaml_workflow \
+  "the workflows set OCE_GATE_DELEGATE_TO on 2 lines; only release-gate.yml's gate job may, once, on its script step"
 run_case gate-script-slice-left-to-another-job fail gate_script_slice_left_to_another_job \
   "gate.sh full block does not open with exactly the workspace suite"
 run_case gate-script-another-step-left fail gate_script_another_step_left \
@@ -4282,7 +4317,7 @@ run_case unpinned-canary-checkout fail unpinned_canary_checkout 'has a checkout 
 run_case release-canary-on-push fail release_canary_on_push \
   'library canary runs only on schedule and dispatch'
 run_case release-step-condition-on-event fail release_step_condition_on_event \
-  "test-suite: github.event_name != 'push'"
+  "unused-deps: github.event_name != 'push'"
 run_case step-condition-on-lane-output fail step_condition_on_lane_output \
   "gate-fixtures: needs.changes.outputs.core == 'true'"
 run_case step-condition-false fail step_condition_false \

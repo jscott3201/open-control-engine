@@ -109,7 +109,7 @@ determinism-lane merge, check the latest nightly with
 the merge needs it not red, or its failure already being fixed forward; otherwise the red nightly
 is fixed forward or reverted first. `check-workflow-gates.sh` pins each
 workflow's events, branches and exact job set, and requires the three shared jobs to be identical
-in both files. Each suite runs once a night (issue #1147): `gate (full)` sets
+in both files. Each test suite runs once a night (issue #1147): `gate (full)` sets
 `OCE_GATE_DELEGATE_TO=release-gate.yml`, and the script leaves its `delegable_step`s (the slices,
 their coverage check and the determinism subset) to the job each names. The script refuses that
 variable anywhere else, so a local `full` runs every step. See

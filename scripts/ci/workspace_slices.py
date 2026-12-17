@@ -108,9 +108,18 @@ def check(listings: Sequence[object]) -> str:
     )
 
 
-def run_listing(command: list[str]) -> object:
+# The first listing builds every test binary of the workspace, so a cold build runs inside it. The
+# bound is generous for that, inside release-gate.yml's 60-minute limit on a slice cell, and is
+# there so that a hung build or test binary fails this check instead of holding a local gate open.
+LISTING_TIMEOUT_SECONDS = 2400
+
+
+def run_listing(
+    command: list[str], run: Callable[..., subprocess.CompletedProcess] = subprocess.run
+) -> object:
     """Run one listing and parse its standard output; cargo's build output goes to stderr."""
-    return json.loads(subprocess.run(command, check=True, stdout=subprocess.PIPE).stdout)
+    completed = run(command, check=True, stdout=subprocess.PIPE, timeout=LISTING_TIMEOUT_SECONDS)
+    return json.loads(completed.stdout)
 
 
 def main(argv: Sequence[str], lister: Callable[[list[str]], object] = run_listing) -> int:
@@ -121,7 +130,7 @@ def main(argv: Sequence[str], lister: Callable[[list[str]], object] = run_listin
     try:
         listings = [lister(listing_command(index, slices)) for index in range(1, slices + 1)]
         print(check(listings))
-    except (ValueError, subprocess.CalledProcessError) as error:
+    except (ValueError, subprocess.SubprocessError, OSError) as error:
         print(f"FAIL: workspace slices: {error}", file=sys.stderr)
         return 1
     return 0

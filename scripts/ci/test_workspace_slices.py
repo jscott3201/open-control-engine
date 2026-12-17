@@ -180,6 +180,35 @@ class Command(unittest.TestCase):
 
         self.assertEqual(workspace_slices.main(["3"], garbled), 1)
 
+        def hung(command):
+            raise subprocess.TimeoutExpired(command, workspace_slices.LISTING_TIMEOUT_SECONDS)
+
+        self.assertEqual(workspace_slices.main(["3"], hung), 1)
+
+    def test_a_listing_runs_under_a_timeout_and_parses_its_output(self):
+        calls = []
+
+        def run(command, **options):
+            calls.append((command, options))
+            return subprocess.CompletedProcess(command, 0, stdout=b'{"rust-suites": {}}')
+
+        command = workspace_slices.listing_command(1, 3)
+        self.assertEqual(workspace_slices.run_listing(command, run), {"rust-suites": {}})
+        self.assertEqual(
+            calls,
+            [(command, {"check": True, "stdout": subprocess.PIPE, "timeout": workspace_slices.LISTING_TIMEOUT_SECONDS})],
+        )
+        self.assertGreater(workspace_slices.LISTING_TIMEOUT_SECONDS, 0)
+
+    def test_a_listing_that_outlives_its_timeout_fails_closed(self):
+        def run(command, **options):
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+
+        with patch("builtins.print"):
+            self.assertEqual(
+                workspace_slices.main(["3"], lambda command: workspace_slices.run_listing(command, run)), 1
+            )
+
     @patch("builtins.print")
     def test_main_refuses_a_slice_count_it_cannot_use(self, _print):
         def never(command):
