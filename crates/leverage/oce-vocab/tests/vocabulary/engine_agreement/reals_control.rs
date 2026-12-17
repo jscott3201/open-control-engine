@@ -255,12 +255,20 @@ fn slew_filters_before_limiting_each_elapsed_step() {
     ] {
         signal(&mut engine, t, u, y);
     }
-    let mut bypass = loaded(
-        path,
-        &[("raisingSlewRate", real(2.)), ("enable", boolean(false))],
-    );
-    signal(&mut bypass, 15., 0., 0.);
-    signal(&mut bypass, 16., 2., 2.);
+    for (enabled, expected) in [(true, 2.), (false, 10.)] {
+        let mut params = rates().to_vec();
+        params.push(("enable", boolean(enabled)));
+        let mut step = loaded(path, &params);
+        signal(&mut step, 0., 0., 0.);
+        signal(&mut step, 1., 10., expected);
+    }
+    // With room for a rise of 10 the rate cap cannot mask the filter.
+    // One effective time constant moves halfway to the target.
+    for td in [1e-14, 1e-13] {
+        let mut filter = loaded(path, &[("raisingSlewRate", real(1e14)), ("Td", real(td))]);
+        signal(&mut filter, 0., 0., 0.);
+        signal(&mut filter, 1e-13, 1., 0.5);
+    }
     reject(path, &[("enable", boolean(false))]);
     reject(path, &[("raisingSlewRate", real(2.)), ("Td", real(0.))]);
 }
@@ -316,6 +324,13 @@ fn windows_start_at_the_first_frame_and_weight_elapsed_time() {
         let mut engine = loaded(path, &[("delta", real(2.))]);
         signal(&mut engine, 0., 1., 0.);
         signal(&mut engine, t, 1., t / divisor);
+    }
+    // Five microseconds would fill the requested shorter window, but
+    // both configurations are halfway through the effective first window.
+    for delta in [1e-6, 1e-5] {
+        let mut engine = loaded(path, &[("delta", real(delta))]);
+        signal(&mut engine, 0., 0., 0.);
+        signal(&mut engine, 5e-6, 1., 5e-6 / (5e-6 + 0.001));
     }
     reject(path, &[("delta", real(0.))]);
 }

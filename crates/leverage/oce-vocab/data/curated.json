@@ -488,7 +488,7 @@
           "evidence": "Pinned Reals/LimitSlewRate.mo and crates/oce-blocks/src/reals_filters.rs; engine_agreement::reals_control::slew_filters_before_limiting_each_elapsed_step",
           "kind": "pitfall",
           "subject": "Td",
-          "text": "The engine filters before limiting. With Td = 1 s and raisingSlewRate = 2 per second, a one-second step from 0 toward 2 reaches 1. Setting enable to false bypasses both operations but still requires raisingSlewRate."
+          "text": "The engine filters before limiting and floors positive Td at 1e-13 s. With Td = 1 s and raisingSlewRate = 2 per second, a one-second step from 0 toward 2 reaches 1; toward 10 it reaches 2. With enable false it reaches 10 directly but still requires raisingSlewRate."
         }
       ]
     },
@@ -500,7 +500,7 @@
           "evidence": "Pinned Reals/MovingAverage.mo and crates/oce-blocks/src/reals_moving_average.rs; engine_agreement::reals_control::windows_start_at_the_first_frame_and_weight_elapsed_time",
           "kind": "pitfall",
           "subject": "delta",
-          "text": "Measure elapsed time from the first frame. The engine divides by elapsed seconds plus 0.001 during warm-up. Within tolerance it can switch to delta slightly early: for delta = 2 s and a zero start, 1.999999999 s already uses 2. The history lookup still uses time minus delta."
+          "text": "The engine accepts delta = 1e-6 s but floors the window at 1e-5 s. During warm-up it divides by seconds since the first frame plus 0.001. Within tolerance it can switch early to the full window divisor: with a zero start and delta = 2 s, 1.999999999 s already uses 2. History still uses time minus the effective window."
         }
       ]
     },

@@ -84,6 +84,8 @@ fn gain_rows_drive_outputs_and_columns_select_inputs() {
         ("K_2_3", real(3.)),
     ];
     outputs(path, &k, &vector([4., 3., 5.]), &[10., 11.], &[]);
+    // Swap the first two slots: 3 + 2*4 and -3 + 3*5.
+    outputs(path, &k, &vector([3., 4., 5.]), &[11., 12.], &[]);
     outputs(path, &[], &vector([4., 3., 5.])[..2], &[4., 3.], &[]);
     assert!(matches!(
         class_ports(path, &k[..5]),
@@ -127,12 +129,28 @@ fn sorted_indices_point_back_to_the_original_slots() {
     let path = "CDL.Reals.Sort";
     let u = vector([4., -2., 7.]);
     outputs(path, &[("nin", int(3))], &u, &[-2., 4., 7.], &[2, 1, 3]);
+    // Swapping the endpoints changes provenance, not the sorted values.
+    let swapped = vector([7., -2., 4.]);
+    outputs(
+        path,
+        &[("nin", int(3))],
+        &swapped,
+        &[-2., 4., 7.],
+        &[2, 3, 1],
+    );
     outputs(
         path,
         &[("nin", int(3)), ("ascending", boolean(false))],
         &u,
         &[7., 4., -2.],
         &[3, 1, 2],
+    );
+    outputs(
+        path,
+        &[("nin", int(3)), ("ascending", boolean(false))],
+        &swapped,
+        &[7., 4., -2.],
+        &[1, 3, 2],
     );
     let empty = class_ports(path, &[("nin", int(0))]).unwrap();
     assert!(empty.inputs.is_empty() && empty.outputs.is_empty());
