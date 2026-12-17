@@ -16,6 +16,9 @@ use serde_json::{Value as Json, json};
 mod discrete;
 mod integers;
 mod logical;
+mod reals_arithmetic;
+mod reals_arrays;
+mod reals_control;
 mod routing;
 
 /// The sequence every case is written as.
@@ -146,7 +149,11 @@ fn loaded(class_path: &str, parameters: &[(&str, Value)]) -> Engine {
     engine
 }
 
-fn complete(engine: &mut Engine, time: f64, inputs: &[(&str, Value)]) -> oce_api::CompletedFrame {
+fn execute(
+    engine: &mut Engine,
+    time: f64,
+    inputs: &[(&str, Value)],
+) -> Result<oce_api::CompletedFrame, oce_api::OcError> {
     let named: Vec<(String, Value)> = inputs
         .iter()
         .map(|(name, value)| (format!("{ROOT}.{name}"), value.clone()))
@@ -158,9 +165,11 @@ fn complete(engine: &mut Engine, time: f64, inputs: &[(&str, Value)]) -> oce_api
     let prepared = engine
         .prepare_frame(time, &entries)
         .unwrap_or_else(|error| panic!("prepare at {time}: {error}"));
-    engine
-        .execute_frame(prepared)
-        .unwrap_or_else(|error| panic!("execute at {time}: {error}"))
+    engine.execute_frame(prepared)
+}
+
+fn complete(engine: &mut Engine, time: f64, inputs: &[(&str, Value)]) -> oce_api::CompletedFrame {
+    execute(engine, time, inputs).unwrap_or_else(|error| panic!("execute at {time}: {error}"))
 }
 
 /// Run one frame and return the boundary output `<port>Out`.
@@ -328,8 +337,13 @@ fn port_order_notes_agree_with_the_engine() {
         [
             "CDL.Reals.Subtract",
             "CDL.Reals.Divide",
+            "CDL.Reals.Atan2",
+            "CDL.Reals.Modulo",
+            "CDL.Reals.MatrixGain",
+            "CDL.Reals.Sort",
             "CDL.Reals.Greater",
             "CDL.Reals.Less",
+            "CDL.Reals.Switch",
             "CDL.Logical.Switch", // Both selector positions and both branch orders in logical.
             "CDL.Integers.Subtract",
             "CDL.Integers.Switch",
@@ -661,8 +675,8 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 50),
-            (NoteKind::PortOrder, 17),
+            (NoteKind::Pitfall, 86),
+            (NoteKind::PortOrder, 22),
             (NoteKind::Loop, 7),
         ]
     );

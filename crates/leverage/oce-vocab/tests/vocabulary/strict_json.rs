@@ -258,11 +258,7 @@ fn null_wrong_types_and_unknown_enumerators_are_refused() {
     }
     let text = small_curated();
     for kind in ["Convention", "port_order", "portOrder", "note", ""] {
-        let edited = text.replacen(
-            "\"kind\": \"port-order\"",
-            &format!("\"kind\": \"{kind}\""),
-            1,
-        );
+        let edited = text.replacen("\"kind\": \"pitfall\"", &format!("\"kind\": \"{kind}\""), 1);
         let error = curated_error(&edited);
         assert!(is_json(&error, "unknown variant"), "{kind}: {error:?}");
     }

@@ -1,0 +1,403 @@
+//! Real control traces. Times are host seconds; levels are boundary inputs, not pulse sources.
+use super::reals_arithmetic::{expression, numeric_refusal};
+use super::{Engine, Value, assert_boolean, assert_real, boolean, complete, frame, loaded, real};
+use oce_api::{ClassPortsError, NumericKind, RuntimeWarningCode, class_ports};
+
+fn reject(path: &str, params: &[(&str, Value)]) {
+    assert!(
+        matches!(
+            class_ports(path, params),
+            Err(ClassPortsError::InvalidParameters { .. })
+        ),
+        "{path}: {params:?}"
+    );
+}
+fn signal(engine: &mut Engine, t: f64, u: f64, y: f64) {
+    assert_real(&frame(engine, t, &[("u", real(u))], "y"), y);
+}
+
+#[test]
+fn limits_clip_only_outside_and_refuse_inversion() {
+    let path = "CDL.Reals.Limiter";
+    let mut engine = loaded(path, &[("uMin", real(0.)), ("uMax", real(2.))]);
+    for (i, (u, y)) in [(-1., 0.), (-0., -0.), (1., 1.), (2., 2.), (3., 2.)]
+        .into_iter()
+        .enumerate()
+    {
+        signal(&mut engine, i as f64, u, y);
+    }
+    reject(path, &[("uMin", real(2.)), ("uMax", real(0.))]);
+}
+
+#[test]
+fn line_gates_limit_the_argument_even_for_a_falling_line() {
+    let path = "CDL.Reals.Line";
+    let inputs = |x2, u| {
+        [
+            ("x1", real(1.)),
+            ("f1", real(8.)),
+            ("x2", real(x2)),
+            ("f2", real(4.)),
+            ("u", real(u)),
+        ]
+    };
+    for (below, above, left, right) in [
+        (true, true, 8., 4.),
+        (true, false, 8., 2.),
+        (false, true, 10., 4.),
+        (false, false, 10., 2.),
+    ] {
+        let mut line = loaded(
+            path,
+            &[
+                ("limitBelow", boolean(below)),
+                ("limitAbove", boolean(above)),
+            ],
+        );
+        for (u, y) in [(0., left), (1., 8.), (2., 6.), (3., 4.), (4., right)] {
+            assert_real(&frame(&mut line, u, &inputs(3., u), "y"), y);
+        }
+        numeric_refusal(
+            &mut line,
+            path,
+            5.,
+            &inputs(1., 2.),
+            NumericKind::NegativeInfinity,
+            expression("slope"),
+        );
+    }
+}
+
+#[test]
+fn threshold_memory_moves_only_the_release_boundary() {
+    for (path, sign) in [
+        ("CDL.Reals.GreaterThreshold", 1.),
+        ("CDL.Reals.LessThreshold", -1.),
+    ] {
+        for h in [0., 2.] {
+            let mut engine = loaded(path, &[("t", real(5.)), ("h", real(h))]);
+            for (i, (gap, y)) in [
+                (0., false),
+                (1., true),
+                (0., h > 0.),
+                (-1., h > 0.),
+                (-2., false),
+                (-1., false),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert_boolean(
+                    &frame(&mut engine, i as f64, &[("u", real(5. + sign * gap))], "y"),
+                    y,
+                );
+            }
+        }
+        // The pinned have_hysteresis gate starts at 1e-10. Below it the pin
+        // compares strictly at 5, but the engine remembers the preceding true.
+        let mut tiny = loaded(path, &[("t", real(5.)), ("h", real(5e-11))]);
+        for (t, u) in [(0., 5. + sign), (1., 5.)] {
+            assert_boolean(&frame(&mut tiny, t, &[("u", real(u))], "y"), true);
+        }
+        // The pin requires h >= 0. The engine currently selects the
+        // memoryless branch even for a negative h; do not rely on rejection.
+        let mut outside = loaded(path, &[("t", real(5.)), ("h", real(-1.))]);
+        for (t, u, y) in [(0., 5. + sign, true), (1., 5., false)] {
+            assert_boolean(&frame(&mut outside, t, &[("u", real(u))], "y"), y);
+        }
+    }
+}
+
+#[test]
+fn both_band_endpoints_retain_the_previous_level() {
+    let path = "CDL.Reals.Hysteresis";
+    for seed in [false, true] {
+        let mut engine = loaded(
+            path,
+            &[
+                ("uLow", real(3.)),
+                ("uHigh", real(5.)),
+                ("pre_y_start", boolean(seed)),
+            ],
+        );
+        for (i, (u, y)) in [
+            (5., seed),
+            (3., seed),
+            (6., true),
+            (5., true),
+            (3., true),
+            (2., false),
+            (5., false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_boolean(&frame(&mut engine, i as f64, &[("u", real(u))], "y"), y);
+        }
+    }
+    reject(path, &[("uLow", real(5.)), ("uHigh", real(3.))]);
+}
+
+#[test]
+fn the_middle_input_selects_without_comparing_values() {
+    let mut engine = loaded("CDL.Reals.Switch", &[]);
+    for (i, (a, b, c, y)) in [
+        (-4., true, 9., -4.),
+        (-4., false, 9., 9.),
+        (9., true, -4., 9.),
+        (9., false, -4., -4.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_real(
+            &frame(
+                &mut engine,
+                i as f64,
+                &[("u1", real(a)), ("u2", boolean(b)), ("u3", real(c))],
+                "y",
+            ),
+            y,
+        );
+    }
+}
+
+#[test]
+fn integrator_resets_on_a_later_rise_and_skips_the_event_step() {
+    let mut engine = loaded(
+        "CDL.Reals.IntegratorWithReset",
+        &[("k", real(2.)), ("y_start", real(3.))],
+    );
+    // Half a second at u = 4 adds four. The rise after the long gap
+    // discards that gap; only the following half second adds another four.
+    for (t, trigger, reset, y) in [
+        (20., true, 9., 3.),
+        (20.5, true, 9., 3.),
+        (21., false, 9., 7.),
+        (24., true, 5., 5.),
+        (24.5, true, 8., 5.),
+        (25., true, 8., 9.),
+        (26., false, 8., 13.),
+        (27., true, -2., -2.),
+    ] {
+        assert_real(
+            &frame(
+                &mut engine,
+                t,
+                &[
+                    ("u", real(4.)),
+                    ("trigger", boolean(trigger)),
+                    ("y_reset_in", real(reset)),
+                ],
+                "y",
+            ),
+            y,
+        );
+    }
+}
+
+#[test]
+fn live_derivative_inputs_seed_then_filter_and_warn_once() {
+    let path = "CDL.Reals.Derivative";
+    let mut engine = loaded(path, &[("y_start", real(0.))]);
+    // After the step, a one-second implicit update moves x halfway from 3 to 5.
+    for (t, k, u, y) in [
+        (10., 2., 3., 0.),
+        (11., 2., 5., 4.),
+        (12., 2., 5., 2.),
+        (13., -2., 5., -1.),
+    ] {
+        assert_real(
+            &frame(
+                &mut engine,
+                t,
+                &[("k", real(k)), ("T", real(1.)), ("u", real(u))],
+                "y",
+            ),
+            y,
+        );
+    }
+    let mut floored = loaded(path, &[]);
+    for (t, warn) in [(1., true), (2., false)] {
+        let result = complete(
+            &mut floored,
+            t,
+            &[("k", real(1.)), ("T", real(0.)), ("u", real(3.))],
+        );
+        assert_real(&result.outputs()[0].1, 0.);
+        assert_eq!(result.diagnostics().len(), usize::from(warn));
+        if warn {
+            assert_eq!(
+                result.diagnostics()[0].code,
+                RuntimeWarningCode::DerivativeTimeConstantClamped
+            );
+        }
+    }
+}
+
+fn rates() -> [(&'static str, Value); 3] {
+    [
+        ("raisingSlewRate", real(2.)),
+        ("fallingSlewRate", real(-1.)),
+        ("Td", real(1.)),
+    ]
+}
+
+#[test]
+fn slew_filters_before_limiting_each_elapsed_step() {
+    let path = "CDL.Reals.LimitSlewRate";
+    let mut engine = loaded(path, &rates());
+    for (t, u, y) in [
+        (15., 0., 0.),
+        (16., 2., 1.),
+        (16.5, 20., 2.),
+        (18.5, -20., 0.),
+    ] {
+        signal(&mut engine, t, u, y);
+    }
+    for (enabled, expected) in [(true, 2.), (false, 10.)] {
+        let mut params = rates().to_vec();
+        params.push(("enable", boolean(enabled)));
+        let mut step = loaded(path, &params);
+        signal(&mut step, 0., 0., 0.);
+        signal(&mut step, 1., 10., expected);
+    }
+    // With room for a rise of 10 the rate cap cannot mask the filter.
+    // One effective time constant moves halfway to the target.
+    for td in [1e-14, 1e-13] {
+        let mut filter = loaded(path, &[("raisingSlewRate", real(1e14)), ("Td", real(td))]);
+        signal(&mut filter, 0., 0., 0.);
+        signal(&mut filter, 1e-13, 1., 0.5);
+    }
+    reject(path, &[("enable", boolean(false))]);
+    reject(path, &[("raisingSlewRate", real(2.)), ("Td", real(0.))]);
+}
+
+#[test]
+fn activation_reseeds_from_the_current_input() {
+    let path = "CDL.Reals.Ramp";
+    let mut engine = loaded(path, &rates());
+    for (t, u, active, y) in [
+        (10., 0., false, 0.),
+        (11., -5., false, -5.),
+        (12., 10., true, 10.),
+        (12.5, 20., true, 11.),
+        (13.5, -10., true, 10.),
+        (14., 0., false, 0.),
+        (15., -5., true, -5.),
+    ] {
+        assert_real(
+            &frame(
+                &mut engine,
+                t,
+                &[("active", boolean(active)), ("u", real(u))],
+                "y",
+            ),
+            y,
+        );
+    }
+    reject(
+        path,
+        &[("raisingSlewRate", real(2.)), ("fallingSlewRate", real(1.))],
+    );
+}
+
+#[test]
+fn windows_start_at_the_first_frame_and_weight_elapsed_time() {
+    let path = "CDL.Reals.MovingAverage";
+    for start in [0., 100.] {
+        let mut engine = loaded(path, &[("delta", real(2.))]);
+        // Area at 2 s: 0.5*4 + 1.5*8 = 14. At 3 s the retained
+        // portion is one second at 8, followed by one at -2.
+        for (elapsed, u, y) in [
+            (0., 9., 0.),
+            (0.5, 4., 2. / 0.501),
+            (2., 8., 7.),
+            (3., -2., 3.),
+        ] {
+            signal(&mut engine, start + elapsed, u, y);
+        }
+    }
+    // Both lookups precede the first checkpoint, so unit input gives area t.
+    // Only the second frame time is close enough for the full-window divisor.
+    for (t, divisor) in [(1.999999995, 1.999999995 + 0.001), (1.999999999, 2.)] {
+        let mut engine = loaded(path, &[("delta", real(2.))]);
+        signal(&mut engine, 0., 1., 0.);
+        signal(&mut engine, t, 1., t / divisor);
+    }
+    // Five microseconds would fill the requested shorter window, but
+    // both configurations are halfway through the effective first window.
+    for delta in [1e-6, 1e-5] {
+        let mut engine = loaded(path, &[("delta", real(delta))]);
+        signal(&mut engine, 0., 0., 0.);
+        signal(&mut engine, 5e-6, 1., 5e-6 / (5e-6 + 0.001));
+        signal(&mut engine, 1e-5, 1., 1.);
+    }
+    reject(path, &[("delta", real(0.))]);
+}
+
+#[test]
+fn direction_range_and_saturation_are_distinct() {
+    let path = "CDL.Reals.PID";
+    for (reverse, lower, gap, want) in [
+        (true, 0., 2., 0.5),
+        (false, -1., 2., -0.5),
+        (false, 0., 2., 0.),
+        (true, 0., 8., 1.),
+        (false, 0., -2., 0.5),
+    ] {
+        let mut engine = loaded(
+            path,
+            &[
+                ("k", real(1.)),
+                ("r", real(4.)),
+                ("reverseActing", boolean(reverse)),
+                ("yMin", real(lower)),
+                ("yMax", real(1.)),
+            ],
+        );
+        assert_real(
+            &frame(
+                &mut engine,
+                10.,
+                &[("u_s", real(3. + gap)), ("u_m", real(3.))],
+                "y",
+            ),
+            want,
+        );
+    }
+    reject(path, &[("r", real(0.))]);
+}
+
+#[test]
+fn pi_reset_targets_the_total_and_rearms_after_release() {
+    let mut engine = loaded(
+        "CDL.Reals.PIDWithReset",
+        &[("k", real(1.)), ("Ti", real(2.)), ("y_reset", real(0.75))],
+    );
+    // After reset a zero error exposes the stored I term. At error 0.25
+    // the next one-second step adds 0.125 despite the held trigger.
+    for (t, trigger, gap, y) in [
+        (10., true, 0.5, 0.5),
+        (11., false, 0., 0.),
+        (13., true, 0.5, 0.75),
+        (14., true, 0., 0.25),
+        (15., true, 0.25, 0.5),
+        (16., false, 0., 0.375),
+        (17., true, 0., 0.75),
+    ] {
+        assert_real(
+            &frame(
+                &mut engine,
+                t,
+                &[
+                    ("u_s", real(gap)),
+                    ("u_m", real(0.)),
+                    ("trigger", boolean(trigger)),
+                ],
+                "y",
+            ),
+            y,
+        );
+    }
+}

@@ -122,19 +122,20 @@ Curation is **additive** in v1:
 | --- | --- | --- |
 | `convention` | A library convention that differs from the class default | `Logical.TrueDelay.delayOnInit = true` |
 | `pitfall` | Something that looks right and is not | `Discrete.Sampler` is not a delay; `Integers.Stage` with `holdDuration = 0` can stop following its input |
-| `port-order` | Which input is which | `Reals.Subtract` gives `u1 - u2` |
+| `port-order` | Which input goes where, including matrix orientation and output source indices | `Reals.Subtract` gives `u1 - u2`; `Reals.Sort.yIdx` identifies the original slot |
 | `loop` | Whether a feedback loop through the class alone is an algebraic loop | `Logical.Pre` and `Discrete.UnitDelay` break one; `Latch`, `TrueDelay`, `TrueFalseHold`, `Sampler` and `ZeroOrderHold` do not |
 | `units` | A unit convention the declarations do not carry | none yet (v2) |
 
 The kind lets a tool pick the notes that matter: a repair message for an `algebraic-loop` finding
 can append the `loop` notes of the classes in the cycle.
 
-A note is advice an agent acts on, so every seeded claim the engine can decide is checked against
-a loaded engine in `tests/vocabulary/engine_agreement.rs`: each `loop` note against a self-loop
-through the class, each `port-order` note against a frame with the inputs swapped, the
-`delayOnInit` convention against both settings, `TrueHoldWithReset`'s descriptions and the
-Logical, Discrete, Integer, conversion and Routing pitfalls against runs of frames or
-parameter resolution. Add a case there with a new note of those kinds.
+The central assertions in `tests/vocabulary/engine_agreement.rs` count notes
+by kind and list the classes with `port-order` notes. The behavioral cases
+there and in the family modules check self-loops, both `delayOnInit` settings,
+`TrueHoldWithReset`'s descriptions and pitfalls through loaded frames or
+parameter resolution. Port-order cases distinguish inputs with swapped
+operands, selector changes, asymmetric matrices or source indices. Add a
+behavioral case with each new claim the engine can decide.
 
 For example, `oce catalog CDL.Discrete.TriggeredMax` explains why an initial `u = -8`
 can produce `y = -8`, then `y = 2` when the first rising edge samples `-2`. The trigger
@@ -174,6 +175,40 @@ the four [portable conversion inputs](../../../tools/golden-gen/goldens/CDL/Conv
 are exact. For `OnCounter`, compare the initial high boundary level (no count)
 with the [sample trigger cases](../../oce-conformance/tests/open_modelica_pulse_events.rs)
 where an initial sample instant can increment the count.
+
+The [Real arithmetic cases](tests/vocabulary/engine_agreement/reals_arithmetic.rs)
+compare finite results bit for bit, including signed zero and radian angles.
+Checked execution refuses a nonfinite intermediate or output. For example,
+`Average` can overflow at the sum before halving, while `Sqrt` of -1 fails at
+the output. The cases separately check the IEEE values and domain warnings
+that explicit reference execution publishes.
+
+The [Real array cases](tests/vocabulary/engine_agreement/reals_arrays.rs)
+use a two-by-three matrix so a row/column swap changes the output count.
+They check each named output, including `Sort`'s one-based source indices.
+An empty `MultiSum` returns zero; empty `MultiMin` and `MultiMax` resolve
+but fail at checked load because their identities are infinite.
+
+The [Real control traces](tests/vocabulary/engine_agreement/reals_control.rs)
+use nonzero start times and uneven frame gaps. The first `MovingAverage`
+window starts with the first frame. The divisor can switch to `delta` just
+before the window fills; the history lookup still uses time minus the
+effective window. The pin declares a minimum `delta` of `1e-5` s. The engine
+accepts smaller positive values but uses `1e-5` s. For `LimitSlewRate` the pin
+declares `Constants.eps` as the minimum `Td`; the engine floors positive
+`Td` at `1e-13` s. Disabling the limiter bypasses both filtering and limiting.
+
+For a boundary level, an initially high
+`trigger` does not reset either integrator. A later rise sets the state of
+`IntegratorWithReset` directly, whereas `PIDWithReset` in PI mode subtracts
+the proportional term from the requested total to find its integral state.
+These are engine frame observations, not continuous-time simulations.
+
+The pinned `GreaterThreshold` and `LessThreshold` declarations require
+nonnegative `h` and enable hysteresis at `h >= 1e-10`. The engine enables
+it for any positive `h`: at `5e-11`, returning to the threshold after a
+true frame keeps the output true. It accepts negative `h` and uses the
+memoryless comparison. Use zero to request that behavior within the pin.
 
 The [Routing cases](tests/vocabulary/engine_agreement/routing.rs) distinguish
 configuration errors from runtime warnings for Boolean, Integer and Real signals.
@@ -300,9 +335,9 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 75 notes over
-73 classes, including all seven Discrete, 22 direct Logical, 21 direct Integers, four
-Conversions and 15 Routing classes, and four descriptions on `TrueHoldWithReset`.
-The remaining 60 classes are generated-only: 41 direct Reals, 14 Sources across three namespaces,
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 116 notes over
+114 classes: all 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
+four Conversions and 15 Routing classes. `TrueHoldWithReset` also has four curated descriptions.
+The remaining 19 classes are generated-only: 14 Sources across three namespaces,
 three Psychrometrics and two Utilities. See the
 [curation plan](../../../docs/design/vocabulary-curation.md).

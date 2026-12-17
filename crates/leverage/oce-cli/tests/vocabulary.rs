@@ -242,7 +242,7 @@ fn every_class_carries_the_vocabularys_text_and_the_catalogs_ranges() {
     // Volume pins: a join that silently found nothing must not leave this green.
     assert_eq!(vocabulary().classes().count(), 133);
     // The full JSON listing includes the three TimeTable classes omitted from text.
-    assert_eq!((linked, notes, parameters, ranged), (132, 75, 187, 99));
+    assert_eq!((linked, notes, parameters, ranged), (132, 116, 187, 99));
     assert!(ports > 500, "only {ports} ports were compared");
 }
 

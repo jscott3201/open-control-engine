@@ -9,7 +9,13 @@ exit: 1
       "latest_help": "https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Reals.html#Buildings.Controls.OBC.CDL.Reals.Limiter",
       "pinned_source": "https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/Limiter.mo"
     },
-    "notes": [],
+    "notes": [
+      {
+        "kind": "pitfall",
+        "subject": "uMin",
+        "text": "Supply both limits with uMin below uMax. The engine refuses inverted limits. Equality with a bound passes the input itself: at a lower limit of +0.0, an input of -0.0 keeps its sign."
+      }
+    ],
     "outputs": null,
     "parameters": [
       {

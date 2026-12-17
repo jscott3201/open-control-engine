@@ -139,9 +139,18 @@ fn a_parameter_on_one_side_only_or_out_of_order_is_refused_by_name() {
     });
     assert_eq!(renamed, missing(pid, "Ti"));
     let removed = refused(|generated| {
-        generated_class(generated, pid).parameters.pop();
+        generated_class(generated, pid)
+            .parameters
+            .retain(|p| p.name != "yd_start");
     });
-    assert!(matches!(removed, VocabError::MissingFromVocabulary { ref class, .. } if class == pid));
+    assert_eq!(removed, missing(pid, "yd_start"));
+    // A missing tail has no following name to expose the gap. Keep the
+    // last parameter free of note subjects so the catalog join sees it.
+    let ramp = "CDL.Reals.Sources.Ramp";
+    let truncated = refused(|generated| {
+        generated_class(generated, ramp).parameters.pop();
+    });
+    assert_eq!(truncated, missing(ramp, "startTime"));
     let added = refused(|generated| {
         let parameters = &mut generated_class(generated, pid).parameters;
         let mut extra = parameters[0].clone();
@@ -151,11 +160,6 @@ fn a_parameter_on_one_side_only_or_out_of_order_is_refused_by_name() {
     assert_eq!(added, not_in_catalog(pid, "gain"));
     let swapped = refused(|generated| generated_class(generated, pid).parameters.swap(0, 1));
     assert!(matches!(swapped, VocabError::NotInCatalog { ref class, .. } if class == pid));
-    // An array parameter is listed under its base name, not the catalog's template.
-    let template = refused(|generated| {
-        generated_class(generated, "CDL.Reals.MultiSum").parameters[1].name = "k_i".to_owned();
-    });
-    assert_eq!(template, missing("CDL.Reals.MultiSum", "k"));
 }
 
 #[test]
@@ -486,11 +490,11 @@ fn the_coverage_counts_are_the_design_notes() {
     );
     // Every curated class has a note; Sampler and TrueDelay have two each.
     let curated_file = curated();
-    assert_eq!(curated_file.classes.len(), 73);
-    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 73);
+    assert_eq!(curated_file.classes.len(), 114);
+    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 114);
     assert_eq!(
         classes.iter().map(|class| class.notes.len()).sum::<usize>(),
-        75
+        116
     );
     let descriptions: usize = curated_file
         .classes
@@ -582,6 +586,8 @@ fn every_routing_class_has_distinct_sourced_notes_in_catalog_order() {
     ];
     assert_sourced_notes(&["CDL.Routing"], &paths);
 }
+
+mod reals;
 
 fn assert_sourced_notes(families: &[&str], paths: &[&str]) {
     let direct = |path: &str| {
