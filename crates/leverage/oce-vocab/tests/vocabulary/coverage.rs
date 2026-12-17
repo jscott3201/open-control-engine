@@ -144,6 +144,13 @@ fn a_parameter_on_one_side_only_or_out_of_order_is_refused_by_name() {
             .retain(|p| p.name != "yd_start");
     });
     assert_eq!(removed, missing(pid, "yd_start"));
+    // A missing tail has no following name to expose the gap. Keep the
+    // last parameter free of note subjects so the catalog join sees it.
+    let ramp = "CDL.Reals.Sources.Ramp";
+    let truncated = refused(|generated| {
+        generated_class(generated, ramp).parameters.pop();
+    });
+    assert_eq!(truncated, missing(ramp, "startTime"));
     let added = refused(|generated| {
         let parameters = &mut generated_class(generated, pid).parameters;
         let mut extra = parameters[0].clone();

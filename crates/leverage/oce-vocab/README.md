@@ -190,14 +190,18 @@ but fail at checked load because their identities are infinite.
 
 The [Real control traces](tests/vocabulary/engine_agreement/reals_control.rs)
 use nonzero start times and uneven frame gaps. The first `MovingAverage`
-window starts with the first frame. For a boundary level, an initially high
+window starts with the first frame. The divisor can switch to `delta` just
+before the window fills; the history lookup still uses `time - delta`.
+For a boundary level, an initially high
 `trigger` does not reset either integrator. A later rise sets the state of
 `IntegratorWithReset` directly, whereas `PIDWithReset` in PI mode subtracts
 the proportional term from the requested total to find its integral state.
 These are engine frame observations, not continuous-time simulations.
 
 The pinned `GreaterThreshold` and `LessThreshold` declarations require
-nonnegative `h`. The engine currently accepts negative `h` and uses the
+nonnegative `h` and enable hysteresis at `h >= 1e-10`. The engine enables
+it for any positive `h`: at `5e-11`, returning to the threshold after a
+true frame keeps the output true. It accepts negative `h` and uses the
 memoryless comparison. Use zero to request that behavior within the pin.
 
 The [Routing cases](tests/vocabulary/engine_agreement/routing.rs) distinguish

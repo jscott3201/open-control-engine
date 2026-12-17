@@ -404,7 +404,7 @@
           "evidence": "Pinned Reals/GreaterThreshold.mo and crates/oce-blocks/src/reals_comparators.rs; engine_agreement::reals_control::threshold_memory_moves_only_the_release_boundary",
           "kind": "pitfall",
           "subject": "h",
-          "text": "With t = 5 and h = 2, a false output needs u above 5 to turn on. Once true it stays on at 5 but turns off at exactly 3. With h = 0, equality at 5 always gives false."
+          "text": "With t = 5 and h = 2, the engine turns on above 5 and releases at 3. It enables hysteresis for any positive h; the pinned block requires h >= 1e-10 to enable it. At h = 5e-11, inputs [6,5] keep the engine output true on the second frame. At h = 0 it turns off there."
         }
       ]
     },
@@ -440,7 +440,7 @@
           "evidence": "Pinned Reals/LessThreshold.mo and crates/oce-blocks/src/reals_comparators.rs; engine_agreement::reals_control::threshold_memory_moves_only_the_release_boundary",
           "kind": "pitfall",
           "subject": "h",
-          "text": "The release point is t + h, not t - h. With t = 5 and h = 2, a false output turns on below 5 and stays true through 6. At 7 it turns off. With h = 0, 5 itself gives false."
+          "text": "With t = 5 and h = 2, the engine turns on below 5 and releases at 7. Even h = 5e-11 keeps the output true as u moves from 4 to 5; h = 0 gives false at 5. The engine enables hysteresis for any positive h, while the pinned block enables it only at h >= 1e-10."
         }
       ]
     },
@@ -500,7 +500,7 @@
           "evidence": "Pinned Reals/MovingAverage.mo and crates/oce-blocks/src/reals_moving_average.rs; engine_agreement::reals_control::windows_start_at_the_first_frame_and_weight_elapsed_time",
           "kind": "pitfall",
           "subject": "delta",
-          "text": "Measure delta from the first frame, not clock zero. For a two-second window the engine starts at zero, divides by elapsed seconds plus 0.001 during warm-up, then at two seconds uses the full divisor. Each gap uses the later input."
+          "text": "Measure elapsed time from the first frame. The engine divides by elapsed seconds plus 0.001 during warm-up. Within tolerance it can switch to delta slightly early: for delta = 2 s and a zero start, 1.999999999 s already uses 2. The history lookup still uses time minus delta."
         }
       ]
     },

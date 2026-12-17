@@ -93,6 +93,12 @@ fn threshold_memory_moves_only_the_release_boundary() {
                 );
             }
         }
+        // The pinned have_hysteresis gate starts at 1e-10. Below it the pin
+        // compares strictly at 5, but the engine remembers the preceding true.
+        let mut tiny = loaded(path, &[("t", real(5.)), ("h", real(5e-11))]);
+        for (t, u) in [(0., 5. + sign), (1., 5.)] {
+            assert_boolean(&frame(&mut tiny, t, &[("u", real(u))], "y"), true);
+        }
         // The pin requires h >= 0. The engine currently selects the
         // memoryless branch even for a negative h; do not rely on rejection.
         let mut outside = loaded(path, &[("t", real(5.)), ("h", real(-1.))]);
@@ -303,6 +309,13 @@ fn windows_start_at_the_first_frame_and_weight_elapsed_time() {
         ] {
             signal(&mut engine, start + elapsed, u, y);
         }
+    }
+    // Both lookups precede the first checkpoint, so unit input gives area t.
+    // Only the second frame time is close enough for the full-window divisor.
+    for (t, divisor) in [(1.999999995, 1.999999995 + 0.001), (1.999999999, 2.)] {
+        let mut engine = loaded(path, &[("delta", real(2.))]);
+        signal(&mut engine, 0., 1., 0.);
+        signal(&mut engine, t, 1., t / divisor);
     }
     reject(path, &[("delta", real(0.))]);
 }
