@@ -1,5 +1,6 @@
 [
   "aligned-grid-steps",
+  "block-wise-hold",
   "brick-binding",
   "cdl-semantics-audit",
   "connector-propagation",
