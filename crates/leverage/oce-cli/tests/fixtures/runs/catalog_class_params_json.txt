@@ -31,7 +31,13 @@ exit: 0
       "latest_help": "https://simulationresearch.lbl.gov/modelica/releases/latest/help/Buildings_Controls_OBC_CDL_Reals.html#Buildings.Controls.OBC.CDL.Reals.MultiSum",
       "pinned_source": "https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/MultiSum.mo"
     },
-    "notes": [],
+    "notes": [
+      {
+        "kind": "pitfall",
+        "subject": "k",
+        "text": "Set nin separately from the weights. With nin = 3 and only k_2 = -2, the engine weights [4,3,5] as 4 - 6 + 5 = 3. Omitted weights are 1, not 0. An empty sum is zero."
+      }
+    ],
     "outputs": [
       {
         "description": "Sum of inputs times gains",

@@ -124,6 +124,19 @@ fn import_ok(fixture: &str, bytes: &[u8]) -> ModelGraph {
 }
 
 fn export_ok(fixture: &str, g: &ModelGraph) -> ExportReport {
+    if !least_deferred_closure(g).is_empty() {
+        // The imported interface is indivisible. Preserve the independent
+        // survivor-cone oracle below for the *flat*, provenance-free API only.
+        for result in [oce_cxf::export(g), export_with_report(g).map(|r| r.bytes)] {
+            assert!(
+                matches!(result,Err(oce_cxf::CxfError::Validation(ref d)) if d[0].code==oce_diag::DiagCode::IoIdentityLoss),
+                "{fixture}"
+            );
+        }
+        let mut flat = g.clone();
+        flat.interface = None;
+        return export_with_report(&flat).expect("flat graph still supports deferral");
+    }
     export_with_report(g)
         .unwrap_or_else(|e| panic!("`{fixture}` must be inside the export subset: {e:?}"))
 }

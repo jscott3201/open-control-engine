@@ -1,0 +1,72 @@
+{
+  "model_id": "urn:site:Plant.M",
+  "schema_rev": 1,
+  "inventory": {
+    "root": "urn:site:Plant.M",
+    "settings": { "generate_pointlist": true, "controlled_device": "AHU" },
+    "declarations": [
+      {
+        "key": "urn:site:Plant.M.u",
+        "direction": "In",
+        "domain": { "Real": { "min": 9223372036854775808, "max": 4623226492472524800 } },
+        "settings": { "physical": "Sensor", "hardwired": true, "trend": null },
+        "links": ["urn:site:Plant.M.add.u1", "urn:site:Plant.M.add.u2"],
+        "required": true,
+        "receipt": false,
+        "driver": null,
+        "listed": true,
+        "records": [
+          { "language": "V", "version": "1", "format": "a/b", "payload": "z" },
+          { "language": "V", "version": "1", "format": "a/b", "payload": "a" }
+        ]
+      },
+      {
+        "key": "urn:site:Plant.M.y",
+        "direction": "Out",
+        "domain": { "Real": { "min": null, "max": null } },
+        "settings": {
+          "physical": null,
+          "hardwired": null,
+          "trend": { "interval": 0.25, "enable": false }
+        },
+        "links": ["urn:site:Plant.M.add.y"],
+        "required": false,
+        "receipt": true,
+        "driver": "urn:site:Plant.M.add.y",
+        "listed": true,
+        "records": []
+      }
+    ]
+  },
+  "classes": [
+    { "class_iri": "CDL.Reals.Add", "kind": "Elementary", "is_library": true, "shape_json": "{}" }
+  ],
+  "blocks": [
+    { "key": "urn:site:Plant.M.add", "class_iri": "CDL.Reals.Add", "params": [], "config_json": "{}" }
+  ],
+  "points": [
+    {
+      "key": "urn:site:Plant.M.add.y",
+      "endpoints": [
+        { "iri": "urn:site:Plant.M.add.y", "owner": "urn:site:Plant.M.add", "direction": "Out", "port": 0 }
+      ],
+      "domain": { "Real": { "min": null, "max": null } },
+      "direction": "Out",
+      "value_type": "Real",
+      "point_type": "Ao"
+    },
+    {
+      "key": "urn:site:Plant.M.u",
+      "endpoints": [
+        { "iri": "urn:site:Plant.M.add.u1", "owner": "urn:site:Plant.M.add", "direction": "In", "port": 0 },
+        { "iri": "urn:site:Plant.M.add.u2", "owner": "urn:site:Plant.M.add", "direction": "In", "port": 1 }
+      ],
+      "domain": { "Real": { "min": 9223372036854775808, "max": 4623226492472524800 } },
+      "direction": "In",
+      "value_type": "Real",
+      "point_type": "Ai"
+    }
+  ],
+  "connections": [],
+  "containment": []
+}

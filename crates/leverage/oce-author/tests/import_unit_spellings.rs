@@ -4,7 +4,7 @@
 //! of the engine's `resolve_unit_spellings.rs` and `resolve_unit_iris.rs`, and each probe is also
 //! put to the engine through the facade, so the two readers are held to one verdict.
 //!
-//! - **Boundary:** `S231:unit`, `S231:hasUnit` and `qudt:hasUnit` go to `SemanticPoint.unit`, and
+//! - **Boundary:** `S231:unit`, `S231:hasUnit` and `qudt:hasUnit` go to `Boundary.unit`, and
 //!   `S231:displayUnit` and `S231:hasDisplayUnit` to `display_unit`. A string is the unit; an IRI
 //!   node, `wrong-shape` before, is read through the table.
 //! - **Block port:** every spelling is `port-attribute` (importer decision 8).
@@ -14,6 +14,8 @@
 //!
 //! Where the two readers differ, the engine is the more lenient or both refuse with different
 //! codes; each difference is pinned here by name.
+
+mod quantity;
 
 use oce_api::{DiagCode, Engine};
 use oce_author::{
@@ -149,10 +151,7 @@ fn boundary_units(doc: &Json, id: &str) -> (Option<String>, Option<String>) {
         .chain(&sequence.outputs)
         .find(|boundary| boundary.name.as_str() == local)
         .unwrap_or_else(|| panic!("no boundary `{local}`"));
-    (
-        boundary.semantic.unit.clone(),
-        boundary.display_unit.clone(),
-    )
+    (boundary.unit.clone(), boundary.display_unit.clone())
 }
 
 fn reads(display: bool, unit: &str) -> (Option<String>, Option<String>) {
@@ -380,9 +379,8 @@ fn oversized_parameter_unit_iris_are_refused_by_both_readers() {
 }
 
 #[test]
-fn base_is_inert_so_no_binding_of_it_turns_an_identifier_into_a_unit() {
-    // `base` may be a visible string here, an IRI or not. Nothing is expanded through it, as a prefix
-    // or as a whole token, so the importer refuses each of these.
+fn base_expands_identity_but_never_turns_an_identifier_into_a_unit() {
+    // Only absolute bindings are admitted. Unit identifiers never expand through base.
     let cases = [
         // Both readers refuse the binding itself before considering the unit.
         (
@@ -420,7 +418,7 @@ fn base_is_inert_so_no_binding_of_it_turns_an_identifier_into_a_unit() {
                 let doc = with(document(context.clone()), node, key, json!({ "@id": id }));
                 assert_eq!(
                     refusal(&doc),
-                    if base.ends_with('\u{200B}') {
+                    if base.ends_with('\u{200B}') || base == "h" {
                         wrong_shape("document", "@context.base")
                     } else {
                         wrong_shape(node, key)
@@ -685,21 +683,6 @@ fn two_spellings_of_one_property_are_refused_by_both_readers_even_when_they_agre
 }
 
 #[test]
-fn qudt_has_quantity_kind_is_an_unknown_key_everywhere() {
-    let key = "qudt:hasQuantityKind";
-    for context in [upstream_context(), json!({ "S231": S231 })] {
-        for node in BOUNDARIES.into_iter().chain(PARAMETERS).chain([PORT]) {
-            for value in [json!({ "@id": "q:Pressure" }), json!("Pressure")] {
-                let doc = with(document(context.clone()), node, key, value);
-                assert_eq!(refusal(&doc), unknown_key(node, key), "{node}");
-                // A standing difference: the engine leaves the key unread and loads.
-                engine(&doc).unwrap_or_else(|e| panic!("{node}: {e:?}"));
-            }
-        }
-    }
-}
-
-#[test]
 fn a_qudt_or_unit_prefix_bound_to_another_iri_is_refused_with_the_document() {
     for (term, iri) in [
         ("unit", "http://example.org/unit#"),
@@ -763,21 +746,6 @@ fn a_near_miss_of_a_spelling_is_refused_by_both_readers() {
         let doc = with(upstream(), ROOT_INPUT, &key, json!("K"));
         assert_eq!(refusal(&doc), unknown_key(ROOT_INPUT, &key), "{key}");
         engine(&doc).unwrap_or_else(|e| panic!("{key}: {e:?}"));
-    }
-}
-
-#[test]
-fn a_units_quantity_stays_a_string_on_a_boundary_and_any_term_on_a_parameter() {
-    // `S231:quantity` is read as before: no table.
-    let node = json!({ "@id": "unit:K" });
-    for boundary in BOUNDARIES {
-        assert_eq!(
-            refusal(&with(upstream(), boundary, "S231:quantity", node.clone())),
-            wrong_shape(boundary, "S231:quantity")
-        );
-    }
-    for parameter in PARAMETERS {
-        imported(&with(upstream(), parameter, "S231:quantity", node.clone()));
     }
 }
 

@@ -1,14 +1,14 @@
 # The `oce` command-line tool (authoring note docs/design/authoring-layer.md, "CLI", decisions 9 and
 # 20; issue #489): `emit`, `validate`, `fmt`, `catalog`, `vocab`, `verify`, `replay`, `id`, `check`, `import` and
-# `diff`, plus `fetch` over the leverage crates and the facade. The first binary above the facade:
+# `diff`, plus `fetch` and `bind` over the leverage crates and the facade. The first binary above the facade:
 # engine crates ship none (docs/architecture.md). It depends on `oce-api` and the leverage crates
-# `oce-author`, `oce-vocab`, `oce-replay`, `oce-verify`, `oce-registry` and `oce-diff` among the `oce-*` packages
+# `oce-author`, `oce-vocab`, `oce-replay`, `oce-verify`, `oce-registry`, `oce-bind` and `oce-diff` among the `oce-*` packages
 # (crates/leverage/README.md; vocabulary note decision 10, issue #500; vectors note decision 34,
 # issue #522; diff note decision 9, issue #668); `oce-bless` is a dev-dependency for the golden
 # switch (decision 19).
 [package]
 name = "oce-cli"
-description = "The oce command-line tool: emit, validate, fmt, catalog, vocab, verify, replay, id, check, import, diff and fetch for Open Control Engine authoring, verification, CSV replay and structural comparison."
+description = "Open Control Engine CLI for authoring, documentation, verification, CSV replay, structural comparison and offline point binding."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -27,6 +27,7 @@ name = "oce"
 path = "src/main.rs"
 
 [dependencies]
+oce-bind = { path = "../oce-bind" }
 oce-api = { workspace = true }
 oce-author = { path = "../oce-author" }
 # The block vocabulary `oce catalog` serves and the scale-factor table `oce vocab` prints.
@@ -62,4 +63,5 @@ rustix = { workspace = true }
 renamore = "0.3.2"
 
 [dev-dependencies]
+allocation-counter = "0.8.1"
 oce-bless = { workspace = true }

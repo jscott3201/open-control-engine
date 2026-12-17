@@ -353,9 +353,16 @@ fn hostile(text: &str, value: f64) -> Sequence {
     parameter.suffix = Some(text.to_owned());
     model.params.push(parameter);
     let mut input = boundary(text, SignalType::Real);
-    input.semantic.unit = Some(text.to_owned());
-    input.semantic.name = Some(format!("{text}{value}"));
-    input.semantic.haystack = vec![text.to_owned(), text.to_owned()];
+    input.unit = Some(text.to_owned());
+    input.records = vec![
+        oce_author::SemanticRecord {
+            language: text.into(),
+            version: text.into(),
+            format: text.into(),
+            payload: format!("{text}{value}")
+        };
+        2
+    ];
     input.quantity = Some(text.to_owned());
     input.display_unit = Some(text.to_owned());
     input.annotations.comments.push(format!("{text}{value}"));

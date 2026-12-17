@@ -61,10 +61,15 @@ Assembly adds the commit link at release time.
 1. Compare merged PRs since the last tag with the preview to catch missing changes.
    [Assemble the release and write highlights](docs/ci-and-the-gate.md#cutting-a-release)
    in the milestone close-out PR into `development`.
-2. Open the promotion PR `development` → `main` on GitHub.
-3. Merge with a **merge commit**, never squash — both prior promotions (`a57d860`, `cf70c80`)
-   are true merges, and squashing would rewrite the history `development` continues from.
-4. The release gate and manual publishing then apply as described under
+2. **Block promotion on the documentation audit.** Reconcile the changelog with
+   installation, examples, CLI/API behavior, limitations, migrations and Library pins.
+   Follow [Cutting a release](docs/ci-and-the-gate.md#cutting-a-release) for the
+   clean build, local rehearsal and evidence. Obtain independent content/UX and
+   technical reviews and owner acceptance. Repeat on any tree change.
+3. Open the promotion PR `development` → `main` on GitHub with that evidence.
+4. Merge with a **merge commit**, never squash. Follow the example of promotion #1064
+   (`ae0c91e4`); squashing would rewrite the history `development` continues from.
+5. The release gate and manual publishing then apply as described under
    [How changes land](#how-changes-land) — the full-workspace release gate runs on the
    promotion PR, and publishing stays manual (`workflow_dispatch`; a tag alone never
    publishes).
@@ -116,6 +121,13 @@ session). Hook skipping follows the repository truthiness policy: empty, `0`, an
 For indexed claims, follow the [source-owner update procedure](docs/authority-claims.md#updating-a-legitimate-claim).
 The generated summary is not a replacement policy; native and delegated verifiers remain separate
 from its fast schema/projection check. Regeneration is always explicit, never part of the gate.
+
+To reproduce `docs-preview`, commit your edits and run `bash .agents/gate.sh preview`
+from a clean checkout. See [preview prerequisites](website/README.md#build-and-review).
+This check is separate from the rows below. `CI OK` requires it for `docs/`, `site/`,
+`scripts/docs/`, `website/src/drafts.json`, the root README, all workspace and
+engine-lane changes (including every other website file, tooling and workflows),
+and every release promotion. It never publishes.
 
 Run first-hand, on the final head, fmt, clippy and rustdoc on the crates your PR changes, those
 crates' nextest suites and doctests, and the evidence the issue asks for, and paste the tail of the

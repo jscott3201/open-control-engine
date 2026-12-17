@@ -37,6 +37,10 @@ pub(crate) use units::{SuffixKind, agreement, check_suffix};
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
+    /// Structured cause when a boundary record failed the shared codec.
+    pub record: Option<crate::RecordFault>,
+    /// Structured engineering setting refusal.
+    pub io: Option<Box<crate::IoFault>>,
     /// The exact refusal code (`unterminated-string`, …).
     pub code: &'static str,
     /// Where the refused construct starts (1-based line and byte column).
@@ -53,8 +57,29 @@ pub(crate) fn is_bidi_control(c: char) -> bool {
 }
 
 impl ParseError {
+    fn from_io(location: Location, error: crate::IoFault) -> Self {
+        Self {
+            code: crate::IO_SETTINGS,
+            location,
+            detail: error.to_string(),
+            io: Some(Box::new(error)),
+            record: None,
+        }
+    }
+    fn from_record(location: Location, error: crate::RecordFault) -> Self {
+        Self {
+            code: SEMANTIC_RECORD,
+            location,
+            detail: error.to_string(),
+            record: Some(error),
+            io: None,
+        }
+    }
+
     pub(crate) fn new(code: &'static str, location: Location, detail: impl Into<String>) -> Self {
         Self {
+            record: None,
+            io: None,
             code,
             location,
             detail: detail.into(),
@@ -110,7 +135,33 @@ pub fn parse_text_bytes(bytes: &[u8]) -> Result<Sequence, ParseError> {
 /// As [`parse_text`].
 pub fn parse_text_with_spans(text: &str) -> Result<(Sequence, SourceMap), ParseError> {
     lexer::prescan(text)?;
-    parser::Parser::new(text).run()
+    let parsed = parser::Parser::new(text).run()?;
+    let s = &parsed.0;
+    if s.io.is_some()
+        || s.origin_root.is_some()
+        || s.inputs
+            .iter()
+            .chain(&s.outputs)
+            .any(|b| b.io.is_some() || b.origin_subject.is_some() || !b.records.is_empty())
+    {
+        s.check_evidence().map_err(|(anchor, subject, detail)| {
+            use crate::validate::Anchor;
+            let at = match anchor {
+                Anchor::Input(i) => parsed.1.inputs[i],
+                Anchor::Output(i) => parsed.1.outputs[i],
+                _ => parsed.1.sequence,
+            };
+            match detail {
+                crate::EvidenceError::Record(e) => ParseError::from_record(at, e),
+                crate::EvidenceError::Io(e) => ParseError::from_io(at, e),
+                crate::EvidenceError::Invalid(reason) => {
+                    ParseError::new(STRAY_TOKEN, at, format!("{subject}: {reason}"))
+                }
+            }
+        })?;
+        printer::print(s).map_err(|limit| parsed.1.target_limit(limit))?;
+    }
+    Ok(parsed)
 }
 
 /// Write the model in the canonical text spelling: the header comments, `sequence`,
@@ -128,19 +179,15 @@ pub fn parse_text_with_spans(text: &str) -> Result<(Sequence, SourceMap), ParseE
 /// each one the parser applies itself: a comment with a line feed prints as several comment lines,
 /// a comment loses its trailing spaces, and the header's `blank_line_before` (meaningless at the
 /// top of a file) is not printed. So for every `m` with `print_text(m) == Ok(t)`,
-/// `parse_text(&t) == Ok(m)` up to those normalizations. It succeeds for every model `parse_text`
-/// returns and every model stage 1 accepts whose comments are spellable (stage 1 refuses an
-/// unspellable suffix as `unit-suffix-mismatch` since issue #501), except when
-/// the printed document would pass 4 MiB or 100,000 lines (re-spacing a document already at a
-/// bound, or comments alone), which it refuses rather than emits. Stage 1 bounds every other
-/// field, so no clean statement exceeds the line bound.
+/// `parse_text(&t) == Ok(m)` up to those normalizations. Record escaping can expand a
+/// valid model beyond a text string or line limit independently of the wire budgets.
 ///
 /// # Errors
 ///
 /// [`PrintError::Unspellable`] for a model the text form cannot spell.
 pub fn print_text(sequence: &Sequence) -> Result<String, PrintError> {
     spell::check(sequence)?;
-    printer::print(sequence)
+    printer::print(sequence).map_err(PrintError::from)
 }
 
 /// Parse then print: the canonical spelling of a text document. Idempotent:
@@ -148,18 +195,17 @@ pub fn print_text(sequence: &Sequence) -> Result<String, PrintError> {
 ///
 /// # Errors
 ///
-/// As [`parse_text`]. A parsed model is always spellable, so printing refuses only a document that
-/// would format past 4 MiB or 100,000 lines; that refusal is returned as a [`STRAY_TOKEN`] error
-/// at line 1 naming the bound, never a panic and never unparseable text.
+/// As [`parse_text`]. Canonical line and document limits name the source statement or header.
 pub fn fmt_text(text: &str) -> Result<String, ParseError> {
-    let sequence = parse_text(text)?;
-    print_text(&sequence).map_err(|error| {
+    let (sequence, spans) = parse_text_with_spans(text)?;
+    spell::check(&sequence).map_err(|error| {
         ParseError::new(
             STRAY_TOKEN,
-            Location::new(1, 1),
+            spans.sequence,
             format!("the parsed document cannot be printed: {error}"),
         )
-    })
+    })?;
+    printer::print(&sequence).map_err(|limit| spans.target_limit(limit))
 }
 
 /// Parse, then both validator stages ([`crate::validate()`]), with every finding's

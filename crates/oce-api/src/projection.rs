@@ -6,14 +6,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use oce_model::resolved_model::{
-    BlockClassDto, BlockInstanceDto, BlockKind, ConnectionDto, DomainKey, OcValue, PointDirection,
-    PointDto, PointType, PointValueType, ResolvedModel, TrendInterval,
+    BlockClassDto, BlockInstanceDto, BlockKind, ConnectionDto, DeclarationDto, DomainKey,
+    InventoryDto, OcValue, PointDirection, PointDto, PointType, PointValueType, ResolvedModel,
+    SignalDomain,
 };
 use oce_model::{BlockInstance, ConnectorId, ModelGraph, Value};
-use oce_semantics::{
-    EffectivePoint, PointKey, PointType as SemanticPointType, ResolvedSemantics,
-    TrendInterval as SemanticTrendInterval,
-};
+use oce_semantics::{EffectivePoint, PointKey, ResolvedSemantics};
 
 use crate::error::OcError;
 
@@ -31,15 +29,17 @@ pub(crate) fn project_resolved_model(
     model: &ModelGraph,
     semantics: &ResolvedSemantics,
     model_iri: Option<&str>,
+    io: &crate::IoInventory,
 ) -> ProjectionResult<ResolvedModel> {
     let metadata_by_connector = metadata_index(semantics)?;
     let classes = project_classes(model);
     let block_keys = block_keys(model);
     let blocks = project_blocks(model, &block_keys)?;
     let (points, point_keys_by_connector) =
-        project_points(model, &metadata_by_connector, &block_keys)?;
+        project_points(model, &metadata_by_connector, &block_keys, io.len())?;
     let connections = project_connections(model, &point_keys_by_connector)?;
     let mut resolved = ResolvedModel {
+        inventory: project_inventory(model, io, &point_keys_by_connector)?,
         model_id: DomainKey::default(),
         schema_rev: MODEL_SCHEMA_REV,
         classes,
@@ -52,6 +52,62 @@ pub(crate) fn project_resolved_model(
         .map(DomainKey::new)
         .unwrap_or_else(|| synthesize_model_id(&resolved));
     Ok(resolved)
+}
+
+fn project_inventory(
+    model: &ModelGraph,
+    io: &crate::IoInventory,
+    keys: &[Option<DomainKey>],
+) -> ProjectionResult<Option<InventoryDto>> {
+    let Some(source) = &model.interface else {
+        return Ok(None);
+    };
+    let linked_key = |id: &ConnectorId| {
+        let index = id.0 as usize;
+        if let Some(endpoint) = source.endpoints.get(index) {
+            return Some(DomainKey::new(endpoint.as_ref()?.iri.clone()));
+        }
+        // Only lowered wires follow the original endpoint arena. Their opposite
+        // port names the other declaration, never the synthetic lowering block.
+        let c = model.connectors.get(index)?;
+        let block = model.blocks.get(c.block.0 as usize)?;
+        let opposite = match c.dir {
+            oce_model::Dir::In => block.outputs.first()?,
+            oce_model::Dir::Out => block.inputs.first()?,
+        };
+        keys.get(opposite.0 as usize).cloned().flatten()
+    };
+    let mut declarations = Vec::with_capacity(source.declarations.len());
+    for view in io.declarations() {
+        let d = view.source;
+        let mut links = d
+            .links
+            .iter()
+            .map(linked_key)
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| malformed(format!("missing endpoint for {}", d.iri)))?;
+        links.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
+        declarations.push(DeclarationDto {
+            key: DomainKey::new(d.iri.clone()),
+            direction: d.direction,
+            domain: view.roles.domain,
+            settings: d.io,
+            links,
+            required: view.roles.required,
+            receipt: view.roles.receipt,
+            driver: view.roles.driver.clone().map(DomainKey::new),
+            listed: view.listed,
+            records: d.records.clone(),
+        });
+    }
+    if declarations.len() != source.declarations.len() {
+        return Err(malformed("ambiguous root declaration identity".into()));
+    }
+    Ok(Some(InventoryDto {
+        root: DomainKey::new(source.root.clone()),
+        settings: source.io.clone(),
+        declarations,
+    }))
 }
 
 fn metadata_index(
@@ -129,6 +185,7 @@ fn project_blocks(
 /// fan-out targets (which share its key) from a duplicate key (a refusal).
 #[derive(Clone)]
 struct SeenPoint {
+    index: usize,
     direction: PointDirection,
     value_type: PointValueType,
     key: DomainKey,
@@ -139,8 +196,10 @@ fn project_points(
     model: &ModelGraph,
     metadata_by_connector: &HashMap<ConnectorId, &EffectivePoint>,
     block_keys: &[DomainKey],
+    point_count: usize,
 ) -> ProjectionResult<(Vec<PointDto>, Vec<Option<DomainKey>>)> {
-    let mut points = Vec::new();
+    // Inventory already counted distinct non-String rows, including fan-out.
+    let mut points: Vec<PointDto> = Vec::with_capacity(point_count);
     let mut seen: HashMap<Arc<str>, SeenPoint> = HashMap::new();
     // The same entries by the address of the connector's shared path allocation. A connector at
     // an address here spells the path of the entry, so it is answered from that entry without
@@ -190,12 +249,19 @@ fn project_points(
                 seen.get(info.path.as_str()).cloned()
             }
         };
+        let endpoint = model
+            .interface
+            .as_ref()
+            .and_then(|source| source.endpoints.get(connector_id.0 as usize))
+            .cloned()
+            .flatten();
         if let Some(existing) = existing {
             if existing.external_input
                 && is_external_input
                 && existing.direction == info.direction
                 && existing.value_type == info.value_type
             {
+                points[existing.index].endpoints.extend(endpoint);
                 point_keys_by_connector[connector_id.0 as usize] = Some(existing.key.clone());
                 if let Some(address) = address {
                     seen_shared.entry(address).or_insert(existing);
@@ -207,7 +273,7 @@ fn project_points(
                 existing.key.as_str()
             )));
         }
-        let owner_block = block_keys
+        block_keys
             .get(indexed.block.0 as usize)
             .cloned()
             .ok_or_else(|| {
@@ -217,6 +283,7 @@ fn project_points(
         let key = DomainKey::new(Arc::clone(&path));
         point_keys_by_connector[connector_id.0 as usize] = Some(key.clone());
         let entry = SeenPoint {
+            index: points.len(),
             direction: info.direction,
             value_type: info.value_type,
             key: key.clone(),
@@ -228,24 +295,24 @@ fn project_points(
         seen.insert(path, entry);
         points.push(PointDto {
             key,
-            owner_block,
+            endpoints: endpoint.into_iter().collect(),
+            domain: info.domain,
             direction: info.direction,
             value_type: info.value_type,
-            point_type: projected_point_type(metadata.point_type),
-            hardwired: metadata.hardwired,
-            trend_interval_s: projected_trend_interval(metadata.trend.interval),
-            trend_enable: metadata.trend.enabled,
+            point_type: metadata.point_type,
             quantity: metadata.quantity.as_deref().map(str::to_owned),
             unit: metadata.unit.as_deref().map(str::to_owned),
             display_unit: metadata.display_unit.as_deref().map(str::to_owned),
             description: metadata.description.as_deref().map(str::to_owned),
-            in_pointlist: metadata.in_pointlist,
-            controlled_device: metadata.controlled_device.as_deref().map(str::to_owned),
             search_text: None,
             tags_json: None,
             embedding: None,
         });
     }
+    for point in &mut points {
+        point.endpoints.sort_by(|a, b| a.iri.cmp(&b.iri));
+    }
+    points.sort_unstable_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
     Ok((points, point_keys_by_connector))
 }
 
@@ -333,24 +400,6 @@ fn value_to_oc_value(value: &Value) -> OcValue {
     }
 }
 
-fn projected_point_type(point_type: SemanticPointType) -> PointType {
-    match point_type {
-        SemanticPointType::Ai => PointType::Ai,
-        SemanticPointType::Ao => PointType::Ao,
-        SemanticPointType::Di => PointType::Di,
-        SemanticPointType::Do => PointType::Do,
-        SemanticPointType::Mode => PointType::Mode,
-    }
-}
-
-fn projected_trend_interval(interval: SemanticTrendInterval) -> TrendInterval {
-    match interval {
-        SemanticTrendInterval::OnChange => TrendInterval::OnChange,
-        SemanticTrendInterval::EverySeconds(0) => TrendInterval::OnChange,
-        SemanticTrendInterval::EverySeconds(seconds) => TrendInterval::EverySeconds(seconds),
-    }
-}
-
 fn malformed(message: String) -> OcError {
     OcError::Load {
         detail: format!("model projection failed: {message}"),
@@ -405,7 +454,25 @@ fn hash_points(hash: &mut StableHash, points: &[PointDto]) {
     hash.write_usize(points.len());
     for point in points {
         hash.write_domain_key(&point.key);
-        hash.write_domain_key(&point.owner_block);
+        match point.domain {
+            SignalDomain::Real { min, max } => {
+                for bound in [min, max] {
+                    hash.write_bool(bound.is_some());
+                    if let Some(bits) = bound {
+                        hash.write_u64(bits);
+                    }
+                }
+            }
+            SignalDomain::Integer { min, max } => {
+                hash.write_i64(min);
+                hash.write_i64(max);
+            }
+            SignalDomain::Boolean => {}
+            SignalDomain::Enumeration { class, last } => {
+                hash.write_u32(class.0);
+                hash.write_usize(last);
+            }
+        }
         hash.write_str(match point.direction {
             PointDirection::In => "in",
             PointDirection::Out => "out",
@@ -414,31 +481,20 @@ fn hash_points(hash: &mut StableHash, points: &[PointDto]) {
             PointValueType::Real => "real",
             PointValueType::Int => "int",
             PointValueType::Bool => "bool",
+            PointValueType::Enum(_) => "enum",
         });
         hash.write_str(match point.point_type {
             PointType::Ai => "ai",
             PointType::Ao => "ao",
             PointType::Di => "di",
             PointType::Do => "do",
-            PointType::Mode => "mode",
+            PointType::Ei => "ei",
+            PointType::Eo => "eo",
         });
-        hash.write_bool(point.hardwired);
-        match point.trend_interval_s {
-            TrendInterval::OnChange => {
-                hash.write_str("trend:on-change");
-            }
-            TrendInterval::EverySeconds(seconds) => {
-                hash.write_str("trend:every-seconds");
-                hash.write_u32(seconds);
-            }
-        }
-        hash.write_bool(point.trend_enable);
         hash.write_opt_str(point.quantity.as_deref());
         hash.write_opt_str(point.unit.as_deref());
         hash.write_opt_str(point.display_unit.as_deref());
         hash.write_opt_str(point.description.as_deref());
-        hash.write_bool(point.in_pointlist);
-        hash.write_opt_str(point.controlled_device.as_deref());
         hash.write_opt_str(point.search_text.as_deref());
         hash.write_opt_str(point.tags_json.as_deref());
         hash.write_usize(point.embedding.as_ref().map_or(0, Vec::len));

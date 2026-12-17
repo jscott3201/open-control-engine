@@ -114,7 +114,7 @@ fn both_forms_keep_every_authored_alternative_edge_and_instance_bound() {
         );
         let model = imported(&original);
         for again in [
-            from_wire_str(&to_wire_string(&model)).unwrap(),
+            from_wire_str(&to_wire_string(&model).unwrap()).unwrap(),
             parse_text(&print_text(&model).unwrap()).unwrap(),
         ] {
             let options = EmitOptions::new().with_namespace("http://example.org#");
@@ -247,7 +247,7 @@ fn rebinding_each_guarded_library_original_matches_direct_cxf() {
         let expected = outcome(&direct.bytes());
         let options = EmitOptions::new().with_namespace("http://example.org#");
         for mut model in [
-            from_wire_str(&to_wire_string(&sequence)).unwrap(),
+            from_wire_str(&to_wire_string(&sequence).unwrap()).unwrap(),
             parse_text(&print_text(&sequence).unwrap()).unwrap(),
         ] {
             let param = model
@@ -455,7 +455,7 @@ fn both_serializations_preserve_surviving_fan_out_alternatives_and_root_slots() 
         let original = imported(&doc.bytes());
         for model in [
             parse_text(&print_text(&original).unwrap()).unwrap(),
-            from_wire_str(&to_wire_string(&original)).unwrap(),
+            from_wire_str(&to_wire_string(&original).unwrap()).unwrap(),
         ] {
             let bytes = emit(&model, &EmitOptions::new()).unwrap();
             assert_eq!(declarations(&bytes), declarations(&doc.bytes()));
@@ -560,7 +560,7 @@ fn dropped_edge_refusals_and_warnings_keep_the_direct_code_and_authored_subject(
         let model = imported(&doc.bytes());
         for again in [
             parse_text(&print_text(&model).unwrap()).unwrap(),
-            from_wire_str(&to_wire_string(&model)).unwrap(),
+            from_wire_str(&to_wire_string(&model).unwrap()).unwrap(),
         ] {
             assert_eq!(
                 outcome(&emit(&again, &EmitOptions::new()).unwrap()),

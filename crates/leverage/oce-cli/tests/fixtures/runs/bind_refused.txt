@@ -1,0 +1,135 @@
+exit: 1
+--- stdout
+{
+  "command": "bind",
+  "errors": [],
+  "findings": [
+    {
+      "code": "binding-refused",
+      "detail": "insufficient",
+      "origin": "engine",
+      "severity": "error",
+      "span": null,
+      "subject": "urn:gain.u"
+    }
+  ],
+  "input": "-",
+  "ok": false,
+  "result": {
+    "bundle": "gain",
+    "direction": "in",
+    "eligible": false,
+    "root": "urn:gain",
+    "rows": [
+      {
+        "candidates": [
+          "urn:x"
+        ],
+        "claims": [
+          [
+            "class",
+            0,
+            0,
+            [
+              [
+                0,
+                0,
+                false,
+                {
+                  "kind": "text",
+                  "value": "https://brickschema.org/schema/Brick#Damper_Position_Sensor"
+                }
+              ]
+            ]
+          ],
+          [
+            "equipment",
+            0,
+            0,
+            [
+              [
+                0,
+                0,
+                false,
+                {
+                  "kind": "text",
+                  "value": "https://brickschema.org/schema/Brick#Damper"
+                }
+              ]
+            ]
+          ],
+          [
+            "selector",
+            null,
+            null,
+            []
+          ],
+          [
+            "sourceUnit",
+            0,
+            0,
+            [
+              [
+                0,
+                0,
+                false,
+                {
+                  "kind": "text",
+                  "value": "%"
+                }
+              ]
+            ]
+          ],
+          [
+            "unit",
+            0,
+            0,
+            [
+              [
+                0,
+                0,
+                false,
+                {
+                  "kind": "text",
+                  "value": "http://qudt.org/vocab/unit/PERCENT"
+                }
+              ]
+            ]
+          ],
+          [
+            "derivation",
+            null,
+            null,
+            []
+          ]
+        ],
+        "decision": "insufficient",
+        "facts": [
+          "D",
+          "dx",
+          "index:414",
+          "td",
+          "tx",
+          "u"
+        ],
+        "input": "urn:gain.u",
+        "leads": [],
+        "reasons": [
+          [
+            "missing-kind",
+            "urn:x"
+          ]
+        ],
+        "selected": null,
+        "sources": [
+          "c",
+          "g"
+        ]
+      }
+    ],
+    "scenario": "stroke"
+  },
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

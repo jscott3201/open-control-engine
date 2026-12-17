@@ -1,31 +1,32 @@
 sequence multizone_vav_relief_fan_group @rootPrefix g36.source
 derived_from none
+origin_root "http://example.org#g36.source.multizone_vav_relief_fan_group"
 param nSupFan : Integer = 2
 param nRelFan : Integer = 4
 param relFanSpe_min : Real = 0.1
 param dpBuiSet : Real = 12.0
 param k : Real = 1.0
 param hys : Real = 0.005
-in u1SupFan_1 : Boolean
-in u1SupFan_2 : Boolean
-in dpBui : Real
-in uRelFanAla_1 : Integer
-in uRelFanAla_2 : Integer
-in uRelFanAla_3 : Integer
-in uRelFanAla_4 : Integer
-in u1RelFan_1 : Boolean
-in u1RelFan_2 : Boolean
-in u1RelFan_3 : Boolean
-in u1RelFan_4 : Boolean
-out yDpBui : Real
-out yRelFan_1 : Real
-out yRelFan_2 : Real
-out yRelFan_3 : Real
-out yRelFan_4 : Real
-out yDam_1 : Real
-out yDam_2 : Real
-out yDam_3 : Real
-out yDam_4 : Real
+in u1SupFan_1 : Boolean @origin("in","http://example.org#g36.source.multizone_vav_relief_fan_group.u1SupFan_1")
+in u1SupFan_2 : Boolean @origin("in","http://example.org#g36.source.multizone_vav_relief_fan_group.u1SupFan_2")
+in dpBui : Real @origin("in","http://example.org#g36.source.multizone_vav_relief_fan_group.dpBui")
+in uRelFanAla_1 : Integer @origin("in","http://example.org#g36.source.multizone_vav_relief_fan_group.uRelFanAla_1")
+in uRelFanAla_2 : Integer @origin("in","http://example.org#g36.source.multizone_vav_relief_fan_group.uRelFanAla_2")
+in uRelFanAla_3 : Integer @origin("in","http://example.org#g36.source.multizone_vav_relief_fan_group.uRelFanAla_3")
+in uRelFanAla_4 : Integer @origin("in","http://example.org#g36.source.multizone_vav_relief_fan_group.uRelFanAla_4")
+in u1RelFan_1 : Boolean @origin("in","http://example.org#g36.source.multizone_vav_relief_fan_group.u1RelFan_1")
+in u1RelFan_2 : Boolean @origin("in","http://example.org#g36.source.multizone_vav_relief_fan_group.u1RelFan_2")
+in u1RelFan_3 : Boolean @origin("in","http://example.org#g36.source.multizone_vav_relief_fan_group.u1RelFan_3")
+in u1RelFan_4 : Boolean @origin("in","http://example.org#g36.source.multizone_vav_relief_fan_group.u1RelFan_4")
+out yDpBui : Real @origin("out","http://example.org#g36.source.multizone_vav_relief_fan_group.yDpBui")
+out yRelFan_1 : Real @origin("out","http://example.org#g36.source.multizone_vav_relief_fan_group.yRelFan_1")
+out yRelFan_2 : Real @origin("out","http://example.org#g36.source.multizone_vav_relief_fan_group.yRelFan_2")
+out yRelFan_3 : Real @origin("out","http://example.org#g36.source.multizone_vav_relief_fan_group.yRelFan_3")
+out yRelFan_4 : Real @origin("out","http://example.org#g36.source.multizone_vav_relief_fan_group.yRelFan_4")
+out yDam_1 : Real @origin("out","http://example.org#g36.source.multizone_vav_relief_fan_group.yDam_1")
+out yDam_2 : Real @origin("out","http://example.org#g36.source.multizone_vav_relief_fan_group.yDam_2")
+out yDam_3 : Real @origin("out","http://example.org#g36.source.multizone_vav_relief_fan_group.yDam_3")
+out yDam_4 : Real @origin("out","http://example.org#g36.source.multizone_vav_relief_fan_group.yDam_4")
 block enaRel = CDL.Reals.MatrixGain(K = [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]])
 block booToRea_1 = CDL.Conversions.BooleanToReal
 block booToRea_2 = CDL.Conversions.BooleanToReal

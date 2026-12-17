@@ -1,7 +1,7 @@
 //! The CXF documents of `settled_rule_differential.rs` (issue #800, the reviews of GitHub #805):
 //! one generated graph as a JSON-LD document of its own writer, the model inputs `a`, `b`, `r`.
 
-use crate::settled_rule_graphs::{Consumer, FallbackKind, Graph, Level, Net, Op, PulseKind};
+use super::settled_rule_graphs::{Consumer, FallbackKind, Graph, Level, Net, Op, PulseKind};
 
 pub(crate) const M: &str = "http://example.org#diff";
 

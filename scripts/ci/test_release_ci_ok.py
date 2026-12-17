@@ -27,7 +27,7 @@ class ReleaseResults(unittest.TestCase):
             ("push", "skipped"),
             ("pull_request", "skipped"),
         ):
-            for job in ("library-canary", "gate"):
+            for job in ("library-canary", "gate", "docs-preview"):
                 for result in ("success", "skipped", "failure", "cancelled", None):
                     with self.subTest(event=event, job=job, result=result):
                         needs = {

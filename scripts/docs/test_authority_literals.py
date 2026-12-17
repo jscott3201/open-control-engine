@@ -1,20 +1,16 @@
-#!/usr/bin/env python3
-"""Exercise literal claims through real staging and the pinned mdBook renderer.
-
-Run explicitly with --mdbook; a missing/wrong tool or empty suite is a failure.
-This suite belongs to docs-pages, not the standard-library-only light gate.
-"""
+"""Exercise literal claims through real staging or through the pinned release renderer."""
 
 import argparse
 import copy
 import html
-from html.parser import HTMLParser
-from pathlib import Path, PurePosixPath
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from html.parser import HTMLParser
+from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
 import stage
@@ -32,7 +28,11 @@ SENTINEL = "HISTORICAL_FIXTURE_CONTENT_MUST_NOT_BE_INCLUDED"
 
 def html_only_code(value):
     """Retained faulty formatter for in-memory, end-to-end sensitivity controls."""
-    return "<code>" + html.escape(str(value)).replace("|", "&#124;").replace("`", "&#96;") + "</code>"
+    return (
+        "<code>"
+        + html.escape(str(value)).replace("|", "&#124;").replace("`", "&#96;")
+        + "</code>"
+    )
 
 
 class MainDocument(HTMLParser):
@@ -40,6 +40,7 @@ class MainDocument(HTMLParser):
 
     def __init__(self, source):
         super().__init__(convert_charrefs=True)
+        self.source = source
         self.in_main = False
         self.in_code = False
         self.elements = []
@@ -71,15 +72,19 @@ class MainDocument(HTMLParser):
 
 
 class AuthorityLiteralTests(unittest.TestCase):
-    mdbook = "mdbook"
+    mdbook = None
 
     @classmethod
     def setUpClass(cls):
-        version = subprocess.run([cls.mdbook, "--version"], check=True, capture_output=True, text=True)
+        cls.index, cls.observed = observe(Repository(ROOT))
+        if not cls.mdbook:
+            return
+        version = subprocess.run(
+            [cls.mdbook, "--version"], check=True, capture_output=True, text=True
+        )
         expected = "mdbook v" + (ROOT / "site/mdbook-version").read_text().strip()
         if version.stdout.strip() != expected:
             raise AssertionError(f"expected {expected}, got {version.stdout.strip()}")
-        cls.index, cls.observed = observe(Repository(ROOT))
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -106,42 +111,97 @@ class AuthorityLiteralTests(unittest.TestCase):
                 shutil.copyfile(ROOT / name, target)
 
     def build(self, mutation=False):
-        result = subprocess.run([self.mdbook, "build", str(self.book)],
-                                capture_output=True, text=True)
+        if not self.mdbook:
+            source = self.projection.read_text()
+            # Numeric entities are inert before Markdown/helper parsing. Compare
+            # everything outside code pairs too, including actual link targets.
+            codes = re.findall(r"<code>(.*?)</code>", source, re.DOTALL)
+            for code in codes:
+                self.assertRegex(
+                    re.sub(r"&#[0-9]+;", "", code),
+                    r"\A[a-zA-Z0-9 \u0080-\U0010ffff]*\Z",
+                    "active literal syntax",
+                )
+            document = MainDocument("<main>" + source + "</main>")
+            self.assertEqual(document.codes, [html.unescape(code) for code in codes])
+            document.source = re.sub(
+                r"<code>.*?</code>", "<code></code>", source, flags=re.DOTALL
+            )
+            return document
+        result = subprocess.run(
+            [self.mdbook, "build", str(self.book)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("ERROR", result.stderr, result.stderr)
         if not mutation:
             self.assertNotIn("WARN", result.stderr, result.stderr)
-        return MainDocument((self.book / "book/docs/authority-claims.html").read_bytes().decode())
+        return MainDocument(
+            (self.book / "book/docs/authority-claims.html").read_bytes().decode()
+        )
 
     def stage_literal(self, literal, field="historical_locator"):
         index = copy.deepcopy(self.index)
         if field == "limit":
-            next(row for row in index["facts"] if row["mode"] == "review-only")[field] = literal
+            next(row for row in index["facts"] if row["mode"] == "review-only")[
+                field
+            ] = literal
         else:
             index["supersession"][0][field] = literal
         validate(index)  # Exercise accepted input, not a schema-rejected shortcut.
         self.projection.write_bytes(claims_render.render(index, self.observed))
-        stage.rewrite_staged_links(self.source, self.projection, PurePosixPath(OUTPUT), REVISION)
+        stage.rewrite_staged_links(
+            self.source, self.projection, PurePosixPath(OUTPUT), REVISION
+        )
 
     def stage_fragment(self, literal):
         # The schema currently rejects control characters, but the shared display
         # encoder must not let line breaks restore Markdown or helper syntax.
         source = claims_render.render(self.index, self.observed)
-        self.projection.write_bytes(source + ("\n" + claims_render.code(literal) + "\n").encode())
-        stage.rewrite_staged_links(self.source, self.projection, PurePosixPath(OUTPUT), REVISION)
+        self.projection.write_bytes(
+            source + ("\n" + claims_render.code(literal) + "\n").encode()
+        )
+        stage.rewrite_staged_links(
+            self.source, self.projection, PurePosixPath(OUTPUT), REVISION
+        )
 
     def assert_literal_render(self, literal, control):
         rendered = self.build()
-        self.assertEqual(rendered.elements, control.elements, "literal introduced an element/attribute")
-        self.assertEqual(rendered.codes.count(literal), 1, "displayed text changed or was interpreted")
+        self.assertEqual(
+            rendered.elements,
+            control.elements,
+            "literal introduced an element/attribute",
+        )
+        self.assertEqual(
+            rendered.codes.count(literal),
+            1,
+            "displayed text changed or was interpreted",
+        )
         self.assert_current_authority_links(rendered)
-        self.assertNotIn(SENTINEL, (self.book / "book/docs/authority-claims.html").read_text())
+        if self.mdbook:
+            self.assertNotIn(
+                SENTINEL, (self.book / "book/docs/authority-claims.html").read_text()
+            )
+        else:
+            self.assertEqual(rendered.source, control.source)
 
     def assert_current_authority_links(self, document):
-        links = [dict(attrs).get("href") for tag, attrs in document.elements if tag == "a"]
+        if not self.mdbook:
+            self.assertIn("](product-contract.md)", document.source)
+            self.assertIn(
+                f"]({stage.REPOSITORY_URL}/blob/{REVISION}/crates/oce-api/src/state.rs)",
+                document.source,
+            )
+            return
+        links = [
+            dict(attrs).get("href") for tag, attrs in document.elements if tag == "a"
+        ]
         self.assertIn("product-contract.html", links)
-        self.assertIn(f"{stage.REPOSITORY_URL}/blob/{REVISION}/crates/oce-api/src/state.rs", links)
+        self.assertIn(
+            f"{stage.REPOSITORY_URL}/blob/{REVISION}/crates/oce-api/src/state.rs", links
+        )
 
     def test_unmodified_projection_builds_with_current_authority_links(self):
         self.stage_literal(self.index["supersession"][0]["historical_locator"])
@@ -157,7 +217,9 @@ class AuthorityLiteralTests(unittest.TestCase):
             self.fail(f"historical literal became a source dependency: {error}")
         self.assert_literal_render(literal, control)
 
-    def test_markdown_html_entities_and_images_stay_literal_in_every_display_field(self):
+    def test_markdown_html_entities_and_images_stay_literal_in_every_display_field(
+        self,
+    ):
         control = self.build()
         literals = [
             "![historical](../_spec/absent.png)",
@@ -171,7 +233,13 @@ class AuthorityLiteralTests(unittest.TestCase):
             "`code` **strong** _emphasis_ ~~strike~~ | table | # heading {braces} [brackets] 'quotes'",
             "plain Unicode — Δ 中文, repeated [[{{**``!!<>}}]]",
         ]
-        for field in ("historical_locator", "subject", "reason", "responsibility_owner", "limit"):
+        for field in (
+            "historical_locator",
+            "subject",
+            "reason",
+            "responsibility_owner",
+            "limit",
+        ):
             for literal in literals:
                 with self.subTest(field=field, literal=literal):
                     self.stage_literal(literal, field)
@@ -186,8 +254,10 @@ class AuthorityLiteralTests(unittest.TestCase):
                     self.assertFalse((self.book / "_spec/absent.rs").exists())
                     self.stage_literal(literal)
                     self.assert_literal_render(literal, control)
-        for literal in ("{{#include    ../../_spec/absent.rs   }}",
-                        "{{#playground ../../_spec/absent.rs editable}}"):
+        for literal in (
+            "{{#include    ../../_spec/absent.rs   }}",
+            "{{#playground ../../_spec/absent.rs editable}}",
+        ):
             with self.subTest(literal=literal):
                 self.stage_literal(literal)
                 self.assert_literal_render(literal, control)
@@ -210,9 +280,11 @@ class AuthorityLiteralTests(unittest.TestCase):
 
     def test_html_only_mutation_reproduces_historical_lookup_and_restores_cleanly(self):
         literal = "[historical](../_spec/absent.md)"
-        with patch.object(claims_render, "code", html_only_code):
-            with self.assertRaisesRegex(ValueError, r"does not exist: ../_spec/absent\.md"):
-                self.stage_literal(literal)
+        with (
+            patch.object(claims_render, "code", html_only_code),
+            self.assertRaisesRegex(ValueError, r"does not exist: ../_spec/absent\.md"),
+        ):
+            self.stage_literal(literal)
         self.stage_literal(literal)
         self.assertEqual(self.build().codes.count(literal), 1)
 
@@ -227,9 +299,19 @@ class AuthorityLiteralTests(unittest.TestCase):
             with self.subTest(helper=helper):
                 with patch.object(claims_render, "code", html_only_code):
                     self.stage_literal(literal)
-                    interpreted = self.build(mutation=True)
-                    self.assertIn(SENTINEL, "".join(interpreted.content), "helper control did not actually read its file")
-                    self.assertNotIn(literal, interpreted.codes)
+                    if self.mdbook:
+                        interpreted = self.build(mutation=True)
+                        self.assertIn(
+                            SENTINEL,
+                            "".join(interpreted.content),
+                            "helper control did not actually read its file",
+                        )
+                        self.assertNotIn(literal, interpreted.codes)
+                    else:
+                        with self.assertRaisesRegex(
+                            AssertionError, "active literal syntax"
+                        ):
+                            self.build()
                 self.stage_literal(literal)
                 self.assert_literal_render(literal, control)
         sentinel.unlink()
@@ -239,7 +321,17 @@ class AuthorityLiteralTests(unittest.TestCase):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mdbook", required=True, help="installed checksum/version-pinned mdBook executable")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--mdbook",
+        type=Path,
+        help="installed checksum/version-pinned mdBook executable",
+    )
+    mode.add_argument(
+        "--staged",
+        action="store_true",
+        help="validate encoded Markdown before rendering",
+    )
     args = parser.parse_args()
     AuthorityLiteralTests.mdbook = args.mdbook
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(AuthorityLiteralTests)

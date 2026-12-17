@@ -43,7 +43,7 @@ fn chain(n: usize) -> Sequence {
 #[test]
 fn a_document_at_the_wire_bound_validates_clean() {
     let n = 23_000;
-    let text = to_wire_string(&chain(n));
+    let text = to_wire_string(&chain(n)).unwrap();
     assert!(text.len() <= MAX_WIRE_BYTES, "{} bytes", text.len());
     assert!(
         text.len() > MAX_WIRE_BYTES / 2,

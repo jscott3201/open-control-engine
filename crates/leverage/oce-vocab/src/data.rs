@@ -178,7 +178,8 @@ pub enum NoteKind {
     Convention,
     /// Something that looks right and is not.
     Pitfall,
-    /// Which input is which (`Subtract` gives `u1 - u2`).
+    /// Which input goes where: operand order, matrix orientation or the source
+    /// index of an output (for example, `Sort.yIdx`).
     PortOrder,
     /// Whether a feedback loop through the class alone is an algebraic loop.
     Loop,

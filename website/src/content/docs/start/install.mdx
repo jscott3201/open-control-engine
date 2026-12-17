@@ -1,0 +1,35 @@
+---
+title: Build from source
+description: Build the engine, CLI and examples from one checkout.
+---
+import { Code } from '@astrojs/starlight/components';
+import { base, checkout, promotion, revision, source, version } from '../../../guide.mjs';
+
+Use **Git**, **rustup** and a native linker for your platform. The first build
+needs network access for the <a href={`${source}rust-toolchain.toml`}>pinned Rust toolchain</a>
+and dependencies. Neither `oce-cli` nor `oce-api` is published to crates.io.
+
+## Check the revision
+
+Use a POSIX shell at the root of a checkout containing {promotion ? 'the annotated release tag.' : 'this preview commit. Local commits may not be available on GitHub.'}
+Save your edits first.
+
+<Code lang="bash" code={`git switch --detach ${checkout}
+git rev-parse HEAD`} />
+
+The last line should print **{revision}**. Check the revision before continuing.
+
+## Build and check the CLI
+
+```sh
+cargo build --locked -p oce-cli
+target/debug/oce --version
+```
+
+Expect <code>oce {version}</code>. This installs nothing globally. Keep
+the shell at the checkout root. If you set `CARGO_TARGET_DIR`, use the binary
+under its `debug` directory instead. If Cargo can’t find `Cargo.toml`, check
+that you entered `open-control-engine` after cloning.
+
+**Next:** <a href={`${base}start/sequence/`}>test an economizer</a> with local files.
+For a Rust host, you only need the checkout: <a href={`${base}start/rust/`}>run the Quickstart</a>.

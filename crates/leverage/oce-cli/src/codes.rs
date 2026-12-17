@@ -19,7 +19,7 @@ pub(crate) const READ_FAILED: &str = "read-failed";
 /// The input is larger than its form's limit; refused before it is read (shared with the text
 /// form's own code).
 pub(crate) const INPUT_TOO_LARGE: &str = "input-too-large";
-/// `--namespace` (`emit`, `id`, `check`) is malformed.
+/// `--namespace` (`emit`, `id`, `check`, `points`, `doc`) is malformed.
 pub(crate) const INVALID_NAMESPACE: &str = "invalid-namespace";
 /// The model cannot be spelled in the form asked for: as text (`fmt` of a wire file, `import`),
 /// or in the wire form so that its reader reads it back (`import --wire`).
@@ -47,16 +47,17 @@ pub(crate) const UNKNOWN_SUBJECT_FORM: &str = "unknown-subject-form";
 /// A mutant path that resolves, through a symbolic link or a drive prefix, to a file outside the
 /// vector file's directory (owner ruling of 2026-11-11).
 pub(crate) const MUTANT_OUTSIDE_DIRECTORY: &str = "mutant-outside-directory";
-/// `id --namespace` or `check --namespace` beside a CXF document, which is never emitted.
+/// `--namespace` on CXF for `id`, `check`, `points` or `doc`, which never re-emit CXF.
 pub(crate) const NAMESPACE_NEEDS_AUTHORED: &str = "namespace-needs-authored";
-/// The input of `id` or `check`, or a CXF side of `diff`, does not load: the engine refused the
-/// document, or (`id`) the authored sequence has an error finding and was not emitted.
+/// The engine refused a document (`id`, `check`, `points`, `doc`, `replay`, CXF side of
+/// `diff`), or (`id`, `replay`) an authored error finding prevented emission.
 pub(crate) const NOT_LOADABLE: &str = "not-loadable";
 /// The facade could not name a model it loaded (never expected).
 pub(crate) const NO_CONTENT_ID: &str = "no-content-id";
-/// `check`'s load report would be larger than `MAX_CHECK_REPORT_BYTES`; nothing of it is printed
-/// (check note, ruling 8).
+/// `check`, `replay`, `points` or `doc` exceeds its report bound (check note, ruling 8).
 pub(crate) const REPORT_TOO_LARGE: &str = "report-too-large";
+pub(crate) const CLASS_PORTS_REFUSED: &str = "class-ports-refused";
+pub(crate) const INVENTORY_INCONSISTENT: &str = "inventory-inconsistent";
 
 /// `verify --commission` over a spec with several references and no `--reference` (commissioning
 /// note, decision 35).
@@ -84,6 +85,14 @@ pub(crate) const REPLAY_REFUSED: &str = "replay-refused";
 
 /// The tool's own error codes and their meanings, as `vocab` prints them.
 pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
+    (
+        "invalid-request",
+        "bind: malformed, duplicate, unknown, dangling or mismatched request data",
+    ),
+    (
+        "binding-limit",
+        "bind: an input, traversal or assignment limit was exceeded",
+    ),
     (MISSING_FROM, "stdin (-) was given without --from"),
     (
         UNKNOWN_FORM,
@@ -149,16 +158,24 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     ),
     (
         NAMESPACE_NEEDS_AUTHORED,
-        "id or check --namespace was given beside a CXF document; only a text or wire file is emitted",
+        "id, check, points or doc: --namespace was given beside a CXF document; only a text or wire file is emitted",
     ),
     (
         NOT_LOADABLE,
-        "id, check, replay or a CXF side of diff: the engine refused the document; id or replay: or the sequence has error findings",
+        "id, check, points, doc, replay or a CXF side of diff: the engine refused the document; id or replay: or the sequence has error findings",
     ),
     (NO_CONTENT_ID, "the facade could not name a model it loaded"),
     (
         REPORT_TOO_LARGE,
-        "check or replay: the JSON report would be larger than 32 MiB; nothing of it is printed",
+        "check, replay, points, doc or bind: the selected report exceeds 32 MiB; nothing of it is printed",
+    ),
+    (
+        CLASS_PORTS_REFUSED,
+        "doc: unknown-class, invalid-parameters, name-collision, unresolvable, constructed-words-exceeded or scalar-ports-exceeded; try points --all",
+    ),
+    (
+        INVENTORY_INCONSISTENT,
+        "points or doc: inventory, topology or signal identity could not be joined exactly",
     ),
     (
         OUTPUT_FORM_MISMATCH,
@@ -229,6 +246,14 @@ pub(crate) const WIRE_MEANINGS: &[(&str, &str)] = &[
     (
         "malformed-connection",
         "a connection is not `source -> target` with exactly one ->",
+    ),
+    (
+        "semantic-record",
+        "a boundary record failed the semantic codec",
+    ),
+    (
+        "io-settings",
+        "engineering settings failed the checked codec",
     ),
 ];
 
@@ -347,6 +372,18 @@ pub(crate) const IMPORT_MEANINGS: &[(&str, &str)] = &[
         "malformed-connection",
         "v0 graph JSON: a connection that is not `source -> target` with exactly one ->",
     ),
+    (
+        "semantic-record",
+        "a boundary record failed the semantic codec",
+    ),
+    (
+        "semantic-placement",
+        "an aliased or misplaced semantic property",
+    ),
+    (
+        "io-settings",
+        "engineering settings failed the checked codec",
+    ),
 ];
 
 /// The text form's refusal codes (`oce_author::PARSE_CODES`, in order) and their meanings.
@@ -416,13 +453,21 @@ pub(crate) const PARSE_MEANINGS: &[(&str, &str)] = &[
         "a token where the grammar allows none, or a missing one",
     ),
     (
+        "semantic-record",
+        "a boundary record failed the semantic codec",
+    ),
+    (
+        "io-settings",
+        "engineering settings failed the checked codec",
+    ),
+    (
         "unknown-keyword",
         "a line that starts with no statement keyword and is not a connection",
     ),
     ("unknown-tag", "a boundary tag the grammar does not name"),
     (
         "duplicate-tag",
-        "a boundary tag other than @haystack written twice on one statement",
+        "a boundary tag other than @record written twice on one statement",
     ),
     ("unknown-type", "a type other than Real, Integer or Boolean"),
     (
@@ -527,6 +572,10 @@ pub(crate) const STAGE_ONE_MEANINGS: &[(&str, &str)] = &[
         "a semantic, quantity or displayUnit field is malformed",
     ),
     (
+        "io-settings",
+        "engineering settings failed the checked codec",
+    ),
+    (
         "invalid-bound",
         "a boundary bound the boundary's type cannot take",
     ),
@@ -567,28 +616,24 @@ pub(crate) const TEXT_FORM_TAGS: &[&str] = &[
     "@unit",
     "@quantity",
     "@displayUnit",
-    "@brick",
-    "@s223",
-    "@qudt",
-    "@haystack",
-    "@name",
-    "@label",
-    "@provisional",
+    "@io",
+    "@origin",
+    "@record",
 ];
 
 /// The exit statuses and their meanings.
 pub(crate) const EXIT_MEANINGS: &[(u8, &str)] = &[
     (
         0,
-        "yes: clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), a document imported, nothing differs, a bundle verified and published (fetch)",
+        "yes: an eligible binding (bind), clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), an engineering report produced (points, doc), a document imported, nothing differs, a bundle verified and published (fetch)",
     ),
     (
         1,
-        "no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff), an unknown id, unstamped bundle or content-id mismatch (fetch)",
+        "no: binding-refused for any required input (bind), an error finding (including check, points or doc on text or wire), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff), an unknown id, unstamped bundle or content-id mismatch (fetch)",
     ),
     (
         2,
-        "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff), or a selector, transport, verification or publication failure (fetch); the question was not answered",
+        "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF load or namespace refusal (id, check, points, doc), a report over its bound (check, points, doc, bind), invalid-request or binding-limit (bind), inventory-inconsistent (points, doc), class-ports-refused (doc), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff), or a selector, transport, verification or publication failure (fetch); the question was not answered",
     ),
 ];
 

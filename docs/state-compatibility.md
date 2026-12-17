@@ -100,8 +100,10 @@ order, native type, computation unit and quantity); connections; block schedule;
 driver map; state-slot offsets/lengths; external input keys; boundary output identities/bindings;
 then canonical complete-frame input definitions (path, native type and effective min/max).
 
-The input definitions include the intersection of declaration and all fan-out target bounds,
-with exact Integer/enum values and Real bits. They are the actual acceptance domain, not lossy
+The input definitions include effective bounds with exact Integer/enum values and Real bits.
+Explicit bounds on each end of a signal, including direct outputs, must agree or loading fails.
+Only an Integer end still missing after agreement takes its i32 default.
+These definitions describe the actual acceptance domain, not lossy
 projected-point bounds. Unit/quantity changes affect host interpretation and refuse. Display units and
 other non-executing presentation metadata are not compatibility determinants. Model ID is diagnostic
 only; changing it alone does not refuse. Parameter edits need a compatible newly loaded target.
@@ -166,6 +168,8 @@ checks the same typed refusal on 0.9.0 and that the target state is unchanged.
 from tag `v0.9.0` (`state_engine_0_9_0.hex`).
 `tests/engine_0_10_0_artefacts.rs` repeats the check on 0.11.0 with the capture from tag
 `v0.10.0` (`state_engine_0_10_0.hex`). Start fresh state after recompiling (issue #719).
+On 0.12.0, `tests/engine_0_11_0_artefacts.rs` checks a frozen release blob and snapshot
+for `EngineVersionMismatch` before execution or state replacement.
 
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
@@ -178,7 +182,7 @@ from tag `v0.9.0` (`state_engine_0_9_0.hex`).
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (720,896 bytes for 0.11.0, and none under the byte cap once the patch is above
+this build's version (786,432 bytes for 0.12.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 
@@ -321,10 +325,11 @@ or a host `NO_EVAL` window, is host frame policy.
   this version by hand it has the length of this build's capture and differs from it in words 4
   and 6 alone, and the block's state contract refuses it with `InvalidBlockState`, because its
   condition word (the firing frame's own, 1) is not the condition of its other words.
-- `tests/sample_trigger_negative_start.rs`: a capture before `t = 0` restores and continues bit
+- `tests/sample_trigger_negative_start.rs` and `src/tests/word_checks/sample_trigger_negative_start.rs`: a capture before `t = 0` restores and continues bit
   for bit, and a resealed snapshot whose `SampleTrigger` region holds another index, no
   `started` flag or an unknown flag bit is refused with `InvalidBlockState`.
-- `tests/stage_settled_state.rs`: resealed `Stage` snapshots must satisfy settled equality,
+- `tests/stage_settled_state.rs` and `src/tests/word_checks/stage_images.rs` share
+  `tests/support/stage_histories.rs`: resealed `Stage` snapshots must satisfy settled equality,
   deadline and stage/threshold checks. Among previously accepted regions, exactly those with
   a positive hold and true settled condition now fail capture and restore (`InvalidBlockState`,
   #1051). This includes genuine latches at either sign, even recoverable ones. Both signed-zero

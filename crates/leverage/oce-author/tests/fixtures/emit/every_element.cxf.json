@@ -93,7 +93,7 @@
         }
       ],
       "S231:translationSoftware": "open-control-engine",
-      "S231:translationSoftwareVersion": "0.11.0"
+      "S231:translationSoftwareVersion": "0.12.0"
     },
     {
       "@id": "urn:oce:author:every_element.kGain",
@@ -695,6 +695,7 @@
       "S231:unit": "K",
       "S231:quantity": "ThermodynamicTemperature",
       "S231:displayUnit": "degC",
+      "urn:oce:semantic-records": "[{\"language\":\"Vendor\",\"version\":\"1\",\"format\":\"text/plain\",\"payload\":\"Supply air temperature\"},{\"language\":\"Vendor\",\"version\":\"1\",\"format\":\"text/plain\",\"payload\":\"TSup \\\"AHU-1\\\" \u00b0C\"}]",
       "S231:min": {
         "@value": "223.0",
         "@type": "http://www.w3.org/2001/XMLSchema#double"

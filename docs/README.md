@@ -1,7 +1,212 @@
 # Documentation
 
-Reference documentation for Open Control Engine. The [project README](../README.md) is the
-front door; these pages are the detail behind it.
+**Using the engine?** [Run a sequence](#run-a-sequence), [inspect its interface](#inspect-the-interface),
+[replay readings](#replay-a-change-of-state) or [choose a site point](#choose-a-site-point).
+For implementation contracts and contributor material, skip to the [reference map](#start-here).
+
+## Run a sequence
+
+This walkthrough uses **Engine 0.12.0**. Use the [tagged checkout](../README.md#try-the-oce-cli)
+for a release build or the exact commit shown in your preview. Coming from
+0.11.0? [Check the migration steps](status-and-roadmap.md#move-from-0110-to-0120)
+before loading existing models. The 0.11.0 CLI lacks `points`, `doc` and `bind`.
+
+With Git, rustup and a native linker, start a POSIX shell at the checkout root.
+Use the default Cargo target directory:
+
+```sh
+cargo build --locked -p oce-cli
+oce=target/debug/oce
+"$oce" --version
+sequence=crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce
+"$oce" validate "$sequence"
+"$oce" check "$sequence"
+```
+
+Expect `oce 0.12.0`, successful validation and a load report with `ok: true`
+and `block_count: 2`. The first build may download dependencies. Keep this shell
+open for the remaining commands. If you see `not-found`, check the working
+directory and the report's `input` path. If a command is unrecognized, rebuild
+from the matching commit and check the binary path: earlier development builds
+can print the same version.
+
+Open the [economizer source](../crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce).
+Read it as a recipe for authoring your own `.oce` file: declare parameters,
+typed inputs and outputs, instantiate blocks, then connect ports with `->`.
+Here `TOutCut -> sub.u1` and `TOut -> sub.u2` compute cutoff minus outdoor
+temperature. `hys` switches `ecoEna` on above `dTHys` (1 K), off below 0 K
+and otherwise keeps its state. Swapping the two wires can still validate.
+Test behavior before relying on it.
+
+### Exchange the model
+
+Use a fresh output directory. Keep the original: the authoring importer accepts
+a [subset of CXF](../crates/leverage/oce-cli/README.md#oce-import), not every
+model the execution loader can run.
+
+```sh
+work=$(mktemp -d)
+"$oce" emit "$sequence" -o "$work/econ.jsonld"
+"$oce" import "$work/econ.jsonld" -o "$work/recovered.oce"
+"$oce" import "$work/econ.jsonld" --wire -o "$work/wire.json"
+"$oce" validate "$work/recovered.oce"
+for model in "$work/econ.jsonld" "$work/recovered.oce" "$work/wire.json"; do
+  "$oce" check "$model"
+done
+```
+
+Compare `content_id` with the original check: all four agree here. Read the
+import reports and inspect `origin_root` and three `@origin` entries in the
+recovered text. They preserve imported identities; matching execution IDs
+do not imply identical source or annotations. For a loaded Rust model, check
+[`ExportReport::complete()`](cxf-round-trip.md) before reloading an export.
+`io-identity-loss` means a captured endpoint would be lost: there are no
+bytes to reuse. Go back to the original graph and check the endpoint wiring.
+
+## Inspect the interface
+
+```sh
+"$oce" points "$sequence"
+"$oce" points --all "$sequence"
+"$oce" doc "$sequence"
+```
+
+* **What should appear on a point list?** Zero of three declarations here.
+  The root did not request a list. `list_request` in `points --json` distinguishes
+  that from explicit off. A physical type or trend request describes intent;
+  the host installs and samples points. A zero trend interval means on change,
+  a positive interval is in seconds.
+* **What must I send?** `--all` shows five connectors, two required input keys,
+  one receipt and one alias. These counts overlap. Use `Engine::input_definitions()`
+  for a complete frame; neither every internal connector nor every declared port
+  belongs in it. A fan-out still needs just one value for its boundary key.
+* **What do the values mean?** Trace each endpoint with `doc`. Both Real inputs
+  take kelvin. Only `TOut` asserts `ThermodynamicTemperature`; its `degC` display
+  hint does not convert samples. Convert 20 °C outdoors to 293.15 K before
+  submission. A difference of 1 °C is 1 K, with no offset.
+
+For a [worked point-list request](../crates/leverage/oce-cli/engineering.md),
+compare the `urn:oce:io` settings with `urn:oce:semantic-records`. The latter
+stores ordered language, version, format and payload tuples. Keep the source
+edition, subject IRI, direction and ordinal with each claim. `Engine::semantic_interface()`
+exposes the records; supported OCE-Point fields are projections, other profiles
+remain opaque. Review competing claims rather than taking the first label.
+These project conventions do not select devices or change tick behavior.
+
+## Replay a change of state
+
+Feed five complete samples in model seconds. The cutoff stays fixed:
+
+```sh
+"$oce" replay "$sequence" - --retain-inputs <<'CSV'
+time,TOut,TOutCut
+0,300,295
+60,294.5,295
+120,293,295
+180,294.5,295
+240,296,295
+CSV
+```
+
+Check `trace.times` and `trace.status` first. Expect five zeros (executed)
+and Boolean values **false, false, true, true, false** in `trace.outputs`.
+At 60 and 180 seconds the same 0.5 K difference holds opposite states.
+On exit 1 inspect coverage and `refusals`; zero-filled skipped or refused
+cells are not readings. On exit 2 correct the source or mapping before retrying.
+See [CSV rules and status codes](../crates/leverage/oce-cli/README.md#oce-replay).
+
+Now test independent warm and cool starts against written expectations:
+
+```sh
+"$oce" verify crates/leverage/oce-cli/tests/fixtures/inputs/verify/econ.vectors.json \
+  --subject "$sequence"
+```
+
+Expect `body.status` of `pass` with 11 executed frames and 11 passing instants
+in each scenario. On failure check the subject ID, input units, first differing
+instant and diagnostics. A replay shows what happened; a vector states what
+should happen. For measured controller trends use the separate
+[commissioning comparison](../crates/leverage/oce-cli/README.md#oce-verify---commission)
+with explicit mappings, tolerance and coverage.
+
+### Take the loop into a host
+
+Run `cargo run --locked -p oce-api --example quickstart` for a larger example.
+Expect five frames with `oa_temperature_delta` falling from 6 to 2. Loading
+orders the blocks; the host sets cadence. Each accepted HostTick advances
+once, even at repeated time. There is no continuous solver between samples.
+Choose a grid that can observe the events you care about.
+
+Prepare complete, typed observations after checking freshness and quality.
+Correct a preparation refusal before execution. Save each completed frame's
+outputs and diagnostics together; retry delivery from that receipt rather
+than executing again. The [host](host-responsibilities.md) owns interlocks,
+storage and safe fallback. For reproducibility keep the exact model, engine
+version, mode, starting state and ordered times and inputs. A compiled schedule
+does not save switch memory. Check [restore compatibility](state-compatibility.md)
+including target restrictions; [bit-level evidence](strict-bit-evidence.md)
+covers specific signals and platforms, not every environment.
+
+## Choose a site point
+
+First [fetch and verify AHU-0016](../README.md#verify-a-library-bundle) with
+network access. Library v0.3.0 supplies the graph, card and vectors. Expect
+seven scenarios passing and three mutants caught. Compare the stamped 0.9.0
+receipt with the new run by outcome, not receipt ID. A passing command-overlap
+test cannot establish that a particular valve moved. Open the separate
+[AHU point dictionary](https://github.com/jscott3201/open-control-library/blob/v0.3.0/points/ahu.points.json)
+from the same tag; `fetch` does not include it in the bundle. Check equipment
+ownership, command versus feedback, units and site evidence.
+
+For a separate **offline** exercise use the synthetic gain fixture. From the
+checkout root with the CLI built, use the following function in a POSIX shell.
+It needs no Library checkout. The request supplies site triples and host facts; the
+reviewed equipment index supplies subclass relationships from Brick 1.5 and
+[Open Control Ontology](https://github.com/jscott3201/open-control-ontology).
+The binder does not retrieve linked sources or infer a sensor from its name.
+
+```sh
+fixtures=crates/leverage/oce-bind/tests
+bind_gain() {
+  target/debug/oce bind "$1" --subject "$fixtures/gain.cxf.json" \
+    --index "$fixtures/equipment.json" --json
+}
+bind_gain "$fixtures/request.json"
+```
+
+Expect **exit 0** and `result.eligible: true`. `urn:gain.u` selects `urn:x`:
+the damper owns this position sensor, its Real domain and percent scale agree,
+and `index:414` witnesses Zone Damper as a Damper. Inspect `rows`, `claims`,
+`facts` and `sources`, including rejected alternatives. Candidates precede
+filtering; leads are for review only.
+
+Try two failures with `jq` and a fresh directory. The shell prints
+the exit status after each expected failure:
+
+```sh
+work=$(mktemp -d)
+jq '.host.domains = []' "$fixtures/request.json" > "$work/gap.json"
+bind_gain "$work/gap.json" || echo "exit $?"
+jq '.unexpected = true' "$fixtures/request.json" > "$work/invalid.json"
+bind_gain "$work/invalid.json" || echo "exit $?"
+```
+
+* **Exit 1:** a completed decision with `binding-refused`. The row is
+  `insufficient` with `missing-kind`. Obtain the commissioned domain. For
+  ambiguous candidates resolve ownership or constraints; never pick by order.
+* **Exit 2:** `invalid-request`, no result. Correct the unknown field or,
+  for a digest mismatch, recover the exact subject bytes. Do not reuse an
+  earlier selection.
+
+The fixture demonstrates decisions, not site qualification. Before preparing
+a [live plan](../crates/leverage/oce-bind/README.md#host-lifecycle), verify source
+provenance and refresh site facts independently. Suspend use on policy or
+equipment changes; discard plans after reload or dirty resume. The host still
+supplies converted values and decides whether outputs may drive equipment.
+
+For a larger independent check, see the [Library binding qualification](status-and-roadmap.md#library-binding-qualification).
+It uses frozen development commits and synthetic sites, separate from the
+Library v0.3.0 walkthrough above.
 
 ## Start here
 
@@ -53,7 +258,7 @@ questions its reviewer ruled on; the contracts above remain the authority for sh
 | [Bounding a vector run's work](design/vector-work-budget.md) | Issue #561, ruled by the owner on 2026-11-11: four budgets on one `run_vectors` call (frames, compared instants, bytes loaded, and frames weighted by document bytes), each checked at bind before any load but the subject's first, with the measured costs, the worst cases today and at the defaults, the corpus arithmetic behind the defaults, the rejected alternatives and the ten rulings |
 | [Load each vector document once](design/vector-document-reuse.md) | Issue #569, ruled 2026-12-12: fresh runs from a validated document, parameter isolation, the load-byte charge and the receipt comparison |
 | [Vocabulary v1](design/vocabulary.md) | Where the block vocabulary comes from (modelica-json's `CXF-Core.jsonld`, vendored at the recorded pins, not `-o doc`), the generated and curated data files in the `oce-vocab` leverage crate, how `oce catalog` and `oce vocab` serve it, declared units and the time-only scale-factor table for unit suffixes, coverage of the 133 classes, and how the agent-usable gate row is measured |
-| [Unit spellings](design/unit-spellings.md) | Issue #622, ruled by the owner on 2026-11-12: which keys carry a connector's unit and display unit (the engine's and CXF-Core's `S231:unit`, CXF-Core's `S231:hasUnit`, modelica-json's `qudt:hasUnit` and `S231:hasDisplayUnit`), the closed table that turns a QUDT unit IRI into the Modelica string the §7.10 gate compares and the host sees, why quantity kinds are not read, the measured effect of each reading on every tracked and library document, and why a root input's declared unit joins the ports it drives in a follow-up (#632). Issue #631 built the spellings and the table in both readers; the note's "As landed" paragraph records what the build settled |
+| [Unit spellings](design/unit-spellings.md) | Historical decisions and measurements for connector unit keys and the closed QUDT unit table (#622, #631). Since 0.12.0 the engine also reads connector `hasQuantityKind` IRIs and includes root inputs and nested boundaries in signal agreement (#632, #829, #743). |
 | [Reset timing at the event](design/reset-timing.md) | Issue #768, ruled by the owner on 2026-11-22 ("fix both to match Modelica"): which registered classes emit an event one frame late or fire one at frame 0, measured against the vendored sources and a probe; the HostTick rule (the outputs of the event's frame are post-event, frame 0 is initialisation, event inputs feed through); the references outside the engine; the goldens, blobs and tests that move; and the decisions of 2026-11-22 on what the ruling left open (three owner rulings, seven orchestrator's calls) |
 | [Event inputs fed by one-frame pulses](design/pulse-event-inputs.md) | Issue #800, revised after its first review and ruled by the owner on 2026-11-22 (all six decisions, each as recommended: build the corrected rule (g)): what Modelica and the engine do with a pulse (`Change`, `Edge`, `SampleTrigger`, pulses combined through logic) on an input a `when` reads, measured against OpenModelica probes and a brute-force simulator committed beside the note; the options, among them the reviewer's pulse/level labels, the first draft's rule (shown unsound) and the chosen corrected rule with the shapes it leaves to today's behaviour; the blast radius across the tracked and library documents; the six owner rulings and the note's own calls; and the implementation's acceptance list |
 | [Relations between two ports of one composite](design/same-composite-relations.md) | Issue #862, ruled by the owner on 2026-12-01 (refuse in M3, read correctly in M7): why flat CXF spells an interior pass-through inside a nested composite and exterior feedback in its parent with the same two IRIs; every relation between two ports of one composite by kind, what else drives each port and whether a port is disabled, against CDL §7.10, §7.12 and §7.16 and what modelica-json writes; the rule (a relation between an active input and an output is kept where the pass-through is the only consistent reading or both readings agree, and refused as `direction-mismatch` naming the input otherwise); the corpus measurement (23 such relations, all on the root); and the M7 path |
@@ -79,6 +284,7 @@ questions its reviewer ruled on; the contracts above remain the authority for sh
 | [`oce-verify`](../crates/leverage/oce-verify/README.md) | The vector format `oce/vectors/v1` and the run as built: what a load checks and in what order, the bounds, the canonical form and `spec_id`, how a set is bound to a subject and each scenario replayed and compared, mutant mode and its score, the receipt and its `receipt_id`, the error codes and the pinned JSON Schema |
 | [`oce-diff`](../crates/leverage/oce-diff/README.md) | The structural diff as built: block identity and the bounded rename pass, the `oce-diff/1` data with its four sections and their kinds, what an invalid model means to it, the two renderers, how its cost is pinned and how the goldens regenerate |
 | [`oce-registry`](../crates/leverage/oce-registry/README.md) | Registry schema, path grammar and offline bundle verification |
+| [`oce-bind`](../crates/leverage/oce-bind/README.md) | Offline site binding for required inputs, decision evidence and revalidated live frame plans |
 | [`CHANGELOG.md`](../CHANGELOG.md) | Notable changes |
 | [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md) | The third-party material in the repository, its licences and where each licence text is kept |
 

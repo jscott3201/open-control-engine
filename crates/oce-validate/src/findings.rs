@@ -16,6 +16,10 @@ pub(crate) struct Findings {
 }
 
 impl Findings {
+    pub(crate) fn has_ended(&self) -> bool {
+        self.list.has_ended()
+    }
+
     pub(crate) fn push(&mut self, diagnostic: Diagnostic) {
         self.raise(|| diagnostic);
     }

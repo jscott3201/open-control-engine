@@ -8,8 +8,7 @@
 //! - **`S231`** to the one namespace the engine reads the vocabulary in ([`S231_IRI`]). `S231`
 //!   bound to any other IRI, and any term bound to the namespace written through release 0.4.0, is
 //!   [`Kind::NamespaceMismatch`] naming the IRI found and the IRI expected (GitHub #527).
-//! - **`base`**, the corpus's inert term, to a string free of CXF invisible characters. No key and no
-//!   identifier is expanded through it.
+//! - **`base`** to an absolute, non-nested IRI for expanding imported subjects.
 //! - **`qudt`** to either QUDT schema namespace the engine reads `hasUnit` in
 //!   ([`oce_api::QUDT_SCHEMA_NAMESPACES`]: `#` as modelica-json writes it, `/` as QUDT and
 //!   CXF-Core do), and **`unit`** to either QUDT unit namespace
@@ -33,8 +32,7 @@
 //! engine accepts under that name, so every identifier this maps, the engine maps to the same
 //! unit string. The engine also maps an identifier through a `base:` prefix, which this reader
 //! leaves unexpanded and so refuses. Neither reader substitutes a whole-term identity alias.
-//! `base` may be any string here, an
-//! IRI or not, and must never be able to turn an identifier into a unit.
+//! `base` applies to identity, never to unit lookup.
 
 use std::borrow::Cow;
 
@@ -103,7 +101,44 @@ impl<'a> Context<'a> {
                 (_, Value::String(iri)) if iri == RETIRED_S231_IRI => {
                     return Err(wrong_namespace(term, iri));
                 }
-                ("base", Value::String(iri)) => iri,
+                (_, Value::String(iri))
+                    if matches!(
+                        iri.as_str(),
+                        oce_api::engineering::PROPERTY
+                            | "http://data.ashrae.org/S231#generatePointlist"
+                            | "http://data.ashrae.org/S231#controlledDevice"
+                    ) =>
+                {
+                    return Err(refuse(
+                        "document",
+                        Kind::Io(crate::IoFault::at(
+                            "document",
+                            crate::IoFaultKind::Placement,
+                            "io",
+                        )),
+                    ));
+                }
+                (_, Value::String(iri)) if iri == oce_api::semantic::PROPERTY => {
+                    return Err(refuse("document", Kind::SemanticPlacement));
+                }
+                ("base", Value::String(iri))
+                    if iri.split_once(':').is_some_and(|(scheme, rest)| {
+                        crate::emit::iri::is_scheme(scheme)
+                            && !rest.is_empty()
+                            && !rest.contains(char::is_whitespace)
+                            && (rest.starts_with("//") || !context.contains_key(scheme))
+                    }) =>
+                {
+                    iri
+                }
+                ("base", Value::String(_)) => {
+                    return Err(refuse(
+                        "document",
+                        Kind::WrongShape {
+                            key: "@context.base".into(),
+                        },
+                    ));
+                }
                 ("qudt", Value::String(iri))
                     if oce_api::QUDT_SCHEMA_NAMESPACES.contains(&iri.as_str()) =>
                 {
@@ -126,6 +161,53 @@ impl<'a> Context<'a> {
             bindings.push((term.as_str(), iri.as_str()));
         }
         Ok(Self { bindings })
+    }
+
+    /// Normalize only identity slots, before indexing. Like the engine, charge
+    /// positive growth against one document budget before joining either part.
+    pub(super) fn normalize(&self, graph: &mut [Value]) -> Result<(), ImportError> {
+        let mut remaining = oce_api::MAX_CXF_BYTES;
+        let mut expand = |node: &mut Value| -> Result<(), ImportError> {
+            if let Some(Value::String(id)) = node.get_mut("@id")
+                && let Some((prefix, local)) = id.split_once(':')
+                && !local.starts_with("//")
+                && let Some(base) = self.binding(prefix)
+            {
+                let added = base.len().saturating_sub(prefix.len() + 1);
+                remaining = remaining.checked_sub(added).ok_or_else(|| {
+                    refuse(
+                        "document",
+                        Kind::TooLarge {
+                            bytes: oce_api::MAX_CXF_BYTES - remaining + added,
+                            limit: oce_api::MAX_CXF_BYTES,
+                        },
+                    )
+                })?;
+                *id = format!("{base}{local}");
+            }
+            Ok(())
+        };
+        for node in graph {
+            expand(node)?;
+            for key in [
+                "S231:containsBlock",
+                "S231:hasParameter",
+                "S231:hasInput",
+                "S231:hasOutput",
+                "S231:isConnectedTo",
+            ] {
+                match node.get_mut(key) {
+                    Some(Value::Array(items)) => {
+                        for item in items {
+                            expand(item)?;
+                        }
+                    }
+                    Some(item) => expand(item)?,
+                    None => {}
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The IRI `term` is bound to, if the document binds it.
@@ -226,7 +308,7 @@ mod tests {
     #[test]
     fn the_accepted_bindings_are_the_closed_set() {
         let top = json!({ "@context": {
-            "S231": S231_IRI, "base": "anything", "qudt": "http://qudt.org/schema/qudt/",
+            "S231": S231_IRI, "base": "urn:plant:", "qudt": "http://qudt.org/schema/qudt/",
             "unit": UNIT_HASH
         }, "@graph": [] });
         assert_eq!(context(&top).expect("accepted").len(), 4);
@@ -309,15 +391,15 @@ mod tests {
             unit(&json!({}), "http://data.ashrae.org/S231#s/K"),
             Some("s/K".to_owned())
         );
-        // Even an inert binding is checked before expansion.
+        // Identity bindings are checked before expansion.
         for c in ['\u{200B}', '\u{034F}', '\u{3164}', '\u{2029}'] {
             assert!(context(&json!({"@context":{"base":format!("{S231_IRI}K{c}")}})).is_err());
         }
-        // `base` is inert, whether it binds an IRI or a fragment of one.
+        // `base` expands identities, never units. A fragment is not a binding.
+        assert!(context(&json!({"@context":{"base":"h"}})).is_err());
         for (base, id) in [
             ("http://qudt.org/vocab/unit#K", "base"),
             (UNIT_HASH, "base:K"),
-            ("h", "base:ttp://qudt.org/vocab/unit#K"),
             ("http://data.ashrae.org/S231#", "base:K\u{200B}"),
             ("http://data.ashrae.org/S231#", "base:K"),
         ] {

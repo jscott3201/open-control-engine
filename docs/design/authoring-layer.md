@@ -48,7 +48,7 @@ in its simplest accepted form and the dialect the library already uses. Nested c
 | --- | --- |
 | Sequence | `name` (identifier), `root_prefix` (local qualifier or empty), `derived_from` (opaque provenance id or none, decision 5; named `extends` until issue #529) |
 | Parameter | sequence-level `name`, `type` (Real, Integer, Boolean, or an enumeration type name; amended 2026-11-09, issue #492), literal `value`; lowered onto the root block (decision 3) |
-| Input / output | boundary `name`, `type` (Real, Integer, Boolean), optional declaration guard, `quantity` and `display_unit` (decision 21), optional `min` and `max` number bounds (issue #492), and a `SemanticPoint` slot (decision 2) |
+| Input / output | boundary `name`, `type` (Real, Integer, Boolean), optional declaration guard, `quantity` and `display_unit` (decision 21), optional `min` and `max` number bounds (issue #492), and `unit`, ordered `records` and optional `origin_subject` |
 | Block | instance `name`, catalog `class_path`, optional declaration guard, ordered parameter assignments and sparse numeric bounds on configured ports |
 | Assignment | parameter `name` and a value: a literal, a member of an enumeration or library constant package, a string, or a reference to a sequence parameter |
 | Connection | `source -> target`; an endpoint is a boundary name or `block.port` |
@@ -66,8 +66,8 @@ flattened array elements) and all resolved ports. Connections reuse these identi
 subject would be shortened before stage 2 could map it to the right declaration and source line.
 Shorten the namespace, prefix or names if the complete identity exceeds the limit.
 
-`SemanticPoint` is a closed struct of optional fields: `name`, `label`, `unit`, `brick`, `s223`,
-`qudt`, `haystack` (a list of tags) and `provisional`. Literals are tagged: `Integer(i64)` when the
+The model preserves imported identities and keeps each boundary’s semantic records in order.
+Literals are tagged: `Integer(i64)` when the
 token has no fraction or exponent, `Real(f64)` otherwise, `Boolean`, `Text`, `EnumMember` (now
 `Member`; the member's type and name). A Real parameter accepts an Integer literal, as CDL
 parameter validation widens it; an Integer parameter refuses a Real literal.
@@ -92,7 +92,7 @@ parser (decision 1). One statement per line except a block's parameter list, whi
 
 | Production | Grammar |
 | --- | --- |
-| file | `sequence-stmt derived-from-stmt { param-stmt } { in-stmt } { out-stmt } { block-stmt { port-stmt } } { connection }` |
+| file | `sequence-stmt derived-from-stmt [ "origin_root" string ] { param-stmt } { in-stmt } { out-stmt } { block-stmt { port-stmt } } { connection }` |
 | sequence-stmt | `"sequence" name [ "@rootPrefix" name { "." name } ]` |
 | derived-from-stmt | `"derived_from" ( "none" \| provenance-id )` |
 | param-stmt | `"param" name ":" ( type \| name ) "=" literal` (a `name`: an enumeration type; amended 2026-11-09) |
@@ -101,11 +101,11 @@ parser (decision 1). One statement per line except a block's parameter list, whi
 | port-stmt | `"port" name "." name { "@min" number \| "@max" number }` (at least one bound, each at most once) |
 | assign | `name "=" ( literal \| name \| enum-member \| list )` |
 | connection | `endpoint "->" endpoint`, endpoint = `name [ "." name ]` |
-| tag | `"@unit" atom \| "@quantity" atom \| "@displayUnit" atom \| "@min" number \| "@max" number \| "@brick" atom \| "@s223" atom \| "@qudt" atom \| "@haystack" atom \| "@name" string \| "@label" string \| "@provisional" \| "@if" string` |
+| tag | `"@unit" atom \| "@quantity" atom \| "@displayUnit" atom \| "@min" number \| "@max" number \| "@origin(" string "," string ")" \| "@record(" string "," string "," string "," payload ")" \| "@if" string` |
 | literal | `number [ unit-suffix ] \| "true" \| "false" \| string` |
 | list | `"[" [ item { "," item } ] "]"`, items literals or lists (vectors and matrices) |
 | comment | `#` to end of line, anywhere |
-| name / atom | an identifier as above; an atom is printable ASCII with no space or `#`. `@haystack` may repeat |
+| name / atom | an identifier as above; an atom is printable ASCII with no space or `#`. `@record` may repeat |
 
 The `file` production is the canonical order; after `derived_from` the parser accepts the other
 statements in any order and `fmt` regroups them (decision 12). `type` is `Real`, `Integer` or
@@ -171,15 +171,9 @@ corpus bundle.
   comment are dropped, and the header's meaningless `blank_line_before` is not printed.
 - **Which models round-trip.** `print` refuses, never emits, a statement whose printed line would
   pass the line bound and a document that would pass 4 MiB, 100,000 lines or 65,536 statements of
-  one kind, so whatever it emits `parse` reads back equal within every bound. It succeeds for every
-  model `parse` returns and every model stage 1 accepts whose comments are spellable (amended
-  2026-11-11, issue #501: stage 1 refuses an unspellable suffix as `unit-suffix-mismatch`),
-  except a document that would print past 4 MiB or 100,000 lines (comments alone, or re-spacing
-  one already at a bound). `fmt(fmt(t)) == fmt(t)` for every text whose `fmt` succeeds.
-- **Stage 1 additions** that make every clean model printable within the line bound:
-  - `nan`, `inf` and `infinity`, in any case, are refused as declared names (`invalid-name`);
-  - a boundary carries at most 16 `@haystack` tags (`invalid-semantic-point`);
-  - a String value, `@name` or `@label` with a bidirectional override or isolate is refused.
+  one kind, so whatever it emits `parse` reads back equal within every bound. Record and origin clauses can push a valid model past a text limit.
+  Only payloads accept JSON string escapes. Repeated records retain their order.
+  `fmt(fmt(t)) == fmt(t)` for every text whose `fmt` succeeds.
 - **Parser rules stricter than drafted:**
   - An atom is 1 to 256 bytes of printable ASCII without `#` (`malformed-atom`). A provenance id
     may contain `#`, as decision 5's grammar allows.
@@ -225,8 +219,8 @@ derived_from none
 param dTHys : Real = 1 K
 
 in TOut : Real @unit K @quantity ThermodynamicTemperature @displayUnit degC
-in TOutCut : Real @unit K @provisional
-out ecoEna : Boolean @brick Enable_Command
+in TOutCut : Real @unit K
+out ecoEna : Boolean
 
 block sub = CDL.Reals.Subtract
 block hys = CDL.Reals.Hysteresis(uLow = 0.0 K, uHigh = dTHys)
@@ -251,8 +245,7 @@ With the default namespace the emitter writes these `@graph` nodes, in this orde
 | 12–13 | `.TOut`, `.TOutCut` | `S231:RealInput` with `unit`, `quantity`, `displayUnit` where authored; `isConnectedTo [sub.u2]` / `[sub.u1]` |
 | 14 | `.ecoEna` | `S231:BooleanOutput` |
 
-The `@brick` and `@provisional` tags stay in the model and both forms and are not emitted
-(decision 2). `hys.uHigh` reads `dTHys` from the root's scope: in the flat dialect the root is a
+`hys.uHigh` reads `dTHys` from the root's scope: in the flat dialect the root is a
 composite and a leaf parameter value resolves enclosing-first under
 [Rule 5](../cxf-composite-subset.md#rule-5--parameter-scope-inheritance-rejects-compositearray-parameter-compositedeclaration-cycle-compositeduplicate-declaration),
 as corpus fixture `accepted/leaf_identity_parameter_modification.jsonld` already shows.
@@ -272,12 +265,12 @@ tagged objects are closed, and the schema lists the five shapes under `anyOf`. C
 {
   "sequence": "econ_enable",
   "root_prefix": "",
+  "originRoot": "",
   "derived_from": "",
   "params": [{ "name": "dTHys", "type": "Real", "value": 1 }],
   "inputs": [{ "name": "TOut", "type": "Real", "guard": "", "quantity": "ThermodynamicTemperature",
                "display_unit": "degC", "min": [], "max": [],
-               "semantic": { "name": "", "label": "", "unit": "K", "brick": "", "s223": "",
-                             "qudt": "", "haystack": [], "provisional": false } }],
+               "unit": "K", "originSubject": { "direction": "", "iri": "" }, "records": [] }],
   "outputs": [],
   "blocks": [{ "name": "hys", "class": "CDL.Reals.Hysteresis", "guard": "", "ports": [],
                "params": [{ "name": "uLow", "value": 0.0 },
@@ -305,7 +298,7 @@ gained `"min": [], "max": []` with this amendment.
 only from a JSON object: the list of its values (which a `serde`-derived struct would otherwise
 read positionally as its fields), a string, a number, a boolean or `null` in its place is refused
 with `wrong-type` (`WireError::WrongType`), which carries the path of the offending value
-(`inputs[0].semantic`, `blocks[1].params[0]`; `document` for the root). A boundary's `type` is
+(`inputs[0].originSubject`, `blocks[1].params[0]`; `document` for the root). A boundary's `type` is
 read only from one of its three strings, so `{"Real": null}` is refused the same way. Because every
 property is required and an absent value is `""`, `[]` or `false`, the form has no nullable
 value: `null` is refused wherever it stands and is never read as an absent value. The reader holds
@@ -353,7 +346,7 @@ It runs in two stages (decision 4):
 
 1. **Author-side**, from the model and the catalog alone: names, the sequence shape, edge syntax and
    endpoints, class lookup, parameter lookup, kinds and catalog rules, references, arity and port
-   names from the ports #440 synthesizes, duplicates, `SemanticPoint` and `derived_from` syntax,
+   names from the ports #440 synthesizes, duplicates, records and `derived_from` syntax,
    and (amended 2026-11-11, issue #501) each text-form unit suffix against the declared unit of
    the parameter it is written on.
 2. **Engine-side**, only when stage 1 found no error: emit, load the bytes in a throwaway
@@ -410,7 +403,7 @@ pre-empt where one exists. The table is a test fixture: gate item 3 is a table-d
 | `unknown-target` | author-only | `unknown-destination` | 1 | `unresolved-reference` |
 | `unknown-port` | author-only | — | 1 | `unresolved-reference` (no such port node; amended 2026-11-09) |
 | `invalid-semantic-point` | author-only | — | 1 | — |
-| `invalid-bound` | author-only (added 2026-11-09, issue #492) | — | 1 | `malformed-document` (a bound on a Boolean boundary, a Real on an Integer boundary); `grounding-failed` (an Integer above 2^53 in magnitude on a Real boundary, #719). *Amended 2026-11-09, #493:* also an Integer bound on an Integer boundary outside `i32::MIN..=i32::MAX`, because the engine narrows it to `i32` without a warning (no engine code to pre-empt; a parity test pins the narrowing) |
+| `invalid-bound` | author-only (added 2026-11-09, issue #492) | — | 1 | `malformed-document` (a bound on a Boolean boundary, a Real on an Integer boundary); `grounding-failed` (an Integer above 2^53 in magnitude on a Real boundary, #719). *Amended 2026-11-09, #493:* also an Integer bound on an Integer boundary outside `i32::MIN..=i32::MAX`. This remains an authoring restriction; the engine preserves explicit ends since 0.12.0. |
 | `non-finite-bound` | engine (added 2026-11-09, issue #492) | — | 1 | — (the builder refuses it too) |
 | `crossed-bounds` | engine (added 2026-11-09, issue #492) | — | 1 | — (`min > max`) |
 | `invalid-provenance-id` | author-only | — | 1 | — |
@@ -486,8 +479,9 @@ hangs on the source node, with targets in authored connection order. Nothing is 
 `containsBlock` and target order bear on identity, so the author's order is the canonical order.
 
 **Identity.** Instance IRIs are `{root}.{local}`. The root is the namespace, then the optional
-`root_prefix` and a dot when present, then the sequence name. The namespace defaults to
-`urn:oce:author:` and `EmitOptions` overrides it for library round trips; it is never derived from
+`root_prefix` and a dot when present, then the sequence name. Fresh models default to
+`urn:oce:author:`; imports preserve the expanded namespace. A conflicting `EmitOptions`
+override is refused. Use `Sequence::rebase` to move an import. A namespace is never derived from
 a host path or a UUID-shaped value, and must end in `#`, `/` or `:` so the canonical content id's
 last-delimiter rule (GitHub #471) strips exactly the namespace. *(Amended 2026-12-01, issue
 #677:)* It must also start with a scheme, by the engine's absolute-IRI rule: everything before
@@ -513,9 +507,9 @@ reference the bare parameter name. Array parameters use the `isArray` / `numberD
 `sizeOfDimensions` form the library uses (decision 15). The emitter writes only parameters the
 author assigned and never fills a default (decision 16).
 
-**Semantics.** Boundary nodes carry `S231:unit` (from `SemanticPoint.unit`), `S231:quantity` and
-`S231:displayUnit` where authored, and nothing else, until M8 fixes the record shape of OBC
-§7.17.2. No Brick, 223P, QUDT or Haystack record is written.
+**Semantics.** Connector attributes remain separate from the
+[ordered semantic records in CXF](../cxf-round-trip.md#project-semantic-records).
+The wire writer returns a `Result` and checks canonical expansion before returning bytes.
 
 **Writer.** The emitter owns a canonical writer: objects are ordered vectors with a fixed key order
 per node kind, two-space indentation, one trailing newline, ASCII-only output with `\uXXXX`
@@ -616,13 +610,7 @@ byte-stable printer must be hand-written anyway) and brings a parser with its ow
 bounds; YAML as an import-only form (more surface). Why: byte-stable round trips and hostile-input
 discipline are easier to own than to inherit.
 
-**2. `SemanticPoint` before M8: a closed slot, not emitted.** A closed struct of optional fields
-(`name`, `label`, `unit`, `brick`, `s223`, `qudt`, `haystack`, `provisional`) in the model and both
-forms; the validator checks syntax only; the emitter writes today's `unit`, `quantity` and
-`displayUnit` attributes and no semantic records; `provisional` marks an unfilled slot. Rejected:
-inventing a `semantic` JSON-LD shape now; leaving the slot out. Why: the OBC §7.17.2 shape belongs
-to M8, and the engine must round-trip it. The library CXF has no records, so "required" means "the
-slot exists, and is validated if present".
+**2. Ordered records.** A list of semantic records replaces the provisional slot.
 
 **3. Parameter values: a literal or a named reference, never evaluated.** A reference names a
 sequence-level parameter, lowered onto the root block so the engine's scope rules (Rule 5)
@@ -785,14 +773,8 @@ hand-written argument parsing (the drafted proposal). Why: the binary lives abov
 never embedded, so its dependency tree does not touch the engine, and consistent `--help`,
 suggestions and completions are the point of a CLI.
 
-**21. `quantity` and `displayUnit` live on the boundary declaration, outside `SemanticPoint`.** The
-emitter must write `S231:quantity` and `S231:displayUnit` (the library CXF carries them), but
-decision 2's closed `SemanticPoint` has no such fields. They are optional fields of the input or
-output declaration (`@quantity`, `@displayUnit` in text; `quantity`, `display_unit` on the wire);
-`unit` stays in `SemanticPoint`. Rejected: widening `SemanticPoint` (reopens decision 2 and
-pre-empts M8's record shape); deriving them from `unit` (no table until vocabulary v1). Why: they
-are CXF connector attributes the engine already reads, and M8 can then design semantic records
-without moving them.
+**21. Connector attributes.** `unit`, `quantity` and `displayUnit` live on the declaration.
+A projected unit claim never populates them.
 
 ## Dependencies and sequencing
 
@@ -806,13 +788,11 @@ without moving them.
 - **M2 runs in parallel with M3.** M3 owns the content id, the registry and `oce-diff`. M3 replaced
   the order-bearing `content_id_complete()` with `Engine::content_id` (GitHub #470), so gate item
   1 compares canonical ids: the canonical id of the emitter's output equals the committed CXF's.
-  The namespace is free (the default `urn:oce:author:` matches the library's `http://example.org#`);
-  the sequence name must match, because it is inside every name.
+  The ID ignores namespace, so also compare imported root and subject IRIs and ordered
+  records directly. The sequence name must match, because it is inside every name.
   M3 also gives `derived_from` its resolution and diff. Four library rules are known to differ in
   node order from the emitter's layout; the library regenerates them in place with the emitter, or the
   gate compares loaded models for them.
-- **M8 (semantics)** fixes the OBC §7.17.2 record shape. The emitter then writes `SemanticPoint`
-  records with no change to the model, either form or the schema.
 - **Vocabulary v1** (from `modelica-json -o doc` over `third_party/`) supplies units, descriptions
   and agent notes; the plan's type and unit checks wait for it.
 - **The gate does not depend on the frozen prototype harness.** The benchmark specs and failure
@@ -854,8 +834,13 @@ without moving them.
   two parameter expressions remain outside the subset. See the
   [implementation and proof](conditional-instances.md#implementation-footprint-and-proof).
 - **CLI.** Golden JSON reports for each command and exit-code tests for each outcome class.
-- **Metadata seam.** Filling and mutating every `SemanticPoint` field leaves emitted bytes unchanged
-  except `unit`, and leaves the loaded executable identical.
+- **Metadata seam.** `oce-author/tests/semantic_seam.rs` compares independent text, wire and
+  CXF spellings, then exercises AHU and zone dictionary examples through author emission and
+  loaded export. Compare expanded subjects, direction, ordered tuples, claim sources and
+  conflict status. Changing records changes exchange bytes but leaves compiled blobs and
+  snapshots identical. In `every_element`, one `TSup` target is deferred: loaded export
+  refuses `IoIdentityLoss` rather than partially carrying the annotation. The unannotated
+  control still exercises partial export.
 
 ## Out of scope for M2
 

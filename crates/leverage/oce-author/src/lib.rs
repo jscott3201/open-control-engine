@@ -34,12 +34,14 @@
 mod builder;
 mod counted;
 mod emit;
+mod engineering;
 mod guard;
 mod identifier;
 mod import;
 mod json;
 mod location;
 mod model;
+mod provenance;
 mod schema;
 mod text;
 mod validate;
@@ -50,6 +52,7 @@ pub use emit::{
     CLASS_BASE, DEFAULT_NAMESPACE, EmitError, EmitOptions, MAX_NAMESPACE_BYTES,
     TRANSLATION_SOFTWARE_VERSION, emit,
 };
+pub use engineering::{IO_SETTINGS, IoFault};
 pub use identifier::{
     Identifier, IdentifierError, MAX_IDENTIFIER_BYTES, MAX_PROVENANCE_ID_BYTES,
     MODELICA_RESERVED_WORDS, NON_FINITE_WORDS, ProvenanceId, ProvenanceIdError, TEXT_FORM_KEYWORDS,
@@ -62,9 +65,14 @@ pub use import::{
 };
 pub use location::Location;
 pub use model::{
-    Annotations, Assignment, Block, Bound, Boundary, Connection, Endpoint, Literal, MemberRef,
-    ParamValue, ParameterType, PortBounds, SemanticPoint, Sequence, SequenceParameter, SignalType,
+    Annotations, Assignment, Block, Bound, Boundary, Connection, Dir, Endpoint, Literal, MemberRef,
+    OriginSubject, ParamValue, ParameterType, PortBounds, SemanticRecord, Sequence,
+    SequenceParameter, SignalType,
 };
+pub use oce_api::engineering::{
+    Fault as IoFaultKind, Physical, PortSettings, RootSettings, TrendCadence, TrendRequest,
+};
+pub use provenance::{EvidenceError, RecordFault};
 pub use schema::{
     SCHEMA_PROFILE_KEYWORDS, WIRE_SCHEMA, authorable_class_paths, parameter_type_names, wire_schema,
 };
@@ -75,21 +83,22 @@ pub use text::{
     MAX_LINE_BYTES, MAX_LIST_DEPTH, MAX_ONE_LINE_COLUMNS, MAX_STATEMENTS_PER_KIND,
     MAX_STRING_BYTES, MAX_TEXT_BYTES, MAX_TEXT_LINES, MAX_TOKEN_BYTES, MISPLACED_STATEMENT,
     MISPLACED_VALUE, MISSING_DERIVED_FROM, MISSING_SEQUENCE, NESTING_TOO_DEEP, NON_FINITE_NUMBER,
-    NOT_UTF8, PARSE_CODES, ParseError, PrintError, STRAY_TOKEN, STRING_TOO_LONG, SourceMap,
-    TOKEN_TOO_LONG, TOO_MANY_LINES, TOO_MANY_STATEMENTS, UNCLOSED_BRACKET, UNIT_NOT_BASE,
-    UNKNOWN_KEYWORD, UNKNOWN_TAG, UNKNOWN_TYPE, UNTERMINATED_STRING, fmt_text, parse_text,
-    parse_text_bytes, parse_text_with_spans, print_text, validate_text, validate_text_author_side,
+    NOT_UTF8, PARSE_CODES, ParseError, PrintError, SEMANTIC_RECORD, STRAY_TOKEN, STRING_TOO_LONG,
+    SourceMap, TOKEN_TOO_LONG, TOO_MANY_LINES, TOO_MANY_STATEMENTS, UNCLOSED_BRACKET,
+    UNIT_NOT_BASE, UNKNOWN_KEYWORD, UNKNOWN_TAG, UNKNOWN_TYPE, UNTERMINATED_STRING, fmt_text,
+    parse_text, parse_text_bytes, parse_text_with_spans, print_text, validate_text,
+    validate_text_author_side,
 };
 pub use validate::{
     CLASS_NOT_AUTHORABLE, CLASS_NOT_FOUND, CROSSED_BOUNDS, DOCUMENT_TOO_LARGE, DUPLICATE_NAME,
     DUPLICATE_PARAMETER, EMPTY_SEQUENCE, Finding, INVALID_BOUND, INVALID_GUARD, INVALID_NAME,
     INVALID_PROVENANCE_ID, INVALID_SEMANTIC_POINT, LOAD_FAILED, MALFORMED_CONNECTION,
-    MAX_EXACT_INTEGER, MAX_HAYSTACK_TAGS, MAX_SEMANTIC_FIELD_BYTES, MISSING_REQUIRED_PARAMETER,
-    NON_FINITE_BOUND, NON_FINITE_PARAMETER, Origin, PARAMETER_KIND_MISMATCH,
-    PARAMETER_NOT_SETTABLE, PARAMETER_OUT_OF_RANGE, RESOURCE_LIMIT_EXCEEDED, SINGLE_ASSIGNMENT,
-    STAGE_ONE_CODES, Severity, Stage, UNIT_SUFFIX_MISMATCH, UNKNOWN_ENUM_LITERAL,
-    UNKNOWN_ENUM_TYPE, UNKNOWN_PARAMETER, UNKNOWN_PARAMETER_REFERENCE, UNKNOWN_PORT,
-    UNKNOWN_SOURCE, UNKNOWN_TARGET, Validated, emit_validated, validate, validate_author_side,
+    MAX_EXACT_INTEGER, MAX_SEMANTIC_FIELD_BYTES, MISSING_REQUIRED_PARAMETER, NON_FINITE_BOUND,
+    NON_FINITE_PARAMETER, Origin, PARAMETER_KIND_MISMATCH, PARAMETER_NOT_SETTABLE,
+    PARAMETER_OUT_OF_RANGE, RESOURCE_LIMIT_EXCEEDED, SINGLE_ASSIGNMENT, STAGE_ONE_CODES, Severity,
+    Stage, UNIT_SUFFIX_MISMATCH, UNKNOWN_ENUM_LITERAL, UNKNOWN_ENUM_TYPE, UNKNOWN_PARAMETER,
+    UNKNOWN_PARAMETER_REFERENCE, UNKNOWN_PORT, UNKNOWN_SOURCE, UNKNOWN_TARGET, Validated,
+    emit_validated, validate, validate_author_side,
 };
 pub use wire::{
     MAX_WIRE_BYTES, MAX_WIRE_DEPTH, MAX_WIRE_LIST_LEN, MAX_WIRE_STRING_BYTES, WIRE_CODES,

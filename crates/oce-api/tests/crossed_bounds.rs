@@ -96,7 +96,7 @@ fn crossed_declarations_and_targets_are_refused_at_load_with_their_cause() {
                 (Y, "S231:min", "1.7976931348623157e308"),
                 (Y, "S231:max", "-1.7976931348623157e308"),
             ],
-            Y,
+            "urn:legacy-frame:add.y",
             own_range(
                 &f64::MAX.to_string(),
                 &f64::MIN.to_string(),

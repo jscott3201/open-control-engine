@@ -143,7 +143,7 @@ pub fn grounded(model: &Sequence) -> Sequence {
             boundary.min = real(boundary.min);
             boundary.max = real(boundary.max);
         } else {
-            boundary.semantic.unit = None;
+            boundary.unit = None;
             boundary.quantity = None;
             boundary.display_unit = None;
         }

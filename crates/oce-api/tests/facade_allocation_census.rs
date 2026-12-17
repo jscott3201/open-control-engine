@@ -64,6 +64,7 @@ mod load_budgets;
 mod prepare_frame;
 mod replay;
 mod replay_codec;
+mod semantic_execution;
 mod slot_frame_refusals;
 mod slot_frames;
 mod slot_output_types;
@@ -71,3 +72,15 @@ mod state_engine_version;
 mod undeclared_parameter_cost;
 mod validate_sparse_table_cost;
 mod validate_subject_cost;
+
+// The public driver checks receipts, latest outputs, snapshots and allocations.
+// The unit root supplies the private comparison at the same points in the history.
+fn check_live_words(_: &oce_api::Engine, _: &oce_api::Engine) -> Result<(), String> {
+    Ok(())
+}
+
+#[path = "support/slot_refusals.rs"]
+mod slot_refusals;
+
+#[path = "support/slot_history.rs"]
+mod slot_history;

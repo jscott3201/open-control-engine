@@ -219,6 +219,7 @@ impl NodeKind {
     fn allowed(self) -> &'static [&'static str] {
         match self {
             Self::Root => &[
+                oce_api::engineering::PROPERTY,
                 "S231:hasParameter",
                 "S231:hasInput",
                 "S231:hasOutput",
@@ -261,6 +262,8 @@ impl NodeKind {
                 "S231:sizeOfDimensions",
             ],
             Self::Boundary => &[
+                oce_api::semantic::PROPERTY,
+                oce_api::engineering::PROPERTY,
                 "S231:isConditionalComponent",
                 "S231:conditionalExpression",
                 "S231:isOfDataType",
@@ -384,6 +387,9 @@ pub(super) fn check_keys(
                 key: "@type".to_owned(),
             },
         ));
+    }
+    if !matches!(kind, NodeKind::Boundary) && node.contains_key(oce_api::semantic::PROPERTY) {
+        return Err(refuse(id, Kind::SemanticPlacement));
     }
     let allowed = kind.allowed();
     let qudt_has_unit = context.reads_qudt();
@@ -643,7 +649,7 @@ pub(super) fn root_parts(root: &str) -> Result<(&str, &str), ImportError> {
     Ok((prefix, name))
 }
 
-/// A connector's type, read from its `@type` and `isOfDataType`, which must agree.
+/// A connector's type. Its two declarations must agree when both exist.
 pub(super) struct ConnectorType<'a> {
     /// The type the connector is read as.
     pub(super) signal: SignalType,
@@ -651,55 +657,39 @@ pub(super) struct ConnectorType<'a> {
     pub(super) package: Option<&'a str>,
 }
 
-/// The type of a connector node from its `@type` (`S231:<Kind><side>`) and its `isOfDataType`.
-/// An Integer connector typed by a constant package is read as an Integer and the package IRI
-/// returned for the report (decision 21); a Real or Boolean one, or one typed by an enumeration,
-/// is [`Kind::DatatypeMismatch`].
+/// Only Integer connectors can name a constant package (reported under decision 21).
 pub(super) fn connector_type<'a>(
     iri: &str,
     node: &'a Map<String, Value>,
     side: &str,
 ) -> Result<ConnectorType<'a>, ImportError> {
     let mismatch = || refuse(iri, Kind::DatatypeMismatch);
-    let from_type = match node.get("@type") {
-        Some(Value::String(t)) => {
-            match t.strip_prefix("S231:").and_then(|k| k.strip_suffix(side)) {
-                Some("Real") => SignalType::Real,
-                Some("Integer") => SignalType::Integer,
-                Some("Boolean") => SignalType::Boolean,
-                _ => return Err(mismatch()),
-            }
-        }
-        Some(_) => {
-            return Err(refuse(
-                iri,
-                Kind::WrongShape {
-                    key: "@type".to_owned(),
-                },
-            ));
-        }
-        None => {
-            return Err(refuse(
-                iri,
-                Kind::MissingKey {
-                    key: "@type".to_owned(),
-                },
-            ));
-        }
+    let from_type = match text_attribute(iri, node, "@type")? {
+        Some(t) => match t.strip_prefix("S231:").and_then(|k| k.strip_suffix(side)) {
+            Some("Real") => Some(SignalType::Real),
+            Some("Integer") => Some(SignalType::Integer),
+            Some("Boolean") => Some(SignalType::Boolean),
+            _ => return Err(mismatch()),
+        },
+        None => None,
+    };
+    let scalar = |signal| ConnectorType {
+        signal,
+        package: None,
     };
     let Some(declared) = declared_type(iri, node)? else {
-        return Ok(ConnectorType {
-            signal: from_type,
-            package: None,
-        });
+        let missing = Kind::MissingKey {
+            key: "@type".into(),
+        };
+        return from_type.map(scalar).ok_or_else(|| refuse(iri, missing));
     };
+    // Loaded exports carry direction on hasInput/hasOutput and only a scalar
+    // datatype on the port. Never infer a missing type from its records.
     match data_type(iri, declared)? {
-        DataType::Scalar(signal) if signal == from_type => Ok(ConnectorType {
-            signal,
-            package: None,
-        }),
+        DataType::Scalar(signal) if from_type.is_none_or(|t| t == signal) => Ok(scalar(signal)),
         DataType::Named(row)
-            if row.kind == EnumerationKind::ConstantPackage && from_type == SignalType::Integer =>
+            if row.kind == EnumerationKind::ConstantPackage
+                && from_type == Some(SignalType::Integer) =>
         {
             Ok(ConnectorType {
                 signal: SignalType::Integer,

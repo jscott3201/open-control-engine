@@ -29,11 +29,47 @@ pub(super) fn check<'a>(
     root: &str,
     context: &Context<'_>,
 ) -> Result<BTreeMap<&'a str, Option<String>>, ImportError> {
+    record_placement(graph, root)?;
     let guards = conditional(graph, root)?;
     expression(graph, root)?;
     port_attribute(graph, root, context)?;
     names(graph, root)?;
     Ok(guards)
+}
+
+/// Check all holders, even stray nodes that the boundary reader will never visit.
+fn record_placement(graph: &Graph<'_>, root: &str) -> Result<(), ImportError> {
+    let mut holders = graph
+        .order
+        .iter()
+        .copied()
+        .filter(|id| {
+            graph.nodes[id].contains_key(oce_api::semantic::PROPERTY)
+                || graph.nodes[id].contains_key(oce_api::engineering::PROPERTY)
+        })
+        .peekable();
+    if holders.peek().is_some() {
+        let mut boundaries = BTreeSet::new();
+        for key in ["S231:hasInput", "S231:hasOutput"] {
+            boundaries.extend(nodes::references(root, graph.nodes[root], key)?);
+        }
+        for id in holders {
+            if id != root
+                && !boundaries.contains(id)
+                && graph.nodes[id].contains_key(oce_api::engineering::PROPERTY)
+            {
+                return Err(refuse(
+                    id,
+                    Kind::Io(crate::IoFault::at(id, crate::IoFaultKind::Placement, "io")),
+                ));
+            }
+            if !boundaries.contains(id) && graph.nodes[id].contains_key(oce_api::semantic::PROPERTY)
+            {
+                return Err(refuse(id, Kind::SemanticPlacement));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The `@id`s a relation names, skipping anything that is not a reference.

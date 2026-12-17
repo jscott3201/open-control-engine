@@ -47,8 +47,10 @@
 #                                    #               again, so it is now the way to reproduce a
 #                                    #               red release cell on one host.
 #
-# THREE FOCUSED MODES, each one cell and not a proof row:
+# FOUR FOCUSED MODES, each one cell and not a proof row:
 #
+#   bash .agents/gate.sh preview     # preview     — clean production guide and public rustdoc;
+#                                    #               independent of the five nested Rust rows.
 #   bash .agents/gate.sh nostd       # nostd       — the bare-metal cell alone (pr-gate.yml's
 #                                    #               `no-std-build` job): the no_std core, the
 #                                    #               firmware image's build and size budget; light,
@@ -93,9 +95,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 MODE="${1:-light}"
 case "$MODE" in
-  docs | leverage | light | determinism | full | nostd | qemu | roundtrip) ;;
+  docs | leverage | light | determinism | full | preview | nostd | qemu | roundtrip) ;;
   *)
-    echo "usage: bash .agents/gate.sh [docs|leverage|light|determinism|full|nostd|qemu|roundtrip]" >&2
+    echo "usage: bash .agents/gate.sh [docs|leverage|light|determinism|full|preview|nostd|qemu|roundtrip]" >&2
     exit 2
     ;;
 esac
@@ -187,13 +189,13 @@ bare_metal_cell() {
 ROUND_TRIP_DIR=target/round-trip
 round_trip_record() {
   rm -rf "$ROUND_TRIP_DIR"
-  OCE_ROUND_TRIP_OUT="$ROUND_TRIP_DIR" cargo nextest run -p oce-conformance --test blob_round_trip \
+  OCE_ROUND_TRIP_OUT="$ROUND_TRIP_DIR" python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip \
     --locked --profile ci --no-tests=fail &&
     test "$(ls "$ROUND_TRIP_DIR" | wc -l | tr -d ' ')" = 94
 }
 round_trip_replay_host() {
   test -d "$ROUND_TRIP_DIR" &&
-    OCE_ROUND_TRIP_EXPECT="$ROUND_TRIP_DIR" cargo nextest run -p oce-conformance \
+    OCE_ROUND_TRIP_EXPECT="$ROUND_TRIP_DIR" python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance \
       --test blob_round_trip --locked --profile ci --no-tests=fail
 }
 # wasmtime comes from the installer, never from whatever `wasmtime` PATH holds: the installer
@@ -215,7 +217,7 @@ round_trip_replay_wasm() {
   fi
   test -d "$ROUND_TRIP_DIR" &&
     "$tools/wasmtime" --version &&
-    PATH="$tools:$PATH" OCE_ROUND_TRIP_EXPECT="$ROUND_TRIP_DIR" cargo nextest run \
+    PATH="$tools:$PATH" OCE_ROUND_TRIP_EXPECT="$ROUND_TRIP_DIR" python3 scripts/ci/state_verification.py cargo nextest run \
       -p oce-conformance --test blob_round_trip --target wasm32-wasip1 --locked --profile ci \
       --no-tests=fail
 }
@@ -225,9 +227,11 @@ blob_round_trip() {
   step 'blob round trip, the recording replayed on wasm32-wasip1 under wasmtime' round_trip_replay_wasm
 }
 
-# ── Focused modes: the bare-metal cell, the emulation check or the round trip, alone ──
-if [ "$MODE" = nostd ] || [ "$MODE" = qemu ] || [ "$MODE" = roundtrip ]; then
-  if [ "$MODE" = nostd ]; then
+# ── Focused modes: run one independent cell ──
+if [ "$MODE" = preview ] || [ "$MODE" = nostd ] || [ "$MODE" = qemu ] || [ "$MODE" = roundtrip ]; then
+  if [ "$MODE" = preview ]; then
+    step 'production guide and public Rust reference' bash scripts/ci/verify-preview.sh "$(git rev-parse HEAD)"
+  elif [ "$MODE" = nostd ]; then
     bare_metal_cell
   elif [ "$MODE" = roundtrip ]; then
     blob_round_trip
@@ -265,7 +269,7 @@ fi
 # README.md.
 engine_lane() { [ "$MODE" = light ] || [ "$MODE" = determinism ] || [ "$MODE" = full ]; }
 # The leverage lane and the README lane: the two jobs that compile without the engine lane.
-# `docs` skips them, as pr-gate.yml does for a docs-only PR, which compiles nothing.
+# `docs` skips them. The independent preview job can still build public rustdoc.
 compiled_lanes() { [ "$MODE" != docs ]; }
 # The release-codegen steps (issue #545): the determinism subset and the strict-bit step under
 # `--cargo-profile release`. pr-gate.yml runs both in native cells on every determinism-lane PR
@@ -326,23 +330,17 @@ step 'wasmtime installer destination fixtures' bash scripts/ci/test-install-wasm
 # ── Documentation checks ─────────────────────────────────────────────────────
 # pr-gate.yml's always-on `docs` job, step for step (issue #545: they were CI-only until the
 # docs-only proof row needed them, and a docs PR's own check was the one thing its author could
-# not run from here). The installer is the job's first step: it downloads the checksum-pinned
-# mdBook once, and afterwards only re-verifies the binary's digest. The staged book is removed
-# when the link check has read it.
+# not run from here). Legacy rendering runs separately at promotion, never in the nightly full row.
 documentation_staging() {
   local revision
   revision="$(git rev-parse HEAD)" || return 1
   python3 scripts/docs/check_integrity.py --output target/docs-book --revision "$revision"
 }
-step 'mdBook, checksum-pinned' bash scripts/docs/install-mdbook.sh target/mdbook-bin
 step 'mdBook installer verify-or-reinstall contract' bash scripts/docs/test-install-mdbook.sh
 step 'documentation checker contracts' python3 scripts/docs/test_check_links.py
-step 'authority literals through staging and mdBook' \
-  python3 scripts/docs/test_authority_literals.py --mdbook target/mdbook-bin/mdbook
+step 'authority literals through staging' python3 scripts/docs/test_authority_literals.py --staged
 step 'documentation staging without source writes' documentation_staging
-step 'mdBook build' target/mdbook-bin/mdbook build target/docs-book
-step 'generated internal links and anchors' \
-  python3 scripts/docs/check_links.py target/docs-book/book --site-prefix /open-control-engine/
+step 'staged internal links and anchors' python3 scripts/docs/check_staged.py target/docs-book
 rm -rf target/docs-book
 
 if compiled_lanes; then
@@ -353,6 +351,8 @@ if compiled_lanes; then
 # command (oce-replay is the first member; with none it prints "no leverage crates yet"). pr-gate.yml runs it
 # for every engine change too, so it runs in every mode but `docs`.
 step 'leverage lane' bash scripts/ci/leverage-members.sh lane
+step 'state verification inventory controls' python3 scripts/ci/test_state_verification.py
+step 'replay refusal state' python3 scripts/ci/state_verification.py replay
 
 # ── README lane ──────────────────────────────────────────────────────────────
 # The two checks that read the root README.md and are in no always-on job: pr-gate.yml's
@@ -416,6 +416,7 @@ step 'cargo-deny (bans licenses sources)' cargo deny check bans licenses sources
 # and why a green PR is not evidence that the suite passes.
 step 'determinism subset' \
   cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail
+step 'isolated reservation state' python3 scripts/ci/state_verification.py reservation
 
 # The strict-bit binary shares the four suites' fixtures and runs inventory/provenance, facade
 # mutation and synthetic matrix controls. These local observations do NOT qualify Linux or macOS;
@@ -431,6 +432,8 @@ step 'strict-bit corpus and controls' \
 # release across them, which one machine cannot; these two steps reproduce a release-only
 # failure locally.
 if release_codegen; then
+  step 'isolated reservation state (release codegen)' python3 scripts/ci/state_verification.py reservation --release
+  step 'replay refusal state (release codegen)' python3 scripts/ci/state_verification.py replay --release
   step 'determinism subset (release codegen)' \
     cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci-release \
       --cargo-profile release --no-tests=fail
@@ -592,6 +595,7 @@ proof_row_report() {
   echo '    touches as well: cargo nextest run -p <crate> --locked --profile ci --no-tests=fail'
 }
 proof_row_report
+echo '  · production guide and public rustdoc are a separate check: `bash .agents/gate.sh preview`.'
 
 cat <<'COVERAGE'
 

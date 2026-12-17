@@ -50,7 +50,7 @@ outputs:
       Actuator output signal
 
 notes:
-  (none)
+  pitfall (reverseActing): With reverseActing true the error is (u_s - u_m) / r. In PI mode with k = 1, r = 4 and zero initial integral, a gap of 2 starts at 0.5. Reversing the action gives -0.5 before limiting, so a zero lower bound can hide the sign change.
 
 links:
   source at the pinned Buildings commit: https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/PID.mo

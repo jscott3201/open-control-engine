@@ -74,8 +74,8 @@ One entry per authorable catalog class, in catalog order:
 - **`unit`** and **`quantity`** are what the CDL source declares, in Modelica spelling (`s`, `K`,
   `1`, `1/s`; `Time`, `ThermodynamicTemperature`). Most CDL connectors declare none. Defaults and
   ranges are deliberately absent.
-- **`upstream`** is false only for `CDL.Logical.TrueHoldWithReset`, which the engine carries and
-  current Buildings does not; it has no links and its descriptions are curated.
+- **`upstream`** is false only for `CDL.Logical.TrueHoldWithReset`. The pinned Buildings
+  sources have no matching `.mo` file, so it has no links and its descriptions are curated.
 - **`source`** records the vendored document, its SHA-256 and the two upstream pins.
 
 It is a projection of
@@ -84,9 +84,11 @@ It is a projection of
 catalog's own names: the generator walks every class, connector and parameter `oce-api` names,
 looks each up by `@id`, and reads the description and the QUDT unit and quantity identifiers back
 into Modelica strings through a closed inverse of modelica-json's tables. The unit inverse is the
-engine's own table, `oce_api::QUDT_UNITS`, which the loader reads a unit IRI through (issue #631);
-the quantity inverse is the generator's, since the engine reads no quantity kind. The catalog
-drives the walk; the document only supplies text.
+engine's own table, `oce_api::QUDT_UNITS`, which the loader reads a unit IRI through (issue #631).
+`oce-cxf` reads explicit connector quantity kinds but does not reconstruct CDL declarations
+from lossy modelica-json mappings. The generator owns the quantity inverse: both `Pressure`
+and `PressureDifference` map to `q:Pressure`, so it uses the pinned `.mo` declaration to
+identify `pAtm` as `Pressure`. The catalog drives the walk; the document only supplies text.
 
 ### `curated.json`: written by people
 
@@ -96,7 +98,9 @@ drives the walk; the document only supplies text.
   "descriptions": [
     {"evidence": "…", "subject": "clr", "text": "Clear input: while true the output is false and the hold is cancelled"}
   ],
-  "notes": []
+  "notes": [
+    {"evidence": "…", "kind": "pitfall", "subject": "clr", "text": "Clear cancels the hold. Releasing clr with u false does not resume it; releasing clr with u still true starts a fresh hold without a new rise on u."}
+  ]
 }
 ```
 
@@ -120,19 +124,126 @@ Curation is **additive** in v1:
 | --- | --- | --- |
 | `convention` | A library convention that differs from the class default | `Logical.TrueDelay.delayOnInit = true` |
 | `pitfall` | Something that looks right and is not | `Discrete.Sampler` is not a delay; `Integers.Stage` with `holdDuration = 0` can stop following its input |
-| `port-order` | Which input is which | `Reals.Subtract` gives `u1 - u2` |
+| `port-order` | Which input goes where, including matrix orientation and output source indices | `Reals.Subtract` gives `u1 - u2`; `Reals.Sort.yIdx` identifies the original slot |
 | `loop` | Whether a feedback loop through the class alone is an algebraic loop | `Logical.Pre` and `Discrete.UnitDelay` break one; `Latch`, `TrueDelay`, `TrueFalseHold`, `Sampler` and `ZeroOrderHold` do not |
-| `units` | A unit convention the declarations do not carry | none yet (v2) |
+| `units` | A unit convention the declarations do not carry | `WetBulb_TDryBulPhi` converts the input fraction to percent internally |
 
 The kind lets a tool pick the notes that matter: a repair message for an `algebraic-loop` finding
 can append the `loop` notes of the classes in the cycle.
 
-A note is advice an agent acts on, so every seeded claim the engine can decide is checked against
-a loaded engine in `tests/vocabulary/engine_agreement.rs`: each `loop` note against a self-loop
-through the class, each `port-order` note against a frame with the inputs swapped, the
-`delayOnInit` convention against both settings, `TrueHoldWithReset`'s descriptions and the
-`Sampler` and `Stage` pitfalls against runs of frames. Add a case there with a new note of those
-kinds.
+The central assertions in `tests/vocabulary/engine_agreement.rs` count notes
+by kind and list the classes with `port-order` notes. The behavioral cases
+there and in the family modules check self-loops, both `delayOnInit` settings,
+`TrueHoldWithReset`'s descriptions and pitfalls through loaded frames or
+parameter resolution. Port-order cases distinguish inputs with swapped
+operands, selector changes, asymmetric matrices or source indices. Add a
+behavioral case with each new claim the engine can decide.
+
+For example, `oce catalog CDL.Discrete.TriggeredMax` explains why an initial `u = -8`
+can produce `y = -8`, then `y = 2` when the first rising edge samples `-2`. The trigger
+notes describe a Boolean boundary input. A high initial level is not a rising edge;
+an upstream pulse can fire during initialization. The
+[Discrete traces](tests/vocabulary/engine_agreement/discrete.rs) also contrast the two
+holds at and between sample instants, distinguish `TriggeredSampler`'s `y_start` from
+its first sample, and check when `TriggeredMovingMean` evicts its initial sample.
+
+The [Logical traces](tests/vocabulary/engine_agreement/logical.rs) use Boolean boundary
+levels for the edge detectors. A first `u = true` with `pre_u_start = false` makes
+`Edge.y` true on that frame. This describes a visible output, not whether a downstream
+trigger fires. See [HostTick v1](../../../docs/execution-profile.md) for event inputs.
+
+**Source comparison.** Between the [engine pin](https://github.com/lbl-srg/modelica-buildings/tree/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Logical)
+and [Buildings v14](https://github.com/lbl-srg/modelica-buildings/tree/ad48324b74e9751e2e49dac5fe3c4dcb546755a2/Buildings/Controls/OBC/CDL/Logical),
+`Edge` and `Pre` replace `pre(u) = pre_u_start` with `fixed=true, start=pre_u_start`
+on `u`. `FallingEdge` makes that change on `not_u` alone, with the inverted seed.
+`TrueFalseHold` moves both seeds to fixed starts, retaining its protected seed and
+the initial `y = u` branch. The loaded cases check both initial levels, both public
+seed values where available, subsequent transitions and hold expiry. `Pre` emits the
+seed first, then the previous frame's input. These are engine observations, not a
+v14 simulation or a claim about Modelica event iteration.
+
+For `TrueHoldWithReset`, adding `clr` alongside `u` is a local extension. The
+loaded cases establish the engine's two-input behavior. Whether an upstream
+equivalent exists and where it originated remain unresolved
+([PC-022](../../../docs/product-contract.md)).
+
+The [Integer and conversion traces](tests/vocabulary/engine_agreement/integers.rs)
+use exact Integer inputs with explicit bounds for wide values. For example, `Equal`
+distinguishes `2^53` from `2^53 + 1`, but `IntegerToReal` maps both to the same
+binary64 value. In the other direction, `RealToInteger` adds `0.5` before taking
+the floor of a positive input. That addition rounds to `1.0` even for the binary64
+value immediately below `0.5`. These wide and rounding cases describe the engine;
+the four [portable conversion inputs](../../../tools/golden-gen/goldens/CDL/Conversions/IntegerToReal/reference.csv)
+are exact. For `OnCounter`, compare the initial high boundary level (no count)
+with the [sample trigger cases](../../oce-conformance/tests/open_modelica_pulse_events.rs)
+where an initial sample instant can increment the count.
+
+The [Real arithmetic cases](tests/vocabulary/engine_agreement/reals_arithmetic.rs)
+compare finite results bit for bit, including signed zero and radian angles.
+Checked execution refuses a nonfinite intermediate or output. For example,
+`Average` can overflow at the sum before halving, while `Sqrt` of -1 fails at
+the output. The cases separately check the IEEE values and domain warnings
+that explicit reference execution publishes.
+
+The [Real array cases](tests/vocabulary/engine_agreement/reals_arrays.rs)
+use a two-by-three matrix so a row/column swap changes the output count.
+They check each named output, including `Sort`'s one-based source indices.
+An empty `MultiSum` returns zero; empty `MultiMin` and `MultiMax` resolve
+but fail at checked load because their identities are infinite.
+
+The [Real control traces](tests/vocabulary/engine_agreement/reals_control.rs)
+use nonzero start times and uneven frame gaps. The first `MovingAverage`
+window starts with the first frame. The divisor can switch to `delta` just
+before the window fills; the history lookup still uses time minus the
+effective window. The pin declares a minimum `delta` of `1e-5` s. The engine
+accepts smaller positive values but uses `1e-5` s. For `LimitSlewRate` the pin
+declares `Constants.eps` as the minimum `Td`; the engine floors positive
+`Td` at `1e-13` s. Disabling the limiter bypasses both filtering and limiting.
+
+For a boundary level, an initially high
+`trigger` does not reset either integrator. A later rise sets the state of
+`IntegratorWithReset` directly, whereas `PIDWithReset` in PI mode subtracts
+the proportional term from the requested total to find its integral state.
+These are engine frame observations, not continuous-time simulations.
+
+The pinned `GreaterThreshold` and `LessThreshold` declarations require
+nonnegative `h` and enable hysteresis at `h >= 1e-10`. The engine enables
+it for any positive `h`: at `5e-11`, returning to the threshold after a
+true frame keeps the output true. It accepts negative `h` and uses the
+memoryless comparison. Use zero to request that behavior within the pin.
+
+The [Routing cases](tests/vocabulary/engine_agreement/routing.rs) distinguish
+configuration errors from runtime warnings for Boolean, Integer and Real signals.
+`ExtractSignal` fixes the source of each output when the ports resolve: with three
+inputs, a fourth output needs an explicit `extract_4` pointing back into the vector.
+`Extractor` instead reads `index` each frame. On the same three inputs an index
+of 4 selects the third input and raises `extractor-index-clamped`. A `VectorFilter`
+keeps inputs in source order and requires exactly `nout` true mask entries.
+For replication, `nout` counts scalar copies or whole rows: `nin = 3, nout = 2`
+on a `VectorReplicator` gives six ports, with `y_2_1` starting the second row.
+
+The [source traces](tests/vocabulary/engine_agreement/sources.rs) distinguish
+model time from time since the first frame. They check a leap day, both
+edges of a shifted pulse and two long steps that each cross three sample
+instants. `SampleTrigger` fires once per step but raises `sample-trigger-span`
+only on the first step that crosses multiple instants after initialization.
+For a `TimeTable`, the first column is time. The default Real table
+interpolates; Integer and Logical tables hold values and require a period.
+The shared CLI fixture leaves those three tables unresolved. A separate
+test supplies full matrices and compares every text line with JSON.
+
+The [psychrometric cases](tests/vocabulary/engine_agreement/psychrometrics.rs)
+distinguish formula evaluation from accuracy. At zero humidity dry air has
+finite enthalpy but checked execution refuses the dew point. The wet-bulb
+correlation can produce finite results outside its documented range. The
+`pAtm` declaration names atmospheric pressure; the pressure quantity alone
+cannot distinguish it from a pressure difference.
+
+The [Utilities traces](tests/vocabulary/engine_agreement/utilities.rs) check
+the warning message on each false `Assert` frame, including consecutive
+false samples. `SunRiseSet` takes radians and a zone offset in seconds.
+It updates crossed events at the observing frame. Two schedules can agree
+on `sunUp` at midnight but report different next sunsets.
 
 ## The view
 
@@ -189,7 +300,7 @@ Every `CatalogRule` is named in one total `match`, so a new rule kind does not c
 is rendered or listed with the twelve. `tests/vocabulary/ranges.rs` pins one catalog example per
 kind and checks every kind of line against the engine at its boundary: `class_ports` accepts the
 bound and refuses the next `f64` past it, and a load warns exactly where a `warns` line says.
-101 of the 189 parameters have a range.
+99 of the 187 parameters have a range.
 
 ## Unit scale factors
 
@@ -245,9 +356,14 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 | --- | --- | --- | --- | --- |
 | Classes | 133 (132 upstream, with links) | | | |
 | Connectors | 322 (265 named ports, 57 vector or positional connectors) | 319 generated, 3 curated | 21 | 11 |
-| Parameters | 189 | 186 generated, 3 curated | 52 | 41 |
+| Parameters | 187 | 186 generated, 1 curated | 52 | 41 |
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 14 notes over
-12 classes and 4 descriptions over 1. Unit conventions for the unit-free connectors are v2.
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 135 notes over
+all 133 authorable classes: 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
+four Conversions, 15 Routing, 14 Sources, three Psychrometrics and two Utilities.
+`TrueHoldWithReset` also has four curated descriptions.
+The standard CLI text cases cover 132 notes; explicit matrices expose the
+three remaining `TimeTable` notes in both text and JSON. See the
+[curation plan](../../../docs/design/vocabulary-curation.md).

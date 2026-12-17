@@ -57,6 +57,7 @@ mod ingest_totality;
 mod integer_tokens;
 mod open_modelica_reliefs_windows_boundary;
 mod parse_repeated_members;
+mod quantity_evidence;
 mod reader_quotations;
 mod real_parameter_literals;
 mod resolve_array_nodes;
@@ -143,6 +144,7 @@ mod resolve_utilities_optimal_start;
 mod resolve_vocabulary_namespace;
 mod resolve_vocabulary_namespace_near_miss;
 mod resolve_vocabulary_terms;
+mod semantic_records;
 mod vendored_unit_iris;
 
 #[test]

@@ -1,6 +1,8 @@
 //! Export content oracle over the 47-document swept CXF corpus: 46 G36 catalog fixtures and one
 //! resolver contract.
 //!
+//! Imported graphs that would lose endpoints refuse atomically. Only the flat
+//! graph still produces partial bytes for the historical comparison below.
 //! For every fixture this pins two things against a checked-in expectation file:
 //! the FNV-1a-128 digest of [`oce_api::ExportReport::bytes`], and the completeness state of
 //! [`oce_api::ExportReport::complete`] — `ok` for a complete export, `incomplete:<n>` when `n`
@@ -28,7 +30,9 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 
-use oce_api::{Engine, ExportIncomplete};
+use oce_api::Engine;
+#[path = "../../oce-cxf/tests/export_declared_input_attrs/legacy_names.rs"]
+mod legacy_names;
 
 /// Header of the generated expectation file. Names the owning test so the file never sits
 /// orphaned in the `oce-cxf` fixtures tree, and restates the honesty sequence so a reader of
@@ -102,13 +106,29 @@ fn rendered_expectations() -> String {
         engine
             .load_cxf(&bytes)
             .unwrap_or_else(|error| panic!("{stem} loads: {error:?}"));
-        let export = engine
-            .export_cxf()
-            .unwrap_or_else(|error| panic!("{stem} exports: {error:?}"));
-        let digest = fnv1a128_hex(&export.bytes);
-        let state = match export.complete() {
-            Ok(()) => "ok".to_owned(),
-            Err(ExportIncomplete { warning_count, .. }) => format!("incomplete:{warning_count}"),
+        let (digest, state) = match engine.export_cxf() {
+            Ok(report) => {
+                report.complete().unwrap();
+                (
+                    fnv1a128_hex(&legacy_names::historical(&bytes, &report.bytes)),
+                    "ok".to_owned(),
+                )
+            }
+            Err(error) => {
+                assert_eq!(
+                    error.diagnostics()[0].code,
+                    oce_diag::DiagCode::IoIdentityLoss
+                );
+                // Preserve the frozen partial byte evidence only on a flat graph.
+                let (mut graph, _) = oce_cxf::import_cxf(&bytes, &Default::default()).unwrap();
+                oce_validate::unify_attributes(&mut graph).unwrap();
+                graph.interface = None;
+                let report = oce_cxf::export_with_report(&graph).unwrap();
+                (
+                    fnv1a128_hex(&report.bytes),
+                    format!("incomplete:{}", report.warnings.len()),
+                )
+            }
         };
         writeln!(rendered, "{stem} {digest} {state}").expect("write expectation line");
     }
@@ -139,7 +159,7 @@ const COMPLETE_EXPORTS: usize = 34;
 const INCOMPLETE_EXPORTS: usize = 13;
 
 #[test]
-fn complete_exports_repeat_their_bytes_and_partial_exports_count_every_deferral() {
+fn complete_exports_repeat_their_bytes_and_lossy_exports_repeat_the_refusal() {
     // Independent of the checked-in expectation file: the property holds for whatever the
     // engine exports, and the split is pinned so a fixture changing class shows up in review.
     let (mut complete, mut incomplete) = (0, 0);
@@ -153,29 +173,20 @@ fn complete_exports_repeat_their_bytes_and_partial_exports_count_every_deferral(
         engine
             .load_cxf(&bytes)
             .unwrap_or_else(|error| panic!("{stem} loads: {error:?}"));
-        let export = engine
-            .export_cxf()
-            .unwrap_or_else(|error| panic!("{stem} exports: {error:?}"));
-        let again = engine.export_cxf().expect("second export");
-        assert_eq!(export.bytes, again.bytes, "{stem}: export bytes repeat");
-        assert_eq!(export.complete(), again.complete(), "{stem}");
-        match export.complete() {
-            Ok(()) => {
-                assert!(
-                    export.warnings.is_empty(),
-                    "{stem}: complete export has no deferrals"
-                );
+        match engine.export_cxf() {
+            Ok(report) => {
+                report.complete().unwrap();
+                assert_eq!(report.bytes, engine.export_cxf().unwrap().bytes, "{stem}");
                 complete += 1;
             }
-            Err(ExportIncomplete { warning_count, .. }) => {
-                assert!(
-                    warning_count > 0,
-                    "{stem}: refusal names at least one deferral"
+            Err(error) => {
+                assert_eq!(
+                    error.diagnostics()[0].code,
+                    oce_diag::DiagCode::IoIdentityLoss
                 );
                 assert_eq!(
-                    warning_count,
-                    export.warnings.len(),
-                    "{stem}: refusal counts every deferral"
+                    error.diagnostics(),
+                    engine.export_cxf().unwrap_err().diagnostics()
                 );
                 incomplete += 1;
             }

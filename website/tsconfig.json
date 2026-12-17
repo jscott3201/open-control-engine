@@ -1,0 +1,6 @@
+{
+  "extends": "astro/tsconfigs/strict",
+  "include": [".astro/types.d.ts", "src/**/*", "*.mjs", "tests/**/*.mjs"],
+  "exclude": ["dist"],
+  "compilerOptions": { "checkJs": true, "noEmit": true }
+}

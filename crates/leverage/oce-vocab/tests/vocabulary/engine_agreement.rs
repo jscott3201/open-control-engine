@@ -2,9 +2,9 @@
 //!
 //! A curated note is advice an agent acts on, so each seeded claim that the engine can decide
 //! is decided here: which classes break an algebraic loop, which input is which, what
-//! `delayOnInit` changes, how `TrueHoldWithReset`'s connectors behave, what `Sampler` does
-//! between sample instants and where `Stage` with a zero hold stops following its input. Each
-//! case is one block in a flat CXF document, loaded with
+//! `delayOnInit` changes, how Logical blocks respond to levels and transitions, what Discrete blocks
+//! sample, where Integer arithmetic wraps, how conversions round and how Routing maps slots. Each
+//! case uses a flat CXF document (one block, plus a sample source for the counter contrast), loaded with
 //! `Engine::load_cxf` and run with complete frames.
 
 use std::collections::BTreeMap;
@@ -12,6 +12,17 @@ use std::collections::BTreeMap;
 use oce_api::{CatalogDefault, CatalogPortKind, Engine, Value, catalog, class_metadata};
 use oce_vocab::{NoteKind, class_vocab, vocabulary};
 use serde_json::{Value as Json, json};
+
+mod discrete;
+mod integers;
+mod logical;
+mod psychrometrics;
+mod reals_arithmetic;
+mod reals_arrays;
+mod reals_control;
+mod routing;
+mod sources;
+mod utilities;
 
 /// The sequence every case is written as.
 const ROOT: &str = "urn:oce:vocab:case";
@@ -48,7 +59,15 @@ fn parameter(id: String, value: &Value) -> Json {
         ),
         Value::Integer(integer) => ("Integer", json!(integer)),
         Value::Boolean(boolean) => ("Boolean", json!(boolean)),
-        other => panic!("no CXF spelling here for {other:?}"),
+        Value::Enum { class, ordinal } => {
+            let path = oce_api::enumeration_class_path(*class).unwrap();
+            let member = oce_api::enumeration_by_id(*class).unwrap().members[*ordinal as usize - 1];
+            return json!({"@id":id,"S231:value":format!("Buildings.Controls.OBC.{path}.{member}")});
+        }
+        Value::String(text) => (
+            "String",
+            json!(serde_json::to_string(text.as_ref()).unwrap()),
+        ),
     };
     json!({
         "@id": id,
@@ -67,16 +86,15 @@ pub fn one_block(
     parameters: &[(&str, Value)],
     feedback: Option<(&str, &str)>,
 ) -> Vec<u8> {
-    let entry = catalog()
-        .iter()
-        .find(|entry| entry.class_path == class_path)
-        .unwrap_or_else(|| panic!("{class_path} is a catalog class"));
+    // Resolve vector inputs too, including the empty MultiAnd and MultiOr vectors.
+    let entry = oce_api::class_ports(class_path, parameters)
+        .unwrap_or_else(|error| panic!("{class_path}: {error}"));
     let block = format!("{ROOT}.blk");
     let reference = |id: &String| json!({ "@id": id });
     let mut graph = Vec::new();
     let (mut boundary_inputs, mut block_inputs) = (Vec::new(), Vec::new());
     for port in &entry.inputs {
-        let name = port.name.expect("a named class");
+        let name = port.name.as_str();
         let block_port = format!("{block}.{name}");
         if feedback.is_none_or(|(_, into)| into != name) {
             let boundary = format!("{ROOT}.{name}");
@@ -93,7 +111,7 @@ pub fn one_block(
     }
     let (mut boundary_outputs, mut block_outputs) = (Vec::new(), Vec::new());
     for port in &entry.outputs {
-        let name = port.name.expect("a named class");
+        let name = port.name.as_str();
         let block_port = format!("{block}.{name}");
         let boundary = format!("{ROOT}.{name}Out");
         let mut targets = vec![boundary.clone()];
@@ -142,8 +160,11 @@ fn loaded(class_path: &str, parameters: &[(&str, Value)]) -> Engine {
     engine
 }
 
-/// Run one frame and return the boundary output `<port>Out`.
-fn frame(engine: &mut Engine, time: f64, inputs: &[(&str, Value)], output: &str) -> Value {
+fn execute(
+    engine: &mut Engine,
+    time: f64,
+    inputs: &[(&str, Value)],
+) -> Result<oce_api::CompletedFrame, oce_api::OcError> {
     let named: Vec<(String, Value)> = inputs
         .iter()
         .map(|(name, value)| (format!("{ROOT}.{name}"), value.clone()))
@@ -155,9 +176,16 @@ fn frame(engine: &mut Engine, time: f64, inputs: &[(&str, Value)], output: &str)
     let prepared = engine
         .prepare_frame(time, &entries)
         .unwrap_or_else(|error| panic!("prepare at {time}: {error}"));
-    let completed = engine
-        .execute_frame(prepared)
-        .unwrap_or_else(|error| panic!("execute at {time}: {error}"));
+    engine.execute_frame(prepared)
+}
+
+fn complete(engine: &mut Engine, time: f64, inputs: &[(&str, Value)]) -> oce_api::CompletedFrame {
+    execute(engine, time, inputs).unwrap_or_else(|error| panic!("execute at {time}: {error}"))
+}
+
+/// Run one frame and return the boundary output `<port>Out`.
+fn frame(engine: &mut Engine, time: f64, inputs: &[(&str, Value)], output: &str) -> Value {
+    let completed = complete(engine, time, inputs);
     let wanted = format!("{ROOT}.{output}Out");
     completed
         .outputs()
@@ -320,8 +348,26 @@ fn port_order_notes_agree_with_the_engine() {
         [
             "CDL.Reals.Subtract",
             "CDL.Reals.Divide",
+            "CDL.Reals.Atan2",
+            "CDL.Reals.Modulo",
+            "CDL.Reals.MatrixGain",
+            "CDL.Reals.Sort",
             "CDL.Reals.Greater",
-            "CDL.Reals.Less"
+            "CDL.Reals.Less",
+            "CDL.Reals.Switch",
+            "CDL.Logical.Switch", // Both selector positions and both branch orders in logical.
+            "CDL.Integers.Subtract",
+            "CDL.Integers.Switch",
+            "CDL.Integers.Greater",
+            "CDL.Integers.GreaterEqual",
+            "CDL.Integers.Less",
+            "CDL.Integers.LessEqual",
+            "CDL.Routing.BooleanExtractSignal",
+            "CDL.Routing.BooleanVectorReplicator",
+            "CDL.Routing.IntegerExtractSignal",
+            "CDL.Routing.IntegerVectorReplicator",
+            "CDL.Routing.RealExtractSignal",
+            "CDL.Routing.RealVectorReplicator",
         ]
     );
     let inputs = [("u1", real(7.0)), ("u2", real(2.0))];
@@ -390,6 +436,12 @@ fn delay_on_init_defaults_to_false_and_true_makes_a_start_up_condition_wait() {
 #[test]
 fn true_hold_with_reset_behaves_as_its_curated_descriptions_say() {
     let hold = class_vocab("CDL.Logical.TrueHoldWithReset").expect("a class");
+    let clear = hold.notes_about("clr").next().expect("clear pitfall");
+    assert!(
+        clear
+            .text
+            .contains("starts a fresh hold without a new rise")
+    );
     let described: BTreeMap<&str, &str> = hold
         .connectors
         .iter()
@@ -429,6 +481,12 @@ fn true_hold_with_reset_behaves_as_its_curated_descriptions_say() {
     // clr cancels a hold in progress, and the hold does not resume when clr is released.
     assert_boolean(&at(2.0, false, true), false);
     assert_boolean(&at(2.25, false, false), false);
+    // A fresh hold extends beyond the original expiry (4 s).
+    assert_boolean(&at(3.0, true, false), true);
+    assert_boolean(&at(3.25, true, true), false);
+    assert_boolean(&at(3.5, true, false), true);
+    assert_boolean(&at(4.0, false, false), true);
+    assert_boolean(&at(4.5, false, false), false);
 }
 
 #[test]
@@ -628,9 +686,10 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 2),
-            (NoteKind::PortOrder, 4),
+            (NoteKind::Pitfall, 103),
+            (NoteKind::PortOrder, 22),
             (NoteKind::Loop, 7),
+            (NoteKind::Units, 2),
         ]
     );
 }

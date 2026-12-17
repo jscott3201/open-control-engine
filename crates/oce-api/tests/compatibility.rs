@@ -21,11 +21,14 @@ fn canonical_public_facts_match_the_hand_assembled_golden_and_repeat() {
 }
 
 #[test]
-fn a_partial_export_does_not_withhold_the_content_line() {
-    // The id names the loaded model, so a model whose export is partial still binds a receipt.
+fn a_refused_export_does_not_withhold_the_content_line() {
+    // The id names the loaded model, so a model whose export is refused still binds a receipt.
     let mut engine = Engine::new();
     engine.load_cxf(DEFERRED).unwrap();
-    assert!(engine.export_cxf().unwrap().complete().is_err());
+    assert_eq!(
+        engine.export_cxf().unwrap_err().diagnostics()[0].code,
+        oce_diag::DiagCode::IoIdentityLoss
+    );
     let id = engine.content_id().unwrap();
     let descriptor = CompatibilityDescriptor::current(Some(&id));
     assert_eq!(descriptor.content_id(), Some(&id));

@@ -275,29 +275,31 @@ fn successful_load_retains_import_and_unification_producers() {
 }
 
 #[test]
-fn export_receipt_preserves_partial_bytes_and_all_deferral_evidence() {
+fn export_receipt_reports_identity_loss_without_partial_bytes() {
     let mut engine = Engine::new();
     engine
         .load_cxf(include_bytes!(
             "../../../oce-cxf/tests/fixtures/g36/multizone_vav_return_fan_airflow_tracking.jsonld"
         ))
         .unwrap();
-    let legacy = engine.export_cxf().unwrap();
-    let receipt = engine.export_cxf_with_receipt().unwrap();
-    assert_eq!(receipt.report().bytes, legacy.bytes);
-    assert_eq!(receipt.report().warnings.len(), 2);
+    let legacy = engine.export_cxf().unwrap_err();
+    let receipt = engine.export_cxf_with_receipt().unwrap_err();
+    assert_eq!(
+        legacy.diagnostics()[0].code,
+        oce_diag::DiagCode::IoIdentityLoss
+    );
+    assert_eq!(
+        receipt.error().diagnostics()[0].code,
+        oce_diag::DiagCode::IoIdentityLoss
+    );
     let before = keys(receipt.diagnostics());
-    assert_eq!(before.len(), 2);
+    assert_eq!(before.len(), 1);
     assert!(
         before
             .iter()
             .all(|key| key.stage() == DiagnosticStage::Export)
     );
-    let (mut report, diagnostics) = receipt.into_parts();
-    report.warnings.reverse();
-    report.warnings.clear();
-    report.bytes.clear();
-    assert_eq!(keys(&diagnostics), before);
+    assert_eq!(receipt.stage(), DiagnosticStage::Export);
 }
 
 #[test]

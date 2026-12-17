@@ -90,7 +90,7 @@ fn rendered(error: &crate::ValidationError) -> Vec<(DiagCode, String, String)> {
 }
 
 #[test]
-fn every_crossed_real_connector_range_is_refused_before_unification() {
+fn every_crossed_real_connector_range_is_refused_on_the_signal_driver() {
     for (min, max) in CROSSED {
         let mut model = edge_model(bounds(min, max));
         let error = unify_attributes(&mut model).expect_err("crossed bounds");
@@ -98,13 +98,13 @@ fn every_crossed_real_connector_range_is_refused_before_unification() {
             rendered(&error),
             [(
                 DiagCode::CrossedBounds,
-                "connector#1".to_owned(),
+                "connector#0".to_owned(),
                 real_line("connector", min, max)
             )],
             "({min}, {max})"
         );
         assert_eq!(error.diagnostics[0].severity, Severity::Error);
-        // Nothing propagated to the unset peer: unification never ran.
+        // No staged value was committed.
         let peer = model.connectors[0].attrs.as_real().unwrap();
         assert!(peer.min.is_none() && peer.max.is_none());
         // The pure checker and the facade entry point report the same single cause.
@@ -207,7 +207,7 @@ fn crossed_boundary_input_and_output_declarations_are_refused() {
         rendered(&error),
         [(
             DiagCode::CrossedBounds,
-            "urn:b:y".to_owned(),
+            "connector#0".to_owned(),
             real_line("boundary output", 2.0, 1.0)
         )]
     );
@@ -268,15 +268,15 @@ fn a_declaration_and_target_that_combine_to_an_empty_domain_are_refused() {
             )]
         );
     }
-    // The tighter of two bounds on one side is what counts.
+    // Inconsistent explicit maxima conflict before a range can be formed.
     let mut model = boundary_model(Attrs::Real(bounds(0.0, 10.0)), upper(-1.0));
     assert_eq!(
-        rendered(&unify_and_validate(&mut model).expect_err("combined")),
-        [(
-            DiagCode::CrossedBounds,
-            "urn:b:u".to_owned(),
-            combined("0", "-1", "Real")
-        )]
+        codes(
+            &unify_and_validate(&mut model)
+                .expect_err("conflict")
+                .diagnostics
+        ),
+        [DiagCode::BoundMismatch]
     );
     // A combination that only meets at one value stays legal.
     unify_and_validate(&mut boundary_model(lower(3.0), upper(3.0))).expect("single value");
@@ -482,24 +482,16 @@ fn crossed_bound_refusals_are_deterministic_and_ordered() {
         );
     }
     assert_eq!(
-        rendered(&first),
+        codes(&first.diagnostics),
         [
-            (
-                DiagCode::CrossedBounds,
-                "urn:b:u".to_owned(),
-                real_line("connector", 2.0, 1.0)
-            ),
-            // The declaration shares its path with connector 0, so it sorts with it.
-            (
-                DiagCode::CrossedBounds,
-                "urn:b:u".to_owned(),
-                real_line("boundary input", 9.0, 8.0)
-            ),
-            (
-                DiagCode::CrossedBounds,
-                "connector#1".to_owned(),
-                real_line("connector", 4.0, 3.0)
-            ),
+            DiagCode::CrossedBounds,
+            DiagCode::BoundMismatch,
+            DiagCode::BoundMismatch
         ]
     );
+    assert_eq!(first.diagnostics[0].subject.as_deref(), Some("connector#1"));
+    for (d, field) in first.diagnostics[1..].iter().zip(["min", "max"]) {
+        assert_eq!(d.subject.as_deref(), Some("urn:b:u"));
+        assert!(d.message.contains(&format!("conflicting {field} values")));
+    }
 }

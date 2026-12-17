@@ -20,7 +20,7 @@ outputs:
       unit: K; quantity: ThermodynamicTemperature
 
 notes:
-  (none)
+  pitfall (phi): At 293.15 K, enter 50% relative humidity as 0.5 for a dew point near 282.46 K. At zero humidity the vapor pressure is zero and checked execution refuses the result. The pin's 0 to 93 degC validity range refers to dew point, not dry bulb.
 
 links:
   source at the pinned Buildings commit: https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Psychrometrics/DewPoint_TDryBulPhi.mo

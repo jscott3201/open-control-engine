@@ -66,6 +66,7 @@ mod class_ports_import;
 mod compatibility;
 mod composite_import;
 mod composition_identity;
+mod connector_admission;
 mod content_id_behaviour;
 mod content_id_cases;
 mod content_id_changes;
@@ -88,16 +89,19 @@ mod device_filtered_inventory;
 mod double_driver_refusals;
 mod element_name_spelling;
 mod engine_0_10_0_artefacts;
+mod engine_0_11_0_artefacts;
 mod engine_0_5_0_artefacts;
 mod engine_0_6_0_artefacts;
 mod engine_0_7_0_artefacts;
 mod engine_0_8_0_artefacts;
 mod engine_0_9_0_artefacts;
+mod engineering_inventory;
 mod enumerations;
 mod event_input_feedback;
 mod event_input_ordering;
 mod execute_frame;
 mod execute_frame_preservation;
+mod explicit_quantities;
 mod export_cxf;
 mod finite_frame_inputs;
 mod finite_time_step;
@@ -139,6 +143,8 @@ mod hash_order_independence;
 mod integer_range_bindings;
 mod integer_respelling_identity;
 mod latch_clear_state;
+#[path = "support/latch_frames.rs"]
+mod latch_frames;
 mod leaf_guard_types;
 mod library_rule_state_continuation;
 mod load_cxf_trace;
@@ -155,6 +161,7 @@ mod real_parameter_literals;
 mod release_fallback;
 mod replay_matrix;
 mod sample_trigger_negative_start;
+mod semantic_dictionary;
 mod settled_event_state;
 mod settled_rule_census;
 mod settled_rule_classes;
@@ -166,6 +173,8 @@ mod settled_rule_graphs;
 #[path = "support/settled_rule_modelica.rs"]
 mod settled_rule_modelica;
 mod stage_clock;
+#[path = "support/stage_settled_state.rs"]
+mod stage_frames;
 mod stage_settled_state;
 mod stage_zero_hold;
 mod state_contract;
@@ -316,3 +325,33 @@ fn the_layout_check_refuses_an_orphan_a_double_build_and_discovery_left_on() {
     let discovered = manifest.replace("autotests = false\n", "");
     assert!(layout_defects(&discovered, &sources)[0].starts_with("Cargo.toml: autotests"));
 }
+
+#[path = "support/pulse_frames.rs"]
+mod pulse_frames;
+
+#[path = "support/divide_stage.rs"]
+mod divide_stage;
+
+#[path = "support/stage_epoch.rs"]
+mod stage_epoch;
+
+use state_old_layout::snapshot_bytes;
+#[path = "support/catalog_modes.rs"]
+mod catalog_modes;
+#[path = "support/checked_retry.rs"]
+mod checked_retry;
+#[path = "support/event_continuation.rs"]
+mod event_continuation;
+#[path = "support/latch_continuation.rs"]
+mod latch_continuation;
+#[path = "support/negative_start.rs"]
+mod negative_start;
+#[path = "support/permuted_frames.rs"]
+mod permuted_frames;
+#[path = "support/stage_histories.rs"]
+mod stage_histories;
+#[path = "support/zero_hold.rs"]
+mod zero_hold;
+
+#[path = "support/public_observations.rs"]
+mod observations;

@@ -74,6 +74,7 @@ mod inactive_edges;
 mod instance_interface;
 mod instance_params;
 mod instance_paths;
+mod interface;
 mod nested_boundaries;
 mod nested_port_types;
 mod parameter_attrs;
@@ -82,6 +83,7 @@ mod port_binding;
 #[cfg(test)]
 mod port_binding_tests;
 mod real_parameters;
+mod signal_sources;
 pub(crate) use real_parameters::hold_in_catalog_type;
 #[cfg(test)]
 mod real_parameters_tests;
@@ -152,6 +154,38 @@ pub(crate) fn local_name(iri: &str) -> &str {
     iri.rsplit('.').next().unwrap_or(iri)
 }
 
+/// Identify authored connector nodes using the same pre-lowering roles as orientation.
+/// Synthesized output identities have no authored node to read.
+pub(crate) fn connector_ids(doc: &CxfDocument) -> std::collections::HashSet<&str> {
+    let owners = instance_interface::contains_block_referents(doc);
+    let mut ports = std::collections::HashSet::new();
+    for owner in &doc.graph {
+        ports.extend(
+            owner
+                .has_input
+                .iter()
+                .chain(owner.has_output.iter())
+                .map(|r| r.id.as_str()),
+        );
+        if !instance_interface::is_derivation_shaped(owner, &owners) {
+            continue;
+        }
+        let Some(names) = first_type(owner)
+            .map(crate::bridge::class_path_of)
+            .and_then(oce_blocks::port_names::port_names)
+        else {
+            continue;
+        };
+        for member in owner.has_instance.iter() {
+            let name = local_name(&member.id);
+            if names.inputs.contains(&name) || names.outputs.contains(&name) {
+                ports.insert(member.id.as_str());
+            }
+        }
+    }
+    ports
+}
+
 /// An instance's effective port IRI views: the derived signature-ordered vectors where an
 /// interface was derived (`hasInstance` dialect), the authored array-ordered lists otherwise.
 fn port_views<'a>(
@@ -206,10 +240,33 @@ pub(crate) fn resolve(
     // BEFORE any `@id` index exists — expansion must precede the by_id build or
     // `ex:A` and its absolute spelling become two nodes instead of a `DuplicateId`. A document
     // whose identity tokens cannot be canonicalized is refused here with typed diagnostics.
-    let mut expanded = match crate::expand::expand_owned(doc, Some(raw)) {
+    let mut sources = crate::expand::Sources::default();
+    let expanded = match crate::expand::expand_with_sources(doc, Some(raw), &mut sources) {
         Ok(expanded) => expanded,
         Err(diags) => return Err(CxfError::Validation(sorted_refusals(diags))),
     };
+    let (mut graph, report, mut pending) = resolve_expanded(expanded, opts, &mut sources)?;
+    sources
+        .collect(raw, &mut graph)
+        .map_err(|d| CxfError::Validation(vec![d]))?;
+    interface::link(&mut pending.interface, &graph, &pending.originals);
+    graph.interface = Some(Arc::new(pending.interface));
+    Ok((graph, report))
+}
+
+struct PendingInterface {
+    interface: oce_model::interface::Interface,
+    originals: Vec<Option<Arc<str>>>,
+}
+
+fn resolve_expanded(
+    mut expanded: CxfDocument,
+    opts: &ResolveOptions,
+    sources: &mut crate::expand::Sources,
+) -> Result<(ModelGraph, ValidationReport, PendingInterface), CxfError> {
+    // The source pass retains the resolved prefix table. Lowering reads only
+    // expanded identities, so release the original (potentially large) bindings.
+    expanded.context = crate::dto::Context::List(Vec::new());
     let mut lists = crate::array_lists::ArrayLists::take(&mut expanded.graph);
     let doc = &expanded;
     let mut diags = ResolverDiagnostics::new();
@@ -662,6 +719,10 @@ pub(crate) fn resolve(
         &mut diags,
     );
     let connector_dirs: Vec<Dir> = connectors.iter().map(|c| c.dir).collect();
+    // External input lowering replaces the child IRI with its host path. Keep
+    // the original allocation for agreement diagnostics, including flat graphs.
+    let original_iris: Vec<_> = connectors.iter().map(|c| c.iri.clone()).collect();
+    let interface = interface::capture(doc, top, &boundary_in, &boundary_types)?;
     // What an edge dropped for an inactive end is checked against (`inactive_edges`).
     let inactive_dirs = inactive_edges::declared_dirs(&expanded, &top.id, &specialization);
     let erased_boundaries = lowered.erased_boundaries();
@@ -745,6 +806,8 @@ pub(crate) fn resolve(
         &mut diags,
     );
     let mut graph = ModelGraph {
+        interface: None,
+        signals: Vec::new(),
         blocks,
         connectors,
         connections,
@@ -763,6 +826,17 @@ pub(crate) fn resolve(
         &by_id,
         &role_aliases,
         &boundary_inputs_read,
+        &mut diags,
+    );
+    graph.signals = lowered.nested_port_types.signals;
+    signal_sources::attach(
+        &mut graph,
+        doc,
+        sources,
+        &conn_of_iri,
+        &original_iris,
+        &boundary_in,
+        &boundary_types,
         &mut diags,
     );
     // `ConnectorId` is not a tie-break here, it is the whole discriminator, and calling it a
@@ -838,6 +912,10 @@ pub(crate) fn resolve(
         ValidationReport {
             model_iri: Some(top.id.clone()),
             diagnostics: diags,
+        },
+        PendingInterface {
+            interface,
+            originals: original_iris,
         },
     ))
 }

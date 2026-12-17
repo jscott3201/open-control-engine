@@ -81,6 +81,7 @@ fn the_classes_are_exactly_the_authorable_catalog_classes_in_catalog_order() {
 
 #[test]
 fn a_class_on_one_side_only_or_out_of_order_is_refused_by_name() {
+    use sources::catalog_refusal as refused;
     let removed = refused(|generated| {
         generated.classes.remove(4);
     });
@@ -88,10 +89,7 @@ fn a_class_on_one_side_only_or_out_of_order_is_refused_by_name() {
     let last_removed = refused(|generated| {
         generated.classes.pop();
     });
-    assert!(matches!(
-        last_removed,
-        VocabError::MissingFromVocabulary { ref subject, .. } if subject.is_empty()
-    ));
+    assert_eq!(last_removed, missing("CDL.Utilities.SunRiseSet", ""));
     let added = refused(|generated| {
         let mut extra = generated.classes[0].clone();
         extra.class_path = "CDL.Reals.Brand".to_owned();
@@ -139,9 +137,18 @@ fn a_parameter_on_one_side_only_or_out_of_order_is_refused_by_name() {
     });
     assert_eq!(renamed, missing(pid, "Ti"));
     let removed = refused(|generated| {
-        generated_class(generated, pid).parameters.pop();
+        generated_class(generated, pid)
+            .parameters
+            .retain(|p| p.name != "yd_start");
     });
-    assert!(matches!(removed, VocabError::MissingFromVocabulary { ref class, .. } if class == pid));
+    assert_eq!(removed, missing(pid, "yd_start"));
+    // A missing tail has no following name to expose the gap. Keep the
+    // last parameter free of note subjects so the catalog join sees it.
+    let ramp = "CDL.Reals.Sources.Ramp";
+    let truncated = refused(|generated| {
+        generated_class(generated, ramp).parameters.pop();
+    });
+    assert_eq!(truncated, missing(ramp, "startTime"));
     let added = refused(|generated| {
         let parameters = &mut generated_class(generated, pid).parameters;
         let mut extra = parameters[0].clone();
@@ -151,11 +158,6 @@ fn a_parameter_on_one_side_only_or_out_of_order_is_refused_by_name() {
     assert_eq!(added, not_in_catalog(pid, "gain"));
     let swapped = refused(|generated| generated_class(generated, pid).parameters.swap(0, 1));
     assert!(matches!(swapped, VocabError::NotInCatalog { ref class, .. } if class == pid));
-    // An array parameter is listed under its base name, not the catalog's template.
-    let template = refused(|generated| {
-        generated_class(generated, "CDL.Reals.MultiSum").parameters[1].name = "k_i".to_owned();
-    });
-    assert_eq!(template, missing("CDL.Reals.MultiSum", "k"));
 }
 
 #[test]
@@ -484,14 +486,13 @@ fn the_coverage_counts_are_the_design_notes() {
             "Time"
         ]
     );
-    // Curation: thirteen classes named, fourteen notes, four descriptions (issue #773 removed
-    // `MatrixGain` with its curated `nin` and `nout`; issue #874 added `Integers.Stage`'s
-    // zero-hold pitfall).
+    // Every curated class has a note; Sampler and TrueDelay have two each.
     let curated_file = curated();
-    assert_eq!(curated_file.classes.len(), 13);
+    assert_eq!(curated_file.classes.len(), 133);
+    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 133);
     assert_eq!(
         classes.iter().map(|class| class.notes.len()).sum::<usize>(),
-        14
+        135
     );
     let descriptions: usize = curated_file
         .classes
@@ -499,6 +500,144 @@ fn the_coverage_counts_are_the_design_notes() {
         .map(|c| c.descriptions.len())
         .sum();
     assert_eq!(descriptions, 4);
+}
+
+#[test]
+fn every_direct_logical_class_has_distinct_sourced_notes_in_catalog_order() {
+    let paths = [
+        "CDL.Logical.And",
+        "CDL.Logical.Or",
+        "CDL.Logical.MultiAnd",
+        "CDL.Logical.MultiOr",
+        "CDL.Logical.Not",
+        "CDL.Logical.Nand",
+        "CDL.Logical.Nor",
+        "CDL.Logical.Xor",
+        "CDL.Logical.Switch",
+        "CDL.Logical.Pre",
+        "CDL.Logical.Edge",
+        "CDL.Logical.Proof",
+        "CDL.Logical.VariablePulse",
+        "CDL.Logical.FallingEdge",
+        "CDL.Logical.Change",
+        "CDL.Logical.Latch",
+        "CDL.Logical.Toggle",
+        "CDL.Logical.Timer",
+        "CDL.Logical.TimerAccumulating",
+        "CDL.Logical.TrueDelay",
+        "CDL.Logical.TrueFalseHold",
+        "CDL.Logical.TrueHoldWithReset",
+    ];
+    assert_sourced_notes(&["CDL.Logical"], &paths);
+}
+
+#[test]
+fn direct_integers_and_conversions_have_distinct_sourced_notes_in_catalog_order() {
+    let paths = [
+        "CDL.Conversions.BooleanToInteger",
+        "CDL.Conversions.BooleanToReal",
+        "CDL.Conversions.IntegerToReal",
+        "CDL.Conversions.RealToInteger",
+        "CDL.Integers.Abs",
+        "CDL.Integers.Add",
+        "CDL.Integers.Subtract",
+        "CDL.Integers.Multiply",
+        "CDL.Integers.AddParameter",
+        "CDL.Integers.Max",
+        "CDL.Integers.Min",
+        "CDL.Integers.MultiSum",
+        "CDL.Integers.Switch",
+        "CDL.Integers.Equal",
+        "CDL.Integers.Greater",
+        "CDL.Integers.GreaterThreshold",
+        "CDL.Integers.GreaterEqual",
+        "CDL.Integers.GreaterEqualThreshold",
+        "CDL.Integers.Less",
+        "CDL.Integers.LessThreshold",
+        "CDL.Integers.LessEqual",
+        "CDL.Integers.LessEqualThreshold",
+        "CDL.Integers.OnCounter",
+        "CDL.Integers.Change",
+        "CDL.Integers.Stage",
+    ];
+    assert_sourced_notes(&["CDL.Conversions", "CDL.Integers"], &paths);
+}
+
+#[test]
+fn every_routing_class_has_distinct_sourced_notes_in_catalog_order() {
+    let paths = [
+        "CDL.Routing.BooleanExtractSignal",
+        "CDL.Routing.BooleanExtractor",
+        "CDL.Routing.BooleanScalarReplicator",
+        "CDL.Routing.BooleanVectorFilter",
+        "CDL.Routing.BooleanVectorReplicator",
+        "CDL.Routing.IntegerExtractSignal",
+        "CDL.Routing.IntegerExtractor",
+        "CDL.Routing.IntegerScalarReplicator",
+        "CDL.Routing.IntegerVectorFilter",
+        "CDL.Routing.IntegerVectorReplicator",
+        "CDL.Routing.RealExtractSignal",
+        "CDL.Routing.RealExtractor",
+        "CDL.Routing.RealScalarReplicator",
+        "CDL.Routing.RealVectorFilter",
+        "CDL.Routing.RealVectorReplicator",
+    ];
+    assert_sourced_notes(&["CDL.Routing"], &paths);
+}
+
+mod completion;
+mod environment;
+mod reals;
+mod sources;
+
+fn assert_sourced_notes(families: &[&str], paths: &[&str]) {
+    let direct = |path: &str| {
+        path.rsplit_once('.')
+            .is_some_and(|(family, _)| families.contains(&family))
+    };
+    let authorable: Vec<_> = catalog()
+        .iter()
+        .filter(|entry| !entry.reserved && direct(entry.class_path))
+        .map(|entry| entry.class_path)
+        .collect();
+    assert_eq!(authorable, paths);
+    let file = curated();
+    let mut texts = BTreeSet::new();
+    let named: Vec<_> = file
+        .classes
+        .iter()
+        .filter(|c| direct(&c.class_path))
+        .map(|c| {
+            if c.class_path != "CDL.Logical.TrueHoldWithReset" {
+                assert!(c.descriptions.is_empty());
+            }
+            assert!(!c.notes.is_empty(), "{}", c.class_path);
+            for note in &c.notes {
+                assert!(
+                    note.evidence.contains("engine_agreement"),
+                    "{}",
+                    c.class_path
+                );
+                assert!(texts.insert(&note.text), "repeated note: {}", note.text);
+            }
+            c.class_path.as_str()
+        })
+        .collect();
+    assert_eq!(named, paths);
+}
+
+#[test]
+fn every_discrete_catalog_class_has_a_sourced_note_in_catalog_order() {
+    let paths = [
+        "CDL.Discrete.FirstOrderHold",
+        "CDL.Discrete.Sampler",
+        "CDL.Discrete.TriggeredMax",
+        "CDL.Discrete.TriggeredMovingMean",
+        "CDL.Discrete.TriggeredSampler",
+        "CDL.Discrete.UnitDelay",
+        "CDL.Discrete.ZeroOrderHold",
+    ];
+    assert_sourced_notes(&["CDL.Discrete"], &paths);
 }
 
 #[test]

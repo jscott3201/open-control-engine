@@ -47,6 +47,9 @@ pub struct LoadReport {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct LoadedModel {
+    /// Source declarations and ordered evidence for this edition; separate from
+    /// the executable point rows. Retain the ordinal when projecting into storage.
+    pub interface: Option<std::sync::Arc<crate::semantic::Interface>>,
     /// Stable identity of the loaded model; equal to [`LoadReport::model_id`] and to
     /// `model.model_id`.
     pub model_id: DomainKey,
@@ -62,7 +65,7 @@ pub struct LoadedModel {
 }
 
 impl LoadedModel {
-    /// Every input point as `(canonical path, value type)`, in inventory order: the plain-data
+    /// Required frame keys as `(canonical path, value type)`, in frame order: the plain-data
     /// view a host's persistence or point-binding layer validates against. Borrows only;
     /// allocates nothing; never panics.
     pub fn input_points(&self) -> impl Iterator<Item = (&str, PointValueType)> + '_ {

@@ -13,11 +13,11 @@ use oce_author::{
 use support::{codes, fixture, id};
 
 fn round_trips(sequence: &Sequence) {
-    let text = to_wire_string(sequence);
+    let text = to_wire_string(sequence).unwrap();
     let read = from_wire_str(&text)
         .unwrap_or_else(|e| panic!("a clean model must read back: {e}\n{text}"));
     assert_eq!(&read, sequence);
-    assert_eq!(to_wire_string(&read), text);
+    assert_eq!(to_wire_string(&read).unwrap(), text);
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn generated_string_values_are_clean_and_total_or_flagged() {
                 findings[0].detail
             );
             assert!(
-                from_wire_str(&to_wire_string(&s)).is_err(),
+                to_wire_string(&s).is_err(),
                 "flagged because the reader refuses it"
             );
         }
@@ -109,7 +109,7 @@ fn control_characters_in_a_string_value_are_flagged() {
             "{c:?}"
         );
         assert!(findings[0].detail.contains("control character"));
-        assert!(from_wire_str(&to_wire_string(&s)).is_err());
+        assert!(to_wire_string(&s).is_err());
     }
 }
 
@@ -132,23 +132,25 @@ fn annotations_and_suffixes_never_reach_the_wire() {
         annotated, plain,
         "equality is structural and sees annotations"
     );
-    assert_eq!(to_wire_string(&annotated), to_wire_string(&plain));
+    assert_eq!(
+        to_wire_string(&annotated).unwrap(),
+        to_wire_string(&plain).unwrap()
+    );
     assert_eq!(validate(&annotated), validate(&plain));
     assert_eq!(
-        from_wire_str(&to_wire_string(&annotated)).as_ref(),
+        from_wire_str(&to_wire_string(&annotated).unwrap()).as_ref(),
         Ok(&plain)
     );
 }
 
 #[test]
-fn too_many_haystack_tags_are_flagged() {
-    // At most `MAX_HAYSTACK_TAGS` (16, amended 2026-11-09 for the text form's line bound, issue
-    // #482).
+fn too_many_records_are_flagged() {
+    // The shared per-subject cap includes exact repeats.
     let mut s = support::econ_enable();
-    s.inputs[0].semantic.haystack = vec!["t".to_owned(); oce_author::MAX_HAYSTACK_TAGS];
+    s.inputs[0].records = vec![crate::support::record("t"); 16];
     assert!(validate(&s).is_empty(), "accepted at the limit");
     round_trips(&s);
-    s.inputs[0].semantic.haystack.push("t".to_owned());
+    s.inputs[0].records.push(crate::support::record("t"));
     assert_eq!(
         codes(&validate(&s)),
         vec![("invalid-semantic-point", "TOut".to_owned())]

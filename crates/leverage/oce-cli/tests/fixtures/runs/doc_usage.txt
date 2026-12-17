@@ -1,0 +1,10 @@
+exit: 2
+--- stdout
+--- stderr
+error: unexpected argument '--all' found
+
+  tip: to pass '--all' as a value, use '-- --all'
+
+Usage: oce doc [OPTIONS] <FILE>
+
+For more information, try '--help'.

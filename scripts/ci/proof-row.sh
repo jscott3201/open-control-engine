@@ -6,7 +6,8 @@
 # Reads one repository-relative path per line on stdin and prints one line, `row=<name>`, where
 # the name is the `.agents/gate.sh` mode whose tail the author pastes into the pull request:
 #
-#   docs         every path is documentation no lane-filtered job reads: `bash .agents/gate.sh docs`
+#   docs         documentation outside Rust test lanes: `bash .agents/gate.sh docs`
+#                The clean-checkout preview runs separately from all rows.
 #   leverage     only crates/leverage/**, documentation and the root README.md:
 #                `bash .agents/gate.sh leverage`
 #   light        any other change (the engine lane): `bash .agents/gate.sh`

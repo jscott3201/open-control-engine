@@ -109,15 +109,15 @@ is fixed forward or reverted first. `check-workflow-gates.sh` pins each
 workflow's events, branches and exact job set, and requires the three shared jobs to be identical
 in both files. See [CI and the gate](../docs/ci-and-the-gate.md#what-runs-when).
 
-The per-PR gate has three lanes under the one `CI OK` (issues #393 and #503). Its first job classifies the
+The per-PR gate has four lanes under the one `CI OK` (issues #393, #503 and #1083). Its first job classifies the
 PR's changed paths with plain git and `scripts/ci/classify-changes.sh`, fail-closed: any path that
 is not documentation or under `crates/leverage/` runs the determinism lane — every job that
 compiles the engine — and so does any change to a gate script, workflow or tool config. No per-PR
 job executes `.agents/gate.sh` any more (`gate (light)` did; `gate (full)` in `release-gate.yml`
-runs it nightly). A `crates/leverage/**` change runs only the `leverage lane` job beside the
+runs it nightly). A `crates/leverage/**` change runs the leverage and preview jobs beside the
 always-on checks (fmt, file-size, no-secret, docs, gate fixtures, the package/authority/product
 contract and changelog checks); an engine change runs it too. `changelog.d/**` is docs-only.
-A docs-only PR compiles nothing, and documentation a
+A docs-only PR skips Rust test lanes. Documentation a
 test reads (`docs/cxf-composite-subset.md`, and `docs/design/vectors.md` since issue #519) is not
 docs-only: it is an engine change.
 
@@ -127,7 +127,13 @@ checks that are in no always-on job: the `readme_quickstart` byte-pin of the Qui
 `crates/oce-api/examples/quickstart.rs`, and the executed example. An engine change runs that job
 too. Only the root file: `crates/*/README.md` is still an engine path. If you add a test or script
 that reads the root README, `scripts/ci/test-classify-changes.sh` fails until its `README_CHECKS`
-table names the always-on or README-lane job that runs it.
+table names an always-on, README or preview job that runs it.
+
+Run `bash .agents/gate.sh preview` separately from the nested rows on a clean
+commit. Both workflows require this read-only production guide and public rustdoc
+check: every release gate, and PRs touching `docs/`, `site/`, `scripts/docs/`,
+`website/src/drafts.json` or selecting any Rust lane (including all other
+website files and the root README).
 
 `CI OK` accepts a skip only when the job's lane output was `false`. Locally,
 `bash .agents/gate.sh leverage` mirrors a PR confined to `crates/leverage/`, the docs and the root
@@ -179,6 +185,12 @@ The release-codegen cells ran only after the merge from issue #502 until issue #
 cell then took 11 to 18 minutes, and about three once the integration tests of four crates were
 built as a few binaries each. `bash .agents/gate.sh determinism` runs the subset under release
 codegen on your machine, to reproduce a red release cell; no PR owes it.
+Raw facade words stay private. `scripts/ci/state_verification.py` uses an isolated
+compiler cfg and target for the repository witnesses; do not export that cfg globally.
+Preserve the full binaries and the exact checks, including the isolated allocator test.
+Check changes to `scripts/ci/state_verification_inventory.json` against ordinary nextest
+listings. Release determinism cells and the local release modes run reservation and
+replay with `--release` independently of the ordinary workspace suite.
 The blob round trip (issue #403) rides on the same cells: each records
 `crates/oce-conformance/tests/blob_round_trip.rs` (facade against the `no_std` entry, every output,
 warning and raw state word after every frame of the 47 determinism fixtures) into `OCE_ROUND_TRIP_OUT`, the
@@ -360,14 +372,15 @@ a second 0.6.0 snapshot, of a `Stage` whose state words changed meaning in the s
 version-only bump ahead of issue #919; `tests/engine_0_8_0_artefacts.rs` does the same for
 release 0.8.0 ahead of the API pass, issue #949; `tests/engine_0_9_0_artefacts.rs` covers
 release 0.9.0 for library integration, issue #984; `tests/engine_0_10_0_artefacts.rs`
-covers release 0.10.0 for the bare `-0` change of meaning, issue #719).
+covers release 0.10.0 for the bare `-0` change of meaning, issue #719;
+`tests/engine_0_11_0_artefacts.rs` covers release 0.11.0 for connector agreement, issue #829).
 A version bump is not a release: it cuts no tag
 and leaves the unreleased fragments in `changelog.d/`. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
 `[workspace.dependencies]`) and `Cargo.lock`, the 47 determinism blob goldens (version bytes
 and CRC), the Stage trace header (the new blob hash), and the 46 G36 summaries under `blob_summary/`
 (the `engine_version` line). After the blob bless, regenerate the Stage trace and digest with
-`OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test blob_round_trip
+`CARGO_TARGET_DIR=target/state-verification RUSTFLAGS="--cfg oce_state_verification" OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test blob_round_trip
 the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`; do not run this unfiltered.
 The version bump also moves `compatibility.txt` and `compatibility_export.txt`, the content-id pin's
 `# Engine version:` line (`content_id/pin.tsv`), the header table's engine-version row and the
@@ -386,10 +399,10 @@ and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtu
 (`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`,
 `state_engine_0_6_0.hex`, `state_engine_0_6_0_stage.hex`, `state_engine_0_7_0.hex`,
 `state_engine_0_8_0.hex`, `state_engine_0_9_0.hex`, `state_engine_0_10_0.hex`,
-`state_before_settled_rule.hex`) and the blobs beside them
+`state_engine_0_11_0.hex`, `state_before_settled_rule.hex`) and the blobs beside them
 (`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`, `blob_engine_0_6_0.oceb`, `blob_engine_0_7_0.oceb`,
 `blob_engine_0_8_0.oceb`, `blob_engine_0_9_0.oceb`, `blob_engine_0_10_0.oceb`,
-and the three 0.6.0 development blobs kept for another refusal,
+`blob_engine_0_11_0.oceb`, and the three 0.6.0 development blobs kept for another refusal,
 `blob_trigger_scheduled_after_its_reader.oceb`,
 `blob_triggered_sampler_pre_trigger_false.oceb` and `blob_matrix_gain_with_counts.oceb`) are
 artefacts of earlier layouts or versions and never move. A test that keeps a frozen blob to
@@ -397,7 +410,7 @@ show a refusal other than its version restamps it in memory after the bump
 (`support/blob_image.rs`, `restamped`), so the refusal it observes stays the one it is about. A bump also moves the "another version" literals so
 they stay different from the current one (`compatibility_tests.rs` names the next minor), and
 the version-field arithmetic in `state_old_layout.rs` and `docs/state-compatibility.md` (the body
-length whose low six bytes spell the version: 720,896 for 0.11.0). It also moves the five golden receipts under
+length whose low six bytes spell the version: 786,432 for 0.12.0). It also moves the five golden receipts under
 `crates/leverage/oce-verify/tests/fixtures/receipts/`, whose `engine_version` is inside the hashed
 part of every `receipt_id` (vectors note decision 33):
 `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, then again without the switch. The same
@@ -723,7 +736,7 @@ trajectory, like the Tier-2 traces. Bless deliberately with
 both tests without the switch, and say in the PR which fixtures moved and why.
 
 `tests/fixtures/determinism/stage_holds.trace.tsv` and `stage_holds.digest.tsv` use a different
-schedule and writer. Bless them together with `OCE_BLESS_FRAME_DIGESTS=1 cargo test -p
+schedule and writer. Bless them together with `CARGO_TARGET_DIR=target/state-verification RUSTFLAGS="--cfg oce_state_verification" OCE_BLESS_FRAME_DIGESTS=1 cargo test -p
 oce-conformance --locked --test blob_round_trip the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`.
 Do not run this unfiltered: the full round trip reads the files that the filtered test writes.
 Rerun `blob_round_trip` with the switch unset to verify them.
@@ -759,11 +772,11 @@ cargo nextest run -p oce-graph -p oce-validate -p oce-model -p oce-cxf -p oce-st
   --locked --profile ci --no-tests=fail
 ```
 
-The `docs` job is no longer CI-only (issue #545): every gate mode runs its steps, the mdBook
-install included (`scripts/docs/install-mdbook.sh target/mdbook-bin`, which downloads the pinned
-release once and afterwards only re-verifies it; `cargo clean` removes it, and the next run
-downloads it again). That job runs the documentation checks `docs-pages.yml` also runs; that
-workflow is path-filtered and not required, and still builds and publishes the site from `main`.
+The nested gate modes mirror the `docs` job's source, staging, authority and link checks.
+Preview compares the production guide against staged Markdown. Until cutover, release PRs,
+main pushes and main dispatches also require rendered mdBook parity under `CI OK`. The
+path-filtered `docs-pages.yml` independently verifies the book before publishing from `main`.
+See [CI and the gate](../docs/ci-and-the-gate.md#what-runs-when) and `website/README.md` for rehearsal.
 
 ## Tests that build a tool workspace offline need the prefetch
 

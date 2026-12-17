@@ -1,6 +1,6 @@
 //! Export-side validation helpers for reserved pass-through blocks.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use oce_model::{Attrs, Connector, ModelGraph, ValueType};
 
@@ -112,7 +112,24 @@ fn has_boundary_iris(graph: &ModelGraph, block_position: usize) -> bool {
     }
 }
 
-fn has_elided_input_attrs(input: &Connector) -> bool {
+fn has_elided_input_attrs(roots: &HashMap<&str, &Attrs>, input: &Connector) -> bool {
+    if let Some(root) = input.iri.as_deref().and_then(|iri| roots.get(iri)) {
+        match (&input.attrs, *root) {
+            (Attrs::Real(a), Attrs::Real(b))
+                if a.display_unit.is_none()
+                    && a.nominal.is_none()
+                    && a.unbounded.is_none()
+                    && a.unit == b.unit
+                    && a.quantity == b.quantity
+                    && a.min.map(f64::to_bits) == b.min.map(f64::to_bits)
+                    && a.max.map(f64::to_bits) == b.max.map(f64::to_bits) =>
+            {
+                return false;
+            }
+            (Attrs::Integer(a), Attrs::Integer(b)) if a == b => return false,
+            _ => {}
+        }
+    }
     if !input.attrs.matches(input.value_type) {
         return false;
     }
@@ -133,7 +150,12 @@ fn has_elided_input_attrs(input: &Connector) -> bool {
 /// Whether elision would discard an authored identity, parameter, or connector attribute, or would
 /// change the reserved scalar identity. A deferred reserved block checks every non-default
 /// connector attribute here because Phase 4 intentionally suppresses its ordinary diagnostics.
-fn has_unrepresentable_state(graph: &ModelGraph, block_position: usize, deferred: bool) -> bool {
+fn has_unrepresentable_state(
+    graph: &ModelGraph,
+    block_position: usize,
+    deferred: bool,
+    roots: &HashMap<&str, &Attrs>,
+) -> bool {
     let Some(block) = graph.blocks.get(block_position) else {
         return false;
     };
@@ -151,7 +173,7 @@ fn has_unrepresentable_state(graph: &ModelGraph, block_position: usize, deferred
             (Some(input), Some(output)) => {
                 input.value_type != value_type
                     || output.value_type != value_type
-                    || has_elided_input_attrs(input)
+                    || has_elided_input_attrs(roots, input)
                     || (deferred && input.attrs != Attrs::default_for(input.value_type))
                     || (deferred && output.attrs != Attrs::default_for(output.value_type))
             }
@@ -239,6 +261,11 @@ pub(crate) fn reserved_shape_validation(
         })
         .collect();
     let mut failures = Vec::new();
+    let roots = graph
+        .boundary_inputs
+        .iter()
+        .map(|b| (b.iri.as_ref(), &b.attrs))
+        .collect();
     let mut unplannable_blocks = BTreeSet::new();
     for (block_position, block) in graph.blocks.iter().enumerate() {
         if !is_pass_through_class(&block.class_iri) {
@@ -258,7 +285,12 @@ pub(crate) fn reserved_shape_validation(
                 unplannable_blocks.insert(block_position);
             }
         }
-        if has_unrepresentable_state(graph, block_position, deferred.contains(&block_position)) {
+        if has_unrepresentable_state(
+            graph,
+            block_position,
+            deferred.contains(&block_position),
+            &roots,
+        ) {
             failures.push(ReservedShapeFailure::HiddenState(block_subject));
         }
     }

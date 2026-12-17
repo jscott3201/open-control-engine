@@ -126,6 +126,7 @@ impl SemanticStore for WalStore {
 
 fn model(rev: u32) -> ResolvedModel {
     ResolvedModel {
+        inventory: None,
         model_id: DomainKey::new("seq:ahu"),
         schema_rev: rev,
         classes: Vec::new(),

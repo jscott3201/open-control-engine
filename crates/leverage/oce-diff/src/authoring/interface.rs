@@ -65,7 +65,7 @@ pub(super) fn changes(
 fn declared(boundary: &Boundary, direction: Direction, added: bool) -> InterfaceChange {
     let subject = boundary.name.as_str().to_owned();
     let value_type = boundary.value_type.as_str().to_owned();
-    let unit = boundary.semantic.unit.clone();
+    let unit = boundary.unit.clone();
     let quantity = boundary.quantity.clone();
     let display_unit = boundary.display_unit.clone();
     let min = boundary.min.map(lower::bound);
@@ -129,12 +129,12 @@ fn connector(
             new: new.value_type.as_str().to_owned(),
         });
     }
-    if old.semantic.unit != new.semantic.unit {
+    if old.unit != new.unit {
         changes.push(InterfaceChange::UnitChanged {
             subject: subject(),
             direction,
-            old: old.semantic.unit.clone(),
-            new: new.semantic.unit.clone(),
+            old: old.unit.clone(),
+            new: new.unit.clone(),
         });
     }
     if old.quantity != new.quantity {
@@ -189,64 +189,67 @@ fn connector(
     semantic(old, new, metadata);
 }
 
-/// The semantic fields other than `unit`, each a `semantic-changed` entry under
-/// `boundary.field`. The Haystack tags are compared as the list they are and reported joined by
-/// one space, in authored order.
+/// Compare source tuples by ordinal, never by a projected claim or a set of tags.
 fn semantic(old: &Boundary, new: &Boundary, metadata: &mut Vec<MetadataChange>) {
-    let boundary = new.name.as_str();
-    let (was, now) = (&old.semantic, &new.semantic);
-    let tags = |tags: &[String]| (!tags.is_empty()).then(|| tags.join(" "));
-    let flag = |flag: bool| Some(flag.to_string());
-    for (field, differs, old, new) in [
-        (
-            "name",
-            was.name != now.name,
-            was.name.clone(),
-            now.name.clone(),
-        ),
-        (
-            "label",
-            was.label != now.label,
-            was.label.clone(),
-            now.label.clone(),
-        ),
-        (
-            "brick",
-            was.brick != now.brick,
-            was.brick.clone(),
-            now.brick.clone(),
-        ),
-        (
-            "s223",
-            was.s223 != now.s223,
-            was.s223.clone(),
-            now.s223.clone(),
-        ),
-        (
-            "qudt",
-            was.qudt != now.qudt,
-            was.qudt.clone(),
-            now.qudt.clone(),
-        ),
-        (
-            "haystack",
-            was.haystack != now.haystack,
-            tags(&was.haystack),
-            tags(&now.haystack),
-        ),
-        (
-            "provisional",
-            was.provisional != now.provisional,
-            flag(was.provisional),
-            flag(now.provisional),
-        ),
-    ] {
-        if differs {
+    let mut changed = |field: &str, a: Option<&str>, b: Option<&str>| {
+        if a != b {
             metadata.push(MetadataChange::SemanticChanged {
-                subject: format!("{boundary}.{field}"),
-                old,
-                new,
+                subject: format!("{}.{field}", new.name),
+                old: a.map(str::to_owned),
+                new: b.map(str::to_owned),
             });
+        }
+    };
+    let fields = |b: &Boundary| {
+        let io = b.io.unwrap_or_default();
+        let physical = io.physical.map(|p| match p {
+            oce_author::Physical::Sensor => "sensor",
+            oce_author::Physical::Actuator => "actuator",
+            oce_author::Physical::Software => "software",
+        });
+        [
+            physical.map(str::to_owned),
+            io.hardwired.map(|v| v.to_string()),
+            io.trend.map(|t| t.interval.to_string()),
+            io.trend.and_then(|t| t.enable).map(|v| v.to_string()),
+        ]
+    };
+    for ((field, a), b) in [
+        "io.physical",
+        "io.hardwired",
+        "io.trend.interval",
+        "io.trend.enable",
+    ]
+    .into_iter()
+    .zip(fields(old))
+    .zip(fields(new))
+    {
+        changed(field, a.as_deref(), b.as_deref());
+    }
+    changed(
+        "originSubject.direction",
+        old.origin_subject.as_ref().map(|o| o.side()),
+        new.origin_subject.as_ref().map(|o| o.side()),
+    );
+    changed(
+        "originSubject.iri",
+        old.origin_subject.as_ref().map(|o| o.iri.as_str()),
+        new.origin_subject.as_ref().map(|o| o.iri.as_str()),
+    );
+    for i in 0..old.records.len().max(new.records.len()) {
+        let a = old.records.get(i);
+        let b = new.records.get(i);
+        for (field, x, y) in [
+            ("language", a.map(|r| &r.language), b.map(|r| &r.language)),
+            ("version", a.map(|r| &r.version), b.map(|r| &r.version)),
+            ("format", a.map(|r| &r.format), b.map(|r| &r.format)),
+            ("payload", a.map(|r| &r.payload), b.map(|r| &r.payload)),
+        ] {
+            changed(
+                &format!("records[{i}].{field}"),
+                x.map(String::as_str),
+                y.map(String::as_str),
+            );
         }
     }
 }

@@ -81,10 +81,11 @@ fn padded_bytes(node: &Node) -> Option<Option<usize>> {
     Some(total)
 }
 
-/// Charge each input a boundary drives once, as the export spells it: its block's instance IRI,
+/// Keep the #807 admission charge even when export restores the original child name.
+/// Charge each input a boundary drives once: its block's instance IRI,
 /// `.in` and its position among the block's inputs. Charged in `external_inputs` order; one that
 /// does not fit is refused on its boundary input and reserves nothing. Inputs of blocks the
-/// export defers or passes through are charged too, as an upper bound of what it writes.
+/// export defers or passes through are charged too. Authored names are bounded separately.
 pub(super) fn charge_boundary_inputs(
     graph: &ModelGraph,
     budget: &mut InstancePathBudget,

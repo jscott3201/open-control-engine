@@ -319,7 +319,7 @@ checksum = "88904434abc2901f197fe8cc55f0445e7ded921dba5911dad2e2b39b48e663c4"
 
 [[package]]
 name = "oce-api"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "allocation-counter",
  "cap",
@@ -338,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "oce-author"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "allocation-counter",
  "oce-api",
@@ -350,12 +350,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "oce-bind"
+version = "0.12.0"
+dependencies = [
+ "oce-api",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "oce-bless"
-version = "0.11.0"
+version = "0.12.0"
 
 [[package]]
 name = "oce-blocks"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "allocation-counter",
  "libm",
@@ -368,11 +378,13 @@ dependencies = [
 
 [[package]]
 name = "oce-cli"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
+ "allocation-counter",
  "clap",
  "oce-api",
  "oce-author",
+ "oce-bind",
  "oce-bless",
  "oce-diff",
  "oce-registry",
@@ -390,7 +402,7 @@ dependencies = [
 
 [[package]]
 name = "oce-conformance"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "oce-api",
  "oce-bless",
@@ -407,13 +419,15 @@ dependencies = [
 
 [[package]]
 name = "oce-cxf"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "oce-bless",
  "oce-blocks",
  "oce-diag",
  "oce-expr",
  "oce-model",
+ "oce-semantics",
+ "oce-validate",
  "rustix",
  "serde",
  "serde_json",
@@ -425,11 +439,11 @@ dependencies = [
 
 [[package]]
 name = "oce-diag"
-version = "0.11.0"
+version = "0.12.0"
 
 [[package]]
 name = "oce-diff"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "oce-api",
  "oce-author",
@@ -440,7 +454,7 @@ dependencies = [
 
 [[package]]
 name = "oce-expr"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "libm",
  "oce-model",
@@ -449,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "oce-firmware-link"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "cortex-m-rt",
  "linked_list_allocator",
@@ -463,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "oce-graph"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "allocation-counter",
  "oce-blocks",
@@ -473,14 +487,14 @@ dependencies = [
 
 [[package]]
 name = "oce-model"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "oce-registry"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "oce-api",
  "oce-author",
@@ -492,7 +506,7 @@ dependencies = [
 
 [[package]]
 name = "oce-replay"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "allocation-counter",
  "csv-core",
@@ -502,16 +516,17 @@ dependencies = [
 
 [[package]]
 name = "oce-semantics"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "oce-diag",
  "oce-model",
+ "serde_json",
  "thiserror",
 ]
 
 [[package]]
 name = "oce-store"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "oce-model",
  "serde",
@@ -521,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "oce-validate"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "oce-blocks",
  "oce-diag",
@@ -531,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "oce-verify"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "allocation-counter",
  "oce-api",
@@ -544,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "oce-vocab"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "oce-api",
  "oce-bless",

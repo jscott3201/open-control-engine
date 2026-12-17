@@ -1,0 +1,14 @@
+---
+title: Historical design archive
+description: Browse past engineering decisions, including the historical replay design.
+---
+import { base } from '../../guide.mjs';
+import { reference } from '../../reference.mjs';
+
+These notes explain past decisions, from the historical replay design to
+clock and state handling. For current requirements, use the
+<a href={`${base}docs/product-contract.html`}>product contract</a>.
+
+<ul>
+  {reference().filter(p => p.historical).map(p => <li><a href={base + p.path}>{p.title}</a></li>)}
+</ul>

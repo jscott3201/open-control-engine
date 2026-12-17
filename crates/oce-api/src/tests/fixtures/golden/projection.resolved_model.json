@@ -1,5 +1,6 @@
 {
-  "model_id": "model:fnv1a128:1ae83fbbc6a9c09423cd9083c664afbf",
+  "inventory": null,
+  "model_id": "model:fnv1a128:22287e25048ade52295315fb5287a5df",
   "schema_rev": 1,
   "classes": [
     {
@@ -65,81 +66,71 @@
   ],
   "points": [
     {
-      "key": "http://example.org#ahu.sat",
-      "owner_block": "http://example.org#ahu.controller",
-      "direction": "In",
-      "value_type": "Real",
-      "point_type": "Ai",
-      "hardwired": true,
-      "trend_interval_s": "OnChange",
-      "trend_enable": true,
-      "quantity": "ThermodynamicTemperature",
-      "unit": "K",
-      "display_unit": "degC",
-      "description": "Supply air temperature",
-      "in_pointlist": true,
-      "controlled_device": null,
-      "search_text": null,
-      "tags_json": null,
-      "embedding": null
-    },
-    {
-      "key": "http://example.org#ahu.mode",
-      "owner_block": "http://example.org#ahu.source",
+      "key": "http://example.org#ahu.command",
+      "endpoints": [],
+      "domain": "Boolean",
       "direction": "Out",
-      "value_type": "Int",
-      "point_type": "Mode",
-      "hardwired": false,
-      "trend_interval_s": {
-        "EverySeconds": 60
-      },
-      "trend_enable": true,
+      "value_type": "Bool",
+      "point_type": "Do",
       "quantity": null,
       "unit": null,
       "display_unit": null,
-      "description": "Operating mode",
-      "in_pointlist": true,
-      "controlled_device": "AHU-1",
+      "description": null,
       "search_text": null,
       "tags_json": null,
       "embedding": null
     },
     {
       "key": "http://example.org#ahu.enable",
-      "owner_block": "http://example.org#ahu.controller",
+      "endpoints": [],
+      "domain": "Boolean",
       "direction": "In",
       "value_type": "Bool",
       "point_type": "Di",
-      "hardwired": false,
-      "trend_interval_s": {
-        "EverySeconds": 5
-      },
-      "trend_enable": false,
       "quantity": null,
       "unit": null,
       "display_unit": null,
       "description": null,
-      "in_pointlist": false,
-      "controlled_device": null,
       "search_text": null,
       "tags_json": null,
       "embedding": null
     },
     {
-      "key": "http://example.org#ahu.command",
-      "owner_block": "http://example.org#ahu.source",
+      "key": "http://example.org#ahu.mode",
+      "endpoints": [],
+      "domain": {
+        "Integer": {
+          "min": -2147483648,
+          "max": 2147483647
+        }
+      },
       "direction": "Out",
-      "value_type": "Bool",
-      "point_type": "Do",
-      "hardwired": true,
-      "trend_interval_s": "OnChange",
-      "trend_enable": false,
+      "value_type": "Int",
+      "point_type": "Ao",
       "quantity": null,
       "unit": null,
       "display_unit": null,
-      "description": null,
-      "in_pointlist": true,
-      "controlled_device": null,
+      "description": "Operating mode",
+      "search_text": null,
+      "tags_json": null,
+      "embedding": null
+    },
+    {
+      "key": "http://example.org#ahu.sat",
+      "endpoints": [],
+      "domain": {
+        "Real": {
+          "min": 4643000109586448384,
+          "max": 4644513037586268160
+        }
+      },
+      "direction": "In",
+      "value_type": "Real",
+      "point_type": "Ai",
+      "quantity": "ThermodynamicTemperature",
+      "unit": "K",
+      "display_unit": "degC",
+      "description": "Supply air temperature",
       "search_text": null,
       "tags_json": null,
       "embedding": null

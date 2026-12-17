@@ -30,7 +30,7 @@ mod stage_hold;
 mod structural;
 mod unify;
 
-pub(crate) use crossed_bounds::{check_crossed_bounds, check_propagated_cluster};
+pub(crate) use crossed_bounds::check_crossed_bounds;
 pub(crate) use finite_bounds::check_finite_bounds;
 pub(crate) use label_budget::check_label_budget;
 #[cfg(test)]

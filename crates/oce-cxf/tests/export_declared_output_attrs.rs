@@ -230,7 +230,19 @@ fn corpus_declared_outputs_export_their_authored_attrs_key_by_key() {
             .to_owned();
         let bytes =
             std::fs::read(&path).unwrap_or_else(|e| panic!("`{fixture}` must be readable: {e}"));
-        let graph = import_ok(&fixture, &bytes);
+        let mut graph = import_ok(&fixture, &bytes);
+        if graph.blocks.iter().any(|b| {
+            b.params
+                .values
+                .iter()
+                .any(|(_, v)| matches!(v, oce_model::Value::Enum { .. }))
+        }) {
+            assert!(
+                matches!(export(&graph),Err(CxfError::Validation(d)) if d[0].code==oce_diag::DiagCode::IoIdentityLoss)
+            );
+            // Continue comparing the original survivor attributes for flat graphs.
+            graph.interface = None;
+        }
         let exported = export(&graph)
             .unwrap_or_else(|e| panic!("`{fixture}` must be inside the export subset: {e:?}"));
         let source_doc: JsonValue = serde_json::from_slice(&bytes).expect("source JSON");
@@ -591,6 +603,8 @@ fn host_constructed_attr_tag_mismatch_is_refused_at_export() {
     let mut output = Connector::new(output_id, block_id, Dir::Out, ValueType::Boolean, 0);
     output.iri = Some(Arc::from("http://example.org#Host.con.y"));
     let graph = ModelGraph {
+        interface: None,
+        signals: Vec::new(),
         blocks: vec![BlockInstance {
             id: block_id,
             class_iri: Arc::from("CDL.Logical.Sources.Constant"),
@@ -636,6 +650,8 @@ fn host_constructed_empty_boundary_output_iri_is_refused_at_export() {
     let mut output = Connector::new(output_id, block_id, Dir::Out, ValueType::Boolean, 0);
     output.iri = Some(Arc::from("http://example.org#Host.con.y"));
     let graph = ModelGraph {
+        interface: None,
+        signals: Vec::new(),
         blocks: vec![BlockInstance {
             id: block_id,
             class_iri: Arc::from("CDL.Logical.Sources.Constant"),

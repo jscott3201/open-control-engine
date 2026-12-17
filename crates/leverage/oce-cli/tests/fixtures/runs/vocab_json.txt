@@ -35,7 +35,7 @@ exit: 0
   "diff_codes": [
     {
       "code": "outside-root",
-      "meaning": "a CXF block or boundary is not named under its document's root (one the engine exported included); at names the side"
+      "meaning": "a CXF block or boundary is not named under its document's root; at names the side"
     },
     {
       "code": "unresolved-ports",
@@ -706,6 +706,14 @@ exit: 0
   ],
   "error_codes": [
     {
+      "code": "invalid-request",
+      "meaning": "bind: malformed, duplicate, unknown, dangling or mismatched request data"
+    },
+    {
+      "code": "binding-limit",
+      "meaning": "bind: an input, traversal or assignment limit was exceeded"
+    },
+    {
       "code": "missing-from",
       "meaning": "stdin (-) was given without --from"
     },
@@ -791,11 +799,11 @@ exit: 0
     },
     {
       "code": "namespace-needs-authored",
-      "meaning": "id or check --namespace was given beside a CXF document; only a text or wire file is emitted"
+      "meaning": "id, check, points or doc: --namespace was given beside a CXF document; only a text or wire file is emitted"
     },
     {
       "code": "not-loadable",
-      "meaning": "id, check, replay or a CXF side of diff: the engine refused the document; id or replay: or the sequence has error findings"
+      "meaning": "id, check, points, doc, replay or a CXF side of diff: the engine refused the document; id or replay: or the sequence has error findings"
     },
     {
       "code": "no-content-id",
@@ -803,7 +811,15 @@ exit: 0
     },
     {
       "code": "report-too-large",
-      "meaning": "check or replay: the JSON report would be larger than 32 MiB; nothing of it is printed"
+      "meaning": "check, replay, points, doc or bind: the selected report exceeds 32 MiB; nothing of it is printed"
+    },
+    {
+      "code": "class-ports-refused",
+      "meaning": "doc: unknown-class, invalid-parameters, name-collision, unresolvable, constructed-words-exceeded or scalar-ports-exceeded; try points --all"
+    },
+    {
+      "code": "inventory-inconsistent",
+      "meaning": "points or doc: inventory, topology or signal identity could not be joined exactly"
     },
     {
       "code": "output-form-mismatch",
@@ -834,15 +850,15 @@ exit: 0
   "exit_codes": [
     {
       "code": 0,
-      "meaning": "yes: clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), a document imported, nothing differs, a bundle verified and published (fetch)"
+      "meaning": "yes: an eligible binding (bind), clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), an engineering report produced (points, doc), a document imported, nothing differs, a bundle verified and published (fetch)"
     },
     {
       "code": 1,
-      "meaning": "no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff), an unknown id, unstamped bundle or content-id mismatch (fetch)"
+      "meaning": "no: binding-refused for any required input (bind), an error finding (including check, points or doc on text or wire), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff), an unknown id, unstamped bundle or content-id mismatch (fetch)"
     },
     {
       "code": 2,
-      "meaning": "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff), or a selector, transport, verification or publication failure (fetch); the question was not answered"
+      "meaning": "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF load or namespace refusal (id, check, points, doc), a report over its bound (check, points, doc, bind), invalid-request or binding-limit (bind), inventory-inconsistent (points, doc), class-ports-refused (doc), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff), or a selector, transport, verification or publication failure (fetch); the question was not answered"
     }
   ],
   "fetch_codes": [
@@ -1023,6 +1039,11 @@ exit: 0
     {
       "code": "invalid-semantic-point",
       "meaning": "a semantic, quantity or displayUnit field is malformed",
+      "stage": 1
+    },
+    {
+      "code": "io-settings",
+      "meaning": "engineering settings failed the checked codec",
       "stage": 1
     },
     {
@@ -1234,12 +1255,25 @@ exit: 0
     {
       "code": "malformed-connection",
       "meaning": "v0 graph JSON: a connection that is not `source -> target` with exactly one ->"
+    },
+    {
+      "code": "semantic-record",
+      "meaning": "a boundary record failed the semantic codec"
+    },
+    {
+      "code": "semantic-placement",
+      "meaning": "an aliased or misplaced semantic property"
+    },
+    {
+      "code": "io-settings",
+      "meaning": "engineering settings failed the checked codec"
     }
   ],
   "input": null,
   "keywords": [
     "sequence",
     "derived_from",
+    "origin_root",
     "none",
     "param",
     "in",
@@ -1335,6 +1369,14 @@ exit: 0
       "meaning": "a token where the grammar allows none, or a missing one"
     },
     {
+      "code": "semantic-record",
+      "meaning": "a boundary record failed the semantic codec"
+    },
+    {
+      "code": "io-settings",
+      "meaning": "engineering settings failed the checked codec"
+    },
+    {
       "code": "unknown-keyword",
       "meaning": "a line that starts with no statement keyword and is not a connection"
     },
@@ -1344,7 +1386,7 @@ exit: 0
     },
     {
       "code": "duplicate-tag",
-      "meaning": "a boundary tag other than @haystack written twice on one statement"
+      "meaning": "a boundary tag other than @record written twice on one statement"
     },
     {
       "code": "unknown-type",
@@ -1689,13 +1731,9 @@ exit: 0
     "@unit",
     "@quantity",
     "@displayUnit",
-    "@brick",
-    "@s223",
-    "@qudt",
-    "@haystack",
-    "@name",
-    "@label",
-    "@provisional"
+    "@io",
+    "@origin",
+    "@record"
   ],
   "tool": "oce",
   "types": [
@@ -2161,6 +2199,14 @@ exit: 0
     {
       "code": "malformed-connection",
       "meaning": "a connection is not `source -> target` with exactly one ->"
+    },
+    {
+      "code": "semantic-record",
+      "meaning": "a boundary record failed the semantic codec"
+    },
+    {
+      "code": "io-settings",
+      "meaning": "engineering settings failed the checked codec"
     }
   ]
 }

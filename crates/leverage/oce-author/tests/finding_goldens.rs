@@ -27,7 +27,7 @@ fn defects() -> oce_author::Sequence {
         oce_author::ParameterType::parse("OperationModes"),
         Literal::Member(MemberRef::parse("OperationModes.occupied")),
     ));
-    s.inputs[0].semantic.unit = Some("deg C".to_owned());
+    s.inputs[0].unit = Some("deg C".to_owned());
     s.inputs[0].min = Some(oce_author::Bound::Real(30.0));
     s.inputs[0].max = Some(oce_author::Bound::Integer(-10));
     s.outputs[0].max = Some(oce_author::Bound::Integer(1));
@@ -97,7 +97,10 @@ fn report(sequence: &oce_author::Sequence) -> String {
 
 #[test]
 fn the_defects_bundle_is_checked_in() {
-    compare_or_bless(&fixture("wire/defects.json"), &to_wire_string(&defects()));
+    compare_or_bless(
+        &fixture("wire/defects.json"),
+        &to_wire_string(&defects()).unwrap(),
+    );
 }
 
 #[test]
@@ -117,9 +120,44 @@ fn every_bundles_findings_match_their_golden() {
 }
 
 #[test]
-fn the_defects_bundle_covers_every_nonterminal_wire_expressible_code() {
-    let codes: std::collections::BTreeSet<&str> =
+fn the_defects_bundle_and_checked_settings_cover_nonterminal_codes() {
+    let mut codes: std::collections::BTreeSet<&str> =
         validate(&defects()).iter().map(|f| f.code).collect();
+    // A conflicting request cannot be serialized into defects.json. Pin the
+    // model finding and the same refusal on independently edited wire instead.
+    let mut s = econ_enable();
+    let mut wire: serde_json::Value = serde_json::from_str(&to_wire_string(&s).unwrap()).unwrap();
+    wire["inputs"][0]["io"] = serde_json::json!({"physical":"actuator"});
+    s.inputs[0].io = Some(oce_author::PortSettings {
+        physical: Some(oce_author::Physical::Actuator),
+        ..Default::default()
+    });
+    let findings = validate(&s);
+    let [finding] = findings.as_slice() else {
+        panic!("{findings:?}")
+    };
+    assert_eq!(finding.code, "io-settings");
+    assert_eq!(finding.subject, "TOut");
+    let fault = finding.io.as_ref().unwrap();
+    assert_eq!(fault.subject, "urn:oce:author:econ_enable.TOut");
+    assert_eq!(fault.code(), "io-conflict");
+    assert_eq!(fault.field, "physical");
+    for err in [
+        from_wire_str(&wire.to_string()).unwrap_err(),
+        to_wire_string(&s).unwrap_err(),
+    ] {
+        let oce_author::WireError::Io {
+            fault: actual,
+            path,
+            ..
+        } = err
+        else {
+            panic!("{err:?}")
+        };
+        assert_eq!(&actual, fault);
+        assert_eq!(path, "inputs[0].io");
+    }
+    assert!(codes.insert(finding.code));
     let expected: std::collections::BTreeSet<&str> = oce_author::STAGE_ONE_CODES
         .iter()
         .copied()

@@ -1,0 +1,39 @@
+---
+title: Preview scope
+description: Identify preview capabilities, compatibility limits and upgrade steps.
+---
+import { base, repository, source, revision, upgradeFrom, book, promotion } from '../../../guide.mjs';
+
+These guides target {promotion ? `the local ${promotion.publication.tagName} rehearsal at` : 'unreleased commit'} **{revision}**.
+Use the <a href={`${base}start/install/`}>matching checkout</a>.
+There is no crates.io installation, release schedule or support commitment.
+
+## What you can use today
+
+Run local checks and verification with `oce`, or embed the synchronous Rust
+facade. The engine accepts a <a href={`${book}cxf-composite-subset.html`}>supported CXF subset</a>,
+not arbitrary Modelica source. See <a href={`${book}cdl-coverage.html`}>CDL coverage</a>
+for class-level detail. An example passing isn’t a claim of full standard
+conformance or equipment qualification.
+
+{promotion ? <p>This release predates the <a href={`${repository}/issues/1066`}>M8 changes</a>.
+Use the <a href={`${base}explore/api/`}>inventory and frame methods</a> and supply
+site mappings in the host.</p> : <p>Engine 0.12.0 adds{' '}
+<a href={`${book}index.html#inspect-the-interface`}>ordered semantic records and inventory reports</a>{' '}
+and <a href={`${book}index.html#choose-a-site-point`}>offline binding decisions</a>.
+These tools are absent from v0.11.0. A matching execution ID does not establish
+which sensor serves the equipment. The host verifies site facts, converts values
+and enforces safety policy. Python and WebAssembly bindings are paused for
+assessment.</p>}
+
+## Changing versions
+
+Read the <a href={`${source}CHANGELOG.md`}>changelog</a> before upgrading.
+**Upgrading from {upgradeFrom}:** rebuild compiled blobs from source, start with fresh state and
+recheck content IDs and verification receipts. A matching format revision alone
+doesn’t make artifacts interchangeable. See the
+<a href={`${book}state-compatibility.html`}>state compatibility chapter</a>.
+
+{!promotion && <p>Follow the <a href={`${book}status-and-roadmap.html#move-from-0110-to-0120`}>migration checklist</a>{' '}
+for authoring wire fields, connector agreement, inventory API changes and
+alternatives to <code>Engine::state_words()</code>.</p>}

@@ -153,10 +153,17 @@ fn a_complete_export_reloads_to_byte_identical_canonical_bytes() {
     let mut complete = 0;
     for name in corpus() {
         let engine = load(&fixture_bytes(&name));
-        let export = engine.export_cxf().unwrap();
-        if export.complete().is_err() {
-            continue;
-        }
+        let export = match engine.export_cxf() {
+            Ok(report) => report,
+            Err(error) => {
+                assert_eq!(
+                    error.diagnostics()[0].code,
+                    oce_diag::DiagCode::IoIdentityLoss
+                );
+                continue;
+            }
+        };
+        export.complete().unwrap();
         let reloaded = load(&export.bytes);
         assert_eq!(
             reloaded.canonical_content_bytes().unwrap(),

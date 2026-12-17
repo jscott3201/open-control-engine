@@ -31,9 +31,9 @@
 //!   schema namespace ([`QUDT_SCHEMA_NAMESPACES`]: `#` as the translations bind `qudt`, `/` as
 //!   QUDT and CXF-Core do) moves into `unit`, and `S231:hasDisplayUnit` into `displayUnit`. The
 //!   QUDT key is matched by its expanded IRI alone. (Bound to the S231 namespace, `qudt:hasUnit`
-//!   is `S231:hasUnit` under another prefix, and is read as that.) `qudt:hasQuantityKind` is not
-//!   read under any binding (decision 1: modelica-json's quantity table is lossy at
-//!   `PressureDifference`).
+//!   is `S231:hasUnit` under another prefix, and is read as that.) `qudt:hasQuantityKind`
+//!   awaits expanded connector roles; the quantity reader preserves unmarked IRIs
+//!   and handles explicit delta markers and S231 literal fallback there only.
 //! - **A `hasUnit` key that reading does not reach is refused** (issue #675,
 //!   [`super::unread_qudt_has_unit`]): `qudt:hasUnit` under a `qudt` prefix the document binds
 //!   nowhere (`malformed-document`), and `hasUnit`, in any letter case, in a near miss of a QUDT
@@ -76,7 +76,7 @@
 //! export always writes the compact spelling.
 
 #[path = "property_spelling.rs"]
-mod property_spelling;
+pub(super) mod property_spelling;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -413,14 +413,10 @@ impl KeyScope<'_> {
     /// pass does, by its `@id` as written, where a slot's names it expanded: keys are read
     /// before any `@id` is.
     ///
-    /// A key with no prefix that is a modeled name in any letter case, and that nothing else
-    /// reads or refuses, is [`KeyMeaning::Bare`]: no `@context` term of that name binds a
-    /// modeled property, and this engine reads no `@vocab`. Where a term of that name binds
-    /// something else, the refusal names the binding (issue #830). A key that holds whitespace
-    /// inside it and is something this reads or refuses once all of it is removed is
-    /// [`KeyMeaning::Spaced`] (issue #830, [`super::malformed_key`]); the key is copied without
-    /// its whitespace for that, and the copy read as any key is. A key whose expansion did not fit
-    /// the budget is [`KeyMeaning::Ended`], refused there and nowhere else.
+    /// A modeled name nothing reads is [`KeyMeaning::Bare`], even when a
+    /// wrapper or padding probe finds a binding for the inner name.
+    /// Removing internal whitespace to find a modeled key gives [`KeyMeaning::Spaced`]
+    /// (issue #830). An over-budget expansion is refused once as [`KeyMeaning::Ended`].
     ///
     /// Before any of that, a key with an empty prefix, whatever follows it, or with a doubled colon
     /// after `S231`, `qudt` or a prefix the `@context` binds is [`KeyMeaning::Colon`] (the owner's
@@ -518,9 +514,7 @@ impl KeyScope<'_> {
         }
     }
 
-    /// What the `@context` term named `key` binds, where one is: asked only to word the refusal
-    /// of a bare modeled name ([`KeyMeaning::Bare`]) and of a key with whitespace inside it that
-    /// is itself a term ([`KeyMeaning::Spaced`]), while the list has room for it.
+    /// The exact whole-term binding, before guessing at a bare or spaced spelling.
     fn binding(&self, key: &str) -> Option<&str> {
         self.table.get(key).map(String::as_str)
     }
@@ -637,6 +631,11 @@ impl KeyScope<'_> {
             // it (issue #691): the key escapes every other check, in any namespace.
             if let Some(found) = unread_modeled_key::invisible(trimmed) {
                 diags.raise(|| invisible_key(found));
+                continue;
+            }
+            // Only the authored key can defer to connector role discovery.
+            // Trimmed and unwrapped probes still need the modeled-name guards.
+            if super::quantity_kind::quantity_binding(key, self.table) {
                 continue;
             }
             if !scoped && self.refuse_wrapped(key, budget, diags) {

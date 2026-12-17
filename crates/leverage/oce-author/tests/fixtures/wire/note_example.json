@@ -1,6 +1,7 @@
 {
   "sequence": "econ_enable",
   "root_prefix": "",
+  "originRoot": "",
   "derived_from": "",
   "params": [
     {
@@ -18,16 +19,12 @@
       "display_unit": "degC",
       "min": [],
       "max": [],
-      "semantic": {
-        "name": "",
-        "label": "",
-        "unit": "K",
-        "brick": "",
-        "s223": "",
-        "qudt": "",
-        "haystack": [],
-        "provisional": false
-      }
+      "unit": "K",
+      "originSubject": {
+        "direction": "",
+        "iri": ""
+      },
+      "records": []
     }
   ],
   "outputs": [],

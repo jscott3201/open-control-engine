@@ -1,4 +1,43 @@
 {
+  "inventory": {
+    "root": "http://example.org#MinLoop",
+    "settings": null,
+    "declarations": [
+      {
+        "key": "http://example.org#MinLoop.uSet",
+        "direction": "In",
+        "domain": {
+          "Real": {
+            "min": null,
+            "max": null
+          }
+        },
+        "settings": null,
+        "links": [
+          "http://example.org#MinLoop.gt.u2"
+        ],
+        "required": true,
+        "receipt": false,
+        "driver": null,
+        "listed": false,
+        "records": []
+      },
+      {
+        "key": "http://example.org#MinLoop.yAlarm",
+        "direction": "Out",
+        "domain": "Boolean",
+        "settings": null,
+        "links": [
+          "http://example.org#MinLoop.gt.y"
+        ],
+        "required": false,
+        "receipt": true,
+        "driver": "http://example.org#MinLoop.gt.y",
+        "listed": false,
+        "records": []
+      }
+    ]
+  },
   "model_id": "http://example.org#MinLoop",
   "schema_rev": 1,
   "classes": [
@@ -94,210 +133,293 @@
   ],
   "points": [
     {
-      "key": "http://example.org#MinLoop.con.y",
-      "owner_block": "http://example.org#MinLoop.con",
-      "direction": "Out",
-      "value_type": "Real",
-      "point_type": "Ao",
-      "hardwired": false,
-      "trend_interval_s": "OnChange",
-      "trend_enable": false,
-      "quantity": null,
-      "unit": null,
-      "display_unit": null,
-      "description": null,
-      "in_pointlist": true,
-      "controlled_device": null,
-      "search_text": null,
-      "tags_json": null,
-      "embedding": null
-    },
-    {
       "key": "http://example.org#MinLoop.add.u1",
-      "owner_block": "http://example.org#MinLoop.add",
+      "endpoints": [
+        {
+          "iri": "http://example.org#MinLoop.add.u1",
+          "owner": "http://example.org#MinLoop.add",
+          "direction": "In",
+          "port": 0
+        }
+      ],
+      "domain": {
+        "Real": {
+          "min": null,
+          "max": null
+        }
+      },
       "direction": "In",
       "value_type": "Real",
       "point_type": "Ai",
-      "hardwired": false,
-      "trend_interval_s": "OnChange",
-      "trend_enable": false,
       "quantity": null,
       "unit": null,
       "display_unit": null,
       "description": null,
-      "in_pointlist": true,
-      "controlled_device": null,
       "search_text": null,
       "tags_json": null,
       "embedding": null
     },
     {
       "key": "http://example.org#MinLoop.add.u2",
-      "owner_block": "http://example.org#MinLoop.add",
+      "endpoints": [
+        {
+          "iri": "http://example.org#MinLoop.add.u2",
+          "owner": "http://example.org#MinLoop.add",
+          "direction": "In",
+          "port": 1
+        }
+      ],
+      "domain": {
+        "Real": {
+          "min": null,
+          "max": null
+        }
+      },
       "direction": "In",
       "value_type": "Real",
       "point_type": "Ai",
-      "hardwired": false,
-      "trend_interval_s": "OnChange",
-      "trend_enable": false,
       "quantity": null,
       "unit": null,
       "display_unit": null,
       "description": null,
-      "in_pointlist": true,
-      "controlled_device": null,
       "search_text": null,
       "tags_json": null,
       "embedding": null
     },
     {
       "key": "http://example.org#MinLoop.add.y",
-      "owner_block": "http://example.org#MinLoop.add",
+      "endpoints": [
+        {
+          "iri": "http://example.org#MinLoop.add.y",
+          "owner": "http://example.org#MinLoop.add",
+          "direction": "Out",
+          "port": 0
+        }
+      ],
+      "domain": {
+        "Real": {
+          "min": null,
+          "max": null
+        }
+      },
       "direction": "Out",
       "value_type": "Real",
       "point_type": "Ao",
-      "hardwired": false,
-      "trend_interval_s": "OnChange",
-      "trend_enable": false,
       "quantity": null,
       "unit": null,
       "display_unit": null,
       "description": null,
-      "in_pointlist": true,
-      "controlled_device": null,
+      "search_text": null,
+      "tags_json": null,
+      "embedding": null
+    },
+    {
+      "key": "http://example.org#MinLoop.con.y",
+      "endpoints": [
+        {
+          "iri": "http://example.org#MinLoop.con.y",
+          "owner": "http://example.org#MinLoop.con",
+          "direction": "Out",
+          "port": 0
+        }
+      ],
+      "domain": {
+        "Real": {
+          "min": null,
+          "max": null
+        }
+      },
+      "direction": "Out",
+      "value_type": "Real",
+      "point_type": "Ao",
+      "quantity": null,
+      "unit": null,
+      "display_unit": null,
+      "description": null,
       "search_text": null,
       "tags_json": null,
       "embedding": null
     },
     {
       "key": "http://example.org#MinLoop.del.u",
-      "owner_block": "http://example.org#MinLoop.del",
+      "endpoints": [
+        {
+          "iri": "http://example.org#MinLoop.del.u",
+          "owner": "http://example.org#MinLoop.del",
+          "direction": "In",
+          "port": 0
+        }
+      ],
+      "domain": {
+        "Real": {
+          "min": null,
+          "max": null
+        }
+      },
       "direction": "In",
       "value_type": "Real",
       "point_type": "Ai",
-      "hardwired": false,
-      "trend_interval_s": "OnChange",
-      "trend_enable": false,
       "quantity": null,
       "unit": null,
       "display_unit": null,
       "description": null,
-      "in_pointlist": true,
-      "controlled_device": null,
       "search_text": null,
       "tags_json": null,
       "embedding": null
     },
     {
       "key": "http://example.org#MinLoop.del.y",
-      "owner_block": "http://example.org#MinLoop.del",
+      "endpoints": [
+        {
+          "iri": "http://example.org#MinLoop.del.y",
+          "owner": "http://example.org#MinLoop.del",
+          "direction": "Out",
+          "port": 0
+        }
+      ],
+      "domain": {
+        "Real": {
+          "min": null,
+          "max": null
+        }
+      },
       "direction": "Out",
       "value_type": "Real",
       "point_type": "Ao",
-      "hardwired": false,
-      "trend_interval_s": "OnChange",
-      "trend_enable": false,
       "quantity": null,
       "unit": null,
       "display_unit": null,
       "description": null,
-      "in_pointlist": true,
-      "controlled_device": null,
       "search_text": null,
       "tags_json": null,
       "embedding": null
     },
     {
       "key": "http://example.org#MinLoop.gain.u",
-      "owner_block": "http://example.org#MinLoop.gain",
+      "endpoints": [
+        {
+          "iri": "http://example.org#MinLoop.gain.u",
+          "owner": "http://example.org#MinLoop.gain",
+          "direction": "In",
+          "port": 0
+        }
+      ],
+      "domain": {
+        "Real": {
+          "min": null,
+          "max": null
+        }
+      },
       "direction": "In",
       "value_type": "Real",
       "point_type": "Ai",
-      "hardwired": false,
-      "trend_interval_s": "OnChange",
-      "trend_enable": false,
       "quantity": null,
       "unit": null,
       "display_unit": null,
       "description": null,
-      "in_pointlist": true,
-      "controlled_device": null,
       "search_text": null,
       "tags_json": null,
       "embedding": null
     },
     {
       "key": "http://example.org#MinLoop.gain.y",
-      "owner_block": "http://example.org#MinLoop.gain",
+      "endpoints": [
+        {
+          "iri": "http://example.org#MinLoop.gain.y",
+          "owner": "http://example.org#MinLoop.gain",
+          "direction": "Out",
+          "port": 0
+        }
+      ],
+      "domain": {
+        "Real": {
+          "min": null,
+          "max": null
+        }
+      },
       "direction": "Out",
       "value_type": "Real",
       "point_type": "Ao",
-      "hardwired": false,
-      "trend_interval_s": "OnChange",
-      "trend_enable": false,
       "quantity": null,
       "unit": null,
       "display_unit": null,
       "description": null,
-      "in_pointlist": true,
-      "controlled_device": null,
       "search_text": null,
       "tags_json": null,
       "embedding": null
     },
     {
       "key": "http://example.org#MinLoop.gt.u1",
-      "owner_block": "http://example.org#MinLoop.gt",
+      "endpoints": [
+        {
+          "iri": "http://example.org#MinLoop.gt.u1",
+          "owner": "http://example.org#MinLoop.gt",
+          "direction": "In",
+          "port": 0
+        }
+      ],
+      "domain": {
+        "Real": {
+          "min": null,
+          "max": null
+        }
+      },
       "direction": "In",
       "value_type": "Real",
       "point_type": "Ai",
-      "hardwired": false,
-      "trend_interval_s": "OnChange",
-      "trend_enable": false,
       "quantity": null,
       "unit": null,
       "display_unit": null,
       "description": null,
-      "in_pointlist": true,
-      "controlled_device": null,
-      "search_text": null,
-      "tags_json": null,
-      "embedding": null
-    },
-    {
-      "key": "http://example.org#MinLoop.uSet",
-      "owner_block": "http://example.org#MinLoop.gt",
-      "direction": "In",
-      "value_type": "Real",
-      "point_type": "Ai",
-      "hardwired": false,
-      "trend_interval_s": "OnChange",
-      "trend_enable": false,
-      "quantity": null,
-      "unit": null,
-      "display_unit": null,
-      "description": null,
-      "in_pointlist": true,
-      "controlled_device": null,
       "search_text": null,
       "tags_json": null,
       "embedding": null
     },
     {
       "key": "http://example.org#MinLoop.gt.y",
-      "owner_block": "http://example.org#MinLoop.gt",
+      "endpoints": [
+        {
+          "iri": "http://example.org#MinLoop.gt.y",
+          "owner": "http://example.org#MinLoop.gt",
+          "direction": "Out",
+          "port": 0
+        }
+      ],
+      "domain": "Boolean",
       "direction": "Out",
       "value_type": "Bool",
       "point_type": "Do",
-      "hardwired": false,
-      "trend_interval_s": "OnChange",
-      "trend_enable": false,
       "quantity": null,
       "unit": null,
       "display_unit": null,
       "description": null,
-      "in_pointlist": true,
-      "controlled_device": null,
+      "search_text": null,
+      "tags_json": null,
+      "embedding": null
+    },
+    {
+      "key": "http://example.org#MinLoop.uSet",
+      "endpoints": [
+        {
+          "iri": "http://example.org#MinLoop.gt.u2",
+          "owner": "http://example.org#MinLoop.gt",
+          "direction": "In",
+          "port": 1
+        }
+      ],
+      "domain": {
+        "Real": {
+          "min": null,
+          "max": null
+        }
+      },
+      "direction": "In",
+      "value_type": "Real",
+      "point_type": "Ai",
+      "quantity": null,
+      "unit": null,
+      "display_unit": null,
+      "description": null,
       "search_text": null,
       "tags_json": null,
       "embedding": null

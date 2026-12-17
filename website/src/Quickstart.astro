@@ -1,0 +1,6 @@
+---
+import { Code } from '@astrojs/starlight/components';
+import { introductions } from './reference.mjs';
+const { example } = introductions();
+---
+<Code code={example.trimEnd()} lang="rust" title="examples/quickstart.rs" />

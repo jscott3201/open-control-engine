@@ -13,6 +13,104 @@ use super::{
 const PLANT: &str = "urn:verify:plant#top.";
 
 #[test]
+fn explicit_quantities_bind_both_directions_before_and_after_normalization() {
+    use serde_json::{Value as Json, json};
+    for (port, device) in [("T", "Supply Temp"), ("TSet", "Setpoint")] {
+        for label in [
+            "ThermodynamicTemperature",
+            "TemperatureDifference",
+            "CustomQuantity",
+            "",
+            "PressureDifference",
+        ] {
+            let mut source: Json = serde_json::from_slice(&support::subject("plant")).unwrap();
+            let node = source["@graph"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|n| n["@id"] == format!("{PLANT}{port}"))
+                .unwrap();
+            node.as_object_mut()
+                .unwrap()
+                .remove("S231:quantity")
+                .unwrap();
+            let pressure = label == "PressureDifference";
+            let unit = if pressure { "Pa" } else { "K" };
+            if pressure {
+                node["S231:unit"] = json!(unit);
+                node["http://qudt.org/schema/qudt/hasQuantityKind"] =
+                    json!({"@id":"http://qudt.org/vocab/quantitykind/Pressure"});
+                node["http://qudt.org/schema/qudt/isDeltaQuantity"] = json!(true);
+            } else if !label.is_empty() {
+                node["S231:hasQuantityKind"] = json!({"@value":label});
+            }
+            let bytes = serde_json::to_vec(&source).unwrap();
+            let mut engine = oce_api::Engine::new();
+            engine.load_cxf(&bytes).unwrap();
+            let export = engine.export_cxf().unwrap();
+            export.complete().unwrap();
+            for doc in [bytes, export.bytes] {
+                let inputs = |cdl: &str, from: &str| {
+                    let mut mapping: Json =
+                        serde_json::from_slice(&run_file("points.json")).unwrap();
+                    let row = mapping
+                        .as_array_mut()
+                        .unwrap()
+                        .iter_mut()
+                        .find(|r| r["device"]["name"] == device)
+                        .unwrap();
+                    row["cdl"]["unit"] = json!(cdl);
+                    row["device"]["unit"] = json!(from);
+                    let mut inputs =
+                        run_inputs(&[("points.json", &serde_json::to_vec(&mapping).unwrap())]);
+                    inputs.cxf = doc.clone();
+                    inputs
+                };
+                let _ = commissioned(&run_spec(), &inputs(unit, unit));
+                if label == "TemperatureDifference" {
+                    // degF → degC is a valid absolute conversion. Both its
+                    // quantity and its CDL unit (port K) disagree here.
+                    let error = refused_run(&run_spec(), &inputs("degC", "degF"));
+                    assert_eq!(
+                        (error.code(), error.cause()),
+                        ("unit-refused", Some("port-unit-mismatch"))
+                    );
+                }
+                for from in ["degC", "degF", "degC_delta", "degF_delta"] {
+                    let expected = match (label, from.ends_with("_delta")) {
+                        ("ThermodynamicTemperature", true) => Some("difference-for-absolute"),
+                        ("TemperatureDifference", false) => Some("absolute-for-difference"),
+                        _ => None,
+                    };
+                    if !pressure {
+                        if let Some(cause) = expected {
+                            let error = refused_run(&run_spec(), &inputs(unit, from));
+                            assert_eq!(
+                                (error.code(), error.cause()),
+                                ("unit-refused", Some(cause))
+                            );
+                        } else {
+                            let _ = commissioned(&run_spec(), &inputs(unit, from));
+                        }
+                    }
+                    let wrong = if pressure { "K" } else { "Pa" };
+                    // Send a valid table row to binding. An unknown pair would
+                    // already be refused by the trend source before bind.
+                    let error = refused_run(
+                        &run_spec(),
+                        &inputs(wrong, if pressure { from } else { wrong }),
+                    );
+                    assert_eq!(
+                        (error.code(), error.cause()),
+                        ("unit-refused", Some("port-unit-mismatch"))
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn listing_12_2_names_with_no_prefix_bind_and_the_fixture_passes() {
     let run = commissioned(&run_spec(), &run_inputs(&[]));
     let body = body_of(&run.receipt);
@@ -395,4 +493,45 @@ fn two_rules_selecting_one_output_gate_it_with_both_their_indicators() {
         (lim.masked_intervals[0].from, lim.masked_intervals[0].to),
         (15.0, 30.0)
     );
+}
+
+/// The commissioning binder alone uses a quantity IRI's local name. A crossing must
+/// refuse at binding even if the time series would also fail comparison.
+#[test]
+fn qudt_readings_and_differences_bind_before_and_after_cxf_export() {
+    let source=String::from_utf8(support::subject("plant")).unwrap()
+        .replace("\"S231:quantity\": \"ThermodynamicTemperature\"",r#""http://qudt.org/schema/qudt/hasQuantityKind": {"@id":"http://qudt.org/vocab/quantitykind/ThermodynamicTemperature"}"#)
+        .replace("\"S231:quantity\": \"TemperatureDifference\"",r#""http://qudt.org/schema/qudt/hasQuantityKind": {"@id":"http://qudt.org/vocab/quantitykind/TemperatureDifference"}"#);
+    assert_eq!(source.matches("hasQuantityKind").count(), 3);
+    let mut engine = oce_api::Engine::new();
+    engine.load_cxf(source.as_bytes()).unwrap();
+    for doc in [source.into_bytes(), engine.export_cxf().unwrap().bytes] {
+        for (reading, delta) in [("degC", "degC_delta"), ("degF", "degF_delta"), ("K", "K")] {
+            let inputs = |absolute: &str, difference: &str| {
+                let mapping = String::from_utf8(run_file("points.json"))
+                    .unwrap()
+                    .replace(
+                        r#""Supply Temp", "unit": "degC""#,
+                        &format!(r#""Supply Temp", "unit": "{absolute}""#),
+                    )
+                    .replace(
+                        r#""Offset", "unit": "degC_delta""#,
+                        &format!(r#""Offset", "unit": "{difference}""#),
+                    );
+                let mut inputs = run_inputs(&[("points.json", mapping.as_bytes())]);
+                inputs.cxf = doc.clone();
+                inputs
+            };
+            let _ = commissioned(&run_spec(), &inputs(reading, delta));
+            if reading != "K" {
+                for (a, d, expected) in [
+                    (delta, delta, "difference-for-absolute"),
+                    (reading, reading, "absolute-for-difference"),
+                ] {
+                    let err = refused_run(&run_spec(), &inputs(a, d));
+                    assert_eq!((err.code(), err.cause()), ("unit-refused", Some(expected)));
+                }
+            }
+        }
+    }
 }

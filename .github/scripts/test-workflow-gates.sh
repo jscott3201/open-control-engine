@@ -69,6 +69,8 @@ write_positive() {
   crates_dir="$4"
   mkdir -p "$dir"
   cat > "$dir/pr-gate.yml" <<'EOF'
+permissions:
+  contents: read
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: short
@@ -86,6 +88,7 @@ jobs:
       core: ${{ steps.classify.outputs.core }}
       leverage: ${{ steps.classify.outputs.leverage }}
       readme: ${{ steps.classify.outputs.readme }}
+      preview: ${{ steps.classify.outputs.preview }}
       gate_scripts: ${{ steps.classify.outputs.gate_scripts }}
       docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
@@ -155,6 +158,8 @@ jobs:
     if: needs.changes.outputs.leverage == 'true'
     steps:
       - run: bash scripts/ci/leverage-members.sh lane
+      - name: Verify refused replay state
+        run: python3 scripts/ci/state_verification.py replay
   default-no-db:
     needs: changes
     if: needs.changes.outputs.core == 'true'
@@ -269,8 +274,8 @@ jobs:
         run: |
           wasmtime --version
           test "$(ls target/round-trip-recorded/round-trip | wc -l | tr -d ' ')" = 94
-          cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1 --locked --profile ci --no-tests=fail
-      - run: test -s target/nextest/ci/junit.xml
+          python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1 --locked --profile ci --no-tests=fail
+      - run: test -s target/state-verification/nextest/ci/blob_round_trip-exact.xml
   portable-snapshot-macos:
     needs: changes
     if: needs.changes.outputs.core == 'true'
@@ -330,22 +335,13 @@ jobs:
       - run: cargo test -p oce-firmware-link --locked
   docs:
     steps:
-      - uses: actions/cache@89abcdef0123456789abcdef0123456789abcdef # v6
-        with:
-          path: target/mdbook-bin
-          key: mdbook-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('site/mdbook-checksums.txt', 'scripts/docs/install-mdbook.sh') }}
-      - run: bash scripts/docs/install-mdbook.sh target/mdbook-bin
       - run: python3 scripts/docs/test_check_links.py
-      - run: python3 scripts/docs/test_authority_literals.py --mdbook target/mdbook-bin/mdbook
+      - run: python3 scripts/docs/test_authority_literals.py --staged
       - run: >-
           python3 scripts/docs/check_integrity.py
           --output target/docs-book
           --revision "$DOCS_REPOSITORY_REVISION"
-      - run: target/mdbook-bin/mdbook build target/docs-book
-      - run: >-
-          python3 scripts/docs/check_links.py
-          target/docs-book/book
-          --site-prefix /open-control-engine/
+      - run: python3 scripts/docs/check_staged.py target/docs-book
   ci-ok:
     name: CI OK
     if: always()
@@ -376,12 +372,14 @@ jobs:
       - crate-tests
       - no-std-build
       - docs
+      - docs-preview
     steps:
       - env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           JOB_LANES: >-
             golden-gen-hygiene=core build=core clippy=core rustdoc=core deny=core
             facade-contract=readme leverage-lane=leverage
+            docs-preview=preview
             default-no-db=core unused-deps=core golden-gen-firewall=core
             strict-bit-matrix=core strict-bit-compare=core
             determinism-matrix=core determinism-compare=core crate-tests=core
@@ -394,14 +392,47 @@ EOF
 on:
   pull_request:
     branches: [development]
+    paths:
+      - ".github/workflows/docs-pages.yml"
+      - "docs/**"
+      - "README.md"
+      - "scripts/docs/**"
+      - "scripts/authority_claims/**"
+      - "site/**"
+  push:
+    branches: [development, main]
+    paths:
+      - ".github/workflows/docs-pages.yml"
+      - "docs/**"
+      - "README.md"
+      - "scripts/docs/**"
+      - "scripts/authority_claims/**"
+      - "site/**"
+  workflow_dispatch:
 jobs:
+  source:
+    steps:
+      - run: python3 scripts/docs/test_check_links.py
+      - run: python3 scripts/docs/test_authority_literals.py --staged
+      - run: python3 scripts/docs/check_integrity.py --output target/docs-book
+      - run: python3 scripts/docs/check_staged.py target/docs-book
   build:
+    needs: source
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     steps:
       - uses: actions/cache@89abcdef0123456789abcdef0123456789abcdef # v6
         with:
           path: target/mdbook-bin
           key: mdbook-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('site/mdbook-checksums.txt', 'scripts/docs/install-mdbook.sh') }}
-      - run: bash scripts/docs/install-mdbook.sh target/mdbook-bin
+      - run: bash scripts/docs/release-book.sh pages
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
+        with:
+          path: target/docs-book/book
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: build
+    environment:
+      name: github-pages
 EOF
   cat > "$dir/release-gate.yml" <<'EOF'
 on:
@@ -442,6 +473,36 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/library_canary.py --publish "$RUNNER_TEMP/report" "$(git -C "$RUNNER_TEMP/library" rev-parse HEAD)"
+  docs-preview:
+    name: production guide and public Rust reference
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        id: preview_checkout
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.14.0'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.18'
+      - uses: dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1
+      - name: Verify production preview
+        env:
+          DEVELOPMENT_SHA: ${{ steps.preview_checkout.outputs.commit }}
+        run: |
+          expected="$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            expected="$DEVELOPMENT_SHA"
+          fi
+          bash scripts/ci/verify-preview.sh "$expected"
+      - name: Require legacy book and renderer parity for promotion
+        run: bash scripts/docs/release-book.sh promotion
   test-suite:
     steps:
       - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v4
@@ -554,18 +615,30 @@ jobs:
       - if: matrix.codegen == 'debug'
         env:
           OCE_ROUND_TRIP_OUT: target/determinism/round-trip
-        run: cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci --no-tests=fail
+        run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci --no-tests=fail
+      - name: Verify isolated reservation recovery
+        if: matrix.codegen == 'debug'
+        run: python3 scripts/ci/state_verification.py reservation
+      - name: Verify isolated reservation recovery (release codegen)
+        if: matrix.codegen == 'release'
+        run: python3 scripts/ci/state_verification.py reservation --release
+      - name: Verify replay refusal state (release codegen)
+        if: matrix.codegen == 'release'
+        run: python3 scripts/ci/state_verification.py replay --release
+      - name: Exercise state verification inventory controls
+        if: matrix.codegen == 'debug'
+        run: python3 scripts/ci/test_state_verification.py
       - if: matrix.codegen == 'release'
         env:
           OCE_ROUND_TRIP_OUT: target/determinism/round-trip
-        run: cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail
+        run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail
       - run: |
           test -s "target/nextest/$profile/junit.xml"
           test -s "target/portable-state-$CELL_CODEGEN.bin"
           test "$(ls target/determinism/round-trip | wc -l | tr -d ' ')" = 94
       - if: matrix.codegen == 'debug'
         run: |
-          cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst
+          python3 scripts/ci/state_verification.py cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst
       - uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567 # v7
         with:
           name: determinism-${{ matrix.arch }}-${{ matrix.codegen }}
@@ -620,7 +693,7 @@ jobs:
           diff -rq determinism-x86_64-debug/round-trip determinism-aarch64-release/round-trip
       - run: |
           export OCE_ROUND_TRIP_EXPECT="$PWD/target/determinism/determinism-x86_64-debug/round-trip"
-          cargo nextest run --archive-file "target/determinism/determinism-$CELL_ARCH-debug/blob-round-trip.tar.zst" \
+          python3 scripts/ci/state_verification.py cargo nextest run --archive-file "target/determinism/determinism-$CELL_ARCH-debug/blob-round-trip.tar.zst" \
             --workspace-remap . --profile ci --no-tests=fail
   std-build-windows:
     runs-on: windows-latest
@@ -640,7 +713,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [test-suite, default-no-db, unused-deps, gate-fixtures, golden-gen-firewall, fmt, file-size-cap, no-secret-scan, clippy, build, rustdoc, deny, gate, library-canary, determinism-matrix, determinism-compare, std-build-windows]
+    needs: [test-suite, default-no-db, unused-deps, gate-fixtures, golden-gen-firewall, fmt, file-size-cap, no-secret-scan, clippy, build, rustdoc, deny, gate, library-canary, docs-preview, determinism-matrix, determinism-compare, std-build-windows]
     steps:
       - env:
           NEEDS_JSON: ${{ toJSON(needs) }}
@@ -656,12 +729,18 @@ EOF
       -e "s/^    needs: determinism-matrix\$/    needs: [changes, determinism-matrix]\n    if: needs.changes.outputs.core == 'true'/" \
       -e "s/^          save-if: .*\$/          save-if: \${{ matrix.codegen == 'debug' }}/" \
       > "$dir/determinism-jobs.yml"
-  awk -v jobs="$dir/determinism-jobs.yml" '
+  sed -n '/^  docs-preview:$/,/^      - name: Verify production preview$/p' "$dir/release-gate.yml" \
+    | sed -e '/^        id: preview_checkout$/d' -e '/^          ref: /d' \
+      -e 's|^      - name: Verify production preview$|      - run: bash scripts/ci/verify-preview.sh "$GITHUB_SHA"|' \
+      -e "s/^    runs-on: ubuntu-24.04\$/    needs: changes\n    if: needs.changes.outputs.preview == 'true'\n&/" \
+      > "$dir/preview-job.yml"
+  awk -v jobs="$dir/determinism-jobs.yml" -v preview="$dir/preview-job.yml" '
+    /^  fmt:$/ { while ((getline line < preview) > 0) print line }
     /^  blob-round-trip-wasm:$/ { while ((getline line < jobs) > 0) print line }
     { print }
   ' "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
   mv "$dir/pr-gate.yml.tmp" "$dir/pr-gate.yml"
-  rm -f "$dir/determinism-jobs.yml"
+  rm -f "$dir/determinism-jobs.yml" "$dir/preview-job.yml"
   # merge-gate.yml (issues #545 and #556): its own triggers, checkout ref and aggregate around the
   # one job it shares with release-gate.yml, the Windows cell, copied from the fixture above so the
   # two start identical.
@@ -706,6 +785,8 @@ step 'structural oracle (input hygiene)' \
   cargo nextest run -p oce-cxf --locked --profile ci \
   -E 'binary(fixture_structural_oracle)' --no-tests=fail
 if release_codegen; then
+  step 'isolated reservation state (release codegen)' python3 scripts/ci/state_verification.py reservation --release
+  step 'replay refusal state (release codegen)' python3 scripts/ci/state_verification.py replay --release
   step 'determinism subset (release codegen)' \
     cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci-release \
       --cargo-profile release --no-tests=fail
@@ -2570,9 +2651,25 @@ lane_filter_on_gate_scripts_output() {
     -e 's/facade-contract=readme/facade-contract=gate_scripts/'
 }
 
-# The README lane (issue #503). `facade-contract` is the job filtered on `readme`; each control
-# below is one way a README-only change could stop running the README checks, or stop being able
-# to pass CI OK.
+preview_wrong_lane() {
+  edit_pr_gate "$1" -e 's/outputs.preview ==/outputs.core ==/' -e 's/docs-preview=preview/docs-preview=core/'
+}
+preview_wrong_sha() {
+  edit_release_gate "$1" 's/expected="\$GITHUB_SHA"/expected="$DEVELOPMENT_SHA"/'
+}
+preview_schedule_event_sha() {
+  edit_release_gate "$1" 's/expected="\$DEVELOPMENT_SHA"/expected="$GITHUB_SHA"/'
+}
+preview_schedule_moving_ref() {
+  edit_release_gate "$1" 's/steps.preview_checkout.outputs.commit/steps.preview_checkout.outputs.ref/'
+}
+preview_output_cache() {
+  edit_pr_gate "$1" 's|cache-dependency-path: website/package-lock.json|cache-dependency-path: website/dist|'
+}
+preview_write() {
+  edit_pr_gate "$1" 's/^  contents: read$/  contents: write/'
+}
+# The README lane (issue #503). `facade-contract` is the job filtered on `readme`.
 readme_job_out_of_lane_map() {
   edit_pr_gate "$1" 's/facade-contract=readme leverage-lane=leverage$/leverage-lane=leverage/'
 }
@@ -2795,7 +2892,7 @@ allow_zero_crate_suite_tests() {
 remove_docs_link_check() {
   dir="$1"
   _deny="$2"
-  grep -v 'scripts/docs/check_links.py' "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
+  grep -v 'scripts/docs/check_staged.py' "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
   mv "$dir/pr-gate.yml.tmp" "$dir/pr-gate.yml"
 }
 
@@ -2809,8 +2906,8 @@ remove_docs_checker_contracts() {
 mdbook_cache_restore_keys() {
   dir="$1"
   _deny="$2"
-  sed 's|^\(          key: mdbook-.*\)$|\1\n          restore-keys: mdbook-|' "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
-  mv "$dir/pr-gate.yml.tmp" "$dir/pr-gate.yml"
+  sed 's|^\(          key: mdbook-.*\)$|\1\n          restore-keys: mdbook-|' "$dir/docs-pages.yml" > "$dir/docs-pages.yml.tmp"
+  mv "$dir/docs-pages.yml.tmp" "$dir/docs-pages.yml"
 }
 
 mdbook_cache_after_install() {
@@ -2820,7 +2917,7 @@ mdbook_cache_after_install() {
     /^      - uses: actions\/cache@/ && !done { hold = 1 }
     hold { buf = buf $0 "\n"; if ($0 ~ /key: mdbook-/) { hold = 0; done = 1 } ; next }
     { print }
-    /install-mdbook\.sh target\/mdbook-bin/ && buf != "" { printf "%s", buf; buf = "" }
+    /release-book\.sh pages/ && buf != "" { printf "%s", buf; buf = "" }
   ' "$dir/docs-pages.yml" > "$dir/docs-pages.yml.tmp"
   mv "$dir/docs-pages.yml.tmp" "$dir/docs-pages.yml"
 }
@@ -2828,11 +2925,26 @@ mdbook_cache_after_install() {
 remove_mdbook_cache() {
   dir="$1"
   _deny="$2"
-  awk '/^  [^ ]/ { job = $0 } job == "  docs:" && /^      - uses: actions\/cache@/ { skip = 4 }
+  awk '/^  [^ ]/ { job = $0 } job == "  build:" && /^      - uses: actions\/cache@/ { skip = 4 }
     skip > 0 { skip--; next } { print }' \
-    "$dir/pr-gate.yml" > "$dir/pr-gate.yml.tmp"
-  mv "$dir/pr-gate.yml.tmp" "$dir/pr-gate.yml"
+    "$dir/docs-pages.yml" > "$dir/docs-pages.yml.tmp"
+  mv "$dir/docs-pages.yml.tmp" "$dir/docs-pages.yml"
 }
+
+remove_book_promotion() { edit_release_gate "$1" '/release-book.sh promotion/d'; }
+remove_staged_authority() { edit_pr_gate "$1" '/test_authority_literals.py --staged/d'; }
+render_development() { edit_pr_gate "$1" 's/--staged/--staged\n      - run: bash scripts\/docs\/release-book.sh local/'; }
+edit_pages() {
+  sed "$2" "$1/docs-pages.yml" > "$1/docs-pages.yml.tmp"
+  mv "$1/docs-pages.yml.tmp" "$1/docs-pages.yml"
+}
+remove_pages_guard() { edit_pages "$1" '/^    if: github.ref/d'; }
+remove_pages_dispatch() { edit_pages "$1" '/^  workflow_dispatch:/d'; }
+remove_pages_push() { edit_pages "$1" '/^  push:/,/^      - "site/d'; }
+remove_pages_main() { edit_pages "$1" 's/\[development, main\]/[development]/'; }
+retarget_pages_pr() { edit_pages "$1" 's/\[development\]/[main]/'; }
+remove_pages_pr_path() { edit_pages "$1" '/^  pull_request:/,/^  push:/ { /"docs\//d; }'; }
+remove_pages_push_path() { edit_pages "$1" '/^  push:/,/^  workflow_dispatch:/ { /"site\//d; }'; }
 
 empty_crate_dir_only() {
   _dir="$1"
@@ -3096,6 +3208,38 @@ no_std_build_out_of_ci_ok() {
 }
 
 # The blob round trip (issue #403): three legs from one recording, each of which can fail closed.
+drop_reservation_witness() {
+  edit_pr_gate "$1" '/state_verification.py reservation$/d'
+}
+
+drop_release_reservation() {
+  edit_pr_gate "$1" '/state_verification.py reservation --release$/d'
+}
+
+misroute_release_replay() {
+  edit_release_gate "$1" "/Verify replay refusal state (release codegen)/,+1s/'release'/'debug'/"
+}
+
+drop_inventory_controls() {
+  edit_release_gate "$1" '/test_state_verification.py$/d'
+}
+
+drop_local_release_reservation() {
+  edit_gate_script "$1" '/state_verification.py reservation --release$/d'
+}
+
+drop_local_release_replay() {
+  edit_gate_script "$1" '/state_verification.py replay --release$/d'
+}
+
+drop_replay_witness() {
+  edit_pr_gate "$1" '/state_verification.py replay$/d'
+}
+
+unflagged_blob_archive() {
+  edit_release_gate "$1" 's|python3 scripts/ci/state_verification.py cargo nextest archive|cargo nextest archive|'
+}
+
 round_trip_recording_dropped() {
   edit_pr_gate "$1" '/^  determinism-matrix:$/,/^  [^ ]/ {/--test blob_round_trip --locked --profile ci --no-tests=fail$/d;}'
 }
@@ -3877,6 +4021,12 @@ run_case lane-filter-on-gate-scripts-output fail lane_filter_on_gate_scripts_out
   "job facade-contract has a job-level if: that is not a lane filter: needs.changes.outputs.gate_scripts == 'true'"
 run_case removed-leverage-lane fail removed_lane_job \
   "is missing the leverage-lane job"
+run_case preview-wrong-lane fail preview_wrong_lane "job docs-preview runs on lane core, not preview"
+run_case preview-wrong-sha fail preview_wrong_sha "must run the pinned read-only docs-preview job"
+run_case preview-schedule-event-sha fail preview_schedule_event_sha "must run the pinned read-only docs-preview job"
+run_case preview-schedule-moving-ref fail preview_schedule_moving_ref "must run the pinned read-only docs-preview job"
+run_case preview-output-cache fail preview_output_cache "must run the pinned read-only docs-preview job"
+run_case preview-write fail preview_write "must grant only contents: read"
 run_case readme-job-out-of-lane-map fail readme_job_out_of_lane_map \
   "CI OK JOB_LANES does not match the lane-filtered jobs' if: lines"
 run_case readme-job-on-core-lane fail readme_job_on_core_lane \
@@ -3937,7 +4087,17 @@ run_case missing-store-crate-suite fail remove_crate_suite \
 run_case crate-suite-allows-zero-tests fail allow_zero_crate_suite_tests \
   "run the oce-graph, oce-validate, oce-model, oce-cxf and oce-store suites per PR and hard-fail on zero tests"
 run_case missing-docs-link-check fail remove_docs_link_check \
-  "check generated internal links and anchors"
+  "check staged internal links and anchors"
+run_case missing-staged-authority fail remove_staged_authority "run the staged authority literal suite"
+run_case development-render fail render_development "without legacy rendering"
+run_case missing-pages-guard fail remove_pages_guard "restrict the legacy build to main publication"
+run_case missing-pages-dispatch fail remove_pages_dispatch "does not run on exactly the events: pull_request push workflow_dispatch"
+run_case missing-pages-push fail remove_pages_push "does not run on exactly the events: pull_request push workflow_dispatch"
+run_case missing-pages-main fail remove_pages_main "push trigger does not name branches [development, main]"
+run_case wrong-pages-pr fail retarget_pages_pr "pull_request trigger does not name branches [development]"
+run_case missing-pages-pr-path fail remove_pages_pr_path "pull_request must retain the Pages paths"
+run_case missing-pages-push-path fail remove_pages_push_path "push must retain the Pages paths"
+run_case missing-book-promotion fail remove_book_promotion "must run the pinned read-only docs-preview job"
 run_case missing-docs-checker-contracts fail remove_docs_checker_contracts \
   "run the documentation checker contracts"
 run_case mdbook-cache-restore-keys fail mdbook_cache_restore_keys \
@@ -4060,6 +4220,14 @@ run_case release-gate-without-no-std-targets fail release_gate_without_no_std_ta
   "the executed full gate script has the no_std targets it builds for"
 run_case release-gate-installs-targets-after-the-script fail release_gate_installs_targets_after_the_script \
   "the executed full gate script has the no_std targets it builds for"
+run_case missing-reservation-witness fail drop_reservation_witness "require the isolated reservation witness"
+run_case missing-release-reservation fail drop_release_reservation "must run reservation --release"
+run_case misrouted-release-replay fail misroute_release_replay "must run replay --release"
+run_case missing-inventory-controls fail drop_inventory_controls "require the inventory controls"
+run_case missing-local-release-reservation fail drop_local_release_reservation "must run the release reservation witness"
+run_case missing-local-release-replay fail drop_local_release_replay "must run the release replay witness"
+run_case missing-replay-witness fail drop_replay_witness "require the replay witness"
+run_case unflagged-blob-archive fail unflagged_blob_archive "debug blob round trip for the fan-in"
 run_case round-trip-recording-dropped fail round_trip_recording_dropped \
   "record the debug blob round trip in every determinism cell"
 run_case round-trip-recordings-not-compared fail round_trip_recordings_not_compared \

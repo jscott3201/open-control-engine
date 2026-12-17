@@ -494,10 +494,10 @@ fn failed_durable_restore_and_dirty_resume_preserve_taint() {
     for mode in [ExecutionMode::Reference, ExecutionMode::Checked] {
         let mut engine = loaded_in(mode);
         let snapshot = engine.state_snapshot().unwrap();
-        let seed = engine.state_words().to_vec();
+        let seed = engine.verification_words().to_vec();
         let frame = plan(&engine, 0.0);
         assert_eq!(engine.execute_frame(frame).unwrap().sequence(), 1);
-        let accepted = engine.state_words().to_vec();
+        let accepted = engine.verification_words().to_vec();
         assert_ne!(accepted, seed);
         let slots = engine.frame_slots().unwrap();
         interrupt(&mut engine, &slots, false);
@@ -514,12 +514,15 @@ fn failed_durable_restore_and_dirty_resume_preserve_taint() {
             .unwrap();
         match mode {
             ExecutionMode::Reference => {
-                assert_eq!(engine.state_words()[engine.state.slots[0].offset], u64::MAX)
+                assert_eq!(
+                    engine.verification_words()[engine.state.slots[0].offset],
+                    u64::MAX
+                )
             }
-            ExecutionMode::Checked => assert_eq!(engine.state_words(), accepted),
+            ExecutionMode::Checked => assert_eq!(engine.verification_words(), accepted),
         }
         engine.resume().unwrap();
-        assert_eq!(engine.state_words(), seed);
+        assert_eq!(engine.verification_words(), seed);
         assert_tainted(engine.prepare_frame(2.0, &[]));
         assert_tainted(engine.watch(&["urn:frame:y"]));
     }
@@ -533,7 +536,10 @@ fn reference_raw_inspection_views_expose_partial_writes_after_an_unwind() {
     let blob = engine.compile_blob().unwrap();
     let slots = engine.frame_slots().unwrap();
     interrupt(&mut engine, &slots, false);
-    assert_eq!(engine.state_words()[engine.state.slots[0].offset], u64::MAX);
+    assert_eq!(
+        engine.verification_words()[engine.state.slots[0].offset],
+        u64::MAX
+    );
 
     let mut decoded = decode(&blob.bytes).unwrap();
     let slot = decoded.state.slots[0];

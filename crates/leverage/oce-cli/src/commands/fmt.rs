@@ -223,7 +223,8 @@ fn canonical(loaded: &Loaded, need_text: bool, report: &mut Report) -> Option<(S
                     return None;
                 }
             };
-            let same = to_wire_string(&sequence).as_bytes() == loaded.bytes.as_slice();
+            let same =
+                to_wire_string(&sequence).is_ok_and(|s| s.as_bytes() == loaded.bytes.as_slice());
             if !need_text {
                 return Some((String::new(), same));
             }

@@ -79,7 +79,7 @@ fn set(block: &mut Block, name: &str, value: ParamValue) {
 fn engine(s: &Sequence) -> Vec<Finding> {
     let options = EmitOptions::default();
     let bytes = emit_unchecked(s, &options).expect("bypass emits");
-    judge(s, &bytes, &options.namespace)
+    judge(s, &bytes, crate::DEFAULT_NAMESPACE)
 }
 
 fn pairs(findings: &[Finding]) -> Vec<(&'static str, String)> {
@@ -171,6 +171,7 @@ const NOTE_TABLE: &[(&str, &str, Option<&str>)] = &[
     ("unknown-target", "author", Some("unresolved-reference")),
     ("unknown-port", "author", Some("unresolved-reference")),
     ("invalid-semantic-point", "author", None),
+    ("io-settings", "author", None),
     ("invalid-bound", "author", Some("malformed-document")),
     ("non-finite-bound", "engine", None),
     ("crossed-bounds", "engine", None),
@@ -455,7 +456,7 @@ fn a_diagnostic_on_the_root_maps_to_the_sequence() {
         "\"@graph\": [{\"@id\": \"urn:oce:other:x\", \"@type\": \"S231:Block\", \"S231:containsBlock\": [{\"@id\": \"urn:oce:other:x.c\"}]}, {\"@id\": \"urn:oce:other:x.c\", \"@type\": \"http://example.org#Buildings.Controls.OBC.CDL.Logical.Sources.Constant\"},",
         1,
     );
-    let findings = judge(&s, doubled.as_bytes(), &options.namespace);
+    let findings = judge(&s, doubled.as_bytes(), crate::DEFAULT_NAMESPACE);
     let root: Vec<_> = findings
         .iter()
         .filter(|f| f.code == "malformed-document")
@@ -596,11 +597,8 @@ fn a_real_bound_on_an_integer_boundary_meets_the_engines_malformed_document() {
 }
 
 #[test]
-fn an_integer_bound_outside_i32_preempts_a_silent_narrowing() {
-    // Kind: pre-empts a silent narrowing. The engine's Integer domain is `i32`; with stage 1
-    // bypassed an Integer input declared over the whole `i64` range loads warning-free and
-    // reports the `i32` range, so the loaded domain is not the declared one. That is why stage 1
-    // refuses the bound as `invalid-bound` (importer note, decision 6, amended by #493).
+fn authoring_limits_integer_bounds_even_when_the_engine_preserves_both_explicit_ends() {
+    // The authoring subset still requires i32. The engine defaults only missing ends.
     let mut s = econ_enable();
     s.inputs
         .push(Boundary::new(id("uStage"), SignalType::Integer));
@@ -632,9 +630,9 @@ fn an_integer_bound_outside_i32_preempts_a_silent_narrowing() {
         .find(|d| d.path.ends_with(".uStage"))
         .expect("uStage");
     assert!(
-        matches!(stage.min, Some(oce_api::Value::Integer(v)) if v == i64::from(i32::MIN))
-            && matches!(stage.max, Some(oce_api::Value::Integer(v)) if v == i64::from(i32::MAX)),
-        "the engine narrows to i32: {stage:?}"
+        matches!(stage.min, Some(oce_api::Value::Integer(i64::MIN)))
+            && matches!(stage.max, Some(oce_api::Value::Integer(v)) if v == i64::from(i32::MAX) + 1),
+        "the engine preserves explicit bounds: {stage:?}"
     );
 }
 
@@ -663,9 +661,9 @@ m.y -> y
 ";
     let (sequence, spans) = crate::text::parse_text_with_spans(text).expect("parses");
     assert!(validate_author_side(&sequence).is_empty());
-    let options = EmitOptions::default();
-    let scheme = Scheme::new(&options.namespace, &sequence.qualified_name());
-    let emitted = String::from_utf8(emit(&sequence, &options).expect("emits")).expect("UTF-8");
+    let scheme = Scheme::new(crate::DEFAULT_NAMESPACE, &sequence.qualified_name());
+    let emitted =
+        String::from_utf8(emit(&sequence, &EmitOptions::default()).expect("emits")).expect("UTF-8");
     let node = scheme.member("m", "k");
     assert!(emitted.contains(&format!("\"{node}\"")), "{emitted}");
     for element in ["k_1", "k_2"] {

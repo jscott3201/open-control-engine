@@ -248,15 +248,32 @@ require_determinism_cells() {
   require_job_pattern "$path" 'determinism-matrix' 'target/\{portable,target\}-state-\{debug,release\}\.bin' \
     'clear cached state vectors before the determinism matrix'
   require_job_pattern "$path" 'determinism-matrix' \
-    '^[[:space:]]*(- )?run: cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci --no-tests=fail$' \
+    '^[[:space:]]*(- )?run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci --no-tests=fail$' \
     'record the debug blob round trip in every determinism cell'
+  require_job_line "$path" 'determinism-matrix' \
+    'python3 scripts/ci/state_verification.py reservation' 'require the isolated reservation witness'
+  for command in 'reservation --release' 'replay --release'; do
+    if ! awk -v command="$command" '
+      /^  determinism-matrix:$/ { inside = 1; next }
+      inside && /^  [^ ]/ { exit }
+      inside && $0 == "        run: python3 scripts/ci/state_verification.py " command &&
+        previous == "        if: matrix.codegen == \047release\047" { found++ }
+      { previous = $0 }
+      END { exit found != 1 }
+    ' "$path"; then
+      echo "FAIL: $path must run $command in release determinism cells"
+      exit 1
+    fi
+  done
+  require_job_line "$path" 'determinism-matrix' \
+    'python3 scripts/ci/test_state_verification.py' 'require the inventory controls'
   require_job_pattern "$path" 'determinism-matrix' 'OCE_ROUND_TRIP_OUT: target/determinism/round-trip$' \
     'write the blob round-trip recording into the uploaded cell directory'
   require_job_line "$path" 'determinism-matrix' \
     'test "$(ls target/determinism/round-trip | wc -l | tr -d '"' '"')" = 94' \
     'refuse a determinism cell whose round-trip recording is not 47 blobs and 47 traces'
   require_job_line "$path" 'determinism-matrix' \
-    'cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst' \
+    'python3 scripts/ci/state_verification.py cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst' \
     'archive each architecture'"'"'s debug blob round trip for the fan-in'
 }
 
@@ -273,7 +290,7 @@ require_release_codegen_determinism_cells() {
   require_job_pattern "$path" 'determinism-matrix' 'OCE_TARGET_STATE_OUT: target/target-state-release\.bin$' \
     'emit the release target-bound state vector in every determinism cell'
   require_job_pattern "$path" 'determinism-matrix' \
-    '^[[:space:]]*(- )?run: cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail$' \
+    '^[[:space:]]*(- )?run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail$' \
     'record the release blob round trip in every determinism cell'
   require_job_pattern "$path" 'determinism-matrix' 'test -s "target/nextest/\$profile/junit\.xml"$' \
     'refuse an absent or empty nextest determinism report'
@@ -323,7 +340,7 @@ require_determinism_fan_in() {
     'export OCE_ROUND_TRIP_EXPECT="$PWD/target/determinism/determinism-x86_64-debug/round-trip"' \
     'replay the x86_64 debug round-trip recording on each architecture'
   require_job_line "$path" 'determinism-compare' \
-    'cargo nextest run --archive-file "target/determinism/determinism-$CELL_ARCH-debug/blob-round-trip.tar.zst" \' \
+    'python3 scripts/ci/state_verification.py cargo nextest run --archive-file "target/determinism/determinism-$CELL_ARCH-debug/blob-round-trip.tar.zst" \' \
     'replay the recording through this architecture'"'"'s own archived suite'
   require_job_pattern "$path" 'determinism-compare' '^[[:space:]]*--workspace-remap \. --profile ci --no-tests=fail$' \
     'the round-trip replay hard-fails when its suite is absent'
@@ -436,8 +453,7 @@ require_event_branches() {
     echo "FAIL: $path $event trigger does not name branches $expected (got: ${branches:-none}); $reason"
     exit 1
   fi
-  # `branches:` is the event's only filter. A `paths:`, `paths-ignore:`, `branches-ignore:` or
-  # `tags:` key beside it would let the event skip commits the branch list says it runs on.
+  # Only the path-filtered Pages workflow opts into a second filter.
   local filters
   filters="$(awk -v header="  $event:" '
     /^on:[[:space:]]*$/ { in_on = 1; next }
@@ -446,6 +462,30 @@ require_event_branches() {
     /^  [A-Za-z_]+:/ { line = $0; sub(/[[:space:]]+$/, "", line); in_event = (line == header); next }
     in_event && /^    [^[:space:]]/ { key = $0; sub(/^    /, "", key); sub(/:.*/, "", key); print key }
   ' "$path" | sort | tr '\n' ' ')"
+  if [ "${5:-}" = pages ]; then
+    local paths
+    paths="$(awk -v header="  $event:" '
+      /^on:$/ { in_on = 1; next }
+      in_on && /^[^[:space:]#]/ { in_on = 0 }
+      !in_on || /^[[:space:]]*#/ { next }
+      /^  [^ ]/ { active = ($0 == header); path_list = 0 }
+      active && /^    [^ ]/ { path_list = ($0 == "    paths:"); next }
+      active && path_list && NF { print }
+    ' "$path" | LC_ALL=C sort)"
+    if [ "$filters" != 'branches paths ' ] || [ "$paths" != "$(cat <<'PATHS'
+      - ".github/workflows/docs-pages.yml"
+      - "README.md"
+      - "docs/**"
+      - "scripts/authority_claims/**"
+      - "scripts/docs/**"
+      - "site/**"
+PATHS
+    )" ]; then
+      echo "FAIL: $path $event must retain the Pages paths"
+      exit 1
+    fi
+    return 0
+  fi
   if [ "$filters" != 'branches ' ]; then
     echo "FAIL: $path $event trigger carries a filter other than branches: (got: $filters); $reason"
     exit 1
@@ -485,6 +525,18 @@ require_schedule() {
 require_gate_full_block() {
   path="$1"
   local expected actual
+  for command in reservation replay; do
+    if ! awk -v command="$command" '
+      /^if release_codegen; then$/ { inside = 1; next }
+      /^fi$/ { inside = 0 }
+      inside && /^  step \047[^\047]+\047 python3 scripts\/ci\/state_verification.py / &&
+        $0 ~ (" " command " --release$") { found++ }
+      END { exit found != 1 }
+    ' "$path"; then
+      echo "FAIL: $path must run the release $command witness"
+      exit 1
+    fi
+  done
   expected="$(cat <<'BLOCK'
   step 'nextest — workspace' \
     cargo nextest run --workspace --locked --profile ci --no-tests=fail
@@ -1241,12 +1293,12 @@ refuse_masked_step_status() {
 }
 
 # The per-PR lane filter (issue #393). A job-level `if:` is allowed only in the exact form
-# `needs.changes.outputs.<lane> == 'true'` for lane core, leverage or readme, on a job that needs
+# `needs.changes.outputs.<lane> == 'true'` for core, leverage, readme or preview, on a job that needs
 # `changes`. `gate_scripts` is not a filter lane (issue #502 retired `gate (light)`, the one job it
 # gated): it stays a classifier output, informational like `docs_only`, and a job filtered on it
 # fails here. CI OK's JOB_LANES must list exactly the filtered jobs with their lanes, because it
 # is what lets ci_ok.py accept their `skipped` result, and CI OK must run that result check. The
-# `changes` job must export all five outputs from the classifier. Named jobs are pinned to their
+# `changes` job must export all six outputs from the classifier. Named jobs are pinned to their
 # lane, so a determinism job cannot drift onto a lighter lane or an always-on job become optional.
 # The `readme` lane (issue #503) is the root README's: `facade-contract` is pinned to it, so the
 # Quickstart byte-pin and the executed Quickstart run when the README changes without the
@@ -1259,7 +1311,7 @@ require_lane_filter() {
   expected=""
   while IFS=$'\t' read -r job condition; do
     [ -n "$job" ] || continue
-    if [[ "$condition" =~ ^needs\.changes\.outputs\.(core|leverage|readme)\ ==\ \'true\'$ ]]; then
+    if [[ "$condition" =~ ^needs\.changes\.outputs\.(core|leverage|readme|preview)\ ==\ \'true\'$ ]]; then
       lane="${BASH_REMATCH[1]}"
     else
       echo "FAIL: $path job $job has a job-level if: that is not a lane filter: $condition"
@@ -1291,7 +1343,7 @@ require_lane_filter() {
     crate-tests=core golden-gen-hygiene=core golden-gen-firewall=core build=core clippy=core \
     rustdoc=core deny=core unused-deps=core default-no-db=core no-std-build=core \
     blob-round-trip-wasm=core portable-snapshot-macos=core portable-snapshot-compare=core \
-    leverage-lane=leverage facade-contract=readme \
+    leverage-lane=leverage facade-contract=readme docs-preview=preview \
     changes=always fmt=always file-size-cap=always no-secret-scan=always docs=always \
     gate-fixtures=always package-publication-contract=always; do
     job="${want%%=*}"
@@ -1309,7 +1361,7 @@ require_lane_filter() {
   done
   require_job_pattern "$path" 'ci-ok' '^[[:space:]]*(- )?run: python3 scripts/ci/ci_ok\.py$' \
     'CI OK runs the lane-aware result check'
-  for lane in core leverage readme gate_scripts docs_only; do
+  for lane in core leverage readme preview gate_scripts docs_only; do
     require_job_pattern "$path" 'changes' \
       "^      $lane: \\\$\\{\\{ steps\\.classify\\.outputs\\.$lane \\}\\}\$" \
       "changes job exports the $lane lane output"
@@ -1557,7 +1609,7 @@ require_mdbook_cache() {
   fi
   cache_line="$(grep -En 'uses:[[:space:]]*actions/cache@' <<< "$body")"
   cache_line="$(head -n 1 <<< "$cache_line" | cut -d: -f1)"
-  install_line="$(grep -En 'run: bash scripts/docs/install-mdbook\.sh target/mdbook-bin$' <<< "$body")"
+  install_line="$(grep -En '^      - run: bash scripts/docs/release-book\.sh pages$' <<< "$body" || true)"
   install_line="$(head -n 1 <<< "$install_line" | cut -d: -f1)"
   if [ -z "$cache_line" ] || [ -z "$install_line" ] || [ "$cache_line" -ge "$install_line" ]; then
     echo "FAIL: $path job $job must restore the mdBook cache before the install step"
@@ -1873,15 +1925,15 @@ require_job_pattern "$ci" 'blob-round-trip-wasm' \
 require_job_pattern "$ci" 'blob-round-trip-wasm' '^[[:space:]]*wasmtime --version$' \
   'the wasm32 leg prints the wasmtime version it ran under'
 require_job_pattern "$ci" 'blob-round-trip-wasm' \
-  '^[[:space:]]*cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1 --locked --profile ci --no-tests=fail$' \
+  '^[[:space:]]*python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1 --locked --profile ci --no-tests=fail$' \
   'the wasm32 leg runs the round trip on wasm32-wasip1 with hard-fail-on-zero-tests'
-require_job_pattern "$ci" 'blob-round-trip-wasm' '^[[:space:]]*(- )?run: test -s target/nextest/ci/junit\.xml$' \
+require_job_pattern "$ci" 'blob-round-trip-wasm' '^[[:space:]]*(- )?run: test -s target/state-verification/nextest/ci/blob_round_trip-exact\.xml$' \
   'the wasm32 leg refuses an absent or empty nextest report'
 require_job_order "$ci" 'blob-round-trip-wasm' 'run: rustup target add wasm32-wasip1' \
-  'cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1' \
+  'python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1' \
   'the wasm32 leg installs its target before running on it'
 require_job_order "$ci" 'blob-round-trip-wasm' 'run: bash scripts/ci/install-wasmtime.sh target/wasmtime-bin' \
-  'cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1' \
+  'python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1' \
   'the wasm32 leg installs wasmtime before running under it'
 # Platform observation cell (issue #394): macOS arm64 portable snapshot. The Windows std build is
 # merge-gate.yml's and release-gate.yml's (below).
@@ -1947,24 +1999,47 @@ require_job_pattern "$ci" 'no-std-build' '^[[:space:]]*(- )?run: cargo test -p o
 require_job_order "$ci" 'no-std-build' "$no_std_targets" 'run: bash scripts/ci/check-no-std.sh' \
   'the bare-metal cell installs its targets before building for them'
 # Documentation checks under CI OK (issue #377); docs-pages.yml is path-filtered and not required.
-require_job_pattern "$ci" 'docs' '^[[:space:]]*(- )?run: bash scripts/docs/install-mdbook\.sh target/mdbook-bin$' \
-  'install the checksum-pinned mdBook'
-require_job_pattern "$ci" 'docs' '^[[:space:]]*(- )?run: python3 scripts/docs/test_check_links\.py$' \
-  'run the documentation checker contracts'
-require_job_pattern "$ci" 'docs' \
-  '^[[:space:]]*(- )?run: python3 scripts/docs/test_authority_literals\.py --mdbook target/mdbook-bin/mdbook$' \
-  'run the authority literal suite through mdBook'
-require_job_pattern "$ci" 'docs' '^[[:space:]]*python3 scripts/docs/check_integrity\.py$' \
-  'stage the documentation'
-require_job_pattern "$ci" 'docs' '^[[:space:]]*(- )?run: target/mdbook-bin/mdbook build target/docs-book$' \
-  'build the mdBook'
-require_job_pattern "$ci" 'docs' '^[[:space:]]*python3 scripts/docs/check_links\.py$' \
-  'check generated internal links and anchors'
-require_mdbook_cache "$ci" docs
 docs_pages="$WORKFLOW_DIR/docs-pages.yml"
 require_file "$docs_pages"
 require_pinned_actions "$docs_pages"
+require_workflow_events "$docs_pages" 'pull_request push workflow_dispatch'
+require_event_branches "$docs_pages" pull_request '[development]' 'validate development PRs' pages
+require_event_branches "$docs_pages" push '[development, main]' 'retain main publication and development validation' pages
+for workflow in "$ci" "$docs_pages"; do
+  source_job=docs
+  if [ "$workflow" = "$docs_pages" ]; then source_job=source; fi
+  require_job_pattern "$workflow" "$source_job" '^[[:space:]]*(- )?run: python3 scripts/docs/test_check_links\.py$' \
+    'run the documentation checker contracts'
+  require_job_pattern "$workflow" "$source_job" '^[[:space:]]*(- )?run: python3 scripts/docs/test_authority_literals\.py --staged$' \
+    'run the staged authority literal suite'
+  require_job_order "$workflow" "$source_job" 'python3 scripts/docs/check_integrity.py' \
+    'run: python3 scripts/docs/check_staged.py target/docs-book' 'check staged internal links and anchors'
+  # require_lane_filter owns the PR job's always-on diagnostic.
+  if job_definition "$workflow" "$source_job" | grep -E '/install-mdbook|mdbook build|release-book\.sh|--mdbook|^      [[:space:]]*(- )?if:'; then
+    echo "FAIL: $workflow requires unconditional source checks without legacy rendering"
+    exit 1
+  fi
+done
+if job_definition "$docs_pages" source | grep -E '^    if:'; then
+  echo 'FAIL: Pages source checks must be unconditional'
+  exit 1
+fi
 require_mdbook_cache "$docs_pages" build
+for pages_job in build deploy; do
+  if ! grep -Fx "    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')" \
+    <<< "$(job_definition "$docs_pages" "$pages_job")" >/dev/null; then
+    echo "FAIL: restrict the legacy build to main publication ($pages_job)"
+    exit 1
+  fi
+done
+refuse_pattern "$docs_pages" 'continue-on-error' 'Pages publication must propagate failures'
+require_job_pattern "$docs_pages" build '^    needs: source$' 'require source validation before publication'
+require_job_order "$docs_pages" build 'run: bash scripts/docs/release-book.sh pages' \
+  'uses: actions/upload-pages-artifact@' 'verify the legacy book before upload'
+require_job_pattern "$docs_pages" build '^          path: target/docs-book/book$' 'upload only the verified book'
+require_job_pattern "$docs_pages" deploy '^    needs: build$' 'require the verified Pages build'
+require_job_pattern "$docs_pages" deploy '^      name: github-pages$' 'retain the protected Pages environment'
+require_static_step_conditions "$docs_pages"
 require_job_pattern "$ci" 'ci-ok' '^[[:space:]]*if:[[:space:]]*always\(\)' \
   'CI OK aggregate reports on every run'
 require_job_pattern "$ci" 'ci-ok' 'toJSON\(needs\)' 'CI OK aggregate inspects every needed result'
@@ -1997,6 +2072,7 @@ require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: bash scripts/c
 # existed, and they are what fails if `-e` leaves its `git grep` again.
 require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: bash \.github/scripts/test-check-no-secrets\.sh$' \
   'run the no-secret scan fixtures on every PR'
+require_job_line "$ci" 'leverage-lane' 'python3 scripts/ci/state_verification.py replay' 'require the replay witness'
 require_job_pattern "$ci" 'leverage-lane' '^[[:space:]]*(- )?run: bash scripts/ci/leverage-members\.sh lane$' \
   'run the leverage lane'
 require_job_pattern "$ci" 'facade-contract' '^[[:space:]]*(- )?run: python3 scripts/facade_contract/check\.py$' \
@@ -2095,7 +2171,7 @@ require_pattern "$release" "^  cancel-in-progress: \\\$\\{\\{ github\\.event_nam
   'only a superseded release-PR run is cancelled; any other run in progress always finishes'
 # The heavy set, by job id. Each job below is also held to the command that makes it that job.
 require_job_set "$release" \
-  'library-canary test-suite fmt file-size-cap no-secret-scan gate-fixtures unused-deps default-no-db golden-gen-firewall clippy build rustdoc deny gate determinism-matrix determinism-compare std-build-windows ci-ok'
+  'library-canary docs-preview test-suite fmt file-size-cap no-secret-scan gate-fixtures unused-deps default-no-db golden-gen-firewall clippy build rustdoc deny gate determinism-matrix determinism-compare std-build-windows ci-ok'
 require_pattern "$release" 'nextest@0\.9\.143' 'release gate pinned cargo-nextest 0.9.143 install'
 # Scoped to the `test-suite` job: the determinism cells and the Windows cell in this file carry
 # look-alike lines that must not stand in for the workspace suite's. The job runs the suite in
@@ -2146,6 +2222,70 @@ require_job_pattern "$release" 'ci-ok' '^    name: CI OK$' \
   'release gate aggregate is the CI OK status branch protection on main requires'
 require_ci_ok_covers_every_job "$release"
 require_no_job_conditions "$release" ci-ok 'CI OK' library-canary
+
+# Keep this short job closed to extra steps, credentials, output caches and
+# failure masking. Schedules test the resolved development commit, which
+# can differ from the event SHA. All other events must test the event SHA.
+for workflow in "$ci" "$release"; do
+  expected_preview="$(
+    echo '  docs-preview:'
+    echo '    name: production guide and public Rust reference'
+    if [ "$workflow" = "$ci" ]; then
+      echo '    needs: changes'
+      echo "    if: needs.changes.outputs.preview == 'true'"
+    fi
+    cat <<'JOB'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+JOB
+    if [ "$workflow" = "$release" ]; then
+      echo '        id: preview_checkout'
+      echo '        with:'
+      echo '          ref: ${{ env.CHECKOUT_REF }}'
+    else
+      echo '        with:'
+    fi
+    cat <<'JOB'
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.14.0'
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13.18'
+      - uses: dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1
+JOB
+    if [ "$workflow" = "$release" ]; then
+      cat <<'JOB'
+      - name: Verify production preview
+        env:
+          DEVELOPMENT_SHA: ${{ steps.preview_checkout.outputs.commit }}
+        run: |
+          expected="$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            expected="$DEVELOPMENT_SHA"
+          fi
+          bash scripts/ci/verify-preview.sh "$expected"
+      - name: Require legacy book and renderer parity for promotion
+        run: bash scripts/docs/release-book.sh promotion
+JOB
+    else
+      echo '      - run: bash scripts/ci/verify-preview.sh "$GITHUB_SHA"'
+    fi
+  )"
+  if [ "$(job_definition "$workflow" docs-preview)" != "$expected_preview" ]; then
+    echo "FAIL: $workflow must run the pinned read-only docs-preview job"
+    exit 1
+  fi
+done
+if [ "$(awk '/^permissions:/ {p=1} p && /^[^ ]/ && !/^permissions:/ {p=0} p && NF && !/^#/ {print}' "$ci")" != $'permissions:\n  contents: read' ]; then
+  echo 'FAIL: pr-gate.yml must grant only contents: read'
+  exit 1
+fi
 require_job_pattern "$release" library-canary \
   "^    if: contains\\(fromJSON\\('\\[\"schedule\",\"workflow_dispatch\"\\]'\\), github\\.event_name\\)$" \
   'library canary runs only on schedule and dispatch'

@@ -178,9 +178,25 @@ fn observe_document(stem: &str, bytes: &[u8]) -> Fingerprint {
     let (receipt, loaded) = engine
         .load_cxf_with_receipt(bytes)
         .unwrap_or_else(|failure| panic!("{stem} loads: {:?}", failure.error()));
-    let export = engine
-        .export_cxf_with_receipt()
-        .unwrap_or_else(|failure| panic!("{stem} exports: {:?}", failure.error()));
+    let (bytes_digest, completion, diagnostics) = match engine.export_cxf_with_receipt() {
+        Ok(export) => (
+            digest(&export.report().bytes),
+            debug_digest(&export.report().complete()),
+            debug_digest(export.diagnostics()),
+        ),
+        Err(failure) => {
+            assert_eq!(
+                failure.error().diagnostics()[0].code,
+                oce_diag::DiagCode::IoIdentityLoss,
+                "{stem}"
+            );
+            (
+                digest(&[]),
+                debug_digest(failure.error()),
+                debug_digest(failure.diagnostics()),
+            )
+        }
+    };
     let definitions = engine
         .input_definitions()
         .unwrap_or_else(|error| panic!("{stem} input definitions: {error:?}"));
@@ -212,12 +228,11 @@ fn observe_document(stem: &str, bytes: &[u8]) -> Fingerprint {
         .unwrap_or_else(|error| panic!("{stem} snapshots after {FRAMES} frames: {error:?}"));
     let snapshot = digest(snapshot.as_bytes());
 
-    let report = export.report();
     vec![
-        digest(&report.bytes),
-        debug_digest(&report.complete()),
+        bytes_digest,
+        completion,
         debug_digest(&engine.content_id()),
-        debug_digest(export.diagnostics()),
+        diagnostics,
         debug_digest(receipt.report()),
         debug_digest(receipt.diagnostics()),
         debug_digest(&definitions),

@@ -4,12 +4,12 @@
 //! Parameter grounding refuses non-finite literals and non-finite expression intermediates at every
 //! composite level. That refusal must be invisible to every legitimate document: this suite walks
 //! every `.jsonld` fixture checked into the workspace (crate fixtures and the vendored CXF
-//! translations), imports it, and compares a SHA-256 of the complete import outcome — the full
+//! translations), imports it, and compares a SHA-256 of the historical import outcome — the full
 //! `ModelGraph` debug rendering plus every diagnostic on success, or the full error on refusal —
 //! against a checked-in golden. The corpus is the `git ls-files` set, so untracked local files never
-//! enter it. The golden was generated from the pre-change resolver, so an
-//! unchanged golden proves the change altered no fixture's import, bit for bit, and no fixture
-//! now reports `non-finite-parameter`.
+//! enter it. The projection below excludes the new provenance sidecar and verifies the nine
+//! newly read QUDT quantities before restoring their historical absence. All other fields and
+//! diagnostics must still match, and no fixture may report `non-finite-parameter`.
 //!
 //! Regenerate deliberately with `OCE_BLESS=1 cargo test -p oce-cxf --test parameter_grounding_corpus`
 //! and explain any diff.
@@ -59,9 +59,57 @@ fn corpus() -> Vec<(String, PathBuf)> {
     corpus
 }
 
+fn historical_model(rel: &str, mut graph: oce_model::ModelGraph) -> String {
+    use oce_model::Attrs;
+    const G36: &str = "third_party/modelica-buildings-cdl/cxf/Buildings/Controls/OBC/ASHRAE/G36/";
+    let ports: &[&str] = match rel.strip_prefix(G36) {
+        Some("AHUs/MultiZone/VAV/SetPoints/ReliefFan.jsonld") => &["dpBui", "yDpBui"],
+        Some("AHUs/MultiZone/VAV/SetPoints/SupplySignals.jsonld") => &["TAirSup", "TAirSupSet"],
+        Some("Generic/TimeSuppression.jsonld") => &["TSet", "TZon"],
+        Some("ThermalZones/ControlLoops.jsonld") => &["TCooSet", "THeaSet", "TZon"],
+        _ => &[],
+    };
+    for port in ports {
+        let mut attrs = graph
+            .boundary_inputs
+            .iter_mut()
+            .map(|b| (&b.iri, &mut b.attrs))
+            .chain(
+                graph
+                    .boundary_outputs
+                    .iter_mut()
+                    .map(|b| (&b.iri, &mut b.attrs)),
+            )
+            .filter(|(iri, _)| iri.rsplit('.').next() == Some(*port));
+        let Some((_, Attrs::Real(real))) = attrs.next() else {
+            panic!("{rel}: missing Real {port}")
+        };
+        let expected = if rel.ends_with("/ReliefFan.jsonld") {
+            "http://qudt.org/vocab/quantitykind#Pressure"
+        } else {
+            "http://qudt.org/vocab/quantitykind#ThermodynamicTemperature"
+        };
+        assert_eq!(
+            real.quantity.take().as_deref(),
+            Some(expected),
+            "{rel}: {port}"
+        );
+        assert!(attrs.next().is_none());
+    }
+    graph.signals.clear();
+    // Invert the new cold field only, retaining the pre-interface Debug pin.
+    graph.interface = None;
+    let rendered =
+        format!("{graph:?}").replacen("ModelGraph { interface: None, ", "ModelGraph { ", 1);
+    format!("{} }}", rendered.strip_suffix(", signals: [] }").unwrap())
+}
+
 fn outcome_line(rel: &str, bytes: &[u8]) -> String {
     let (status, rendered) = match import_cxf(bytes, &ResolveOptions::default()) {
-        Ok((graph, report)) => ("ok", format!("{graph:?}\n{:?}", report.diagnostics)),
+        Ok((graph, report)) => (
+            "ok",
+            format!("{}\n{:?}", historical_model(rel, graph), report.diagnostics),
+        ),
         Err(error) => ("err", format!("{error:?}")),
     };
     assert!(

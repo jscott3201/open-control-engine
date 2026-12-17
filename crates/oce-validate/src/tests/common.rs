@@ -110,6 +110,8 @@ pub(super) fn one_block_model(
         output_ids.push(id);
     }
     ModelGraph {
+        interface: None,
+        signals: Vec::new(),
         blocks: vec![block_with_params(0, class, &input_ids, &output_ids, params)],
         connectors,
         connections: vec![],

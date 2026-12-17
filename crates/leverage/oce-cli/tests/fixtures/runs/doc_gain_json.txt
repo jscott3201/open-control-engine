@@ -1,0 +1,289 @@
+exit: 0
+--- stdout
+{
+  "command": "doc",
+  "connectors": [
+    {
+      "direction": "out",
+      "display_unit": null,
+      "domain": {
+        "kind": "Real",
+        "max": null,
+        "min": null
+      },
+      "path": "urn:gain.g.y",
+      "quantity": null,
+      "signal_class": "AO",
+      "unit": null
+    },
+    {
+      "direction": "in",
+      "display_unit": null,
+      "domain": {
+        "kind": "Real",
+        "max": null,
+        "min": null
+      },
+      "path": "urn:gain.u",
+      "quantity": null,
+      "signal_class": "AI",
+      "unit": null
+    }
+  ],
+  "content_id": "oce:canon1:f72ce40b820ae73b38b66f7013779a8ccd3c5740f73f26516cec93d1c0e12f1f",
+  "controlled_device": null,
+  "counts": {
+    "aliases": 1,
+    "connectors": 2,
+    "declarations": 2,
+    "listed": 2,
+    "receipts": 1,
+    "required_inputs": 1,
+    "signal_classes": {
+      "AI": 1,
+      "AO": 1,
+      "DI": 0,
+      "DO": 0,
+      "EI": 0,
+      "EO": 0
+    }
+  },
+  "declarations": [
+    {
+      "direction": "in",
+      "domain": {
+        "kind": "Real",
+        "max": null,
+        "min": null
+      },
+      "driver": null,
+      "evidence": {
+        "fields": {
+          "label": {
+            "conflict": false,
+            "effective_ordinal": 1,
+            "sources": [
+              {
+                "claim": {
+                  "kind": "text",
+                  "value": "Fan"
+                },
+                "ordinal": 1,
+                "provisional": false
+              },
+              {
+                "claim": {
+                  "kind": "text",
+                  "value": "Other"
+                },
+                "ordinal": 2,
+                "provisional": null
+              }
+            ],
+            "status": "confirmed",
+            "tentative_disagreement": true
+          }
+        },
+        "missing": [
+          "class",
+          "derivation",
+          "equipment",
+          "name",
+          "s223",
+          "selector",
+          "sourceUnit",
+          "tags",
+          "unit"
+        ],
+        "records": [
+          {
+            "format": "a/b",
+            "language": "V",
+            "opaque": true,
+            "ordinal": 0,
+            "payload": "keep",
+            "version": "1"
+          },
+          {
+            "format": "application/json",
+            "language": "OCE-Point",
+            "opaque": false,
+            "ordinal": 1,
+            "payload": "{\"label\":\"Fan\",\"provisional\":false}",
+            "version": "1"
+          },
+          {
+            "format": "application/json",
+            "language": "OCE-Point",
+            "opaque": false,
+            "ordinal": 2,
+            "payload": "{\"label\":\"Other\"}",
+            "version": "1"
+          }
+        ]
+      },
+      "execution_omission": null,
+      "links": [
+        {
+          "direction": "in",
+          "iri": "urn:gain.g.u",
+          "kind": "endpoint",
+          "owner": "urn:gain.g",
+          "port": 0,
+          "vocabulary": {
+            "class": "CDL.Reals.MultiplyByParameter",
+            "class_notes": [],
+            "connector": {
+              "description": "Input to be multiplied with gain",
+              "element": [],
+              "name": "u",
+              "notes": [],
+              "origin": "generated",
+              "quantity": "",
+              "unit": ""
+            },
+            "port": "u",
+            "status": "matched"
+          }
+        }
+      ],
+      "list_omission": null,
+      "listed": true,
+      "path": "urn:gain.u",
+      "settings": {
+        "hardwired": false,
+        "physical": "sensor",
+        "trend": {
+          "cadence": "periodic",
+          "enable": null,
+          "enabled": true,
+          "interval_seconds": {
+            "bits": "3fd0000000000000",
+            "value": 0.25
+          }
+        }
+      },
+      "type": "Real"
+    },
+    {
+      "direction": "out",
+      "domain": {
+        "kind": "Real",
+        "max": null,
+        "min": null
+      },
+      "driver": "urn:gain.g.y",
+      "evidence": {
+        "fields": {},
+        "missing": [
+          "class",
+          "derivation",
+          "equipment",
+          "label",
+          "name",
+          "s223",
+          "selector",
+          "sourceUnit",
+          "tags",
+          "unit"
+        ],
+        "records": []
+      },
+      "execution_omission": null,
+      "links": [
+        {
+          "direction": "out",
+          "iri": "urn:gain.g.y",
+          "kind": "endpoint",
+          "owner": "urn:gain.g",
+          "port": 0,
+          "vocabulary": {
+            "class": "CDL.Reals.MultiplyByParameter",
+            "class_notes": [],
+            "connector": {
+              "description": "Product of the parameter times the input",
+              "element": [],
+              "name": "y",
+              "notes": [],
+              "origin": "generated",
+              "quantity": "",
+              "unit": ""
+            },
+            "port": "y",
+            "status": "matched"
+          }
+        }
+      ],
+      "list_omission": null,
+      "listed": true,
+      "path": "urn:gain.y",
+      "settings": null,
+      "type": "Real"
+    }
+  ],
+  "discovery": {
+    "all": "oce points --all <file>",
+    "api": "Engine::io()",
+    "evidence": "oce doc <file>"
+  },
+  "enabled_empty": false,
+  "errors": [],
+  "findings": [],
+  "form": "cxf",
+  "input": "gain.jsonld",
+  "keys": [
+    {
+      "connector": true,
+      "declaration": false,
+      "diagnostic_output": true,
+      "direction": "out",
+      "domain": {
+        "kind": "Real",
+        "max": null,
+        "min": null
+      },
+      "driver": null,
+      "path": "urn:gain.g.y",
+      "receipt": false,
+      "required": false
+    },
+    {
+      "connector": true,
+      "declaration": true,
+      "diagnostic_output": false,
+      "direction": "in",
+      "domain": {
+        "kind": "Real",
+        "max": null,
+        "min": null
+      },
+      "driver": null,
+      "path": "urn:gain.u",
+      "receipt": false,
+      "required": true
+    },
+    {
+      "connector": false,
+      "declaration": true,
+      "diagnostic_output": false,
+      "direction": null,
+      "domain": {
+        "kind": "Real",
+        "max": null,
+        "min": null
+      },
+      "driver": "urn:gain.g.y",
+      "path": "urn:gain.y",
+      "receipt": true,
+      "required": false
+    }
+  ],
+  "list_request": "on",
+  "load_warnings": [],
+  "load_warnings_total": 0,
+  "ok": true,
+  "root": "urn:gain",
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

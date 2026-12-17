@@ -28,17 +28,13 @@ pub(in crate::text) const TAGS: &[&str] = &[
     "displayUnit",
     "min",
     "max",
-    "brick",
-    "s223",
-    "qudt",
-    "haystack",
-    "name",
-    "label",
-    "provisional",
+    "io",
+    "origin",
+    "record",
     "if",
 ];
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     /// `":" type`.
     fn signal_type(&mut self) -> Result<SignalType, ParseError> {
         self.punct(b':', "before the type")?;
@@ -153,11 +149,26 @@ impl Parser<'_> {
                 ));
             };
             self.lx.bump(&token);
-            if tag != "haystack" && seen.contains(&tag) {
+            if tag == "io" {
+                let dir = if input {
+                    crate::Dir::In
+                } else {
+                    crate::Dir::Out
+                };
+                let subject = self.sequence.io_subject(Some(boundary.name.as_str()));
+                let argument = self.io_argument()?;
+                let text =
+                    argument.decode(&subject, boundary.io.is_some(), &mut self.written_io)?;
+                boundary.io = Some(self.io.decode_port(&text, dir).map_err(|e| {
+                    ParseError::from_io(argument.at, crate::IoFault::new(&subject, e))
+                })?);
+                continue;
+            }
+            if tag != "record" && seen.contains(&tag) {
                 return Err(ParseError::new(
                     DUPLICATE_TAG,
                     sigil.at,
-                    format!("`@{tag}` is written twice; only `@haystack` repeats"),
+                    format!("`@{tag}` is written twice; only `@record` repeats"),
                 ));
             }
             seen.push(tag);
@@ -230,8 +241,25 @@ impl Parser<'_> {
         Ok(bound)
     }
 
-    /// One tag's operand: an atom, a string (`@name`, `@label`), a number (`@min`, `@max`) or
-    /// nothing (`@provisional`).
+    pub(super) fn io_argument(&mut self) -> Result<super::IoArgument<'a>, ParseError> {
+        self.punct(b'(', "after @io")?;
+        let argument = self.lx.io()?;
+        self.punct(b')', "after engineering settings")?;
+        Ok(argument)
+    }
+
+    pub(super) fn quoted_argument(&mut self) -> Result<String, ParseError> {
+        let token = self.lx.next()?;
+        match token.tok {
+            Tok::Str(s) => Ok(s),
+            _ => Err(ParseError::new(
+                STRAY_TOKEN,
+                token.at,
+                "expected a quoted string",
+            )),
+        }
+    }
+
     fn tag(&mut self, tag: &str, boundary: &mut Boundary) -> Result<(), ParseError> {
         match tag {
             "if" => {
@@ -248,27 +276,68 @@ impl Parser<'_> {
             }
             _ => {}
         }
-        let semantic = &mut boundary.semantic;
         match tag {
-            "provisional" => semantic.provisional = true,
-            "name" | "label" => {
-                let token = self.lx.peek()?;
-                let Tok::Str(text) = token.tok.clone() else {
-                    return Err(ParseError::new(
-                        STRAY_TOKEN,
-                        token.at,
-                        format!(
-                            "expected a string after `@{tag}`, found {}",
-                            token.describe(self.lx.src())
-                        ),
-                    ));
+            "origin" => {
+                self.punct(b'(', "after @origin")?;
+                let at = self.lx.peek()?.at;
+                let direction = match self.quoted_argument()?.as_str() {
+                    "in" => crate::Dir::In,
+                    "out" => crate::Dir::Out,
+                    _ => return Err(ParseError::new(STRAY_TOKEN, at, "expected in or out")),
                 };
-                self.lx.bump(&token);
-                if tag == "name" {
-                    semantic.name = Some(text);
-                } else {
-                    semantic.label = Some(text);
+                self.punct(b',', "before origin IRI")?;
+                boundary.origin_subject = Some(crate::OriginSubject {
+                    direction,
+                    iri: self.quoted_argument()?,
+                });
+                self.punct(b')', "after origin IRI")?;
+            }
+            "record" => {
+                if boundary.records.len() >= oce_api::semantic::MAX_SUBJECT
+                    || self.records >= oce_api::semantic::MAX_RECORDS
+                {
+                    return Err(ParseError::from_record(
+                        self.lx.peek()?.at,
+                        crate::RecordFault {
+                            subject: format!(
+                                "{}{}.{}",
+                                self.sequence.namespace(),
+                                self.sequence.qualified_name(),
+                                boundary.name
+                            ),
+                            kind: oce_api::semantic::Fault::Limit,
+                            ordinal: boundary.records.len(),
+                            field: "records",
+                        },
+                    ));
                 }
+                self.records += 1;
+                self.punct(b'(', "after @record")?;
+                let language = self.quoted_argument()?;
+                self.punct(b',', "before version")?;
+                let version = self.quoted_argument()?;
+                self.punct(b',', "before format")?;
+                let format = self.quoted_argument()?;
+                self.punct(b',', "before payload")?;
+                let (payload, at) = self.lx.payload()?;
+                self.punct(b')', "after payload")?;
+                super::super::spell::payload_limit(
+                    &self.sequence,
+                    boundary,
+                    boundary.records.len(),
+                    &payload,
+                )
+                .map_err(|fault| {
+                    let mut error = ParseError::from_record(at, fault);
+                    error.code = crate::STRING_TOO_LONG;
+                    error
+                })?;
+                boundary.records.push(crate::SemanticRecord {
+                    language,
+                    version,
+                    format,
+                    payload,
+                });
             }
             _ => {
                 let Some((atom, at)) = self.lx.raw_run(b"#")? else {
@@ -292,13 +361,10 @@ impl Parser<'_> {
                     ));
                 }
                 match tag {
-                    "unit" => semantic.unit = Some(atom),
+                    "unit" => boundary.unit = Some(atom),
                     "quantity" => boundary.quantity = Some(atom),
                     "displayUnit" => boundary.display_unit = Some(atom),
-                    "brick" => semantic.brick = Some(atom),
-                    "s223" => semantic.s223 = Some(atom),
-                    "qudt" => semantic.qudt = Some(atom),
-                    _ => semantic.haystack.push(atom),
+                    _ => return Err(ParseError::new(UNKNOWN_TAG, at, "unknown tag")),
                 }
             }
         }
@@ -323,7 +389,20 @@ impl Parser<'_> {
             self.assignments(index)?;
         }
         if self.lx.peek()?.tok == Tok::Punct(b'@') {
-            self.tag_name("if")?;
+            self.lx.next()?;
+            let token = self.lx.next()?;
+            if self.is_word(&token, "io") {
+                let subject = self
+                    .sequence
+                    .io_subject(Some(self.sequence.blocks[index].name.as_str()));
+                return Err(ParseError::from_io(
+                    token.at,
+                    crate::IoFault::at(&subject, crate::IoFaultKind::Placement, "io"),
+                ));
+            }
+            if !self.is_word(&token, "if") {
+                return Err(ParseError::new(UNKNOWN_TAG, token.at, "expected `@if`"));
+            }
             self.sequence.blocks[index].guard = Some(self.guard_string()?);
         }
         if let Some(comment) = self.end_statement()? {
@@ -367,6 +446,16 @@ impl Parser<'_> {
             let token = self.lx.next()?;
             let tag = token.text(self.lx.src());
             let bound = match tag {
+                "io" => {
+                    return Err(ParseError::from_io(
+                        sigil.at,
+                        crate::IoFault::at(
+                            &self.sequence.io_subject(Some(&path)),
+                            crate::IoFaultKind::Placement,
+                            "io",
+                        ),
+                    ));
+                }
                 "min" => &mut port.min,
                 "max" => &mut port.max,
                 _ => {

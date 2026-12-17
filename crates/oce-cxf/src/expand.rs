@@ -137,6 +137,8 @@ mod expansion_budget;
 mod malformed_key;
 #[path = "property_keys.rs"]
 mod property_keys;
+#[path = "quantity_kind.rs"]
+mod quantity_kind;
 #[path = "token_expansion.rs"]
 mod token_expansion;
 #[path = "typing_tokens.rs"]
@@ -182,6 +184,77 @@ pub(crate) fn expand_document(
     expand_owned(doc.clone(), raw)
 }
 
+/// Keep just the declaration sites during lowering. Copy exact tokens only after
+/// resolver scratch and the parsed document have been released.
+#[derive(Default)]
+pub(crate) struct Sources {
+    table: PrefixTable,
+    kinds: std::collections::HashMap<usize, quantity_kind::Keys>,
+    pub(crate) declared: Vec<bool>,
+    pub(crate) sites: Vec<(usize, usize, usize)>,
+}
+
+impl Sources {
+    pub(crate) fn collect(
+        self,
+        raw: &[u8],
+        graph: &mut oce_model::ModelGraph,
+    ) -> Result<(), Diagnostic> {
+        let mut sites = self.sites.into_iter().peekable();
+        if sites.peek().is_some() {
+            crate::integer_tokens::visit_properties(
+                raw,
+                self.declared.len(),
+                |index, key, token| {
+                    while sites.peek().is_some_and(|site| site.0 < index) {
+                        sites.next();
+                    }
+                    let Some(&(node, group, slot)) = sites.peek() else {
+                        return;
+                    };
+                    if node != index {
+                        return;
+                    }
+                    let Some(field) = self
+                        .kinds
+                        .get(&index)
+                        .and_then(|k| k.field(key))
+                        .or_else(|| signal_field(key, &self.table))
+                    else {
+                        return;
+                    };
+                    graph.signals[group][slot]
+                        .declarations
+                        .push(oce_model::SignalDeclaration {
+                            field,
+                            key: key.into(),
+                            token: token.into(),
+                        });
+                },
+            )?;
+        }
+        graph.signals.sort_by(|a, b| a[0].iri.cmp(&b[0].iri));
+        Ok(())
+    }
+}
+
+fn signal_field(key: &str, table: &PrefixTable) -> Option<&'static str> {
+    property_keys::modeled_key(key, table).filter(|term| {
+        matches!(
+            *term,
+            "unit" | "quantity" | "displayUnit" | "min" | "max" | "nominal" | "unbounded"
+        )
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn expand_owned(
+    doc: CxfDocument,
+    raw: Option<&[u8]>,
+) -> Result<CxfDocument, AuthoredDiagnostics> {
+    expand_with_sources(doc, raw, &mut Sources::default())
+}
+
 /// Expand `doc`'s identity and typing tokens against its own `@context`, in place.
 ///
 /// Returns the expanded document the resolver keys on, or every refusal diagnostic when
@@ -197,12 +270,19 @@ pub(crate) fn expand_document(
 /// a compact key the DTO dropped (an explicit `null` or `[]`), and the value of a key that
 /// names a modeled property in another spelling, as written (issue #890). Without it a node
 /// with such a key is refused.
-pub(crate) fn expand_owned(
+pub(crate) fn expand_with_sources(
     doc: CxfDocument,
     raw: Option<&[u8]>,
+    sources: &mut Sources,
 ) -> Result<CxfDocument, AuthoredDiagnostics> {
     let mut context_diags = AuthoredDiagnostics::new();
     let table = prefix_table(&doc.context, &mut context_diags);
+    if context_diags.is_empty()
+        && let Some(bytes) = raw
+        && let Err(error) = crate::semantic::placement(&doc, bytes, &table)
+    {
+        context_diags.push_with_source(error, None);
+    }
     let mut expanded = doc;
     // A well-formed `@context` must spell the S231 vocabulary in the one namespace this engine
     // reads (GitHub #527). The check needs the whole prefix table, so a document whose context
@@ -240,7 +320,39 @@ pub(crate) fn expand_owned(
             break;
         }
     }
+    // Read presence before choosing any carrier: even a native null dropped
+    // by the DTO competes with a malformed or unsupported second declaration.
+    let mut null_quantities = Vec::new();
+    if diags.is_empty()
+        && let Some(raw) = raw
+    {
+        sources.declared.resize(expanded.graph.len(), false);
+        let result =
+            crate::integer_tokens::visit_properties(raw, expanded.graph.len(), |index, key, _| {
+                if let Some(field) = signal_field(key, &table) {
+                    sources.declared[index] = true;
+                    if field == "quantity" && expanded.graph[index].quantity.is_none() {
+                        null_quantities.resize(expanded.graph.len(), false);
+                        null_quantities[index] = true;
+                    }
+                }
+            });
+        if let Err(error) = result {
+            diags.push(error);
+        }
+    }
     if diags.is_empty() {
+        quantity_kind::read(
+            &mut expanded,
+            &table,
+            &mut budget,
+            &mut diags,
+            &null_quantities,
+            sources,
+        );
+    }
+    if diags.is_empty() {
+        sources.table = table;
         Ok(expanded)
     } else {
         Err(diags)
@@ -259,7 +371,7 @@ pub(crate) fn s231_term(token: &str) -> Option<&str> {
 /// values, a term spelled as an IRI that does not bind its own expansion, and a term a later map
 /// of a list binds to a different IRI (issue #902) are refused — see the module docs for why each
 /// is a refusal rather than a skip.
-fn prefix_table(context: &Context, diags: &mut AuthoredDiagnostics) -> PrefixTable {
+pub(crate) fn prefix_table(context: &Context, diags: &mut AuthoredDiagnostics) -> PrefixTable {
     let mut table = PrefixTable::new();
     let mut list = ListBindings::default();
     match context {

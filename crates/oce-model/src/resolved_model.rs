@@ -9,8 +9,66 @@
 //! Nothing here refers to a database type, an adapter handle or an `Arc<dyn …>`; the engine's
 //! tick never reads them.
 
+use crate::{Attrs, EnumClassId, ValueType};
 use alloc::{string::String, sync::Arc, vec::Vec};
 use serde::{Deserialize, Serialize};
+/// Effective native signal bounds. Real endpoints are binary64 bits to keep
+/// the two zero spellings distinct. Output bounds are descriptive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SignalDomain {
+    /// Optional finite inclusive endpoints in computation units.
+    Real {
+        /// Lower binary64 bits.
+        min: Option<u64>,
+        /// Upper binary64 bits.
+        max: Option<u64>,
+    },
+    /// Inclusive exact Integer endpoints after defaults.
+    Integer {
+        /// Lower endpoint.
+        min: i64,
+        /// Upper endpoint.
+        max: i64,
+    },
+    /// No numeric bounds.
+    Boolean,
+    /// Legal ordinals are one through `last` for this class only.
+    Enumeration {
+        /// Native class.
+        class: EnumClassId,
+        /// Last legal ordinal.
+        last: usize,
+    },
+}
+
+impl SignalDomain {
+    /// Native connector domain after propagation. Returns `None` for metadata-only or invalid attributes.
+    #[must_use]
+    pub fn effective(ty: ValueType, attrs: &Attrs) -> Option<Self> {
+        Some(match ty {
+            ValueType::Real => {
+                let a = attrs.as_real()?;
+                Self::Real {
+                    min: a.min.map(f64::to_bits),
+                    max: a.max.map(f64::to_bits),
+                }
+            }
+            ValueType::Integer => {
+                let a = attrs.as_integer()?;
+                Self::Integer {
+                    min: a.min(),
+                    max: a.max(),
+                }
+            }
+            ValueType::Boolean => Self::Boolean,
+            ValueType::Enum(class) => Self::Enumeration {
+                class,
+                last: crate::enum_descriptor(class)?.members.len(),
+            },
+            ValueType::String => return None,
+        })
+    }
+}
 
 /// A stable semantic domain key for any storable element — the IRI/dotted-path identity from
 /// CDL/CXF (FRAME §2). It is database-free and **never** carries an adapter handle (Part 1 §1).
@@ -96,9 +154,25 @@ pub enum PointValueType {
     Int,
     /// Boolean.
     Bool,
+    /// Enumeration in the given native class, never an Integer carrier.
+    Enum(EnumClassId),
 }
 
-/// The point type (§7.7.5; `Mode` is an open-control extension).
+impl PointValueType {
+    /// Project a signal type without admitting metadata-only strings.
+    #[must_use]
+    pub fn signal(ty: ValueType) -> Option<Self> {
+        Some(match ty {
+            ValueType::Boolean => Self::Bool,
+            ValueType::Real => Self::Real,
+            ValueType::Integer => Self::Int,
+            ValueType::Enum(class) => Self::Enum(class),
+            ValueType::String => return None,
+        })
+    }
+}
+
+/// Signal class by direction and native type; independent of installation.
 ///
 /// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -111,20 +185,10 @@ pub enum PointType {
     Di,
     /// Digital output.
     Do,
-    /// Operating-mode signal.
-    Mode,
-}
-
-/// Trend interval (§7.11). `OnChange` is the `interval=0` COV sentinel — never coerced to a
-/// periodic interval (Part 1 §2.1).
-///
-/// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum TrendInterval {
-    /// Record on every change (COV).
-    OnChange,
-    /// Record every N seconds.
-    EverySeconds(u32),
+    /// Enumerated input.
+    Ei,
+    /// Enumerated output.
+    Eo,
 }
 
 /// The kind of a resolved block class.
@@ -178,20 +242,17 @@ pub struct BlockInstanceDto {
 pub struct PointDto {
     /// The connector dotted-path identity.
     pub key: DomainKey,
-    /// The owning block (EXPOSES owner).
-    pub owner_block: DomainKey,
+    /// All original child endpoints, in expanded IRI order. A lowered direct
+    /// wire has no original child endpoint.
+    pub endpoints: Vec<crate::interface::Endpoint>,
+    /// Exact inclusive bounds, with native class for enumerations.
+    pub domain: SignalDomain,
     /// Input or output.
     pub direction: PointDirection,
     /// Real/Int/Bool.
     pub value_type: PointValueType,
-    /// AI/AO/DI/DO/Mode.
+    /// Direction and native signal class.
     pub point_type: PointType,
-    /// §7.11 `connection(hardwired)`.
-    pub hardwired: bool,
-    /// §7.11 trend interval (0 = on-change sentinel).
-    pub trend_interval_s: TrendInterval,
-    /// §7.11 trend enable.
-    pub trend_enable: bool,
     /// OBC §7.17.1 physical quantity.
     pub quantity: Option<String>,
     /// SI computation unit.
@@ -200,16 +261,49 @@ pub struct PointDto {
     pub display_unit: Option<String>,
     /// Human-readable description.
     pub description: Option<String>,
-    /// Effective §7.7.5 point-list membership.
-    pub in_pointlist: bool,
-    /// §7.7.5 controlled device.
-    pub controlled_device: Option<String>,
     /// Write-time alias-normalized text for fuzzy match.
     pub search_text: Option<String>,
     /// Brick/Haystack marker-tag set as JSON.
     pub tags_json: Option<String>,
     /// Optional point-description embedding.
     pub embedding: Option<Vec<f32>>,
+}
+
+/// Stable root interface rebuilt on load, without local connector or slot IDs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InventoryDto {
+    /// Expanded root, never a computation hash.
+    pub root: DomainKey,
+    /// Explicit root request only.
+    pub settings: Option<crate::interface::RootSettings>,
+    /// Expanded-IRI order, including unused and undriven subjects.
+    pub declarations: Vec<DeclarationDto>,
+}
+
+/// Durable declaration and exact executable roles. Join connector keys in
+/// `links` to the edition's points; reconstruct evidence from ordered records.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeclarationDto {
+    /// Expanded subject.
+    pub key: DomainKey,
+    /// Root direction.
+    pub direction: crate::Dir,
+    /// Native effective domain. Metadata-only subjects have no signal domain.
+    pub domain: Option<SignalDomain>,
+    /// Explicit subject settings only.
+    pub settings: Option<crate::interface::PortSettings>,
+    /// All original target endpoint keys or the driver key, including direct wires.
+    pub links: Vec<DomainKey>,
+    /// Mandatory complete-frame key.
+    pub required: bool,
+    /// Boundary receipt key.
+    pub receipt: bool,
+    /// Distinct driver for an elided output, otherwise absent.
+    pub driver: Option<DomainKey>,
+    /// Selected by the root request.
+    pub listed: bool,
+    /// Source evidence in original order.
+    pub records: Vec<crate::interface::SemanticRecord>,
 }
 
 /// A connection (output→input) DTO.
@@ -229,6 +323,8 @@ pub struct ConnectionDto {
 /// Literal construction is part of the API (#367): hosts assemble these shared interchange records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ResolvedModel {
+    /// Root inventory for this edition; absent for hand-built flat graphs.
+    pub inventory: Option<InventoryDto>,
     /// Identity of this loaded sequence model.
     pub model_id: DomainKey,
     /// open-control's own model-format version.

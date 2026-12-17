@@ -64,7 +64,7 @@ pub fn emitted(text: &str) -> Vec<u8> {
 
 /// The canonical wire form of an authoring text.
 pub fn wire(text: &str) -> String {
-    to_wire_string(&parse_text(text).unwrap_or_else(|error| panic!("parses: {error:?}")))
+    to_wire_string(&parse_text(text).unwrap_or_else(|error| panic!("parses: {error:?}"))).unwrap()
 }
 
 /// A scratch directory holding, for every worked example, `<name>.<side>.jsonld` (its CXF) and
@@ -94,4 +94,17 @@ pub fn carried_diff(run: &Run) -> String {
     let mut text = serde_json::to_string_pretty(&report["diff"]).expect("a JSON value");
     text.push('\n');
     text
+}
+
+/// Change only the root identity. All instance and boundary paths still name the original.
+pub fn outside_root(bytes: &[u8]) -> Vec<u8> {
+    let mut doc: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    let root = doc["@graph"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|n| n["@id"] == "urn:oce:author:plant_enable")
+        .unwrap();
+    root["@id"] = serde_json::json!("urn:other:plant");
+    serde_json::to_vec(&doc).unwrap()
 }

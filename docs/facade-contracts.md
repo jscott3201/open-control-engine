@@ -136,8 +136,11 @@ The message is still display text, not a
 machine field: the `DiagnosticKey` has no position field, so this is the only carrier. The
 `OperationFailure::error` chain carries `OcError::Build`, or `OcError::LoadContext` after a
 prior warning. Its display lists every member in loop order. `load_cxf` returns the error
-without receipt records. An unloaded export reports `export-unsupported`. A partial export
-succeeds with warnings; use `ExportReport::complete` to check whether the export is complete.
+without receipt records. An unloaded export reports `export-unsupported`. An imported export
+that would lose a captured endpoint reports `io-identity-loss` without partial bytes.
+Engineering profile diagnostics are `io-placement`, `io-duplicate`, `io-shape`,
+`io-value`, `io-conflict` and `io-limit`. Only a repeated direct node member or a
+duplicate setting uses `io-duplicate`; unrelated JSON repeats remain `malformed-document`.
 
 Producer stages are explicit boundary labels, not inferred from codes. The ranks are:
 
@@ -187,7 +190,7 @@ they do not promise new JSON wire codecs or schema-driven runtime validation.
 | Domain | Actual contract and limits |
 | --- | --- |
 | [Values](../crates/oce-api/contracts/values.schema.json) | Existing `Value`, `ValueType` and `ConnectorId` aliases remain. Real values use bit-preserving binary64; enums retain class and ordinal. Constructor representability does not establish operation-specific validity. Connector IDs are model-local indices. |
-| [IO](../crates/oce-api/contracts/io.schema.json) | Existing point fields and declared static attributes; enums project to `Int`, strings are omitted. Current inventory classification/defaults are explicit. |
+| [IO](../crates/oce-api/contracts/io.schema.json) | Exact connector domains and key roles, declarations and opt-in requests. Enums retain class and ordinal range; strings are metadata. |
 | [Parameters](../crates/oce-api/contracts/parameters.schema.json) | Existing tune-at-rest rows and available static bounds. Absent bounds do not establish freedom from cross-parameter rules. Unit/quantity provenance is currently absent. |
 | [Assertions](../crates/oce-api/contracts/assertions.schema.json) | Each warning retains its class, executable-local `block_index`, `RuntimeWarningCode`, exact message, model time and level. Resolve the optional authored IRI with the emitting frame's `instance_path`. False Assert inputs emit `assert-condition-false` each evaluation with the authored message; true is silent. |
 | [Execution profile](../crates/oce-api/contracts/execution-profile.schema.json) | Fixed HostTick v1: one advance per accepted complete frame, including equal timestamps; no Modelica same-time event iteration. Descriptive, not a runtime selector or snapshot revision. |
@@ -212,7 +215,7 @@ cross-architecture checks and downstream qualification require separate evidence
 
 `CompatibilityDescriptor::current(None)` captures public facade facts without an engine. Passing
 `Some(&content_id)` additionally records the canonical content id `Engine::content_id` minted. A
-model whose export is partial still has an id, so partial export never withholds the line. No load
+model whose export is refused still has an id, so export failure never withholds the line. No load
 or export is performed implicitly. This additive artifact does not add an eighth `ContractDomain`
 or change the seven existing artifacts.
 
@@ -286,7 +289,7 @@ where currently private. Snapshots, restore, frames and admission limits retain 
 `Engine::input_definitions` and `Engine::prepare_frame` implement the preparation part of the
 [complete-frame contract](complete-frame-contract.md#current-preparation-api). Discover inputs from
 the owned exact-type definitions, not `io().iter().filter(In)`: that point projection includes
-internal driven points, omits strings and projects enums to Int. Supply every canonical definition
+internal driven points and omits strings. Supply every canonical definition
 once with a real host observation. The definition's exact inclusive bounds are schema domains, not
 input values or defaults. Missing values are refused rather than seeded or read from storage.
 

@@ -1,0 +1,60 @@
+---
+title: Find an oce-api method
+description: Choose Rust facade calls for loading, inspecting, running, exporting and restoring a model.
+---
+import { base, book, promotion } from '../../../guide.mjs';
+export const api = `${base}api/oce_api/`;
+export const engine = `${api}struct.Engine.html#method.`;
+
+Open the <a href={`${api}index.html`}>oce-api Rust reference</a> and choose
+**Search** to find a symbol. Choose **Source** beside a signature to see its
+implementation in this checkout. Only `oce-api` is the host entry point;
+other crates provide supporting definitions. From a symbol, press <kbd>S</kbd>
+to open search, then <kbd>Shift</kbd> + <kbd>Tab</kbd> to reach **Back to the guide**.
+Start
+with the <a href={`${base}start/rust/`}>executable Quickstart</a> for imports
+and error propagation.
+
+## What did I load?
+
+<a href={`${engine}load_cxf`}>`Engine::load_cxf`</a> returns a pair. Read <a href={`${api}struct.LoadReport.html`}>`LoadReport`</a>
+for warnings, model ID and block counts. Keep <a href={`${api}struct.LoadedModel.html`}>`LoadedModel`</a> if you need an
+owned projection outside the engine. To trace which block drives a connector,
+inspect <a href={`${engine}topology`}>`Engine::topology`</a> for blocks and connections.
+
+## Which inputs must I supply?
+
+For frame construction, use <a href={`${engine}input_definitions`}>`Engine::input_definitions`</a>
+after loading. Refresh after reconfiguration. Use the expanded paths as keys.
+A declared but unused input can cause an `unused-boundary-input` warning
+without becoming a required observation.
+
+For a point browser, iterate <a href={`${engine}io`}>`Engine::io()`</a> or use
+`io().to_vec()` for owned connector rows. The host filters by controlled device.
+
+{promotion ? <p><a href={`${engine}point_list`}>point_list(None)</a> mirrors the full inventory.
+A device filter is refused.</p> : <p><a href={`${engine}point_list`}>point_list()</a> returns executable
+root declarations only when the model requests a list. Inspect{' '}
+<a href={`${engine}semantic_interface`}>semantic_interface()</a> for ordered evidence and{' '}
+<a href={`${book}index.html#inspect-the-interface`}>compare the CLI views</a>.</p>}
+
+## Did the frame run?
+
+<a href={`${engine}prepare_frame`}>`Engine::prepare_frame`</a> checks the observations without ticking. After successful
+<a href={`${engine}execute_frame`}>`execute_frame`</a>, read <a href={`${api}struct.CompletedFrame.html`}>`CompletedFrame`</a> for time,
+sequence, outputs and assertion diagnostics. Keep that result for the sample;
+don’t execute again to retrieve it. For a refusal, handle the typed
+<a href={`${api}enum.OcError.html`}>`OcError`</a> in the host.
+
+## What should I save?
+
+* **Interchange:** call <a href={`${engine}export_cxf`}>`export_cxf`</a>. On success, check
+  <a href={`${api}struct.ExportReport.html#method.complete`}>`ExportReport::complete()`</a>.
+  {!promotion && 'Losing a captured endpoint returns io-identity-loss with no bytes or report.'}
+* **Startup:** <a href={`${engine}compile_blob`}>`compile_blob`</a> captures a compiled
+  schedule. Keep the original model so you can rebuild it after an upgrade.
+* **Continuation:** pair <a href={`${engine}state_snapshot`}>`state_snapshot`</a> and <a href={`${engine}restore_state`}>`restore_state`</a>
+  for compatible state. A compiled schedule alone won’t resume the last frame.
+
+See the engineering book’s <a href={`${book}facade-contracts.html`}>versioned facade contracts</a>
+for guarantees and the <a href={`${base}explore/design/`}>host boundary</a> for recovery decisions.

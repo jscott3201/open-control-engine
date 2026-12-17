@@ -8,8 +8,8 @@ use oce_graph::{
 };
 
 const KEY: &str = "http://example.org#stage_settled.u";
-const P: f64 = 9_007_199_254_740_992.0;
-const MODES: [ExecutionMode; 2] = [ExecutionMode::Reference, ExecutionMode::Checked];
+use crate::stage_epoch;
+use stage_epoch::{MODES, P, load};
 
 #[test]
 fn a_downstream_assertion_warns_only_on_the_accepted_retry() {
@@ -61,12 +61,6 @@ fn a_downstream_assertion_warns_only_on_the_accepted_retry() {
         checked.execute_frame(P + 2.0, input, &oce_blocks::NoopDiagnostics),
         Ok(1)
     );
-}
-
-fn load(mode: ExecutionMode, doc: &str) -> Engine {
-    let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(doc.as_bytes()).unwrap();
-    engine
 }
 
 fn refuse(engine: &mut Engine, t: f64) {
@@ -250,14 +244,5 @@ fn both_blob_modes_preserve_the_entire_image_and_retry_after_word_import() {
 
 #[test]
 fn signed_zero_holds_still_latch_on_an_epoch_too_large_for_one_second() {
-    for mode in MODES {
-        for hold in ["0.0", "-0.0"] {
-            let mut engine = load(mode, &DOCUMENT.replace("\"1.0\"", &format!("\"{hold}\"")));
-            for (u, y) in [(0.0, 0), (0.8, 2), (-1.0, 2)] {
-                assert_eq!(frame(&mut engine, P, u), y);
-            }
-            assert_eq!(engine.state_words()[6], 1);
-            engine.state_snapshot().unwrap();
-        }
-    }
+    super::zero_hold::signed_zero_holds_still_latch_on_an_epoch_too_large_for_one_second();
 }

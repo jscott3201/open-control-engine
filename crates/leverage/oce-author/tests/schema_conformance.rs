@@ -16,8 +16,17 @@ fn conforms(instance: &Value, schema: &Value, root: &Value) -> bool {
         let name = reference.strip_prefix("#/$defs/").expect("local $ref");
         return conforms(instance, &root["$defs"][name], root);
     }
-    if let Some(branches) = schema.get("anyOf").and_then(Value::as_array) {
-        return branches.iter().any(|b| conforms(instance, b, root));
+    if let Some(branches) = schema.get("anyOf").and_then(Value::as_array)
+        && !branches.iter().any(|b| conforms(instance, b, root))
+    {
+        return false;
+    }
+    if let Some(required) = schema["required"].as_array()
+        && !required
+            .iter()
+            .all(|k| instance.get(k.as_str().expect("key")).is_some())
+    {
+        return false;
     }
     if let Some(allowed) = schema.get("enum").and_then(Value::as_array)
         && !allowed.contains(instance)
@@ -36,13 +45,9 @@ fn conforms(instance: &Value, schema: &Value, root: &Value) -> bool {
                 return false;
             };
             let properties = schema["properties"].as_object().expect("properties");
-            let required = schema["required"].as_array().expect("required");
-            required
+            object
                 .iter()
-                .all(|k| object.contains_key(k.as_str().expect("key")))
-                && object
-                    .iter()
-                    .all(|(k, v)| properties.get(k).is_some_and(|p| conforms(v, p, root)))
+                .all(|(k, v)| properties.get(k).is_some_and(|p| conforms(v, p, root)))
         }
         Some(other) => panic!("type `{other}` is outside the profile"),
         None => true,
@@ -80,11 +85,11 @@ fn every_bundle_fixture_conforms_to_the_published_schema() {
 /// parameter's value is `value`.
 fn documents(value: &Value) -> [Value; 2] {
     [
-        json!({"sequence": "s", "root_prefix": "", "derived_from": "", "params": [], "inputs": [], "outputs": [],
+        json!({"sequence": "s", "root_prefix": "", "originRoot": "", "derived_from": "", "params": [], "inputs": [], "outputs": [],
                "blocks": [{"name": "b", "class": "CDL.Reals.Sources.Constant", "guard": "", "ports": [],
                            "params": [{"name": "k", "value": value}]}],
                "connections": []}),
-        json!({"sequence": "s", "root_prefix": "", "derived_from": "", "params": [{"name": "p", "type": "Real", "value": value}],
+        json!({"sequence": "s", "root_prefix": "", "originRoot": "", "derived_from": "", "params": [{"name": "p", "type": "Real", "value": value}],
                "inputs": [], "outputs": [], "blocks": [], "connections": []}),
     ]
 }
@@ -160,19 +165,59 @@ fn the_checker_refuses_closed_object_violations() {
     }
 }
 
+#[test]
+fn engineering_objects_are_optional_but_closed_and_nonempty_when_present() {
+    let root = schema();
+    for (settings, port, accepted) in [
+        (
+            json!({"generatePointlist":false}),
+            json!({"hardwired":false}),
+            true,
+        ),
+        (
+            json!({"controlledDevice":"AHU"}),
+            json!({"trend":{"interval":0}}),
+            true,
+        ),
+        (json!({}), json!({"physical":"sensor"}), false),
+        (json!({"controlledDevice":"AHU"}), json!({}), false),
+        (
+            json!({"physical":"sensor"}),
+            json!({"hardwired":false}),
+            false,
+        ),
+        (
+            json!({"generatePointlist":true}),
+            json!({"trend":{"enable":false}}),
+            false,
+        ),
+        (
+            json!({"generatePointlist":true}),
+            json!({"trend":{"interval":1,"other":0}}),
+            false,
+        ),
+        (json!({"controlledDevice":"AHU"}), Value::Null, false),
+    ] {
+        let mut doc = bounded(&json!([]));
+        doc["io"] = settings;
+        doc["inputs"][0]["io"] = port;
+        assert_eq!(conforms(&doc, &root, &root), accepted, "{doc}");
+        assert_eq!(from_wire_str(&doc.to_string()).is_ok(), accepted, "{doc}");
+    }
+}
+
 /// A minimal document with one Real input `u` whose `min` is `min`, and one with a sequence
 /// parameter of type `value_type` whose value is `value`.
 fn bounded(min: &Value) -> Value {
-    json!({"sequence": "s", "root_prefix": "", "derived_from": "", "params": [],
+    json!({"sequence": "s", "root_prefix": "", "originRoot": "", "derived_from": "", "params": [],
            "inputs": [{"name": "u", "guard": "", "type": "Real", "quantity": "", "display_unit": "",
                        "min": min, "max": [],
-                       "semantic": {"name": "", "label": "", "unit": "", "brick": "", "s223": "",
-                                    "qudt": "", "haystack": [], "provisional": false}}],
+                       "unit":"", "records":[],"originSubject":{"direction":"","iri":""}}],
            "outputs": [], "blocks": [], "connections": []})
 }
 
 fn typed(value_type: &Value, value: &Value) -> Value {
-    json!({"sequence": "s", "root_prefix": "", "derived_from": "", "params": [{"name": "p", "type": value_type, "value": value}],
+    json!({"sequence": "s", "root_prefix": "", "originRoot": "", "derived_from": "", "params": [{"name": "p", "type": value_type, "value": value}],
            "inputs": [], "outputs": [], "blocks": [], "connections": []})
 }
 

@@ -14,8 +14,9 @@ contents, not its text:
 - https://obc.lbl.gov/specification/index.html
 - https://github.com/lbl-srg/modelica-buildings/tree/master/Buildings
 
-It is the **core engine under the hood** for Aionforge projects (`mechanical-muse`,
-`open-control-library`, `rusty-bacnet` integration), so the public API and core semantics stay
+It is the **core engine under the hood** for Aionforge projects (`open-control-library`,
+`rusty-bacnet` integration). Mechanical Muse is a deprecated prototype; a separate successor
+application follows Engine 1.0. The public API and core semantics stay
 embeddable, deterministic and database-free. The engine is **greenfield, pre-1.0**: design for best
 fit, not for backwards compatibility; APIs freeze at 1.0.
 
@@ -203,14 +204,18 @@ tagged `v0.x` at the end of each milestone.
   daily, `docs-pages.yml` validates docs and publishes `main` to GitHub Pages, `release.yml` keeps
   its tag-verify / manual-publish split, and the two OpenModelica evidence workflows run on native
   arm64 by hand.
-- **Three lanes, one `CI OK`.** The first `pr-gate.yml` job classifies the PR's changed paths
+- **Four lanes, one `CI OK`.** The first `pr-gate.yml` job classifies the PR's changed paths
   (`scripts/ci/classify-changes.sh`, fail-closed). The docs paths include the root `LICENSE-MIT`
   and `LICENSE-APACHE` and `changelog.d/**`. Anything outside the docs, the root `README.md`
   and `crates/leverage/` runs the **determinism lane** (every compiling job); `crates/leverage/**`
   runs the **leverage lane** (fmt, clippy, rustdoc, nextest and the `oce-api`-only rule per
   leverage crate) and so does every engine change; the root `README.md` runs the **README lane**
   (the `facade contract and Quickstart` job: the Quickstart byte-pin and the executed Quickstart)
-  and so does every engine change; a docs-only PR runs only the always-on checks. So a landing PR
+  and so does every engine change. The **preview lane** runs for all three lanes and for `docs/`,
+  `site/`, `scripts/docs/` and the draft registration `website/src/drafts.json`,
+  and unconditionally in the release gate. All other website files select the
+  determinism lane. Reproduce preview separately
+  with `bash .agents/gate.sh preview` on a clean commit. So a landing PR
   that updates the README beside leverage or documentation paths does not run the determinism
   lane. A gate script, workflow or tool-config change counts as an engine change and runs every
   lane. No per-PR job executes `.agents/gate.sh`: `gate (full)` in `release-gate.yml` does,
