@@ -1,6 +1,18 @@
 {
   "classes": [
     {
+      "class": "CDL.Reals.Add",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Add.mo and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_arithmetic::finite_operands_can_lose_a_count_or_overflow_before_scaling",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "A Real sum can miss a unit increment. In binary64, adding 1 to 2^53 leaves the value unchanged, while adding 2 reaches the next representable value."
+        }
+      ]
+    },
+    {
       "class": "CDL.Reals.Subtract",
       "descriptions": [],
       "notes": [
@@ -13,6 +25,18 @@
       ]
     },
     {
+      "class": "CDL.Reals.Multiply",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Multiply.mo and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_arithmetic::finite_operands_can_lose_a_count_or_overflow_before_scaling",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Finite factors do not guarantee a finite product. Multiplying the largest finite Real by 1 preserves it; doubling it causes a checked numeric fault. Reference mode gives positive infinity."
+        }
+      ]
+    },
+    {
       "class": "CDL.Reals.Divide",
       "descriptions": [],
       "notes": [
@@ -21,6 +45,234 @@
           "kind": "port-order",
           "subject": "",
           "text": "y = u1 / u2: u1 is the dividend and u2 the divisor."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Sqrt",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Sqrt.mo and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_arithmetic::square_root_preserves_negative_zero_but_not_negative_values",
+          "kind": "pitfall",
+          "subject": "u",
+          "text": "The engine does not clip negative inputs to zero before taking the square root. Checked execution refuses -1 (NaN in reference mode), but -0.0 is a valid input and retains its sign."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Sin",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Sin.mo and crates/oce-blocks/src/reals_transcendental.rs; engine_agreement::reals_arithmetic::radian_inputs_distinguish_quarter_and_half_turns",
+          "kind": "pitfall",
+          "subject": "u",
+          "text": "Supply a quarter turn as pi/2 radians, not the number 90. The sine is 1 there and -1 at -pi/2; a degree display does not convert the input."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Cos",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Cos.mo; engine_agreement::reals_arithmetic::radian_inputs_distinguish_quarter_and_half_turns",
+          "kind": "pitfall",
+          "subject": "u",
+          "text": "Cosine alone cannot distinguish the direction of rotation. Starting at 1 for zero radians, it reaches -1 at both pi and -pi radians."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Tan",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Tan.mo and crates/oce-blocks/src/reals_transcendental.rs; engine_agreement::reals_arithmetic::radian_inputs_distinguish_quarter_and_half_turns",
+          "kind": "pitfall",
+          "subject": "u",
+          "text": "Do not test for an exact slope of 1 at 45 degrees. With the nearest binary64 input to pi/4 radians, the engine returns the Real immediately below 1."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Asin",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Asin.mo and crates/oce-blocks/src/reals_transcendental.rs; engine_agreement::reals_arithmetic::inverse_angles_include_endpoints_without_clamping",
+          "kind": "pitfall",
+          "subject": "u",
+          "text": "Both ends of [-1,1] are valid: -1 gives -pi/2 radians and 1 gives pi/2. Even one representable step outside either end causes a checked numeric fault (NaN in reference mode)."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Acos",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Acos.mo and crates/oce-blocks/src/reals_transcendental.rs; engine_agreement::reals_arithmetic::inverse_angles_include_endpoints_without_clamping",
+          "kind": "pitfall",
+          "subject": "u",
+          "text": "A negative cosine need not mean an invalid input. At -1 the angle is pi radians, at 0 it is pi/2 and at 1 it is zero. Outside [-1,1] checked execution refuses the result; reference mode gives NaN."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Atan",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Atan.mo; engine_agreement::reals_arithmetic::inverse_angles_include_endpoints_without_clamping",
+          "kind": "pitfall",
+          "subject": "y",
+          "text": "A slope alone loses quadrant information. Atan maps -1 to -pi/4 radians and 1 to pi/4; use Atan2 when the signs of the two coordinates matter separately."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Atan2",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Atan2.mo and crates/oce-blocks/src/reals_transcendental.rs; engine_agreement::reals_arithmetic::vertical_coordinate_comes_first_and_the_origin_warns",
+          "kind": "port-order",
+          "subject": "",
+          "text": "Wire the vertical coordinate to u1 and the horizontal to u2. The pair (1,0) gives pi/2 radians; (0,1) gives zero. Avoid the origin: (+0.0,+0.0) also gives zero but raises atan2-both-zero."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Exp",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Exp.mo and crates/oce-blocks/src/reals_transcendental.rs; engine_agreement::reals_arithmetic::exponential_extremes_and_logarithm_domains_have_distinct_results",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Do not rely on the exponential being strictly positive and finite in binary64. The engine gives 1 at zero, underflows to zero at -1000 and refuses the overflow at 710 in checked mode (positive infinity in reference mode)."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Log",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Log.mo and crates/oce-blocks/src/reals_transcendental.rs; engine_agreement::reals_arithmetic::exponential_extremes_and_logarithm_domains_have_distinct_results",
+          "kind": "pitfall",
+          "subject": "u",
+          "text": "Log uses the natural base: 2 gives about 0.693. Supply a positive input. Checked execution refuses zero and negative inputs. Reference mode warns (log-domain) and gives negative infinity at zero and NaN below zero."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Log10",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Log10.mo and crates/oce-blocks/src/reals_transcendental.rs; engine_agreement::reals_arithmetic::exponential_extremes_and_logarithm_domains_have_distinct_results",
+          "kind": "pitfall",
+          "subject": "u",
+          "text": "The input giving zero is 1, not 0. This base-ten logarithm maps 100 to 2. Checked execution refuses nonpositive inputs. In reference mode both cases warn (log-domain): 0 gives negative infinity and -1 gives NaN."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Average",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Average.mo and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_arithmetic::finite_operands_can_lose_a_count_or_overflow_before_scaling",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "The engine adds before halving. With both inputs at the largest finite Real checked execution refuses the overflowing sum, even though the exact mean fits. Reference mode gives positive infinity."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Modulo",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Modulo.mo and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_arithmetic::negative_divisors_use_floor_and_zero_has_no_remainder",
+          "kind": "port-order",
+          "subject": "u2",
+          "text": "Put the divisor on u2. The quotient is rounded down, not truncated: (-5,3) gives 1, while (5,-3) gives -1. For (5,0) checked execution refuses the infinite quotient; reference mode gives NaN."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Round",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Round.mo and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_arithmetic::decimal_ties_and_zero_take_the_signed_branches",
+          "kind": "pitfall",
+          "subject": "n",
+          "text": "With n = 1, the exact ties 1.25 and -1.25 give 1.3 and -1.3, not ties to even. Zero follows the nonpositive branch and produces -0.0."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.AddParameter",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/AddParameter.mo; engine_agreement::reals_arithmetic::offsets_shift_the_zero_crossing_while_negative_gains_reverse_sign",
+          "kind": "pitfall",
+          "subject": "p",
+          "text": "To shift the zero crossing to 2.5, set p to -2.5. This subtracts 2.5 from every input: zero gives -2.5 and 3 gives 0.5."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.MultiplyByParameter",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/MultiplyByParameter.mo and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_arithmetic::offsets_shift_the_zero_crossing_while_negative_gains_reverse_sign",
+          "kind": "pitfall",
+          "subject": "k",
+          "text": "A negative gain reverses the direction of change without shifting the zero crossing. With k = -2.5, moving u from -2 to 2 takes y from 5 to -5; +0.0 becomes -0.0."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Abs",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Abs.mo and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_arithmetic::extrema_and_magnitude_resolve_signed_zero_differently",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Taking the magnitude removes even the sign of zero. Both -0.0 and +0.0 give +0.0, and -3 becomes 3 rather than being clipped to zero."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Min",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Min.mo and crates/oce-model/src/determinism.rs (det_min) and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_arithmetic::extrema_and_magnitude_resolve_signed_zero_differently",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "The engine resolves a tie between opposite signed zeros to -0.0. Swapping the inputs cannot make Min return +0.0 for that pair."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Max",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Max.mo and crates/oce-model/src/determinism.rs (det_max) and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_arithmetic::extrema_and_magnitude_resolve_signed_zero_differently",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Max selects -2 from (-2,-3), not the value with the larger magnitude. For opposite signed zeros the engine always returns +0.0, even when -0.0 arrives first."
         }
       ]
     },

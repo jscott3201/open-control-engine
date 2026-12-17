@@ -168,14 +168,14 @@ fn a_class_or_a_described_subject_is_curated_once_and_in_catalog_order() {
     assert_eq!(
         error,
         VocabError::DuplicateClass {
-            class: "CDL.Reals.Subtract".to_owned()
+            class: "CDL.Reals.Add".to_owned()
         }
     );
     let error = refused(|curated| curated.classes.swap(0, 1));
     assert_eq!(
         error,
         VocabError::CuratedOutOfOrder {
-            class: "CDL.Reals.Subtract".to_owned()
+            class: "CDL.Reals.Add".to_owned()
         }
     );
     let error = refused(|curated| {
@@ -314,6 +314,27 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
         ("CDL.Reals.Divide", vec![class_note(NoteKind::PortOrder)]),
         ("CDL.Reals.Greater", vec![class_note(NoteKind::PortOrder)]),
         ("CDL.Reals.Less", vec![class_note(NoteKind::PortOrder)]),
+        ("CDL.Reals.Add", pitfall("")),
+        ("CDL.Reals.Multiply", pitfall("")),
+        ("CDL.Reals.Sqrt", pitfall("u")),
+        ("CDL.Reals.Sin", pitfall("u")),
+        ("CDL.Reals.Cos", pitfall("u")),
+        ("CDL.Reals.Tan", pitfall("u")),
+        ("CDL.Reals.Asin", pitfall("u")),
+        ("CDL.Reals.Acos", pitfall("u")),
+        ("CDL.Reals.Atan", pitfall("y")),
+        ("CDL.Reals.Atan2", order("")),
+        ("CDL.Reals.Exp", pitfall("")),
+        ("CDL.Reals.Log", pitfall("u")),
+        ("CDL.Reals.Log10", pitfall("u")),
+        ("CDL.Reals.Average", pitfall("")),
+        ("CDL.Reals.Modulo", order("u2")),
+        ("CDL.Reals.Round", pitfall("n")),
+        ("CDL.Reals.AddParameter", pitfall("p")),
+        ("CDL.Reals.MultiplyByParameter", pitfall("k")),
+        ("CDL.Reals.Abs", pitfall("")),
+        ("CDL.Reals.Min", pitfall("")),
+        ("CDL.Reals.Max", pitfall("")),
         ("CDL.Logical.And", pitfall("")),
         ("CDL.Logical.Or", pitfall("")),
         ("CDL.Logical.MultiAnd", pitfall("nin")),
@@ -422,7 +443,7 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     .into_iter()
     .map(|(class, notes)| (class.to_owned(), notes))
     .collect();
-    assert_eq!(expected.len(), 73);
+    assert_eq!(expected.len(), 94);
     assert_eq!(note_inventory(&curated()), expected);
 
     // The join permits generated-only classes. The independent inventory must still
@@ -485,6 +506,14 @@ fn a_missing_route_or_a_mask_note_on_the_wrong_subject_is_detectable() {
     let error = refused(|file| class(file, path).notes[0].subject = "msk_2".to_owned());
     let (class, subject) = about(path, "msk_2");
     assert_eq!(error, VocabError::UnknownSubject { class, subject });
+}
+
+#[test]
+fn a_real_note_cannot_silently_move_to_another_valid_port() {
+    let mut moved = curated();
+    class(&mut moved, "CDL.Reals.Modulo").notes[0].subject = "u1".to_owned();
+    Vocabulary::from_parts(generated(), moved.clone()).expect("valid but misplaced");
+    assert_ne!(note_inventory(&moved), note_inventory(&curated()));
 }
 
 #[test]
@@ -559,7 +588,7 @@ fn the_view_serves_curated_text_only_where_the_generated_text_is_empty() {
     assert_eq!(delay.notes_about("").count(), 1);
     assert_eq!(delay.notes_about("delayTime").count(), 0);
     assert!(
-        class_vocab("CDL.Reals.Add")
+        class_vocab("CDL.Reals.Sources.Constant")
             .expect("a class")
             .notes
             .is_empty()

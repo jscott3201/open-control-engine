@@ -198,15 +198,21 @@ fn an_accepted_pair_with_a_wide_curated_class_joins_inside_the_indexed_bound() {
     class.connectors.splice(outputs..outputs, added);
     let subjects = class.connectors.len() + class.parameters.len();
 
-    // A width-driven class curated afresh (`MatrixGain` has had no curated text since issue #773
-    // removed its `nin` and `nout`), in its catalog place after `Divide`.
+    // Insert a missing class at its catalog position, independent of nearby notes.
     if !curated
         .classes
         .iter()
         .any(|class| class.class_path == CLASS)
     {
+        let before = generated
+            .classes
+            .iter()
+            .take_while(|c| c.class_path != CLASS);
+        let index = before
+            .filter(|c| curated.classes.iter().any(|k| k.class_path == c.class_path))
+            .count();
         curated.classes.insert(
-            2,
+            index,
             CuratedClass {
                 class_path: CLASS.to_owned(),
                 descriptions: Vec::new(),
