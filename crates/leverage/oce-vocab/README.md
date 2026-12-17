@@ -133,8 +133,8 @@ A note is advice an agent acts on, so every seeded claim the engine can decide i
 a loaded engine in `tests/vocabulary/engine_agreement.rs`: each `loop` note against a self-loop
 through the class, each `port-order` note against a frame with the inputs swapped, the
 `delayOnInit` convention against both settings, `TrueHoldWithReset`'s descriptions and the
-Logical, Discrete, Integer and conversion pitfalls against runs of frames. Add a case there with a new note of
-those kinds.
+Logical, Discrete, Integer, conversion and Routing pitfalls against runs of frames or
+parameter resolution. Add a case there with a new note of those kinds.
 
 For example, `oce catalog CDL.Discrete.TriggeredMax` explains why an initial `u = -8`
 can produce `y = -8`, then `y = 2` when the first rising edge samples `-2`. The trigger
@@ -170,6 +170,16 @@ the four [portable conversion inputs](../../../tools/golden-gen/goldens/CDL/Conv
 are exact. For `OnCounter`, compare the initial high boundary level (no count)
 with the [sample trigger cases](../../oce-conformance/tests/open_modelica_pulse_events.rs)
 where an initial sample instant can increment the count.
+
+The [Routing cases](tests/vocabulary/engine_agreement/routing.rs) distinguish
+configuration errors from runtime warnings for Boolean, Integer and Real signals.
+`ExtractSignal` fixes the source of each output when the ports resolve: with three
+inputs, a fourth output needs an explicit `extract_4` pointing back into the vector.
+`Extractor` instead reads `index` each frame. On the same three inputs an index
+of 4 selects the third input and raises `extractor-index-clamped`. A `VectorFilter`
+keeps inputs in source order and requires exactly `nout` true mask entries.
+For replication, `nout` counts scalar copies or whole rows: `nin = 3, nout = 2`
+on a `VectorReplicator` gives six ports, with `y_2_1` starting the second row.
 
 ## The view
 
@@ -286,9 +296,9 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 60 notes over
-58 classes, including all seven Discrete, 22 direct Logical, 21 direct Integers and four
-Conversions classes, and four descriptions on `TrueHoldWithReset`. The remaining 75 classes
-are generated-only: 41 direct Reals, 15 Routing, 14 Sources across three namespaces,
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 75 notes over
+73 classes, including all seven Discrete, 22 direct Logical, 21 direct Integers, four
+Conversions and 15 Routing classes, and four descriptions on `TrueHoldWithReset`.
+The remaining 60 classes are generated-only: 41 direct Reals, 14 Sources across three namespaces,
 three Psychrometrics and two Utilities. See the
 [curation plan](../../../docs/design/vocabulary-curation.md).
