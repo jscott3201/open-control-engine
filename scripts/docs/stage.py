@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Stage the documentation corpus without modifying source-file contents.
 
 Version-controlled files and pending, non-ignored additions under ``docs/`` are
@@ -61,8 +60,7 @@ def git_output(root: Path, *arguments: str) -> bytes:
         ["git", *arguments],
         cwd=root,
         check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
     )
     return result.stdout
 

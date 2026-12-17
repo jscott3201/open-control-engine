@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Regression tests for generated-document link checks."""
 
 from __future__ import annotations
@@ -12,7 +11,6 @@ import unittest
 from pathlib import Path, PurePosixPath
 
 import stage as docs_stage
-
 
 CHECKER = Path(__file__).with_name("check_links.py")
 
@@ -212,8 +210,10 @@ class VerificationSummaryTests(unittest.TestCase):
 
     def test_historical_tolerance_only_and_no_conformance_pr_claims_are_not_accepted(self):
         for stale in (
-            "389 are compared bit-exactly and the 21 transcendental, psychrometric, and solar "
-            "Real goldens use a documented 1e-12 aligned-tolerance band.",
+            (
+                "389 are compared bit-exactly and the 21 transcendental, psychrometric, and solar "
+                "Real goldens use a documented 1e-12 aligned-tolerance band."
+            ),
             "390 oracle comparisons (369 bit-exact, 21 under the documented 1e-12 aligned-tolerance band)",
         ):
             with self.assertRaises(AssertionError):
