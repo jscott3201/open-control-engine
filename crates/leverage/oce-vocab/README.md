@@ -84,9 +84,11 @@ It is a projection of
 catalog's own names: the generator walks every class, connector and parameter `oce-api` names,
 looks each up by `@id`, and reads the description and the QUDT unit and quantity identifiers back
 into Modelica strings through a closed inverse of modelica-json's tables. The unit inverse is the
-engine's own table, `oce_api::QUDT_UNITS`, which the loader reads a unit IRI through (issue #631);
-the quantity inverse is the generator's, since the engine reads no quantity kind. The catalog
-drives the walk; the document only supplies text.
+engine's own table, `oce_api::QUDT_UNITS`, which the loader reads a unit IRI through (issue #631).
+`oce-cxf` reads explicit connector quantity kinds but does not reconstruct CDL declarations
+from lossy modelica-json mappings. The generator owns the quantity inverse: both `Pressure`
+and `PressureDifference` map to `q:Pressure`, so it uses the pinned `.mo` declaration to
+identify `pAtm` as `Pressure`. The catalog drives the walk; the document only supplies text.
 
 ### `curated.json`: written by people
 
@@ -222,8 +224,9 @@ on a `VectorReplicator` gives six ports, with `y_2_1` starting the second row.
 
 The [source traces](tests/vocabulary/engine_agreement/sources.rs) distinguish
 model time from time since the first frame. They check a leap day, both
-edges of a shifted pulse and a step over three sample instants. The engine
-reports one trigger and a `sample-trigger-span` warning for that step.
+edges of a shifted pulse and two long steps that each cross three sample
+instants. `SampleTrigger` fires once per step but raises `sample-trigger-span`
+only on the first step that crosses multiple instants after initialization.
 For a `TimeTable`, the first column is time. The default Real table
 interpolates; Integer and Logical tables hold values and require a period.
 The shared CLI fixture leaves those three tables unresolved. A separate

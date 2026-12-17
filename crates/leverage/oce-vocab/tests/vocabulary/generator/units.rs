@@ -13,8 +13,10 @@
 //! and the engine cannot name one QUDT unit two ways. It is modelica-json's table inverted less
 //! `M3-PER-MIN` and `IN_H2O_60DEG_F`, whose QUDT identifiers name another unit than the Modelica
 //! string; a document that used either would fail the generator, as it is refused at load. The
-//! quantity inverse and [`RESOLVED_QUANTITIES`] stay here: the engine reads no quantity kind, and
-//! resolving the ambiguous one takes the `.mo` sources.
+//! quantity inverse and [`RESOLVED_QUANTITIES`] stay here because `oce-cxf` reads explicit
+//! connector quantity kinds without reconstructing the original CDL declarations. For example,
+//! `q:Pressure` alone cannot distinguish `Pressure` from `PressureDifference`. The pinned `.mo`
+//! declaration resolves `pAtm` to `Pressure`.
 
 /// `(Modelica quantity, QUDT quantity-kind local name)`: `getQudtQuanityKind` as written, in its
 /// order. It is not injective: two Modelica quantities become `Pressure`.
