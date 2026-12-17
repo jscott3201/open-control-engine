@@ -59,9 +59,12 @@ done
 ```
 
 Check `trace.status` for five zeros in each report. Read the Boolean
-`values` in `trace.outputs` alongside `trace.times` in seconds:
+`values` in `trace.outputs` alongside `trace.times` in seconds.
+ΔT is the cutoff temperature minus the outdoor temperature. The last two
+columns show the output at the original threshold (1 K) and the variant’s
+threshold (3 K).
 
-| Time | Cutoff minus outdoor | Original | Wider threshold |
+| Time | ΔT | 1 K | 3 K |
 | --- | --- | --- | --- |
 | 0 | −5 K | off | off |
 | 60 | 0.5 K | off | off |
