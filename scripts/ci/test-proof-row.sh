@@ -22,7 +22,13 @@ expect() {
   fi
 }
 
-# Row 1: documentation no lane-filtered job reads.
+# Row 1: documentation no Rust lane reads. Preview runs separately.
+expect registration docs 'website/src/drafts.json'
+expect draft docs $'docs/design/vocabulary-curation.md\nwebsite/src/drafts.json'
+expect original light $'docs/design/vocabulary-curation.md\nwebsite/src/chapters.mjs'
+expect mixed light $'website/src/drafts.json\ncrates/oce-api/src/lib.rs'
+expect renamed light $'website/src/drafts.json\nwebsite/src/notes.json'
+expect draft-plus-pin full $'website/src/drafts.json\nthird_party/source.mo'
 expect docs-page docs 'docs/ci-and-the-gate.md'
 expect fragment docs 'changelog.d/123-change.md'
 expect fragment-guide docs 'changelog.d/README.md'

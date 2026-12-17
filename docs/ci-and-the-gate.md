@@ -96,7 +96,8 @@ execution of that example. The facade compiler contract and its controls share t
 they build the same facade; they do not read the README.
 
 The **preview lane** (`docs-preview`) checks the production guide and public
-rustdoc together. It runs for `docs/**`, `site/**`, `scripts/docs/**` and every
+rustdoc together. It runs for `docs/**`, `site/**`, `scripts/docs/**`,
+`website/src/drafts.json` and every
 change selecting any of the three lanes above. This includes `website/**`,
 examples, workspace manifests, locks, shared tooling and both gate workflows.
 The `docs_only` output describes Rust test selection: a guide chapter can
@@ -110,7 +111,8 @@ commit against its base parent, renames as a deletion plus an addition — and c
 `scripts/ci/classify-changes.sh`. The rules fail closed: a path that matches neither the docs-only
 nor the leverage allowlist, and is not the root README, counts as an engine change.
 
-- **docs-only** paths: `changelog.d/**`, `docs/**`, `site/**`, `scripts/docs/**`, a root-level `*.md`,
+- **docs-only** paths: `changelog.d/**`, `docs/**`, `site/**`, `scripts/docs/**`,
+  the regular file `website/src/drafts.json`, a root-level `*.md`,
   the root `LICENSE-MIT` and `LICENSE-APACHE`,
   `.agents/project-facts.md`, `.github/ISSUE_TEMPLATE/**` and `.github/pull_request_template.md` —
   except the root `README.md` (next) and documentation a test reads
@@ -118,6 +120,11 @@ nor the leverage allowlist, and is not the root README, counts as an engine chan
   worked example an `oce-verify` test compares with its fixture: the note is the specification of
   the vector format, so an edit to it runs the engine lanes), which counts as an engine change. A
   fixture scans the crates for documentation reads so the exception list cannot fall behind.
+  Only the guide consumes the draft list. Preview validates unique slugs, compares
+  chapters, drafts and assets against the complete docs inventory and checks that
+  drafts have no published pages. Deleting the list, replacing it with a symlink
+  or changing any other website file (including `src/chapters.mjs`) selects the
+  engine lane. The local `docs` proof row still needs preview separately.
 - **the root `README.md`**, and only that file (`crates/*/README.md` is an engine path,
   `crates/leverage/**/README.md` a leverage path, `docs/README.md` docs-only): it selects the README
   and preview lanes. Its always-on readers include docs staging, which copies its

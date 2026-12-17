@@ -257,7 +257,7 @@ class RealWorkflow(unittest.TestCase):
     def classify(self, *paths):
         result = subprocess.run(["bash", str(self.ROOT / "scripts/ci/classify-changes.sh")],
                                 input="".join(f"{path}\n" for path in paths), text=True,
-                                capture_output=True, check=True)
+                                capture_output=True, check=True, cwd=self.ROOT)
         return dict(line.split("=", 1) for line in result.stdout.splitlines())
 
     def run_for(self, *paths, **overrides):
@@ -327,6 +327,7 @@ class RealWorkflow(unittest.TestCase):
 
     def test_preview_required_without_rust_tests(self):
         for path in (
+            "website/src/drafts.json",
             "docs/ci-and-the-gate.md",
             "site/index.md",
             "scripts/docs/stage.py",
@@ -338,6 +339,22 @@ class RealWorkflow(unittest.TestCase):
                 data["docs-preview"] = {"result": result}
                 with self.assertRaisesRegex(ci_ok.CheckError, "docs-preview"):
                     ci_ok.check(data, self.lanes)
+            del data["docs-preview"]
+            with self.assertRaisesRegex(ci_ok.CheckError, "docs-preview"):
+                ci_ok.check(data, self.lanes)
+
+    def test_draft_registration_keeps_every_unfiltered_check_and_preview(self):
+        for note in ("vocabulary-curation", "brick-binding"):
+            path = f"docs/design/{note}.md"
+            before, ran = self.run_for(path, "website/src/chapters.mjs")
+            self.assertEqual(ran, set(self.lanes))
+            ci_ok.check(before, self.lanes)
+            data, ran = self.run_for(path, "website/src/drafts.json")
+            self.assertEqual(ran, {"docs-preview"})
+            ci_ok.check(data, self.lanes)
+            for job in set(self.needed) - set(self.lanes):
+                with self.assertRaises(ci_ok.CheckError, msg=job):
+                    ci_ok.check({**data, job: {"result": "skipped"}}, self.lanes)
 
     def test_preview_output_cannot_be_missing_malformed_or_deny_a_code_lane(self):
         for value in (None, "yes", "false"):
@@ -352,6 +369,8 @@ class RealWorkflow(unittest.TestCase):
 
     def test_engine_change_runs_every_filtered_job(self):
         for paths in (
+            ("website/src/drafts.json", "website/src/chapters.mjs"),
+            ("website/src/drafts.json", "crates/oce-api/src/lib.rs"),
             ("README.md", "crates/oce-api/src/lib.rs"),
             ("crates/oce-api/README.md",),
             ("README.md", ".github/workflows/pr-gate.yml"),

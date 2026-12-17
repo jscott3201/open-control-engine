@@ -188,8 +188,15 @@ cannot prove those checks, retention or deployment. Keep mdBook live.
 
 ## Engineering compatibility
 
-Classify every source in `src/chapters.mjs`. Each published chapter gets its
-title from its H1 and one file URL. New notes start as drafts. Archive entries
+For a new `docs/design/my-note.md`, add `"my-note"` once to the JSON array
+in `src/drafts.json`. Use lowercase ASCII letters and digits separated by
+single hyphens. Preview checks the exact source inventory and rejects published
+draft pages. This registration alone (or with ordinary docs) runs the docs
+checks and production preview. The promotion rehearsal uses its frozen list.
+
+To publish a draft, remove its slug and classify it in `src/chapters.mjs`.
+That edit runs the engine lane. Each published chapter gets its
+title from its H1 and one file URL. Archive entries
 are readable from the searchable gateway but have no Pagefind body. The build
 reads Markdown directly, passes only parsed repository destinations to
 `scripts/docs/stage.py`, checks the README example and copies listed assets.

@@ -41,6 +41,28 @@ expect docs-page "$preview" 'docs/ci-and-the-gate.md'
 expect staging "$preview" 'scripts/docs/stage.py'
 expect landing "$preview" 'site/index.md'
 expect website "$core" 'website/src/content/docs/start/install.mdx'
+registration=website/src/drafts.json
+expect draft-only "$preview" "$registration"
+for note in vocabulary-curation brick-binding; do
+  expect "$note-original" "$core" "docs/design/$note.md"$'\nwebsite/src/chapters.mjs'
+  expect "$note-data" "$preview" "docs/design/$note.md"$'\n'"$registration"
+done
+for other in website/{README.md,src/{chapters.mjs,drafts.json.bak,reference.mjs},public/logo.svg,tests/parity.mjs,assemble.mjs,astro.config.mjs,package.json,package-lock.json} \
+    docs/design/vectors.md crates/oce-api/src/lib.rs UNKNOWN; do
+  expect "draft-mixed-$other" "$core" "$registration"$'\n'"$other"
+done
+expect draft-workflow "$all" "$registration"$'\n.github/workflows/pr-gate.yml'
+expect draft-tool "$all" "$registration"$'\nscripts/ci/verify-preview.sh'
+# --no-renames supplies both sides. Even moving into docs loses the
+# exemption when the registration is absent from the tested checkout.
+CLASSIFY="$PWD/$CLASSIFY"
+mkdir -p "$tmp/website/src"
+cd "$tmp"
+expect draft-deleted "$core" "$registration"
+expect draft-moved "$core" "$registration"$'\ndocs/drafts.json'
+ln -s "$CLASSIFY" "$registration"
+expect draft-symlink "$core" "$registration"
+cd - >/dev/null
 expect npm-lock "$core" 'website/package-lock.json'
 expect reference "$core" 'website/rustdoc.mjs'
 expect example "$leverage" 'crates/leverage/oce-registry/examples/read_index.rs'
