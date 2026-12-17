@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 import html
 import re
 import subprocess
@@ -20,6 +19,26 @@ CHECKER = Path(__file__).with_name("check_links.py")
 
 class GeneratedNavigationTests(unittest.TestCase):
     """Exercise the generated mdBook navigation."""
+
+    def test_guide_anchor_stays_local_but_repository_readme_is_pinned(self) -> None:
+        """The documentation map and project README have different published destinations."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "README.md").write_text("# Quickstart\n")
+            staged = root / "status-and-roadmap.md"
+            staged.write_text(
+                "[Guide](README.md#inspect-the-interface)\n"
+                "[Project](../README.md#quickstart)\n"
+            )
+            revision = "a" * 40
+            docs_stage.rewrite_staged_links(
+                root, staged, PurePosixPath("docs/status-and-roadmap.md"), revision
+            )
+            self.assertEqual(
+                staged.read_text(),
+                "[Guide](index.html#inspect-the-interface)\n"
+                f"[Project]({docs_stage.REPOSITORY_URL}/blob/{revision}/README.md#quickstart)\n",
+            )
 
     def test_staged_navigation_includes_strict_bit_evidence_exactly_once(self) -> None:
         """A copied Markdown file alone does not produce the linked HTML chapter."""
