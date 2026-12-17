@@ -57,7 +57,11 @@
 //! translator's `undefined == undefined` guards names `undefined` twice, and `FreezeProtection`'s
 //! `not undefined == undefined and undefined`, outside that subset, now names it three times
 //! instead of being refused as unsupported: `conditional-guard-unknown-parameter` 426 → 657,
-//! its duplicate triples 85 → 316, and `conditional-guard-unsupported` 1 → 0.
+//! its duplicate triples 85 → 316, and `conditional-guard-unsupported` 1 → 0. The same change
+//! moved the import-outcome hashes of `Title24/AHU` and `Title24/SumZone` in
+//! `fixture_corpus_import.txt`, and no count here: their guards read `have_CO2Sen`, which they
+//! declare but which does not ground, and a guard now names it as a declared parameter with no
+//! scalar value instead of an unknown one.
 //!
 //! Regenerate the expectation table after an intentional resolver change (the writer emits
 //! mechanical layout, so follow it with `cargo fmt --all`):

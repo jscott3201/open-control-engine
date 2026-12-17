@@ -1,5 +1,6 @@
 ---
 section: Changed
 ---
-- A refused conditional guard reports every name its owner does not ground, once per occurrence
-  and on either side of `==`, and a guard that is not a Boolean names what it evaluated to (#1156).
+- **Breaking (API):** `oce-cxf` and `oce-api` move some guard refusals to
+  `conditional-guard-unknown-parameter`: an unknown name in a form outside the old subset
+  (`x > 1`) or a bare literal right of `==` (`p == WaterBased`), once per occurrence (#1156).

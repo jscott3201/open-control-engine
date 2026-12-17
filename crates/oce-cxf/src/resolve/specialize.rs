@@ -260,7 +260,7 @@ fn complete_scope<'a>(
     groundings: &mut DocumentGroundings,
     withheld: &mut WithheldFindings<'a>,
     diags: &mut ResolverDiagnostics,
-) -> CompleteScope {
+) -> CompleteScope<'a> {
     let composite_chain = is_runtime_composite(parent);
     let evaluation = evaluate_declarations(
         parent,
@@ -277,19 +277,36 @@ fn complete_scope<'a>(
         },
     );
     withheld.record(&parent.id, evaluation.withheld);
+    // The local names the chain declares, as `evaluate_declarations` binds them, whether or not
+    // they ground: a guard naming one that did not is told so.
+    let declared = parent
+        .has_parameter
+        .iter()
+        .chain(parent.has_constant.iter())
+        .map(|r| local_name(&r.id))
+        .chain(members.iter().map(|iri| local_name(iri)))
+        .collect();
     CompleteScope {
         scope: evaluation.scope,
+        declared,
     }
 }
 
 /// A parent's own grounded declarations (one frame over the empty root; own names are unique),
 /// hash-indexed for guard lookups: the scope a conditional guard reads
 /// ([`super::guard_expressions`]).
-pub(super) struct CompleteScope {
+pub(super) struct CompleteScope<'a> {
     scope: Arc<ScopeFrame>,
+    /// Every local name the parent's chain declares, grounded or not.
+    declared: HashSet<&'a str>,
 }
 
-impl CompleteScope {
+impl CompleteScope<'_> {
+    /// Whether the parent declares `name`, whether or not it grounded to a scalar.
+    pub(super) fn declares(&self, name: &str) -> bool {
+        self.declared.contains(name)
+    }
+
     /// The grounded scalar value of the declaration `name`, `None` when it is not one.
     pub(super) fn value(&self, name: &str) -> Option<&Value> {
         // Every own entry is a grounded scalar (`evaluate_declarations` grounds scalars only).
@@ -300,7 +317,7 @@ impl CompleteScope {
     }
 }
 
-impl Scope for CompleteScope {
+impl Scope for CompleteScope<'_> {
     fn lookup(&self, name: &str) -> Option<&EvalResult> {
         self.scope.lookup(name)
     }

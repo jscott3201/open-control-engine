@@ -34,12 +34,16 @@ mod binary_layout;
 // Helpers that several modules share, declared once for the whole binary.
 mod bless;
 mod render;
+// The composite the conditional-guard tests share (`conditional_guard_expressions`,
+// `conditional_guard_literals`).
+mod guard_documents;
 // The composite the unit-spelling tests share (`resolve_unit_spellings`, `resolve_unit_iris`,
 // `resolve_unread_qudt_has_unit`).
 mod unit_documents;
 
 mod canonical_enumeration_paths;
 mod conditional_guard_expressions;
+mod conditional_guard_literals;
 mod export_cascade_naming;
 mod export_declared_output_attrs;
 mod export_deferral;

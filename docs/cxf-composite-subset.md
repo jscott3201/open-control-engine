@@ -73,21 +73,42 @@ the guard is evaluated against the owning composite's own grounded parameters an
 false guard makes the node — and, recursively, its inputs, outputs, parameters, constants, and
 contained blocks — **inactive**. Everything else is active.
 
-A guard is any Boolean parameter expression CDL allows (CDL §7.7.4, with the operators of §7.7.1
-and the functions of Table 7.2; issue #1156): Boolean literals and parameters, `and`, `or`,
-`not`, the relations `> >= < <= == <>` over Integer and Real expressions built with `+ - * /`,
-the Table 7.2 functions, and `==`/`<>` between Booleans, Strings or values of one enumeration
-type, written either way round. It is the language every parameter binding is evaluated in, with
-its bounds: the source is charged to the document work budget per byte before it is read, the
-parse refuses an expression nested past the parser's depth limit (31 levels of parentheses) or
-of more than 4,096 nodes, and evaluation draws on the same budget. The C-style `!` and `!=` are read as `not` and `<>` outside string literals. A guard that
-does not parse (an `if` expression, a function outside Table 7.2), compares two enumeration
-types, evaluates to anything but a Boolean scalar, or fails to evaluate is refused as
-`conditional-guard-unsupported`; each name the owner's scope does not ground (a connector,
-`time`, another block's parameter) is refused as `conditional-guard-unknown-parameter`, once per
-occurrence; an enumeration literal is checked as a parameter value's is (`unknown-enum-type`,
-`unknown-enum-literal`). A refused guard is not decided, so the node stays active and the
-document is refused.
+CDL §7.7.4 removes an instance with an `if` clause and leaves the form of its condition to
+Modelica, a Boolean scalar parameter expression. CDL §7.7.1 limits parameter expressions: for
+Booleans `and`, `or`, `not` and `fill(..)`; for Reals and Integers `+ - * /`, the relations
+`> >= < <= == <>` and the functions of Table 7.2, whose array functions take CDL's arrays (`{…}`,
+ranges, iterators). A guard is parsed and evaluated by the parameter evaluator every binding uses
+(issue #1156), so it may be any such expression, and is decided when it evaluates to a Boolean.
+
+That evaluator also reads forms the §7.7.1 text does not list, so a guard does too:
+
+- `==` and `<>` between two values of one enumeration type, written either way round, which the
+  guards of the reference G36 library use;
+- `==` and `<>` between two Booleans and between two Strings, legal Modelica;
+- `==` and `<>` with a Real operand, which §7.7.1 lists but Modelica forbids outside a function;
+- the bare names `pi`, `eps`, `small` and `inf`, which today hide a parameter of the same name
+  (issue #1184).
+
+The Boolean, String and Real equalities are accepted beyond the CDL text pending an owner ruling
+on GitHub #1156; a change to them would be made in the evaluator, for bindings and guards alike.
+
+The evaluator's bounds hold: the source is charged to the document work budget per byte before it
+is read, the parse refuses an expression nested past the parser's depth limit (31 levels of
+parentheses) or of more than 4,096 nodes, and evaluation draws on the same budget. The C-style `!`
+and `!=` are read as `not` and `<>` outside string literals. A guard is refused, never decided:
+
+- as `conditional-guard-unsupported` when it does not parse (an `if` expression, a function
+  outside Table 7.2), compares two enumeration types, evaluates to anything but a Boolean scalar,
+  or fails to evaluate;
+- as `conditional-guard-unknown-parameter` for each occurrence of a bare name the owner's scope
+  does not ground: a connector, `time` or an undeclared name is an unknown parameter, and a
+  parameter the owner declares but holds no scalar value for at load (an array, one with no
+  value, one that did not ground) is named as that;
+- for a dotted name, which is read as an enumeration literal: `unknown-enum-literal` or
+  `unknown-enum-type` as for a parameter value, and `conditional-guard-unsupported`, naming it, for
+  any other dotted name, such as another block's connector or parameter (`blk.y`, `blk.k`).
+
+A refused guard leaves the node active, and the document is refused.
 
 Rules 3, 4, 5, and 7 do not traverse inactive child components, so their whole subtree drops out
 of the leaf order. During lowering, an active composite's own scope excludes parameter or constant

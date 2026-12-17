@@ -136,14 +136,16 @@ pub enum DiagCode {
     UnknownEnumLiteral,
     /// A profile supplied a numeric stand-in where a canonical enum literal is required.
     EnumIntegerStandin,
-    /// A conditional guard references a name its owner's load-time scope does not ground: one
-    /// finding per occurrence of the name.
+    /// A conditional guard reads a bare name its owner's load-time scope does not ground: a name
+    /// the owner does not declare (a connector, `time`), or a parameter it declares with no
+    /// scalar value at load (an array, one with no value, one that did not ground), the message
+    /// saying which. One finding per occurrence of the name.
     ConditionalGuardUnknownParameter,
-    /// A conditional guard is not a Boolean parameter expression the engine can decide (CDL
-    /// §7.7.4, with the operators of §7.7.1 and the functions of Table 7.2): it is missing,
-    /// does not parse (an `if` expression, a function outside the table, a parse bound), compares
+    /// A conditional guard the engine cannot decide (issue #1156): it is missing, does not parse
+    /// (an `if` expression, a function outside CDL's Table 7.2, a parse bound), reads a dotted
+    /// name that is no known enumeration literal (such as another block's connector), compares
     /// values of two enumeration types, evaluates to something other than a Boolean scalar, or
-    /// fails to evaluate (issue #1156).
+    /// fails to evaluate.
     ConditionalGuardUnsupported,
     /// A declared root boundary output whose every connection was dropped because its other end
     /// is an inactive conditional node; an active output of a nested composite whose every

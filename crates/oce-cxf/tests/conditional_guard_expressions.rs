@@ -1,181 +1,23 @@
-//! A conditional guard is any Boolean parameter expression CDL allows (issue #1156).
+//! A conditional guard is any Boolean parameter expression the parameter evaluator reads
+//! (issue #1156).
 //!
 //! CDL §7.7.4 removes an instance with an `if` clause whose condition is a Boolean parameter
-//! expression; §7.7.1 lists the operators (`and`, `or`, `not`; `+ - * /`; `> >= < <= == <>`) and
-//! Table 7.2 the functions. Each accepted form below is decided both ways, through the importer,
-//! on a composite whose conditional constant `cond` is kept or pruned; each form outside CDL, each
-//! name the scope does not ground and each guard that cannot be decided is refused with a typed
-//! diagnostic on `cond`; and the parse and evaluation bounds hold at their boundaries.
+//! expression. §7.7.1 limits it to `and`, `or`, `not` and `fill(..)` over Booleans, and to
+//! `+ - * /`, the relations `> >= < <= == <>` and the functions of Table 7.2 over Reals and
+//! Integers. Each such form below is decided both ways, through the importer, on a composite
+//! whose conditional constant `cond` is kept or pruned. So are the forms the evaluator reads
+//! beyond that text (enumeration, Boolean, String and Real equality, and the bare constants),
+//! each marked where it is pinned; whether some of them stay is an open owner ruling. Each form
+//! outside the language, each name the scope does not ground and each guard that cannot be
+//! decided is refused with a typed diagnostic on `cond`, and the parse and evaluation bounds hold
+//! at their boundaries. The literals and spellings at their edges are in
+//! `conditional_guard_literals`.
 
-use oce_cxf::{CxfError, ResolveOptions, import_cxf};
-use oce_diag::{DiagCode, Diagnostic};
-use serde_json::{Value as JsonValue, json};
+use oce_cxf::CxfError;
+use oce_diag::DiagCode;
+use serde_json::json;
 
-const MODEL: &str = "http://example.org#Guarded";
-const CDL_TYPES: &str = "Buildings.Controls.OBC.CDL.Types";
-const G36_TYPES: &str = "Buildings.Controls.OBC.ASHRAE.G36.Types";
-
-/// What the importer decided about `cond`.
-#[derive(Debug, PartialEq, Eq)]
-enum Decision {
-    Kept,
-    Pruned,
-}
-
-/// The root's declarations written as JSON literals, whose grounding spends no work: Booleans
-/// `a` (true) and `b` (false), Integer `n` (2) and Real `x` (1.5).
-fn literal_declarations() -> Vec<(&'static str, String, JsonValue)> {
-    vec![
-        ("a", "S231:Boolean".to_owned(), json!(true)),
-        ("b", "S231:Boolean".to_owned(), json!(false)),
-        ("n", "S231:Integer".to_owned(), json!(2)),
-        ("x", "S231:Real".to_owned(), json!(1.5)),
-    ]
-}
-
-/// The root's declarations every case reads: [`literal_declarations`], String `s` (`ab!`), and
-/// enumerations `ctl` (SimpleController.PI), `ctl2` (SimpleController.PI), `heat` (G36
-/// HeatingCoil.WaterBased) and `cool` (G36 CoolingCoil.WaterBased).
-fn declarations() -> Vec<(&'static str, String, JsonValue)> {
-    let enumeration = |class: &str, literal: &str| {
-        (
-            format!("http://example.org#{class}"),
-            json!(format!("{class}.{literal}")),
-        )
-    };
-    let (ctl_type, ctl) = enumeration(&format!("{CDL_TYPES}.SimpleController"), "PI");
-    let (heat_type, heat) = enumeration(&format!("{G36_TYPES}.HeatingCoil"), "WaterBased");
-    let (cool_type, cool) = enumeration(&format!("{G36_TYPES}.CoolingCoil"), "WaterBased");
-    let mut declared = literal_declarations();
-    declared.extend([
-        ("s", "S231:String".to_owned(), json!("\"ab!\"")),
-        ("ctl", ctl_type.clone(), ctl.clone()),
-        ("ctl2", ctl_type, ctl),
-        ("heat", heat_type, heat),
-        ("cool", cool_type, cool),
-    ]);
-    declared
-}
-
-/// The root `Guarded` declaring [`declarations`], an unconditional constant `blk` driving the
-/// root output, and a constant `cond` conditional on `guard`.
-fn guarded(guard: &str) -> JsonValue {
-    guarded_over(declarations(), guard)
-}
-
-/// [`guarded`] over the root declarations `declared`.
-fn guarded_over(declared: Vec<(&'static str, String, JsonValue)>, guard: &str) -> JsonValue {
-    let mut graph = vec![json!({
-        "@id": MODEL,
-        "@type": "S231:Block",
-        "S231:hasParameter": declared
-            .iter()
-            .map(|(name, ..)| json!({ "@id": format!("{MODEL}.{name}") }))
-            .collect::<Vec<_>>(),
-        "S231:containsBlock": [
-            { "@id": format!("{MODEL}.blk") },
-            { "@id": format!("{MODEL}.cond") }
-        ],
-        "S231:hasOutput": { "@id": format!("{MODEL}.out") }
-    })];
-    for (name, datatype, value) in declared {
-        graph.push(json!({
-            "@id": format!("{MODEL}.{name}"),
-            "@type": "S231:Parameter",
-            "S231:isOfDataType": { "@id": datatype },
-            "S231:value": value
-        }));
-    }
-    for name in ["blk", "cond"] {
-        let mut block = json!({
-            "@id": format!("{MODEL}.{name}"),
-            "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
-            "S231:hasParameter": { "@id": format!("{MODEL}.{name}.k") },
-            "S231:hasOutput": { "@id": format!("{MODEL}.{name}.y") }
-        });
-        let mut output = json!({
-            "@id": format!("{MODEL}.{name}.y"),
-            "@type": "S231:RealOutput",
-            "S231:isOfDataType": { "@id": "S231:Real" }
-        });
-        if name == "cond" {
-            block["S231:isConditionalComponent"] = json!(true);
-            block["S231:conditionalExpression"] = json!(guard);
-        } else {
-            output["S231:isConnectedTo"] = json!({ "@id": format!("{MODEL}.out") });
-        }
-        graph.push(block);
-        graph.push(json!({ "@id": format!("{MODEL}.{name}.k"), "S231:value": 1.0 }));
-        graph.push(output);
-    }
-    graph.push(json!({
-        "@id": format!("{MODEL}.out"),
-        "@type": "S231:RealOutput",
-        "S231:isOfDataType": { "@id": "S231:Real" }
-    }));
-    json!({ "@context": { "S231": "http://data.ashrae.org/S231#" }, "@graph": graph })
-}
-
-fn import(doc: &JsonValue) -> Result<oce_model::ModelGraph, CxfError> {
-    let bytes = serde_json::to_vec(doc).expect("serialize fixture");
-    import_cxf(&bytes, &ResolveOptions::default()).map(|(graph, report)| {
-        assert!(report.is_empty(), "no warning: {:?}", report.diagnostics);
-        graph
-    })
-}
-
-/// The guard's decision, panicking with the diagnostics on a refusal.
-fn decided(guard: &str) -> Decision {
-    match import(&guarded(guard)) {
-        Ok(graph) if graph.blocks.len() == 2 => Decision::Kept,
-        Ok(graph) if graph.blocks.len() == 1 => Decision::Pruned,
-        Ok(graph) => panic!("{guard}: {} blocks", graph.blocks.len()),
-        Err(error) => panic!("{guard}: refused {error:?}"),
-    }
-}
-
-/// The guard's refusal, every diagnostic on `cond`, panicking when it is decided.
-fn refused(guard: &str) -> Vec<Diagnostic> {
-    match import(&guarded(guard)) {
-        Err(CxfError::Validation(diagnostics)) => {
-            let cond = format!("{MODEL}.cond");
-            for diagnostic in &diagnostics {
-                assert_eq!(
-                    diagnostic.subject.as_deref(),
-                    Some(cond.as_str()),
-                    "{guard}: {diagnostic:?}"
-                );
-            }
-            diagnostics
-        }
-        other => panic!("{guard}: expected a refusal, got {other:?}"),
-    }
-}
-
-/// The refusal's codes and messages, in order.
-fn refusal(guard: &str) -> Vec<(DiagCode, String)> {
-    refused(guard)
-        .into_iter()
-        .map(|diagnostic| (diagnostic.code, diagnostic.message))
-        .collect()
-}
-
-/// Assert each guard decides as expected, and its negation the other way.
-fn assert_decisions(cases: &[(&str, Decision)]) {
-    for (guard, expected) in cases {
-        assert_eq!(decided(guard), *expected, "{guard}");
-        let opposite = match expected {
-            Decision::Kept => Decision::Pruned,
-            Decision::Pruned => Decision::Kept,
-        };
-        assert_eq!(
-            decided(&format!("not ({guard})")),
-            opposite,
-            "not ({guard})"
-        );
-    }
-}
-
+use crate::guard_documents::*;
 use Decision::{Kept, Pruned};
 
 #[test]
@@ -195,6 +37,7 @@ fn boolean_literals_parameters_and_their_connectives_are_decided() {
         ("not a and b", Pruned),
         ("b and a or a", Kept),
         ("b and (a or a)", Pruned),
+        // Boolean `==` and `<>`: legal Modelica, beyond the §7.7.1 text, pending a ruling.
         ("a == b", Pruned),
         ("a <> b", Kept),
         ("a != b", Kept),
@@ -214,6 +57,8 @@ fn relations_over_integer_and_real_parameters_are_decided() {
         ("n != 2", Pruned),
         ("x > 1.5", Pruned),
         ("x >= 1.5", Kept),
+        // `==` and `<>` with a Real operand: listed by §7.7.1, forbidden by Modelica outside a
+        // function; accepted pending a ruling.
         ("x == 1.5", Kept),
         // Mixed Integer and Real operands compare as Reals.
         ("n > x", Kept),
@@ -238,7 +83,8 @@ fn arithmetic_on_parameters_and_literals_is_decided() {
         ("-x > -1", Pruned),
         ("2 * (n + x) == 7", Kept),
         ("n + n * n == 6", Kept),
-        // The CDL constants.
+        // The bare constant names the evaluator reads, beyond the CDL text: issue #1184 decides
+        // which spellings stay, and that a declared parameter of the same name wins.
         ("pi > 3.14", Kept),
         ("small < eps", Kept),
     ]);
@@ -282,6 +128,7 @@ fn the_array_functions_of_table_seven_two_are_decided_on_scalar_results() {
 
 #[test]
 fn enumeration_comparisons_are_decided_written_either_way_round() {
+    // Beyond the §7.7.1 text, and what the reference G36 library's guards are written in.
     let pi = format!("{CDL_TYPES}.SimpleController.PI");
     let p = format!("{CDL_TYPES}.SimpleController.P");
     let water = format!("{G36_TYPES}.HeatingCoil.WaterBased");
@@ -303,6 +150,7 @@ fn enumeration_comparisons_are_decided_written_either_way_round() {
 
 #[test]
 fn string_comparisons_are_decided_and_a_negation_inside_a_string_is_text() {
+    // String `==` and `<>`: legal Modelica, beyond the §7.7.1 text, pending a ruling.
     assert_decisions(&[
         (r#"s == "ab!""#, Kept),
         (r#"s <> "ab""#, Kept),
@@ -482,13 +330,58 @@ fn an_enumeration_literal_is_checked_as_a_parameter_value_is() {
         "{}",
         short[0].1
     );
-    // Any other dotted name: a connector of another block reads as an unknown type.
-    assert_eq!(
-        refusal("blk.y > 0"),
-        [(
+    // Any other dotted name, such as another block's connector or parameter, is read as an
+    // enumeration literal too, and refused naming it.
+    let dotted = |name: &str| {
+        (
             DiagCode::ConditionalGuardUnsupported,
-            "unsupported guard enum type `blk`".to_owned()
-        )]
+            format!(
+                "conditional guard reads `{name}`, which is neither a bare name of its owner's \
+                 parameters nor a literal of a known enumeration type"
+            ),
+        )
+    };
+    assert_eq!(refusal("blk.y > 0"), [dotted("blk.y")]);
+    assert_eq!(refusal("blk.k == 1 and a"), [dotted("blk.k")]);
+}
+
+#[test]
+fn a_declared_parameter_with_no_scalar_value_is_named_as_one() {
+    // `arr` is an array, `bad` does not ground and `n` grounds: the guard names the first two
+    // as declared parameters with no scalar value, where an undeclared name is unknown.
+    let mut declared = literal_declarations();
+    declared.push(("arr", "S231:Real".to_owned(), json!("{1, 2}")));
+    declared.push(("bad", "S231:Real".to_owned(), json!("sqrt(-x)")));
+    let doc = guarded_over(declared, "size(arr, 1) == 2 and bad > 0 and n > 1 and nope");
+    let Err(CxfError::Validation(diagnostics)) = import(&doc) else {
+        panic!("expected a refusal");
+    };
+    let cond = format!("{MODEL}.cond");
+    let on_cond: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.subject.as_deref() == Some(cond.as_str()))
+        .map(|d| (d.code, d.message.clone()))
+        .collect();
+    let no_value = |name: &str| {
+        (
+            DiagCode::ConditionalGuardUnknownParameter,
+            format!(
+                "conditional guard references parameter `{name}`, which has no scalar value at \
+                 load (an array, a declaration with no value, or one that did not ground)"
+            ),
+        )
+    };
+    assert_eq!(
+        on_cond,
+        [
+            no_value("arr"),
+            no_value("bad"),
+            (
+                DiagCode::ConditionalGuardUnknownParameter,
+                "conditional guard references unknown parameter `nope`".to_owned()
+            ),
+        ],
+        "{diagnostics:?}"
     );
 }
 
@@ -569,20 +462,4 @@ fn an_array_past_the_evaluator_cap_is_refused_before_it_is_built() {
         "{}",
         refusal[0].1
     );
-}
-
-#[test]
-fn a_guard_is_decided_alike_on_every_load_and_in_every_spelling_of_its_operators() {
-    // `!`/`not` and `!=`/`<>` are one guard, and the decision does not move between loads.
-    let spellings = [
-        "!(n != 2) and !b",
-        "not (n <> 2) and not b",
-        "not(n<>2)and not b",
-        "\tnot\n(n <> 2)\r\nand not b ",
-    ];
-    for guard in spellings {
-        for _ in 0..3 {
-            assert_eq!(decided(guard), Kept, "{guard:?}");
-        }
-    }
 }

@@ -33,6 +33,12 @@ fn the_c_style_negation_and_inequality_are_spelled_as_modelica_outside_strings()
         ("a <> b", "a <> b"),
         ("not a", "not a"),
         ("!!a", "not not a"),
+        // A word written against the `!` is kept apart from `not`.
+        ("a and!b", "a and not b"),
+        ("not!b", "not not b"),
+        ("x_1!b", "x_1 not b"),
+        ("(!a)", "(not a)"),
+        ("1!a", "1 not a"),
     ] {
         assert_eq!(normalize_guard_expr(written), read, "{written}");
     }

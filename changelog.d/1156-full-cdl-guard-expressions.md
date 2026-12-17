@@ -1,6 +1,6 @@
 ---
 section: Added
 ---
-- A conditional instance or connector's guard may be any Boolean parameter expression CDL allows:
-  literals, relations, arithmetic, the Table 7.2 functions and enumeration comparisons written
-  either way round. An `if` expression or any other function is refused (#1156).
+- A conditional guard may be any Boolean parameter expression of CDL §7.7.1, with the
+  Table 7.2 functions. `==` and `<>` on enumerations, Booleans and Strings, beyond that text,
+  and on Reals are read too; an `if` or any other function is refused (#1156).

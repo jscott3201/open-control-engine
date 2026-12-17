@@ -1,26 +1,42 @@
 //! The expression language of a conditional guard (CDL §7.7.4), and its load-time decision.
 //!
 //! CDL §7.7.4 removes an instance of a block, an input or an output with an `if` clause, and
-//! leaves the form of the condition to Modelica: a scalar Boolean parameter expression. The
-//! expressions CDL allows over parameters are those of §7.7.1 (`and`, `or` and `not` over
-//! Booleans; `+ - * /` and the relations `> >= < <= == <>` over Reals and Integers) and the
-//! built-in functions of Table 7.2 (§7.7.2). That is the language the engine's parameter
-//! evaluator, `oce-expr`, implements for every parameter binding, so a guard is any expression
-//! that evaluator evaluates to a Boolean scalar from the owner's grounded parameters and
-//! constants (issue #1156; before it only a Boolean parameter, its negation, `and`/`or` of those
-//! and an enumeration comparison written `parameter == literal` were accepted).
+//! leaves the form of the condition to Modelica: a scalar Boolean parameter expression. CDL
+//! §7.7.1 limits the expressions a parameter takes: for Booleans `and`, `or`, `not` and
+//! `fill(..)`; for Reals and Integers `+ - * /`, the relations `> >= < <= == <>` and the
+//! functions of Table 7.2, whose array functions take the arrays of CDL's array section (`{…}`,
+//! ranges, iterators). A guard is parsed and evaluated by the engine's parameter evaluator,
+//! `oce-expr`, the one every parameter binding uses, over the owner's grounded parameters and
+//! constants, and is decided when it evaluates to a Boolean scalar (issue #1156; before it only
+//! a Boolean parameter, its negation, `and`/`or` of those and an enumeration comparison written
+//! `parameter == literal` were decided).
+//!
+//! That evaluator reads some forms the §7.7.1 text does not list, and so a guard does too:
+//! - `==` and `<>` between two values of one enumeration type, which the guards of the
+//!   reference G36 library use;
+//! - `==` and `<>` between two Booleans and between two Strings, legal Modelica;
+//! - `==` and `<>` with a Real operand, which §7.7.1 lists for Reals but Modelica forbids
+//!   outside a function;
+//! - the bare names `pi`, `eps`, `small` and `inf`, which hide a parameter of the same name
+//!   (issue #1184).
+//!
+//! The Boolean, String and Real equalities are accepted beyond the CDL text pending an owner
+//! ruling; a change to any of them belongs in `oce-expr`, so that a binding and a guard read one
+//! language.
 //!
 //! A guard outside that language is refused with a typed diagnostic, never decided:
 //! - a guard that does not parse is `conditional-guard-unsupported`: an `if` expression, a
 //!   function outside Table 7.2 (`exp`, `der`, `pre`, …), or text past the parser's depth,
 //!   node or work bounds;
-//! - a name the owner's scope does not ground (a connector, `time`, a parameter of another
-//!   block, a declaration that failed to ground) is `conditional-guard-unknown-parameter`, raised
-//!   once per occurrence (the refusal list is sorted like every other); a comprehension's
-//!   iterator is bound inside its body;
-//! - an enumeration literal is checked as the parameter path checks one: not fully qualified or
-//!   not a member is `unknown-enum-literal`, a non-canonical or unknown G36 class path is
-//!   `unknown-enum-type`, any other unknown class is `conditional-guard-unsupported`;
+//! - a bare name the owner's scope does not ground is `conditional-guard-unknown-parameter`,
+//!   raised once per occurrence (the refusal list is sorted like every other): a connector,
+//!   `time`, or a name the owner does not declare is an unknown parameter, and a parameter the
+//!   owner declares with no scalar value at load (an array, one with no value, one that did not
+//!   ground) is named as that; a comprehension's iterator is bound inside its body;
+//! - a dotted name is read as an enumeration literal, as the parameter path reads one: not fully
+//!   qualified or not a member is `unknown-enum-literal`, a non-canonical or unknown G36 class
+//!   path is `unknown-enum-type`, and any other dotted name, such as another block's connector
+//!   or parameter (`blk.y`), is `conditional-guard-unsupported`, naming it;
 //! - `==` or `<>` between values of two different enumeration types is
 //!   `conditional-guard-unsupported` (the evaluator alone would answer `false`);
 //! - a guard that evaluates to anything but a Boolean scalar, or fails to evaluate (a domain
@@ -51,7 +67,7 @@ use super::specialize::CompleteScope;
 /// after refusing it with a typed diagnostic on the node.
 pub(super) fn evaluate_guard(
     node: &Node,
-    scope: &CompleteScope,
+    scope: &CompleteScope<'_>,
     diags: &mut ResolverDiagnostics,
 ) -> Option<bool> {
     let subject: Arc<str> = Arc::from(node.id.as_str());
@@ -135,6 +151,14 @@ pub(super) fn normalize_guard_expr(expr: &str) -> String {
                 chars.next();
                 out.push_str("<>");
             } else {
+                // A word written against the `!` (`a and!b`) must not run into `not`.
+                if out
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_')
+                {
+                    out.push(' ');
+                }
                 out.push_str("not ");
             }
         } else {
@@ -150,7 +174,7 @@ pub(super) fn normalize_guard_expr(expr: &str) -> String {
 /// `<>` compares two enumeration types. Every refusal is raised, so one guard can report each of
 /// thousands of operands while the import's list holds them (issue #711).
 struct GuardCheck<'a, 'd> {
-    scope: &'a CompleteScope,
+    scope: &'a CompleteScope<'a>,
     subject: &'a Arc<str>,
     diags: &'d mut ResolverDiagnostics,
     /// The comprehension iterators bound around the node being visited, innermost last.
@@ -295,17 +319,23 @@ impl GuardCheck<'_, '_> {
                     DiagCode::UnknownEnumType,
                     non_canonical_enumeration_message(class_path, &expected),
                 )
-            } else {
-                let code = if oce_model::is_g36_type_path(class_path) {
-                    DiagCode::UnknownEnumType
-                } else {
-                    DiagCode::ConditionalGuardUnsupported
-                };
+            } else if oce_model::is_g36_type_path(class_path) {
                 Diagnostic::error(
-                    code,
+                    DiagCode::UnknownEnumType,
                     format!(
                         "unsupported guard enum type `{}`",
                         oce_diag::quoted_identifier(class_path)
+                    ),
+                )
+            } else {
+                // Any other dotted name: often another block's connector or parameter, which a
+                // guard cannot read, or a misspelt enumeration path.
+                Diagnostic::error(
+                    DiagCode::ConditionalGuardUnsupported,
+                    format!(
+                        "conditional guard reads `{}`, which is neither a bare name of its \
+                         owner's parameters nor a literal of a known enumeration type",
+                        oce_diag::quoted_identifier(reference)
                     ),
                 )
             };
@@ -329,11 +359,27 @@ impl GuardCheck<'_, '_> {
         }
     }
 
-    /// Refuse a name the owner's scope does not ground. Raised, so once the list has ended an
-    /// operand costs a count (issue #711): one guard can hold thousands of operands, each a few
-    /// bytes, and each refusal names the subject's `@id`.
+    /// Refuse a name the owner's scope does not ground, saying whether the owner declares it.
+    /// Raised, so once the list has ended an operand costs a count (issue #711): one guard can
+    /// hold thousands of operands, each a few bytes, and each refusal names the subject's `@id`.
     fn unknown_name(&mut self, name: &str) {
-        unknown_param(self.subject, name, self.diags);
+        if self.scope.declares(name) {
+            let subject = self.subject;
+            self.diags.raise(|| {
+                Diagnostic::error(
+                    DiagCode::ConditionalGuardUnknownParameter,
+                    format!(
+                        "conditional guard references parameter `{}`, which has no scalar value \
+                         at load (an array, a declaration with no value, or one that did not \
+                         ground)",
+                        oce_diag::quoted_identifier(name)
+                    ),
+                )
+                .with_subject(Arc::clone(subject))
+            });
+        } else {
+            unknown_param(self.subject, name, self.diags);
+        }
         self.accepted = false;
     }
 
