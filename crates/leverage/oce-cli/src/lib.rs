@@ -490,6 +490,8 @@ enum Command {
     /// error finding is exit 1 with the findings. A CXF document the engine refuses, input that
     /// cannot be read or parsed, or a report larger than 32 MiB is exit 2.
     Check(CheckArgs),
+    /// Decide offline site bindings for every required input.
+    Bind(commands::bind::Args),
     /// List requested executable declarations. Use --all for declarations, connectors and keys.
     Points {
         #[command(flatten)]
@@ -617,6 +619,7 @@ fn dispatch(
             render,
             streams,
         ),
+        Command::Bind(args) => commands::bind::run(&args, streams),
         Command::Doc { input, json } => commands::inventory::run(
             &input,
             commands::inventory::View::Doc,

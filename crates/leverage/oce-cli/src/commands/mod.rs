@@ -10,6 +10,7 @@
 //! "CLI").
 
 mod atomic_write;
+pub(crate) mod bind;
 pub(crate) mod catalog;
 mod catalog_params;
 pub(crate) mod check;

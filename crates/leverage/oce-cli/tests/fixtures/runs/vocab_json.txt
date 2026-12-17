@@ -706,6 +706,14 @@ exit: 0
   ],
   "error_codes": [
     {
+      "code": "invalid-request",
+      "meaning": "bind: malformed, duplicate, unknown, dangling or mismatched request data"
+    },
+    {
+      "code": "binding-limit",
+      "meaning": "bind: an input, traversal or assignment limit was exceeded"
+    },
+    {
       "code": "missing-from",
       "meaning": "stdin (-) was given without --from"
     },
@@ -803,7 +811,7 @@ exit: 0
     },
     {
       "code": "report-too-large",
-      "meaning": "check, replay, points or doc: the selected report exceeds 32 MiB; nothing of it is printed"
+      "meaning": "check, replay, points, doc or bind: the selected report exceeds 32 MiB; nothing of it is printed"
     },
     {
       "code": "class-ports-refused",
@@ -842,15 +850,15 @@ exit: 0
   "exit_codes": [
     {
       "code": 0,
-      "meaning": "yes: clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), an engineering report produced (points, doc), a document imported, nothing differs, a bundle verified and published (fetch)"
+      "meaning": "yes: an eligible binding (bind), clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), an engineering report produced (points, doc), a document imported, nothing differs, a bundle verified and published (fetch)"
     },
     {
       "code": 1,
-      "meaning": "no: an error finding (including check, points or doc on text or wire), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff), an unknown id, unstamped bundle or content-id mismatch (fetch)"
+      "meaning": "no: binding-refused for any required input (bind), an error finding (including check, points or doc on text or wire), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff), an unknown id, unstamped bundle or content-id mismatch (fetch)"
     },
     {
       "code": 2,
-      "meaning": "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF load or namespace refusal (id, check, points, doc), a report over its bound (check, points, doc), inventory-inconsistent (points, doc), class-ports-refused (doc), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff), or a selector, transport, verification or publication failure (fetch); the question was not answered"
+      "meaning": "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF load or namespace refusal (id, check, points, doc), a report over its bound (check, points, doc, bind), invalid-request or binding-limit (bind), inventory-inconsistent (points, doc), class-ports-refused (doc), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff), or a selector, transport, verification or publication failure (fetch); the question was not answered"
     }
   ],
   "fetch_codes": [

@@ -1,0 +1,18 @@
+exit: 2
+--- stdout
+{
+  "command": "bind",
+  "errors": [
+    {
+      "code": "invalid-request",
+      "detail": "malformed",
+      "span": null
+    }
+  ],
+  "findings": [],
+  "input": "-",
+  "ok": false,
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

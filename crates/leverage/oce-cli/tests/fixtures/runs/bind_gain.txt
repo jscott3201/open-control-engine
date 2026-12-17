@@ -1,0 +1,129 @@
+exit: 0
+--- stdout
+{
+  "command": "bind",
+  "errors": [],
+  "findings": [],
+  "input": "-",
+  "ok": true,
+  "result": {
+    "bundle": "gain",
+    "direction": "in",
+    "eligible": true,
+    "root": "urn:gain",
+    "rows": [
+      {
+        "candidates": [
+          "urn:x"
+        ],
+        "claims": [
+          [
+            "class",
+            0,
+            0,
+            [
+              [
+                0,
+                0,
+                false,
+                {
+                  "kind": "text",
+                  "value": "https://brickschema.org/schema/Brick#Damper_Position_Sensor"
+                }
+              ]
+            ]
+          ],
+          [
+            "equipment",
+            0,
+            0,
+            [
+              [
+                0,
+                0,
+                false,
+                {
+                  "kind": "text",
+                  "value": "https://brickschema.org/schema/Brick#Damper"
+                }
+              ]
+            ]
+          ],
+          [
+            "selector",
+            null,
+            null,
+            []
+          ],
+          [
+            "sourceUnit",
+            0,
+            0,
+            [
+              [
+                0,
+                0,
+                false,
+                {
+                  "kind": "text",
+                  "value": "%"
+                }
+              ]
+            ]
+          ],
+          [
+            "unit",
+            0,
+            0,
+            [
+              [
+                0,
+                0,
+                false,
+                {
+                  "kind": "text",
+                  "value": "http://qudt.org/vocab/unit/PERCENT"
+                }
+              ]
+            ]
+          ],
+          [
+            "derivation",
+            null,
+            null,
+            []
+          ]
+        ],
+        "decision": "determinate",
+        "facts": [
+          "D",
+          "domain",
+          "dx",
+          "index:414",
+          "td",
+          "tx",
+          "u"
+        ],
+        "input": "urn:gain.u",
+        "leads": [],
+        "reasons": [
+          [
+            "unique",
+            "urn:x"
+          ]
+        ],
+        "selected": {
+          "point": "urn:x"
+        },
+        "sources": [
+          "c",
+          "g"
+        ]
+      }
+    ],
+    "scenario": "stroke"
+  },
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

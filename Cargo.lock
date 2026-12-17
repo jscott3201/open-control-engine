@@ -350,6 +350,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oce-bind"
+version = "0.12.0"
+dependencies = [
+ "oce-api",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "oce-bless"
 version = "0.12.0"
 
@@ -374,6 +384,7 @@ dependencies = [
  "clap",
  "oce-api",
  "oce-author",
+ "oce-bind",
  "oce-bless",
  "oce-diff",
  "oce-registry",

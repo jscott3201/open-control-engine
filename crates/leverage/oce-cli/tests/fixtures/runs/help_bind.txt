@@ -1,0 +1,17 @@
+exit: 0
+--- stdout
+Decide offline site bindings for every required input
+
+Usage: oce bind [OPTIONS] --subject <SUBJECT> --index <INDEX> <REQUEST>
+
+Arguments:
+  <REQUEST>  Offline binding request (oce/bind/v1)
+
+Options:
+      --render <RENDER>    When to write a human-readable rendering of the report to stderr [default: auto] [possible values: auto, always, never]
+      --subject <SUBJECT>  Exact subject CXF bytes
+      --index <INDEX>      Reviewed equipment index (oce/equipment/v1)
+      --json               Emit the JSON report (also the default)
+  -h, --help               Print help
+  -V, --version            Print version
+--- stderr
