@@ -1012,9 +1012,10 @@ says the suite passed.
 timeout, and it reached that timeout in both jobs (875 s on 2026-12-16; cancelled at 900 s in
 run 49993419565 and in the nightly run 50009275974, issue #1130). The determinism subset ran in
 the four cells and twice more inside `gate (full)`. Now the suite runs in three nextest slices
-(`--partition slice:K/3`), each its own `test-suite` cell under its own timeout: on the recorded
-timings a slice runs about 180 seconds, or about 290 on the slow day, at most a third of the
-limit. `gate (full)` sets `OCE_GATE_DELEGATE_TO=release-gate.yml` on its script step, and the
+(`--partition slice:K/3`), each its own `test-suite` cell under its own timeout. In the first run
+of this layout (run 50114465462) the slices ran 184, 323 and 180 seconds: the second holds the
+slowest constructed-budget test (77 s), and its run took 36% of the limit, against 59–97% for the
+whole suite as one run. `gate (full)` sets `OCE_GATE_DELEGATE_TO=release-gate.yml` on its script step, and the
 script then leaves its `delegable_step`s to the job each names: the slices and their coverage
 check to `test-suite`, the debug and release determinism subset to `determinism-matrix`, whose
 x86_64 cells run the same commands on the same platform. The script refuses the variable in any
@@ -1079,7 +1080,7 @@ Every cell, on both architectures, uses `.config/nextest.toml`.
 
 Partitioning is used in one place, the debug workspace suite (issue #1147, [above](#what-the-release-gate-adds)),
 where test execution, not compilation, dominates: each slice cell builds every test binary in
-about a minute from a warm cache, then runs its third of the 7,900-odd tests. `slice:` deals the
+one to two minutes from a warm cache, then runs its third of the 8,210 tests. `slice:` deals the
 tests out one at a time across every binary, so neighbouring heavy tests of one binary land in
 different slices; `scripts/ci/workspace_slices.py` lists all three slices before the run and
 refuses unless every test the `ci` profile selects is in exactly one, no slice is empty, and every
