@@ -3,6 +3,8 @@ use oce_api::{Engine, EngineStateError, NonFiniteInputPolicy, OcError, Value};
 use oce_bind::{MAX_BYTES, MAX_REPORT, bind, encode};
 use serde_json::{Value as J, json};
 use sha2::{Digest, Sha256};
+#[path = "exchange/claims.rs"]
+mod claims;
 const R: &[u8] = include_bytes!("request.json");
 const I: &[u8] = include_bytes!("equipment.json");
 const G: &[u8] = include_bytes!("gain.jsonld");
@@ -350,6 +352,26 @@ fn decoded_terms_and_raw_triple_count() {
     assert_eq!(bind(&bytes(&r), G, I).unwrap_err().detail, "term-bytes");
 }
 
+#[test]
+fn table_decoding_precedes_counts_which_precede_duplicate_checks() {
+    let mut r = request();
+    let triple = r["triples"][0].clone();
+    r["triples"] = J::Array(vec![triple; 16_385]);
+    let mut invalid = r.clone();
+    invalid["host"]["uses"] = json!({});
+    let mut index: J = serde_json::from_slice(I).unwrap();
+    index["edges"][0] = json!(["urn:child"]);
+    for (request, index, code, detail) in [
+        (bytes(&invalid), I.to_vec(), "invalid-request", "malformed"),
+        (bytes(&r), bytes(&index), "invalid-request", "malformed"),
+        (bytes(&r), I.to_vec(), "binding-limit", "triples"),
+    ] {
+        let e = bind(&request, G, &index).unwrap_err();
+        assert_eq!((e.code, e.detail), (code, detail));
+    }
+    r["triples"].as_array_mut().unwrap().pop();
+    assert_eq!(bind(&bytes(&r), G, I).unwrap_err().detail, "duplicate");
+}
 #[test]
 fn exact_term_and_index_edge_boundaries() {
     let mut index: J = serde_json::from_slice(I).unwrap();

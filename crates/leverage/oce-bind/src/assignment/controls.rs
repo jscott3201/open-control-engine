@@ -258,6 +258,7 @@ fn inclusive_extension_budget_counts_rejected_attempts() {
 
 mod derivations;
 mod exhaustive;
+mod projections;
 #[test]
 fn role_scope_and_service_are_independent_of_context() {
     let mut r = pair();

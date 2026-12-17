@@ -80,6 +80,70 @@ impl Equipment {
 mod tests {
     use super::*;
     #[test]
+    fn shared_paths_and_cycles_charge_per_start_independent_of_site_order() {
+        use crate::wire::{Index, Request, TYPE};
+        let mut r: Request =
+            serde_json::from_slice(include_bytes!("../tests/request.json")).unwrap();
+        let mut index: Index =
+            serde_json::from_slice(include_bytes!("../tests/equipment.json")).unwrap();
+        // Deliberately list the lexically later parent first. Starts a
+        // and e share a cyclic suffix; d is also an asserted exact match.
+        index.edges = [
+            ("a", "c"),
+            ("a", "b"),
+            ("b", "d"),
+            ("c", "d"),
+            ("d", "b"),
+            ("e", "c"),
+        ]
+        .map(|(a, b)| (a.into(), b.into()))
+        .to_vec();
+        r.triples = [
+            ("first", "unit", "e"),
+            ("second", "unit", "a"),
+            ("exact", "unit", "d"),
+            ("shared", "other", "e"),
+        ]
+        .map(|(id, n, t)| (id.into(), n.into(), TYPE.into(), t.into()))
+        .to_vec();
+        for _ in 0..2 {
+            let mut site = site::Site::new(&r, &index);
+            let mut facts = Set::new();
+            assert_eq!(
+                site.equipment.check(&site.types["unit"], "d", &mut facts),
+                Ok(Some(true))
+            );
+            assert_eq!(
+                json!(facts),
+                json!(["index:1", "index:2", "index:3", "index:5"])
+            );
+            // a walks five edges, e four. Equality does not walk d.
+            assert_eq!(site.equipment.charged, 9);
+            assert_eq!(site.equipment.cache.len(), 2);
+            facts.clear();
+            assert_eq!(
+                site.equipment.check(&site.types["other"], "b", &mut facts),
+                Ok(Some(true))
+            );
+            assert_eq!(json!(facts), json!(["index:3", "index:4", "index:5"]));
+            assert_eq!(site.equipment.charged, 9);
+            facts.clear();
+            assert_eq!(
+                site.equipment
+                    .check(&site.types["unit"], "missing", &mut facts),
+                Ok(Some(false))
+            );
+            assert_eq!(
+                json!(facts),
+                json!([
+                    "index:0", "index:1", "index:2", "index:3", "index:4", "index:5"
+                ])
+            );
+            assert_eq!(site.equipment.charged, 11);
+            r.triples.reverse();
+        }
+    }
+    #[test]
     fn shortest_lexical_path_and_all_failed_edges_survive_cycles() {
         let edges = vec![
             ("a".into(), "b".into()),

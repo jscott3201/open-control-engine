@@ -57,7 +57,12 @@ proven domain, including sample quality and the commissioned fallback policy.
 
 ## Bounds and provenance
 
-Raw request, subject and index limits are 4, 8 and 4 MiB. Decoded IRIs are
+Raw request, subject and index limits are 4, 8 and 4 MiB. Next the request
+and index must decode as JSON with the prescribed table shapes. For example,
+a non-array `uses` table yields `invalid-request/malformed` even alongside
+16,385 triples. Once decoded, structural limits precede duplicate, unknown,
+dangling and mismatch checks: 16,385 identical triples exceed `triples`.
+Decoded IRIs are
 at most 1,024 bytes, 65,536 distinct across request and index. At most 16,384
 triples and 32,768 index edges precede matching. Upward FIFO walks charge
 262,144 edge examinations at most, cached by asserted type. Iterative depth-first
