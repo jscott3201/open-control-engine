@@ -1,5 +1,13 @@
 //! Environment calculations and their parameter and port subjects.
 #[test]
+fn both_utilities_have_distinct_sourced_notes() {
+    super::assert_sourced_notes(
+        &["CDL.Utilities"],
+        &["CDL.Utilities.Assert", "CDL.Utilities.SunRiseSet"],
+    );
+}
+
+#[test]
 fn every_psychrometric_class_has_a_distinct_sourced_note() {
     super::assert_sourced_notes(
         &["CDL.Psychrometrics"],

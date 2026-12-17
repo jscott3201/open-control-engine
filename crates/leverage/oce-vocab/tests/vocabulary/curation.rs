@@ -293,6 +293,8 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     let pitfall = |subject: &str| vec![(NoteKind::Pitfall, subject.to_owned())];
     let order = |subject: &str| vec![(NoteKind::PortOrder, subject.to_owned())];
     let expected: BTreeMap<String, Vec<(NoteKind, String)>> = [
+        ("CDL.Utilities.Assert", pitfall("u")),
+        ("CDL.Utilities.SunRiseSet", pitfall("nextSunSet")),
         ("CDL.Psychrometrics.DewPoint_TDryBulPhi", pitfall("phi")),
         (
             "CDL.Psychrometrics.SpecificEnthalpy_TDryBulPhi",
@@ -470,8 +472,14 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     .into_iter()
     .map(|(class, notes)| (class.to_owned(), notes))
     .collect();
-    assert_eq!(expected.len(), 131);
+    assert_eq!(expected.len(), 133);
     assert_eq!(note_inventory(&curated()), expected);
+    let mut wrong_kind = curated();
+    class(&mut wrong_kind, "CDL.Utilities.Assert").notes[0].kind = NoteKind::Loop;
+    assert_ne!(note_inventory(&wrong_kind), expected);
+    let mut wrong_event = curated();
+    class(&mut wrong_event, "CDL.Utilities.SunRiseSet").notes[0].subject = "nextSunRise".into();
+    assert_ne!(note_inventory(&wrong_event), expected);
 
     // The join permits generated-only classes. The independent inventory must still
     // catch losing a whole entry, a single note or a valid but wrong subject.

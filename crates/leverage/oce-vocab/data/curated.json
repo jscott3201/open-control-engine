@@ -1604,6 +1604,30 @@
           "text": "Passes the current input through on the first frame: a feedback loop through ZeroOrderHold alone is an algebraic loop and the engine refuses it. Break the loop with Discrete.UnitDelay."
         }
       ]
+    },
+    {
+      "class": "CDL.Utilities.Assert",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Utilities/Assert.mo and crates/oce-blocks/src/utilities.rs; engine_agreement::utilities::a_false_level_warns_on_every_frame_without_an_output",
+          "kind": "pitfall",
+          "subject": "u",
+          "text": "Wire a condition that should be true. The engine warns on every false frame, not just a falling edge: true, false, false, true produces two warnings. Supply message as a parameter. There is no output to wire onward."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Utilities.SunRiseSet",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Utilities/SunRiseSet.mo and crates/oce-blocks/src/utilities.rs; engine_agreement::utilities::the_observation_cadence_changes_the_next_event",
+          "kind": "pitfall",
+          "subject": "nextSunSet",
+          "text": "Read event times in model seconds, not hours until the event. The engine recalculates at the observing frame. With lat, lon and timZon all zero, adding a frame at 86399 s can change nextSunSet at 86400 s even though sunUp is false in both runs."
+        }
+      ]
     }
   ],
   "format": 1

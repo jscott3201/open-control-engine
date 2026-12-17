@@ -236,6 +236,12 @@ correlation can produce finite results outside its documented range. The
 `pAtm` declaration names atmospheric pressure; the pressure quantity alone
 cannot distinguish it from a pressure difference.
 
+The [Utilities traces](tests/vocabulary/engine_agreement/utilities.rs) check
+the warning message on each false `Assert` frame, including consecutive
+false samples. `SunRiseSet` takes radians and a zone offset in seconds.
+It updates crossed events at the observing frame. Two schedules can agree
+on `sunUp` at midnight but report different next sunsets.
+
 ## The view
 
 `vocabulary()` is the merged pair, checked against the catalog; `class_vocab(class_path)` is one
@@ -351,9 +357,10 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 133 notes over
-131 classes: all 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
-four Conversions, 15 Routing, 14 Sources and three Psychrometrics.
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 135 notes over
+all 133 authorable classes: 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
+four Conversions, 15 Routing, 14 Sources, three Psychrometrics and two Utilities.
 `TrueHoldWithReset` also has four curated descriptions.
-Only the two Utilities classes remain generated-only. See the
+The standard CLI text cases cover 132 notes; explicit matrices expose the
+three remaining `TimeTable` notes in both text and JSON. See the
 [curation plan](../../../docs/design/vocabulary-curation.md).

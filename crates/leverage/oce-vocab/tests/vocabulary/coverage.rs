@@ -488,11 +488,11 @@ fn the_coverage_counts_are_the_design_notes() {
     );
     // Every curated class has a note; Sampler and TrueDelay have two each.
     let curated_file = curated();
-    assert_eq!(curated_file.classes.len(), 131);
-    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 131);
+    assert_eq!(curated_file.classes.len(), 133);
+    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 133);
     assert_eq!(
         classes.iter().map(|class| class.notes.len()).sum::<usize>(),
-        133
+        135
     );
     let descriptions: usize = curated_file
         .classes
@@ -585,6 +585,7 @@ fn every_routing_class_has_distinct_sourced_notes_in_catalog_order() {
     assert_sourced_notes(&["CDL.Routing"], &paths);
 }
 
+mod completion;
 mod environment;
 mod reals;
 mod sources;
