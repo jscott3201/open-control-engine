@@ -22,6 +22,10 @@ try {
   ]);
   writeFileSync(manifest, '[invalid');
   assert.throws(read, SyntaxError);
+  writeFileSync(manifest, '[]');
+  assert.deepEqual(read(), []);
+  writeFileSync(manifest, '[]'.padEnd(65537));
+  assert.throws(read, /small regular draft manifest/);
   for (const data of [null, {}, 'note', [1], [['note']], ['note', 'note'], [''], ['../note'],
     ['a/b'], ['note.md'], ['Note'], ['a--b'], ['a-'], ['note\n'], ['a_b'], ['x%2fy']]) {
     writeFileSync(manifest, JSON.stringify(data));
@@ -38,7 +42,8 @@ try {
     .split('\0').filter(Boolean);
   checkManifest(files);
   assert.throws(() => checkManifest([...files, 'docs/design/unregistered.md']));
-  assert.throws(() => checkManifest(files.filter(file => file !== drafts[0])));
+  const omitted = drafts[0] ?? 'docs/README.md';
+  assert.throws(() => checkManifest(files.filter(file => file !== omitted)));
   console.log('Draft syntax, promotion pins and exact documentation inventory checked');
 
   git('init', '-q');
