@@ -1,8 +1,6 @@
-#!/usr/bin/env python3
 """Guard the approved release workflow's raw bytes, not YAML or shell semantics."""
 
 import hashlib
-
 
 # Approval witness for release.yml as re-pinned for oce-bind (eleventh private member, issue
 # #1113), after oce-registry (tenth private member, issue
