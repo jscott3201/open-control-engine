@@ -342,6 +342,19 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
         ("CDL.Reals.MatrixMax", pitfall("rowMax")),
         ("CDL.Reals.MatrixMin", pitfall("rowMin")),
         ("CDL.Reals.Sort", order("yIdx")),
+        ("CDL.Reals.Limiter", pitfall("uMin")),
+        ("CDL.Reals.Line", pitfall("limitBelow")),
+        ("CDL.Reals.GreaterThreshold", pitfall("h")),
+        ("CDL.Reals.Hysteresis", pitfall("pre_y_start")),
+        ("CDL.Reals.LessThreshold", pitfall("h")),
+        ("CDL.Reals.Switch", order("u2")),
+        ("CDL.Reals.IntegratorWithReset", pitfall("trigger")),
+        ("CDL.Reals.Derivative", pitfall("T")),
+        ("CDL.Reals.LimitSlewRate", pitfall("Td")),
+        ("CDL.Reals.MovingAverage", pitfall("delta")),
+        ("CDL.Reals.Ramp", pitfall("active")),
+        ("CDL.Reals.PID", pitfall("reverseActing")),
+        ("CDL.Reals.PIDWithReset", pitfall("y_reset")),
         ("CDL.Logical.And", pitfall("")),
         ("CDL.Logical.Or", pitfall("")),
         ("CDL.Logical.MultiAnd", pitfall("nin")),
@@ -450,7 +463,7 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     .into_iter()
     .map(|(class, notes)| (class.to_owned(), notes))
     .collect();
-    assert_eq!(expected.len(), 101);
+    assert_eq!(expected.len(), 114);
     assert_eq!(note_inventory(&curated()), expected);
 
     // The join permits generated-only classes. The independent inventory must still
@@ -512,6 +525,14 @@ fn a_missing_route_or_a_mask_note_on_the_wrong_subject_is_detectable() {
     assert_ne!(note_inventory(&moved), expected);
     let error = refused(|file| class(file, path).notes[0].subject = "msk_2".to_owned());
     let (class, subject) = about(path, "msk_2");
+    assert_eq!(error, VocabError::UnknownSubject { class, subject });
+}
+
+#[test]
+fn a_controller_reset_parameter_is_not_an_integrator_input() {
+    let path = "CDL.Reals.PIDWithReset";
+    let error = refused(|file| class(file, path).notes[0].subject = "y_reset_in".to_owned());
+    let (class, subject) = about(path, "y_reset_in");
     assert_eq!(error, VocabError::UnknownSubject { class, subject });
 }
 

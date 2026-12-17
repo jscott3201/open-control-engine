@@ -20,7 +20,7 @@ fn a_weight_template_breaks_both_the_note_and_the_catalog_join() {
     );
 }
 
-use super::{BTreeSet, catalog, curated};
+use super::{assert_sourced_notes, curated};
 
 #[test]
 fn direct_reals_have_unique_sourced_notes_in_catalog_order() {
@@ -55,32 +55,22 @@ fn direct_reals_have_unique_sourced_notes_in_catalog_order() {
         "CDL.Reals.MatrixMax",
         "CDL.Reals.MatrixMin",
         "CDL.Reals.Sort",
+        "CDL.Reals.Limiter",
+        "CDL.Reals.Line",
         "CDL.Reals.Greater",
+        "CDL.Reals.GreaterThreshold",
+        "CDL.Reals.Hysteresis",
         "CDL.Reals.Less",
+        "CDL.Reals.LessThreshold",
+        "CDL.Reals.Switch",
+        "CDL.Reals.IntegratorWithReset",
+        "CDL.Reals.Derivative",
+        "CDL.Reals.LimitSlewRate",
+        "CDL.Reals.MovingAverage",
+        "CDL.Reals.Ramp",
+        "CDL.Reals.PID",
+        "CDL.Reals.PIDWithReset",
     ];
-    let direct = |p: &str| p.rsplit_once('.').unwrap().0 == "CDL.Reals";
-    let entries: Vec<_> = catalog()
-        .iter()
-        .filter(|c| !c.reserved && direct(c.class_path))
-        .map(|c| c.class_path)
-        .collect();
-    assert_eq!(entries.len(), 45);
-    let file = curated();
-    let mut texts = BTreeSet::new();
-    let mut names = Vec::new();
-    for c in file.classes.iter().filter(|c| direct(&c.class_path)) {
-        assert!(c.descriptions.is_empty());
-        assert_eq!(c.notes.len(), 1);
-        assert!(texts.insert(&c.notes[0].text));
-        assert!(c.notes[0].evidence.contains("engine_agreement"));
-        names.push(c.class_path.as_str());
-    }
-    assert_eq!(names, paths);
-    assert_eq!(
-        entries
-            .into_iter()
-            .filter(|p| paths.contains(p))
-            .collect::<Vec<_>>(),
-        paths
-    );
+    assert_eq!(paths.len(), 45);
+    assert_sourced_notes(&["CDL.Reals"], &paths);
 }

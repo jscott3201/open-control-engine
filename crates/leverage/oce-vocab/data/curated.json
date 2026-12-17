@@ -361,6 +361,30 @@
       ]
     },
     {
+      "class": "CDL.Reals.Limiter",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Limiter.mo and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_control::limits_clip_only_outside_and_refuse_inversion",
+          "kind": "pitfall",
+          "subject": "uMin",
+          "text": "Supply both limits with uMin below uMax. The engine refuses inverted limits. Equality with a bound passes the input itself: at a lower limit of +0.0, an input of -0.0 keeps its sign."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Line",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Line.mo and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_control::line_gates_limit_the_argument_even_for_a_falling_line",
+          "kind": "pitfall",
+          "subject": "limitBelow",
+          "text": "The gates limit u, not y. For (x1,f1) = (1,8) and (x2,f2) = (3,4), limiting only below gives 8 at u = 0 but extrapolates to 2 at u = 4. Keep x2 above x1: equal x values can fault at the slope in checked mode."
+        }
+      ]
+    },
+    {
       "class": "CDL.Reals.Greater",
       "descriptions": [],
       "notes": [
@@ -373,6 +397,30 @@
       ]
     },
     {
+      "class": "CDL.Reals.GreaterThreshold",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/GreaterThreshold.mo and crates/oce-blocks/src/reals_comparators.rs; engine_agreement::reals_control::threshold_memory_moves_only_the_release_boundary",
+          "kind": "pitfall",
+          "subject": "h",
+          "text": "With t = 5 and h = 2, a false output needs u above 5 to turn on. Once true it stays on at 5 but turns off at exactly 3. With h = 0, equality at 5 always gives false."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Hysteresis",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Hysteresis.mo and crates/oce-blocks/src/reals_comparators.rs; engine_agreement::reals_control::both_band_endpoints_retain_the_previous_level",
+          "kind": "pitfall",
+          "subject": "pre_y_start",
+          "text": "Equality at either boundary holds the previous level. With uLow = 3 and uHigh = 5, a first input of 5 keeps pre_y_start. A rise above 5 sets true; returning to 3 does not clear it until u drops below 3."
+        }
+      ]
+    },
+    {
       "class": "CDL.Reals.Less",
       "descriptions": [],
       "notes": [
@@ -381,6 +429,114 @@
           "kind": "port-order",
           "subject": "",
           "text": "Compares u1 against u2: y is true when u1 is less than u2."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.LessThreshold",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/LessThreshold.mo and crates/oce-blocks/src/reals_comparators.rs; engine_agreement::reals_control::threshold_memory_moves_only_the_release_boundary",
+          "kind": "pitfall",
+          "subject": "h",
+          "text": "The release point is t + h, not t - h. With t = 5 and h = 2, a false output turns on below 5 and stays true through 6. At 7 it turns off. With h = 0, 5 itself gives false."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Switch",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Switch.mo and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::reals_control::the_middle_input_selects_without_comparing_values",
+          "kind": "port-order",
+          "subject": "u2",
+          "text": "Put the Boolean selector on u2, between the Real inputs. With u1 = -4 and u3 = 9, true selects -4 and false selects 9. Swapping the two Real wires reverses both choices."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.IntegratorWithReset",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/IntegratorWithReset.mo and crates/oce-blocks/src/reals_integrator.rs; engine_agreement::reals_control::integrator_resets_on_a_later_rise_and_skips_the_event_step",
+          "kind": "pitfall",
+          "subject": "trigger",
+          "text": "A level already high at the first frame leaves y_start in place. A later rise emits y_reset_in immediately, without multiplying it by k or adding that frame's integral. Held high, the next frame emits the stored reset before integration advances."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Derivative",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Derivative.mo and crates/oce-blocks/src/reals_filters.rs; engine_agreement::reals_control::live_derivative_inputs_seed_then_filter_and_warn_once",
+          "kind": "pitfall",
+          "subject": "T",
+          "text": "Wire k and T as live inputs, not parameters. With k = 2, T = 1 s and y_start = 0, a step from 3 to 5 gives 4 before the filter catches up. At T = 0 the engine floors the divisor and warns once per instance."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.LimitSlewRate",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/LimitSlewRate.mo and crates/oce-blocks/src/reals_filters.rs; engine_agreement::reals_control::slew_filters_before_limiting_each_elapsed_step",
+          "kind": "pitfall",
+          "subject": "Td",
+          "text": "The engine filters before limiting. With Td = 1 s and raisingSlewRate = 2 per second, a one-second step from 0 toward 2 reaches 1. Setting enable to false bypasses both operations but still requires raisingSlewRate."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.MovingAverage",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/MovingAverage.mo and crates/oce-blocks/src/reals_moving_average.rs; engine_agreement::reals_control::windows_start_at_the_first_frame_and_weight_elapsed_time",
+          "kind": "pitfall",
+          "subject": "delta",
+          "text": "Measure delta from the first frame, not clock zero. For a two-second window the engine starts at zero, divides by elapsed seconds plus 0.001 during warm-up, then at two seconds uses the full divisor. Each gap uses the later input."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Ramp",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Ramp.mo and crates/oce-blocks/src/reals_ramp.rs; engine_agreement::reals_control::activation_reseeds_from_the_current_input",
+          "kind": "pitfall",
+          "subject": "active",
+          "text": "While inactive, y follows u. A rise of active starts from the current u, not the last bypassed value. With a rising limit of 2 per second, activation at 10 can jump straight to 10; a further rise over half a second adds at most 1."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.PID",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/PID.mo and crates/oce-blocks/src/pid.rs; engine_agreement::reals_control::direction_range_and_saturation_are_distinct",
+          "kind": "pitfall",
+          "subject": "reverseActing",
+          "text": "With reverseActing true the error is (u_s - u_m) / r. In PI mode with k = 1, r = 4 and zero initial integral, a gap of 2 starts at 0.5. Reversing the action gives -0.5 before limiting, so a zero lower bound can hide the sign change."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.PIDWithReset",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/PIDWithReset.mo and crates/oce-blocks/src/pid.rs; engine_agreement::reals_control::pi_reset_targets_the_total_and_rearms_after_release",
+          "kind": "pitfall",
+          "subject": "y_reset",
+          "text": "In PI mode a later rising trigger targets the total output, not the integral alone. With proportional term 0.5 and y_reset = 0.75, the engine stores 0.25 as the integral. A held level does not keep resetting it. A high initial level is not a rise."
         }
       ]
     },

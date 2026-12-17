@@ -139,9 +139,11 @@ fn a_parameter_on_one_side_only_or_out_of_order_is_refused_by_name() {
     });
     assert_eq!(renamed, missing(pid, "Ti"));
     let removed = refused(|generated| {
-        generated_class(generated, pid).parameters.pop();
+        generated_class(generated, pid)
+            .parameters
+            .retain(|p| p.name != "yd_start");
     });
-    assert!(matches!(removed, VocabError::MissingFromVocabulary { ref class, .. } if class == pid));
+    assert_eq!(removed, missing(pid, "yd_start"));
     let added = refused(|generated| {
         let parameters = &mut generated_class(generated, pid).parameters;
         let mut extra = parameters[0].clone();
@@ -481,11 +483,11 @@ fn the_coverage_counts_are_the_design_notes() {
     );
     // Every curated class has a note; Sampler and TrueDelay have two each.
     let curated_file = curated();
-    assert_eq!(curated_file.classes.len(), 101);
-    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 101);
+    assert_eq!(curated_file.classes.len(), 114);
+    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 114);
     assert_eq!(
         classes.iter().map(|class| class.notes.len()).sum::<usize>(),
-        103
+        116
     );
     let descriptions: usize = curated_file
         .classes

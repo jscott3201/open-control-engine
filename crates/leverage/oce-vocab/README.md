@@ -133,7 +133,7 @@ A note is advice an agent acts on, so every seeded claim the engine can decide i
 a loaded engine in `tests/vocabulary/engine_agreement.rs`: each `loop` note against a self-loop
 through the class, each `port-order` note against a frame with the inputs swapped, the
 `delayOnInit` convention against both settings, `TrueHoldWithReset`'s descriptions and the
-Logical, Discrete, Integer, conversion and Routing pitfalls against runs of frames or
+Real, Logical, Discrete, Integer, conversion and Routing pitfalls against runs of frames or
 parameter resolution. Add a case there with a new note of those kinds.
 
 For example, `oce catalog CDL.Discrete.TriggeredMax` explains why an initial `u = -8`
@@ -187,6 +187,18 @@ use a two-by-three matrix so a row/column swap changes the output count.
 They check each named output, including `Sort`'s one-based source indices.
 An empty `MultiSum` returns zero; empty `MultiMin` and `MultiMax` resolve
 but fail at checked load because their identities are infinite.
+
+The [Real control traces](tests/vocabulary/engine_agreement/reals_control.rs)
+use nonzero start times and uneven frame gaps. The first `MovingAverage`
+window starts with the first frame. For a boundary level, an initially high
+`trigger` does not reset either integrator. A later rise sets the state of
+`IntegratorWithReset` directly, whereas `PIDWithReset` in PI mode subtracts
+the proportional term from the requested total to find its integral state.
+These are engine frame observations, not continuous-time simulations.
+
+The pinned `GreaterThreshold` and `LessThreshold` declarations require
+nonnegative `h`. The engine currently accepts negative `h` and uses the
+memoryless comparison. Use zero to request that behavior within the pin.
 
 The [Routing cases](tests/vocabulary/engine_agreement/routing.rs) distinguish
 configuration errors from runtime warnings for Boolean, Integer and Real signals.
@@ -313,9 +325,9 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 103 notes over
-101 classes, including all seven Discrete, 22 direct Logical, 21 direct Integers, four
-Conversions and 15 Routing classes, and four descriptions on `TrueHoldWithReset`.
-The remaining 32 classes are generated-only: 13 direct Reals, 14 Sources across three namespaces,
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 116 notes over
+114 classes: all 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
+four Conversions and 15 Routing classes. `TrueHoldWithReset` also has four curated descriptions.
+The remaining 19 classes are generated-only: 14 Sources across three namespaces,
 three Psychrometrics and two Utilities. See the
 [curation plan](../../../docs/design/vocabulary-curation.md).

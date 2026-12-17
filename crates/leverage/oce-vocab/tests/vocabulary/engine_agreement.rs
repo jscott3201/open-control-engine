@@ -18,6 +18,7 @@ mod integers;
 mod logical;
 mod reals_arithmetic;
 mod reals_arrays;
+mod reals_control;
 mod routing;
 
 /// The sequence every case is written as.
@@ -342,6 +343,7 @@ fn port_order_notes_agree_with_the_engine() {
             "CDL.Reals.Sort",
             "CDL.Reals.Greater",
             "CDL.Reals.Less",
+            "CDL.Reals.Switch",
             "CDL.Logical.Switch", // Both selector positions and both branch orders in logical.
             "CDL.Integers.Subtract",
             "CDL.Integers.Switch",
@@ -673,8 +675,8 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 74),
-            (NoteKind::PortOrder, 21),
+            (NoteKind::Pitfall, 86),
+            (NoteKind::PortOrder, 22),
             (NoteKind::Loop, 7),
         ]
     );

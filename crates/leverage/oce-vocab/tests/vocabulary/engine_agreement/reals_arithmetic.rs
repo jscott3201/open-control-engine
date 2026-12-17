@@ -10,7 +10,7 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, LN_2, PI};
 
 const NAN: f64 = f64::from_bits(0x7ff8_0000_0000_0000);
 
-fn expression(name: &str) -> NumericSite {
+pub(super) fn expression(name: &str) -> NumericSite {
     NumericSite::Expression(
         *NumericExpression::ALL
             .iter()
