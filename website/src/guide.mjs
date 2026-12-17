@@ -14,15 +14,16 @@ export const sidebar = [
   { label: `${release} · ${revision.slice(0, 8)}`, items: [
     { label: 'Build from source', slug: 'start/install' },
     { label: 'Test an economizer', slug: 'start/sequence' },
+    { label: 'Edit and replay a sequence', slug: 'start/workflow' },
     { label: 'Embed with Rust', slug: 'start/rust' },
   ] },
-  { label: 'Explore', items: [
+  { label: 'User guides', items: [
     { label: 'Find an oce-api method', slug: 'explore/api' },
     { label: 'Engine and host', slug: 'explore/design' },
     { label: 'Library and ontology', slug: 'explore/library' },
     { label: 'Preview scope', slug: 'explore/scope' },
   ] },
-  { label: 'Engineering', items: [
+  { label: 'Engineering and contribution', items: [
     { label: 'Reference chapters', slug: 'reference' },
     { label: 'Design archive', slug: 'archive' },
   ] },

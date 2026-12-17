@@ -14,8 +14,9 @@ contents, not its text:
 - https://obc.lbl.gov/specification/index.html
 - https://github.com/lbl-srg/modelica-buildings/tree/master/Buildings
 
-It is the **core engine under the hood** for Aionforge projects (`mechanical-muse`,
-`open-control-library`, `rusty-bacnet` integration), so the public API and core semantics stay
+It is the **core engine under the hood** for Aionforge projects (`open-control-library`,
+`rusty-bacnet` integration). Mechanical Muse is a deprecated prototype; a separate successor
+application follows Engine 1.0. The public API and core semantics stay
 embeddable, deterministic and database-free. The engine is **greenfield, pre-1.0**: design for best
 fit, not for backwards compatibility; APIs freeze at 1.0.
 

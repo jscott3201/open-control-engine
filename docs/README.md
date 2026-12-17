@@ -1,7 +1,203 @@
 # Documentation
 
-Reference documentation for Open Control Engine. The [project README](../README.md) is the
-front door; these pages are the detail behind it.
+**Using the engine?** [Run a sequence](#run-a-sequence), [inspect its interface](#inspect-the-interface),
+[replay readings](#replay-a-change-of-state) or [choose a site point](#choose-a-site-point).
+For implementation contracts and contributor material, skip to the [reference map](#start-here).
+
+## Run a sequence
+
+This walkthrough uses **0.12.0 development**. For the current **v0.11.0** release
+use the [release Quickstart](../README.md#try-the-oce-cli); it has no `points`, `doc`
+or `bind` commands. Use Git, rustup and a native linker. From the development
+checkout root, in a POSIX shell with the default Cargo target directory:
+
+```sh
+cargo build --locked -p oce-cli
+oce=target/debug/oce
+"$oce" --version
+sequence=crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce
+"$oce" validate "$sequence"
+"$oce" check "$sequence"
+```
+
+Expect `oce 0.12.0`, successful validation and a load report with `ok: true`
+and `block_count: 2`. The first build may download dependencies. Keep this shell
+open for the remaining commands. If you see `not-found`, check the working
+directory and the report's `input` path. If a command is unrecognized, rebuild
+from the matching commit and check the binary path: earlier development builds
+can print the same version.
+
+Open the [economizer source](../crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce).
+Read it as a recipe for authoring your own `.oce` file: declare parameters,
+typed inputs and outputs, instantiate blocks, then connect ports with `->`.
+Here `TOutCut -> sub.u1` and `TOut -> sub.u2` compute cutoff minus outdoor
+temperature. `hys` switches `ecoEna` on above `dTHys` (1 K), off below 0 K
+and otherwise keeps its state. Swapping the two wires can still validate.
+Test behavior before relying on it.
+
+### Exchange the model
+
+Use a fresh output directory. Keep the original: the authoring importer accepts
+a [subset of CXF](../crates/leverage/oce-cli/README.md#oce-import), not every
+model the execution loader can run.
+
+```sh
+work=$(mktemp -d)
+"$oce" emit "$sequence" -o "$work/econ.jsonld"
+"$oce" import "$work/econ.jsonld" -o "$work/recovered.oce"
+"$oce" import "$work/econ.jsonld" --wire -o "$work/wire.json"
+"$oce" validate "$work/recovered.oce"
+for model in "$work/econ.jsonld" "$work/recovered.oce" "$work/wire.json"; do
+  "$oce" check "$model"
+done
+```
+
+Compare `content_id` with the original check: all four agree here. Read the
+import reports and inspect `origin_root` and three `@origin` entries in the
+recovered text. They preserve imported identities; matching execution IDs
+do not imply identical source or annotations. For a loaded Rust model, check
+[`ExportReport::complete()`](cxf-round-trip.md) before reloading an export.
+`io-identity-loss` means a captured endpoint would be lost: there are no
+bytes to reuse. Go back to the original graph and check the endpoint wiring.
+
+## Inspect the interface
+
+```sh
+"$oce" points "$sequence"
+"$oce" points --all "$sequence"
+"$oce" doc "$sequence"
+```
+
+* **What should appear on a point list?** Zero of three declarations here.
+  The root did not request a list. `list_request` in `points --json` distinguishes
+  that from explicit off. A physical type or trend request describes intent;
+  the host installs and samples points. A zero trend interval means on change,
+  a positive interval is in seconds.
+* **What must I send?** `--all` shows five connectors, two required input keys,
+  one receipt and one alias. These counts overlap. Use `Engine::input_definitions()`
+  for a complete frame; neither every internal connector nor every declared port
+  belongs in it. A fan-out still needs just one value for its boundary key.
+* **What do the values mean?** Trace each endpoint with `doc`. Both Real inputs
+  take kelvin. Only `TOut` asserts `ThermodynamicTemperature`; its `degC` display
+  hint does not convert samples. Convert 20 °C outdoors to 293.15 K before
+  submission. A difference of 1 °C is 1 K, with no offset.
+
+For a [worked point-list request](../crates/leverage/oce-cli/engineering.md),
+compare the `urn:oce:io` settings with `urn:oce:semantic-records`. The latter
+stores ordered language, version, format and payload tuples. Keep the source
+edition, subject IRI, direction and ordinal with each claim. `Engine::semantic_interface()`
+exposes the records; supported OCE-Point fields are projections, other profiles
+remain opaque. Review competing claims rather than taking the first label.
+These project conventions do not select devices or change tick behavior.
+
+## Replay a change of state
+
+Feed five complete samples in model seconds. The cutoff stays fixed:
+
+```sh
+"$oce" replay "$sequence" - --retain-inputs <<'CSV'
+time,TOut,TOutCut
+0,300,295
+60,294.5,295
+120,293,295
+180,294.5,295
+240,296,295
+CSV
+```
+
+Check `trace.times` and `trace.status` first. Expect five zeros (executed)
+and Boolean values **false, false, true, true, false** in `trace.outputs`.
+At 60 and 180 seconds the same 0.5 K difference holds opposite states.
+On exit 1 inspect coverage and `refusals`; zero-filled skipped or refused
+cells are not readings. On exit 2 correct the source or mapping before retrying.
+See [CSV rules and status codes](../crates/leverage/oce-cli/README.md#oce-replay).
+
+Now test independent warm and cool starts against written expectations:
+
+```sh
+"$oce" verify crates/leverage/oce-cli/tests/fixtures/inputs/verify/econ.vectors.json \
+  --subject "$sequence"
+```
+
+Expect `body.status` of `pass` with 11 executed frames and 11 passing instants
+in each scenario. On failure check the subject ID, input units, first differing
+instant and diagnostics. A replay shows what happened; a vector states what
+should happen. For measured controller trends use the separate
+[commissioning comparison](../crates/leverage/oce-cli/README.md#oce-verify---commission)
+with explicit mappings, tolerance and coverage.
+
+### Take the loop into a host
+
+Run `cargo run --locked -p oce-api --example quickstart` for a larger example.
+Expect five frames with `oa_temperature_delta` falling from 6 to 2. Loading
+orders the blocks; the host sets cadence. Each accepted HostTick advances
+once, even at repeated time. There is no continuous solver between samples.
+Choose a grid that can observe the events you care about.
+
+Prepare complete, typed observations after checking freshness and quality.
+Correct a preparation refusal before execution. Save each completed frame's
+outputs and diagnostics together; retry delivery from that receipt rather
+than executing again. The [host](host-responsibilities.md) owns interlocks,
+storage and safe fallback. For reproducibility keep the exact model, engine
+version, mode, starting state and ordered times and inputs. A compiled schedule
+does not save switch memory. Check [restore compatibility](state-compatibility.md)
+including target restrictions; [bit-level evidence](strict-bit-evidence.md)
+covers specific signals and platforms, not every environment.
+
+## Choose a site point
+
+First [fetch and verify AHU-0016](../README.md#verify-a-library-bundle) with
+network access. Library v0.3.0 supplies the graph, card and vectors. Expect
+seven scenarios passing and three mutants caught. Compare the stamped 0.9.0
+receipt with the new run by outcome, not receipt ID. A passing command-overlap
+test cannot establish that a particular valve moved. Check the point dictionary
+against equipment ownership, command versus feedback, units and site evidence.
+
+For a separate **offline** exercise use the synthetic gain fixture. From the
+checkout root with the CLI built, use the following function in a POSIX shell.
+It needs no Library checkout. The request supplies site triples and host facts; the
+reviewed equipment index supplies subclass relationships from Brick 1.5 and
+[Open Control Ontology](https://github.com/jscott3201/open-control-ontology).
+The binder does not retrieve linked sources or infer a sensor from its name.
+
+```sh
+fixtures=crates/leverage/oce-bind/tests
+bind_gain() {
+  target/debug/oce bind "$1" --subject "$fixtures/gain.cxf.json" \
+    --index "$fixtures/equipment.json" --json
+}
+bind_gain "$fixtures/request.json"
+```
+
+Expect **exit 0** and `result.eligible: true`. `urn:gain.u` selects `urn:x`:
+the damper owns this position sensor, its Real domain and percent scale agree,
+and `index:414` witnesses Zone Damper as a Damper. Inspect `rows`, `claims`,
+`facts` and `sources`, including rejected alternatives. Candidates precede
+filtering; leads are for review only.
+
+Try two failures with `jq` and a fresh directory. The shell prints
+the exit status after each expected failure:
+
+```sh
+work=$(mktemp -d)
+jq '.host.domains = []' "$fixtures/request.json" > "$work/gap.json"
+bind_gain "$work/gap.json" || echo "exit $?"
+jq '.unexpected = true' "$fixtures/request.json" > "$work/invalid.json"
+bind_gain "$work/invalid.json" || echo "exit $?"
+```
+
+* **Exit 1:** a completed decision with `binding-refused`. The row is
+  `insufficient` with `missing-kind`. Obtain the commissioned domain. For
+  ambiguous candidates resolve ownership or constraints; never pick by order.
+* **Exit 2:** `invalid-request`, no result. Correct the unknown field or,
+  for a digest mismatch, recover the exact subject bytes. Do not reuse an
+  earlier selection.
+
+The fixture demonstrates decisions, not site qualification. Before preparing
+a [live plan](../crates/leverage/oce-bind/README.md#host-lifecycle), verify source
+provenance and refresh site facts independently. Suspend use on policy or
+equipment changes; discard plans after reload or dirty resume. The host still
+supplies converted values and decides whether outputs may drive equipment.
 
 ## Start here
 

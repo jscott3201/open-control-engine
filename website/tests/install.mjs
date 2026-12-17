@@ -12,6 +12,7 @@ import { verifyPreview } from '../rustdoc.mjs';
 const tag = promotion?.publication.tagName;
 const ref = tag ? `refs/tags/${tag}` : revision;
 const selector = tag ? `tag = "${tag}"` : `rev = "${revision}"`;
+const samples = 'time,TOut,TOutCut\n0,300,295\n60,294.5,295\n120,293,295\n180,294.5,295\n240,296,295\n';
 const dependency = `[dependencies]\noce-api = { git = "${repository}", ${selector} }`;
 
 /** @param {string} root */
@@ -27,6 +28,9 @@ export function checkInstall(root) {
   assert.equal(rust.length, 3);
   assert.equal(rust[0], 'cargo run --locked -p oce-api --example quickstart');
   assert.equal(rust[2], dependency, 'Wrong dependency pin');
+  const workflow = blocks('workflow');
+  assert(workflow[0].includes(`sequence=${sequence}`));
+  assert(workflow[2].includes(`<<'CSV'\n${samples}CSV\n`), 'Wrong replay observations');
   assert.deepEqual(blocks('sequence'), [`target/debug/oce check ${sequence}`,
     `target/debug/oce verify \\\n${vectors} \\\n--subject ${sequence}`, 'target/debug/oce check econ_enable.oce']);
   return rust[2];
@@ -68,6 +72,48 @@ function exercise(checkout, local) {
   assert.equal(refusal.errors[0].code, 'not-found');
   assert.equal(run(cli, 'check', sequence), check);
   console.log(`Detached ${revision}: oce ${version}, both 11-frame cases, exit 2 not-found and recovery passed`);
+  const wide = '_wide.oce';
+  const back = '_back.oce';
+  const original = readFileSync(join(cwd, sequence), 'utf8');
+  writeFileSync(join(cwd, wide), original.replace(/^param dTHys : Real = 1$/m, 'param dTHys : Real = 3'), { flag: 'wx' });
+  run(cli, 'validate', wide);
+  run(cli, 'emit', wide, '-o', '_wide.jsonld');
+  run(cli, 'import', '_wide.jsonld', '-o', back);
+  run(cli, 'validate', back);
+  const variant = JSON.parse(run(cli, 'check', wide)).content_id;
+  assert.notEqual(variant, JSON.parse(check).content_id);
+  assert.equal(JSON.parse(run(cli, 'check', back)).content_id, variant);
+  for (const model of [sequence, back]) {
+    const { trace } = JSON.parse(execFileSync(cli, ['replay', model, '-', '--retain-inputs'],
+      { cwd, input: samples, encoding: 'utf8' }));
+    assert.deepEqual(trace.status, [0, 0, 0, 0, 0]);
+    assert.deepEqual(trace.outputs[0].values, [false, false, model === sequence, model === sequence, false]);
+  }
+  console.log('Threshold variant: CXF round trip and both five-frame replays passed');
+  if (!promotion) {
+    const { counts } = JSON.parse(run(cli, 'points', '--all', sequence, '--json'));
+    assert.deepEqual([counts.listed, counts.declarations, counts.connectors, counts.required_inputs,
+      counts.receipts, counts.aliases], [0, 3, 5, 2, 1, 1]);
+    const fixtures = 'crates/leverage/oce-bind/tests';
+    const request = JSON.parse(readFileSync(join(cwd, fixtures, 'request.json'), 'utf8'));
+    /** @param {number} status */
+    function bind(status) {
+      const decision = spawnSync(cli, ['bind', '-', '--subject', `${fixtures}/gain.cxf.json`,
+        '--index', `${fixtures}/equipment.json`, '--json'], { cwd, input: JSON.stringify(request), encoding: 'utf8' });
+      assert.equal(decision.status, status);
+      return JSON.parse(decision.stdout);
+    }
+    assert.equal(bind(0).result.rows[0].selected.point, 'urn:x');
+    request.host.domains = [];
+    const gap = bind(1);
+    assert.equal(gap.findings[0].code, 'binding-refused');
+    assert.deepEqual(gap.result.rows[0].reasons, [['missing-kind', 'urn:x']]);
+    request.unexpected = true;
+    const invalid = bind(2);
+    assert.equal(invalid.errors[0].code, 'invalid-request');
+    assert(!('result' in invalid));
+    console.log('Inventory roles and offline binding exits 0, 1 and 2 passed');
+  }
   const expected = run('cargo', 'run', '--locked', '-p', 'oce-api', '--example', 'quickstart');
   const lines = expected.split('\n');
   assert.equal(lines.length, 5);

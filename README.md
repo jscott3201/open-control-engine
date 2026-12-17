@@ -12,7 +12,10 @@ what to do with them. **The engine has no fail-safe policy.**
 | Check an existing HVAC fault rule | [Verify a library bundle](#verify-a-library-bundle) and compare its evidence with your building signals. |
 | Connect physical equipment | Read [Before you drive equipment](#before-you-drive-equipment) before using any output. |
 
-**Development: 0.12.0.** Connector agreement changes effective metadata and input bounds. Recompile from source and start with fresh state when moving from the release.
+**Development: 0.12.0.** [Author, replay and bind a sequence](docs/README.md#run-a-sequence)
+with the new I/O and semantic reports. Connector agreement can change labels, bounds
+and IDs. [Review the migration steps](docs/status-and-roadmap.md#what-development-carries)
+before switching from the release.
 
 **Current release: [v0.11.0](CHANGELOG.md#0110---2026-12-14).** The correctness pass
 tightens CXF loading, commissioning comparisons and `Stage` clock checks.
