@@ -1,6 +1,90 @@
 {
   "classes": [
     {
+      "class": "CDL.Reals.Sources.Constant",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Sources/Constant.mo and crates/oce-blocks/src/reals_arithmetic.rs; engine_agreement::sources::constants_require_a_typed_value_and_ignore_elapsed_time",
+          "kind": "pitfall",
+          "subject": "k",
+          "text": "Set k explicitly. The engine refuses an omitted value but preserves a supplied Real down to the sign of zero: k = -0.0 still gives -0.0 after 13 seconds."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Sources.CivilTime",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Sources/CivilTime.mo and crates/oce-blocks/src/reals_sources.rs; engine_agreement::sources::civil_seconds_include_negative_starts_and_fractions",
+          "kind": "pitfall",
+          "subject": "y",
+          "text": "Read model seconds, not seconds since the first frame or midnight. A start at -2 gives -2, a frame at 1.25 gives 1.25 and 86401 does not wrap to 1."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Sources.Pulse",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Sources/Pulse.mo and crates/oce-blocks/src/source_pulse.rs; engine_agreement::sources::shifted_pulses_add_signed_amplitude_during_the_true_interval",
+          "kind": "pitfall",
+          "subject": "amplitude",
+          "text": "A negative amplitude makes a downward pulse. With offset 2.5, amplitude -3, period 4 s, width 0.5 and shift 1 s, y goes from 2.5 to -0.5 at 1 s and returns to 2.5 at 3 s."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Sources.Ramp",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Sources/Ramp.mo and crates/oce-blocks/src/reals_sources.rs; engine_agreement::sources::falling_ramps_stop_at_the_offset_plus_height",
+          "kind": "pitfall",
+          "subject": "height",
+          "text": "Height is a change, not a target. With offset 5, height -6, startTime 1 s and duration 2 s the output is 5 at 1 s, 2 at 2 s and holds -1 from 3 s. Zero duration is refused."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Sources.Sin",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Sources/Sin.mo and crates/oce-blocks/src/reals_sources.rs; engine_agreement::sources::phase_applies_only_from_the_sine_start",
+          "kind": "pitfall",
+          "subject": "phase",
+          "text": "Phase is in radians and applies at startTime, not before it. With amplitude 3, offset 1 and freqHz = 0.25, phase pi/2 jumps from 1 to 4 at the start. Zero phase reaches 4 one second later."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Sources.CalendarTime",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Sources/CalendarTime.mo and crates/oce-blocks/src/reals_sources.rs; engine_agreement::sources::the_reference_year_and_offset_locate_leap_day",
+          "kind": "pitfall",
+          "subject": "zerTim",
+          "text": "Select the date at model time zero with zerTim. With NY2020 and zero offset, day 59 is February 29 (weekDay 6). A positive offset of 3600 s makes that midnight occur one model hour earlier."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Reals.Sources.TimeTable",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Reals/Sources/TimeTable.mo and crates/oce-blocks/src/source_timetable.rs; engine_agreement::sources::real_tables_interpolate_between_knots_and_repeat",
+          "kind": "pitfall",
+          "subject": "table",
+          "text": "The first column sets time, not an output. With default linear interpolation and periodic repetition, rows (0,3), (2,7), (4,5) give 5 at 1 s, 7 at 2 s and 5 again at 5 s. Supply every cell."
+        }
+      ]
+    },
+    {
       "class": "CDL.Reals.Add",
       "descriptions": [],
       "notes": [
@@ -541,6 +625,42 @@
       ]
     },
     {
+      "class": "CDL.Logical.Sources.Constant",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Sources/Constant.mo and crates/oce-blocks/src/logical.rs; engine_agreement::sources::constants_require_a_typed_value_and_ignore_elapsed_time",
+          "kind": "pitfall",
+          "subject": "k",
+          "text": "A true constant is a sustained level, not a one-frame trigger. It is true on both the first frame and one 13 seconds later. Supply k even for false: omission is refused."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Sources.Pulse",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Sources/Pulse.mo and crates/oce-blocks/src/source_pulse.rs; engine_agreement::sources::shifted_pulses_add_signed_amplitude_during_the_true_interval",
+          "kind": "pitfall",
+          "subject": "width",
+          "text": "Width is a fraction of the period. At period 4 s, shift 1 s and width 0.5 the engine reads true at 1 and 2 s, false at 3 s. Width 1 stays true even at 0 s; width 0 is refused."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Sources.TimeTable",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Sources/TimeTable.mo and crates/oce-blocks/src/source_timetable.rs; engine_agreement::sources::periodic_steps_switch_at_the_knot_and_wrap_at_the_period",
+          "kind": "pitfall",
+          "subject": "period",
+          "text": "Use a period beyond the last knot. Rows (0,1) and (2,0) with period 4 s give true at 1 s, false at 2 and 3 s, then true at 4 s. Setting period to 2 s is refused."
+        }
+      ]
+    },
+    {
       "class": "CDL.Logical.And",
       "descriptions": [],
       "notes": [
@@ -669,6 +789,18 @@
           "kind": "pitfall",
           "subject": "pre_u_start",
           "text": "On HostTick, a true first input gives a rising pulse only if pre_u_start is false. Holding u true gives no further pulses."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Logical.Sources.SampleTrigger",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Logical/Sources/SampleTrigger.mo and crates/oce-blocks/src/logical.rs; engine_agreement::sources::missed_samples_collapse_to_one_trigger_and_warn",
+          "kind": "pitfall",
+          "subject": "period",
+          "text": "A long step does not replay every sample. With period 2 s and shift 1 s, jumping from 2 to 7.5 s crosses three samples. The engine emits one true frame and warns sample-trigger-span. At 8 s it is false, then true at 9 s."
         }
       ]
     },
@@ -876,6 +1008,42 @@
           "kind": "pitfall",
           "subject": "",
           "text": "Use floor(u + 0.5) for positive u and ceil(u - 0.5) otherwise. Half ties go away from zero (so -2.5 gives -3), but the binary64 offset rounds first: 0.49999999999999994 already gives 1, while 0.4999999999999999 gives 0. The engine's final Integer cast clamps finite results below -2^63 to -2^63 and above 2^63 - 1 to 2^63 - 1."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Sources.Constant",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Integers/Sources/Constant.mo and crates/oce-blocks/src/integers.rs; engine_agreement::sources::constants_require_a_typed_value_and_ignore_elapsed_time",
+          "kind": "pitfall",
+          "subject": "k",
+          "text": "Supply k as an Integer to preserve an exact count. The engine holds 9007199254740993 unchanged, even though converting that count to a binary64 Real would lose the last unit."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Sources.Pulse",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Integers/Sources/Pulse.mo and crates/oce-blocks/src/source_pulse.rs; engine_agreement::sources::shifted_pulses_add_signed_amplitude_during_the_true_interval",
+          "kind": "pitfall",
+          "subject": "offset",
+          "text": "Offset applies in both states. With offset 2 and amplitude -3 the active value is -1, not -3. At period 4 s, width 0.5 and shift 1 s, the samples at 0, 1 and 3 s are 2, -1 and 2."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Sources.TimeTable",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Integers/Sources/TimeTable.mo and crates/oce-blocks/src/source_timetable.rs; engine_agreement::sources::periodic_steps_switch_at_the_knot_and_wrap_at_the_period",
+          "kind": "pitfall",
+          "subject": "table",
+          "text": "Integer rows hold rather than interpolate. With (0,-7), (2,4) and period 4 s, y stays at -7 at 1 s, takes 4 at 2 s and returns to -7 at 4 s. The last time does not supply the required period."
         }
       ]
     },

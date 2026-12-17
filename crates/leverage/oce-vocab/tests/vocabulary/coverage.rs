@@ -81,6 +81,7 @@ fn the_classes_are_exactly_the_authorable_catalog_classes_in_catalog_order() {
 
 #[test]
 fn a_class_on_one_side_only_or_out_of_order_is_refused_by_name() {
+    use sources::catalog_refusal as refused;
     let removed = refused(|generated| {
         generated.classes.remove(4);
     });
@@ -88,10 +89,7 @@ fn a_class_on_one_side_only_or_out_of_order_is_refused_by_name() {
     let last_removed = refused(|generated| {
         generated.classes.pop();
     });
-    assert!(matches!(
-        last_removed,
-        VocabError::MissingFromVocabulary { ref subject, .. } if subject.is_empty()
-    ));
+    assert_eq!(last_removed, missing("CDL.Utilities.SunRiseSet", ""));
     let added = refused(|generated| {
         let mut extra = generated.classes[0].clone();
         extra.class_path = "CDL.Reals.Brand".to_owned();
@@ -490,11 +488,11 @@ fn the_coverage_counts_are_the_design_notes() {
     );
     // Every curated class has a note; Sampler and TrueDelay have two each.
     let curated_file = curated();
-    assert_eq!(curated_file.classes.len(), 114);
-    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 114);
+    assert_eq!(curated_file.classes.len(), 128);
+    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 128);
     assert_eq!(
         classes.iter().map(|class| class.notes.len()).sum::<usize>(),
-        116
+        130
     );
     let descriptions: usize = curated_file
         .classes
@@ -588,6 +586,7 @@ fn every_routing_class_has_distinct_sourced_notes_in_catalog_order() {
 }
 
 mod reals;
+mod sources;
 
 fn assert_sourced_notes(families: &[&str], paths: &[&str]) {
     let direct = |path: &str| {

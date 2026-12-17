@@ -11,7 +11,7 @@ mod support;
 
 use oce_api::class_metadata;
 use serde_json::Value;
-use support::{case, describe};
+use support::{case, describe, oce};
 
 #[test]
 fn catalog_describes_ports_with_declared_units_as_text_and_json() {
@@ -204,9 +204,41 @@ fn the_text_of_every_class_is_exactly_what_its_json_says() {
     assert_eq!(port_units, (21, 11));
     assert_eq!(parameter_units, (47, 39));
     // 94 of the 99 parameters with a range (96 of 101 before issue #773 removed `MatrixGain`'s
-    // ranged `nin` and `nout`), all 116 notes, and the four classes without links (the three
+    // ranged `nin` and `nout`), 127 notes excluding TimeTables, and the four classes without links (the three
     // reserved identities and `TrueHoldWithReset`).
-    assert_eq!((ranges, notes, unlinked), (94, 116, 4));
+    assert_eq!((ranges, notes, unlinked), (94, 127, 4));
+}
+
+#[test]
+fn explicit_matrices_expose_all_three_timetable_notes_in_text_and_json() {
+    for path in UNRESOLVED {
+        let mut args = vec![
+            "catalog",
+            path,
+            "--param",
+            "table_1_1=0",
+            "--param",
+            "table_1_2=1",
+            "--param",
+            "table_2_1=2",
+            "--param",
+            "table_2_2=0",
+        ];
+        if path != "CDL.Reals.Sources.TimeTable" {
+            args.extend(["--param", "period=4"]);
+        }
+        let text = oce(&args, b"");
+        args.push("--json");
+        let json = oce(&args, b"");
+        assert_eq!((text.code, json.code), (0, 0), "{path}");
+        let class = &json.report()["class"];
+        assert_eq!(class["class_path"], path);
+        let [note] = array(class, "notes") else {
+            panic!("one note for {path}")
+        };
+        assert!(!string(note, "text").trim().is_empty());
+        assert_eq!(text.stdout_text(), text_of(class), "{path}");
+    }
 }
 
 #[test]

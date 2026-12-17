@@ -20,6 +20,7 @@ mod reals_arithmetic;
 mod reals_arrays;
 mod reals_control;
 mod routing;
+mod sources;
 
 /// The sequence every case is written as.
 const ROOT: &str = "urn:oce:vocab:case";
@@ -56,6 +57,11 @@ fn parameter(id: String, value: &Value) -> Json {
         ),
         Value::Integer(integer) => ("Integer", json!(integer)),
         Value::Boolean(boolean) => ("Boolean", json!(boolean)),
+        Value::Enum { class, ordinal } => {
+            let path = oce_api::enumeration_class_path(*class).unwrap();
+            let member = oce_api::enumeration_by_id(*class).unwrap().members[*ordinal as usize - 1];
+            return json!({"@id":id,"S231:value":format!("Buildings.Controls.OBC.{path}.{member}")});
+        }
         other => panic!("no CXF spelling here for {other:?}"),
     };
     json!({
@@ -675,7 +681,7 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 86),
+            (NoteKind::Pitfall, 100),
             (NoteKind::PortOrder, 22),
             (NoteKind::Loop, 7),
         ]

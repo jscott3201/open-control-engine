@@ -66,6 +66,7 @@ fn the_embedded_files_join() {
 fn a_curated_description_never_replaces_a_generated_one() {
     for (class_path, subject) in [
         ("CDL.Reals.Subtract", "u1"),
+        ("CDL.Reals.Sources.Constant", "k"),
         ("CDL.Discrete.UnitDelay", "y_start"),
         ("CDL.Logical.TrueDelay", "delayTime"),
     ] {
@@ -80,23 +81,6 @@ fn a_curated_description_never_replaces_a_generated_one() {
             VocabError::CuratedReplacesGenerated { class, subject }
         );
     }
-    // The same for a class that was not curated before, as the design note's own example of a
-    // poor upstream description.
-    let error = refused(|curated| {
-        curated.classes.insert(
-            0,
-            CuratedClass {
-                class_path: "CDL.Reals.Sources.Constant".to_owned(),
-                descriptions: vec![description("k")],
-                notes: Vec::new(),
-            },
-        );
-    });
-    let (class, subject) = about("CDL.Reals.Sources.Constant", "k");
-    assert_eq!(
-        error,
-        VocabError::CuratedReplacesGenerated { class, subject }
-    );
 }
 
 #[test]
@@ -168,14 +152,14 @@ fn a_class_or_a_described_subject_is_curated_once_and_in_catalog_order() {
     assert_eq!(
         error,
         VocabError::DuplicateClass {
-            class: "CDL.Reals.Add".to_owned()
+            class: "CDL.Reals.Sources.Constant".to_owned()
         }
     );
     let error = refused(|curated| curated.classes.swap(0, 1));
     assert_eq!(
         error,
         VocabError::CuratedOutOfOrder {
-            class: "CDL.Reals.Add".to_owned()
+            class: "CDL.Reals.Sources.Constant".to_owned()
         }
     );
     let error = refused(|curated| {
@@ -309,6 +293,20 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     let pitfall = |subject: &str| vec![(NoteKind::Pitfall, subject.to_owned())];
     let order = |subject: &str| vec![(NoteKind::PortOrder, subject.to_owned())];
     let expected: BTreeMap<String, Vec<(NoteKind, String)>> = [
+        ("CDL.Reals.Sources.Constant", pitfall("k")),
+        ("CDL.Reals.Sources.CivilTime", pitfall("y")),
+        ("CDL.Reals.Sources.Pulse", pitfall("amplitude")),
+        ("CDL.Reals.Sources.Ramp", pitfall("height")),
+        ("CDL.Reals.Sources.Sin", pitfall("phase")),
+        ("CDL.Reals.Sources.CalendarTime", pitfall("zerTim")),
+        ("CDL.Reals.Sources.TimeTable", pitfall("table")),
+        ("CDL.Logical.Sources.Constant", pitfall("k")),
+        ("CDL.Logical.Sources.Pulse", pitfall("width")),
+        ("CDL.Logical.Sources.TimeTable", pitfall("period")),
+        ("CDL.Logical.Sources.SampleTrigger", pitfall("period")),
+        ("CDL.Integers.Sources.Constant", pitfall("k")),
+        ("CDL.Integers.Sources.Pulse", pitfall("offset")),
+        ("CDL.Integers.Sources.TimeTable", pitfall("table")),
         // Rule 5, port order.
         ("CDL.Reals.Subtract", vec![class_note(NoteKind::PortOrder)]),
         ("CDL.Reals.Divide", vec![class_note(NoteKind::PortOrder)]),
@@ -463,7 +461,7 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     .into_iter()
     .map(|(class, notes)| (class.to_owned(), notes))
     .collect();
-    assert_eq!(expected.len(), 114);
+    assert_eq!(expected.len(), 128);
     assert_eq!(note_inventory(&curated()), expected);
 
     // The join permits generated-only classes. The independent inventory must still
@@ -620,10 +618,7 @@ fn the_view_serves_curated_text_only_where_the_generated_text_is_empty() {
     assert_eq!(delay.notes_about("delayOnInit").count(), 1);
     assert_eq!(delay.notes_about("").count(), 1);
     assert_eq!(delay.notes_about("delayTime").count(), 0);
-    assert!(
-        class_vocab("CDL.Reals.Sources.Constant")
-            .expect("a class")
-            .notes
-            .is_empty()
-    );
+    let constant = class_vocab("CDL.Reals.Sources.Constant").expect("a class");
+    assert_eq!(constant.notes_about("k").count(), 1);
+    assert_eq!(constant.notes_about("y").count(), 0);
 }

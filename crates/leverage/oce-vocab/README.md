@@ -220,6 +220,15 @@ keeps inputs in source order and requires exactly `nout` true mask entries.
 For replication, `nout` counts scalar copies or whole rows: `nin = 3, nout = 2`
 on a `VectorReplicator` gives six ports, with `y_2_1` starting the second row.
 
+The [source traces](tests/vocabulary/engine_agreement/sources.rs) distinguish
+model time from time since the first frame. They check a leap day, both
+edges of a shifted pulse and a step over three sample instants. The engine
+reports one trigger and a `sample-trigger-span` warning for that step.
+For a `TimeTable`, the first column is time. The default Real table
+interpolates; Integer and Logical tables hold values and require a period.
+The shared CLI fixture leaves those three tables unresolved. A separate
+test supplies full matrices and compares every text line with JSON.
+
 ## The view
 
 `vocabulary()` is the merged pair, checked against the catalog; `class_vocab(class_path)` is one
@@ -335,9 +344,8 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 116 notes over
-114 classes: all 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
-four Conversions and 15 Routing classes. `TrueHoldWithReset` also has four curated descriptions.
-The remaining 19 classes are generated-only: 14 Sources across three namespaces,
-three Psychrometrics and two Utilities. See the
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 130 notes over
+128 classes: all 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
+four Conversions, 15 Routing and 14 Sources. `TrueHoldWithReset` also has four curated descriptions.
+The remaining five classes are generated-only: three Psychrometrics and two Utilities. See the
 [curation plan](../../../docs/design/vocabulary-curation.md).
