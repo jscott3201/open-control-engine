@@ -114,8 +114,13 @@ form: `xI(t) = F∞ + B·exp(−t/τ) + (xI − F∞ − B)·exp(−t/T)`, `F∞
 `B = D₀·τ/(T − τ)` (for `T = τ` the middle term is `−D₀·(t/T)·exp(−t/T)`); checked against a
 fine-step integration. But `y_u` is then a sum of exponentials, or of an exponential and a line,
 and it is not monotone: **the switch instant has no elementary closed form**, and the two-switch
-argument fails. Each excess function has one stationary point at most (closed form, one `ln`),
-so at most two zeros per regime, each bracketed. How to locate them is open question 1.
+argument fails. What is established (re-derived here and verified independently in the review of
+the semantics audit): within one regime piece the unlimited output has at most one extremum,
+whose instant is closed form (one `ln`), so at most two crossings per piece, each bracketed by
+the piece's ends and that extremum. The resonant case `Nd/Td = 1/(Ti·Ni)` (`T = τ`) needs the
+separate formula above, selected by an exact comparison. No bound on the number of pieces in
+one interval is proven yet; until one is, the step carries a switch cap and refuses the frame
+with a typed numeric fault when the cap is reached (open question 1).
 
 **Edges.** The reset frame is unchanged: the step over the interval ending at the event is
 discarded and the state is set to `y_reset − S`. The first frame ends no interval and stores the
@@ -154,10 +159,11 @@ which holds for a constant error only. In practice every golden that holds a PI 
 **What this step needs from the input-hold decision**, and does not decide: which interval a
 sample is credited to (the audit's `INPUT-HOLD` row proposes `e(k)` over `[t(k), t(k+1)]`, which
 means storing the held error: a state word, and the version bump of standing rule 10); whether
-the stored value is the input before or after event iteration at `t(k)`; that the output of
-frame `k` is `lim(P(k) + D(k) + xI(t(k)))` with `xI` already advanced to `t(k)`; where the held
-value restarts at a reset and at the first frame; and the derivative filter's own exact step,
-shared with `Reals.Derivative`.
+the stored value is the input before or after event iteration at `t(k)` (the plan, provisional,
+lands this step before event iteration, so until then it is the frame's single-pass input);
+that the output of frame `k` is `lim(P(k) + D(k) + xI(t(k)))` with `xI` already advanced to
+`t(k)`; where the held value restarts at a reset and at the first frame; and the derivative
+filter's own exact step, shared with `Reals.Derivative`.
 
 ## Alternatives considered
 
@@ -231,11 +237,12 @@ change with the input-hold convention; this pull request lands first as tests an
 
 Open, each with a recommendation:
 
-1. **Switch instants in PID mode.** Recommended: keep the per-regime closed forms and
-   locate each switch by bisection inside the bracket the stationary point gives, with a fixed
-   iteration count (deterministic, no tolerance), and state the residual in the execution
-   profile. Alternative: hold `S` at its interval-start value in that mode and document it as
-   approximate. No tracked or library sequence uses it (PD has no integral to switch).
+1. **Switch instants in PID mode.** Recommended: keep the per-regime closed forms; bracket each
+   crossing at the closed-form extremum and bisect with a fixed iteration count (deterministic,
+   no tolerance); keep the switch cap with its typed refusal until a bound on switches per
+   interval is proven, and state the bisection residual in the execution profile. Alternative:
+   hold `S` at its interval-start value in that mode and document it as approximate. No tracked
+   or library sequence uses the mode (PD has no integral to switch).
 2. **`expm1` and `log1p`, or `exp` and `log`?** Recommended: `expm1` and `log1p`, added to
    `math.rs`. They keep precision when `h/T` or `w/c` is small and make the zero-interval and
    long-interval results exact without special cases.
