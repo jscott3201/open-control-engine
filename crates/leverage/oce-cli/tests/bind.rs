@@ -98,7 +98,6 @@ fn invalid_and_oversize_have_no_result() {
 
 // Independent gain instances make an arbitrary number of real required inputs.
 fn gains(n: usize) -> (Value, Vec<u8>, Vec<String>) {
-    use sha2::{Digest, Sha256};
     let mut r: Value = serde_json::from_slice(REQUEST).unwrap();
     let template: Value =
         serde_json::from_slice(include_bytes!("../../oce-bind/tests/gain.jsonld")).unwrap();
@@ -127,11 +126,101 @@ fn gains(n: usize) -> (Value, Vec<u8>, Vec<String>) {
         u[1] = json!(paths[i]);
         r["host"]["uses"].as_array_mut().unwrap().push(u);
     }
-    let b = serde_json::to_vec(&subject).unwrap();
+    let b = cite_subject(&mut r, &subject);
+    (r, b, paths)
+}
+fn cite_subject(r: &mut Value, subject: &Value) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    let b = serde_json::to_vec(subject).unwrap();
     let hash = format!("{:x}", Sha256::digest(&b));
     r["cxf_sha256"] = json!(hash);
     r["sources"][0][3] = json!(hash);
-    (r, b, paths)
+    b
+}
+#[test]
+fn semantic_conflict_dissent_and_absence_agree_across_both_entries() {
+    let key = "urn:oce:semantic-records";
+    for (case, flag, decision, leads, reasons) in [
+        (
+            "conflict",
+            Some(false),
+            "insufficient",
+            json!(["urn:x"]),
+            json!([["claim-conflict", null]]),
+        ),
+        (
+            "dissent",
+            Some(true),
+            "determinate",
+            json!([]),
+            json!([["tentative-dissent", null], ["unique", "urn:x"]]),
+        ),
+        (
+            "missing",
+            None,
+            "insufficient",
+            json!([]),
+            json!([["no-confirmed-mapping", null]]),
+        ),
+    ] {
+        let mut subject: Value =
+            serde_json::from_slice(include_bytes!("../../oce-bind/tests/gain.jsonld")).unwrap();
+        let input = &mut subject["@graph"][5];
+        if let Some(provisional) = flag {
+            let mut records: Vec<Value> =
+                serde_json::from_str(input[key].as_str().unwrap()).unwrap();
+            let mut other = records[0].clone();
+            other["payload"] =
+                json!(json!({"class":"urn:other","provisional":provisional}).to_string());
+            records.push(other);
+            input[key] = json!(serde_json::to_string(&records).unwrap());
+        } else {
+            input.as_object_mut().unwrap().remove(key);
+        }
+        let mut r: Value = serde_json::from_slice(REQUEST).unwrap();
+        let g = cite_subject(&mut r, &subject);
+        let result = oce_bind::bind(
+            &serde_json::to_vec(&r).unwrap(),
+            &g,
+            include_bytes!("../../oce-bind/tests/equipment.json"),
+        )
+        .unwrap();
+        let eligible = decision == "determinate";
+        assert_eq!(result.eligible(), eligible, "{case}");
+        let run = exercise(case, &r, &g);
+        assert_eq!(run.code, i32::from(!eligible), "{case}");
+        assert!(run.stderr.is_empty());
+        let obj = run.report();
+        assert_eq!(obj["result"], json!(result), "{case}");
+        assert_eq!(obj["ok"], eligible);
+        assert_eq!(obj["errors"], json!([]));
+        let findings = if eligible {
+            json!([])
+        } else {
+            json!([{"code":"binding-refused","detail":"insufficient","origin":"engine","severity":"error","span":null,"subject":"urn:gain.u"}])
+        };
+        assert_eq!(obj["findings"], findings);
+        let row = &obj["result"]["rows"][0];
+        assert_eq!(row["decision"], decision);
+        assert_eq!(row["leads"], leads);
+        assert_eq!(row["reasons"], reasons);
+        assert_eq!(
+            row["candidates"],
+            if eligible {
+                json!(["urn:x"])
+            } else {
+                json!([])
+            }
+        );
+        assert_eq!(
+            row["selected"],
+            if eligible {
+                json!({"point":"urn:x"})
+            } else {
+                Value::Null
+            }
+        );
+    }
 }
 fn exercise(name: &str, r: &Value, g: &[u8]) -> support::Run {
     let dir = support::ProcessScratch::new(name, support::scratch);

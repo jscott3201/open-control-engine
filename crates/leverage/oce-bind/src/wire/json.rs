@@ -1,5 +1,7 @@
 //! Retain every decoded member until shape checks finish. A duplicate is
 //! never admitted, but an invalid occurrence must still win over duplicate.
+//! Return BAD for undecodable shapes. Record bad values in `malformed` so
+//! the caller can apply structural limits first, before releasing any data.
 use super::*;
 use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use std::{cell::Cell, fmt};
@@ -91,10 +93,10 @@ fn array(value: Json) -> Result<Vec<Json>> {
 fn take(obj: &mut Object, key: &str) -> Result<Vec<Json>> {
     array(obj.remove(key).ok_or(BAD)?)
 }
-fn scalar(obj: &mut Object, key: &str, valid: impl Fn(&str) -> bool) -> Result<S> {
+fn scalar(obj: &mut Object, key: &str, c: &mut Checks, valid: impl Fn(&str) -> bool) -> Result<S> {
     let mut values = take(obj, key)?;
-    if values.iter().any(|v| !v.as_str().is_some_and(&valid)) {
-        return Err(BAD);
+    for value in &values {
+        c.malformed |= !valid(value.as_str().ok_or(BAD)?);
     }
     typed(values.pop().ok_or(BAD)?)
 }
@@ -114,28 +116,26 @@ fn real(value: &Json, c: &mut Checks) -> Result<Option<f64>> {
     let mut obj = object(value.clone())?;
     let mut nums = take(&mut obj, "value")?;
     let value = nums.pop().and_then(|n| n.as_f64()).ok_or(BAD)?;
-    if nums
-        .iter()
-        .any(|v| v.as_f64().map(f64::to_bits) != Some(value.to_bits()))
-    {
-        return Err(BAD);
+    for n in nums {
+        c.malformed |= n.as_f64().ok_or(BAD)?.to_bits() != value.to_bits();
     }
     // Every spelling of bits must attest the same exact number.
     let encoded = format!("{:016x}", value.to_bits());
-    scalar(&mut obj, "bits", |s| s == encoded)?;
+    scalar(&mut obj, "bits", c, |s| s == encoded)?;
     c.unknown |= !obj.is_empty();
     Ok(Some(value))
 }
 fn bounds<T: PartialOrd>(
     obj: &mut Object,
-    mut parse: impl FnMut(&Json) -> Result<Option<T>>,
+    c: &mut Checks,
+    mut parse: impl FnMut(&Json, &mut Checks) -> Result<Option<T>>,
 ) -> Result<(Option<T>, Option<T>)> {
     // Comparing the greatest lower bound to the least upper bound checks
     // every possible pair without reconstructing alternative documents.
     let mut extreme = |key, lower| -> Result<Option<T>> {
         let mut result = None;
         for v in take(obj, key)? {
-            if let Some(x) = parse(&v)?
+            if let Some(x) = parse(&v, c)?
                 && result
                     .as_ref()
                     .is_none_or(|prior| if lower { x > *prior } else { x < *prior })
@@ -147,9 +147,7 @@ fn bounds<T: PartialOrd>(
     };
     let lo = extreme("min", true)?;
     let hi = extreme("max", false)?;
-    if matches!((&lo,&hi),(Some(a),Some(b)) if a>b) {
-        return Err(BAD);
-    }
+    c.malformed |= matches!((&lo,&hi),(Some(a),Some(b)) if a>b);
     Ok((lo, hi))
 }
 fn domain(mut obj: Object, c: &mut Checks) -> Result<Domain> {
@@ -168,7 +166,7 @@ fn domain(mut obj: Object, c: &mut Checks) -> Result<Domain> {
         let mut fields = obj.clone();
         domain = match tag.as_str() {
             "Real" => {
-                let (lo, hi) = bounds(&mut fields, |v| real(v, c))?;
+                let (lo, hi) = bounds(&mut fields, c, real)?;
                 let endpoint = |value: f64| Real {
                     bits: format!("{:016x}", value.to_bits()).into(),
                     value,
@@ -179,8 +177,8 @@ fn domain(mut obj: Object, c: &mut Checks) -> Result<Domain> {
                 }
             }
             "Enum" => {
-                let class = scalar(&mut fields, "class", |s| !s.is_empty())?;
-                let (min, max) = bounds(&mut fields, |v| Ok(Some(v.as_i64().ok_or(BAD)?)))?;
+                let class = scalar(&mut fields, "class", c, |s| !s.is_empty())?;
+                let (min, max) = bounds(&mut fields, c, |v, _| Ok(Some(v.as_i64().ok_or(BAD)?)))?;
                 Domain::Enum {
                     class,
                     min: min.ok_or(BAD)?,
@@ -188,17 +186,22 @@ fn domain(mut obj: Object, c: &mut Checks) -> Result<Domain> {
                 }
             }
             "Integer" => {
-                let (min, max) = bounds(&mut fields, |v| {
+                let (min, max) = bounds(&mut fields, c, |v, c| {
                     let s = v.as_str().ok_or(BAD)?;
-                    let i = s.parse::<i64>().map_err(|_| BAD)?;
-                    if i.to_string() != s {
-                        return Err(BAD);
-                    }
-                    Ok(Some(i))
+                    let i = s.parse::<i64>().ok().filter(|i| i.to_string() == s);
+                    c.malformed |= i.is_none();
+                    Ok(i)
                 })?;
+                // Both keys were present and string-typed. With no valid
+                // spelling there is no bound to construct. The malformed
+                // flag prevents this partial decode reaching the matcher.
+                let (Some(min), Some(max)) = (min, max) else {
+                    c.malformed = true;
+                    continue;
+                };
                 Domain::Integer {
-                    min: min.ok_or(BAD)?.to_string().into(),
-                    max: max.ok_or(BAD)?.to_string().into(),
+                    min: min.to_string().into(),
+                    max: max.to_string().into(),
                 }
             }
             _ => Domain::Boolean {},
@@ -260,12 +263,12 @@ pub(super) fn read(bytes: &[u8], index: &[u8], c: &mut Checks) -> Result<(Reques
         c.iri(&typed(other)?);
     }
     let request = Request {
-        schema: scalar(&mut r, "schema", |_| true)?,
-        bundle: scalar(&mut r, "bundle", |s| !s.is_empty())?,
-        scenario: scalar(&mut r, "scenario", |s| !s.is_empty())?,
+        schema: scalar(&mut r, "schema", c, |_| true)?,
+        bundle: scalar(&mut r, "bundle", c, |s| !s.is_empty())?,
+        scenario: scalar(&mut r, "scenario", c, |s| !s.is_empty())?,
         root,
-        cxf_sha256: scalar(&mut r, "cxf_sha256", |s| hex(s, 64))?,
-        index_sha256: scalar(&mut r, "index_sha256", |s| hex(s, 64))?,
+        cxf_sha256: scalar(&mut r, "cxf_sha256", c, |s| hex(s, 64))?,
+        index_sha256: scalar(&mut r, "index_sha256", c, |s| hex(s, 64))?,
         sources: typed(Json::Array(table(&mut r, "sources")?))?,
         triples: typed(Json::Array(table(&mut r, "triples")?))?,
         proposals: typed(Json::Array(table(&mut r, "proposals")?))?,
@@ -274,9 +277,9 @@ pub(super) fn read(bytes: &[u8], index: &[u8], c: &mut Checks) -> Result<(Reques
     c.unknown |= !r.is_empty();
     let mut i = document(index, c)?;
     let idx = Index {
-        schema: scalar(&mut i, "schema", |_| true)?,
-        brick_sha256: scalar(&mut i, "brick_sha256", |s| hex(s, 64))?,
-        oco_sha256: scalar(&mut i, "oco_sha256", |s| hex(s, 64))?,
+        schema: scalar(&mut i, "schema", c, |_| true)?,
+        brick_sha256: scalar(&mut i, "brick_sha256", c, |s| hex(s, 64))?,
+        oco_sha256: scalar(&mut i, "oco_sha256", c, |s| hex(s, 64))?,
         edges: typed(Json::Array(table(&mut i, "edges")?))?,
     };
     c.unknown |= !i.is_empty();

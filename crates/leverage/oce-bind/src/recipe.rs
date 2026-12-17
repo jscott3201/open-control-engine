@@ -67,12 +67,6 @@ pub fn check(site: &Site, u: &Use, x: &S, claim: &Claim, codes: &mut Codes) -> O
             return fail(codes, "wrong-derivation");
         }
     }
-    // A serving selector can locate the output without an anchor. It
-    // cannot establish the ownership of a scalar's commissioned sources.
-    let missing_anchor = !m.aggregate && !d.groups[0].3.is_empty() && u.anchor.is_none();
-    if missing_anchor {
-        codes.insert("missing-scope");
-    }
     let mut failed = false;
     for (_, b, _, ps) in &d.groups {
         for (p, t) in ps.iter().zip(&alternatives[b].2) {
@@ -89,6 +83,12 @@ pub fn check(site: &Site, u: &Use, x: &S, claim: &Claim, codes: &mut Codes) -> O
     }
     if failed {
         return None;
+    }
+    // Only after all source classes pass can source ownership be tested.
+    // A serving selector locates the output but cannot supply this anchor.
+    let missing_anchor = !m.aggregate && !d.groups[0].3.is_empty() && u.anchor.is_none();
+    if missing_anchor {
+        codes.insert("missing-scope");
     }
     for (member, _, _, ps) in &d.groups {
         for p in ps {

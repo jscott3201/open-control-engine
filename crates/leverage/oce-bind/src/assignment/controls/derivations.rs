@@ -85,6 +85,16 @@ fn serving_output_does_not_authorize_unanchored_scalar_sources() {
     assert!(!out.eligible());
     assert_eq!(out.rows[0].decision, "insufficient");
     assert_eq!(json!(out.rows[0].reasons), json!([["missing-scope", X]]));
+    for (slot, replacement, decision, reason) in [
+        (1, "urn:elsewhere", "insufficient", "missing-class"),
+        (3, COMMAND, "incompatible", "wrong-class"),
+    ] {
+        let mut untyped = r.clone();
+        untyped["triples"][2][slot] = json!(replacement);
+        let out = run(untyped, &p, boolean);
+        assert_eq!(out.rows[0].decision, decision);
+        assert_eq!(json!(out.rows[0].reasons), json!([[reason, X]]));
+    }
     let mut calendar = r.clone();
     calendar["host"]["methods"][0][4][0][2] = json!([]);
     calendar["host"]["derivations"][0][5][0][3] = json!([]);

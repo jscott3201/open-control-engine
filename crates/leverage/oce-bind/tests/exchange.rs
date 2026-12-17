@@ -3,6 +3,8 @@ use oce_api::{Engine, EngineStateError, NonFiniteInputPolicy, OcError, Value};
 use oce_bind::{MAX_BYTES, MAX_REPORT, bind, encode};
 use serde_json::{Value as J, json};
 use sha2::{Digest, Sha256};
+#[path = "exchange/admission.rs"]
+mod admission;
 #[path = "exchange/claims.rs"]
 mod claims;
 const R: &[u8] = include_bytes!("request.json");
