@@ -383,7 +383,7 @@
           "evidence": "Conversions/RealToInteger.mo and oce-blocks/src/conversions.rs; engine_agreement::integers::binary64_offset_rounds_before_floor_or_ceiling",
           "kind": "pitfall",
           "subject": "",
-          "text": "Use floor(u + 0.5) for positive u and ceil(u - 0.5) otherwise. Half ties go away from zero (so -2.5 gives -3), but the binary64 offset rounds first: 0.49999999999999994 already gives 1, while 0.4999999999999999 gives 0."
+          "text": "Use floor(u + 0.5) for positive u and ceil(u - 0.5) otherwise. Half ties go away from zero (so -2.5 gives -3), but the binary64 offset rounds first: 0.49999999999999994 already gives 1, while 0.4999999999999999 gives 0. The engine's final Integer cast clamps finite results below -2^63 to -2^63 and above 2^63 - 1 to 2^63 - 1."
         }
       ]
     },

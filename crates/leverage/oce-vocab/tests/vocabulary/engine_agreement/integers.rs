@@ -266,6 +266,11 @@ fn binary64_offset_rounds_before_floor_or_ceiling() {
         (-2.5000000000000004, -3),
         (-0.0, 0),
         (-3.5, -4),
+        // Adjacent binary64 inputs straddling each end of the signed Integer range.
+        (9_223_372_036_854_774_784.0, i64::MAX - 1023),
+        (9_223_372_036_854_775_808.0, i64::MAX),
+        (-9_223_372_036_854_775_808.0, i64::MIN),
+        (-9_223_372_036_854_777_856.0, i64::MIN),
     ]
     .into_iter()
     .enumerate()
