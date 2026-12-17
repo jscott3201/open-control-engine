@@ -78,18 +78,19 @@ pub(super) fn project(
                     );
                 }
             }
+            // Only now is each ordered point mapped to its input. Check
+            // slower-changing DFS axes first for both positive and negative
+            // masks, regardless of the declaration's tuple orientation.
             let mut pattern: Pattern = hits
                 .into_iter()
                 .filter(|&(i, _)| axes[i].len() > 1)
                 .collect();
+            pattern.sort_unstable();
             match (votes.yes, votes.no) {
                 (true, false) => {
                     yes.insert(pattern);
                 }
                 (false, true) => {
-                    // The mapping is now resolved. Test the slowest-moving
-                    // DFS axis first and coalesce reversed denials too.
-                    pattern.sort_unstable();
                     factors.denied.insert(pattern);
                 }
                 _ => (), // Opposed votes leave this obligation unresolved.
@@ -103,6 +104,8 @@ pub(super) fn project(
             }
         }
         if yes.len() < size {
+            // Intersect obligations on the same axes in pattern order.
+            varying.sort_unstable();
             factors
                 .required
                 .entry((role, varying))

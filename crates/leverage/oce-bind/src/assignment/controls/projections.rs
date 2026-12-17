@@ -132,6 +132,34 @@ fn overlapping_distinct_and_same_projection_roles_keep_all_witnesses() {
 }
 
 #[test]
+fn reversed_role_uses_declared_vote_order_before_sharing_a_projection() {
+    let mut r = fixture();
+    let original = decide(r.clone());
+    // Both varying inputs accept X and Y. Reversing only b's declaration
+    // changes the winning leaf; its middle, fixed input still requires W.
+    r["host"]["constraints"][1][3]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    let swapped = decide(r.clone());
+    assert!(swapped.eligible());
+    for (row, point) in swapped.rows.iter().zip([Y, X, Z, W]) {
+        assert_eq!(json!(row.selected), json!({"point":point}));
+        assert!(row.facts.contains("bx") && row.facts.contains("by"));
+        assert!(!row.facts.contains("off-axis"));
+    }
+    // Reorient b's evidence as well. Its positive patterns now have to
+    // intersect a's forward patterns at exactly the original leaf.
+    for vote in r["host"]["pairings"].as_array_mut().unwrap() {
+        if vote[1] == "b" {
+            vote[2].as_array_mut().unwrap().reverse();
+        }
+    }
+    reverse_facts(&mut r);
+    assert_eq!(encode(&original).unwrap(), encode(&decide(r)).unwrap());
+}
+
+#[test]
 fn losing_a_required_vote_leaves_even_fixed_choices_unresolved() {
     let mut r = fixture();
     r["host"]["pairings"]
