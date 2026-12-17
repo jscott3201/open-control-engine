@@ -155,3 +155,63 @@ fn checked_execution_flips_the_output_until_it_refuses_the_overflowing_frame() {
         Err(OcError::Numeric { .. })
     ));
 }
+
+/// A `CDL.Reals.PIDWithReset` at its class defaults (`y_reset = 0`), with its `trigger` on the
+/// boundary input `reset`.
+fn default_pi_with_reset() -> Doc {
+    Doc {
+        blocks: vec![Blk {
+            name: "pid",
+            class: "Reals.PIDWithReset",
+            params: vec![],
+            ins: vec![("u_s", "Real"), ("u_m", "Real"), ("trigger", "Boolean")],
+            outs: vec![("y", "Real")],
+        }],
+        inputs: vec![
+            ("us", "Real", vec!["pid.u_s"]),
+            ("um", "Real", vec!["pid.u_m"]),
+            ("reset", "Boolean", vec!["pid.trigger"]),
+        ],
+        outputs: vec![("y", "Real")],
+        wires: vec![("pid.y", "y")],
+    }
+}
+
+/// **Pins a defect (issue #1132).** `PIDWithReset` at a 2 s frame flips its output like `PID`. A
+/// reset at frame 10 emits `lim(y_reset) = 0` there and re-seats the state at `0 - 2`; frame 11
+/// reads that state (`2 - 2 = 0`), and the flipping resumes at frame 12. The trigger stays true
+/// and does not reset again. The continuous model emits 0 at the reset and is back at `y = 1`
+/// a quarter of a second later (`der(xI) = k*e/Ti = 4` per second), for good.
+#[test]
+fn reset_controller_flips_its_output_and_a_reset_interrupts_it_for_two_frames() {
+    for mode in MODES {
+        let mut engine = Engine::with_execution_mode(mode);
+        engine
+            .load_cxf(&default_pi_with_reset().bytes())
+            .expect("loads");
+        let (us, um, reset) = (iri("us"), iri("um"), iri("reset"));
+        let y: Vec<f64> = (0..40u32)
+            .map(|index| {
+                let entries = [
+                    (us.as_str(), Value::Real(2.0)),
+                    (um.as_str(), Value::Real(0.0)),
+                    (reset.as_str(), Value::Boolean(index >= 10)),
+                ];
+                let prepared = engine
+                    .prepare_frame(f64::from(index) * 2.0, &entries)
+                    .unwrap();
+                let done = engine.execute_frame(prepared).unwrap();
+                done.outputs()[0].1.as_real().expect("a Real output")
+            })
+            .collect();
+        assert_eq!(y[..3], [1.0, 1.0, 1.0], "{mode:?}");
+        for (index, y) in y.iter().enumerate().skip(3) {
+            let want = match index {
+                10 | 11 => 0.0,
+                _ if index.is_multiple_of(2) => 1.0,
+                _ => 0.0,
+            };
+            assert_eq!(*y, want, "{mode:?}, frame {index}");
+        }
+    }
+}
