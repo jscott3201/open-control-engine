@@ -3,7 +3,7 @@
 //! A curated note is advice an agent acts on, so each seeded claim that the engine can decide
 //! is decided here: which classes break an algebraic loop, which input is which, what
 //! `delayOnInit` changes, how Logical blocks respond to levels and transitions, what Discrete blocks
-//! sample, where Integer arithmetic wraps and how conversions round. Each
+//! sample, where Integer arithmetic wraps, how conversions round and how Routing maps slots. Each
 //! case uses a flat CXF document (one block, plus a sample source for the counter contrast), loaded with
 //! `Engine::load_cxf` and run with complete frames.
 
@@ -16,6 +16,7 @@ use serde_json::{Value as Json, json};
 mod discrete;
 mod integers;
 mod logical;
+mod routing;
 
 /// The sequence every case is written as.
 const ROOT: &str = "urn:oce:vocab:case";
@@ -145,8 +146,7 @@ fn loaded(class_path: &str, parameters: &[(&str, Value)]) -> Engine {
     engine
 }
 
-/// Run one frame and return the boundary output `<port>Out`.
-fn frame(engine: &mut Engine, time: f64, inputs: &[(&str, Value)], output: &str) -> Value {
+fn complete(engine: &mut Engine, time: f64, inputs: &[(&str, Value)]) -> oce_api::CompletedFrame {
     let named: Vec<(String, Value)> = inputs
         .iter()
         .map(|(name, value)| (format!("{ROOT}.{name}"), value.clone()))
@@ -158,9 +158,14 @@ fn frame(engine: &mut Engine, time: f64, inputs: &[(&str, Value)], output: &str)
     let prepared = engine
         .prepare_frame(time, &entries)
         .unwrap_or_else(|error| panic!("prepare at {time}: {error}"));
-    let completed = engine
+    engine
         .execute_frame(prepared)
-        .unwrap_or_else(|error| panic!("execute at {time}: {error}"));
+        .unwrap_or_else(|error| panic!("execute at {time}: {error}"))
+}
+
+/// Run one frame and return the boundary output `<port>Out`.
+fn frame(engine: &mut Engine, time: f64, inputs: &[(&str, Value)], output: &str) -> Value {
+    let completed = complete(engine, time, inputs);
     let wanted = format!("{ROOT}.{output}Out");
     completed
         .outputs()
@@ -332,6 +337,12 @@ fn port_order_notes_agree_with_the_engine() {
             "CDL.Integers.GreaterEqual",
             "CDL.Integers.Less",
             "CDL.Integers.LessEqual",
+            "CDL.Routing.BooleanExtractSignal",
+            "CDL.Routing.BooleanVectorReplicator",
+            "CDL.Routing.IntegerExtractSignal",
+            "CDL.Routing.IntegerVectorReplicator",
+            "CDL.Routing.RealExtractSignal",
+            "CDL.Routing.RealVectorReplicator",
         ]
     );
     let inputs = [("u1", real(7.0)), ("u2", real(2.0))];
@@ -650,8 +661,8 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 41),
-            (NoteKind::PortOrder, 11),
+            (NoteKind::Pitfall, 50),
+            (NoteKind::PortOrder, 17),
             (NoteKind::Loop, 7),
         ]
     );

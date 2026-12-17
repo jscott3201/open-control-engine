@@ -640,6 +640,186 @@
       ]
     },
     {
+      "class": "CDL.Routing.BooleanExtractSignal",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/BooleanExtractSignal.mo; engine_agreement::routing::fixed_selectors_repeat_and_omissions_use_the_output_position",
+          "kind": "port-order",
+          "subject": "extract",
+          "text": "A fixed selector can send the same flag to several outputs. With one-based extract = [3,1,3,2] and only u_3 true, both y_1 and y_3 are true. If only u_1 is true, only y_2 is true."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.BooleanExtractor",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/BooleanExtractor.mo and crates/oce-blocks/src/routing_boolean.rs; engine_agreement::routing::live_index_warns_only_outside_the_two_endpoints",
+          "kind": "pitfall",
+          "subject": "index",
+          "text": "An out-of-range live index can still give true. For [false,false,true], index 4 selects the last flag with an extractor-index-clamped warning; index 3 gives the same true result without a warning. Index 0 clamps to the first flag and warns."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.BooleanScalarReplicator",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/BooleanScalarReplicator.mo; engine_agreement::routing::scalar_fan_out_tracks_each_frame_and_zero_resolves_no_outputs",
+          "kind": "pitfall",
+          "subject": "nout",
+          "text": "A single true input turns on every copy, not one selected flag. With nout = 3, a rise changes [false,false,false] to [true,true,true] on that frame."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.BooleanVectorFilter",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/BooleanVectorFilter.mo; engine_agreement::routing::omitted_mask_entries_keep_their_inputs_in_source_order",
+          "kind": "pitfall",
+          "subject": "msk",
+          "text": "The mask selects positions, not true values. With three inputs, two outputs and only msk_2 = false, [false,true,false] becomes [false,false]. The true middle flag is discarded even when both retained flags are false."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.BooleanVectorReplicator",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/BooleanVectorReplicator.mo and crates/oce-blocks/src/routing_boolean.rs; engine_agreement::routing::two_rows_each_repeat_all_three_columns_in_order",
+          "kind": "port-order",
+          "subject": "y",
+          "text": "Each flag occupies the same column in every row. With nin = 3 and nout = 2, a lone true on u_2 lights y_1_2 and y_2_2, not an entire second row."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.IntegerExtractSignal",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/IntegerExtractSignal.mo; engine_agreement::routing::fixed_selectors_repeat_and_omissions_use_the_output_position",
+          "kind": "port-order",
+          "subject": "extract",
+          "text": "Read extract in output order, starting at 1. Fixed selectors [3,1,3,2] route [7,26,-5] to [-5,7,-5,26]. Repeating 3 is valid; a selector of 0 is refused rather than clamped."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.IntegerExtractor",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/IntegerExtractor.mo and crates/oce-blocks/src/routing_integer.rs; engine_agreement::routing::live_index_warns_only_outside_the_two_endpoints",
+          "kind": "pitfall",
+          "subject": "index",
+          "text": "Keep the live Integer index separate from the Integer data. With [7,26,-5], indices 0,1,2,3,4 give 7,7,26,-5,-5. Only 0 and 4 warn: the engine clamps to the nearest endpoint instead of wrapping."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.IntegerScalarReplicator",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/IntegerScalarReplicator.mo; engine_agreement::routing::scalar_fan_out_tracks_each_frame_and_zero_resolves_no_outputs",
+          "kind": "pitfall",
+          "subject": "nout",
+          "text": "nout counts copies, not increments. With nout = 3 a change from 7 to -5 gives [-5,-5,-5] immediately. Setting nout to 0 resolves no output ports, not one port carrying zero."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.IntegerVectorFilter",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/IntegerVectorFilter.mo; engine_agreement::routing::omitted_mask_entries_keep_their_inputs_in_source_order",
+          "kind": "pitfall",
+          "subject": "msk",
+          "text": "The retained Integers close up in input order. For nin = 3 and nout = 2, setting only msk_2 = false routes [7,26,-5] to [7,-5]. The last input moves to y_2; no zero is inserted for the removed slot."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.IntegerVectorReplicator",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/IntegerVectorReplicator.mo and crates/oce-blocks/src/routing_integer.rs; engine_agreement::routing::two_rows_each_repeat_all_three_columns_in_order",
+          "kind": "port-order",
+          "subject": "y",
+          "text": "Read the flattened ports a row at a time. With nout = 2, the vector [7,26,-5] produces [7,26,-5,7,26,-5], not [7,7,26,26,-5,-5]. The fourth port is y_2_1."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.RealExtractSignal",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/RealExtractSignal.mo; engine_agreement::routing::fixed_selectors_repeat_and_omissions_use_the_output_position",
+          "kind": "port-order",
+          "subject": "extract",
+          "text": "An omitted selector uses its output position. With nin = 3 and nout = 4, leaving extract_4 unset requests a nonexistent fourth input and is refused. Set only extract_4 = 2 to keep the first three inputs in order and repeat u_2 at y_4."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.RealExtractor",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/RealExtractor.mo and crates/oce-blocks/src/routing.rs; engine_agreement::routing::live_index_warns_only_outside_the_two_endpoints",
+          "kind": "pitfall",
+          "subject": "index",
+          "text": "The live index is a one-based Integer even for Real data. On [-3.25,11.5,2.75], the engine clamps index 0 to 1 and returns -3.25; it clamps 4 to 3 and returns 2.75. Both warn. With nin = 0 there is no endpoint to select: parameter resolution fails."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.RealScalarReplicator",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/RealScalarReplicator.mo and crates/oce-blocks/src/routing.rs; engine_agreement::routing::scalar_fan_out_tracks_each_frame_and_zero_resolves_no_outputs",
+          "kind": "pitfall",
+          "subject": "nout",
+          "text": "Fan-out copies the full Real to each output; it does not split the value among them. With nout = 3 and u = 2.75 each output is 2.75. Even the sign bit of -0.0 reaches all three copies."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.RealVectorFilter",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/RealVectorFilter.mo; engine_agreement::routing::omitted_mask_entries_keep_their_inputs_in_source_order",
+          "kind": "pitfall",
+          "subject": "msk",
+          "text": "Omitted mask entries count as true. For three inputs and two outputs, no mask keeps too many and two false entries keep too few. Both shapes are refused. Setting only msk_2 = false keeps the first and third values."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Routing.RealVectorReplicator",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Pinned Routing/RealVectorReplicator.mo and crates/oce-blocks/src/routing.rs; engine_agreement::routing::two_rows_each_repeat_all_three_columns_in_order",
+          "kind": "port-order",
+          "subject": "y",
+          "text": "nout counts rows and nin counts columns. With two rows and input [-3.25,11.5,2.75], y_1_3 and y_2_3 both carry 2.75. Reverse the input and both become -3.25 on the same frame."
+        }
+      ]
+    },
+    {
       "class": "CDL.Discrete.FirstOrderHold",
       "descriptions": [],
       "notes": [

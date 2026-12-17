@@ -398,6 +398,21 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
         ("CDL.Integers.LessEqualThreshold", pitfall("t")),
         ("CDL.Integers.OnCounter", pitfall("reset")),
         ("CDL.Integers.Change", pitfall("pre_u_start")),
+        ("CDL.Routing.BooleanExtractSignal", order("extract")),
+        ("CDL.Routing.BooleanExtractor", pitfall("index")),
+        ("CDL.Routing.BooleanScalarReplicator", pitfall("nout")),
+        ("CDL.Routing.BooleanVectorFilter", pitfall("msk")),
+        ("CDL.Routing.BooleanVectorReplicator", order("y")),
+        ("CDL.Routing.IntegerExtractSignal", order("extract")),
+        ("CDL.Routing.IntegerExtractor", pitfall("index")),
+        ("CDL.Routing.IntegerScalarReplicator", pitfall("nout")),
+        ("CDL.Routing.IntegerVectorFilter", pitfall("msk")),
+        ("CDL.Routing.IntegerVectorReplicator", order("y")),
+        ("CDL.Routing.RealExtractSignal", order("extract")),
+        ("CDL.Routing.RealExtractor", pitfall("index")),
+        ("CDL.Routing.RealScalarReplicator", pitfall("nout")),
+        ("CDL.Routing.RealVectorFilter", pitfall("msk")),
+        ("CDL.Routing.RealVectorReplicator", order("y")),
         // Issue #874: a zero hold that stops following its input, as OpenModelica confirms.
         (
             "CDL.Integers.Stage",
@@ -407,7 +422,7 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     .into_iter()
     .map(|(class, notes)| (class.to_owned(), notes))
     .collect();
-    assert_eq!(expected.len(), 58);
+    assert_eq!(expected.len(), 73);
     assert_eq!(note_inventory(&curated()), expected);
 
     // The join permits generated-only classes. The independent inventory must still
@@ -450,6 +465,26 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     let mut misplaced = curated();
     class(&mut misplaced, "CDL.Integers.OnCounter").notes[0].subject = "trigger".to_owned();
     assert_ne!(note_inventory(&misplaced), expected);
+}
+
+#[test]
+fn a_missing_route_or_a_mask_note_on_the_wrong_subject_is_detectable() {
+    let expected = note_inventory(&curated());
+    let mut omitted = curated();
+    omitted
+        .classes
+        .retain(|c| c.class_path != "CDL.Routing.IntegerExtractor");
+    Vocabulary::from_parts(generated(), omitted.clone()).expect("valid but incomplete");
+    assert_ne!(note_inventory(&omitted), expected);
+
+    let path = "CDL.Routing.RealVectorFilter";
+    let mut moved = curated();
+    class(&mut moved, path).notes[0].subject = "nout".to_owned();
+    Vocabulary::from_parts(generated(), moved.clone()).expect("valid but misplaced");
+    assert_ne!(note_inventory(&moved), expected);
+    let error = refused(|file| class(file, path).notes[0].subject = "msk_2".to_owned());
+    let (class, subject) = about(path, "msk_2");
+    assert_eq!(error, VocabError::UnknownSubject { class, subject });
 }
 
 #[test]

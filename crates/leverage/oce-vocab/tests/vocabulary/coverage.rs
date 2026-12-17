@@ -486,11 +486,11 @@ fn the_coverage_counts_are_the_design_notes() {
     );
     // Every curated class has a note; Sampler and TrueDelay have two each.
     let curated_file = curated();
-    assert_eq!(curated_file.classes.len(), 58);
-    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 58);
+    assert_eq!(curated_file.classes.len(), 73);
+    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 73);
     assert_eq!(
         classes.iter().map(|class| class.notes.len()).sum::<usize>(),
-        60
+        75
     );
     let descriptions: usize = curated_file
         .classes
@@ -561,6 +561,28 @@ fn direct_integers_and_conversions_have_distinct_sourced_notes_in_catalog_order(
     assert_sourced_notes(&["CDL.Conversions", "CDL.Integers"], &paths);
 }
 
+#[test]
+fn every_routing_class_has_distinct_sourced_notes_in_catalog_order() {
+    let paths = [
+        "CDL.Routing.BooleanExtractSignal",
+        "CDL.Routing.BooleanExtractor",
+        "CDL.Routing.BooleanScalarReplicator",
+        "CDL.Routing.BooleanVectorFilter",
+        "CDL.Routing.BooleanVectorReplicator",
+        "CDL.Routing.IntegerExtractSignal",
+        "CDL.Routing.IntegerExtractor",
+        "CDL.Routing.IntegerScalarReplicator",
+        "CDL.Routing.IntegerVectorFilter",
+        "CDL.Routing.IntegerVectorReplicator",
+        "CDL.Routing.RealExtractSignal",
+        "CDL.Routing.RealExtractor",
+        "CDL.Routing.RealScalarReplicator",
+        "CDL.Routing.RealVectorFilter",
+        "CDL.Routing.RealVectorReplicator",
+    ];
+    assert_sourced_notes(&["CDL.Routing"], &paths);
+}
+
 fn assert_sourced_notes(families: &[&str], paths: &[&str]) {
     let direct = |path: &str| {
         path.rsplit_once('.')
@@ -579,6 +601,9 @@ fn assert_sourced_notes(families: &[&str], paths: &[&str]) {
         .iter()
         .filter(|c| direct(&c.class_path))
         .map(|c| {
+            if c.class_path != "CDL.Logical.TrueHoldWithReset" {
+                assert!(c.descriptions.is_empty());
+            }
             assert!(!c.notes.is_empty(), "{}", c.class_path);
             for note in &c.notes {
                 assert!(
@@ -605,33 +630,7 @@ fn every_discrete_catalog_class_has_a_sourced_note_in_catalog_order() {
         "CDL.Discrete.UnitDelay",
         "CDL.Discrete.ZeroOrderHold",
     ];
-    let discrete: Vec<_> = catalog()
-        .iter()
-        .filter(|entry| !entry.reserved && entry.class_path.starts_with("CDL.Discrete."))
-        .map(|entry| entry.class_path)
-        .collect();
-    assert_eq!(discrete, paths);
-    let file = curated();
-    let mut texts = BTreeSet::new();
-    let named: Vec<_> = file
-        .classes
-        .iter()
-        .filter(|c| c.class_path.starts_with("CDL.Discrete."))
-        .map(|c| {
-            assert!(c.descriptions.is_empty());
-            assert!(!c.notes.is_empty(), "{}", c.class_path);
-            for note in &c.notes {
-                assert!(
-                    note.evidence.contains("engine_agreement"),
-                    "{}",
-                    c.class_path
-                );
-                assert!(texts.insert(&note.text), "repeated note: {}", note.text);
-            }
-            c.class_path.as_str()
-        })
-        .collect();
-    assert_eq!(named, paths);
+    assert_sourced_notes(&["CDL.Discrete"], &paths);
 }
 
 #[test]
