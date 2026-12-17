@@ -1,0 +1,95 @@
+{
+  "@context": {
+    "S231": "http://data.ashrae.org/S231#"
+  },
+  "@graph": [
+    {
+      "@id": "urn:gain",
+      "@type": "S231:Block",
+      "S231:hasInput": [
+        {
+          "@id": "urn:gain.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:gain.y"
+        }
+      ],
+      "S231:containsBlock": [
+        {
+          "@id": "urn:gain.g"
+        }
+      ]
+    },
+    {
+      "@id": "urn:gain.g",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiplyByParameter",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:gain.g.k"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:gain.g.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:gain.g.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:gain.g.k",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "2.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:gain.g.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:gain.g.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:gain.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:gain.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:gain.g.u"
+        }
+      ],
+      "urn:oce:semantic-records": "[{\"language\": \"OCE-Point\", \"version\": \"1\", \"format\": \"application/json\", \"payload\": \"{\\\"class\\\": \\\"https://brickschema.org/schema/Brick#Damper_Position_Sensor\\\", \\\"equipment\\\": \\\"https://brickschema.org/schema/Brick#Damper\\\", \\\"provisional\\\": false, \\\"sourceUnit\\\": \\\"%\\\", \\\"unit\\\": \\\"http://qudt.org/vocab/unit/PERCENT\\\"}\"}]"
+    },
+    {
+      "@id": "urn:gain.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    }
+  ]
+}

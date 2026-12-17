@@ -27,6 +27,7 @@ name = "oce"
 path = "src/main.rs"
 
 [dependencies]
+oce-bind = { path = "../oce-bind" }
 oce-api = { workspace = true }
 oce-author = { path = "../oce-author" }
 # The block vocabulary `oce catalog` serves and the scale-factor table `oce vocab` prints.

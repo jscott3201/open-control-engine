@@ -15,6 +15,7 @@ Commands:
   replay    Replay CSV observations and print the per-frame trace
   id        Print the canonical content id of a CXF document or an authored sequence
   check     Print the load report a vector set or a commissioning spec binds to
+  bind      Decide offline site bindings for every required input
   points    List requested executable declarations. Use --all for declarations, connectors and keys
   doc       Document all declarations, executable roles, evidence and endpoint vocabulary
   import    Read a flat CXF document into the authoring form

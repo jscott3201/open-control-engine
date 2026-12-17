@@ -85,6 +85,14 @@ pub(crate) const REPLAY_REFUSED: &str = "replay-refused";
 
 /// The tool's own error codes and their meanings, as `vocab` prints them.
 pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
+    (
+        "invalid-request",
+        "bind: malformed, duplicate, unknown, dangling or mismatched request data",
+    ),
+    (
+        "binding-limit",
+        "bind: an input, traversal or assignment limit was exceeded",
+    ),
     (MISSING_FROM, "stdin (-) was given without --from"),
     (
         UNKNOWN_FORM,
@@ -159,7 +167,7 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     (NO_CONTENT_ID, "the facade could not name a model it loaded"),
     (
         REPORT_TOO_LARGE,
-        "check, replay, points or doc: the selected report exceeds 32 MiB; nothing of it is printed",
+        "check, replay, points, doc or bind: the selected report exceeds 32 MiB; nothing of it is printed",
     ),
     (
         CLASS_PORTS_REFUSED,
@@ -617,15 +625,15 @@ pub(crate) const TEXT_FORM_TAGS: &[&str] = &[
 pub(crate) const EXIT_MEANINGS: &[(u8, &str)] = &[
     (
         0,
-        "yes: clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), an engineering report produced (points, doc), a document imported, nothing differs, a bundle verified and published (fetch)",
+        "yes: an eligible binding (bind), clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), an engineering report produced (points, doc), a document imported, nothing differs, a bundle verified and published (fetch)",
     ),
     (
         1,
-        "no: an error finding (including check, points or doc on text or wire), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff), an unknown id, unstamped bundle or content-id mismatch (fetch)",
+        "no: binding-refused for any required input (bind), an error finding (including check, points or doc on text or wire), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff), an unknown id, unstamped bundle or content-id mismatch (fetch)",
     ),
     (
         2,
-        "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF load or namespace refusal (id, check, points, doc), a report over its bound (check, points, doc), inventory-inconsistent (points, doc), class-ports-refused (doc), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff), or a selector, transport, verification or publication failure (fetch); the question was not answered",
+        "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF load or namespace refusal (id, check, points, doc), a report over its bound (check, points, doc, bind), invalid-request or binding-limit (bind), inventory-inconsistent (points, doc), class-ports-refused (doc), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff), or a selector, transport, verification or publication failure (fetch); the question was not answered",
     ),
 ];
 
