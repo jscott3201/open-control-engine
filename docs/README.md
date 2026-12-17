@@ -6,10 +6,13 @@ For implementation contracts and contributor material, skip to the [reference ma
 
 ## Run a sequence
 
-This walkthrough uses **0.12.0 development**. For the current **v0.11.0** release
-use the [release Quickstart](../README.md#try-the-oce-cli); it has no `points`, `doc`
-or `bind` commands. Use Git, rustup and a native linker. From the development
-checkout root, in a POSIX shell with the default Cargo target directory:
+This walkthrough uses **Engine 0.12.0**. Use the [tagged checkout](../README.md#try-the-oce-cli)
+for a release build or the exact commit shown in your preview. Coming from
+0.11.0? [Check the migration steps](status-and-roadmap.md#move-from-0110-to-0120)
+before loading existing models. The 0.11.0 CLI lacks `points`, `doc` and `bind`.
+
+With Git, rustup and a native linker, start a POSIX shell at the checkout root.
+Use the default Cargo target directory:
 
 ```sh
 cargo build --locked -p oce-cli
@@ -200,6 +203,10 @@ a [live plan](../crates/leverage/oce-bind/README.md#host-lifecycle), verify sour
 provenance and refresh site facts independently. Suspend use on policy or
 equipment changes; discard plans after reload or dirty resume. The host still
 supplies converted values and decides whether outputs may drive equipment.
+
+For a larger independent check, see the [Library binding qualification](status-and-roadmap.md#library-binding-qualification).
+It uses frozen development commits and synthetic sites, separate from the
+Library v0.3.0 walkthrough above.
 
 ## Start here
 

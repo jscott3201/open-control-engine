@@ -1,8 +1,8 @@
 # Status and roadmap
 
-The [README](../README.md) shows how to try and embed the current release. This
-page says what each release delivered, what `development` carries now and what each planned
-milestone is for. It summarizes and links;
+The [README](../README.md) shows how to try and embed the engine. This page
+summarizes each version, [how to upgrade from 0.11.0](#move-from-0110-to-0120)
+and what each planned milestone is for.
 [`CHANGELOG.md`](../CHANGELOG.md) lists released changes with PR or commit references, and the
 design notes and crate READMEs linked below hold the detail.
 
@@ -15,7 +15,7 @@ changelog as the notes. The v0.3.0 to v0.7.0 pages were backfilled with a summar
 the section ([cutting a release](ci-and-the-gate.md#cutting-a-release)).
 
 Nothing is published to crates.io. The facade package is `oce-api`, which a host depends on
-through git, pinned to a commit. `open-control-engine` is a name reserved for a future umbrella
+through git, pinned to a tag or exact commit. `open-control-engine` is a name reserved for a future umbrella
 release, not a current alias.
 
 ## Milestones
@@ -31,7 +31,7 @@ release, not a current alias.
 | **0.9.0** API pass | Settle execution defaults, port and warning identities, and construction of public types before the bindings wrap them | Released as v0.9.0 ([below](#v090-the-api-pass-december-2026)) |
 | **M3b** Registry and library integration | Fetch and verify bundles by id, replay observations, check the library nightly and reuse validated loads | Released as v0.10.0 ([below](#v0100-registry-and-library-integration-m3b-december-2026)) |
 | **0.11.0** Correctness pass | CXF input checks, memory and CPU bounds, commissioning false passes, `Stage` clock and state checks, conformance bounds and CLI file safety | Released as v0.11.0 ([below](#v0110-correctness-pass-december-2026)) |
-| **M8** Semantics (0.12.0) | Semantic records, physical and trend metadata, connector agreement and offline Brick binding | [In development](#what-development-carries) |
+| **M8** Semantics | Semantic records, physical and trend metadata, connector agreement and offline Brick binding | Released as v0.12.0 ([below](#v0120-semantics-and-site-binding-m8)) |
 | **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Paused for owner assessment |
 | **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package and browser demo | Paused for owner assessment |
 | **1.0** API freeze | Settle the facade including semantic records and inventory; establish a `cargo public-api` baseline | Planned |
@@ -48,6 +48,37 @@ Sequences, routines and their test vectors live in the separate
 only the minimal conformance corpus.
 
 ## Released
+
+### v0.12.0: semantics and site binding (M8)
+
+Use [`oce points --all` and `oce doc`](README.md#inspect-the-interface) to
+trace a required input to its connectors, units and supporting records. A
+requested point list describes what to install or trend. It can be empty
+even when the engine needs readings on every frame.
+
+[`oce bind`](README.md#choose-a-site-point) checks candidate points offline.
+For example, a valve command and position feedback may both use percent.
+Their units alone cannot tell you which signal the rule needs. A content ID
+identifies the executable graph, not the site, the evidence behind a mapping
+or permission to drive equipment. Recheck those separately.
+
+See the [0.12.0 changes](../CHANGELOG.md#0120---2026-12-17) and the
+[upgrade checklist](#move-from-0110-to-0120).
+
+#### Library binding qualification
+
+At Library commit `d660aa337ed784a5001d821b86db4b6e6847fa55`, the
+[independent consumer check](https://github.com/jscott3201/open-control-library/blob/d660aa337ed784a5001d821b86db4b6e6847fa55/docs/design/binding-exchange.md#qualification-against-engine-2fc24871)
+used Engine commit `2fc248710b028aa5656e33e05a996dbf603b7d40`.
+The Library froze expected answers before running the producer and kept them
+out of its inputs. All 565 input decisions and 249 plan verdicts matched,
+including refusals. Of those 249 cases, 246 used the CLI and three used the
+native declaration interface for `Mode`, which the wire catalog lacks.
+
+These were synthetic sites at two development commits. The comparison does
+not qualify a building or another revision. The [AHU-0016 walkthrough](../README.md#verify-a-library-bundle)
+instead replays a released Library v0.3.0 bundle with a receipt stamped by
+Engine 0.9.0.
 
 ### v0.11.0: correctness pass (December 2026)
 
@@ -297,39 +328,106 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-The latest release is **v0.11.0**. The **0.12.0** workspace adds
-[inventory reports, ordered records and offline binding](README.md#inspect-the-interface).
-The synthetic example exercises decisions. The [M8 evidence plan](https://github.com/jscott3201/open-control-engine/issues/1066)
-separately calls for checking Library inputs against a reference Brick 1.5 model and
-independent expected decisions. The released Library v0.3.0 walkthrough does not
-qualify a development Library revision.
+Use the exact commit shown in a development preview. Different commits can
+print the same version. For a release build, use the matching tag. The
+[published book](https://jscott3201.github.io/open-control-engine/) follows
+`main`; the local preview pairs the guide and Rust reference with one checkout.
 
-### Move from 0.11.0 to the development build
+## Move from 0.11.0 to 0.12.0
 
-1. **Return to source.** Reimport original CXF to recover expanded root and port IRIs.
-   In `oce-author`, replace `SemanticPoint` with `Boundary.unit` and reviewed ordered
-   records. Handle the `Result` from `to_wire_string`. For fresh wire documents set
-   `originRoot` to `""`, both `originSubject` fields (`direction`, `iri`) to `""`,
-   include `unit` and `records` (empty list if absent), and omit unrequested `io`.
-   Keep imported origins unless deliberately rebasing; renew bindings after a move.
-2. **Recheck the loaded interface.** Agreement across connected signals now includes
+Use this checklist for **0.11.0 → 0.12.0**, whether building a preview or
+using the tag. The [migration notes](../CHANGELOG.md#0120---2026-12-17)
+list the affected crates and field changes.
+
+1. **Recover identities from original CXF.** Reimport and re-export from source.
+   Read expanded root and port IRIs rather than reconstructing names. Keep
+   edition, subject, direction and record order alongside the execution ID.
+   Check `urn:oce:semantic-records` on scalar root ports with
+   `oce_api::semantic::RecordBudget`. Resolve invalid records or lost subjects
+   and targets before exporting.
+2. **Update authoring documents.** Replace `SemanticPoint` with `Boundary.unit`
+   and reviewed ordered records. Handle the `Result` from `to_wire_string`.
+   For fresh wire documents set `originRoot` to `""`, both `originSubject`
+   fields (`direction`, `iri`) to `""`, and include `unit` and `records`.
+   Use `records: []` for no records. In author diffs, look for
+   `<boundary>.records[<ordinal>].<field>`, for example `uTags.records[0].payload`.
+   `EmitOptions.namespace` changed from `String` to `Option<String>`. The default
+   `None` preserves an imported namespace and uses `DEFAULT_NAMESPACE` for a
+   fresh model. Use `with_namespace` to set an explicit value. To move an import,
+   acknowledge the payload in `Sequence::rebase`, revalidate and renew bindings.
+3. **Check signal agreement before export.** For fresh flat `oce-model` graphs
+   set `signals: Vec::new()` and, with `std`, `interface: None` (or use
+   `..Default::default()`). Preserve imported evidence. Run
+   `oce_validate::unify_and_validate`. Agreement across connected signals includes
    root inputs and nested boundaries. Review effective bounds, units and quantities,
-   including QUDT claims. Resolve conflicts at source. Give one quantity per connector;
-   do not infer a pressure difference from Pa. Use explicit `S231:quantity` for
-   `PressureDifference` rather than an unsupported delta marker. Keep the original
+   including QUDT claims. Resolve `bound-mismatch` at source: conflicting
+   bounds no longer intersect. Output bounds can narrow input ranges and
+   Integer defaults can allow more values than before.
+4. **Review conversions.** Give one quantity per connector;
+   do not infer a pressure difference from Pa. Replace orphan, false or unsupported
+   delta markers with the intended `S231:quantity`, for example
+   `PressureDifference` for differential pressure. Keep the original
    source for upstream tools: the [pinned modelica-json `fromCxf` reader](cxf-round-trip.md#the-unit-spellings-read-and-the-one-written)
    ignores `S231:quantity` alone. The exported spelling targets engine reload.
    Review absolute versus difference conversions in commissioning maps.
-3. **Refresh consumers.** Replace `point_list(None)` with `io().iter()` for connectors,
-   `point_list()` for requested declarations or `LoadedModel::input_points()` for required
-   keys. Rebuild stored inventories and site mappings even when IDs match. Replace
-   `Engine::state_words()` inspection with completed frames for outputs and compatible
-   checkpoints or snapshots for continuation.
-4. **Rebuild and verify.** Recompute content IDs, compile new blobs, start with fresh
-   state and rerun vectors and mutant checks. Old blobs and snapshots fail with
-   `EngineVersionMismatch`; revision 1 alone does not establish compatibility.
-   See [state compatibility](state-compatibility.md) and the
-   [changelog fragments](../changelog.d/README.md).
+5. **Make I/O requests explicit.** Omit unrequested `io` on the wire and use
+   `io: None` in Rust. For requests use `SequenceBuilder::io` and `Boundary.io`,
+   `@io("…")` in text or a string under `urn:oce:io` in CXF. Use one
+   `oce_api::engineering::IoBudget` per document. Inspect `io-settings` with
+   `IoFault::code()` and correct missing endpoints on `io-identity-loss`.
+6. **Update inventory consumers.** Choose the view that answers your question:
+
+   - **Frame inputs.** `input_points()` on `LoadedModel` now returns only required
+     keys in frame order, not every input in inventory order.
+   - **Connectors and declarations.** Replace `point_list(None)` with
+     `io().iter()` for non-String connectors or `io().declarations()` for all
+     root declarations, including unused inputs and undriven outputs.
+     `point_list()` returns only executable declarations when the root requests
+     a list. Filter by controlled device in the host.
+   - **Signal types.** `IoClass` now re-exports `oce-model`’s `PointType`.
+     Retire `Network` and `PointType::Mode`. Classify by native type and
+     direction, not the old label. Real and Integer inputs and outputs use
+     `Ai` and `Ao` (formerly `AnalogInput` and `AnalogOutput`); Boolean uses
+     `Di` and `Do` (formerly `DigitalInput` and `DigitalOutput`). Only a native
+     `PointValueType::Enum` with its `EnumClassId` uses `Ei` and `Eo`.
+     Signal type does not imply wiring or transport.
+   - **Bounds.** Replace `PointInfo.min` and `.max` with `PointInfo.domain`
+     (`SignalDomain`). Decode present Real endpoints with `f64::from_bits`;
+     Integer endpoints are exact integers.
+   - **Engineering requests.** Replace `in_pointlist` with `DeclarationView.listed`.
+     Read `physical`, `hardwired` and `trend` from `DeclarationView.source.io`
+     (`Option<PortSettings>`). Replace `PhysicalKind`, `TrendCfg` and `TrendInterval`
+     with `Physical`, `TrendRequest` and `TrendCadence` from `oce_api::engineering`.
+     `SoftwarePoint` becomes `Physical::Software`; an omitted kind is unknown.
+     Requests do not establish actual wiring or sampling.
+   - **Counts.** Drop `IoSummary.network`. Read `list_request` separately from
+     `listed` to distinguish an omitted request, an explicit opt-out and an
+     enabled but empty list. Account for `declarations`, `required_inputs`,
+     `receipts`, `aliases`, `enumerated_inputs` and `enumerated_outputs`.
+   - **Storage.** Rebuild `ResolvedModel.inventory` from source and persist it
+     per edition. Read `PointDto.domain` and join all `PointDto.endpoints`
+     instead of choosing one `owner_block`. For the removed `PointDto` fields
+     `hardwired`, `trend_interval_s` and `trend_enable`, read requests from
+     optional `DeclarationDto.settings`. Keep each declaration’s requests
+     independent, even for aliases of one driver. Replace `in_pointlist` with
+     `DeclarationDto.listed`. Read the `controlled_device` label from the
+     optional root settings in `InventoryDto.settings`. Pass `Option<PortSettings>`
+     to `PointListRow::new` and read `PointListRow.settings` instead of
+     `hardwired` and `trend_interval_s`.
+   - **CLI and bindings.** In `oce check` JSON, accept effective input units,
+     quantities and bounds where you expected `null`, including values shared
+     with direct outputs. Check explicit quantities in `oce points --all` and
+     `oce doc`. Refresh expected IDs from `oce id` and `oce points`. On every
+     load, refresh inventory, check ID-keyed caches and revalidate site bindings
+     even when the execution ID is unchanged.
+
+7. **Remove `Engine::state_words()` calls.** Read accepted outputs from frame
+   receipts. Use compatible checkpoints or snapshots for continuation. The host
+   API has no replacement for inspecting offsets or partial writes.
+8. **Rebuild and verify.** Recompute content IDs, compile new blobs from source,
+   start with fresh state and rerun vectors and mutant checks to refresh receipts.
+   0.11.0 blobs and snapshots fail with `EngineVersionMismatch`; revision 1 and
+   the `oce:canon1:` prefix do not establish [state compatibility](state-compatibility.md).
 
 ## Open follow-ups
 

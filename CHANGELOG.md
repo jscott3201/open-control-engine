@@ -19,6 +19,253 @@ issue citations for numbered fragments. It checks commit pins with full history 
 entries under this heading. The PR checklist and review
 determine whether a behaviour, surface or published claim changed and needs a fragment.
 
+## [0.12.0] - 2026-12-17
+
+### Release highlights
+
+Which point should supply a sequence input? Start with `oce points --all` to
+find the required keys, then use `oce doc` to trace units and semantic records.
+The [economizer walkthrough](https://github.com/jscott3201/open-control-engine/blob/v0.12.0/docs/README.md#inspect-the-interface)
+shows why a sequence with an empty engineering point list still needs two readings.
+
+- **Check a mapping before using it.** `oce bind` compares candidate points
+  offline and explains refusals. A matching graph ID cannot tell a valve
+  command from feedback at your site. Verify the evidence and convert values
+  in the host.
+- **Upgrading from 0.11.0:** reimport original CXF and check connector bounds,
+  quantities and IDs. Recompile blobs from source, start with fresh state and
+  rerun verification. Old blobs and snapshots fail with `EngineVersionMismatch`.
+- **Update Rust hosts and authoring tools.** Replace `Engine::state_words()`
+  with frame receipts for accepted outputs and compatible snapshots or
+  checkpoints for continuation. Follow the [upgrade checklist](https://github.com/jscott3201/open-control-engine/blob/v0.12.0/docs/status-and-roadmap.md#move-from-0110-to-0120)
+  for wire fields, inventory APIs and site bindings.
+
+### Migration notes
+
+- Set `signals: Vec::new()` on flat `oce-model` literals; keep imported evidence. Run
+  `oce_validate::unify_and_validate` before export and handle agreement errors there.
+  Resolve conflicting declarations and use one quantity key. Recheck input domains and
+  absolute versus difference conversions. Re-export CXF, refresh IDs and receipts,
+  recompile blobs from source and start with fresh state (#829) (#632) (#743). ([b712d76](https://github.com/jscott3201/open-control-engine/commit/b712d76971bceb28a2afcbb5b7f369e1d1cbad87))
+
+- Read the expanded root and port IDs instead of assuming synthetic names. Re-export
+  from original CXF to recover identities absent from old exports. Set `interface: None`
+  on fresh `oce-model` graph literals with `std`, or use `..Default::default()` across
+  host and firmware builds. Use the literal project key on scalar root ports,
+  validate ordered tuples with `oce_api::semantic::RecordBudget`, and retain edition,
+  subject, direction and ordinal separately from content IDs (#1085). ([e411628](https://github.com/jscott3201/open-control-engine/commit/e4116285b60d3768488a84ab1c2a0bdafa8a90cc))
+
+- **Breaking (API):** In `oce-author`, omit `io` for unchanged wire documents.
+  Use `SequenceBuilder::io` and `Boundary.io` for explicit requests. Match
+  `io-settings` and use `IoFault::code()` for the cause. Write `@io("…")`
+  in text or a string under `urn:oce:io` in CXF (#1087). ([2e57020](https://github.com/jscott3201/open-control-engine/commit/2e57020a9d5664aae12bcb47e0283f21ab9922dd))
+
+- **Breaking (API):** In `oce-api`, use one `oce_api::engineering::IoBudget`
+  per document; set `io: None` for absent requests. Handle `io-identity-loss`.
+  Replace `point_list(None)` with `io().iter()` for connectors, `io().declarations()`
+  for root declarations or `point_list()` for listed declarations.
+  `LoadedModel::input_points()` now returns only required keys in frame order,
+  not every input in inventory order. Match `IoClass` (the `oce-model` `PointType`)
+  as `Ai`/`Ao`, `Di`/`Do` or `Ei`/`Eo` by direction and signal type. Drop `Network`,
+  `IoSummary.network` and `PointType::Mode`; handle `PointValueType::Enum`
+  and the new enumeration, declaration, role and listing counts.
+  Read `PointInfo.domain` (`SignalDomain`) for bounds, `DeclarationView.listed`
+  for membership and `DeclarationView.source.io` for optional `PortSettings`.
+  Use `Physical`, `TrendRequest` and `TrendCadence` instead of `PhysicalKind`,
+  `TrendCfg` and `TrendInterval`. Rebuild `ResolvedModel.inventory` from source;
+  use `PointDto.domain` and join all `endpoints` instead of choosing one
+  `owner_block`. Keep engineering requests on declarations. In `oce-store`, pass
+  optional `PortSettings` to `PointListRow::new` and read `settings` instead
+  of `hardwired` and `trend_interval_s` (#1087). ([2e57020](https://github.com/jscott3201/open-control-engine/commit/2e57020a9d5664aae12bcb47e0283f21ab9922dd))
+
+- Move `semantic.unit` to `Boundary.unit` and wire `unit`. Replace old tags with reviewed
+  tuples; use `records: []` if absent. For fresh wire set `originRoot` to `""` and both
+  `originSubject` strings (`direction`, `iri`) to `""`. Reimport original CXF to recover
+  identity. Handle wire errors, use `EmitOptions::with_namespace` for an explicit
+  namespace, use `rebase` for intentional moves and renew bindings.
+  Read `<boundary>.records[<ordinal>].<field>` in author diffs, for example
+  `uTags.records[0].payload` (#1088). ([2fe104f](https://github.com/jscott3201/open-control-engine/commit/2fe104f3df114e08c797c8f412391a8eb7bb23b3))
+
+- Reload CXF with one quantity declaration per connector. Replace orphan, false or
+  unsupported delta markers with the intended native `S231:quantity`; never infer
+  pressure differences from Pa. Recheck IDs, bindings, CLI expectations and temperature
+  mappings, rebuild affected blobs and take fresh snapshots. Keep the source for
+  upstream readers that ignore native quantity text (#1116). ([15458db](https://github.com/jscott3201/open-control-engine/commit/15458db7336ace4f1a39906c1112900d1b492992))
+
+### Added
+
+- The documentation map and local guide preview walk through authoring, CXF
+  exchange, inventory, replay, offline binding decisions and migration from
+  0.11.0. The preview also compares two economizer thresholds (#1073). ([4288f75](https://github.com/jscott3201/open-control-engine/commit/4288f75ec0925d34f976c048f628adccffd2acdb))
+
+- The locally buildable guide in `website/` walks through checking an economizer,
+  testing its outputs and embedding the engine in Rust from released source (#1074). ([ed0e3bf](https://github.com/jscott3201/open-control-engine/commit/ed0e3bfb41982967b9a2832899362973ba1b69fa))
+
+- The local guide preview now includes searchable engineering chapters, a historical
+  design archive and printable reference at the existing book URLs (#1079). ([1191569](https://github.com/jscott3201/open-control-engine/commit/1191569069efd3b0d0f68c4f09fe0b3388d72389))
+
+- The local guide preview links host tasks to searchable public `oce-api`
+  signatures and source from the same checkout (#1081). ([1b1c955](https://github.com/jscott3201/open-control-engine/commit/1b1c955e23aac6f3b2b16c0056e0cd8bdee3b0d2))
+
+- `oce-api` exposes ordered CXF boundary records, expanded identities and indexed
+  OCE-Point evidence through `Engine::semantic_interface()` and `LoadedModel.interface`.
+  Other profiles remain opaque. Annotations do not affect execution identity (#1085). ([e411628](https://github.com/jscott3201/open-control-engine/commit/e4116285b60d3768488a84ab1c2a0bdafa8a90cc))
+
+- Maintainers can verify the local v0.11.0 book archive, rehearse restoring it
+  and test legacy assets in a disposable copy of the unreleased guide (#1086). ([05305d8](https://github.com/jscott3201/open-control-engine/commit/05305d85eb6e3bed14f57f7e9faa7076afb38908))
+
+- **CLI:** `oce catalog` and `oce-vocab` now explain how `FirstOrderHold` behaves between
+  samples and how `TriggeredMax`, `TriggeredMovingMean` and `TriggeredSampler` handle
+  an initially high Boolean input and later rising edges (#1090). ([ced2027](https://github.com/jscott3201/open-control-engine/commit/ced202744fabb2dfdb08902cc4867be977124387))
+
+- **CLI:** `oce catalog` and `oce-vocab` now explain 20 more Integer blocks and all
+  four Conversions, including signed overflow, threshold equality, `OnCounter` reset
+  priority and rounding near half-integers (#1090). ([554ad88](https://github.com/jscott3201/open-control-engine/commit/554ad880df4caf42e606ec7778300b9a2539fd8b))
+
+- **CLI:** `oce catalog` and `oce-vocab` add 18 Logical notes covering
+  empty Boolean vectors, first-frame edge detection, timer resets and when releasing
+  `clr` on `TrueHoldWithReset` starts a new hold (#1090). ([a8f3de3](https://github.com/jscott3201/open-control-engine/commit/a8f3de3d3f3137800ee8676cad936e046ebc2af6))
+
+- **CLI:** `oce catalog` and `oce-vocab` explain humidity fractions, atmospheric
+  pressure and the limits of the dew-point, enthalpy and wet-bulb formulas (#1090). ([0eea6e3](https://github.com/jscott3201/open-control-engine/commit/0eea6e3029eb66bd5c39c06311efe98c381a6650))
+
+- **CLI:** `oce catalog` and `oce-vocab` add 21 Real arithmetic and
+  transcendental notes on operand order, radians, rounding and when checked
+  execution refuses a result (#1090). ([69c801e](https://github.com/jscott3201/open-control-engine/commit/69c801e54c68618c52c83799c4b6ff54a99c3644))
+
+- **CLI:** `oce catalog` and `oce-vocab` explain seven Real array blocks,
+  including empty reductions, weight defaults, matrix axes and how to trace
+  sorted values back to their inputs (#1090). ([69c801e](https://github.com/jscott3201/open-control-engine/commit/69c801e54c68618c52c83799c4b6ff54a99c3644))
+
+- **CLI:** `oce catalog` and `oce-vocab` add 13 Real control notes covering
+  threshold equality, input selection, filter timing and the difference
+  between resetting an integral and targeting a controller output (#1090). ([69c801e](https://github.com/jscott3201/open-control-engine/commit/69c801e54c68618c52c83799c4b6ff54a99c3644))
+
+- **CLI:** `oce catalog` and `oce-vocab` now explain all 15 Routing blocks,
+  including when invalid selectors fail or clamp, which inputs a partial mask
+  keeps and how a vector fills each output row (#1090). ([27dae19](https://github.com/jscott3201/open-control-engine/commit/27dae1919031b46710e01377895011521f66f489))
+
+- **CLI:** `oce catalog` and `oce-vocab` explain all 14 Real, Integer and
+  Logical sources, including how a missed sample is reported and when a
+  table interpolates, holds or repeats (#1090). ([0eea6e3](https://github.com/jscott3201/open-control-engine/commit/0eea6e3029eb66bd5c39c06311efe98c381a6650))
+
+- **CLI:** `oce catalog` and `oce-vocab` explain repeated `Assert` warnings
+  and how observation times affect `SunRiseSet`. All 133 authorable classes
+  now have curated notes (#1090). ([0eea6e3](https://github.com/jscott3201/open-control-engine/commit/0eea6e3029eb66bd5c39c06311efe98c381a6650))
+
+- **CLI:** `oce points` lists requested executable declarations, `oce points --all`
+  shows all three inventory views, and `oce doc` adds ordered evidence and endpoint
+  vocabulary. Use `--json` for machine-readable success reports (#1091). ([7be709b](https://github.com/jscott3201/open-control-engine/commit/7be709bcf7049dc3c9b9870656b8c7c8a231f2af))
+
+- The repository-only `oce-author` example `loaded_exchange` checks loaded CXF
+  export, fresh reload, declaration evidence, wiring, execution identity and
+  byte-stable complete re-export before returning CXF (#1106). ([5b3568c](https://github.com/jscott3201/open-control-engine/commit/5b3568ce29a40e1faf102b95c99310b92fe661a6))
+
+- **CLI:** `oce bind` and the private `oce-bind` crate report offline selections,
+  review leads, refusals and evidence for every required input. Eligible reports
+  can prepare [live plans](https://github.com/jscott3201/open-control-engine/tree/2fc248710b028aa5656e33e05a996dbf603b7d40/crates/leverage/oce-bind)
+  with revalidated site facts and engine-issued frame slots (#1113). ([2fc2487](https://github.com/jscott3201/open-control-engine/commit/2fc248710b028aa5656e33e05a996dbf603b7d40))
+
+### Changed
+
+- **Breaking (API):** `oce-api` shares bounds and labels across root inputs, targets and
+  direct outputs. Conflicting bounds refuse instead of intersecting. Output bounds can
+  narrow admission; applying Integer defaults after sharing explicit bounds can widen it
+  (#632). ([b712d76](https://github.com/jscott3201/open-control-engine/commit/b712d76971bceb28a2afcbb5b7f369e1d1cbad87))
+
+- **CLI:** Breaking change for `oce check` JSON consumers: accept effective input
+  units, quantities and bounds where scripts previously expected `null`, including
+  values shared with direct outputs. Refresh expected content IDs and any caches
+  keyed by them (#632). ([b712d76](https://github.com/jscott3201/open-control-engine/commit/b712d76971bceb28a2afcbb5b7f369e1d1cbad87))
+
+- **Breaking (API):** `oce-cxf` reads connector `qudt:hasQuantityKind` IRI nodes,
+  preserving the supplied IRI. Dual quantity keys refuse. `oce-verify` can reject a
+  temperature conversion that conflicts with the imported kind (#743). ([b712d76](https://github.com/jscott3201/open-control-engine/commit/b712d76971bceb28a2afcbb5b7f369e1d1cbad87))
+
+- **Breaking (format):** Engine 0.12.0 rejects older blobs and snapshots with
+  `EngineVersionMismatch`. Effective labels and bounds can change points, exports, state
+  manifests and boundary content IDs. Revisions stay at 1 and IDs retain `oce:canon1:`
+  (#829). ([b712d76](https://github.com/jscott3201/open-control-engine/commit/b712d76971bceb28a2afcbb5b7f369e1d1cbad87))
+
+- **Breaking (API):** `oce-model` adds `ModelGraph::signals` for active declarations.
+  `oce-validate` checks whole signals including erased nested ports. Conflicts cite their
+  sources; disagreeing bounds report `bound-mismatch` (#829). ([b712d76](https://github.com/jscott3201/open-control-engine/commit/b712d76971bceb28a2afcbb5b7f369e1d1cbad87))
+
+- **Breaking (API):** `oce-api` removes `Engine::state_words()`. Use frame
+  receipts for accepted outputs and host-approved, compatible checkpoints or
+  snapshots for continuation. No host API replaces offset or partial-write
+  inspection. Embedded word APIs remain available (#1068). ([9947a0e](https://github.com/jscott3201/open-control-engine/commit/9947a0e5b2428c4161e09b514bb88ca59e4c4ab9))
+
+- CI now verifies the production guide and public Rust reference together on
+  documentation and code changes and before release promotion. Reproduce the
+  read-only check with `bash .agents/gate.sh preview` on a clean commit (#1083). ([a89face](https://github.com/jscott3201/open-control-engine/commit/a89faceb1586995d43829f3396fb4e67a37da3da))
+
+- **CLI:** `oce diff` can compare a conventionally named CXF model with its complete
+  loaded export. Regenerate older fixed-root exports from source; a mismatched root
+  still reports `outside-root`. `oce vocab` reflects this distinction (#1085). ([e411628](https://github.com/jscott3201/open-control-engine/commit/e4116285b60d3768488a84ab1c2a0bdafa8a90cc))
+
+- `oce-diff` now sees the original root on loaded CXF exports, so an unchanged
+  graph compares equal without a fallback for unrelated paths (#1085). ([e411628](https://github.com/jscott3201/open-control-engine/commit/e4116285b60d3768488a84ab1c2a0bdafa8a90cc))
+
+- **Breaking (API):** `oce-api` and `oce-cxf` preserve imported root and child port IRIs
+  and unlinked declarations on export. Invalid `urn:oce:semantic-records` or loss of an
+  annotated subject or target now refuses the operation (#1085). ([e411628](https://github.com/jscott3201/open-control-engine/commit/e4116285b60d3768488a84ab1c2a0bdafa8a90cc))
+
+- **Breaking (API):** `oce-author` carries optional `Sequence.io` and `Boundary.io`
+  through the builder, text, wire and CXF. `oce-diff` compares each explicit field.
+  **CLI:** `oce vocab` lists `@io` and `io-settings`; inspect the refusal's `io`
+  object for the code, subject and field (#1087). ([2e57020](https://github.com/jscott3201/open-control-engine/commit/2e57020a9d5664aae12bcb47e0283f21ab9922dd))
+
+- **Breaking (API):** `oce-cxf` checks `urn:oce:io` and refuses exports losing
+  captured endpoints. `oce-api`, `oce-model`, `oce-semantics` and `oce-store`
+  distinguish connector keys, frame inputs, receipts and opt-in declarations
+  with exact domains and subject-local settings (#1087). ([2e57020](https://github.com/jscott3201/open-control-engine/commit/2e57020a9d5664aae12bcb47e0283f21ab9922dd))
+
+- **CLI:** `oce import` preserves root and subject IRIs. `oce emit` refuses a conflicting
+  namespace. Update `vocab` tag consumers and read descriptive `diff` changes by record
+  ordinal and field. Codec errors carry `record` coordinates and wire paths (#1088). ([2fe104f](https://github.com/jscott3201/open-control-engine/commit/2fe104f3df114e08c797c8f412391a8eb7bb23b3))
+
+- **Breaking (format):** Wire requires `originRoot`, `originSubject`, `unit` and
+  `records`. Text adds `origin_root`, `@origin` and repeatable `@record`. CXF carries
+  `urn:oce:semantic-records`; author import accepts scalar `isOfDataType` without
+  connector `@type` (#1088). ([2fe104f](https://github.com/jscott3201/open-control-engine/commit/2fe104f3df114e08c797c8f412391a8eb7bb23b3))
+
+- **Breaking (API):** `oce-author` replaces `SemanticPoint` with a connector unit,
+  ordered records and imported identities. `to_wire_string` now returns a `Result`.
+  Default emission keeps imported namespaces; `Sequence::rebase` requires payload
+  acknowledgement (#1088). ([2fe104f](https://github.com/jscott3201/open-control-engine/commit/2fe104f3df114e08c797c8f412391a8eb7bb23b3))
+
+- The documentation audit now checks checkout and installation pins, runnable
+  examples and an isolated historical release build before promotion (#1094). ([b7a5d5f](https://github.com/jscott3201/open-control-engine/commit/b7a5d5f92d4c04500e73e106f3f4594feb1b160d))
+
+- Development checks compare the production guide with staged sources. Legacy
+  mdBook rendering gates promotion and publication. Its search omits the historical
+  one-frame pulse design note, still available in navigation and print (#1100). ([049098d](https://github.com/jscott3201/open-control-engine/commit/049098d6cd2fe08a1fe547ab222170cea7247816))
+
+- Register unpublished design notes in `website/src/drafts.json`. Draft-only
+  documentation changes keep the production preview and always-on checks while
+  skipping the Rust test lanes (#1101). ([74d93c5](https://github.com/jscott3201/open-control-engine/commit/74d93c596b9d6cc79f4f1c0b180cff530f806278))
+
+- **Breaking (API):** `oce-cxf` and `oce-api` preserve connector `S231:hasQuantityKind`
+  literal text and normalize only QUDT slash Pressure marked true to `PressureDifference`.
+  Malformed, unsupported or conflicting claims can now prevent loading (#1116). ([15458db](https://github.com/jscott3201/open-control-engine/commit/15458db7336ace4f1a39906c1112900d1b492992))
+
+- **CLI:** `oce check`, `points --all` and `doc` report effective explicit quantities
+  on connector or boundary rows. `id` and `points` can report changed IDs; commissioning
+  can reject crossed temperature conversions (#1116). ([15458db](https://github.com/jscott3201/open-control-engine/commit/15458db7336ace4f1a39906c1112900d1b492992))
+
+- **Breaking (format):** Explicit connector quantities can change effective labels
+  in CXF exports and state manifests, and executable boundary labels can change
+  content IDs and compiled blobs. Exports use bare `S231:quantity` (#1116). ([15458db](https://github.com/jscott3201/open-control-engine/commit/15458db7336ace4f1a39906c1112900d1b492992))
+
+### Fixed
+
+- Opening guide search before the search field loads now puts keyboard focus
+  in the field as soon as it appears (#1083). ([a89face](https://github.com/jscott3201/open-control-engine/commit/a89faceb1586995d43829f3396fb4e67a37da3da))
+
+- The guide preview keeps links between public Rust definitions when Cargo
+  renders supporting crates in parallel (#1099). ([b7a5d5f](https://github.com/jscott3201/open-control-engine/commit/b7a5d5f92d4c04500e73e106f3f4594feb1b160d))
+
 ## [0.11.0] - 2026-12-14
 
 ### Release highlights
