@@ -5,10 +5,11 @@
 //! is lowered. Each member is now held in its catalog type there too, as the parameter table
 //! holds it: `2` and `2.0` on a Real member are one Real to the guard, an Integer member keeps
 //! its Integer (and `2.0` on it is still refused), and Boolean and enumeration members are read
-//! as written. The guards here name a Boolean member whose expression reads the others (a guard
-//! is a Boolean parameter, its negation, a conjunction or an enumeration comparison). Every case
-//! is written in each spelling of its number and compared with the same guard written on a
-//! composite over declared parameters, which issue #735 already held in their declared types.
+//! as written. Most guards here name a Boolean member whose expression reads the others, the only
+//! way a guard could read them before issue #1156 let a guard be any Boolean parameter
+//! expression; one test writes the expression on the connector itself. Every case is written in
+//! each spelling of its number and compared with the same guard written on a composite over
+//! declared parameters, which issue #735 already held in their declared types.
 //!
 //! What the base (84db2d76) did is stated beside each case that it decided differently.
 
@@ -585,6 +586,85 @@ fn a_leaf_guard_does_not_see_an_enclosing_parameter_in_any_spelling() {
         ]);
         assert_eq!(composite_guard(&composite), Guard::Fails, "{literal}");
     }
+}
+
+#[test]
+fn an_expression_guard_on_a_leaf_connector_reads_its_members_in_their_catalog_types() {
+    // Issue #1156: the guard on the connector may be the expression itself, read over the
+    // leaf's own members as their catalog types hold them. `yMax` is a Real member, so at 2^53
+    // `yMax + 1 > yMax` is a Real sum that rounds back, and fails, in every spelling.
+    let pid = |guard: &str, y_max: &str| {
+        leaf_document(
+            &Leaf { guard, ..PID },
+            &[
+                ("controllerType", quoted(P)),
+                ("yMin", "-1.0e300".to_owned()),
+                ("yMax", y_max.to_owned()),
+                ("reverseActing", "true".to_owned()),
+            ],
+            &[],
+        )
+    };
+    for literal in spellings(TWO_POW_53) {
+        assert_eq!(
+            leaf_guard(&pid("yMax + 1 > yMax", &literal)),
+            Guard::Fails,
+            "{literal}"
+        );
+    }
+    // A relation, a Table 7.2 function, and an enumeration literal written on the left.
+    assert_eq!(
+        leaf_guard(&pid(
+            &format!("{P} == controllerType and abs(yMin) > yMax"),
+            "2"
+        )),
+        Guard::Holds
+    );
+    assert_eq!(
+        leaf_guard(&pid(
+            &format!("controllerType <> {P} or not reverseActing"),
+            "2"
+        )),
+        Guard::Fails
+    );
+    // The leaf's own input is not a parameter.
+    assert_eq!(
+        leaf_guard(&pid("u_s > 0", "2")),
+        Guard::Refused(vec!["conditional-guard-unknown-parameter".to_owned()])
+    );
+}
+
+#[test]
+fn a_guard_reads_no_class_default() {
+    // `yMax` has a class default but the document does not list it, so the guard written on the
+    // connector does not see it and names it as an unknown parameter, the code and message a
+    // name the owner never declares gets.
+    let doc = leaf_document(
+        &Leaf {
+            guard: "yMax > 0",
+            ..PID
+        },
+        &[("controllerType", quoted(P))],
+        &[],
+    );
+    let error = load(&doc).err().expect("the guard is refused");
+    let guard: Vec<_> = error
+        .all_diagnostics()
+        .filter(|d| d.code.as_str() == "conditional-guard-unknown-parameter")
+        .map(|d| {
+            (
+                d.subject.as_deref().map(str::to_owned),
+                d.message.to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        guard,
+        [(
+            Some(format!("{NS}S.blk.y")),
+            "conditional guard references unknown parameter `yMax`".to_owned()
+        )]
+    );
 }
 
 #[test]
