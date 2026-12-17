@@ -434,12 +434,31 @@ fn malformed_guards_have_typed_diagnostics() {
     ));
     assert!(arithmetic.contains(&DiagCode::ConditionalGuardUnsupported));
 
+    // A function outside CDL's Table 7.2 does not parse; one in it is a guard like any other
+    // (issue #1156: before it every function call was refused).
     let function = validation_codes(doc_with_children(
-        vec![("bad", Some("integer(1) == 1".to_owned()))],
+        vec![("bad", Some("exp(1) > 1".to_owned()))],
         "California_Title_24",
         true,
     ));
     assert!(function.contains(&DiagCode::ConditionalGuardUnsupported));
+    let graph = import_doc(doc_with_children(
+        vec![
+            ("kept", Some("integer(1) == 1 and hasFeature".to_owned())),
+            (
+                "pruned",
+                Some("integer(1.5) == 2 or !hasFeature".to_owned()),
+            ),
+        ],
+        "California_Title_24",
+        true,
+    ))
+    .expect("a Table 7.2 function decides a guard");
+    assert_eq!(graph.blocks.len(), 1);
+    assert_eq!(
+        graph.blocks[0].instance_iri.as_deref(),
+        Some(format!("{MODEL}.kept").as_str())
+    );
 }
 
 /// The pruned child's connection to the root output is dropped (CDL §7.7.4), which leaves the
