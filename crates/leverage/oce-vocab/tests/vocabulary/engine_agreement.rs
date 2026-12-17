@@ -3,8 +3,8 @@
 //! A curated note is advice an agent acts on, so each seeded claim that the engine can decide
 //! is decided here: which classes break an algebraic loop, which input is which, what
 //! `delayOnInit` changes, how Logical blocks respond to levels and transitions, what Discrete blocks
-//! sample and where `Stage` with a zero hold stops following its input. Each
-//! case is one block in a flat CXF document, loaded with
+//! sample, where Integer arithmetic wraps and how conversions round. Each
+//! case uses a flat CXF document (one block, plus a sample source for the counter contrast), loaded with
 //! `Engine::load_cxf` and run with complete frames.
 
 use std::collections::BTreeMap;
@@ -14,6 +14,7 @@ use oce_vocab::{NoteKind, class_vocab, vocabulary};
 use serde_json::{Value as Json, json};
 
 mod discrete;
+mod integers;
 mod logical;
 
 /// The sequence every case is written as.
@@ -325,6 +326,12 @@ fn port_order_notes_agree_with_the_engine() {
             "CDL.Reals.Greater",
             "CDL.Reals.Less",
             "CDL.Logical.Switch", // Both selector positions and both branch orders in logical.
+            "CDL.Integers.Subtract",
+            "CDL.Integers.Switch",
+            "CDL.Integers.Greater",
+            "CDL.Integers.GreaterEqual",
+            "CDL.Integers.Less",
+            "CDL.Integers.LessEqual",
         ]
     );
     let inputs = [("u1", real(7.0)), ("u2", real(2.0))];
@@ -643,8 +650,8 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 23),
-            (NoteKind::PortOrder, 5),
+            (NoteKind::Pitfall, 41),
+            (NoteKind::PortOrder, 11),
             (NoteKind::Loop, 7),
         ]
     );
