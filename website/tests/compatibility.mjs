@@ -134,7 +134,7 @@ assert.throws(() => currentAssets(assets.filter(p => p !== diagram), current, bu
 assert.throws(() => frozenAssets(() => Buffer.from('changed')), /Frozen asset mismatch/);
 for (const c of chapters) assert.equal(indexed.has(c.path), !c.historical, c.path);
 for (const path of ['print.html', 'quickstart.html', 'toc.html', '404.html']) assert(!indexed.has(path));
-for (const path of ['archive/index.html', 'explore/api/index.html', 'start/sequence/index.html']) assert(indexed.has(path));
+for (const path of ['archive/index.html', 'explore/api/index.html', 'start/sequence/index.html', 'start/workflow/index.html']) assert(indexed.has(path));
 for (const file of drafts) assert(!files.has(file.replace('.md', '.html')));
 destination('index.html', origin + base + 'docs/architecture.html?from=test#the-crate-map');
 assert.throws(() => destination('index.html', origin + base + 'docs/architecture.html#choose-path'), /Missing fragment/);

@@ -5,6 +5,7 @@
     <p class="oce-lede">Parse CXF, freeze a control schedule, and tick CDL control sequences deterministically inside your application—without bringing a daemon, runtime framework, or database.</p>
     <nav class="oce-actions" aria-label="Start paths">
       <a class="oce-action oce-action-primary" href="quickstart.html">Embed the engine</a>
+      <a class="oce-action" href="docs/index.html">Run a sequence locally</a>
       <a class="oce-action" href="docs/verification-evidence.html">See what is verified</a>
     </nav>
   </section>

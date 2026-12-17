@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Stage the documentation corpus without modifying source-file contents.
 
 Version-controlled files and pending, non-ignored additions under ``docs/`` are
@@ -26,8 +25,12 @@ def _load_product_contract_checker():
 
     path = Path(__file__).resolve().parents[1] / "product_contract" / "check.py"
     spec = importlib.util.spec_from_file_location("product_contract_check", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load product contract checker from {path}")
     module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses and lru_cache resolve the module by name
+    sys.modules[spec.name] = (
+        module  # dataclasses and lru_cache resolve the module by name
+    )
     spec.loader.exec_module(module)
     return module
 
@@ -57,8 +60,7 @@ def git_output(root: Path, *arguments: str) -> bytes:
         ["git", *arguments],
         cwd=root,
         check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
     )
     return result.stdout
 
@@ -163,13 +165,23 @@ def item_line_fragment(local_target: Path, fragment: str) -> str:
     return f"L{lines[0]}" if len(lines) == 1 else fragment
 
 
-def rewrite_staged_links(root: Path, staged_path: Path, source: PurePosixPath, revision: str) -> None:
-    """Rewrite repository-only links in one staged Markdown copy."""
+def rewrite_staged_links(
+    root: Path, staged_path: Path, source: PurePosixPath, revision: str
+) -> None:
+    """Resolve repository links and the documentation map in the mdBook copy."""
 
     original = staged_path.read_bytes().decode("utf-8")
 
     def replace(match: re.Match[str]) -> str:
-        destination = repository_link(root, source, match.group("destination"), revision)
+        destination = repository_link(
+            root, source, match.group("destination"), revision
+        )
+        # mdBook publishes docs/README.md as docs/index.html but rewrites
+        # ordinary links to README.html, including in the print edition.
+        if source.parent == PurePosixPath("docs"):
+            destination = re.sub(
+                r"^(?:\./)?README\.md(?=[?#]|$)", "index.html", destination
+            )
         return f"{match.group('prefix')}{destination}{match.group('suffix')}"
 
     rewritten = LINK.sub(replace, original)

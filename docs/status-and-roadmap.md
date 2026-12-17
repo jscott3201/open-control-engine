@@ -31,21 +31,17 @@ release, not a current alias.
 | **0.9.0** API pass | Settle execution defaults, port and warning identities, and construction of public types before the bindings wrap them | Released as v0.9.0 ([below](#v090-the-api-pass-december-2026)) |
 | **M3b** Registry and library integration | Fetch and verify bundles by id, replay observations, check the library nightly and reuse validated loads | Released as v0.10.0 ([below](#v0100-registry-and-library-integration-m3b-december-2026)) |
 | **0.11.0** Correctness pass | CXF input checks, memory and CPU bounds, commissioning false passes, `Stage` clock and state checks, conformance bounds and CLI file safety | Released as v0.11.0 ([below](#v0110-correctness-pass-december-2026)) |
-| **M8** Semantics (0.12.0) | Semantic records carried through import and export, physical and trend metadata on the I/O inventory, §7.10 unit and quantity-kind propagation and Brick binding | Next |
-| **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Planned |
-| **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package, a browser demo that replays vectors without a server, a tracked `.wasm` size budget | Planned |
-| **1.0** API freeze | M1–M5, M8's facade changes, the library at L5 and a `cargo public-api` baseline | Planned |
+| **M8** Semantics (0.12.0) | Semantic records, physical and trend metadata, connector agreement and offline Brick binding | [In development](#what-development-carries) |
+| **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Paused for owner assessment |
+| **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package and browser demo | Paused for owner assessment |
+| **1.0** API freeze | Settle the facade including semantic records and inventory; establish a `cargo public-api` baseline | Planned |
 | **M7** Composite lowering | Composites first-class on import, with canonical lowering order and leaf names chosen so a composite has the canonical content id of its flattened form (the id already ignores order), so the library ships reusable routines | After 1.0 |
 | **M6** Reference host | `oce-host`: cadence, staleness limits, the non-finite policy, degraded mode and safe-state outputs as tested code; BOPTEST client and a Docker runtime | After 1.0 |
 | **M9** BACnet device image | One `no_std` image that is a BACnet device: compiled sequence inside, boundary points as objects, MS/TP or B/IP outside, over rusty-bacnet | After 1.0 |
 
-M8 (0.12.0) comes next. Before settling the I/O inventory, draft and review the
-[internal observation contract](https://github.com/jscott3201/open-control-engine/issues/1040).
-Under the [owner's ruling of 2026-12-13](https://github.com/jscott3201/open-control-engine/issues/1012),
-the semantic record and I/O inventory must settle before 1.0. `oce-bind` itself may follow
-1.0. Its check binds the library's Brick-named inputs against a reference Brick 1.5 model
-using the open-control-ontology extension, and compares the result against a checked-in
-binding table.
+Mechanical Muse is a deprecated prototype. Its historical fixtures retain their provenance.
+A [separate successor application](https://github.com/jscott3201/open-control-engine/issues/1012#issuecomment-7781551965)
+follows Engine 1.0. Pre-1.0 interfaces stay independent of any one application.
 
 Sequences, routines and their test vectors live in the separate
 [open-control-library](https://github.com/jscott3201/open-control-library); this repository keeps
@@ -301,8 +297,39 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-The workspace is at 0.12.0 for connector agreement and QUDT quantities; format revisions stay at 1 until 1.0. See the
-[changelog fragments](../changelog.d/README.md) for changes since the release.
+The latest release is **v0.11.0**. The **0.12.0** workspace adds
+[inventory reports, ordered records and offline binding](README.md#inspect-the-interface).
+The synthetic example exercises decisions. The [M8 evidence plan](https://github.com/jscott3201/open-control-engine/issues/1066)
+separately calls for checking Library inputs against a reference Brick 1.5 model and
+independent expected decisions. The released Library v0.3.0 walkthrough does not
+qualify a development Library revision.
+
+### Move from 0.11.0 to the development build
+
+1. **Return to source.** Reimport original CXF to recover expanded root and port IRIs.
+   In `oce-author`, replace `SemanticPoint` with `Boundary.unit` and reviewed ordered
+   records. Handle the `Result` from `to_wire_string`. For fresh wire documents set
+   `originRoot` to `""`, both `originSubject` fields (`direction`, `iri`) to `""`,
+   include `unit` and `records` (empty list if absent), and omit unrequested `io`.
+   Keep imported origins unless deliberately rebasing; renew bindings after a move.
+2. **Recheck the loaded interface.** Agreement across connected signals now includes
+   root inputs and nested boundaries. Review effective bounds, units and quantities,
+   including QUDT claims. Resolve conflicts at source. Give one quantity per connector;
+   do not infer a pressure difference from Pa. Use explicit `S231:quantity` for
+   `PressureDifference` rather than an unsupported delta marker. Keep the original
+   source for upstream tools: the [pinned modelica-json `fromCxf` reader](cxf-round-trip.md#the-unit-spellings-read-and-the-one-written)
+   ignores `S231:quantity` alone. The exported spelling targets engine reload.
+   Review absolute versus difference conversions in commissioning maps.
+3. **Refresh consumers.** Replace `point_list(None)` with `io().iter()` for connectors,
+   `point_list()` for requested declarations or `LoadedModel::input_points()` for required
+   keys. Rebuild stored inventories and site mappings even when IDs match. Replace
+   `Engine::state_words()` inspection with completed frames for outputs and compatible
+   checkpoints or snapshots for continuation.
+4. **Rebuild and verify.** Recompute content IDs, compile new blobs, start with fresh
+   state and rerun vectors and mutant checks. Old blobs and snapshots fail with
+   `EngineVersionMismatch`; revision 1 alone does not establish compatibility.
+   See [state compatibility](state-compatibility.md) and the
+   [changelog fragments](../changelog.d/README.md).
 
 ## Open follow-ups
 

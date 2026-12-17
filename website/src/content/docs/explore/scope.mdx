@@ -1,6 +1,6 @@
 ---
 title: Preview scope
-description: Identify preview capabilities, compatibility limits and planned point-binding work.
+description: Identify preview capabilities, compatibility limits and upgrade steps.
 ---
 import { base, repository, source, revision, upgradeFrom, book, promotion } from '../../../guide.mjs';
 
@@ -16,10 +16,14 @@ not arbitrary Modelica source. See <a href={`${book}cdl-coverage.html`}>CDL cove
 for class-level detail. An example passing isn’t a claim of full standard
 conformance or equipment qualification.
 
-The <a href={`${base}explore/api/`}>current inventory and frame methods</a>
-are available now. Richer semantic records, expanded inventory projections
-and automatic point binding are <a href={`${repository}/issues/1066`}>M8 planning work</a>,
-not features to depend on here. The host supplies bindings and safety policy.
+{promotion ? <p>This release predates the <a href={`${repository}/issues/1066`}>M8 changes</a>.
+Use the <a href={`${base}explore/api/`}>inventory and frame methods</a> and supply
+site mappings in the host.</p> : <p>Development adds{' '}
+<a href={`${book}index.html#inspect-the-interface`}>ordered semantic records and inventory reports</a>{' '}
+and <a href={`${book}index.html#choose-a-site-point`}>offline binding decisions</a>.
+These are absent from the current v0.11.0 release. The host verifies site facts,
+converts values and enforces safety policy. Python and WebAssembly bindings are
+paused for assessment.</p>}
 
 ## Changing versions
 
@@ -28,3 +32,6 @@ Read the <a href={`${source}CHANGELOG.md`}>changelog</a> before upgrading.
 recheck content IDs and verification receipts. A matching format revision alone
 doesn’t make artifacts interchangeable. See the
 <a href={`${book}state-compatibility.html`}>state compatibility chapter</a>.
+
+{!promotion && <p>Follow the <a href={`${book}status-and-roadmap.html#what-development-carries`}>migration checklist</a>{' '}
+for authoring wire fields, connector agreement, inventory API changes and state.</p>}

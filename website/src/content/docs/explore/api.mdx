@@ -2,7 +2,7 @@
 title: Find an oce-api method
 description: Choose Rust facade calls for loading, inspecting, running, exporting and restoring a model.
 ---
-import { base, book } from '../../../guide.mjs';
+import { base, book, promotion } from '../../../guide.mjs';
 export const api = `${base}api/oce_api/`;
 export const engine = `${api}struct.Engine.html#method.`;
 
@@ -30,9 +30,13 @@ A declared but unused input can cause an `unused-boundary-input` warning
 without becoming a required observation.
 
 For a point browser, iterate <a href={`${engine}io`}>`Engine::io()`</a> or use
-`io().to_vec()` for owned connector rows. <a href={`${engine}point_list`}>`point_list()`</a>
-returns executable root declarations only when the model requests a list.
-The host filters by controlled device.
+`io().to_vec()` for owned connector rows. The host filters by controlled device.
+
+{promotion ? <p><a href={`${engine}point_list`}>point_list(None)</a> mirrors the full inventory.
+A device filter is refused.</p> : <p><a href={`${engine}point_list`}>point_list()</a> returns executable
+root declarations only when the model requests a list. Inspect{' '}
+<a href={`${engine}semantic_interface`}>semantic_interface()</a> for ordered evidence and{' '}
+<a href={`${book}index.html#inspect-the-interface`}>compare the CLI views</a>.</p>}
 
 ## Did the frame run?
 
@@ -44,10 +48,9 @@ don’t execute again to retrieve it. For a refusal, handle the typed
 
 ## What should I save?
 
-* **Interchange:** call <a href={`${engine}export_cxf`}>`export_cxf`</a>. Losing an imported
-  endpoint returns `io-identity-loss` with no bytes or report. On success, check
+* **Interchange:** call <a href={`${engine}export_cxf`}>`export_cxf`</a>. On success, check
   <a href={`${api}struct.ExportReport.html#method.complete`}>`ExportReport::complete()`</a>.
-  Only flat graphs without source provenance can export a partial model.
+  {!promotion && 'Losing a captured endpoint returns io-identity-loss with no bytes or report.'}
 * **Startup:** <a href={`${engine}compile_blob`}>`compile_blob`</a> captures a compiled
   schedule. Keep the original model so you can rebuild it after an upgrade.
 * **Continuation:** pair <a href={`${engine}state_snapshot`}>`state_snapshot`</a> and <a href={`${engine}restore_state`}>`restore_state`</a>
