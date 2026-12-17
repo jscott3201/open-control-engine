@@ -29,10 +29,13 @@ export function checkProse(root) {
   verify(install, scope);
   const limits = load(scope)('main').text().replace(/\s+/g, ' ');
   const library = load(readFileSync(join(root, 'explore/library/index.html')))('main').text().replace(/\s+/g, ' ');
+  const api = load(readFileSync(join(root, 'explore/api/index.html')))('main').text().replace(/\s+/g, ' ');
   if (promotion) {
+    assert(api.includes('mirrors the full inventory. A device filter is refused.'));
     assert(limits.includes('inventory and frame methods and supply site mappings'));
     assert(library.includes('This version has no offline binding command.'));
   } else {
+    assert(api.includes('Inspect semantic_interface() for ordered evidence and compare the CLI views.'));
     assert(limits.includes('inventory reports and offline binding decisions'));
     assert(limits.includes('migration checklist for authoring'));
     assert(library.includes('plan lifetime and revalidation before reusing'));

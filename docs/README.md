@@ -150,8 +150,10 @@ First [fetch and verify AHU-0016](../README.md#verify-a-library-bundle) with
 network access. Library v0.3.0 supplies the graph, card and vectors. Expect
 seven scenarios passing and three mutants caught. Compare the stamped 0.9.0
 receipt with the new run by outcome, not receipt ID. A passing command-overlap
-test cannot establish that a particular valve moved. Check the point dictionary
-against equipment ownership, command versus feedback, units and site evidence.
+test cannot establish that a particular valve moved. Open the separate
+[AHU point dictionary](https://github.com/jscott3201/open-control-library/blob/v0.3.0/points/ahu.points.json)
+from the same tag; `fetch` does not include it in the bundle. Check equipment
+ownership, command versus feedback, units and site evidence.
 
 For a separate **offline** exercise use the synthetic gain fixture. From the
 checkout root with the CLI built, use the following function in a POSIX shell.

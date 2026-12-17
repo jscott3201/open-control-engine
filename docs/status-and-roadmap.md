@@ -316,8 +316,10 @@ qualify a development Library revision.
    root inputs and nested boundaries. Review effective bounds, units and quantities,
    including QUDT claims. Resolve conflicts at source. Give one quantity per connector;
    do not infer a pressure difference from Pa. Use explicit `S231:quantity` for
-   `PressureDifference` rather than an unsupported delta marker. Review absolute
-   versus difference conversions in commissioning maps.
+   `PressureDifference` rather than an unsupported delta marker. Keep the original
+   source for upstream tools: the [pinned modelica-json `fromCxf` reader](cxf-round-trip.md#the-unit-spellings-read-and-the-one-written)
+   ignores `S231:quantity` alone. The exported spelling targets engine reload.
+   Review absolute versus difference conversions in commissioning maps.
 3. **Refresh consumers.** Replace `point_list(None)` with `io().iter()` for connectors,
    `point_list()` for requested declarations or `LoadedModel::input_points()` for required
    keys. Rebuild stored inventories and site mappings even when IDs match. Replace
