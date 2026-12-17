@@ -1,0 +1,51 @@
+# VariablePulse's cycle window with the source's rounded cycle start (issue #1179, on the pulse
+# lattice of issue #910 and docs/design/dwell-expiry-tolerance.md section 4.2.1).
+#
+# VariablePulse.mo's inner Cycle writes t_sta = t0 + round(integer((time-t0)/period)*period, n=6)
+# and t_end = t_sta + u*period, and is true on [t_sta, t_end). The engine's helper
+# (rounded_cycle_high_with_probe in crates/oce-blocks/src/pulse_lattice.rs) and the golden
+# generator's own copy (rounded_cycle_high in tools/golden-gen/src/pulse_lattice.rs) each answer
+# every row in a test of their own crate. The generator links no engine crate (the
+# anti-tautology firewall), so this table is data both read, not code either calls.
+#
+# Columns: frame time t, anchor t0, period and width u as f64 bit patterns in hex; the expected
+# answer; a label. The rule: tol = min(1e-9 + 4 * ulp(max(|t|, |t0|)) / period, cap), cap a
+# quarter of the narrower of u and 1 - u below a width of 1 and a quarter of a cell from 1 up;
+# x = (t - t0) / period + tol; k = floor(x); shift = (round(k * period, 6) - k * period) / period;
+# true when 0 <= (x - k) - shift < u. False for a t or t0 that is not finite and for a period
+# that is not finite or not positive.
+0x3fe5555555555555 0x0000000000000000 0x3fe5555555555555 0x3fe0000000000000 false period 2/3: the second cycle starts at round(2/3, 6) = 0.666667, so the frame on 2/3 is before it
+0x3fe55556084a515d 0x0000000000000000 0x3fe5555555555555 0x3fe0000000000000 true  period 2/3: the frame on the rounded start 0.666667 is true
+0x3ff0000000000000 0x0000000000000000 0x3fe5555555555555 0x3fe0000000000000 true  period 2/3: the second cycle ends at 0.666667 + 1/3, so the frame on 1 is still inside it
+0x3ff00000597a7e04 0x0000000000000000 0x3fe5555555555555 0x3fe0000000000000 false period 2/3: the frame on the rounded end 0.666667 + 1/3 is false
+0x3ff55554fbdad752 0x0000000000000000 0x3fe5555555555555 0x3fe0000000000000 false period 2/3: the third cycle's rounded start 1.333333 comes before its integer step, so 1.333333 is still in the second cycle
+0x3ff5555555555555 0x0000000000000000 0x3fe5555555555555 0x3fe0000000000000 true  period 2/3: the integer step at 4/3 opens the third cycle, whose rounded start is earlier
+0x3ffaaaaa7ded6ba9 0x0000000000000000 0x3fe5555555555555 0x3fe0000000000000 false period 2/3: the third cycle ends at 1.333333 + 1/3, so 1.6666665 is after it
+0x3ffaaaaa483d8673 0x0000000000000000 0x3fe5555555555555 0x3fe0000000000000 true  period 2/3: 1.6666663 is before the third cycle's rounded end
+0x3ff5555555555555 0x0000000000000000 0x3fe5555555555555 0x3e7ad7f29abcaf48 false period 2/3, width 1e-7: the third cycle's window lies wholly before its integer step and is never true
+0x3fe55556084a515d 0x0000000000000000 0x3fe5555555555555 0x3e7ad7f29abcaf48 true  period 2/3, width 1e-7: the second cycle's narrow window is true on its rounded start
+0x3fe5555555555555 0x0000000000000000 0x3fe5555555555555 0x3ff0000000000000 false width 1: the frame on 2/3, before the rounded start 0.666667, is false
+0x3fe55556084a515d 0x0000000000000000 0x3fe5555555555555 0x3ff0000000000000 true  width 1: the frame on the rounded start is true
+0x3fffffffaf782830 0x0000000000000000 0x3fe5555555555555 0x3ff0000000000000 false width 1: the third cycle ends at 1.333333 + 2/3, so 1.9999997 is false until the step at 2
+0x3fffffff94a03595 0x0000000000000000 0x3fe5555555555555 0x3ff0000000000000 true  width 1: 1.9999996 is before the third cycle's end
+0x4000000000000000 0x0000000000000000 0x3fe5555555555555 0x3ff0000000000000 true  width 1: the fourth cycle, whose start 2 the rounding does not move, is true on it
+0x3fffffffaf782830 0x0000000000000000 0x3fe5555555555555 0x3ff8000000000000 true  width 1.5: the third cycle's end is past the step at 2, so 1.9999997 is true
+0x3fe5555555555555 0x0000000000000000 0x3fe5555555555555 0x7ff0000000000000 false width +inf: the frame before a start the rounding moved later is still false
+0x3fffffffaf782830 0x0000000000000000 0x3fe5555555555555 0x7ff0000000000000 true  width +inf: no end, so 1.9999997 is true
+0x3fdfffff94a03595 0x0000000000000000 0x3fd5555555555555 0x3fe0000000000000 false period 1/3: the second cycle starts at 0.333333 and ends at 0.4999996667, so 0.4999999 is false
+0x3feaaaaaaaaaaaab 0x0000000000000000 0x3fd5555555555555 0x3fe0000000000000 true  period 1/3: the third cycle starts at 0.666667 and ends at 0.8333336667, so the frame on 5/6 is true
+0x3ffccccccccccccc 0x0000000000000000 0x3fe3333333333333 0x3fe0000000000000 true  period 0.6: the frame 6 * 0.3 opens the fourth cycle, whose rounded start 1.8 is a unit after 3 * 0.6
+0x3ff8000000000000 0x3fe0000000000000 0x3ff0000000000000 0x3fe0000000000000 true  period 1: the rounding moves no start, and a frame on one is true
+0x3ff0000000000000 0x3fe0000000000000 0x3ff0000000000000 0x3fe0000000000000 false period 1: the rounding moves no end, and a frame on one is false
+0x41d954fc402aaaab 0x41d954fc40000000 0x3fe5555555555555 0x3fe0000000000000 true  at 1.7e9 s the tolerance (9.5e-7 s) covers the rounding (3.3e-7 s): the frame on t0 + 2/3 counts as on the rounded start
+0x417e13380aaaaaab 0x417e133800000000 0x3fe5555555555555 0x3fe0000000000000 false a year in the tolerance (2.3e-8 s) does not: the frame on t0 + 2/3 is before the rounded start
+0x8000000000000000 0x0000000000000000 0x3ff0000000000000 0x3fe0000000000000 true  t -0 on an anchor of 0: the first cycle starts on it
+0x0000000000000000 0x8000000000000000 0x3ff0000000000000 0x3fe0000000000000 true  t 0 on an anchor of -0: the first cycle starts on it
+0xbfe5555555555555 0x0000000000000000 0x3fe5555555555555 0x3fe0000000000000 true  before the anchor the rounding is half away from zero: the cycle at -2/3 starts at its integer step, its rounded start -0.666667 earlier
+0xbfe55556084a515d 0x0000000000000000 0x3fe5555555555555 0x3fe0000000000000 false before the anchor, -0.666667 is still in the cycle from -4/3, rounded to -1.333333, and after its end
+0x7ed754e31cd072da 0x0000000000000000 0x3ff0000000000000 0x3fe0000000000000 false a cycle start of 1e303 s overflows its rounding (1e303 * 1e6) and reads false
+0x7ed754e31cd072da 0x0000000000000000 0x3ff0000000000000 0x7ff0000000000000 false a cycle start whose rounding overflows reads false at width +inf too
+0x7ff8000000000000 0x0000000000000000 0x3ff0000000000000 0x3fe0000000000000 false a NaN time reads false
+0x0000000000000000 0x7ff8000000000000 0x3ff0000000000000 0x3fe0000000000000 false a NaN anchor reads false
+0x0000000000000000 0x0000000000000000 0x7ff0000000000000 0x3fe0000000000000 false a +inf period reads false
+0x0000000000000000 0x0000000000000000 0x0000000000000000 0x3fe0000000000000 false a zero period reads false

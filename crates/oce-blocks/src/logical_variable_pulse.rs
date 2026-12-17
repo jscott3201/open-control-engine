@@ -11,7 +11,7 @@ use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 use crate::dwell::dwell_reached_with_probe;
 use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
 use crate::numeric::Probe;
-use crate::pulse_lattice::pulse_high_with_probe;
+use crate::pulse_lattice::rounded_cycle_high_with_probe;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, Time};
 
 pub(crate) const SAMPLED_U_WORD: usize = 0;
@@ -36,22 +36,29 @@ pub(crate) const MAX_DELTA_U: f64 = 0.5;
 /// the tolerance of the dwell-expiry rule (issue #883, `docs/design/dwell-expiry-tolerance.md`).
 ///
 /// The cycle window is not a dwell: it is a position on a lattice anchored at the cycle anchor
-/// `t0`, true on `[t0 + k * period, t0 + (k + u) * period)` for every whole `k`. The frame decides
-/// which cycle it is in by the pulse lattice's rule (`crate::pulse_lattice`, issue #910, owner
-/// ruling of 2026-12-06), within at most `1e-9 * period` plus four units in the last place of the
-/// larger of `|t|` and `|t0|`, and never more than a quarter of the narrower of the true and
-/// false stretches. So at a frame period that is not a power of two the frame that starts or ends
-/// a cycle does so at the frame it names, including at a large `t0`, on a host clock that
+/// `t0`. As in the source's inner cycle, cycle `k` starts at `t_sta = t0 + round(k * period, 6)`
+/// (the `Buildings.Utilities.Math.Functions.round` of `integer((time-t0)/period)*period`, half
+/// away from zero) and is true on `[t_sta, t_sta + u * period)` (issue #1179); the on-time
+/// `u * period` itself is not rounded. The frame decides which cycle it is in, and where it lies
+/// against the rounded edges, by the pulse lattice's rule (`crate::pulse_lattice`, issue #910,
+/// owner ruling of 2026-12-06), within at most `1e-9 * period` plus four units in the last place
+/// of the larger of `|t|` and `|t0|`, and never more than a quarter of the narrower of the true
+/// and false stretches. So at a frame period that is not a power of two the frame that starts or
+/// ends a cycle does so at the frame it names, including at a large `t0`, on a host clock that
 /// supplies each instant to within a unit in the last place (`docs/host-responsibilities.md`),
-/// and a frame up to that tolerance before an edge counts as on it. The source writes the cycle start as
-/// `t0 + round(integer((time-t0)/period)*period, n=6)`; the engine does not round `k * period`
-/// to six decimals, so where `k * period` is not a multiple of 1e-6 (a period of 1/3 s) a cycle
-/// starts and ends up to 5e-7 s from where the source puts it. For a finite positive adjusted
-/// period and finite cycle index `(t - t0) / period`,
-/// `u >= 1` (including `+inf`) is true; `u <= 0` (including `-inf`) and NaN are false, as in
-/// the source's `time < t_sta + u * period`. A non-finite `t` or `t0` reads false. A minimum
-/// hold above about 8.9e307 s makes the adjusted period `+inf`: the source's cycle start is
-/// then NaN (`0 * inf`). Either an overflowed period or an overflowed index reads false for every duty.
+/// and a frame up to that tolerance before an edge counts as on it. Where `k * period` is not a
+/// multiple of 1e-6 s (a period of 1/3 s) the rounding moves a start by up to 5e-7 s: a start
+/// moved later reads false from `t0 + k * period` until it, and one moved earlier ends its cycle
+/// early, as the source's own instants are; once the tolerance exceeds the move (four units in
+/// the last place pass 5e-7 s above about 2^30 s) the frame on `t0 + k * period` counts as on the
+/// rounded start. For a finite positive adjusted period and finite cycle index
+/// `(t - t0) / period`, `u <= 0` (including `-inf`) and NaN are false, as in the source's
+/// `time < t_sta + u * period`; `u >= 1` (including `+inf`) is true except before a start the
+/// rounding moved later, and at `u` below `1 + 5e-7 / period` after an end it moved earlier. A
+/// non-finite `t` or `t0` reads false. A minimum hold above about 8.9e307 s makes the adjusted
+/// period `+inf`: the source's cycle start is then NaN (`0 * inf`). Either an overflowed period or
+/// an overflowed index reads false for every duty, and so does a cycle start above about
+/// 1.8e302 s, whose rounding overflows.
 ///
 /// `minTruFalHol` is the minimum dwell time for either output state. If
 /// `period < 2*minTruFalHol`, the Buildings source emits a warning and uses
@@ -227,16 +234,12 @@ fn cycle_output(ctx: &Ctx<'_>, u: f64, t0: Time, period: f64) -> bool {
     {
         return false;
     }
-    if !u.is_finite() {
-        return u == f64::INFINITY;
-    }
-    if u <= 0.0 {
+    // `t_end = t_sta + u * period` is at or before `t_sta` (or NaN) here, so no instant lies in
+    // `[t_sta, t_end)`.
+    if u.is_nan() || u <= 0.0 {
         return false;
     }
-    if u >= 1.0 {
-        return true;
-    }
-    pulse_high_with_probe(t, t0, period, u, ctx.numeric)
+    rounded_cycle_high_with_probe(t, t0, period, u, ctx.numeric)
 }
 
 fn adjusted_period(block: LogicalVariablePulse, probe: Probe<'_>) -> f64 {

@@ -397,6 +397,21 @@ x   = (t - anchor) / period + tol
 true when x - floor(x) < width
 ```
 
+`VariablePulse.mo` rounds each cycle start to six decimals,
+`t_sta = t0 + round(integer((time - t0) / period) * period, 6)`, and ends the cycle at
+`t_end = t_sta + u * period`; the on-time `u * period` is not rounded. The engine rounds the same
+start, inside the same rule (issue #1179): the frame picks its cell `k = floor(x)` as above and
+compares its position with the start moved by the rounding, a cap of a quarter cell standing in
+for the width terms at `u >= 1`:
+
+```text
+shift = (round(k * period, 6) - k * period) / period
+true when 0 <= (x - k) - shift < u
+```
+
+Where every `k * period` is a multiple of 1e-6 s (a period of 0.25, 2.02 or 4 s) the shift is 0
+and the rule is the one above, bit for bit.
+
 | Boundary | HostTick v1 behavior |
 | --- | --- |
 | Why | At a frame period that is not a power of two the frame that should open or close a pulse is often a rounding short of the edge, and the classes read it a frame late. |
@@ -404,8 +419,8 @@ true when x - floor(x) < width
 | The cap | A quarter of the narrower of the true and false stretches, so a frame exactly on a start is true and one exactly on a fall false however narrow either stretch, down to a few units of the quotient `(t - anchor) / period`. |
 | On which clocks | A host that supplies each frame instant to within a unit in the last place (the nearest `f64`, `t0 + k * dt` or `k * dt`): at 0.1, 0.2, 0.3 and 1/3 s frames from starts between -1.7e9 and 1.7e9 s, a float-exact port of the rule (not the engine) read none of 957 million frames wrong; the engine's own tests drive both classes over about 3 million such frames, and two goldens pin frames at 1767225600 s that the `1e-9` term alone reads wrong. A clock made by adding the period drifts past the tolerance (at 0.1 s frames from 0, after about 1535 s); that is the host's ([host responsibilities](host-responsibilities.md)). |
 | Early by | At most `1e-9 * period + 4 * ulp(max(|t|, |anchor|))`: a frame that close before an edge counts as on it. 9.5e-7 s at 1.7e9 s for a period of a second or less. |
-| Against the source | `Sources.Pulse`'s `sample(t0, period)` instants are not rounded one by one, and neither is the lattice. `VariablePulse.mo` rounds each cycle start `k * period` to six decimals; the engine does not, so a start can differ by up to 5e-7 s where `k * period` is not a multiple of 1e-6 (a period of 1/3 s). |
-| Endpoints | `Sources.Pulse` is true at width 1 on a finite clock with a valid period. A non-finite time or a period that is not finite or not positive reads false; invalid parameters degrade as before. For `VariablePulse`, a non-finite time or anchor, an invalid adjusted period, or a non-finite cycle index `(t - t0) / period` makes the cycle false for every duty ratio. A minimum hold above about 8.9e307 s overflows the adjusted period. Otherwise the cycle is false at `u <= 0` (including `-inf`) and NaN, and true at `u >= 1` (including `+inf`, issue #921). The minimum hold still applies to changes of output; no state layout changes. |
+| Against the source | `Sources.Pulse`'s `sample(t0, period)` instants are not rounded one by one, and neither is its lattice. `VariablePulse`'s cycle starts are rounded as the source rounds them (issue #1179), so a cycle can open up to 5e-7 s after or before `t0 + k * period` where `k * period` is not a multiple of 1e-6 s. With a period of 1/3 s the cycle at 2/3 s opens at 0.666667 s: a frame on 2/3 s is false and the frame after it true. The tolerance covers such a move only from about 2^30 s on, where four units of the clock exceed it. |
+| Endpoints | `Sources.Pulse` is true at width 1 on a finite clock with a valid period. A non-finite time or a period that is not finite or not positive reads false; invalid parameters degrade as before. For `VariablePulse`, a non-finite time or anchor, an invalid adjusted period, or a non-finite cycle index `(t - t0) / period` makes the cycle false for every duty ratio. A minimum hold above about 8.9e307 s overflows the adjusted period. Otherwise the cycle is false at `u <= 0` (including `-inf`) and NaN. At `u >= 1` (including `+inf`, issue #921) it is true from each cycle's rounded start: where the rounding moves a start later, the frames between `t0 + k * period` and that start are false, and at `u = 1` so are those from the end of a cycle whose start moved earlier to the next cycle (issue #1179). A cycle start whose rounding overflows (`k * period` above about 1.8e302 s) is infinite in the source and reads false. The minimum hold still applies to changes of output; no state layout changes. |
 | Sampled blocks | The periodic family (`SampleTrigger`, the sampled `Discrete` classes) uses its [sample index rule](design/periodic-sample-index.md), evaluating the clock unit at the boundary and anchor rather than the frame (issue #919). |
 
 ## Host observation
