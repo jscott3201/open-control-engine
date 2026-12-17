@@ -307,13 +307,7 @@ fn location(
     c.extend(why);
     Ok(())
 }
-pub fn evaluate(
-    site: &mut Site,
-    u: &Use,
-    n: Native,
-    w: &mut Witness,
-    budget: &mut usize,
-) -> Result<Work> {
+fn prepare(u: &Use, n: &Native) -> (Row, Engineering, bool) {
     let p = n.projection;
     let mut row = Row {
         input: u.input.clone(),
@@ -327,6 +321,83 @@ pub fn evaluate(
         sources: Arc::default(),
     };
     claims(u, p, &mut row);
+    let gap = |row: &Row| row.reasons.iter().any(|r| r.0 != "tentative-dissent");
+    let req = if !gap(&row) {
+        requirements(u, n, &mut row)
+    } else {
+        u.engineering.clone()
+    };
+    let blocked = gap(&row);
+    (row, req, blocked)
+}
+
+fn candidate(
+    site: &mut Site,
+    u: &Use,
+    n: &Native,
+    req: &Engineering,
+    x: &S,
+    w: &mut Witness,
+) -> Result<(Codes, Option<S>)> {
+    let p = n.projection;
+    let mut codes = Codes::new();
+    let types = links(&site.types, x);
+    let mut recipe = None;
+    let class = text(p, "class");
+    if !types.iter().any(|(t, _)| Some(&**t) == class) {
+        codes.insert(if types.is_empty() {
+            "missing-class"
+        } else {
+            "wrong-class"
+        });
+    } else {
+        location(site, u, p, x, w, &mut codes)?;
+        delivery(site, x, &n.domain, req, &mut codes);
+        if let Some(d) = effective(p, "derivation") {
+            recipe = recipe::check(site, u, x, d, &mut codes);
+        }
+    }
+    Ok((codes, recipe))
+}
+
+// After report overflow only cardinalities matter. Admitted proposal lists
+// and exact type triples are unique; a blocked use never needs review leads.
+pub fn count(site: &Site, u: &Use, n: &Native) -> usize {
+    if let Some(ps) = site.proposals.get(&u.input) {
+        return ps.len();
+    }
+    text(n.projection, "class").map_or(0, |t| site.instances.get(t).map_or(0, Vec::len))
+}
+pub fn blocked(site: &Site, u: &Use, n: &Native) -> bool {
+    count(site, u, n) == 0 || prepare(u, n).2
+}
+pub fn survivors(site: &mut Site, u: &Use, n: &Native) -> Result<usize> {
+    let (_, req, _) = prepare(u, n);
+    let mut witness = Witness::default();
+    let mut surviving = 0;
+    let total = count(site, u, n);
+    for i in 0..total {
+        let x = if let Some(ps) = site.proposals.get(&u.input) {
+            ps[i].clone()
+        } else {
+            let class = text(n.projection, "class").ok_or(invalid("mismatch"))?;
+            site.instances[class][i].0.clone()
+        };
+        let (codes, _) = candidate(site, u, n, &req, &x, &mut witness)?;
+        surviving += usize::from(!codes.iter().any(|code| score(code) == Rejected));
+    }
+    Ok(surviving)
+}
+
+pub fn evaluate(
+    site: &mut Site,
+    u: &Use,
+    n: &Native,
+    w: &mut Witness,
+    budget: &mut usize,
+) -> Result<Work> {
+    let p = n.projection;
+    let (mut row, req, mut blocked) = prepare(u, n);
     w.cite(&u.id, &u.sources);
     if let Some(m) = site.by_input.get(&u.input) {
         w.cite(&m.id, &m.sources)
@@ -354,16 +425,10 @@ pub fn evaluate(
             }
         }
     }
-    let gap = |row: &Row| row.reasons.iter().any(|r| r.0 != "tentative-dissent");
-    let req = if !gap(&row) {
-        requirements(u, &n, &mut row)
-    } else {
-        u.engineering.clone()
-    };
-    if !gap(&row) && hits.is_empty() {
+    if !blocked && hits.is_empty() {
         row.reasons.insert(("no-candidate", None));
+        blocked = true;
     }
-    let blocked = gap(&row);
     let part = p.get("selector").is_some_and(|e| {
         e.sources
             .iter()
@@ -391,22 +456,7 @@ pub fn evaluate(
             }
             continue;
         }
-        let mut codes = Codes::new();
-        let types = links(&site.types, &x);
-        let mut recipe = None;
-        if !types.iter().any(|(t, _)| Some(&**t) == class) {
-            codes.insert(if types.is_empty() {
-                "missing-class"
-            } else {
-                "wrong-class"
-            });
-        } else {
-            location(site, u, p, &x, w, &mut codes)?;
-            delivery(site, &x, &n.domain, &req, &mut codes);
-            if let Some(d) = effective(p, "derivation") {
-                recipe = recipe::check(site, u, &x, d, &mut codes);
-            }
-        }
+        let (codes, recipe) = candidate(site, u, n, &req, &x, w)?;
         let local = codes.iter().map(|v| score(v)).min().unwrap_or(Proven);
         *budget = budget
             .checked_sub(codes.len() * (x.len() + 20))

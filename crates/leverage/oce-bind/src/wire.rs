@@ -37,7 +37,7 @@ pub struct Index {
     oco_sha256: S,
     pub edges: Vec<(S, S)>,
 }
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Host {
     pub scope: Vec<(S, S, S)>,
@@ -186,22 +186,6 @@ impl<'a> Checks<'a> {
         self.unknown |= !matches!(&**f, "none" | "feedback-absent");
     }
 }
-impl Domain {
-    fn valid(&self) -> bool {
-        match self {
-            Self::Boolean {} => true,
-            Self::Integer { min, max } => {
-                matches!((min.parse::<i64>(),max.parse::<i64>()),(Ok(a),Ok(b)) if a<=b&&a.to_string()==**min&&b.to_string()==**max)
-            }
-            Self::Enum { class, min, max } => !class.is_empty() && min <= max,
-            Self::Real { min, max } => {
-                [min, max].into_iter().flatten().all(|v| {
-                    v.value.is_finite() && format!("{:016x}", v.value.to_bits()) == *v.bits
-                }) && !matches!((min,max),(Some(a),Some(b)) if a.value>b.value)
-            }
-        }
-    }
-}
 pub fn read(bytes: &[u8], subject: &[u8], index: &[u8]) -> Result<(Request, Index, Engine)> {
     for (n, max, k) in [
         (bytes.len(), MAX_BYTES, "request-bytes"),
@@ -216,16 +200,6 @@ pub fn read(bytes: &[u8], subject: &[u8], index: &[u8]) -> Result<(Request, Inde
     let (r, idx) = json::read(bytes, index, &mut c)?;
     let h = &r.host;
     c.unknown |= &*r.schema != "oce/bind/v1" || &*idx.schema != "oce/equipment/v1";
-    c.malformed = r.scenario.is_empty()
-        || r.bundle.is_empty()
-        || [
-            &r.cxf_sha256,
-            &r.index_sha256,
-            &idx.brick_sha256,
-            &idx.oco_sha256,
-        ]
-        .iter()
-        .any(|s| !hex(s, 64));
     c.iri(&r.root);
     for (a, b) in &idx.edges {
         c.iri(a);
@@ -294,11 +268,10 @@ pub fn read(bytes: &[u8], subject: &[u8], index: &[u8]) -> Result<(Request, Inde
         c.dangling |= !inputs.contains(i);
         c.refs(ps, &nodes, true);
     }
-    for (id, p, d, e) in &h.domains {
+    for (id, p, _, e) in &h.domains {
         c.id(id);
         c.iri(p);
         c.dangling |= !nodes.contains(p);
-        c.malformed |= !d.valid();
         c.eng(e);
     }
     let mut rules = Map::new();

@@ -67,6 +67,12 @@ pub fn check(site: &Site, u: &Use, x: &S, claim: &Claim, codes: &mut Codes) -> O
             return fail(codes, "wrong-derivation");
         }
     }
+    // A serving selector can locate the output without an anchor. It
+    // cannot establish the ownership of a scalar's commissioned sources.
+    let missing_anchor = !m.aggregate && !d.groups[0].3.is_empty() && u.anchor.is_none();
+    if missing_anchor {
+        codes.insert("missing-scope");
+    }
     let mut failed = false;
     for (_, b, _, ps) in &d.groups {
         for (p, t) in ps.iter().zip(&alternatives[b].2) {
@@ -89,7 +95,7 @@ pub fn check(site: &Site, u: &Use, x: &S, claim: &Claim, codes: &mut Codes) -> O
             let os = links(&site.owners, p);
             // An asserted owner cannot be outside an unknown scalar scope.
             // Absence of any owner is still independently observable.
-            if member.is_none() && u.anchor.is_none() && !os.is_empty() {
+            if missing_anchor && !os.is_empty() {
                 continue;
             }
             let valid = os.iter().any(|(owner, _)| match member {
@@ -128,5 +134,5 @@ pub fn check(site: &Site, u: &Use, x: &S, claim: &Claim, codes: &mut Codes) -> O
             }
         }
     }
-    (!failed).then(|| d.id.clone())
+    (!failed && !missing_anchor).then(|| d.id.clone())
 }

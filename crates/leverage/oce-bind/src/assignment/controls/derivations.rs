@@ -54,6 +54,56 @@ fn mixed() -> Projection {
     ))
 }
 #[test]
+fn serving_output_does_not_authorize_unanchored_scalar_sources() {
+    let mut r = base();
+    let h = &mut r["host"];
+    h["uses"][0][3] = Json::Null;
+    h["uses"][0][4] = json!("L");
+    h["scope"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!(["L", "loop", "urn:l"]));
+    h["service"] = json!([["served", N, "L", true]]);
+    h["methods"][0][2] = json!(["computation", "lookup"]);
+    h["methods"][0][3] = json!(false);
+    h["methods"][0][4] = json!([["lookup", "none", [SENSOR]]]);
+    h["derivations"][0][4] = Json::Null;
+    h["derivations"][0][5] = json!([[null, "lookup", "none", ["urn:p"]]]);
+    let serving = |inputs| {
+        projection(vec![
+            ("class", Claim::Text(STATUS.into())),
+            ("equipment", Claim::Text(AHU.into())),
+            (
+                "selector",
+                Claim::Component(AHU.into(), "serving equipment".into()),
+            ),
+            ("derivation", Claim::Computation("lookup".into(), inputs)),
+        ])
+    };
+    let p = serving(vec![SENSOR.into()]);
+    let out = run(r.clone(), &p, boolean);
+    assert!(!out.eligible());
+    assert_eq!(out.rows[0].decision, "insufficient");
+    assert_eq!(json!(out.rows[0].reasons), json!([["missing-scope", X]]));
+    let mut calendar = r.clone();
+    calendar["host"]["methods"][0][4][0][2] = json!([]);
+    calendar["host"]["derivations"][0][5][0][3] = json!([]);
+    assert!(run(calendar, &serving(vec![]), boolean).eligible());
+    let mut missing = r.clone();
+    missing["triples"][4][3] = json!("urn:elsewhere");
+    assert_eq!(
+        json!(run(missing, &p, boolean).rows[0].reasons),
+        json!([["missing-ownership", X], ["missing-scope", X]])
+    );
+    r["host"]["uses"][0][3] = json!("A");
+    assert_eq!(
+        json!(run(r.clone(), &p, boolean).rows[0].reasons),
+        json!([["wrong-ownership", X]])
+    );
+    r["triples"][4][1] = json!(N);
+    assert!(run(r, &p, boolean).eligible());
+}
+#[test]
 fn aggregate_stages_stop_without_cascades() {
     let p = mixed();
     let ok = run(base(), &p, boolean);

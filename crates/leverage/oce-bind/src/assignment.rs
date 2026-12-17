@@ -66,7 +66,7 @@ pub fn solve(engine: &Engine, r: &Request, site: &mut Site) -> Result<Vec<Row>> 
     }
     components(r, site, defs)
 }
-fn components(r: &Request, site: &mut Site, mut defs: Map<&str, Native>) -> Result<Vec<Row>> {
+fn components(r: &Request, site: &mut Site, defs: Map<&str, Native>) -> Result<Vec<Row>> {
     let mut uses: Map<_, _> = r.host.uses.iter().map(|u| (u.input.clone(), u)).collect();
     let mut by_input: Map<S, Vec<usize>> = Map::new();
     for (i, q) in r.host.constraints.iter().enumerate() {
@@ -77,6 +77,7 @@ fn components(r: &Request, site: &mut Site, mut defs: Map<&str, Native>) -> Resu
     let mut budget = MAX_REPORT;
     let mut charged = 0;
     let mut rows = vec![];
+    let mut overflow = false;
     while let Some((first, _)) = uses.first_key_value() {
         let mut pending = vec![first.clone()];
         let mut members = Map::new();
@@ -95,15 +96,31 @@ fn components(r: &Request, site: &mut Site, mut defs: Map<&str, Native>) -> Resu
         witness.rows = members.len();
         // Every member contributes its own distinct use ID, emitted on every
         // row. This lower bound applies before building the first hit set.
-        if witness.rows.saturating_mul(witness.rows).saturating_mul(10) > budget {
-            return Err(LARGE);
-        }
+        overflow |= witness.rows.saturating_mul(witness.rows).saturating_mul(10) > budget;
         let mut work = vec![];
         let mut offsets = Map::new();
-        for (k, u) in members {
-            offsets.insert(k.clone(), work.len());
-            let n = defs.remove(&*k).ok_or(invalid("dangling"))?;
-            work.push(local::evaluate(site, u, n, &mut witness, &mut budget)?);
+        if !overflow {
+            for (k, u) in &members {
+                offsets.insert(k.clone(), work.len());
+                let n = defs.get(&**k).ok_or(invalid("dangling"))?;
+                match local::evaluate(site, u, n, &mut witness, &mut budget) {
+                    Ok(v) => work.push(v),
+                    Err(LARGE) => {
+                        overflow = true;
+                        break;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        if overflow {
+            // No extensions have been charged for this component yet.
+            // Drop any partial output, then account from its first input.
+            rows.clear();
+            drop(work);
+            drop(witness);
+            account(site, &members, &defs, &mut charged)?;
+            continue;
         }
         let mut tests = vec![];
         for i in rules {
@@ -128,9 +145,13 @@ fn components(r: &Request, site: &mut Site, mut defs: Map<&str, Native>) -> Resu
             .chain(&witness.sources)
             .map(|x| x.len() + 3)
             .sum::<usize>();
-        budget = budget
-            .checked_sub(bytes.saturating_mul(work.len()))
-            .ok_or(LARGE)?;
+        let Some(remaining) = budget.checked_sub(bytes.saturating_mul(work.len())) else {
+            // Already charged by search: resume at the *next* component.
+            overflow = true;
+            rows.clear();
+            continue;
+        };
+        budget = remaining;
         let facts = Arc::new(witness.facts);
         let sources = Arc::new(witness.sources);
         for mut v in work {
@@ -140,7 +161,48 @@ fn components(r: &Request, site: &mut Site, mut defs: Map<&str, Native>) -> Resu
             rows.push(v.row);
         }
     }
-    Ok(rows)
+    if overflow { Err(LARGE) } else { Ok(rows) }
+}
+
+fn charge(charged: &mut usize, prefixes: usize, choices: usize) -> Result<()> {
+    let attempts = prefixes.saturating_mul(choices);
+    if attempts > 1048576 - *charged {
+        return Err(limit("assignments"));
+    }
+    *charged += attempts;
+    Ok(())
+}
+
+// A report refusal is lower priority than the extension limit. Check the
+// entire component for blockers before charging anything, then only assess
+// choices that can affect a later prefix. No joint results are retained.
+// The pinned 442-edge index cannot exhaust traversal: even walking every
+// distinct child once examines at most 442² edges, below 262,144.
+fn account(
+    site: &mut Site,
+    members: &Map<S, &Use>,
+    defs: &Map<&str, Native>,
+    charged: &mut usize,
+) -> Result<()> {
+    let mut inputs = Vec::with_capacity(members.len());
+    for (k, &u) in members {
+        let n = defs.get(&**k).ok_or(invalid("dangling"))?;
+        if local::blocked(site, u, n) {
+            return Ok(());
+        }
+        inputs.push((u, n));
+    }
+    let mut prefixes = 1;
+    for (i, (u, n)) in inputs.into_iter().enumerate() {
+        charge(charged, prefixes, local::count(site, u, n))?;
+        if i + 1 < members.len() {
+            prefixes *= local::survivors(site, u, n)?;
+            if prefixes == 0 {
+                break;
+            }
+        }
+    }
+    Ok(())
 }
 fn finish(v: &mut Work) {
     if v.blocked {
@@ -193,10 +255,7 @@ fn search(
     let mut leaves = 1;
     let mut axes = Vec::new();
     for v in work.iter() {
-        if v.choices.len().saturating_mul(leaves) > 1048576 - *charged {
-            return Err(limit("assignments"));
-        }
-        *charged += leaves * v.choices.len();
+        charge(charged, leaves, v.choices.len())?;
         let axis: Vec<_> = v
             .choices
             .iter()

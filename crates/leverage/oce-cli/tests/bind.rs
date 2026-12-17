@@ -257,9 +257,7 @@ fn final_envelope_including_lf_at_limit_and_one_beyond() {
     assert!(err.get("result").is_none());
     assert_eq!(err["findings"], json!([]));
 }
-#[test]
-fn extension_budget_counts_every_surviving_prefix() {
-    let (mut r, g, paths) = gains(3);
+fn many_points(r: &mut Value) -> Vec<String> {
     let mut points = vec![];
     for i in 0..1024 {
         let x = format!("urn:p{i}");
@@ -271,6 +269,96 @@ fn extension_budget_counts_every_surviving_prefix() {
             r["triples"].as_array_mut().unwrap().push(t);
         }
     }
+    points
+}
+
+#[test]
+fn assignment_limit_precedes_an_earlier_oversized_component() {
+    let (mut r, g, mut paths) = gains(14);
+    paths.sort();
+    let points = many_points(&mut r);
+    r["host"]["constraints"] = json!([
+        ["w".repeat(3 << 20), "pair", "D", &paths[..12], ["c"]],
+        ["later", "pair", "D", &paths[12..], ["c"]]
+    ]);
+    let mut proposals: Vec<_> = paths[..12]
+        .iter()
+        .map(|path| json!([path, ["urn:x"]]))
+        .collect();
+    proposals.extend([json!([paths[12], points]), json!([paths[13], points])]);
+    r["proposals"] = Value::Array(proposals);
+    let check = |r: &Value, code: &str, detail: &str| {
+        let bytes = serde_json::to_vec(r).unwrap();
+        assert!(bytes.len() < oce_bind::MAX_BYTES);
+        let err = oce_bind::bind(
+            &bytes,
+            &g,
+            include_bytes!("../../oce-bind/tests/equipment.json"),
+        )
+        .unwrap_err();
+        assert_eq!((err.code, err.detail), (code, detail));
+        let cli = exercise("binding-priority", r, &g);
+        assert_eq!(cli.code, 2);
+        let obj = cli.report();
+        assert_eq!(obj["errors"][0]["code"], code);
+        assert_eq!(obj["errors"][0]["detail"], detail);
+        assert!(obj.get("result").is_none());
+        assert_eq!(obj["findings"], json!([]));
+    };
+    check(&r, "binding-limit", "assignments");
+    // One rejected prefix still costs an attempt. 1024 + 1023*1024
+    // fits exactly, but the first twelve singleton extensions do not.
+    r["proposals"][12][1][0] = json!("urn:d");
+    check(&r, "binding-limit", "assignments");
+    r["proposals"][0][1] = json!([]);
+    check(&r, "report-too-large", "report-bytes");
+    // Even an enormous prefix costs zero when a later member is blocked.
+    r["proposals"][12][1][0] = json!("urn:p0");
+    r["proposals"][13][1] = json!([]);
+    check(&r, "report-too-large", "report-bytes");
+}
+
+#[test]
+fn discarded_partial_component_is_charged_only_if_unblocked() {
+    let (mut r, g, mut paths) = gains(40);
+    paths.sort();
+    // Discovery repeats the same wide IRIs on each use. The lower bound
+    // on candidates alone overflows before the last member is visited.
+    let padding = "x".repeat(900);
+    for i in 0..1024 {
+        let mut t = r["triples"][1].clone();
+        t[0] = json!(format!("wide{i}"));
+        t[1] = json!(format!("urn:{i}:{padding}"));
+        r["triples"].as_array_mut().unwrap().push(t);
+    }
+    r["host"]["constraints"] = json!([["all", "pair", "D", paths, ["c"]]]);
+    let check = |r: &Value, code: &str| {
+        let b = serde_json::to_vec(r).unwrap();
+        assert!(b.len() < oce_bind::MAX_BYTES);
+        let err = oce_bind::bind(
+            &b,
+            &g,
+            include_bytes!("../../oce-bind/tests/equipment.json"),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, code);
+        if code == "binding-limit" {
+            assert_eq!(err.detail, "assignments");
+        }
+    };
+    check(&r, "binding-limit");
+    r["proposals"] = json!([[paths.last().unwrap(), []]]);
+    check(&r, "report-too-large");
+    // The first use has only a locally rejected attempt, so no later
+    // prefix exists even though every other use discovers 1,025 hits.
+    r["proposals"] = json!([[paths[0], ["urn:d"]]]);
+    check(&r, "report-too-large");
+}
+
+#[test]
+fn extension_budget_counts_every_surviving_prefix() {
+    let (mut r, g, paths) = gains(3);
+    let points = many_points(&mut r);
     // Unknown local deliveries survive. 1024 + 1024*1023 = 1048576;
     // an independent empty proposal costs nothing. One choice adds exactly one.
     r["host"]["constraints"] = json!([["distinct", "distinct", "D", &paths[..2], ["c"]]]);

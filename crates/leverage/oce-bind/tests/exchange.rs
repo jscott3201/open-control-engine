@@ -460,6 +460,126 @@ fn effective_graph_slots_are_independent_of_source_claims_and_delivery() {
     }
 }
 #[test]
+fn duplicate_values_are_checked_before_discarding_either_spelling() {
+    let mut r = request();
+    r["host"]["domains"][0][2]["min"] = json!({"bits":"0000000000000000","value":0});
+    r["extra"] = json!(true);
+    r["host"]["uses"][0][2] = json!("dangling");
+    let request = r.to_string();
+    let index = serde_json::from_slice::<J>(I).unwrap().to_string();
+    for (in_index, field, other, expected) in [
+        (
+            false,
+            r#""scenario":"stroke""#,
+            r#""scenario":42"#,
+            "malformed",
+        ),
+        (
+            false,
+            r#""scenario":"stroke""#,
+            r#""scen\u0061rio":"""#,
+            "malformed",
+        ),
+        (
+            false,
+            r#""scenario":"stroke""#,
+            r#""scen\u0061rio":"alternative""#,
+            "duplicate",
+        ),
+        (
+            false,
+            r#""constraints":[]"#,
+            r#""constraints":[["a","pair","D",[],["g"]]]"#,
+            "malformed",
+        ),
+        (
+            false,
+            r#""constraints":[]"#,
+            r#""constraints":false"#,
+            "malformed",
+        ),
+        (
+            false,
+            r#""kind":"Real""#,
+            r#""k\u0069nd":null"#,
+            "malformed",
+        ),
+        (
+            false,
+            r#""kind":"Real""#,
+            r#""k\u0069nd":"Future""#,
+            "duplicate",
+        ),
+        (false, r#""value":0"#, r#""v\u0061lue":1"#, "malformed"),
+        (false, r#""value":0"#, r#""v\u0061lue":0.0"#, "duplicate"),
+        (
+            false,
+            r#""bits":"0000000000000000""#,
+            r#""bits":"8000000000000000""#,
+            "malformed",
+        ),
+        (
+            true,
+            r#""schema":"oce/equipment/v1""#,
+            r#""sch\u0065ma":{}"#,
+            "malformed",
+        ),
+        (
+            true,
+            r#""schema":"oce/equipment/v1""#,
+            r#""sch\u0065ma":"future""#,
+            "duplicate",
+        ),
+    ] {
+        let doc = if in_index { &index } else { &request };
+        assert!(doc.contains(field));
+        for pair in [format!("{field},{other}"), format!("{other},{field}")] {
+            let changed = doc.replacen(field, &pair, 1);
+            let err = if in_index {
+                bind(request.as_bytes(), G, changed.as_bytes())
+            } else {
+                bind(changed.as_bytes(), G, I)
+            }
+            .unwrap_err();
+            assert_eq!(err.detail, expected, "{pair}");
+        }
+    }
+    // A malformed middle occurrence must not be hidden by either end,
+    // even with many independently repeated members.
+    let repeated = r#""scenario":"s","bundle":"b","#.repeat(4096);
+    let doc = request.replacen(
+        '{',
+        &format!(r#"{{{repeated}"scenario":false,{repeated}"extra":1,"#),
+        1,
+    );
+    assert_eq!(bind(doc.as_bytes(), G, I).unwrap_err().detail, "malformed");
+}
+#[test]
+fn duplicate_bound_extrema_are_validated_for_each_recognized_kind() {
+    let mut r = request();
+    r["host"]["domains"][0][2] = json!("domain-placeholder");
+    for (kind, low, high, max) in [
+        (r#""kind":"Integer""#, r#""1""#, r#""3""#, r#""2""#),
+        (r#""kind":"Enum","class":"Mode""#, "1", "3", "2"),
+        (
+            r#""kind":"Real""#,
+            "null",
+            r#"{"bits":"4008000000000000","value":3}"#,
+            r#"{"bits":"4000000000000000","value":2}"#,
+        ),
+    ] {
+        for (a, b) in [(low, high), (high, low)] {
+            let domain = format!(r#"{{{kind},"min":{a},"m\u0069n":{b},"max":{max}}}"#);
+            let doc = r.to_string().replace("\"domain-placeholder\"", &domain);
+            assert_eq!(
+                bind(doc.as_bytes(), G, I).unwrap_err().detail,
+                "malformed",
+                "{domain}"
+            );
+        }
+    }
+}
+#[test]
 fn object_and_reference_errors_have_stable_precedence() {
     let r = String::from_utf8(R.to_vec()).unwrap();
     let nested = r.replacen("\"kind\":", r#""k\u0069nd":"Real","kind":"#, 1);

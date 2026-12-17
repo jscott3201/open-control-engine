@@ -25,6 +25,11 @@ constraints, methods and recipes need nonempty, resolved source lists. Each
 use must cite the exact subject digest. Empty Real quantity or scale references
 remain decision gaps.
 
+A serving-equipment selector can establish where the output serves without
+an anchor. A scalar recipe with source points still needs a use anchor:
+the anchor or its explicit parts must own those points. A source-free
+calendar computation has no source ownership to prove.
+
 Read `rows` in input IRI order. `candidates` are pre-filter choices, `leads` are
 for review only. `claims` preserve source and record indices independently.
 `facts` and `sources` include rejected evidence and witnesses shared across a
@@ -60,7 +65,10 @@ search charges up to 1,048,576 extensions, including local failures; blocked
 components test no tuples. Each depth charges its surviving prefix count times
 its candidate count. Sparse votes supply witnesses and reasons once; fixed-size
 bit masks evaluate the full leaves in batches without storing the product.
-The encoded report cap is 32 MiB including LF.
+The encoded report cap is 32 MiB including LF. If a lower bound already
+exceeds it, discard report data and finish counting extensions: an assignment
+limit takes precedence. Repeated JSON members are rejected after checking
+every occurrence for malformed values, regardless of order or key escaping.
 
 `tests/equipment.json` is the exact [reviewed equipment index](https://github.com/jscott3201/open-control-library/blob/a33e7a54343699719ef4fc425517bcbcb21e6900/tools/lint/tests/fixtures/binding/README.md#reproduce-the-freeze),
 442 explicit subclass facts from [Brick 1.5.0](https://github.com/BrickSchema/Brick/releases/tag/v1.5.0)
