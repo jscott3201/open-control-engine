@@ -53,9 +53,12 @@ The per-PR gate runs **once per change**, on the pull request:
   per-PR gate for no new evidence, and `check-workflow-gates.sh` refuses any `push` trigger in
   `pr-gate.yml`, so the duplicate run cannot return unnoticed.
 - **Nightly**, `release-gate.yml`, the heavy gate, runs against the `development` tip (a manual
-  dispatch runs it against the ref it is dispatched on): the workspace suite in debug and release codegen, the doctests, the executed
+  dispatch runs it against the ref it is dispatched on): the workspace suite in debug codegen, in
+  three slices, one job each, and in release codegen, the doctests, the executed
   gate script, cargo-deny with advisories, the light gates again, the determinism matrix in all
-  four cells and the Windows cell. It is where every crate's own tests run, and the safety net for what a run on
+  four cells and the Windows cell. Each suite runs once a night: the executed gate script leaves to
+  the slice jobs and the determinism cells the steps they run verbatim (issue #1147,
+  [what the release gate adds](#what-the-release-gate-adds)). It is where every crate's own tests run, and the safety net for what a run on
   a merge commit can miss: a run that was replaced while it waited, an advisory published since,
   or a runner image that changed under an unchanged tree.
 - **A PR into `main`, or a push to `main`,** runs `release-gate.yml`, the whole heavy set.
@@ -213,7 +216,7 @@ merge") made that the interval between merges.
 | on manual dispatch | yes, on the dispatched ref | yes, on the dispatched ref |
 | on a `development` → `main` release PR | no | yes |
 | on a push to `main` | no | yes |
-| jobs | `std build and nextest (Windows x86_64, debug)`, `Merge gate OK` | that cell, the four determinism cells and `determinism cross-cell comparison` (two legs), the workspace suite in debug codegen with the doctests, `gate (full)` (which runs the workspace suite in release codegen), cargo-deny with advisories, fmt, file-size cap, no-secret scan, the database-free check, the golden-gen firewall, clippy, build, rustdoc, cargo-machete, the gate fixtures, `CI OK` |
+| jobs | `std build and nextest (Windows x86_64, debug)`, `Merge gate OK` | that cell, the four determinism cells and `determinism cross-cell comparison` (two legs), the workspace suite in debug codegen in three slices (`test-suite`, three legs), `gate (full)` (which runs the workspace suite in release codegen and the doctests), cargo-deny with advisories, fmt, file-size cap, no-secret scan, the database-free check, the golden-gen firewall, clippy, build, rustdoc, cargo-machete, the gate fixtures, `CI OK` |
 | required status | no | `CI OK`, on `main` |
 
 `check-workflow-gates.sh` pins that table: each workflow's events and branch filters exactly, each
@@ -313,7 +316,7 @@ x86_64 and arm64 never share one):
 
 | `shared-key` | `pr-gate.yml` jobs | `merge-gate.yml` and `release-gate.yml` jobs |
 | --- | --- | --- |
-| `nextest` | the eight determinism and strict-bit cells, `crate-tests` | `test-suite` (debug, whole workspace) and the four determinism cells, in the release gate |
+| `nextest` | the eight determinism and strict-bit cells, `crate-tests` | `test-suite` (debug, whole workspace, three slices) and the four determinism cells, in the release gate |
 | `gate` | — | `gate (full)` |
 | `clippy`, `build`, `rustdoc`, `default-no-db` | the job of that name | the job of that name |
 | `facade-contract`, `leverage` | `facade contract and Quickstart`, `leverage lane` | — |
@@ -322,7 +325,9 @@ x86_64 and arm64 never share one):
 | `blob-round-trip-wasm` | `blob round trip (wasm32-wasip1 under wasmtime)` | — |
 
 The like-named jobs share a key by job id. The release-gate `test-suite` entry holds the whole
-workspace’s debug dependencies. It gives narrower PR cells a warm start but contains no release
+workspace’s debug dependencies: each of its three slice cells builds every test binary, and only
+the first saves (`save-if: matrix.slice == 1`, pinned by the checker), so the three do not race to
+write the same entry. It gives narrower PR cells a warm start but contains no release
 dependencies (`gate (full)` builds those); rust-cache never caches workspace crates, so a hit saves
 dependency compile time only, and a release determinism cell spends nearly all its time on workspace crates (11.5 minutes on aarch64 without release dependencies in its entry against 11.7 on x86_64 with them, run 42767547196). The release gate's x86_64 determinism cells share that key but only
 restore it (`save-if`), so a fast debug cell cannot write the key before `test-suite` does. Its
@@ -357,7 +362,7 @@ So did pr-gate run 43132109525 of a PR whose own `Cargo.lock` change meant a new
 `scripts/ci/prefetch-offline-tools.sh` holds the list and runs `cargo fetch --locked --manifest-path`
 for each tool. These run it as a step of their own, before the tests:
 - pr-gate's `crate-tests`;
-- release-gate's `test-suite`;
+- release-gate's `test-suite`, in each slice cell;
 - `release.yml`'s verify;
 - `.agents/gate.sh`, before its first oce-cxf step, which covers `gate (full)`.
 
@@ -493,8 +498,9 @@ bash .agents/gate.sh              # light       — adds the engine lane, in deb
 bash .agents/gate.sh determinism  # determinism — adds the determinism subset and the strict-bit
                                   #               step under release codegen; not a row, a way to
                                   #               reproduce a red release cell
-bash .agents/gate.sh full         # full        — adds the workspace suite (debug and release), the
-                                  #               doctests and the blob round trip; CI runs it nightly
+bash .agents/gate.sh full         # full        — adds the workspace suite (debug, in three slices,
+                                  #               and release), the doctests and the blob round trip;
+                                  #               CI runs it nightly
 bash .agents/gate.sh nostd        # nostd       — the bare-metal cell alone (light and up run it too)
 bash .agents/gate.sh qemu         # qemu        — the nightly emulation check (needs QEMU installed)
 bash .agents/gate.sh roundtrip    # roundtrip   — the blob round trip: record on this host, replay it
@@ -532,7 +538,7 @@ building release-codegen test binaries, about three times per PR.
 | docs only | `bash .agents/gate.sh docs` | fmt, the file-size cap, the no-secret scan, the package/authority/product contract and its controls, the changelog checks, the gate fixtures and the documentation checks (staging, authority literals, links): the always-on jobs of `pr-gate.yml`. Nothing is compiled. |
 | `crates/leverage/**`, docs, the root `README.md` | `bash .agents/gate.sh leverage` | the leverage lane (each member's fmt, clippy, rustdoc, nextest and cargo-machete) and the README lane (the Quickstart byte-pin and its execution) |
 | anything else (the engine lane), the core four, `oce-cxf` and `oce-api` included | `bash .agents/gate.sh` | everything that compiles the engine, in debug codegen: the database-free check, the golden-gen firewall, the facade compiler contract, cargo-machete, clippy, build, the bare-metal cell, rustdoc, cargo-deny, the determinism subset, the strict-bit corpus and the two input-hygiene audits |
-| a pin advance (`third_party/**`, `tools/reference-catalog/**`, or either of the two pin-guard files `scripts/ci/proof-row.sh` lists), `.agents/gate.sh` itself, `.config/nextest.toml` or `scripts/ci/install-wasmtime.sh` | `bash .agents/gate.sh full` | the determinism subset and the strict-bit step under release codegen, the workspace suite in debug and release codegen, the doctests, the blob matrix artifact and the blob round trip |
+| a pin advance (`third_party/**`, `tools/reference-catalog/**`, or either of the two pin-guard files `scripts/ci/proof-row.sh` lists), `.agents/gate.sh` itself, `.config/nextest.toml` or `scripts/ci/install-wasmtime.sh` | `bash .agents/gate.sh full` | the determinism subset and the strict-bit step under release codegen, the workspace suite in debug codegen (in three slices, after the check that every test is in exactly one) and in release codegen, the doctests, the blob matrix artifact and the blob round trip |
 
 The first three rows are the owner's table (issue #545). The last is the owner's too: confirmed
 on 2026-11-10 (comment on #545), with the dispatch rule below, after the review of GitHub #547
@@ -580,6 +586,9 @@ nothing more, and `proof-row.sh` never names `determinism`. The mode remains.
   before it run. `scripts/ci/test-gate-modes.sh` holds that: it executes the script in each of the
   five modes with its expensive children stubbed, reads which steps each mode reaches, and fails
   unless every mode runs all of the one before it and more; four mutated copies prove it can fail.
+  It also runs `full` as release-gate.yml's `gate` job does (issue #1147), which leaves the
+  delegable steps to that workflow's other jobs and so is no local proof of any row, and requires
+  the refusal of that delegation everywhere else; five more mutated copies prove those checks.
 - **A change to `release-gate.yml`, or to anything else only `full` or the nightly run
   executes, is not covered by any row.** Dispatch the workflow on the branch
   (`gh workflow run release-gate.yml --ref <branch>`) and wait for it to finish green before the
@@ -976,25 +985,48 @@ the tip it tests, runs the determinism matrix again, and adds five things no pul
 
 | Step | What it covers | Where |
 | --- | --- | --- |
-| workspace nextest | every unit and integration test in the workspace | `release-gate.yml`, `test-suite` job, unit + integration step |
-| `cargo test --doc` | doctests — nextest cannot run them, so this is a separate step | `release-gate.yml`, `test-suite` job, doctest step |
-| the executed gate script | `bash .agents/gate.sh full`, the only CI execution of the script | `release-gate.yml`, `gate` job |
+| workspace nextest, three slices | every unit and integration test in the workspace, each in exactly one slice, after `scripts/ci/workspace_slices.py` has checked that | `release-gate.yml`, `test-suite` job, one cell per slice |
+| `cargo test --doc` | doctests — nextest cannot run them, so this is a separate step | `release-gate.yml`, `gate` job: the script's `full` mode runs it |
+| the executed gate script | `bash .agents/gate.sh full`, the only CI execution of the script, leaving to `test-suite` and `determinism-matrix` the steps they run | `release-gate.yml`, `gate` job |
 | workspace nextest, release codegen | release panic-freedom, `debug_assert` paths stripped; the `ci` runner policy, inherited by the `ci-release-workspace` profile | `release-gate.yml`, `gate` job: the script's `full` mode runs it, and the job requires the `ci-release-workspace` JUnit report afterwards |
 | determinism matrix, four native cells | the three-crate subset and the blob round trip under release codegen on x86_64 and aarch64, beside the debug cells; the fan-in compares debug against release (portable and target-bound bytes, blobs, round-trip recordings) and repeats the cross-architecture checks | `pr-gate.yml` (per PR) and `release-gate.yml`, `determinism-matrix` and `determinism-compare` jobs |
 | Windows cell | the workspace build and suite on Windows, without the strict-bit binaries | `merge-gate.yml` and `release-gate.yml`, `std-build-windows` job |
 
 The release-codegen workspace suite builds once, in `gate (full)` (issue #545). `test-suite` runs the debug
-suite and the doctests and requires the `ci` JUnit report; `gate (full)` clears the
+suite and requires the `ci` JUnit report; `gate (full)` clears the
 `ci-release-workspace` report, executes the script and then requires that report. The profile
 exists for that one run. `full` mode also runs the determinism subset and the strict-bit step
 under release codegen, which write the `ci-release` report, so a requirement on that file was
 met with the workspace run removed from the script (found in the review of GitHub #547, by making
 the step unreachable in a copy). `check-workflow-gates.sh` pins the three job steps in order; the
-`full` block of `.agents/gate.sh`, whose first five lines after the `if`, comments aside, must be
-exactly the debug suite, the release suite under that profile and the doctests, so a step that is
-dropped, wrapped in a condition or prefixed with one fails; and that no other line of the script
-or of any gating workflow names the profile. What a report proves is narrow: the command started
-and nextest wrote a report. The script's exit status is what says the suite passed.
+`full` block of `.agents/gate.sh`, whose first eleven lines after the `if`, comments aside, must be
+exactly the slice coverage check, the three debug slices, the release suite under that profile and
+the doctests, so a step that is dropped, wrapped in a condition or prefixed with one fails; and
+that no other line of the script or of any gating workflow names the profile. What a report
+proves is narrow: the command started and nextest wrote a report. The script's exit status is what
+says the suite passed.
+
+**Each suite runs once a night** (issue #1147). The debug workspace suite used to run twice, in
+`test-suite` and again inside `gate (full)`, each time as one nextest run of about 540 seconds
+(535–545 s in the runs of 2026-12-16 and 2026-12-17) against the `ci` profile's 15-minute suite
+timeout, and it reached that timeout in both jobs (875 s on 2026-12-16; cancelled at 900 s in
+run 49993419565 and in the nightly run 50009275974, issue #1130). The determinism subset ran in
+the four cells and twice more inside `gate (full)`. Now the suite runs in three nextest slices
+(`--partition slice:K/3`), each its own `test-suite` cell under its own timeout: on the recorded
+timings a slice runs about 180 seconds, or about 290 on the slow day, at most a third of the
+limit. `gate (full)` sets `OCE_GATE_DELEGATE_TO=release-gate.yml` on its script step, and the
+script then leaves its `delegable_step`s to the job each names: the slices and their coverage
+check to `test-suite`, the debug and release determinism subset to `determinism-matrix`, whose
+x86_64 cells run the same commands on the same platform. The script refuses the variable in any
+other mode, job or workflow and outside GitHub Actions, so a local `bash .agents/gate.sh full` runs
+every step, the slices one after another. `check-workflow-gates.sh` pins the delegable lines
+exactly, requires each command, verbatim, in the job it names, and allows the variable on that one
+step; `scripts/ci/test-gate-modes.sh` proves what a delegating run reaches and leaves, and that
+each refusal holds. `CI OK` requires `test-suite`, and a matrix job's result is the result of all
+its cells, so one red slice is a red gate. The slice matrix is pinned to `[1, 2, 3]` with
+`fail-fast: false`, so no cell can go missing while the others stay green. What `gate (full)`
+still runs that another job also runs: the reservation and replay state witnesses, in both
+codegens, which take about two minutes together.
 
 `--no-tests=fail` is explicit on the nextest steps: a run that discovers zero tests hard-fails
 rather than passing, which catches tests that silently stop compiling or being found.
@@ -1045,7 +1077,14 @@ fails as a leak. CI writes Jenkins-compatible JUnit XML to `target/nextest/<prof
 requires every expected report to exist and be non-empty; the reports stay on the runner.
 Every cell, on both architectures, uses `.config/nextest.toml`.
 
-Partitioning is deliberately off: compilation dominates and test execution takes seconds. In run
+Partitioning is used in one place, the debug workspace suite (issue #1147, [above](#what-the-release-gate-adds)),
+where test execution, not compilation, dominates: each slice cell builds every test binary in
+about a minute from a warm cache, then runs its third of the 7,900-odd tests. `slice:` deals the
+tests out one at a time across every binary, so neighbouring heavy tests of one binary land in
+different slices; `scripts/ci/workspace_slices.py` lists all three slices before the run and
+refuses unless every test the `ci` profile selects is in exactly one, no slice is empty, and every
+test the profile excludes (an ignored one) is excluded from all three for the same reason.
+Elsewhere partitioning is off: compilation dominates. In run
 42462665456 the x86_64 release determinism cell, then the per-PR long pole (and for that reason a
 post-merge job from issue #502 until issue #556), spent 13m05s in its nextest
 step of which the 1,089 tests ran for under ten seconds; the rest was building the `oce-api` test
@@ -1060,9 +1099,10 @@ separate jobs rather than sharing one archive: their test binaries are disjoint 
 archive could only reuse library builds. Measured in run 42462665456, the strict-bit cells finish in
 0m33s (debug) and 1m20s–1m23s (release) beside determinism cells of 0m55s–1m08s and 8m24s–13m24s,
 so folding one into the other could only lengthen the long pole. Experimental record/replay is also off in CI; enabling a feature
-that nextest still marks unstable would make the gate depend on a non-stable format. Test groups and
-thread reservations remain available when measurement identifies a shared resource or heavy test;
-none is known today.
+that nextest still marks unstable would make the gate depend on a non-stable format. One test group
+is in use: `constructed-budget`, at most two threads, holds `oce-api`'s hostile-budget tests, which
+build large constructed inputs. Others remain available when measurement identifies a shared
+resource or heavy test.
 
 There is no public API surface baseline before 1.0. The engine is pre-1.0 and makes no
 backwards-compatibility promise, so the checked-in surface snapshots, their nightly toolchain and the
