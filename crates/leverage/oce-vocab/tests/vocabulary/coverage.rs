@@ -486,11 +486,11 @@ fn the_coverage_counts_are_the_design_notes() {
     );
     // Every curated class has a note; Sampler and TrueDelay have two each.
     let curated_file = curated();
-    assert_eq!(curated_file.classes.len(), 34);
-    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 34);
+    assert_eq!(curated_file.classes.len(), 58);
+    assert_eq!(classes.iter().filter(|c| !c.notes.is_empty()).count(), 58);
     assert_eq!(
         classes.iter().map(|class| class.notes.len()).sum::<usize>(),
-        36
+        60
     );
     let descriptions: usize = curated_file
         .classes
@@ -526,9 +526,45 @@ fn every_direct_logical_class_has_distinct_sourced_notes_in_catalog_order() {
         "CDL.Logical.TrueFalseHold",
         "CDL.Logical.TrueHoldWithReset",
     ];
+    assert_sourced_notes(&["CDL.Logical"], &paths);
+}
+
+#[test]
+fn direct_integers_and_conversions_have_distinct_sourced_notes_in_catalog_order() {
+    let paths = [
+        "CDL.Conversions.BooleanToInteger",
+        "CDL.Conversions.BooleanToReal",
+        "CDL.Conversions.IntegerToReal",
+        "CDL.Conversions.RealToInteger",
+        "CDL.Integers.Abs",
+        "CDL.Integers.Add",
+        "CDL.Integers.Subtract",
+        "CDL.Integers.Multiply",
+        "CDL.Integers.AddParameter",
+        "CDL.Integers.Max",
+        "CDL.Integers.Min",
+        "CDL.Integers.MultiSum",
+        "CDL.Integers.Switch",
+        "CDL.Integers.Equal",
+        "CDL.Integers.Greater",
+        "CDL.Integers.GreaterThreshold",
+        "CDL.Integers.GreaterEqual",
+        "CDL.Integers.GreaterEqualThreshold",
+        "CDL.Integers.Less",
+        "CDL.Integers.LessThreshold",
+        "CDL.Integers.LessEqual",
+        "CDL.Integers.LessEqualThreshold",
+        "CDL.Integers.OnCounter",
+        "CDL.Integers.Change",
+        "CDL.Integers.Stage",
+    ];
+    assert_sourced_notes(&["CDL.Conversions", "CDL.Integers"], &paths);
+}
+
+fn assert_sourced_notes(families: &[&str], paths: &[&str]) {
     let direct = |path: &str| {
         path.rsplit_once('.')
-            .is_some_and(|(family, _)| family == "CDL.Logical")
+            .is_some_and(|(family, _)| families.contains(&family))
     };
     let authorable: Vec<_> = catalog()
         .iter()

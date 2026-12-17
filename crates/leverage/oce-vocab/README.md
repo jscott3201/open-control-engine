@@ -133,7 +133,7 @@ A note is advice an agent acts on, so every seeded claim the engine can decide i
 a loaded engine in `tests/vocabulary/engine_agreement.rs`: each `loop` note against a self-loop
 through the class, each `port-order` note against a frame with the inputs swapped, the
 `delayOnInit` convention against both settings, `TrueHoldWithReset`'s descriptions and the
-Logical, Discrete and `Stage` pitfalls against runs of frames. Add a case there with a new note of
+Logical, Discrete, Integer and conversion pitfalls against runs of frames. Add a case there with a new note of
 those kinds.
 
 For example, `oce catalog CDL.Discrete.TriggeredMax` explains why an initial `u = -8`
@@ -159,6 +159,17 @@ seed values where available, subsequent transitions and hold expiry. `Pre` emits
 seed first, then the previous frame's input. These are engine observations, not a
 v14 simulation or a claim about Modelica event iteration. `TrueHoldWithReset` is
 engine-local.
+
+The [Integer and conversion traces](tests/vocabulary/engine_agreement/integers.rs)
+use exact Integer inputs with explicit bounds for wide values. For example, `Equal`
+distinguishes `2^53` from `2^53 + 1`, but `IntegerToReal` maps both to the same
+binary64 value. In the other direction, `RealToInteger` adds `0.5` before taking
+the floor of a positive input. That addition rounds to `1.0` even for the binary64
+value immediately below `0.5`. These wide and rounding cases describe the engine;
+the four [portable conversion inputs](../../../tools/golden-gen/goldens/CDL/Conversions/IntegerToReal/reference.csv)
+are exact. For `OnCounter`, compare the initial high boundary level (no count)
+with the [sample trigger cases](../../oce-conformance/tests/open_modelica_pulse_events.rs)
+where an initial sample instant can increment the count.
 
 ## The view
 
@@ -275,8 +286,9 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 36 notes over
-34 classes, including all seven Discrete and 22 direct Logical classes, and four descriptions on
-`TrueHoldWithReset`. The remaining 99 classes are generated-only and still need a note,
-including all four `Logical.Sources` classes, under the
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 60 notes over
+58 classes, including all seven Discrete, 22 direct Logical, 21 direct Integers and four
+Conversions classes, and four descriptions on `TrueHoldWithReset`. The remaining 75 classes
+are generated-only: 41 direct Reals, 15 Routing, 14 Sources across three namespaces,
+three Psychrometrics and two Utilities. See the
 [curation plan](../../../docs/design/vocabulary-curation.md).

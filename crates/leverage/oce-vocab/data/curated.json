@@ -340,6 +340,294 @@
       ]
     },
     {
+      "class": "CDL.Conversions.BooleanToInteger",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Conversions/BooleanToInteger.mo; engine_agreement::integers::boolean_mappings_can_reverse_numeric_order",
+          "kind": "pitfall",
+          "subject": "integerTrue",
+          "text": "Check both codes before treating the output as a count. With integerTrue = -3 and integerFalse = 8, a rise on u changes y from 8 to -3."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Conversions.BooleanToReal",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Conversions/BooleanToReal.mo; engine_agreement::integers::boolean_mappings_can_reverse_numeric_order",
+          "kind": "pitfall",
+          "subject": "realFalse",
+          "text": "False need not zero the signal. With realFalse = 1.5 and realTrue = -0.25, y is 1.5 while u is false and jumps directly to -0.25 when u becomes true."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Conversions.IntegerToReal",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "oce-blocks/src/conversions.rs; engine_agreement::integers::integer_conversion_preserves_portable_examples_but_wide_ties_choose_even",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Compare large codes as Integers before converting. In binary64, 2^53 and 2^53 + 1 give the same Real. Ties go to the even significand: 2^53 + 3 rounds up to 2^53 + 4."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Conversions.RealToInteger",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Conversions/RealToInteger.mo and oce-blocks/src/conversions.rs; engine_agreement::integers::binary64_offset_rounds_before_floor_or_ceiling",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Use floor(u + 0.5) for positive u and ceil(u - 0.5) otherwise. Half ties go away from zero (so -2.5 gives -3), but the binary64 offset rounds first: 0.49999999999999994 already gives 1, while 0.4999999999999999 gives 0."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Abs",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "oce-blocks/src/integers.rs; engine_agreement::integers::signed_operations_wrap_at_the_last_representable_step",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "The engine cannot represent the positive magnitude of -2^63 as an Integer. Abs leaves that one input negative; the next input, -2^63 + 1, gives 2^63 - 1."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Add",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "oce-blocks/src/integers.rs; engine_agreement::integers::signed_operations_wrap_at_the_last_representable_step",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Leave room for both operands. Adding 1 to 2^63 - 1 wraps to -2^63 in the engine, so even two positive inputs can produce a negative sum."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Subtract",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Integers/Subtract.mo; engine_agreement::integers::signed_operations_wrap_at_the_last_representable_step",
+          "kind": "port-order",
+          "subject": "",
+          "text": "Wire the starting value to u1 and the amount to remove to u2. With 7 and 2 the difference is 5; reversing the wires gives -5."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Multiply",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "oce-blocks/src/integers.rs; engine_agreement::integers::signed_operations_wrap_at_the_last_representable_step",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Check the product before doubling a large Integer. Twice (2^62 - 1) fits, but twice 2^62 wraps to -2^63 in the engine instead of clipping at the largest Integer."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.AddParameter",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "oce-blocks/src/integers.rs; engine_agreement::integers::signed_operations_wrap_at_the_last_representable_step",
+          "kind": "pitfall",
+          "subject": "p",
+          "text": "A negative offset can wrap upward. With p = -1, the engine maps -2^63 + 1 to -2^63 but maps -2^63 to 2^63 - 1."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Max",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "oce-blocks/src/integers.rs; engine_agreement::integers::extrema_and_comparisons_keep_the_low_integer_bit",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Take the maximum before converting to Real. For 2^53 and 2^53 + 1, Max preserves the larger Integer, 2^53 + 1, even though both convert to the same Real."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Min",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "oce-blocks/src/integers.rs; engine_agreement::integers::extrema_and_comparisons_keep_the_low_integer_bit",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Keep both limits as Integers to select the lower one exactly. For -2^53 and -2^53 - 1, Min preserves -2^53 - 1 in either order. Converting first would lose that last count."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.MultiSum",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Integers/MultiSum.mo and oce-blocks/src/integers.rs; engine_agreement::integers::weights_follow_slots_and_an_empty_sum_is_zero",
+          "kind": "pitfall",
+          "subject": "k",
+          "text": "Each gain stays with its slot. With k_1 = 3 and k_2 = -1, inputs (4, 7) give 5, but swapping just the inputs gives 17. With nin = 0 the sum is 0."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Switch",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Integers/Switch.mo; engine_agreement::integers::middle_selector_routes_either_signed_branch",
+          "kind": "port-order",
+          "subject": "u2",
+          "text": "Put the Boolean selector in the middle. With u1 = 7 and u3 = -2, true selects 7 and false selects -2. Swapping the Integer wires reverses those choices."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Equal",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "oce-blocks/src/integers.rs; engine_agreement::integers::extrema_and_comparisons_keep_the_low_integer_bit",
+          "kind": "pitfall",
+          "subject": "",
+          "text": "Test identifiers for equality before converting them to Real. Equal returns false for 2^53 and 2^53 + 1, a difference lost in binary64."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Greater",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Integers/Greater.mo; engine_agreement::integers::extrema_and_comparisons_keep_the_low_integer_bit",
+          "kind": "port-order",
+          "subject": "",
+          "text": "Put the value that must exceed the reference on u1. With u2 = 2^53, u1 = 2^53 is false and one count higher is true. Reversing that unequal pair gives false."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.GreaterThreshold",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Integers/GreaterThreshold.mo; engine_agreement::integers::negative_thresholds_distinguish_equality_from_crossing",
+          "kind": "pitfall",
+          "subject": "t",
+          "text": "Set t to the last excluded count for a strict lower cutoff. With t = -2, u = -2 still gives false; -1 is the first true count."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.GreaterEqual",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Integers/GreaterEqual.mo; engine_agreement::integers::extrema_and_comparisons_keep_the_low_integer_bit",
+          "kind": "port-order",
+          "subject": "",
+          "text": "Use u2 as an inclusive lower limit. With u1 = 2^53 a matching limit passes, but raising u2 by one count makes the result false."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.GreaterEqualThreshold",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Integers/GreaterEqualThreshold.mo; engine_agreement::integers::negative_thresholds_distinguish_equality_from_crossing",
+          "kind": "pitfall",
+          "subject": "t",
+          "text": "Use the first allowed count as t. With t = -2, moving from -3 to -2 already makes y true; waiting for -1 would miss equality."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Less",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Integers/Less.mo; engine_agreement::integers::extrema_and_comparisons_keep_the_low_integer_bit",
+          "kind": "port-order",
+          "subject": "",
+          "text": "Wire the quantity that must stay below the limit to u1. With u1 = 2^53 and u2 one count higher, y is true. Swapping them or lowering u2 to equality gives false."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.LessThreshold",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Integers/LessThreshold.mo; engine_agreement::integers::negative_thresholds_distinguish_equality_from_crossing",
+          "kind": "pitfall",
+          "subject": "t",
+          "text": "The upper cutoff itself is excluded. With t = -2, a falling input is still false at -2 and first gives true at -3."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.LessEqual",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Integers/LessEqual.mo; engine_agreement::integers::extrema_and_comparisons_keep_the_low_integer_bit",
+          "kind": "port-order",
+          "subject": "",
+          "text": "Put the inclusive upper limit on u2. At u2 = 2^53 the matching count on u1 passes, but 2^53 + 1 fails even though both counts have the same Real representation."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.LessEqualThreshold",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "Integers/LessEqualThreshold.mo; engine_agreement::integers::negative_thresholds_distinguish_equality_from_crossing",
+          "kind": "pitfall",
+          "subject": "t",
+          "text": "Use t for the last count that should pass. With t = -2, both -3 and -2 pass; increasing u to -1 turns y false."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.OnCounter",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "oce-blocks/src/integers_edge.rs and oce-conformance/tests/open_modelica_pulse_events.rs; engine_agreement::integers::counter_counts_level_rises_after_initialization_unless_reset",
+          "kind": "pitfall",
+          "subject": "reset",
+          "text": "An external trigger already high at startup leaves y at y_start. A later rise counts on that frame (3 becomes 4), unless reset rises with it or stays high, in which case y returns to y_start. An upstream sample event can fire at startup."
+        }
+      ]
+    },
+    {
+      "class": "CDL.Integers.Change",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "oce-blocks/src/integers_edge.rs; engine_agreement::integers::change_compares_first_to_seed_then_to_previous_input",
+          "kind": "pitfall",
+          "subject": "pre_u_start",
+          "text": "Only the first comparison uses pre_u_start. With seed 2 and inputs 5, 3, 3, the first frame asserts y and up, the second asserts y and down even though 3 exceeds the seed, and the third clears all three outputs."
+        }
+      ]
+    },
+    {
       "class": "CDL.Integers.Stage",
       "descriptions": [],
       "notes": [

@@ -307,6 +307,7 @@ fn note_inventory(file: &CuratedVocabulary) -> BTreeMap<String, Vec<(NoteKind, S
 fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     let class_note = |kind: NoteKind| (kind, String::new());
     let pitfall = |subject: &str| vec![(NoteKind::Pitfall, subject.to_owned())];
+    let order = |subject: &str| vec![(NoteKind::PortOrder, subject.to_owned())];
     let expected: BTreeMap<String, Vec<(NoteKind, String)>> = [
         // Rule 5, port order.
         ("CDL.Reals.Subtract", vec![class_note(NoteKind::PortOrder)]),
@@ -373,6 +374,30 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
             "CDL.Discrete.Sampler",
             vec![class_note(NoteKind::Pitfall), class_note(NoteKind::Loop)],
         ),
+        ("CDL.Conversions.BooleanToInteger", pitfall("integerTrue")),
+        ("CDL.Conversions.BooleanToReal", pitfall("realFalse")),
+        ("CDL.Conversions.IntegerToReal", pitfall("")),
+        ("CDL.Conversions.RealToInteger", pitfall("")),
+        ("CDL.Integers.Abs", pitfall("")),
+        ("CDL.Integers.Add", pitfall("")),
+        ("CDL.Integers.Subtract", order("")),
+        ("CDL.Integers.Multiply", pitfall("")),
+        ("CDL.Integers.AddParameter", pitfall("p")),
+        ("CDL.Integers.Max", pitfall("")),
+        ("CDL.Integers.Min", pitfall("")),
+        ("CDL.Integers.MultiSum", pitfall("k")),
+        ("CDL.Integers.Switch", order("u2")),
+        ("CDL.Integers.Equal", pitfall("")),
+        ("CDL.Integers.Greater", order("")),
+        ("CDL.Integers.GreaterThreshold", pitfall("t")),
+        ("CDL.Integers.GreaterEqual", order("")),
+        ("CDL.Integers.GreaterEqualThreshold", pitfall("t")),
+        ("CDL.Integers.Less", order("")),
+        ("CDL.Integers.LessThreshold", pitfall("t")),
+        ("CDL.Integers.LessEqual", order("")),
+        ("CDL.Integers.LessEqualThreshold", pitfall("t")),
+        ("CDL.Integers.OnCounter", pitfall("reset")),
+        ("CDL.Integers.Change", pitfall("pre_u_start")),
         // Issue #874: a zero hold that stops following its input, as OpenModelica confirms.
         (
             "CDL.Integers.Stage",
@@ -382,7 +407,7 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     .into_iter()
     .map(|(class, notes)| (class.to_owned(), notes))
     .collect();
-    assert_eq!(expected.len(), 34);
+    assert_eq!(expected.len(), 58);
     assert_eq!(note_inventory(&curated()), expected);
 
     // The join permits generated-only classes. The independent inventory must still
@@ -415,6 +440,25 @@ fn notes_match_the_reviewed_classes_kinds_and_subjects() {
     let mut wrong = curated();
     class(&mut wrong, "CDL.Logical.Switch").notes[0].subject = "u1".to_owned();
     assert_ne!(note_inventory(&wrong), expected);
+
+    let mut incomplete = curated();
+    incomplete
+        .classes
+        .retain(|c| c.class_path != "CDL.Conversions.RealToInteger");
+    Vocabulary::from_parts(generated(), incomplete.clone()).expect("valid but incomplete");
+    assert_ne!(note_inventory(&incomplete), expected);
+    let mut misplaced = curated();
+    class(&mut misplaced, "CDL.Integers.OnCounter").notes[0].subject = "trigger".to_owned();
+    assert_ne!(note_inventory(&misplaced), expected);
+}
+
+#[test]
+fn a_weight_note_names_the_declared_array_not_a_resolved_element() {
+    let error = refused(|file| {
+        class(file, "CDL.Integers.MultiSum").notes[0].subject = "k_1".to_owned();
+    });
+    let (class, subject) = about("CDL.Integers.MultiSum", "k_1");
+    assert_eq!(error, VocabError::UnknownSubject { class, subject });
 }
 
 #[test]
