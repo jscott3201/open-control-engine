@@ -131,8 +131,9 @@ table names an always-on, README or preview job that runs it.
 
 Run `bash .agents/gate.sh preview` separately from the nested rows on a clean
 commit. Both workflows require this read-only production guide and public rustdoc
-check: every release gate, and PRs touching `docs/`, `site/`, `scripts/docs/`
-or selecting any Rust lane (including `website/` and the root README).
+check: every release gate, and PRs touching `docs/`, `site/`, `scripts/docs/`,
+`website/src/drafts.json` or selecting any Rust lane (including all other
+website files and the root README).
 
 `CI OK` accepts a skip only when the job's lane output was `false`. Locally,
 `bash .agents/gate.sh leverage` mirrors a PR confined to `crates/leverage/`, the docs and the root

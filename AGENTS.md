@@ -211,7 +211,9 @@ tagged `v0.x` at the end of each milestone.
   leverage crate) and so does every engine change; the root `README.md` runs the **README lane**
   (the `facade contract and Quickstart` job: the Quickstart byte-pin and the executed Quickstart)
   and so does every engine change. The **preview lane** runs for all three lanes and for `docs/`,
-  `site/` and `scripts/docs/`, and unconditionally in the release gate. Reproduce it separately
+  `site/`, `scripts/docs/` and the draft registration `website/src/drafts.json`,
+  and unconditionally in the release gate. All other website files select the
+  determinism lane. Reproduce preview separately
   with `bash .agents/gate.sh preview` on a clean commit. So a landing PR
   that updates the README beside leverage or documentation paths does not run the determinism
   lane. A gate script, workflow or tool-config change counts as an engine change and runs every

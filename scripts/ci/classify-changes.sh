@@ -66,6 +66,9 @@ is_docs_path() {
   is_test_read_doc "$path" && return 1
   [ "$path" = "$ROOT_README" ] && return 1
   case "$path" in
+    # Only inert development registrations. A deletion or symlink loses the
+    # exemption; preview also requires a regular file and exact corpus coverage.
+    website/src/drafts.json) [ -f "$path" ] && [ ! -L "$path" ]; return ;;
     docs/* | site/* | scripts/docs/* | changelog.d/*) return 0 ;;
     .agents/project-facts.md | .github/pull_request_template.md | .github/ISSUE_TEMPLATE/*) return 0 ;;
     */*) return 1 ;;
@@ -114,7 +117,7 @@ while IFS= read -r path || [ -n "$path" ]; do
   [ -n "$path" ] || continue
   count=$((count + 1))
   case "$path" in
-    docs/* | site/* | scripts/docs/*) preview=true ;;
+    docs/* | site/* | scripts/docs/* | website/src/drafts.json) preview=true ;;
   esac
   if is_gate_script_path "$path"; then
     gate_scripts=true
