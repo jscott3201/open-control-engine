@@ -156,6 +156,7 @@ mod non_finite_parameters;
 mod param_schedule_shape;
 mod parameter_kinds;
 mod parameter_scope_kinds;
+mod pid_anti_windup_frame_period;
 mod prepare_frame_preservation;
 mod real_parameter_literals;
 mod release_fallback;
