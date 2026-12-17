@@ -22,7 +22,7 @@ outputs:
       Output value of comparison
 
 notes:
-  (none)
+  pitfall (pre_y_start): Equality at either boundary holds the previous level. With uLow = 3 and uHigh = 5, a first input of 5 keeps pre_y_start. A rise above 5 sets true; returning to 3 does not clear it until u drops below 3.
 
 links:
   source at the pinned Buildings commit: https://github.com/lbl-srg/modelica-buildings/blob/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Reals/Hysteresis.mo
