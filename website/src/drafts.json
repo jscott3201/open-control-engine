@@ -6,6 +6,7 @@
   "explicit-quantity-evidence",
   "io-inventory",
   "observation",
+  "pid-anti-windup-discretisation",
   "semantic-records",
   "state-verification",
   "trend-gaps",

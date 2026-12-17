@@ -1128,6 +1128,9 @@ mod integers_stage_state_latch_tests;
 mod integers_stage_state_closure_tests;
 
 #[cfg(test)]
+mod pid_anti_windup_tests;
+
+#[cfg(test)]
 mod pid_reset_tests;
 
 #[cfg(test)]
