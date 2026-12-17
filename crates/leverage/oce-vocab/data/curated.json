@@ -836,7 +836,7 @@
           "evidence": "Pinned Logical/Sources/SampleTrigger.mo and crates/oce-blocks/src/logical.rs; engine_agreement::sources::missed_samples_collapse_to_one_trigger_and_warn",
           "kind": "pitfall",
           "subject": "period",
-          "text": "A long step does not replay every sample. With period 2 s and shift 1 s, jumping from 2 to 7.5 s crosses three samples. The engine emits one true frame and warns sample-trigger-span. At 8 s it is false, then true at 9 s."
+          "text": "With period 2 s and shift 1 s, jumps from 2 to 7.5 s and from 9 to 15.5 s each cross three samples but emit just one true frame. Only the first step spanning multiple sample instants after initialization raises the sample-trigger-span warning."
         }
       ]
     },

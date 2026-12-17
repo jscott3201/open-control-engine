@@ -205,6 +205,8 @@ fn missed_samples_collapse_to_one_trigger_and_warn() {
         (7.5, true),
         (8., false),
         (9., true),
+        (15.5, true),
+        (16., false),
     ] {
         let result = complete(&mut engine, t, &[]);
         assert!(result.outputs()[0].1.bit_eq(&boolean(y)));
