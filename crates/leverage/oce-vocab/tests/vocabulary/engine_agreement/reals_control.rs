@@ -331,6 +331,7 @@ fn windows_start_at_the_first_frame_and_weight_elapsed_time() {
         let mut engine = loaded(path, &[("delta", real(delta))]);
         signal(&mut engine, 0., 0., 0.);
         signal(&mut engine, 5e-6, 1., 5e-6 / (5e-6 + 0.001));
+        signal(&mut engine, 1e-5, 1., 1.);
     }
     reject(path, &[("delta", real(0.))]);
 }
