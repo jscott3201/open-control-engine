@@ -10,6 +10,11 @@
 # steps a mode REACHES, not that they pass. Four mutated copies prove the check can fail: a
 # `light` that runs the release-codegen steps, a `docs` that runs the compiled lanes, and a `full`
 # whose workspace suite is unreachable (the whole block, and the release-codegen step alone).
+#
+# The script is also run as release-gate.yml's gate job runs it (issue #1147), with
+# OCE_GATE_DELEGATE_TO set: it must reach every step of `full` but the six delegable ones, leave
+# exactly those, and refuse the variable in any other mode, value, job or workflow, or outside
+# GitHub Actions. Five more mutants prove those checks can fail.
 
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -120,13 +125,27 @@ for state in untracked unstaged staged; do
   fi
 done
 
-# labels <gate script> <mode>: the step labels that mode reaches, one per line, sorted.
+# The steps release-gate.yml's gate job leaves to the workflow's other jobs (issue #1147): the
+# coverage check and three slices of the debug workspace suite, and the determinism subset in both
+# codegens. Every other run reaches them as plain steps.
+SLICE_LABELS=(
+  'workspace slices: every test in exactly one of three'
+  'nextest — workspace, slice 1 of 3'
+  'nextest — workspace, slice 2 of 3'
+  'nextest — workspace, slice 3 of 3'
+)
+DELEGABLE_LABELS=("${SLICE_LABELS[@]}" 'determinism subset' 'determinism subset (release codegen)')
+
+# labels <gate script> <mode>: the step labels that mode reaches, one per line, sorted. The run
+# never delegates, whatever the caller's environment: release-gate.yml's gate job runs this file
+# through the gate script, and a variable set there must not reach the runs here (the script unsets
+# it once read; the empty value here holds even when it does not).
 labels() {
   local script="$1" mode="$2" root="$tmp/run"
   rm -rf "$root"
   mkdir -p "$root/.agents"
   cp "$script" "$root/.agents/gate.sh"
-  (cd "$root" && BASH_ENV="$tmp/stubs.sh" command bash .agents/gate.sh "$mode" 2>&1 || true) \
+  (cd "$root" && OCE_GATE_DELEGATE_TO='' BASH_ENV="$tmp/stubs.sh" command bash .agents/gate.sh "$mode" 2>&1 || true) \
     | sed -e $'s/\033\\[[0-9;]*m//g' -n -e 's/^── //p' | sort -u
 }
 
@@ -177,15 +196,98 @@ chain_defects() {
   ! has "$light" 'strict-bit corpus and controls (release codegen)' || echo 'light runs the release-codegen strict-bit step'
   has "$determinism" 'determinism subset (release codegen)' || echo 'determinism does not run the release-codegen determinism subset'
   has "$determinism" 'strict-bit corpus and controls (release codegen)' || echo 'determinism does not run the release-codegen strict-bit step'
-  ! has "$determinism" 'nextest — workspace' || echo 'determinism runs the workspace suite'
+  for label in "${SLICE_LABELS[@]}"; do
+    ! has "$determinism" "$label" || echo "determinism runs $label"
+    has "$full" "$label" || echo "full does not run the workspace slices: $label"
+  done
   ! has "$determinism" 'nextest — workspace (release codegen)' || echo 'determinism runs the release-codegen workspace suite'
-  has "$full" 'nextest — workspace' || echo 'full does not run the workspace suite'
   has "$full" 'nextest — workspace (release codegen)' || echo 'full does not run the release-codegen workspace suite'
   has "$full" 'doctests' || echo 'full does not run the doctests'
   has "$full" 'blob round trip, the recording replayed on wasm32-wasip1 under wasmtime' || echo 'full does not run the blob round trip'
 }
 
-defects="$(chain_defects "$GATE")"
+# The delegating run (issue #1147). release-gate.yml's gate job sets OCE_GATE_DELEGATE_TO on its
+# script step, inside GitHub Actions, in a job named `gate` of that workflow.
+GATE_JOB_ENV=(
+  OCE_GATE_DELEGATE_TO=release-gate.yml
+  GITHUB_ACTIONS=true
+  GITHUB_JOB=gate
+  GITHUB_WORKFLOW_REF=owner/repo/.github/workflows/release-gate.yml@refs/heads/branch
+)
+
+# Stubs as above, but python3 also prints what a step would see of the variable: the gate script
+# unsets it once read, so no step, and no nested run of the script, inherits it.
+cat "$tmp/stubs.sh" > "$tmp/delegation-stubs.sh"
+cat >> "$tmp/delegation-stubs.sh" <<'STUBS'
+python3() { echo "a step sees OCE_GATE_DELEGATE_TO=${OCE_GATE_DELEGATE_TO-unset}"; return 0; }
+STUBS
+
+# delegated_run <gate script> <mode> [NAME=value...]: runs the script in that mode with exactly the
+# CI variables given (the caller's own dropped) and every child stubbed. Prints the exit status on
+# the first line, then the output with its colour codes removed.
+delegated_run() {
+  local script="$1" mode="$2" root="$tmp/delegated" status=0
+  shift 2
+  rm -rf "$root"
+  mkdir -p "$root/.agents"
+  cp "$script" "$root/.agents/gate.sh"
+  (cd "$root" && command env -u OCE_GATE_DELEGATE_TO -u GITHUB_ACTIONS -u GITHUB_JOB -u GITHUB_WORKFLOW_REF \
+    "$@" BASH_ENV="$tmp/delegation-stubs.sh" bash .agents/gate.sh "$mode" > "$root/out" 2>&1 < /dev/null) ||
+    status=$?
+  echo "$status"
+  sed $'s/\033\\[[0-9;]*m//g' "$root/out"
+}
+
+# delegation_defects <gate script>: one line per way a delegating run, or a refusal, is wrong. In
+# the gate job the script reaches every step of `full` but the delegable ones, leaves exactly those
+# to the jobs they name, lists them in its closing report, ends as a run that delegates nothing
+# ends, and passes the variable to no step; an empty value delegates nothing; set anywhere else,
+# the variable stops the run, with status 2, before any step. With every child stubbed, the steps
+# that are shell functions here (the blob matrix and round trip) fail in both runs alike.
+delegation_defects() {
+  local script="$1" full plain out status reached left expected_left name mode assignments
+  local -a assigned
+  full="$(labels "$script" full)"
+  expected_left="$(printf '%s\n' "${DELEGABLE_LABELS[@]}" | sort -u)"
+  plain="$(delegated_run "$script" full)"
+  out="$(delegated_run "$script" full "${GATE_JOB_ENV[@]}")"
+  status="$(head -n 1 <<< "$out")"
+  [ "$status" = "$(head -n 1 <<< "$plain")" ] ||
+    echo "the delegating run exited $status, a run that delegates nothing $(head -n 1 <<< "$plain")"
+  [ "$(grep -A 99 '^GATE FAILED' <<< "$out")" = "$(grep -A 99 '^GATE FAILED' <<< "$plain")" ] ||
+    echo 'the delegating run does not fail the steps a run that delegates nothing fails'
+  reached="$(sed -n 's/^── //p' <<< "$out" | sort -u)"
+  left="$(sed -n 's/^⇢ \(.*\) — left to release-gate\.yml job [a-z-]*$/\1/p' <<< "$out" | sort -u)"
+  [ "$left" = "$expected_left" ] ||
+    echo "the delegating run does not leave exactly the delegable steps: $(tr '\n' ';' <<< "$left")"
+  [ "$reached" = "$(comm -23 <(printf '%s\n' "$full") <(printf '%s\n' "$expected_left"))" ] ||
+    echo "the delegating run does not reach every other step of full: $(comm -3 <(printf '%s\n' "$full") <(printf '%s\n' "$reached") | tr '\n\t' '; ')"
+  grep -qxF "  · this run: \`full\` in release-gate.yml's gate job, which left ${#DELEGABLE_LABELS[@]} step(s) to" <<< "$out" ||
+    echo 'the delegating run does not count the steps it left in its closing report'
+  [ "$(grep -c '^      .*: job \(test-suite\|determinism-matrix\)$' <<< "$out")" = "${#DELEGABLE_LABELS[@]}" ] ||
+    echo 'the delegating run does not list the steps it left in its closing report'
+  grep -q 'a step sees OCE_GATE_DELEGATE_TO=unset' <<< "$out" || echo 'the delegating run reached no python3 step'
+  ! grep -q 'a step sees OCE_GATE_DELEGATE_TO=release-gate\.yml' <<< "$out" ||
+    echo 'the delegating run passes OCE_GATE_DELEGATE_TO to its steps'
+  out="$(delegated_run "$script" full OCE_GATE_DELEGATE_TO= "${GATE_JOB_ENV[@]:1}")"
+  [ "$(sed -n 's/^── //p' <<< "$out" | sort -u)" = "$full" ] || echo 'an empty OCE_GATE_DELEGATE_TO delegates'
+  while IFS='|' read -r name mode assignments; do
+    read -r -a assigned <<< "$assignments"
+    out="$(delegated_run "$script" "$mode" "${assigned[@]}")"
+    status="$(head -n 1 <<< "$out")"
+    if [ "$status" != 2 ] || grep -q '^── ' <<< "$out" || ! grep -q '^refused: OCE_GATE_DELEGATE_TO=' <<< "$out"; then
+      echo "delegation is not refused ($name): status $status"
+    fi
+  done <<'EOF'
+another mode|light|OCE_GATE_DELEGATE_TO=release-gate.yml GITHUB_ACTIONS=true GITHUB_JOB=gate GITHUB_WORKFLOW_REF=o/r/.github/workflows/release-gate.yml@refs/heads/b
+another value|full|OCE_GATE_DELEGATE_TO=pr-gate.yml GITHUB_ACTIONS=true GITHUB_JOB=gate GITHUB_WORKFLOW_REF=o/r/.github/workflows/release-gate.yml@refs/heads/b
+outside GitHub Actions|full|OCE_GATE_DELEGATE_TO=release-gate.yml GITHUB_JOB=gate GITHUB_WORKFLOW_REF=o/r/.github/workflows/release-gate.yml@refs/heads/b
+another job|full|OCE_GATE_DELEGATE_TO=release-gate.yml GITHUB_ACTIONS=true GITHUB_JOB=test-suite GITHUB_WORKFLOW_REF=o/r/.github/workflows/release-gate.yml@refs/heads/b
+another workflow|full|OCE_GATE_DELEGATE_TO=release-gate.yml GITHUB_ACTIONS=true GITHUB_JOB=gate GITHUB_WORKFLOW_REF=o/r/.github/workflows/pr-gate.yml@refs/heads/b
+EOF
+}
+
+defects="$(chain_defects "$GATE"; delegation_defects "$GATE")"
 if [ -n "$defects" ]; then
   while IFS= read -r defect; do
     echo "FAIL: $GATE: $defect"
@@ -193,16 +295,17 @@ if [ -n "$defects" ]; then
   done <<< "$defects"
 fi
 
-# mutant <name> <expected defect> <sed expression>: the mutated script must show that defect.
+# mutant <name> <expected defect> <sed expression> [defect function]: the mutated script must show
+# that defect, by chain_defects unless another function is named.
 mutant() {
-  local name="$1" expected="$2" expression="$3" found
+  local name="$1" expected="$2" expression="$3" checker="${4:-chain_defects}" found
   sed "$expression" "$GATE" > "$tmp/mutant.sh"
   if cmp -s "$GATE" "$tmp/mutant.sh"; then
     echo "FAIL: mutant '$name' did not change the gate script; its pattern is stale"
     failures=$((failures + 1))
     return
   fi
-  found="$(chain_defects "$tmp/mutant.sh")"
+  found="$("$checker" "$tmp/mutant.sh")"
   if ! grep -qF -- "$expected" <<< "$found"; then
     echo "FAIL: mutant '$name' was not caught (expected: $expected)"
     printf '%s\n' "$found" | sed 's/^/  /'
@@ -220,8 +323,21 @@ mutant full-workspace-suite-unreachable 'full does not run the release-codegen w
 mutant full-release-suite-short-circuited 'full does not run the release-codegen workspace suite' \
   "s/^  step 'nextest — workspace (release codegen)' /  false \&\& step 'nextest — workspace (release codegen)' /"
 
+# The delegation (issue #1147): a delegable step that is always left, a slice that is never run,
+# the variable passed on to the steps, and two refusals dropped.
+mutant delegable-step-always-left 'full does not run the workspace slices' \
+  's/^  if \[ -n "\$DELEGATE_TO" \]; then$/  if true; then/'
+mutant slice-short-circuited 'full does not run the workspace slices: nextest — workspace, slice 2 of 3' \
+  "s/^  delegable_step test-suite 'nextest — workspace, slice 2 of 3' /  false \&\& delegable_step test-suite 'nextest — workspace, slice 2 of 3' /"
+mutant delegation-variable-inherited 'the delegating run passes OCE_GATE_DELEGATE_TO to its steps' \
+  '/^unset OCE_GATE_DELEGATE_TO$/d' delegation_defects
+mutant delegation-in-another-mode 'delegation is not refused (another mode)' \
+  's/^  if \[ "\$MODE" != full \] || /  if /' delegation_defects
+mutant delegation-in-another-job 'delegation is not refused (another job)' \
+  's/ || \[ "\${GITHUB_JOB:-}" != gate \]//' delegation_defects
+
 if [ "$failures" -ne 0 ]; then
   echo "FAIL: $failures gate-mode fixture(s) failed"
   exit 1
 fi
-echo "OK: preview propagates failures; gate modes nest (docs, leverage, light, determinism, full), and four mutants are caught."
+echo "OK: preview propagates failures; gate modes nest (docs, leverage, light, determinism, full); release-gate.yml's gate job alone leaves the delegable steps; and nine mutants are caught."
