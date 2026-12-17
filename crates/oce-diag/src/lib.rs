@@ -137,9 +137,10 @@ pub enum DiagCode {
     /// A profile supplied a numeric stand-in where a canonical enum literal is required.
     EnumIntegerStandin,
     /// A conditional guard reads a bare name its owner's load-time scope does not ground: a name
-    /// the owner does not declare (a connector, `time`), or a parameter it declares with no
-    /// scalar value at load (an array, one with no value, one that did not ground), the message
-    /// saying which. One finding per occurrence of the name.
+    /// the owner does not declare (a connector, `time`, a class parameter left to its default,
+    /// since a guard reads no class default), or a parameter it declares with no scalar value at
+    /// load (an array, one with no value, one that did not ground), the message saying which.
+    /// One finding per occurrence of the name.
     ConditionalGuardUnknownParameter,
     /// A conditional guard the engine cannot decide (issue #1156): it is missing, does not parse
     /// (an `if` expression, a function outside CDL's Table 7.2, a parse bound), reads a dotted

@@ -75,10 +75,12 @@ contained blocks — **inactive**. Everything else is active.
 
 CDL §7.7.4 removes an instance with an `if` clause and leaves the form of its condition to
 Modelica, a Boolean scalar parameter expression. CDL §7.7.1 limits parameter expressions: for
-Booleans `and`, `or`, `not` and `fill(..)`; for Reals and Integers `+ - * /`, the relations
-`> >= < <= == <>` and the functions of Table 7.2, whose array functions take CDL's arrays (`{…}`,
-ranges, iterators). A guard is parsed and evaluated by the parameter evaluator every binding uses
-(issue #1156), so it may be any such expression, and is decided when it evaluates to a Boolean.
+Booleans `and`, `or`, `not` and `fill(..)`; for Reals and Integers the basic arithmetic, the
+relations `> >= < <= == <>` and the functions of Table 7.2, whose array functions take CDL's
+arrays (`{…}`, ranges, iterators). The published text prints the arithmetic as `+, -, *, -`; the
+specification's source lists `/` last, and the engine reads division as intended. A guard is
+parsed and evaluated by the parameter evaluator every binding uses (issue #1156), so it may be any
+such expression, and is decided when it evaluates to a Boolean.
 
 That evaluator also reads forms the §7.7.1 text does not list, so a guard does too:
 
@@ -89,8 +91,9 @@ That evaluator also reads forms the §7.7.1 text does not list, so a guard does 
 - the bare names `pi`, `eps`, `small` and `inf`, which today hide a parameter of the same name
   (issue #1184).
 
-The Boolean, String and Real equalities are accepted beyond the CDL text pending an owner ruling
-on GitHub #1156; a change to them would be made in the evaluator, for bindings and guards alike.
+The owner ruled on 2026-12-17 that the Boolean, String and Real equalities are refused after a
+corpus check, in the evaluator, for bindings and guards alike (issue #1186); until that lands they
+are read as listed.
 
 The evaluator's bounds hold: the source is charged to the document work budget per byte before it
 is read, the parse refuses an expression nested past the parser's depth limit (31 levels of
@@ -103,7 +106,9 @@ and `!=` are read as `not` and `<>` outside string literals. A guard is refused,
 - as `conditional-guard-unknown-parameter` for each occurrence of a bare name the owner's scope
   does not ground: a connector, `time` or an undeclared name is an unknown parameter, and a
   parameter the owner declares but holds no scalar value for at load (an array, one with no
-  value, one that did not ground) is named as that;
+  value, one that did not ground) is named as that. A guard reads no class default: a member a
+  leaf leaves to its class default, or a class parameter the document never lists, is an unknown
+  parameter;
 - for a dotted name, which is read as an enumeration literal: `unknown-enum-literal` or
   `unknown-enum-type` as for a parameter value, and `conditional-guard-unsupported`, naming it, for
   any other dotted name, such as another block's connector or parameter (`blk.y`, `blk.k`).

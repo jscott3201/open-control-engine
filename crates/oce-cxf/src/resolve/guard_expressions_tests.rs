@@ -39,6 +39,10 @@ fn the_c_style_negation_and_inequality_are_spelled_as_modelica_outside_strings()
         ("x_1!b", "x_1 not b"),
         ("(!a)", "(not a)"),
         ("1!a", "1 not a"),
+        // Spellings that read as `anot and b` and `anot <b` before, decided when the owner
+        // declared `anot`, now keep the `not` apart and do not parse.
+        ("a!and b", "a not and b"),
+        ("a!<b", "a not <b"),
     ] {
         assert_eq!(normalize_guard_expr(written), read, "{written}");
     }

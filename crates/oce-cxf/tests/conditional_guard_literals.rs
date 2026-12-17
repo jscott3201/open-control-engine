@@ -3,14 +3,17 @@
 //! written against other tokens. Each case is decided both ways or refused through the importer,
 //! on the composite of `guard_documents`.
 
+use oce_cxf::CxfError;
 use oce_diag::DiagCode;
+use serde_json::json;
 
 use crate::guard_documents::*;
 use Decision::{Kept, Pruned};
 
 /// Assert each guard is refused with one `conditional-guard-unsupported` finding whose message
-/// begins `prefix` and names `reason`.
+/// begins `prefix` and names `reason` after it.
 fn assert_refused(guards: &[&str], prefix: &str, reason: &str) {
+    assert!(!reason.is_empty(), "a reason that cannot fail to match");
     for guard in guards {
         let refusal = refusal(guard);
         assert_eq!(refusal.len(), 1, "{guard}: {refusal:?}");
@@ -20,7 +23,10 @@ fn assert_refused(guards: &[&str], prefix: &str, reason: &str) {
             "{guard}"
         );
         assert!(
-            refusal[0].1.starts_with(prefix) && refusal[0].1.contains(reason),
+            refusal[0]
+                .1
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.contains(reason)),
             "{guard}: {}",
             refusal[0].1
         );
@@ -29,7 +35,8 @@ fn assert_refused(guards: &[&str], prefix: &str, reason: &str) {
 
 #[test]
 fn signed_zeros_are_equal_and_neither_is_below_the_other() {
-    // `==` with a Real operand is accepted beyond the CDL text pending an owner ruling.
+    // `==` with a Real operand is read today; the owner ruled that it is refused after a corpus
+    // check (issue #1186), which will change the first and fourth cases.
     assert_decisions(&[
         ("-0.0 == 0.0", Kept),
         ("-0.0 < 0.0", Pruned),
@@ -43,7 +50,8 @@ fn signed_zeros_are_equal_and_neither_is_below_the_other() {
 fn an_integer_past_two_to_the_fifty_third_is_exact_against_an_integer_and_rounded_against_a_real() {
     // 2^53 + 1 has no f64. Against an Integer it compares exactly; in a relation with a Real it
     // is first converted to the nearest Real, 2^53, as Modelica converts the Integer operand of
-    // a mixed relation; and `/` is a Real quotient, so it rounds there too.
+    // a mixed relation; and `/` is a Real quotient, so it rounds there too. The `==` cases with
+    // a Real operand are ruled to be refused after a corpus check (issue #1186).
     assert_decisions(&[
         ("9007199254740993 > 9007199254740992", Kept),
         ("9007199254740993 == 9007199254740992", Pruned),
@@ -106,7 +114,8 @@ fn a_real_at_the_limits_of_its_type_decides_and_a_non_finite_one_is_refused() {
 
 #[test]
 fn string_escapes_are_read_as_the_lexer_reads_them_today() {
-    // String `==` and `<>` are accepted beyond the CDL text pending an owner ruling. `\"`, `\\`,
+    // String `==` and `<>` are read today; the owner ruled that they are refused after a corpus
+    // check (issue #1186), which will turn these cases into refusals. `\"`, `\\`,
     // `\n` and `\t` are read as Modelica reads them. Any other escape keeps the character after
     // the backslash, so `\r` reads as `r` and the invalid `\q` as `q`, where Modelica reads `\r`
     // as a carriage return and has no `\q`: issue #1185 tracks that, and the last two cases
@@ -122,7 +131,11 @@ fn string_escapes_are_read_as_the_lexer_reads_them_today() {
         (r#""a\rb" == "arb""#, Kept),
         (r#""a\qb" == "aqb""#, Kept),
     ]);
-    assert_refused(&[r#""a\" == "a""#], "conditional guard did not parse: ", "");
+    assert_refused(
+        &[r#""a\" == "a""#],
+        "conditional guard did not parse: ",
+        "unterminated string literal",
+    );
 }
 
 #[test]
@@ -140,8 +153,43 @@ fn the_c_style_negation_is_read_wherever_it_is_written() {
     assert_refused(
         &["not!b", "!!a", "a and !!b", "not not a"],
         "conditional guard did not parse: ",
-        "not",
+        "operator 'not' has no left operand",
     );
+}
+
+#[test]
+fn a_negation_written_against_a_name_no_longer_joins_it() {
+    // Before the first fix round of GitHub #1182 a `!` after a word was respelt `not ` with no
+    // space before it, so `a!and b` read as `anot and b` and `n!<3` as `nnot <3`, decided when
+    // the owner declares `anot` or `nnot`. The `!` is now a separate `not`, and those spellings
+    // do not parse.
+    let mut declared = literal_declarations();
+    declared.push(("anot", "S231:Boolean".to_owned(), json!(true)));
+    declared.push(("nnot", "S231:Integer".to_owned(), json!(1)));
+    // The old readings are decided over these declarations.
+    for (guard, blocks) in [("anot and b", 1), ("nnot < 3", 2)] {
+        let graph = import(&guarded_over(declared.clone(), guard)).expect(guard);
+        assert_eq!(graph.blocks.len(), blocks, "{guard}");
+    }
+    for guard in ["a!and b", "a!<b", "n!<3"] {
+        let Err(CxfError::Validation(refusal)) = import(&guarded_over(declared.clone(), guard))
+        else {
+            panic!("{guard}: expected a refusal");
+        };
+        assert_eq!(refusal.len(), 1, "{guard}: {refusal:?}");
+        assert_eq!(
+            refusal[0].code,
+            DiagCode::ConditionalGuardUnsupported,
+            "{guard}"
+        );
+        assert!(
+            refusal[0]
+                .message
+                .starts_with("conditional guard did not parse: "),
+            "{guard}: {}",
+            refusal[0].message
+        );
+    }
 }
 
 #[test]

@@ -398,14 +398,15 @@ writes the durable form, never `enumeration_class_path`.
 ## Conditional instances
 
 A conditional instance or connector (CDL §7.7.4) is decided at load from its guard, over its
-owner's own grounded parameters, and a false guard makes it inactive with what it contains. The
-guard may be any Boolean parameter expression of CDL §7.7.1, with the functions of Table 7.2
-(issue #1156). The engine also reads `==` and `<>` between values of one enumeration type, between
-Booleans and between Strings, which the §7.7.1 text does not list, and with a Real operand, which
-Modelica forbids outside a function. The guards of the reference G36 library compare
-enumerations; the Boolean, String and Real forms await an owner ruling. A leaf block's guard does
-not yet see a member bound to a parameter of the enclosing composite (issue #784). The guard
-language, its bounds and its refusals are listed under
+owner's own grounded parameters, and a false guard makes it inactive with what it contains. A
+guard reads no class default. It may be any Boolean parameter expression of CDL §7.7.1, with the
+functions of Table 7.2 (issue #1156). The engine also reads `==` and `<>` between values of one
+enumeration type, between Booleans and between Strings, which the §7.7.1 text does not list, and
+with a Real operand, which the text lists and Modelica forbids outside a function. The guards of
+the reference G36 library compare enumerations, and that stays; the owner ruled on 2026-12-17
+that the Boolean, String and Real forms are refused after a corpus check, for bindings and guards
+alike (issue #1186). A leaf block's guard does not yet see a member bound to a parameter of the
+enclosing composite (issue #784). The guard language, its bounds and its refusals are listed under
 [active nodes](cxf-composite-subset.md#active-nodes).
 
 ## What "supported" means for a G36 sequence

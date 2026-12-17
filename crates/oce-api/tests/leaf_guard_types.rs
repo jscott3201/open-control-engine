@@ -635,6 +635,39 @@ fn an_expression_guard_on_a_leaf_connector_reads_its_members_in_their_catalog_ty
 }
 
 #[test]
+fn a_guard_reads_no_class_default() {
+    // `yMax` has a class default but the document does not list it, so the guard written on the
+    // connector does not see it and names it as an unknown parameter, the code and message a
+    // name the owner never declares gets.
+    let doc = leaf_document(
+        &Leaf {
+            guard: "yMax > 0",
+            ..PID
+        },
+        &[("controllerType", quoted(P))],
+        &[],
+    );
+    let error = load(&doc).err().expect("the guard is refused");
+    let guard: Vec<_> = error
+        .all_diagnostics()
+        .filter(|d| d.code.as_str() == "conditional-guard-unknown-parameter")
+        .map(|d| {
+            (
+                d.subject.as_deref().map(str::to_owned),
+                d.message.to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        guard,
+        [(
+            Some(format!("{NS}S.blk.y")),
+            "conditional guard references unknown parameter `yMax`".to_owned()
+        )]
+    );
+}
+
+#[test]
 fn a_guard_decision_is_the_same_on_every_load() {
     let doc = pid_over(&spellings(TWO_POW_53)[0], "x + 1 > x");
     let first = leaf_guard(&doc);

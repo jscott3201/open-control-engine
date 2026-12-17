@@ -3,9 +3,11 @@
 //! CDL §7.7.4 removes an instance of a block, an input or an output with an `if` clause, and
 //! leaves the form of the condition to Modelica: a scalar Boolean parameter expression. CDL
 //! §7.7.1 limits the expressions a parameter takes: for Booleans `and`, `or`, `not` and
-//! `fill(..)`; for Reals and Integers `+ - * /`, the relations `> >= < <= == <>` and the
-//! functions of Table 7.2, whose array functions take the arrays of CDL's array section (`{…}`,
-//! ranges, iterators). A guard is parsed and evaluated by the engine's parameter evaluator,
+//! `fill(..)`; for Reals and Integers the basic arithmetic, the relations `> >= < <= == <>` and
+//! the functions of Table 7.2, whose array functions take the arrays of CDL's array section
+//! (`{…}`, ranges, iterators). The published text prints the arithmetic as `+, -, *, -`; the
+//! specification's source lists `/` last, and the engine reads division as intended. A guard
+//! is parsed and evaluated by the engine's parameter evaluator,
 //! `oce-expr`, the one every parameter binding uses, over the owner's grounded parameters and
 //! constants, and is decided when it evaluates to a Boolean scalar (issue #1156; before it only
 //! a Boolean parameter, its negation, `and`/`or` of those and an enumeration comparison written
@@ -20,9 +22,9 @@
 //! - the bare names `pi`, `eps`, `small` and `inf`, which hide a parameter of the same name
 //!   (issue #1184).
 //!
-//! The Boolean, String and Real equalities are accepted beyond the CDL text pending an owner
-//! ruling; a change to any of them belongs in `oce-expr`, so that a binding and a guard read one
-//! language.
+//! The owner ruled on 2026-12-17 that the Boolean, String and Real equalities are refused after a
+//! corpus check, in `oce-expr`, so that a binding and a guard read one language (issue #1186).
+//! Until that lands they are read as above.
 //!
 //! A guard outside that language is refused with a typed diagnostic, never decided:
 //! - a guard that does not parse is `conditional-guard-unsupported`: an `if` expression, a
@@ -32,7 +34,9 @@
 //!   raised once per occurrence (the refusal list is sorted like every other): a connector,
 //!   `time`, or a name the owner does not declare is an unknown parameter, and a parameter the
 //!   owner declares with no scalar value at load (an array, one with no value, one that did not
-//!   ground) is named as that; a comprehension's iterator is bound inside its body;
+//!   ground) is named as that; a guard reads no class default, so a member a leaf leaves to its
+//!   default, or a class parameter the document never lists, is an unknown parameter; a
+//!   comprehension's iterator is bound inside its body;
 //! - a dotted name is read as an enumeration literal, as the parameter path reads one: not fully
 //!   qualified or not a member is `unknown-enum-literal`, a non-canonical or unknown G36 class
 //!   path is `unknown-enum-type`, and any other dotted name, such as another block's connector

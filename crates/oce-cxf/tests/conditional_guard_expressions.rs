@@ -2,12 +2,14 @@
 //! (issue #1156).
 //!
 //! CDL §7.7.4 removes an instance with an `if` clause whose condition is a Boolean parameter
-//! expression. §7.7.1 limits it to `and`, `or`, `not` and `fill(..)` over Booleans, and to
-//! `+ - * /`, the relations `> >= < <= == <>` and the functions of Table 7.2 over Reals and
-//! Integers. Each such form below is decided both ways, through the importer, on a composite
-//! whose conditional constant `cond` is kept or pruned. So are the forms the evaluator reads
-//! beyond that text (enumeration, Boolean, String and Real equality, and the bare constants),
-//! each marked where it is pinned; whether some of them stay is an open owner ruling. Each form
+//! expression. §7.7.1 limits it to `and`, `or`, `not` and `fill(..)` over Booleans, and to the
+//! basic arithmetic (printed `+, -, *, -` in the published text, whose source lists `/`), the
+//! relations `> >= < <= == <>` and the functions of Table 7.2 over Reals and Integers. Each such
+//! form below is decided both ways, through the importer, on a composite whose conditional
+//! constant `cond` is kept or pruned. So are the forms the evaluator reads beyond that text
+//! (enumeration, Boolean, String and Real equality, and the bare constants), each marked where it
+//! is pinned: the owner ruled on 2026-12-17 that the Boolean, String and Real equalities are
+//! refused after a corpus check (issue #1186), which will change those pins. Each form
 //! outside the language, each name the scope does not ground and each guard that cannot be
 //! decided is refused with a typed diagnostic on `cond`, and the parse and evaluation bounds hold
 //! at their boundaries. The literals and spellings at their edges are in
@@ -37,7 +39,8 @@ fn boolean_literals_parameters_and_their_connectives_are_decided() {
         ("not a and b", Pruned),
         ("b and a or a", Kept),
         ("b and (a or a)", Pruned),
-        // Boolean `==` and `<>`: legal Modelica, beyond the §7.7.1 text, pending a ruling.
+        // Boolean `==` and `<>`: legal Modelica, beyond the §7.7.1 text; ruled to be refused after
+        // a corpus check (issue #1186).
         ("a == b", Pruned),
         ("a <> b", Kept),
         ("a != b", Kept),
@@ -58,7 +61,7 @@ fn relations_over_integer_and_real_parameters_are_decided() {
         ("x > 1.5", Pruned),
         ("x >= 1.5", Kept),
         // `==` and `<>` with a Real operand: listed by §7.7.1, forbidden by Modelica outside a
-        // function; accepted pending a ruling.
+        // function; ruled to be refused after a corpus check (issue #1186).
         ("x == 1.5", Kept),
         // Mixed Integer and Real operands compare as Reals.
         ("n > x", Kept),
@@ -150,7 +153,8 @@ fn enumeration_comparisons_are_decided_written_either_way_round() {
 
 #[test]
 fn string_comparisons_are_decided_and_a_negation_inside_a_string_is_text() {
-    // String `==` and `<>`: legal Modelica, beyond the §7.7.1 text, pending a ruling.
+    // String `==` and `<>`: legal Modelica, beyond the §7.7.1 text; ruled to be refused after a
+    // corpus check (issue #1186).
     assert_decisions(&[
         (r#"s == "ab!""#, Kept),
         (r#"s <> "ab""#, Kept),
