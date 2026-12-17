@@ -84,9 +84,11 @@ It is a projection of
 catalog's own names: the generator walks every class, connector and parameter `oce-api` names,
 looks each up by `@id`, and reads the description and the QUDT unit and quantity identifiers back
 into Modelica strings through a closed inverse of modelica-json's tables. The unit inverse is the
-engine's own table, `oce_api::QUDT_UNITS`, which the loader reads a unit IRI through (issue #631);
-the quantity inverse is the generator's, since the engine reads no quantity kind. The catalog
-drives the walk; the document only supplies text.
+engine's own table, `oce_api::QUDT_UNITS`, which the loader reads a unit IRI through (issue #631).
+`oce-cxf` reads explicit connector quantity kinds but does not reconstruct CDL declarations
+from lossy modelica-json mappings. The generator owns the quantity inverse: both `Pressure`
+and `PressureDifference` map to `q:Pressure`, so it uses the pinned `.mo` declaration to
+identify `pAtm` as `Pressure`. The catalog drives the walk; the document only supplies text.
 
 ### `curated.json`: written by people
 
@@ -124,7 +126,7 @@ Curation is **additive** in v1:
 | `pitfall` | Something that looks right and is not | `Discrete.Sampler` is not a delay; `Integers.Stage` with `holdDuration = 0` can stop following its input |
 | `port-order` | Which input goes where, including matrix orientation and output source indices | `Reals.Subtract` gives `u1 - u2`; `Reals.Sort.yIdx` identifies the original slot |
 | `loop` | Whether a feedback loop through the class alone is an algebraic loop | `Logical.Pre` and `Discrete.UnitDelay` break one; `Latch`, `TrueDelay`, `TrueFalseHold`, `Sampler` and `ZeroOrderHold` do not |
-| `units` | A unit convention the declarations do not carry | none yet (v2) |
+| `units` | A unit convention the declarations do not carry | `WetBulb_TDryBulPhi` converts the input fraction to percent internally |
 
 The kind lets a tool pick the notes that matter: a repair message for an `algebraic-loop` finding
 can append the `loop` notes of the classes in the cycle.
@@ -219,6 +221,29 @@ of 4 selects the third input and raises `extractor-index-clamped`. A `VectorFilt
 keeps inputs in source order and requires exactly `nout` true mask entries.
 For replication, `nout` counts scalar copies or whole rows: `nin = 3, nout = 2`
 on a `VectorReplicator` gives six ports, with `y_2_1` starting the second row.
+
+The [source traces](tests/vocabulary/engine_agreement/sources.rs) distinguish
+model time from time since the first frame. They check a leap day, both
+edges of a shifted pulse and two long steps that each cross three sample
+instants. `SampleTrigger` fires once per step but raises `sample-trigger-span`
+only on the first step that crosses multiple instants after initialization.
+For a `TimeTable`, the first column is time. The default Real table
+interpolates; Integer and Logical tables hold values and require a period.
+The shared CLI fixture leaves those three tables unresolved. A separate
+test supplies full matrices and compares every text line with JSON.
+
+The [psychrometric cases](tests/vocabulary/engine_agreement/psychrometrics.rs)
+distinguish formula evaluation from accuracy. At zero humidity dry air has
+finite enthalpy but checked execution refuses the dew point. The wet-bulb
+correlation can produce finite results outside its documented range. The
+`pAtm` declaration names atmospheric pressure; the pressure quantity alone
+cannot distinguish it from a pressure difference.
+
+The [Utilities traces](tests/vocabulary/engine_agreement/utilities.rs) check
+the warning message on each false `Assert` frame, including consecutive
+false samples. `SunRiseSet` takes radians and a zone offset in seconds.
+It updates crossed events at the observing frame. Two schedules can agree
+on `sunUp` at midnight but report different next sunsets.
 
 ## The view
 
@@ -335,9 +360,10 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 116 notes over
-114 classes: all 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
-four Conversions and 15 Routing classes. `TrueHoldWithReset` also has four curated descriptions.
-The remaining 19 classes are generated-only: 14 Sources across three namespaces,
-three Psychrometrics and two Utilities. See the
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 135 notes over
+all 133 authorable classes: 45 direct Reals, seven Discrete, 22 direct Logical, 21 direct Integers,
+four Conversions, 15 Routing, 14 Sources, three Psychrometrics and two Utilities.
+`TrueHoldWithReset` also has four curated descriptions.
+The standard CLI text cases cover 132 notes; explicit matrices expose the
+three remaining `TimeTable` notes in both text and JSON. See the
 [curation plan](../../../docs/design/vocabulary-curation.md).

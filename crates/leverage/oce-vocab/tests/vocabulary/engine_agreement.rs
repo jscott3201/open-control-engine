@@ -16,10 +16,13 @@ use serde_json::{Value as Json, json};
 mod discrete;
 mod integers;
 mod logical;
+mod psychrometrics;
 mod reals_arithmetic;
 mod reals_arrays;
 mod reals_control;
 mod routing;
+mod sources;
+mod utilities;
 
 /// The sequence every case is written as.
 const ROOT: &str = "urn:oce:vocab:case";
@@ -56,7 +59,15 @@ fn parameter(id: String, value: &Value) -> Json {
         ),
         Value::Integer(integer) => ("Integer", json!(integer)),
         Value::Boolean(boolean) => ("Boolean", json!(boolean)),
-        other => panic!("no CXF spelling here for {other:?}"),
+        Value::Enum { class, ordinal } => {
+            let path = oce_api::enumeration_class_path(*class).unwrap();
+            let member = oce_api::enumeration_by_id(*class).unwrap().members[*ordinal as usize - 1];
+            return json!({"@id":id,"S231:value":format!("Buildings.Controls.OBC.{path}.{member}")});
+        }
+        Value::String(text) => (
+            "String",
+            json!(serde_json::to_string(text.as_ref()).unwrap()),
+        ),
     };
     json!({
         "@id": id,
@@ -675,9 +686,10 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 86),
+            (NoteKind::Pitfall, 103),
             (NoteKind::PortOrder, 22),
             (NoteKind::Loop, 7),
+            (NoteKind::Units, 2),
         ]
     );
 }
