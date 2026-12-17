@@ -351,9 +351,10 @@ list the affected crates and field changes.
    fields (`direction`, `iri`) to `""`, and include `unit` and `records`.
    Use `records: []` for no records. In author diffs, look for
    `<boundary>.records[<ordinal>].<field>`, for example `uTags.records[0].payload`.
-   Default emission keeps imported namespaces. Use `EmitOptions::with_namespace`
-   for an explicit override; for an intentional move, acknowledge the payload
-   in `Sequence::rebase` and renew bindings.
+   `EmitOptions.namespace` changed from `String` to `Option<String>`. The default
+   `None` preserves an imported namespace and uses `DEFAULT_NAMESPACE` for a
+   fresh model. Use `with_namespace` to set an explicit value. To move an import,
+   acknowledge the payload in `Sequence::rebase`, revalidate and renew bindings.
 3. **Check signal agreement before export.** For fresh flat `oce-model` graphs
    set `signals: Vec::new()` and, with `std`, `interface: None` (or use
    `..Default::default()`). Preserve imported evidence. Run
@@ -376,7 +377,7 @@ list the affected crates and field changes.
    `IoFault::code()` and correct missing endpoints on `io-identity-loss`.
 6. **Update inventory consumers.** Choose the view that answers your question:
 
-   - **Frame inputs.** `LoadedModel::input_points()` now returns only required
+   - **Frame inputs.** `input_points()` on `LoadedModel` now returns only required
      keys in frame order, not every input in inventory order.
    - **Connectors and declarations.** Replace `point_list(None)` with
      `io().iter()` for non-String connectors or `io().declarations()` for all
@@ -384,17 +385,19 @@ list the affected crates and field changes.
      `point_list()` returns only executable declarations when the root requests
      a list. Filter by controlled device in the host.
    - **Signal types.** `IoClass` now re-exports `oce-model`’s `PointType`.
-     Replace `AnalogInput`/`AnalogOutput` with `Ai`/`Ao` and
-     `DigitalInput`/`DigitalOutput` with `Di`/`Do`. Replace `PointType::Mode`
-     with `Ei`/`Eo` by direction and match `PointValueType::Enum(EnumClassId)`.
-     Drop `Network`; signal type does not imply wiring or transport.
+     Retire `Network` and `PointType::Mode`. Classify by native type and
+     direction, not the old label. Real and Integer inputs and outputs use
+     `Ai` and `Ao` (formerly `AnalogInput` and `AnalogOutput`); Boolean uses
+     `Di` and `Do` (formerly `DigitalInput` and `DigitalOutput`). Only a native
+     `PointValueType::Enum` with its `EnumClassId` uses `Ei` and `Eo`.
+     Signal type does not imply wiring or transport.
    - **Bounds.** Replace `PointInfo.min` and `.max` with `PointInfo.domain`
      (`SignalDomain`). Decode present Real endpoints with `f64::from_bits`;
      Integer endpoints are exact integers.
    - **Engineering requests.** Replace `in_pointlist` with `DeclarationView.listed`.
      Read `physical`, `hardwired` and `trend` from `DeclarationView.source.io`
      (`Option<PortSettings>`). Replace `PhysicalKind`, `TrendCfg` and `TrendInterval`
-     with `oce_api::engineering::{Physical, TrendRequest, TrendCadence}`.
+     with `Physical`, `TrendRequest` and `TrendCadence` from `oce_api::engineering`.
      `SoftwarePoint` becomes `Physical::Software`; an omitted kind is unknown.
      Requests do not establish actual wiring or sampling.
    - **Counts.** Drop `IoSummary.network`. Read `list_request` separately from
@@ -403,8 +406,12 @@ list the affected crates and field changes.
      `receipts`, `aliases`, `enumerated_inputs` and `enumerated_outputs`.
    - **Storage.** Rebuild `ResolvedModel.inventory` from source and persist it
      per edition. Read `PointDto.domain` and join all `PointDto.endpoints`
-     instead of choosing one `owner_block`. Keep engineering requests on each
-     declaration, even for aliases of one driver. Pass `Option<PortSettings>`
+     instead of choosing one `owner_block`. For the removed `PointDto` fields
+     `hardwired`, `trend_interval_s` and `trend_enable`, read requests from
+     optional `DeclarationDto.settings`. Keep each declaration’s requests
+     independent, even for aliases of one driver. Replace `in_pointlist` with
+     `DeclarationDto.listed`. Read the `controlled_device` label from the
+     optional root settings in `InventoryDto.settings`. Pass `Option<PortSettings>`
      to `PointListRow::new` and read `PointListRow.settings` instead of
      `hardwired` and `trend_interval_s`.
    - **CLI and bindings.** In `oce check` JSON, accept effective input units,
