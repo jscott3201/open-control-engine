@@ -233,8 +233,10 @@ from every G36 record:
   Tier-A goldens (`k = 0.37`, saturating at `yMax = 0.42`), which do separate the three forms.
   The engine matches them exactly in `crates/oce-conformance/tests/per_block_reals_dynamics.rs`
   (`reals_dynamics_blocks_match_exact_oracle`, cases `reals_pid_pi_recurrence` and
-  `reals_pid_with_reset_pi_recurrence`). No `oce-blocks` unit test exercises anti-windup with
-  `k ≠ 1`.
+  `reals_pid_with_reset_pi_recurrence`). In `oce-blocks`, the unit test
+  `saturated_step_factor_crosses_minus_one_at_twice_ti_times_ni_for_any_gain`
+  (`pid_anti_windup_tests.rs`) runs the limited step at `k` = 0.1, 1 and 10 and requires the
+  same factor `1 − dt/(Ti·Ni)` at each, which the other two forms do not give.
 
   `crates/oce-conformance/tests/g36_reference_frame_rate_labels.rs` recomputes each ratio from the
   fixture's resolved PI parameters and the golden's time grid. It traces which outputs each

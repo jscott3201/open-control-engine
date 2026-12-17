@@ -1,11 +1,13 @@
 [
   "aligned-grid-steps",
   "brick-binding",
+  "cdl-semantics-audit",
   "connector-propagation",
   "documentation-release",
   "explicit-quantity-evidence",
   "io-inventory",
   "observation",
+  "pid-anti-windup-discretisation",
   "semantic-records",
   "state-verification",
   "trend-gaps",

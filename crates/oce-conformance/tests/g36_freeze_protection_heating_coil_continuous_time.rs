@@ -29,9 +29,11 @@
 //!   CDL PID Tier-A goldens (`k = 0.37`, `Ti = 0.3 s`, saturating at `yMax = 0.42`), which do
 //!   separate the three forms and which the engine matches exactly in
 //!   `per_block_reals_dynamics.rs` (`reals_dynamics_blocks_match_exact_oracle`, cases
-//!   `reals_pid_pi_recurrence` and `reals_pid_with_reset_pi_recurrence`). No `oce-blocks` unit
-//!   test exercises anti-windup with `k != 1`. Here, the convergence test runs the closed form at
-//!   `k = 0.37` as well.
+//!   `reals_pid_pi_recurrence` and `reals_pid_with_reset_pi_recurrence`). In `oce-blocks`, the
+//!   unit test `saturated_step_factor_crosses_minus_one_at_twice_ti_times_ni_for_any_gain`
+//!   requires the limited step's factor `1 - dt/(Ti*Ni)` at `k` = 0.1, 1 and 10, which the
+//!   other two forms do not give. Here, the convergence test runs the closed form at `k = 0.37`
+//!   as well.
 //! - In the fine-step scenario, the rows on which a PI drives the output come from a stage
 //!   schedule derived from FreezeProtection.mo (`fine_step_expected_stage`), and the golden's
 //!   stage column must equal it. The 60 s check uses the golden's own stage column.
