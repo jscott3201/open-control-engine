@@ -513,15 +513,17 @@ require_schedule() {
   fi
 }
 
-# The `full` block of the gate script (issue #545). release-gate.yml reaches the workspace suite
-# under release codegen only by executing the script, so the script's shape is part of the gate:
-# after `if [ "$MODE" = full ]; then`, comment lines aside, come exactly the debug workspace step,
-# the release-codegen workspace step under its own nextest profile, and the doctests, each a plain
-# `step` at the block's own indent. A step that is dropped, prefixed with a condition
-# (`[ -n "$X" ] || step ...`), wrapped in an inner `if`, or moved elsewhere changes those five
-# lines. What this cannot see: an enclosing condition above the block, a redefined `step`, or an
-# early exit before it; the executed job's report requirement and test-gate-modes.sh, which runs
-# the script in `full` mode with stubbed children and reads which steps it reaches, cover those.
+# The `full` block of the gate script (issues #545 and #1147). release-gate.yml reaches the
+# workspace suite under release codegen only by executing the script, so the script's shape is part
+# of the gate: after `if [ "$MODE" = full ]; then`, comment lines aside, come exactly the coverage
+# check and the three slices of the debug workspace suite (each a `delegable_step` left to
+# `test-suite` in release-gate.yml's gate job, require_gate_delegation), the release-codegen
+# workspace step under its own nextest profile, and the doctests, each at the block's own indent.
+# A step that is dropped, prefixed with a condition (`[ -n "$X" ] || step ...`), wrapped in an
+# inner `if`, or moved elsewhere changes those eleven lines. What this cannot see: an enclosing
+# condition above the block, a redefined `step`, or an early exit before it; the executed job's
+# report requirement and test-gate-modes.sh, which runs the script in `full` mode with stubbed
+# children and reads which steps it reaches, cover those.
 require_gate_full_block() {
   path="$1"
   local expected actual
@@ -538,8 +540,14 @@ require_gate_full_block() {
     fi
   done
   expected="$(cat <<'BLOCK'
-  step 'nextest — workspace' \
-    cargo nextest run --workspace --locked --profile ci --no-tests=fail
+  delegable_step test-suite 'workspace slices: every test in exactly one of three' \
+    python3 scripts/ci/workspace_slices.py 3
+  delegable_step test-suite 'nextest — workspace, slice 1 of 3' \
+    cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:1/3
+  delegable_step test-suite 'nextest — workspace, slice 2 of 3' \
+    cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:2/3
+  delegable_step test-suite 'nextest — workspace, slice 3 of 3' \
+    cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:3/3
   step 'nextest — workspace (release codegen)' \
     cargo nextest run --workspace --locked --profile ci-release-workspace --cargo-profile release --no-tests=fail
   step 'doctests' cargo test --workspace --doc --locked
@@ -548,13 +556,154 @@ BLOCK
   actual="$(awk '
     /^[[:space:]]*#/ { next }
     $0 == "if [ \"$MODE\" = full ]; then" { blocks++; taken = 0; inside = (blocks == 1); next }
-    inside && taken < 5 { print; taken++ }
+    inside && taken < 11 { print; taken++ }
   ' "$path")"
   if [ "$(grep -c '^if \[ "\$MODE" = full \]; then$' "$path")" != 1 ] || [ "$expected" != "$actual" ]; then
-    echo "FAIL: $path full block does not open with exactly the workspace suite, the release-codegen workspace suite under profile ci-release-workspace, and the doctests"
+    echo "FAIL: $path full block does not open with exactly the workspace suite (its coverage check and three debug slices), the release-codegen workspace suite under profile ci-release-workspace, and the doctests"
     diff <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") | sed 's/^/  /' || true
     exit 1
   fi
+}
+
+# The debug workspace suite in three nextest slices (issue #1147). release-gate.yml's `test-suite`
+# runs one per cell of its matrix, and the gate script's `full` block runs the same commands one
+# after another (above). A slice runs only its own tests, so a cell that goes missing drops a third
+# of the suite while the other cells and `CI OK`, which reads one result for the whole matrix, stay
+# green. So the job's `strategy:` is exactly `fail-fast: false` and the matrix `slice: [1, 2, 3]`;
+# the slice reaches the command through the env of its own step, which holds nothing else; the
+# command is the script's with the slice taken from it; the coverage check, which lists all three
+# slices and requires every test in exactly one, runs before it; and only the first slice saves
+# the shared rust-cache entry, the whole workspace's debug dependency set.
+WORKSPACE_SLICE_RUN='cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition "slice:$WORKSPACE_SLICE/3"'
+WORKSPACE_SLICE_CHECK='python3 scripts/ci/workspace_slices.py 3'
+require_workspace_slices() {
+  path="$1"
+  local expected actual
+  expected="$(cat <<'STRATEGY'
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2, 3]
+STRATEGY
+)"
+  actual="$(awk '
+    $0 == "  test-suite:" { found = 1; next }
+    found && /^  [^ ]/ { exit }
+    found && /^    [^ ]/ { inside = ($0 ~ /^    strategy:/) }
+    found && inside && !/^[[:space:]]*(#.*)?$/ { line = $0; sub(/[[:space:]]+$/, "", line); print line }
+  ' "$path")"
+  if [ "$expected" != "$actual" ]; then
+    echo "FAIL: $path job test-suite does not run exactly the three slices of the workspace suite (strategy: fail-fast: false, matrix slice: [1, 2, 3])"
+    diff <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") | sed 's/^/  /' || true
+    exit 1
+  fi
+  require_step_env_run "$path" 'test-suite' 'WORKSPACE_SLICE: ${{ matrix.slice }}' "$WORKSPACE_SLICE_RUN" \
+    'each slice cell runs the script'"'"'s slice command on its own slice'
+  require_job_line "$path" 'test-suite' "$WORKSPACE_SLICE_CHECK" \
+    'every test of the workspace suite in exactly one slice'
+  require_job_order "$path" 'test-suite' "$WORKSPACE_SLICE_CHECK" 'cargo nextest run --workspace' \
+    'the slice coverage check runs before the slice'
+  require_job_pattern "$path" 'test-suite' "^          save-if: \\\$\\{\\{ matrix\\.slice == 1 \\}\\}\$" \
+    'only the first slice saves the shared rust-cache entry'
+  require_job_pattern "$path" 'test-suite' '^    timeout-minutes: 60$' \
+    'each slice cell stops at 60 minutes, past a cold build and the 15-minute suite budget'
+  # Every cell runs every step. A step condition, even the static matrix selector other jobs may
+  # use (`if: matrix.slice == '1'`), would let the other cells run only the coverage check and
+  # go green: require_static_step_conditions admits that selector, so this job refuses them all.
+  if awk '
+    $0 == "  test-suite:" { found = 1; next }
+    found && /^  [^ ]/ { exit }
+    found && /^(      - |        )if:/ { hit = 1 }
+    END { exit !hit }
+  ' "$path"; then
+    echo "FAIL: $path job test-suite has a step-level if:; every slice cell must run every step"
+    exit 1
+  fi
+}
+
+# Three consecutive lines of one job: a step's `env:` holding exactly one key, then that step's
+# `run:` line, at the indents of a step under `steps:`.
+require_step_env_run() {
+  path="$1"
+  job="$2"
+  if ! awk -v header="  $2:" -v env_line="          $3" -v run_line="        run: $4" '
+    $0 == header { found = 1; next }
+    found && /^  [^ ]/ { exit }
+    found && /^[[:space:]]*#/ { next }
+    found { line[++n] = $0 }
+    END {
+      for (i = 3; i <= n; i++)
+        if (line[i - 2] == "        env:" && line[i - 1] == env_line && line[i] == run_line) hits++
+      exit hits != 1
+    }
+  ' "$path"; then
+    echo "FAIL: $path job $job is missing required gate pattern: $5"
+    exit 1
+  fi
+}
+
+# The steps the gate script leaves to another release-gate.yml job (issue #1147). `delegable_step
+# <job> <label> <command>` runs as a plain step everywhere but in release-gate.yml's gate job, which
+# sets OCE_GATE_DELEGATE_TO=release-gate.yml and so leaves each one to the job it names; a step left
+# to a job that does not run it would run nowhere. So the script's delegable steps are exactly the
+# ones below, continuation lines joined, and any other code line that names delegable_step but its
+# definition is read as one; each command is a whole line of the job it names (a slice's with the
+# matrix's slice in place of its own); and the variable is set once in all the workflows: as the
+# only env key of the gate job's script step. That the script refuses the variable anywhere else,
+# and leaves exactly these steps when it is set, is scripts/ci/test-gate-modes.sh's to prove.
+require_gate_delegation() {
+  local gate="$1" release="$2" expected actual line job command workflow count
+  expected="$(cat <<'DELEGABLE'
+delegable_step determinism-matrix 'determinism subset' cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail
+delegable_step determinism-matrix 'determinism subset (release codegen)' cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci-release --cargo-profile release --no-tests=fail
+delegable_step test-suite 'workspace slices: every test in exactly one of three' python3 scripts/ci/workspace_slices.py 3
+delegable_step test-suite 'nextest — workspace, slice 1 of 3' cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:1/3
+delegable_step test-suite 'nextest — workspace, slice 2 of 3' cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:2/3
+delegable_step test-suite 'nextest — workspace, slice 3 of 3' cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:3/3
+DELEGABLE
+)"
+  actual="$(awk '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    /^[[:space:]]*#/ { next }
+    joining {
+      line = trim($0)
+      if (line ~ /\\$/) { sub(/[[:space:]]*\\$/, "", line); held = held " " line; next }
+      print held " " line
+      joining = 0
+      next
+    }
+    $0 == "delegable_step() {" { next }
+    /(^|[^[:alnum:]_])delegable_step([^[:alnum:]_]|$)/ {
+      line = trim($0)
+      if (line ~ /\\$/) { sub(/[[:space:]]*\\$/, "", line); held = line; joining = 1; next }
+      print line
+    }
+  ' "$gate")"
+  if [ "$expected" != "$actual" ]; then
+    echo "FAIL: $gate does not leave exactly the pinned steps to release-gate.yml's jobs (delegable_step)"
+    diff <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") | sed 's/^/  /' || true
+    exit 1
+  fi
+  while IFS= read -r line; do
+    job="$(cut -d ' ' -f 2 <<< "$line")"
+    command="${line#*\' }"
+    case "$command" in
+      *' --partition slice:'[0-9]'/3') command="${command% --partition slice:*} --partition \"slice:\$WORKSPACE_SLICE/3\"" ;;
+    esac
+    require_job_line "$release" "$job" "$command" \
+      "the job runs the command the gate job leaves to it: $command"
+  done <<< "$expected"
+  count=0
+  for workflow in "$WORKFLOW_DIR"/*.yml "$WORKFLOW_DIR"/*.yaml; do
+    [ -e "$workflow" ] || continue
+    count=$((count + $(count_code_lines "$workflow" 'OCE_GATE_DELEGATE_TO')))
+  done
+  if [ "$count" != 1 ]; then
+    echo "FAIL: the workflows set OCE_GATE_DELEGATE_TO on $count lines; only release-gate.yml's gate job may, once, on its script step"
+    exit 1
+  fi
+  require_step_env_run "$release" 'gate' 'OCE_GATE_DELEGATE_TO: release-gate.yml' 'bash .agents/gate.sh full' \
+    'the gate job alone leaves the delegable steps to this workflow'"'"'s jobs'
 }
 
 # How many non-comment lines of a file name a fixed string.
@@ -2066,6 +2215,8 @@ require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: python3 script
   'run offline library canary fixtures on every PR'
 require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: python3 scripts/ci/test_release_ci_ok\.py$' \
   'run release aggregate controls on every PR'
+require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: python3 scripts/ci/test_workspace_slices\.py$' \
+  'run the workspace slice coverage controls on every PR'
 require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: bash scripts/ci/test-leverage-members\.sh$' \
   'run the leverage dependency-rule fixtures on every PR'
 # The no-secret scan's fixtures (issue #524): its private-key pattern matched nothing until they
@@ -2175,15 +2326,13 @@ require_job_set "$release" \
 require_pattern "$release" 'nextest@0\.9\.143' 'release gate pinned cargo-nextest 0.9.143 install'
 # Scoped to the `test-suite` job: the determinism cells and the Windows cell in this file carry
 # look-alike lines that must not stand in for the workspace suite's. The job runs the suite in
-# debug codegen and the doctests; the release-codegen run is the `gate` job's (below).
-require_job_pattern "$release" 'test-suite' \
-  'cargo nextest run --workspace --locked --profile ci --no-tests=fail$' \
-  'debug nextest with hard-fail-on-zero-tests'
+# debug codegen, in three slices, one per cell (issue #1147); the doctests and the
+# release-codegen run are the `gate` job's (below, and require_gate_full_block).
+require_workspace_slices "$release"
 require_job_pattern "$release" 'test-suite' 'rm -f target/nextest/ci/junit\.xml$' \
   'release gate clears the cached nextest JUnit report'
 require_job_pattern "$release" 'test-suite' '^[[:space:]]*(- )?run: test -s target/nextest/ci/junit\.xml$' \
   'release gate refuses an absent or empty nextest report'
-require_job_pattern "$release" 'test-suite' 'cargo test --workspace --doc --locked' 'doctest gate'
 require_job_pattern "$release" 'fmt' '^[[:space:]]*(- )?run: cargo fmt --all --check$' 'release gate checks formatting'
 require_job_pattern "$release" 'file-size-cap' '^[[:space:]]*(- )?run: bash \.github/scripts/check-file-size\.sh$' \
   'release gate runs the file-size cap'
@@ -2453,6 +2602,9 @@ for other in "$ci" "$merge"; do
     exit 1
   fi
 done
+# What the gate job leaves to this workflow's other jobs (issue #1147), once each step's own rules
+# above have reported.
+require_gate_delegation "$GATE_SCRIPT" "$release"
 
 # The emulation check (issue #402): nightly and on dispatch, never on a pull request or a push (it
 # is not part of CI OK), its actions pinned, and it runs the emulation script.
