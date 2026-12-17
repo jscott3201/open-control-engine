@@ -74,8 +74,8 @@ One entry per authorable catalog class, in catalog order:
 - **`unit`** and **`quantity`** are what the CDL source declares, in Modelica spelling (`s`, `K`,
   `1`, `1/s`; `Time`, `ThermodynamicTemperature`). Most CDL connectors declare none. Defaults and
   ranges are deliberately absent.
-- **`upstream`** is false only for `CDL.Logical.TrueHoldWithReset`, which the engine carries and
-  current Buildings does not; it has no links and its descriptions are curated.
+- **`upstream`** is false only for `CDL.Logical.TrueHoldWithReset`. The pinned Buildings
+  sources have no matching `.mo` file, so it has no links and its descriptions are curated.
 - **`source`** records the vendored document, its SHA-256 and the two upstream pins.
 
 It is a projection of
@@ -157,8 +157,12 @@ on `u`. `FallingEdge` makes that change on `not_u` alone, with the inverted seed
 the initial `y = u` branch. The loaded cases check both initial levels, both public
 seed values where available, subsequent transitions and hold expiry. `Pre` emits the
 seed first, then the previous frame's input. These are engine observations, not a
-v14 simulation or a claim about Modelica event iteration. `TrueHoldWithReset` is
-engine-local.
+v14 simulation or a claim about Modelica event iteration.
+
+For `TrueHoldWithReset`, adding `clr` alongside `u` is a local extension. The
+loaded cases establish the engine's two-input behavior. Whether an upstream
+equivalent exists and where it originated remain unresolved
+([PC-022](../../../docs/product-contract.md)).
 
 The [Integer and conversion traces](tests/vocabulary/engine_agreement/integers.rs)
 use exact Integer inputs with explicit bounds for wide values. For example, `Equal`
