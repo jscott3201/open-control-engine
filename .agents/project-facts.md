@@ -10,7 +10,8 @@ bash .agents/gate.sh leverage     # crates/leverage/**, docs, the root README.md
 bash .agents/gate.sh              # any other change: the engine lane, debug codegen
 bash .agents/gate.sh full         # a pin advance, .agents/gate.sh, .config/nextest.toml or
                                   # scripts/ci/install-wasmtime.sh: adds the release-codegen
-                                  # subset, the workspace suite and doctests; also what CI executes nightly
+                                  # subset, the workspace suite (debug in three slices)
+                                  # and doctests; also what CI executes nightly
 
 bash .agents/gate.sh determinism  # not a row: the engine lane plus the release-codegen subset, to
                                   # reproduce a red release determinism cell on one host
@@ -98,7 +99,8 @@ update the `library-drift` issue; other dispatches log the result. A broken chec
 fails `CI OK`. Only release PRs and pushes skip that job.
 
 The heavy set runs nightly, not per merge (issue #545): `release-gate.yml` runs the workspace
-suite in debug and release codegen, the doctests, the executed gate script (`gate (full)`),
+suite in debug codegen (three nextest slices, one `test-suite` job each) and in release codegen,
+the doctests, the executed gate script (`gate (full)`),
 cargo-deny with advisories, the light gates again, the determinism matrix and the Windows cell, against the
 `development` tip every night, on manual dispatch, on every `development` → `main` release PR and
 on pushes to `main`. It took about two hours per merge when it ran on each one. Before a
@@ -107,7 +109,11 @@ determinism-lane merge, check the latest nightly with
 the merge needs it not red, or its failure already being fixed forward; otherwise the red nightly
 is fixed forward or reverted first. `check-workflow-gates.sh` pins each
 workflow's events, branches and exact job set, and requires the three shared jobs to be identical
-in both files. See [CI and the gate](../docs/ci-and-the-gate.md#what-runs-when).
+in both files. Each test suite runs once a night (issue #1147): `gate (full)` sets
+`OCE_GATE_DELEGATE_TO=release-gate.yml`, and the script leaves its `delegable_step`s (the slices,
+their coverage check and the determinism subset) to the job each names. The script refuses that
+variable anywhere else, so a local `full` runs every step. See
+[CI and the gate](../docs/ci-and-the-gate.md#what-runs-when).
 
 The per-PR gate has four lanes under the one `CI OK` (issues #393, #503 and #1083). Its first job classifies the
 PR's changed paths with plain git and `scripts/ci/classify-changes.sh`, fail-closed: any path that
@@ -789,7 +795,7 @@ After GitHub #605 moved the root to rustix 1.1.6, the tag verify of `v0.5.0` (no
 these tests on the tools' rustix 1.1.4 (issue #610).
 
 `bash scripts/ci/prefetch-offline-tools.sh` fetches the tools' crates. pr-gate's `crate-tests`,
-release-gate's `test-suite`, `release.yml`'s verify and `.agents/gate.sh` run it before the tests.
+release-gate's `test-suite` (each slice), `release.yml`'s verify and `.agents/gate.sh` run it before the tests.
 `check-workflow-gates.sh` refuses a non-Windows job that runs the oce-cxf or workspace suite
 without it, and a gate script without it. To run these suites by hand on a fresh cargo home, run
 the script first.

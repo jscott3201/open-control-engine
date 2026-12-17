@@ -30,11 +30,14 @@
 #                                    #               script, .config/nextest.toml or
 #                                    #               scripts/ci/install-wasmtime.sh:
 #                                    #               `determinism` (below) plus the
-#                                    #               workspace suite in debug and release codegen,
-#                                    #               the doctests, the blob matrix artifact and
+#                                    #               workspace suite in debug codegen (in three
+#                                    #               slices) and in release codegen, the
+#                                    #               doctests, the blob matrix artifact and
 #                                    #               the blob round trip. It is also the mode CI
 #                                    #               executes (release-gate.yml's `gate (full)`,
-#                                    #               nightly); no other change owes it.
+#                                    #               nightly, which leaves to that workflow's
+#                                    #               other jobs the steps they run; see
+#                                    #               delegable_step); no other change owes it.
 #
 # ONE REPRODUCTION MODE, between `light` and `full`, that no row asks for (issue #556):
 #
@@ -102,8 +105,36 @@ case "$MODE" in
     ;;
 esac
 
+# ── Steps another release-gate.yml job runs (issue #1147) ────────────────────
+# release-gate.yml executes this script in `full` mode in its `gate` job, and runs some of the same
+# commands, verbatim, in jobs of its own: the three slices of the debug workspace suite and their
+# coverage check (`test-suite`, one job per slice), and the determinism subset in debug and release
+# codegen (`determinism-matrix`, whose x86_64 cells run those commands on the same platform). Run in
+# both places, each ran twice a night, and the whole debug suite as one run reached the `ci`
+# profile's 15-minute timeout in each (issue #1130). Those steps are written
+# `delegable_step <job> <label> <command>`. Every local run, in every mode, runs each one as a plain
+# `step`. The gate job sets OCE_GATE_DELEGATE_TO=release-gate.yml on its script step; this run then
+# leaves each to the job it names and lists them in its closing report. Set anywhere else (another
+# mode, value, job or workflow, or outside GitHub Actions) the variable is refused before any step
+# runs, so a run cannot skip them by accident. check-workflow-gates.sh pins the delegable lines
+# exactly, requires each command in the job it names, and allows the variable on that one step;
+# scripts/ci/test-gate-modes.sh proves what a delegating run reaches and that the refusals hold.
+# The variable is this run's alone and is unset once read: the gate-mode fixtures step runs this
+# script again in every mode, and must not inherit it.
+DELEGATE_TO="${OCE_GATE_DELEGATE_TO:-}"
+unset OCE_GATE_DELEGATE_TO
+if [ -n "$DELEGATE_TO" ]; then
+  if [ "$MODE" != full ] || [ "$DELEGATE_TO" != release-gate.yml ] ||
+    [ "${GITHUB_ACTIONS:-}" != true ] || [ "${GITHUB_JOB:-}" != gate ] ||
+    [[ "${GITHUB_WORKFLOW_REF:-}" != */.github/workflows/release-gate.yml@* ]]; then
+    echo "refused: OCE_GATE_DELEGATE_TO=$DELEGATE_TO. Only release-gate.yml's gate job, in full mode, leaves steps to that workflow's other jobs; unset it and every step runs here." >&2
+    exit 2
+  fi
+fi
+
 failures=0
 declare -a failed_steps=()
+declare -a delegated_steps=()
 
 # Run one gate step, echoing the command first. A step never aborts the run —
 # a partial gate report is less useful than a complete one, and an agent that
@@ -119,6 +150,19 @@ step() {
     printf '\033[31mFAIL\033[0m — %s\n' "$label"
     failures=$((failures + 1))
     failed_steps+=("$label")
+  fi
+}
+
+# A step release-gate.yml also runs, verbatim, as job <job> (see the top of this file): a plain
+# step, unless this is that workflow's gate job, which leaves it to <job> and says so.
+delegable_step() {
+  local job="$1" label="$2"
+  shift 2
+  if [ -n "$DELEGATE_TO" ]; then
+    printf '\n\033[1m⇢ %s\033[0m — left to %s job %s\n$ %s\n' "$label" "$DELEGATE_TO" "$job" "$*"
+    delegated_steps+=("$label: job $job")
+  else
+    step "$label" "$@"
   fi
 }
 
@@ -322,6 +366,7 @@ step 'lane classifier fixtures' bash scripts/ci/test-classify-changes.sh
 step 'CI OK result-check controls' python3 scripts/ci/test_ci_ok.py
 step 'offline library canary fixtures' python3 scripts/ci/test_library_canary.py
 step 'release aggregate controls' python3 scripts/ci/test_release_ci_ok.py
+step 'workspace slice coverage controls' python3 scripts/ci/test_workspace_slices.py
 step 'leverage dependency-rule fixtures' bash scripts/ci/test-leverage-members.sh
 step 'local proof-row fixtures' bash scripts/ci/test-proof-row.sh
 step 'gate-mode nesting fixtures' bash scripts/ci/test-gate-modes.sh
@@ -414,7 +459,7 @@ step 'cargo-deny (bans licenses sources)' cargo deny check bans licenses sources
 # These three crates form the state-determinism subset. The scoped conformance strict-bit
 # tests below are additional; the rest of the workspace waits for the release gate — why `full` exists
 # and why a green PR is not evidence that the suite passes.
-step 'determinism subset' \
+delegable_step determinism-matrix 'determinism subset' \
   cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail
 step 'isolated reservation state' python3 scripts/ci/state_verification.py reservation
 
@@ -434,7 +479,7 @@ step 'strict-bit corpus and controls' \
 if release_codegen; then
   step 'isolated reservation state (release codegen)' python3 scripts/ci/state_verification.py reservation --release
   step 'replay refusal state (release codegen)' python3 scripts/ci/state_verification.py replay --release
-  step 'determinism subset (release codegen)' \
+  delegable_step determinism-matrix 'determinism subset (release codegen)' \
     cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci-release \
       --cargo-profile release --no-tests=fail
   step 'strict-bit corpus and controls (release codegen)' \
@@ -486,17 +531,28 @@ step 'structural oracle (input hygiene)' \
 fi # engine_lane
 
 # ── Full suite (release-gate.yml) ────────────────────────────────────────────
-# The release-codegen workspace run is CI's only one (issue #545): release-gate.yml's `test-suite`
-# job runs the debug suite and the doctests, and `gate (full)` executes this block and then
-# requires the JUnit report of the nextest profile `ci-release-workspace`. That profile is this
-# one command's: the release determinism subset and strict-bit step above write `ci-release`'s
-# report, so only a profile of its own lets the job tell that this run happened. Use it nowhere
-# else. check-workflow-gates.sh pins the five lines after the `if` below exactly, comments
-# aside, so a step cannot be dropped, wrapped in a condition or moved out of the block unseen;
-# keep each command on one line.
+# The debug workspace suite runs in three slices (issue #1147). nextest's `--partition slice:K/3`
+# deals the suite's tests out in turn, so a slice holds a third of every binary's tests, and each
+# slice is a run of its own with the `ci` profile's whole 15-minute global timeout: the suite as one
+# run took 535-545 s in CI and 874.85 s on 2026-12-16, and reached the timeout twice (issue #1130).
+# The first step lists the three slices and requires every test in exactly one of them.
+# release-gate.yml's `test-suite` runs the same four commands, one slice per job, and `gate (full)`
+# leaves them to it (delegable_step, above). The release-codegen workspace run is CI's only one
+# (issue #545): `gate (full)` executes it here and then requires the JUnit report of the nextest
+# profile `ci-release-workspace`. That profile is this one command's: the release determinism
+# subset and strict-bit step above write `ci-release`'s report, so only a profile of its own lets
+# the job tell that this run happened. Use it nowhere else. check-workflow-gates.sh pins the eleven
+# lines after the `if` below exactly, comments aside, so a step cannot be dropped, wrapped in a
+# condition or moved out of the block unseen; keep each command on one line.
 if [ "$MODE" = full ]; then
-  step 'nextest — workspace' \
-    cargo nextest run --workspace --locked --profile ci --no-tests=fail
+  delegable_step test-suite 'workspace slices: every test in exactly one of three' \
+    python3 scripts/ci/workspace_slices.py 3
+  delegable_step test-suite 'nextest — workspace, slice 1 of 3' \
+    cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:1/3
+  delegable_step test-suite 'nextest — workspace, slice 2 of 3' \
+    cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:2/3
+  delegable_step test-suite 'nextest — workspace, slice 3 of 3' \
+    cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:3/3
   step 'nextest — workspace (release codegen)' \
     cargo nextest run --workspace --locked --profile ci-release-workspace --cargo-profile release --no-tests=fail
   # nextest cannot run doctests; this step is not optional.
@@ -557,8 +613,13 @@ proof_row_report() {
       echo '    runs the release cells per PR; it covers every row but `full`.'
       ;;
     full)
-      echo '  · this run: `full`, the proof for a pin advance or a change to this script, and'
-      echo '    what CI executes nightly. It covers every row.'
+      if [ "${#delegated_steps[@]}" -gt 0 ]; then
+        echo "  · this run: \`full\` in $DELEGATE_TO's gate job, which left ${#delegated_steps[@]} step(s) to"
+        echo '    that workflow'"'"'s other jobs (listed below). It is no local proof of any row.'
+      else
+        echo '  · this run: `full`, the proof for a pin advance or a change to this script, and'
+        echo '    what CI executes nightly. It covers every row.'
+      fi
       ;;
   esac
   if ! base="$(git merge-base HEAD origin/development 2>/dev/null)"; then
@@ -642,6 +703,12 @@ NOT COVERED BY THIS SCRIPT — a green run here does not prove these pass:
     about whether the two files still agree.
 COVERAGE
 
+if [ "${#delegated_steps[@]}" -gt 0 ]; then
+  echo "  · the steps this run left to $DELEGATE_TO's other jobs, which run them verbatim"
+  echo '    (check-workflow-gates.sh holds each command to the job named):'
+  printf '      %s\n' "${delegated_steps[@]}"
+fi
+
 if [ "$MODE" = docs ]; then
   cat <<'DOCS'
   · anything that compiles: the leverage lane, the README lane (the
@@ -695,4 +762,9 @@ if [ "$failures" -gt 0 ]; then
   exit 1
 fi
 
+if [ "${#delegated_steps[@]}" -gt 0 ]; then
+  printf '\n\033[32mGATE PASSED\033[0m (%s) — all steps run here green; %d left to %s'"'"'s other jobs.\n' \
+    "$MODE" "${#delegated_steps[@]}" "$DELEGATE_TO"
+  exit 0
+fi
 printf '\n\033[32mGATE PASSED\033[0m (%s) — all steps green.\n' "$MODE"

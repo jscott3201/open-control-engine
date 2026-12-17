@@ -357,6 +357,8 @@ jobs:
         run: python3 scripts/ci/test_library_canary.py
       - name: Release aggregate controls
         run: python3 scripts/ci/test_release_ci_ok.py
+      - name: Workspace slice coverage controls
+        run: python3 scripts/ci/test_workspace_slices.py
       - name: leverage dependency-rule fixtures
         run: bash scripts/ci/test-leverage-members.sh
 
