@@ -15,8 +15,9 @@
 # pin advance of issue #1187 moves these runs with the committed event evidence. --image names
 # another image for a run outside the pin (as the note's 1.27.1 runs were): it must be given by
 # digest, <repository>@sha256:<64 hex digits>, and be present already, since no run pulls, and
-# every record of the run says the image is not the pin. OUTPUT is created if absent. With PILOT
-# names only those pilots run; by default all of them, in the order
+# every record of the run says the image is not the pin. OUTPUT is created if absent, once every
+# check on the arguments, the libraries and the image has passed; a failed check says which and
+# writes nothing. With PILOT names only those pilots run; by default all of them, in the order
 # `python3 -I canonicalize.py pilots` prints.
 #
 # Each run has its own container: no network, the host user, 4 CPUs and 4 GB, both libraries and
@@ -28,9 +29,10 @@
 #   <stem>.<solver>.canonical.csv  the frames 0 to 9 s (canonicalize.py)
 # and <stem>.solvers.csv (whether the three solvers agree, column by column) and
 # <stem>.provenance.json (the image, omc's version, the libraries, the digest of every source and
-# of every file written). PreNotLoopPilot is expected to stop at initialisation at OpenModelica's
-# limit of event iterations; canonicalize.py checks that its logs say so, and it has no result or
-# table. Docker images and libraries are left as they are.
+# of every file written). canonicalize.py writes no table for a pilot unless all three of its
+# results project. PreNotLoopPilot is expected to stop at initialization at OpenModelica's limit of
+# 20 event iterations; canonicalize.py checks that its logs say so, and it has no result or table.
+# Docker images and libraries are left as they are.
 set -eu
 
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -45,13 +47,19 @@ usage() {
   exit 2
 }
 
-# pin NAME: the single value of NAME='...' in ../events/regenerate.sh.
+# pin NAME: the single value of NAME='...' in ../events/regenerate.sh, which must be the whole
+# line and not empty.
 pin() {
   if [ "$(grep -c "^$1='" "$PINS")" -ne 1 ]; then
     echo "run_pilots.sh: $PINS does not set $1 exactly once" >&2
     exit 1
   fi
-  sed -n "s/^$1='\\(.*\\)'\$/\\1/p" "$PINS"
+  value=$(sed -n "s/^$1='\\([^']*\\)'\$/\\1/p" "$PINS")
+  if [ -z "$value" ]; then
+    echo "run_pilots.sh: $PINS sets $1, but not as $1='VALUE' alone on its line" >&2
+    exit 1
+  fi
+  printf '%s\n' "$value"
 }
 
 PINNED_IMAGE=$(pin IMAGE)
@@ -71,6 +79,10 @@ case "$IMAGE" in
   *@sha256:*) ;;
   *) echo "run_pilots.sh: the image must be named by digest: $IMAGE" >&2; exit 2 ;;
 esac
+REPOSITORY=${IMAGE%@sha256:*}
+case "$REPOSITORY" in
+  '' | *[!A-Za-z0-9._/:-]*) echo "run_pilots.sh: not an image repository: $REPOSITORY" >&2; exit 2 ;;
+esac
 DIGEST=${IMAGE##*@sha256:}
 case "$DIGEST" in
   *[!0-9a-f]*) echo "run_pilots.sh: not a sha256 digest: $DIGEST" >&2; exit 2 ;;
@@ -87,8 +99,7 @@ fi
 
 BUILDINGS=$(CDPATH='' cd -- "$1" && pwd)
 MODELICA=$(CDPATH='' cd -- "$2" && pwd)
-mkdir -p "$3"
-OUTPUT=$(CDPATH='' cd -- "$3" && pwd)
+OUTPUT=$3
 shift 3
 
 ALL=$(python3 -I "$HERE/canonicalize.py" pilots)
@@ -107,15 +118,43 @@ $pilot
   esac
 done
 
-test "$(git -C "$BUILDINGS" rev-parse HEAD)" = "$BUILDINGS_COMMIT"
-test "$(git -C "$BUILDINGS" rev-parse 'HEAD^{tree}')" = "$BUILDINGS_TREE"
-test "$(git -C "$MODELICA" rev-parse HEAD)" = "$MODELICA_COMMIT"
-test "$(git -C "$MODELICA" rev-parse 'HEAD^{tree}')" = "$MODELICA_TREE"
-test -z "$(git -C "$BUILDINGS" status --porcelain)"
-test -z "$(git -C "$MODELICA" status --porcelain)"
-docker image inspect "$IMAGE" --format '{{json .RepoDigests}}' | grep -Fq "sha256:$DIGEST"
+# expect WHAT ACTUAL PINNED: stop with a message unless ACTUAL is PINNED.
+expect() {
+  if [ "$2" != "$3" ]; then
+    echo "run_pilots.sh: $1 is '$2', not '$3' as ../events/regenerate.sh pins it" >&2
+    exit 1
+  fi
+}
+
+# clean NAME CHECKOUT: stop with a message unless CHECKOUT has no local change.
+clean() {
+  changes=$(git -C "$2" status --porcelain) || {
+    echo "run_pilots.sh: cannot read the status of the $1 checkout $2" >&2
+    exit 1
+  }
+  if [ -n "$changes" ]; then
+    echo "run_pilots.sh: the $1 checkout $2 has local changes:" >&2
+    printf '%s\n' "$changes" >&2
+    exit 1
+  fi
+}
+
+expect "the Buildings checkout's commit" "$(git -C "$BUILDINGS" rev-parse HEAD)" "$BUILDINGS_COMMIT"
+expect "the Buildings checkout's tree" "$(git -C "$BUILDINGS" rev-parse 'HEAD^{tree}')" "$BUILDINGS_TREE"
+expect "the MSL checkout's commit" "$(git -C "$MODELICA" rev-parse HEAD)" "$MODELICA_COMMIT"
+expect "the MSL checkout's tree" "$(git -C "$MODELICA" rev-parse 'HEAD^{tree}')" "$MODELICA_TREE"
+clean Buildings "$BUILDINGS"
+clean MSL "$MODELICA"
+if ! docker image inspect "$IMAGE" --format '{{json .RepoDigests}}' | grep -Fq "sha256:$DIGEST"; then
+  echo "run_pilots.sh: no image $IMAGE here; pull it by digest first, since no run pulls" >&2
+  exit 1
+fi
 OMC_VERSION=$(docker run --rm --pull=never --network none "$IMAGE" omc --version)
 ARCHITECTURE=$(docker image inspect "$IMAGE" --format '{{.Architecture}}')
+
+# Every check has passed: only now is the output directory created.
+mkdir -p -- "$OUTPUT"
+OUTPUT=$(CDPATH='' cd -- "$OUTPUT" && pwd)
 
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 

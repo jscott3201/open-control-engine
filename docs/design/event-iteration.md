@@ -1142,10 +1142,12 @@ with and without a `Timer` behind the `Pre` and with and without a continuous st
 | I | `Or(Change(x), Pre(Pre(Change(x))))` into a counter | 0 2 6 8 10 | 2 4 6 10 12: two per change |
 | J | `Pre -> Not -> Pre` | "Simulation terminated due to too many, i.e. 20, event iterations", at initialisation, in all three runs; the message names the runtime flag `-mei` | |
 
-**Different between solvers** (both in `EventIterationPilot` only):
+**Different between solvers** (all three in `EventIterationPilot` only):
 
 | Column | cvode and dassl | euler |
 | --- | --- | --- |
+| `s2.y` after each sample | 1 1 0 1 1 | 0 0 0 0 0 |
+| `s2.y` midway | 0 0 0 0 0 | 0 0 0 0 0 |
 | `Pre(s2).y` after each sample | 1 1 0 1 1 | 0 0 0 0 0 |
 | `Pre(s2).y` midway | 0 0 0 0 0 | 0 0 0 0 0 |
 | `Timer(t = 0).passed` behind `Pre(s2)`, after each sample | 1 1 0 1 1 | 1 1 1 1 1 |
@@ -1159,9 +1161,10 @@ time event at 0 and then call the integrator from 0 to 0.1. Under cvode the log 
 event at time=0.1", and in that event `preS.y` goes from 1 to 0 and `timPreS.passed` from 1 to 0.
 Under euler it has "state event at time=7.27595761418e-13", no discrete variable is listed as
 changed in it, and `passed` stays 1; that event is inside the `1e-6` s window, which is why the
-projection reads `Pre(s2).y` as 0 after each sample under euler. The 0 at 4 s under cvode and
-dassl is the same effect at one instant. Why one solver places the event at the end of the step
-and the other at its start was not established: the runtime's event code is not in the image.
+projection reads `s2.y` and `Pre(s2).y` as 0 after each sample under euler. The 0 at 4 s under
+cvode and dassl is the same effect at one instant. Why one solver places the event at the end of
+the step and the other at its start was not established: the runtime's event code is not in the
+image.
 A reading of the runtime source that is in the image, recorded on the pull request, puts the
 cause one level down: the stored `pre` values are refreshed after every accepted continuous
 step, and the `Timer`'s `when` condition is also evaluated as a zero crossing.

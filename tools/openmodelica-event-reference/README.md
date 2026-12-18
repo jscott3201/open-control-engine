@@ -62,12 +62,27 @@ of any pilot's inputs.
 last within `1e-6` s of it, the values after any event iteration at the instant, as
 `events/canonicalize.py` takes the pulse-event pilots. The 2 s samples fall on the even frames and
 the odd frames are midway between them. The run's last row is never read, and the projection stops
-if a run ends on or before the last frame. For each pilot the output directory receives, per
-solver, the log, the raw result and the projected table, then a table that says for each column
-whether the three solvers agree (a column that differs depends on the tool and is compared with
-nothing, the note's section 10), and a provenance record binding the image, `omc`'s version, the
-library commits and the digest of every source and file. `PreNotLoopPilot` has no result: the
-projection checks that each of its three logs reports the stop at the iteration limit.
+if a run ends on or before the last frame. It stops too on a result it cannot trust: a first
+column other than `time`, a column name twice, a missing column, a row of the wrong length, a time
+that is not a finite number or goes backwards, a frame without a row, or a value read at a frame
+that is not a finite number. A row more than `1e-6` s but at most `1e-3` s after a frame is not
+read; the projection says so on standard error and goes on, so an event located late shows. For
+each pilot the output directory receives, per solver, the log, the raw result and the projected
+table, then a table that says for each column whether the three solvers agree (a column that
+differs depends on the tool and is compared with nothing, the note's section 10), and a
+provenance record binding the image, `omc`'s version, the library commits and the digest of every
+source and file. No table is written for a pilot unless all three of its results project.
+`PreNotLoopPilot` has no result: the projection checks that each of its three logs reports the
+stop at initialization at the limit of 20 event iterations, in OpenModelica's words.
+
+`iteration/test_projection_refusals.py` checks those refusals on small doctored results in a
+temporary directory, with no OpenModelica run, using Python's standard library only:
+
+```sh
+python3 -I tools/openmodelica-event-reference/iteration/test_projection_refusals.py
+```
+
+No gate runs it yet; step E2 (issue #1194) decides where it runs.
 
 To run the pilots in an image the repository does not pin, as the note's section 13 did with
 OpenModelica 1.27.1, name it by digest; it must be present already, since no run pulls, and the

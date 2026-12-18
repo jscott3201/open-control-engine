@@ -16,9 +16,14 @@ The frames are 0, 1, ..., 9 s: the instants of the 2 s samples (0, 2, 4, 6 and 8
 instants midway between them (1, 3, 5, 7 and 9 s). A frame's row is the last row within 1e-6 s
 of it, the values after any event iteration at the instant, the first frame included, as
 ../events/canonicalize.py takes the pulse-event pilots. The run's last row is never a frame's:
-the script stops if it is within 1e-6 s of 9 s or earlier, so a run that ended on a frame could
-not have its last row (in which every fall at the instant has already fired) read as the frame.
-It stops too if a frame has no row or a column is missing.
+the script stops unless that row is more than 1e-6 s past 9 s, so a run that ended on a frame
+could not have its last row (in which every fall at the instant has already fired) read as the
+frame.
+It stops too if the first column is not `time`, a column name appears twice, a column is
+missing, a row's length differs from the header's, a time is not a finite number or is earlier
+than the row before, a frame has no row, or a value a frame reads is not a finite number. A row
+more than 1e-6 s but at most 1e-3 s after a frame is not read; the script says so on standard
+error and goes on, so an event located late shows.
 
 `pilots` prints every pilot's name, one per line, in run order. `stem` prints the stem of a
 pilot's files. `sources` prints the Buildings sources the pilot instantiates, one path per line,
@@ -28,22 +33,31 @@ table, reads the three raw results from the directory and writes beside them, pe
 result columns, every value as Python's `repr` of OpenModelica's printed number (Booleans as 1.0
 and 0.0). It also writes `<stem>.solvers.csv`, which says for each column whether the three
 solvers give the same value at every frame (`same`) or not (`differs`): a column that differs
-depends on the tool and is compared with nothing (the note's section 10). A pilot without a table
-(PreNotLoopPilot) is expected to stop at OpenModelica's limit of event iterations: `project`
-checks that each of its three logs says so and that none says the simulation finished.
-Nothing here knows an expected value.
+depends on the tool and is compared with nothing (the note's section 10). It writes nothing
+unless all three results project. A pilot without a table (PreNotLoopPilot) is expected to stop
+at initialization at OpenModelica's limit of 20 event iterations: `project` checks that each of
+its three logs has a line ending in each message of STOPPED, that none says the simulation
+finished and that no result was kept. Nothing here knows an expected value.
 """
 
 import csv
+import math
 import os
 import sys
+from collections import Counter
 
 FRAMES = 10
 WINDOW = 1e-6
+LATE = 1e-3
 SOLVERS = ("cvode", "dassl", "euler")
 FINISHED = "The simulation finished successfully"
-TOO_MANY = "Simulation terminated due to too many"
-ITERATIONS = "event iterations"
+# The ends of the log lines OpenModelica (1.25.1 and 1.27.1 alike) writes when a run stops at
+# initialization at its default limit of 20 event iterations; {} is the pilot's name.
+STOPPED = (
+    "Simulation execution failed for model: {}",
+    "Simulation terminated due to too many, i.e. 20, event iterations.",
+    "simulation terminated by an assertion at initialization",
+)
 
 CDL = "Buildings/Controls/OBC/CDL/"
 
@@ -142,8 +156,10 @@ def pilot(name):
     return PILOTS[name]
 
 
-def read_log(directory, stem, solver):
+def read_log(name, directory, stem, solver):
     path = os.path.join(directory, "{}.{}.run.log".format(stem, solver))
+    if not os.path.isfile(path):
+        raise SystemExit("{} under {}: no log {}".format(name, solver, path))
     with open(path, encoding="utf-8", errors="replace") as handle:
         return handle.read()
 
@@ -151,43 +167,95 @@ def read_log(directory, stem, solver):
 def check_stop(name, directory, stem):
     """A pilot without a table must stop at the event-iteration limit under every solver."""
     for solver in SOLVERS:
-        log = read_log(directory, stem, solver)
+        log = read_log(name, directory, stem, solver)
         if FINISHED in log:
             raise SystemExit("{} under {}: the simulation finished; it was expected to stop at "
                              "the limit of event iterations".format(name, solver))
-        if TOO_MANY not in log or ITERATIONS not in log:
-            raise SystemExit("{} under {}: the log does not say the run stopped at the limit of "
-                             "event iterations".format(name, solver))
+        lines = [line.rstrip() for line in log.splitlines()]
+        for message in STOPPED:
+            message = message.format(name)
+            if not any(line.endswith(message) for line in lines):
+                raise SystemExit("{} under {}: no line of the log ends {!r}".format(
+                    name, solver, message))
         raw = os.path.join(directory, "{}.{}.raw.csv".format(stem, solver))
         if os.path.exists(raw):
             raise SystemExit("{} under {}: {} exists, but the run stopped".format(
                 name, solver, raw))
 
 
+def number(name, solver, text, where):
+    """A printed number as a float; one that is not a finite number stops the script."""
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value):
+        raise SystemExit("{} under {}: {} is {!r}, not a finite number".format(
+            name, solver, where, text))
+    return value
+
+
 def frame_rows(name, solver, path, columns):
     """The rows of frames 0 to 9 s of one result, each reduced to the columns' values."""
-    with open(path, newline="") as handle:
-        rows = list(csv.reader(handle))
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            rows = list(csv.reader(handle))
+    except (UnicodeDecodeError, csv.Error) as error:
+        raise SystemExit("{} under {}: {} is not a CSV text: {}".format(
+            name, solver, path, error)) from None
+    if not rows:
+        raise SystemExit("{} under {}: the result is empty".format(name, solver))
     header = rows[0]
+    if not header or header[0] != "time":
+        raise SystemExit("{} under {}: the first column is {!r}, not 'time'".format(
+            name, solver, header[0] if header else ""))
+    repeated = sorted(column for column, count in Counter(header).items() if count > 1)
+    if repeated:
+        raise SystemExit("{} under {}: the header names {} more than once".format(
+            name, solver, ", ".join(repeated)))
     missing = [column for column in columns if column not in header]
     if missing:
         raise SystemExit("{} under {}: no column {}".format(name, solver, ", ".join(missing)))
-    data = [(float(row[0]), row) for row in rows[1:]]
+    data = []
+    for line, row in enumerate(rows[1:], start=2):
+        if len(row) != len(header):
+            raise SystemExit("{} under {}: line {} has {} cells, the header {}".format(
+                name, solver, line, len(row), len(header)))
+        time = number(name, solver, row[0], "the time on line {}".format(line))
+        if data and time < data[-1][1]:
+            raise SystemExit("{} under {}: the time on line {} ({!r} s) is earlier than the "
+                             "line before".format(name, solver, line, time))
+        data.append((line, time, row))
     if not data:
         raise SystemExit("{} under {}: the result has no rows".format(name, solver))
-    last = data[-1][0]
-    if last <= FRAMES - 1 + WINDOW:
+    last = data[-1][1]
+    if not last > FRAMES - 1 + WINDOW:
         raise SystemExit("{} under {}: the run ends at {} s, not past the last frame; its last "
                          "row would be read as a frame".format(name, solver, last))
     index = [header.index(column) for column in columns]
     frames = []
     for k in range(FRAMES):
-        near = [row for time, row in data if abs(time - k) <= WINDOW]
+        near = [(line, row) for line, time, row in data if abs(time - k) <= WINDOW]
         if not near:
             raise SystemExit("{} under {}: no row within {} s of t = {}".format(
                 name, solver, WINDOW, k))
-        frames.append([repr(float(near[-1][i])) for i in index])
+        late = [time for _, time, _ in data if WINDOW < time - k <= LATE]
+        if late:
+            print("canonicalize.py: {} under {}: {} row(s) from {!r} s, more than {} s and at "
+                  "most {} s after the frame t = {} s, are not read as the frame".format(
+                      name, solver, len(late), late[0], WINDOW, LATE, k), file=sys.stderr)
+        line, row = near[-1]
+        frames.append([repr(number(name, solver, row[i], "{} at t = {} s (line {})".format(
+            column, k, line))) for column, i in zip(columns, index)])
     return frames
+
+
+def table(stem, solver, columns, frames):
+    """The Modelica `#1` text table of one solver's frames."""
+    lines = [" ".join([repr(float(k))] + values) for k, values in enumerate(frames)]
+    name_of_table = "openmodelica_event_iteration_{}_{}".format(stem, solver)
+    return "#1\n# columns: time {}\ndouble {}({},{})\n{}\n".format(
+        " ".join(columns), name_of_table, FRAMES, len(columns) + 1, "\n".join(lines))
 
 
 def project(name, directory):
@@ -197,25 +265,24 @@ def project(name, directory):
         return
     tables = {}
     for solver in SOLVERS:
-        log = read_log(directory, stem, solver)
+        log = read_log(name, directory, stem, solver)
         if FINISHED not in log:
             raise SystemExit("{} under {}: the log does not say the simulation finished".format(
                 name, solver))
         raw = os.path.join(directory, "{}.{}.raw.csv".format(stem, solver))
-        frames = frame_rows(name, solver, raw, columns)
-        tables[solver] = frames
-        lines = [" ".join([repr(float(k))] + values) for k, values in enumerate(frames)]
-        name_of_table = "openmodelica_event_iteration_{}_{}".format(stem, solver)
-        text = "#1\n# columns: time {}\ndouble {}({},{})\n{}\n".format(
-            " ".join(columns), name_of_table, FRAMES, len(columns) + 1, "\n".join(lines))
-        path = os.path.join(directory, "{}.{}.canonical.csv".format(stem, solver))
-        with open(path, "w", newline="\n") as handle:
-            handle.write(text)
+        if not os.path.isfile(raw):
+            raise SystemExit("{} under {}: no result {}".format(name, solver, raw))
+        tables[solver] = frame_rows(name, solver, raw, columns)
+    # Every result has projected: only now is anything written.
     agreement = ["column,agreement"]
     for i, column in enumerate(columns):
         same = all(tables[solver][k][i] == tables[SOLVERS[0]][k][i]
                    for solver in SOLVERS for k in range(FRAMES))
         agreement.append("{},{}".format(column, "same" if same else "differs"))
+    for solver in SOLVERS:
+        path = os.path.join(directory, "{}.{}.canonical.csv".format(stem, solver))
+        with open(path, "w", newline="\n") as handle:
+            handle.write(table(stem, solver, columns, tables[solver]))
     path = os.path.join(directory, "{}.solvers.csv".format(stem))
     with open(path, "w", newline="\n") as handle:
         handle.write("\n".join(agreement) + "\n")
