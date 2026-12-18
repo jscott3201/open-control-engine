@@ -64,7 +64,7 @@ Thus added/removed/renamed or byte-changed evidence cannot leave the projection 
 
 | Corpus | Provenance records | All members | Tier | depends_on_oce_blocks | Inventory SHA-256 |
 | --- | --- | --- | --- | --- | --- |
-| tier-a-records | 431 | 1114 | A | false | <code>b5c4e09f577f9d40ae7a53cbe49c18c95ff9a4c9543b73c685c08618f3df4e80</code> |
+| tier-a-records | 433 | 1120 | A | false | <code>7f9ce16dea234c90fe54ffe5e9ffc776224562b3c4bbe2eaa77eabbc504c0b57</code> |
 | tier-two-records | 46 | 92 | 2 | true | <code>c1507dc8dfd6a1f5bb3b7e61d30f4515d07cdc47208b9c2d640407e85e176eee</code> |
 
 ## Review-only claims

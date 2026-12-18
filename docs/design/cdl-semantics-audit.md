@@ -82,7 +82,7 @@ Sizes: S (a few days), M (a PR of a week or two), L (several PRs), XL (a milesto
 | `TRUEHOLD-NS` | §7.6 | The elementary set is the CDL library; users add blocks as composite or extension blocks, never as elementary ones. | Registers `CDL.Logical.TrueHoldWithReset` (absent from the Buildings pin and from CXF-Core) with a local `u`/`clr` interface. | `logical_timing.rs`; [registry note](../cdl-coverage.md#the-elementary-block-registry) | Move to `OpenControlEngine.Logical.TrueHoldWithReset` (§5). | S |
 | `ENUM-CONNECTOR` (extension) | §7.8 | Connectors are Boolean, Integer or Real only. | Types a connector whose `isOfDataType` names an enumeration as an enum connector. No corpus document has one. | `resolve/value_types.rs` | Corpus check, then refuse (ruling). | S |
 | `PARTIAL-ARRAY` (extension) | §7.4.4 | There is no spelling for a partial array. | Fills elements a document omits with the class default. | [coverage](../cdl-coverage.md#port-names-are-an-engine-contract) | Corpus check, then refuse (ruling). | S |
-| `VARPULSE-ROUND` | §7.6 | Same response as `VariablePulse.mo`, which rounds each cycle start `k·period` to six decimals. | Does not round; a start can differ by up to 5e-7 s. | [Pulse lattice](../execution-profile.md#pulse-lattice) | Round as the source does, inside the lattice rule. | S |
+| `VARPULSE-ROUND` (#1179, resolved) | §7.6 | Same response as `VariablePulse.mo`, which rounds each cycle start `k·period` to six decimals. | Rounds each cycle start as the source does (#1179). Before, it did not, and a start could differ by up to 5e-7 s. | [Pulse lattice](../execution-profile.md#pulse-lattice) | Rounded as the source does, inside the lattice rule. | S |
 | `NEG-CLOCK` | §7.6 | Same response at any clock value. | On a clock running toward zero the tolerance unit shrinks. `TimerAccumulating` can show `passed` true, false, true. `Proof`'s inner timer needs steps of four units in the last place. Both limits were accepted by the lead session, not by an owner ruling. | [Dwell expiry](../execution-profile.md#dwell-expiry) | Take the tolerance scale from `max(abs(t), abs(t0))`, with `t0` the clock at the first frame, stored, as `MovingAverage` does with its stored start time. This changes the state layout of `TimerAccumulating` and `Proof`. | S |
 | `PARAM-RESEED` (#1135) | §7.4.2, §7.7.1 | The two clauses disagree. Under §7.4.2 a parameter changes only by stopping execution, setting a value and restarting. Under §7.7.1 a non-structural parameter may change at run time. | `resume` re-seeds every block's state. That conforms under §7.4.2 and not under §7.7.1. | `oce-api` lifecycle | Open on #1135: reset everything, or carry the state of every block whose layout is unchanged. Carrying state needs slice 11. | M |
 
@@ -305,7 +305,7 @@ repository, including the #347 reproduction.
 | `NEG-CLOCK` | Yes | Stored clock scale (proposed) | Yes | No |
 | `Stage` with `t + holdDuration == t`; frame time magnitude | Yes | Typed refusals | Yes (refused) | No |
 | Several instants in one frame (`DVG-000004`); instants between frames (`DVG-000005`, `016`) | No: frame grid against sample grid | `EVT-SNAP` catch-up | Yes | No |
-| `VARPULSE-ROUND` | No: the engine skips the source's rounding | Round as the source does | Yes | No |
+| `VARPULSE-ROUND` (#1179, resolved) | No: the engine skipped the source's rounding | Rounded as the source does | Yes | No |
 
 **Merge band.** Each pending instant `t_j` carries a band `b_j` in seconds: the tolerance its own
 source already applies at a frame, evaluated at `t_j`.
@@ -515,7 +515,7 @@ nothing in between and come after 0.13.0; no milestone is assigned to them yet.
 | 2 | Engine extension namespace | `TRUEHOLD-NS` | none | `TrueHoldWithReset` per-class goldens, catalog, class signatures | S |
 | 3 | Full guard expressions (done, GitHub #1182) | `GUARD-SUBSET` | none | none | S |
 | 4 | Corpus check, then refuse enum connectors and partial arrays | `ENUM-CONNECTOR`, `PARTIAL-ARRAY` | none | none expected | S |
-| 5 | `VariablePulse` rounding; stored clock scale | `VARPULSE-ROUND`, `NEG-CLOCK` | none | pulse and timer per-class goldens; state layout of `TimerAccumulating` and `Proof` | S |
+| 5 | `VariablePulse` rounding (#1179, done); stored clock scale | `VARPULSE-ROUND`, `NEG-CLOCK` | none | pulse and timer per-class goldens; state layout of `TimerAccumulating` and `Proof` | S |
 | 6 | Declared enumerations: design note, then model and import; blob, state and replay; export | `ENUM-CLOSED` | none (question 1 ruled) | blobs (layout); content ids only as the note decides | L |
 | 7 | Design note: block-wise hold, with each class's closed form, the PID switch bound or cap, the interim stored value, and `FT-EXTRA` | (design) | none (question 2 ruled) | none | S |
 | 8 | Design note: event iteration at an instant, and the pulse report | (design) | none | none | S |

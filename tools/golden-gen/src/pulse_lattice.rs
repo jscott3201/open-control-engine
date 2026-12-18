@@ -17,8 +17,18 @@
 //! the generator's own copy, written from the note and not read from `oce-blocks`: the same
 //! operations in the same order, so an oracle and the engine answer alike on the same frame. The
 //! two copies are bound by `pulse_lattice_cases.txt`, which both answer in a test.
+//!
+//! `VariablePulse`'s cycle rounds each start as its source does (issue #1179):
+//! `t_sta = t0 + round(integer((time-t0)/period)*period, n=6)` and `t_end = t_sta + u*period`.
+//! [`rounded_cycle_high`] picks the cell `k = floor(x)` as above and compares the frame's position
+//! with the start moved by the rounding, `shift = (round(k * period, 6) - k * period) / period`:
+//! true when `0 <= (x - k) - shift < width`. A width of 1 or more takes a cap of a quarter of a
+//! cell. The two copies of that rule are bound by `variable_pulse_cycle_cases.txt`. This copy is a
+//! restatement of the engine's rule, not an independent oracle of the source: the `VariablePulse`
+//! tests check it against `VariablePulse.mo`'s formula in seconds on the frames of its goldens.
 
 use crate::dwell::ulp;
+use crate::source_pulse::buildings_round_six;
 
 /// Whether frame time `t` (seconds) lies in the true stretch of its cell of the lattice anchored
 /// at `anchor` (seconds) with cell length `period` (seconds) and true fraction `width`. Callers
@@ -50,6 +60,46 @@ pub(crate) fn pulse_high(t: f64, anchor: f64, period: f64, width: f64) -> bool {
     let tolerance = if sum < cap { sum } else { cap };
     let x = (t - anchor) / period + tolerance;
     x - x.floor() < width
+}
+
+/// Whether frame time `t` (seconds) lies in `VariablePulse`'s cycle window `[t_sta, t_end)` of its
+/// cell of the lattice anchored at `anchor` (seconds) with cell length `period` (seconds) and true
+/// fraction `width`, the cell's start rounded to six decimals as the source rounds it. Callers
+/// make `width` positive and not NaN; `+inf` is allowed. False where [`pulse_high`] is false for a
+/// `t`, `anchor` or `period` that is not valid, and for a cell start whose rounding overflows
+/// (`k * period * 1e6` past `f64::MAX`), where the source's start is infinite.
+pub(crate) fn rounded_cycle_high(t: f64, anchor: f64, period: f64, width: f64) -> bool {
+    if !t.is_finite() || !anchor.is_finite() {
+        return false;
+    }
+    if !period.is_finite() || period <= 0.0 {
+        return false;
+    }
+    let scale = if t.abs() > anchor.abs() {
+        t.abs()
+    } else {
+        anchor.abs()
+    };
+    let units = 4.0 * ulp(scale) / period;
+    let sum = 1e-9 + units;
+    let cap = if width < 1.0 {
+        let cap_high = 0.25 * width;
+        let cap_low = 0.25 * (1.0 - width);
+        if cap_high < cap_low {
+            cap_high
+        } else {
+            cap_low
+        }
+    } else {
+        0.25
+    };
+    let tolerance = if sum < cap { sum } else { cap };
+    let x = (t - anchor) / period + tolerance;
+    let cell = x.floor();
+    let whole = cell * period;
+    let shift = (buildings_round_six(whole) - whole) / period;
+    let position = (x - cell) - shift;
+    (0.0..width).contains(&position)
 }
 
 /// The rule without its clock-unit term: the `1e-9` index tolerance alone, capped as
@@ -113,6 +163,45 @@ mod tests {
             answers[usize::from(expected)] += 1;
         }
         assert!(answers[0] >= 16 && answers[1] >= 12, "{answers:?}");
+    }
+
+    /// The rounded cycle's cases, which this copy and the engine's helper both answer.
+    const CYCLE_CASES: &str = include_str!("../variable_pulse_cycle_cases.txt");
+
+    #[test]
+    fn the_rounded_cycle_answers_every_case_of_the_table_the_engine_shares() {
+        let mut answers = [0_u32; 2];
+        for line in CYCLE_CASES
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        {
+            let ([t, anchor, period, width], expected, label) = shared_case(line);
+            assert_eq!(
+                rounded_cycle_high(t, anchor, period, width),
+                expected,
+                "{label}"
+            );
+            answers[usize::from(expected)] += 1;
+        }
+        assert!(answers[0] >= 16 && answers[1] >= 16, "{answers:?}");
+    }
+
+    /// Where every `k * period` is a multiple of 1e-6 s that rounds to itself, the rounded cycle
+    /// is the plain lattice: 0.25 s cells and their quarter points from -500 s to 500 s.
+    #[test]
+    fn the_rounded_cycle_is_the_plain_lattice_where_the_rounding_moves_nothing() {
+        for anchor in [0.0, -3.25, 7.5] {
+            for quarter in -8000..8000_i32 {
+                let t = anchor + f64::from(quarter) / 16.0;
+                for width in [0.25, 0.5, 0.75] {
+                    assert_eq!(
+                        rounded_cycle_high(t, anchor, 0.25, width),
+                        pulse_high(t, anchor, 0.25, width),
+                        "t {t}, anchor {anchor}, width {width}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

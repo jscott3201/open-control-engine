@@ -14,7 +14,7 @@
     { "name": "u", "value_kind": "Real", "values": [0.0, 0.0, 1.0, 1.0] }
   ],
   "input": "scenario=endpoints; period=4, deltaU=0.01, minTruFalHol=0.04; u exercises exact 0 and 1 duty-ratio endpoints",
-  "reference_rule": "Source declares u in [0,1]; Cycle output is always false for u<=0 and always true for u>=1",
+  "reference_rule": "Source declares u in [0,1]; Cycle output is always false for u<=0, and for u>=1 true from each cycle's start t_sta=t0+round(k*period,n=6), which period=4 does not move, so true at every frame",
   "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
   "generator": "golden-gen 0.0.0",
   "depends_on_oce_blocks": false
