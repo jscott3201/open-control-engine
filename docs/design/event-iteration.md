@@ -1101,8 +1101,11 @@ by tree hash, with the container flags of `tools/openmodelica-event-reference/ev
 `-emit_protected`, each model under `cvode`, `dassl` and `euler`. The stop time is on no sample
 instant and no half second. Values are projected as the repository's scripts do: at an instant,
 the last result row within `1e-6` s of it. "After" is at the sample instants 0, 2, 4, 6 and 8 s;
-"midway" is at 1, 3, 5, 7 and 9 s. The models are in the pull request's description, not in the
-tree. `s2` is a `SampleTrigger` of period 2 s; `x` is a Boolean pulse that changes at 0.75, 2.25,
+"midway" is at 1, 3, 5, 7 and 9 s. The models, with the run script and the projection, are
+committed under `tools/openmodelica-event-reference/iteration/`
+([#1193](https://github.com/jscott3201/open-control-engine/issues/1193)), whose README gives
+each model's name there beside the name used below; their tables are not committed.
+`s2` is a `SampleTrigger` of period 2 s; `x` is a Boolean pulse that changes at 0.75, 2.25,
 3.75 s and so on.
 
 The stop time matters. A run that ends on a sample instant has a last row in which the falls
@@ -1139,10 +1142,12 @@ with and without a `Timer` behind the `Pre` and with and without a continuous st
 | I | `Or(Change(x), Pre(Pre(Change(x))))` into a counter | 0 2 6 8 10 | 2 4 6 10 12: two per change |
 | J | `Pre -> Not -> Pre` | "Simulation terminated due to too many, i.e. 20, event iterations", at initialisation, in all three runs; the message names the runtime flag `-mei` | |
 
-**Different between solvers** (both in `EventIterationPilot` only):
+**Different between solvers** (all three in `EventIterationPilot` only):
 
 | Column | cvode and dassl | euler |
 | --- | --- | --- |
+| `s2.y` after each sample | 1 1 0 1 1 | 0 0 0 0 0 |
+| `s2.y` midway | 0 0 0 0 0 | 0 0 0 0 0 |
 | `Pre(s2).y` after each sample | 1 1 0 1 1 | 0 0 0 0 0 |
 | `Pre(s2).y` midway | 0 0 0 0 0 | 0 0 0 0 0 |
 | `Timer(t = 0).passed` behind `Pre(s2)`, after each sample | 1 1 0 1 1 | 1 1 1 1 1 |
@@ -1156,9 +1161,10 @@ time event at 0 and then call the integrator from 0 to 0.1. Under cvode the log 
 event at time=0.1", and in that event `preS.y` goes from 1 to 0 and `timPreS.passed` from 1 to 0.
 Under euler it has "state event at time=7.27595761418e-13", no discrete variable is listed as
 changed in it, and `passed` stays 1; that event is inside the `1e-6` s window, which is why the
-projection reads `Pre(s2).y` as 0 after each sample under euler. The 0 at 4 s under cvode and
-dassl is the same effect at one instant. Why one solver places the event at the end of the step
-and the other at its start was not established: the runtime's event code is not in the image.
+projection reads `s2.y` and `Pre(s2).y` as 0 after each sample under euler. The 0 at 4 s under
+cvode and dassl is the same effect at one instant. Why one solver places the event at the end of
+the step and the other at its start was not established: the runtime's event code is not in the
+image.
 A reading of the runtime source that is in the image, recorded on the pull request, puts the
 cause one level down: the stored `pre` values are refreshed after every accepted continuous
 step, and the `Timer`'s `when` condition is also evaluated as a zero crossing.
@@ -1227,9 +1233,11 @@ it has risen and fallen inside the instant; its counter shows that it rose.
 - That the sampled holds keep their feedthrough edge without cost to the bound (§3) is argued.
   Which pass of the first instant each hold's source makes `y = u` in was read from the initial
   equations and the documentation, not run.
-- The pilots of §13 are projected by a script and not committed. Why cvode and dassl place the
-  event after a sample differently from euler in 1.25.1 was not established, and no longer
-  matters to the design.
+- The pilots of §13 are projected by a script. The models, the run script and the projection are
+  committed under `tools/openmodelica-event-reference/iteration/`
+  ([#1193](https://github.com/jscott3201/open-control-engine/issues/1193)); the tables are not,
+  until step E2. Why cvode and dassl place the event after a sample differently from euler in
+  1.25.1 was not established, and no longer matters to the design.
 - "The two agree, firing for firing" (§2, the settled-value rule against the iteration on cones
   without a sample) is an argument from the two definitions. No run compared them, and §10's
   claim that those pilot rows need no re-bless depends on it.
