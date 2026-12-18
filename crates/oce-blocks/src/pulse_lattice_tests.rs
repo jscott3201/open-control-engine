@@ -489,10 +489,15 @@ impl Misreads {
     /// disagrees with the oracle's `expected`.
     pub(crate) fn count(&mut self, t: f64, anchor: f64, lattice: Lattice, expected: bool) {
         let (period, width) = (lattice.period(), lattice.width());
-        let rejected = |tolerance: f64| {
+        self.count_by(expected, |tolerance| {
             let x = (t - anchor) / period + tolerance;
             x - math::floor(x) < width
-        };
+        });
+    }
+
+    /// Counts whether each rejected rule disagrees with the oracle's `expected`, with
+    /// `rejected(tolerance)` the answer of the rule under test at that fixed tolerance in cells.
+    pub(crate) fn count_by(&mut self, expected: bool, rejected: impl Fn(f64) -> bool) {
         self.frames += 1;
         self.exact_floor += usize::from(rejected(0.0) != expected);
         self.index_tolerance_alone += usize::from(rejected(RELATIVE) != expected);

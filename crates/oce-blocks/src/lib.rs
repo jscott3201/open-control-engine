@@ -1143,6 +1143,9 @@ mod psychrometrics_tests;
 mod pulse_lattice_tests;
 
 #[cfg(test)]
+mod pulse_lattice_rounding_tests;
+
+#[cfg(test)]
 mod reals_integrator_tests;
 
 #[cfg(test)]

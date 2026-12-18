@@ -1,0 +1,21 @@
+{
+  "class_path": "CDL.Logical.VariablePulse",
+  "scenario": "rounded_full_duty",
+  "signal": "y",
+  "tier": "A",
+  "source": "closed-form from Buildings CDL sources; re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine",
+  "value_kind": "Boolean",
+  "compare_regime": "exact 0.0/1.0 (atoly=0)",
+  "n_samples": 10,
+  "n_reference_columns": 3,
+  "reference_csv": "reference.csv",
+  "reference_columns": ["time", "u", "y"],
+  "inputs": [
+    { "name": "u", "value_kind": "Real", "values": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0] }
+  ],
+  "input": "scenario=rounded_full_duty; period=2/3 (0.6666666666666666), deltaU=0.01, minTruFalHol=0.01; constant u=1 on frames k/3 s for k=0..9, each the nearest f64 to its instant, from t0=0; the source's rounding decides rows 2 and 8 (counted from 0; t=2/3 and 8/3 s): the cycles there start at 0.666667 and 2.666667 s, after the frames on them, so both are false where the unrounded lattice reads every frame true",
+  "reference_rule": "Buildings VariablePulse.mo Cycle: t0 reset on initial width sample; true on [t_sta, t_end) with t_sta=t0+round(integer((time-t0)/period)*period,n=6) (Buildings.Utilities.Math.Functions.round, half away from zero) and t_end=t_sta+u*period; a frame t decides its cycle and its place against the rounded edges by the pulse lattice rule (issues #910, #1179): x=(t-t0)/period+tol, tol=min(1e-9+4*ulp(max(|t|,|t0|))/period, u/4, (1-u)/4) for u<1 and min(1e-9+4*ulp(max(|t|,|t0|))/period, 1/4) for u>=1, k=floor(x), shift=(round(k*period,6)-k*period)/period, true when 0<=x-k-shift<u; then TrueFalseHold",
+  "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
+  "generator": "golden-gen 0.0.0",
+  "depends_on_oce_blocks": false
+}
