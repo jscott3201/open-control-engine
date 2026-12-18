@@ -49,15 +49,16 @@
 //!
 //! - two Integers, compared exactly;
 //! - two values of one enumeration type. This is beyond the published text: the guards of the
-//!   reference Guideline 36 library are written with it. Two values of different enumeration
-//!   types compare unequal here; the `oce-cxf` guard reader refuses that pairing before it
-//!   evaluates.
+//!   reference Guideline 36 library are written with it.
 //!
 //! Every other pairing is [`ExprError::UnsupportedEquality`], which names the operator and both
 //! kinds: a Boolean, a String or a Real on either side, a mixed Integer and Real pair, an
-//! Integer made Real by `/` or a function (`n / 2 == 1`), and an Integer beside an enumeration
-//! value. The orderings are untouched: `x >= 1.5 and x <= 1.5` is how a Real is tested against a
-//! value, and `abs(x - 1.5) <= tol` against a tolerance the author chooses. A String can still
+//! Integer made Real by `/` or a function (`n / 2 == 1`), an Integer beside an enumeration
+//! value, and two values of different enumeration types, as Modelica types the operator (issue
+//! #1192). The orderings are untouched: `x >= 1.5 and x <= 1.5` decides what `x == 1.5` would,
+//! and `abs(x - 1.5) <= tol` tests against a tolerance the author chooses. An Integer division
+//! is not a substitute for `/`: `div(n, 2) == 1` holds for `n = 3`, where `n / 2 == 1` does
+//! not; write `n == 2`, or `n / 2 >= 1 and n / 2 <= 1`. A String can still
 //! be written and be a parameter's value; no operator reads one (issue #1185 tracks how its
 //! escapes are read).
 //!
@@ -84,7 +85,7 @@
 //!         right: "Integer",
 //!     }
 //! );
-//! let Ok(EvalResult::Scalar(same)) = eval_str("div(4, 2) == 2", &Empty) else {
+//! let Ok(EvalResult::Scalar(same)) = eval_str("4 == 2 * 2", &Empty) else {
 //!     panic!("two Integers compare");
 //! };
 //! assert!(same.bit_eq(&Value::Boolean(true)));
@@ -356,7 +357,7 @@ pub enum BinOp {
     /// `<=` — numeric comparison → `Boolean`.
     Le,
     /// `==` — equality of two Integers, or of two values of one enumeration type → `Boolean`.
-    /// Any other pair of operand kinds is [`ExprError::UnsupportedEquality`].
+    /// Any other pair of operands is [`ExprError::UnsupportedEquality`].
     Eq,
     /// `<>` — inequality (CDL/Modelica "not equal"), same operand kinds as `==` → `Boolean`.
     Ne,
@@ -626,13 +627,14 @@ pub enum ExprError {
     /// (issue #1186). The two accepted pairings are two Integers and two values of one
     /// enumeration type; this is every other one, decided by the kind of each operand's value
     /// at evaluation: a Boolean, a String or a Real on either side (a mixed Integer and Real
-    /// pair included, and an Integer expression made Real by `/` or a function), and an Integer
-    /// beside an enumeration value.
+    /// pair included, and an Integer expression made Real by `/` or a function), an Integer
+    /// beside an enumeration value, and two values of different enumeration types (issue #1192).
     ///
     /// CDL §7.7.1 gives Booleans `and`, `or`, `not` and `fill(..)` only, and Modelica forbids
     /// `==` and `<>` on Reals outside a function. Write a Boolean equality `a == b` as
-    /// `(a and b) or (not a and not b)`, and a Real equality as two orderings
-    /// (`x >= v and x <= v`) or against a tolerance (`abs(x - v) <= tol`).
+    /// `(a and b) or (not a and not b)`, and a Real equality `x == v` as two orderings
+    /// (`x >= v and x <= v`, which decides the same) or against a tolerance
+    /// (`abs(x - v) <= tol`, which does not).
     #[error(
         "`{}` between {left} and {right} is not a CDL parameter expression: `==` and `<>` \
          compare two Integers, or two values of one enumeration type",
@@ -642,7 +644,9 @@ pub enum ExprError {
         /// The operator as written: [`BinOp::Eq`] or [`BinOp::Ne`].
         op: BinOp,
         /// The kind of the left operand's value: `Real`, `Integer`, `Boolean`, `String` or
-        /// `Enumeration`.
+        /// `Enumeration`. Between two values of different enumeration types each side is
+        /// instead its type's canonical class path, from the model's own table (or a generic
+        /// phrase for a class that table does not hold), so it is never document text.
         left: &'static str,
         /// The kind of the right operand's value, named as `left` is.
         right: &'static str,

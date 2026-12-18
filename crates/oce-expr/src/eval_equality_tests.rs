@@ -370,13 +370,60 @@ fn enumeration_equality_of_one_type_is_decided_both_ways() {
 }
 
 #[test]
-fn enumeration_values_of_two_types_still_compare_unequal_in_the_evaluator() {
-    // Unchanged by issue #1186: the evaluator answers, and the `oce-cxf` guard reader refuses
-    // this pairing before it evaluates. `smooth` holds ordinal 1, as `SimpleController.P` does.
+fn enumeration_values_of_two_types_are_refused_naming_both_types() {
+    // Answered `false` (and `<>` answered `true`) before issue #1192, so a binding comparing
+    // two types grounded silently. `smooth` holds ordinal 1, as `SimpleController.P` does: the
+    // ordinals agreeing decides nothing.
     let p = format!("{SIMPLE_CONTROLLER}.P");
-    assert_decided(&format!("smooth == {p}"), false);
-    assert_decided(&format!("smooth <> {p}"), true);
-    assert_decided(&format!("{SMOOTHNESS}.LinearSegments == {p}"), false);
+    assert_refused("smooth", &p, SMOOTHNESS, SIMPLE_CONTROLLER);
+    assert_refused(&p, "smooth", SIMPLE_CONTROLLER, SMOOTHNESS);
+    assert_refused("ctl", "smooth", SIMPLE_CONTROLLER, SMOOTHNESS);
+    assert_refused(
+        &format!("{SMOOTHNESS}.LinearSegments"),
+        &p,
+        SMOOTHNESS,
+        SIMPLE_CONTROLLER,
+    );
+    assert_eq!(
+        eval_str("ctl <> smooth", &scope()).unwrap_err().to_string(),
+        format!(
+            "`<>` between {SIMPLE_CONTROLLER} and {SMOOTHNESS} is not a CDL parameter \
+             expression: `==` and `<>` compare two Integers, or two values of one enumeration type"
+        )
+    );
+    // A class the model's table does not hold is named generically, never by document text;
+    // two values of one such class still compare.
+    let unlisted = |class: u32, ordinal: u32| {
+        EvalResult::Scalar(Value::Enum {
+            class: EnumClassId(class),
+            ordinal,
+        })
+    };
+    let names = Named(vec![
+        ("p", unlisted(4_000_000, 1)),
+        ("q", unlisted(4_000_001, 1)),
+        ("r", unlisted(4_000_000, 2)),
+        ("ctl", EvalResult::Scalar(controller(1))),
+    ]);
+    for text in ["p == q", "p == ctl", "ctl == q"] {
+        assert_eq!(
+            shown(eval_str_finite(text, &names)),
+            Err(unsupported(
+                BinOp::Eq,
+                "Enumeration",
+                "an Enumeration of another type"
+            )),
+            "`{text}`"
+        );
+    }
+    assert!(matches!(
+        eval_str_finite("p == r", &names),
+        Ok(EvalResult::Scalar(Value::Boolean(false)))
+    ));
+    assert!(matches!(
+        eval_str_finite("p <> r", &names),
+        Ok(EvalResult::Scalar(Value::Boolean(true)))
+    ));
 }
 
 #[test]
@@ -423,6 +470,86 @@ fn the_rewrites_the_refusal_points_at_decide_what_the_equality_decided() {
     assert_decided("abs(x - 1.5) <= 1e-9", true);
     assert_decided("abs(0.1 * 3 - 0.3) <= 1e-12", true);
     assert_decided("0.1 * 3 >= 0.3 and 0.1 * 3 <= 0.3", false);
+}
+
+/// Each rewrite the documentation and the migration note offer for a refused equality decides
+/// what the equality decided before issue #1186, over a range that holds the values where a
+/// wrong rewrite differs. What the equality decided is computed here in Rust, as the evaluator
+/// computed it (a mixed pair promoted to `f64`, compared exactly).
+#[test]
+fn each_offered_rewrite_agrees_with_the_equality_it_replaces_over_a_range() {
+    let decide = |text: &str, names: &Named| match eval_str_finite(text, names) {
+        Ok(EvalResult::Scalar(Value::Boolean(value))) => value,
+        other => panic!("`{text}` must decide: {other:?}"),
+    };
+    // `n / 2 == 1` over Integers: `n == 2` and the two orderings agree with it everywhere, and
+    // the Integer division `div(n, 2) == 1` does not (it holds for 3).
+    let mut division_differs = Vec::new();
+    for n in -9_i64..=9 {
+        let names = Named(vec![("n", EvalResult::Scalar(Value::Integer(n)))]);
+        let was = n as f64 / 2.0 == 1.0;
+        assert_eq!(decide("n == 2", &names), was, "n = {n}");
+        assert_eq!(decide("n / 2 >= 1 and n / 2 <= 1", &names), was, "n = {n}");
+        assert_eq!(decide("n / 2 < 1 or n / 2 > 1", &names), !was, "n = {n}");
+        if decide("div(n, 2) == 1", &names) != was {
+            division_differs.push(n);
+        }
+    }
+    assert_eq!(division_differs, [3]);
+    // `x == v` and `x <> v` over Reals, signed zeros and neighbouring values included, and a
+    // mixed Integer and Real pair.
+    let reals = [
+        -2.5,
+        -1.0,
+        -0.0,
+        0.0,
+        f64::MIN_POSITIVE,
+        0.3,
+        0.1 * 3.0,
+        1.0,
+        1.5,
+        f64::from_bits(1.5_f64.to_bits() + 1),
+        2.0,
+        f64::MAX,
+    ];
+    for x in reals {
+        for v in reals {
+            let names = Named(vec![
+                ("x", EvalResult::Scalar(Value::Real(x))),
+                ("v", EvalResult::Scalar(Value::Real(v))),
+            ]);
+            let was = x == v;
+            assert_eq!(decide("x >= v and x <= v", &names), was, "{x:?}, {v:?}");
+            assert_eq!(decide("x < v or x > v", &names), !was, "{x:?}, {v:?}");
+        }
+        for n in -2_i64..=2 {
+            let names = Named(vec![
+                ("x", EvalResult::Scalar(Value::Real(x))),
+                ("n", EvalResult::Scalar(Value::Integer(n))),
+            ]);
+            let was = x == n as f64;
+            assert_eq!(decide("x >= n and x <= n", &names), was, "{x:?}, {n}");
+        }
+    }
+    // `a == b` and `a <> b` over Booleans.
+    for a in [true, false] {
+        for b in [true, false] {
+            let names = Named(vec![
+                ("a", EvalResult::Scalar(Value::Boolean(a))),
+                ("b", EvalResult::Scalar(Value::Boolean(b))),
+            ]);
+            assert_eq!(
+                decide("(a and b) or (not a and not b)", &names),
+                a == b,
+                "{a}, {b}"
+            );
+            assert_eq!(
+                decide("(a or b) and not (a and b)", &names),
+                a != b,
+                "{a}, {b}"
+            );
+        }
+    }
 }
 
 #[test]

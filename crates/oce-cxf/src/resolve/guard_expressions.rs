@@ -21,9 +21,9 @@
 //!
 //! It refuses `==` and `<>` on every other pair of operands but two Integers (issue #1186, after
 //! a corpus check found no document using one): a Boolean or a String on either side, legal
-//! Modelica that §7.7.1 does not give a Boolean or a String parameter; and a Real on either side,
+//! Modelica that §7.7.1 does not give a Boolean or a String parameter; a Real on either side,
 //! which §7.7.1 lists among the relations but Modelica, whose expressions CDL limits, forbids
-//! outside a function. The rule is `oce-expr`'s, by the kind of each operand's value when it is
+//! outside a function; and values of two different enumeration types (issue #1192). The rule is `oce-expr`'s, by the kind of each operand's value when it is
 //! evaluated (`n / 2 == 1` compares a Real), so a binding and a guard read one language; this
 //! module adds no check of its own for it.
 //!
@@ -42,12 +42,13 @@
 //!   qualified or not a member is `unknown-enum-literal`, a non-canonical or unknown G36 class
 //!   path is `unknown-enum-type`, and any other dotted name, such as another block's connector
 //!   or parameter (`blk.y`), is `conditional-guard-unsupported`, naming it;
-//! - `==` or `<>` between values of two different enumeration types is
-//!   `conditional-guard-unsupported` (the evaluator alone would answer `false`);
 //! - a guard that evaluates to anything but a Boolean scalar, or fails to evaluate (a domain
 //!   error, an Integer overflow, a non-finite intermediate, the document's work budget, or `==`
-//!   or `<>` on a Boolean, String or Real operand, the reason naming the operator and both
-//!   operand kinds), is `conditional-guard-unsupported`.
+//!   or `<>` on a Boolean, String or Real operand or between two enumeration types, the reason
+//!   naming the operator and both operand kinds or types), is `conditional-guard-unsupported`.
+//!   This reader had its own refusal of two enumeration types while the evaluator answered
+//!   `false` for them; the evaluator refuses them since issue #1192, wherever the values come
+//!   from, so that check is gone and the code is unchanged.
 //!
 //! The bounds are the parameter evaluator's: the source is charged to the document's work budget
 //! per UTF-8 byte before it is read, the parse refuses nesting past
@@ -58,10 +59,8 @@
 use std::sync::Arc;
 
 use oce_diag::{DiagCode, Diagnostic};
-use oce_expr::{BinOp, EvalResult, ExprAst};
-use oce_model::{
-    EnumClassId, Value, enum_class_id, enum_member_ordinal, enumeration_spelling_hint,
-};
+use oce_expr::{EvalResult, ExprAst};
+use oce_model::{Value, enum_class_id, enum_member_ordinal, enumeration_spelling_hint};
 
 use crate::dto::Node;
 use crate::ground::non_canonical_enumeration_message;
@@ -177,8 +176,8 @@ pub(super) fn normalize_guard_expr(expr: &str) -> String {
 }
 
 /// The checks a parsed guard passes before it is evaluated: every name it reads is in the
-/// owner's scope, every enumeration literal names a member of a canonical class, and no `==` or
-/// `<>` compares two enumeration types. Every refusal is raised, so one guard can report each of
+/// owner's scope and every enumeration literal names a member of a canonical class. What an
+/// operator may compare is the evaluator's rule, not checked here. Every refusal is raised, so one guard can report each of
 /// thousands of operands while the import's list holds them (issue #711).
 struct GuardCheck<'a, 'd> {
     scope: &'a CompleteScope<'a>,
@@ -259,39 +258,9 @@ impl GuardCheck<'_, '_> {
         }
         self.visit(leftmost);
         for node in spine.into_iter().rev() {
-            if let ExprAst::Binary(op, left, right) = node {
+            if let ExprAst::Binary(_, _, right) = node {
                 self.visit(right);
-                if matches!(op, BinOp::Eq | BinOp::Ne) {
-                    self.same_enumeration(left, right);
-                }
             }
-        }
-    }
-
-    /// Refuse `==` or `<>` between values of two different enumeration types. Only a name or a
-    /// literal has an enumeration type; no operator or function yields one.
-    fn same_enumeration(&mut self, left: &ExprAst, right: &ExprAst) {
-        if let (Some(left), Some(right)) = (self.enumeration_of(left), self.enumeration_of(right))
-            && left != right
-        {
-            self.unsupported("guard compares values of two different enumeration types");
-        }
-    }
-
-    /// The enumeration type of a name or a literal, `None` for any other operand or for one
-    /// already refused.
-    fn enumeration_of(&self, ast: &ExprAst) -> Option<EnumClassId> {
-        match ast {
-            ExprAst::Ident(name) if !self.iterators.contains(name) => {
-                match self.scope.value(name) {
-                    Some(Value::Enum { class, .. }) => Some(*class),
-                    _ => None,
-                }
-            }
-            ExprAst::EnumRef(reference) => reference
-                .rsplit_once('.')
-                .and_then(|(class_path, _)| enum_class_id(class_path)),
-            _ => None,
         }
     }
 
@@ -387,16 +356,6 @@ impl GuardCheck<'_, '_> {
         } else {
             unknown_param(self.subject, name, self.diags);
         }
-        self.accepted = false;
-    }
-
-    /// Refuse the guard as outside the language; raised for the reason [`Self::unknown_name`] is.
-    fn unsupported(&mut self, message: &str) {
-        let subject = self.subject;
-        self.diags.raise(|| {
-            Diagnostic::error(DiagCode::ConditionalGuardUnsupported, message)
-                .with_subject(Arc::clone(subject))
-        });
         self.accepted = false;
     }
 }

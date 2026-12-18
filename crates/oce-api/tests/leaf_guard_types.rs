@@ -436,6 +436,28 @@ fn an_equality_over_a_real_member_is_refused_in_every_spelling_on_a_leaf_and_a_c
             Guard::Refused(vec!["conditional-guard-unsupported".to_owned()]),
             "{literal}"
         );
+        let error = load(&doc).err().expect("the guard is refused");
+        let reasons: Vec<_> = error
+            .all_diagnostics()
+            .filter(|d| d.is_error())
+            .map(|d| {
+                (
+                    d.subject.as_deref().map(str::to_owned),
+                    d.message.to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            reasons,
+            [(
+                Some(format!("{NS}S.blk.y")),
+                "conditional guard failed to evaluate: `==` between Real and Integer is not a \
+                 CDL parameter expression: `==` and `<>` compare two Integers, or two values of \
+                 one enumeration type"
+                    .to_owned()
+            )],
+            "{literal}"
+        );
     }
 }
 

@@ -51,7 +51,7 @@ fn the_c_style_negation_and_inequality_are_spelled_as_modelica_outside_strings()
 #[test]
 fn a_negation_inside_a_string_literal_is_text() {
     // A String literal is still lexed (its comparison is refused by evaluation, issue #1186),
-    // so the `!` inside the literal is not respelled: the refusal names what was written.
+    // so the `!` inside the literal is not respelled: a literal is never rewritten.
     for (written, read) in [
         (r#""!" == "not ""#, r#""!" == "not ""#),
         (r#"s != "a!=b""#, r#"s <> "a!=b""#),

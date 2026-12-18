@@ -406,8 +406,9 @@ library are written with, and the bare constants `pi`, `eps`, `small` and `inf` 
 `==` and `<>` otherwise compare two Integers only: with a Boolean, a String or a Real operand (a
 mixed Integer and Real pair, or an Integer made Real by `/` or a function, included) they are
 refused, in parameter bindings as `grounding-failed` and in guards as
-`conditional-guard-unsupported`, naming the operator and both operand kinds (issue #1186). The
-orderings are unchanged. A leaf block's guard does not yet see a member bound to a parameter of the
+`conditional-guard-unsupported`, naming the operator and both operand kinds (issue #1186), and so
+are they between values of two different enumeration types (issue #1192). The orderings are
+unchanged. A leaf block's guard does not yet see a member bound to a parameter of the
 enclosing composite (issue #784). The guard language, its bounds and its refusals are listed under
 [active nodes](cxf-composite-subset.md#active-nodes).
 

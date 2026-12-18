@@ -89,15 +89,19 @@ That evaluator reads exactly two forms the §7.7.1 text does not list, so a guar
 - the bare names `pi`, `eps`, `small` and `inf`, which today hide a parameter of the same name
   (issue #1184).
 
-`==` and `<>` otherwise compare two Integers and nothing else (issue #1186). With a Boolean, a
+`==` and `<>` otherwise compare two Integers and nothing else (issue #1186). Between values of
+two different enumeration types they are refused, as Modelica types them (issue #1192; the
+evaluator answered `false` there before, and only a guard refused it). With a Boolean, a
 String or a Real on either side they are refused by the evaluator, in a parameter binding and in
 a guard alike: §7.7.1 gives a Boolean parameter `and`, `or`, `not` and `fill(..)` only, and
 Modelica, whose expressions CDL limits, forbids `==` and `<>` on Reals outside a function. The
 rule reads the kind of each operand's value when it is evaluated, never its spelling: a mixed
 Integer and Real pair is a Real comparison, and so is `n / 2 == 1`, because `/` yields a Real.
 Every ordering (`> >= < <=`) is unchanged. Write a Boolean equality `a == b` as
-`(a and b) or (not a and not b)`, and a Real equality as two orderings (`x >= v and x <= v`) or
-against a tolerance (`abs(x - v) <= tol`). A corpus check before the change found no fixture,
+`(a and b) or (not a and not b)`, and a Real equality `x == v` as two orderings
+(`x >= v and x <= v`, which decides the same) or against a tolerance (`abs(x - v) <= tol`, which
+is a different test). `div(n, 2) == 1` is no substitute for `n / 2 == 1`: it holds for `n = 3`;
+write `n == 2`, or `n / 2 >= 1 and n / 2 <= 1`. A corpus check before the change found no fixture,
 vendored translation or Library document using a refused form.
 
 The evaluator's bounds hold: the source is charged to the document work budget per byte before it
@@ -106,9 +110,9 @@ parentheses) or of more than 4,096 nodes, and evaluation draws on the same budge
 and `!=` are read as `not` and `<>` outside string literals. A guard is refused, never decided:
 
 - as `conditional-guard-unsupported` when it does not parse (an `if` expression, a function
-  outside Table 7.2), compares two enumeration types, evaluates to anything but a Boolean scalar,
-  or fails to evaluate, which includes `==` or `<>` on a Boolean, String or Real operand (the
-  message names the operator and both operand kinds);
+  outside Table 7.2), evaluates to anything but a Boolean scalar, or fails to evaluate, which
+  includes `==` or `<>` on a Boolean, String or Real operand or between two enumeration types
+  (the message names the operator and both operand kinds or types);
 - as `conditional-guard-unknown-parameter` for each occurrence of a bare name the owner's scope
   does not ground: a connector, `time` or an undeclared name is an unknown parameter, and a
   parameter the owner declares but holds no scalar value for at load (an array, one with no

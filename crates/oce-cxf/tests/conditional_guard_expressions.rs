@@ -308,20 +308,42 @@ fn a_guard_that_fails_to_evaluate_is_refused_with_the_evaluator_reason() {
 
 #[test]
 fn comparing_two_enumeration_types_is_refused_wherever_it_is_written() {
-    let mismatch = (
-        DiagCode::ConditionalGuardUnsupported,
-        "guard compares values of two different enumeration types".to_owned(),
-    );
-    let water_cooling = format!("{G36_TYPES}.CoolingCoil.WaterBased");
-    for guard in [
-        format!("heat == {water_cooling}"),
-        format!("{water_cooling} == heat"),
-        "heat <> cool".to_owned(),
-        "cool != heat".to_owned(),
-        format!("a and (ctl == {water_cooling})"),
-        format!("{CDL_TYPES}.SimpleController.P == {water_cooling}"),
+    // Refused by the evaluator since issue #1192 (this reader had its own check before, for a
+    // name or a literal on each side), naming the operator and each type by its canonical path.
+    let heating = format!("{G36_TYPES}.HeatingCoil");
+    let cooling = format!("{G36_TYPES}.CoolingCoil");
+    let controller = format!("{CDL_TYPES}.SimpleController");
+    let water_cooling = format!("{cooling}.WaterBased");
+    for (guard, op, left, right) in [
+        (format!("heat == {water_cooling}"), "==", &heating, &cooling),
+        (format!("{water_cooling} == heat"), "==", &cooling, &heating),
+        ("heat <> cool".to_owned(), "<>", &heating, &cooling),
+        ("cool != heat".to_owned(), "<>", &cooling, &heating),
+        (
+            format!("a and (ctl == {water_cooling})"),
+            "==",
+            &controller,
+            &cooling,
+        ),
+        (
+            format!("{controller}.P == {water_cooling}"),
+            "==",
+            &controller,
+            &cooling,
+        ),
+        // The same members, `WaterBased` of each type: the ordinals agreeing decides nothing.
+        (
+            format!("{heating}.WaterBased == {water_cooling}"),
+            "==",
+            &heating,
+            &cooling,
+        ),
     ] {
-        assert_eq!(refusal(&guard), std::slice::from_ref(&mismatch), "{guard}");
+        assert_eq!(
+            refusal(&guard),
+            equality_refusal(op, left, right),
+            "{guard}"
+        );
     }
 }
 

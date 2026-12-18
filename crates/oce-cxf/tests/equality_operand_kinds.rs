@@ -7,7 +7,9 @@
 //! path that evaluates an expression reads it: each form below is written as the guard of `cond`
 //! and as the binding of a Boolean parameter `flag` on the composite of `guard_documents`, and
 //! the two refusals name the same operator and operand kinds, under the code each path gives a
-//! failed evaluation (`conditional-guard-unsupported`, `grounding-failed`). A leaf member's
+//! failed evaluation (`conditional-guard-unsupported`, `grounding-failed`). So are values of two
+//! different enumeration types, which the evaluator answered `false` for before issue #1192
+//! while only a guard refused them. A leaf member's
 //! binding and an array parameter's are refused the same way. Two Integers, two values of one
 //! enumeration type and every ordering stay decided, on both paths.
 
@@ -99,6 +101,25 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
     ("s == 1", "==", "String", "Integer"),
     ("ctl == 1", "==", "Enumeration", "Integer"),
     ("a <> ctl", "<>", "Boolean", "Enumeration"),
+    // Two enumeration types, each named by its canonical class path (issue #1192).
+    (
+        "heat == cool",
+        "==",
+        "Buildings.Controls.OBC.ASHRAE.G36.Types.HeatingCoil",
+        "Buildings.Controls.OBC.ASHRAE.G36.Types.CoolingCoil",
+    ),
+    (
+        "ctl <> heat",
+        "<>",
+        "Buildings.Controls.OBC.CDL.Types.SimpleController",
+        "Buildings.Controls.OBC.ASHRAE.G36.Types.HeatingCoil",
+    ),
+    (
+        "Buildings.Controls.OBC.ASHRAE.G36.Types.CoolingCoil.WaterBased == heat",
+        "==",
+        "Buildings.Controls.OBC.ASHRAE.G36.Types.CoolingCoil",
+        "Buildings.Controls.OBC.ASHRAE.G36.Types.HeatingCoil",
+    ),
     // Wherever it sits: neither connective skips an operand.
     ("a or x == 1.5", "==", "Real", "Real"),
     ("b and x == 1.5", "==", "Real", "Real"),
@@ -264,6 +285,32 @@ fn a_leaf_member_binding_and_an_array_binding_are_refused_the_same_way() {
     assert_eq!(
         refused_import(&array("fill(n <> 2.0, 2)")),
         binding_refusal("blk.k", "<>", "Integer", "Real")
+    );
+}
+
+#[test]
+fn a_connector_bound_written_as_a_refused_equality_does_not_ground() {
+    // Before issue #1186 the bound evaluated to a Boolean, which the bound's own check refuses
+    // as no number (`malformed-document` in `resolve/attrs.rs`); it is now refused where it is
+    // evaluated, so the code is `grounding-failed`.
+    let mut doc = guarded("a");
+    let output = format!("{MODEL}.out");
+    let node = doc["@graph"]
+        .as_array_mut()
+        .expect("a graph")
+        .iter_mut()
+        .find(|node| node["@id"] == output.as_str())
+        .expect("the root output");
+    node["S231:min"] = json!("1.5 == 1.5");
+    let refused = refused_import(&doc);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].0, DiagCode::GroundingFailed, "{refused:?}");
+    assert!(
+        refused[0]
+            .2
+            .ends_with(&equality_reason("==", "Real", "Real")),
+        "{}",
+        refused[0].2
     );
 }
 

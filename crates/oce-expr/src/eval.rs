@@ -6,7 +6,7 @@
 //! rather than a debug-mode panic or a release-mode silent wrap). CDL numeric promotion (§7.1):
 //! `Integer op Integer → Integer` for `+ - *`; `/` is always `Real`; any `Real` operand promotes.
 //! `==` and `<>` compare two Integers, or two values of one enumeration type, and refuse every
-//! other pair of operand kinds with [`ExprError::UnsupportedEquality`] (issue #1186).
+//! other pair of operands with [`ExprError::UnsupportedEquality`] (issues #1186 and #1192).
 //!
 //! [`eval_node`] is the scalar-or-array entry point: array constructs route to the
 //! [`crate::eval_array`] module, array-shaped built-in calls to
@@ -341,11 +341,13 @@ fn arith(op: BinOp, a: Num, b: Num) -> Result<Value, ExprError> {
 
 /// Equality for `==`/`<>`, decided by the kind of each operand's **value** (issue #1186).
 ///
-/// Two Integers compare exactly, and two enumeration values are equal when they are the same
-/// member of the same class. Every other pairing is [`ExprError::UnsupportedEquality`], naming
+/// Two Integers compare exactly, and two values of one enumeration type are equal when they
+/// are the same member. Every other pairing is [`ExprError::UnsupportedEquality`], naming
 /// the operator and both kinds: a Boolean, a String or a Real on either side (so a mixed Integer
 /// and Real pair, and an Integer expression made Real by `/` or a function, such as
-/// `n / 2 == 1`), and an Integer beside an enumeration value. CDL §7.7.1 gives Booleans `and`,
+/// `n / 2 == 1`), an Integer beside an enumeration value, and two values of different
+/// enumeration types (issue #1192; each side is then named by its type's canonical class path,
+/// a static string, so the error stays bounded). CDL §7.7.1 gives Booleans `and`,
 /// `or`, `not` and `fill(..)` only and says nothing of Strings; Modelica, whose expressions CDL
 /// limits, forbids `==` and `<>` on Reals outside a function; and exact equality of computed
 /// Reals is fragile (`0.1 * 3 == 0.3` is false). The orderings in [`compare_rel`] are untouched.
@@ -366,7 +368,19 @@ fn values_equal(op: BinOp, a: &Value, b: &Value) -> Result<bool, ExprError> {
                 class: cy,
                 ordinal: oy,
             },
-        ) => Ok(cx == cy && ox == oy),
+        ) if cx == cy => Ok(ox == oy),
+        (Value::Enum { class: cx, .. }, Value::Enum { class: cy, .. }) => {
+            // Modelica types `==` over one enumeration type; answering `false` here would let
+            // a binding that compares two types ground silently.
+            let path =
+                |class| oce_model::enumeration_class_by_id(class).map(|row| row.qualified_path);
+            let (left, right) = match (path(*cx), path(*cy)) {
+                (Some(left), Some(right)) => (left, right),
+                // A scope may hand out a class the model's table does not hold.
+                _ => ("Enumeration", "an Enumeration of another type"),
+            };
+            Err(ExprError::UnsupportedEquality { op, left, right })
+        }
         _ => Err(ExprError::UnsupportedEquality {
             op,
             left: type_name(a),
