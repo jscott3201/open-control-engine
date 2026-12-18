@@ -55,7 +55,10 @@ impl Bytes {
 fn class_hash(class_path: &str) -> [u8; 8] {
     let identity = oce_blocks::class_identity_hash(class_path).unwrap();
     // It is not the blob's class signature hash, which also covers the state layout.
-    assert_ne!(Some(identity), oce_blocks::class_signature_hash(class_path));
+    assert_ne!(
+        Some(identity.get()),
+        oce_blocks::class_signature_hash(class_path)
+    );
     identity.to_le_bytes()
 }
 
@@ -93,14 +96,14 @@ fn offset_gain_has_the_notes_394_bytes_and_id() {
         .u32(2)
         .name("ex.offset_gain.gai")
         .str("CDL.Reals.MultiplyByParameter")
-        .raw(&[0xc4, 0x46, 0x3e, 0x04, 0x97, 0x74, 0xfc, 0x31])
+        .raw(&[0x5e, 0xea, 0xc6, 0x7c, 0xb1, 0x3b, 0x8e, 0xfb])
         .u32(1)
         .str("k")
         .u8(0)
         .raw(&[0xcd, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xfc, 0x3f])
         .name("ex.offset_gain.off")
         .str("CDL.Reals.AddParameter")
-        .raw(&[0x2b, 0x6f, 0x3a, 0x79, 0x66, 0xdf, 0xad, 0x8e])
+        .raw(&[0x69, 0xb6, 0x18, 0xc4, 0xa5, 0x9a, 0xd2, 0xa5])
         .u32(1)
         .str("p")
         .u8(0)
@@ -125,7 +128,7 @@ fn offset_gain_has_the_notes_394_bytes_and_id() {
     assert_eq!(engine.canonical_content_bytes().unwrap(), expected.0);
     assert_eq!(
         engine.content_id().unwrap().as_str(),
-        "oce:canon1:0ab0ba609a80ac080303dd5fd48cf7a33d4b8c51cb7ba31c0ed738f6112eab08"
+        "oce:canon1:36a5c50275cfa5d5093311ef1d526a1ad8df72949d4d577eb127d86bc0eb8312"
     );
 }
 
@@ -160,7 +163,7 @@ fn true_delay_prefix() -> Bytes {
         .u32(1)
         .name("ex.true_delay.del")
         .str("CDL.Logical.TrueDelay")
-        .raw(&[0x06, 0x89, 0x0b, 0x6d, 0x48, 0xba, 0x4d, 0xb4]);
+        .raw(&[0xac, 0x5a, 0xd1, 0x20, 0x92, 0xf6, 0x79, 0xae]);
     assert_eq!(bytes.0.len(), 0xba);
     assert_eq!(class_hash("CDL.Logical.TrueDelay"), bytes.0[0xb2..0xba]);
     bytes
@@ -194,11 +197,11 @@ fn binding_a_parameter_to_its_default_moves_the_id_as_the_note_shows() {
     let id_b = engine_b.content_id().unwrap();
     assert_eq!(
         id_a.as_str(),
-        "oce:canon1:3c529bc1a8792a579f451af1bc4da746d236f4b9f1c0feb30c3add423a6a1ed9"
+        "oce:canon1:ba9ff3e8b4709a5e4fb40ac4e890cb2f940ee913178b2a5916f1c071137df5d9"
     );
     assert_eq!(
         id_b.as_str(),
-        "oce:canon1:3f60c860f509f5e8a65de3359102cf9cc3e1b13e1855727b1f9329e7967dfc16"
+        "oce:canon1:337257d7f5503193fdee8e4068beeaf97da9c88b45962f8ef99b3016e0ce130a"
     );
     assert_ne!(id_a, id_b);
     assert_eq!(ContentId::parse(id_a.as_str()), Ok(id_a));

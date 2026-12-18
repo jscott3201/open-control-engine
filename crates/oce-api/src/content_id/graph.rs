@@ -60,7 +60,7 @@ pub(crate) struct Labels<'a> {
 pub(super) struct BlockRecord<'a> {
     pub(super) name: Name<'a>,
     pub(super) class_path: &'a str,
-    pub(super) identity_hash: u64,
+    pub(super) identity_hash: oce_blocks::ClassIdentityHash,
     pub(super) params: Vec<(&'a str, &'a Value)>,
 }
 
@@ -371,7 +371,7 @@ fn records<'a>(
         outputs.sort_unstable_by(|left, right| left.name.cmp(&right.name));
     }
 
-    let mut identities: BTreeMap<&str, u64> = BTreeMap::new();
+    let mut identities: BTreeMap<&str, oce_blocks::ClassIdentityHash> = BTreeMap::new();
     let mut blocks = Vec::with_capacity(model.blocks.len());
     for (index, block) in model.blocks.iter().enumerate() {
         if reserved.get(index).copied().unwrap_or(false) {

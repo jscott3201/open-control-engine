@@ -277,14 +277,18 @@ connector node's IRI and not the synthesized port name (decision 7).
 internal state layout. **Identity is exchange-level; layout is engine-internal.** The id says what
 a sequence is to anyone who exchanges it: which classes, with which ports and parameters, wired
 how, behind which boundary. How many words this engine keeps for a class between frames is not
-part of that, and it changes for reasons no reader of the sequence can see: issue #1231 removed a
+part of that, and it changes for reasons no reader of the sequence can see: issue #1231 removes a
 stored previous time from eight classes without moving one output, and with the signature hash in
-the id that would have moved the id of every document holding one of them, the receipts issued for
-them included.
+the id that moves the id of every document holding one of them, the receipts issued for them
+included.
 
 So each block record carries the **class identity hash**
 (`oce_blocks::class_identity_hash`), not the class signature hash. Both are FNV-1a-64 over the
-class record `crates/oce-blocks/src/class_signature.rs` documents. The identity hash covers:
+class record `crates/oce-blocks/src/class_signature.rs` documents. The identity record starts
+with a domain tag, the string `oce:class-identity` (`oce_blocks::IDENTITY_DOMAIN`), written like
+every string of the record, so it is never the signature record of any class; in Rust the value
+is a type of its own, `ClassIdentityHash`, and cannot be passed for a signature hash. After the
+tag the identity hash covers:
 
 - the class path and the kind (algebraic or stateful, which decides where a loop may be cut);
 - every port's kind and declared name, the naming policy and the width-driven and reserved flags;
@@ -305,6 +309,12 @@ is refused with a typed error (`ClassSignatureMismatch`, `IncompatibleExecution`
 say. `crates/oce-api/tests/content_id_state_layout.rs` shows both on a real pair of layouts, and
 `crates/oce-api/tests/fixtures/content_id/class_identities.tsv` pins every class's identity hash,
 so a layout change shows as no line moved there and a schema change as one.
+
+**The id can be rebuilt outside the engine.** `oce_blocks::catalog()` publishes each class's
+identity hash (`CatalogEntry::identity_hash`) beside its signature hash, so the flat graph of a
+document, the catalog, the encoding table below and SHA-256 are all a third party needs.
+`crates/oce-api/tests/topology_content_bytes.rs` does exactly that for every loadable document in
+the tree, with no call to the engine's encoder, its hash or its registry.
 
 A change to a class's behaviour with the same record moves neither hash and never moved the id:
 equal ids on two engine versions do not promise equal behaviour (see the list above).
@@ -469,7 +479,7 @@ that `gai` sorts before `off`, the reverse of authored order.
 00ca  1d 00 00 00                                         class length 29
 00ce  43 44 4c 2e 52 65 61 6c 73 2e 4d 75 6c 74 69 70     "CDL.Reals.MultiplyByParameter"
 00de  6c 79 42 79 50 61 72 61 6d 65 74 65 72
-00eb  c4 46 3e 04 97 74 fc 31                             class identity hash 0x31fc7497043e46c4
+00eb  5e ea c6 7c b1 3b 8e fb                             class identity hash 0xfb8e3bb17cc6ea5e
 00f3  01 00 00 00                                         parameters: count 1
 00f7  01 00 00 00                                           name length 1
 00fb  6b                                                    "k"
@@ -482,7 +492,7 @@ that `gai` sorts before `off`, the reverse of authored order.
 011c  16 00 00 00                                         class length 22
 0120  43 44 4c 2e 52 65 61 6c 73 2e 41 64 64 50 61 72     "CDL.Reals.AddParameter"
 0130  61 6d 65 74 65 72
-0136  2b 6f 3a 79 66 df ad 8e                             class identity hash 0x8eaddf66793a6f2b
+0136  69 b6 18 c4 a5 9a d2 a5                             class identity hash 0xa5d29aa5c418b669
 013e  01 00 00 00                                         parameters: count 1
 0142  01 00 00 00                                           name length 1
 0146  70                                                    "p"
@@ -504,7 +514,7 @@ that `gai` sorts before `off`, the reverse of authored order.
 The id is:
 
 ```text
-oce:canon1:0ab0ba609a80ac080303dd5fd48cf7a33d4b8c51cb7ba31c0ed738f6112eab08
+oce:canon1:36a5c50275cfa5d5093311ef1d526a1ad8df72949d4d577eb127d86bc0eb8312
 ```
 
 The old tag of the same document is `cxf:fnv1a128:f2c3e3606b4bcc41529f4f50c0f6a222`. A throwaway
@@ -577,7 +587,7 @@ Bytes `0000` to `00b9` are identical in both: the header, the Boolean input `ex.
 0099  15 00 00 00                                         class length 21
 009d  43 44 4c 2e 4c 6f 67 69 63 61 6c 2e 54 72 75 65     "CDL.Logical.TrueDelay"
 00ad  44 65 6c 61 79
-00b2  06 89 0b 6d 48 ba 4d b4                             class identity hash 0xb44dba486d0b8906
+00b2  ac 5a d1 20 92 f6 79 ae                             class identity hash 0xae79f69220d15aac
 00ba  01 00 00 00                                         parameters: count 1
 00be  09 00 00 00                                           name length 9
 00c2  64 65 6c 61 79 54 69 6d 65                            "delayTime"
@@ -604,8 +614,8 @@ B, from the parameter count where it departs:
 A is 216 bytes and B 233. Their ids:
 
 ```text
-A  oce:canon1:3c529bc1a8792a579f451af1bc4da746d236f4b9f1c0feb30c3add423a6a1ed9
-B  oce:canon1:3f60c860f509f5e8a65de3359102cf9cc3e1b13e1855727b1f9329e7967dfc16
+A  oce:canon1:ba9ff3e8b4709a5e4fb40ac4e890cb2f940ee913178b2a5916f1c071137df5d9
+B  oce:canon1:337257d7f5503193fdee8e4068beeaf97da9c88b45962f8ef99b3016e0ce130a
 ```
 
 B's `delayOnInit` sorts before `delayTime` because `O` (0x4f) precedes `T` (0x54).

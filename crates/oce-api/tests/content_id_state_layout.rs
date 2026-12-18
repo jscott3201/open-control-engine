@@ -67,7 +67,7 @@ fn the_content_id_bytes_name_each_class_by_its_identity_hash() {
     let recorded = u64_at(&bytes, at[0]);
     assert_eq!(
         Some(recorded),
-        oce_blocks::class_identity_hash(SAMPLE_TRIGGER)
+        oce_blocks::class_identity_hash(SAMPLE_TRIGGER).map(|identity| identity.get())
     );
     assert_ne!(
         Some(recorded),
@@ -95,7 +95,7 @@ fn no_document_of_the_corpus_records_a_class_signature_hash_in_its_id_bytes() {
                 if bytes[at..at + needle.len()] == needle[..] {
                     assert_eq!(
                         u64_at(&bytes, at + needle.len()),
-                        identity,
+                        identity.get(),
                         "{name}: {}",
                         entry.class_path
                     );

@@ -1,6 +1,6 @@
 oce-blob-round-trip	1
 fixture	stage_holds
-blob	510	3a9947a80d0b125d
+blob	510	263b2f09a8b2cce2
 outputs	2
 output	0	http://example.org#stage_holds.offGridY
 output	1	http://example.org#stage_holds.onGridY

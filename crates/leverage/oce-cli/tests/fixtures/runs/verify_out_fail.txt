@@ -8,7 +8,7 @@ exit: 1
   "ok": false,
   "output": "out/receipt.json",
   "passed": false,
-  "receipt_id": "receipt:fnv1a128:ae77c35310d4c0f5c417f3f434801803",
+  "receipt_id": "receipt:fnv1a128:3ddde529cc5bc71bb8e2519eeb9e84ec",
   "schema": "oce-report/1",
   "status": "fail",
   "subject": "rule.cxf.jsonld",

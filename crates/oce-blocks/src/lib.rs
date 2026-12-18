@@ -54,7 +54,7 @@ mod declared_parameters;
 mod element_extents;
 mod feedthrough;
 pub use catalog_rules::ParamRuleProjection;
-pub use class_signature::{class_identity_hash, class_is_target_bound, class_signature_hash};
+pub use class_signature::*;
 pub use constructed::{ConstructedBudget, MAX_CONSTRUCTED_WORDS, MAX_CONSTRUCTION_PEAK_BYTES};
 pub use feedthrough::FeedthroughInputs;
 mod conversions;

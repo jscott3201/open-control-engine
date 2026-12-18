@@ -17,7 +17,7 @@ use oce_graph::blob::{decode, encode};
 
 /// The canonical content id of the worked example the blob notes dump.
 const WORKED_EXAMPLE_CONTENT_ID: &str =
-    "oce:canon1:f64d4a1f2cb3c5a6ef73ce0ba7985546ea049b206006195a71b07b74fbb8cbbd";
+    "oce:canon1:921dbec783dbd3dd3e8d9a1000928cd751b526b0bf0ca2928bc57169e388488c";
 
 fn golden_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/blob")

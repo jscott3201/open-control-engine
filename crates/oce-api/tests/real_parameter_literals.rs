@@ -22,12 +22,11 @@ const KEEP_K: &str = "http://example.org#PassThroughMiniature.keep.k";
 const Y_START: &str = "http://example.org#MinLoop.del.y_start";
 const SAMPLE_PERIOD: &str = "http://example.org#MinLoop.del.samplePeriod";
 
-/// The ids the issue records for `pass_through_miniature.jsonld` on `development` at 71256f99:
-/// as tracked (`k` written `0`), and with `k` written `0.0`.
-const ISSUE_ID_INTEGER_SPELLING: &str =
-    "oce:canon1:c5fa6b2bb788f161e0f2e64363e8824e63cc0e0bc0d87cbdb1ca56e887f0fc38";
+/// The id of `pass_through_miniature.jsonld` with `k` held as the Real `0.0`, however it is
+/// written: the id the issue recorded on `development` at 71256f99 for the spelling `0.0`, as
+/// the content id is stamped since issue #1234.
 const ISSUE_ID_REAL_SPELLING: &str =
-    "oce:canon1:d385ae9438016e95bb3f797a9bdc03c1d0e3a194e9a319cce7d4c9dbce3458e6";
+    "oce:canon1:0737bf63d49d32f37a6528aa7413a17c37aee824a3abffbb188c6e5ceb5d90a2";
 
 fn typed(lexical: &str, datatype: &str) -> String {
     format!(r#"{{ "@value": "{lexical}", "@type": "{XSD}{datatype}" }}"#)
@@ -63,6 +62,29 @@ fn content_id(doc: &str) -> String {
         .expect("a content id")
         .as_str()
         .to_owned()
+}
+
+/// The id the tracked document had while its `k`, written `0`, was held as the Integer 0: the
+/// other of the two ids the issue recorded, derived for this build. The engine no longer loads
+/// the document that way, so the id is computed here from the canonical bytes with the one value
+/// retagged (tag 0, a Real, to tag 1, an Integer; both zeros are eight zero bytes) and SHA-256,
+/// without the engine's hash.
+fn id_with_k_held_as_an_integer() -> String {
+    use sha2::{Digest, Sha256};
+    let mut bytes = load(PASS_THROUGH).canonical_content_bytes().unwrap();
+    // The block's parameter list: one parameter, `k`, a Real zero.
+    let mut real = vec![1, 0, 0, 0, 1, 0, 0, 0, b'k', 0];
+    real.extend_from_slice(&0.0_f64.to_bits().to_le_bytes());
+    let at: Vec<usize> = (0..=bytes.len() - real.len())
+        .filter(|&at| bytes[at..at + real.len()] == real[..])
+        .collect();
+    assert_eq!(at.len(), 1, "one block binds `k` and nothing else");
+    bytes[at[0] + 9] = 1;
+    let digest = Sha256::digest(&bytes);
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let id = format!("oce:canon1:{hex}");
+    oce_api::ContentId::parse(&id).expect("a well-formed id");
+    id
 }
 
 fn blob(doc: &str) -> Vec<u8> {
@@ -121,7 +143,7 @@ fn the_edits_reach_the_values_they_name() {
 fn the_issues_two_spellings_have_one_content_id_and_it_is_the_real_spellings() {
     let as_written = content_id(PASS_THROUGH);
     assert_eq!(as_written, ISSUE_ID_REAL_SPELLING);
-    assert_ne!(as_written, ISSUE_ID_INTEGER_SPELLING);
+    assert_ne!(as_written, id_with_k_held_as_an_integer());
     for literal in [
         "0.0".to_owned(),
         "-0".to_owned(),
@@ -170,7 +192,7 @@ fn bare_minus_zero_changes_the_release_id_and_compiled_sign_independently_of_ver
     assert_ne!(release[id.clone()], now[id]);
     assert_eq!(
         content_id(&real),
-        "oce:canon1:418f92b3a68a24a726b6c8c8785ac4e2a6be8fdb636c8496a9a122896f27d427"
+        "oce:canon1:a1f778ee05b0f3ac490c3c1fe82258092f18b91470a81814329055f5874e959e"
     );
     assert_eq!(content_id(&bare), ISSUE_ID_REAL_SPELLING);
     for (bytes, expected) in [(release, -0.0), (blob(&bare), 0.0)] {

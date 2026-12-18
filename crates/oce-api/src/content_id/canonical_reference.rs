@@ -133,7 +133,7 @@ enum OwnedDriver {
 struct OwnedBlock<'a> {
     name: OwnedName,
     class_path: &'a str,
-    identity_hash: u64,
+    identity_hash: oce_blocks::ClassIdentityHash,
     params: Vec<(&'a str, &'a Value)>,
 }
 
@@ -330,7 +330,7 @@ fn owned_graph<'a>(
     }
     outputs.sort_unstable_by(|left, right| left.name.cmp(&right.name));
 
-    let mut identities: BTreeMap<&str, u64> = BTreeMap::new();
+    let mut identities: BTreeMap<&str, oce_blocks::ClassIdentityHash> = BTreeMap::new();
     let mut blocks = Vec::with_capacity(model.blocks.len());
     for (index, block) in model.blocks.iter().enumerate() {
         if reserved.get(index).copied().unwrap_or(false) {

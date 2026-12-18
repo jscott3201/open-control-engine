@@ -63,18 +63,26 @@ fn library_sources_emit_the_copied_graphs_and_mutants() {
     assert_eq!(checked, 7, "two graphs and five mutants");
 }
 
-/// `value` with every `content_id` member taken out, and the ids taken out in document order.
-fn without_content_ids(value: &serde_json::Value, ids: &mut Vec<String>) -> serde_json::Value {
+/// What stands in for a content id while two receipts are compared (issue #1235).
+const CONTENT_ID_PLACEHOLDER: &str = "<content id>";
+
+/// `value` with the value of every `content_id` member replaced by
+/// [`CONTENT_ID_PLACEHOLDER`], and the ids replaced, in document order. The member stays where
+/// it was, so two values that hold ids in different places still differ.
+fn with_content_ids_replaced(
+    value: &serde_json::Value,
+    ids: &mut Vec<String>,
+) -> serde_json::Value {
     match value {
         serde_json::Value::Object(members) => serde_json::Value::Object(
             members
                 .iter()
-                .filter_map(|(key, member)| {
+                .map(|(key, member)| {
                     if key == "content_id" {
                         ids.push(member.as_str().expect("an id is a string").to_owned());
-                        None
+                        (key.clone(), CONTENT_ID_PLACEHOLDER.into())
                     } else {
-                        Some((key.clone(), without_content_ids(member, ids)))
+                        (key.clone(), with_content_ids_replaced(member, ids))
                     }
                 })
                 .collect(),
@@ -82,7 +90,7 @@ fn without_content_ids(value: &serde_json::Value, ids: &mut Vec<String>) -> serd
         serde_json::Value::Array(items) => serde_json::Value::Array(
             items
                 .iter()
-                .map(|item| without_content_ids(item, ids))
+                .map(|item| with_content_ids_replaced(item, ids))
                 .collect(),
         ),
         other => other.clone(),
@@ -97,8 +105,9 @@ fn without_content_ids(value: &serde_json::Value, ids: &mut Vec<String>) -> serd
 /// re-stamped once and the ids those receipts record (the subject's, and each mutant's inside
 /// the body) are of the earlier stamping. The copies are byte-for-byte upstream files and are not
 /// edited here, so until the library re-issues on an engine with that change and the engine
-/// copies the files again, the comparison leaves out `content_id` members and nothing else: each
-/// side must hold the same number of them, in the same places, each a well-formed id. The check
+/// copies the files again, the comparison leaves out the value of each `content_id` member and
+/// nothing else: the member is replaced by a placeholder where it stands, so each side must hold
+/// the same number of them in the same places, and each value must be a well-formed id. The check
 /// that every recorded id is of the earlier stamping is what ends the interim: it fails as soon as
 /// re-issued copies arrive, and the comparison then goes back to the ids themselves.
 fn agrees_apart_from_content_ids(
@@ -118,10 +127,10 @@ fn agrees_apart_from_content_ids(
     }
     issued_ids.push(issued["content_id"].as_str().unwrap_or("").to_owned());
     library_ids.push(library["content_id"].as_str().unwrap_or("").to_owned());
-    let issued_body = without_content_ids(&issued["body"], &mut issued_ids);
-    let library_body = without_content_ids(&library["body"], &mut library_ids);
+    let issued_body = with_content_ids_replaced(&issued["body"], &mut issued_ids);
+    let library_body = with_content_ids_replaced(&library["body"], &mut library_ids);
     if issued_body != library_body {
-        return Err("body: differs outside its content ids".to_owned());
+        return Err("body: differs outside the values of its content ids".to_owned());
     }
     if issued_ids.len() != library_ids.len() {
         return Err(format!(
@@ -181,7 +190,7 @@ fn the_comparison_with_a_library_receipt_leaves_out_content_ids_and_nothing_else
         assert_eq!(agrees_apart_from_content_ids(&issued, &library), Ok(()));
         // The receipts do hold ids to leave out, and a body to compare.
         let mut ids = Vec::new();
-        let body = without_content_ids(&library["body"], &mut ids);
+        let body = with_content_ids_replaced(&library["body"], &mut ids);
         assert!(body["scenarios"].as_array().is_some_and(|s| !s.is_empty()));
         assert_eq!(body["status"], "pass");
 
@@ -234,7 +243,7 @@ fn the_comparison_with_a_library_receipt_leaves_out_content_ids_and_nothing_else
     .unwrap();
     let issued: serde_json::Value = serde_json::from_slice(&golden("AHU-0016")).unwrap();
     let mut ids = Vec::new();
-    without_content_ids(&library["body"], &mut ids);
+    with_content_ids_replaced(&library["body"], &mut ids);
     assert_eq!(ids.len(), 3, "three mutants in the library's receipt");
     let mut survived = issued.clone();
     survived["body"]["mutants"]["entries"][0]["status"] = "survived".into();
@@ -250,6 +259,24 @@ fn the_comparison_with_a_library_receipt_leaves_out_content_ids_and_nothing_else
         .pop();
     assert!(
         agrees_apart_from_content_ids(&fewer, &library)
+            .unwrap_err()
+            .starts_with("body")
+    );
+    // An id that moved to another member, or went missing where the library holds one, is a
+    // difference of position: the placeholder stands only where an id stood.
+    let mut misplaced = issued.clone();
+    let entry = misplaced["body"]["mutants"]["entries"][0]
+        .as_object_mut()
+        .unwrap();
+    let id = entry.remove("content_id").expect("the mutant's id");
+    assert!(
+        agrees_apart_from_content_ids(&misplaced, &library)
+            .unwrap_err()
+            .starts_with("body")
+    );
+    misplaced["body"]["clock"]["content_id"] = id;
+    assert!(
+        agrees_apart_from_content_ids(&misplaced, &library)
             .unwrap_err()
             .starts_with("body")
     );

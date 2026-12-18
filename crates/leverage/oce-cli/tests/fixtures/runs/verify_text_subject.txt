@@ -78,11 +78,11 @@ exit: 0
   "comparison": {
     "mode": "exact"
   },
-  "content_id": "oce:canon1:251f2c9daddf17eb199a730e605bdbabe4327e9bcf18f7c10607c3243b1c862e",
+  "content_id": "oce:canon1:55d162528eaccb8cbb0d1538d69c2fd68297466f18c3a4cc734fbf1d95fdc82f",
   "engine_version": "0.13.0",
   "kind": "vectors",
   "passed": true,
-  "receipt_id": "receipt:fnv1a128:9801348951dc27e0ac3a7c7dc5ce4102",
+  "receipt_id": "receipt:fnv1a128:cb1c77de1ead01ff8b51f575f6c034b0",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:2e893438fe4be2c7939561974a5070dd",
   "timings": {

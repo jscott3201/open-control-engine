@@ -29,7 +29,7 @@ oce doc --json gain.jsonld
 oce doc --from cxf - < gain.jsonld
 ```
 
-Expected ID: `oce:canon1:13a7b373b4ef274693e191ab7b063af241d8fe95712e2b052e8dca08b142aeee`.
+Expected ID: `oce:canon1:437914f6df3f2a207e308f9184f50b4d779e951d627b683f5963fd0f6159a645`.
 The first line of `points` reads:
 
 ```text

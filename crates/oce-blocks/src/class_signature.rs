@@ -28,8 +28,12 @@
 //!
 //! # The identity hash
 //!
-//! [`class_identity_hash`] is the same FNV-1a-64 over the same record without three fields:
-//! `state_len`, `state_contract_revision` and the `target_bound` flag. Those say how this engine
+//! [`class_identity_hash`] is the same FNV-1a-64 over the domain tag [`IDENTITY_DOMAIN`] (as a
+//! string, before the class path) and then the same record without three fields: `state_len`,
+//! `state_contract_revision` and the `target_bound` flag. The tag separates the two hashes: no
+//! signature record starts with it, since a signature record starts with a class path, and no
+//! class path is the tag. The value is a [`ClassIdentityHash`], a type of its own, so one hash
+//! cannot be passed where the other is meant. Those say how this engine
 //! stores a class's state and where it lets a snapshot of it be restored, not what the class is to
 //! a sequence that uses it, so the canonical content id (`docs/design/content-id.md`) covers the
 //! identity hash and a change to a state layout moves no content id (issue #1234). The blob and
@@ -101,10 +105,44 @@ pub(crate) fn entry_signature_hash(entry: &RegistryEntry) -> u64 {
     with_entry_record(entry, |record| record.hash())
 }
 
-/// The FNV-1a-64 class identity hash of the registered class `class_path`, or `None` when the
+/// The domain tag at the head of every class identity record (see [`class_identity_hash`]).
+pub const IDENTITY_DOMAIN: &str = "oce:class-identity";
+
+/// A class identity hash: the FNV-1a-64 value [`class_identity_hash`] returns, which a canonical
+/// content id records for a block's class.
+///
+/// A type of its own so that it cannot be passed for a class signature hash (a bare `u64`), which
+/// covers the state layout as well and is what a blob is checked against. The canonical bytes
+/// hold it as eight little-endian bytes ([`ClassIdentityHash::to_le_bytes`]); as text it is 16
+/// lowercase hex digits (`{:016x}`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ClassIdentityHash(u64);
+
+impl ClassIdentityHash {
+    /// The hash as a number.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+
+    /// The eight bytes a canonical content id records: the hash, little-endian.
+    #[must_use]
+    pub const fn to_le_bytes(self) -> [u8; 8] {
+        self.0.to_le_bytes()
+    }
+}
+
+impl core::fmt::LowerHex for ClassIdentityHash {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::LowerHex::fmt(&self.0, f)
+    }
+}
+
+/// The class identity hash of the registered class `class_path`, or `None` when the
 /// class is not registered: what the canonical content id records for each block's class.
 ///
-/// It covers the record [`class_signature_hash`] covers except the default instance's state
+/// It is FNV-1a-64 over [`IDENTITY_DOMAIN`] (as a length-prefixed string) followed by the record
+/// [`class_signature_hash`] covers except the default instance's state
 /// length, its state-contract revision and the target-bound flag: the class path, the kind, the
 /// port kinds and names, the naming policy and the width-driven and reserved flags, every
 /// parameter rule and every parameter default (a derived default's formula text excepted). So it
@@ -114,9 +152,13 @@ pub(crate) fn entry_signature_hash(entry: &RegistryEntry) -> u64 {
 /// their own state lengths for that. Built and streamed like [`class_signature_hash`]: no buffer,
 /// identical on every architecture, and it never panics for a registered class.
 #[must_use]
-pub fn class_identity_hash(class_path: &str) -> Option<u64> {
-    registry::lookup(class_path)
-        .map(|entry| with_entry_record(entry, |record| record.identity_hash()))
+pub fn class_identity_hash(class_path: &str) -> Option<ClassIdentityHash> {
+    registry::lookup(class_path).map(entry_identity_hash)
+}
+
+/// The class identity hash of one registry entry (see [`class_identity_hash`]).
+pub(crate) fn entry_identity_hash(entry: &RegistryEntry) -> ClassIdentityHash {
+    with_entry_record(entry, |record| record.identity_hash())
 }
 
 /// Build one registry entry's canonical record from a default-parameter instance and hand it to
@@ -203,16 +245,21 @@ impl ClassRecord<'_> {
         self.fold(true)
     }
 
-    /// FNV-1a-64 over the record without `state_len`, `state_contract_revision` and
-    /// `target_bound`: the class identity hash (see [`class_identity_hash`]).
-    pub(crate) fn identity_hash(&self) -> u64 {
-        self.fold(false)
+    /// FNV-1a-64 over the domain tag and the record without `state_len`,
+    /// `state_contract_revision` and `target_bound`: the class identity hash (see
+    /// [`class_identity_hash`]).
+    pub(crate) fn identity_hash(&self) -> ClassIdentityHash {
+        ClassIdentityHash(self.fold(false))
     }
 
     /// Stream the record into the hash. `storage` says whether the three fields about how the
-    /// engine stores and places the class's state are part of it.
+    /// engine stores and places the class's state are part of it; without them the record is
+    /// the identity record and starts with its domain tag.
     fn fold(&self, storage: bool) -> u64 {
         let mut h = Fnv64::new();
+        if !storage {
+            h.str(IDENTITY_DOMAIN);
+        }
         h.str(self.class_path);
         h.u8(match self.kind {
             BlockKind::Algebraic => 0,

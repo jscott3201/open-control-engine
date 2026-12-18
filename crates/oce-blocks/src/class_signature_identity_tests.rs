@@ -1,14 +1,117 @@
 //! The class identity hash (issue #1234): what the canonical content id records for a block's
 //! class. It is the signature hash's record without the state length, the state-contract revision
 //! and the target-bound flag, so each of those three moves the signature hash alone and every
-//! other field moves both.
+//! other field moves both. The record starts with a domain tag, so it is never the signature
+//! record of any class.
 
-use crate::class_signature::ClassRecord;
+use crate::class_signature::{ClassRecord, Fnv64};
 use crate::class_signature_tests::{instance, record};
 use crate::{
-    BlockKind, DefaultLiteral, DefaultSource, ParamDefault, ParamRule, PortKind, PortNaming,
-    class_identity_hash, class_signature_hash, registry,
+    BlockKind, DefaultLiteral, DefaultSource, IDENTITY_DOMAIN, ParamDefault, ParamRule, PortKind,
+    PortNaming, catalog, class_identity_hash, class_signature_hash, registry,
 };
+
+/// The identity record of a class with no parameter rule and no default, assembled by hand from
+/// the module documentation: the domain tag, the class path, the kind, the two port lists, the
+/// naming policy, the width-driven and reserved flags and two empty lists.
+fn hand_built_identity(
+    class_path: &str,
+    stateful: bool,
+    inputs: &[(u8, &str)],
+    outputs: &[(u8, &str)],
+) -> u64 {
+    let mut bytes = Vec::new();
+    let text = |bytes: &mut Vec<u8>, value: &str| {
+        bytes.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(value.as_bytes());
+    };
+    text(&mut bytes, IDENTITY_DOMAIN);
+    text(&mut bytes, class_path);
+    bytes.push(u8::from(stateful));
+    for ports in [inputs, outputs] {
+        bytes.extend_from_slice(&(ports.len() as u32).to_le_bytes());
+        for (kind, name) in ports {
+            bytes.push(*kind);
+            bytes.push(1);
+            text(&mut bytes, name);
+        }
+    }
+    // Named ports, not width-driven, not reserved; no rule; no default.
+    bytes.extend_from_slice(&[0, 0, 0]);
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    let mut h = Fnv64::new();
+    h.bytes(&bytes);
+    h.finish()
+}
+
+#[test]
+fn the_identity_record_is_the_documented_bytes_behind_its_domain_tag() {
+    assert_eq!(IDENTITY_DOMAIN, "oce:class-identity");
+    // A Boolean gate (port kind 2) and a Real sum (port kind 0): algebraic, no parameters.
+    for (class, inputs, outputs) in [
+        ("CDL.Logical.Not", &[(2u8, "u")][..], &[(2u8, "y")][..]),
+        (
+            "CDL.Logical.And",
+            &[(2, "u1"), (2, "u2")][..],
+            &[(2, "y")][..],
+        ),
+        (
+            "CDL.Reals.Add",
+            &[(0, "u1"), (0, "u2")][..],
+            &[(0, "y")][..],
+        ),
+    ] {
+        let owned = instance(class);
+        let record = record(&owned);
+        assert!(
+            record.rules.is_empty() && record.defaults.is_empty(),
+            "{class}"
+        );
+        assert_eq!(
+            class_identity_hash(class).unwrap().get(),
+            hand_built_identity(class, false, inputs, outputs),
+            "{class}"
+        );
+    }
+}
+
+#[test]
+fn no_identity_hash_is_any_class_signature_hash() {
+    // The two records never start alike: an identity record starts with the tag, a signature
+    // record with a class path, and no class path is the tag.
+    let signatures: std::collections::BTreeSet<u64> = registry::all_entries()
+        .map(|entry| class_signature_hash(entry.class_path).unwrap())
+        .collect();
+    for entry in registry::all_entries() {
+        assert_ne!(entry.class_path, IDENTITY_DOMAIN);
+        let identity = class_identity_hash(entry.class_path).unwrap();
+        assert!(
+            !signatures.contains(&identity.get()),
+            "{}",
+            entry.class_path
+        );
+        // As text and as bytes the type is its number.
+        assert_eq!(
+            format!("{identity:016x}"),
+            format!("{:016x}", identity.get())
+        );
+        assert_eq!(identity.to_le_bytes(), identity.get().to_le_bytes());
+    }
+}
+
+#[test]
+fn the_catalog_publishes_every_class_identity_hash() {
+    for entry in catalog() {
+        assert_eq!(
+            Some(entry.identity_hash),
+            class_identity_hash(entry.class_path),
+            "{}",
+            entry.class_path
+        );
+        assert_ne!(entry.identity_hash.get(), entry.signature_hash);
+    }
+}
 
 #[test]
 fn every_registered_class_has_the_identity_hash_of_its_record() {
@@ -25,7 +128,7 @@ fn every_registered_class_has_the_identity_hash_of_its_record() {
         // The two hashes are over different bytes, so they are different numbers even for a
         // stateless class that is not target-bound.
         assert_ne!(
-            class_identity_hash(entry.class_path),
+            class_identity_hash(entry.class_path).map(|identity| identity.get()),
             class_signature_hash(entry.class_path),
             "{}",
             entry.class_path
@@ -43,7 +146,7 @@ fn two_classes_never_share_an_identity_hash() {
     for entry in registry::all_entries() {
         let hash = class_identity_hash(entry.class_path).unwrap();
         if let Some(other) = seen.insert(hash, entry.class_path) {
-            panic!("{other} and {} share {hash:#x}", entry.class_path);
+            panic!("{other} and {} share {hash:016x}", entry.class_path);
         }
     }
 }
