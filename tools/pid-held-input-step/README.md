@@ -16,7 +16,8 @@ python3 tools/pid-held-input-step/fuzz.py --fixtures out.jsonl
 ```
 
 The exit status is 0 only when nothing failed. `--fixtures` writes one JSON object per case: the
-inputs as hex floats, the oracle's two states as decimal strings with 41 significant digits, and
+inputs as the sixteen hex digits of their bit patterns (`to_bits`), the oracle's two states as
+decimal strings with 41 significant digits, and
 the case's status (`ok`, `unrepresentable` where the exact integrator state is beyond the double
 range, `term beyond range` where the note's rule R returns NaN; for the last the states are
 `null`).

@@ -443,6 +443,20 @@ NAMED = [
      case([1e300, 1.0, 1e300, 0.1, 10.0], (0.0, 1e300), 1e-300, 2e300, 0.0, 1e305, pid=False)),
     ("PI, leave and cross", case(DEFAULTS, (0.0, 1.0), -2.0, 5.0, 0.0, 3.0, pid=False)),
     ("PI, held at a limit", case(DEFAULTS, (0.0, 1.0), 2.0, 0.0, 0.0, 60.0, pid=False)),
+    # near T = τ and a tiny error at once
+    ("ρ rounds to 1 with e = -1e-17, h = 60",
+     case([1.0, 1.7029928831400891, 0.5, 17.02992883140089, 20.0], (0.0, 1.0), -1e-17, 0.5, -0.1, 60.0)),
+    ("T/τ = 1 − 1e-9 with e = -1e-17, h = 60",
+     case([1.0, 0.5, 0.9, 0.45 * (1 + 1e-9) * 10, 10.0], (0.0, 1.0), -1e-17, 0.5, -0.1, 60.0)),
+    # the exact equalities of the listing's thresholds; the last two depend on the maths library
+    ("equality: a = 1 in G2", case([1.0, 0.5, 2.0, 0.1, 10.0], (0.0, 1.0), 0.5, 2.0, 0.0, 1.0, pid=False)),
+    ("equality: a = 1 in L2", case([1.0, 0.5, 2.0, 0.1, 10.0], (0.0, 1.0), -0.5, 3.0, 0.0, 1.0, pid=False)),
+    ("equality: z = 1 in H5", case([1.0, 0.5, 2.0, 2.0, 1.0], (0.0, 1.0), 0.5, 2.0, 0.25, 2.0)),
+    ("equality: t_σ = h in I11", case(DEFAULTS, (0.0, 1.0), 0.1, 0.2, -0.4, 0.07824046010856292)),
+    ("equality: u₀ = 0 in V2",
+     case([0.47675293384462003, 4.659538340155825, 2.738401853239488e-10, 2269996.3422430907,
+           60.70759787691989], (0.0, 1.0), -0.006516946711706278, 95.44384099144418, 3.3593131127514706,
+          68766.10804517295)),
 ]
 
 
@@ -537,6 +551,7 @@ def evaluate(c, seed):
             start_tie = scale != 0 and start <= scale * TIE
             gap_tie = dec(orc.y_max) - dec(orc.y_min) <= scale * TIE
             rec["d_switch"] = switches != o_events
+            rec["d_switch_fewer"] = switches < o_events
             rec["d_switch_tie"] = switches != o_events and (tie or start_tie or gap_tie)
             rec["d_regime"] = (o_regime is not None and regime is not None and int(regime) != o_regime and not tie)
         # every maths result moved by one unit in the last place, at random
@@ -617,6 +632,7 @@ def summarise(rows):
     s["d_regime"] = sum(1 for r in compared if r.get("d_regime"))
     s["d_switch"] = sum(1 for r in compared if r.get("d_switch"))
     s["d_switch_tie"] = sum(1 for r in compared if r.get("d_switch_tie"))
+    s["d_switch_fewer"] = sum(1 for r in compared if r.get("d_switch_fewer"))
     s["p_worst"] = max([r.get("p_err", 0.0) for r in rows] or [0.0])
     s["p_switch"] = sum(1 for r in rows if r.get("p_switch"))
     s["split"] = max([r["split"] for r in rows if "split" in r and not r.get("split_cond")] or [0.0])
@@ -631,13 +647,17 @@ def summarise(rows):
 
 
 def fixture(label, r):
-    """One line of the fixture file: the inputs as hex floats, the oracle's states as decimal strings."""
+    """One line of the fixture file: the inputs as bit patterns, the oracle's states as decimal strings."""
     c = r["case"]
     names = ("k", "ti", "ni", "td", "nd")
     row = {"case": label, "with_d": c["pid"], "status": r["status"]}
-    row.update({n: v.hex() for n, v in zip(names, c["prm"])})
-    row.update(y_min=c["lims"][0].hex(), y_max=c["lims"][1].hex(), e=float(c["e"]).hex(), x_i=float(c["x_i"]).hex(),
-               x_d=float(c["x_d"]).hex(), h=float(c["h"]).hex())
+
+    def pattern(v):
+        return "%016x" % listing.to_bits(float(v))
+
+    row.update({n: pattern(v) for n, v in zip(names, c["prm"])})
+    row.update(y_min=pattern(c["lims"][0]), y_max=pattern(c["lims"][1]), e=pattern(c["e"]), x_i=pattern(c["x_i"]),
+               x_d=pattern(c["x_d"]), h=pattern(c["h"]))
     row.update(x_i_exact=r.get("exact_i"), x_d_exact=r.get("exact_d"))
     return json.dumps(row, sort_keys=True)
 
@@ -689,7 +709,8 @@ def main():
           "| Worst error | Worst filter error | NaN or non-finite | Final regime differs | Switch count differs "
           "| Of those, at a tie | Worst error, perturbed | Worst split difference | Failed |")
     print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
-    total = dict(n=0, compared=0, unrep=0, gated=0, nan=0, d_regime=0, d_switch=0, d_switch_tie=0, fails=0,
+    total = dict(n=0, compared=0, unrep=0, gated=0, nan=0, d_regime=0, d_switch=0, d_switch_tie=0, d_switch_fewer=0,
+                 fails=0,
                  p_switch=0, over4=0, scaled=0, split_n=0, split_cond=0)
     peak = dict(worst=0.0, worst_d=0.0, p_worst=0.0, split=0.0, calls=0, xprods=0)
     row = "| %s | %d | %d | %d | %d | %.1e | %.1e | %d | %d | %d | %d | %.1e | %.1e | %d |"
@@ -713,6 +734,8 @@ def main():
         peak["calls"], peak["xprods"]))
     print("steps with more than four switches: %d; steps that took the prescale: %d" % (
         total["over4"], total["scaled"]))
+    print("switch counts that differ from the oracle's: %d; the listing counts fewer in %d and more in %d" % (
+        total["d_switch"], total["d_switch_fewer"], total["d_switch"] - total["d_switch_fewer"]))
     print("perturbed runs whose switch count differs from the unperturbed run: %d" % total["p_switch"])
     print("split comparisons: %d; of those, beyond the plain tolerance but within the conditioning of the stored "
           "filter state: %d" % (total["split_n"], total["split_cond"]))

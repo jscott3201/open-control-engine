@@ -12,8 +12,9 @@ the listing transcribed line for line, an independent oracle, and a fuzz driver.
 disagree, the listing is right and the prose has a defect. A kernel is a transcription of the
 listing, step for step, and nothing else in this note is to be transcribed.
 
-Three things in it are for the owner to decide and are not settled here: the two domain rules
-of §5 and the lane the reference's path selects (§10).
+Every question it raised is decided (§10). The listing was reviewed once after it was written:
+an independent transcription from this text agreed with `listing.py` bit for bit, and the
+review's text changes are in this version; the listing's arithmetic has not changed since.
 
 ## 1. The problem and its exact solution
 
@@ -108,9 +109,19 @@ and the result scaled back (I4), so that no sum of finite operands inside the st
   otherwise `0`. `signbit(x)` is the sign bit, set for `−0`. `frexp(x)` for finite non-zero `x`
   is the pair `(f, p)` with `x = f·2^p` exactly and `0.5 ≤ abs(f) < 1`, subnormals included.
   `scalbn(m, E)` is `m·2^E`, exact unless the result is subnormal, where it is rounded once.
+  `frexp` of an infinity or a NaN returns that value with the exponent 0, as the pinned `libm`
+  does (`src/math/frexp.rs`); no case is known to reach it (C9).
 - **C4. Maths functions.** `exp`, `expm1` and `log` are the engine's pinned maths module. The
   listing relies on `exp(−∞) = 0`, `exp(+∞) = +∞`, `expm1(−∞) = −1`, `expm1(−0) = −0`,
-  `log(+0) = −∞`, a NaN for a NaN, and overflow to `+∞`. It calls no other function.
+  `log(+0) = −∞`, a NaN for a NaN, and overflow to `+∞`. `log` of a negative argument, `−∞`
+  included, is NaN. It calls no other function.
+  **The listing also requires `expm1(x) = x` exactly for `abs(x) < 2^−54`, subnormals
+  included.** H4 probes instants at which `a(s)` is subnormal; G2 and L2 then form `ga / a`,
+  which is exactly 1 under this requirement. An `expm1` whose result there is a neighbour of
+  `x` can change the sign of a subnormal `ga`, hand `log` a negative argument and turn the step
+  into NaN through L6. The pinned `libm` 0.2.16 meets the requirement: `src/math/expm1.rs`
+  returns `x` in the branch its comment marks `|x| < 2**-54, return x`. A kernel built on
+  another `expm1` has to show the same before it transcribes the listing.
 - **C5. Constants.** `LN2 = 0.6931471805599453` (bit pattern `3FE62E42FEFA39EF`),
   `BIG = 2^900`, `DOWN = 2^−250`, `UP = 2^250`, `CUT = 746`.
 - **C6. Bits.** `bits(x)` is the 64-bit pattern of `x` as an unsigned integer and `from_bits`
@@ -125,7 +136,9 @@ and the result scaled back (I4), so that no sum of finite operands inside the st
   no such state, and the listing passes it through untouched) and the step length `h`.
 - **C9. Factor lists.** `[x₁, x₂, … ; y₁, …]` is an ordered list of numerators, then after the
   semicolon an ordered list of denominators. The order is part of the listing. Every
-  denominator is finite and positive, and every numerator is finite: §5 shows this.
+  denominator is finite and positive. Every numerator is finite in every case run for this
+  note; §5 argues it for a step whose result does not overflow and proves no more, and C3
+  defines what `frexp` returns if a non-finite factor arrives.
 
 ### H. Helpers
 
@@ -240,6 +253,18 @@ output, `−1` for a falling one and `0` for none. `reg`, the directions, `m`, `
 doubles, so a product such as `m · ε₀` is an ordinary exact multiplication. `x`, `D` and
 `poison` (false at the start) are the state the procedures below read and write. `a` and `b`
 are never NaN, so the two tests against `CUT` in G5 and in G6 are complementary.
+
+Three things the computation does not use, stated so that two transcriptions report the same:
+
+- **NaN bits.** Where the listing writes `return NaN` (S1, I1, I3, I13) the value is the
+  canonical quiet NaN of the hold note (§1 there, pattern `7FF8000000000000`). A NaN that comes
+  out of arithmetic (the sum of F1, or a NaN `x` returned by I14) has the payload the operation
+  gives; the canonicalising store of the hold note fixes the stored word.
+- **The switch count** of a step is the number of times P2 runs with `gone` true plus the
+  number of times P5 runs with `over` true. So a leave at `t = +0` (V2) counts, and a start
+  exactly on a limit that heads outward counts its immediate entry.
+- **The end regime** is the value I12 last assigned to `reg`. With equal limits (I8) there is
+  none. It is not stored: the next advance classifies afresh in I9.
 
 ### A. Small forms
 
@@ -453,25 +478,55 @@ infinite `h` gives NaN states (S1); the driver cannot produce one.
 | `x_I`, a limit, `P` or `D₀` above `2^900` in magnitude | The integrator state, the limits, `P`, `D₀` and every product of `e` are scaled by `2^−250`, and the result by `2^250`. Inside the step those quantities are then at most `2^900`, so a sum of a few of them cannot overflow; a sum that includes the constant term `c`, which is not bounded, overflows only where the exact result does. The scaling is exact except for an operand that becomes subnormal, which is more than `2^1150` times smaller than the largest. | I4, I14 |
 | The exact `x_I⁻` is beyond the double range | `±∞` of the right sign, by ordinary overflow in I14 or in a sum. `c = k·Ni·e` may be infinite while `P` is finite; the limited piece then relaxes towards an infinite excess and the result is infinite where the exact one is. | G2, I14 |
 
-**Rule R and the non-finite rule are frame-level domain restrictions, and they are for the
-owner to confirm (§10).** What they refuse, exactly: a frame whose held error makes the block's
-own proportional or derivative term unrepresentable, or whose held error or state is not
-finite. For rule R that needs `abs(k·e) ≥ 2^1024`, or the same of `k·Nd·(e − x_D)`; with
-`k ≤ 1e100` and `k·Nd ≤ 1e100` it needs an error or a filter state above `1e208`. The block's
-emit has already formed the same infinite term in that frame. Nothing is refused at load.
-The consequence: the advance raises no fault (hold note D6) and returns a NaN integrator
-state. In Checked execution the state probe at commit refuses the frame and names the stored
-word. In Reference execution the NaN is stored and the output is NaN until a reset of
-`PIDWithReset` reloads the integral, a snapshot restore, or a rebuild.
+**Rule R and the non-finite rule are frame-level domain restrictions, both decided (§10).**
+What they refuse, exactly: a frame whose held error makes the block's own proportional or
+derivative term unrepresentable, or whose held error or state is not finite. For rule R that
+needs `abs(k·e) ≥ 2^1024`, or the same of `k·Nd·(e − x_D)`; with `k ≤ 1e100` and
+`k·Nd ≤ 1e100` it needs an error or a filter state above `1e208`: the reading of a failed
+sensor or a units error, not of a plant. Nothing is refused at load. The advance raises no
+fault (hold note D6) and returns a NaN integrator state. In Checked execution the state probe
+at commit refuses the frame and names the stored word. In Reference execution the NaN is stored
+and the output is NaN until a reset of `PIDWithReset` reloads the integral, a snapshot restore,
+or a rebuild.
 
-**Why the factor lists are finite (C9).** After I1 the error and states are finite, and after I3
+**What rule R gives up.**
+
+- *Answers that exist.* The exact integrator state is an ordinary double in a good part of the
+  frames rule R turns into NaN. Measured on the 2267 rule-R cases of the run of §8, by running
+  `oracle.py` on each and asking whether the magnitude of its `x_I⁻` is at most the largest
+  double: 497, or 22 %. The review of this note counted 642 of the same 2267, 28 %, with its
+  own oracle, and that is the figure the decision records. The two counts were not reconciled
+  (§12); on either, the rule discards a representable state in roughly a quarter of the frames
+  it applies to. They are mostly short steps, where the integral has barely moved from a start
+  that was in range.
+- *The NaN arrives one frame late.* In the overflowing frame the block's output is usually
+  finite: the unlimited output is infinite and the limiter maps it to a limit. Formed as
+  today's emit forms it, the output is finite in 2264 of those 2267 cases. The first NaN a
+  host in Reference execution sees is the next frame's.
+- *A bound at load cannot stand in for it.* An error can be any finite double, so `k·e` stays
+  in range for every error only if `k ≤ 1`, and `k·Nd·(e − x_D)` only if `k·Nd ≤ 0.5`. That
+  refuses ordinary tunings.
+- *The alternative considered: a prescale chosen from the products' exponents.* Scaling by a
+  power of two taken from the exponents of `P` and `D₀`, in place of the fixed `2^−250`, would
+  carry a step through whatever the size of its terms, at the cost of a variable `scalbn` and
+  more cases to test. An earlier draft of this listing went part of the way, with the fixed
+  prescale and the refusal at `2^1150`. What it returned in the band above the double range was
+  accurate relative to the unrepresentable term and to nothing smaller: a state far below the
+  term came back as that term's rounding, in one fuzzed case as `0` against an exact `−4.8e285`,
+  and as an infinity when a maths result moved by one unit in the last place. Keeping the
+  representable answers needs more than a wider scale, and the decision is not to pay for it.
+
+**Why the factor lists are finite (C9), as far as it is shown.** After I1 the error and states are finite, and after I3
 so are `P` and `D₀`. `dx` is finite by the halving in I2. After I4 the state, the limits,
 `P` and `D₀` are at most `2^900`, so `x`, `D`, `u₀`, `ε₀` stay finite unless the result itself
 overflows. What follows an overflow inside a step is not analysed here: a NaN in `x` stays a NaN
 to the result, the backstop covers a NaN that reaches a decision, and every case of §8 whose
-exact state is beyond the double range returned the right infinity. `b_σ` is a finite positive double. An instant `s` is a
-positive finite double. Denominators are parameters, `κ`, or `ad`, which is non-zero where it
-is used (V5, V6 need `ext`, which needs `D ≠ 0`).
+exact state is beyond the double range returned the right infinity. `b_σ` is a finite positive
+double. An instant `s` is a positive finite double. Denominators are parameters, `κ`, or `ad`,
+which is non-zero where it is used (V5, V6 need `ext`, which needs `D ≠ 0`). This is an
+argument for the ordinary step and an observation beyond it: over the 110,039 steps of §8,
+`frexp` was called 67.7 million times and never with an infinity or a NaN, and the review
+hooked 22,200 cases of its own with the same result.
 
 ## 6. Proof obligations
 
@@ -543,8 +598,12 @@ Counted from the listing, in calls of `exp`, `expm1` and `log`:
 | **One step, worst case** | **980** | |
 
 The most any case of §8 used is in the results. `XPROD` calls no maths function; it is a fixed
-run of `frexp`, one multiplication or division per factor, and integer additions, and a step
-makes several hundred of them at most (measured in §8). There is no allocation: the state of a
+run of `frexp`, one multiplication or division per factor, and integer additions. Counted the
+same way, a step makes **at most 674 `XPROD` calls**: `LEFT` 3 (A1, A2, the `LNQ` of L2),
+`CROSSED` 2 (A3, A2), `G` 4 (A1, A3, A2, the `Q` of G6), A5 one, the set-up of a leave piece 2
+(V4 with V6, or V5); so a located leave is `2 + 64·3 + 4 = 198`, a located entry `64·2 + 1 =
+129`, a limited piece 5, a phase 332, two phases 664, and the set-up of the step 10 (F2; I2 and
+I4, two each; `c` and `lnc`; I6; the two of I11). The most any case used is in §8. There is no allocation: the state of a
 step is a fixed set of scalars.
 
 ## 8. The reference and its results
@@ -556,7 +615,10 @@ step is a fixed set of scalars.
   the exponentials are decimal; the closed forms are those of §1 in the original variables; the
   run follows one regime piece after another with no phase plan and no bound on events. A sign
   is accepted only when the value exceeds the rounding of its own largest term, on a ladder of
-  60 to 7680 digits. Its event cap of 24 is an error if reached, and was not.
+  60 to 7680 digits. Its event cap of 24 is an error if reached, and was not. It is not the
+  round-4 review's oracle, which is not in the tree. The lead reports from the review of this
+  note that the round-4 oracle is wrong for a start exactly on a limit with `σ(0) = 0`; that
+  was not checked here, and nobody should reuse that script without checking it.
 - `fuzz.py` runs the named regression cases and the strata below with fixed seeds, and for
   every case the perturbed run and the two identities of §6.
 
@@ -566,8 +628,9 @@ kernel will produce. What carries over is the listing, the oracle's values, and 
 of §6 that no decision depends on a last bit, which the perturbed run tests.
 
 **The run this note records:** `python3 tools/pid-held-input-step/fuzz.py --cases 5000`, seed
-1207, on macOS arm64 with Python 3.15: 32 named regression cases and 110,000 random cases in 22
-strata, 231 seconds, exit status 0, **nothing failed**. The strata are those the round-4 review
+1207, on macOS arm64 with Python 3.15: 39 named regression cases and 110,000 random cases in 22
+strata, exit status 0, **nothing failed**. The table is the reviewed run's, reproduced
+character for character after seven named cases were added; `listing.py` has not changed. The strata are those the round-4 review
 ran, with three added: `ρ` rounding to exactly 1, amplitudes beyond `2^900` beside extreme
 gains, and the block's own terms near and beyond the double range.
 
@@ -612,11 +675,19 @@ How to read it:
   ordinary number: none.
 - **Final regime differs** counts cases whose regime at the end of the step differs from the
   oracle's while the exact output is further than `1e-12` of the scale from both limits: none.
+  In the strata with amplitudes near `1e300` this zero says nothing: where the scale is that
+  large and the limits are 0 and 1, every output is within `1e-12` of the scale of both limits
+  and the test cannot fail. There the evidence is the error column alone.
 - **Switch count differs** counts cases where the listing and the oracle count a different
   number of switches: 7937, **all of them at a tie**: the exact output starts or ends within
   `1e-12` of the scale of a limit, or the two limits are that close to each other. At a tie the
-  count is a convention. The listing treats a start exactly on a limit as between the limits
-  and counts the immediate entry as a switch (I9, K5); the oracle starts it at the limit.
+  count is a convention, and the difference goes both ways: the listing counts more in 4886
+  cases and fewer in 3051. It counts more where it treats a start exactly on a limit as
+  between the limits and counts the immediate entry (I9, K5) while the oracle starts at the
+  limit, and where it counts a leave at `t = +0` (V2). In the cases examined it counts fewer
+  where the oracle, on
+  exact values, sees the output a rounding beyond a limit at the start or the end and counts
+  the leave or the entry that the listing's rounded start or end does not have.
 - **Worst error, perturbed** is the same measurement with every result of `exp`, `expm1` and
   `log` moved one unit in the last place up, down or not at all, at random. No perturbed case
   failed. The switch count of the perturbed run differs from the unperturbed one in 230 cases,
@@ -636,16 +707,18 @@ sign from logarithms, paid for the range; the tolerance of `1e-11` is three hund
 above it.
 
 The most maths-library calls in one step was **959**, under the 980 of §7. The most `XPROD`
-calls was 665. No step had more than four switches. 12,485 steps took the prescale of I4.
+calls was 665, under the 674 of §7. No step had more than four switches. 12,485 steps took the prescale of I4.
 
-**Named regression cases.** All 32 pass; the worst error is `1.4e-16`. They are the M1 input at
+**Named regression cases.** All 39 pass; the worst error is `1.4e-16`. They are the M1 input at
 two step lengths; the two M2 inputs and the two neighbours of the second; the round-4 fuzz
 failure with `a` and `b` extreme; the round-1 zero-error leave at each of the seven step
 lengths the reviews used, and its mirror; `e` of `±5e-324` and `±1e-17`; `Ti = 1e308` with
 `Ni = 10`; `Ti = Ni = 1e-13` with `Td = 1e300`; the defaults at `h = 1e307` and at the driver's
 bound; a subnormal instant with `Td = 1e-13` and `Nd` at the largest double; the two M4
 overflowing differences; three cases at the edge of rule R; a tiny error beside a huge limit
-and huge gains; and two PI cases. On the M1 input the listing returns
+and huge gains; two PI cases; two cases that are near `T = τ` and have a tiny error at once;
+and five that each hit one exact equality of the listing's thresholds (§11, item 3). On the M1
+input the listing returns
 `x_I = −0.8045845933271278` against the exact `−0.8045845933271292`, three switches.
 
 ## 9. The transcription check
@@ -675,8 +748,8 @@ stratum and 400 draws of odd inputs, **28 change at least one bit.** The twelve 
   where a start within rounding of a limit reaches the same state by either branch; `ext`
   without its sign test on `D`; and G6 without `CUT`.
 
-For those twelve the text alone fixes the reading; the build's tests of §11 should hit the five
-equalities on purpose.
+For those twelve the text alone fixes the reading. The five equalities now each have a named
+regression case that hits them (§11, item 3).
 
 **Under-determined places found: five, all fixed in the text.** C1 did not say that `·` and `/`
 bind before `+` and `−`; nothing said that `m`, `se`, `sd`, `reg` and the directions are
@@ -687,37 +760,24 @@ file and the other three by reading the listing again afterwards. The second tra
 comparison scripts are not in the tree. This check is the author's and is weaker than a
 transcription by a reader who has never seen the first (§12).
 
-## 10. Questions for the owner
+## 10. Decisions
 
-1. **Rule R: what does the integral hold when the block's own `P` or `D₀` is not
-   representable?** (a) NaN, as listed: visible, sticky in Reference execution, refused by the
-   state probe in Checked execution; it matches the decision on a NaN into `LimitSlewRate`
-   (hold note D7). (b) Leave `x_I` unchanged for that frame: no NaN, but a silently wrong state
-   once the error returns to range. (c) Bound `k` and `Nd` at load so the term cannot overflow
-   for an error below a stated size: contradicts "no legal parameter value is refused at load".
-   **Recommended: (a).**
-2. **A non-finite held error or state gives a NaN integrator state (I1), and the filter state
-   follows `e + x_D` (F1).** The alternative for an infinite error is an infinite integrator
-   state of the error's sign. It is no more useful to a host and it is not what the equations
-   say at a limit, where `x_I = L + ε − P − D` is an `∞ − ∞`. **Recommended: as listed.**
-3. **The lane of the reference.** `tools/pid-held-input-step/` is not a documentation path, so
-   `scripts/ci/classify-changes.sh` sends this pull request to the determinism lane and
-   `scripts/ci/proof-row.sh` names the engine row (`bash .agents/gate.sh`, batched), although it
-   changes no crate. The options: (a) keep the path and accept the lane for this one pull
-   request; (b) add the path to the classifier's documentation list, as a reference that no
-   build reads, in a separate change; (c) move the scripts under `docs/design/`, where no other
-   script lives. **Recommended: (a).**
-4. **`frexp` and `scalbn`.** The listing needs the two exact operations of C3. The pinned
-   `libm` has both; `math.rs` does not export them today. They are exact, so they add no
-   strict-bit observation, but they are a change to the maths module. **Recommended:** export
-   them in #1214 with a test that pins them against the bit-level definition, and say so on
-   #1209.
-5. **The emit should form its terms as I2 does.** The regime is re-derived at each advance
-   from `(P + D) + x_I` with `P = Q[k, e]` and `D = Q[k, Nd, e − x_D]`, which equal the plain
-   products wherever no partial product overflows or is subnormal. Today's emit forms the
-   derivative gain as `(k·Td)/(Td/Nd)`. A difference is a tie in the sense of §6 and does no
-   harm, but one form in both places is simpler to reason about. **Recommended:** #1214 moves
-   the emit to the listing's form.
+Every question this note raised is decided, all on 2026-12-17, and recorded on
+[#1207](https://github.com/jscott3201/open-control-engine/issues/1207). The first is the
+owner's; the others are the lead's.
+
+| # | Decision | By | Reason, and what it costs |
+| --- | --- | --- | --- |
+| R1 | **Rule R: when the block's own `P` or `D₀` is not representable, the integrator state becomes NaN** (I3). In Reference execution it sticks until a reset of `PIDWithReset`, a snapshot restore or a rebuild; Checked execution refuses the frame. | Owner | As the vendored source does: its own equations form the same infinite term in binary64. And it is visible. Holding `x_I` for the frame would be silently wrong once the error returns to range; a bound on `k` and `Nd` at load would refuse ordinary tunings. Cost: a representable state is discarded in roughly a quarter of the frames the rule applies to (§5). |
+| R2 | **A non-finite held error or state gives a NaN integrator state** (I1), **and the filter state follows `e + x_D`** (F1). | Lead | At a limit `x_I = L + ε − P − D` is an `∞ − ∞`; an infinite integrator state of the error's sign is no more use to a host. This answers what the hold note left open about an infinite held error. |
+| R3 | **The reference stays under `tools/pid-held-input-step/`.** | Lead | It is a tool, not a page. Cost accepted: the path is outside the documentation paths of `scripts/ci/classify-changes.sh`, so a change to it runs the determinism lane and `scripts/ci/proof-row.sh` names the engine row, though no crate changes. |
+| R4 | **`frexp` and `scalbn` are exported from the maths module for the PID step.** | Lead | The listing needs the two exact operations of C3; the pinned `libm` has both and `math.rs` exports neither today. #1214 exports them with a test against the bit-level definition; #1209 may carry them instead. They are exact, so they add no strict-bit observation. |
+| R5 | **The emit forms `P` and `D` as I2 does,** moved in #1214. | Lead | The regime is re-derived at each advance from `(P + D) + x_I` with `P = Q[k, e]` and `D = Q[k, Nd, e − x_D]`, which equal the plain products wherever no partial product overflows or is subnormal. Today's emit forms the derivative gain as `(k·Td)/(Td/Nd)`. A difference is a tie in the sense of §6 and harmless, but one form in both places is simpler to reason about. |
+
+**Rejected, with the reason:** for R1, holding `x_I` and a load bound, as above, and the
+exponent-chosen prescale of §5; for R2, an infinite integrator state; for R3, adding the path
+to the classifier's documentation list, and moving the scripts under `docs/design/`, where no
+other script lives.
 
 ## 11. The test plan the build step owes
 
@@ -727,22 +787,43 @@ proves the transcription with:
 1. **The helpers, exactly.** `XPROD`, `Q` and `LNQ` against exact rational arithmetic on
    factor lists that overflow, underflow and pass through subnormals in their partial products;
    `LOCATE` on predicates with a known threshold at a subnormal, at the smallest double, one ulp
-   below the end and at the end; `frexp` and `scalbn` against their bit-level definition.
+   below the end and at the end; `frexp` and `scalbn` against their bit-level definition,
+   `frexp` at `±∞` and NaN included (C3). **`expm1(x) = x` bit for bit** (C4) at the smallest
+   subnormal, the largest subnormal, the smallest normal, the double below `2^−54`, and their
+   negatives; and `log` of a negative argument and of `−∞` is NaN.
 2. **Every named regression case of `fuzz.py`,** one test each under its name, against the
    oracle's value to `1e-11` of the scale of §6. The names include the M1, M2 and M4 inputs of
    round 4, the zero-error leaves of round 1 at every step length the reviews used, and the
    two rule-R cases.
-3. **The strata,** from a fixture file written by `fuzz.py --fixtures`: the inputs as hex
-   floats and the oracle's states as decimal strings. The kernel's states meet the same
-   tolerance in every stratum, return NaN exactly where rule R or I1 says, and an infinity
-   exactly where the exact state is beyond the double range.
-4. **The identities:** a zero step returns both states bit for bit, including NaN states and
+3. **The five exact equalities of the listing's thresholds,** each hit on purpose by a named
+   case, with a test that asserts the equality is reached and not only the result:
+
+   | Equality | Where | Named case | Depends on the maths library |
+   | --- | --- | --- | --- |
+   | `a = 1` | G2 | `equality: a = 1 in G2` (`Ti·Ni = h = 1`, a PI held at a limit) | no |
+   | `a = 1` | L2 | `equality: a = 1 in L2` (the same, leaving; the first test of `LEFT` is at `a = 1`) | no |
+   | `z = 1` | H5 | `equality: z = 1 in H5` (`ρ = 0.5`, `a = 2`) | no |
+   | `t_σ = h` | I11 | `equality: t_σ = h in I11` (`h` set to the `t_σ` the listing computes) | yes |
+   | `u₀ = 0` | V2 | `equality: u₀ = 0 in V2` (a quasi-steady case whose second phase starts with an excess of exactly zero) | yes |
+
+   The last two reach their equality with this platform's `log` and `exp`. With the pinned
+   module #1214 sets `h` to its own kernel's `t_σ` for the fourth, and finds its own input for
+   the fifth: in the search made for this note roughly one quasi-steady case in ten reached
+   `u₀ = 0`.
+4. **The strata,** from a fixture file written by `fuzz.py --fixtures`: each input as the
+   sixteen hex digits of its bit pattern (`to_bits`), which no parser can round, and the
+   oracle's states as decimal strings. The kernel's states meet the same tolerance in every
+   stratum, return NaN exactly where rule R or I1 says, and an infinity exactly where the exact
+   state is beyond the double range. **The fixture to commit is `--cases 100`:** the named
+   cases and 100 per stratum, 2239 lines, about 1.1 MB. The larger runs stay out of the tree
+   and are reproduced from the seed.
+5. **The identities:** a zero step returns both states bit for bit, including NaN states and
    `−0`; one step against two parts to the bound of §6.
-5. **The rules of §5,** each by a test that names it: F1, I1, rule R, the two overflowing
+6. **The rules of §5,** each by a test that names it: F1, I1, rule R, the two overflowing
    differences, the prescale on each of its five triggers, and `h` NaN, negative and infinite.
-6. **The cost:** a test build that counts calls asserts no step of the fixtures exceeds 980
-   and that `LOCATE` never exceeds 63 iterations.
-7. **The strict-bit corpus** (hold note D4), observed in the four native cells before the
+7. **The cost:** a test build that counts calls asserts no step of the fixtures exceeds 980
+   maths-library calls or 674 `XPROD` calls, and that `LOCATE` never exceeds 63 iterations.
+8. **The strict-bit corpus** (hold note D4), observed in the four native cells before the
    re-blessed goldens are accepted. Each entry is a named regression case of `fuzz.py`, with
    the state bits of the pinned module recorded by that pull request:
 
@@ -751,12 +832,14 @@ proves the transcription with:
    | a limited PI frame | `PI, held at a limit` |
    | a leaving PI frame | `PI, leave and cross` |
    | a long zero-error leave | `zero error leave, h = 4.5e5` |
-   | near `T = τ` with a tiny error | `M2 ρ rounds to 1, h = 1e16` and `e = -1e-17, h = 60` |
+   | near `T = τ` with a tiny error | `ρ rounds to 1 with e = -1e-17, h = 60` and `T/τ = 1 − 1e-9 with e = -1e-17, h = 60` |
+   | `ρ` rounding to 1 over a huge step | `M2 ρ rounds to 1, h = 1e16` |
+   | `expm1` at subnormal arguments | not a PID frame: `expm1` observed at the arguments of item 1, with the functions #1209 adds |
    | a `T < τ` case decided by the extremum | `M1 quasi-steady leave, h = 2500` |
    | exact resonance | `M2 exact resonance, h = 5e307, D0 < 0` |
    | a prescaled frame | `M4 w − L overflows` |
 
-8. **The characterisation tests of the anti-windup defect (#1132) flip,** and the PID goldens
+9. **The characterisation tests of the anti-windup defect (#1132) flip,** and the PID goldens
    that move are listed in that pull request.
 
 ## 12. Not verified
@@ -766,7 +849,13 @@ proves the transcription with:
 - The oracle is the only source of exact values. It was written for this note by the same
   author as the listing; its independence is of code and formulation, not of person. It agrees
   with the round-4 review's quoted values on the inputs that review named.
-- The transcription check of §9 was made by the author of the listing, from the text. It is
-  weaker than a transcription by someone who has never seen the first.
+- The transcription check of §9 was made by the author of the listing, from the text. The
+  review's independent transcription, written from this note before `listing.py` was opened,
+  agreed bit for bit on 670,032 steps; that is the review's report and its script is not in
+  the tree.
+- The two counts of rule-R cases with a representable exact state, 497 here and 642 in the
+  review, were not reconciled (§5).
+- That the vendored class breaks down where rule R applies was not re-derived here beyond the
+  plain fact that it forms the same product `k·e`.
 - The standard's text for `Reals.PID` has not been read; the equations are the Modelica
   Buildings Library class's, as the PID note records.
