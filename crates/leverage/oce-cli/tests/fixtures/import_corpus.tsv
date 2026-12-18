@@ -45,6 +45,7 @@ same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jso
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0016/mutants/cooling_threshold_high.cxf.jsonld
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0016/mutants/heating_threshold_high.cxf.jsonld
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0016/mutants/no_persistence.cxf.jsonld
+same-id	-	4	0	crates/oce-api/tests/fixtures/previous_time_layout/proof.jsonld
 same-id	-	2	0	crates/oce-api/tests/fixtures/pulse_snapshot.jsonld
 refused	datatype-mismatch	-	-	crates/oce-conformance/tests/fixtures/analog_warning_algebraic_loop.jsonld
 same-id	-	0	0	crates/oce-conformance/tests/fixtures/driver/free_add.jsonld

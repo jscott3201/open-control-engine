@@ -12,7 +12,7 @@
     {"class_path": "CDL.Logical.Not", "signature_hash": "46cdc733b196cd9b"},
     {"class_path": "CDL.Logical.Sources.Constant", "signature_hash": "980566b789e5ad6f"},
     {"class_path": "CDL.Logical.Sources.SampleTrigger", "signature_hash": "9fc64b1b7b23d9ca"},
-    {"class_path": "CDL.Logical.TrueDelay", "signature_hash": "d321114ffed6027d"},
+    {"class_path": "CDL.Logical.TrueDelay", "signature_hash": "923042e3dcf4c388"},
     {"class_path": "CDL.Reals.Abs", "signature_hash": "986478b84bc974f0"},
     {"class_path": "CDL.Reals.Add", "signature_hash": "16155b3c77c7b918"},
     {"class_path": "CDL.Reals.GreaterThreshold", "signature_hash": "ff7f20680e44a176"},
@@ -27,7 +27,7 @@
     {"class_path": "CDL.Utilities.Assert", "signature_hash": "c6a4aa4fbf06debd"}
   ],
   "instances": [
-    {"block": 0, "class": 8, "stateful": true, "state_words": 4, "initial_state_crc": "b2af8c7a"},
+    {"block": 0, "class": 8, "stateful": true, "state_words": 3, "initial_state_crc": "84fbecee"},
     {"block": 1, "class": 11, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 2, "class": 19, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 3, "class": 17, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
