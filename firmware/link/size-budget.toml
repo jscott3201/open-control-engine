@@ -26,18 +26,18 @@ text = 181200
 rodata = 68112
 data = 64
 bss = 73440
-flash = 231024
+flash = 259840
 ram = 73440
 fmt_functions = 21
 div64_functions = 5
 memmove_functions = 0
 
 [riscv32imac-unknown-none-elf.blob-frames]
-text = 189664
+text = 214656
 rodata = 68512
 data = 64
 bss = 73440
-flash = 258192
+flash = 289488
 ram = 73440
 fmt_functions = 22
 div64_functions = 5

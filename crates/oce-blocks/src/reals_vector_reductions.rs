@@ -15,8 +15,8 @@ use oce_model::{
 
 use crate::constructed::buffer_words;
 use crate::{
-    Block, BlockKind, BlockSignature, Ctx, PortKind, PortShape, ResolvedBlockSignature, emit_real,
-    read_real,
+    Block, BlockKind, BlockSignature, Ctx, FeedthroughInputs, PortKind, PortShape,
+    ResolvedBlockSignature, emit_real, read_real,
 };
 
 /// `CDL.Reals.MultiSum` computes `y = sum(k[i] * u[i])` in declaration order.
@@ -69,6 +69,14 @@ impl Block for MultiSum {
 
     fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool {
         out_idx == 0 && in_idx < self.inputs.len()
+    }
+
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        if out_idx == 0 {
+            FeedthroughInputs::All
+        } else {
+            FeedthroughInputs::NONE
+        }
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
@@ -144,6 +152,14 @@ impl Block for MultiMin {
         out_idx == 0 && in_idx < self.inputs.len()
     }
 
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        if out_idx == 0 {
+            FeedthroughInputs::All
+        } else {
+            FeedthroughInputs::NONE
+        }
+    }
+
     fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let y = (0..self.inputs.len())
             .map(|idx| read_real(inputs, idx))
@@ -202,6 +218,14 @@ impl Block for MultiMax {
 
     fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool {
         out_idx == 0 && in_idx < self.inputs.len()
+    }
+
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        if out_idx == 0 {
+            FeedthroughInputs::All
+        } else {
+            FeedthroughInputs::NONE
+        }
     }
 
     fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {

@@ -305,7 +305,9 @@ impl ExportReceipt {
 /// This never fabricates a diagnostic code for JSON or projection errors without diagnostics. An
 /// algebraic-loop schedule refusal is recorded at [`DiagnosticStage::Schedule`] as one
 /// `algebraic-loop` (or `block-algebraic-loop`) error per cycle member, subject = that member's
-/// identity; its [`OperationFailure::error`] stays the legacy `OcError::Build` chain. Like every
+/// identity, and a continuous-loop refusal as one `continuous-loop` error per listed member (at
+/// most [`oce_graph::MAX_CONTINUOUS_LOOP_MEMBERS`], in cycle order from the state edge); its
+/// [`OperationFailure::error`] stays the legacy `OcError::Build` chain. Like every
 /// receipt, those records are in subject order, not loop order: each message names its member's
 /// position, the member count and the next member, so the loop is recovered by following
 /// `subject → next member` when all members fit. Otherwise a subjectless error counts the
@@ -434,11 +436,16 @@ impl DiagnosticCapture {
     /// [`OcError::Build`] error.
     ///
     /// Records one [`DiagnosticSeverity::Error`] per member while the cycle fits: code
-    /// `algebraic-loop` (connector-level cycle) or `block-algebraic-loop` (block-granularity
-    /// cycle), subject = the member's identity (the authored IRI for CXF graphs). Each message is
-    /// bounded independently of the cycle length — it names the member's 1-based position, the
-    /// member count and the **next** member's identity, never the whole member list — so total
-    /// record bytes grow linearly with the cycle. See [`cycle_member_message`] for the exact form.
+    /// `algebraic-loop` (connector-level cycle), `block-algebraic-loop` (block-granularity
+    /// cycle) or `continuous-loop` (a cycle through a continuous block's state), subject = the
+    /// member's identity (the authored IRI for CXF graphs). Each message is bounded independently
+    /// of the cycle length — it names the member's 1-based position, the member count and the
+    /// **next** member's identity, never the whole member list — so total record bytes grow
+    /// linearly with the cycle. See [`cycle_member_message`] for the exact form.
+    ///
+    /// A continuous loop carries at most [`oce_graph::MAX_CONTINUOUS_LOOP_MEMBERS`] members, so
+    /// its records are bounded too: the count in each message is the whole cycle's length, and the
+    /// last listed member of a longer cycle names no next member, since it is not listed.
     ///
     /// A resource refusal (`StateTooLarge`, or `ConstructedTooLarge` from block instantiation)
     /// records the exact block identity and requested and maximum word counts while they fit.
@@ -463,6 +470,20 @@ impl DiagnosticCapture {
                 )),
                 oce_graph::BuildError::BlockAlgebraicLoop { members } => {
                     Some((oce_diag::DiagCode::BlockAlgebraicLoop, members, &[][..]))
+                }
+                oce_graph::BuildError::ContinuousLoop {
+                    members, cycle_len, ..
+                } => {
+                    for (index, member) in members.iter().enumerate() {
+                        list.raise(|| {
+                            Diagnostic::error(
+                                oce_diag::DiagCode::ContinuousLoop,
+                                continuous_member_message(index, members, *cycle_len),
+                            )
+                            .with_subject(member.0.as_str())
+                        });
+                    }
+                    None
                 }
                 oce_graph::BuildError::StateTooLarge {
                     block,
@@ -560,7 +581,7 @@ fn cycle_member_message(
             "algebraic loop",
             "The connectors form a direct-feedthrough cycle not broken by a state-holding block. \
              CDL §7.16 forbids algebraic loops. Remedy: insert a delay block (CDL.Logical.Pre, \
-             CDL.Discrete.UnitDelay) or an integrator into the loop.",
+             CDL.Discrete.UnitDelay) into the loop.",
         ),
     };
     match role {
@@ -572,6 +593,35 @@ fn cycle_member_message(
             format!("{kind} member {position} of {count}; next member: {next}. {cause_and_remedy}")
         }
     }
+}
+
+/// The bounded per-member message of a continuous-loop record.
+///
+/// Form: `continuous loop member <k> of <n>; next member: <next>. <cause and remedy>`, with `<k>`
+/// the 1-based position from the state edge's input `u`, `<n>` the length of the whole cycle and
+/// `<next>` the member this one feeds. When the cycle is longer than the listed members, the last
+/// listed one says `next member: not listed` instead. Like [`cycle_member_message`], its length
+/// does not grow with the cycle.
+fn continuous_member_message(
+    index: usize,
+    members: &[oce_graph::ConnectorPath],
+    cycle_len: usize,
+) -> String {
+    let next = if index + 1 < members.len() {
+        members[index + 1].0.as_str()
+    } else if members.len() == cycle_len {
+        members[0].0.as_str()
+    } else {
+        "not listed"
+    };
+    format!(
+        "continuous loop member {} of {cycle_len}; next member: {next}. The loop closes through \
+         the state of a continuous block (CDL.Reals.IntegratorWithReset, \
+         CDL.Reals.MovingAverage). The model is CDL-legal, but this engine does not yet solve \
+         loops closed through continuous blocks. Remedy: insert a CDL.Discrete.UnitDelay or a \
+         sampler (CDL.Discrete.Sampler, CDL.Discrete.ZeroOrderHold) into the loop.",
+        index + 1
+    )
 }
 
 #[cfg(test)]
