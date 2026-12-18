@@ -127,6 +127,36 @@ fn an_algebraic_loop_reports_one_finding_per_member() {
 }
 
 #[test]
+fn a_loop_through_an_integrator_reports_one_continuous_loop_finding_per_member() {
+    // CDL-legal, but closed through the integrator's state alone (issue #1208).
+    let mut s = econ_enable();
+    s.blocks
+        .push(Block::new(id("int"), "CDL.Reals.IntegratorWithReset"));
+    s.blocks.push(Block::new(id("abs"), "CDL.Reals.Abs"));
+    s.outputs.push(Boundary::new(id("yInt"), SignalType::Real));
+    connect(&mut s, "TOut", "int.y_reset_in");
+    connect(&mut s, "hys.y", "int.trigger");
+    connect(&mut s, "int.y", "abs.u");
+    connect(&mut s, "abs.y", "int.u");
+    connect(&mut s, "int.y", "yInt");
+    let findings = engine_only(&s);
+    assert!(
+        findings.iter().all(|f| f.code == "continuous-loop"),
+        "{findings:#?}"
+    );
+    assert_eq!(findings.len(), 4, "{findings:#?}");
+    let mut details: Vec<&str> = findings.iter().map(|f| f.detail.as_str()).collect();
+    details.sort_unstable();
+    for (member, detail) in details.iter().enumerate() {
+        assert!(
+            detail.starts_with(&format!("continuous loop member {} of 4", member + 1)),
+            "{detail}"
+        );
+        assert!(detail.contains("CDL.Discrete.UnitDelay"), "{detail}");
+    }
+}
+
+#[test]
 fn stage_two_runs_only_when_stage_one_is_clean() {
     // An unused input (stage 2) beside a stage-1 error: only the stage-1 finding is reported.
     let mut s = econ_enable();

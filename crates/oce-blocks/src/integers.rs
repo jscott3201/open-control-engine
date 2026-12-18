@@ -10,8 +10,8 @@ use oce_model::Value;
 
 use crate::constructed::buffer_words;
 use crate::{
-    Block, BlockKind, BlockSignature, Ctx, PortKind, PortShape, ResolvedBlockSignature, read_bool,
-    read_int,
+    Block, BlockKind, BlockSignature, Ctx, FeedthroughInputs, PortKind, PortShape,
+    ResolvedBlockSignature, read_bool, read_int,
 };
 
 fn emit_int(value: i64, emit: &mut dyn FnMut(usize, Value)) {
@@ -274,6 +274,14 @@ impl Block for IntegerMultiSum {
     }
     fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool {
         out_idx == 0 && in_idx < self.inputs.len()
+    }
+
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        if out_idx == 0 {
+            FeedthroughInputs::All
+        } else {
+            FeedthroughInputs::NONE
+        }
     }
     fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let y = self

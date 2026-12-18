@@ -56,7 +56,12 @@
 //! * scratch, freed before return: one default-parameter block per class, built and dropped by
 //!   [`oce_blocks::class_signature_hash`]; the class table; one parameter-name sort buffer sized
 //!   once to the largest parameter list; one 8-byte-per-connector ownership table; one
-//!   schedule-position table.
+//!   schedule-position table;
+//! * scratch of the continuous-loop check (issue #1208), only when a block is a
+//!   `CDL.Reals.IntegratorWithReset` or a `CDL.Reals.MovingAverage`, freed before the state is
+//!   reserved: five buffers sized once each, the outputs' port indices by the connectors and the
+//!   discovery indices, low links and the two search stacks by the connectors and one hub vertex
+//!   per block, 24 bytes per connector and 20 per block in all.
 //!
 //! "When non-empty" applies throughout: an empty vector allocates nothing. `RunState::slots` is
 //! pushed one slot at a time by [`allocate_state`](crate::allocate_state), so it grows by the
@@ -122,6 +127,7 @@
 //! | 10⁵ minimal instances, schedule missing | refused at the schedule | 8.4× | 12× |
 //! | One 200,000-input block fed by one boundary input | accepted | 26.6× | 32× |
 //! | One 200,000-output block, outputs unread | accepted | 44.2× | 64× |
+//! | The same with an integrator reading one output, so the continuous-loop check runs | accepted | 44.2× | 64× |
 //! | One `TimeTable` whose one parameter is `table_524288_2`, 223 bytes | accepted | 8,389,181 bytes | its 1,048,578 words and 64× |
 //! | 16 and 64 of that block, 1,123 and 4,003 bytes | refused at the fourth block | 33,557,488 and 33,564,016 bytes | the 4,194,312 words requested and 64× |
 //! | One dense 1024 × 1024 `MatrixGain`, no cell bound, 12,528 bytes | accepted | 16,796,008 bytes | its 1,048,832 words, as many of scratch, and 64× |

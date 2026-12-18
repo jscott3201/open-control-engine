@@ -12,8 +12,8 @@ use oce_model::Value;
 
 use crate::constructed::{buffer_words, index_buffer_words};
 use crate::{
-    Block, BlockKind, BlockSignature, Ctx, MAX_RESOLVED_PORT_WIDTH, PortKind, PortShape,
-    ResolvedBlockSignature, emit_real, read_int, read_real,
+    Block, BlockKind, BlockSignature, Ctx, FeedthroughInputs, MAX_RESOLVED_PORT_WIDTH, PortKind,
+    PortShape, ResolvedBlockSignature, emit_real, read_int, read_real,
 };
 
 use crate::warning_budget::EXTRACTOR_WARNING;
@@ -93,6 +93,11 @@ impl Block for RealExtractSignal {
         self.source_input_index(out_idx) == Some(in_idx)
     }
 
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        self.source_input_index(out_idx)
+            .map_or(FeedthroughInputs::NONE, FeedthroughInputs::single)
+    }
+
     fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         for out_idx in 0..self.outputs.len() {
             let y = self
@@ -155,6 +160,14 @@ impl Block for RealExtractor {
 
     fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool {
         out_idx == 0 && in_idx < self.inputs.len()
+    }
+
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        if out_idx == 0 {
+            FeedthroughInputs::All
+        } else {
+            FeedthroughInputs::NONE
+        }
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
@@ -237,6 +250,14 @@ impl Block for RealScalarReplicator {
         in_idx == 0 && out_idx < self.outputs.len()
     }
 
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        if out_idx < self.outputs.len() {
+            FeedthroughInputs::single(0)
+        } else {
+            FeedthroughInputs::NONE
+        }
+    }
+
     fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let u = read_real(inputs, 0);
         for out_idx in 0..self.outputs.len() {
@@ -305,6 +326,13 @@ impl Block for RealVectorFilter {
         self.selected.get(out_idx).copied() == Some(in_idx)
     }
 
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        match self.selected.get(out_idx) {
+            Some(&input) if input < self.inputs.len() => FeedthroughInputs::single(input),
+            _ => FeedthroughInputs::NONE,
+        }
+    }
+
     fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         for out_idx in 0..self.outputs.len() {
             let y = self
@@ -370,6 +398,15 @@ impl Block for RealVectorReplicator {
 
     fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool {
         self.nin != 0 && out_idx < self.outputs.len() && out_idx % self.nin == in_idx
+    }
+
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        match out_idx.checked_rem(self.nin) {
+            Some(input) if out_idx < self.outputs.len() && input < self.inputs.len() => {
+                FeedthroughInputs::single(input)
+            }
+            _ => FeedthroughInputs::NONE,
+        }
     }
 
     fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {

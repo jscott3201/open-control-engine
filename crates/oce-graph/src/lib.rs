@@ -51,6 +51,7 @@ use oce_model::{BlockId, ConnectorId, Model, Value};
 pub mod blob;
 mod build;
 mod constructed;
+mod continuous;
 mod events;
 pub mod frame;
 mod tick;
@@ -241,6 +242,9 @@ pub enum BuildError {
     /// back-edge path from a deterministic DFS over the residual subgraph) for actionable
     /// diagnostics.
     ///
+    /// The remedy names a delay, not an integrator: OBC also suggests an integrator, but a loop
+    /// closed through one is [`BuildError::ContinuousLoop`], which this engine refuses too.
+    ///
     /// When the cycle enters a block through an input that the block reads at the frame of a
     /// `when` event (a reset `trigger`, a counter's `reset`, an integrator's `y_reset_in`:
     /// [`oce_blocks::Block::event_input_role`]), `event_inputs` names those members with their
@@ -249,8 +253,8 @@ pub enum BuildError {
     #[error(
         "algebraic loop detected: {} connector(s) form a cycle not broken by a state-holding \
          block. CDL §7.16 forbids algebraic loops. Remedy: insert a delay block (CDL.Logical.Pre, \
-         CDL.Discrete.UnitDelay) or an integrator into the loop, since their outputs do not depend \
-         directly on the current input.{} Cycle members: {members:?}",
+         CDL.Discrete.UnitDelay) into the loop, since its output does not depend directly on the \
+         current input.{} Cycle members: {members:?}",
         .members.len(),
         EventInputHints(.event_inputs)
     )]
@@ -296,6 +300,46 @@ pub enum BuildError {
     BlockAlgebraicLoop {
         /// The dotted block paths participating in one concrete block-level feedthrough cycle.
         members: Vec<ConnectorPath>,
+    },
+
+    /// A feedback loop closes through the state of a continuous block (issue #1208,
+    /// `docs/design/block-wise-hold.md` §8). The model passed both algebraic-loop checks, but a
+    /// cycle of its Real connectors runs through the `u → y` state edge of a
+    /// `CDL.Reals.IntegratorWithReset` or a `CDL.Reals.MovingAverage` with no `CDL.Discrete.*`
+    /// block on it (a `Discrete` block's declared feedthrough is a sample and cuts the loop, and
+    /// Boolean and Integer connectors are not part of the graph).
+    ///
+    /// The model is **CDL-legal**. The engine refuses it because it does not yet solve loops
+    /// closed through continuous blocks: it would advance each block on its own, and the loop's
+    /// trajectory would then depend on the frame period. Remedy: insert a
+    /// `CDL.Discrete.UnitDelay` or a sampler (`CDL.Discrete.Sampler`,
+    /// `CDL.Discrete.ZeroOrderHold`) into the loop, which makes it a sampled loop the engine runs.
+    ///
+    /// The cycle named is the shortest one through the state edge of the loop's block first in
+    /// declaration order, so one model names one cycle on every run and target. It is listed from
+    /// that block's input `u`, then its output `y`, and at most
+    /// [`MAX_CONTINUOUS_LOOP_MEMBERS`] of its members are carried, so the error and its message
+    /// stay bounded however long the cycle is.
+    #[error(
+        "continuous loop detected: a cycle of {cycle_len} connector(s) closes through the state \
+         of continuous block(s) {state_edges:?}. The model is CDL-legal, but this engine does not \
+         yet solve loops closed through continuous blocks (CDL.Reals.IntegratorWithReset, \
+         CDL.Reals.MovingAverage). Remedy: insert a CDL.Discrete.UnitDelay or a sampler \
+         (CDL.Discrete.Sampler, CDL.Discrete.ZeroOrderHold) into the loop; it then runs as a \
+         sampled loop. Cycle members ({} of {cycle_len} listed): {members:?}",
+        .members.len()
+    )]
+    ContinuousLoop {
+        /// The dotted connector paths of the cycle in cycle order, from the input `u` of the
+        /// first state edge, then its output `y`: the first [`MAX_CONTINUOUS_LOOP_MEMBERS`] of
+        /// them, or all when the cycle is shorter.
+        members: Vec<ConnectorPath>,
+        /// The number of connectors on the whole cycle, at least 2; more than `members.len()`
+        /// when the list is cut.
+        cycle_len: usize,
+        /// The dotted block paths of the blocks whose state edge the listed members use, in cycle
+        /// order: never empty, since the list starts with one.
+        state_edges: Vec<ConnectorPath>,
     },
 
     /// The model's `[S]` state regions would exceed [`MAX_STATE_WORDS`] words, or the allocator
@@ -359,10 +403,17 @@ pub enum BuildError {
 /// relation with a compile-time assertion.
 pub const MAX_STATE_WORDS: usize = 1 << 22;
 
+/// The most cycle members a [`BuildError::ContinuousLoop`] carries (issue #1208). A longer cycle
+/// is named by its first members and its length, so a model with a huge loop cannot make the
+/// refusal, its message or the load receipt grow with it.
+pub const MAX_CONTINUOUS_LOOP_MEMBERS: usize = 32;
+
 /// BUILD: compile a flattened, validated [`Model`] into a frozen [`Schedule`] — build the
 /// direct-feedthrough DAG ([`build_feedthrough_dag`]), then run the deterministic own Kahn sort
 /// with a declaration-order tie-break and algebraic-loop rejection ([`topo_sort`]); `01` §4–§6.
-/// Runs once per load, off the tick.
+/// A model that passes is then searched for a continuous loop (issue #1208), in time linear in
+/// its connectors, connections and the feedthrough queries the sort already made. Runs once per
+/// load, off the tick.
 ///
 /// `blocks[i]` is the instantiated, parameter-resolved block impl for `BlockId(i)` (index equals
 /// `BlockId.0`); the feedthrough oracle is queried on these instances, never the bare class.
@@ -374,13 +425,54 @@ pub const MAX_STATE_WORDS: usize = 1 << 22;
 /// # Errors
 /// Returns [`BuildError::AlgebraicLoop`] if the direct-feedthrough graph contains a cycle that no
 /// loop-breaker block cuts, or [`BuildError::BlockAlgebraicLoop`] if the connector graph is acyclic
-/// but atomic block firing still cannot schedule it (`01` §9).
+/// but atomic block firing still cannot schedule it (`01` §9). A model that passes both and has a
+/// feedback loop through the state of a continuous block is refused with
+/// [`BuildError::ContinuousLoop`].
 pub fn compile(model: &Model, blocks: &[Box<dyn Block>]) -> Result<Schedule, BuildError> {
     let dag = build_feedthrough_dag(model, blocks);
     let mut schedule = topo_sort(&dag, model, blocks)?;
+    drop(dag);
     schedule.driver_of = build_driver_of(model);
+    if let Some(found) = continuous::find(model, blocks, &schedule.driver_of, true) {
+        return Err(continuous_loop_error(model, blocks, &found));
+    }
     schedule.events = EventPlan::derive(model, blocks, &schedule);
     Ok(schedule)
+}
+
+/// The [`BuildError::ContinuousLoop`] naming `found`: its first
+/// [`MAX_CONTINUOUS_LOOP_MEMBERS`] connectors, the cycle's length, and the blocks whose state
+/// edge those members use (an input of such a block followed by its state output).
+fn continuous_loop_error(
+    model: &Model,
+    blocks: &[Box<dyn Block>],
+    found: &continuous::ContinuousLoop,
+) -> BuildError {
+    let listed = &found.cycle[..found.cycle.len().min(MAX_CONTINUOUS_LOOP_MEMBERS)];
+    let mut state_edges = Vec::new();
+    for pair in listed.windows(2) {
+        let (from, to) = (&model.connectors[pair[0].0 as usize], pair[1]);
+        let b = from.block.0 as usize;
+        let uses_state_edge = continuous::state_edge(blocks[b].as_ref()).is_some_and(|(i, j)| {
+            model.blocks[b].inputs.get(i) == Some(&pair[0])
+                && model.blocks[b].outputs.get(j) == Some(&to)
+        });
+        if uses_state_edge {
+            state_edges.push(topo::block_path(model, from.block));
+        }
+    }
+    if state_edges.is_empty() {
+        // The cycle always starts with a state edge; name its block even if the list is cut short.
+        state_edges.push(topo::block_path(model, found.block));
+    }
+    BuildError::ContinuousLoop {
+        members: listed
+            .iter()
+            .map(|&c| topo::connector_path(model, c))
+            .collect(),
+        cycle_len: found.cycle.len(),
+        state_edges,
+    }
 }
 
 #[cfg(test)]

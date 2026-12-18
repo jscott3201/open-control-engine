@@ -335,6 +335,17 @@ pub enum DiagCode {
     /// members are blocks, not connectors, and the cause is the engine's firing granularity rather
     /// than a connector-level cycle.
     BlockAlgebraicLoop,
+    /// The connectors are acyclic under feedthrough and the blocks can be ordered, but a feedback
+    /// loop closes through the state of a continuous block (`CDL.Reals.IntegratorWithReset`,
+    /// `CDL.Reals.MovingAverage`) with no `CDL.Discrete` block on it. CDL allows such a loop; this
+    /// engine refuses it until it solves continuous loops (`docs/design/block-wise-hold.md` §8).
+    /// The remedy is a `CDL.Discrete.UnitDelay` or a sampler in the loop. One diagnostic per
+    /// listed member connector of one concrete cycle, in cycle order from the state edge's input
+    /// (subject = the connector's authored identity when it has one); a cycle longer than
+    /// `oce_graph::MAX_CONTINUOUS_LOOP_MEMBERS` lists that many and says how many there are.
+    /// Distinct from [`DiagCode::AlgebraicLoop`] because the model is CDL-legal and the cycle
+    /// runs through a block's state rather than through feedthrough alone.
+    ContinuousLoop,
 
     // --- Hostile-input resource budgets (any ingest stage) ---
     /// A document or model crossed a documented, deterministic resource budget that bounds
@@ -474,6 +485,7 @@ impl DiagCode {
             DiagCode::NonFiniteParameter => "non-finite-parameter",
             DiagCode::AlgebraicLoop => "algebraic-loop",
             DiagCode::BlockAlgebraicLoop => "block-algebraic-loop",
+            DiagCode::ContinuousLoop => "continuous-loop",
             DiagCode::ResourceLimitExceeded => "resource-limit-exceeded",
             DiagCode::SharedInstance => "shared-instance",
             DiagCode::DisplayUnitDivergence => "display-unit-divergence",
@@ -671,6 +683,7 @@ mod tests {
         NonFiniteParameter => "non-finite-parameter",
         AlgebraicLoop => "algebraic-loop",
         BlockAlgebraicLoop => "block-algebraic-loop",
+        ContinuousLoop => "continuous-loop",
         ResourceLimitExceeded => "resource-limit-exceeded",
         SharedInstance => "shared-instance",
         DisplayUnitDivergence => "display-unit-divergence",

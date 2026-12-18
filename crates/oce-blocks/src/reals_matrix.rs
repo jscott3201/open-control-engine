@@ -14,8 +14,8 @@ use oce_model::{
 
 use crate::constructed::buffer_words;
 use crate::{
-    Block, BlockKind, BlockSignature, Ctx, MAX_RESOLVED_PORT_WIDTH, PortKind, PortShape,
-    ResolvedBlockSignature, emit_real, read_real,
+    Block, BlockKind, BlockSignature, Ctx, FeedthroughInputs, MAX_RESOLVED_PORT_WIDTH, PortKind,
+    PortShape, ResolvedBlockSignature, emit_real, read_real,
 };
 
 fn real_kinds(width: usize) -> Vec<PortKind> {
@@ -125,6 +125,14 @@ impl Block for MatrixGain {
 
     fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool {
         in_idx < self.inputs.len() && out_idx < self.outputs.len()
+    }
+
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        if out_idx < self.outputs.len() {
+            FeedthroughInputs::All
+        } else {
+            FeedthroughInputs::NONE
+        }
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
@@ -240,6 +248,10 @@ impl Block for MatrixMax {
         matrix_reduction_feeds_through(in_idx, out_idx, self.n_row, self.n_col, self.axis)
     }
 
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        matrix_reduction_inputs(out_idx, self.n_row, self.n_col, self.axis)
+    }
+
     fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         for out_idx in 0..self.outputs.len() {
             let y = match self.axis {
@@ -328,6 +340,10 @@ impl Block for MatrixMin {
         matrix_reduction_feeds_through(in_idx, out_idx, self.n_row, self.n_col, self.axis)
     }
 
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        matrix_reduction_inputs(out_idx, self.n_row, self.n_col, self.axis)
+    }
+
     fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         for out_idx in 0..self.outputs.len() {
             let y = match self.axis {
@@ -342,6 +358,30 @@ impl Block for MatrixMin {
             };
             emit_real(out_idx, y, emit);
         }
+    }
+}
+
+/// The inputs a row or column reduction's output `out_idx` reads: one row of `n_col` consecutive
+/// inputs, or one column of `n_row` inputs `n_col` apart, in the row-major input order.
+fn matrix_reduction_inputs(
+    out_idx: usize,
+    n_row: usize,
+    n_col: usize,
+    axis: MatrixReductionAxis,
+) -> FeedthroughInputs {
+    match axis {
+        _ if n_row == 0 || n_col == 0 => FeedthroughInputs::NONE,
+        MatrixReductionAxis::Rows if out_idx < n_row => FeedthroughInputs::Strided {
+            first: out_idx * n_col,
+            step: 1,
+            count: n_col,
+        },
+        MatrixReductionAxis::Columns if out_idx < n_col => FeedthroughInputs::Strided {
+            first: out_idx,
+            step: n_col,
+            count: n_row,
+        },
+        _ => FeedthroughInputs::NONE,
     }
 }
 
@@ -422,6 +462,14 @@ impl Block for Sort {
 
     fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool {
         in_idx < self.inputs.len() && out_idx < self.outputs.len()
+    }
+
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        if out_idx < self.outputs.len() {
+            FeedthroughInputs::All
+        } else {
+            FeedthroughInputs::NONE
+        }
     }
 
     fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {

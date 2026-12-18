@@ -9,7 +9,8 @@
 //! zero, subnormals, `i64` extremes, widths around [`MAX_RESOLVED_PORT_WIDTH`], unknown enum
 //! classes and ordinals, arbitrary strings) — and requires construction and every structural query
 //! to return without a panic: the resolved signature, kind, state length and revision, and, while
-//! the resolved shape stays small enough to enumerate, `feeds_through` over every port pair,
+//! the resolved shape stays small enough to enumerate, `feeds_through` over every port pair and
+//! `feedthrough_inputs` naming exactly the inputs it does for every output (issue #1208),
 //! `init_state`, one emit and state update at two times with typed zero inputs, and the
 //! contract port names (`resolved_ports`, GitHub #440), which must name every resolved port
 //! exactly once with the signature's kind.
@@ -68,10 +69,12 @@ fn exercise(class_path: &str, params: &ParamTable) {
     {
         return;
     }
-    for i in 0..inputs {
-        for j in 0..outputs {
-            let _ = block.feeds_through(i, j);
-        }
+    for j in 0..outputs {
+        // The description a graph search reads names exactly the pairs `feeds_through` does.
+        let described = block.feedthrough_inputs(j);
+        let listed: Vec<usize> = described.listed(block.as_ref(), j, inputs).collect();
+        let expected: Vec<usize> = (0..inputs).filter(|&i| block.feeds_through(i, j)).collect();
+        assert_eq!(listed, expected, "{class_path}: output {j}, {described:?}");
     }
     let mut region = vec![0u64; state_len];
     block.init_state(&mut region, params);
