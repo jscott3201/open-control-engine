@@ -53,9 +53,10 @@
 //!   of it: inside the same `3u |d|`.
 //!
 //! The worst distances over the table with the pinned `libm` are 2 units for the decay step and
-//! 1.08 for the slew step (1 over the rows with an overflowing distance); they are the worst
-//! over these rows, not bounds, and the tripwires at the end of the file hold the kernels near
-//! them.
+//! 1.08 for the slew step away from the largest doubles (1 over the rows with an overflowing
+//! distance, and 3 over the rows on that path's edges: a half distance within a few units of a
+//! half band, and a step one unit either side of the switch time); they are the worst over these
+//! rows, not bounds, and the tripwires at the end of the file hold the kernels near them.
 
 use crate::held_input::{decay_fraction, decay_step, slew_step};
 use crate::held_input_test_support::{larger, units_apart, units_of, word_value};
@@ -162,18 +163,24 @@ enum SlewGroup {
     TravelOverflows,
     /// A `v - y` that overflows: the distance in halves.
     DistanceOverflows,
+    /// The edges of the halves path: a half distance within a few units of a half band, on
+    /// both sides, and steps one unit either side of the switch time.
+    HalvesEdges,
 }
 
-const SLEW_GROUPS: [SlewGroup; 5] = [
+const SLEW_GROUPS: [SlewGroup; 6] = [
     SlewGroup::Ordinary,
     SlewGroup::Edges,
     SlewGroup::Floors,
     SlewGroup::TravelOverflows,
     SlewGroup::DistanceOverflows,
+    SlewGroup::HalvesEdges,
 ];
 
 fn slew_group(case: &str) -> SlewGroup {
-    if case.starts_with("overflow-") {
+    if case.starts_with("halves-") {
+        SlewGroup::HalvesEdges
+    } else if case.starts_with("overflow-") {
         SlewGroup::DistanceOverflows
     } else if case.starts_with("travel-overflows") {
         SlewGroup::TravelOverflows
@@ -209,7 +216,7 @@ fn slew_rows_within_tolerance(group: SlewGroup) -> Worst {
         );
         assert_eq!(
             (v - y).is_infinite(),
-            group == SlewGroup::DistanceOverflows,
+            matches!(group, SlewGroup::DistanceOverflows | SlewGroup::HalvesEdges),
             "{case} is in the wrong group"
         );
         worst.see(units);
@@ -236,10 +243,17 @@ fn every_slew_row_is_within_thirteen_units_of_the_larger_operand_of_the_exact_re
 
 /// Rows per slew group, in the order of [`SLEW_GROUPS`], each with a tripwire just above the
 /// worst distance measured over the group with the pinned `libm`, in units of the larger
-/// operand: 1.078125, 1, 1, 0 and 1. They are the worst over these rows, not bounds (the review
+/// operand: 1.078125, 1, 1, 0, 1 and 3. They are the worst over these rows, not bounds (the review
 /// of GitHub #1227 measured 3.0 on adversarial steps beside the switch time); the bound is
 /// [`SLEW_TOLERANCE`].
-const SLEW_ROWS: [(usize, f64); 5] = [(1724, 1.5), (240, 1.5), (300, 1.5), (2, 0.5), (308, 1.5)];
+const SLEW_ROWS: [(usize, f64); 6] = [
+    (1724, 1.5),
+    (240, 1.5),
+    (300, 1.5),
+    (2, 0.5),
+    (308, 1.5),
+    (223, 3.5),
+];
 
 /// The first table's rows are still the first rows, unchanged: the review's fix moved no bit of
 /// them, and the kernel is held to the same references.
@@ -269,7 +283,7 @@ const WORST_DECAY_SEEN: f64 = 2.5;
 #[test]
 fn the_table_holds_only_the_three_kernels() {
     let mut names: Vec<&str> = rows().map(|(kernel, _, _)| kernel).collect();
-    assert_eq!(names.len(), 40 + 1380 + 2574);
+    assert_eq!(names.len(), 40 + 1380 + 2797);
     names.dedup();
     assert_eq!(names, ["fraction", "decay", "slew"]);
 }

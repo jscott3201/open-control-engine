@@ -139,8 +139,11 @@ pub(crate) fn decay_step(x: f64, target: f64, a: f64) -> f64 {
 ///
 /// **The result is finite whenever the exact response is representable** (lead decision of
 /// 2026-12-18 on issue #1211), which for finite `y` and `v` is always: the response lies
-/// between them. Two places need care, and neither changes a bit of a step whose distance and
-/// result were already finite:
+/// between them, and the result is between them **to within three units** in the last place of
+/// the larger of `|y|` and `|v|`. (It can pass `v` by that much only at the rate, with `h` within
+/// rounding of `t1` and a band far below one such unit: the distance, the division behind `t1`
+/// and the travel `rate * h` each round by at most one.) Two places need care, and neither
+/// changes a bit of a step whose distance and result were already finite:
 ///
 /// - **The distance in halves.** When `v - y` overflows for finite `y` and `v` (both near the
 ///   largest `f64`, with opposite signs), the same three rules are applied to half the distance
@@ -152,22 +155,39 @@ pub(crate) fn decay_step(x: f64, target: f64, a: f64) -> f64 {
 ///   `h <= t1` (the travel rounds past the largest `f64`), the result is the state at the
 ///   switch, `v - rate * td`, which the exact response is within rounding of.
 ///
-/// Special values: a NaN `y`, `v`, `h` or `td` gives a NaN. An infinite `v` slews at the finite
-/// rate (`t1` is infinite), and so does an infinite `y`, which stays infinite while `rate * h`
-/// is finite (where that product overflows against it the sum is `inf - inf`, a NaN); an
-/// infinite `y` toward an infinite `v` of its own sign is NaN too. `td = +inf` freezes the state in
+/// Special values: a NaN `y`, `v`, `h` or `td` gives a NaN. `td = +inf` freezes the state in
 /// the linear region (`h / td` is zero). A zero step with finite operands gives `y` by value.
 /// Never panics.
+///
+/// - **An infinite `y` in a rate region keeps its infinity**, bit for bit, for every step,
+///   whether or not `rate * h` overflows (lead decision of 2026-12-18 on issue #1211): the
+///   source's `der(y)` is the finite rate there, which never brings an infinite state back. An
+///   infinite `y` toward an infinite `v` of its own sign is a NaN (`inf - inf`), and so is an
+///   infinite `y` where the band `rate * td` is infinite too, short of saturation.
+/// - **An infinite held `v` is outside the promise above**, which covers finite `y` and `v`.
+///   The state slews toward it at the finite rate (`t1` is infinite), so the exact response is
+///   finite for a finite `y`; the kernel returns it while `y + rate * h` is finite, and where
+///   that travel rounds past the largest `f64` it returns `v - rate * td`, the infinity itself,
+///   although the exact value can still be finite (`y = -1.7e308`, `v = +inf`, `td = 1`,
+///   `h = 2.5`, rates of `1e308`: exact `8.0e307`, returned `+inf`).
 ///
 /// Outside the domain (`h < 0`, `td <= 0`, a rate of the wrong sign or zero, or an infinite
 /// rate) the result is the IEEE value of the forms above for those operands, with no meaning as
 /// a response: it may be infinite or NaN, and it is not tested beyond never panicking.
 ///
+/// **An infinite step is outside the domain too** (the frame driver bounds the step). What
+/// comes back for `h = +inf` with finite `y`, `v` and `td`: `v` itself, the limit of the
+/// response, in the linear region and wherever `t1` is finite; and `v - rate * td`, the state
+/// at the switch, where `t1` itself rounds to an infinity (a rate so small that the switch is
+/// past the largest `f64`). An infinite `y` in a rate region is returned as it is, and
+/// `td = +inf` gives a NaN (`inf / inf`).
+///
 /// Accuracy, for finite `y` and `v` and **`td` of at least `1e-290` s**: within 13 units in the
 /// last place of the larger of `|y|` and `|v|` of the exact response, and one step agrees with
 /// the same step in two parts within 42 such units. Over the oracle's table the worst distance is
-/// 2 units (1.08 away from the largest doubles), and 1.63 in the split sweep; those are the
-/// worst over those inputs, not bounds. Below that time constant the switch time and the time
+/// 3 units, on the rows beside the switch time of an overflowing distance (1.08 away from the
+/// largest doubles), and 1.63 in the split sweep; those are the worst over those inputs, not
+/// bounds. Below that time constant the switch time and the time
 /// left after it can be subnormal, where a division loses the digits the bound rests on: the
 /// result is still defined and finite, but the bound does not hold. The classes floor `td` at
 /// `1e-13` (`LimitSlewRate`) and `1e-15` (`Ramp`), far inside it. `held_input_oracle_tests.rs`
@@ -205,14 +225,15 @@ pub(crate) fn slew_step(y: f64, v: f64, td: f64, h: f64, falling: f64, rising: f
 fn rate_limited_step(y: f64, v: f64, d: f64, td: f64, h: f64, rate: f64, band: f64) -> f64 {
     let switch_time = (d - band) / rate;
     if h <= switch_time {
+        // An infinite state stays where it is at a finite rate, as the source's `der(y)` has
+        // it, even where `rate * h` overflows against it. (`y` is not NaN in a rate region.)
+        if y.is_infinite() {
+            return y;
+        }
         let moved = y + rate * h;
         // The travel can round past the largest `f64` just before the switch; the response
-        // cannot. An infinite `y` keeps its infinity.
-        return if moved.is_finite() || !y.is_finite() {
-            moved
-        } else {
-            v - band
-        };
+        // cannot.
+        return if moved.is_finite() { moved } else { v - band };
     }
     let g = decay_fraction((h - switch_time) / td);
     if g == 1.0 { v } else { (v - band) + band * g }

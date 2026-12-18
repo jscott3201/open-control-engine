@@ -36,7 +36,8 @@ so the table is the same bytes on every platform. Operands are finite: what the 
 a NaN, an infinity or a zero step is a rule of the design note, tested in Rust, not a value of the
 equations. A `v - y` that overflows a double is no obstacle here (the rationals are exact, and the
 response lies between `y` and `v`, so it is always representable): the rows added after the first
-review hold such steps. No test runs this script and nothing blesses its output.
+review hold such steps, and those added after the second sit on the edges of that path. No test
+runs this script and nothing blesses its output.
 """
 
 import math
@@ -529,6 +530,107 @@ def overflow_rows(count):
     return rows
 
 
+# ---- rows added after the second review (issue #1211): the edges of the path the kernel takes
+# ---- when `v - y` overflows. Appended again, so every earlier row keeps its bytes and its order.
+
+
+def kernel_half_band(rate, td):
+    """Half of `rate * td` as the kernel forms it in doubles (not the oracle's value: it only
+    places the inputs beside the kernel's own comparison)."""
+    band = rate * td
+    return band * 0.5 if math.isfinite(band) else (rate * 0.5) * td
+
+
+def moved(y, ulps):
+    for _ in range(abs(ulps)):
+        y = above(y) if ulps > 0 else below(y)
+    return y
+
+
+def halves_band_edge_rows(count):
+    """States whose half distance `v/2 - y/2` is within a few units in the last place of the
+    half band, on both sides of it, with a `v - y` that overflows; rising and falling."""
+    g = Generator(0x1211_4A1F)
+    # (v, rate, td): the first puts the state on a power of two; the rest are drawn.
+    sets = [(double(0x7FE8000000000000), double(0x7FD4000000000000), 4.0)]
+    while len(sets) < count:
+        td = g.magnitude(2, 90)
+        rate = g.magnitude(1023, 1024) / td * 2.0
+        half = kernel_half_band(rate, td)
+        v = g.magnitude(1022, 1024)
+        if not math.isfinite(half) or not 0 < 2 * Fraction(half) - Fraction(v) <= Fraction(MAX):
+            continue
+        sets.append((v, rate, td))
+    rows = []
+    for index, (v, rate, td) in enumerate(sets):
+        half = kernel_half_band(rate, td)
+        target = Fraction(v) - 2 * Fraction(half)
+        centre = target.numerator / target.denominator
+        for ulps in (-3, -2, -1, 0, 1, 2, 3):
+            y = moved(centre, ulps)
+            if not (math.isfinite(y) and math.isinf(v - y)):
+                continue
+            side = "outside" if Fraction(v) - Fraction(y) > Fraction(rate) * Fraction(td) else "inside"
+            for h in (td / 4, 40 * td):
+                if index % 2 == 0:
+                    rows.append((f"halves-band-edge-{side}-rising", y, v, td, h, -rate / 3, rate))
+                else:
+                    rows.append((f"halves-band-edge-{side}-falling", -y, -v, td, h, -rate, rate / 3))
+    # A band that is the largest double, so that its product is finite and its half is one unit
+    # below the smallest half distance an overflowing `v - y` can have: outside only.
+    top = double(0x7FE0000000000000)  # 2^1023
+    for y in (-below(top), -top, -above(top), -moved(top, 2), -moved(top, 3)):
+        assert math.isinf(top - y)
+        for h in (double(1), 2.0, 320.0):
+            rows.append(("halves-band-edge-finite-product-rising", y, top, 8.0, h, -MAX / 8, MAX / 8))
+            rows.append(("halves-band-edge-finite-product-falling", -y, -top, 8.0, h, -MAX / 8, MAX / 8))
+    return rows
+
+
+def halves_switch_rows(count):
+    """Steps one unit either side of the switch time on the same path: of the exact switch
+    time's nearest double, and of the switch time the kernel computes in halves."""
+    g = Generator(0x1211_5417)
+    sets = [
+        (-1e308, 1e308, 10.0, -1e307, 1e307),
+        (1e308, -1e308, 10.0, -1e307, 1e307),
+        (-MAX, MAX, 2e8, -1e300, 1e300),
+    ]
+    while len(sets) < count:
+        y, v = g.magnitude(1023, 1024), -g.magnitude(1023, 1024)
+        if g.below(2):
+            y, v = v, y
+        if g.below(2):
+            rising, falling, td = g.magnitude(940, 1020), -g.magnitude(940, 1020), g.magnitude(-20, 90)
+        else:
+            rising, falling, td = g.magnitude(-20, 20), -g.magnitude(-20, 20), g.magnitude(-20, 20)
+        d = Fraction(v) - Fraction(y)
+        rate = Fraction(rising) if d > 0 else Fraction(falling)
+        switch = (d - rate * Fraction(td)) / rate
+        if math.isfinite(v - y) or not 0 < switch < Fraction(MAX) / 4:
+            continue
+        sets.append((y, v, td, falling, rising))
+    rows = []
+    for y, v, td, falling, rising in sets:
+        rate = rising if v > y else falling
+        exact = (Fraction(v) - Fraction(y) - Fraction(rate) * Fraction(td)) / Fraction(rate)
+        at = exact.numerator / exact.denominator
+        computed = ((v * 0.5 - y * 0.5 - kernel_half_band(rate, td)) / rate) * 2.0
+        steps = [("before-switch", below(at)), ("at-switch", at), ("after-switch", above(at))]
+        if computed != at and math.isfinite(computed) and computed > 0:
+            steps += [
+                ("before-computed-switch", below(computed)),
+                ("at-computed-switch", computed),
+                ("after-computed-switch", above(computed)),
+            ]
+        seen = set()
+        for label, h in steps:
+            if h not in seen:
+                seen.add(h)
+                rows.append((f"halves-{label}", y, v, td, h, falling, rising))
+    return rows
+
+
 HEADER = """\
 # The held-input kernels (issue #1211) against the exact responses of the vendored equations.
 # Inputs and `reference` (the correctly rounded exact response) come from derive_kernels.py
@@ -558,6 +660,9 @@ def main():
     slew = slew_cases() + random_slew(500)
     assert all(math.isfinite(v - y) for _, y, v, *_ in slew)
     slew += REVIEW_CASES + edge_rows() + floor_rows(60) + overflow_rows(300)
+    halves = halves_band_edge_rows(10) + halves_switch_rows(16)
+    assert all(math.isinf(v - y) and math.isfinite(h) and h > 0 for _, y, v, _, h, *_ in halves)
+    slew += halves
     for case, y, v, td, h, falling, rising in slew:
         r = checked(slew_reference, y, v, td, h, falling, rising)
         operands = "\t".join(word(o) for o in (y, v, td, h, falling, rising))

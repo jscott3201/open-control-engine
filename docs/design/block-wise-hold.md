@@ -167,6 +167,15 @@ already finite:
 - **The end of the rate phase.** Where `y + rate·h` is not finite although `y` is and
   `h ≤ t₁`, the result is the state at the switch, `v − rate·Td` (in halves,
   `(v/2 − bs)·2`). The travel can round past the largest `f64` there; the response cannot.
+- **An infinite state at the rate stays infinite.** In a rate region an infinite `y` is
+  returned as it is, whether or not `rate·h` overflows against it: the source's `der(y)` is
+  the finite rate there, which never brings an infinite state back (lead decision, recorded on
+  the issue; the sum `y + rate·h` as written is `∞ − ∞`, a NaN). A NaN operand still gives a
+  NaN.
+
+The promise is for finite `y` and `v`, and the result lies between them to within three units
+in the last place of the larger. An infinite held `v` and an infinite step are outside it: the
+kernel's rustdoc says what each returns.
 
 In slice 12, with one pass, a reset frame emits the reset value and its update replaces the
 state, so neither probe sees the discarded advance and the frame is accepted, as it is today,
