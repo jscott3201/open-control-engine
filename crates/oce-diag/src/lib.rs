@@ -129,6 +129,9 @@ pub enum DiagCode {
     /// `oce-expr` evaluation failure or an unresolved symbol, or a typed literal whose datatype
     /// is not `http://www.w3.org/2001/XMLSchema#` followed by a name the engine reads (`double`,
     /// `float`, `decimal`, `integer`, `int`, `long`, `boolean`), written in full (issue #612).
+    /// An evaluation failure includes `==` or `<>` on a Boolean, String or Real operand (issue
+    /// #1186) or between values of two enumeration types (issue #1192), which the evaluator
+    /// refuses naming the operator and both operand kinds or types.
     GroundingFailed,
     /// A declared enumeration type is outside the source-pinned closed-world registry.
     UnknownEnumType,
@@ -146,7 +149,9 @@ pub enum DiagCode {
     /// (an `if` expression, a function outside CDL's Table 7.2, a parse bound), reads a dotted
     /// name that is no known enumeration literal (such as another block's connector), compares
     /// values of two enumeration types, evaluates to something other than a Boolean scalar, or
-    /// fails to evaluate.
+    /// fails to evaluate. Failing to evaluate includes `==` or `<>` on a Boolean, String or Real
+    /// operand (issue #1186) or between two enumeration types (issue #1192): the message names
+    /// the operator and both operand kinds or types.
     ConditionalGuardUnsupported,
     /// A declared root boundary output whose every connection was dropped because its other end
     /// is an inactive conditional node; an active output of a nested composite whose every

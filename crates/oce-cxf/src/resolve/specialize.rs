@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use oce_expr::{EvalResult, Scope};
-use oce_model::{EnumClassId, Value, enum_class_id, enum_member_ordinal};
+use oce_model::{EnumClassId, enum_class_id, enum_member_ordinal};
 
 use crate::bridge::class_path_of;
 use crate::document_groundings::DocumentGroundings;
@@ -305,15 +305,6 @@ impl CompleteScope<'_> {
     /// Whether the parent declares `name`, whether or not it grounded to a scalar.
     pub(super) fn declares(&self, name: &str) -> bool {
         self.declared.contains(name)
-    }
-
-    /// The grounded scalar value of the declaration `name`, `None` when it is not one.
-    pub(super) fn value(&self, name: &str) -> Option<&Value> {
-        // Every own entry is a grounded scalar (`evaluate_declarations` grounds scalars only).
-        match self.scope.lookup(name) {
-            Some(EvalResult::Scalar(value)) => Some(value),
-            _ => None,
-        }
     }
 }
 

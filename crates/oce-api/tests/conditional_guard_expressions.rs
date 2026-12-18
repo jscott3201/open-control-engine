@@ -125,6 +125,91 @@ fn the_decision_is_the_model_whatever_expression_writes_it() {
 }
 
 #[test]
+fn an_equality_on_a_boolean_or_real_operand_is_refused_through_the_facade() {
+    // Issue #1186: `==` and `<>` compare two Integers or two values of one enumeration type.
+    // The refusal is by the kind of each operand's value: `n / 3` is a Real though `n` is not.
+    for (guard, op, left, right) in [
+        ("flag == false", "==", "Boolean", "Boolean"),
+        ("flag <> (n > 2)", "<>", "Boolean", "Boolean"),
+        ("x == 0.25", "==", "Real", "Real"),
+        ("x != 0.25", "<>", "Real", "Real"),
+        ("n == 3.0", "==", "Integer", "Real"),
+        ("n / 3 == 1", "==", "Real", "Integer"),
+        ("abs(x) == x", "==", "Real", "Real"),
+        ("n > 2 and x <> 1", "<>", "Real", "Integer"),
+    ] {
+        let error = load(&document(guard, FAILING_GUARD))
+            .err()
+            .unwrap_or_else(|| panic!("{guard}: loaded"));
+        let refused: Vec<_> = error
+            .all_diagnostics()
+            .filter(|d| d.is_error())
+            .map(|d| {
+                (
+                    d.code.as_str().to_owned(),
+                    d.subject.as_deref().map(str::to_owned),
+                    d.message.to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            refused,
+            [(
+                "conditional-guard-unsupported".to_owned(),
+                Some(format!("{NS}S.on")),
+                format!(
+                    "conditional guard failed to evaluate: `{op}` between {left} and {right} is \
+                     not a CDL parameter expression: `==` and `<>` compare two Integers, or two \
+                     values of one enumeration type"
+                )
+            )],
+            "{guard}"
+        );
+    }
+    // Each refused equality rewritten as CDL writes it decides what the equality decided, for
+    // `n = 3`, `x = 0.25` and `flag = false`: a rewrite that holds keeps `on` and one that fails
+    // prunes `off`, so either way the model is the one the literal guards load. `n / 2 == 1` was
+    // false for `n = 3` (1.5 is not 1), and so are its rewrites.
+    let model = |on_guard: &str, off_guard: &str| {
+        load(&document(on_guard, off_guard))
+            .unwrap_or_else(|e| panic!("{on_guard} / {off_guard}: {e:?}"))
+            .content_id()
+            .expect("an id")
+            .as_str()
+            .to_owned()
+    };
+    let reference = model("true", "false");
+    for (rewritten, held) in [
+        // `flag == false` and `flag == true`.
+        ("(flag and false) or (not flag and not false)", true),
+        ("(flag and true) or (not flag and not true)", false),
+        // `x == 0.25` and `x == 0.5`.
+        ("x >= 0.25 and x <= 0.25", true),
+        ("x >= 0.5 and x <= 0.5", false),
+        // `n / 3 == 1` and `n / 2 == 1`.
+        ("n == 3", true),
+        ("n / 3 >= 1 and n / 3 <= 1", true),
+        ("n == 2", false),
+        ("n / 2 >= 1 and n / 2 <= 1", false),
+    ] {
+        let loaded = if held {
+            model(rewritten, "false")
+        } else {
+            model("true", rewritten)
+        };
+        assert_eq!(loaded, reference, "{rewritten}");
+    }
+    // An Integer division is no rewrite of `/`: `div(n, 2) == 1` holds for `n = 3`, where
+    // `n / 2 == 1` did not, so as the guard of `off` it keeps a block the equality pruned.
+    assert_eq!(model("div(n, 2) == 1", "false"), reference);
+    let mut engine = Engine::new();
+    let (report, _) = engine
+        .load_cxf(document("true", "div(n, 2) == 1").as_bytes())
+        .expect("both guards hold");
+    assert_eq!(report.block_count, 2, "`off` is kept");
+}
+
+#[test]
 fn a_guard_outside_cdl_or_that_cannot_be_decided_is_refused_through_the_facade() {
     for (guard, code) in [
         (
