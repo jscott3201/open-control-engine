@@ -188,17 +188,31 @@ fn negative_sqrt_is_nan_in_both() {
 
 /// `expm1` and `log1p` (issue #1209) against `f64::exp_m1` and `f64::ln_1p`. IEEE 754 recommends
 /// them without requiring correct rounding, so neither side is an exact oracle: the pinned `libm`
-/// is within one unit of the true value on its strict-bit table, and a platform library within
-/// about one unit is all C promises, if that. Two such results can sit two units apart, so the
-/// bound here is two units, not the bit; the bits themselves are pinned by the strict-bit table
-/// (`crates/oce-conformance/tests/fixtures/strict_bits/functions.tsv`). The largest difference
-/// measured was one unit, against macOS arm64's library over 2^22 samples and glibc 2.41's on
-/// aarch64 over 2^19. The IEEE special values (signed zeros, infinities, `expm1(-inf) = -1`,
-/// `log1p(-1) = -inf`, NaN outside the domain) are exact in both.
+/// is within one unit of the true value on its strict-bit table, and what a platform library
+/// achieves differs by platform. The bound here is therefore [`STD_BOUND_UNITS`], per target, not
+/// the bit; the bits themselves are pinned by the strict-bit table
+/// (`crates/oce-conformance/tests/fixtures/strict_bits/functions.tsv`). The IEEE special values
+/// (signed zeros, infinities, `expm1(-inf) = -1`, `log1p(-1) = -inf`, NaN outside the domain) are
+/// exact in both on every target.
 const BOUNDED: [Pair; 2] = [
     ("expm1", libm::expm1, f64::exp_m1),
     ("log1p", libm::log1p, f64::ln_1p),
 ];
+
+/// Units in the last place allowed between the pinned `libm` and the target's `std` for `expm1`
+/// and `log1p`.
+///
+/// Two libraries each within about one unit of the true value can sit two units apart, and one
+/// unit was the largest difference measured against macOS arm64's library over 2^22 samples and
+/// glibc 2.41's on aarch64 over 2^19. The Windows C runtime is less accurate (issue #1225): at
+/// `expm1(0xbfe5a60d95643c07)` it is 2.57 units from the true value, where the pinned `libm` is
+/// 0.43 unit from it and returns the correctly rounded double, so the two sit three units apart.
+/// The Windows bound is the largest difference measured over this file's sweeps on the Windows
+/// cell; a difference there is the platform library's error, not the engine's.
+const STD_BOUND_UNITS: u128 = if cfg!(windows) { WINDOWS_BOUND } else { 2 };
+
+/// The bound on Windows; see [`STD_BOUND_UNITS`].
+const WINDOWS_BOUND: u128 = 4;
 
 /// `f64` bits in the order of the values, with both zeros at 0.
 fn ordered(x: f64) -> i128 {
@@ -221,8 +235,12 @@ fn working_range_values(count: usize) -> Vec<f64> {
     values
 }
 
-fn assert_within_two_units(values: &[f64]) {
+/// Asserts the special values bit for bit and every other result within [`STD_BOUND_UNITS`] of
+/// `std`, reporting the worst difference of the whole set rather than the first one found, so one
+/// failing run states the bound the target needs.
+fn assert_within_the_std_bound(values: &[f64]) {
     for &(name, from_libm, from_std) in &BOUNDED {
+        let mut worst: Option<(u128, String)> = None;
         for &x in values {
             let (got, want) = (from_libm(x), from_std(x));
             let context = format!(
@@ -235,17 +253,22 @@ fn assert_within_two_units(values: &[f64]) {
                 assert_eq!(got.to_bits(), want.to_bits(), "{context}");
             } else {
                 assert_eq!(got.is_sign_negative(), want.is_sign_negative(), "{context}");
-                assert!(
-                    (ordered(got) - ordered(want)).unsigned_abs() <= 2,
-                    "{context}"
-                );
+                let apart = (ordered(got) - ordered(want)).unsigned_abs();
+                if worst.as_ref().is_none_or(|(most, _)| apart > *most) {
+                    worst = Some((apart, context));
+                }
             }
         }
+        let (apart, context) = worst.expect("the set holds an ordinary value");
+        assert!(
+            apart <= STD_BOUND_UNITS,
+            "{name} is {apart} units from std at worst, over a bound of {STD_BOUND_UNITS}: {context}"
+        );
     }
 }
 
 #[test]
-fn expm1_and_log1p_stay_within_two_units_of_std_on_boundary_values() {
+fn expm1_and_log1p_stay_within_the_bound_of_std_on_boundary_values() {
     let mut values = boundary_values();
     values.extend([
         f64::NEG_INFINITY,
@@ -258,11 +281,11 @@ fn expm1_and_log1p_stay_within_two_units_of_std_on_boundary_values() {
         f64::NAN,
         -f64::NAN,
     ]);
-    assert_within_two_units(&values);
+    assert_within_the_std_bound(&values);
 }
 
 #[test]
-fn expm1_and_log1p_stay_within_two_units_of_std_across_sweeps() {
-    assert_within_two_units(&swept_values(1 << 18));
-    assert_within_two_units(&working_range_values(1 << 18));
+fn expm1_and_log1p_stay_within_the_bound_of_std_across_sweeps() {
+    assert_within_the_std_bound(&swept_values(1 << 18));
+    assert_within_the_std_bound(&working_range_values(1 << 18));
 }
