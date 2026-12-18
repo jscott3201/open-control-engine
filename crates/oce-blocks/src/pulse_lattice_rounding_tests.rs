@@ -1,13 +1,15 @@
 //! `VariablePulse`'s rounded cycle start on the pulse lattice (`pulse_lattice.rs`,
 //! `rounded_cycle_high_with_probe`; issue #1179): the table both copies of the rule answer,
 //! agreement with the rule's formula on drawn operands of every class, the plain lattice wherever
-//! the rounding moves nothing, the tolerance at each rounded edge, widths of 1 and more, and the
-//! rounding's own overflow.
+//! the rounding moves nothing, the tolerance at each rounded edge and where its cost exceeds the
+//! move, widths of 1 and more, and the rounding's own overflow.
 //!
-//! [`reference_cycle_high`] restates the rule from the module's formula with `f64::next_up` for
-//! the unit and `f64::min` for the minimum, and the vendored `Reals.Round` formula for the
-//! six-decimal rounding, where the helper reads the exponent field, compares and calls
-//! `discrete_sampled::buildings_round_six`.
+//! [`reference_cycle_high`] restates the engine's rule, the same scaled formula in the same order,
+//! with `f64::next_up` for the unit and `f64::min` for the minimum, and the vendored `Reals.Round`
+//! formula for the six-decimal rounding, where the helper reads the exponent field, compares and
+//! calls `discrete_sampled::buildings_round_six`: it checks the transcription, not the source.
+//! [`source_cycle_high`] is `VariablePulse.mo`'s formula in seconds with no tolerance, which the
+//! edge and coverage tests compare against.
 
 use crate::dwell_tests::{Draws, two_to};
 use crate::math;
@@ -72,6 +74,14 @@ pub(crate) fn reference_cycle_high_at(
     let whole = k * period;
     let position = (x - k) - (round_six(whole) - whole) / period;
     (0.0..width).contains(&position)
+}
+
+/// `VariablePulse.mo`'s cycle as written, in seconds and with no tolerance:
+/// `t_sta = anchor + round(integer((t - anchor) / period) * period, 6)`,
+/// true when `t_sta <= t < t_sta + width * period`.
+fn source_cycle_high(t: f64, anchor: f64, period: f64, width: f64) -> bool {
+    let start = anchor + round_six(math::floor((t - anchor) / period) * period);
+    t >= start && t < start + width * period
 }
 
 /// The rule as the module docs write it, independent of the helper's arithmetic.
@@ -256,6 +266,11 @@ fn a_frame_counts_as_on_a_rounded_edge_within_the_stated_cost_and_not_beyond_it(
     ];
     for (edge, high_on_it) in edges {
         let cost = cost(edge, 0.0, period);
+        assert_eq!(
+            source_cycle_high(edge, 0.0, period, half),
+            high_on_it,
+            "{edge}"
+        );
         assert_eq!(cycle_high(edge, 0.0, period, half), high_on_it, "on {edge}");
         assert_eq!(
             cycle_high(edge - 0.5 * cost, 0.0, period, half),
@@ -274,6 +289,61 @@ fn a_frame_counts_as_on_a_rounded_edge_within_the_stated_cost_and_not_beyond_it(
         assert!(!cycle_high(t, 0.0, period, half), "t {t}");
     }
 }
+
+#[test]
+fn the_tolerance_covers_a_start_moved_later_exactly_where_its_cost_exceeds_the_move() {
+    // The cycle at k = 1 of a period of 2/3 s starts at round(2/3, 6) = 0.666667 s from its
+    // anchor, a third of a microsecond after the frame on anchor + 2/3. From an anchor at 2^28 s
+    // the cost, 1e-9 * 2/3 s plus four units of 2^28 s (2.4e-7 s), is below the move: the frame
+    // reads false, as in the source. From 2^29 s the cost is 4.8e-7 s, above it: the frame
+    // counts as on the start and reads true, a frame early.
+    let period = 2.0 / 3.0;
+    for (anchor, covered) in [(two_to(28), false), (two_to(29), true), (two_to(30), true)] {
+        let t = anchor + period;
+        assert_eq!(cost(t, anchor, period) > THIRD_OF_A_MICROSECOND, covered);
+        for width in [0.5, 1.0] {
+            assert_eq!(
+                cycle_high(t, anchor, period, width),
+                covered,
+                "t0 {anchor}, u {width}"
+            );
+        }
+        // At u = 1 the frame at 2^29 s, a unit before anchor + 2/3, is inside the source's
+        // previous cycle; at u = 1/2 it is after that cycle's end in every case.
+        assert!(!source_cycle_high(t, anchor, period, 0.5), "t0 {anchor}");
+    }
+    // From time 0 the relative term decides. At a period of 200/3 s it is 6.7e-8 s, below the
+    // move, and the frame on the period reads false, as in the source. At 2000/3 s it is 6.7e-7 s,
+    // and at 86400/7 s (a start moved 1.4e-7 s later) 1.2e-5 s: the frame on the period reads true
+    // where the source's start is later and the source reads false. This is the tolerance's
+    // documented cost, a frame up to it before an edge counting as on it, not a wrong answer.
+    for (period, covered) in [
+        (200.0 / 3.0, false),
+        (2000.0 / 3.0, true),
+        (86400.0 / 7.0, true),
+    ] {
+        assert!(round_six(period) > period, "a start moved later: {period}");
+        for width in [0.5, 1.0] {
+            assert_eq!(
+                cycle_high(period, 0.0, period, width),
+                covered,
+                "period {period}, u {width}"
+            );
+            assert!(!source_cycle_high(period, 0.0, period, width));
+        }
+        // Beyond the cost, before the rounded start, both read false.
+        let start = round_six(period);
+        let before = start - 1.5 * cost(start, 0.0, period);
+        assert!(!cycle_high(before, 0.0, period, 0.5), "period {period}");
+        assert!(
+            !source_cycle_high(before, 0.0, period, 0.5),
+            "period {period}"
+        );
+    }
+}
+
+/// How far the rounding moves a start of a period in thirds of a second: a third of 1e-6 s.
+const THIRD_OF_A_MICROSECOND: f64 = 1.0 / 3.0e6;
 
 #[test]
 fn widths_of_one_and_more_open_a_gap_only_where_the_rounding_moves_an_edge() {

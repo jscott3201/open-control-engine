@@ -245,62 +245,39 @@ const SOURCE_PULSE_UNIX_TIME_PARAMS: &[Param] = &[
         value: ParamValue::Real("0.0"),
     },
 ];
-const VARIABLE_PULSE_PARAMS: &[Param] = &[
-    Param {
-        name: "period",
-        value: ParamValue::Real("4.0"),
-    },
-    Param {
-        name: "deltaU",
-        value: ParamValue::Real("0.01"),
-    },
-    Param {
-        name: "minTruFalHol",
-        value: ParamValue::Real("0.04"),
-    },
-];
-const VARIABLE_PULSE_DELTA_RESET_PARAMS: &[Param] = &[
-    Param {
-        name: "period",
-        value: ParamValue::Real("4.0"),
-    },
-    Param {
-        name: "deltaU",
-        value: ParamValue::Real("0.125"),
-    },
-    Param {
-        name: "minTruFalHol",
-        value: ParamValue::Real("0.04"),
-    },
-];
-const VARIABLE_PULSE_MINIMUM_HOLD_PARAMS: &[Param] = &[
-    Param {
-        name: "period",
-        value: ParamValue::Real("3.0"),
-    },
-    Param {
-        name: "deltaU",
-        value: ParamValue::Real("0.01"),
-    },
-    Param {
-        name: "minTruFalHol",
-        value: ParamValue::Real("1.0"),
-    },
-];
-const VARIABLE_PULSE_ADJUSTED_PERIOD_PARAMS: &[Param] = &[
-    Param {
-        name: "period",
-        value: ParamValue::Real("1.0"),
-    },
-    Param {
-        name: "deltaU",
-        value: ParamValue::Real("0.01"),
-    },
-    Param {
-        name: "minTruFalHol",
-        value: ParamValue::Real("1.0"),
-    },
-];
+/// `VariablePulse`'s parameters, decimal spellings of `period`, `deltaU` and `minTruFalHol`.
+const fn variable_pulse_params(
+    period: &'static str,
+    delta_u: &'static str,
+    min_hold: &'static str,
+) -> [Param; 3] {
+    [
+        Param {
+            name: "period",
+            value: ParamValue::Real(period),
+        },
+        Param {
+            name: "deltaU",
+            value: ParamValue::Real(delta_u),
+        },
+        Param {
+            name: "minTruFalHol",
+            value: ParamValue::Real(min_hold),
+        },
+    ]
+}
+const VARIABLE_PULSE_PARAMS: &[Param] = &variable_pulse_params("4.0", "0.01", "0.04");
+const VARIABLE_PULSE_DELTA_RESET_PARAMS: &[Param] = &variable_pulse_params("4.0", "0.125", "0.04");
+const VARIABLE_PULSE_MINIMUM_HOLD_PARAMS: &[Param] = &variable_pulse_params("3.0", "0.01", "1.0");
+const VARIABLE_PULSE_ADJUSTED_PERIOD_PARAMS: &[Param] =
+    &variable_pulse_params("1.0", "0.01", "1.0");
+/// A period of 1/3 s, the shortest decimal that reads back as the nearest `f64`: its cycle starts
+/// round to six decimals (issue #1179).
+const VARIABLE_PULSE_ROUNDED_START_PARAMS: &[Param] =
+    &variable_pulse_params("0.3333333333333333", "0.01", "0.01");
+/// A period of 2/3 s, likewise.
+const VARIABLE_PULSE_ROUNDED_FULL_DUTY_PARAMS: &[Param] =
+    &variable_pulse_params("0.6666666666666666", "0.01", "0.01");
 
 const CASES: &[BlockCase] = &[
     case("logical_and", "CDL.Logical.And", "And", U1_U2, &[], BOOL_Y),
@@ -537,6 +514,22 @@ const CASES: &[BlockCase] = &[
         "VariablePulse/unix_time",
         U_REAL,
         VARIABLE_PULSE_PARAMS,
+        BOOL_Y,
+    ),
+    case(
+        "logical_variable_pulse_rounded_start",
+        "CDL.Logical.VariablePulse",
+        "VariablePulse/rounded_start",
+        U_REAL,
+        VARIABLE_PULSE_ROUNDED_START_PARAMS,
+        BOOL_Y,
+    ),
+    case(
+        "logical_variable_pulse_rounded_full_duty",
+        "CDL.Logical.VariablePulse",
+        "VariablePulse/rounded_full_duty",
+        U_REAL,
+        VARIABLE_PULSE_ROUNDED_FULL_DUTY_PARAMS,
         BOOL_Y,
     ),
     case(

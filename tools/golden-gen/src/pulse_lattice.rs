@@ -23,7 +23,9 @@
 //! [`rounded_cycle_high`] picks the cell `k = floor(x)` as above and compares the frame's position
 //! with the start moved by the rounding, `shift = (round(k * period, 6) - k * period) / period`:
 //! true when `0 <= (x - k) - shift < width`. A width of 1 or more takes a cap of a quarter of a
-//! cell. The two copies of that rule are bound by `variable_pulse_cycle_cases.txt`.
+//! cell. The two copies of that rule are bound by `variable_pulse_cycle_cases.txt`. This copy is a
+//! restatement of the engine's rule, not an independent oracle of the source: the `VariablePulse`
+//! tests check it against `VariablePulse.mo`'s formula in seconds on the frames of its goldens.
 
 use crate::dwell::ulp;
 use crate::source_pulse::buildings_round_six;

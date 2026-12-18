@@ -8,7 +8,7 @@ const CLASS: &str = "CDL.Logical.VariablePulse";
 
 /// The reference rule of the goldens whose cycle window decides the output: the source's cycle,
 /// its rounded start (issue #1179), and the rule a frame decides its cycle by (issue #910).
-const CYCLE_RULE: &str = "Buildings VariablePulse.mo Cycle: t0 reset on initial width sample; true on [t_sta, t_end) with t_sta=t0+round(integer((time-t0)/period)*period,n=6) (Buildings.Utilities.Math.Functions.round, half away from zero) and t_end=t_sta+u*period; a frame t decides its cycle and its place against the rounded edges by the pulse lattice rule (issues #910, #1179): x=(t-t0)/period+tol, tol=min(1e-9+4*ulp(max(|t|,|t0|))/period, u/4, (1-u)/4), k=floor(x), shift=(round(k*period,6)-k*period)/period, true when 0<=x-k-shift<u; then TrueFalseHold";
+const CYCLE_RULE: &str = "Buildings VariablePulse.mo Cycle: t0 reset on initial width sample; true on [t_sta, t_end) with t_sta=t0+round(integer((time-t0)/period)*period,n=6) (Buildings.Utilities.Math.Functions.round, half away from zero) and t_end=t_sta+u*period; a frame t decides its cycle and its place against the rounded edges by the pulse lattice rule (issues #910, #1179): x=(t-t0)/period+tol, tol=min(1e-9+4*ulp(max(|t|,|t0|))/period, u/4, (1-u)/4) for u<1 and min(1e-9+4*ulp(max(|t|,|t0|))/period, 1/4) for u>=1, k=floor(x), shift=(round(k*period,6)-k*period)/period, true when 0<=x-k-shift<u; then TrueFalseHold";
 
 /// The `unix_time` scenario's cycle anchor: 1767225600 s, 2026-01-01 on a Unix-time clock.
 const UNIX_TIME_T0: f64 = 1_767_225_600.0;
@@ -20,6 +20,34 @@ fn unix_time_steps() -> Vec<(f64, f64)> {
         .map(|k| (UNIX_TIME_T0 + f64::from(k) * 0.4, 0.2))
         .collect()
 }
+
+/// The `rounded_start` scenario's steps: 1/6 s frames from 0 at a constant duty ratio of 0.5,
+/// each the nearest `f64` to `k/6` (one correctly rounded division).
+fn rounded_start_steps() -> Vec<(f64, f64)> {
+    (0..13).map(|k| (f64::from(k) / 6.0, 0.5)).collect()
+}
+
+/// The `rounded_full_duty` scenario's steps: 1/3 s frames from 0 at a duty ratio of 1, each the
+/// nearest `f64` to `k/3`.
+fn rounded_full_duty_steps() -> Vec<(f64, f64)> {
+    (0..10).map(|k| (f64::from(k) / 3.0, 1.0)).collect()
+}
+
+/// The parameters of the `rounded_start` scenario: a period of 1/3 s (the nearest `f64`,
+/// `0.3333333333333333`), whose multiples are not multiples of 1e-6 s.
+const ROUNDED_START_PARAMS: TraceParams = TraceParams {
+    period: 1.0 / 3.0,
+    delta_u: 0.01,
+    min_hold: 0.01,
+};
+
+/// The parameters of the `rounded_full_duty` scenario: a period of 2/3 s (the nearest `f64`,
+/// `0.6666666666666666`).
+const ROUNDED_FULL_DUTY_PARAMS: TraceParams = TraceParams {
+    period: 2.0 / 3.0,
+    delta_u: 0.01,
+    min_hold: 0.01,
+};
 
 /// The parameters of the base scenario, which `endpoints` and `unix_time` share.
 const BASE_PARAMS: TraceParams = TraceParams {
@@ -106,6 +134,20 @@ pub fn goldens() -> Vec<Golden> {
             BASE_PARAMS,
             &unix_time_steps(),
             "scenario=unix_time; period=4, deltaU=0.01, minTruFalHol=0.04; constant u=0.2 from t0=1767225600 s (2026-01-01 on a Unix-time clock), 0.4 s frames each the nearest f64 to its instant; the clock-unit term of the tolerance decides the falls at frames 2 and 12 (counted from 0), which the 1e-9 term alone reads true",
+            CYCLE_RULE,
+        ),
+        golden(
+            Some("rounded_start"),
+            ROUNDED_START_PARAMS,
+            &rounded_start_steps(),
+            "scenario=rounded_start; period=1/3 (0.3333333333333333), deltaU=0.01, minTruFalHol=0.01; constant u=0.5 on frames k/6 s for k=0..12, each the nearest f64 to its instant, from t0=0; the source's rounding decides rows 4, 5, 10 and 11 (counted from 0; t=2/3, 5/6, 5/3 and 11/6 s): the cycles at 2/3 and 5/3 s start at 0.666667 and 1.666667 s, after the frames on them, so those frames are false and the next ones, before the ends at 0.8333337 and 1.8333337 s, true, where the unrounded lattice reads 1, 0, 1, 0",
+            CYCLE_RULE,
+        ),
+        golden(
+            Some("rounded_full_duty"),
+            ROUNDED_FULL_DUTY_PARAMS,
+            &rounded_full_duty_steps(),
+            "scenario=rounded_full_duty; period=2/3 (0.6666666666666666), deltaU=0.01, minTruFalHol=0.01; constant u=1 on frames k/3 s for k=0..9, each the nearest f64 to its instant, from t0=0; the source's rounding decides rows 2 and 8 (counted from 0; t=2/3 and 8/3 s): the cycles there start at 0.666667 and 2.666667 s, after the frames on them, so both are false where the unrounded lattice reads every frame true",
             CYCLE_RULE,
         ),
     ]
@@ -282,6 +324,42 @@ mod tests {
             for (&(t, u), &y) in steps.iter().zip(&expected) {
                 assert_eq!(source_cycle(t, u, 0.0, params.period), y, "t {t}, u {u}");
             }
+        }
+    }
+
+    /// The two rounding goldens: every frame reads as the source's formula reads it, and the rows
+    /// their provenance names are the only ones where the unrounded lattice reads otherwise
+    /// (`pulse_high` for `u < 1`, true at `u >= 1` as before issue #1179).
+    #[test]
+    fn the_rounding_goldens_differ_from_the_unrounded_lattice_on_the_rows_they_name() {
+        let cases = [
+            (
+                ROUNDED_START_PARAMS,
+                rounded_start_steps(),
+                vec![4, 5, 10, 11],
+            ),
+            (
+                ROUNDED_FULL_DUTY_PARAMS,
+                rounded_full_duty_steps(),
+                vec![2, 8],
+            ),
+        ];
+        for (params, steps, named) in cases {
+            let traced = trace(params, &steps);
+            let mut moved = Vec::new();
+            for (row, (&(t, u), &y)) in steps.iter().zip(&traced).enumerate() {
+                assert_eq!(
+                    source_cycle(t, u, 0.0, params.period),
+                    y,
+                    "row {row} at {t}"
+                );
+                let unrounded =
+                    u >= 1.0 || crate::pulse_lattice::pulse_high(t, 0.0, params.period, u);
+                if unrounded != y {
+                    moved.push(row);
+                }
+            }
+            assert_eq!(moved, named, "period {}", params.period);
         }
     }
 

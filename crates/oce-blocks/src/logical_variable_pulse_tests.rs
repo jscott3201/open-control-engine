@@ -477,6 +477,26 @@ fn full_duty_reads_false_before_a_start_the_rounding_moves_later() {
 }
 
 #[test]
+fn a_long_period_counts_the_frame_on_its_integer_step_as_on_the_moved_start() {
+    // The tolerance's cost, 1e-9 * period plus four units of the clock, exceeds the third of a
+    // microsecond the rounding moves a start once the period passes about 333 s. At 2000/3 s
+    // the source starts the second cycle at 666.666667 s and reads the frame on 2000/3 s false;
+    // the engine counts that frame as on the start and reads it true, at u = 0.5 and at u = 1.
+    // That is the tolerance's documented cost (a frame up to it before an edge counts as on it),
+    // not a wrong answer. At 200/3 s the cost is below the move and the frame reads false.
+    for (period, second) in [(2000.0 / 3.0, true), (200.0 / 3.0, false)] {
+        for u in [0.5, 1.0] {
+            let block = variable_pulse(period, 0.01, 0.001);
+            assert_eq!(
+                run(&block, &[(0.0, u), (period, u)]),
+                [true, second],
+                "period {period}, u {u}"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_rounding_is_of_the_time_since_the_cycle_anchor() {
     // Period 1/3 s, deltaU 0.125. A change of exactly deltaU keeps the anchor at 0, and the frame
     // at 0.1 + 2/3 is in the cycle from 0.666667 (u 0.375: true); a larger change re-anchors the

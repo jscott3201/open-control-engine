@@ -49,9 +49,15 @@ pub(crate) const MAX_DELTA_U: f64 = 0.5;
 /// and a frame up to that tolerance before an edge counts as on it. Where `k * period` is not a
 /// multiple of 1e-6 s (a period of 1/3 s) the rounding moves a start by up to 5e-7 s: a start
 /// moved later reads false from `t0 + k * period` until it, and one moved earlier ends its cycle
-/// early, as the source's own instants are; once the tolerance exceeds the move (four units in
-/// the last place pass 5e-7 s above about 2^30 s) the frame on `t0 + k * period` counts as on the
-/// rounded start. For a finite positive adjusted period and finite cycle index
+/// early, as the source's own instants are, while the tolerance's cost in seconds,
+/// `1e-9 * period + 4 * ulp(max(|t|, |t0|))`, is below the move. Where the cost exceeds the move
+/// the frame on `t0 + k * period` counts as on the rounded start and reads true where the source's
+/// `time >= t_sta` is false: the tolerance's documented cost (a frame up to it early). For the
+/// third of a microsecond that periods in thirds of a second move, that is from about 2^29 s of
+/// `max(|t|, |t0|)` at any period (four units pass 5e-7 s, the largest move, from 2^30 s), and
+/// from time 0 at a period above about 333 s: at a period of 2000/3 s, from `t0 = 0`, the frame on
+/// 2000/3 s reads true at `u = 0.5` and at `u = 1`, where the source's start is 666.666667 s. For
+/// a finite positive adjusted period and finite cycle index
 /// `(t - t0) / period`, `u <= 0` (including `-inf`) and NaN are false, as in the source's
 /// `time < t_sta + u * period`; `u >= 1` (including `+inf`) is true except before a start the
 /// rounding moved later, and at `u` below `1 + 5e-7 / period` after an end it moved earlier. A

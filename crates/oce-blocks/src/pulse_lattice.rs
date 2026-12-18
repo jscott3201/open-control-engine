@@ -51,7 +51,11 @@
 //! ```
 //!
 //! So a frame up to the tolerance before the rounded start or the rounded end counts as on it, as
-//! a frame does before an edge of the plain lattice. Where the rounding moves nothing the answer
+//! a frame does before an edge of the plain lattice: where the tolerance's cost in seconds,
+//! `1e-9 * period + 4 * ulp(max(|t|, |anchor|))`, exceeds the rounding's move, the frame on
+//! `anchor + k * period` before a start moved later reads true, where the source reads false (from
+//! about 2^29 s of clock for a third of a microsecond, or at a period above about 333 s). Where
+//! the rounding moves nothing the answer
 //! is the plain lattice's, bit for bit. Where it moves a start later (`k * period` of 2/3 s
 //! starts at 0.666667 s), a frame between `t0 + k * period` and the rounded start reads false, as
 //! the source's `time >= t_sta` does; where it moves a start earlier, the cell still begins at
@@ -122,7 +126,9 @@ pub(crate) fn pulse_high_with_probe(
 /// cell whose start `k * period` is too large to round, above about 1.8e302 s, whose
 /// `k * period * 1e6` overflows (the source's start is then infinite and its cycle false). Past
 /// `2^52` cells the lattice cannot be resolved: the fraction is 0 and the answer follows the
-/// rounding error of the start. Never panics.
+/// rounding error of the start. The probe observes `ClockTolerance` (at every width, `1` and
+/// more included), `TimeSinceAnchor`, `CycleIndex`, `WholePeriods` and `ScaledPhase`; under
+/// checked execution a non-finite value at any of them is a typed fault. Never panics.
 pub(crate) fn rounded_cycle_high_with_probe(
     t: f64,
     anchor: f64,
