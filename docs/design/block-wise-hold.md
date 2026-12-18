@@ -128,7 +128,7 @@ two `Block` methods with empty defaults and two more values of the fault receipt
 | `h = 0` (a repeated time) | The advance is skipped, as at the first frame: the advance changes no word, whatever the state and the held word are. The test is `h == 0.0` by value; the driver admits a time of `−0.0` after `+0.0`. The frame's events are evaluated, and `v` is replaced by the new input: the last value supplied at an instant is the one held. **So at a zero-step frame every interval-state word keeps its bits, a `−0.0` included, and that is what a block's tests assert.** A kernel is never called with a zero step by the evaluator. Called directly with one, it is required to return a state equal to `x` by value only: each kernel is `x` plus an increment that is exactly 0 for finite operands, and that sum turns a `−0.0` state into `+0.0`, as today's `x + increment` does. The skip does not rest on the kernels: `∞·0` is NaN, and the round-2 review found a finite pair, `x = −1e308` with `v = 1e308`, whose difference overflows. |
 | Reset at `t(k)` | The reset inputs keep the settled-value rule of issue #800 ([pulse-event inputs](pulse-event-inputs.md)) unchanged. The advance over the interval that ends at the event is computed and then replaced by the reset value, as upstream `reinit` does. The interval after the event starts from the reset value and `v(k)`. |
 | NaN held value | Where the block advances, the state is NaN from the next frame with `h > 0` on. Every form below is written so the NaN propagates: no comparison is allowed to absorb it. Only a reinitialisation removes it; `LimitSlewRate` has none, so its output then stays NaN (the owner's decision D7, §9). |
-| Infinite held value | The IEEE result of the stated form over a step `h > 0`: an infinite state. Two exceptions: the slew limiters move at their finite rate, and in the PID the filter state `x_D` is infinite while what the integral holds is #1207's to state (§5). |
+| Infinite held value | The IEEE result of the stated form over a step `h > 0`: an infinite state. Two exceptions: the slew limiters move at their finite rate, and in the PID the filter state `x_D` is infinite while what the integral holds is #1207's to state (§5). "An infinite state" holds for that one step: the next step toward the same infinity, if shorter than saturation, is `∞ + (∞ − ∞)·g`, a NaN, as the source's equation gives (noted 2026-12-18, [#1211](https://github.com/jscott3201/open-control-engine/issues/1211)). |
 | Checked execution | Commit writes the interval state and the held words through the state probe. A non-finite held value is refused at the frame that supplies it, the frame at which the same value enters today's step. A non-finite advanced state is refused at the frame that ends the interval: at emit, by the output probe, when the block's output shows it, and otherwise at commit. In slice 12 a reinitialisation at that frame replaces it first (see below). All of this is read from the code, not run. |
 | Snapshot, blob, replay | The held words are state words. A snapshot taken between frames restores the pending interval exactly. |
 
@@ -147,6 +147,35 @@ Two probes can then see a non-finite advanced state:
 So the receipt of such a refusal will usually name emit, and only for the PID family commit. The
 probe covers the stored words, not the intermediate products: a slew step whose `v − y`
 overflows still has a finite, correct result.
+
+**Erratum (2026-12-18, [#1211](https://github.com/jscott3201/open-control-engine/issues/1211)): how the slew step keeps that promise.** The forms of §2 as
+written do not: with `v − y` infinite the switch time is infinite, so the whole step stays at
+the rate, overshoots past the true switch, and is infinite once `rate·h` overflows
+(`y = −1e308`, `v = 1e308`, `R = 1e307`, `Td = 10`: `5e307` at `h = 15`, where the response is
+`3.93e307`, and `+∞` at `h = 100`). Lead decision, recorded on the issue: the slew step returns
+the finite, correct response whenever it is representable, which for finite `y` and `v` is
+always. Two rules do it, and neither changes a bit of a step whose distance and result were
+already finite:
+
+- **The distance in halves.** When `v − y` is infinite with `y` and `v` finite, the step works
+  on `ds = v/2 − y/2` and the half bands `bs = (rate·Td)/2`, formed as `(rate/2)·Td` when the
+  product overflows. `ds` is tested against the two half bands in the source's chain order; if
+  it is outside neither (a half band can still be infinite), the step is the decay step with
+  its fallback. Otherwise `t₁ = ((ds − bs)/rate)·2`; for `h ≤ t₁` the result is
+  `(y/2 + rate·(h/2))·2`; after it, `((v/2 − bs) + bs·g((h − t₁)/Td))·2`, and `v` itself when
+  that `g` rounds to exactly 1.
+- **The end of the rate phase.** Where `y + rate·h` is not finite although `y` is and
+  `h ≤ t₁`, the result is the state at the switch, `v − rate·Td` (in halves,
+  `(v/2 − bs)·2`). The travel can round past the largest `f64` there; the response cannot.
+- **An infinite state at the rate stays infinite.** In a rate region an infinite `y` is
+  returned as it is, whether or not `rate·h` overflows against it: the source's `der(y)` is
+  the finite rate there, which never brings an infinite state back (lead decision, recorded on
+  the issue; the sum `y + rate·h` as written is `∞ − ∞`, a NaN). A NaN operand still gives a
+  NaN.
+
+The promise is for finite `y` and `v`, and the result lies between them to within three units
+in the last place of the larger. An infinite held `v` and an infinite step are outside it: the
+kernel's rustdoc says what each returns.
 
 In slice 12, with one pass, a reset frame emits the reset value and its update replaces the
 state, so neither probe sees the discarded advance and the frame is accepted, as it is today,
@@ -185,6 +214,13 @@ test is exact, and the round-3 review measured the two forms within `3.9e-16` of
 across the switch. The fallback is never reached at `x = v`, where it would not hold a steady
 state (15,777 of 100,000 script cases moved, against none for the increment form).
 
+**Erratum (2026-12-18, [#1211](https://github.com/jscott3201/open-control-engine/issues/1211)): saturation does not absorb a NaN state.** Read literally,
+"`g = 1` returns the target" replaces a NaN state by the target on any long step, against the
+NaN rule of the table above and decision D7. The NaN rule governs: a decay step whose state is
+NaN returns NaN even when `g` rounds to 1, and the saturation test returns the target only when
+the state is not NaN. An infinite state with a finite target and `g = 1` returns the target, as
+written. Lead decision, recorded on the issue.
+
 This recovery is argued from the rules above and from reading `tick.rs`; no engine exists to run
 it on.
 
@@ -211,6 +247,20 @@ cases (`72.0 + (21.3 − 72.0)` is `21.299999999999997`), and `Derivative` with 
 at the `1e-13` floor multiplies that by `k/T`: an output of `0.0355` where the exact response is
 0. A zero step is skipped (§1), and the form would add an exact zero. When `target − x`
 overflows for finite operands the step takes the fallback form of §1.
+
+**Errata (2026-12-18, [#1211](https://github.com/jscott3201/open-control-engine/issues/1211)).** Two sentences of this section allowed two readings that give
+different bits. Both are decided (lead decision, recorded on the issue), and the kernels and
+every later transcription follow these:
+
+1. **A NaN state is not saturated away.** When `g` rounds to exactly 1 the step returns
+   `target` only if the state is not NaN; a NaN state gives NaN at every step length (§1). In
+   `LimitSlewRate` a NaN `d` lands in the linear region, where this applies.
+2. **The slew step saturates after its switch too.** The form after the switch,
+   `(v − R·Td) + (R·Td)·g((h − t₁)/Td)`, is a decay step toward `v`: when that `g` rounds to
+   exactly 1 the step returns `v` itself, and the written formula applies for `g < 1`. Without
+   it `(v − R·Td) + (R·Td)·1.0` differs from `v` in 31,668 of 200,000 random script cases
+   (`v = 0.1`, `R = 0.3`, `Td = 3` gives `0.09999999999999998`), and a limiter would not be at
+   its input after one long frame.
 
 | Class | Interval a sample is credited to today | Becomes | Feedthrough after |
 | --- | --- | --- | --- |
@@ -278,12 +328,15 @@ initial equation `y = u` (`LimitSlewRate.mo:35`). Write `d = v − y`, `R` for t
 - `F·Td ≤ d ≤ R·Td` (linear region): `y⁻ = y + d·g(h/Td)`, with the saturation rule.
 - `d > R·Td`: the output rises at `R` until `t₁ = (d − R·Td)/R`. For `h ≤ t₁`, `y⁻ = y + R·h`.
   Otherwise it enters the linear region at distance exactly `R·Td` from `v`:
-  `y⁻ = (v − R·Td) + (R·Td)·g((h − t₁)/Td)`.
+  `y⁻ = (v − R·Td) + (R·Td)·g((h − t₁)/Td)`. When that `g` rounds to exactly 1, `y⁻ = v` itself
+  (erratum 2 above).
 - `d < F·Td`: the mirror image with `F`.
 - **One switch at most, no iteration.** The linear region is absorbing under a held input: the
   distance to `v` only shrinks. The regime is carried across the switch, not re-classified from a
   rounded state.
 - The comparisons are the source's chain, so a NaN `d` takes the last branch and `y⁻` is NaN.
+  That branch is the linear region, and its saturation rule does not apply to a NaN state
+  (erratum 1 above), so `y⁻` is NaN at every step length.
   Today a NaN increment is dropped by `det_max` (`oce-model/src/determinism.rs:60`) and the
   output moves at the falling rate. The class has no reinitialisation after its first frame, so
   under this form one NaN input makes the output NaN for the rest of the run, in Reference

@@ -62,6 +62,7 @@ mod discrete;
 mod discrete_sampled;
 mod dwell;
 mod dynamics;
+mod held_input;
 mod integers;
 mod integers_edge;
 mod integers_stage;
@@ -1179,6 +1180,21 @@ mod pulse_lattice_tests;
 
 #[cfg(test)]
 mod pulse_lattice_rounding_tests;
+
+#[cfg(test)]
+mod held_input_oracle_tests;
+#[cfg(test)]
+mod held_input_reference_tests;
+#[cfg(test)]
+mod held_input_slew_overflow_tests;
+#[cfg(test)]
+mod held_input_slew_tests;
+#[cfg(test)]
+mod held_input_split_tests;
+#[cfg(test)]
+mod held_input_test_support;
+#[cfg(test)]
+mod held_input_tests;
 
 #[cfg(test)]
 mod reals_integrator_tests;
