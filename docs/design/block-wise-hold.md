@@ -185,6 +185,13 @@ test is exact, and the round-3 review measured the two forms within `3.9e-16` of
 across the switch. The fallback is never reached at `x = v`, where it would not hold a steady
 state (15,777 of 100,000 script cases moved, against none for the increment form).
 
+**Erratum (2026-12-18, [#1211](https://github.com/jscott3201/open-control-engine/issues/1211)): saturation does not absorb a NaN state.** Read literally,
+"`g = 1` returns the target" replaces a NaN state by the target on any long step, against the
+NaN rule of the table above and decision D7. The NaN rule governs: a decay step whose state is
+NaN returns NaN even when `g` rounds to 1, and the saturation test returns the target only when
+the state is not NaN. An infinite state with a finite target and `g = 1` returns the target, as
+written. Lead decision, recorded on the issue.
+
 This recovery is argued from the rules above and from reading `tick.rs`; no engine exists to run
 it on.
 
@@ -211,6 +218,20 @@ cases (`72.0 + (21.3 − 72.0)` is `21.299999999999997`), and `Derivative` with 
 at the `1e-13` floor multiplies that by `k/T`: an output of `0.0355` where the exact response is
 0. A zero step is skipped (§1), and the form would add an exact zero. When `target − x`
 overflows for finite operands the step takes the fallback form of §1.
+
+**Errata (2026-12-18, [#1211](https://github.com/jscott3201/open-control-engine/issues/1211)).** Two sentences of this section allowed two readings that give
+different bits. Both are decided (lead decision, recorded on the issue), and the kernels and
+every later transcription follow these:
+
+1. **A NaN state is not saturated away.** When `g` rounds to exactly 1 the step returns
+   `target` only if the state is not NaN; a NaN state gives NaN at every step length (§1). In
+   `LimitSlewRate` a NaN `d` lands in the linear region, where this applies.
+2. **The slew step saturates after its switch too.** The form after the switch,
+   `(v − R·Td) + (R·Td)·g((h − t₁)/Td)`, is a decay step toward `v`: when that `g` rounds to
+   exactly 1 the step returns `v` itself, and the written formula applies for `g < 1`. Without
+   it `(v − R·Td) + (R·Td)·1.0` differs from `v` in 31,668 of 200,000 random script cases
+   (`v = 0.1`, `R = 0.3`, `Td = 3` gives `0.09999999999999998`), and a limiter would not be at
+   its input after one long frame.
 
 | Class | Interval a sample is credited to today | Becomes | Feedthrough after |
 | --- | --- | --- | --- |
@@ -278,12 +299,15 @@ initial equation `y = u` (`LimitSlewRate.mo:35`). Write `d = v − y`, `R` for t
 - `F·Td ≤ d ≤ R·Td` (linear region): `y⁻ = y + d·g(h/Td)`, with the saturation rule.
 - `d > R·Td`: the output rises at `R` until `t₁ = (d − R·Td)/R`. For `h ≤ t₁`, `y⁻ = y + R·h`.
   Otherwise it enters the linear region at distance exactly `R·Td` from `v`:
-  `y⁻ = (v − R·Td) + (R·Td)·g((h − t₁)/Td)`.
+  `y⁻ = (v − R·Td) + (R·Td)·g((h − t₁)/Td)`. When that `g` rounds to exactly 1, `y⁻ = v` itself
+  (erratum 2 above).
 - `d < F·Td`: the mirror image with `F`.
 - **One switch at most, no iteration.** The linear region is absorbing under a held input: the
   distance to `v` only shrinks. The regime is carried across the switch, not re-classified from a
   rounded state.
 - The comparisons are the source's chain, so a NaN `d` takes the last branch and `y⁻` is NaN.
+  That branch is the linear region, and its saturation rule does not apply to a NaN state
+  (erratum 1 above), so `y⁻` is NaN at every step length.
   Today a NaN increment is dropped by `det_max` (`oce-model/src/determinism.rs:60`) and the
   output moves at the falling rate. The class has no reinitialisation after its first frame, so
   under this form one NaN input makes the output NaN for the rest of the run, in Reference
