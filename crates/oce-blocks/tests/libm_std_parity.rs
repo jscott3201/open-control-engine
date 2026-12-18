@@ -207,8 +207,9 @@ const BOUNDED: [Pair; 2] = [
 /// glibc 2.41's on aarch64 over 2^19. The Windows C runtime is less accurate (issue #1225): at
 /// `expm1(0xbfe5a60d95643c07)` it is 2.57 units from the true value, where the pinned `libm` is
 /// 0.43 unit from it and returns the correctly rounded double, so the two sit three units apart.
-/// The Windows bound is the largest difference measured over this file's sweeps on the Windows
-/// cell; a difference there is the platform library's error, not the engine's.
+/// The Windows bound is one unit above that measured difference, and the Windows cell passes
+/// this file's sweeps at it; a difference there is the platform library's error, not the
+/// engine's.
 const STD_BOUND_UNITS: u128 = if cfg!(windows) { WINDOWS_BOUND } else { 2 };
 
 /// The bound on Windows; see [`STD_BOUND_UNITS`].
