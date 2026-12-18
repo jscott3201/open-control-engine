@@ -56,7 +56,10 @@ pub(crate) const MAX_DELTA_U: f64 = 0.5;
 /// third of a microsecond that periods in thirds of a second move, that is from about 2^29 s of
 /// `max(|t|, |t0|)` at any period (four units pass 5e-7 s, the largest move, from 2^30 s), and
 /// from time 0 at a period above about 333 s: at a period of 2000/3 s, from `t0 = 0`, the frame on
-/// 2000/3 s reads true at `u = 0.5` and at `u = 1`, where the source's start is 666.666667 s. For
+/// 2000/3 s reads true at `u = 0.5` and at `u = 1`, where the source's start is 666.666667 s.
+/// The mirror holds at an end the rounding moved later: a frame up to the tolerance before it
+/// reads false where the source reads it true (at 2000/3 s and `u = 0.5`, the frame at 1000 s,
+/// before the end at 1000.0000003 s). For
 /// a finite positive adjusted period and finite cycle index
 /// `(t - t0) / period`, `u <= 0` (including `-inf`) and NaN are false, as in the source's
 /// `time < t_sta + u * period`; `u >= 1` (including `+inf`) is true except before a start the

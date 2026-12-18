@@ -297,6 +297,11 @@ fn the_tolerance_covers_a_start_moved_later_exactly_where_its_cost_exceeds_the_m
     // the cost, 1e-9 * 2/3 s plus four units of 2^28 s (2.4e-7 s), is below the move: the frame
     // reads false, as in the source. From 2^29 s the cost is 4.8e-7 s, above it: the frame
     // counts as on the start and reads true, a frame early.
+    // The source reads every one of these frames false. At 2^28 and 2^30 s it is before the
+    // moved start of cycle 1. At 2^29 s the frame, `anchor + 2/3` in `f64`, lies a unit short of
+    // 2/3 after the anchor, so the source's `integer` takes cycle 0, whose end at u = 1,
+    // `anchor + 1 * 2/3`, is the same `f64`: `time < t_end` is false, and at u = 1/2 the frame is
+    // past that cycle's end.
     let period = 2.0 / 3.0;
     for (anchor, covered) in [(two_to(28), false), (two_to(29), true), (two_to(30), true)] {
         let t = anchor + period;
@@ -307,10 +312,11 @@ fn the_tolerance_covers_a_start_moved_later_exactly_where_its_cost_exceeds_the_m
                 covered,
                 "t0 {anchor}, u {width}"
             );
+            assert!(
+                !source_cycle_high(t, anchor, period, width),
+                "the source: t0 {anchor}, u {width}"
+            );
         }
-        // At u = 1 the frame at 2^29 s, a unit before anchor + 2/3, is inside the source's
-        // previous cycle; at u = 1/2 it is after that cycle's end in every case.
-        assert!(!source_cycle_high(t, anchor, period, 0.5), "t0 {anchor}");
     }
     // From time 0 the relative term decides. At a period of 200/3 s it is 6.7e-8 s, below the
     // move, and the frame on the period reads false, as in the source. At 2000/3 s it is 6.7e-7 s,
@@ -339,6 +345,29 @@ fn the_tolerance_covers_a_start_moved_later_exactly_where_its_cost_exceeds_the_m
             !source_cycle_high(before, 0.0, period, 0.5),
             "period {period}"
         );
+    }
+}
+
+#[test]
+fn a_frame_before_an_end_moved_later_counts_as_on_it_where_the_cost_exceeds_the_move() {
+    // The mirror of the test above, at a falling edge. The cycle at k = 1 of a period of 2000/3 s
+    // starts at 666.666667 s and ends half a period later, at 1000.0000003 s: the source reads
+    // the frame at 1000 s true. The tolerance's cost there, 6.7e-7 s, exceeds the third of a
+    // microsecond to the end, so the engine counts the frame as on the end and reads it false:
+    // the same documented cost, a frame up to it before an edge counting as on it. At 200/3 s
+    // the end is 100.0000003 s and the cost 6.7e-8 s: both read the frame at 100 s true.
+    for (period, t, engine) in [(2000.0 / 3.0, 1000.0, false), (200.0 / 3.0, 100.0, true)] {
+        let end = round_six(period) + 0.5 * period;
+        assert!(
+            end > t && end - t < 4e-7,
+            "an end moved later past {t}: {end}"
+        );
+        assert_eq!(cost(t, 0.0, period) > end - t, !engine, "period {period}");
+        assert!(
+            source_cycle_high(t, 0.0, period, 0.5),
+            "the source: period {period}"
+        );
+        assert_eq!(cycle_high(t, 0.0, period, 0.5), engine, "period {period}");
     }
 }
 

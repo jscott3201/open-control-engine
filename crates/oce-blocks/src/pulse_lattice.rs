@@ -54,7 +54,8 @@
 //! a frame does before an edge of the plain lattice: where the tolerance's cost in seconds,
 //! `1e-9 * period + 4 * ulp(max(|t|, |anchor|))`, exceeds the rounding's move, the frame on
 //! `anchor + k * period` before a start moved later reads true, where the source reads false (from
-//! about 2^29 s of clock for a third of a microsecond, or at a period above about 333 s). Where
+//! about 2^29 s of clock for a third of a microsecond, or at a period above about 333 s), and a
+//! frame that close before an end moved later reads false where the source reads true. Where
 //! the rounding moves nothing the answer
 //! is the plain lattice's, bit for bit. Where it moves a start later (`k * period` of 2/3 s
 //! starts at 0.666667 s), a frame between `t0 + k * period` and the rounded start reads false, as

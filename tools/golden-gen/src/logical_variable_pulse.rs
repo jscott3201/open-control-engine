@@ -247,8 +247,9 @@ fn trace(params: TraceParams, steps: &[(f64, f64)]) -> Vec<bool> {
 /// `t_sta = t0 + round(integer((time-t0)/period)*period, n=6)` (issue #1179), the frame deciding
 /// its cycle and its place against the rounded edges by the pulse lattice's rule
 /// (`crate::pulse_lattice`, issue #910). The rounding moves a start by up to 5e-7 s where
-/// `k * period` is not a multiple of 1e-6 s; none of the goldens' periods is such a period. No
-/// frame lies before `t_end` for `u <= 0` or NaN.
+/// `k * period` is not a multiple of 1e-6 s: the `rounded_start` (1/3 s) and `rounded_full_duty`
+/// (2/3 s) goldens have such periods; the older goldens' periods (4, 3 and 2.02 s) move no start
+/// they reach. No frame lies before `t_end` for `u <= 0` or NaN.
 fn cycle_y(time: f64, u: f64, t0: f64, period: f64) -> bool {
     if !time.is_finite() || !t0.is_finite() || !period.is_finite() || period <= 0.0 {
         return false;

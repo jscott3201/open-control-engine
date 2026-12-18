@@ -1209,7 +1209,7 @@ process captures per cell and a fail-closed eight-capture comparison. That [per-
 covers the 21 formerly banded Real cases; Linux exact comparison is not a macOS qualification.
 
 The remainder of `oce-conformance` still follows release/full-gate coverage. The complete set of
-429 reference comparisons — 408 existing exact plus 21 exact on qualified Linux, unchanged 1e-12
+431 reference comparisons — 410 existing exact plus 21 exact on qualified Linux, unchanged 1e-12
 aligned elsewhere — runs in the full local gate and release workflow (nightly against
 `development`, release PRs, pushes to `main`, and manual dispatch; not on each merge since
 issue #545). Two `oce-cxf` input-hygiene audits also run per-PR:

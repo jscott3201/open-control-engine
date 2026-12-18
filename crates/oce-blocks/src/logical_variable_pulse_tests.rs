@@ -497,6 +497,23 @@ fn a_long_period_counts_the_frame_on_its_integer_step_as_on_the_moved_start() {
 }
 
 #[test]
+fn a_long_period_counts_the_frame_before_its_moved_end_as_on_it() {
+    // The mirror at a falling edge. At 2000/3 s and u = 0.5 the second cycle ends at
+    // 666.666667 + 1000/3 = 1000.0000003 s, so the source reads the frame at 1000 s true; the
+    // tolerance's cost, 6.7e-7 s, exceeds the third of a microsecond to that end, so the engine
+    // counts the frame as on the end and reads it false: the same documented cost, not a wrong
+    // answer. At 200/3 s (end 100.0000003 s, a cost of 6.7e-8 s) the frame at 100 s reads true.
+    for (period, frame, high) in [(2000.0 / 3.0, 1000.0, false), (200.0 / 3.0, 100.0, true)] {
+        let block = variable_pulse(period, 0.01, 0.001);
+        assert_eq!(
+            run(&block, &[(0.0, 0.5), (frame, 0.5)]),
+            [true, high],
+            "period {period}"
+        );
+    }
+}
+
+#[test]
 fn the_rounding_is_of_the_time_since_the_cycle_anchor() {
     // Period 1/3 s, deltaU 0.125. A change of exactly deltaU keeps the anchor at 0, and the frame
     // at 0.1 + 2/3 is in the cycle from 0.666667 (u 0.375: true); a larger change re-anchors the

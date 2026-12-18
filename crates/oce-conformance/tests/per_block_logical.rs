@@ -632,6 +632,8 @@ const STATEFUL_LOGICAL_SLUGS: &[&str] = &[
     "logical_variable_pulse_minimum_hold",
     "logical_variable_pulse_adjusted_period",
     "logical_variable_pulse_unix_time",
+    "logical_variable_pulse_rounded_start",
+    "logical_variable_pulse_rounded_full_duty",
     "logical_sample_trigger",
     "logical_sample_trigger_shift_after_period",
     "logical_sample_trigger_negative_shift",
