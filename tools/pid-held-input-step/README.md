@@ -1,0 +1,30 @@
+# The held-input PID step: reference
+
+The reference for [the design note](../../docs/design/pid-held-input-step.md) of issue #1207.
+Standard-library Python 3, no build, no dependency. Nothing in the engine reads these files.
+
+| File | What it is |
+| --- | --- |
+| `listing.py` | The note's listing (§3) transcribed line for line. Each line sits under a comment naming its step. The note governs: a difference is a defect here. |
+| `oracle.py` | An independent oracle: exact rationals for every constant, decimal exponentials, the textbook closed forms in the original variables, one regime piece after another. It shares no code and no reformulation with `listing.py`. |
+| `fuzz.py` | The named regression cases, then stratified random cases with fixed seeds. Every case is compared with the oracle, run again with every maths-library result moved one unit in the last place, and checked for the zero-step and split identities. |
+
+```sh
+python3 tools/pid-held-input-step/fuzz.py                 # 500 cases per stratum, under a minute
+python3 tools/pid-held-input-step/fuzz.py --cases 5000    # the run the note's table records
+python3 tools/pid-held-input-step/fuzz.py --fixtures out.jsonl
+```
+
+The exit status is 0 only when nothing failed. `--fixtures` writes one JSON object per case: the
+inputs as hex floats, the oracle's two states as decimal strings with 41 significant digits, and
+the case's status (`ok`, `unrepresentable` where the exact integrator state is beyond the double
+range, `term beyond range` where the note's rule R returns NaN; for the last the states are
+`null`).
+
+`math.exp`, `math.expm1` and `math.log` are the platform's functions, not the engine's pinned
+maths module. The bits `listing.py` produces are the platform's; the note says what carries over
+to a kernel and what does not.
+
+The path is outside the documentation paths of `scripts/ci/classify-changes.sh`, so a change
+here runs the determinism lane, and `scripts/ci/proof-row.sh` names the engine row
+(`bash .agents/gate.sh`).
