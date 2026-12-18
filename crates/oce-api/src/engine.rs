@@ -70,6 +70,10 @@ pub struct Engine {
     pub(crate) state: RunState,
     /// Previous tick's absolute model time — enforces the monotonic-`t_now` contract (CDL §7.16).
     pub(crate) prev_t: Option<f64>,
+    /// The frame driver's skipped total in seconds (issue #1164): run-level state beside
+    /// `prev_t`. No re-anchor call exists yet, so it is always `+0.0`; no block reads it and no
+    /// snapshot, blob or recording carries it.
+    pub(crate) skipped: f64,
     /// Runtime-only: an interrupted frame cannot be executed further or captured.
     pub(crate) frame_tainted: bool,
     /// Stable durable identity of the loaded model projection.
@@ -127,6 +131,7 @@ impl Engine {
             blocks: Vec::new(),
             state: RunState::default(),
             prev_t: None,
+            skipped: 0.0,
             frame_tainted: false,
             model_id: DomainKey::default(),
             semantic_warnings: Vec::new(),
@@ -272,6 +277,7 @@ impl Engine {
             self.mode = RunMode::Running;
             self.params_dirty = false;
             self.prev_t = None;
+            self.skipped = 0.0;
             self.model_id = loaded.model_id.clone();
             self.semantic_warnings = semantic_warnings;
             self.loaded = true;

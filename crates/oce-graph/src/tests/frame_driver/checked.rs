@@ -19,6 +19,7 @@ fn execute(
             prev_t: &mut rig.prev_t,
             sequence: &mut rig.sequence,
             tainted: &mut rig.tainted,
+            skipped: 0.0,
         },
         0.0,
         &Frame {

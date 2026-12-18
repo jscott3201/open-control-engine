@@ -438,6 +438,9 @@ pub struct Ctx<'a> {
     t: Time,
     diag: &'a dyn Diagnostics,
     initial: bool,
+    /// `None` on a context no frame driver built.
+    step: Option<f64>,
+    skipped: f64,
     numeric: numeric::Probe<'a>,
 }
 
@@ -451,6 +454,8 @@ impl<'a> Ctx<'a> {
             diag,
             block_index: 0,
             initial: false,
+            step: None,
+            skipped: 0.0,
             numeric: numeric::Probe::default(),
         }
     }
@@ -501,6 +506,43 @@ impl<'a> Ctx<'a> {
     #[must_use]
     pub fn is_initial(&self) -> bool {
         self.initial
+    }
+
+    /// The same context carrying the frame driver's time step in seconds: this frame's time
+    /// less the previous accepted frame's, and `0.0` at the initial frame. The evaluator sets it
+    /// on every evaluation from [`Ctx::step`]'s source, the driver's own previous time. A context
+    /// built without it (a direct single-block context) reports a step of `0.0`.
+    ///
+    /// Until the per-class previous-time words retire (issue #1164), every class that stores one
+    /// still computes its step from the word; a debug build asserts that the word agrees with
+    /// the step and the initial flag supplied here, bit for bit, on every evaluation of such a
+    /// class. A context that never had a step supplied is not checked.
+    #[must_use]
+    pub fn with_step(mut self, step: f64) -> Self {
+        self.step = Some(step);
+        self
+    }
+
+    /// The same context carrying the driver's skipped total in seconds: the sum of the intervals
+    /// the host re-anchored over. No re-anchor call exists yet, so the driver always supplies
+    /// `+0.0`, and no class reads it.
+    #[must_use]
+    pub fn with_skipped(mut self, skipped: f64) -> Self {
+        self.skipped = skipped;
+        self
+    }
+
+    /// The frame's time step in seconds, as the frame driver computed it ([`Ctx::with_step`]):
+    /// `0.0` at the initial frame and at a repeated time, never negative on a driver's context.
+    #[must_use]
+    pub fn step(&self) -> f64 {
+        self.step.unwrap_or(0.0)
+    }
+
+    /// The driver's skipped total in seconds ([`Ctx::with_skipped`]); `+0.0` today.
+    #[must_use]
+    pub fn skipped(&self) -> f64 {
+        self.skipped
     }
 
     /// Current model time in seconds.

@@ -107,6 +107,7 @@ impl Rig {
             prev_t: &mut self.prev_t,
             sequence: &mut self.sequence,
             tainted: &mut self.tainted,
+            skipped: 0.0,
         }
         .execute(
             time,
@@ -641,4 +642,22 @@ fn malformed_slots_and_targets_refuse_instead_of_panicking() {
     let mut state = rig.state.clone();
     state.slots[0].block = BlockId(u32::MAX);
     assert!(!time_is_representable(&rig.blocks, &state, 0.0));
+}
+
+#[test]
+fn the_frame_step_is_the_difference_from_the_previous_accepted_time_and_zero_at_the_first() {
+    use crate::frame::frame_step;
+    let bits = |prev: Option<f64>, time: f64| frame_step(prev, time).to_bits();
+    // No previous accepted frame: the initial frame, whatever its time.
+    assert_eq!(bits(None, 0.0), 0.0f64.to_bits());
+    assert_eq!(bits(None, -7.25), 0.0f64.to_bits());
+    assert_eq!(bits(None, MAX_FRAME_TIME_MAGNITUDE), 0.0f64.to_bits());
+    // One subtraction, with its rounding: 0.3 - 0.1 is not 0.2.
+    assert_eq!(bits(Some(0.1), 0.3), (0.3f64 - 0.1f64).to_bits());
+    assert_ne!(bits(Some(0.1), 0.3), 0.2f64.to_bits());
+    // A repeated time is a zero step; a negative zero after a positive one keeps its sign.
+    assert_eq!(bits(Some(4.0), 4.0), 0.0f64.to_bits());
+    assert_eq!(bits(Some(0.0), -0.0), (-0.0f64).to_bits());
+    // The widest admitted span is finite.
+    assert!(frame_step(Some(-MAX_FRAME_TIME_MAGNITUDE), MAX_FRAME_TIME_MAGNITUDE).is_finite());
 }

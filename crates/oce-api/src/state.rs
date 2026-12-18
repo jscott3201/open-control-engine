@@ -615,6 +615,8 @@ impl Engine {
         self.state.words = prepared.words;
         self.state.t = prepared.state_t;
         self.prev_t = prepared.prev_t;
+        // A snapshot carries no skipped total yet (issue #1164): a restored run has skipped nothing.
+        self.skipped = 0.0;
         self.durable_restore_ready = false;
         self.frame_tainted = false;
     }

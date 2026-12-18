@@ -131,6 +131,7 @@ fn update_true_delay(ctx: &Ctx<'_>, u: bool, delay_time: f64, words: &mut [u64],
     } else {
         timer.to_bits()
     };
+    crate::dynamics::check_driver_clock(ctx, region[TD_PREV_T_WORD]);
     region[TD_PREV_T_WORD] = ctx.numeric.state_bits(base + TD_PREV_T_WORD, ctx.t());
     region[TD_PREV_U_WORD] = bool_word(u);
     region[TD_HELD_WORD] = bool_word(y);
@@ -164,6 +165,7 @@ fn update_timer(ctx: &Ctx<'_>, u: bool, region: &mut [u64]) {
     if u && (is_first_tick(region[TIMER_PREV_T_WORD]) || !word_bool(region[TIMER_PREV_U_WORD])) {
         region[TIMER_ENTRY_WORD] = ctx.numeric.state_bits(PAS_DEB + TIMER_ENTRY_WORD, ctx.t());
     }
+    crate::dynamics::check_driver_clock(ctx, region[TIMER_PREV_T_WORD]);
     region[TIMER_PREV_T_WORD] = ctx.numeric.state_bits(PAS_DEB + TIMER_PREV_T_WORD, ctx.t());
     region[TIMER_PREV_U_WORD] = bool_word(u);
 }

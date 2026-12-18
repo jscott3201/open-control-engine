@@ -432,6 +432,7 @@ fn update_pid_state(
     }
 
     if let Some(prev_t) = state.prev_t {
+        crate::dynamics::check_driver_clock(ctx, region[prev_t]);
         region[prev_t] = ctx.numeric.state_bits(prev_t, ctx.t());
     }
     if let Some(prev_trigger) = state.prev_trigger {

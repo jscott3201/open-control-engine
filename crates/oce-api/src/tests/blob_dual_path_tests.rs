@@ -185,6 +185,7 @@ impl Paths<'_> {
             prev_t: &mut core.prev_t,
             sequence: &mut core.accepted_frame_sequence,
             tainted: &mut core.frame_tainted,
+            skipped: core.skipped,
         }
         .execute(
             time,

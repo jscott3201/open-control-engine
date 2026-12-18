@@ -125,6 +125,8 @@ use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteI
 pub struct Executable<'a> {
     decoded: Decoded<'a>,
     prev_t: Option<f64>,
+    /// The skipped total: always `+0.0` until a re-anchor call exists (issue #1164).
+    skipped: f64,
     sequence: u64,
     frame_tainted: bool,
     policy: NonFiniteInputPolicy,
@@ -259,6 +261,7 @@ impl<'a> Executable<'a> {
         Self {
             decoded,
             prev_t: None,
+            skipped: 0.0,
             sequence: 0,
             frame_tainted: false,
             policy: NonFiniteInputPolicy::default(),
@@ -356,6 +359,7 @@ impl<'a> Executable<'a> {
                 prev_t: &mut self.prev_t,
                 sequence: &mut self.sequence,
                 tainted: &mut self.frame_tainted,
+                skipped: self.skipped,
             },
             table,
         )

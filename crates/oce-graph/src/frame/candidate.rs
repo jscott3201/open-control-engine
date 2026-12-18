@@ -347,10 +347,13 @@ impl Candidate {
                 diagnostics: &WarningBuffer(RefCell::new(&mut self.warnings)),
                 state: &mut self.state,
                 initial: driver.prev_t.is_none(),
+                step: super::frame_step(*driver.prev_t, time),
+                skipped: driver.skipped,
             },
             time,
             Probe::recording(&fault),
             Some((&live.slots, &live.slot_of)),
+            true,
         );
         let warnings = &mut self.warnings;
         let refusal = match result {

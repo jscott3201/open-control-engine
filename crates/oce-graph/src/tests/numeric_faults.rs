@@ -38,6 +38,8 @@ fn tick_with_recorder(
             diagnostics: &NoopDiagnostics,
             state,
             initial: false,
+            step: 0.0,
+            skipped: 0.0,
         },
         t,
         probe,

@@ -4,10 +4,14 @@
 //! module centralizes the tick-delta sentinel convention and the stable one-pole filter step so
 //! integrators, PID, derivatives, and slew limiters do not drift.
 
-use crate::Time;
 use crate::numeric::Expression;
 use crate::numeric::Probe;
+use crate::{Ctx, Time};
 use oce_model::determinism::{det_max, det_min};
+
+#[cfg(test)]
+#[path = "dynamics_tests.rs"]
+mod tests;
 
 /// First-tick sentinel for a stored previous-time word.
 ///
@@ -26,6 +30,35 @@ pub(crate) fn tick_dt(t_now: Time, prev_t_word: u64) -> f64 {
         0.0
     } else {
         t_now - f64::from_bits(prev_t_word)
+    }
+}
+
+/// Check a class's previous-time word against the frame driver's clock, in debug builds, before
+/// the class's update overwrites the word.
+///
+/// The driver computes each frame's step and initial flag from its own previous accepted time
+/// (issue #1164). Until the words retire, every class that stores one calls this once per
+/// evaluation: the word must be unset exactly at the initial frame, and the step the class
+/// derives from it must equal the driver's bit for bit. A context with no step supplied
+/// ([`Ctx::with_step`]) is a direct single-block context and is not checked.
+///
+/// # Panics
+/// In a debug build, when the word and a supplied driver clock disagree. Never in release.
+#[inline]
+pub(crate) fn check_driver_clock(ctx: &Ctx<'_>, prev_t_word: u64) {
+    if cfg!(debug_assertions)
+        && let Some(step) = ctx.step
+    {
+        assert_eq!(
+            is_first_tick(prev_t_word),
+            ctx.is_initial(),
+            "previous-time word and the driver's initial flag disagree (issue #1164)"
+        );
+        assert_eq!(
+            tick_dt(ctx.t(), prev_t_word).to_bits(),
+            step.to_bits(),
+            "previous-time word and the driver's step disagree (issue #1164)"
+        );
     }
 }
 

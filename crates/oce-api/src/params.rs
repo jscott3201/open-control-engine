@@ -412,6 +412,7 @@ impl Engine {
                 workspace.candidate = candidate;
             }
             self.prev_t = None;
+            self.skipped = 0.0;
             self.params_dirty = false;
             self.durable_restore_ready = false;
         }

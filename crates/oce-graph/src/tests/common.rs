@@ -247,7 +247,9 @@ pub(super) fn param_table(params: &[(&str, Value)]) -> ParamTable {
     }
 }
 
-/// Evaluate one tick (scopes the [`EvalContext`] so `state` is readable afterwards).
+/// Evaluate one tick (scopes the [`EvalContext`] so `state` is readable afterwards). The state is
+/// hand-built and may be partially written by a refused in-place attempt, so the tick runs
+/// without a driver clock (`eval_tick_without_clock`).
 pub(super) fn tick_once(
     model: &Model,
     schedule: &Schedule,
@@ -263,8 +265,10 @@ pub(super) fn tick_once(
         diagnostics: &diag,
         state,
         initial: false,
+        step: 0.0,
+        skipped: 0.0,
     };
-    eval_tick(&mut ctx, t);
+    crate::tick::eval_tick_without_clock(&mut ctx, t);
 }
 
 pub(super) fn tick_with_diag(
@@ -282,8 +286,10 @@ pub(super) fn tick_with_diag(
         diagnostics,
         state,
         initial: false,
+        step: 0.0,
+        skipped: 0.0,
     };
-    eval_tick(&mut ctx, t);
+    crate::tick::eval_tick_without_clock(&mut ctx, t);
 }
 
 // ---- reference oracle (D6 (c), in-tree, no external graph crate) ---------------------------
