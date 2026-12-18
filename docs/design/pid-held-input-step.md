@@ -447,7 +447,7 @@ infinite `h` gives NaN states (S1); the driver cannot produce one.
 | A NaN or infinite `e`, `x_I`, or (with a derivative part) `x_D`, for the integrator state | `x_I⁻ = NaN`. This is what the integral holds after an infinite held error, the question the hold note left to this one. | I1 |
 | **Rule R: `P = k·e` or `D₀ = k·Nd·(e − x_D)` is not representable** (its magnitude rounds to an infinity) | `x_I⁻ = NaN`. | I3 |
 | `e − x_D` overflows with both finite | The filter state uses `x_D·exp(−b_h) + e·G`; the integrator forms `D₀` from the halved difference, which is exact. | F4, I2 |
-| An input, `P` or `D₀` above `2^900` in magnitude | The integrator state, the limits, `P`, `D₀` and every product of `e` are scaled by `2^−250`, and the result by `2^250`. Inside the step every term is then below `2^901`, so no sum of the listing overflows. The scaling is exact except for an operand that becomes subnormal, which is more than `2^1150` times smaller than the largest. | I4, I14 |
+| `x_I`, a limit, `P` or `D₀` above `2^900` in magnitude | The integrator state, the limits, `P`, `D₀` and every product of `e` are scaled by `2^−250`, and the result by `2^250`. Inside the step those quantities are then at most `2^900`, so a sum of a few of them cannot overflow; a sum that includes the constant term `c`, which is not bounded, overflows only where the exact result does. The scaling is exact except for an operand that becomes subnormal, which is more than `2^1150` times smaller than the largest. | I4, I14 |
 | The exact `x_I⁻` is beyond the double range | `±∞` of the right sign, by ordinary overflow in I14 or in a sum. `c = k·Ni·e` may be infinite while `P` is finite; the limited piece then relaxes towards an infinite excess and the result is infinite where the exact one is. | G2, I14 |
 
 **Rule R and the non-finite rule are frame-level domain restrictions, and they are for the
@@ -462,9 +462,11 @@ word. In Reference execution the NaN is stored and the output is NaN until a res
 `PIDWithReset` reloads the integral, a snapshot restore, or a rebuild.
 
 **Why the factor lists are finite (C9).** After I1 the error and states are finite, and after I3
-so are `P` and `D₀`. `dx` is finite by the halving in I2. After I4 every running quantity is
-below `2^901`, so `x`, `D`, `u₀`, `ε₀` stay finite unless the result itself overflows, and an
-infinite `x` is only ever added to. `b_σ` is a finite positive double. An instant `s` is a
+so are `P` and `D₀`. `dx` is finite by the halving in I2. After I4 the state, the limits,
+`P` and `D₀` are at most `2^900`, so `x`, `D`, `u₀`, `ε₀` stay finite unless the result itself
+overflows. What follows an overflow inside a step is not analysed here: a NaN in `x` stays a NaN
+to the result, the backstop covers a NaN that reaches a decision, and every case of §8 whose
+exact state is beyond the double range returned the right infinity. `b_σ` is a finite positive double. An instant `s` is a
 positive finite double. Denominators are parameters, `κ`, or `ad`, which is non-zero where it
 is used (V5, V6 need `ext`, which needs `D ≠ 0`).
 
