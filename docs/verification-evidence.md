@@ -1256,7 +1256,7 @@ If you are evaluating this engine, the defensible summary is:
 
 - Determinism is **tested**, on two architectures, per PR, against committed goldens, in debug
   and release codegen, with debug compared against release.
-- Agreement with CDL / Buildings **source semantics** is bounded by 407 oracle comparisons: 386
+- Agreement with CDL / Buildings **source semantics** is bounded by 409 oracle comparisons: 388
   existing exact plus 21 exact on qualified Linux and at the unchanged 1e-12 aligned band on
   unqualified targets. The [retained strict-bit evidence](strict-bit-evidence.md) applies only to
   the pinned corpus/toolchain. References behind the code-dependency firewall cover 132 of 133
