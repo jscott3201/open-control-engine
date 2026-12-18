@@ -27,6 +27,10 @@
 //! that is exactly zero, and that sum turns a `-0.0` state into `+0.0` (unless the increment is
 //! itself `-0.0`, as it is while falling).
 //!
+//! **A `-0.0` state does not survive an advance.** For the same reason the first positive step
+//! from a `-0.0` state toward a `-0.0` or `+0.0` target gives `+0.0`, as today's steps do. The
+//! classes that switch (issue #1213) should check any fixture that holds a `-0.0` input.
+//!
 //! **NaN propagates and sticks** (decision D7 and the lead decision of 2026-12-18 on issue
 //! #1211). A NaN state, target, step or step number gives a NaN, in every branch and at every
 //! step length: the saturation shortcut below never returns the target for a NaN state.
@@ -81,10 +85,15 @@ pub(crate) fn decay_fraction(a: f64) -> f64 {
 /// finite `target`, and NaN for a `target` that is the same infinity (`inf - inf`). A zero step
 /// number with finite operands gives `x` by value. Never panics.
 ///
+/// Outside the domain (`a < 0`) the fraction is negative and the result is the IEEE value of
+/// the forms above: the state moves away from the target, to an infinity for a large `|a|`. It
+/// has no meaning as a response and is not tested beyond never panicking.
+///
 /// Accuracy, for finite operands: within 9 units in the last place of the larger of `|x|` and
 /// `|target|` of the exact response (the result itself can be far smaller than either, so its own
-/// last place is not the measure); 2 units is the worst over the oracle's table. One step and the
-/// same step in two parts agree within 30 such units, 3 measured. `held_input_oracle_tests.rs`
+/// last place is not the measure). One step and the same step in two parts agree within 30 such
+/// units. Over the oracle's table the worst distance is 2 units, and 3 in the split sweep: the
+/// worst over those inputs, not bounds. `held_input_oracle_tests.rs`
 /// and `held_input_split_tests.rs` derive the two bounds and test them.
 #[cfg_attr(
     not(test),
@@ -128,23 +137,41 @@ pub(crate) fn decay_step(x: f64, target: f64, a: f64) -> f64 {
 /// There is one switch at most and no iteration: the linear region is absorbing under a held
 /// input, and the regime is carried across the switch, not re-classified from a rounded state.
 ///
-/// Special values: a NaN `y`, `v` or `h` gives a NaN. An infinite `v` slews at the finite rate
-/// (`t1` is infinite), and so does an infinite `y`, which stays infinite; an infinite `y` toward
-/// an infinite `v` of its own sign is NaN (`inf - inf`). `td = +inf` freezes the state in the
-/// linear region (`h / td` is zero). A zero step with finite operands gives `y` by value. Never
-/// panics.
+/// **The result is finite whenever the exact response is representable** (lead decision of
+/// 2026-12-18 on issue #1211), which for finite `y` and `v` is always: the response lies
+/// between them. Two places need care, and neither changes a bit of a step whose distance and
+/// result were already finite:
 ///
-/// **A limit, when `v - y` overflows for finite operands** (both near the largest `f64`, with
-/// opposite signs): `d` is then infinite, so `t1` is too and the whole step moves at the rate.
-/// The result is the exact response only while the true switch time has not passed and
-/// `rate * h` is finite; past it the result overshoots, and it is infinite when `rate * h`
-/// overflows. Only when both products `rate * td` overflow as well does the step reach rule 3 and
-/// its finite fallback. `held_input_slew_tests.rs` pins this.
+/// - **The distance in halves.** When `v - y` overflows for finite `y` and `v` (both near the
+///   largest `f64`, with opposite signs), the same three rules are applied to half the distance
+///   and half the bands, which are finite: `ds = v/2 - y/2` against `bs = (rate * td) / 2`,
+///   formed as `(rate / 2) * td` when the product itself overflows; `t1 = ((ds - bs) / rate) * 2`;
+///   at the rate `(y/2 + rate * (h/2)) * 2`; after the switch `((v/2 - bs) + bs * g) * 2`, and
+///   `v` itself when `g` is exactly 1. A half band that is still infinite puts the step in rule 3.
+/// - **The end of the rate phase.** Where `y + rate * h` is not finite although `y` is and
+///   `h <= t1` (the travel rounds past the largest `f64`), the result is the state at the
+///   switch, `v - rate * td`, which the exact response is within rounding of.
 ///
-/// Accuracy, where `v - y` is finite: within 13 units in the last place of the larger of `|y|`
-/// and `|v|` of the exact response (1.08 is the worst over the oracle's table), and one step
-/// agrees with the same step in two parts within 42 such units, 1.63 measured. The same two
-/// test files derive and test the bounds.
+/// Special values: a NaN `y`, `v`, `h` or `td` gives a NaN. An infinite `v` slews at the finite
+/// rate (`t1` is infinite), and so does an infinite `y`, which stays infinite while `rate * h`
+/// is finite (where that product overflows against it the sum is `inf - inf`, a NaN); an
+/// infinite `y` toward an infinite `v` of its own sign is NaN too. `td = +inf` freezes the state in
+/// the linear region (`h / td` is zero). A zero step with finite operands gives `y` by value.
+/// Never panics.
+///
+/// Outside the domain (`h < 0`, `td <= 0`, a rate of the wrong sign or zero, or an infinite
+/// rate) the result is the IEEE value of the forms above for those operands, with no meaning as
+/// a response: it may be infinite or NaN, and it is not tested beyond never panicking.
+///
+/// Accuracy, for finite `y` and `v` and **`td` of at least `1e-290` s**: within 13 units in the
+/// last place of the larger of `|y|` and `|v|` of the exact response, and one step agrees with
+/// the same step in two parts within 42 such units. Over the oracle's table the worst distance is
+/// 2 units (1.08 away from the largest doubles), and 1.63 in the split sweep; those are the
+/// worst over those inputs, not bounds. Below that time constant the switch time and the time
+/// left after it can be subnormal, where a division loses the digits the bound rests on: the
+/// result is still defined and finite, but the bound does not hold. The classes floor `td` at
+/// `1e-13` (`LimitSlewRate`) and `1e-15` (`Ramp`), far inside it. `held_input_oracle_tests.rs`
+/// and `held_input_split_tests.rs` derive the two bounds and test them.
 #[cfg_attr(
     not(test),
     expect(
@@ -155,6 +182,9 @@ pub(crate) fn decay_step(x: f64, target: f64, a: f64) -> f64 {
 #[must_use]
 pub(crate) fn slew_step(y: f64, v: f64, td: f64, h: f64, falling: f64, rising: f64) -> f64 {
     let d = v - y;
+    if d.is_infinite() && y.is_finite() && v.is_finite() {
+        return slew_step_in_halves(y, v, td, h, falling, rising);
+    }
     let falling_band = falling * td;
     let rising_band = rising * td;
     if d < falling_band {
@@ -175,8 +205,66 @@ pub(crate) fn slew_step(y: f64, v: f64, td: f64, h: f64, falling: f64, rising: f
 fn rate_limited_step(y: f64, v: f64, d: f64, td: f64, h: f64, rate: f64, band: f64) -> f64 {
     let switch_time = (d - band) / rate;
     if h <= switch_time {
-        return y + rate * h;
+        let moved = y + rate * h;
+        // The travel can round past the largest `f64` just before the switch; the response
+        // cannot. An infinite `y` keeps its infinity.
+        return if moved.is_finite() || !y.is_finite() {
+            moved
+        } else {
+            v - band
+        };
     }
     let g = decay_fraction((h - switch_time) / td);
     if g == 1.0 { v } else { (v - band) + band * g }
+}
+
+/// [`slew_step`] for finite `y` and `v` whose difference overflows: the same rules on half the
+/// distance and half the bands. Halving and doubling are exact here (every halved quantity is
+/// far above the subnormals, or negligible beside one that is), so the result is rounded as
+/// often as the direct form's.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "only the slew step calls it (issue #1165)")
+)]
+fn slew_step_in_halves(y: f64, v: f64, td: f64, h: f64, falling: f64, rising: f64) -> f64 {
+    let half_distance = v * 0.5 - y * 0.5;
+    let falling_half_band = half_band(falling, td);
+    let rising_half_band = half_band(rising, td);
+    let (rate, half_band) = if half_distance < falling_half_band {
+        (falling, falling_half_band)
+    } else if half_distance > rising_half_band {
+        (rising, rising_half_band)
+    } else {
+        return decay_step(y, v, h / td);
+    };
+    let switch_time = ((half_distance - half_band) / rate) * 2.0;
+    if h <= switch_time {
+        let moved = (y * 0.5 + rate * (h * 0.5)) * 2.0;
+        return if moved.is_finite() {
+            moved
+        } else {
+            (v * 0.5 - half_band) * 2.0
+        };
+    }
+    let g = decay_fraction((h - switch_time) / td);
+    if g == 1.0 {
+        v
+    } else {
+        ((v * 0.5 - half_band) + half_band * g) * 2.0
+    }
+}
+
+/// Half of `rate * td`: the product halved, or `(rate / 2) * td` where the product overflows
+/// (which can still be infinite: then no finite distance is outside the band).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "only the slew step calls it (issue #1165)")
+)]
+fn half_band(rate: f64, td: f64) -> f64 {
+    let band = rate * td;
+    if band.is_finite() {
+        band * 0.5
+    } else {
+        (rate * 0.5) * td
+    }
 }

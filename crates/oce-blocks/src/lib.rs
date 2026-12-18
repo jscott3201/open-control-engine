@@ -1186,6 +1186,8 @@ mod held_input_oracle_tests;
 #[cfg(test)]
 mod held_input_reference_tests;
 #[cfg(test)]
+mod held_input_slew_overflow_tests;
+#[cfg(test)]
 mod held_input_slew_tests;
 #[cfg(test)]
 mod held_input_split_tests;

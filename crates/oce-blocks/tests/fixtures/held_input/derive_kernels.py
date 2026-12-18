@@ -32,9 +32,11 @@ or it stops; and it repeats each row at 60 and at 90 digits and stops unless bot
 double. A zero reference carries no sign: the test compares values.
 
 Inputs are fixed lists and a seeded integer generator (splitmix64) that builds doubles from bits,
-so the table is the same bytes on every platform. Rows are finite: what the kernels return for a
-NaN, an infinity, a zero step or an overflowing `v - y` is a rule of the design note, tested in
-Rust, not a value of the equations. No test runs this script and nothing blesses its output.
+so the table is the same bytes on every platform. Operands are finite: what the kernels return for
+a NaN, an infinity or a zero step is a rule of the design note, tested in Rust, not a value of the
+equations. A `v - y` that overflows a double is no obstacle here (the rationals are exact, and the
+response lies between `y` and `v`, so it is always representable): the rows added after the first
+review hold such steps. No test runs this script and nothing blesses its output.
 """
 
 import math
@@ -401,6 +403,132 @@ def random_slew(count):
     return rows
 
 
+# ---- rows added after the first review (issue #1211): appended, so the earlier rows keep their
+# ---- bytes and their order.
+
+REVIEW_CASES = [
+    # (case, y, v, td, h, falling, rising); the first eight have a `v - y` that overflows.
+    ("overflow-before-switch", -1e308, 1e308, 10.0, 1e7, -1e300, 1e300),
+    ("overflow-past-switch", -1e308, 1e308, 10.0, 15.0, -1e307, 1e307),
+    ("overflow-past-switch", -1e308, 1e308, 10.0, 100.0, -1e307, 1e307),
+    ("overflow-past-switch", -1e308, 1e308, 10.0, 1e3, -1e307, 1e307),
+    ("overflow-past-switch-falling", 1e308, -1e308, 10.0, 1e3, -1e307, 1e307),
+    ("overflow-band-overflows-at-rate", -MAX, MAX, 2e8, 1e8, -1e300, 1e300),
+    ("overflow-band-overflows-at-rate", MAX, -MAX, 2e8, 1e8, -1e300, 1e300),
+    ("overflow-both-half-bands-infinite", -1e308, 1e308, 1e200, 5e199, -1e200, 1e200),
+    # A finite distance whose travel `rate * h` rounds past the largest double before the switch.
+    ("travel-overflows", 0.0, MAX, 1e-13, 22737002.234991834, -7.906465048834357e300, 7.906465048834357e300),
+    ("travel-overflows", 0.0, -MAX, 1e-13, 22737002.234991834, -7.906465048834357e300, 7.906465048834357e300),
+]
+
+
+def edge_rows():
+    """One double outside and one inside each region edge, as the kernel's own rounded
+    comparison `v - y` against `rate * td` places them, and steps on both sides of saturation
+    after the switch."""
+    rows = []
+    for name, rising, falling, td in SLEW_PARAMETERS[:4]:
+        for v in (0.1, -72.0):
+            for side, rate in (("rising", rising), ("falling", falling)):
+                band = rate * td
+                outside = (lambda y: v - y > band) if rate > 0 else (lambda y: v - y < band)
+                step = below if rate > 0 else above
+                y = v - band
+                while outside(y):
+                    y = above(y) if rate > 0 else below(y)
+                while not outside(y):
+                    inside, y = y, step(y)
+                for h in (td / 4, td, 40 * td):
+                    rows.append((f"{name}-{side}-one-inside-edge", inside, v, td, h, falling, rising))
+                    rows.append((f"{name}-{side}-one-outside-edge", y, v, td, h, falling, rising))
+                far = v - 5 * band
+                switch = (Fraction(v) - Fraction(far) - Fraction(rate) * Fraction(td)) / Fraction(rate)
+                at = switch.numerator / switch.denominator
+                for number in (below(SATURATION), SATURATION, above(SATURATION)):
+                    h = at + td * number
+                    for near in (below(h), h, above(h)):
+                        rows.append((f"{name}-{side}-decay-near-saturation", far, v, td, near, falling, rising))
+    return rows
+
+
+def floor_rows(count):
+    """Random steps at the time-constant and rate floors of the two classes, and at the lowest
+    time constant the accuracy bound is stated for."""
+    g = Generator(0x1211_F100)
+    floors = [
+        ("limit-slew-rate-floors", 1e-13, -1e-13, 1e-13),
+        ("ramp-floors", 1e-37, -1e-37, 1e-15),
+        ("limit-slew-rate-floor-time-constant", None, None, 1e-13),
+        ("ramp-floor-time-constant", None, None, 1e-15),
+        ("lowest-time-constant", None, None, 1e-290),
+    ]
+    rows = []
+    for name, rising, falling, td in floors:
+        made = 0
+        while made < count:
+            r = rising if rising else g.magnitude(-20, 20)
+            f = falling if falling else -g.magnitude(-20, 20)
+            v = g.signed(-10, 10)
+            band = (r if g.below(2) else f) * td
+            kind = g.below(3)
+            if kind == 0:
+                y = v - band * g.magnitude(-6, 3)
+            elif kind == 1:
+                y = v - band * g.magnitude(0, 60)
+            else:
+                y = g.signed(-10, 10)
+            d = Fraction(v) - Fraction(y)
+            rate = Fraction(r) if d > 0 else Fraction(f)
+            switch = (d - rate * Fraction(td)) / rate
+            if switch > 0 and switch < TWO_1024:
+                at = switch.numerator / switch.denominator
+                h = at * g.magnitude(-3, 1) + (td * g.magnitude(-10, 6) if g.below(2) else 0.0)
+            else:
+                h = td * g.magnitude(-10, 6)
+            if not (math.isfinite(h) and h > 0 and math.isfinite(v - y)):
+                continue
+            rows.append((f"{name}-random", y, v, td, finite_step(h), f, r))
+            made += 1
+    return rows
+
+
+def overflow_rows(count):
+    """Random finite states and inputs whose difference overflows: at the rate, past the
+    switch, with a band that overflows and one that does not."""
+    g = Generator(0x1211_0F10)
+    rows = []
+    while len(rows) < count:
+        y = MAX if g.below(4) == 0 else g.magnitude(1023, 1024)
+        v = -(MAX if g.below(4) == 0 else g.magnitude(1023, 1024))
+        if g.below(2):
+            y, v = v, y
+        if math.isfinite(v - y):
+            continue
+        if g.below(2):
+            rising, falling = g.magnitude(940, 1023), -g.magnitude(940, 1023)
+            td = g.magnitude(-20, 90)
+        else:
+            rising, falling = g.magnitude(-20, 20), -g.magnitude(-20, 20)
+            td = g.magnitude(-20, 20) if g.below(2) else g.magnitude(990, 1023)
+        d = Fraction(v) - Fraction(y)
+        rate = Fraction(rising) if d > 0 else Fraction(falling)
+        switch = (d - rate * Fraction(td)) / rate
+        if switch > 0:
+            if switch >= TWO_1024:
+                h = g.magnitude(900, 1022)
+            else:
+                at = switch.numerator / switch.denominator
+                h = at * g.magnitude(-3, 1) + (td * g.magnitude(-10, 6) if g.below(2) else 0.0)
+            case = "overflow-random-limited"
+        else:
+            h = td * g.magnitude(-10, 6)
+            case = "overflow-random-linear"
+        if not (math.isfinite(h) and h > 0):
+            continue
+        rows.append((case, y, v, td, finite_step(h), falling, rising))
+    return rows
+
+
 HEADER = """\
 # The held-input kernels (issue #1211) against the exact responses of the vendored equations.
 # Inputs and `reference` (the correctly rounded exact response) come from derive_kernels.py
@@ -427,8 +555,10 @@ def main():
     for case, x, target, a in decay + random_decay(300):
         r = checked(decay_reference, x, target, a)
         out.append(f"decay\t{case}\t{word(x)}\t{word(target)}\t{word(a)}\t{word(r)}\n")
-    for case, y, v, td, h, falling, rising in slew_cases() + random_slew(500):
-        assert math.isfinite(v - y), case
+    slew = slew_cases() + random_slew(500)
+    assert all(math.isfinite(v - y) for _, y, v, *_ in slew)
+    slew += REVIEW_CASES + edge_rows() + floor_rows(60) + overflow_rows(300)
+    for case, y, v, td, h, falling, rising in slew:
         r = checked(slew_reference, y, v, td, h, falling, rising)
         operands = "\t".join(word(o) for o in (y, v, td, h, falling, rising))
         out.append(f"slew\t{case}\t{operands}\t{word(r)}\n")

@@ -26,16 +26,36 @@
 //!   that underflows is below `2^-1022`, where its relative terms vanish and half the smallest
 //!   subnormal, at most half a unit of `M`, takes their place. The bound asserted is
 //!   **9 units of `M`**.
-//! - `slew_step`: at the rate, `y + r h` rounds twice and the choice of branch rests on a
-//!   switch time whose error, times the rate, is below `3u |d|`; after the switch the argument
-//!   of `g` carries that same error, worth below `3u |d|` in the result, on top of the
-//!   `(v - b) + b g` rounding (below `5u M`). With `|d| <= 2M` the total is below `11u M`, and
-//!   each of the three products (`r td`, `r h`, `b g`) can add half a unit of `M` where it
-//!   underflows; the linear region is the decay step. The bound asserted is
-//!   **13 units of `M`**.
+//! - `slew_step`: at the rate, `y + r h` rounds twice. The choice of branch rests on the switch
+//!   time `t1 = (d - b) / r`: the distance, the band, their difference and the division each
+//!   round once, so `r t1` is within `3u |d|` of the exact travel to the switch (the division
+//!   adds `u r t1 <= u |d|`, inside that figure, as long as `t1` is a normal number). After the
+//!   switch the argument of `g` is `(h - t1) / td`: the subtraction is exact or rounds once,
+//!   and it carries `t1`'s error, worth below `3u |d|` in the result because the decay moves by
+//!   at most the band per time constant; the `(v - b) + b g` rounding adds below `5u M`. With
+//!   `|d| <= 2M` the total is below `11u M`, and each of the three products (`r td`, `r h`,
+//!   `b g`) can add half a unit of `M` where it underflows; the linear region is the decay step.
+//!   The bound asserted is **13 units of `M`**.
 //!
-//! The worst distances over the table with the pinned `libm` are 2 units for the decay step
-//! and 1.08 for the slew step; the tripwires at the end of the file hold the kernels near those.
+//!   **Its domain is `td >= 1e-290` s.** The count above needs `t1` and `h - t1` to be normal
+//!   numbers wherever they matter. `t1` can be as small as `td 2^-52` (a distance one unit
+//!   outside the band), and that is subnormal below about `td = 2^-970`, `1e-292`: the division
+//!   then keeps too few digits and the error is unbounded in units of `M` (the review of GitHub
+//!   #1227 measured `4.4e12`). At `td >= 1e-290` a `t1` or an `h - t1` that is subnormal stands
+//!   for a travel below `2^-1022 r`, and outside the band `r < |d| / td <= 2M / 1e-290`, which
+//!   is below `2^965 M`: that travel is below `2^-57 M`, under a unit of `M` whatever the
+//!   division rounds to. The rows at `td = 1e-290` and at the classes' floors (`1e-13` for
+//!   `LimitSlewRate`, `1e-15` for `Ramp`) hold the bound there.
+//!
+//!   **Where `v - y` overflows** the same operations run on halves, and halving and doubling
+//!   are exact, so the count and the bound are the same. The end-of-rate-phase guard returns
+//!   the state at the switch, `v - b`, where the exact response is within the travel's rounding
+//!   of it: inside the same `3u |d|`.
+//!
+//! The worst distances over the table with the pinned `libm` are 2 units for the decay step and
+//! 1.08 for the slew step (1 over the rows with an overflowing distance); they are the worst
+//! over these rows, not bounds, and the tripwires at the end of the file hold the kernels near
+//! them.
 
 use crate::held_input::{decay_fraction, decay_step, slew_step};
 use crate::held_input_test_support::{larger, units_apart, units_of, word_value};
@@ -67,25 +87,24 @@ impl Worst {
     }
 }
 
-fn rows() -> impl Iterator<Item = Vec<f64>> + Clone {
+/// One row of the table: its kernel, its case label and its operands with the reference last.
+fn rows() -> impl Iterator<Item = (&'static str, &'static str, Vec<f64>)> {
     KERNEL_TABLE
         .lines()
         .filter(|line| !line.starts_with('#'))
-        .map(|line| line.split('\t').skip(2).map(word_value).collect())
-}
-
-fn kernels() -> impl Iterator<Item = &'static str> {
-    KERNEL_TABLE
-        .lines()
-        .filter(|line| !line.starts_with('#'))
-        .map(|line| line.split('\t').next().expect("a kernel name"))
+        .map(|line| {
+            let mut fields = line.split('\t');
+            let kernel = fields.next().expect("a kernel name");
+            let case = fields.next().expect("a case label");
+            (kernel, case, fields.map(word_value).collect())
+        })
 }
 
 #[test]
 fn every_fraction_row_is_within_one_unit_of_the_exact_fraction() {
     let mut worst = 0;
     let mut count = 0;
-    for (kernel, row) in kernels().zip(rows()) {
+    for (kernel, _, row) in rows() {
         if kernel != "fraction" {
             continue;
         }
@@ -105,7 +124,7 @@ fn every_fraction_row_is_within_one_unit_of_the_exact_fraction() {
 #[test]
 fn every_decay_row_is_within_nine_units_of_the_larger_operand_of_the_exact_response() {
     let mut worst = Worst::default();
-    for (kernel, row) in kernels().zip(rows()) {
+    for (kernel, _, row) in rows() {
         if kernel != "decay" {
             continue;
         }
@@ -128,11 +147,54 @@ fn every_decay_row_is_within_nine_units_of_the_larger_operand_of_the_exact_respo
     );
 }
 
-#[test]
-fn every_slew_row_is_within_thirteen_units_of_the_larger_operand_of_the_exact_response() {
+/// The slew rows fall in groups that reach different parts of the kernel; each group has its
+/// own worst distance, so that a loosening in one part is not hidden by another.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SlewGroup {
+    /// The rows of the first table: finite distances, away from the largest doubles.
+    Ordinary,
+    /// One double either side of a region edge, and steps around saturation after the switch.
+    Edges,
+    /// The classes' floors of the time constant and the rates, and the lowest time constant
+    /// the accuracy bound is stated for.
+    Floors,
+    /// A finite distance whose travel rounds past the largest double before the switch.
+    TravelOverflows,
+    /// A `v - y` that overflows: the distance in halves.
+    DistanceOverflows,
+}
+
+const SLEW_GROUPS: [SlewGroup; 5] = [
+    SlewGroup::Ordinary,
+    SlewGroup::Edges,
+    SlewGroup::Floors,
+    SlewGroup::TravelOverflows,
+    SlewGroup::DistanceOverflows,
+];
+
+fn slew_group(case: &str) -> SlewGroup {
+    if case.starts_with("overflow-") {
+        SlewGroup::DistanceOverflows
+    } else if case.starts_with("travel-overflows") {
+        SlewGroup::TravelOverflows
+    } else if case.ends_with("-random") {
+        // `limit-slew-rate-floors-random` and its like; the first table's rows are `random`.
+        SlewGroup::Floors
+    } else if case.ends_with("-one-inside-edge")
+        || case.ends_with("-one-outside-edge")
+        || case.ends_with("-decay-near-saturation")
+    {
+        SlewGroup::Edges
+    } else {
+        SlewGroup::Ordinary
+    }
+}
+
+/// The rows of one group, and the worst distance over them in units of the larger operand.
+fn slew_rows_within_tolerance(group: SlewGroup) -> Worst {
     let mut worst = Worst::default();
-    for (kernel, row) in kernels().zip(rows()) {
-        if kernel != "slew" {
+    for (kernel, case, row) in rows() {
+        if kernel != "slew" || slew_group(case) != group {
             continue;
         }
         let [y, v, td, h, falling, rising, reference] = row[..] else {
@@ -142,16 +204,60 @@ fn every_slew_row_is_within_thirteen_units_of_the_larger_operand_of_the_exact_re
         let units = units_of(larger(y, v), got, reference);
         assert!(
             got.is_finite() && units <= SLEW_TOLERANCE,
-            "slew_step({y:e}, {v:e}, {td:e}, {h:e}, {falling:e}, {rising:e}) = {got:e}, \
+            "{case}: slew_step({y:e}, {v:e}, {td:e}, {h:e}, {falling:e}, {rising:e}) = {got:e}, \
              exact {reference:e}: {units} units"
+        );
+        assert_eq!(
+            (v - y).is_infinite(),
+            group == SlewGroup::DistanceOverflows,
+            "{case} is in the wrong group"
         );
         worst.see(units);
     }
-    assert_eq!(worst.rows, 1724, "slew rows");
+    worst
+}
+
+#[test]
+fn every_slew_row_is_within_thirteen_units_of_the_larger_operand_of_the_exact_response() {
+    for (group, rows, seen) in SLEW_GROUPS
+        .into_iter()
+        .zip(SLEW_ROWS)
+        .map(|(g, (r, s))| (g, r, s))
+    {
+        let worst = slew_rows_within_tolerance(group);
+        assert_eq!(worst.rows, rows, "{group:?} rows");
+        assert!(
+            worst.units <= seen,
+            "worst {group:?} distance moved to {} units",
+            worst.units
+        );
+    }
+}
+
+/// Rows per slew group, in the order of [`SLEW_GROUPS`], each with a tripwire just above the
+/// worst distance measured over the group with the pinned `libm`, in units of the larger
+/// operand: 1.078125, 1, 1, 0 and 1. They are the worst over these rows, not bounds (the review
+/// of GitHub #1227 measured 3.0 on adversarial steps beside the switch time); the bound is
+/// [`SLEW_TOLERANCE`].
+const SLEW_ROWS: [(usize, f64); 5] = [(1724, 1.5), (240, 1.5), (300, 1.5), (2, 0.5), (308, 1.5)];
+
+/// The first table's rows are still the first rows, unchanged: the review's fix moved no bit of
+/// them, and the kernel is held to the same references.
+#[test]
+fn the_rows_of_the_first_table_come_first_and_stay_ordinary() {
+    let slew: Vec<SlewGroup> = rows()
+        .filter(|(kernel, _, _)| *kernel == "slew")
+        .map(|(_, case, _)| slew_group(case))
+        .collect();
     assert!(
-        worst.units <= WORST_SLEW_SEEN,
-        "worst slew distance moved to {} units",
-        worst.units
+        slew[..1724]
+            .iter()
+            .all(|group| *group == SlewGroup::Ordinary)
+    );
+    assert!(
+        slew[1724..]
+            .iter()
+            .all(|group| *group != SlewGroup::Ordinary)
     );
 }
 
@@ -159,14 +265,11 @@ fn every_slew_row_is_within_thirteen_units_of_the_larger_operand_of_the_exact_re
 /// larger operand): a tripwire well inside the derived tolerance, so that a change that loosens
 /// the kernel is seen even though it stays within the bound.
 const WORST_DECAY_SEEN: f64 = 2.5;
-/// The same for the slew step (1.078125 units measured).
-const WORST_SLEW_SEEN: f64 = 1.5;
-
 /// The table has the three kernels and nothing else, and no row is skipped by the tests above.
 #[test]
 fn the_table_holds_only_the_three_kernels() {
-    let mut names: Vec<&str> = kernels().collect();
-    assert_eq!(names.len(), 40 + 1380 + 1724);
+    let mut names: Vec<&str> = rows().map(|(kernel, _, _)| kernel).collect();
+    assert_eq!(names.len(), 40 + 1380 + 2574);
     names.dedup();
     assert_eq!(names, ["fraction", "decay", "slew"]);
 }

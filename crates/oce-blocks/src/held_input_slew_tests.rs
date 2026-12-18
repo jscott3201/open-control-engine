@@ -3,7 +3,9 @@
 //! (`docs/design/block-wise-hold.md`, section 2, with the errata of issue #1211).
 //!
 //! As in `held_input_tests.rs`, a branch is identified by restating its form and comparing bits;
-//! the oracle and the fine-step reference show the forms are the right responses.
+//! the oracle and the fine-step reference show the forms are the right responses. Steps near
+//! the largest doubles, where `v - y` or the travel overflows, are in
+//! `held_input_slew_overflow_tests.rs`.
 
 use crate::held_input::{decay_fraction, decay_step, slew_step};
 use crate::held_input_test_support::{
@@ -342,29 +344,6 @@ fn a_state_at_its_input_is_held_bit_for_bit() {
         let got = slew_step(v, v, td, h, -rising, rising);
         assert_eq!(got.to_bits(), v.to_bits(), "({v:e}, {td:e}, {h:e})");
     }
-}
-
-/// **A limit of the written form, pinned as it is** (reported on the pull request of issue
-/// #1211 for a decision; the note's section 1 says such a step "still has a finite, correct
-/// result", which holds only for the first case here). When `v - y` overflows for finite
-/// operands the distance is infinite, so the switch time is, and the whole step is at the rate.
-#[test]
-fn an_overflowing_distance_moves_at_the_rate_for_the_whole_step() {
-    let (y, v): (f64, f64) = (-1e308, 1e308);
-    assert!((v - y).is_infinite());
-    // Before the true switch, with a finite travel: the exact response.
-    assert_eq!(slew_step(y, v, 10.0, 1e7, -1e300, 1e300), -9e307);
-    // Past the true switch (band 1e308, so the true switch is at 10 s): the step keeps the rate
-    // and overshoots the exact response, which is `v - 1e308 e^-0.5`, about 3.93e307.
-    assert_eq!(slew_step(y, v, 10.0, 15.0, -1e307, 1e307), 5e307);
-    // A travel that overflows gives an infinity.
-    assert_eq!(slew_step(y, v, 10.0, 1e3, -1e307, 1e307), f64::INFINITY);
-    assert_eq!(slew_step(v, y, 10.0, 1e3, -1e307, 1e307), f64::NEG_INFINITY);
-    // Only where both bands overflow too is the step linear, and then the decay step's
-    // fallback keeps it finite.
-    let got = slew_step(y, v, 1e200, 5e199, -1e200, 1e200);
-    assert_eq!(got.to_bits(), decay_step(y, v, 0.5).to_bits());
-    assert!(got.is_finite());
 }
 
 #[test]
