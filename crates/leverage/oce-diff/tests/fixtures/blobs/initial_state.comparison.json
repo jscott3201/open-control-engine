@@ -1,13 +1,13 @@
 {
   "base": {
     "accepted": true,
-    "content_id": "oce:canon1:f0bafa3ea8e8d6982beb01c78bb727981c61a5b4eba7d9bd6c9f5d2c1b088740"
+    "content_id": "oce:canon1:a10f4b869d661b7b4621e35fac7402b37e34287abe22deb9eff18036d3d4896a"
   },
   "classes": [],
   "content_id": "different",
   "head": {
     "accepted": true,
-    "content_id": "oce:canon1:5b842aea90f8ec84f3c112e58634d3618ff7bf5862540bbd03ae61a6f747f32b"
+    "content_id": "oce:canon1:a409183ddaf01611ccdf666f29da4d7fabe926171bf5d3a95b6527b61f32a95e"
   },
   "initial_state": "different",
   "same_bytes": false

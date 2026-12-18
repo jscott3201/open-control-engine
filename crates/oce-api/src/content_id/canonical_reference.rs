@@ -75,7 +75,7 @@ pub(super) fn reference_bytes(
             .map(|block| BlockRecord {
                 name: name(&block.name),
                 class_path: block.class_path,
-                signature_hash: block.signature_hash,
+                identity_hash: block.identity_hash,
                 params: block.params.clone(),
             })
             .collect(),
@@ -133,7 +133,7 @@ enum OwnedDriver {
 struct OwnedBlock<'a> {
     name: OwnedName,
     class_path: &'a str,
-    signature_hash: u64,
+    identity_hash: u64,
     params: Vec<(&'a str, &'a Value)>,
 }
 
@@ -330,22 +330,22 @@ fn owned_graph<'a>(
     }
     outputs.sort_unstable_by(|left, right| left.name.cmp(&right.name));
 
-    let mut signatures: BTreeMap<&str, u64> = BTreeMap::new();
+    let mut identities: BTreeMap<&str, u64> = BTreeMap::new();
     let mut blocks = Vec::with_capacity(model.blocks.len());
     for (index, block) in model.blocks.iter().enumerate() {
         if reserved.get(index).copied().unwrap_or(false) {
             continue;
         }
         let class_path = block.class_iri.as_ref();
-        let signature_hash = match signatures.get(class_path) {
+        let identity_hash = match identities.get(class_path) {
             Some(hash) => *hash,
             None => {
-                let hash = oce_blocks::class_signature_hash(class_path).ok_or_else(|| {
+                let hash = oce_blocks::class_identity_hash(class_path).ok_or_else(|| {
                     ContentIdError::UnregisteredClass {
                         class_path: class_path.to_owned(),
                     }
                 })?;
-                signatures.insert(class_path, hash);
+                identities.insert(class_path, hash);
                 hash
             }
         };
@@ -359,7 +359,7 @@ fn owned_graph<'a>(
         blocks.push(OwnedBlock {
             name: block_name(index)?.clone(),
             class_path,
-            signature_hash,
+            identity_hash,
             params,
         });
     }

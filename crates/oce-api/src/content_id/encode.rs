@@ -117,7 +117,7 @@ fn write<S: Sink>(w: &mut Writer<S>, graph: &CanonicalGraph<'_>) -> Result<(), C
     for block in &graph.blocks {
         w.name(&block.name)?;
         w.str(block.class_path)?;
-        w.u64(block.signature_hash);
+        w.u64(block.identity_hash);
         w.count(block.params.len())?;
         for (name, value) in &block.params {
             w.str(name)?;

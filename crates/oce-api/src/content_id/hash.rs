@@ -52,10 +52,10 @@ pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
 /// The text form is pinned:
 ///
 /// ```
-/// let text = "oce:canon1:fbbea1ef32cb24797011163d09ead7ee5c17757a4aad551b6989c745740a07a5";
+/// let text = "oce:canon1:0ab0ba609a80ac080303dd5fd48cf7a33d4b8c51cb7ba31c0ed738f6112eab08";
 /// let id = oce_api::ContentId::parse(text)?;
 /// assert_eq!(id.to_string(), text);
-/// assert_eq!(id.digest()[0], 0xfb);
+/// assert_eq!(id.digest()[0], 0x0a);
 /// assert!(oce_api::ContentId::parse(&text.to_uppercase()).is_err());
 /// # Ok::<(), oce_api::ContentIdParseError>(())
 /// ```

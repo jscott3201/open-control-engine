@@ -135,7 +135,7 @@ one is the smallest.
 The model is one `CDL.Reals.AddParameter` (`p = 0.0`): boundary input `TRet` drives connector 0
 (`u`), and connector 1 (`y`) is boundary output `TCut`. The content id field holds the SHA-256
 digest of its canonical content id,
-`oce:canon1:22d010e1298d0a1392a8bcc0475d9e201c2b41406bd90593c5207b60aa015a51`
+`oce:canon1:f64d4a1f2cb3c5a6ef73ce0ba7985546ea049b206006195a71b07b74fbb8cbbd`
 ([content-id note](content-id.md)). Both I/O paths are 89 bytes:
 `http://example.org#g36.source.generic_air_economizer_high_limits_ashrae_differential.` + `TRet` /
 `TCut`.
@@ -155,9 +155,9 @@ class hash, the content id and the CRC are the real bytes.
 0008  00 00 0d 00 00 00                engine 0.13.0
 000e  00 00                            flags 0
 0010  a2 01 00 00                      total length 418
-0014  22 d0 10 e1 29 8d 0a 13 92 a8 bc c0 47 5d 9e 20
+0014  f6 4d 4a 1f 2c b3 c5 a6 ef 73 ce 0b a7 98 55 46
                                        content id: SHA-256 digest bytes 0-15
-0024  1c 2b 41 40 6b d9 05 93 c5 20 7b 60 aa 01 5a 51
+0024  ea 04 9b 20 60 06 19 5a 71 b0 7b 74 fb b8 cb bd
                                        content id: digest bytes 16-31
 0034  01 00 00 00 26 00 00 00          section 1 Classes
 003c  01 00 00 00                      1 class
@@ -185,7 +185,7 @@ class hash, the content id and the CRC are the real bytes.
 0135  01 00 00 00                      1 output
 0139  59 00 00 00                      path str "…TCut" (89 bytes)
 0196  01 00 00 00 00 00 00 00          source connector 1, empty payload
-019e  3e fa 65 d2                      CRC-32C
+019e  db bc 0d 58                      CRC-32C
 ```
 
 ## Decisions

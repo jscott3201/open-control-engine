@@ -8,7 +8,7 @@ use oce_api::{Engine, PointDirection, PointInfo};
 
 /// The canonical content id of `minimal_loop.jsonld`, pinned in `export_cxf.rs` too.
 const MINIMAL_LOOP_CONTENT_ID: &str =
-    "oce:canon1:9cc5f3e2e97c2af2cda6a67fe223022fdecf53fb0e0bf445889f11bc22db21d3";
+    "oce:canon1:99078a5badd556b1bb8a456878baccc69d05fa621369e74ba10880c874a707db";
 const ORIGINAL: &[u8] = include_bytes!("../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
 const COMPACT_TWIN: &[u8] =
     include_bytes!("../../oce-cxf/tests/fixtures/minimal_loop_compact.jsonld");
@@ -89,6 +89,6 @@ fn modelica_json_style_document_loads_clean_with_expanded_point_paths() {
     assert_eq!(gai_y.unit.as_deref(), Some("K"));
     assert_eq!(
         engine.content_id().expect("content id").as_str(),
-        "oce:canon1:4e4b755dd43d528a524f336b10db58e288a8649c6f10f436d83e28dfbf600f48"
+        "oce:canon1:afd5b7b36ef31bb14203414f38d81e9fb44f97c10f758a26feb42d761167c8dc"
     );
 }

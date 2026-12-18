@@ -190,11 +190,11 @@
   "comparison": {
     "mode": "exact"
   },
-  "content_id": "oce:canon1:bfe1a653a424236fc8b67497677359c845e1237564b0c1fe0c293d9c012260a9",
+  "content_id": "oce:canon1:36abc51b854a4c5e0c74aa5b139503e846c20239a5d3b4baa55f3039b993511c",
   "engine_version": "0.13.0",
   "kind": "vectors",
   "passed": false,
-  "receipt_id": "receipt:fnv1a128:5a1d16455d1c84a1c20d50a0acca0fff",
+  "receipt_id": "receipt:fnv1a128:425e5bc7d892667c389aa30746c79fe8",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:0f1ace7f4ffd5631caf6f85e268181a5",
   "timings": {

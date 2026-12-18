@@ -60,7 +60,7 @@ pub(crate) struct Labels<'a> {
 pub(super) struct BlockRecord<'a> {
     pub(super) name: Name<'a>,
     pub(super) class_path: &'a str,
-    pub(super) signature_hash: u64,
+    pub(super) identity_hash: u64,
     pub(super) params: Vec<(&'a str, &'a Value)>,
 }
 
@@ -371,22 +371,22 @@ fn records<'a>(
         outputs.sort_unstable_by(|left, right| left.name.cmp(&right.name));
     }
 
-    let mut signatures: BTreeMap<&str, u64> = BTreeMap::new();
+    let mut identities: BTreeMap<&str, u64> = BTreeMap::new();
     let mut blocks = Vec::with_capacity(model.blocks.len());
     for (index, block) in model.blocks.iter().enumerate() {
         if reserved.get(index).copied().unwrap_or(false) {
             continue;
         }
         let class_path = block.class_iri.as_ref();
-        let signature_hash = match signatures.get(class_path) {
+        let identity_hash = match identities.get(class_path) {
             Some(hash) => *hash,
             None => {
-                let hash = oce_blocks::class_signature_hash(class_path).ok_or_else(|| {
+                let hash = oce_blocks::class_identity_hash(class_path).ok_or_else(|| {
                     ContentIdError::UnregisteredClass {
                         class_path: class_path.to_owned(),
                     }
                 })?;
-                signatures.insert(class_path, hash);
+                identities.insert(class_path, hash);
                 hash
             }
         };
@@ -400,7 +400,7 @@ fn records<'a>(
         blocks.push(BlockRecord {
             name: block_name(index)?,
             class_path,
-            signature_hash,
+            identity_hash,
             params,
         });
     }

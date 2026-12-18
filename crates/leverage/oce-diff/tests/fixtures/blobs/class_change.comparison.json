@@ -1,7 +1,7 @@
 {
   "base": {
     "accepted": true,
-    "content_id": "oce:canon1:22d010e1298d0a1392a8bcc0475d9e201c2b41406bd90593c5207b60aa015a51"
+    "content_id": "oce:canon1:f64d4a1f2cb3c5a6ef73ce0ba7985546ea049b206006195a71b07b74fbb8cbbd"
   },
   "classes": [
     {
@@ -14,7 +14,7 @@
   "content_id": "same",
   "head": {
     "accepted": false,
-    "content_id": "oce:canon1:22d010e1298d0a1392a8bcc0475d9e201c2b41406bd90593c5207b60aa015a51"
+    "content_id": "oce:canon1:f64d4a1f2cb3c5a6ef73ce0ba7985546ea049b206006195a71b07b74fbb8cbbd"
   },
   "initial_state": "same",
   "same_bytes": false

@@ -1,4 +1,5 @@
-//! Per-class signature hash and the target-bound class flag (compiled-schedule blob, GitHub #400).
+//! Per-class signature hash, per-class identity hash and the target-bound class flag
+//! (compiled-schedule blob, GitHub #400; content id, issue #1234).
 //!
 //! A host that encodes an `OCEB` blob and a target that decodes it run the same function here, so a
 //! class whose interface, state layout, parameter schema or placement policy differs between the
@@ -24,6 +25,16 @@
 //! The hash does not cover tick behaviour, `validate_state`, non-default arities, catalog order or
 //! derived-default formula text; the blob decoder checks arity, port kinds and state layout per
 //! instance instead, and behavioural identity rests on the exact engine-version match.
+//!
+//! # The identity hash
+//!
+//! [`class_identity_hash`] is the same FNV-1a-64 over the same record without three fields:
+//! `state_len`, `state_contract_revision` and the `target_bound` flag. Those say how this engine
+//! stores a class's state and where it lets a snapshot of it be restored, not what the class is to
+//! a sequence that uses it, so the canonical content id (`docs/design/content-id.md`) covers the
+//! identity hash and a change to a state layout moves no content id (issue #1234). The blob and
+//! the snapshot keep the signature hash and their own length checks, so an artefact of another
+//! layout is still refused.
 //!
 //! Everything here is `no_std + alloc`: the decoder on a bare-metal target calls it once per class.
 
@@ -88,6 +99,24 @@ pub fn class_signature_hash(class_path: &str) -> Option<u64> {
 /// The class signature hash of one registry entry (see [`class_signature_hash`]).
 pub(crate) fn entry_signature_hash(entry: &RegistryEntry) -> u64 {
     with_entry_record(entry, |record| record.hash())
+}
+
+/// The FNV-1a-64 class identity hash of the registered class `class_path`, or `None` when the
+/// class is not registered: what the canonical content id records for each block's class.
+///
+/// It covers the record [`class_signature_hash`] covers except the default instance's state
+/// length, its state-contract revision and the target-bound flag: the class path, the kind, the
+/// port kinds and names, the naming policy and the width-driven and reserved flags, every
+/// parameter rule and every parameter default (a derived default's formula text excepted). So it
+/// moves when a class's interface or parameter schema changes, and stays when only the way the
+/// engine stores the class's state, or where it lets that state be restored, changes. It is not
+/// a compatibility check for stored state: a blob and a snapshot carry the signature hash and
+/// their own state lengths for that. Built and streamed like [`class_signature_hash`]: no buffer,
+/// identical on every architecture, and it never panics for a registered class.
+#[must_use]
+pub fn class_identity_hash(class_path: &str) -> Option<u64> {
+    registry::lookup(class_path)
+        .map(|entry| with_entry_record(entry, |record| record.identity_hash()))
 }
 
 /// Build one registry entry's canonical record from a default-parameter instance and hand it to
@@ -169,16 +198,30 @@ pub(crate) struct ClassRecord<'a> {
 }
 
 impl ClassRecord<'_> {
-    /// FNV-1a-64 over the canonical record bytes.
+    /// FNV-1a-64 over the canonical record bytes: the class signature hash.
     pub(crate) fn hash(&self) -> u64 {
+        self.fold(true)
+    }
+
+    /// FNV-1a-64 over the record without `state_len`, `state_contract_revision` and
+    /// `target_bound`: the class identity hash (see [`class_identity_hash`]).
+    pub(crate) fn identity_hash(&self) -> u64 {
+        self.fold(false)
+    }
+
+    /// Stream the record into the hash. `storage` says whether the three fields about how the
+    /// engine stores and places the class's state are part of it.
+    fn fold(&self, storage: bool) -> u64 {
         let mut h = Fnv64::new();
         h.str(self.class_path);
         h.u8(match self.kind {
             BlockKind::Algebraic => 0,
             BlockKind::Stateful => 1,
         });
-        h.count(self.state_len);
-        h.u32(self.state_contract_revision);
+        if storage {
+            h.count(self.state_len);
+            h.u32(self.state_contract_revision);
+        }
         ports(&mut h, self.inputs, self.input_names);
         ports(&mut h, self.outputs, self.output_names);
         h.u8(match self.naming {
@@ -188,7 +231,9 @@ impl ClassRecord<'_> {
         });
         h.u8(u8::from(self.width_driven));
         h.u8(u8::from(self.reserved));
-        h.u8(u8::from(self.target_bound));
+        if storage {
+            h.u8(u8::from(self.target_bound));
+        }
         h.count(self.rules.len());
         for rule in self.rules {
             param_rule(&mut h, rule);

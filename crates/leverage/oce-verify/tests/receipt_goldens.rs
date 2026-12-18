@@ -436,23 +436,24 @@ fn kept_traces_are_one_per_scenario_in_file_order_and_change_no_receipt_byte() {
 fn each_tolerance_receipt_id_is_the_one_derived_outside_the_crate() {
     // `python3 -I tests/fixtures/derive_canonical.py --receipt <golden>`: a second canonical
     // writer and FNV-1a-128 in Python, sharing no code with the crate. The ids move with the
-    // engine version and the `signals` subject, as the goldens do; re-derive them then.
+    // engine version, the `signals` subject and its content id, as the goldens do; re-derive
+    // them then.
     for (name, id) in [
         (
             "tolerance_pass",
-            "receipt:fnv1a128:10e349c1661dd80afb816a3d20e0da17",
+            "receipt:fnv1a128:7f890dd6b0330e0231e869d4e545214b",
         ),
         (
             "tolerance_fail",
-            "receipt:fnv1a128:5dd96f2e5cb26312ca94b3bb2f430d3a",
+            "receipt:fnv1a128:4ee09455cc9ad86bf0aa61c3da1e3372",
         ),
         (
             "tolerance_masked",
-            "receipt:fnv1a128:101f58c096a238803447c70e3c19bb84",
+            "receipt:fnv1a128:be8091097f5e72183f48d61cf7fb3b0c",
         ),
         (
             "tolerance_no_data",
-            "receipt:fnv1a128:a6972722357c95adf53e83e15637176a",
+            "receipt:fnv1a128:7c053e5056782453e5157283de5df062",
         ),
     ] {
         let receipt = run(&tolerance(name), &VerifyOptions::default());

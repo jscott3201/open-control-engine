@@ -27,7 +27,7 @@ const SAMPLE_PERIOD: &str = "http://example.org#MinLoop.del.samplePeriod";
 const ISSUE_ID_INTEGER_SPELLING: &str =
     "oce:canon1:c5fa6b2bb788f161e0f2e64363e8824e63cc0e0bc0d87cbdb1ca56e887f0fc38";
 const ISSUE_ID_REAL_SPELLING: &str =
-    "oce:canon1:3d0c63a264b7755510af2d311cc3f866d83a12a501f3439b7dd41a1aa6f4d8f3";
+    "oce:canon1:d385ae9438016e95bb3f797a9bdc03c1d0e3a194e9a319cce7d4c9dbce3458e6";
 
 fn typed(lexical: &str, datatype: &str) -> String {
     format!(r#"{{ "@value": "{lexical}", "@type": "{XSD}{datatype}" }}"#)
@@ -160,10 +160,17 @@ fn bare_minus_zero_changes_the_release_id_and_compiled_sign_independently_of_ver
     let bare = with_value(PASS_THROUGH, KEEP_K, "-0");
     let real = with_value(PASS_THROUGH, KEEP_K, "-0.0");
     let release = crate::blob_image::restamped(include_bytes!("fixtures/blob_engine_0_10_0.oceb"));
-    assert_eq!(release, blob(&real));
+    // The release blob is this build's outside the header's content id and the checksum over
+    // it: the id was stamped before issue #1234 took the state layout out of it.
+    let now = blob(&real);
+    assert_eq!(release.len(), now.len());
+    let (id, trailer) = (20..52, now.len() - 4);
+    assert_eq!(release[..id.start], now[..id.start]);
+    assert_eq!(release[id.end..trailer], now[id.end..trailer]);
+    assert_ne!(release[id.clone()], now[id]);
     assert_eq!(
         content_id(&real),
-        "oce:canon1:5be20d8b538895928dd5f3c3c911000f8e532b97817dff14112dfec94f26c0c6"
+        "oce:canon1:418f92b3a68a24a726b6c8c8785ac4e2a6be8fdb636c8496a9a122896f27d427"
     );
     assert_eq!(content_id(&bare), ISSUE_ID_REAL_SPELLING);
     for (bytes, expected) in [(release, -0.0), (blob(&bare), 0.0)] {

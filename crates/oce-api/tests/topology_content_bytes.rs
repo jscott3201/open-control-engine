@@ -242,7 +242,7 @@ fn rebuild(topology: &Topology) -> Vec<u8> {
     for block in blocks {
         bytes.name(&block_names[&*block.instance_path]);
         bytes.str(&block.class_iri);
-        let signature = oce_blocks::class_signature_hash(&block.class_iri).expect("registered");
+        let signature = oce_blocks::class_identity_hash(&block.class_iri).expect("registered");
         bytes.0.extend_from_slice(&signature.to_le_bytes());
         let mut params: Vec<_> = block.params.iter().collect();
         params.sort_by(|left, right| left.0.as_bytes().cmp(right.0.as_bytes()));

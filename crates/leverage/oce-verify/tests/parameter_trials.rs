@@ -48,8 +48,9 @@ fn shared_edit_lists_leave_the_receipt_as_it_was() {
     assert_eq!(digest_without_version(&receipt), PINNED_DIGEST);
 }
 
-/// The digest of the receipt above, taken before the trials were deduplicated.
-const PINNED_DIGEST: &str = "cfe2512073fac396f437ab73eaa9ed2c";
+/// The digest of the receipt above, taken before the trials were deduplicated. It covers the
+/// subject's content id, so it was taken again when content ids were re-stamped (issue #1234).
+const PINNED_DIGEST: &str = "5a89bbe9e75c379acb282de5369aae6d";
 
 /// FNV-1a-128 of the canonical receipt with its `engine_version` and `receipt_id` lines cut, so
 /// a workspace version bump leaves the pin alone while every other byte stays covered.

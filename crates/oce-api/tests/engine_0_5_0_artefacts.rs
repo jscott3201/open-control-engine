@@ -161,7 +161,8 @@ fn release_0_5_0_blob_differs_from_this_builds_in_one_parameter_and_the_sample_t
     for range in known {
         assert!(differing.iter().any(|index| range.contains(index)));
     }
-    // The content id covers the parameter and the class's state length, so it moved with them.
+    // The content id covers the parameter, so it moved with it; it was stamped again when the
+    // state layout left the id (issue #1234).
     assert_ne!(then[CONTENT_ID_BYTES], now[CONTENT_ID_BYTES]);
     assert_eq!(now[VERSION_BYTES], {
         let version = ENGINE_VERSION;

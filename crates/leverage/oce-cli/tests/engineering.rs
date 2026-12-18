@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use support::{case, case_in, oce, oce_in, scratch};
 
 const GUIDE: &str = include_str!("../engineering.md");
-const ID: &str = "oce:canon1:f72ce40b820ae73b38b66f7013779a8ccd3c5740f73f26516cec93d1c0e12f1f";
+const ID: &str = "oce:canon1:13a7b373b4ef274693e191ab7b063af241d8fe95712e2b052e8dca08b142aeee";
 const STAGE: &str = "tests/fixtures/inputs/stage_zero_hold.oce";
 
 fn fence(lang: &str) -> &'static str {

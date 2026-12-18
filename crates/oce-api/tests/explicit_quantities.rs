@@ -52,32 +52,32 @@ fn native_equivalents_pin_ids_export_bytes_manifests_and_frame_bits() {
         (
             wire(),
             None,
-            "6890cdd409ed99b4209991e3d9aba7463654798d476a06757aced511e5f4afc1",
+            "3fa9665e8a24471bcb4b0b70761020fe098f3b3e115bfb4d56c3382109d3fa97",
         ),
         (
             plain,
             Some(PRESSURE),
-            "756c5e061b5ca804c201d2e96b36d499c6cdedf6716e242d473a0f56f73b7bdf",
+            "4cac298dd89aeaca197d66c61bb049d100aa9b560fc82640a51f7d9cc8b2b19e",
         ),
         (
             hash,
             Some("http://qudt.org/vocab/quantitykind#Pressure"),
-            "82bf47e96ad98e8a855e04d7e79b20e73b3f0a09c4d94377973eea8260dbb863",
+            "3cb8cd7f769131b7e32710bdb007e4c6309aff74cd012f388cce6816db841507",
         ),
         (
             custom,
             Some("CustomQuantity"),
-            "302247f0ee80df3551165f89ae95dcf696faee42dadc83f40176d470dd92b286",
+            "09d7a8ab0dfea7e29400c83f8df2886eaa2f46e5cbb55714654b37cf1f309b4b",
         ),
         (
             marked(),
             Some(DIFF),
-            "9f5a2dfa3eb1babc721c70b2274bf039803035f1dcc567bf8a92383096627bee",
+            "6117e0c84f75cfe0415d8e99ebbca7515e990542eb5760bc31d7749c4edb05df",
         ),
         (
             typed,
             Some(DIFF),
-            "9f5a2dfa3eb1babc721c70b2274bf039803035f1dcc567bf8a92383096627bee",
+            "6117e0c84f75cfe0415d8e99ebbca7515e990542eb5760bc31d7749c4edb05df",
         ),
     ] {
         let mut native = wire();

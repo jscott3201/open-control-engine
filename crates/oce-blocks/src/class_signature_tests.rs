@@ -1,6 +1,9 @@
 //! The class signature hash: reference vectors, registry coverage and one-field perturbation
 //! controls (compiled-schedule blob decision 2, GitHub #400).
 
+#[path = "class_signature_identity_tests.rs"]
+mod identity;
+
 use std::collections::BTreeSet;
 
 use crate::class_signature::{ClassRecord, Fnv64, entry_signature_hash, with_entry_record};
@@ -91,7 +94,7 @@ fn target_bound_flag_names_exactly_the_fifteen_pinned_classes() {
 
 /// The parts of a class record a default instance owns, copied out so a test can borrow them for
 /// as long as it likes.
-struct Instance {
+pub(crate) struct Instance {
     class_path: &'static str,
     kind: BlockKind,
     state_len: usize,
@@ -100,7 +103,7 @@ struct Instance {
     outputs: Vec<PortKind>,
 }
 
-fn instance(class_path: &str) -> Instance {
+pub(crate) fn instance(class_path: &str) -> Instance {
     let entry = registry::lookup(class_path).expect("registered class");
     let block = (entry.make)(&oce_model::ParamTable::default());
     let signature = block.resolved_signature();
@@ -116,7 +119,7 @@ fn instance(class_path: &str) -> Instance {
 
 /// The class's canonical record, rebuilt independently of `with_entry_record` from the registry's
 /// public metadata (checked equal to the registry's own hash below).
-fn record(instance: &Instance) -> ClassRecord<'_> {
+pub(crate) fn record(instance: &Instance) -> ClassRecord<'_> {
     let entry = registry::lookup(instance.class_path).unwrap();
     let names = crate::port_names::port_names(instance.class_path);
     let (naming, width_driven) = crate::class_signature::naming_policy(entry);

@@ -77,15 +77,19 @@ fn a_blob_scheduling_a_reset_pid_before_its_trigger_producer_is_refused() {
 
 #[test]
 fn the_refused_blob_differs_from_the_current_golden_only_by_its_schedule() {
-    // Same length and same content id, and under this build's version the summaries agree on
-    // everything but the decoder's verdict, so the refusal comes from the schedule and nothing
-    // else.
+    // Same length, and under this build's version the summaries agree on everything but the
+    // content id and the decoder's verdict, so the refusal comes from the schedule and nothing
+    // else. The frozen blob records its document's id as it was stamped before issue #1234 took
+    // the state layout out of the id: the same document, another id, and a field the decoder
+    // carries without interpreting.
     let old_schedule = past_the_version_check(OLD_SCHEDULE);
     assert_eq!(old_schedule.len(), CURRENT.len());
     assert_ne!(old_schedule, CURRENT);
     let old = oce_api::inspect_blob(&old_schedule).expect("the old blob is well formed");
     let current = oce_api::inspect_blob(CURRENT).expect("the golden is well formed");
-    assert_eq!(old.content_id, current.content_id);
+    assert_ne!(old.content_id, current.content_id);
+    assert_eq!(old.inputs, current.inputs);
+    assert_eq!(old.outputs, current.outputs);
     assert_eq!(old.engine_version, current.engine_version);
     assert_eq!(
         (
@@ -123,7 +127,9 @@ fn a_blob_whose_triggered_sampler_starts_with_pre_trigger_false_is_refused() {
     assert_eq!(seeded_false.len(), SAMPLER_CURRENT.len());
     let old = oce_api::inspect_blob(&seeded_false).expect("well formed");
     let current = oce_api::inspect_blob(SAMPLER_CURRENT).expect("well formed");
-    assert_eq!(old.content_id, current.content_id);
+    // The id is of the stamping before issue #1234, as in the test above.
+    assert_ne!(old.content_id, current.content_id);
+    assert_eq!(old.classes, current.classes);
     assert!(matches!(
         old.decode_refusal,
         Some(BlobError::InitialStateMismatch { .. })
