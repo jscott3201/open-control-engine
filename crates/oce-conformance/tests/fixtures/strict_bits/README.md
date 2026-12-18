@@ -15,6 +15,30 @@ the Tier-A references and across cells, byte-identical repeats, and a fresh coll
 same checkout for provenance and inventory. Nothing in this directory admits, skips or relaxes that
 check (GitHub #392 retired the digest-bound receipt).
 
+## `functions.tsv`: the maths functions no block calls yet
+
+`functions.tsv` pins what the pinned `libm` returns for `expm1` and `log1p`, the two functions
+`oce-blocks`' `math` module exports before any block calls them (issue #1209), and every
+strict-bit cell must reproduce it bit for bit (`tests/strict_bits/functions.rs`). Its `reference`
+column is the correctly rounded value from `derive_functions.py` here (Python's `decimal`, no
+`libm`); its `observed` column was captured once, on macOS arm64 in debug codegen. It differs from
+`reference` by one unit in five finite rows, and in the payload of the two negative-NaN rows, which
+every comparison reads as a NaN. To rebuild the table after a deliberate change to its inputs,
+from the repository root:
+
+```bash
+table=crates/oce-conformance/tests/fixtures/strict_bits/functions.tsv
+python3 -I crates/oce-conformance/tests/fixtures/strict_bits/derive_functions.py > "$table"
+OCE_STRICT_FUNCTIONS_OUT=target/functions.tsv cargo nextest run -p oce-conformance \
+  --test strict_bits -E 'test(=functions::capture_function_bits_without_reblessing_the_reference)'
+mv target/functions.tsv "$table"   # after reviewing every `observed` that differs from `reference`
+```
+
+The script writes `observed` equal to `reference`; the capture replaces it with the bits of the
+cell it runs on, and refuses to overwrite a file. Nothing re-blesses the table: a cell that returns
+other bits fails, and the difference is adjudicated, not copied in. See
+[the strict-bit evidence](../../../../../docs/strict-bit-evidence.md#maths-functions-no-block-calls-yet).
+
 ## `receipts.json`: a log, not a gate
 
 - `last_green_native_run` records the last green native matrix — run id, PR head and merge SHAs,

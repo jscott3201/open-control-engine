@@ -134,7 +134,11 @@ Errors derive `core::error::Error` through `thiserror` with its default features
 operation that is not in `core` on Rust 1.97 (`floor`, `ceil`, `trunc`, `round`, `sqrt`) goes
 through `libm`, in the default build too, so the two builds share one numeric path; those five are
 exact in IEEE 754, and `crates/oce-blocks/tests/libm_std_parity.rs` checks them against the `std`
-methods bit for bit. Each of those calls goes through the crate's `math` module — the one place
+methods bit for bit. The transcendental functions are not exactly specified: the blocks that call
+them are observed through the [strict-bit corpus](strict-bit-evidence.md), and `expm1` and
+`log1p`, which `oce-blocks` exports before any block calls them, through a table of their own
+([maths functions no block calls yet](strict-bit-evidence.md#maths-functions-no-block-calls-yet)).
+Each of those calls goes through the crate's `math` module — the one place
 that names `libm` — and clippy refuses any `std`-only float method elsewhere in the four crates' `src/` trees, unit
 tests included (`tests/` files are separate crates outside the lint, where the `std` methods serve
 as the oracle)

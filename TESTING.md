@@ -457,7 +457,10 @@ case" is itself a finding to resolve, not a pass.
   `resolve_is_byte_identical_across_two_imports`, `int_compare_is_exact_above_2_pow_53`.
 - **Math discipline (issue #399):** in the `no_std` core four, call an `f64` method only if `core`
   has it; every other operation goes through the crate's `math` module (`oce-blocks` and `oce-expr`
-  each have one), which re-exports the pinned `libm` the strict-bit evidence is bound to. The root
+  each have one), which re-exports the pinned `libm` the strict-bit evidence is bound to: through
+  the 21-signal corpus for the blocks that call a transcendental, and through a table of its own
+  for `expm1` and `log1p`, which no block calls yet
+  ([strict-bit evidence](docs/strict-bit-evidence.md#maths-functions-no-block-calls-yet)). The root
   `clippy.toml` lists every `std`-only `f64`/`f32` method under `disallowed-methods`, each core
   crate root denies the lint (the rest of the workspace and `tools/golden-gen` allow it), so it binds
   each core crate's `src/` tree, unit tests included. Files under `tests/` are separate crates
