@@ -1072,6 +1072,8 @@ mod authority_claims_tests;
 mod param_rules_tests;
 
 #[cfg(test)]
+mod math_exact_tests;
+#[cfg(test)]
 mod math_tests;
 #[cfg(test)]
 mod port_names_tests;

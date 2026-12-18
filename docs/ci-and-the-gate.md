@@ -796,8 +796,11 @@ per cell and a fail-closed eight-capture comparison in the `strict-bit-compare` 
 per-PR matrix **is** the native evidence for exact comparison of the 21 pinned Real cases on Linux
 ([strict-bit evidence](strict-bit-evidence.md#per-pr-native-matrix)); no stored receipt admits
 anything, and the fan-in uploads `matrix.json` and a candidate receipt-log record as the
-`strict-bit-matrix` artifact. Unqualified targets retain the unchanged 1e-12 aligned band. This is
-not the whole conformance suite or a libm accuracy claim.
+`strict-bit-matrix` artifact. Each cell's `strict_bits` run also reproduces, bit for bit, the
+pinned table of `expm1` and `log1p`, which no block calls yet
+([strict-bit evidence](strict-bit-evidence.md#maths-functions-no-block-calls-yet)). Unqualified
+targets retain the unchanged 1e-12 aligned band. This is not the whole conformance suite or a libm
+accuracy claim.
 
 **A runner type that is unavailable fails the check closed.** A cell that cannot get an
 `ubuntu-24.04-arm` runner stays queued, its fan-in never starts, and `CI OK` never reports success;

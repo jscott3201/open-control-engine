@@ -404,6 +404,7 @@ dependencies = [
 name = "oce-conformance"
 version = "0.13.0"
 dependencies = [
+ "libm",
  "oce-api",
  "oce-bless",
  "oce-blocks",
