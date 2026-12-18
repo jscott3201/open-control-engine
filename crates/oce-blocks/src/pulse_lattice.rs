@@ -37,11 +37,38 @@
 //! that adds the frame period (`t += dt`) runs a clock whose error grows with every frame; no
 //! rounding tolerance covers that drift, and it is the host's (`docs/host-responsibilities.md`).
 //!
+//! **`VariablePulse` rounds each cycle start** (issue #1179). `VariablePulse.mo`'s cycle writes
+//! its start as `t_sta = t0 + round(integer((time-t0)/period)*period, n=6)` and its end as
+//! `t_end = t_sta + u*period`, with `Buildings.Utilities.Math.Functions.round` rounding half away
+//! from zero. [`rounded_cycle_high_with_probe`] answers that cycle by the same rule: the frame
+//! picks its cell `k = floor(x)` as above, then compares its position with the cell's start moved
+//! by the source's rounding of `k * period`:
+//!
+//! ```text
+//! shift    = (round(k * period, 6) - k * period) / period
+//! position = (x - k) - shift
+//! high when 0 <= position < width
+//! ```
+//!
+//! So a frame up to the tolerance before the rounded start or the rounded end counts as on it, as
+//! a frame does before an edge of the plain lattice: where the tolerance's cost in seconds,
+//! `1e-9 * period + 4 * ulp(max(|t|, |anchor|))`, exceeds the rounding's move, the frame on
+//! `anchor + k * period` before a start moved later reads true, where the source reads false (from
+//! about 2^29 s of clock for a third of a microsecond, or at a period above about 333 s), and a
+//! frame that close before an end moved later reads false where the source reads true. Where
+//! the rounding moves nothing the answer
+//! is the plain lattice's, bit for bit. Where it moves a start later (`k * period` of 2/3 s
+//! starts at 0.666667 s), a frame between `t0 + k * period` and the rounded start reads false, as
+//! the source's `time >= t_sta` does; where it moves a start earlier, the cell still begins at
+//! `t0 + k * period`, where the source's `integer` steps, and ends early. `Sources.Pulse` rounds
+//! only its anchor and keeps [`pulse_high_with_probe`].
+//!
 //! Every operation is an IEEE-754 comparison, addition, subtraction, multiplication or division,
-//! `floor` (exact), or an integer shift on the bit pattern, so the answer is the same bit on every
-//! target. The periodic family (`SampleTrigger`, the sampled `Discrete` classes) keeps its own
-//! index rule evaluated at the boundary (`crate::sample_lattice`, issue #919).
+//! `floor` or `ceil` (exact), or an integer shift on the bit pattern, so the answer is the same bit
+//! on every target. The periodic family (`SampleTrigger`, the sampled `Discrete` classes) keeps its
+//! own index rule evaluated at the boundary (`crate::sample_lattice`, issue #919).
 
+use crate::discrete_sampled::buildings_round_six;
 use crate::dwell::ulp;
 use crate::math;
 use crate::numeric::Expression;
@@ -78,6 +105,60 @@ pub(crate) fn pulse_high_with_probe(
     if !period.is_finite() || period <= 0.0 {
         return false;
     }
+    let tolerance = tolerance_with_probe(t, anchor, period, width, probe);
+    let elapsed = probe.real(Expression::TimeSinceAnchor, t - anchor);
+    let index = probe.real(Expression::CycleIndex, elapsed / period);
+    let x = index + tolerance;
+    x - math::floor(x) < width
+}
+
+/// Whether frame time `t` (seconds) lies in the true window of its cycle of `VariablePulse`'s
+/// cycle lattice anchored at `anchor` (seconds), cycle length `period` (seconds) and true fraction
+/// `width`: the source's `[t_sta, t_end)` with `t_sta = anchor + round(k * period, 6)` and
+/// `t_end = t_sta + width * period`, each edge with the lattice's tolerance (module docs).
+///
+/// The caller's guards make `width` positive, `+inf` included, and not NaN; a `width` of 1 or more
+/// takes the cap of a quarter of a cell, since the cycle has no low stretch of its own there. The
+/// window is then the whole cell except where the rounding opens a gap: a frame before a start
+/// the rounding moved later reads false at any width, and at a `width` below
+/// `1 + |shift|` a frame after a rounded end that came early does too, as the source's
+/// comparisons read them. A `t` or an `anchor` that is not finite, a `period` that is not finite
+/// or not positive and an overflowed quotient read low, as in [`pulse_high_with_probe`]; so does a
+/// cell whose start `k * period` is too large to round, above about 1.8e302 s, whose
+/// `k * period * 1e6` overflows (the source's start is then infinite and its cycle false). Past
+/// `2^52` cells the lattice cannot be resolved: the fraction is 0 and the answer follows the
+/// rounding error of the start. The probe observes `ClockTolerance` (at every width, `1` and
+/// more included), `TimeSinceAnchor`, `CycleIndex`, `WholePeriods` and `ScaledPhase`; under
+/// checked execution a non-finite value at any of them is a typed fault. Never panics.
+pub(crate) fn rounded_cycle_high_with_probe(
+    t: f64,
+    anchor: f64,
+    period: f64,
+    width: f64,
+    probe: Probe<'_>,
+) -> bool {
+    if !t.is_finite() || !anchor.is_finite() {
+        return false;
+    }
+    if !period.is_finite() || period <= 0.0 {
+        return false;
+    }
+    let tolerance = tolerance_with_probe(t, anchor, period, width, probe);
+    let elapsed = probe.real(Expression::TimeSinceAnchor, t - anchor);
+    let index = probe.real(Expression::CycleIndex, elapsed / period);
+    let x = index + tolerance;
+    let cell = math::floor(x);
+    let whole = probe.real(Expression::WholePeriods, cell * period);
+    let start = buildings_round_six(probe, whole);
+    let shift = (start - whole) / period;
+    let position = (x - cell) - shift;
+    (0.0..width).contains(&position)
+}
+
+/// The lattice's tolerance in cells, `min(1e-9 + 4 * ulp(max(|t|, |anchor|)) / period, cap)`, with
+/// the cap a quarter of the narrower of `width` and `1 - width` for a `width` below 1, and a
+/// quarter of a cell otherwise.
+fn tolerance_with_probe(t: f64, anchor: f64, period: f64, width: f64, probe: Probe<'_>) -> f64 {
     let scale = if t.abs() > anchor.abs() {
         t.abs()
     } else {
@@ -85,16 +166,16 @@ pub(crate) fn pulse_high_with_probe(
     };
     let units = probe.real(Expression::ClockTolerance, UNITS * ulp(scale) / period);
     let sum = RELATIVE + units;
-    let cap_high = CAP * width;
-    let cap_low = CAP * (1.0 - width);
-    let cap = if cap_high < cap_low {
-        cap_high
+    let cap = if width < 1.0 {
+        let cap_high = CAP * width;
+        let cap_low = CAP * (1.0 - width);
+        if cap_high < cap_low {
+            cap_high
+        } else {
+            cap_low
+        }
     } else {
-        cap_low
+        CAP
     };
-    let tolerance = if sum < cap { sum } else { cap };
-    let elapsed = probe.real(Expression::TimeSinceAnchor, t - anchor);
-    let index = probe.real(Expression::CycleIndex, elapsed / period);
-    let x = index + tolerance;
-    x - math::floor(x) < width
+    if sum < cap { sum } else { cap }
 }
