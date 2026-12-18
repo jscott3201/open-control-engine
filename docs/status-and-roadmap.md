@@ -333,6 +333,13 @@ print the same version. For a release build, use the matching tag. The
 [published book](https://jscott3201.github.io/open-control-engine/) follows
 `main`; the local preview pairs the guide and Rust reference with one checkout.
 
+`development` carries **0.13.0**. It refuses blobs and state snapshots written by 0.12.0 with
+`EngineVersionMismatch`, so recompile blobs from source and start fresh state. Its compatibility
+descriptor names the execution profile `EventSettled-v1`, renamed from `HostTick-v1` with no change
+to any frame result (issue #1197); a 0.12.0 descriptor or replay record reads as an
+`ExecutionProfile` mismatch. The event iteration the new name describes is not built yet
+([execution profile](execution-profile.md)).
+
 ## Move from 0.11.0 to 0.12.0
 
 Use this checklist for **0.11.0 → 0.12.0**, whether building a preview or

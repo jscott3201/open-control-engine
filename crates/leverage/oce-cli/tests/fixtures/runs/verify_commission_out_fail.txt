@@ -38,7 +38,7 @@ exit: 1
   "ok": false,
   "output": "out/receipt.json",
   "passed": false,
-  "receipt_id": "receipt:fnv1a128:3004d14987f068b953799fa59bf14b5f",
+  "receipt_id": "receipt:fnv1a128:82733a0b0b207b6fe62ed2bc3e821e22",
   "schema": "oce-report/1",
   "status": "fail",
   "tool": "oce"

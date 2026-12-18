@@ -809,7 +809,7 @@
       "descriptions": [],
       "notes": [
         {
-          "evidence": "prototype authoring rule 9 (feedback); docs/execution-profile.md (HostTick v1); checked against a loaded engine by oce-vocab's engine_agreement tests",
+          "evidence": "prototype authoring rule 9 (feedback); docs/execution-profile.md (EventSettled-v1); checked against a loaded engine by oce-vocab's engine_agreement tests",
           "kind": "loop",
           "subject": "",
           "text": "Outputs the value its input had on the previous frame, so it breaks an algebraic loop. Put a Logical.Pre in every Boolean feedback path."
@@ -824,7 +824,7 @@
           "evidence": "Pinned Logical/Edge.mo (pre(u)=pre_u_start); crates/oce-blocks/src/tests/sources_and_logical.rs (edge_seed_suppresses_initial_edge); engine_agreement::logical",
           "kind": "pitfall",
           "subject": "pre_u_start",
-          "text": "On HostTick, a true first input gives a rising pulse only if pre_u_start is false. Holding u true gives no further pulses."
+          "text": "Under EventSettled-v1, a true first input gives a rising pulse only if pre_u_start is false. Holding u true gives no further pulses."
         }
       ]
     },
@@ -872,7 +872,7 @@
           "evidence": "Pinned Logical/FallingEdge.mo (pre(not_u)=not pre_u_start); logical_latch_tests.rs (logical_edge_latch_goldens); engine_agreement::logical",
           "kind": "pitfall",
           "subject": "pre_u_start",
-          "text": "On HostTick, a false first input gives a falling pulse only if pre_u_start is true. Holding u false gives no further pulses."
+          "text": "Under EventSettled-v1, a false first input gives a falling pulse only if pre_u_start is true. Holding u false gives no further pulses."
         }
       ]
     },
@@ -884,7 +884,7 @@
           "evidence": "Pinned Logical/Change.mo (u.start and change(u)); logical_latch_tests.rs (logical_edge_latch_goldens); engine_agreement::logical",
           "kind": "pitfall",
           "subject": "pre_u_start",
-          "text": "On HostTick, Change compares the first input with pre_u_start, then detects both directions. A rise followed immediately by a fall gives two consecutive true frames."
+          "text": "Under EventSettled-v1, Change compares the first input with pre_u_start, then detects both directions. A rise followed immediately by a fall gives two consecutive true frames."
         }
       ]
     },

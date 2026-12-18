@@ -1,4 +1,4 @@
-//! ASHRAE G36 ReliefFanGroup HostTick v1 replay through the frozen facade.
+//! ASHRAE G36 ReliefFanGroup EventSettled-v1 replay through the frozen facade.
 
 use oce_api::{Engine, Value};
 // Shared helper, declared once for this binary in its root `facade.rs`.

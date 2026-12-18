@@ -1,4 +1,4 @@
-//! HostTick v1 contract tests for `CDL.Logical.Pre`.
+//! EventSettled-v1 contract tests for `CDL.Logical.Pre`.
 
 use std::sync::Arc;
 
@@ -105,7 +105,7 @@ fn parameter_seed_is_first_call_output_and_equal_time_calls_advance_memory() {
     engine.build_model_in_memory(model, None).unwrap();
 
     // Allocation seeds connector values independently of block state. The parameter is not visible
-    // until the block's first HostTick call.
+    // until the block's first frame.
     assert_visible_output(&engine, output, false);
     advance(&mut engine, 4.0, &[(INPUT_PATH, Value::Boolean(true))]).unwrap();
     let first = engine.get_output(OUTPUT_PATH).unwrap();

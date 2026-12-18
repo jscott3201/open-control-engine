@@ -1,4 +1,4 @@
-//! The HostTick v1 frame driver (`docs/execution-profile.md`; design note
+//! The EventSettled-v1 frame driver (`docs/execution-profile.md`; design note
 //! `docs/design/compiled-schedule-blob.md`, decision 11): the one implementation of what turns
 //! [`eval_tick`] into a frame.
 //!
@@ -6,7 +6,7 @@
 //! around it: time checks, per-input checks, the accepted-frame sequence, staging every value into
 //! its fan-out targets, and the previous-time update. Those rules live here, slot-indexed and
 //! name-free, so the `std` facade (`oce_api::Engine::prepare_frame` / `execute_frame`) and the
-//! `no_std + alloc` blob entry ([`crate::blob::Executable`]) call the same code and HostTick v1
+//! `no_std + alloc` blob entry ([`crate::blob::Executable`]) call the same code and EventSettled-v1
 //! exists once.
 //!
 //! # Refusal order
@@ -33,9 +33,9 @@
 //! # Commit
 //!
 //! After the last check only infallible work remains: each value is staged into every fan-out
-//! target, [`eval_tick`] runs once, the previous time becomes the frame's time
-//! and the sequence advances. An equal timestamp is a new transition (HostTick v1 has no
-//! same-time event iteration). The driver allocates nothing; the carve-outs in
+//! target, [`eval_tick`] runs once, the previous time becomes the frame's time and the sequence
+//! advances. An equal timestamp is a new transition (the engine has no same-time event iteration
+//! yet; issue #1166 builds it). The driver allocates nothing; the carve-outs in
 //! `docs/architecture.md` (a `CDL.Reals.Sort` wider than 64 inputs, and whatever the diagnostics
 //! sink does) still apply to the evaluation itself.
 
@@ -110,7 +110,7 @@ pub enum NonFiniteInputPolicy {
 ///
 /// Variants are listed in the driver's refusal order (see the [module documentation](self)).
 /// Times are the supplied and previous model seconds with their exact bits. The set is closed on
-/// purpose: a new refusal changes the HostTick v1 profile, so callers match it exhaustively.
+/// purpose: a new refusal changes the EventSettled-v1 profile, so callers match it exhaustively.
 ///
 /// Deliberately exhaustive (#367): each frame refusal needs an explicit host error mapping.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -406,7 +406,7 @@ pub fn target_bound(blocks: &[Box<dyn Block>]) -> bool {
         .any(|block| class_is_target_bound(block.signature().class_path))
 }
 
-/// A borrowed view of one executable and its frame clock: the HostTick v1 frame driver.
+/// A borrowed view of one executable and its frame clock: the EventSettled-v1 frame driver.
 ///
 /// `model`, `schedule`, `blocks` and `state` are the arenas BUILD (or the blob decoder) produced,
 /// with their invariants intact. `prev_t` is the previous accepted frame's time (`None` before the
@@ -434,7 +434,7 @@ pub struct FrameDriver<'a> {
 }
 
 impl FrameDriver<'_> {
-    /// Check and commit one HostTick v1 frame at `time` model seconds, returning its accepted
+    /// Check and commit one EventSettled-v1 frame at `time` model seconds, returning its accepted
     /// sequence number (one for the first accepted frame).
     ///
     /// Every check in the [module order](self) runs before anything is written; on refusal the

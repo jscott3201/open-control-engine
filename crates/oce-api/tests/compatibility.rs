@@ -70,7 +70,7 @@ fn typed_fields_project_only_the_existing_public_contract_facts() {
         descriptor.execution_profile_schema_revision(),
         revision(ContractDomain::ExecutionProfile)
     );
-    assert_eq!(descriptor.execution_profile(), "HostTick-v1");
+    assert_eq!(descriptor.execution_profile(), "EventSettled-v1");
     assert_eq!(descriptor.oce_api_version(), env!("CARGO_PKG_VERSION"));
     assert_eq!(
         descriptor.catalog_content_id().as_str(),

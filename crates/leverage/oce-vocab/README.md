@@ -150,7 +150,7 @@ its first sample, and check when `TriggeredMovingMean` evicts its initial sample
 The [Logical traces](tests/vocabulary/engine_agreement/logical.rs) use Boolean boundary
 levels for the edge detectors. A first `u = true` with `pre_u_start = false` makes
 `Edge.y` true on that frame. This describes a visible output, not whether a downstream
-trigger fires. See [HostTick v1](../../../docs/execution-profile.md) for event inputs.
+trigger fires. See [EventSettled-v1](../../../docs/execution-profile.md) for event inputs.
 
 **Source comparison.** Between the [engine pin](https://github.com/lbl-srg/modelica-buildings/tree/a131864e4c4df22ebcd52bb8da439de0087ac365/Buildings/Controls/OBC/CDL/Logical)
 and [Buildings v14](https://github.com/lbl-srg/modelica-buildings/tree/ad48324b74e9751e2e49dac5fe3c4dcb546755a2/Buildings/Controls/OBC/CDL/Logical),

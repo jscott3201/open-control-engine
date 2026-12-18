@@ -286,8 +286,8 @@ fn the_engine_equals_openmodelica_at_every_frame_of_every_scenario() {
 /// Which reading of a Boolean event the recurrence applies.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Rule {
-    /// HostTick v1 (`docs/execution-profile.md`): no event at frame 0; an event shows at the frame
-    /// where its condition rises.
+    /// EventSettled-v1 (`docs/execution-profile.md`): no event at frame 0; an event shows at the
+    /// frame where its condition rises.
     AtTheFrame,
     /// A trigger already true at frame 0 is an event there (`pre(trigger)` taken as false).
     EventAtFrameZero,

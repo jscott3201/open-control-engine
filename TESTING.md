@@ -203,8 +203,8 @@ OpenModelica. A mismatch never widens a tolerance or re-blesses a golden.
   layer, never the primary comparison — Boolean and Integer outputs are deliberately kept off it
   because the funnel is type-blind (`g36_funnel_band/policy.rs`).
   Of the 431 signal goldens, 409 check CDL / Buildings source semantics. The other 22 are exact
-  HostTick v1 profile references: 20 for `Generic.TimeSuppression`, `CoolingOnly.Controller`, and
-  `ReliefFanGroup`, whose fixtures contain `CDL.Logical.Pre`, and the two standalone
+  EventSettled-v1 profile references: 20 for `Generic.TimeSuppression`, `CoolingOnly.Controller`,
+  and `ReliefFanGroup`, whose fixtures contain `CDL.Logical.Pre`, and the two standalone
   `CDL.Logical.Pre` goldens; they do not claim Modelica event-iteration equivalence. The generator is deliberately kept **off the workspace** and
   **forbidden from depending on `oce-blocks`**; CI enforces that
   code-dependency firewall. For classes whose oracle shares a pinned math kernel or restates the
@@ -213,7 +213,7 @@ OpenModelica. A mismatch never widens a tolerance or re-blesses a golden.
   is filed as follow-up. Extending Tier-A coverage means adding to that generator, never blessing
   engine output. Per-block Tier-A goldens cover **132 of 133 CDL classes**:
   only `CDL.Logical.Sources.Constant` carries indirect G36-sequence evidence alone.
-  `CDL.Logical.Pre`'s standalone goldens pin the HostTick v1 profile, not Modelica event
+  `CDL.Logical.Pre`'s standalone goldens pin the EventSettled-v1 profile, not Modelica event
   iteration. `CDL.Utilities.Assert` has no output port, so its golden is a `warning` observation
   column compared against each completed frame's Warning diagnostics
   (`per_block_utilities_assert.rs`), not an output point.
@@ -353,7 +353,7 @@ first-order convergence on uniform finer frames; `building_33_openmodelica_reena
 re-enable one frame after a disable, the resolved second divergence of issue #800.
 
 `CDL.Logical.Pre` is not an expected-green OpenModelica case. Its upstream same-time event iteration
-differs from the fixed HostTick v1 projection, which advances once per HostTick transition.
+differs from the fixed EventSettled-v1 projection, which advances once per frame.
 `crates/oce-api/src/tests/pre_execution_profile_tests.rs` pins that engine contract, including equal
 timestamps, non-convergent feedback, host observations, and snapshot continuation. Those tests are
 not an independent Modelica oracle.

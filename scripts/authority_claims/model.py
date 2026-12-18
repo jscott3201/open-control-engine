@@ -21,7 +21,7 @@ BINDINGS = {
     "execution-abi": ("native", STATE, API_TEST),
     "tier-a-records": ("corpus", "tools/golden-gen/goldens", "scripts/authority_claims/observe.py"),
     "tier-two-records": ("corpus", "crates/oce-conformance/tests/fixtures/golden/g36_traces", "scripts/authority_claims/observe.py"),
-    "host-tick": ("review-only", "docs/execution-profile.md", "crates/oce-api/src/tests/pre_execution_profile_tests.rs"),
+    "execution-profile": ("review-only", "docs/execution-profile.md", "crates/oce-api/src/tests/pre_execution_profile_tests.rs"),
     "platforms": ("review-only", "docs/architecture.md", ".github/workflows/pr-gate.yml"),
     "deferred-capabilities": ("review-only", "docs/product-contract.md", "docs/cdl-coverage.md"),
     "evidence-quality": ("review-only", "docs/verification-evidence.md", "TESTING.md"),

@@ -15,12 +15,13 @@
 //!
 //! - **OpenModelica and the engine reset at all nine changes of the enable.** `Change` is true
 //!   only at each change's instant in Modelica, so each fires the PI's `when trigger`. Under
-//!   HostTick v1 `Change` holds for a frame, and the disable at 377 s and the re-enable at 382 s
-//!   are consecutive frames; under the settled-value rule (issue #800) `Change` is a primitive
-//!   pulse, so `trigger` fires on both frames and the engine resets at 382 s too. Before that rule
-//!   it reset at eight (one rising edge for 377 and 382 s); here the inputs at 377 s and 382 s are
-//!   the same, so that could not show, and `building_33_openmodelica_reenable.rs` runs the same
-//!   frames with the supply air changed at 382 s.
+//!   EventSettled-v1 `Change` holds for a frame, and the disable at 377 s and the re-enable at
+//!   382 s are consecutive frames; under the settled-value rule (issue #800) `Change` is a
+//!   primitive pulse, so `trigger` fires on both frames and the engine resets at 382 s too.
+//!   Before that rule it reset at eight (one rising edge for 377 and 382 s); here the inputs at
+//!   377 s and 382 s are the same, so that could not show, and
+//!   `building_33_openmodelica_reenable.rs` runs the same frames with the supply air changed at
+//!   382 s.
 //! - **At the engine's nine resets, and wherever the enable is off or the line cuts the PI, the
 //!   engine equals OpenModelica to rounding (1e-12).** No integration enters there: `reinit` with
 //!   `y_reset - (P + D)` makes the controller's output `lim(y_reset)` at the instant, and so does
@@ -97,12 +98,12 @@ pub(super) fn sha256(bytes: &[u8]) -> String {
 }
 
 /// The reset instants of the oracle's frames under each reading of `Change -> when trigger`:
-/// Modelica's (every change of the enable) and HostTick v1's under the settled-value rule of
+/// Modelica's (every change of the enable) and EventSettled-v1's under the settled-value rule of
 /// issue #800 (every frame where `Change`, a primitive pulse, is true: the same instants). The
 /// enable is off exactly at the frames labelled `off:`.
 pub(super) fn resets(rows: &[OracleRow]) -> (Vec<f64>, Vec<f64>) {
     let mut modelica = Vec::new();
-    let mut hosttick = Vec::new();
+    let mut engine_resets = Vec::new();
     let mut enable_before = false;
     for (k, row) in rows.iter().enumerate() {
         let enable = !row.branch.starts_with("off:");
@@ -111,11 +112,11 @@ pub(super) fn resets(rows: &[OracleRow]) -> (Vec<f64>, Vec<f64>) {
             modelica.push(row.t);
             // `trigger`'s cone is the primitive pulse `Change(enable)`: `w = s = false`, so it
             // fires on every frame `Change` is true, a frame right after another change included.
-            hosttick.push(row.t);
+            engine_resets.push(row.t);
         }
         enable_before = enable;
     }
-    (modelica, hosttick)
+    (modelica, engine_resets)
 }
 
 /// Whether no integral reaches the engine's valve at this frame: the engine resets there, the
@@ -209,7 +210,7 @@ fn the_run_saw_the_oracle_s_frames_held_and_its_record_binds_them() {
 
 #[test]
 fn openmodelica_and_the_engine_reset_at_all_nine_changes_of_the_enable() {
-    let (modelica, hosttick) = resets(&oracle_rows());
+    let (modelica, engine_resets) = resets(&oracle_rows());
     let openmodelica: Vec<f64> = openmodelica()
         .iter()
         .filter(|frame| frame.reset)
@@ -223,21 +224,21 @@ fn openmodelica_and_the_engine_reset_at_all_nine_changes_of_the_enable() {
         modelica,
         [25.0, 207.0, 237.0, 257.0, 272.0, 292.0, 307.0, 377.0, 382.0]
     );
-    // The engine (HostTick v1, settled-value rule): `Change` true at 377 s and at 382 s is two
+    // The engine (EventSettled-v1, settled-value rule): `Change` true at 377 s and at 382 s is two
     // events, as in Modelica.
-    assert_eq!(hosttick, modelica);
+    assert_eq!(engine_resets, modelica);
 }
 
 /// Frames where the engine's signal `engine` leaves OpenModelica's by more than [`EXACT`] where
 /// no integral reaches the engine's valve, with the difference.
 fn algebraic_failures(engine: &[f64]) -> Vec<(f64, f64)> {
     let rows = oracle_rows();
-    let (_, hosttick) = resets(&rows);
+    let (_, engine_resets) = resets(&rows);
     openmodelica()
         .iter()
         .zip(&rows)
         .zip(engine)
-        .filter(|((_, row), _)| algebraic(row, &hosttick))
+        .filter(|((_, row), _)| algebraic(row, &engine_resets))
         .map(|((frame, _), y)| (frame.t, (y - frame.y).abs()))
         .filter(|(_, d)| *d > EXACT)
         .collect()
@@ -249,8 +250,11 @@ fn the_engine_equals_openmodelica_at_its_resets_and_wherever_no_integral_reaches
     assert_eq!(algebraic_failures(&engine), []);
     let frames = openmodelica();
     let rows = oracle_rows();
-    let (_, hosttick) = resets(&rows);
-    let counted = rows.iter().filter(|row| algebraic(row, &hosttick)).count();
+    let (_, engine_resets) = resets(&rows);
+    let counted = rows
+        .iter()
+        .filter(|row| algebraic(row, &engine_resets))
+        .count();
     assert_eq!(
         counted, 32,
         "frames compared to rounding, the re-enable at 382 s among them"
@@ -269,7 +273,7 @@ fn the_engine_equals_openmodelica_at_its_resets_and_wherever_no_integral_reaches
             .iter()
             .zip(&rows)
             .zip(&engine)
-            .filter(|((_, row), _)| !algebraic(row, &hosttick))
+            .filter(|((_, row), _)| !algebraic(row, &engine_resets))
             .map(|((frame, _), y)| (frame.t, *y, frame.y)),
     );
     assert_eq!(at, 187.0, "where the largest difference is");

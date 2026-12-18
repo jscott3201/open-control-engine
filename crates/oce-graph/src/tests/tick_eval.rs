@@ -189,7 +189,7 @@ fn tick_loop_breaker_scheduled_before_its_producer() {
 
 #[test]
 fn pre_cut_feedback_advances_without_event_iteration() {
-    // This loop has no same-time Boolean fixed point. HostTick v1 accepts it and advances once per
+    // This loop has no same-time Boolean fixed point. The engine accepts it and advances once per
     // call, including repeated calls at one timestamp.
     let mut b = ModelBuilder::default();
     let (_pre, pre_in, pre_out) = b.block_real(make(

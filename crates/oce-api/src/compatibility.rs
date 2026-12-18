@@ -41,7 +41,7 @@ impl fmt::Display for CatalogContentId {
 
 /// Closed, owned revision-1 host compatibility facts, independent of any engine lifetime.
 ///
-/// [`Self::current`] captures only public catalog and contract revisions, fixed HostTick v1,
+/// [`Self::current`] captures only public catalog and contract revisions, fixed EventSettled-v1,
 /// `oce-api`'s Cargo package version, and optionally a canonical content id. No executable
 /// fingerprint, input-definition digest, generation, clock, state-wire or host policy is included.
 /// IO revision describes the inventory contract, NOT a loaded model's executable input schema.
@@ -56,7 +56,7 @@ impl fmt::Display for CatalogContentId {
 /// let receipt = oce_api::CompatibilityDescriptor::current(None);
 /// let bytes = receipt.to_string();
 /// assert!(bytes.starts_with("oce-compatibility:1\ncatalog-schema:1\n"));
-/// assert!(bytes.ends_with("oce-api-version:0.12.0\ncontent:none\n"));
+/// assert!(bytes.ends_with("oce-api-version:0.13.0\ncontent:none\n"));
 /// receipt.check_compatible(&receipt)?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -64,7 +64,9 @@ impl fmt::Display for CatalogContentId {
 /// The fields are `oce-compatibility`, `catalog-schema`, `catalog`, `io-schema`, `value-schema`,
 /// `parameter-schema`, `execution-profile`, `execution-profile-schema`, `oce-api-version`, `content`.
 /// `content` is `none` or the `oce:canon1:` id ([`ContentId`]).
-/// `execution-profile` is exactly `HostTick-v1`; its separate descriptor revision is 1.
+/// `execution-profile` is exactly `EventSettled-v1`; its separate descriptor revision is 1.
+/// Engines up to 0.12.0 wrote `HostTick-v1` there, so their descriptors differ in this line as
+/// well as in `oce-api-version`, and [`Self::check_compatible`] reports the profile first.
 /// Every revision here stays 1 until 1.0.0 and a field changes in place, so `oce-api-version` is
 /// the line that tells a descriptor of one layout from another.
 /// `oce-api-version` includes the exact Cargo version, including any pre-release/build suffix.
@@ -126,7 +128,7 @@ impl CompatibilityDescriptor {
             io_schema: revision(ContractDomain::Io),
             value_schema: revision(ContractDomain::Values),
             parameter_schema: revision(ContractDomain::Parameters),
-            execution_profile: "HostTick-v1",
+            execution_profile: "EventSettled-v1",
             execution_profile_schema: revision(ContractDomain::ExecutionProfile),
             oce_api_version: env!("CARGO_PKG_VERSION"),
             content: content.cloned(),
@@ -169,13 +171,16 @@ impl CompatibilityDescriptor {
         self.parameter_schema
     }
 
-    /// Fixed compatibility label `HostTick-v1`, not a runtime profile selector.
+    /// Fixed compatibility label `EventSettled-v1`, not a runtime profile selector.
+    ///
+    /// Renamed from `HostTick-v1` in 0.13.0 with no change to any frame result; the event
+    /// iteration the label names is built by later steps of issue #1166.
     #[must_use]
     pub fn execution_profile(&self) -> &'static str {
         self.execution_profile
     }
 
-    /// Public execution-profile descriptor revision, separate from the HostTick version.
+    /// Public execution-profile descriptor revision, separate from the label's own `-v1`.
     #[must_use]
     pub fn execution_profile_schema_revision(&self) -> u32 {
         self.execution_profile_schema
@@ -304,7 +309,7 @@ pub enum CompatibilityMismatch {
     ValueSchema,
     /// Parameter contract revisions differ.
     ParameterSchema,
-    /// Fixed HostTick label or its public descriptor revision differs.
+    /// Fixed execution-profile label or its public descriptor revision differs.
     ExecutionProfile,
     /// Public OCE package versions differ; equality is not unique-build qualification.
     Build,

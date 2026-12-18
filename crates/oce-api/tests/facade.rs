@@ -91,6 +91,7 @@ mod double_driver_refusals;
 mod element_name_spelling;
 mod engine_0_10_0_artefacts;
 mod engine_0_11_0_artefacts;
+mod engine_0_12_0_artefacts;
 mod engine_0_5_0_artefacts;
 mod engine_0_6_0_artefacts;
 mod engine_0_7_0_artefacts;

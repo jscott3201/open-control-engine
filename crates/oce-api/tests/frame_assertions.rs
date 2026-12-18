@@ -2,7 +2,7 @@
 //!
 //! Analytical oracle: pinned Buildings Utilities/Assert.mo:11 is
 //! `assert(u, message, AssertionLevel.warning)`: Boolean true is silent, false warns,
-//! with no Real tolerance or escalation. Repetition is OCE's per-HostTick collection contract,
+//! with no Real tolerance or escalation. Repetition is OCE's per-frame collection contract,
 //! not an external Modelica solver trace. There is no external diagnostics-channel oracle here.
 //! Each warning preserves the Assert class path and code; the frame resolves its block index
 //! to the emitting instance's authored IRI when present.

@@ -1,7 +1,7 @@
-//! HostTick v1 whole-controller reference for G36 CoolingOnly.Controller.
+//! EventSettled-v1 whole-controller reference for G36 CoolingOnly.Controller.
 //!
 //! The transfer function composes all eight configured child graphs without `oce-blocks` or a
-//! committed golden. Its nested TimeSuppression child uses the HostTick projection of
+//! committed golden. Its nested TimeSuppression child uses the EventSettled-v1 projection of
 //! `CDL.Logical.Pre`, so this is not a Modelica event-iteration oracle. Source sine waves are
 //! evaluated only during generation; runtime tests replay the frozen CSV bytes.
 
