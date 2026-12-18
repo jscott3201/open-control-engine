@@ -66,6 +66,7 @@ mod class_ports_import;
 mod compatibility;
 mod composite_import;
 mod composition_identity;
+mod conditional_guard_expressions;
 mod connector_admission;
 mod content_id_behaviour;
 mod content_id_cases;

@@ -70,6 +70,9 @@ mod declaration_scope_withheld_tests;
 mod diags;
 pub(crate) mod enumeration_parameters;
 pub(crate) mod extension_blocks;
+mod guard_expressions;
+#[cfg(test)]
+mod guard_expressions_tests;
 mod inactive_edges;
 mod instance_interface;
 mod instance_params;
