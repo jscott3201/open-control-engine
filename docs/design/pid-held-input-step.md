@@ -226,7 +226,8 @@ I11  Else if dterm and se = sd:
        (neg, m, E) ← XPROD[abs(D₀), Ti, Nd ; κ, k, ae, Td].
        If E > 1 or (E = 1 and m > 0.5):
          b_σ ← (E as a double) · LN2 + log(m).
-         If b_σ > 0: t_σ ← Q[b_σ, Td ; Nd].
+         If b_σ > 0:
+           t_σ ← Q[b_σ, Td ; Nd].
            If t_σ > 0: first ← −se; two ← (t_σ < h).
 I12  If two: reg ← PHASE(first, t_σ, reg); then reg ← PHASE(se, h − t_σ, reg).
      Else: reg ← PHASE(first, h, reg).
@@ -236,8 +237,9 @@ I14  If scaled: return x · UP. Else: return x.
 
 `reg` is `+1` at `yMax`, `−1` at `yMin` and `0` between; a direction is `+1` for a rising
 output, `−1` for a falling one and `0` for none. `reg`, the directions, `m`, `se` and `sd` are
-doubles, so a product such as `m · ε₀` is an ordinary exact multiplication. `x`, `D` and `poison` (false at the start) are
-the state the procedures below read and write.
+doubles, so a product such as `m · ε₀` is an ordinary exact multiplication. `x`, `D` and
+`poison` (false at the start) are the state the procedures below read and write. `a` and `b`
+are never NaN, so the two tests against `CUT` in G5 and in G6 are complementary.
 
 ### A. Small forms
 
@@ -261,13 +263,14 @@ G2  If se = 0: cg ← +0.
     Else: cg ← RAMP(s) · (ga / a).
 G3  base ← cg − (ε₀ − D) · ga.
 G4  If D = 0: return base.
-G5  b ← b(s). If ρ ≤ 1:
-      if b > CUT: dk ← +0;
-      else: if dq = 0: z ← +0; else: z ← a · dq.
-            dk ← D · (exp(−b) · SHAPE(a, z, dq)).
-G6  Else (ρ > 1):
-      if a > CUT: dk ← +0;
-      else: dk ← Q[D, Td ; Ti, Ni, Nd] · (exp(−a) · SHAPE(b, b · dq, dq)).
+G5  b ← b(s).
+    If ρ ≤ 1 and b > CUT: dk ← +0.
+    If ρ ≤ 1 and b ≤ CUT:
+      if dq = 0: z ← +0; else: z ← a · dq.
+      dk ← D · (exp(−b) · SHAPE(a, z, dq)).
+G6  If ρ > 1 and a > CUT: dk ← +0.
+    If ρ > 1 and a ≤ CUT:
+      dk ← Q[D, Td ; Ti, Ni, Nd] · (exp(−a) · SHAPE(b, b · dq, dq)).
 G7  Return base − dk.
 ```
 
@@ -308,8 +311,8 @@ L4  Else if ρ > 1:
 L5  Else (dd and ρ ≤ 1):
       If dq = 0: z ← +0; else: z ← a · dq.
       X ← SHAPE(a, z, dq).
-      If ext: if W ≤ 0: return true.
-              If (λ + log(X)) + z > lnW: return true.
+      If ext and W ≤ 0: return true.
+      If ext and W > 0 and (λ + log(X)) + z > lnW: return true.
       If abs(cm) = +∞: u ← cm; else: u ← (u₀ · exp(−z) + cm) − (m · ρD) · X.
 L6  If u ≠ u: poison ← true; return false.
 L7  Return u ≤ 0.
@@ -372,7 +375,7 @@ and P6 to the `If` of P4.
 | `PD` class | S3 | The filter state only. |
 | `PI` class, or `D₀ = 0` | I5: `dterm` false | `D` is `+0` for the whole step and is never recomputed; G4, K2 and `dd` skip every derivative form; one phase, direction `sign3(e)`. |
 | `e = 0` of either sign | A3, G2, L2 | The constant terms are `+0` and no logarithm of them is taken. With a derivative term the one phase has direction `−sign3(D₀)` (I10); without one the direction is 0 and only a limited piece (P7) moves the state. |
-| Start exactly on a limit | I9 | The comparisons are strict, as the block's limiter's are, so the start is between the limits. If the output heads outward, `CROSSED` is true at every instant and H4 returns the smallest positive double. |
+| Start exactly on a limit | I9 | The comparisons are strict, as the block's limiter's are, so the start is between the limits. If the output heads outward, `CROSSED` is true from the first instant at which the output's move is not below rounding, usually the smallest positive double, and H4 returns that instant. |
 | Equal limits | I8 | One limited piece over the whole step; no regime, no phase. |
 | Zero step | S2 | Both states as given, whatever they are. |
 | `t_σ` not above 0, or not below `h` | I11 | One phase: direction `−se` when `t_σ ≥ h`, `se` when there is no `t_σ > 0`. |
@@ -675,10 +678,12 @@ stratum and 400 draws of odd inputs, **28 change at least one bit.** The twelve 
 For those twelve the text alone fixes the reading; the build's tests of §11 should hit the five
 equalities on purpose.
 
-**Under-determined places found: two, both fixed in the text.** C1 did not say that `·` and `/`
-bind before `+` and `−`, and nothing said that `m`, `se`, `sd`, `reg` and the directions are
-doubles. Neither was found by the comparison, because the same author read each the same way
-twice; both were found by writing the second file. The second transcription and the two
+**Under-determined places found: five, all fixed in the text.** C1 did not say that `·` and `/`
+bind before `+` and `−`; nothing said that `m`, `se`, `sd`, `reg` and the directions are
+doubles; and three steps (G5 with G6, L5, I11) nested their conditions by indentation alone,
+where a reader could attach a line to the wrong `if`. None was found by the comparison, because
+the same author read each the same way twice; the first two were found by writing the second
+file and the other three by reading the listing again afterwards. The second transcription and the two
 comparison scripts are not in the tree. This check is the author's and is weaker than a
 transcription by a reader who has never seen the first (§12).
 
