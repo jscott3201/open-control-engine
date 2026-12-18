@@ -32,9 +32,9 @@
 //! `docs/design/block-wise-hold.md`). The kernels in `held_input.rs` call `expm1` (issue #1211).
 //! Nothing calls the other three yet, so each carries an `unused_imports` expectation outside the
 //! crate's tests; the first caller removes it, since an expectation that is no longer met is a
-//! warning the gate's `-D warnings` refuses. `expm1` and `log1p` are not
-//! exactly specified, so the parity suite holds them to two units of the `std` methods rather than
-//! to the bit. Their bits are pinned instead by the strict-bit table
+//! warning the gate's `-D warnings` refuses. `expm1` and `log1p` are not exactly specified, so the
+//! parity suite holds them to a stated per-target bound of the `std` methods (two units, more on
+//! Windows) rather than to the bit. Their bits are pinned instead by the strict-bit table
 //! `crates/oce-conformance/tests/fixtures/strict_bits/functions.tsv`, which every native Linux
 //! strict-bit cell reproduces exactly, and `math_tests.rs` holds them within one unit of the
 //! table's decimal references on every target the suite runs on. `frexp` and `scalbn` are exact:
