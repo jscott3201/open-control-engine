@@ -5,6 +5,11 @@
 //!
 //! The file holds current ids only: no retired id, and nothing maps one id scheme to another
 //! (issue #509).
+//!
+//! `tests/fixtures/content_id/class_identities.tsv` holds, beside it, the class identity hash of
+//! every catalog class: what the id records for a block's class (issue #1234). A change to a
+//! class's state layout moves no line of it; a change to a class's interface or parameter schema
+//! moves that class's line, and with it the id of every document that holds the class.
 
 #[path = "support/content_id_corpus.rs"]
 mod corpus;
@@ -78,4 +83,34 @@ fn the_pin_has_the_documented_shape() {
     let mut sorted = paths.clone();
     sorted.sort_unstable();
     assert_eq!(paths, sorted, "rows sort by source path");
+}
+
+fn identity_table_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/content_id/class_identities.tsv")
+}
+
+#[test]
+fn every_class_identity_hash_matches_the_checked_in_table() {
+    let mut table = String::from(
+        "# Class identity hashes: <FNV-1a-64, 16 hex digits> TAB <class path>, in catalog order.\n\
+         # What a content id records for a block's class (oce_blocks::class_identity_hash).\n\
+         # Owner test: crates/oce-api/tests/content_id_pin.rs (regenerate with OCE_BLESS=1).\n",
+    );
+    let mut classes = 0;
+    for entry in oce_blocks::catalog() {
+        let identity = oce_blocks::class_identity_hash(entry.class_path).expect("a catalog class");
+        writeln!(table, "{identity:016x}\t{}", entry.class_path).unwrap();
+        classes += 1;
+    }
+    assert!(classes > 100, "{classes} classes");
+    if oce_bless::enabled("OCE_BLESS") {
+        std::fs::write(identity_table_path(), &table).unwrap();
+        return;
+    }
+    let checked_in = std::fs::read_to_string(identity_table_path()).expect("read the table");
+    assert_eq!(
+        checked_in, table,
+        "a class identity hash moved, and with it every id of a document holding the class; \
+         bless deliberately with OCE_BLESS=1"
+    );
 }

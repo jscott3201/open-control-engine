@@ -57,6 +57,40 @@ fn past_the_version_check(fixture: &[u8]) -> Vec<u8> {
     bytes
 }
 
+/// The sections in which `old` and `current` differ, after checking that they are one document
+/// in two encodings: the same length, the same bytes before the content id (header bytes 20 to
+/// 52), and the same section frames. The id itself and the trailer over the whole blob are left
+/// out: the frozen blobs record their document's id as it was stamped before issue #1234 took
+/// the state layout out of it, a field the decoder carries without interpreting, and the two ids
+/// must differ.
+fn sections_that_differ(old: &[u8], current: &[u8]) -> Vec<u32> {
+    const ID: core::ops::Range<usize> = 20..52;
+    assert_eq!(old.len(), current.len());
+    assert_eq!(old[..ID.start], current[..ID.start]);
+    assert_ne!(old[ID], current[ID], "an id of the earlier stamping");
+    let trailer = current.len() - 4;
+    let mut differing = Vec::new();
+    let mut at = ID.end;
+    while at < trailer {
+        let frame = at..at + 8;
+        assert_eq!(old[frame.clone()], current[frame.clone()], "section frame");
+        let id = u32::from_le_bytes(current[at..at + 4].try_into().unwrap());
+        let length = u32::from_le_bytes(current[at + 4..at + 8].try_into().unwrap()) as usize;
+        let payload = frame.end..frame.end + length;
+        assert!(payload.end <= trailer, "section {id} overruns the blob");
+        if old[payload.clone()] != current[payload.clone()] {
+            differing.push(id);
+        }
+        at = payload.end;
+    }
+    assert_eq!(at, trailer, "the sections fill the blob");
+    differing
+}
+
+/// Section ids of the blob format (`docs/design/compiled-schedule-blob.md`).
+const INSTANCES: u32 = 2;
+const SCHEDULE: u32 = 3;
+
 const OLD_SCHEDULE: &[u8] = include_bytes!("fixtures/blob_trigger_scheduled_after_its_reader.oceb");
 const CURRENT: &[u8] = include_bytes!("fixtures/blob/thermal_zones_control_loops.oceb");
 const SAMPLER_SEEDED_FALSE: &[u8] =
@@ -77,15 +111,17 @@ fn a_blob_scheduling_a_reset_pid_before_its_trigger_producer_is_refused() {
 
 #[test]
 fn the_refused_blob_differs_from_the_current_golden_only_by_its_schedule() {
-    // Same length and same content id, and under this build's version the summaries agree on
-    // everything but the decoder's verdict, so the refusal comes from the schedule and nothing
-    // else.
+    // The frozen blob is the golden's document: byte for byte the golden outside the schedule
+    // section, the content id (stamped before issue #1234) and the trailer. So the refusal
+    // comes from the schedule and nothing else, and the summaries agree on everything but the
+    // id and the decoder's verdict.
     let old_schedule = past_the_version_check(OLD_SCHEDULE);
-    assert_eq!(old_schedule.len(), CURRENT.len());
-    assert_ne!(old_schedule, CURRENT);
+    assert_eq!(sections_that_differ(&old_schedule, CURRENT), [SCHEDULE]);
     let old = oce_api::inspect_blob(&old_schedule).expect("the old blob is well formed");
     let current = oce_api::inspect_blob(CURRENT).expect("the golden is well formed");
-    assert_eq!(old.content_id, current.content_id);
+    assert_ne!(old.content_id, current.content_id);
+    assert_eq!(old.inputs, current.inputs);
+    assert_eq!(old.outputs, current.outputs);
     assert_eq!(old.engine_version, current.engine_version);
     assert_eq!(
         (
@@ -120,10 +156,30 @@ fn a_blob_whose_triggered_sampler_starts_with_pre_trigger_false_is_refused() {
         Err(other) => panic!("expected InitialStateMismatch, got {other:?}"),
         Ok(_) => panic!("a TriggeredSampler seeded with pre(trigger) = false was accepted"),
     }
-    assert_eq!(seeded_false.len(), SAMPLER_CURRENT.len());
+    // The frozen blob is the golden's document: byte for byte the golden outside the instances
+    // section (which holds each block's initial-state CRC), the content id and the trailer.
+    assert_eq!(
+        sections_that_differ(&seeded_false, SAMPLER_CURRENT),
+        [INSTANCES]
+    );
     let old = oce_api::inspect_blob(&seeded_false).expect("well formed");
     let current = oce_api::inspect_blob(SAMPLER_CURRENT).expect("well formed");
-    assert_eq!(old.content_id, current.content_id);
+    assert_ne!(old.content_id, current.content_id);
+    assert_eq!(old.classes, current.classes);
+    // Inside that section only the samplers' initial-state CRCs differ.
+    assert_eq!(old.instances.len(), current.instances.len());
+    let mut samplers = 0;
+    for (then, now) in old.instances.iter().zip(&current.instances) {
+        let mut reseeded = *then;
+        reseeded.initial_state_crc = now.initial_state_crc;
+        assert_eq!(&reseeded, now);
+        if then.initial_state_crc != now.initial_state_crc {
+            let class = &current.classes[now.class as usize];
+            assert_eq!(class.class_path, "CDL.Discrete.TriggeredSampler");
+            samplers += 1;
+        }
+    }
+    assert!(samplers >= 1, "a sampler's initial state differs");
     assert!(matches!(
         old.decode_refusal,
         Some(BlobError::InitialStateMismatch { .. })

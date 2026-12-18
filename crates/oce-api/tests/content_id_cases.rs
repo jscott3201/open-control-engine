@@ -85,7 +85,7 @@ fn a_pass_through_output_is_driven_by_its_input_and_is_no_block() {
         .name("ex.pass.gai")
         .str(class)
         .raw(
-            &oce_blocks::class_signature_hash(class)
+            &oce_blocks::class_identity_hash(class)
                 .unwrap()
                 .to_le_bytes(),
         )

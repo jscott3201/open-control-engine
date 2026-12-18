@@ -65,7 +65,7 @@ fn add_input_names_bind_independently_of_list_order_but_cannot_be_replaced() {
         assert_eq!(engine.topology(), expected);
         assert_eq!(
             content(&engine).as_str(),
-            "oce:canon1:067e0610b45e0bb7e686521aa2d07337c3873424e3fd027f5b0352f42e2911d4"
+            "oce:canon1:3c009e9e5cc4a550f9705f831867fdbbdd329a1b8d488da87da30b731b2a7584"
         );
     }
     let misnamed = COMPACT.replace(".u1", ".inLeft").replace(".u2", ".inRight");

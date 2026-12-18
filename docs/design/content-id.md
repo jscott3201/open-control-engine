@@ -28,8 +28,11 @@ It is not:
   not, which the blob note required of it (its decision 5).
 - **The blob's per-block CRCs or the class signature hash.** A CRC-32C checks one block's initial
   state words after decode; a class signature hash (FNV-1a-64, GitHub #438) names one class's
-  interface, parameter rules and state layout. The canonical id hashes a whole document and
-  includes each used class's signature hash, so it composes them; neither replaces it.
+  interface, parameter rules and state layout, and is what a blob is checked against. The
+  canonical id hashes a whole document and includes each used class's **identity hash**: the
+  same record without the state layout (see [What the id deliberately leaves out of a
+  class](#what-the-id-deliberately-leaves-out-of-a-class)). Neither replaces the id, and the id
+  replaces neither.
 - **A build, state or authority identity.** Equal ids on two engine versions do not promise equal
   behaviour; the blob's exact engine-version match still does that. The id is not a signature: the
   host's envelope still owns authenticity (PC-027).
@@ -114,8 +117,8 @@ fixture has one; the test plan adds one.
 
 ### Blocks
 
-One record per non-reserved block, sorted by name: the name, the class path, the class signature
-hash (`oce_blocks::class_signature_hash`), and the parameter table.
+One record per non-reserved block, sorted by name: the name, the class path, the class identity
+hash (`oce_blocks::class_identity_hash`, not the class signature hash), and the parameter table.
 
 **Parameters.** The loaded `ParamTable` holds exactly the parameters the document bound, each
 evaluated by `oce-expr` to a ground value at load (arrays already flattened to `k_1`, `table_1_2`).
@@ -230,7 +233,7 @@ extent); the implementation PR names the gap there and closes the spelling half 
 
 **The evaluated-or-not flag is presence.** `oce-model` has no unevaluated value: every table entry
 is ground. A parameter the document did not bind is absent, and `make` supplies the class default.
-A literal default's value and a derived default's source tag are inside the class signature hash,
+A literal default's value and a derived default's source tag are inside the class identity hash,
 so the id covers what an absent parameter means without evaluating it. A parameter bound to a value
 equal to its default is present, so it is a different id from the same document with the binding
 removed, although both execute alike (decision 8; the [second worked
@@ -265,6 +268,56 @@ connector node's IRI and not the synthesized port name (decision 7).
   and the snapshot manifest publish them.
 - `BlockId`, `ConnectorId`, `decl_order` and the schedule.
 - The engine version and anything the host configures (non-finite input policy, limits).
+- How the engine stores a class's state and where it lets that state be restored: the class's
+  state length, its `state_contract_revision` and the target-bound flag (next section).
+
+### What the id deliberately leaves out of a class
+
+*Owner ruling, 2026-12-18 (issue #1234):* a sequence's content id must not depend on the engine's
+internal state layout. **Identity is exchange-level; layout is engine-internal.** The id says what
+a sequence is to anyone who exchanges it: which classes, with which ports and parameters, wired
+how, behind which boundary. How many words this engine keeps for a class between frames is not
+part of that, and it changes for reasons no reader of the sequence can see: issue #1231 removes a
+stored previous time from eight classes without moving one output, and with the signature hash in
+the id that moves the id of every document holding one of them, the receipts issued for them
+included.
+
+So each block record carries the **class identity hash**
+(`oce_blocks::class_identity_hash`), not the class signature hash. Both are FNV-1a-64 over the
+class record `crates/oce-blocks/src/class_signature.rs` documents. The identity record starts
+with a domain tag, the string `oce:class-identity`, written like
+every string of the record, so it is never the signature record of any class; in Rust the value
+is a type of its own, `ClassIdentityHash`, and cannot be passed for a signature hash. After the
+tag the identity hash covers:
+
+- the class path and the kind (algebraic or stateful, which decides where a loop may be cut);
+- every port's kind and declared name, the naming policy and the width-driven and reserved flags;
+- every parameter rule and every parameter default (a derived default's formula text excepted).
+
+It leaves out three fields the signature hash covers:
+
+| Field | Why it is not identity |
+| --- | --- |
+| `state_len` | the number of state words: storage |
+| `state_contract_revision` | the revision of that word layout and its validator: storage |
+| `target_bound` | an engine policy list of classes whose snapshots stay on the capturing host: placement of stored state, not what the class computes |
+
+Nothing else about state reaches the canonical bytes: no state word, initial-state CRC, slot or
+schedule position is in them. A blob still carries the signature hash and each block's state
+length, and a snapshot its manifest of state lengths, so an artefact written under another layout
+is refused with a typed error (`ClassSignatureMismatch`, `IncompatibleExecution`) whatever the ids
+say. `crates/oce-api/tests/content_id_state_layout.rs` shows both on a real pair of layouts, and
+`crates/oce-api/tests/fixtures/content_id/class_identities.tsv` pins every class's identity hash,
+so a layout change shows as no line moved there and a schema change as one.
+
+**The id can be rebuilt outside the engine.** `oce_blocks::catalog()` publishes each class's
+identity hash (`CatalogEntry::identity_hash`) beside its signature hash, so the flat graph of a
+document, the catalog, the encoding table below and SHA-256 are all a third party needs.
+`crates/oce-api/tests/topology_content_bytes.rs` does exactly that for every loadable document in
+the tree, with no call to the engine's encoder or to `class_identity_hash`.
+
+A change to a class's behaviour with the same record moves neither hash and never moved the id:
+equal ids on two engine versions do not promise equal behaviour (see the list above).
 
 ## Canonical bytes
 
@@ -284,7 +337,7 @@ The rules are the blob's and the replay trace's:
 | Header | `OCECANON` (8 bytes), `u16` version 1, `u16` flags 0 |
 | Inputs | count; per input: `name`, `vtype`, `opt<str>` quantity, unit, displayUnit, `opt<value>` min, max, then a `u32` target count and per target `name` and `u32` input port |
 | Outputs | count; per output: `name`, `vtype`, `opt<str>` quantity, unit, displayUnit, then `u8` driver tag: 0 followed by block `name` and `u32` output port, or 1 followed by input `name` |
-| Blocks | count; per block: `name`, `str` class path, `u64` class signature hash, then a `u32` parameter count and per parameter `str` name and `value` |
+| Blocks | count; per block: `name`, `str` class path, `u64` class identity hash, then a `u32` parameter count and per parameter `str` name and `value` |
 | Connections | count; per edge: target `name`, `u32` input port, source `name`, `u32` output port |
 
 Records sort by name as `(form, bytes)`; targets and connections sort by their tuples in field
@@ -372,8 +425,8 @@ with no warnings and exports completely):
 }
 ```
 
-The canonical bytes are 394 bytes. Every byte is shown; the class signature hashes are today's
-values from `crates/oce-api/tests/fixtures/blob/class_signatures.tsv`, written as `u64` LE. Note
+The canonical bytes are 394 bytes. Every byte is shown; the class identity hashes are today's
+values from `crates/oce-api/tests/fixtures/content_id/class_identities.tsv`, written as `u64` LE. Note
 that `gai` sorts before `off`, the reverse of authored order.
 
 ```text
@@ -426,7 +479,7 @@ that `gai` sorts before `off`, the reverse of authored order.
 00ca  1d 00 00 00                                         class length 29
 00ce  43 44 4c 2e 52 65 61 6c 73 2e 4d 75 6c 74 69 70     "CDL.Reals.MultiplyByParameter"
 00de  6c 79 42 79 50 61 72 61 6d 65 74 65 72
-00eb  64 a2 3a 67 75 83 a6 52                             class signature hash 0x52a68375673aa264
+00eb  5e ea c6 7c b1 3b 8e fb                             class identity hash 0xfb8e3bb17cc6ea5e
 00f3  01 00 00 00                                         parameters: count 1
 00f7  01 00 00 00                                           name length 1
 00fb  6b                                                    "k"
@@ -439,7 +492,7 @@ that `gai` sorts before `off`, the reverse of authored order.
 011c  16 00 00 00                                         class length 22
 0120  43 44 4c 2e 52 65 61 6c 73 2e 41 64 64 50 61 72     "CDL.Reals.AddParameter"
 0130  61 6d 65 74 65 72
-0136  0d c3 5f e4 a5 cf 1f e7                             class signature hash 0xe71fcfa5e45fc30d
+0136  69 b6 18 c4 a5 9a d2 a5                             class identity hash 0xa5d29aa5c418b669
 013e  01 00 00 00                                         parameters: count 1
 0142  01 00 00 00                                           name length 1
 0146  70                                                    "p"
@@ -461,7 +514,7 @@ that `gai` sorts before `off`, the reverse of authored order.
 The id is:
 
 ```text
-oce:canon1:fbbea1ef32cb24797011163d09ead7ee5c17757a4aad551b6989c745740a07a5
+oce:canon1:36a5c50275cfa5d5093311ef1d526a1ad8df72949d4d577eb127d86bc0eb8312
 ```
 
 The old tag of the same document is `cxf:fnv1a128:f2c3e3606b4bcc41529f4f50c0f6a222`. A throwaway
@@ -523,7 +576,7 @@ reference in `del`'s `S231:hasParameter`, and this node before `del.u`:
 
 Bytes `0000` to `00b9` are identical in both: the header, the Boolean input `ex.true_delay.u`
 (no attributes, one target `del` port 0), the Boolean output `ex.true_delay.y` driven by `del` port
-0, and the block's name, class and signature hash. A's block section, from its count:
+0, and the block's name, class and identity hash. A's block section, from its count:
 
 ```text
 007f  01 00 00 00                                       blocks: count 1
@@ -534,7 +587,7 @@ Bytes `0000` to `00b9` are identical in both: the header, the Boolean input `ex.
 0099  15 00 00 00                                         class length 21
 009d  43 44 4c 2e 4c 6f 67 69 63 61 6c 2e 54 72 75 65     "CDL.Logical.TrueDelay"
 00ad  44 65 6c 61 79
-00b2  7d 02 d6 fe 4f 11 21 d3                             class signature hash 0xd321114ffed6027d
+00b2  ac 5a d1 20 92 f6 79 ae                             class identity hash 0xae79f69220d15aac
 00ba  01 00 00 00                                         parameters: count 1
 00be  09 00 00 00                                           name length 9
 00c2  64 65 6c 61 79 54 69 6d 65                            "delayTime"
@@ -561,8 +614,8 @@ B, from the parameter count where it departs:
 A is 216 bytes and B 233. Their ids:
 
 ```text
-A  oce:canon1:aff7775cd0e7efb52af23c0347455f5806f789ee719df142c7c33f458ed9e91c
-B  oce:canon1:05b0f40f98a38ed7e6dffca3157cae70d5f077c1893cb1587880a33ebc11752b
+A  oce:canon1:ba9ff3e8b4709a5e4fb40ac4e890cb2f940ee913178b2a5916f1c071137df5d9
+B  oce:canon1:337257d7f5503193fdee8e4068beeaf97da9c88b45962f8ef99b3016e0ce130a
 ```
 
 B's `delayOnInit` sorts before `delayTime` because `O` (0x4f) precedes `T` (0x54).
@@ -587,15 +640,16 @@ B's `delayOnInit` sorts before `delayTime` because `O` (0x4f) precedes `T` (0x54
 - binding a parameter to its default value, or removing that binding;
 - renaming a block, a boundary or the sequence;
 - rewiring a connection, including exchanging the targets of two same-kind wires;
-- a class change under the same name, or a change to a used class's signature in a new engine
-  build;
+- a class change under the same name, or a change to a used class's ports, parameter rules or
+  defaults in a new engine build (its identity hash); a change to its state layout alone does not
+  move the id;
 - a boundary type change; a `quantity`, `unit` or `displayUnit` change on a boundary; a change to an
   input's effective acceptance domain.
 
 ### What equal ids promise
 
 Two documents with the same id, loaded by the same engine build, have the same blocks (class,
-signature hash and ground parameters), the same wiring per port and the same boundary types and
+identity hash and ground parameters), the same wiring per port and the same boundary types and
 domains. For every **successful** frame they therefore produce **the same boundary outputs and the
 same per-block state, bit for bit**, given the same frames keyed by name; a frame one refuses, the
 other refuses too, because time, type and domain checks read only those facts. The argument rests
@@ -738,6 +792,12 @@ engine version and the owner test, `crates/oce-api/tests/content_id_pin.rs`, whi
 document, computes its id and compares the entire file byte for byte. `OCE_BLESS=1` regenerates
 the pin. It contains no earlier ids.
 
+Beside it, `class_identities.tsv` records the class identity hash of every catalog class, one
+`<16 hex digits><TAB><class path>` row in catalog order, compared and regenerated by the same test
+file and switch (issue #1234). A change to how a class stores its state moves no row; a change to
+a class's ports, parameter rules or defaults moves that class's row and the pinned id of every
+corpus document holding the class.
+
 For a library card, [`oce id`](../../crates/leverage/oce-cli/README.md#oce-id) reports the id of
 the CXF document, or of the CXF emitted from text or wire. By default it prints the id and one
 line feed on success (exit 0), or an `oce-report/1` report on refusal (exit 2). An engine warning
@@ -783,19 +843,26 @@ the whole of their meaning, and `Topology` already hides them.
 **7. Ports are indices in the resolved signature.** Rejected: connector node IRIs (their namespace
 and the choice of a declared name or a valid positional marker need not change the wire); synthesized port names
 (they move with the class-ports golden for reasons unrelated to the document). Why: the index is
-what the executable binds, and the class signature hash already fixes what each index means.
+what the executable binds, and the class identity hash already fixes what each index means.
 
 **8. Parameters are the loaded table sorted by name; presence is the evaluated-or-not flag.**
 Rejected: a per-parameter flag over the class's declared parameter list (it needs the catalog's
 template expansion inside the id, more surface for the same information); folding defaults into
 the table (evaluating derived defaults puts class semantics into the id); table order (it is
 authored order). Why: every table entry is already ground, and an absent entry's meaning is in the
-class signature hash. Binding a parameter to its default is an authored change and reads as one,
+class identity hash. Binding a parameter to its default is an authored change and reads as one,
 as `oce-diff`'s `parameter-defaulted` already treats it.
 
-**9. Each block carries its class signature hash.** Rejected: the class path alone. Why: when a
-class's ports, defaults or state layout change in a new engine build, the same document executes
+**9. Each block carries a hash of its class.** Rejected: the class path alone. Why: when a
+class's ports or defaults change in a new engine build, the same document executes
 differently, and its id must say so. The re-stamp that follows is deliberate, like a blob re-bless.
+*Amended 2026-12-18 (owner ruling, issue #1234):* as drafted this decision also named the state
+layout, and the hash was the blob's class signature hash. The ruling supersedes that clause: the
+id must not depend on the engine's state layout, so the hash is the class identity hash, which
+leaves out the state length, the state-contract revision and the target-bound flag ([What the id
+deliberately leaves out of a class](#what-the-id-deliberately-leaves-out-of-a-class)). Ports,
+parameter rules and defaults still move the id. The tag stays `oce:canon1:` (standing rule 9), so
+every id was re-stamped once in that change and no id issued before it matches one issued after.
 
 **10. Boundaries carry type, `quantity`, `unit` and `displayUnit`, and inputs their effective
 domain.** Quantity and computation unit reflect agreement across the signal. Display units
@@ -970,7 +1037,7 @@ The orchestrator's review of the draft PR ruled on the eleven questions it raise
 4. **`unit`:** inside the id; it is a connector attribute the engine reads.
 5. **Bounds:** inputs carry the effective domain; output `min`/`max`, `nominal` and `unbounded`
    stay out.
-6. **Ports:** indices; the class signature hash pins names and kinds.
+6. **Ports:** indices; the class hash (since issue #1234 the identity hash) pins names and kinds.
 7. **Defaults:** presence is the evaluated-or-not flag, and binding a default moves the id; the
    second worked example was added to show it.
 8. **Blob:** the digest fills the 32-byte field, including for the 13 partial-export fixtures.

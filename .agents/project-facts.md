@@ -344,6 +344,15 @@ and compares it; regenerate with
 switch, and say in the PR which ids moved and why. Its `# Engine version:` line moves with a
 workspace version bump.
 
+`class_identities.tsv` beside it pins every catalog class's identity hash
+(`oce_blocks::class_identity_hash`, issue #1234), the hash a content id records for a block's
+class; the same test file and switch own it. A content id does not cover a class's state layout,
+so a change to a state layout moves neither file (the blobs and `class_signatures.tsv` move
+instead); a change to a class's ports, parameter rules or defaults moves that class's row here and
+the id of every document that holds the class, in the pin and wherever else an id is recorded
+(receipts under `oce-verify`, CLI transcripts, `oce-diff` comparisons, blob headers and
+summaries, hand-pinned ids in tests and in `scripts/quantity-evidence/`).
+
 ## Formats stay at revision 1, and the workspace version separates layouts
 
 Every format and schema the project defines stays at revision 1 until 1.0.0 (owner ruling,

@@ -2,7 +2,7 @@ exit: 0
 --- stdout
 {
   "command": "points",
-  "content_id": "oce:canon1:d115a5e6ca90df2382004a2150fcbe387330f26bcfe2a9bb575fe9cf329a3197",
+  "content_id": "oce:canon1:ed852e709879073008964cfacb5d062e62febf08b3af1ccdd40883af00a2ffec",
   "controlled_device": null,
   "counts": {
     "aliases": 3,

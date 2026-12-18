@@ -201,7 +201,8 @@ the version bump with its mechanical re-bless first, then the layout change with
 - **Class signature hash.** It covers `state_len` and `state_contract_revision`
   (`blocks/class_signature.rs:106-107`), so `CDL.Logical.Sources.SampleTrigger`'s
   `7e9a42cae1e2f6b9` moves: `crates/oce-api/tests/fixtures/blob/class_signatures.tsv` line 70.
-- **Content ids.** The canonical id includes each used class's signature hash
+- **Content ids.** The canonical id included each used class's signature hash when this was
+  written (since issue #1234 it records the class identity hash, which no state layout moves)
   (`docs/design/content-id.md`, "It is not"), so the id of every document with a `SampleTrigger`
   moves. Pinned: the rows for `multizone_vav_supply_fan`, `multizone_vav_supply_temperature` and
   `trim_and_respond_have_hol_false` in `crates/oce-api/tests/fixtures/content_id/pin.tsv` (the

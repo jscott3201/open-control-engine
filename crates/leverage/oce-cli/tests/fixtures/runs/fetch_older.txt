@@ -7,19 +7,19 @@ exit: 0
     "bases": [],
     "differing_catches": [],
     "pair": {
-      "content_id": "oce:canon1:4fecddc588c9867507d971c0e097bc5dfd84d349b3e02b3f581c336a8f9a0b92",
+      "content_id": "oce:canon1:7be73e6f9d69be11e58ec9152abdbba68fa10a6ac41ebd891b013e886ff6d6d5",
       "id": "A"
     },
     "path": "installed",
     "running_engine_version": "0.13.0",
     "snapshot": {
       "commit": "abcdef0123456789abcdef0123456789abcdef01",
-      "index_sha256": "cc53b08f78810a97f0f0f37cb915fa91d46974f76b7ea16c26504b2d2d1e6e8f"
+      "index_sha256": "c5eaa4f01687477717d8e835c9d49dc31778b7c3328bfe891578873f81d7797d"
     },
     "stamped_engine_version": "0.1.2"
   },
   "findings": [],
-  "input": "A@oce:canon1:4fecddc588c9867507d971c0e097bc5dfd84d349b3e02b3f581c336a8f9a0b92",
+  "input": "A@oce:canon1:7be73e6f9d69be11e58ec9152abdbba68fa10a6ac41ebd891b013e886ff6d6d5",
   "ok": true,
   "schema": "oce-report/1",
   "tool": "oce"

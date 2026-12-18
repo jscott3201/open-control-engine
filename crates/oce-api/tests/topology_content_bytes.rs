@@ -4,7 +4,8 @@
 //! loaded documents with equal topologies have equal ids. This file holds the claim itself, for
 //! the whole id and not only for the boundary: [`rebuild`] writes the `OCECANON` v1 bytes
 //! (`docs/design/content-id.md`, "Canonical bytes") from nothing but a [`Topology`] and the
-//! class registry, and every loadable CXF document under `crates/` must give exactly
+//! published block catalog (`oce_blocks::catalog()`, whose rows carry each class's identity
+//! hash, issue #1234), and every loadable CXF document under `crates/` must give exactly
 //! [`Engine::canonical_content_bytes`]. Equal topologies then give equal bytes, and equal ids.
 //!
 //! The rebuild is a second implementation, typed from the design note. It shares no code with
@@ -242,8 +243,13 @@ fn rebuild(topology: &Topology) -> Vec<u8> {
     for block in blocks {
         bytes.name(&block_names[&*block.instance_path]);
         bytes.str(&block.class_iri);
-        let signature = oce_blocks::class_signature_hash(&block.class_iri).expect("registered");
-        bytes.0.extend_from_slice(&signature.to_le_bytes());
+        // The class's identity hash as the catalog publishes it: no call to
+        // `class_identity_hash` or to the engine's encoder.
+        let row = oce_blocks::catalog()
+            .iter()
+            .find(|row| row.class_path == &*block.class_iri)
+            .expect("a catalog class");
+        bytes.0.extend_from_slice(&row.identity_hash.to_le_bytes());
         let mut params: Vec<_> = block.params.iter().collect();
         params.sort_by(|left, right| left.0.as_bytes().cmp(right.0.as_bytes()));
         bytes.count(params.len());
@@ -440,6 +446,27 @@ fn nested_fan_out(namespace_of_direct: &str) -> serde_json::Value {
     graph.extend(gain("outer.inner.g1", "2.0"));
     graph.extend(gain("outer.inner.g2", "3.0"));
     json!({ "@context": { "S231": "http://data.ashrae.org/S231#" }, "@graph": graph })
+}
+
+#[test]
+fn a_content_id_is_rebuilt_from_the_topology_and_the_published_catalog_alone() {
+    // What a third party needs to compute an `oce:canon1:` id: the document's flat graph, the
+    // catalog's identity hash per class, the encoding table and SHA-256. Nothing here calls the
+    // engine's encoder or its hash, and the two documents hold stateful and stateless classes.
+    use sha2::{Digest, Sha256};
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../oce-cxf/tests/fixtures/g36");
+    for name in ["ahu_economizer", "trim_and_respond_have_hol_false"] {
+        let bytes = std::fs::read(fixtures.join(format!("{name}.jsonld"))).unwrap();
+        let mut engine = Engine::new();
+        engine.load_cxf(&bytes).unwrap();
+        let digest = Sha256::digest(rebuild(&engine.topology()));
+        let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(
+            format!("oce:canon1:{hex}"),
+            engine.content_id().unwrap().as_str(),
+            "{name}"
+        );
+    }
 }
 
 #[test]

@@ -9,10 +9,10 @@ const PASS_THROUGH: &str =
 /// The canonical content id of `minimal_loop.jsonld` (also pinned in
 /// `context_expansion_identity.rs`).
 const MINIMAL_LOOP_CONTENT_ID: &str =
-    "oce:canon1:9cc5f3e2e97c2af2cda6a67fe223022fdecf53fb0e0bf445889f11bc22db21d3";
+    "oce:canon1:f3d82c3a23471be0af805c99300f10ee0cc8870334b909aad1d3920c2a3830c2";
 /// The canonical content id of both issue #338 `Reals.Abs` documents.
 const ABS_DOCUMENT_CONTENT_ID: &str =
-    "oce:canon1:e17765dcb273746d316a9813b8f2316b43adf1415120469dfe2eb203fc0a1549";
+    "oce:canon1:34eed564065b6897bfbeecc4209c6dfe680f3e6aa6b3acb0270ba0f00ec757a0";
 const DEFERRED: &str = include_str!(
     "../../oce-cxf/tests/fixtures/g36/multizone_vav_return_fan_airflow_tracking.jsonld"
 );

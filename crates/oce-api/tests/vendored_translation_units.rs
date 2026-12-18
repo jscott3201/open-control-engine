@@ -49,7 +49,7 @@ const TRANSLATIONS: [Translation; 7] = [
             ("dpBuiSetPoi.y", "Pa", None),
             ("swi.y", "1", None),
         ],
-        content_id: "oce:canon1:f71a9e7c4cb771c00d95285459e240ff60922fd07fd823391d1e4db9d0dd0353",
+        content_id: "oce:canon1:c8aac94289cdb4ccf681dbc6b105331317985be5b1f83792be36c0defb06617f",
     },
     Translation {
         file: "AHUs/MultiZone/VAV/SetPoints/ReliefFan.jsonld",
@@ -61,7 +61,7 @@ const TRANSLATIONS: [Translation; 7] = [
             ("movMea.y", "Pa", None),
             ("pro1.y", "1", None),
         ],
-        content_id: "oce:canon1:3a4f3fc59d855e44da3e77455a1c00e96ef8448a713a64f38e85d4e5e24647e8",
+        content_id: "oce:canon1:e05ecb1c4b9131c46f6960fe1ecd3fa91cc7ddd9116fb788f89465051b5ff491",
     },
     Translation {
         file: "AHUs/MultiZone/VAV/SetPoints/SupplySignals.jsonld",
@@ -76,14 +76,14 @@ const TRANSLATIONS: [Translation; 7] = [
             ("conSigHea.y", "1", None),
             ("swi.y", "1", None),
         ],
-        content_id: "oce:canon1:5d33d033f1211aca155ece5963b5eb75f6079b10feb3b7f47c6311775b9a0f7e",
+        content_id: "oce:canon1:681dfa0e2bdb49a67b33630be855814fe9a59382d6510aab3d2a64f2841b718c",
     },
     Translation {
         file: "Generic/TimeSuppression.jsonld",
         class: "Generic.TimeSuppression",
         rows: 56,
         with_unit: &[("TSet", "K", None), ("TZon", "K", None)],
-        content_id: "oce:canon1:ba1adf7d2874549b791fb3d0b37c960778d40748fa5ea5b9e8b801919ba3148f",
+        content_id: "oce:canon1:acf8f0331b5877e733cf16e02be21502e54e54e72963869c97e0cb3aff3414db",
     },
     Translation {
         file: "TerminalUnits/Reheat/Subsequences/Overrides.jsonld",
@@ -95,7 +95,7 @@ const TRANSLATIONS: [Translation; 7] = [
             ("uDam", "1", None),
             ("uVal", "1", None),
         ],
-        content_id: "oce:canon1:d60aa8aa0bd97ddd407592aad67efbb7677a5521e82ccdb87bf0af016c86e104",
+        content_id: "oce:canon1:54de4177004333ecc323e1c31b31c89624914ddb39fbe9217c85677034b35db0",
     },
     Translation {
         file: "ThermalZones/ControlLoops.jsonld",
@@ -108,7 +108,7 @@ const TRANSLATIONS: [Translation; 7] = [
             ("THeaSet", "K", None),
             ("TZon", "K", None),
         ],
-        content_id: "oce:canon1:ad949aef21e0ecd71039f8502ba46ecd75b61cbc465417eca10b23ec4256ba77",
+        content_id: "oce:canon1:d91ead33ee1abf08a6876f4b0231430c32710a2cb382cee1ec6ac749dee7d40b",
     },
     // The seventh carries no unit in any spelling: nothing about it moved.
     Translation {
@@ -116,7 +116,7 @@ const TRANSLATIONS: [Translation; 7] = [
         class: "ThermalZones.ZoneStates",
         rows: 30,
         with_unit: &[],
-        content_id: "oce:canon1:ee958621896550252916b21a9ff69090522c94058c8599a08c61b49eb8dbfa24",
+        content_id: "oce:canon1:ceb1427e459f3e4fda519b959966d9bf8b4a9b8fada6cdf6c617493c147cd3a3",
     },
 ];
 
