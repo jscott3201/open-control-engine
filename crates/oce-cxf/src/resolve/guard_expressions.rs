@@ -23,9 +23,10 @@
 //! a corpus check found no document using one): a Boolean or a String on either side, legal
 //! Modelica that §7.7.1 does not give a Boolean or a String parameter; a Real on either side,
 //! which §7.7.1 lists among the relations but Modelica, whose expressions CDL limits, forbids
-//! outside a function; and values of two different enumeration types (issue #1192). The rule is `oce-expr`'s, by the kind of each operand's value when it is
-//! evaluated (`n / 2 == 1` compares a Real), so a binding and a guard read one language; this
-//! module adds no check of its own for it.
+//! outside a function; and values of two different enumeration types (issue #1192). The rule is
+//! `oce-expr`'s, by the kind of each operand's value when it is evaluated (`n / 2 == 1` compares
+//! a Real), so a binding and a guard read one language; this module adds no check of its own
+//! for it.
 //!
 //! A guard outside that language is refused with a typed diagnostic, never decided:
 //! - a guard that does not parse is `conditional-guard-unsupported`: an `if` expression, a
@@ -46,9 +47,6 @@
 //!   error, an Integer overflow, a non-finite intermediate, the document's work budget, or `==`
 //!   or `<>` on a Boolean, String or Real operand or between two enumeration types, the reason
 //!   naming the operator and both operand kinds or types), is `conditional-guard-unsupported`.
-//!   This reader had its own refusal of two enumeration types while the evaluator answered
-//!   `false` for them; the evaluator refuses them since issue #1192, wherever the values come
-//!   from, so that check is gone and the code is unchanged.
 //!
 //! The bounds are the parameter evaluator's: the source is charged to the document's work budget
 //! per UTF-8 byte before it is read, the parse refuses nesting past
@@ -177,8 +175,9 @@ pub(super) fn normalize_guard_expr(expr: &str) -> String {
 
 /// The checks a parsed guard passes before it is evaluated: every name it reads is in the
 /// owner's scope and every enumeration literal names a member of a canonical class. What an
-/// operator may compare is the evaluator's rule, not checked here. Every refusal is raised, so one guard can report each of
-/// thousands of operands while the import's list holds them (issue #711).
+/// operator may compare is the evaluator's rule, not checked here. Every refusal is raised, so
+/// one guard can report each of thousands of operands while the import's list holds them (issue
+/// #711).
 struct GuardCheck<'a, 'd> {
     scope: &'a CompleteScope<'a>,
     subject: &'a Arc<str>,
