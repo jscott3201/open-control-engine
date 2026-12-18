@@ -219,7 +219,10 @@ fn modelica_mod(x: f64, y: f64) -> f64 {
     x - (x / y).floor() * y
 }
 
-fn buildings_round_six(x: f64) -> f64 {
+/// `Buildings.Utilities.Math.Functions.round(x, n=6)`: `floor(x*1e6 + 0.5)/1e6` for `x > 0`,
+/// otherwise `ceil(x*1e6 - 0.5)/1e6` (half away from zero). Also `VariablePulse`'s cycle start
+/// (`crate::pulse_lattice::rounded_cycle_high`).
+pub(crate) fn buildings_round_six(x: f64) -> f64 {
     const FACTOR: f64 = 1_000_000.0;
     if x > 0.0 {
         (x * FACTOR + 0.5).floor() / FACTOR
