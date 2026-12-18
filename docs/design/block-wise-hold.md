@@ -45,9 +45,9 @@ less any interval the host re-anchored over (§7). A continuous block keeps its 
 `t(k−1)`, after any event there, and one **held word** per input it integrates: the held value
 `v(k−1)` of that input after frame `k−1`.
 
-**Terms.** The event-iteration note
-([#1161](https://github.com/jscott3201/open-control-engine/issues/1161), read at its branch head
-`ae18973c`) adopts this table, the four operations and the three rules below by reference, and
+**Terms.** The [event-iteration note](event-iteration.md)
+([#1161](https://github.com/jscott3201/open-control-engine/issues/1161), merged to `development`
+as `a529da5b` while this note was in review) adopts this table, the four operations and the three rules below by reference, and
 adds three terms of its own: pass, settled and transient. It calls the per-instant store
 **commit**, as here, and says a frame is **delivered** once, after its last instant. What is
 left between the two notes is listed at the end of this section.
@@ -141,10 +141,10 @@ overflows still has a finite, correct result.
 In slice 12, with one pass, a reset frame emits the reset value and its update replaces the
 state, so neither probe sees the discarded advance and the frame is accepted, as it is today,
 when a reset frame computes no step (`reals_integrator.rs:145`, `pid.rs:396`). **That holds in
-slice 12 only.** If slice 13 moves the reset's value to the pass after its trigger, as the
-event-iteration note proposes (its question 9), the firing pass emits the advanced value and
-every pass is probed, so a non-finite advance is refused at emit even though the reset would
-discard it. This is owner question 6.
+slice 12 only.** The event-iteration note records the owner's decision (its D5) that from
+slice 13 a reset takes effect at the end of the pass that fires it and every pass is probed. The
+firing pass then emits the advanced value, so a non-finite advance is refused at emit even
+though the reset would discard it. This is owner question 6.
 
 **A refusal that repeats, and what the host does.** A refused frame commits nothing, so the
 state and the held word stay, and the next frame advances from them over a longer step. A finite
@@ -159,7 +159,7 @@ of the largest `f64`. The host's ways out, in order of cost:
   held value produced inside the graph from other state comes out the same, and the next frame
   is refused again;
 - in slice 12, submit a frame at which the block's reset fires (`IntegratorWithReset`,
-  `PIDWithReset`), which discards the advanced state. Under slice 13 this may stop working, as
+  `PIDWithReset`), which discards the advanced state. From slice 13 this no longer works, as
   said above. `Ramp` is not in this list: it advances only while the held `active` is true, so
   a rising `active` follows an interval with no advance and has nothing to discard. Its way out
   is a frame with `active` false: the block then emits `u`, stores its words unprobed, and
@@ -178,13 +178,13 @@ state (15,777 of 100,000 script cases moved, against none for the increment form
 This recovery is argued from the rules above and from reading `tick.rs`; no engine exists to run
 it on.
 
-**What is left between the two notes.** The event-iteration note's §8, at `ae18973c`, carries
-the same table from its side.
+**Where the two notes meet.** The event-iteration note's §8 carries the same table from its
+side. Both points are decided there (its D5), and neither changes slice 12.
 
 | Point | Here | There | Status |
 | --- | --- | --- | --- |
-| Which pass shows a reset's value | The frame's one pass emits the reset value, and `y_reset_in` and `trigger` feed through, as today. `Ramp` emits `u(k)` on a rising `active` in the same way. | The update of the firing pass writes the reset value and the *next* pass emits it, as Modelica's `reinit` does; `trigger` and `y_reset_in` stop feeding through, and `Ramp` emits its frozen state in the pass where `active` rises. | No conflict in slice 12, which has one pass. Every such emit rule in §2, §5 and §6 is **the single-pass rule of slice 12, provisional until slice 13**. Open until that note's question 9 is answered. |
-| What Checked execution probes | The outputs at emit and the stored words at commit. | The same. With several passes the emit probe runs in each, so a non-finite value that exists only in an intermediate pass refuses the frame. | Agreed. The consequence is slice 13's, and its cost to this note is the one stated above for a reset. |
+| Which pass shows a reset's value | The frame's one pass emits the reset value, and `y_reset_in` and `trigger` feed through, as today. `Ramp` emits `u(k)` on a rising `active` in the same way. | The update of the firing pass writes the reset value and the *next* pass emits it, as Modelica's `reinit` does; `trigger` and `y_reset_in` stop feeding through, and `Ramp` emits its frozen state in the pass where `active` rises. | Decided. Every such emit rule in §2, §5 and §6 is **the single-pass rule of slice 12**, where a frame has one pass; slice 13 replaces it. Held values are the same under both. |
+| What Checked execution probes | The outputs at emit and the stored words at commit. | The same probes, in every pass. The firing pass emits the value from before the reset, so a non-finite advance refuses the frame. | Decided. Recovery by reset holds in slice 12 and ends with slice 13; from then a non-finite state is cleared by a snapshot restore or a reload. |
 
 The fall of a sample, the third point in earlier versions of both notes, is closed by the ruling
 quoted in the terms table: there is no release phase.
@@ -219,7 +219,7 @@ Source: `der(y) = k·u`, `when trigger then reinit(y, y_reset_in)` (`IntegratorW
   product with a different interval and nothing else moves.
 - Emit: `y_reset_in(k)` at a reset, otherwise `x⁻`. Update: at a reset, `y_reset_in(k)` replaces
   the state. Commit: store `v = u(k)`. The emit at a reset, and with it the feedthrough of
-  `y_reset_in` and `trigger`, is the single-pass rule of slice 12, provisional until slice 13
+  `y_reset_in` and `trigger`, is the single-pass rule of slice 12, replaced in slice 13
   (§1): the source is `when trigger then reinit(y, y_reset_in)`, and a `reinit` shows after the
   iteration that fires it.
 - First frame: emits `y_start`; a trigger true there does not reset (unchanged).
@@ -291,7 +291,7 @@ Source: the same limiter on `y_internal`, `when active then reinit(y_internal, u
   nothing.
 - Emit: on a rising `active(k)`, `u(k)`; while active, `y_internal⁻`; otherwise `u(k)`. The
   first of the three is the source's `reinit` again, so it is the single-pass rule of slice 12
-  and provisional in the same way. Neither note had marked `Ramp`; the round-2 review did.
+  and replaced in slice 13 in the same way.
 - The held `active` is the previous-active word the block already stores
   (`reals_ramp.rs:18`). An inactive block stores its words unprobed, as today (`:162`).
 
@@ -378,7 +378,7 @@ over `(t(k−1), t(k)]`; frame `k` emits `lim(P(k) + k·Nd·(e(k) − x_D⁻) + 
 is stored: a new error re-classifies the regime at each frame by the limiter's own comparisons
 (`pid.rs:162`). A reset sets `x_I = y_reset − (P(k) + D(k))` from the advanced filter state;
 that the frame's one pass emits the reset output is the single-pass rule of slice 12,
-provisional until slice 13 (§1; `PIDWithReset.mo` reinitialises only the integral). An infinite
+replaced in slice 13 (§1; `PIDWithReset.mo` reinitialises only the integral). An infinite
 held error over a step `h > 0` leaves `x_D` infinite and makes `x_I` NaN: the integral's forms
 subtract infinities.
 
@@ -640,7 +640,7 @@ was NaN in 3,255.
 
 | Class | Emits at frame 0 | Needs before it |
 | --- | --- | --- |
-| `IntegratorWithReset` | `y_start` | `y_reset_in`, `trigger` (declared feedthrough; provisional, see below) |
+| `IntegratorWithReset` | `y_start` | `y_reset_in`, `trigger` (declared feedthrough; until slice 13, see below) |
 | PID family | `lim(P(0) + yd_start + xi_start)` | `u_s`, `u_m` |
 | `Derivative` | `(k/T)·(u − seed)` | `k`, `T`, `u` |
 | `MovingAverage` | 0 | nothing |
@@ -649,10 +649,10 @@ was NaN in 3,255.
 | `TimerAccumulating` | 0, and `passed` as today | `u`, `reset` |
 
 The feedthrough of the reset inputs (`y_reset_in` and `trigger` of `IntegratorWithReset`,
-`trigger` of `PIDWithReset`) belongs to the single-pass rule of slice 12 and is provisional
-until slice 13 (§1). If slice 13 moves a reset's value to the next pass, those edges go and the
+`trigger` of `PIDWithReset`) belongs to the single-pass rule of slice 12 and lasts until
+slice 13 (§1), which moves a reset's value to the next pass: those edges then go and the
 schedule moves again. `Ramp` keeps its edges either way, because its output equation reads `u`
-and `active`; only what it emits on a rising `active` is provisional.
+and `active`; only what it emits on a rising `active` changes.
 
 Dropping `MovingAverage`'s edge can move the block earlier in the sorted order of a document
 that declares it before its input's producer. No value changes, since any valid order computes
@@ -831,11 +831,10 @@ found the costs stated for every option, and the lead can settle each on its rec
      until the host takes one of the steps of §1. Costs: the receipt names the output or the
      stored word, usually at emit, not the product that overflowed; some intermediate
      `Expression` sites go (question 5); the zero-step recovery works only for held values the
-     host controls; and the reset recovery is a property of slice 12's single pass. If slice 13
-     moves a reset's value to the pass after its trigger and probes every pass, the firing pass
-     emits the advanced value and is refused, so a reset no longer discards a non-finite
-     advance, and the way out is a restore. That would be decided with the event-iteration
-     note's question 9, not here.
+     host controls; and the reset recovery is a property of slice 12's single pass. Slice 13
+     moves a reset's value to the pass after its trigger and probes every pass (decided, the
+     event-iteration note's D5), so the firing pass emits the advanced value and is refused: a
+     reset then no longer discards a non-finite advance, and the way out is a restore.
    - **B (the first version's recommendation).** The advance probes its own arithmetic and
      refuses at once. Cost: a reset cannot recover the block in slice 12 either, so a frame that
      is accepted today is refused.
@@ -911,13 +910,13 @@ found the costs stated for every option, and the lead can settle each on its rec
    frame and then a finite input; a zero-step frame during the fault; `Ramp` with `active`
    rising on a NaN `u`; and bit-identical state on both architectures through the fault.
 8. **The contract shared with the event-iteration note.** Both parts are stated in §1, and that
-   note, at `ae18973c`, adopts §1 by reference. The held-value definition is no longer a
-   question: the owner ruled on 2026-12-17 that a sample falls inside the iteration.
+   note adopts §1 by reference. The held-value definition is no longer a question: the owner
+   ruled on 2026-12-17 that a sample falls inside the iteration.
    - **Slice 12 introduces advance and commit; slice 13 adds only the loop over emit and
      update.** Agreed by both texts. Recommended: confirm. Cost: slice 12 carries a commit pass
      that, with one pass per instant, does nothing a combined update could not.
-   - **Still open between the notes:** which pass shows a reset's value. It is that note's
-     question 9 and does not block slice 12 (§1).
+   - Which pass shows a reset's value is decided in that note (its D5) for slice 13 and does
+     not change slice 12 (§1).
 
 ## 10. Validation
 
@@ -1128,7 +1127,7 @@ not OpenModelica.
   fuzz has to be larger.
 - Option D of question 7: it was not scripted. The OpenModelica NaN runs quoted there are the
   round-3 review's, not this note's.
-- The event-iteration note was read at `ae18973c` and may change.
+- The event-iteration note was read as merged to `development` (`a529da5b`).
 - That the continuous classes store raw NaN bits today was read at one site
   (`reals_filters.rs:288`), not surveyed.
 - Whether the initial flag and the unset sentinel agree across `resume`: reported by the review
