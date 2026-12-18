@@ -10,6 +10,7 @@
   "io-inventory",
   "observation",
   "pid-anti-windup-discretisation",
+  "pid-held-input-step",
   "semantic-records",
   "state-verification",
   "trend-gaps",
