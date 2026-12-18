@@ -12,7 +12,7 @@ use crate::blob_summary_facts;
 
 use blob_corpus::{FIXTURES, golden};
 use blob_image::{Image, VType, Val};
-use blob_models::{adder, chain, class, delay, input, inst, moving_mean, out};
+use blob_models::{adder, chain, class, delay, input, inst, integrator_loop, moving_mean, out};
 use blob_summary_facts::{Facts, assert_invariants, summarise, summarise_with_refusal};
 use oce_api::{BlobError, ENGINE_VERSION, EngineVersion, InstanceField, OcError, Value};
 use oce_graph::MAX_STATE_WORDS;
@@ -266,6 +266,11 @@ fn a_blob_the_decoder_refuses_after_its_structural_pass_summarises_as_written_wi
             BlobError::UnusedClass { class: 1 },
         ),
         (
+            "a feedback loop through an integrator's state alone",
+            integrator_loop(false),
+            BlobError::ContinuousLoop { block: 0 },
+        ),
+        (
             "a state region whose parameters allocate other words",
             {
                 let mut image = delay();
@@ -416,7 +421,7 @@ fn the_refusal_is_the_first_one_the_decoder_reports_when_a_blob_has_several() {
 
 #[test]
 fn a_refusal_of_every_later_decoder_step_reaches_the_summary_unchanged() {
-    // One blob per refusal the nine cases above do not reach: the remaining instance fields of
+    // One blob per refusal the ten cases above do not reach: the remaining instance fields of
     // step 7, an enum parameter fault, a boundary input and a connection fault of step 8, the
     // other schedule faults of step 9 and the state budget of step 10.
     let enum_holder = || {

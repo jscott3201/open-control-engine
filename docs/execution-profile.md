@@ -82,6 +82,15 @@ order. See
 [Atomic block firing refuses some CDL-legal feedback](cdl-coverage.md#atomic-block-firing-refuses-some-cdl-legal-feedback)
 for which classes can trigger it and the remedies.
 
+Step 3 advances each stateful block on its own, from the inputs of the frame. A feedback loop
+closed through the state of a continuous block, an integrator fed back through a gain for example,
+is one continuous system, and stepping its blocks one at a time is an explicit step of that
+system: an integrator fed back through a gain `-a` becomes `x(k+1) = (1 - a·h)·x(k)`, which
+diverges when `a·h > 2`. So the engine refuses such a loop at load with `continuous-loop` until it
+solves these loops jointly. The same loop through a `CDL.Discrete` block, a `UnitDelay` or a
+sampler, is a sampled loop and loads. See
+[Loops closed through a continuous block are refused](cdl-coverage.md#loops-closed-through-a-continuous-block-are-refused).
+
 Repeating a timestamp does not repeat an observation of the same transition. Every successful call
 advances state again. Time-dependent blocks see zero elapsed time, but call-based state still
 changes. The engine performs no hidden same-time evaluation, event queue processing, rollback, or
@@ -131,7 +140,8 @@ event at the frame of the event (issue #768; design note
 The blocks this concerns are `Reals.PIDWithReset` (PI and PID modes: `trigger` feeds through; the
 reset back-solves the integrator to `y_reset - (P + D)` from the frame's terms, and the frame emits
 through the normal path, `P + D + (y_reset - (P + D))`, which can differ from `y_reset` by an ulp),
-`Reals.IntegratorWithReset` (`trigger` and `y_reset_in` feed through; `u` stays a loop cut),
+`Reals.IntegratorWithReset` (`trigger` and `y_reset_in` feed through; `u` does not, but a loop
+closed through `u` with no `CDL.Discrete` block on it is a refused `continuous-loop`),
 `Integers.OnCounter` (`trigger` and `reset` feed through), and `Discrete.TriggeredSampler` and
 `Discrete.TriggeredMax` (no event at frame 0; both already fed through). `PIDWithReset` in the P
 and PD modes has no integrator, ignores `trigger` and does not feed it through. `Logical.Change`, `Edge` and

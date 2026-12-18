@@ -11,8 +11,12 @@ fn set(state: &mut RunState, conn: ConnectorId, value: Value) {
     state.values[conn.0 as usize] = value;
 }
 
+/// The loop closes through a `Sampler` firing every frame, which emits `add`'s current output at
+/// each sample instant, so the integrator sees the same input as with a direct connection. Without
+/// it the loop runs through the integrator's state only and is refused as a continuous loop
+/// (issue #1208).
 #[test]
-fn integrator_with_reset_cuts_feedback_loop_and_accumulates_in_two_pass_tick() {
+fn integrator_with_reset_cuts_a_sampled_feedback_loop_and_accumulates_in_two_pass_tick() {
     let mut b = ModelBuilder::default();
     let (integrator, integrator_in, integrator_out) = b.block_real(make(
         "CDL.Reals.IntegratorWithReset",
@@ -31,10 +35,15 @@ fn integrator_with_reset_cuts_feedback_loop_and_accumulates_in_two_pass_tick() {
         &[("k", Value::Boolean(false))],
     ));
     let (add, add_in, add_out) = b.block_real(make("CDL.Reals.Add", &[]));
+    let (_sampler, sampler_in, sampler_out) = b.block_real(make(
+        "CDL.Discrete.Sampler",
+        &[("samplePeriod", Value::Real(1.0))],
+    ));
 
     b.connect(integrator_out[0], add_in[0]);
     b.connect(one_out[0], add_in[1]);
-    b.connect(add_out[0], integrator_in[0]);
+    b.connect(add_out[0], sampler_in[0]);
+    b.connect(sampler_out[0], integrator_in[0]);
     b.connect(reset_out[0], integrator_in[1]);
     b.connect(trigger_out[0], integrator_in[2]);
 

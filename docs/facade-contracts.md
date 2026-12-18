@@ -124,7 +124,15 @@ cycle exists, so the model may be CDL-legal, and the refusal is a
 fail-closed engine coverage limit. The message says so and suggests splitting the block. The block
 shapes that can trigger it and the remedies are listed under
 [Atomic block firing refuses some CDL-legal feedback](cdl-coverage.md#atomic-block-firing-refuses-some-cdl-legal-feedback),
-and scheduling such models is tracked in GitHub issue #347. CXF loads use authored IRIs. Exactly
+and scheduling such models is tracked in GitHub issue #347. A `continuous-loop` refusal (issue #1208)
+is the third code: a feedback loop closed through the state of a `CDL.Reals.IntegratorWithReset` or
+`CDL.Reals.MovingAverage` with no `CDL.Discrete` block on it. The model is CDL-legal, and the
+refusal is a coverage limit of this engine
+([Loops closed through a continuous block](cdl-coverage.md#loops-closed-through-a-continuous-block-are-refused)).
+Its subjects are member connector identities in cycle order from the state edge's input, at most
+`oce_graph::MAX_CONTINUOUS_LOOP_MEMBERS` (32) of them; `<n>` in each message is the length of the
+whole cycle, and the last listed member of a longer cycle names its next member as `not listed`.
+CXF loads use authored IRIs. Exactly
 one cycle is reported even when several exist: a depth-first search over the connectors (or blocks) left unscheduled, visiting roots
 and successors in declaration order, reports the first cycle it closes. Like every receipt, the
 records are in **subject order, not loop order**. Each message is bounded independently of the loop

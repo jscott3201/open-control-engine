@@ -146,6 +146,63 @@ pub(crate) fn delay() -> Image {
     image
 }
 
+/// An `IntegratorWithReset` (c0 `u`, c1 `y_reset_in`, c2 `trigger`, c3 `y`) fed back through a
+/// `MultiplyByParameter` (c4 `u`, c5 `y`): `c3 → c4` and `c5 → c0`, the reset inputs on the
+/// boundary inputs `urn:test:yr` and `urn:test:trg`, `c3` the boundary output. With `delay`, a
+/// `UnitDelay` (c6 `u`, c7 `y`) sits between the gain and the integrator (`c5 → c6`, `c7 → c0`),
+/// which makes it a sampled loop the decoder accepts; without, the loop closes through the
+/// integrator's state alone and the decoder refuses it (issue #1208). The schedule respects
+/// emit-before either way: the integrator's `y` does not depend on its `u`.
+pub(crate) fn integrator_loop(delay: bool) -> Image {
+    // Classes sort by path, so the `UnitDelay`, when present, is class 0.
+    let first = u32::from(delay);
+    let mut image = Image::new();
+    image.classes = vec![
+        class("CDL.Reals.IntegratorWithReset"),
+        class("CDL.Reals.MultiplyByParameter"),
+    ];
+    image.connectors = 6;
+    image.instances = vec![
+        inst(
+            first,
+            "CDL.Reals.IntegratorWithReset",
+            &[],
+            &[0, 1, 2],
+            &[3],
+        ),
+        inst(
+            first + 1,
+            "CDL.Reals.MultiplyByParameter",
+            &[("k", Value::Real(-0.5))],
+            &[4],
+            &[5],
+        ),
+    ];
+    image.schedule = vec![0, 1];
+    // Connections sort by consumer.
+    image.connections = vec![(5, 0), (3, 4)];
+    if delay {
+        image.classes.insert(0, class("CDL.Discrete.UnitDelay"));
+        image.connectors = 8;
+        image.instances.push(inst(
+            0,
+            "CDL.Discrete.UnitDelay",
+            &[("samplePeriod", Value::Real(1.0))],
+            &[6],
+            &[7],
+        ));
+        image.schedule = vec![0, 1, 2];
+        image.connections = vec![(7, 0), (3, 4), (5, 6)];
+    }
+    // Boundary inputs sort by path.
+    image.inputs = vec![
+        input("urn:test:trg", VType::Boolean, &[2]),
+        input("urn:test:yr", VType::Real, &[1]),
+    ];
+    image.outputs = vec![out("urn:test:y", 3)];
+    image
+}
+
 pub(crate) fn refusal(image: &Image) -> BlobError {
     match decode(&image.to_bytes()) {
         Err(error) => error,

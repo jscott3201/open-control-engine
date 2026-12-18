@@ -43,6 +43,7 @@ mod parameter_documents;
 mod array_extent;
 mod authored_point_identity;
 mod blob_constructed_budget;
+mod blob_continuous_loop;
 mod blob_element_shapes;
 mod blob_event_input_schedule;
 mod blob_fuzz;

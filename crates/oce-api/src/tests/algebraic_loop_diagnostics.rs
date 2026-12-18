@@ -373,7 +373,7 @@ fn self_loop_refusal_reports_one_algebraic_loop_error_per_member_at_schedule() {
     );
     let remedy = "The connectors form a direct-feedthrough cycle not broken by a state-holding \
                   block. CDL §7.16 forbids algebraic loops. Remedy: insert a delay block \
-                  (CDL.Logical.Pre, CDL.Discrete.UnitDelay) or an integrator into the loop.";
+                  (CDL.Logical.Pre, CDL.Discrete.UnitDelay) into the loop.";
     assert_eq!(
         records[0].message(),
         format!(

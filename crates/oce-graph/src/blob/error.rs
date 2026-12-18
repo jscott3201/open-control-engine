@@ -201,6 +201,16 @@ pub enum BlobError {
         /// What was wrong at that position.
         fault: ScheduleFault,
     },
+    /// A feedback loop closes through the state of a continuous block: a cycle of the model's
+    /// Real connectors runs through the `u → y` state edge of a `CDL.Reals.IntegratorWithReset`
+    /// or a `CDL.Reals.MovingAverage`, with no `CDL.Discrete.*` block on it (issue #1208). The
+    /// load refuses such a model with `BuildError::ContinuousLoop`, so no encoder writes one; the
+    /// decoder makes the same check after the schedule's, in time linear in the model.
+    ContinuousLoop {
+        /// The block id whose state edge closes the loop, the lowest of the loop's state-edge
+        /// blocks.
+        block: u32,
+    },
     /// The model's state regions exceed [`MAX_STATE_WORDS`](crate::MAX_STATE_WORDS) words, or the
     /// allocator refused the in-budget buffer.
     StateTooLarge {
@@ -483,6 +493,11 @@ impl core::fmt::Display for BlobError {
             Self::InvalidSchedule { position, fault } => {
                 write!(f, "schedule position {position}: {fault:?}")
             }
+            Self::ContinuousLoop { block } => write!(
+                f,
+                "a feedback loop closes through the state of continuous block {block}; this \
+                 build does not run loops closed through continuous blocks"
+            ),
             Self::StateTooLarge { block, requested } => write!(
                 f,
                 "run state of {requested} words through block {block} exceeds the supported maximum"

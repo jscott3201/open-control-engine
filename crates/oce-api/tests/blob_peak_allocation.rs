@@ -256,6 +256,50 @@ fn a_wide_block_of_unread_outputs_stays_within_the_linear_term() {
     );
 }
 
+/// The same densest shape with an integrator reading one of the outputs, so the decoder also runs
+/// the continuous-loop search (issue #1208) over every connector: its buffers, about 28 bytes per
+/// connector, are freed before the state is reserved, and the peak stays within the linear term.
+#[test]
+fn a_wide_block_beside_an_integrator_stays_within_the_linear_term() {
+    let nout = 200_000u32;
+    let (u, reset, trigger, y) = (nout + 1, nout + 2, nout + 3, nout + 4);
+    let mut image = Image::new();
+    image.classes = vec![
+        class("CDL.Reals.IntegratorWithReset"),
+        class("CDL.Routing.RealScalarReplicator"),
+    ];
+    image.connectors = nout + 5;
+    image.instances = vec![
+        stateless(
+            1,
+            vec![0],
+            (1..=nout).collect(),
+            &[("nout", Value::Integer(i64::from(nout)))],
+        ),
+        blob_models::inst(
+            0,
+            "CDL.Reals.IntegratorWithReset",
+            &[],
+            &[u, reset, trigger],
+            &[y],
+        ),
+    ];
+    image.schedule = vec![0, 1];
+    image.connections = vec![(1, u)];
+    image.inputs = vec![
+        blob_models::input("urn:test:trg", VType::Boolean, &[trigger]),
+        blob_models::input("urn:test:u", VType::Real, &[0]),
+        blob_models::input("urn:test:yr", VType::Real, &[reset]),
+    ];
+    let bytes = image.to_bytes();
+    let (ratio, outcome) = peak(&bytes);
+    assert_eq!(outcome, Ok(()));
+    assert!(
+        ratio <= LINEAR_PEAK_RATIO as f64,
+        "peak {ratio:.2}x the blob length"
+    );
+}
+
 /// The four shapes of issue #700, by the blob lengths it records. Each `table_524288_2` block
 /// held 8 MiB from one 60-byte record, and nothing summed them: 16 peaked at 134,225,920 bytes
 /// and 64 at 536,903,536; issue #700 bounded them by the constructed budget. A lone corner cell is
