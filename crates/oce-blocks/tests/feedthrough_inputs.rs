@@ -7,12 +7,15 @@
 //! class whose port count a parameter sets is also checked across widths and selector, mask and
 //! axis values, including out-of-range selectors and widths of zero. Those classes never answer
 //! [`FeedthroughInputs::Scan`], and at their widest their descriptions list at most one input
-//! per input and output, which is what keeps the search linear on a wide block. The hostile
-//! parameter fuzz (`hostile_parameters.rs`) checks the same agreement on random tables.
+//! per input and output, which is what keeps the search linear on a wide block. A probe built
+//! from each class's own structural, matrix and time-table rules finds every class whose port
+//! count a parameter moves, whatever its name, and holds that none of them answers `Scan`. The
+//! hostile parameter fuzz (`hostile_parameters.rs`) checks the same agreement on random tables.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use oce_blocks::{Block, FeedthroughInputs, MAX_RESOLVED_PORT_WIDTH, catalog, lookup};
+use oce_blocks::{Block, FeedthroughInputs, MAX_RESOLVED_PORT_WIDTH, ParamRule, catalog, lookup};
 use oce_model::{ParamTable, Value};
 
 fn table(params: &[(String, Value)]) -> ParamTable {
@@ -269,4 +272,118 @@ fn at_their_widest_the_descriptions_list_no_more_than_the_ports() {
         checked += 1;
     }
     assert_eq!(checked, 25);
+}
+
+/// Parameter tables that may move a class's port count, built from the class's own rules: each
+/// structural parameter alone at widths of 0, 1 and 3 and at either Boolean value, each matrix
+/// parameter at 2 × 3, each time table at four value columns, all of them together, and none.
+fn port_probes(rules: &[ParamRule]) -> Vec<Vec<(String, Value)>> {
+    let mut probes = vec![Vec::new()];
+    let mut together = Vec::new();
+    for rule in rules {
+        match *rule {
+            ParamRule::Structural { name, .. } => {
+                for value in [
+                    Value::Integer(0),
+                    Value::Integer(1),
+                    Value::Integer(3),
+                    Value::Boolean(false),
+                    Value::Boolean(true),
+                ] {
+                    probes.push(vec![(name.to_owned(), value)]);
+                }
+                together.push(int(name, 3));
+            }
+            ParamRule::RealMatrixElements { base, .. } => {
+                let cell = (format!("{base}_2_3"), Value::Real(1.0));
+                probes.push(vec![cell.clone()]);
+                together.push(cell);
+            }
+            ParamRule::TimeTableMatrix { base, .. } => {
+                let table: Vec<(String, Value)> = (1..=2)
+                    .flat_map(|row| {
+                        (1..=5).map(move |col| {
+                            (format!("{base}_{row}_{col}"), Value::Real(f64::from(row)))
+                        })
+                    })
+                    .collect();
+                probes.push(table.clone());
+                together.extend(table);
+            }
+            _ => {}
+        }
+    }
+    probes.push(together);
+    probes
+}
+
+#[test]
+fn a_class_whose_port_count_moves_with_its_parameters_never_answers_scan() {
+    // Over the whole catalog, by rule and not by name: a class added later whose resolved port
+    // count differs from its static signature is caught here as long as a structural, matrix or
+    // time-table rule declares the parameter that moves it, which is what makes a change of that
+    // parameter rebuild the model.
+    let mut moved = BTreeSet::new();
+    for entry in catalog() {
+        for params in port_probes(entry.param_rules) {
+            let block = make(entry.class_path, &params);
+            let declared = block.signature();
+            let resolved = block.resolved_signature();
+            if (resolved.inputs.len(), resolved.outputs.len())
+                == (declared.inputs.len(), declared.outputs.len())
+            {
+                continue;
+            }
+            moved.insert(entry.class_path);
+            for out in 0..resolved.outputs.len() {
+                assert!(
+                    !matches!(block.feedthrough_inputs(out), FeedthroughInputs::Scan),
+                    "{} {params:?}: output {out} answers Scan, and its port count moved",
+                    entry.class_path
+                );
+            }
+        }
+    }
+    // Exactly the 25 width-driven classes and the three `TimeTable` sources: a class that starts
+    // to move its ports shows here first.
+    let expected: BTreeSet<&str> = catalog()
+        .iter()
+        .filter(|entry| entry.width_driven || entry.class_path.ends_with(".TimeTable"))
+        .map(|entry| entry.class_path)
+        .collect();
+    assert_eq!(expected.len(), 28);
+    assert_eq!(moved, expected);
+}
+
+#[test]
+fn the_reference_reading_lists_a_zero_step_once_and_stops_at_the_inputs() {
+    // `listed` asks the block only for `Scan`; `CDL.Reals.Add` feeds both inputs through.
+    let block = make("CDL.Reals.Add", &[]);
+    let read = |described: FeedthroughInputs, inputs: usize| -> Vec<usize> {
+        described.listed(block.as_ref(), 0, inputs).collect()
+    };
+    let strided = |first, step, count| FeedthroughInputs::Strided { first, step, count };
+    let none: [usize; 0] = [];
+    // A zero step names `first` once, however large `count` is, as the search reads it; a hostile
+    // count is read in one step.
+    assert_eq!(read(strided(1, 0, usize::MAX), 3), [1]);
+    assert_eq!(read(strided(3, 0, usize::MAX), 3), none);
+    assert_eq!(read(strided(1, 0, 0), 3), none);
+    // Any other step lists ascending inputs and ends at the first at or past the inputs.
+    assert_eq!(read(strided(0, 1, usize::MAX), 3), [0, 1, 2]);
+    assert_eq!(read(strided(1, 2, usize::MAX), 6), [1, 3, 5]);
+    assert_eq!(read(strided(2, usize::MAX, usize::MAX), 3), [2]);
+    assert_eq!(
+        read(strided(usize::MAX - 1, 1, usize::MAX), usize::MAX),
+        [usize::MAX - 1]
+    );
+    // An offset that overflows ends the list too.
+    assert_eq!(
+        read(strided(usize::MAX - 1, 2, usize::MAX), usize::MAX),
+        [usize::MAX - 1]
+    );
+    assert_eq!(read(FeedthroughInputs::All, 3), [0, 1, 2]);
+    assert_eq!(read(FeedthroughInputs::All, 0), none);
+    assert_eq!(read(FeedthroughInputs::NONE, 3), none);
+    assert_eq!(read(FeedthroughInputs::Scan, 2), [0, 1]);
 }

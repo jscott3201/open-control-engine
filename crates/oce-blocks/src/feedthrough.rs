@@ -57,9 +57,15 @@ impl FeedthroughInputs {
     }
 
     /// The inputs this description lists, in ascending order, for a block with `inputs` resolved
-    /// inputs, asking `block` itself for a [`FeedthroughInputs::Scan`]; an input at or past
-    /// `inputs` is never yielded. A reference reading for tests and audits: a search that wants
-    /// the description's cost bound reads the variants itself. Never panics.
+    /// inputs, asking `block` itself for a [`FeedthroughInputs::Scan`]. Read as `oce-graph`'s
+    /// continuous-loop search reads it: a [`FeedthroughInputs::Strided`] with a zero step lists
+    /// `first` once, however large `count` is, and the list ends at the first input at or past
+    /// `inputs`, which is never yielded.
+    ///
+    /// A reference reading for tests and audits: a search that wants the description's cost bound
+    /// reads the variants itself. Bounded whatever the description: it yields at most `inputs`
+    /// items and takes at most `inputs + 1` steps, so a hostile `count` costs nothing. Never
+    /// panics.
     pub fn listed<'a>(
         self,
         block: &'a dyn Block,
@@ -68,7 +74,12 @@ impl FeedthroughInputs {
     ) -> impl Iterator<Item = usize> + 'a {
         let (first, step, count, scan) = match self {
             Self::All => (0, 1, inputs, false),
-            Self::Strided { first, step, count } => (first, step, count, false),
+            Self::Strided { first, step, count } => {
+                // A zero step names one input, as the search reads it; any other step makes the
+                // list strictly ascending, so the `inputs` cut below ends it within `inputs + 1`.
+                let count = if step == 0 { count.min(1) } else { count };
+                (first, step, count, false)
+            }
             Self::Scan => (0, 1, inputs, true),
         };
         (0..count)

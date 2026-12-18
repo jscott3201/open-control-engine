@@ -572,6 +572,22 @@ pub trait Block: Send + Sync {
     /// instead, and `tests/feedthrough_inputs.rs` holds every registry class's answer to its own
     /// [`Block::feeds_through`] across parameter tables. Called only with `out_idx` below the
     /// resolved output count; any other value returns some answer. Never panics.
+    ///
+    /// # What a wrong answer costs
+    ///
+    /// `oce-graph`'s continuous-loop check (BUILD and the compiled-schedule decoder) reads only
+    /// this answer for a block's feedthrough, so an answer that disagrees with
+    /// [`Block::feeds_through`] is a safety defect, not a slow path:
+    ///
+    /// - **An input too few** hides that edge: a feedback loop closed through it and the state of
+    ///   a continuous block loads, and runs with a frame-dependent trajectory instead of being
+    ///   refused.
+    /// - **An input too many** adds an edge the block does not have: a legal model is refused as
+    ///   a continuous loop.
+    /// - **[`FeedthroughInputs::Scan`]** is always exact but costs one
+    ///   [`Block::feeds_through`] query per input for each output the search reaches: inputs ×
+    ///   outputs for the block, quadratic in its ports when a parameter sets their count. Only a
+    ///   class with a fixed port count may answer it.
     fn feedthrough_inputs(&self, _out_idx: usize) -> FeedthroughInputs {
         FeedthroughInputs::Scan
     }

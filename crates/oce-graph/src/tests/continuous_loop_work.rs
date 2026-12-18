@@ -305,6 +305,72 @@ fn the_wide_cases_are_ones_a_pairwise_search_could_not_finish() {
     );
 }
 
+#[test]
+fn a_hub_is_listed_once_however_many_of_its_outputs_lie_on_the_loop() {
+    // Every output of a dense `MatrixGain` (each answers `All`) feeds a `MultiSum` into the
+    // integrator, and the integrator feeds every gain input: all 1,024 gain outputs lie in the
+    // loop's component, and the naming search reaches each of them before it reaches `y`. Listing
+    // the gain's inputs once per output, in the component search or in the naming of the cycle,
+    // would read 2²⁰ inputs; the bound for the model is about 49,000 units.
+    let side = 1024;
+    let mut b = ModelBuilder::default();
+    let (_, _, reset) = add(
+        &mut b,
+        "CDL.Reals.Sources.Constant",
+        &[("k", Value::Real(0.0))],
+    );
+    let (_, _, trigger) = add(
+        &mut b,
+        "CDL.Logical.Sources.Constant",
+        &[("k", Value::Boolean(false))],
+    );
+    let (_, int_in, int_out) = add(&mut b, "CDL.Reals.IntegratorWithReset", &[]);
+    b.connect(reset[0], int_in[1]);
+    b.connect(trigger[0], int_in[2]);
+    let gain = format!("K_{side}_{side}");
+    let (_, gain_in, gain_out) = add(
+        &mut b,
+        "CDL.Reals.MatrixGain",
+        &[(gain.as_str(), Value::Real(1.0))],
+    );
+    let (_, sum_in, sum_out) = add(
+        &mut b,
+        "CDL.Reals.MultiSum",
+        &[("nin", Value::Integer(i64::try_from(side).unwrap()))],
+    );
+    assert_eq!(
+        (gain_in.len(), gain_out.len(), sum_in.len()),
+        (side, side, side)
+    );
+    for &input in &gain_in {
+        b.connect(int_out[0], input);
+    }
+    for (&output, &input) in gain_out.iter().zip(&sum_in) {
+        b.connect(output, input);
+    }
+    b.connect(sum_out[0], int_in[0]);
+    assert!(side * side >= 20 * bound(&b), "bound {}", bound(&b));
+    for want_cycle in [false, true] {
+        let (found, steps) = measured(&b, want_cycle, bound(&b));
+        assert!(steps <= bound(&b), "{steps} units, bound {}", bound(&b));
+        let found = found.expect("a continuous loop");
+        assert_eq!(found.block, BlockId(2));
+        if want_cycle {
+            assert_eq!(
+                found.cycle,
+                [
+                    int_in[0],
+                    int_out[0],
+                    gain_in[0],
+                    gain_out[0],
+                    sum_in[0],
+                    sum_out[0]
+                ]
+            );
+        }
+    }
+}
+
 /// The wide model as a blob: the integrator's reset inputs on constants, every open wide input on
 /// one boundary input.
 fn wide_blob(class: &str, params: &[(&str, Value)], looped: bool) -> (Vec<u8>, usize) {
