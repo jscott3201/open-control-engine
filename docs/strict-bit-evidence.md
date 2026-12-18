@@ -57,6 +57,46 @@ cannot get a runner stays queued, its fan-in never starts, and `CI OK` never rep
 branch protection keeps the pull request unmergeable. There is no fallback to emulation, no
 skipped cell and no stored result that stands in for a missing run.
 
+## Maths functions no block calls yet
+
+`expm1` and `log1p` joined `oce-blocks`' `math` module ahead of the continuous classes that will
+call them (issue [#1209](https://github.com/jscott3201/open-control-engine/issues/1209), decision
+D3 of the block-wise hold note, `docs/design/block-wise-hold.md`). Until a block calls them there
+is no block signal to add to the corpus; those signals come with the classes, in the change that puts
+the functions into state (decision D4). In the meantime the functions themselves are observed in
+every strict-bit cell, through a table of their own beside the corpus:
+[`functions.tsv`](../crates/oce-conformance/tests/fixtures/strict_bits/functions.tsv), 96 inputs
+of `expm1` and 82 of `log1p`. They are the IEEE special values, signed zeros and every class of
+subnormal, an input on each side of every branch threshold of the pinned `libm` sources (found by
+bisection on the branch conditions, so a threshold row is the last double before the condition
+changes and the first after it), arguments near overflow, and a spread of ordinary values.
+
+Each row holds two words besides its input. `reference` is the correctly rounded value, from
+[`derive_functions.py`](../crates/oce-conformance/tests/fixtures/strict_bits/derive_functions.py),
+which computes with Python's `decimal` module and shares no code with the engine or `libm`: it
+works at 60 significant digits plus the leading zeros of a small argument, proves that no rounding
+boundary lies within its error bound of the result, and repeats the computation at 80 digits. The
+special values are IEEE 754-2019 section 9.2's definitions, not computed. `observed` is what the
+pinned `libm` returned when the table was captured (macOS arm64, debug codegen). It differs from
+`reference` in five finite rows, each by one unit in the last place, which the error bound of the
+`libm` sources (below one unit) allows, and in the payload of the two negative-NaN rows.
+
+The `functions` module of the `strict_bits` binary, which every cell runs, requires this checkout
+to return `observed` for every row, bit for bit, a NaN as any NaN (the cross-cell rule of the
+corpus); `oce_blocks::math::{expm1, log1p}` re-export the very `libm` items it calls. It also
+requires the table to be canonical, each observation within one unit of its reference, the special
+inputs and every threshold case present, and the raw bits to repeat within a process; a one-unit
+change to any observed word must be reported at that row and no other. Four green cells therefore
+show the four Linux architecture and codegen cells returning the same bits. The table is never
+re-blessed: `OCE_STRICT_FUNCTIONS_OUT=<new file>` writes a capture and refuses an existing file, as
+the corpus capture does. `oce-blocks`' own suite holds the module's results within one unit of the
+same references on every target it runs on, macOS and Windows included, which is a claim about
+accuracy, not about bits.
+
+This is no more a `libm` guarantee than the corpus is: an observation over 178 inputs. `frexp`
+and `scalbn`, exported in the same change for the held-input PID step, are exact operations and
+need no observation; `oce-blocks` tests them against an integer definition of their bits.
+
 ## Receipt log
 
 [`receipts.json`](../crates/oce-conformance/tests/fixtures/strict_bits/receipts.json) is a log,
