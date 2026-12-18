@@ -647,17 +647,23 @@ sample; and the **state edge** `u → y` of `CDL.Reals.IntegratorWithReset` and
   through (a gain, an `Add`, a `PID`, a `LimitSlewRate`, a `Derivative`, a `Ramp`, another
   integrator), is refused with `continuous-loop`;
 - the same loop through a `CDL.Discrete.UnitDelay`, `ZeroOrderHold`, `Sampler`,
-  `FirstOrderHold` or `TriggeredSampler` is a sampled loop and loads;
+  `FirstOrderHold`, `TriggeredSampler`, `TriggeredMax` or `TriggeredMovingMean` is a sampled
+  loop and loads, including through the ones that declare `u → y` as feedthrough;
 - a loop that leaves the Real connectors, through a comparison into a Boolean input such as
-  `TimerAccumulating.u` or through `Logical.Pre`, is not a continuous loop;
+  `TimerAccumulating.u` or through `Logical.Pre`, is not a continuous loop, nor is one that
+  leaves and comes back, through a comparison and `BooleanToReal` or through `RealToInteger` and
+  `IntegerToReal`;
 - a loop through `PID`, `LimitSlewRate`, `Derivative`, `Ramp` or `MovingAverage` alone, with no
   integrator, closes through feedthrough only and stays an `algebraic-loop`. `MovingAverage`
   declares `u → y` as feedthrough until its block-wise hold lands, so a loop through it alone is
   refused as `algebraic-loop` first, and one through it and an integrator as `continuous-loop`.
 
 The algebraic-loop checks run first: a model with both kinds of loop is refused as
-`algebraic-loop`. Feedback into an integrator's `trigger` or `y_reset_in` is an `algebraic-loop`,
-as [above](#atomic-block-firing-refuses-some-cdl-legal-feedback).
+`algebraic-loop`. Feedback from an integrator's own `y` into its own `trigger` or `y_reset_in`
+is an `algebraic-loop`, as [above](#atomic-block-firing-refuses-some-cdl-legal-feedback). A loop
+that enters a second integrator at its `y_reset_in` and closes through the first one's state is a
+`continuous-loop`, although `y_reset_in` is read only when the trigger fires: the graph counts
+the declared feedthrough `y_reset_in → y`, not when it is read.
 
 **What the refusal names.** `BuildError::ContinuousLoop` carries one shortest cycle through the
 state edge of the loop's block first in declaration order, listed from that block's `u`, then its
@@ -665,8 +671,12 @@ state edge of the loop's block first in declaration order, listed from that bloc
 state-edge blocks the listed members pass through. The receipt holds one `continuous-loop` error
 per listed member ([facade contract](facade-contracts.md)). A compiled-schedule blob holding such
 a loop is refused by the decoder with `BlobError::ContinuousLoop`, naming the block. The check is
-one pass of Tarjan's algorithm, linear in connectors, connections and the feedthrough pairs the
-schedule already queries.
+one pass of Tarjan's algorithm. It reads each block's own description of the inputs each output
+feeds through from (`Block::feedthrough_inputs`) instead of asking every input-output pair, so a
+wide routing block such as a `RealExtractSignal` of 200,000 inputs and outputs costs its 200,000
+edges, not 4 × 10¹⁰ pairs, and a wide block whose outputs each read every input, such as a
+`Sort`, passes through one shared vertex. For a model of the engine's own classes, which is every
+model a blob can carry, the check is linear in connectors and blocks.
 
 **Remedy.** Insert a `CDL.Discrete.UnitDelay` or a sampler into the loop. This makes it a sampled
 loop at the sampler's period, which changes the model's behaviour, so it is not equivalent to the

@@ -483,14 +483,15 @@ A blob of the 46 G36 catalog fixtures is 306 to 17,001 bytes (123,098 in all). `
 what it returns — the model arena, the blocks and whatever their constructors allocate, the schedule,
 the run state and the I/O table — plus one default-parameter block per class for its signature
 hash and four scratch vectors, and, when a block is an `IntegratorWithReset` or a `MovingAverage`,
-the continuous-loop check's seven buffers (28 bytes per connector and 4 per Real connection), all
-freed before it returns; I/O paths and payloads borrow the input bytes. `crates/oce-api/tests/blob_allocations.rs` pins that count exactly for every fixture, and
+the continuous-loop check's five buffers (24 bytes per connector and 20 per block), all
+freed before it returns, the check itself taking time linear in the connectors and blocks however
+wide a block is ([CDL coverage](cdl-coverage.md#loops-closed-through-a-continuous-block-are-refused)); I/O paths and payloads borrow the input bytes. `crates/oce-api/tests/blob_allocations.rs` pins that count exactly for every fixture, and
 `blob_peak_allocation.rs` pins peak memory for hostile and dense shapes against the bound in the
 [trust model](#trust-model): the linear term, the constructed budget and the state budget.
 Executing frames allocates nothing: `crates/oce-graph/tests/blob_execution.rs` decodes every golden
 once and runs its 160 frames inside a counting-allocator region that must record zero
 allocations, against the `no_std + alloc` build of `oce-graph` in the `no-std-build` job. On the
-64-bit host the 46 decodes total 6,042 allocations and 1,044,179 bytes; the 7,360 frames allocate
+64-bit host the 46 decodes total 6,036 allocations and 1,045,879 bytes; the 7,360 frames allocate
 nothing, including the 172 warnings delivered to the counting sink. The
 [architecture's](architecture.md#determinism-and-the-two-allocation-carve-outs) two carve-outs
 still apply.

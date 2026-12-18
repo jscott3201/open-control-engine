@@ -1,7 +1,7 @@
 //! The compiled-schedule decoder's allocation count, pinned exactly for every golden (GitHub #400).
 //!
 //! `oce_graph::blob` documents what `decode` allocates: what it returns, one default-parameter block
-//! per class for its signature hash, four scratch vectors, and the continuous-loop search's seven
+//! per class for its signature hash, four scratch vectors, and the continuous-loop search's five
 //! buffers when a block has a state edge (issue #1208).
 //! This test turns that list into a formula over the decoded executable and requires the measured
 //! allocation count to equal it for all 46 goldens, so an undocumented allocation fails here. Block
@@ -74,9 +74,9 @@ fn documented(decoded: &Decoded<'_>) -> u64 {
     // Schedule: order and driver_of.
     count += some(blocks) + some(connectors);
     // The continuous-loop search (issue #1208), only when some block has a state edge: each
-    // connector's port index, the adjacency offsets, discovery index, low link and the two
-    // stacks, all sized by the connectors, and the adjacency's targets, one per input a Real
-    // output drives. All freed before the state is reserved.
+    // output's port index, sized by the connectors, and the discovery index, low link and the
+    // two stacks, sized by the connectors and one hub per block. All freed before the state is
+    // reserved.
     let state_edge = |class: &str| {
         matches!(
             class,
@@ -84,13 +84,7 @@ fn documented(decoded: &Decoded<'_>) -> u64 {
         )
     };
     if classes.iter().any(|class| state_edge(class)) {
-        let real = |c: usize| model.connectors[c].value_type == oce_model::ValueType::Real;
-        let real_edges = model
-            .connections
-            .iter()
-            .filter(|c| real(c.from.0 as usize) && real(c.to.0 as usize))
-            .count();
-        count += 6 + some(real_edges);
+        count += 5;
     }
     // The event plan (issue #800), only when some block declares settled event inputs and some
     // block is a pulse or a sample: thirteen fixed buffers, each sized once.

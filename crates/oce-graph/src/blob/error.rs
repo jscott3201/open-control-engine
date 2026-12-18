@@ -205,10 +205,15 @@ pub enum BlobError {
     /// Real connectors runs through the `u → y` state edge of a `CDL.Reals.IntegratorWithReset`
     /// or a `CDL.Reals.MovingAverage`, with no `CDL.Discrete.*` block on it (issue #1208). The
     /// load refuses such a model with `BuildError::ContinuousLoop`, so no encoder writes one; the
-    /// decoder makes the same check after the schedule's, in time linear in the model.
+    /// decoder makes the same check after the schedule's. The check reads each block's
+    /// [`Block::feedthrough_inputs`](oce_blocks::Block::feedthrough_inputs) description rather
+    /// than every input-output pair, so for the registry's classes, the only ones a blob can
+    /// name, it costs time linear in the connectors and blocks, however wide a block is.
     ContinuousLoop {
-        /// The block id whose state edge closes the loop, the lowest of the loop's state-edge
-        /// blocks.
+        /// The lowest block id among the state-edge blocks that lie on a continuous loop, when
+        /// the model has several loops or one loop through several such blocks (a decoded
+        /// block's declaration order is its id, and the load names the block first in
+        /// declaration order).
         block: u32,
     },
     /// The model's state regions exceed [`MAX_STATE_WORDS`](crate::MAX_STATE_WORDS) words, or the

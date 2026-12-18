@@ -52,9 +52,11 @@ mod class_signature;
 mod constructed;
 mod declared_parameters;
 mod element_extents;
+mod feedthrough;
 pub use catalog_rules::ParamRuleProjection;
 pub use class_signature::{class_is_target_bound, class_signature_hash};
 pub use constructed::{ConstructedBudget, MAX_CONSTRUCTED_WORDS, MAX_CONSTRUCTION_PEAK_BYTES};
+pub use feedthrough::FeedthroughInputs;
 mod conversions;
 mod discrete;
 mod discrete_sampled;
@@ -558,6 +560,21 @@ pub trait Block: Send + Sync {
     /// same-tick) depends on input `in_idx`. This is what cuts the DAG for loop-breakers
     /// (`01` §4.2; `03` §3). Loop-breaker `[S]` blocks return `false` for the state-bearing path.
     fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool;
+
+    /// The inputs output `out_idx` feeds through from, described in constant space: exactly the
+    /// inputs `i` below the resolved input count for which [`Block::feeds_through`]`(i, out_idx)`
+    /// is true ([`FeedthroughInputs`] defines each form). A graph search reads this to follow each
+    /// of a block's feedthrough edges once instead of asking every `(input, output)` pair, which
+    /// for a wide routing block is quadratic in its ports.
+    ///
+    /// The default is [`FeedthroughInputs::Scan`], which makes no claim; it is exact for any
+    /// block. Every registry class whose port count is set by a parameter answers a description
+    /// instead, and `tests/feedthrough_inputs.rs` holds every registry class's answer to its own
+    /// [`Block::feeds_through`] across parameter tables. Called only with `out_idx` below the
+    /// resolved output count; any other value returns some answer. Never panics.
+    fn feedthrough_inputs(&self, _out_idx: usize) -> FeedthroughInputs {
+        FeedthroughInputs::Scan
+    }
 
     /// The role input `in_idx` plays in a `when` event this resolved block applies at the frame of
     /// the event, or `None` when it plays none. Every input with a role also feeds through

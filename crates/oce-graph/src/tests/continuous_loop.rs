@@ -389,14 +389,24 @@ fn the_same_loop_through_a_unit_delay_or_a_sampled_block_loads() {
         let b = integrator_loop_through(breaker, &period);
         assert_eq!(verdict(&b), Verdict::Loads, "{breaker}");
     }
-    // A triggered sampler, its trigger on a constant.
-    let mut b = ModelBuilder::default();
-    let (_, u, y) = integrator(&mut b);
-    let (_, inputs, outputs) =
-        block_with_constants(&mut b, "CDL.Discrete.TriggeredSampler", &[], &["u"]);
-    b.connect(y, inputs[0]);
-    b.connect(outputs[0], u);
-    assert_eq!(verdict(&b), Verdict::Loads, "TriggeredSampler");
+    // The triggered classes, each trigger on a constant. `TriggeredMax` and
+    // `TriggeredMovingMean` declare `u → y` as feedthrough, a sample at the trigger, which the
+    // `CDL.Discrete` rule leaves out of the graph.
+    for (breaker, params) in [
+        ("CDL.Discrete.TriggeredSampler", vec![]),
+        ("CDL.Discrete.TriggeredMax", vec![]),
+        (
+            "CDL.Discrete.TriggeredMovingMean",
+            vec![("n", Value::Integer(3))],
+        ),
+    ] {
+        let mut b = ModelBuilder::default();
+        let (_, u, y) = integrator(&mut b);
+        let (_, inputs, outputs) = block_with_constants(&mut b, breaker, &params, &["u"]);
+        b.connect(y, inputs[0]);
+        b.connect(outputs[0], u);
+        assert_eq!(verdict(&b), Verdict::Loads, "{breaker}");
+    }
     // And the control: the same loop through a plain gain instead.
     let b = integrator_loop_through("CDL.Reals.MultiplyByParameter", &[("k", Value::Real(2.0))]);
     assert_eq!(verdict(&b), Verdict::Continuous);
@@ -414,6 +424,104 @@ fn a_loop_through_a_moving_average_and_an_integrator_names_both_state_edges() {
     b.connect(ma_out[0], u);
     let (_, _, state_edges) = continuous_loop(&b);
     assert_eq!(state_edges, [block_name(&b, int), block_name(&b, ma)]);
+}
+
+/// A block of another class whose resolved signature and kind are `inner`'s, with no
+/// feedthrough: the class's state edge, read from its path, is then the only way through it.
+struct WithoutFeedthrough(Box<dyn Block>);
+
+impl Block for WithoutFeedthrough {
+    fn signature(&self) -> &'static BlockSignature {
+        self.0.signature()
+    }
+    fn resolved_signature(&self) -> oce_blocks::ResolvedBlockSignature<'_> {
+        self.0.resolved_signature()
+    }
+    fn kind(&self) -> BlockKind {
+        self.0.kind()
+    }
+    fn feeds_through(&self, _in_idx: usize, _out_idx: usize) -> bool {
+        false
+    }
+}
+
+#[test]
+fn a_moving_averages_state_edge_holds_once_its_feedthrough_is_gone() {
+    // Today `MovingAverage` feeds `u` through to `y`, so a loop through it alone is refused as an
+    // algebraic loop. Its state edge is read from the class path, not the feedthrough: without
+    // the feedthrough, the same loop is a continuous loop through its state.
+    let mut b = ModelBuilder::default();
+    let inner = make("CDL.Reals.MovingAverage", &[("delta", Value::Real(60.0))]);
+    let (ma, ma_in, ma_out) = b.block_real(Box::new(WithoutFeedthrough(inner)));
+    let (g_u, g_y) = gain(&mut b);
+    b.connect(ma_out[0], g_u);
+    b.connect(g_y, ma_in[0]);
+    let (members, cycle_len, state_edges) = continuous_loop(&b);
+    let expected: Vec<String> = [ma_in[0], ma_out[0], g_u, g_y]
+        .iter()
+        .map(|&c| connector_name(&b, c))
+        .collect();
+    assert_eq!((members, cycle_len), (expected, 4));
+    assert_eq!(state_edges, [block_name(&b, ma)]);
+}
+
+#[test]
+fn a_loop_into_another_integrators_reset_value_is_continuous_though_read_only_at_a_trigger() {
+    // `y_reset_in → y` is declared feedthrough, the value `y` takes at a reset, so §8 counts it
+    // whenever the trigger fires or not. The loop closes through the first integrator's state.
+    let mut b = ModelBuilder::default();
+    let (first, u, y) = integrator(&mut b);
+    let (_, inputs, outputs) = block_with_constants(
+        &mut b,
+        "CDL.Reals.IntegratorWithReset",
+        &[],
+        &["y_reset_in"],
+    );
+    let reset_value = inputs[port("CDL.Reals.IntegratorWithReset", "y_reset_in").1];
+    b.connect(y, reset_value);
+    b.connect(outputs[0], u);
+    let (members, cycle_len, state_edges) = continuous_loop(&b);
+    let expected: Vec<String> = [u, y, reset_value, outputs[0]]
+        .iter()
+        .map(|&c| connector_name(&b, c))
+        .collect();
+    assert_eq!((members, cycle_len), (expected, 4));
+    assert_eq!(state_edges, [block_name(&b, first)]);
+    // An integrator's own `y` into its own `y_reset_in` closes through feedthrough alone.
+    let mut b = ModelBuilder::default();
+    let (_, inputs, outputs) = block_with_constants(
+        &mut b,
+        "CDL.Reals.IntegratorWithReset",
+        &[],
+        &["y_reset_in"],
+    );
+    b.connect(outputs[0], inputs[1]);
+    assert_eq!(verdict(&b), Verdict::Algebraic);
+}
+
+#[test]
+fn a_loop_that_leaves_the_real_connectors_and_comes_back_loads() {
+    // Through a comparison and `BooleanToReal`, or `RealToInteger` and `IntegerToReal`: the
+    // Boolean or Integer connector between them carries no edge.
+    for path in [
+        [
+            "CDL.Reals.GreaterThreshold",
+            "CDL.Conversions.BooleanToReal",
+        ],
+        [
+            "CDL.Conversions.RealToInteger",
+            "CDL.Conversions.IntegerToReal",
+        ],
+    ] {
+        let mut b = ModelBuilder::default();
+        let (_, u, y) = integrator(&mut b);
+        let (out_u, out_y) = single(&mut b, path[0], &[]);
+        let (back_u, back_y) = single(&mut b, path[1], &[]);
+        b.connect(y, out_u);
+        b.connect(out_y, back_u);
+        b.connect(back_y, u);
+        assert_eq!(verdict(&b), Verdict::Loads, "{path:?}");
+    }
 }
 
 /// `n` integrator-and-gain pairs in one ring, the reset inputs of each on shared constants.

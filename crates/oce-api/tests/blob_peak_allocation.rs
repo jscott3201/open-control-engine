@@ -257,8 +257,9 @@ fn a_wide_block_of_unread_outputs_stays_within_the_linear_term() {
 }
 
 /// The same densest shape with an integrator reading one of the outputs, so the decoder also runs
-/// the continuous-loop search (issue #1208) over every connector: its buffers, about 28 bytes per
-/// connector, are freed before the state is reserved, and the peak stays within the linear term.
+/// the continuous-loop search (issue #1208) over every connector: its buffers, 24 bytes per
+/// connector and 20 per block, are freed before the state is reserved, and the peak stays within
+/// the linear term.
 #[test]
 fn a_wide_block_beside_an_integrator_stays_within_the_linear_term() {
     let nout = 200_000u32;
