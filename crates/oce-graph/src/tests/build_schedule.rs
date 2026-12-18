@@ -22,7 +22,7 @@ fn chain_schedule_is_declaration_order() {
 
 #[test]
 fn pre_cut_accepts_feedback_without_fixed_point_analysis() {
-    // HostTick v1 accepts this from feedthrough shape alone. It does not prove that a corresponding
+    // The engine accepts this from feedthrough shape alone. It does not prove that a corresponding
     // Modelica event-iteration network has a fixed point.
     let mut b = ModelBuilder::default();
     let (source, _, src_out) = b.block("CDL.Reals.Sources.Constant", 0, 1, false, false);

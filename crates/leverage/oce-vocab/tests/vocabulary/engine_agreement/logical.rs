@@ -1,4 +1,4 @@
-//! Hand-derived HostTick traces for direct Logical classes. Inputs are boundary levels;
+//! Hand-derived EventSettled-v1 traces for direct Logical classes. Inputs are boundary levels;
 //! outputs are frame observations, not Modelica event iterations or downstream firings.
 
 use super::{Value, assert_boolean, assert_real, boolean, class_vocab, frame, loaded, real};

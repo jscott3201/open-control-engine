@@ -1,4 +1,4 @@
-//! One HostTick v1 frame driver, four callers (GitHub #400, #401, issue #444): for every G36
+//! One EventSettled-v1 frame driver, four callers (GitHub #400, #401, issue #444): for every G36
 //! catalog fixture the same frames run through
 //!
 //! * the **facade** (`Engine::prepare_frame` / `execute_frame`),

@@ -63,7 +63,7 @@ All **returned** restore errors precede mutation and preserve engine state; the 
 state to preserve.
 Panic, allocation failure, process termination and external host effects are outside this guarantee.
 Capture/restore do not create a storage transaction. A later delivery failure cannot undo a frame.
-At restored time, another accepted frame is another HostTick transition, not event iteration.
+At restored time, another accepted frame is another frame transition, not event iteration.
 
 `SampleTrigger` and the four sampled `Discrete` classes validate **one exact stored index**:
 the [periodic sample decision](design/periodic-sample-index.md) at the restored clock.
@@ -114,9 +114,9 @@ restore incompatibility/state diagnostics is bounded. Do not match error prose t
 
 ## Wire revision and integrity
 
-The wire is **format revision 1 / execution-state ABI revision 1**, on fixed **HostTick v1**. Both
-numbers stay 1 until 1.0.0 (issue #509): a change to the layout is made in place and the vectors
-are re-blessed, with no fallback, conversion or decoder that reads two layouts. Any
+The wire is **format revision 1 / execution-state ABI revision 1**, on fixed **EventSettled-v1**.
+Both numbers stay 1 until 1.0.0 (issue #509): a change to the layout is made in place and the
+vectors are re-blessed, with no fallback, conversion or decoder that reads two layouts. Any
 other format revision returns `UnsupportedFormat`, and any other execution-state ABI revision
 refuses at restore. Rollback uses the prior qualified build and its own authenticated state, or a
 host-approved cold start—not a header edit.
@@ -170,6 +170,8 @@ from tag `v0.9.0` (`state_engine_0_9_0.hex`).
 `v0.10.0` (`state_engine_0_10_0.hex`). Start fresh state after recompiling (issue #719).
 On 0.12.0, `tests/engine_0_11_0_artefacts.rs` checks a frozen release blob and snapshot
 for `EngineVersionMismatch` before execution or state replacement.
+On 0.13.0, `tests/engine_0_12_0_artefacts.rs` repeats both checks with the capture from tag
+`v0.12.0` (`state_engine_0_12_0.hex`) and that tag's blob (`blob_engine_0_12_0.oceb`).
 
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
@@ -182,7 +184,7 @@ for `EngineVersionMismatch` before execution or state replacement.
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (786,432 bytes for 0.12.0, and none under the byte cap once the patch is above
+this build's version (851,968 bytes for 0.13.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 

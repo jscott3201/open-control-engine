@@ -97,7 +97,7 @@ fn deadline_reached(probe: Probe<'_>, t: f64, deadline: f64, hold: f64) -> bool 
 /// The block is stateful but direct-feedthrough: once `time >= pre(tNext)`, the current `u` can
 /// update and emit `y` on the same tick.
 ///
-/// HostTick refuses every frame where adding a positive hold leaves the time unchanged,
+/// EventSettled-v1 refuses every frame where adding a positive hold leaves the time unchanged,
 /// even on startup or with no demand. Direct block callers must check
 /// [`Block::time_is_representable`] before emission or update: bypassing admission
 /// can latch the initial or a later stage indefinitely.
@@ -123,7 +123,7 @@ fn deadline_reached(probe: Probe<'_>, t: f64, deadline: f64, hold: f64) -> bool 
 /// non-NaN `u` the second evaluation is the fixed point (a third changes nothing and cannot
 /// fire), so there is no loop and no bound. The schedule is still evaluated once and `y` is
 /// emitted once, the first evaluation's; the execution profile (`docs/execution-profile.md`,
-/// HostTick v1) lists this class as one whose single update may store what its own equations
+/// EventSettled-v1) lists this class as one whose single update may store what its own equations
 /// settle to. OpenModelica 1.25.1 running the pinned `Stage.mo` gives the same output at every
 /// frame of the 28 NaN-free runs of `oce-conformance`'s `open_modelica_stage.rs`, whose holds
 /// are whole numbers of frames.

@@ -379,7 +379,9 @@ version-only bump ahead of issue #919; `tests/engine_0_8_0_artefacts.rs` does th
 release 0.8.0 ahead of the API pass, issue #949; `tests/engine_0_9_0_artefacts.rs` covers
 release 0.9.0 for library integration, issue #984; `tests/engine_0_10_0_artefacts.rs`
 covers release 0.10.0 for the bare `-0` change of meaning, issue #719;
-`tests/engine_0_11_0_artefacts.rs` covers release 0.11.0 for connector agreement, issue #829).
+`tests/engine_0_11_0_artefacts.rs` covers release 0.11.0 for connector agreement, issue #829;
+`tests/engine_0_12_0_artefacts.rs` covers release 0.12.0 for the profile rename to
+`EventSettled-v1` ahead of event iteration, issue #1197).
 A version bump is not a release: it cuts no tag
 and leaves the unreleased fragments in `changelog.d/`. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
@@ -395,7 +397,8 @@ worked hex in `docs/design/compiled-schedule-blob.md`, the sentences in the root
 version examples in `docs/state-compatibility.md` and `docs/design/vectors.md`), and the version literals in
 `blob_goldens.rs`, `compatibility.rs`, `compatibility_tests.rs`, `replay_codec.rs`,
 `scripts/ci/test-check-no-std.sh` and `scripts/ci/test-leverage-members.sh`. If the version
-gains a digit, update the hand-counted descriptor and record lengths in `tests/replay.rs`.
+gains a digit, or the execution-profile label changes length, update the hand-counted descriptor
+and record lengths in `tests/replay.rs`.
 It also moves the
 three inline state pins in `crates/oce-api/src/tests/`, because a snapshot's header, fingerprint
 and trailer carry the version: the empty-model bytes and fingerprint in `state_tests.rs` and the
@@ -405,10 +408,12 @@ and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtu
 (`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`,
 `state_engine_0_6_0.hex`, `state_engine_0_6_0_stage.hex`, `state_engine_0_7_0.hex`,
 `state_engine_0_8_0.hex`, `state_engine_0_9_0.hex`, `state_engine_0_10_0.hex`,
-`state_engine_0_11_0.hex`, `state_before_settled_rule.hex`) and the blobs beside them
+`state_engine_0_11_0.hex`, `state_engine_0_12_0.hex`, `state_before_settled_rule.hex`) and the
+blobs beside them
 (`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`, `blob_engine_0_6_0.oceb`, `blob_engine_0_7_0.oceb`,
 `blob_engine_0_8_0.oceb`, `blob_engine_0_9_0.oceb`, `blob_engine_0_10_0.oceb`,
-`blob_engine_0_11_0.oceb`, and the three 0.6.0 development blobs kept for another refusal,
+`blob_engine_0_11_0.oceb`, `blob_engine_0_12_0.oceb`, and the three 0.6.0 development blobs kept
+for another refusal,
 `blob_trigger_scheduled_after_its_reader.oceb`,
 `blob_triggered_sampler_pre_trigger_false.oceb` and `blob_matrix_gain_with_counts.oceb`) are
 artefacts of earlier layouts or versions and never move. A test that keeps a frozen blob to
@@ -416,7 +421,7 @@ show a refusal other than its version restamps it in memory after the bump
 (`support/blob_image.rs`, `restamped`), so the refusal it observes stays the one it is about. A bump also moves the "another version" literals so
 they stay different from the current one (`compatibility_tests.rs` names the next minor), and
 the version-field arithmetic in `state_old_layout.rs` and `docs/state-compatibility.md` (the body
-length whose low six bytes spell the version: 786,432 for 0.12.0). It also moves the five golden receipts under
+length whose low six bytes spell the version: 851,968 for 0.13.0). It also moves the five golden receipts under
 `crates/leverage/oce-verify/tests/fixtures/receipts/`, whose `engine_version` is inside the hashed
 part of every `receipt_id` (vectors note decision 33):
 `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, then again without the switch. The same
@@ -428,6 +433,9 @@ commissioning/run > commissioning/run/oracle.txt` and the same with `change-of-v
 what `python3 -I derive_canonical.py --receipt <golden>` prints for the four
 `tolerance_*.receipt.json` into `tests/receipt_goldens.rs` and for
 `commissioning/building33/receipts/day.receipt.json` into `tests/commissioning/building_33_day.rs`.
+`tests/commissioning/run_freshness.rs` pins `freshness.receipt.json`'s id inline before it blesses
+the file, so set the new id there first (the failing assertion prints it), bless again, and check
+it with `derive_canonical.py`.
 `commissioning/building33/cooling_coil_valve.cxf.json` is `oce emit`'s output for the authored
 text beside it, so its `S231:translationSoftwareVersion` moves by hand
 (`oce-cli`'s `building_33_commission.rs` compares it), and `run_receipts.rs` names the version.
@@ -727,7 +735,7 @@ the resealed bit flips of one blob that still have a summary (`tests/blob_refusa
 
 ## The frame driver lives in `oce-graph`, and its run digests move with behaviour
 
-The HostTick v1 frame driver (time checks, per-slot input checks, the non-finite policy, the
+The EventSettled-v1 frame driver (time checks, per-slot input checks, the non-finite policy, the
 accepted-frame sequence, staging and the single evaluation) is `oce_graph::frame` (GitHub #401).
 `oce-api`'s `prepare_frame`/`execute_frame` resolve names and call it; `oce_graph::blob::Executable`
 calls it by slot on a `no_std` target. Change a frame rule there, never in the facade:

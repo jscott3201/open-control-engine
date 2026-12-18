@@ -43,8 +43,8 @@ use super::emitted_output_tables::{label, tables};
 use super::mixed_feedthrough_grid::table;
 use crate::{BlockSignature, PortNaming, RegistryEntry, registry};
 
-/// Time increments between frames, cycled: a repeated timestamp (HostTick v1 advances state at an
-/// equal time), then steps from a quarter second to an hour.
+/// Time increments between frames, cycled: a repeated timestamp (EventSettled-v1 advances state at
+/// an equal time), then steps from a quarter second to an hour.
 const TIME_STEPS: [f64; 12] = [
     0.0, 0.25, 0.5, 1.0, 1.0, 2.0, 5.0, 0.0, 15.0, 60.0, 600.0, 3600.0,
 ];

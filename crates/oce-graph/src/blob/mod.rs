@@ -9,8 +9,8 @@
 //! ([`oce_blocks::class_signature_hash`]), validates the schedule under its own `feeds_through`,
 //! and allocates the same [`RunState`] the host allocates, word for word.
 //!
-//! [`Executable`] wraps [`decode()`] and the HostTick v1 frame driver ([`crate::frame`]) into the
-//! `no_std` execution entry: construct from bytes, pass one value per input slot, execute one
+//! [`Executable`] wraps [`decode()`] and the EventSettled-v1 frame driver ([`crate::frame`]) into
+//! the `no_std` execution entry: construct from bytes, pass one value per input slot, execute one
 //! frame, read outputs by slot and the state as raw words.
 //!
 //! [`inspect()`] reads what a blob records about itself (its header facts, class table,
@@ -176,7 +176,8 @@ pub const MAGIC: [u8; 4] = *b"OCEB";
 /// ([`BlobError::UnsupportedFormat`]).
 pub const FORMAT_VERSION: u16 = 1;
 
-/// The execution profile the blob is encoded for: `1` is HostTick v1 (`docs/execution-profile.md`).
+/// The execution profile the blob is encoded for: `1` is EventSettled-v1
+/// (`docs/execution-profile.md`).
 pub const EXECUTION_PROFILE: u16 = 1;
 
 /// The largest blob in bytes, header and trailer included: 64 MiB, so every section length and

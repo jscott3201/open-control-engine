@@ -1,5 +1,5 @@
-//! The single owned facade handle, [`Engine`], and the load → BUILD path. HostTick frames run
-//! through the core frame driver, `oce_graph::frame`, from `frame.rs`. The parameter-table
+//! The single owned facade handle, [`Engine`], and the load → BUILD path. EventSettled-v1 frames
+//! run through the core frame driver, `oce_graph::frame`, from `frame.rs`. The parameter-table
 //! (`params.rs`), complete-frame (`frame.rs`), and IO-inventory (`io.rs`) methods are additional
 //! `impl Engine` blocks in their own modules; every field is `pub(crate)` so those sibling impls
 //! can read/refresh engine state without a public accessor leaking it.

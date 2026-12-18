@@ -6,9 +6,10 @@
 //! block-side, though a diagnostics sink may allocate while recording them. Do not read "the tick
 //! never allocates" as a whole-engine guarantee.
 //!
-//! **HostTick v1.** Every `eval_tick` call is one state transition, even if a facade caller repeats
-//! the model timestamp. The evaluator does not perform Modelica same-time event iteration or
-//! convergence checks. `CDL.Logical.Pre` is therefore one-transition memory in this profile.
+//! **EventSettled-v1** (labelled HostTick v1 up to 0.12.0). Every `eval_tick` call is one state
+//! transition, even if a facade caller repeats the model timestamp. The evaluator does not yet
+//! perform Modelica same-time event iteration or convergence checks (issue #1166 builds them).
+//! `CDL.Logical.Pre` is therefore one-transition memory.
 //!
 //! **Two passes per tick (binding correction to the §9 sketch).** Pass 1 *emits*: every block
 //! produces all its outputs atomically (`[A]` via `step_algebraic`, `[S]` via `emit_from_state`
@@ -422,7 +423,7 @@ fn shadow_step(
     }
 }
 
-/// Evaluate exactly one HostTick v1 transition at absolute model time `t_now` in seconds.
+/// Evaluate exactly one EventSettled-v1 transition at absolute model time `t_now` in seconds.
 /// This raw entry bypasses admission. Before staging any input, callers must run
 /// [`crate::frame::check_time`] on every frame, including startup and repeats, to
 /// prevent sampled-clock errors and positive Stage holds rounding away.

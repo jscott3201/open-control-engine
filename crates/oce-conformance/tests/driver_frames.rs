@@ -1,4 +1,4 @@
-//! Complete-frame cadence and domain controls. Pre expectations are hand-derived HostTick
+//! Complete-frame cadence and domain controls. Pre expectations are hand-derived EventSettled-v1
 //! recurrences, not Modelica event-iteration evidence; no reference fixture is regenerated.
 
 use oce_api::OcError;
@@ -26,7 +26,7 @@ fn config(mappings: Vec<PointMapEntry>, outputs: &[&str]) -> VerifyConfig {
     VerifyConfig {
         references: vec![ReferenceSpec {
             model: "frame-cadence".into(),
-            sequence: "hosttick".into(),
+            sequence: "frame-recurrence".into(),
             point_name_mapping: mappings,
         }],
         tolerances: Tolerances {

@@ -414,9 +414,10 @@ fn whole_controller_replays_all_outputs_bit_exactly_and_repeats_deterministicall
 }
 
 #[test]
-fn complete_frames_match_the_independent_hosttick_reference_and_repeat_bit_exactly() {
+fn complete_frames_match_the_independent_profile_reference_and_repeat_bit_exactly() {
     // Existing Tier-A source-transcribed reference (not engine self-output); the same bounded
-    // HostTick profile/Pre caveat as the legacy oracle above. New API, unchanged fixture/inputs.
+    // EventSettled-v1 profile/Pre caveat as the legacy oracle above. New API, unchanged
+    // fixture/inputs.
     let reference = ReferenceTable::parse(REFERENCE_CSV);
     let mut prior = Vec::<oce_api::CompletedFrame>::new();
     for repeat in 0..2 {

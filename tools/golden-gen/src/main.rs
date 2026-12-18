@@ -412,10 +412,10 @@ fn provenance_source(g: &Golden) -> &'static str {
     // Frame-rate dependence is checked first so no later branch can drop its disclaimer.
     if g.class_path == "G36" && provenance_field(g, "frame_rate_dependence").is_some() {
         "hand-derived G36 sequence reference from fixture topology plus CDL / Buildings .mo semantics, independent of oce-blocks; this signal follows a fixed-step discretization shared with the engine and is frame-rate dependent (see frame_rate_dependence), not an independent continuous-time re-derivation"
-    } else if uses_host_tick_pre_profile(g) {
-        "HostTick v1 profile recurrence derived from fixture topology and pinned Buildings sources except CDL.Logical.Pre, which uses the documented one-transition projection; independent of oce-blocks, not a Modelica event-iteration oracle"
+    } else if uses_one_frame_pre(g) {
+        "EventSettled-v1 profile recurrence derived from fixture topology and pinned Buildings sources except CDL.Logical.Pre, which uses the documented one-transition projection; independent of oce-blocks, not a Modelica event-iteration oracle"
     } else if g.class_path == "CDL.Logical.Pre" {
-        "HostTick v1 one-transition projection of Buildings CDL.Logical.Pre.mo (initial equation pre(u)=pre_u_start; y=pre(u)) per docs/execution-profile.md; independent of oce-blocks, not a Modelica event-iteration oracle"
+        "EventSettled-v1 one-transition projection of Buildings CDL.Logical.Pre.mo (initial equation pre(u)=pre_u_start; y=pre(u)) per docs/execution-profile.md; independent of oce-blocks, not a Modelica event-iteration oracle"
     } else if g.class_path == "CDL.Logical.Nor" {
         "closed-form from Buildings CDL.Logical.Nor.mo equation y=not (u1 or u2); independent re-derivation"
     } else if g.class_path == "CDL.Utilities.Assert" {
@@ -482,10 +482,8 @@ fn provenance_field<'a>(g: &'a Golden, key: &str) -> Option<&'a str> {
         .and_then(|(_, value)| value.as_deref())
 }
 
-fn uses_host_tick_pre_profile(g: &Golden) -> bool {
-    g.class_path == "G36"
-        && g.scenario
-            .is_some_and(sequences::uses_host_tick_pre_profile)
+fn uses_one_frame_pre(g: &Golden) -> bool {
+    g.class_path == "G36" && g.scenario.is_some_and(sequences::uses_one_frame_pre)
 }
 
 fn extra_provenance_json(g: &Golden) -> String {
@@ -570,14 +568,14 @@ fn prov_json(g: &Golden, group: &[&Golden]) -> String {
         .samples
         .iter()
         .any(|s| matches!(s, Sample::Real(x) if !x.is_finite()));
-    let compare = if uses_host_tick_pre_profile(g) {
+    let compare = if uses_one_frame_pre(g) {
         match g.kind {
-            ValueKind::Real => "exact G36 HostTick v1 profile f64 trace (Value::bit_eq)",
-            ValueKind::Integer => "exact G36 HostTick v1 profile encoded integer",
-            ValueKind::Boolean => "exact G36 HostTick v1 profile 0.0/1.0",
+            ValueKind::Real => "exact G36 EventSettled-v1 profile f64 trace (Value::bit_eq)",
+            ValueKind::Integer => "exact G36 EventSettled-v1 profile encoded integer",
+            ValueKind::Boolean => "exact G36 EventSettled-v1 profile 0.0/1.0",
         }
     } else if g.class_path == "CDL.Logical.Pre" {
-        "exact HostTick v1 profile 0.0/1.0 (atoly=0)"
+        "exact EventSettled-v1 profile 0.0/1.0 (atoly=0)"
     } else if g.class_path == "CDL.Utilities.Assert" {
         "exact per-frame warning-record count 0.0/1.0 with bit-exact record time and verbatim message (atoly=0)"
     } else if g.class_path == "G36" {

@@ -1,4 +1,5 @@
-//! The HostTick v1 frame driver exists once, in `oce-graph` (design note decision 11, issue #401).
+//! The EventSettled-v1 frame driver exists once, in `oce-graph` (design note decision 11, issue
+//! #401).
 //!
 //! Two kinds of proof. Type identity: the facade's `MAX_FRAME_TIME_MAGNITUDE` and
 //! `NonFiniteInputPolicy` are the core's own items, re-exported, not copies. Source structure: no
@@ -128,7 +129,7 @@ fn no_facade_source_holds_a_second_frame_driver() {
         for refused in REFUSED {
             assert!(
                 !code.contains(refused),
-                "{path} contains `{refused}`: the HostTick v1 rules belong to oce_graph::frame"
+                "{path} contains `{refused}`: the EventSettled-v1 rules belong to oce_graph::frame"
             );
         }
     }

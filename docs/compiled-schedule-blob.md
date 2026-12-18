@@ -34,9 +34,9 @@ let cutoff = executable.output(t_cut);                      // borrowed from the
 the id cannot be minted, and `OcError::Blob` when the executable cannot be encoded. It decodes its own output
 before returning, so every success is a blob the same build accepts. Executed frames do not change
 the bytes; a resumed parameter edit does. `oce_graph::blob::decode` alone returns the decoded parts
-(model arena, schedule, blocks, run state, I/O table); `Executable` wraps them with the HostTick v1
-frame driver ([executing a blob](#executing-a-blob)). `oce_api::inspect_blob` reads what a blob
-records about itself and reports whether this build accepts it, without running it
+(model arena, schedule, blocks, run state, I/O table); `Executable` wraps them with the
+EventSettled-v1 frame driver ([executing a blob](#executing-a-blob)). `oce_api::inspect_blob` reads
+what a blob records about itself and reports whether this build accepts it, without running it
 ([inspecting a blob](#inspecting-a-blob)).
 
 ## What travels
@@ -86,7 +86,7 @@ never by the run-local class id. Reals travel as their IEEE-754 bits.
 
 `oce_graph::blob::Executable` is the `no_std + alloc` execution entry (GitHub #401): what a
 bare-metal or WASM target links instead of the facade. It decodes the bytes once
-(`Executable::from_blob`) and runs frames through the same HostTick v1 frame driver
+(`Executable::from_blob`) and runs frames through the same EventSettled-v1 frame driver
 (`oce_graph::frame`) the facade's `Engine::execute_frame` calls, so the time checks, the input
 checks, the non-finite policy, the accepted-frame sequence, staging and the single evaluation per
 frame are one implementation on both sides, and an equal timestamp advances state again
@@ -260,8 +260,8 @@ alone; the verdict is what step 1 buys. Measured peaks, as multiples of the blob
 
 ## Versioning
 
-A decoder accepts exactly one format version (1), one execution profile (HostTick v1) and its own
-engine version; anything else, older or newer, is a typed refusal. Between release tags every
+A decoder accepts exactly one format version (1), one execution profile (EventSettled-v1) and its
+own engine version; anything else, older or newer, is a typed refusal. Between release tags every
 `development` build shares one version string, so a blob and the target that runs it must come
 from the same build — the same current/current rule as state snapshots. The reserved header flags
 must be zero. The format has no optional or skippable sections.
@@ -294,6 +294,9 @@ For 0.11.0, `tests/engine_0_10_0_artefacts.rs` checks the refusal of a blob comp
 and changes the content id (issue #719); rebuild from source.
 On 0.12.0, `tests/engine_0_11_0_artefacts.rs` checks a frozen release blob and snapshot
 for `EngineVersionMismatch` before execution or state replacement.
+On 0.13.0, `tests/engine_0_12_0_artefacts.rs` does the same for the blob and snapshot of tag
+`v0.12.0` (`blob_engine_0_12_0.oceb`, `state_engine_0_12_0.hex`), ahead of the event-iteration
+build and the rename of the execution profile to `EventSettled-v1` (issue #1197).
 
 Each class carries an FNV-1a-64 **class signature hash** over a canonical record of the class: the
 default instance's kind, state length and state-contract revision, its port kinds and names, the

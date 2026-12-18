@@ -244,15 +244,24 @@ fn malformed_descriptor_fields_refuse_instead_of_becoming_ignored_extensions() {
         DESCRIPTOR.replace("catalog-schema:1", "catalog-schema:0"),
         DESCRIPTOR.replace("io-schema:1", "io-schema:4294967296"),
         DESCRIPTOR.replace("792b6a02", "792B6A02"),
-        DESCRIPTOR.replace("HostTick-v1", "arbitrary"),
-        DESCRIPTOR.replace("0.12.0", "010.12.0"),
-        DESCRIPTOR.replace("0.12.0", "0.12.0-01"),
-        DESCRIPTOR.replace("0.12.0", "0.12.0+"),
+        DESCRIPTOR.replace("EventSettled-v1", "arbitrary"),
+        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v01"),
+        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v0"),
+        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v"),
+        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-1"),
+        DESCRIPTOR.replace("EventSettled-v1", "Event-Settled-v1"),
+        DESCRIPTOR.replace("EventSettled-v1", "Event_Settled-v1"),
+        DESCRIPTOR.replace("EventSettled-v1", "1EventSettled-v1"),
+        DESCRIPTOR.replace("EventSettled-v1", "-v1"),
+        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v4294967296"),
+        DESCRIPTOR.replace("0.13.0", "010.13.0"),
+        DESCRIPTOR.replace("0.13.0", "0.13.0-01"),
+        DESCRIPTOR.replace("0.13.0", "0.13.0+"),
         DESCRIPTOR.replace("content:none", "content:"),
         // The descriptor release 0.4.0 wrote under this same revision number (its last three
         // lines differ): the `export` line is refused by the grammar, never read as content.
         DESCRIPTOR.replace(
-            "execution-profile-schema:1\noce-api-version:0.12.0\ncontent:none",
+            "execution-profile-schema:1\noce-api-version:0.13.0\ncontent:none",
             "execution-profile-schema:2\noce-api-version:0.4.0\nexport:none",
         ),
         DESCRIPTOR.replace("content:none", "export:none"),
@@ -323,8 +332,14 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
             CompatibilityMismatch::ParameterSchema,
         ),
         (
+            "EventSettled-v1",
+            "EventSettled-v2",
+            CompatibilityMismatch::ExecutionProfile,
+        ),
+        // The label engines up to 0.12.0 wrote is well formed and names another profile.
+        (
+            "EventSettled-v1",
             "HostTick-v1",
-            "HostTick-v2",
             CompatibilityMismatch::ExecutionProfile,
         ),
         (
@@ -333,8 +348,8 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
             CompatibilityMismatch::ExecutionProfile,
         ),
         (
-            "0.12.0",
-            "0.12.0-next.1+build.01",
+            "0.13.0",
+            "0.13.0-next.1+build.01",
             CompatibilityMismatch::Build,
         ),
         (
@@ -379,6 +394,38 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
             CompatibilityMismatch::ContentIdMismatch
         ))
     );
+}
+
+#[test]
+fn a_record_carrying_a_release_0_12_0_descriptor_is_a_profile_mismatch() {
+    // Engines up to 0.12.0 wrote the label `HostTick-v1` beside their own version. The profile
+    // line is compared before the version line, so such a record reads as another profile.
+    let expected = CompatibilityDescriptor::current(None);
+    let payload = hex(include_str!("fixtures/replay_add.hex"));
+    let current_version = format!("oce-api-version:{}\n", env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        DESCRIPTOR
+            .matches("execution-profile:EventSettled-v1\n")
+            .count(),
+        1
+    );
+    assert_eq!(DESCRIPTOR.matches(&current_version).count(), 1);
+    let release = DESCRIPTOR
+        .replace(
+            "execution-profile:EventSettled-v1\n",
+            "execution-profile:HostTick-v1\n",
+        )
+        .replace(&current_version, "oce-api-version:0.12.0\n");
+    let bytes = assemble(&release, None, &payload);
+    for _ in 0..3 {
+        let record = ReplayRecord::from_bytes(&bytes).unwrap();
+        assert_eq!(
+            record.check_compatible(&expected),
+            Err(ReplayError::DescriptorMismatch(
+                CompatibilityMismatch::ExecutionProfile
+            ))
+        );
+    }
 }
 
 #[test]

@@ -16,10 +16,15 @@ fn every_field_changes_canonical_bytes_and_has_an_exact_symmetric_refusal() {
         (|d| d.io_schema += 1, M::IoSchema),
         (|d| d.value_schema += 1, M::ValueSchema),
         (|d| d.parameter_schema += 1, M::ParameterSchema),
-        (|d| d.execution_profile = "HostTick-v2", M::ExecutionProfile),
+        (
+            |d| d.execution_profile = "EventSettled-v2",
+            M::ExecutionProfile,
+        ),
+        // The label engines up to 0.12.0 wrote: a different profile, not a different build.
+        (|d| d.execution_profile = "HostTick-v1", M::ExecutionProfile),
         (|d| d.execution_profile_schema += 1, M::ExecutionProfile),
-        (|d| d.oce_api_version = "0.12.1", M::Build),
-        (|d| d.oce_api_version = "0.12.0+other", M::Build),
+        (|d| d.oce_api_version = "0.13.1", M::Build),
+        (|d| d.oce_api_version = "0.13.0+other", M::Build),
         (
             |d| d.content = Some(ContentId::from_digest([0; 32])),
             M::ContentIdPresence,
@@ -51,7 +56,7 @@ fn refusal_precedence_is_canonical_and_unknown_equal_revisions_still_refuse() {
     changed.value_schema += 1;
     changed.parameter_schema += 1;
     changed.execution_profile_schema += 1;
-    changed.oce_api_version = "0.13.0";
+    changed.oce_api_version = "0.14.0";
     changed.content = Some(ContentId::from_digest([1; 32]));
     for (cause, field) in [
         (M::DescriptorRevision, 0),
@@ -79,6 +84,22 @@ fn refusal_precedence_is_canonical_and_unknown_equal_revisions_still_refuse() {
         }
     }
     assert_eq!(baseline.check_compatible(&changed), Ok(()));
+}
+
+#[test]
+fn a_release_0_12_0_descriptor_reads_as_another_profile_before_another_build() {
+    use CompatibilityMismatch as M;
+    let current = CompatibilityDescriptor::current(None);
+    let mut release = current.clone();
+    release.execution_profile = "HostTick-v1";
+    release.oce_api_version = "0.12.0";
+    assert_eq!(current.check_compatible(&release), Err(M::ExecutionProfile));
+    assert_eq!(release.check_compatible(&current), Err(M::ExecutionProfile));
+    assert!(
+        current
+            .to_string()
+            .contains("\nexecution-profile:EventSettled-v1\n")
+    );
 }
 
 #[test]

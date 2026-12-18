@@ -47,7 +47,7 @@ pub enum DuplicateTime {
     #[default]
     Refuse,
     /// Each equal-time row is its own frame and its own trace row under
-    /// [`TimeBase::Recorded`] (a legal zero-elapsed HostTick transition); under
+    /// [`TimeBase::Recorded`] (a legal zero-elapsed frame transition); under
     /// [`TimeBase::Grid`] the later row is the latest sample. Rows are never collapsed.
     Allow,
 }

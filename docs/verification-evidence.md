@@ -36,7 +36,7 @@ sees only what those traces exercise; two of the three start at negative time an
 reference's own clock (issue #835) ([below](#optimalstart-against-the-buildings-dymola-reference-results)).
 
 `CDL.Logical.Pre` is outside those executed-reference claims. The engine's fixed
-[HostTick v1 profile](execution-profile.md) delays `Pre` by one HostTick transition rather than one
+[EventSettled-v1 profile](execution-profile.md) delays `Pre` by one frame rather than one
 same-time Modelica event iteration. The profile is covered by exact engine contract tests, not
 by an OpenModelica oracle, and no broader stateful conformance claim follows from it.
 
@@ -51,7 +51,7 @@ visible of them proves nothing about correctness at all.
 | --- | --- | --- | --- |
 | Tier-2 determinism goldens | `crates/oce-conformance/tests/fixtures/golden/g36_traces/` | 46 traces + 46 `.prov.json` | **No** — engine self-output, by construction |
 | Tier-A source references | `tools/golden-gen/goldens/` | 411 provenance records, 409 signal goldens | Yes — CI-enforced code-dependency firewall |
-| Tier-A HostTick profile references | `tools/golden-gen/goldens/G36/`, `tools/golden-gen/goldens/CDL/Logical/Pre/` | 22 signal goldens: 20 G36, 2 standalone `Pre` | Independent implementation of the engine profile; not a Modelica oracle |
+| Tier-A EventSettled-v1 profile references | `tools/golden-gen/goldens/G36/`, `tools/golden-gen/goldens/CDL/Logical/Pre/` | 22 signal goldens: 20 G36, 2 standalone `Pre` | Independent implementation of the engine profile; not a Modelica oracle |
 | Structural oracle | `third_party/modelica-buildings-cdl/cxf/` | 45 vendored translations (44 G36 and the Building 33 sequence); 31 comparable fixtures | Yes — an independent translation of the same upstream source |
 | Tier-1 per-block oracle comparisons | `crates/oce-conformance/tests/per_block_*.rs` | 16 suites; 296 CDL signal goldens: 275 existing exact plus 21 exact on qualified Linux, unchanged 1e-12 aligned band on unqualified targets; [bounded receipt](strict-bit-evidence.md) | Yes — Tier-A generator is outside the engine workspace |
 | Scoped Tier-3 cross-implementation differentials | `crates/oce-conformance/tests/fixtures/open_modelica/` | 4 named cases: 2 Boolean, 1 finite Real matrix, and 1 composed G36 leaf; global report skipped | Yes — pinned OpenModelica and Buildings execution |
@@ -95,7 +95,7 @@ failure rather than a pass. It runs as its own CI job and again inside `.agents/
 
 The layer contains **433 Tier-A provenance records**, every one of them recording `"tier": "A"` and
 `"depends_on_oce_blocks": false` — counts verified across the tree, with zero records carrying
-`true`. Of these, 411 records check source semantics and 22 check HostTick v1:
+`true`. Of these, 411 records check source semantics and 22 check EventSettled-v1:
 
 - **298 CDL records** — 296 per-signal goldens, plus two fold-time provenance-only records with no
   CSV beside them (`goldens/CDL/Types/types.prov.json`, pinning enum ordinals, and
@@ -137,12 +137,12 @@ encoded integer, 12 exact 0.0/1.0.
 
 The semantic claim is narrower than the 431-comparison count. **409 signal goldens check CDL /
 Buildings source semantics**: 388 existing exact and 21 native-matrix-qualified Linux cases (conservative
-aligned-tolerance on unqualified platforms). The remaining **22 exact signals** check HostTick v1:
-20 G36 signals belong to `Generic.TimeSuppression`, `CoolingOnly.Controller`, and `ReliefFanGroup`,
-and two are the standalone `CDL.Logical.Pre` goldens (`execution_profile: "HostTick v1"`, with a
-`diverges_from_modelica_event_iteration` note). Those references are independent of `oce-blocks`,
-but their `CDL.Logical.Pre` recurrences implement HostTick v1 and are labeled as profile checks
-rather than Modelica event-iteration oracles.
+aligned-tolerance on unqualified platforms). The remaining **22 exact signals** check
+EventSettled-v1: 20 G36 signals belong to `Generic.TimeSuppression`, `CoolingOnly.Controller`, and
+`ReliefFanGroup`, and two are the standalone `CDL.Logical.Pre` goldens (`execution_profile:
+"EventSettled-v1"`, with a `diverges_from_modelica_event_iteration` note). Those references are
+independent of `oce-blocks`, but their `CDL.Logical.Pre` recurrences implement EventSettled-v1 and
+are labeled as profile checks rather than Modelica event-iteration oracles.
 
 Three provenance fields narrow what a G36 signal golden is evidence of. A script can read all three
 from every G36 record:
@@ -554,7 +554,7 @@ a warning finding that refuses nothing (its decision 14 as amended, issue #879).
 are 0 at either stage, so the first change is the last (`one_stage`: 0, then 1 to the end), and the
 warning covers it too. Both `+0.0` and `-0.0` warn. Positive holds do not warn because the
 clock is unknown at load. At any frame time `t` where adding a positive hold leaves `t`
-unchanged, HostTick refuses the whole frame with `ModelTimeUnrepresentable`, even on
+unchanged, EventSettled-v1 refuses the whole frame with `ModelTimeUnrepresentable`, even on
 startup or an idle frame (see the [execution profile](execution-profile.md#integersstage)).
 
 **Where the engine differed: `DVG-000015`, resolved, and the NaN run.** On 5 of the 30 runs the
@@ -1239,7 +1239,7 @@ Two of the covered classes carry a narrower golden than an output-port source ch
 
 | Class | What its golden pins |
 | --- | --- |
-| `CDL.Logical.Pre` | the HostTick v1 one-transition projection (first tick emits `pre_u_start`, later ticks the previous input); no Modelica event-iteration oracle |
+| `CDL.Logical.Pre` | the EventSettled-v1 one-transition projection (first tick emits `pre_u_start`, later ticks the previous input); no Modelica event-iteration oracle |
 | `CDL.Utilities.Assert` | a `warning` observation column (one Warning record per evaluation with `u` false) compared against completed-frame diagnostics; it has no output port |
 
 "Indirect G36-sequence evidence" means the class is exercised inside sequences whose outputs are
@@ -1261,7 +1261,7 @@ If you are evaluating this engine, the defensible summary is:
   unqualified targets. The [retained strict-bit evidence](strict-bit-evidence.md) applies only to
   the pinned corpus/toolchain. References behind the code-dependency firewall cover 132 of 133
   classes; the scoped strict-bit subset runs per-PR, while the remainder needs the release/full gate.
-- HostTick v1 agreement is checked separately by 22 exact signals: 20 G36 signals across the
+- EventSettled-v1 agreement is checked separately by 22 exact signals: 20 G36 signals across the
   three `Pre`-dependent fixtures and two standalone `CDL.Logical.Pre` goldens. Those are profile checks, not Modelica event-iteration evidence.
 - Fixture fidelity is bounded structurally against an independent LBL translation of upstream
   sources, per PR, for 31 of 46 fixtures.
