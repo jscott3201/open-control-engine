@@ -481,8 +481,8 @@ move with it.
 
 `crates/oce-api/tests/fixtures/previous_time_class_bits/*.tsv` are 19 recordings, one per case,
 of the 15 classes that store a previous-time word (issue #1164): every input and output of 55
-frames as hex bits, through the facade, across a snapshot restore, a checkpoint rewind and a
-`resume`. They were recorded against the sources before the frame driver computed any step
+frames as hex bits, with the class's other state words after each frame, through the facade,
+across a snapshot restore, a checkpoint rewind and a `resume`. They were recorded against the sources before the frame driver computed any step
 (issue #1230), and the steps that retire the words (issues #1231 and #1232) must leave them
 byte-identical. Their owner test is `crates/oce-api/tests/previous_time_class_bits.rs`, a module
 of the `facade` binary; its module doc gives the recording procedure. Regenerate with

@@ -1,7 +1,7 @@
 //! What each recording must contain to tell a wrong step from a right one: a recording whose
 //! outputs sit on a limit, or never wait on the clock, would pass under any step.
 //!
-//! Three claims are checked, each against a stated minimum:
+//! Four claims are checked, each against a stated minimum:
 //!
 //! - a Real output takes at least 27 distinct values, half of the 55 frames, strictly
 //!   inside its limits (the controllers' `yMin` and `yMax`; the other classes have none), so
@@ -9,7 +9,10 @@
 //! - a controller's output is on a limit in at least two frames, so anti-windup is exercised,
 //!   and a reset or trigger input rises at least twice after the first frame of a run;
 //! - a Boolean or Integer output differs, in at least two frames, from the same frame of a run
-//!   with the same inputs and every step halved, or of one with every step doubled.
+//!   with the same inputs and every step halved, or of one with every step doubled;
+//! - for a class that accumulates steps, some kept state word (`state_words`) takes many
+//!   distinct values: the accumulated time, the integral or the filter state, whose bits move
+//!   with the step even where a thresholded output does not.
 //!
 //! These are necessary conditions. The evidence that each recording fails under a perturbed
 //! step is the mutation table of the pull request that added it (GitHub #1233).
@@ -34,6 +37,21 @@ fn least_distinct(case: &Case) -> usize {
         12
     } else {
         27
+    }
+}
+
+/// Fewest distinct values the busiest kept state word of a class that accumulates steps takes
+/// over the recording, and `None` for `Logical.Timer` and `Integers.Stage`, which store
+/// instants and take no step. Half the frames for a class on irregular steps; the output's 12
+/// for `TimerAccumulating`, whose total is frozen while `u` is false; and 4 for a class on the
+/// clock of quarters, whose timers take whole quarters and restart often (zero and three
+/// lengths of wait).
+fn least_accumulated(case: &Case) -> Option<usize> {
+    match case.class {
+        "Logical.Timer" | "Integers.Stage" => None,
+        "Logical.TimerAccumulating" => Some(12),
+        _ if on_quarters(case) => Some(4),
+        _ => Some(27),
     }
 }
 
@@ -125,6 +143,27 @@ fn the_recorded_sequences_exercise_what_they_claim() {
                         case.name
                     ));
                 }
+            }
+        }
+        if let Some(least) = least_accumulated(case) {
+            let state = first_output + case.outputs.len();
+            let words = |row: &Vec<&str>| -> Vec<String> {
+                let listed = row[state][2..].split('+').next().unwrap_or("");
+                listed.split(',').map(str::to_owned).collect()
+            };
+            let most = (0..words(&rows[0]).len())
+                .map(|word| {
+                    let values: std::collections::BTreeSet<String> =
+                        rows.iter().map(|row| words(row)[word].clone()).collect();
+                    values.len()
+                })
+                .max()
+                .unwrap_or(0);
+            if most < least {
+                thin.push(format!(
+                    "{}: no state word takes more than {most} values",
+                    case.name
+                ));
             }
         }
         if case.class == "Reals.PIDWithReset" || case.class == "Reals.IntegratorWithReset" {

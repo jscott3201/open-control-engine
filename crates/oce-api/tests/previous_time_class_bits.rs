@@ -5,7 +5,8 @@
 //! steps that follow. No arithmetic changes, so each of those steps must leave these recordings
 //! byte-identical: they are the "before" bits, taken while every class still computed its step
 //! from its own word. One file per case under `fixtures/previous_time_class_bits/`, one line per
-//! accepted frame: the phase, the frame time and every input and output as hex bits.
+//! accepted frame: the phase, the frame time, every input and output as hex bits, and the
+//! class's state words other than its previous-time words (`state_words`).
 //!
 //! Each case is one block of the class between model inputs and outputs, driven by a seeded
 //! sequence that covers what could tell a stored word from the driver's clock:
@@ -27,8 +28,8 @@
 //!
 //! The files were recorded against the sources of the commit before the driver computed any
 //! step, so they are that commit's bits and not this change's. To reproduce them, check out the
-//! parent of the commit that added this file, add only this file, the `recording_claims` module
-//! beside it and the `mod previous_time_class_bits;` line of `facade.rs`, and run
+//! parent of the commit that added this file, add only this file, the `recording_claims` and
+//! `state_words` modules beside it and the `mod previous_time_class_bits;` line of `facade.rs`, and run
 //! `OCE_BLESS_PREVIOUS_TIME_CLASS_BITS=1 cargo nextest run -p oce-api --test facade -E
 //! 'test(previous_time_class_bits)'`; the files come out byte-identical to the committed ones.
 //! Regenerate on a later commit only when a change is meant to move a class's response, and
@@ -40,6 +41,7 @@ use std::path::PathBuf;
 use oce_api::{Engine, ExecutionMode, Value};
 
 mod recording_claims;
+mod state_words;
 
 const M: &str = "http://example.org#m";
 const CDL: &str = "Buildings.Controls.OBC.CDL";
@@ -534,6 +536,9 @@ impl Run<'_> {
                 .unwrap_or_else(|| panic!("{name}: output {path}"));
             write!(self.lines, "\t{}", bits(value)).unwrap();
         }
+        self.lines.push('\t');
+        self.lines
+            .push_str(&state_words::column(engine, self.case, self.time));
         self.lines.push('\n');
     }
 
