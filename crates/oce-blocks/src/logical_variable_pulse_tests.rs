@@ -5,18 +5,15 @@ use std::sync::Arc;
 
 use oce_model::{ParamTable, Value};
 
-use super::{
-    Block, BlockKind, Ctx, LogicalVariablePulse, NoopDiagnostics, ParamRule, PortKind, lookup,
-};
+use super::{Block, BlockKind, LogicalVariablePulse, NoopDiagnostics, ParamRule, PortKind, lookup};
 use crate::pulse_lattice_rounding_tests::reference_cycle_high_at;
 use crate::pulse_lattice_tests::{
     LARGE_STARTS, Lattice, Misreads, NEAR_ZERO_STARTS, TICKS_PER_SECOND, lattices, runs,
 };
+use crate::tests::clocked_region::Region;
 
-fn init_region(block: &dyn Block) -> Vec<u64> {
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &ParamTable::default());
-    region
+fn init_region(block: &dyn Block) -> Region {
+    Region::seeded(block, &ParamTable::default())
 }
 
 #[test]
@@ -33,7 +30,9 @@ fn a_stored_timer_only_counts_when_a_pending_edge_consults_it() {
         // Exercise an already populated timer word without stepping through an unbounded trace.
         region[3] = stored_timer.to_bits();
         let cell = core::cell::Cell::new(None);
-        let ctx = Ctx::new(f64::MAX / 4.0, &NoopDiagnostics).with_numeric(Probe::recording(&cell));
+        let ctx = region
+            .ctx(f64::MAX / 4.0, &NoopDiagnostics)
+            .with_numeric(Probe::recording(&cell));
         let inputs = [Value::Real(duty)];
         block.emit_from_state(&ctx, &inputs, &region, &mut |_, value| {
             assert!(value.bit_eq(&Value::Boolean(duty == 1.0)))
@@ -48,9 +47,9 @@ fn a_stored_timer_only_counts_when_a_pending_edge_consults_it() {
     }
 }
 
-fn tick_at(block: &dyn Block, region: &mut [u64], t: f64, u: f64) -> bool {
+fn tick_at(block: &dyn Block, region: &mut Region, t: f64, u: f64) -> bool {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let inputs = [Value::Real(u)];
     let mut out = None;
     block.emit_from_state(&cx, &inputs, region, &mut |idx, val| {
@@ -61,6 +60,7 @@ fn tick_at(block: &dyn Block, region: &mut [u64], t: f64, u: f64) -> bool {
         out = Some(y);
     });
     block.update_state(&cx, &inputs, region);
+    region.accept(t);
     out.expect("VariablePulse must emit one output")
 }
 
@@ -83,8 +83,7 @@ fn parameter_table(values: &[(&str, Value)]) -> ParamTable {
 
 fn registry_trace(parameters: &ParamTable, steps: &[(f64, f64)]) -> Vec<bool> {
     let block = (lookup("CDL.Logical.VariablePulse").unwrap().make)(parameters);
-    let mut region = vec![0; block.state_len()];
-    block.init_state(&mut region, parameters);
+    let mut region = Region::seeded(block.as_ref(), parameters);
     steps
         .iter()
         .map(|&(time, input)| tick_at(block.as_ref(), &mut region, time, input))
@@ -156,7 +155,7 @@ fn registry_rules_pin_source_parameter_bounds_and_warning() {
 fn signature_and_state_contract_are_pinned() {
     let block = LogicalVariablePulse::default();
     assert_eq!(block.kind(), BlockKind::Stateful);
-    assert_eq!(block.state_len(), 5);
+    assert_eq!(block.state_len(), 4);
     assert!(block.feeds_through(0, 0));
     assert_eq!(block.signature().class_path, "CDL.Logical.VariablePulse");
     assert_eq!(block.signature().inputs, &[PortKind::Real]);
@@ -547,7 +546,9 @@ fn a_cycle_start_too_large_to_round_reads_false_and_reports_the_overflow() {
         let mut region = init_region(&block);
         assert!(tick_at(&block, &mut region, 0.0, 0.5));
         let cell = core::cell::Cell::new(None);
-        let ctx = Ctx::new(t, &NoopDiagnostics).with_numeric(Probe::recording(&cell));
+        let ctx = region
+            .ctx(t, &NoopDiagnostics)
+            .with_numeric(Probe::recording(&cell));
         let mut out = None;
         block.emit_from_state(&ctx, &[Value::Real(0.5)], &region, &mut |_, value| {
             out = Some(value);

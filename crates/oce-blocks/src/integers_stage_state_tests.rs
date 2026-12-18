@@ -10,10 +10,11 @@ use super::{Block, IntegerStage};
 use crate::dwell_tests::reference_reached;
 use crate::integers_stage::threshold;
 use crate::integers_stage_tests::{init_region, tick};
+use crate::tests::clocked_region::Region;
 
 /// A one-frame-hold `Stage` after a firing frame at 1 s: `y = 2`, `tNext = 2 s`, both
 /// thresholds 0.5, checks `true`, `true`, condition `false`.
-pub(crate) fn after_a_firing() -> (IntegerStage, Vec<u64>) {
+pub(crate) fn after_a_firing() -> (IntegerStage, Region) {
     let stage = IntegerStage {
         n: 2,
         hold_duration: 1.0,
@@ -26,22 +27,23 @@ pub(crate) fn after_a_firing() -> (IntegerStage, Vec<u64>) {
     let half = 0.5_f64.to_bits();
     assert_eq!(
         region,
-        [2, 2.0_f64.to_bits(), half, half, 1, 1, 0, 1.0_f64.to_bits()]
+        Region::after(vec![2, 2.0_f64.to_bits(), half, half, 1, 1, 0], 1.0)
     );
     (stage, region)
 }
 
-/// The refusal of `region` at its own time (word 7), which must name `rule`.
-pub(crate) fn assert_refused(stage: &IntegerStage, region: &[u64], rule: &str) {
-    let t = f64::from_bits(region[7]);
+/// The refusal of `region` at its own time (the time of its last frame), which must name
+/// `rule`.
+pub(crate) fn assert_refused(stage: &IntegerStage, region: &Region, rule: &str) {
+    let t = region.time();
     match stage.validate_state(region, t, t) {
         Err(error) => assert!(error.contains(rule), "{region:?}: {error}"),
         Ok(()) => panic!("{stage:?} accepted {region:?}, which breaks: {rule}"),
     }
 }
 
-pub(crate) fn assert_accepted(stage: &IntegerStage, region: &[u64]) {
-    let t = f64::from_bits(region[7]);
+pub(crate) fn assert_accepted(stage: &IntegerStage, region: &Region) {
+    let t = region.time();
     stage
         .validate_state(region, t, t)
         .unwrap_or_else(|error| panic!("{stage:?} refused {region:?}: {error}"));
@@ -72,7 +74,7 @@ pub(crate) fn moves(hold: f64, x: f64) -> bool {
     2.0 * hold > spacing || (2.0 * hold == spacing && x.to_bits() & 1 != 0)
 }
 
-pub(crate) fn assert_live_state(stage: &IntegerStage, region: &[u64]) {
+pub(crate) fn assert_live_state(stage: &IntegerStage, region: &Region) {
     if stage.hold_duration > 0.0 && region[6] == 1 {
         let deadline = f64::from_bits(region[1]);
         assert!(deadline.is_finite() && !moves(stage.hold_duration, deadline));
@@ -227,10 +229,10 @@ fn a_development_snapshot_left_with_its_condition_true_after_the_hold_is_refused
         pre_y_start: 0,
     };
     let half = 0.5_f64.to_bits();
-    let captured = [2, 5.0_f64.to_bits(), half, half, 0, 0, 1, 5.0_f64.to_bits()];
+    let captured = Region::after(vec![2, 5.0_f64.to_bits(), half, half, 0, 0, 1], 5.0);
     assert_refused(&stage, &captured, CONDITION_HOLD);
     // The other shape that build wrote, after frame 2 of the same run: refused the same way.
-    let after_frame_two = [1, 2.0_f64.to_bits(), half, 0, 1, 1, 1, 2.0_f64.to_bits()];
+    let after_frame_two = Region::after(vec![1, 2.0_f64.to_bits(), half, 0, 1, 1, 1], 2.0);
     assert_refused(&stage, &after_frame_two, CONDITION_HOLD);
     // What the refusal prevents. From the start, this build follows the input after frame 5
     // and never stores word 6 true.
@@ -246,7 +248,7 @@ fn a_development_snapshot_left_with_its_condition_true_after_the_hold_is_refused
     );
     // Run from the captured words without the contract, the condition never rises again, so
     // `y` stays at 2.
-    let mut region = captured.to_vec();
+    let mut region = captured.clone();
     for (frame, u) in ALTERNATE.iter().enumerate().skip(6) {
         assert_eq!(
             tick(&stage, &mut region, frame as f64, *u),
@@ -262,12 +264,13 @@ const TINY_HOLD_FLOOR: f64 = f64::from_bits(80 << 52);
 
 #[test]
 fn a_true_condition_distinguishes_a_latch_from_an_impossible_deadline() {
-    // Word 6 true at the top stage of `n = 2` with both checks true and word 7 at `tNext`: the
+    // Word 6 true at the top stage of `n = 2` with both checks true and the previous time at
+    // `tNext`: the
     // equality and the bound hold, so only the condition word's own check decides. For each
     // hold, the first `tNext` it cannot move and the one an ulp below, which it moves.
-    let region = |t: f64| -> Vec<u64> {
+    let region = |t: f64| -> Region {
         let half = 0.5_f64.to_bits();
-        vec![2, t.to_bits(), half, half, 1, 1, 1, t.to_bits()]
+        Region::after(vec![2, t.to_bits(), half, half, 1, 1, 1], t)
     };
     let two_53 = 9_007_199_254_740_992.0_f64;
     let two_52 = 4_503_599_627_370_496.0_f64;
@@ -314,17 +317,8 @@ fn a_true_condition_distinguishes_a_latch_from_an_impossible_deadline() {
 #[test]
 fn a_next_event_time_is_accepted_up_to_one_hold_after_the_stored_time() {
     // Stage 1 of `n = 2` with checks inside its band: the condition is false at any `tNext`.
-    let region = |t_next: f64, t: f64| -> Vec<u64> {
-        vec![
-            1,
-            t_next.to_bits(),
-            0.5_f64.to_bits(),
-            0,
-            0,
-            1,
-            0,
-            t.to_bits(),
-        ]
+    let region = |t_next: f64, t: f64| -> Region {
+        Region::after(vec![1, t_next.to_bits(), 0.5_f64.to_bits(), 0, 0, 1, 0], t)
     };
     for (hold_duration, t) in [
         (3.0, 3.0),
@@ -394,7 +388,7 @@ fn a_next_event_time_past_one_hold_or_a_stage_out_of_range_is_refused() {
     assert_eq!(base[4..7], [0, 1, 0]);
     assert_accepted(&stage, &base);
     let later = [(4.0, 0.6), (5.0, 0.0), (6.0, 1.0), (9.0, 0.6), (1e6, 0.0)];
-    let outputs = |mut region: Vec<u64>| -> Vec<i64> {
+    let outputs = |mut region: Region| -> Vec<i64> {
         later
             .iter()
             .map(|(t, u)| tick(&stage, &mut region, *t, *u))
@@ -461,10 +455,10 @@ fn a_stage_word_is_accepted_only_as_pre_y_start_or_with_the_thresholds_it_is_ass
                 pre_y_start,
             };
             // A quiet state at 1 s with `tNext` reached and the checks inside the band.
-            let region = |y: i64, upper: f64, lower: f64| -> Vec<u64> {
+            let region = |y: i64, upper: f64, lower: f64| -> Region {
                 let one = 1.0_f64.to_bits();
                 let (upper, lower) = (upper.to_bits(), lower.to_bits());
-                vec![y.cast_unsigned(), one, upper, lower, 0, 1, 0, one]
+                Region::after(vec![y.cast_unsigned(), one, upper, lower, 0, 1, 0], 1.0)
             };
             // Before the first firing: `pre_y_start` with both thresholds `+0`, in range or not.
             assert_accepted(&stage, &region(pre_y_start, 0.0, 0.0));
@@ -519,19 +513,13 @@ fn thresholds_far_apart_would_freeze_the_stage_and_are_refused() {
         pre_y_start: 0,
     };
     let one = 1.0_f64.to_bits();
-    let apart = [
-        1,
-        one,
-        1e300_f64.to_bits(),
-        (-1e300_f64).to_bits(),
-        0,
-        1,
-        0,
-        one,
-    ];
+    let apart = Region::after(
+        vec![1, one, 1e300_f64.to_bits(), (-1e300_f64).to_bits(), 0, 1, 0],
+        1.0,
+    );
     assert_refused(&stage, &apart, STAGE_THRESHOLDS);
     let inputs = [0.0, 0.9, -0.5, 1.0, 0.6, 0.0];
-    let outputs = |mut region: Vec<u64>| -> Vec<i64> {
+    let outputs = |mut region: Region| -> Vec<i64> {
         inputs
             .iter()
             .enumerate()
@@ -539,12 +527,12 @@ fn thresholds_far_apart_would_freeze_the_stage_and_are_refused() {
             .collect()
     };
     // Run without the contract, no finite input makes the condition true: `y` stays 1.
-    assert_eq!(outputs(apart.to_vec()), [1; 6]);
+    assert_eq!(outputs(apart.clone()), [1; 6]);
     // With the thresholds stage 1 is assigned, the same input moves the stage.
     let mut assigned_words = apart;
     (assigned_words[2], assigned_words[3]) = (0.5_f64.to_bits(), 0);
     assert_accepted(&stage, &assigned_words);
-    assert_eq!(outputs(assigned_words.to_vec()), [1, 2, 0, 2, 2, 1]);
+    assert_eq!(outputs(assigned_words.clone()), [1, 2, 0, 2, 2, 1]);
 }
 
 #[test]
@@ -559,17 +547,19 @@ fn huge_stage_counts_are_judged_by_a_bounded_search() {
             pre_y_start: 0,
         };
         let one = 1.0_f64.to_bits();
-        let region = |y: i64, upper: f64, lower: f64| -> Vec<u64> {
-            vec![
-                y.cast_unsigned(),
-                one,
-                upper.to_bits(),
-                lower.to_bits(),
-                0,
-                1,
-                0,
-                one,
-            ]
+        let region = |y: i64, upper: f64, lower: f64| -> Region {
+            Region::after(
+                vec![
+                    y.cast_unsigned(),
+                    one,
+                    upper.to_bits(),
+                    lower.to_bits(),
+                    0,
+                    1,
+                    0,
+                ],
+                1.0,
+            )
         };
         for y in [1, 2, n / 2, n - 1, n] {
             let (upper, lower) = assigned(y, n);
@@ -593,7 +583,7 @@ fn the_validator_cannot_see_an_upper_check_under_a_false_lower_check_or_a_wrong_
     // thresholds it is assigned; and stage 0 with another stage's lower threshold (a NaN sample
     // after stage 2 leaves it so).
     let (stage, base) = after_a_firing();
-    let mut edits: Vec<Vec<u64>> = Vec::new();
+    let mut edits: Vec<Region> = Vec::new();
     for check_upper in [0, 1] {
         let mut region = base.clone();
         region[4] = check_upper;
@@ -622,12 +612,12 @@ fn a_run_with_a_positive_hysteresis_writes_an_upper_check_under_a_false_lower_ch
     let (zero, half) = (0.0_f64.to_bits(), 0.5_f64.to_bits());
     assert_eq!(
         region,
-        [0, 3.0_f64.to_bits(), zero, half, 0, 0, 0, 2.0_f64.to_bits()]
+        Region::after(vec![0, 3.0_f64.to_bits(), zero, half, 0, 0, 0], 2.0)
     );
     assert_eq!(tick(&stage, &mut region, 2.5, 0.2), 0);
     assert_eq!(
         region,
-        [0, 3.0_f64.to_bits(), zero, half, 1, 0, 0, 2.5_f64.to_bits()]
+        Region::after(vec![0, 3.0_f64.to_bits(), zero, half, 1, 0, 0], 2.5)
     );
     assert_accepted(&stage, &region);
     // At the end of the hold it fires to the input's stage, as a run from the start does.

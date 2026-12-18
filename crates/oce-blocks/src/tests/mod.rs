@@ -2,6 +2,7 @@
 //! the loop-breakers' emit-then-latch cycle, registry resolution, and the kind every registered
 //! class emits on each output.
 
+pub(crate) mod clocked_region;
 mod common;
 mod contract;
 mod emitted_output_inputs;

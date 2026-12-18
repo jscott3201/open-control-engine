@@ -460,6 +460,10 @@ pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
 /// the checked candidate always evaluate with the clock
 /// (`tests/frame_driver/clock_check.rs` holds them to it). It goes when the words retire
 /// (issue #1164).
+///
+/// The Logical timing classes and `Integers.Stage` store no previous time: on this path they
+/// see a step of `0.0` at every tick and never an initial frame, so a test of their timing
+/// evaluates on a clock it keeps (`eval_tick`, [`eval_with_probe_on_clock`]).
 #[cfg(test)]
 pub(crate) fn eval_tick_without_clock(ctx: &mut EvalContext, t_now: f64) {
     let _ = eval_frame::<false>(ctx, t_now, Probe::default(), None, false);
@@ -474,6 +478,18 @@ pub(crate) fn eval_with_probe(
     probe: Probe<'_>,
 ) -> Result<(), EvaluationFault> {
     eval_frame::<true>(ctx, t_now, probe, None, false)
+}
+
+/// [`eval_with_probe`] on the driver's clock: `ctx.initial`, `ctx.step` and `ctx.skipped` reach
+/// every block, as they do from a frame driver. The test that calls it keeps the clock, so it
+/// is for a run of frames in order from a seeded state, which one clock describes.
+#[cfg(test)]
+pub(crate) fn eval_with_probe_on_clock(
+    ctx: &mut EvalContext,
+    t_now: f64,
+    probe: Probe<'_>,
+) -> Result<(), EvaluationFault> {
+    eval_frame::<true>(ctx, t_now, probe, None, true)
 }
 
 /// A checked attempt owns all writable buffers but borrows the accepted state's slot directory.

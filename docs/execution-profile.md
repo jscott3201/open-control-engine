@@ -48,10 +48,17 @@ The driver computes the frame's time step once, as the frame time less the previ
 time and `0.0` at the initial frame (`oce_graph::frame::frame_step`), and hands it to every block
 on every evaluation (`Ctx::step()`), with the skipped total (`Ctx::skipped()`). The skipped total
 is run-level state of whoever owns the frame clock; no re-anchor call exists yet, so it is always
-`+0.0`, no class reads it and no blob, snapshot or recording carries it. Each class that keeps a
-previous-time word still computes its step from that word, and a debug build asserts on every
-evaluation that the word agrees bit for bit with the driver's step and initial flag
-([#1164](https://github.com/jscott3201/open-control-engine/issues/1164) retires the words).
+`+0.0`, no class reads it and no blob, snapshot or recording carries it.
+
+The Logical timing classes (`Timer`, `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`,
+`TrueHoldWithReset`, `VariablePulse`, `Proof`) and `Integers.Stage` read that step and the
+driver's initial flag (`Ctx::is_initial()`) and store no previous time
+([#1231](https://github.com/jscott3201/open-control-engine/issues/1231)): their state regions are
+one word shorter, `Proof`'s five (24 words to 19). The seven Reals classes that keep time
+(`IntegratorWithReset`, `Derivative`, `LimitSlewRate`, `Ramp`, `MovingAverage`, `PID`,
+`PIDWithReset`) still compute their step from a previous-time word, and a debug build asserts on
+every evaluation that the word agrees bit for bit with the driver's step and initial flag
+([#1232](https://github.com/jscott3201/open-control-engine/issues/1232) retires those).
 
 Two callers share it:
 
@@ -305,8 +312,8 @@ stores those settled values in its one update (issue #874; design note
 | First frame | Initialisation, as the source's: `y = pre_y_start`, `tNext = t + holdDuration`, both thresholds 0, `pre(checkUpper) = false`, `pre(checkLower) = true`. Nothing fires; the frame's checks and condition are stored. |
 | A frame that does not fire | One evaluation: each check from its stored value and threshold, then the condition. They are stored as computed; a second evaluation would change nothing (the design note's lemma, for `h >= 0`). |
 | A frame that fires | The condition is true and the stored one false. `y`, `tNext = t + holdDuration` and the two thresholds are assigned once, and the frame emits that `y`. The two checks and the condition are then computed once more, against the new thresholds and `tNext`, and those are stored. Two evaluations are the fixed point: a third changes nothing, and the `when` fires at most once at an instant. There is no loop and no bound to reach. |
-| Repeated `t_now` | A new transition. With the same `u` all eight state words stay bit-identical; with another `u` the checks follow it, and nothing fires before `tNext`. |
-| State | Eight words, as before: `y`, `tNext`, the two thresholds, the two checks, the condition, the previous time. After every frame `word 6 == (reached(word 7, word 1) and (word 4 or not word 5))`, where `reached` is the [expiry rule](#dwell-expiry) for this hold, and a restore refuses a region that breaks it: so a 0.7.0 development snapshot taken before issue #883's build at a frame inside the tolerance before `tNext`, with the checks open and word 6 false, is refused. Capture and restore also require `tNext` at most one hold after word 7 and a stage/threshold triple assigned by the block or its initial triple. With a positive hold, word 6 must be false: a true condition where the hold moves `tNext` is inconsistent, and where it rounds away the [continuation policy](design/restored-clock.md) refuses even genuine latches of either sign, including recoverable ones. Either signed-zero hold retains the settled rule. A past deadline with word 6 false can still pass because the last firing time and input are absent. The layout and `state_contract_revision` are unchanged; a snapshot of engine 0.6.0, which stored the first evaluation, is refused by its version. |
+| Repeated `t_now` | A new transition. With the same `u` all seven state words stay bit-identical; with another `u` the checks follow it, and nothing fires before `tNext`. |
+| State | Seven words: `y`, `tNext`, the two thresholds, the two checks, the condition. The previous time is the engine's own previous accepted time, which a restore supplies; the block stores none (issue #1231). After every frame `word 6 == (reached(previous time, word 1) and (word 4 or not word 5))`, where `reached` is the [expiry rule](#dwell-expiry) for this hold, and a restore refuses a region that breaks it: so a 0.7.0 development snapshot taken before issue #883's build at a frame inside the tolerance before `tNext`, with the checks open and word 6 false, is refused. Capture and restore also require `tNext` at most one hold after the previous time and a stage/threshold triple assigned by the block or its initial triple. With a positive hold, word 6 must be false: a true condition where the hold moves `tNext` is inconsistent, and where it rounds away the [continuation policy](design/restored-clock.md) refuses even genuine latches of either sign, including recoverable ones. Either signed-zero hold retains the settled rule. A past deadline with word 6 false can still pass because the last firing time and input are absent. `state_contract_revision` is unchanged; a snapshot of engine 0.6.0, which stored the first evaluation, is refused by its version, and a region of the eight-word layout by its length. |
 | Expiry | The [expiry rule](#dwell-expiry) of the dwell-time classes (issue #883): `t >= tNext`, or `tNext - t` within the tolerance for this `holdDuration`. `holdDuration = 0` takes no tolerance. |
 | Non-finite `u` | NaN makes every comparison false: both checks fall, and a firing selects stage 0 with the lower threshold kept. Pinned, not claimed equal to any tool (issues #363 and #653). |
 

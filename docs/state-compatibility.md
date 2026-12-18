@@ -158,7 +158,8 @@ can hold an index of any sign in a second state word (issue #835). A sixth is
 `state_engine_0_6_0_stage.hex`, the snapshot of one `CDL.Integers.Stage` captured on the same tag
 after a firing frame, refused the same way. In 0.7.0 that block's layout and
 `state_contract_revision` are unchanged and its words 4, 5 and 6 mean the settled state of a firing
-frame (issue #874), so the version field is again what keeps the two apart.
+frame (issue #874), so the version field is again what keeps the two apart. (The block's eighth
+word, its previous time, went in 0.13.0, issue #1231.)
 `state_engine_0_7_0.hex` is the same three-frame `pulse_snapshot.jsonld` recipe captured on
 tag `v0.7.0`. The bump to 0.8.0 changes no layout; `tests/engine_0_7_0_artefacts.rs` checks
 that decode and host restore both report `EngineVersionMismatch` (found 0.7.0).
@@ -324,9 +325,11 @@ or a host `NO_EVAL` window, is host frame policy.
   `IncompatibleExecution` at the trigger's state length, one word then and two now, and this
   build's capture of the same state is eight bytes longer. Its second snapshot, of a `Stage`
   after a firing frame (issue #874), is sound and refused by its version field too; stamped with
-  this version by hand it has the length of this build's capture and differs from it in words 4
-  and 6 alone, and the block's state contract refuses it with `InvalidBlockState`, because its
-  condition word (the firing frame's own, 1) is not the condition of its other words.
+  this version by hand it is refused with `IncompatibleExecution` at the block's state length,
+  eight words then and seven now (issue #1231: the block no longer stores its previous time).
+  Its first seven words, written into this build's capture, differ from it in words 4 and 6
+  alone, and the block's state contract refuses them with `InvalidBlockState`, because the
+  condition word (the firing frame's own, 1) is not the condition of the other words.
 - `tests/sample_trigger_negative_start.rs` and `src/tests/word_checks/sample_trigger_negative_start.rs`: a capture before `t = 0` restores and continues bit
   for bit, and a resealed snapshot whose `SampleTrigger` region holds another index, no
   `started` flag or an unknown flag bit is refused with `InvalidBlockState`.

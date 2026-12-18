@@ -7,13 +7,14 @@ use crate::integers_stage::threshold;
 use crate::integers_stage_settled_tests::{Rng, sample};
 use crate::integers_stage_state_tests::{LATCH, assigned, moves};
 use crate::integers_stage_tests::tick;
+use crate::tests::clocked_region::Region;
 
 const TWO_53: f64 = 9_007_199_254_740_992.0;
 const TWO_60: f64 = 1_152_921_504_606_846_976.0;
 
 /// A region drawn near the contract's boundaries for `stage` at time `t`: each word from the
 /// values a run writes, the values one step past them, and a few far away.
-fn drawn_region(rng: &mut Rng, stage: &IntegerStage, t: f64) -> Vec<u64> {
+fn drawn_region(rng: &mut Rng, stage: &IntegerStage, t: f64) -> Region {
     let n = stage.n;
     let hold = stage.hold_duration;
     let y = rng.pick(&[stage.pre_y_start, -1, 0, 1, n / 2, n, n.wrapping_add(1)]);
@@ -44,29 +45,31 @@ fn drawn_region(rng: &mut Rng, stage: &IntegerStage, t: f64) -> Vec<u64> {
     let expired = reference_reached(t, t_next, hold, t);
     let condition = expired && (check_upper == 1 || check_lower == 0);
     let condition = u64::from(condition) ^ u64::from(rng.next().is_multiple_of(8));
-    vec![
-        y.cast_unsigned(),
-        t_next.to_bits(),
-        upper.to_bits(),
-        lower.to_bits(),
-        check_upper,
-        check_lower,
-        condition,
-        t.to_bits(),
-    ]
+    Region::after(
+        vec![
+            y.cast_unsigned(),
+            t_next.to_bits(),
+            upper.to_bits(),
+            lower.to_bits(),
+            check_upper,
+            check_lower,
+            condition,
+        ],
+        t,
+    )
 }
 
 /// The former check 4, with movement decided from spacing rather than addition.
-fn far_past_latch(stage: &IntegerStage, region: &[u64]) -> bool {
+fn far_past_latch(stage: &IntegerStage, region: &Region) -> bool {
     let hold = stage.hold_duration;
-    let (t_next, t) = (f64::from_bits(region[1]), f64::from_bits(region[7]));
+    let (t_next, t) = (f64::from_bits(region[1]), region.time());
     region[6] == 1 && hold > 0.0 && t_next < 0.0 && t_next < t && moves(hold, t)
 }
 
 /// Independent old admission for this draw. Times and Booleans are canonical by
 /// construction. For y=0 the generator only offers thresholds 1, 2 and n and
 /// their decoys (negative zero or one unit above zero or the last threshold).
-fn formerly_admitted(stage: &IntegerStage, r: &[u64]) -> bool {
+fn formerly_admitted(stage: &IntegerStage, r: &Region) -> bool {
     let n = stage.n;
     let y = r[0].cast_signed();
     let thr = |k: i64| ((k - 1) as f64 / n as f64).to_bits();
@@ -74,7 +77,7 @@ fn formerly_admitted(stage: &IntegerStage, r: &[u64]) -> bool {
     let shape = (y == stage.pre_y_start && pair == (0, 0))
         || (y == 0 && r[2] == 0 && [thr(1), thr(2.min(n)), thr(n)].contains(&r[3]))
         || ((1..=n).contains(&y) && pair == (thr(y.saturating_add(1).min(n)), thr(y)));
-    let t = f64::from_bits(r[7]);
+    let t = r.time();
     let deadline = f64::from_bits(r[1]);
     let d = stage.hold_duration;
     let condition = (r[4] != 0 || r[5] == 0) && reference_reached(t, deadline, d, t);
@@ -90,16 +93,16 @@ fn formerly_admitted(stage: &IntegerStage, r: &[u64]) -> bool {
 /// where the liveness argument asks nothing (a hold that is not positive, or one that cannot
 /// move the stored time, or a sum that is not finite). The input is 2, or -1 at stage `N`,
 /// which makes the condition true from any check words (`state_contract_stage.rs`, Liveness).
-fn fires_one_hold_later(stage: &IntegerStage, region: &[u64]) -> Option<bool> {
+fn fires_one_hold_later(stage: &IntegerStage, region: &Region) -> Option<bool> {
     let hold = stage.hold_duration;
-    let t = f64::from_bits(region[7]);
+    let t = region.time();
     let later = t + hold;
     if hold.is_nan() || hold <= 0.0 || !moves(hold, t) || !later.is_finite() {
         return None;
     }
     let y = region[0].cast_signed();
     let u = if y == stage.n.max(1) { -1.0 } else { 2.0 };
-    let mut probe = region.to_vec();
+    let mut probe = region.clone();
     Some(tick(stage, &mut probe, later, u) != y)
 }
 
@@ -116,7 +119,7 @@ struct Tally {
 
 impl Tally {
     /// Run the liveness probe on an accepted `region`: it fires, or it is the tie latch.
-    fn probe(&mut self, stage: &IntegerStage, region: &[u64]) {
+    fn probe(&mut self, stage: &IntegerStage, region: &Region) {
         let Some(fired) = fires_one_hold_later(stage, region) else {
             return;
         };
@@ -128,10 +131,10 @@ impl Tally {
         // Word 6 true at a hold that moves the stored time: only the tie latch, a positive
         // `tNext` the hold cannot move, and a stored time it moves once, to one it cannot.
         let hold = stage.hold_duration;
-        let (t_next, later) = (f64::from_bits(region[1]), f64::from_bits(region[7]) + hold);
+        let (t_next, later) = (f64::from_bits(region[1]), region.time() + hold);
         assert!(!fired);
         assert!(t_next > 0.0 && !moves(hold, t_next) && !moves(hold, later));
-        let t = f64::from_bits(region[7]);
+        let t = region.time();
         assert_eq!(2.0 * hold, t.next_up() - t);
         assert_eq!(t.to_bits() & 1, 1);
         assert_eq!(later, t.next_up());
@@ -195,7 +198,7 @@ fn only_true_positive_hold_states_leave_the_old_partition() {
             if far_past_latch(&stage, &region) {
                 let error = verdict.expect_err("check 4 refuses the far-past latch");
                 assert!(error.contains(LATCH), "{error}");
-                let was = f64::from_bits(before[7]);
+                let was = before.time();
                 let t_next = f64::from_bits(region[1]);
                 assert_eq!((before[1], before[6]), (region[1], 1), "latched before");
                 assert_eq!(
@@ -265,15 +268,13 @@ fn a_frame_arming_an_expiry_half_a_hold_away_stores_a_false_condition_it_can_cap
         pre_y_start: 0,
     };
     // The first frame, on an input that opens the upper check.
-    let mut region = vec![0; stage.state_len()];
-    stage.init_state(&mut region, &oce_model::ParamTable::default());
+    let mut region = Region::seeded(&stage, &oce_model::ParamTable::default());
     tick(&stage, &mut region, t, 0.8);
     assert_eq!(f64::from_bits(region[1]), 1.0);
     assert_eq!((region[4], region[6]), (1, 0));
     stage.validate_state(&region, t, t).expect("its own state");
     // A firing frame: armed at 0.5 s, fired at the tie.
-    let mut region = vec![0; stage.state_len()];
-    stage.init_state(&mut region, &oce_model::ParamTable::default());
+    let mut region = Region::seeded(&stage, &oce_model::ParamTable::default());
     tick(&stage, &mut region, 0.5, 0.0);
     assert_eq!(tick(&stage, &mut region, t, 0.8), 2);
     assert_eq!(f64::from_bits(region[1]), 1.0);

@@ -29,10 +29,12 @@
 //!   1 s with `u` 0.0 and 0.3, captured the same way on tag `v0.6.0` (SHA-256 of the file
 //!   `672a304fdf0549d1e713140cff2ebabc1638be911a450343abe2d5450b781165`). The block fired at
 //!   1 s, and release 0.6.0 stored that frame's own evaluation: the condition word is 1. Since
-//!   issue #874 the block stores the settled state of a firing frame, with the layout and
-//!   `state_contract_revision` unchanged, so this build's capture of the same recipe has the
-//!   same length and another meaning: its version refuses the 0.6.0 snapshot, and stamped with
-//!   this version by hand it is refused by the state contract's equality on the condition word.
+//!   issue #874 the block stores the settled state of a firing frame, with
+//!   `state_contract_revision` unchanged, so the same words have another meaning: its version
+//!   refuses the 0.6.0 snapshot. Since issue #1231 the block stores seven words (the previous
+//!   time is the snapshot's own), so stamped with this version by hand the 0.6.0 snapshot is
+//!   refused at the block's state length, and its first seven words, written into this build's
+//!   capture, by the state contract's equality on the condition word.
 
 use oce_api::{Engine, EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, FORMAT_VERSION, decode};
@@ -347,34 +349,56 @@ fn release_0_6_0_stage_snapshot_is_sound_and_refused_by_its_engine_version() {
 }
 
 #[test]
-fn release_0_6_0_stage_snapshot_stamped_with_this_version_is_refused_by_its_condition_word() {
-    // What the version stands in front of. The layout did not change, so stamped with this
-    // version by hand the 0.6.0 snapshot has the length of this build's capture of the same
-    // recipe and differs from it in two state words and the trailer: the check against the
-    // upper threshold (word 4) and the condition (word 6), which this build stores settled.
+fn release_0_6_0_stage_words_under_this_version_are_refused_by_length_then_by_the_condition_word() {
+    // What the version stands in front of. Stamped with this version by hand, the 0.6.0
+    // snapshot is one state word longer than this build's capture of the same recipe: the
+    // block stored its previous time, which is now the snapshot's own (issue #1231). The
+    // restore refuses it at the block's state length.
     let moved = restamp(&release_0_6_0_stage_snapshot(), ENGINE_VERSION);
     let captured = stage_after_the_recipe_frames()
         .state_snapshot()
         .expect("captures")
         .into_bytes();
-    assert_eq!(moved.len(), captured.len(), "the same layout");
-    let at = stage_region(&moved);
-    let words = |bytes: &[u8]| -> Vec<u64> {
-        bytes[at..at + 64]
-            .chunks_exact(8)
-            .map(|word| u64::from_le_bytes(word.try_into().unwrap()))
-            .collect()
-    };
-    let mut settled = STAGE_WORDS_0_6_0;
-    (settled[4], settled[6]) = (0, 0);
-    assert_eq!(words(&captured), settled);
-    let body = moved.len() - TRAILER_BYTES;
-    let outside = |bytes: &[u8]| [&bytes[..at], &bytes[at + 64..body]].concat();
-    assert_eq!(outside(&moved), outside(&captured));
-    assert_ne!(trailer(&moved), trailer(&captured));
+    assert_eq!(moved.len(), captured.len() + 8, "one state word fewer");
     let mut target = stage_settled_state::loaded();
     let at_load = target.state_snapshot().unwrap().into_bytes();
     match restore_from_bytes(&mut target, &moved) {
+        Err(OcError::State(EngineStateError::IncompatibleExecution {
+            subject,
+            snapshot,
+            target,
+        })) => {
+            assert!(
+                subject.ends_with("stage_settled.sta state length"),
+                "{subject}"
+            );
+            assert_eq!((snapshot.as_str(), target.as_str()), ("8", "7"));
+        }
+        other => panic!("expected IncompatibleExecution, got {other:?}"),
+    }
+    assert_eq!(target.state_snapshot().unwrap().as_bytes(), at_load);
+
+    // The seven words the two layouts share differ in two: the check against the upper
+    // threshold (word 4) and the condition (word 6), which this build stores settled. The
+    // 0.6.0 snapshot's eighth word is the frame time, 1 s, which is this capture's own time.
+    let released: [u64; 7] = STAGE_WORDS_0_6_0[..7].try_into().unwrap();
+    assert_eq!(STAGE_WORDS_0_6_0[7], 1.0_f64.to_bits());
+    let mut settled = released;
+    (settled[4], settled[6]) = (0, 0);
+    let region: Vec<u8> = settled.iter().flat_map(|word| word.to_le_bytes()).collect();
+    let found: Vec<usize> = (0..=captured.len() - region.len())
+        .filter(|&at| captured[at..at + region.len()] == region[..])
+        .collect();
+    assert_eq!(found.len(), 1, "the stage's region is found once");
+    let at = found[0];
+    // This build's capture holding the 0.6.0 words is refused by the condition word.
+    let mut carried = captured.clone();
+    for (index, word) in released.iter().enumerate() {
+        carried[at + index * 8..at + (index + 1) * 8].copy_from_slice(&word.to_le_bytes());
+    }
+    reseal(&mut carried);
+    assert_ne!(trailer(&carried), trailer(&captured));
+    match restore_from_bytes(&mut target, &carried) {
         Err(OcError::State(EngineStateError::InvalidBlockState { block, detail })) => {
             assert!(block.ends_with("stage_settled.sta"), "{block}");
             assert!(detail.contains("when-condition word"), "{detail}");
@@ -386,7 +410,7 @@ fn release_0_6_0_stage_snapshot_stamped_with_this_version_is_refused_by_its_cond
     // the other words (false: 1 s is before `tNext = 2 s`) and the trailer recomputed, it
     // restores. Word 4 keeps the 0.6.0 meaning, a value the contract cannot tell from a settled
     // one while word 5 is 1 (`integers_stage_state_tests.rs` pins that blind spot).
-    let mut repaired = moved;
+    let mut repaired = carried;
     repaired[at + 6 * 8..at + 7 * 8].copy_from_slice(&0u64.to_le_bytes());
     reseal(&mut repaired);
     restore_from_bytes(&mut target, &repaired).expect("restores");

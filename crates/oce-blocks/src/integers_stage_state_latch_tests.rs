@@ -7,6 +7,7 @@ use crate::integers_stage_state_tests::{
     CONDITION_HOLD, LATCH, assert_accepted, assert_refused, moves,
 };
 use crate::integers_stage_tests::{init_region, tick};
+use crate::tests::clocked_region::Region;
 
 const TWO_53: f64 = 9_007_199_254_740_992.0;
 const TWO_60: f64 = 1_152_921_504_606_846_976.0;
@@ -23,21 +24,23 @@ fn stage(hold_duration: f64) -> IntegerStage {
 
 /// Stage `y` with thresholds `upper` and `lower`, both checks true, the condition word true,
 /// `tNext` and the stored time `t`.
-fn latched(y: i64, upper: f64, lower: f64, t_next: f64, t: f64) -> Vec<u64> {
-    vec![
-        y.cast_unsigned(),
-        t_next.to_bits(),
-        upper.to_bits(),
-        lower.to_bits(),
-        1,
-        1,
-        1,
-        t.to_bits(),
-    ]
+fn latched(y: i64, upper: f64, lower: f64, t_next: f64, t: f64) -> Region {
+    Region::after(
+        vec![
+            y.cast_unsigned(),
+            t_next.to_bits(),
+            upper.to_bits(),
+            lower.to_bits(),
+            1,
+            1,
+            1,
+        ],
+        t,
+    )
 }
 
 /// The regions the block writes with the input 0.3 at each of `times`, from its first frame.
-fn run(stage: &IntegerStage, times: &[f64]) -> Vec<Vec<u64>> {
+fn run(stage: &IntegerStage, times: &[f64]) -> Vec<Region> {
     let mut region = init_region(stage);
     times
         .iter()

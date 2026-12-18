@@ -6,7 +6,7 @@ use oce_blocks::numeric::Expression;
 use oce_blocks::numeric::{Fault, NonFinite, Probe, Site};
 
 use super::*;
-use crate::tick::{EvaluationFault, Pass, eval_with_probe, seed_state};
+use crate::tick::{EvaluationFault, Pass, eval_with_probe, eval_with_probe_on_clock, seed_state};
 
 mod continuation;
 mod equations;
@@ -42,6 +42,31 @@ fn tick_with_recorder(
             skipped: 0.0,
         },
         t,
+        probe,
+    )
+}
+
+/// [`tick_with_recorder`] on the driver's clock, for a run of frames in order from a seeded
+/// state.
+fn tick_with_recorder_on_clock(
+    b: &ModelBuilder,
+    schedule: &Schedule,
+    state: &mut RunState,
+    frame: ClockFrame,
+    probe: Probe<'_>,
+) -> Result<(), EvaluationFault> {
+    eval_with_probe_on_clock(
+        &mut EvalContext {
+            model: &b.model,
+            schedule,
+            blocks: &b.blocks,
+            diagnostics: &NoopDiagnostics,
+            state,
+            initial: frame.initial,
+            step: frame.step,
+            skipped: 0.0,
+        },
+        frame.t,
         probe,
     )
 }
@@ -494,7 +519,11 @@ fn stage_checks_an_overflowed_deadline_when_it_can_affect_the_emitted_stage() {
         let mut state = allocate_state(&b.model, &b.blocks).unwrap();
         // The initial integer output is fixed. Its continuation is the first live fault.
         let mut reference = state.clone();
-        let updated = observed_tick(&b, &schedule, &mut state, t);
+        let mut clock = Clock::default();
+        let first = clock.frame(t);
+        let cell = Cell::new(None);
+        let updated =
+            tick_with_recorder_on_clock(&b, &schedule, &mut state, first, Probe::recording(&cell));
         let update_fault = (hold == f64::MAX).then(|| {
             expected(
                 id,
@@ -505,10 +534,13 @@ fn stage_checks_an_overflowed_deadline_when_it_can_affect_the_emitted_stage() {
         });
         assert_eq!(updated.err(), update_fault);
         // Independently continue reference state to exercise the later emit-side decision.
-        tick_once(&b.model, &schedule, &b.blocks, &mut reference, t);
+        tick_on_clock(&b.model, &schedule, &b.blocks, &mut reference, first);
         state = reference;
         state.values[input[0].0 as usize] = Value::Real(1.0);
-        let result = observed_tick(&b, &schedule, &mut state, t);
+        let cell = Cell::new(None);
+        let second = clock.frame(t);
+        let result =
+            tick_with_recorder_on_clock(&b, &schedule, &mut state, second, Probe::recording(&cell));
         if hold == 1.0 {
             result.unwrap();
             assert!(state.values[out[0].0 as usize].bit_eq(&Value::Integer(1)));

@@ -5,6 +5,7 @@
 use super::IntegerStage;
 use crate::dwell_tests::reference_reached;
 use crate::integers_stage_tests::{init_region, tick};
+use crate::tests::clocked_region::Region;
 
 /// The discrete variables of `Stage.mo` between instants, as `==` compares them (bit patterns
 /// for the Reals, so a NaN equals itself).
@@ -93,18 +94,21 @@ impl EventIteration {
         )
     }
 
-    /// The eight words the block stores, from this state at time `t`.
-    fn words(&self, t: f64) -> Vec<u64> {
-        vec![
-            self.y.cast_unsigned(),
-            self.t_next.to_bits(),
-            self.upper_threshold.to_bits(),
-            self.lower_threshold.to_bits(),
-            u64::from(self.check_upper),
-            u64::from(self.check_lower),
-            u64::from(self.condition),
-            t.to_bits(),
-        ]
+    /// The region the block leaves, from this state at time `t`: its seven words and `t` as the
+    /// region's clock.
+    fn words(&self, t: f64) -> Region {
+        Region::after(
+            vec![
+                self.y.cast_unsigned(),
+                self.t_next.to_bits(),
+                self.upper_threshold.to_bits(),
+                self.lower_threshold.to_bits(),
+                u64::from(self.check_upper),
+                u64::from(self.check_lower),
+                u64::from(self.condition),
+            ],
+            t,
+        )
     }
 
     /// One instant at `t` with input `u`; answers `y`. The first instant solves the initial

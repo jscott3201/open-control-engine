@@ -7,7 +7,8 @@
 //!   inside its limits (the controllers' `yMin` and `yMax`; the other classes have none), so
 //!   most frames carry the integral, the derivative or the filter state in their low bits;
 //! - a controller's output is on a limit in at least two frames, so anti-windup is exercised,
-//!   and a reset or trigger input rises at least twice after the first frame of a run;
+//!   and a reset or trigger input that the class acts on rises at least twice after the first
+//!   frame of a run (`PIDWithReset` in its PD mode has no integrator and ignores its trigger);
 //! - a Boolean or Integer output differs, in at least two frames, from the same frame of a run
 //!   with the same inputs and every step halved, or of one with every step doubled;
 //! - for a class that accumulates steps, some kept state word (`state_words`) takes many
@@ -166,7 +167,11 @@ fn the_recorded_sequences_exercise_what_they_claim() {
                 ));
             }
         }
-        if case.class == "Reals.PIDWithReset" || case.class == "Reals.IntegratorWithReset" {
+        // `PIDWithReset` without an integrator (the PD case) ignores its trigger, so a claim about
+        // the trigger's rises would say nothing there.
+        let resets = case.class == "Reals.IntegratorWithReset"
+            || (case.class == "Reals.PIDWithReset" && !case.name.ends_with("_pd"));
+        if resets {
             // The trigger is the last input: it must rise after the first frame of a run.
             let trigger = first_output - 1;
             let rises = rows

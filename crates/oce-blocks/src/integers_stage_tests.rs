@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use oce_model::{ParamTable, Value};
 
-use super::{Block, BlockKind, Ctx, IntegerStage, NoopDiagnostics, PortKind, lookup};
+use super::{Block, BlockKind, IntegerStage, NoopDiagnostics, PortKind, lookup};
+use crate::tests::clocked_region::Region;
 
 #[test]
 fn update_probes_only_thresholds_skipped_by_emit_or_used_in_settling() {
@@ -44,7 +45,8 @@ fn update_probes_only_thresholds_skipped_by_emit_or_used_in_settling() {
         .zip(reads)
         {
             let cell = Cell::new(None);
-            let cx = Ctx::new(t, &NoopDiagnostics)
+            let cx = pre
+                .ctx(t, &NoopDiagnostics)
                 .with_numeric(Probe::recording(&cell).with_nan_at_site(site));
             let inputs = [Value::Real(u)];
             stage.emit_from_state(&cx, &inputs, pre, &mut |_, _| {});
@@ -59,15 +61,13 @@ fn update_probes_only_thresholds_skipped_by_emit_or_used_in_settling() {
     }
 }
 
-pub(crate) fn init_region(block: &dyn Block) -> Vec<u64> {
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &ParamTable::default());
-    region
+pub(crate) fn init_region(block: &dyn Block) -> Region {
+    Region::seeded(block, &ParamTable::default())
 }
 
-pub(crate) fn tick(block: &dyn Block, region: &mut [u64], t: f64, u: f64) -> i64 {
+pub(crate) fn tick(block: &dyn Block, region: &mut Region, t: f64, u: f64) -> i64 {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let inputs = [Value::Real(u)];
     let mut out = None;
     block.emit_from_state(&cx, &inputs, region, &mut |idx, val| {
@@ -75,6 +75,7 @@ pub(crate) fn tick(block: &dyn Block, region: &mut [u64], t: f64, u: f64) -> i64
         out = Some(val);
     });
     block.update_state(&cx, &inputs, region);
+    region.accept(t);
     match out.expect("Stage emits y") {
         Value::Integer(y) => {
             assert_eq!(
@@ -88,7 +89,7 @@ pub(crate) fn tick(block: &dyn Block, region: &mut [u64], t: f64, u: f64) -> i64
     }
 }
 
-pub(crate) fn run(block: &dyn Block, steps: &[(f64, f64)]) -> (Vec<i64>, Vec<u64>) {
+pub(crate) fn run(block: &dyn Block, steps: &[(f64, f64)]) -> (Vec<i64>, Region) {
     let mut region = init_region(block);
     let trace = steps
         .iter()
@@ -108,8 +109,7 @@ pub(crate) fn parameter_table(values: &[(&str, Value)]) -> ParamTable {
 
 fn registry_trace(parameters: &ParamTable, steps: &[(f64, f64)]) -> Vec<i64> {
     let block = (lookup("CDL.Integers.Stage").unwrap().make)(parameters);
-    let mut region = vec![0; block.state_len()];
-    block.init_state(&mut region, parameters);
+    let mut region = Region::seeded(block.as_ref(), parameters);
     steps
         .iter()
         .map(|&(time, input)| tick(block.as_ref(), &mut region, time, input))
@@ -147,7 +147,7 @@ fn source_signature_and_feedthrough_are_pinned() {
     assert_eq!(stage.signature().inputs, &[PortKind::Real]);
     assert_eq!(stage.signature().outputs, &[PortKind::Integer]);
     assert_eq!(stage.kind(), BlockKind::Stateful);
-    assert_eq!(stage.state_len(), 8);
+    assert_eq!(stage.state_len(), 7);
     assert!(stage.feeds_through(0, 0));
 }
 
@@ -252,19 +252,22 @@ fn n_one_uses_single_zero_threshold() {
     assert_eq!(got, [0, 1, 1]);
 }
 
-/// The eight state words after one frame: `y`, `tNext`, the upper and lower thresholds, the
-/// stored `checkUpper`, `checkLower` and `when` condition, and the frame's time.
-fn words(y: i64, t_next: f64, upper: f64, lower: f64, checks: [u64; 3], t: f64) -> Vec<u64> {
-    vec![
-        y.cast_unsigned(),
-        t_next.to_bits(),
-        upper.to_bits(),
-        lower.to_bits(),
-        checks[0],
-        checks[1],
-        checks[2],
-        t.to_bits(),
-    ]
+/// The region after one frame at `t`: the seven state words (`y`, `tNext`, the upper and lower
+/// thresholds, the stored `checkUpper`, `checkLower` and `when` condition) and the frame's time
+/// as the region's clock.
+fn words(y: i64, t_next: f64, upper: f64, lower: f64, checks: [u64; 3], t: f64) -> Region {
+    Region::after(
+        vec![
+            y.cast_unsigned(),
+            t_next.to_bits(),
+            upper.to_bits(),
+            lower.to_bits(),
+            checks[0],
+            checks[1],
+            checks[2],
+        ],
+        t,
+    )
 }
 
 #[test]

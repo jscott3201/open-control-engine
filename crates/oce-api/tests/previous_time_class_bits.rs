@@ -13,7 +13,8 @@
 //!
 //! - a first frame at a time other than zero, repeated times and irregular steps (steps of whole
 //!   quarters of a second for the Boolean classes that accumulate them, so that a timer meets
-//!   its threshold exactly and one part in 2^20 of a step moves an output);
+//!   its threshold exactly and one part in 2^20 of a step moves an output; their state column
+//!   shows one part in 2^40);
 //! - a snapshot taken mid-sequence and restored into a second engine, which then carries on;
 //! - a checkpoint restored into the same engine three frames later, followed by six frames with
 //!   other inputs;
@@ -95,10 +96,11 @@ const PID: (&str, &str, &str) = (
 /// A threshold just above a quarter of a second. The Boolean classes that accumulate steps run
 /// on a clock of quarters (`on_quarters`), so their timers land on a threshold of whole quarters
 /// exactly. Those classes compare with the dwell tolerance, `1e-9` of the duration
-/// (`oce_blocks`' `dwell` module), so no recording of them can show a smaller error of the
-/// step; a step one part in 2^20 short leaves such a timer outside the tolerance and moves an
-/// output. A threshold `1e-7` above a whole quarter is outside the tolerance too, and is
-/// reached only by a step one part in 2^20 long. Each such case has both kinds.
+/// (`oce_blocks`' `dwell` module), so their outputs cannot show a smaller error of the step: a
+/// step one part in 2^20 short leaves such a timer outside the tolerance and moves an output,
+/// and a threshold `1e-7` above a whole quarter is outside the tolerance too and is reached
+/// only by a step one part in 2^20 long. Each such case has both kinds. Their state column
+/// (`state_words`) has no such limit: an accumulated time shows one part in 2^40 of a step.
 const ABOVE_A_QUARTER: f64 = 0.250_000_1;
 const ERROR: Drive = Drive::Real(-2.0, 2.0);
 /// The controllers' limits and derivative filter. With `Nd = 1` a change of the error enters the
@@ -132,7 +134,7 @@ const CASES: &[Case] = &[
     Case {
         name: "logical_true_delay",
         class: "Logical.TrueDelay",
-        params: &[("delayTime", "double", "0.2500001")],
+        params: &[("delayTime", "double", "2.0000001")],
         inputs: &[Drive::Level],
         outputs: &["Boolean"],
         retune: ("delayTime", 0.5),

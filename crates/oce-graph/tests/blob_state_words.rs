@@ -23,7 +23,8 @@ fn a_past_stage_latch_is_refused_atomically_in_both_modes() {
             let t = 1000.0_f64;
             let mut target = <$runtime>::from_blob(bytes).unwrap();
             let half = 0.5_f64.to_bits();
-            let bad = [2, ($t).to_bits(), half, half, 1, 1, 1, t.to_bits()].repeat(2);
+            // Seven words a stage; the previous time is the executable's own, `t`.
+            let bad = [2, ($t).to_bits(), half, half, 1, 1, 1].repeat(2);
             target
                 .execute_frame(t, &[Value::Real(0.0)], &NoopDiagnostics)
                 .unwrap();
@@ -31,7 +32,7 @@ fn a_past_stage_latch_is_refused_atomically_in_both_modes() {
             for first in [0, 1] {
                 let mut incoming = bad.clone();
                 if first == 1 {
-                    incoming[..8].copy_from_slice(&good[..8]);
+                    incoming[..7].copy_from_slice(&good[..7]);
                     incoming[0] = 1;
                     incoming[2] = 0.5_f64.to_bits();
                 }
@@ -53,7 +54,7 @@ fn a_past_stage_latch_is_refused_atomically_in_both_modes() {
             target
                 .execute_frame(t + 1.0, &[Value::Real(0.8)], &NoopDiagnostics)
                 .unwrap();
-            assert_eq!((target.state_words()[0], target.state_words()[8]), (2, 2));
+            assert_eq!((target.state_words()[0], target.state_words()[7]), (2, 2));
         }};
     }
     for t in [-1e300_f64, f64::MIN] {

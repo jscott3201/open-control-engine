@@ -40,7 +40,11 @@ pub(super) fn trace_with_probe(
     let schedule = compile(&b.model, &b.blocks).unwrap();
     let mut state = allocate_state(&b.model, &b.blocks).unwrap();
     let mut reference = state.clone();
+    // The frames run in order from the seeded state, on the driver's clock: the classes that
+    // keep time read their step and initial flag from it.
+    let mut clock = Clock::default();
     for (index, &(time, values)) in frames.iter().enumerate() {
+        let frame = clock.frame(time);
         assert_eq!(values.len(), inputs.len(), "{class}");
         for (port, value) in inputs.iter().zip(values) {
             state.values[port.0 as usize] = value.clone();
@@ -54,13 +58,13 @@ pub(super) fn trace_with_probe(
         if let Some(site) = inject.filter(|_| index + 1 == frames.len()) {
             probe = probe.with_nan_at_site(site);
         }
-        let result = tick_with_recorder(&b, &schedule, &mut state, time, probe);
+        let result = tick_with_recorder_on_clock(&b, &schedule, &mut state, frame, probe);
         assert_eq!(
             result.err(),
             fault.map(|(site, kind)| expected(id, pass, site, kind)),
             "{class} frame {index}"
         );
-        tick_once(&b.model, &schedule, &b.blocks, &mut reference, time);
+        tick_on_clock(&b.model, &schedule, &b.blocks, &mut reference, frame);
         if fault.is_none() {
             assert_eq!(state.words, reference.words, "{class} frame {index} state");
         }
