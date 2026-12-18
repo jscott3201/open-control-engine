@@ -477,6 +477,19 @@ it again without the switch, and say in the PR which lines moved and why. It is 
 revision-1 catalog, whose bytes (`crates/oce-api/contracts/catalog.json`) and content id do not
 move with it.
 
+## The previous-time class recordings move only with a class's response
+
+`crates/oce-api/tests/fixtures/previous_time_class_bits/*.tsv` are 19 recordings, one per case,
+of the 15 classes that store a previous-time word (issue #1164): every input and output of 55
+frames as hex bits, through the facade, across a snapshot restore, a checkpoint rewind and a
+`resume`. They were recorded against the sources before the frame driver computed any step
+(issue #1230), and the steps that retire the words (issues #1231 and #1232) must leave them
+byte-identical. Their owner test is `crates/oce-api/tests/previous_time_class_bits.rs`, a module
+of the `facade` binary; its module doc gives the recording procedure. Regenerate with
+`OCE_BLESS_PREVIOUS_TIME_CLASS_BITS=1 cargo nextest run -p oce-api --test facade -E 'test(previous_time_class_bits)'`
+only when a change is meant to move a class's response, run it again without the switch, and say
+in the PR which files moved and why.
+
 ## The `oce-author` goldens and schema move with the authoring surface
 
 `crates/leverage/oce-author/schema/sequence.schema.json` is the published wire-form JSON Schema

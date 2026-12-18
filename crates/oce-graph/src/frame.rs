@@ -35,8 +35,9 @@
 //! After the last check only infallible work remains: each value is staged into every fan-out
 //! target, [`eval_tick`] runs once, the previous time becomes the frame's time and the sequence
 //! advances. The driver computes the frame's step once ([`frame_step`]) and hands it, with the
-//! skipped total, to every block on every evaluation. An equal timestamp is a new transition (the engine has no same-time event iteration
-//! yet; issue #1166 builds it). The driver allocates nothing; the carve-outs in
+//! skipped total, to every block on every evaluation. An equal timestamp is a new transition
+//! (the engine has no same-time event iteration yet; issue #1166 builds it). The driver
+//! allocates nothing; the carve-outs in
 //! `docs/architecture.md` (a `CDL.Reals.Sort` wider than 64 inputs, and whatever the diagnostics
 //! sink does) still apply to the evaluation itself.
 
@@ -291,7 +292,8 @@ pub fn check_time(
 ///
 /// This is the one place the step is computed. The driver hands the result to every block on
 /// every evaluation ([`EvalContext::step`], [`oce_blocks::Ctx::step`]). For times
-/// [`check_time`] admits it is finite and never negative; a repeated time gives `0.0`. It is the
+/// [`check_time`] admits it is finite and never below zero. A repeated time gives `0.0`, and
+/// `-0.0` when a frame at `-0.0` follows one at `+0.0` (the subtraction keeps the sign). It is the
 /// same subtraction each class that stores a previous-time word performs on that word, so the
 /// two agree bit for bit (issue #1164).
 #[must_use]

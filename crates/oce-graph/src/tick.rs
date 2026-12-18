@@ -452,9 +452,14 @@ pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
 /// previous-time word against the driver's clock ([`oce_blocks::Ctx::with_step`]) does not run.
 /// `ctx.step` and `ctx.skipped` are ignored.
 ///
-/// The raw-evaluator tests of this crate need it because they evaluate in place after a
-/// refused checked attempt, which leaves some blocks' words at the new time and others at the
-/// old one: no single clock describes such a state. It goes when the words retire (issue #1164).
+/// The raw-evaluator tests of this crate need it for two reasons. Their harness keeps no clock:
+/// it passes `initial: false` and `step: 0.0` on every tick, the first included, which no
+/// driver does. And they evaluate in place after a refused checked attempt, which leaves some
+/// blocks' words at the new time and others at the old one, so no single clock describes the
+/// state. No path outside this crate's tests reaches it: [`eval_tick`], the frame driver and
+/// the checked candidate always evaluate with the clock
+/// (`tests/frame_driver/clock_check.rs` holds them to it). It goes when the words retire
+/// (issue #1164).
 #[cfg(test)]
 pub(crate) fn eval_tick_without_clock(ctx: &mut EvalContext, t_now: f64) {
     let _ = eval_frame::<false>(ctx, t_now, Probe::default(), None, false);

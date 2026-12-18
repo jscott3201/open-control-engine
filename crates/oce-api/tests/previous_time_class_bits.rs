@@ -10,7 +10,9 @@
 //! Each case is one block of the class between model inputs and outputs, driven by a seeded
 //! sequence that covers what could tell a stored word from the driver's clock:
 //!
-//! - a first frame at a time other than zero, repeated times and irregular steps;
+//! - a first frame at a time other than zero, repeated times and irregular steps (steps of whole
+//!   quarters of a second for the Boolean classes that accumulate them, so that a timer meets
+//!   its threshold exactly and one part in 2^20 of a step moves an output);
 //! - a snapshot taken mid-sequence and restored into a second engine, which then carries on;
 //! - a checkpoint restored into the same engine three frames later, followed by six frames with
 //!   other inputs;
@@ -18,14 +20,26 @@
 //!   a first frame at an earlier time than the last one.
 //!
 //! The sequence is run in Reference execution and again in Checked execution (the inputs are
-//! finite, so no frame is refused), and both must give the recorded bits. Regenerate only when a
-//! change is meant to move a class's response: `OCE_BLESS_PREVIOUS_TIME_CLASS_BITS=1 cargo nextest
-//! run -p oce-api --test facade -E 'test(previous_time_class_bits)'`.
+//! finite, so no frame is refused), and both must give the recorded bits. `recording_claims`
+//! checks that each recording could tell a wrong step from a right one.
+//!
+//! # Recording
+//!
+//! The files were recorded against the sources of the commit before the driver computed any
+//! step, so they are that commit's bits and not this change's. To reproduce them, check out the
+//! parent of the commit that added this file, add only this file, the `recording_claims` module
+//! beside it and the `mod previous_time_class_bits;` line of `facade.rs`, and run
+//! `OCE_BLESS_PREVIOUS_TIME_CLASS_BITS=1 cargo nextest run -p oce-api --test facade -E
+//! 'test(previous_time_class_bits)'`; the files come out byte-identical to the committed ones.
+//! Regenerate on a later commit only when a change is meant to move a class's response, and
+//! say in the PR which files moved and why.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use oce_api::{Engine, ExecutionMode, Value};
+
+mod recording_claims;
 
 const M: &str = "http://example.org#m";
 const CDL: &str = "Buildings.Controls.OBC.CDL";
@@ -35,10 +49,15 @@ const CDL: &str = "Buildings.Controls.OBC.CDL";
 enum Drive {
     /// A Real in `[lo, hi]`, redrawn every frame.
     Real(f64, f64),
-    /// A Real in `[lo, hi]` that keeps its value with probability 5/6.
+    /// A Real in `[lo, hi]`, redrawn every frame, scaled by the third value one frame in five.
+    Excursion(f64, f64, f64),
+    /// A Real in `[lo, hi]` that keeps each value for a drawn number of frames (`Run::dwell`).
     Held(f64, f64),
-    /// A Boolean that keeps its value with probability 3/4.
+    /// A Boolean that keeps each value for a drawn number of frames (`Run::dwell`).
     Level,
+    /// A Boolean that is true for single frames, one in seven: a reset or a trigger, rare
+    /// enough that the state it clears builds up in between.
+    Pulse,
 }
 
 struct Case {
@@ -71,84 +90,105 @@ const PID: (&str, &str, &str) = (
     "string",
     "Buildings.Controls.OBC.CDL.Types.SimpleController.PID",
 );
+/// A threshold just above a quarter of a second. The Boolean classes that accumulate steps run
+/// on a clock of quarters (`on_quarters`), so their timers land on a threshold of whole quarters
+/// exactly. Those classes compare with the dwell tolerance, `1e-9` of the duration
+/// (`oce_blocks`' `dwell` module), so no recording of them can show a smaller error of the
+/// step; a step one part in 2^20 short leaves such a timer outside the tolerance and moves an
+/// output. A threshold `1e-7` above a whole quarter is outside the tolerance too, and is
+/// reached only by a step one part in 2^20 long. Each such case has both kinds.
+const ABOVE_A_QUARTER: f64 = 0.250_000_1;
 const ERROR: Drive = Drive::Real(-2.0, 2.0);
+/// The controllers' limits and derivative filter. With `Nd = 1` a change of the error enters the
+/// derivative term at its own size, not ten times it, so the term has weight without holding
+/// the output on a limit.
+const Y_MIN: (&str, &str, &str) = ("yMin", "double", "-1.0");
+const Y_MAX: (&str, &str, &str) = ("yMax", "double", "1.0");
+const ND: (&str, &str, &str) = ("Nd", "double", "1.0");
+/// The controllers' inputs: an error within `0.45` in most frames, so the output stays between
+/// the limits, and a setpoint excursion one frame in five that drives it onto one.
+const SETPOINT: Drive = Drive::Excursion(-0.25, 0.25, 8.0);
+const MEASURED: Drive = Drive::Real(-0.2, 0.2);
 
 const CASES: &[Case] = &[
     Case {
         name: "logical_timer",
         class: "Logical.Timer",
-        params: &[("t", "double", "1.25")],
+        params: &[("t", "double", "0.3")],
         inputs: &[Drive::Level],
         outputs: &["Real", "Boolean"],
-        retune: ("t", 0.5),
+        retune: ("t", 0.2),
     },
     Case {
         name: "logical_timer_accumulating",
         class: "Logical.TimerAccumulating",
-        params: &[("t", "double", "1.5")],
-        inputs: &[Drive::Level, Drive::Level],
+        params: &[("t", "double", "0.45")],
+        inputs: &[Drive::Level, Drive::Pulse],
         outputs: &["Real", "Boolean"],
-        retune: ("t", 0.75),
+        retune: ("t", 0.4),
     },
     Case {
         name: "logical_true_delay",
         class: "Logical.TrueDelay",
-        params: &[("delayTime", "double", "0.75")],
+        params: &[("delayTime", "double", "0.2500001")],
         inputs: &[Drive::Level],
         outputs: &["Boolean"],
-        retune: ("delayTime", 0.3),
+        retune: ("delayTime", 0.5),
     },
     Case {
         name: "logical_true_false_hold",
         class: "Logical.TrueFalseHold",
         params: &[
-            ("trueHoldDuration", "double", "1.0"),
-            ("falseHoldDuration", "double", "0.6"),
+            ("trueHoldDuration", "double", "0.5"),
+            ("falseHoldDuration", "double", "0.2500001"),
         ],
         inputs: &[Drive::Level],
         outputs: &["Boolean"],
-        retune: ("trueHoldDuration", 0.4),
+        retune: ("trueHoldDuration", ABOVE_A_QUARTER),
     },
     Case {
         name: "logical_true_hold_with_reset",
         class: "Logical.TrueHoldWithReset",
-        params: &[("duration", "double", "1.1")],
-        inputs: &[Drive::Level, Drive::Level],
+        params: &[("duration", "double", "0.5")],
+        inputs: &[Drive::Level, Drive::Pulse],
         outputs: &["Boolean"],
-        retune: ("duration", 0.45),
+        retune: ("duration", ABOVE_A_QUARTER),
     },
     Case {
         name: "logical_variable_pulse",
         class: "Logical.VariablePulse",
-        params: &[("period", "double", "1.7")],
+        params: &[
+            ("period", "double", "2.0"),
+            ("minTruFalHol", "double", "0.25"),
+        ],
         inputs: &[Drive::Held(0.1, 0.9)],
         outputs: &["Boolean"],
-        retune: ("period", 0.9),
+        retune: ("period", 1.000_000_1),
     },
     Case {
         name: "logical_proof",
         class: "Logical.Proof",
         params: &[
-            ("debounce", "double", "0.4"),
-            ("feedbackDelay", "double", "0.9"),
+            ("debounce", "double", "0.25"),
+            ("feedbackDelay", "double", "0.5000001"),
         ],
         inputs: &[Drive::Level, Drive::Level],
         outputs: &["Boolean", "Boolean"],
-        retune: ("feedbackDelay", 0.5),
+        retune: ("feedbackDelay", 0.25),
     },
     Case {
         name: "integers_stage",
         class: "Integers.Stage",
-        params: &[("n", "integer", "4"), ("holdDuration", "double", "0.8")],
-        inputs: &[Drive::Real(0.0, 1.0)],
+        params: &[("n", "integer", "4"), ("holdDuration", "double", "0.5")],
+        inputs: &[Drive::Held(0.0, 1.0)],
         outputs: &["Integer"],
-        retune: ("holdDuration", 0.35),
+        retune: ("holdDuration", 0.25),
     },
     Case {
         name: "reals_integrator_with_reset",
         class: "Reals.IntegratorWithReset",
         params: &[("k", "double", "0.7"), ("y_start", "double", "0.25")],
-        inputs: &[ERROR, ERROR, Drive::Level],
+        inputs: &[ERROR, ERROR, Drive::Pulse],
         outputs: &["Real"],
         retune: ("k", 1.3),
     },
@@ -195,48 +235,62 @@ const CASES: &[Case] = &[
     Case {
         name: "reals_pid_pi",
         class: "Reals.PID",
-        params: &[PI, ("Ti", "double", "0.8")],
-        inputs: &[ERROR, ERROR],
+        params: &[PI, ("Ti", "double", "0.8"), Y_MIN, Y_MAX],
+        inputs: &[SETPOINT, MEASURED],
         outputs: &["Real"],
         retune: ("Ti", 0.5),
     },
     Case {
         name: "reals_pid_pd",
         class: "Reals.PID",
-        params: &[PD, ("Td", "double", "0.2")],
-        inputs: &[ERROR, ERROR],
+        params: &[PD, ("Td", "double", "0.2"), ND, Y_MIN, Y_MAX],
+        inputs: &[SETPOINT, MEASURED],
         outputs: &["Real"],
         retune: ("Td", 0.12),
     },
     Case {
         name: "reals_pid_pid",
         class: "Reals.PID",
-        params: &[PID, ("Ti", "double", "0.8"), ("Td", "double", "0.2")],
-        inputs: &[ERROR, ERROR],
+        params: &[
+            PID,
+            ("Ti", "double", "0.8"),
+            ("Td", "double", "0.2"),
+            ND,
+            Y_MIN,
+            Y_MAX,
+        ],
+        inputs: &[SETPOINT, MEASURED],
         outputs: &["Real"],
         retune: ("Ti", 0.5),
     },
     Case {
         name: "reals_pid_with_reset_pi",
         class: "Reals.PIDWithReset",
-        params: &[PI, ("Ti", "double", "0.8")],
-        inputs: &[ERROR, ERROR, Drive::Level],
+        params: &[PI, ("Ti", "double", "0.8"), Y_MIN, Y_MAX],
+        inputs: &[SETPOINT, MEASURED, Drive::Pulse],
         outputs: &["Real"],
         retune: ("Ti", 0.5),
     },
     Case {
         name: "reals_pid_with_reset_pd",
         class: "Reals.PIDWithReset",
-        params: &[PD, ("Td", "double", "0.2")],
-        inputs: &[ERROR, ERROR, Drive::Level],
+        params: &[PD, ("Td", "double", "0.2"), ND, Y_MIN, Y_MAX],
+        inputs: &[SETPOINT, MEASURED, Drive::Pulse],
         outputs: &["Real"],
         retune: ("Td", 0.12),
     },
     Case {
         name: "reals_pid_with_reset_pid",
         class: "Reals.PIDWithReset",
-        params: &[PID, ("Ti", "double", "0.8"), ("Td", "double", "0.2")],
-        inputs: &[ERROR, ERROR, Drive::Level],
+        params: &[
+            PID,
+            ("Ti", "double", "0.8"),
+            ("Td", "double", "0.2"),
+            ND,
+            Y_MIN,
+            Y_MAX,
+        ],
+        inputs: &[SETPOINT, MEASURED, Drive::Pulse],
         outputs: &["Real"],
         retune: ("Ti", 0.5),
     },
@@ -271,8 +325,8 @@ fn document(case: &Case) -> String {
         )
     };
     let kind = |drive: &Drive| match drive {
-        Drive::Real(..) | Drive::Held(..) => "Real",
-        Drive::Level => "Boolean",
+        Drive::Real(..) | Drive::Held(..) | Drive::Excursion(..) => "Real",
+        Drive::Level | Drive::Pulse => "Boolean",
     };
     let model_inputs: Vec<String> = names.inputs.iter().map(|p| format!("in_{p}")).collect();
     let model_outputs: Vec<String> = names.outputs.iter().map(|p| format!("out_{p}")).collect();
@@ -354,17 +408,44 @@ impl Stream {
         (self.next() >> 11) as f64 / (1u64 << 53) as f64
     }
 
-    /// The next frame's step: a repeated time one draw in six, otherwise a fixed short or long
-    /// step or an irregular one.
-    fn step(&mut self) -> f64 {
-        match self.next() % 6 {
-            0 => 0.0,
-            1 => 0.25,
-            2 => 0.1,
-            3 => 1.9,
-            _ => 0.05 + self.unit(),
+    /// The next frame's step on the clock of quarters: a repeated time one draw in four, a long
+    /// step one in eight, otherwise a quarter or a half of a second.
+    fn quarters(&mut self) -> f64 {
+        match self.next() % 8 {
+            0 | 1 => 0.0,
+            2 => 0.5,
+            3 => 1.75,
+            4 | 5 => 0.25,
+            _ => 0.25 * (1 + self.next() % 2) as f64,
         }
     }
+
+    /// The next frame's step: a repeated time one draw in four, a long step one in eight,
+    /// otherwise a fixed short step or an irregular one below half a second, so a hold or a
+    /// delay of about a second spans several frames.
+    fn step(&mut self) -> f64 {
+        match self.next() % 8 {
+            0 | 1 => 0.0,
+            2 => 0.25,
+            3 => 0.1,
+            4 => 1.9,
+            _ => 0.05 + 0.45 * self.unit(),
+        }
+    }
+}
+
+/// Whether the case runs on a clock of quarters of a second: the classes whose only outputs are
+/// Boolean and whose state accumulates steps. Sums of quarters are exact, so their timers meet a
+/// threshold exactly (`ABOVE_A_QUARTER`). The other cases take irregular steps.
+fn on_quarters(case: &Case) -> bool {
+    matches!(
+        case.class,
+        "Logical.TrueDelay"
+            | "Logical.TrueFalseHold"
+            | "Logical.TrueHoldWithReset"
+            | "Logical.VariablePulse"
+            | "Logical.Proof"
+    )
 }
 
 struct Run<'a> {
@@ -372,11 +453,26 @@ struct Run<'a> {
     stream: Stream,
     levels: Vec<bool>,
     held: Vec<f64>,
+    dwell: Vec<u8>,
+    /// The factor on every drawn step: one for the recording.
+    stretch: f64,
     time: f64,
     lines: String,
 }
 
 impl Run<'_> {
+    /// Whether input `i` changes at this frame. A value stays for one, two, five or eight frames,
+    /// drawn when it is set: the short stays end inside a class's hold or delay, and the long
+    /// ones outlast it, so the output then changes on a frame whose inputs did not.
+    fn dwell(&mut self, i: usize) -> bool {
+        if self.dwell[i] > 0 {
+            self.dwell[i] -= 1;
+            return false;
+        }
+        self.dwell[i] = [0, 1, 4, 7][(self.stream.next() % 4) as usize];
+        true
+    }
+
     /// Draw the frame's inputs, execute it at the current time and record it under `phase`.
     fn frame(&mut self, engine: &mut Engine, phase: &str) {
         let names = ports(self.case);
@@ -384,14 +480,28 @@ impl Run<'_> {
         for (i, drive) in self.case.inputs.iter().enumerate() {
             let value = match *drive {
                 Drive::Real(lo, hi) => Value::Real(lo + (hi - lo) * self.stream.unit()),
+                Drive::Excursion(lo, hi, scale) => {
+                    let value = lo + (hi - lo) * self.stream.unit();
+                    if self.stream.next().is_multiple_of(5) {
+                        Value::Real(value * scale)
+                    } else {
+                        Value::Real(value)
+                    }
+                }
                 Drive::Held(lo, hi) => {
-                    if self.stream.next().is_multiple_of(6) {
-                        self.held[i] = lo + (hi - lo) * self.stream.unit();
+                    if self.dwell(i) {
+                        let value = lo + (hi - lo) * self.stream.unit();
+                        self.held[i] = if on_quarters(self.case) {
+                            (value * 8.0).round() / 8.0
+                        } else {
+                            value
+                        };
                     }
                     Value::Real(self.held[i])
                 }
+                Drive::Pulse => Value::Boolean(self.stream.next().is_multiple_of(7)),
                 Drive::Level => {
-                    if self.stream.next().is_multiple_of(4) {
+                    if self.dwell(i) {
                         self.levels[i] = !self.levels[i];
                     }
                     Value::Boolean(self.levels[i])
@@ -430,7 +540,12 @@ impl Run<'_> {
     /// `count` frames, each after a drawn step.
     fn frames(&mut self, engine: &mut Engine, phase: &str, count: usize) {
         for _ in 0..count {
-            self.time += self.stream.step();
+            let step = if on_quarters(self.case) {
+                self.stream.quarters()
+            } else {
+                self.stream.step()
+            };
+            self.time += step * self.stretch;
             self.frame(engine, phase);
         }
     }
@@ -456,18 +571,29 @@ fn loaded(case: &Case, mode: ExecutionMode) -> Engine {
 
 /// The whole sequence of one case in one execution mode.
 fn record(index: usize, case: &Case, mode: ExecutionMode) -> String {
+    record_stretched(index, case, mode, 1.0)
+}
+
+/// [`record`] with every drawn step multiplied by `stretch`: the same inputs frame for frame,
+/// on another clock.
+fn record_stretched(index: usize, case: &Case, mode: ExecutionMode, stretch: f64) -> String {
     let mut run = Run {
+        stretch,
         case,
         stream: Stream(0x1164_0000 + index as u64),
-        levels: vec![false; case.inputs.len()],
+        // Inputs alternate their first level, so some are true at the first frame.
+        levels: (0..case.inputs.len())
+            .map(|input| (index + input).is_multiple_of(2))
+            .collect(),
         held: vec![0.5; case.inputs.len()],
+        dwell: vec![0; case.inputs.len()],
         // A first frame away from zero, negative for the odd cases.
         time: if index.is_multiple_of(2) { 3.5 } else { -7.25 },
         lines: String::new(),
     };
     let mut engine = loaded(case, mode);
     run.frame(&mut engine, "first");
-    run.frames(&mut engine, "run", 9);
+    run.frames(&mut engine, "run", 16);
 
     // A snapshot mid-sequence continues in a second engine.
     let snapshot = engine.state_snapshot().expect("a snapshot");
@@ -475,7 +601,7 @@ fn record(index: usize, case: &Case, mode: ExecutionMode) -> String {
     engine
         .restore_state(&snapshot)
         .unwrap_or_else(|error| panic!("{} restores: {error:?}", case.name));
-    run.frames(&mut engine, "restored", 8);
+    run.frames(&mut engine, "restored", 12);
 
     // Three frames, then back to the checkpoint before them and six others from there.
     let checkpoint = engine.checkpoint().expect("a checkpoint");
@@ -496,7 +622,7 @@ fn record(index: usize, case: &Case, mode: ExecutionMode) -> String {
     engine.resume().expect("resumes");
     run.time -= 4.0;
     run.frame(&mut engine, "resumed-first");
-    run.frames(&mut engine, "resumed", 9);
+    run.frames(&mut engine, "resumed", 16);
     run.lines
 }
 
@@ -532,40 +658,4 @@ fn every_class_with_a_previous_time_word_reproduces_its_recorded_bits() {
          arithmetic, so find the difference before blessing \
          (OCE_BLESS_PREVIOUS_TIME_CLASS_BITS=1)"
     );
-}
-
-#[test]
-fn the_recorded_sequences_exercise_what_they_claim() {
-    for (index, case) in CASES.iter().enumerate() {
-        let lines = record(index, case, ExecutionMode::Reference);
-        let rows: Vec<Vec<&str>> = lines.lines().map(|l| l.split('\t').collect()).collect();
-        assert_eq!(rows.len(), 37, "{}", case.name);
-        let time = |row: &Vec<&str>| f64::from_bits(u64::from_str_radix(row[1], 16).unwrap());
-        assert_ne!(time(&rows[0]), 0.0, "{}: first frame at zero", case.name);
-        let repeats = rows
-            .windows(2)
-            .filter(|pair| pair[0][0] != "ahead" && time(&pair[0]) == time(&pair[1]))
-            .count();
-        assert!(repeats >= 2, "{}: {repeats} repeated times", case.name);
-        let resumed = rows
-            .iter()
-            .position(|row| row[0] == "resumed-first")
-            .unwrap();
-        assert!(
-            time(&rows[resumed]) < time(&rows[resumed - 1]),
-            "{}: the resumed run starts earlier",
-            case.name
-        );
-        // Every output column takes more than one value, so the recording can tell a change.
-        let first_output = 2 + case.inputs.len();
-        for column in first_output..rows[0].len() {
-            let distinct: std::collections::BTreeSet<&str> =
-                rows.iter().map(|row| row[column]).collect();
-            assert!(
-                distinct.len() > 1,
-                "{}: output column {column} is constant",
-                case.name
-            );
-        }
-    }
 }

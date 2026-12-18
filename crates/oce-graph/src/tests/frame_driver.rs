@@ -16,6 +16,7 @@ use crate::frame::{
 use oce_model::EnumClassId;
 
 mod checked;
+mod clock_check;
 mod unwind;
 
 /// An executable with a sampled delay (so time representability bites) and an adder, its slot
@@ -36,11 +37,16 @@ struct Rig {
 /// Slot 0 is a Real in `[-10, 10]` fanned out to the delay and the adder's first input; slot 1 is
 /// an unbounded Real into the adder's second input.
 fn rig() -> Rig {
-    let mut b = ModelBuilder::default();
-    let (_, delay_in, delay_out) = b.block_real(make(
+    rig_with(
         "CDL.Discrete.UnitDelay",
         &[("samplePeriod", Value::Real(1.0))],
-    ));
+    )
+}
+
+/// [`rig`] with another one-input, one-output Real class in the delay's place.
+fn rig_with(class: &str, params: &[(&str, Value)]) -> Rig {
+    let mut b = ModelBuilder::default();
+    let (_, delay_in, delay_out) = b.block_real(make(class, params));
     let (_, add_in, add_out) = b.block_real(make("CDL.Reals.Add", &[]));
     b.block_real(Box::new(WarningSource));
     let schedule = compile(&b.model, &b.blocks).unwrap();
