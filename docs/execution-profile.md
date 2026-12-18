@@ -8,12 +8,16 @@ selected through an API option. Engines up to 0.12.0 labelled it **HostTick v1**
 the compatibility descriptor); 0.13.0 renamed it in place, at revision 1, and the rename changed no
 frame result (issue #1197). The label names what the event-iteration build (issue #1166, design
 note `docs/design/event-iteration.md`) makes of a frame: every event at the frame's instant settled
-before the frame returns. That build has not landed. Until it does, every frame is
-evaluated as this page describes: one emit pass, one update of every stateful block, and no event
-iteration at an instant. When it lands, the profile's semantics change in place under the same
-label; the engine version is what tells the two apart, and a compiled-schedule blob or state
-snapshot written by another version is refused with `EngineVersionMismatch`. A second profile
-beside this one would need its own compatibility and snapshot contract.
+before the frame returns. That build has not landed. Until it does, every frame is evaluated as
+this page describes: one emit pass, one update of every stateful block, and no event iteration at
+an instant. When its driver switch lands (issue #1200), the profile's semantics change in place
+under the same label. Across releases the engine version tells the two meanings apart: 0.13.0 is
+not tagged until the switch lands, so no release carries `EventSettled-v1` with single-pass
+semantics (decision recorded on issue #1166), and a compiled-schedule blob or state snapshot
+written by another version is refused with `EngineVersionMismatch`. Commits on `development`
+between the rename and the switch carry the same version as those after it, so recompile blobs
+and start fresh state from a commit after the switch. A second profile beside this one would need
+its own compatibility and snapshot contract.
 
 The [complete-frame contract](complete-frame-contract.md) implements read-only preparation and
 one native atomic transition with an immutable output/diagnostic result around this same profile,
@@ -464,8 +468,11 @@ timestamp is a new frame transition.
 EventSettled-v1 is part of execution-state ABI revision 1 even though the profile name is not a
 separate wire field. The engine version in the snapshot header stands for it: a snapshot restores
 only on the version that wrote it, so one written under HostTick v1 (0.12.0 or earlier) is refused
-with `EngineVersionMismatch`, and when the event-iteration build changes the profile's semantics in
-place, the version again keeps a snapshot of one meaning from being restored as the other.
+with `EngineVersionMismatch`. When the event-iteration build changes the profile's semantics in
+place, the version keeps a snapshot of one meaning from being restored as the other across
+releases, because 0.13.0 is tagged only after that driver switch (issue #1200). A snapshot written
+on `development` between the rename and the switch carries the same version as one written after
+it, so start fresh state there.
 
 The state manifest holds the exact executable IO acceptance domain. The format and ABI revisions
 both stay 1 until 1.0.0; see the [state compatibility contract](state-compatibility.md).

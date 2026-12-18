@@ -254,6 +254,18 @@ fn malformed_descriptor_fields_refuse_instead_of_becoming_ignored_extensions() {
         DESCRIPTOR.replace("EventSettled-v1", "1EventSettled-v1"),
         DESCRIPTOR.replace("EventSettled-v1", "-v1"),
         DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v4294967296"),
+        // Hostile spellings of the profile label: never normalised, never read as another label.
+        DESCRIPTOR.replace("EventSettled-v1", "EventSettl\u{e9}d-v1"),
+        DESCRIPTOR.replace("EventSettled-v1", "\u{415}ventSettled-v1"),
+        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v1 "),
+        DESCRIPTOR.replace("EventSettled-v1", " EventSettled-v1"),
+        DESCRIPTOR.replace("EventSettled-v1", "Event\u{7}Settled-v1"),
+        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v1\t"),
+        DESCRIPTOR.replace("EventSettled-v1", "Event\0Settled-v1"),
+        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v1\0"),
+        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-V1"),
+        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v+1"),
+        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v-1"),
         DESCRIPTOR.replace("0.13.0", "010.13.0"),
         DESCRIPTOR.replace("0.13.0", "0.13.0-01"),
         DESCRIPTOR.replace("0.13.0", "0.13.0+"),
@@ -426,6 +438,61 @@ fn a_record_carrying_a_release_0_12_0_descriptor_is_a_profile_mismatch() {
             ))
         );
     }
+}
+
+#[test]
+fn a_well_formed_profile_label_decodes_and_compares_exactly_never_as_compatible() {
+    // The grammar accepts any well-formed label so another profile reads as a profile mismatch.
+    // A case variant, another revision or a longer name decodes, then never compares as equal.
+    let expected = CompatibilityDescriptor::current(None);
+    let payload = hex(include_str!("fixtures/replay_add.hex"));
+    let mut labels = [
+        "eventsettled-v1",
+        "EVENTSETTLED-v1",
+        "eventSettled-v1",
+        "EventSettled-v2",
+        "EventSettled-v10",
+        "EventSettled-v4294967295",
+        "EventSettled1-v1",
+        "E-v1",
+    ]
+    .map(String::from)
+    .to_vec();
+    // The longest well-formed descriptor: a profile name that brings the text to the cap.
+    let pad = 1024 - DESCRIPTOR.len();
+    labels.push(format!("EventSettled{}-v1", "a".repeat(pad)));
+    for label in labels {
+        let text = DESCRIPTOR.replace("EventSettled-v1", &label);
+        assert!(text.len() <= 1024, "{label}");
+        let bytes = assemble(&text, None, &payload);
+        for _ in 0..3 {
+            let record = ReplayRecord::from_bytes(&bytes).unwrap();
+            assert_eq!(
+                record.check_compatible(&expected),
+                Err(ReplayError::DescriptorMismatch(
+                    CompatibilityMismatch::ExecutionProfile
+                )),
+                "{label}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_well_formed_descriptor_one_byte_past_the_cap_is_malformed() {
+    let payload = hex(include_str!("fixtures/replay_add.hex"));
+    let at = DESCRIPTOR.replace(
+        "EventSettled-v1",
+        &format!("EventSettled{}-v1", "a".repeat(1024 - DESCRIPTOR.len())),
+    );
+    assert_eq!(at.len(), 1024);
+    ReplayRecord::from_bytes(&assemble(&at, None, &payload)).unwrap();
+    let past = at.replace("EventSettled", "EventSettleda");
+    assert_eq!(past.len(), 1025);
+    refuses(
+        &assemble(&past, None, &payload),
+        ReplayError::MalformedDescriptor,
+    );
 }
 
 #[test]

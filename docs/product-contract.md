@@ -674,6 +674,8 @@ written expected output and deterministic repetitions; the runnable gate remains
 - Revision 39, 2026-12-17: wording only (issue #1197); affected owners Execution and Facade
   maintainers. The execution profile HostTick v1 is renamed EventSettled-v1 in place at revision 1,
   in the compatibility descriptor (`execution-profile:EventSettled-v1`) and every requirement that
-  names it; no requirement, status, owner or evidence link changes, and no frame result changes.
-  A descriptor of 0.12.0 or earlier now differs in its profile line. The traceability checker
-  advances its accepted revision.
+  names it. PC-033's evidence link follows its renamed test, now
+  `complete_frames_match_the_independent_profile_reference_and_repeat_bit_exactly`; no
+  requirement, status or owner changes, no other evidence link changes, and no frame result
+  changes. A descriptor of 0.12.0 or earlier now differs in its profile line. The traceability
+  checker advances its accepted revision.
