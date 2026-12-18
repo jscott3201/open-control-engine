@@ -361,6 +361,7 @@ impl Block for MovingAverage {
         geometry.prune(region, t - self.delta_eff());
         geometry.store(region, t, mu_now, ctx);
         region[MU_WORD] = ctx.numeric.state_bits(MU_WORD, mu_now);
+        crate::dynamics::check_driver_clock(ctx, region[PREV_T_WORD]);
         region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, t);
     }
 }

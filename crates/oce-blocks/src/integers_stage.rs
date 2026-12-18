@@ -422,6 +422,7 @@ impl IntegerStage {
         region[PREV_CHECK_UPPER_WORD] = bool_word(state.prev_check_upper);
         region[PREV_CHECK_LOWER_WORD] = bool_word(state.prev_check_lower);
         region[PREV_WHEN_CONDITION_WORD] = bool_word(state.prev_when_condition);
+        crate::dynamics::check_driver_clock(ctx, region[PREV_T_WORD]);
         region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }

@@ -31,6 +31,7 @@ fn image(engine: &Engine) -> Vec<String> {
         blocks,
         state,
         prev_t,
+        skipped,
         frame_tainted,
         model_id,
         semantic_warnings,
@@ -68,7 +69,12 @@ fn image(engine: &Engine) -> Vec<String> {
         format!("{:?}", state.values.iter().map(bits).collect::<Vec<_>>()),
         format!("{:?} {:?} {:?}", state.words, state.slots, state.slot_of),
         format!("{:?}", state.scratch.iter().map(bits).collect::<Vec<_>>()),
-        format!("{} {:?}", state.t.to_bits(), prev_t.map(f64::to_bits)),
+        format!(
+            "{} {:?} {}",
+            state.t.to_bits(),
+            prev_t.map(f64::to_bits),
+            skipped.to_bits()
+        ),
         format!("{semantic_warnings:?}"),
         format!("{params:?} {mode:?} {params_dirty}"),
         format!(

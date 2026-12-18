@@ -172,6 +172,7 @@ impl Block for Derivative {
         let x = self.x_now(Probe::default(), inputs, region);
         let next = first_order_filter_implicit(ctx.numeric, x, u, t_non_zero, dt);
         region[X_WORD] = ctx.numeric.state_bits(X_WORD, next);
+        crate::dynamics::check_driver_clock(ctx, region[PREV_T_WORD]);
         region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }
@@ -287,6 +288,7 @@ impl Block for LimitSlewRate {
         } else {
             next.to_bits()
         };
+        crate::dynamics::check_driver_clock(ctx, region[PREV_T_WORD]);
         region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }

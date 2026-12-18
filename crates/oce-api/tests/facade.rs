@@ -161,6 +161,7 @@ mod parameter_kinds;
 mod parameter_scope_kinds;
 mod pid_anti_windup_frame_period;
 mod prepare_frame_preservation;
+mod previous_time_class_bits;
 mod real_parameter_literals;
 mod release_fallback;
 mod replay_matrix;

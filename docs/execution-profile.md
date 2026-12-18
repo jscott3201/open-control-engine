@@ -44,6 +44,15 @@ frozen schedule once, sets the previous time and advances the sequence. It is sl
 name-free, selects no diagnostic policy (the caller passes the sink) and performs no storage IO,
 restart or projection.
 
+The driver computes the frame's time step once, as the frame time less the previous accepted
+time and `0.0` at the initial frame (`oce_graph::frame::frame_step`), and hands it to every block
+on every evaluation (`Ctx::step()`), with the skipped total (`Ctx::skipped()`). The skipped total
+is run-level state of whoever owns the frame clock; no re-anchor call exists yet, so it is always
+`+0.0`, no class reads it and no blob, snapshot or recording carries it. Each class that keeps a
+previous-time word still computes its step from that word, and a debug build asserts on every
+evaluation that the word agrees bit for bit with the driver's step and initial flag
+([#1164](https://github.com/jscott3201/open-control-engine/issues/1164) retires the words).
+
 Two callers share it:
 
 | Caller | Build | Adds |

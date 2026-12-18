@@ -69,6 +69,8 @@ fn trace(decoded: &mut Decoded<'_>) -> Vec<Vec<Value>> {
             state: &mut decoded.state,
             // The frame driver's first frame is the initial one (issue #800).
             initial: rows.is_empty(),
+            step: oce_graph::frame::frame_step(k.checked_sub(1).map(f64::from), f64::from(k)),
+            skipped: 0.0,
         };
         eval_tick(&mut ctx, f64::from(k));
         rows.push(decoded.state.values.clone());

@@ -133,6 +133,7 @@ impl Block for Timer {
         if u && (is_first_tick(region[PREV_T_WORD]) || !word_bool(region[PREV_U_WORD])) {
             region[ACC_WORD] = ctx.numeric.state_bits(ACC_WORD, ctx.t());
         }
+        crate::dynamics::check_driver_clock(ctx, region[PREV_T_WORD]);
         region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
         region[PREV_U_WORD] = bool_word(u);
         region[TIMER_PASSED_WORD] = bool_word(passed);
@@ -271,6 +272,7 @@ impl Block for TimerAccumulating {
         let y = self.y_now(ctx, inputs, region);
         let passed = self.passed_now(&ctx.already_emitted(), inputs, region, y);
         region[ACC_WORD] = ctx.numeric.state_bits(ACC_WORD, y);
+        crate::dynamics::check_driver_clock(ctx, region[PREV_T_WORD]);
         region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
         region[PREV_U_WORD] = bool_word(read_bool(inputs, 0));
         region[TA_PREV_RESET_WORD] = bool_word(settled_input(inputs, 1, 2, 0).w);
@@ -383,6 +385,7 @@ impl Block for TrueDelay {
         } else {
             timer.to_bits()
         };
+        crate::dynamics::check_driver_clock(ctx, region[TD_PREV_T_WORD]);
         region[TD_PREV_T_WORD] = ctx.numeric.state_bits(TD_PREV_T_WORD, ctx.t());
         region[TD_PREV_U_WORD] = bool_word(read_bool(inputs, 0));
         region[TD_HELD_WORD] = bool_word(y);
@@ -495,6 +498,7 @@ impl Block for TrueFalseHold {
         let (y, timer) = self.output_and_timer(&ctx.already_emitted(), inputs, region);
         region[HOLD_HELD_WORD] = bool_word(y);
         region[HOLD_TIMER_WORD] = ctx.numeric.state_bits(HOLD_TIMER_WORD, timer);
+        crate::dynamics::check_driver_clock(ctx, region[HOLD_PREV_T_WORD]);
         region[HOLD_PREV_T_WORD] = ctx.numeric.state_bits(HOLD_PREV_T_WORD, ctx.t());
     }
 }
@@ -604,6 +608,7 @@ impl Block for TrueHoldWithReset {
         let (y, timer) = self.output_and_timer(&ctx.already_emitted(), inputs, region);
         region[HOLD_HELD_WORD] = bool_word(y);
         region[HOLD_TIMER_WORD] = ctx.numeric.state_bits(HOLD_TIMER_WORD, timer);
+        crate::dynamics::check_driver_clock(ctx, region[HOLD_PREV_T_WORD]);
         region[HOLD_PREV_T_WORD] = ctx.numeric.state_bits(HOLD_PREV_T_WORD, ctx.t());
     }
 }

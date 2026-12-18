@@ -80,6 +80,8 @@ fn tick_initial(
         diagnostics: &diag,
         state,
         initial,
+        step: 0.0,
+        skipped: 0.0,
     };
     eval_tick(&mut ctx, t);
 }
@@ -129,6 +131,8 @@ fn clamping_extractor_in_a_pulse_cone_warns_only_for_the_real_firing() {
                 state: &mut state,
                 diagnostics: &diagnostics,
                 initial,
+                step: 0.0,
+                skipped: 0.0,
             },
             0.0,
         );

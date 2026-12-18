@@ -78,6 +78,7 @@ fn recover(panic_in_emit: bool, record_limit: usize) {
         prev_t: &mut checked.prev_t,
         sequence: &mut checked.sequence,
         tainted: &mut checked.tainted,
+        skipped: 0.0,
     };
     let interrupted = Frame {
         slots: &checked.slots,

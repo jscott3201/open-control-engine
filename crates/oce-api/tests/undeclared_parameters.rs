@@ -368,6 +368,7 @@ fn the_blob_of_a_document_spelt_right_round_trips_and_ticks_as_the_engine_does()
     let mut decoded = decode(&blob.bytes).expect("the blob decodes");
     let times = [0.0, 1.0, 2.0, 3.0];
     let mut from_blob = Vec::new();
+    let mut previous = None;
     for &time in &times {
         let mut ctx = EvalContext {
             model: &decoded.model,
@@ -377,8 +378,11 @@ fn the_blob_of_a_document_spelt_right_round_trips_and_ticks_as_the_engine_does()
             state: &mut decoded.state,
             // The frame driver's first frame is the initial one (issue #800).
             initial: from_blob.is_empty(),
+            step: oce_graph::frame::frame_step(previous, time),
+            skipped: 0.0,
         };
         eval_tick(&mut ctx, time);
+        previous = Some(time);
         from_blob.push(decoded.state.values[0].clone());
     }
     let expected = outputs(&mut loaded(&doc), &times, None);

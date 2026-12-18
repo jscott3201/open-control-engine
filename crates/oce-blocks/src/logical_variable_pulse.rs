@@ -193,6 +193,7 @@ impl Block for LogicalVariablePulse {
         region[TIMER_WORD] = ctx
             .numeric
             .state_bits(TIMER_WORD, canonicalize_real(step.timer));
+        crate::dynamics::check_driver_clock(ctx, region[PREV_T_WORD]);
         region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }

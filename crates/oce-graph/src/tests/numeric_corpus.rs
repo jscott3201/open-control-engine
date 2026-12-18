@@ -12,7 +12,7 @@ use oce_model::Value;
 
 use crate::EvalContext;
 use crate::blob::{Executable, RestoreFault, StateWordsRefusal, decode};
-use crate::tick::{check_continuation, eval_with_probe, seed_state};
+use crate::tick::{check_continuation, eval_frame, seed_state};
 
 fn relief_fan_group() -> (Executable<'static>, Vec<Value>) {
     let bytes =
@@ -183,6 +183,7 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
         }
         for frame in 0..TICKS {
             let time = time_at(frame);
+            let previous = frame.checked_sub(1).map(time_at);
             let mut inputs = Vec::new();
             for (slot, input) in recorded.inputs.iter().enumerate() {
                 let value = input_value(
@@ -211,7 +212,9 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
                 "{name} frame {frame}"
             );
             super::checked_frames::same_frame(&checked.live, &reference);
-            eval_with_probe(
+            // A clean run from the seed: evaluated with the driver's clock, so the debug check of
+            // each previous-time word runs here too.
+            eval_frame::<true>(
                 &mut EvalContext {
                     model: &recorded.model,
                     schedule: &recorded.schedule,
@@ -219,9 +222,13 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
                     state: &mut recorded.state,
                     diagnostics: &NoopDiagnostics,
                     initial: frame == 0,
+                    step: crate::frame::frame_step(previous, time),
+                    skipped: 0.0,
                 },
                 time,
                 Probe::recording(&cell),
+                None,
+                true,
             )
             .unwrap_or_else(|fault| panic!("{name} frame {frame}: {fault:?}"));
             check_continuation(

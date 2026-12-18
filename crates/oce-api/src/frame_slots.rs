@@ -408,6 +408,7 @@ impl Engine {
             prev_t: &mut self.prev_t,
             sequence: &mut self.accepted_frame_sequence,
             tainted: &mut self.frame_tainted,
+            skipped: self.skipped,
         };
         let policy = self.non_finite_input_policy;
         let (sequence, warnings) = if CHECKED {

@@ -152,6 +152,7 @@ impl Block for IntegratorWithReset {
             forward_euler_accumulate(ctx.numeric, x, slope, dt)
         };
         region[X_WORD] = ctx.numeric.state_bits(X_WORD, next_x);
+        crate::dynamics::check_driver_clock(ctx, region[PREV_T_WORD]);
         region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
         region[PREV_TRIGGER_WORD] = u64::from(trigger.w);
     }

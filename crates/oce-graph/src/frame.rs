@@ -34,8 +34,10 @@
 //!
 //! After the last check only infallible work remains: each value is staged into every fan-out
 //! target, [`eval_tick`] runs once, the previous time becomes the frame's time and the sequence
-//! advances. An equal timestamp is a new transition (the engine has no same-time event iteration
-//! yet; issue #1166 builds it). The driver allocates nothing; the carve-outs in
+//! advances. The driver computes the frame's step once ([`frame_step`]) and hands it, with the
+//! skipped total, to every block on every evaluation. An equal timestamp is a new transition
+//! (the engine has no same-time event iteration yet; issue #1166 builds it). The driver
+//! allocates nothing; the carve-outs in
 //! `docs/architecture.md` (a `CDL.Reals.Sort` wider than 64 inputs, and whatever the diagnostics
 //! sink does) still apply to the evaluation itself.
 
@@ -285,6 +287,23 @@ pub fn check_time(
     Ok(())
 }
 
+/// The time step of the frame at `time` after a previous accepted time `prev_t`, in seconds:
+/// `time - prev_t`, and `0.0` when there is no previous accepted frame (the initial frame).
+///
+/// This is the one place the step is computed. The driver hands the result to every block on
+/// every evaluation ([`EvalContext::step`], [`oce_blocks::Ctx::step`]). For times
+/// [`check_time`] admits it is finite and never below zero. A repeated time gives `0.0`, and
+/// `-0.0` when a frame at `-0.0` follows one at `+0.0` (the subtraction keeps the sign). It is the
+/// same subtraction each class that stores a previous-time word performs on that word, so the
+/// two agree bit for bit (issue #1164).
+#[must_use]
+pub fn frame_step(prev_t: Option<f64>, time: f64) -> f64 {
+    match prev_t {
+        Some(prev) => time - prev,
+        None => 0.0,
+    }
+}
+
 /// Whether every stateful block can represent `time` in its current state words
 /// ([`Block::time_is_representable`]). A slot outside the block list or the word arena counts as
 /// unrepresentable rather than panicking; BUILD and the blob decoder never produce one.
@@ -431,6 +450,12 @@ pub struct FrameDriver<'a> {
     /// refusal after discarding the isolated attempt. An unwind leaves it set until trusted
     /// replacement of the complete run state.
     pub tainted: &'a mut bool,
+    /// The skipped total in seconds: the sum of the intervals the host re-anchored over, which
+    /// no block integrates or accumulates across. It is run-level state of whoever owns the
+    /// frame clock (the facade's engine, the blob entry), beside `prev_t`. No re-anchor call
+    /// exists yet, so every owner holds `+0.0`, no block reads it and no artefact carries it
+    /// (issue #1164). The driver hands it to every block on every evaluation.
+    pub skipped: f64,
 }
 
 impl FrameDriver<'_> {
@@ -462,6 +487,8 @@ impl FrameDriver<'_> {
             diagnostics,
             state: self.state,
             initial: self.prev_t.is_none(),
+            step: frame_step(*self.prev_t, time),
+            skipped: self.skipped,
         };
         eval_tick(&mut ctx, time);
         *self.prev_t = Some(time);
