@@ -11,8 +11,9 @@ use std::sync::Arc;
 
 use oce_model::{ParamTable, Value};
 
-use super::{Block, Ctx, NoopDiagnostics, lookup};
+use super::{Block, NoopDiagnostics, lookup};
 use crate::dwell_tests::two_to;
+use crate::tests::clocked_region::Region;
 
 fn params(values: &[(&str, Value)]) -> ParamTable {
     ParamTable {
@@ -23,20 +24,20 @@ fn params(values: &[(&str, Value)]) -> ParamTable {
     }
 }
 
-fn make(class: &str, table: &ParamTable) -> (Box<dyn Block>, Vec<u64>) {
+fn make(class: &str, table: &ParamTable) -> (Box<dyn Block>, Region) {
     let block = (lookup(class).expect("registered").make)(table);
-    let mut region = vec![0; block.state_len()];
-    block.init_state(&mut region, table);
+    let region = Region::seeded(block.as_ref(), table);
     (block, region)
 }
 
-fn tick(block: &dyn Block, region: &mut [u64], t: f64, inputs: &[bool]) -> Vec<Value> {
+fn tick(block: &dyn Block, region: &mut Region, t: f64, inputs: &[bool]) -> Vec<Value> {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let inputs: Vec<Value> = inputs.iter().map(|u| Value::Boolean(*u)).collect();
     let mut out = Vec::new();
     block.emit_from_state(&cx, &inputs, region, &mut |_, value| out.push(value));
     block.update_state(&cx, &inputs, region);
+    region.accept(t);
     out
 }
 
@@ -119,7 +120,7 @@ fn timer_accumulating_never_reads_true_false_true_across_a_rising_edge() {
         let table = params(&[("t", Value::Real(0.3))]);
         let (block, mut region) = make("CDL.Logical.TimerAccumulating", &table);
         let mut t = start;
-        let mut frame = |u: bool, reset: bool, region: &mut Vec<u64>| {
+        let mut frame = |u: bool, reset: bool, region: &mut Region| {
             let y = tick(block.as_ref(), region, t, &[u, reset]);
             t += 0.1;
             (boolean(&y[1]), f64::from_bits(region[0]))
@@ -291,8 +292,9 @@ fn a_zero_hold_stage_stores_the_exact_condition_at_every_frame() {
     let mut t = 1.7e9;
     for k in 0..200_usize {
         let u = [Value::Real([0.0, 0.3, 0.6, 0.9, 0.1][k % 5])];
-        let cx = Ctx::new(t, &diag);
+        let cx = region.ctx(t, &diag);
         block.update_state(&cx, &u, &mut region);
+        region.accept(t);
         // `tNext` is the frame it was last assigned at, and the stored condition is the
         // exact one: `t >= tNext and (checkUpper or not checkLower)`.
         let t_next = f64::from_bits(region[1]);
@@ -329,19 +331,20 @@ fn authored_edges(named: usize) -> [(f64, usize); 5] {
 /// with `inputs(k)` the inputs of frame `k`.
 fn first_frame_reading(
     block: &dyn Block,
-    region: &mut [u64],
+    region: &mut Region,
     inputs: impl Fn(usize) -> Vec<Value>,
     output: usize,
     wanted: bool,
 ) -> Option<usize> {
     let diag = NoopDiagnostics;
     (0..12_u8).find_map(|frame| {
-        let cx = Ctx::new(f64::from(frame), &diag);
+        let cx = region.ctx(f64::from(frame), &diag);
         let k = usize::from(frame);
         let inputs = inputs(k);
         let mut out = Vec::new();
         block.emit_from_state(&cx, &inputs, region, &mut |_, value| out.push(value));
         block.update_state(&cx, &inputs, region);
+        region.accept(f64::from(frame));
         (boolean(&out[output]) == wanted).then_some(k)
     })
 }

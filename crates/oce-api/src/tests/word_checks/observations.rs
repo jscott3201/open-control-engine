@@ -12,7 +12,7 @@ pub(super) fn state(engine: &Engine) -> &[u64] {
 
 pub(super) fn before_retry(engine: &Engine) -> Vec<u64> {
     let words = state(engine);
-    assert_eq!(words.len(), 8);
+    assert_eq!(words.len(), 7);
     assert_eq!(words[1], 1.0_f64.to_bits(), "Stage's deadline");
     words.to_vec()
 }

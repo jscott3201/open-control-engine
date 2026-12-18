@@ -4,13 +4,18 @@
 //! algebra, `BooleanToInteger`, and `Integers.Equal`. This native block keeps the same composite
 //! same-tick behavior in one fixed state region: every internal output is emitted from the prior
 //! internal state, then every internal state word is advanced together.
+//!
+//! The region is 19 words: four delays of three words each (timer, previous input, held output)
+//! at 0, 3, 6 and 9, the timer's entry time and previous input at 12 and 13, the edge's previous
+//! input at 14, and two latches of two words each (held, previous set) at 15 and 17. The delays
+//! take the frame's step and initial flag from the frame driver; no word stores a previous time
+//! (issue #1164).
 
 use crate::numeric::Expression;
 use oce_model::{ParamTable, Value, determinism::det_max};
 
 use crate::dwell::dwell_reached_with_probe;
-use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
-use crate::logical_timing::{TD_HELD_WORD, TD_PREV_T_WORD, TD_PREV_U_WORD, TD_TIMER_WORD};
+use crate::logical_timing::{TD_HELD_WORD, TD_PREV_U_WORD, TD_TIMER_WORD};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, read_bool};
 
 fn bool_word(b: bool) -> u64 {
@@ -25,14 +30,13 @@ fn positive_duration(x: f64) -> f64 {
     det_max(x, 0.0)
 }
 
-const TRUE_DELAY_LEN: usize = 4;
-const TIMER_LEN: usize = 3;
+const TRUE_DELAY_LEN: usize = 3;
+const TIMER_LEN: usize = 2;
 const EDGE_LEN: usize = 1;
 const LATCH_LEN: usize = 2;
 
 pub(crate) const TIMER_ENTRY_WORD: usize = 0;
-pub(crate) const TIMER_PREV_T_WORD: usize = 1;
-pub(crate) const TIMER_PREV_U_WORD: usize = 2;
+pub(crate) const TIMER_PREV_U_WORD: usize = 1;
 
 const LATCH_HELD_WORD: usize = 0;
 const LATCH_PREV_SET_WORD: usize = 1;
@@ -87,7 +91,6 @@ struct ProofSignals {
 
 fn init_true_delay(region: &mut [u64]) {
     region[TD_TIMER_WORD] = 0.0f64.to_bits();
-    region[TD_PREV_T_WORD] = PREV_T_UNSET;
     region[TD_PREV_U_WORD] = 0;
     region[TD_HELD_WORD] = 0;
 }
@@ -101,7 +104,7 @@ fn true_delay_output_and_timer(
     if !u {
         return (false, 0.0);
     }
-    let first = is_first_tick(region[TD_PREV_T_WORD]);
+    let first = ctx.is_initial();
     let held = word_bool(region[TD_HELD_WORD]);
     let prev_u = word_bool(region[TD_PREV_U_WORD]);
     if first || held {
@@ -114,7 +117,7 @@ fn true_delay_output_and_timer(
     } else {
         let timer = ctx.numeric.real(
             Expression::DelayElapsedTime,
-            f64::from_bits(region[TD_TIMER_WORD]) + tick_dt(ctx.t(), region[TD_PREV_T_WORD]),
+            f64::from_bits(region[TD_TIMER_WORD]) + ctx.step(),
         );
         (
             dwell_reached_with_probe(ctx.numeric, timer, delay, delay, ctx.t()),
@@ -131,8 +134,6 @@ fn update_true_delay(ctx: &Ctx<'_>, u: bool, delay_time: f64, words: &mut [u64],
     } else {
         timer.to_bits()
     };
-    crate::dynamics::check_driver_clock(ctx, region[TD_PREV_T_WORD]);
-    region[TD_PREV_T_WORD] = ctx.numeric.state_bits(base + TD_PREV_T_WORD, ctx.t());
     region[TD_PREV_U_WORD] = bool_word(u);
     region[TD_HELD_WORD] = bool_word(y);
 }
@@ -141,7 +142,7 @@ fn timer_y_now(ctx: &Ctx<'_>, u: bool, region: &[u64]) -> f64 {
     if !u {
         return 0.0;
     }
-    if is_first_tick(region[TIMER_PREV_T_WORD]) || !word_bool(region[TIMER_PREV_U_WORD]) {
+    if ctx.is_initial() || !word_bool(region[TIMER_PREV_U_WORD]) {
         0.0
     } else {
         ctx.t() - f64::from_bits(region[TIMER_ENTRY_WORD])
@@ -162,11 +163,9 @@ fn timer_passed(ctx: &Ctx<'_>, u: bool, threshold: f64, region: &[u64]) -> bool 
 }
 
 fn update_timer(ctx: &Ctx<'_>, u: bool, region: &mut [u64]) {
-    if u && (is_first_tick(region[TIMER_PREV_T_WORD]) || !word_bool(region[TIMER_PREV_U_WORD])) {
+    if u && (ctx.is_initial() || !word_bool(region[TIMER_PREV_U_WORD])) {
         region[TIMER_ENTRY_WORD] = ctx.numeric.state_bits(PAS_DEB + TIMER_ENTRY_WORD, ctx.t());
     }
-    crate::dynamics::check_driver_clock(ctx, region[TIMER_PREV_T_WORD]);
-    region[TIMER_PREV_T_WORD] = ctx.numeric.state_bits(PAS_DEB + TIMER_PREV_T_WORD, ctx.t());
     region[TIMER_PREV_U_WORD] = bool_word(u);
 }
 
@@ -312,7 +311,6 @@ impl Block for Proof {
         init_true_delay(&mut region[DEL_CHE_TRU..DEL_CHE_TRU + TRUE_DELAY_LEN]);
         init_true_delay(&mut region[DEL_CHE_FAL..DEL_CHE_FAL + TRUE_DELAY_LEN]);
         region[PAS_DEB + TIMER_ENTRY_WORD] = 0.0f64.to_bits();
-        region[PAS_DEB + TIMER_PREV_T_WORD] = PREV_T_UNSET;
         region[PAS_DEB + TIMER_PREV_U_WORD] = 0;
         region[SAM_INP_EDG] = 0;
         region[LOC_FAL + LATCH_HELD_WORD] = 0;

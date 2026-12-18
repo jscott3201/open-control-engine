@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use oce_model::{ParamTable, Value};
 
-use super::{Block, Ctx, NoopDiagnostics, lookup};
+use super::{Block, NoopDiagnostics, lookup};
+use crate::tests::clocked_region::Region;
 
 /// How a host writes the instants of one frame clock.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,19 +74,19 @@ fn params(values: &[(&str, Value)]) -> ParamTable {
     }
 }
 
-fn make(class: &str, table: &ParamTable) -> (Box<dyn Block>, Vec<u64>) {
+fn make(class: &str, table: &ParamTable) -> (Box<dyn Block>, Region) {
     let block = (lookup(class).expect("registered").make)(table);
-    let mut region = vec![0; block.state_len()];
-    block.init_state(&mut region, table);
+    let region = Region::seeded(block.as_ref(), table);
     (block, region)
 }
 
-fn tick(block: &dyn Block, region: &mut [u64], t: f64, inputs: &[Value]) -> Vec<Value> {
+fn tick(block: &dyn Block, region: &mut Region, t: f64, inputs: &[Value]) -> Vec<Value> {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let mut out = Vec::new();
     block.emit_from_state(&cx, inputs, region, &mut |_, value| out.push(value));
     block.update_state(&cx, inputs, region);
+    region.accept(t);
     out
 }
 

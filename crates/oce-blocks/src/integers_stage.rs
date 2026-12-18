@@ -10,7 +10,6 @@ use alloc::string::String;
 use oce_model::{ParamTable, Value};
 
 use crate::dwell::dwell_reached_with_probe;
-use crate::dynamics::{PREV_T_UNSET, is_first_tick};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind};
 
 const Y_WORD: usize = 0;
@@ -20,8 +19,7 @@ pub(crate) const LOWER_THRESHOLD_WORD: usize = 3;
 const PREV_CHECK_UPPER_WORD: usize = 4;
 const PREV_CHECK_LOWER_WORD: usize = 5;
 const PREV_WHEN_CONDITION_WORD: usize = 6;
-pub(crate) const PREV_T_WORD: usize = 7;
-const STATE_LEN: usize = 8;
+const STATE_LEN: usize = 7;
 
 fn bool_word(value: bool) -> u64 {
     u64::from(value)
@@ -164,7 +162,8 @@ fn deadline_reached(probe: Probe<'_>, t: f64, deadline: f64, hold: f64) -> bool 
 ///
 /// # Restored state
 ///
-/// A restore, and a capture, check the eight words against one another and against `n`,
+/// A restore, and a capture, check the seven words against one another, against the engine's
+/// previous accepted time and against `n`,
 /// `holdDuration` and `pre_y_start` (issue #892; `state_contract_stage.rs` has each check and
 /// its proof). They refuse with a message naming the broken rule:
 /// - the condition word not equal to the condition of the time, `tNext` and check words under
@@ -178,7 +177,7 @@ fn deadline_reached(probe: Probe<'_>, t: f64, deadline: f64, hold: f64) -> bool 
 ///   (issue #1051). This can be a real latch, even a recoverable middle stage. The
 ///   frame guard prevents it; capture and restore independently refuse it;
 /// - `tNext` more than one hold after the stored time, which would freeze `y`. `+inf` is such a
-///   `tNext` except where `word 7 + holdDuration` itself rounds to `+inf`, where the block
+///   `tNext` except where the previous time plus `holdDuration` itself rounds to `+inf`, where the block
 ///   stores `+inf` and the restore accepts it;
 /// - `y` that is neither `pre_y_start` nor a stage in `0..=n`, or thresholds that are not the
 ///   ones the block assigns with that `y` (thresholds far apart would freeze `y` too).
@@ -235,11 +234,11 @@ impl IntegerStage {
     fn emission_deadline(
         self,
         probe: Probe<'_>,
-        region: &[u64],
+        initial: bool,
         pre: StageState,
         t: f64,
     ) -> Option<bool> {
-        (!is_first_tick(region[PREV_T_WORD]) && !pre.prev_when_condition)
+        (!initial && !pre.prev_when_condition)
             .then(|| deadline_reached(probe, t, pre.t_next, self.hold_duration))
     }
 
@@ -262,7 +261,7 @@ impl IntegerStage {
     }
 
     fn stored_or_initial(self, ctx: &Ctx<'_>, region: &[u64]) -> StageState {
-        if is_first_tick(region[PREV_T_WORD]) {
+        if ctx.is_initial() {
             return self.initial_state(ctx.t());
         }
         StageState {
@@ -330,7 +329,7 @@ impl IntegerStage {
         let t = ctx.t();
         let pre = self.stored_or_initial(ctx, region);
         let hold = self.hold_duration;
-        let deadline = self.emission_deadline(Probe::default(), region, pre, t);
+        let deadline = self.emission_deadline(Probe::default(), ctx.is_initial(), pre, t);
         // Emit read the input only if the previous condition could rise at this instant.
         let emit_read_input = deadline == Some(true);
         let u = if emit_read_input {
@@ -375,7 +374,7 @@ impl IntegerStage {
             ..pre
         };
 
-        if !is_first_tick(region[PREV_T_WORD]) && condition && !pre.prev_when_condition {
+        if !ctx.is_initial() && condition && !pre.prev_when_condition {
             let y = self.stage_for_u(u);
             let n = self.safe_n();
             next.y = y;
@@ -422,8 +421,6 @@ impl IntegerStage {
         region[PREV_CHECK_UPPER_WORD] = bool_word(state.prev_check_upper);
         region[PREV_CHECK_LOWER_WORD] = bool_word(state.prev_check_lower);
         region[PREV_WHEN_CONDITION_WORD] = bool_word(state.prev_when_condition);
-        crate::dynamics::check_driver_clock(ctx, region[PREV_T_WORD]);
-        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }
 
@@ -471,7 +468,7 @@ impl Block for IntegerStage {
         STATE_LEN
     }
 
-    /// The state contract of `state_contract_stage.rs`: the eight words against one another and
+    /// The state contract of `state_contract_stage.rs`: the seven words against one another and
     /// against `n`, `holdDuration` and `pre_y_start` ("Restored state" above).
     fn validate_state(&self, region: &[u64], _state_t: f64, prev_t: f64) -> Result<(), String> {
         crate::state_contract_stage::validate_integer_stage(region, prev_t, self)
@@ -485,7 +482,6 @@ impl Block for IntegerStage {
         region[PREV_CHECK_UPPER_WORD] = 0;
         region[PREV_CHECK_LOWER_WORD] = 1;
         region[PREV_WHEN_CONDITION_WORD] = 0;
-        region[PREV_T_WORD] = PREV_T_UNSET;
     }
 
     fn emit_from_state(
@@ -499,7 +495,7 @@ impl Block for IntegerStage {
         // checks that solely determine the continuation belong to the update pass.
         let pre = self.stored_or_initial(ctx, region);
         let mut y = pre.y;
-        if self.emission_deadline(ctx.numeric, region, pre, ctx.t()) == Some(true) {
+        if self.emission_deadline(ctx.numeric, ctx.is_initial(), pre, ctx.t()) == Some(true) {
             let u = ctx.real_input(inputs, 0);
             if stage_check(
                 ctx.numeric,

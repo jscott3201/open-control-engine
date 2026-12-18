@@ -1,3 +1,4 @@
+use super::clocked_region::Region;
 use super::common::*;
 
 #[test]
@@ -535,7 +536,7 @@ fn registry_make_resolves_parameters() {
         ],
     });
     assert_eq!(proof.kind(), BlockKind::Stateful);
-    assert_eq!(proof.state_len(), 24);
+    assert_eq!(proof.state_len(), 19);
 
     let stage = (lookup("CDL.Integers.Stage").unwrap().make)(&ParamTable {
         values: vec![
@@ -545,11 +546,17 @@ fn registry_make_resolves_parameters() {
         ],
     });
     assert_eq!(stage.kind(), BlockKind::Stateful);
-    assert_eq!(stage.state_len(), 8);
-    let mut region = vec![0u64; stage.state_len()];
-    stage.init_state(&mut region, &ParamTable::default());
+    assert_eq!(stage.state_len(), 7);
+    let region = Region::seeded(stage.as_ref(), &ParamTable::default());
+    let mut emitted = None;
+    stage.emit_from_state(
+        &region.ctx(0.0, &NoopDiagnostics),
+        &[Value::Real(1.0)],
+        &region,
+        &mut |_, value| emitted = Some(value),
+    );
     assert!(
-        emit(stage.as_ref(), &[Value::Real(1.0)], &region)[0].bit_eq(&Value::Integer(3)),
+        emitted.is_some_and(|y| y.bit_eq(&Value::Integer(3))),
         "Stage.pre_y_start must seed the initial output until a post-initial tick updates"
     );
 

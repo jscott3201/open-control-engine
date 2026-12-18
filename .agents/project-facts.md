@@ -489,7 +489,8 @@ move with it.
 ## The previous-time class recordings move only with a class's response
 
 `crates/oce-api/tests/fixtures/previous_time_class_bits/*.tsv` are 19 recordings, one per case,
-of the 15 classes that store a previous-time word (issue #1164): every input and output of 55
+of the 15 classes that stored a previous-time word when they were recorded (issue #1164; the
+Logical family and `Integers.Stage` no longer do, issue #1231): every input and output of 55
 frames as hex bits, with the class's other state words after each frame, through the facade,
 across a snapshot restore, a checkpoint rewind and a `resume`. They were recorded against the sources before the frame driver computed any step
 (issue #1230), and the steps that retire the words (issues #1231 and #1232) must leave them

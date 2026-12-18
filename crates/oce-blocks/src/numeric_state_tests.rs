@@ -102,30 +102,23 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
                 words[0] = (-1i64).cast_unsigned();
                 &[]
             }
-            "CDL.Integers.Stage" => {
-                words[7] = 0;
-                &[1, 2, 3, 7]
-            }
+            // The Logical timing classes and `Stage` store no previous time (issue #1164):
+            // their live Real words are the timers alone.
+            "CDL.Integers.Stage" => &[1, 2, 3],
             "CDL.Logical.Proof" => {
                 words.fill(0);
-                for base in [0, 4, 8, 12] {
-                    words[base + 2] = 1;
+                for base in [0, 3, 6, 9] {
+                    words[base + 1] = 1;
                 }
-                words[18] = 1;
-                &[0, 1, 4, 5, 8, 9, 12, 13, 16, 17]
+                words[13] = 1;
+                &[0, 3, 6, 9, 12]
             }
-            "CDL.Logical.Timer" => {
-                words[2] = 1;
-                words[1] = 0;
-                &[0, 1]
+            "CDL.Logical.Timer" | "CDL.Logical.TrueDelay" => {
+                words[1] = 1;
+                &[0]
             }
-            "CDL.Logical.TrueDelay" => {
-                words[1] = 0;
-                words[2] = 1;
-                &[0, 1]
-            }
-            "CDL.Logical.TimerAccumulating"
-            | "CDL.Reals.IntegratorWithReset"
+            "CDL.Logical.TimerAccumulating" => &[0],
+            "CDL.Reals.IntegratorWithReset"
             | "CDL.Reals.Derivative"
             | "CDL.Reals.LimitSlewRate"
             | "CDL.Reals.PID"
@@ -135,13 +128,9 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
             }
             "CDL.Logical.TrueFalseHold" | "CDL.Logical.TrueHoldWithReset" => {
                 words[0] = 1;
-                words[2] = 0;
-                &[1, 2]
+                &[1]
             }
-            "CDL.Logical.VariablePulse" => {
-                words[4] = 0;
-                &[0, 1, 3, 4]
-            }
+            "CDL.Logical.VariablePulse" => &[0, 1, 3],
             "CDL.Reals.MovingAverage" => {
                 words[2] = 0;
                 &[0, 1, 2]
@@ -179,15 +168,16 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
 fn dormant_delay_and_slew_words_can_be_overwritten_without_becoming_live() {
     let params = ParamTable::default();
     let nan = f64::NAN.to_bits();
-    for words in [[nan, 0, 0, 0], [nan, 0, 1, 1]] {
-        assert_fields("CDL.Logical.TrueDelay", &params, &words, &[1]);
+    // A delay's timer is dormant while its previous input is false, and once it is held.
+    for words in [[nan, 0, 0], [nan, 1, 1]] {
+        assert_fields("CDL.Logical.TrueDelay", &params, &words, &[]);
     }
-    let mut proof = [0; 24];
-    for base in [0, 4, 8, 12] {
+    let mut proof = [0; 19];
+    for base in [0, 3, 6, 9] {
         proof[base] = nan;
     }
-    assert_fields("CDL.Logical.Proof", &params, &proof, &[1, 5, 9, 13, 17]);
-    assert_fields("CDL.Logical.TrueHoldWithReset", &params, &[0, nan, 0], &[2]);
+    assert_fields("CDL.Logical.Proof", &params, &proof, &[]);
+    assert_fields("CDL.Logical.TrueHoldWithReset", &params, &[0, nan], &[]);
     let disabled = ParamTable {
         values: vec![("enable".into(), Value::Boolean(false))],
     };

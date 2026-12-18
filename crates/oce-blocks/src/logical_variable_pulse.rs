@@ -9,7 +9,6 @@ use crate::numeric::Expression;
 use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
 use crate::dwell::dwell_reached_with_probe;
-use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
 use crate::numeric::Probe;
 use crate::pulse_lattice::rounded_cycle_high_with_probe;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, Time};
@@ -18,7 +17,6 @@ pub(crate) const SAMPLED_U_WORD: usize = 0;
 pub(crate) const T0_WORD: usize = 1;
 const HELD_WORD: usize = 2;
 pub(crate) const TIMER_WORD: usize = 3;
-pub(crate) const PREV_T_WORD: usize = 4;
 
 /// Minimum valid `minTruFalHol` parameter from `CDL.Constants.small`.
 pub(crate) const MIN_VARIABLE_PULSE_TIME: f64 = 1e-37;
@@ -101,7 +99,7 @@ impl Default for LogicalVariablePulse {
 
 impl LogicalVariablePulse {
     fn step(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> VariablePulseStep {
-        let first_tick = is_first_tick(region[PREV_T_WORD]);
+        let first_tick = ctx.is_initial();
         let t = ctx.t();
         let u = ctx.real_input(inputs, 0);
         let sampled_u = f64::from_bits(region[SAMPLED_U_WORD]);
@@ -162,7 +160,7 @@ impl Block for LogicalVariablePulse {
     }
 
     fn state_len(&self) -> usize {
-        5
+        4
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
@@ -170,7 +168,6 @@ impl Block for LogicalVariablePulse {
         region[T0_WORD] = 0.0f64.to_bits();
         region[HELD_WORD] = bool_word(false);
         region[TIMER_WORD] = 0.0f64.to_bits();
-        region[PREV_T_WORD] = PREV_T_UNSET;
     }
 
     fn emit_from_state(
@@ -193,8 +190,6 @@ impl Block for LogicalVariablePulse {
         region[TIMER_WORD] = ctx
             .numeric
             .state_bits(TIMER_WORD, canonicalize_real(step.timer));
-        crate::dynamics::check_driver_clock(ctx, region[PREV_T_WORD]);
-        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }
 
@@ -214,7 +209,7 @@ fn held_output_and_timer(
     min_hold: f64,
 ) -> (bool, f64) {
     let held = word_bool(region[HELD_WORD]);
-    let elapsed = tick_dt(ctx.t(), region[PREV_T_WORD]);
+    let elapsed = ctx.step();
     let previous = f64::from_bits(region[TIMER_WORD]);
     if cycle_y == held {
         // Only the update pass needs the next timer when no edge is pending.

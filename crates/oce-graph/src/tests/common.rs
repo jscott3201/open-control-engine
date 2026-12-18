@@ -292,6 +292,57 @@ pub(super) fn tick_with_diag(
     crate::tick::eval_tick_without_clock(&mut ctx, t);
 }
 
+/// The frame driver's clock, kept by a test that evaluates frames in order from a seeded state:
+/// the time of the last frame, from which each frame's initial flag and step follow as they do
+/// in [`crate::frame::FrameDriver`].
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Clock {
+    previous: Option<f64>,
+}
+
+/// One frame of a [`Clock`]: its time, whether it is the initial frame, and its step.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ClockFrame {
+    pub(super) t: f64,
+    pub(super) initial: bool,
+    pub(super) step: f64,
+}
+
+impl Clock {
+    /// The frame at `t`, which becomes the previous frame.
+    pub(super) fn frame(&mut self, t: f64) -> ClockFrame {
+        let frame = ClockFrame {
+            t,
+            initial: self.previous.is_none(),
+            step: crate::frame::frame_step(self.previous, t),
+        };
+        self.previous = Some(t);
+        frame
+    }
+}
+
+/// [`tick_once`] on the driver's clock: the unchecked evaluation of `frame`.
+pub(super) fn tick_on_clock(
+    model: &Model,
+    schedule: &Schedule,
+    blocks: &[Box<dyn Block>],
+    state: &mut RunState,
+    frame: ClockFrame,
+) {
+    let diag = NoopDiagnostics;
+    let mut ctx = EvalContext {
+        model,
+        schedule,
+        blocks,
+        diagnostics: &diag,
+        state,
+        initial: frame.initial,
+        step: frame.step,
+        skipped: 0.0,
+    };
+    crate::tick::eval_tick(&mut ctx, frame.t);
+}
+
 // ---- reference oracle (D6 (c), in-tree, no external graph crate) ---------------------------
 
 /// An independent, deliberately naïve reference topo sort: each step scans **all** vertices and

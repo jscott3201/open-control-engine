@@ -53,31 +53,31 @@ pub(crate) fn validate(
             bool_word(region, 0)?;
             crate::logical_latch::validate_event_word(region, 1)
         }
-        Validator::Proof => validate_proof(region, state_t, prev_t),
-        Validator::Timer => validate_timer(region, state_t, prev_t),
+        // The Logical timing classes store no previous time (issue #1164): each contract is
+        // the region's length and the domain of its Boolean words, with the two time checks
+        // noted. A region of the length these classes had with a previous-time word is refused
+        // by `expect_len`.
+        Validator::Proof => validate_proof(region, state_t),
+        Validator::Timer => validate_timer(region, state_t),
         Validator::TimerAccumulating => {
-            expect_len(region, 5)?;
-            prev_word(region, 1, prev_t)?;
-            bool_word(region, 2)?;
-            bool_word(region, 3)?;
-            bool_word(region, 4)
-        }
-        Validator::TrueDelay => {
             expect_len(region, 4)?;
-            prev_word(region, 1, prev_t)?;
+            bool_word(region, 1)?;
             bool_word(region, 2)?;
             bool_word(region, 3)
         }
-        Validator::TrueHold => {
+        Validator::TrueDelay => {
             expect_len(region, 3)?;
-            bool_word(region, 0)?;
-            prev_word(region, 2, prev_t)
+            bool_word(region, 1)?;
+            bool_word(region, 2)
+        }
+        Validator::TrueHold => {
+            expect_len(region, 2)?;
+            bool_word(region, 0)
         }
         Validator::VariablePulse => {
-            expect_len(region, 5)?;
+            expect_len(region, 4)?;
             finite_not_after(region, 1, state_t, "cycle_t0")?;
-            bool_word(region, 2)?;
-            prev_word(region, 4, prev_t)
+            bool_word(region, 2)
         }
         Validator::Comparator => {
             expect_len(region, 1)?;
@@ -158,32 +158,34 @@ fn validate_triggered_moving_mean(region: &[u64]) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_timer(region: &[u64], state_t: f64, prev_t: f64) -> Result<(), String> {
-    expect_len(region, 4)?;
+/// `CDL.Logical.Timer`: three words, a finite entry time, Boolean previous-input and `passed`
+/// words, and an active timer's entry time not after model time.
+fn validate_timer(region: &[u64], state_t: f64) -> Result<(), String> {
+    expect_len(region, 3)?;
     let entry = finite(region, 0, "entry time")?;
-    prev_word(region, 1, prev_t)?;
+    bool_word(region, 1)?;
     bool_word(region, 2)?;
-    bool_word(region, 3)?;
-    if region[2] == 1 && entry > state_t {
+    if region[1] == 1 && entry > state_t {
         return Err("active timer entry time is later than model time".into());
     }
     Ok(())
 }
 
-fn validate_proof(region: &[u64], state_t: f64, prev_t: f64) -> Result<(), String> {
-    expect_len(region, 24)?;
-    for base in [0, 4, 8, 12] {
-        prev_word(region, base + 1, prev_t)?;
+/// `CDL.Logical.Proof`: 19 words; each delay's previous-input and held words Boolean; a finite
+/// timer entry, not after model time while the timer is active; and the timer's previous
+/// input, the edge word and the four latch words Boolean.
+fn validate_proof(region: &[u64], state_t: f64) -> Result<(), String> {
+    expect_len(region, 19)?;
+    for base in [0, 3, 6, 9] {
+        bool_word(region, base + 1)?;
         bool_word(region, base + 2)?;
-        bool_word(region, base + 3)?;
     }
-    let entry = finite(region, 16, "proof timer entry")?;
-    prev_word(region, 17, prev_t)?;
-    bool_word(region, 18)?;
-    if region[18] == 1 && entry > state_t {
+    let entry = finite(region, 12, "proof timer entry")?;
+    bool_word(region, 13)?;
+    if region[13] == 1 && entry > state_t {
         return Err("active proof timer entry is later than model time".into());
     }
-    for index in 19..24 {
+    for index in 14..19 {
         bool_word(region, index)?;
     }
     Ok(())
@@ -412,7 +414,7 @@ mod tests {
                 .collect::<Vec<_>>();
             let mut region = vec![0; block.state_len()];
             block.init_state(&mut region, &params);
-            let context = Ctx::new(0.0, &NoopDiagnostics);
+            let context = Ctx::new(0.0, &NoopDiagnostics).with_initial(true);
             block.emit_from_state(&context, &inputs, &region, &mut |_, _| {});
             block.update_state(&context, &inputs, &mut region);
             block
@@ -430,7 +432,6 @@ mod tests {
             ("CDL.Discrete.TriggeredMovingMean", 2, 0),
             ("CDL.Discrete.UnitDelay", 4, 2),
             ("CDL.Integers.OnCounter", 3, 0),
-            ("CDL.Integers.Stage", 7, PREV_T_UNSET),
             // The stored `when` condition disagreeing with the time, `tNext` and check words.
             ("CDL.Integers.Stage", 6, 1),
             // At the default `n = 1`, hold 0 and `pre_y_start = 0`, after one frame at 0 s: a
@@ -442,7 +443,7 @@ mod tests {
             ("CDL.Integers.Stage", 3, 0.5f64.to_bits()),
             ("CDL.Logical.Pre", 0, 2),
             ("CDL.Logical.Latch", 0, 2),
-            ("CDL.Logical.Proof", 19, 2),
+            ("CDL.Logical.Proof", 14, 2),
             (
                 "CDL.Logical.Sources.SampleTrigger",
                 0,
@@ -451,9 +452,9 @@ mod tests {
             // Its flag word: `STARTED` cleared, and a bit outside the two flags.
             ("CDL.Logical.Sources.SampleTrigger", 1, 0),
             ("CDL.Logical.Sources.SampleTrigger", 1, 1 | 1 << 2),
-            ("CDL.Logical.Timer", 1, PREV_T_UNSET),
-            ("CDL.Logical.TimerAccumulating", 1, PREV_T_UNSET),
-            ("CDL.Logical.TrueDelay", 1, PREV_T_UNSET),
+            ("CDL.Logical.Timer", 1, 2),
+            ("CDL.Logical.TimerAccumulating", 1, 2),
+            ("CDL.Logical.TrueDelay", 1, 2),
             ("CDL.Logical.TrueFalseHold", 0, 2),
             ("CDL.Logical.VariablePulse", 1, f64::INFINITY.to_bits()),
             ("CDL.Reals.Greater", 0, 2),
@@ -488,7 +489,8 @@ mod tests {
                 .collect::<Vec<_>>();
             let mut region = vec![0; block.state_len()];
             block.init_state(&mut region, &params);
-            block.update_state(&Ctx::new(0.0, &NoopDiagnostics), &inputs, &mut region);
+            let initial = Ctx::new(0.0, &NoopDiagnostics).with_initial(true);
+            block.update_state(&initial, &inputs, &mut region);
             block.validate_state(&region, 0.0, 0.0).unwrap();
             region[word] = bad_value;
             assert!(
@@ -503,21 +505,22 @@ mod tests {
         let state_t: f64 = 2.0;
         let prev_t: f64 = 2.0;
 
-        let timer = [1.0f64.to_bits(), prev_t.to_bits(), 1, 0];
-        assert!(validate_timer(&timer, state_t, prev_t).is_ok());
+        let timer = [1.0f64.to_bits(), 1, 0];
+        assert!(validate_timer(&timer, state_t).is_ok());
         let mut bad_timer = timer;
         bad_timer[0] = 3.0f64.to_bits();
-        assert!(validate_timer(&bad_timer, state_t, prev_t).is_err());
+        assert!(validate_timer(&bad_timer, state_t).is_err());
+        // The region of the layout that stored a previous time is one word too long.
+        let with_previous_time = [1.0f64.to_bits(), prev_t.to_bits(), 1, 0];
+        assert!(validate_timer(&with_previous_time, state_t).is_err());
 
-        let mut proof = [0; 24];
-        for index in [1, 5, 9, 13, 17] {
-            proof[index] = prev_t.to_bits();
-        }
-        proof[16] = 1.0f64.to_bits();
-        proof[18] = 1;
-        assert!(validate_proof(&proof, state_t, prev_t).is_ok());
-        proof[16] = 3.0f64.to_bits();
-        assert!(validate_proof(&proof, state_t, prev_t).is_err());
+        let mut proof = [0; 19];
+        proof[12] = 1.0f64.to_bits();
+        proof[13] = 1;
+        assert!(validate_proof(&proof, state_t).is_ok());
+        proof[12] = 3.0f64.to_bits();
+        assert!(validate_proof(&proof, state_t).is_err());
+        assert!(validate_proof(&[0; 24], state_t).is_err());
 
         // A capacity-8 ring with a 1 s window: checkpoints at the start (0) and at `prev_t`.
         let mut moving = [0; 6 + 2 * 8];
@@ -536,7 +539,7 @@ mod tests {
         bad_length[4] = 0;
         assert!(validate_moving_average(&bad_length, state_t, prev_t, 8, 1.0).is_err());
 
-        let variable_pulse = [0, 1.0f64.to_bits(), 0, 0, prev_t.to_bits()];
+        let variable_pulse = [0, 1.0f64.to_bits(), 0, 0];
         assert!(
             validate(
                 "CDL.Logical.VariablePulse",

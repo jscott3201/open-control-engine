@@ -27,7 +27,8 @@
 //!
 //! The words [`clock_words`] names are left out, so a class that no longer stores them writes
 //! the same column: the other words keep their order. The step that retires a class's words
-//! (issues #1231 and #1232) empties that class's entry here and changes no recording.
+//! (issues #1231 and #1232) empties that class's entry here and changes no recording. The
+//! Logical family and `Integers.Stage` have retired theirs (issue #1231).
 
 use super::*;
 
@@ -35,11 +36,17 @@ use super::*;
 fn clock_words(case: &Case) -> &'static [usize] {
     let derivative_only = case.name.ends_with("_pd");
     match case.class {
-        "Logical.Timer" | "Logical.TimerAccumulating" | "Logical.TrueDelay" => &[1],
-        "Logical.TrueFalseHold" | "Logical.TrueHoldWithReset" => &[2],
-        "Logical.VariablePulse" => &[4],
-        "Logical.Proof" => &[1, 5, 9, 13, 17],
-        "Integers.Stage" => &[7],
+        // These store no previous time (issue #1231). Their entries were `[1]` for the first
+        // three, `[2]` for the two holds, `[4]`, `[1, 5, 9, 13, 17]` and `[7]`; their
+        // recordings did not change when the entries were emptied.
+        "Logical.Timer"
+        | "Logical.TimerAccumulating"
+        | "Logical.TrueDelay"
+        | "Logical.TrueFalseHold"
+        | "Logical.TrueHoldWithReset"
+        | "Logical.VariablePulse"
+        | "Logical.Proof"
+        | "Integers.Stage" => &[],
         "Reals.IntegratorWithReset" | "Reals.Derivative" | "Reals.LimitSlewRate" => &[1],
         "Reals.Ramp" | "Reals.MovingAverage" => &[2],
         "Reals.PID" | "Reals.PIDWithReset" if derivative_only => &[0],

@@ -12,9 +12,10 @@ use crate::integers_stage_tests::{
     init_region, input_crossing_a_threshold_every_frame, outputs_at_one_second_frames,
     stage_with_default_hysteresis, tick,
 };
+use crate::tests::clocked_region::Region;
 
 /// The words after every frame of `steps`.
-fn words_after_each(stage: &IntegerStage, steps: &[(f64, f64)]) -> Vec<Vec<u64>> {
+fn words_after_each(stage: &IntegerStage, steps: &[(f64, f64)]) -> Vec<Region> {
     let mut region = init_region(stage);
     steps
         .iter()
@@ -285,23 +286,23 @@ fn a_non_finite_sample_after_a_firing_is_pinned() {
     let stage = stage_with_default_hysteresis(2, 1.0, 0);
     let half = 0.5_f64.to_bits();
     let three = 3.0_f64.to_bits();
-    let two = 2.0_f64.to_bits();
     for (sample, outputs, after) in [
-        (f64::NAN, [0, 2, 0, 1, 2], [0, three, 0, half, 0, 0, 0, two]),
+        (f64::NAN, [0, 2, 0, 1, 2], [0, three, 0, half, 0, 0, 0]),
         (
             f64::NEG_INFINITY,
             [0, 2, 0, 1, 2],
-            [0, three, 0, half, 0, 0, 0, two],
+            [0, three, 0, half, 0, 0, 0],
         ),
         (
             f64::INFINITY,
             [0, 2, 2, 1, 2],
-            [2, three, half, half, 1, 1, 0, two],
+            [2, three, half, half, 1, 1, 0],
         ),
     ] {
         let steps = one_second_frames(&[0.0, 0.6, sample, 0.3, 0.6]);
         let words = words_after_each(&stage, &steps);
-        assert_eq!(words[2], after, "u {sample}");
+        // The words after the frame at 2 s, the region's clock.
+        assert_eq!(words[2], Region::after(after.to_vec(), 2.0), "u {sample}");
         assert_eq!(
             outputs_at_one_second_frames(&stage, &[0.0, 0.6, sample, 0.3, 0.6]),
             outputs,

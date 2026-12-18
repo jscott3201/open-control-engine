@@ -2,17 +2,16 @@
 
 use oce_model::{ParamTable, Value};
 
-use super::{Block, Ctx, NoopDiagnostics, Proof};
+use super::{Block, NoopDiagnostics, Proof};
+use crate::tests::clocked_region::Region;
 
-fn init_region(block: &dyn Block) -> Vec<u64> {
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &ParamTable::default());
-    region
+fn init_region(block: &dyn Block) -> Region {
+    Region::seeded(block, &ParamTable::default())
 }
 
-fn tick_at(block: &dyn Block, region: &mut [u64], t: f64, u_s: bool, u_m: bool) -> (bool, bool) {
+fn tick_at(block: &dyn Block, region: &mut Region, t: f64, u_s: bool, u_m: bool) -> (bool, bool) {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let inputs = [Value::Boolean(u_s), Value::Boolean(u_m)];
     let mut out = Vec::new();
     block.emit_from_state(&cx, &inputs, region, &mut |idx, val| {
@@ -24,12 +23,13 @@ fn tick_at(block: &dyn Block, region: &mut [u64], t: f64, u_s: bool, u_m: bool) 
         out.push(val);
     });
     block.update_state(&cx, &inputs, region);
+    region.accept(t);
     bool_pair(&out)
 }
 
-fn emit_at(block: &dyn Block, region: &[u64], t: f64, u_s: bool, u_m: bool) -> (bool, bool) {
+fn emit_at(block: &dyn Block, region: &Region, t: f64, u_s: bool, u_m: bool) -> (bool, bool) {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let inputs = [Value::Boolean(u_s), Value::Boolean(u_m)];
     let mut out = Vec::new();
     block.emit_from_state(&cx, &inputs, region, &mut |idx, val| {
@@ -43,7 +43,7 @@ fn emit_at(block: &dyn Block, region: &[u64], t: f64, u_s: bool, u_m: bool) -> (
     bool_pair(&out)
 }
 
-fn run(block: &dyn Block, steps: &[(f64, bool, bool)]) -> (Vec<(bool, bool)>, Vec<u64>) {
+fn run(block: &dyn Block, steps: &[(f64, bool, bool)]) -> (Vec<(bool, bool)>, Region) {
     let mut region = init_region(block);
     let trace = steps
         .iter()
@@ -280,7 +280,7 @@ fn state_region_is_deterministic() {
     let (trace_b, state_b) = run(&proof, &steps);
     assert_eq!(trace_a, trace_b);
     assert_eq!(state_a, state_b);
-    assert_eq!(state_a.len(), 24);
+    assert_eq!(state_a.len(), 19);
 }
 
 #[test]
