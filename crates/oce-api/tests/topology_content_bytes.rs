@@ -243,7 +243,8 @@ fn rebuild(topology: &Topology) -> Vec<u8> {
     for block in blocks {
         bytes.name(&block_names[&*block.instance_path]);
         bytes.str(&block.class_iri);
-        // The class's identity hash as the catalog publishes it: no registry call.
+        // The class's identity hash as the catalog publishes it: no call to
+        // `class_identity_hash` or to the engine's encoder.
         let row = oce_blocks::catalog()
             .iter()
             .find(|row| row.class_path == &*block.class_iri)

@@ -28,17 +28,18 @@
 //!
 //! # The identity hash
 //!
-//! [`class_identity_hash`] is the same FNV-1a-64 over the domain tag [`IDENTITY_DOMAIN`] (as a
+//! [`class_identity_hash`] is the same FNV-1a-64 over the domain tag `oce:class-identity` (as a
 //! string, before the class path) and then the same record without three fields: `state_len`,
-//! `state_contract_revision` and the `target_bound` flag. The tag separates the two hashes: no
-//! signature record starts with it, since a signature record starts with a class path, and no
-//! class path is the tag. The value is a [`ClassIdentityHash`], a type of its own, so one hash
-//! cannot be passed where the other is meant. Those say how this engine
+//! `state_contract_revision` and the `target_bound` flag. Those three fields say how this engine
 //! stores a class's state and where it lets a snapshot of it be restored, not what the class is to
 //! a sequence that uses it, so the canonical content id (`docs/design/content-id.md`) covers the
 //! identity hash and a change to a state layout moves no content id (issue #1234). The blob and
 //! the snapshot keep the signature hash and their own length checks, so an artefact of another
 //! layout is still refused.
+//!
+//! The tag separates the two hashes: no signature record starts with it, since a signature record
+//! starts with a class path, and no class path is the tag. The value is a [`ClassIdentityHash`],
+//! a type of its own, so one hash cannot be passed where the other is meant.
 //!
 //! Everything here is `no_std + alloc`: the decoder on a bare-metal target calls it once per class.
 
@@ -106,7 +107,7 @@ pub(crate) fn entry_signature_hash(entry: &RegistryEntry) -> u64 {
 }
 
 /// The domain tag at the head of every class identity record (see [`class_identity_hash`]).
-pub const IDENTITY_DOMAIN: &str = "oce:class-identity";
+pub(crate) const IDENTITY_DOMAIN: &str = "oce:class-identity";
 
 /// A class identity hash: the FNV-1a-64 value [`class_identity_hash`] returns, which a canonical
 /// content id records for a block's class.
@@ -115,7 +116,7 @@ pub const IDENTITY_DOMAIN: &str = "oce:class-identity";
 /// covers the state layout as well and is what a blob is checked against. The canonical bytes
 /// hold it as eight little-endian bytes ([`ClassIdentityHash::to_le_bytes`]); as text it is 16
 /// lowercase hex digits (`{:016x}`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ClassIdentityHash(u64);
 
 impl ClassIdentityHash {
@@ -141,7 +142,7 @@ impl core::fmt::LowerHex for ClassIdentityHash {
 /// The class identity hash of the registered class `class_path`, or `None` when the
 /// class is not registered: what the canonical content id records for each block's class.
 ///
-/// It is FNV-1a-64 over [`IDENTITY_DOMAIN`] (as a length-prefixed string) followed by the record
+/// It is FNV-1a-64 over the domain tag `oce:class-identity` (as a length-prefixed string) followed by the record
 /// [`class_signature_hash`] covers except the default instance's state
 /// length, its state-contract revision and the target-bound flag: the class path, the kind, the
 /// port kinds and names, the naming policy and the width-driven and reserved flags, every
@@ -608,3 +609,11 @@ impl Fnv64 {
         self.0
     }
 }
+
+#[cfg(test)]
+#[path = "class_signature_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "class_signature_identity_tests.rs"]
+mod identity_tests;

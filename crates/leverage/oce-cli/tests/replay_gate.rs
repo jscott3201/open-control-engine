@@ -180,7 +180,7 @@ fn both_in_repo_rules_verify_to_their_golden_receipts() {
 }
 
 #[test]
-fn the_comparison_with_a_library_receipt_leaves_out_content_ids_and_nothing_else() {
+fn the_comparison_with_a_library_receipt_ignores_content_id_values_and_nothing_else() {
     for rule in ["AHU-0016", "AHU-0004"] {
         let library: serde_json::Value = serde_json::from_slice(
             &fs::read(crate_dir().join(LIBRARY).join(rule).join("receipt.json")).unwrap(),

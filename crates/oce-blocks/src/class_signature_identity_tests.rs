@@ -4,11 +4,11 @@
 //! other field moves both. The record starts with a domain tag, so it is never the signature
 //! record of any class.
 
-use crate::class_signature::{ClassRecord, Fnv64};
-use crate::class_signature_tests::{instance, record};
+use super::tests::{instance, record};
+use crate::class_signature::{ClassRecord, Fnv64, IDENTITY_DOMAIN};
 use crate::{
-    BlockKind, DefaultLiteral, DefaultSource, IDENTITY_DOMAIN, ParamDefault, ParamRule, PortKind,
-    PortNaming, catalog, class_identity_hash, class_signature_hash, registry,
+    BlockKind, DefaultLiteral, DefaultSource, ParamDefault, ParamRule, PortKind, PortNaming,
+    catalog, class_identity_hash, class_signature_hash, registry,
 };
 
 /// The identity record of a class with no parameter rule and no default, assembled by hand from
@@ -145,7 +145,7 @@ fn two_classes_never_share_an_identity_hash() {
     let mut seen = std::collections::BTreeMap::new();
     for entry in registry::all_entries() {
         let hash = class_identity_hash(entry.class_path).unwrap();
-        if let Some(other) = seen.insert(hash, entry.class_path) {
+        if let Some(other) = seen.insert(hash.get(), entry.class_path) {
             panic!("{other} and {} share {hash:016x}", entry.class_path);
         }
     }

@@ -143,6 +143,8 @@ fn the_edits_reach_the_values_they_name() {
 fn the_issues_two_spellings_have_one_content_id_and_it_is_the_real_spellings() {
     let as_written = content_id(PASS_THROUGH);
     assert_eq!(as_written, ISSUE_ID_REAL_SPELLING);
+    // Documents the id the integer reading would have under the current rule. The bytes it is
+    // hashed from differ from the document's in one tag, so this cannot fail by construction.
     assert_ne!(as_written, id_with_k_held_as_an_integer());
     for literal in [
         "0.0".to_owned(),

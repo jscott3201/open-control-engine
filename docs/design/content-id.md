@@ -117,8 +117,8 @@ fixture has one; the test plan adds one.
 
 ### Blocks
 
-One record per non-reserved block, sorted by name: the name, the class path, the class signature
-hash (`oce_blocks::class_signature_hash`), and the parameter table.
+One record per non-reserved block, sorted by name: the name, the class path, the class identity
+hash (`oce_blocks::class_identity_hash`, not the class signature hash), and the parameter table.
 
 **Parameters.** The loaded `ParamTable` holds exactly the parameters the document bound, each
 evaluated by `oce-expr` to a ground value at load (arrays already flattened to `k_1`, `table_1_2`).
@@ -285,7 +285,7 @@ included.
 So each block record carries the **class identity hash**
 (`oce_blocks::class_identity_hash`), not the class signature hash. Both are FNV-1a-64 over the
 class record `crates/oce-blocks/src/class_signature.rs` documents. The identity record starts
-with a domain tag, the string `oce:class-identity` (`oce_blocks::IDENTITY_DOMAIN`), written like
+with a domain tag, the string `oce:class-identity`, written like
 every string of the record, so it is never the signature record of any class; in Rust the value
 is a type of its own, `ClassIdentityHash`, and cannot be passed for a signature hash. After the
 tag the identity hash covers:
@@ -314,7 +314,7 @@ so a layout change shows as no line moved there and a schema change as one.
 identity hash (`CatalogEntry::identity_hash`) beside its signature hash, so the flat graph of a
 document, the catalog, the encoding table below and SHA-256 are all a third party needs.
 `crates/oce-api/tests/topology_content_bytes.rs` does exactly that for every loadable document in
-the tree, with no call to the engine's encoder, its hash or its registry.
+the tree, with no call to the engine's encoder or to `class_identity_hash`.
 
 A change to a class's behaviour with the same record moves neither hash and never moved the id:
 equal ids on two engine versions do not promise equal behaviour (see the list above).

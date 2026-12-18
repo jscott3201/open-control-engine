@@ -1,9 +1,6 @@
 //! The class signature hash: reference vectors, registry coverage and one-field perturbation
 //! controls (compiled-schedule blob decision 2, GitHub #400).
 
-#[path = "class_signature_identity_tests.rs"]
-mod identity;
-
 use std::collections::BTreeSet;
 
 use crate::class_signature::{ClassRecord, Fnv64, entry_signature_hash, with_entry_record};
