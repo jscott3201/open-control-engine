@@ -436,7 +436,7 @@ fn interrupted_frame_refuses_frames_and_capture_until_complete_recovery() {
             let slots = engine.frame_slots().unwrap();
             let retained = plan(&engine, 2.0);
             interrupt(&mut engine, &slots, recovery == "durable");
-            assert_eq!(engine.prev_t, None);
+            assert_eq!(engine.last_frame_time(), None);
             assert_eq!(engine.accepted_frame_sequence, 0);
             assert_tainted(engine.prepare_frame(f64::NAN, &[]));
             assert_tainted(engine.execute_frame(retained));
