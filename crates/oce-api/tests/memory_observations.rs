@@ -1,0 +1,217 @@
+//! Report the heap a loaded engine keeps, the heap one `RunSeed::fresh_engine` child adds beside
+//! the shared graph, the length of a durable state snapshot and the allocations of one capture,
+//! for the frame harness's five fixtures in each execution mode.
+//!
+//! Every figure is a count of requested heap bytes or allocations on the measuring thread, from
+//! the counting allocator this binary already links. None is a time. The assertions hold
+//! relations between the figures that follow from the facade's structure and the documented
+//! snapshot layout; no measured number is pinned, so a figure can move with the code without
+//! failing this test, and the printed lines are the observation `docs/benchmarks.md` records.
+
+use allocation_counter::{AllocationInfo, measure};
+use oce_api::{Engine, ExecutionMode, StatePortability};
+use std::hint::black_box;
+
+/// The snapshot's fixed header and trailer, and the header field that carries the body's length
+/// (`docs/state-compatibility.md`, "Wire revision and integrity").
+const SNAPSHOT_MAGIC: &[u8; 8] = b"OCESTAT\0";
+const SNAPSHOT_HEADER_BYTES: usize = 30;
+const SNAPSHOT_BODY_LENGTH_OFFSET: usize = 22;
+const SNAPSHOT_TRAILER_BYTES: usize = 16;
+/// The snapshot byte cap, inclusive (`docs/state-compatibility.md`).
+const MAX_SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
+/// The previous frame's time: absent before the first frame, eight bytes in every later snapshot.
+const PREVIOUS_TIME_BYTES: usize = 8;
+
+/// The figures of one fixture that the two execution modes are compared on.
+struct Figures {
+    /// Heap a constructed and loaded engine keeps, the returned report and model dropped.
+    loaded: i64,
+    /// Heap one child of a run seed adds beside the shared graph.
+    child: i64,
+    /// Snapshot length before the first frame and after one accepted frame.
+    snapshot: (usize, usize),
+}
+
+/// Run `make` under the counter and keep what it returns, so its heap stays live and counted.
+fn retained<T>(make: impl FnOnce() -> T) -> (T, AllocationInfo) {
+    let mut slot = None;
+    let info = measure(|| slot = Some(make()));
+    (slot.expect("the measured closure ran"), info)
+}
+
+fn load(bytes: &[u8], mode: ExecutionMode) -> Engine {
+    let mut engine = Engine::with_execution_mode(mode);
+    engine.load_cxf(bytes).unwrap();
+    engine
+}
+
+/// The body length the header carries, read as `EngineStateSnapshot::from_bytes` reads it.
+fn header_body_length(snapshot: &[u8]) -> usize {
+    let field: [u8; 8] = snapshot[SNAPSHOT_BODY_LENGTH_OFFSET..SNAPSHOT_BODY_LENGTH_OFFSET + 8]
+        .try_into()
+        .unwrap();
+    usize::try_from(u64::from_le_bytes(field)).unwrap()
+}
+
+/// Check one snapshot against the documented layout and return its length.
+fn documented_length(name: &str, snapshot: &[u8]) -> usize {
+    assert_eq!(&snapshot[..8], SNAPSHOT_MAGIC, "{name}");
+    assert_eq!(
+        snapshot.len(),
+        SNAPSHOT_HEADER_BYTES + header_body_length(snapshot) + SNAPSHOT_TRAILER_BYTES,
+        "{name}: a snapshot is its 30-byte header, the body its header counts and a 16-byte trailer"
+    );
+    assert!(snapshot.len() <= MAX_SNAPSHOT_BYTES, "{name}");
+    snapshot.len()
+}
+
+fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
+    // Settle process-wide initialization on this fixture's load path before counting.
+    drop(load(bytes, mode));
+
+    let (mut engine, empty) = retained(|| Engine::with_execution_mode(mode));
+    let delta = measure(|| {
+        engine.load_cxf(bytes).unwrap();
+    });
+    drop(engine);
+    let (engine, loaded) = retained(|| load(bytes, mode));
+    let (again, reload) = retained(|| load(bytes, mode));
+    drop(again);
+    assert_eq!(
+        (reload.bytes_current, reload.count_current),
+        (loaded.bytes_current, loaded.count_current),
+        "{name} {mode:?}: a second load keeps the same heap"
+    );
+    assert_eq!(
+        empty.bytes_current + delta.bytes_current,
+        loaded.bytes_current,
+        "{name} {mode:?}: a load's retained delta is the loaded heap less the empty engine's"
+    );
+    drop(engine);
+
+    let (seed, seeded) = retained(|| {
+        load(bytes, mode)
+            .into_run_seed()
+            .unwrap_or_else(|(_, error)| panic!("{name} {mode:?}: {error}"))
+    });
+    let (first, child) = retained(|| seed.fresh_engine().unwrap());
+    let (second, sibling) = retained(|| seed.fresh_engine().unwrap());
+    assert_eq!(
+        (sibling.bytes_current, sibling.count_current),
+        (child.bytes_current, child.count_current),
+        "{name} {mode:?}: every child of one seed adds the same heap"
+    );
+    assert!(
+        child.bytes_current < loaded.bytes_current,
+        "{name} {mode:?}: a child, which shares the graph, adds less than a load keeps"
+    );
+    assert!(
+        seeded.bytes_current < loaded.bytes_current,
+        "{name} {mode:?}: a seed keeps no blocks, state or parameter table"
+    );
+    let released = measure(|| drop(second));
+    assert_eq!(
+        (released.bytes_current, released.count_current),
+        (-child.bytes_current, -child.count_current),
+        "{name} {mode:?}: dropping a child frees its heap and leaves the seed's"
+    );
+    drop(first);
+    drop(seed);
+
+    let (mut engine, observations) = super::setup(bytes, mode);
+    let before = engine.state_snapshot().unwrap();
+    let snapshot_before = documented_length(name, before.as_bytes());
+    let pairs: Vec<_> = observations
+        .iter()
+        .map(|(path, value)| (path.as_str(), value.clone()))
+        .collect();
+    let first_frame = measure(|| {
+        let plan = engine.prepare_frame(0.0, &pairs).unwrap();
+        drop(engine.execute_frame(plan).unwrap());
+    });
+    assert_eq!(
+        (first_frame.bytes_current, first_frame.count_current),
+        (0, 0),
+        "{name} {mode:?}: the load reserves what a named frame keeps, so the loaded heap holds"
+    );
+    let capture = measure(|| {
+        black_box(engine.state_snapshot().unwrap());
+    });
+    let repeat = measure(|| {
+        black_box(engine.state_snapshot().unwrap());
+    });
+    assert_eq!(
+        repeat, capture,
+        "{name} {mode:?}: a capture neither changes the engine nor its own cost"
+    );
+    assert_eq!(
+        (capture.bytes_current, capture.count_current),
+        (0, 0),
+        "{name} {mode:?}: a dropped snapshot leaves no allocation behind"
+    );
+    let (after, held) = retained(|| engine.state_snapshot().unwrap());
+    let snapshot_after = documented_length(name, after.as_bytes());
+    assert_eq!(
+        snapshot_after,
+        snapshot_before + PREVIOUS_TIME_BYTES,
+        "{name} {mode:?}: the first frame adds only the previous frame's time"
+    );
+    assert!(
+        usize::try_from(held.bytes_current).unwrap() >= snapshot_after,
+        "{name} {mode:?}: a held snapshot owns a copy of its bytes"
+    );
+    let target_bound = matches!(after.portability(), StatePortability::TargetBound { .. });
+    assert_eq!(
+        target_bound,
+        matches!(before.portability(), StatePortability::TargetBound { .. }),
+        "{name} {mode:?}"
+    );
+
+    println!(
+        "memory {name} {mode:?} {}/{} debug_assertions={} handle={} empty={} loaded={}/{} \
+         load_peak={} seed={} child={}/{} snapshot={snapshot_before}->{snapshot_after} \
+         target_bound={target_bound} capture={}/{}B capture_peak={} held={}/{}",
+        std::env::consts::ARCH,
+        std::env::consts::OS,
+        cfg!(debug_assertions),
+        size_of::<Engine>(),
+        empty.bytes_current,
+        loaded.bytes_current,
+        loaded.count_current,
+        loaded.bytes_max,
+        seeded.bytes_current,
+        child.bytes_current,
+        child.count_current,
+        capture.count_total,
+        capture.bytes_total,
+        capture.bytes_max,
+        held.bytes_current,
+        held.count_current,
+    );
+    Figures {
+        loaded: loaded.bytes_current,
+        child: child.bytes_current,
+        snapshot: (snapshot_before, snapshot_after),
+    }
+}
+
+#[test]
+fn engine_child_and_snapshot_bytes_keep_their_structural_relations() {
+    let positive = measure(|| {
+        black_box(vec![0_u8; 1024]);
+    });
+    assert_eq!((positive.count_total, positive.bytes_total), (1, 1024));
+    for &(name, bytes, _, _) in super::CASES {
+        let reference = observe(name, bytes, ExecutionMode::Reference);
+        let checked = observe(name, bytes, ExecutionMode::Checked);
+        assert_eq!(
+            reference.snapshot, checked.snapshot,
+            "{name}: the snapshot does not carry the execution mode"
+        );
+        assert!(
+            checked.loaded > reference.loaded && checked.child > reference.child,
+            "{name}: Checked also keeps its candidate workspace"
+        );
+    }
+}
