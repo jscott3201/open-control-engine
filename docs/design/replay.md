@@ -515,9 +515,10 @@ once in metadata. String is metadata, never a signal, so no String column exists
 
 **22. The `csv` crate, inside this crate's caps.** `CsvSource` parses with the `csv` crate, a
 dependency of `oce-replay` only, and enforces its own row, column, byte and cell caps around it.
-Rejected: a hand-written reader (the drafted proposal). Why: a leverage crate is never embedded;
-quoting, byte-order marks and CRLF are edge cases a well-tested reader already handles; the caps,
-not the parser, are the hostile-input boundary.
+Rejected: a hand-written reader (the drafted proposal). Why: no leverage crate is embedded except
+`oce-cadence`, which has no dependencies and is built for it; quoting, byte-order marks and CRLF
+are edge cases a well-tested reader already handles; the caps, not the parser, are the
+hostile-input boundary.
 
 **23. `Trace::canonical_bytes()`.** A fixed little-endian encoding (magic, metadata,
 then each column in order, raw bits) for goldens, the chunk-size test and hashing. It is not a
