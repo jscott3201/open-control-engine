@@ -377,6 +377,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oce-cadence"
+version = "0.13.0"
+
+[[package]]
 name = "oce-cli"
 version = "0.13.0"
 dependencies = [

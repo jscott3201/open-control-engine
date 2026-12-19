@@ -1,0 +1,23 @@
+# The test oracle of the frame-cadence design note (docs/design/frame-cadence.md, issue #1239): a
+# reference implementation of the note's rules, an independent oracle that judges them from the
+# whole history, and the generator that looks for a flag that reads true wrongly. There is no
+# library yet. The crate that issue #1190 and issue #1239 build keeps this test and adds its own
+# tracker beside the reference one.
+[package]
+name = "oce-cadence"
+description = "Test oracle for frame cadence and frame continuity above the Open Control Engine facade."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[test]]
+name = "continuity"
+path = "tests/continuity/main.rs"
