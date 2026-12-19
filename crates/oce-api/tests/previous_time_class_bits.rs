@@ -35,6 +35,11 @@
 //! 'test(previous_time_class_bits)'`; the files come out byte-identical to the committed ones.
 //! Regenerate on a later commit only when a change is meant to move a class's response, and
 //! say in the PR which files moved and why.
+//!
+//! The last three cases (`reals_derivative_floored`, `reals_limit_slew_rate_disabled` and
+//! `reals_moving_average_coalescing`) were recorded later, on `development` at `707105d9`,
+//! with the Reals classes still computing their step from their own word (issue #1232): the
+//! same procedure, with that commit as the base.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -297,6 +302,43 @@ const CASES: &[Case] = &[
         inputs: &[SETPOINT, MEASURED, Drive::Pulse],
         outputs: &["Real"],
         retune: ("Ti", 0.5),
+    },
+    // Three branches the cases above do not take. A new case goes at the end: a case's place
+    // in this list seeds its sequence.
+    //
+    // `T` at or below its floor about one frame in five, which sets the one-shot warning word.
+    Case {
+        name: "reals_derivative_floored",
+        class: "Reals.Derivative",
+        params: &[("y_start", "double", "0.1")],
+        inputs: &[ERROR, Drive::Real(-0.4, 1.5), ERROR],
+        outputs: &["Real"],
+        retune: ("y_start", -0.2),
+    },
+    // Disabled, `u` passes through and is stored. The step plays no part in it, so this case
+    // shows what is emitted and kept, and not a wrong step.
+    Case {
+        name: "reals_limit_slew_rate_disabled",
+        class: "Reals.LimitSlewRate",
+        params: &[
+            ("raisingSlewRate", "double", "0.9"),
+            ("fallingSlewRate", "double", "-0.6"),
+            ("Td", "double", "0.3"),
+            ("enable", "boolean", "false"),
+        ],
+        inputs: &[ERROR],
+        outputs: &["Real"],
+        retune: ("raisingSlewRate", 0.4),
+    },
+    // A window whose history resolution is 0.146 s, so frames closer than twice that coalesce
+    // and set the block's coalesced word.
+    Case {
+        name: "reals_moving_average_coalescing",
+        class: "Reals.MovingAverage",
+        params: &[("delta", "double", "300.0")],
+        inputs: &[ERROR],
+        outputs: &["Real"],
+        retune: ("delta", 1.2),
     },
 ];
 
