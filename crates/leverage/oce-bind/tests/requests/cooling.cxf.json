@@ -1,0 +1,425 @@
+{
+  "@context": {
+    "S231": "http://data.ashrae.org/S231#"
+  },
+  "@graph": [
+    {
+      "@id": "urn:cooling",
+      "@type": "S231:Block",
+      "S231:hasInput": [
+        {
+          "@id": "urn:cooling.day"
+        },
+        {
+          "@id": "urn:cooling.mode"
+        },
+        {
+          "@id": "urn:cooling.pump_command"
+        },
+        {
+          "@id": "urn:cooling.pump_status"
+        },
+        {
+          "@id": "urn:cooling.valve_max"
+        },
+        {
+          "@id": "urn:cooling.water_flow"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:cooling.day_out"
+        },
+        {
+          "@id": "urn:cooling.mode_out"
+        },
+        {
+          "@id": "urn:cooling.pump_command_out"
+        },
+        {
+          "@id": "urn:cooling.pump_status_out"
+        },
+        {
+          "@id": "urn:cooling.valve_max_out"
+        },
+        {
+          "@id": "urn:cooling.water_flow_out"
+        }
+      ],
+      "S231:containsBlock": [
+        {
+          "@id": "urn:cooling.day_block"
+        },
+        {
+          "@id": "urn:cooling.mode_block"
+        },
+        {
+          "@id": "urn:cooling.pump_command_block"
+        },
+        {
+          "@id": "urn:cooling.pump_status_block"
+        },
+        {
+          "@id": "urn:cooling.valve_max_block"
+        },
+        {
+          "@id": "urn:cooling.water_flow_block"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.day_block",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Conversions.IntegerToReal",
+      "S231:hasInput": [
+        {
+          "@id": "urn:cooling.day_block.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:cooling.day_block.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.day_block.u",
+      "@type": "S231:IntegerInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      }
+    },
+    {
+      "@id": "urn:cooling.day_block.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:cooling.day_out"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.day",
+      "@type": "S231:IntegerInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:cooling.day_block.u"
+        }
+      ],
+      "urn:oce:semantic-records": "[{\"language\": \"OCE-Point\", \"version\": \"1\", \"format\": \"application/json\", \"payload\": \"{\\\"class\\\": \\\"urn:example:Day_Of_Week\\\", \\\"belonging\\\": \\\"site\\\", \\\"derivation\\\": {\\\"computation\\\": \\\"Civil day of the week at the site, Monday first\\\", \\\"inputs\\\": []}, \\\"provisional\\\": false}\"}]"
+    },
+    {
+      "@id": "urn:cooling.day_out",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:cooling.mode_block",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Conversions.IntegerToReal",
+      "S231:hasInput": [
+        {
+          "@id": "urn:cooling.mode_block.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:cooling.mode_block.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.mode_block.u",
+      "@type": "S231:IntegerInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      }
+    },
+    {
+      "@id": "urn:cooling.mode_block.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:cooling.mode_out"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.mode",
+      "@type": "S231:IntegerInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:cooling.mode_block.u"
+        }
+      ],
+      "urn:oce:semantic-records": "[{\"language\": \"OCE-Point\", \"version\": \"1\", \"format\": \"application/json\", \"payload\": \"{\\\"class\\\": \\\"urn:example:Operating_Mode\\\", \\\"equipment\\\": \\\"https://brickschema.org/schema/Brick#Chiller\\\", \\\"provisional\\\": false}\"}]"
+    },
+    {
+      "@id": "urn:cooling.mode_out",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:cooling.pump_command_block",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Not",
+      "S231:hasInput": [
+        {
+          "@id": "urn:cooling.pump_command_block.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:cooling.pump_command_block.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.pump_command_block.u",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:cooling.pump_command_block.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:cooling.pump_command_out"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.pump_command",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:cooling.pump_command_block.u"
+        }
+      ],
+      "urn:oce:semantic-records": "[{\"language\": \"OCE-Point\", \"version\": \"1\", \"format\": \"application/json\", \"payload\": \"{\\\"class\\\": \\\"https://brickschema.org/schema/Brick#On_Off_Command\\\", \\\"role\\\": {\\\"name\\\": \\\"pump command\\\", \\\"binds\\\": \\\"one pump\\\"}, \\\"provisional\\\": false}\"}]"
+    },
+    {
+      "@id": "urn:cooling.pump_command_out",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:cooling.pump_status_block",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Not",
+      "S231:hasInput": [
+        {
+          "@id": "urn:cooling.pump_status_block.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:cooling.pump_status_block.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.pump_status_block.u",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:cooling.pump_status_block.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:cooling.pump_status_out"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.pump_status",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:cooling.pump_status_block.u"
+        }
+      ],
+      "urn:oce:semantic-records": "[{\"language\": \"OCE-Point\", \"version\": \"1\", \"format\": \"application/json\", \"payload\": \"{\\\"class\\\": \\\"https://brickschema.org/schema/Brick#On_Off_Status\\\", \\\"component\\\": \\\"https://brickschema.org/schema/Brick#Pump\\\", \\\"relation\\\": \\\"serving equipment\\\", \\\"provisional\\\": false}\"}]"
+    },
+    {
+      "@id": "urn:cooling.pump_status_out",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:cooling.valve_max_block",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiplyByParameter",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:cooling.valve_max_block.k"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:cooling.valve_max_block.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:cooling.valve_max_block.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.valve_max_block.k",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "2.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:cooling.valve_max_block.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:cooling.valve_max_block.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:cooling.valve_max_out"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.valve_max",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:cooling.valve_max_block.u"
+        }
+      ],
+      "urn:oce:semantic-records": "[{\"language\": \"OCE-Point\", \"version\": \"1\", \"format\": \"application/json\", \"payload\": \"{\\\"class\\\": \\\"urn:example:Max_Valve_Position\\\", \\\"equipment\\\": \\\"https://brickschema.org/schema/Brick#Chiller\\\", \\\"sourceUnit\\\": \\\"%\\\", \\\"unit\\\": \\\"http://qudt.org/vocab/unit/PERCENT\\\", \\\"derivation\\\": {\\\"function\\\": \\\"https://w3id.org/open-control/brick#MaximumValue\\\", \\\"inputs\\\": [\\\"https://brickschema.org/schema/Brick#Valve_Position_Sensor\\\", \\\"https://brickschema.org/schema/Brick#Valve_Position_Command\\\"]}, \\\"provisional\\\": false}\"}]"
+    },
+    {
+      "@id": "urn:cooling.valve_max_out",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:cooling.water_flow_block",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiplyByParameter",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:cooling.water_flow_block.k"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:cooling.water_flow_block.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:cooling.water_flow_block.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.water_flow_block.k",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "2.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:cooling.water_flow_block.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:cooling.water_flow_block.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:cooling.water_flow_out"
+        }
+      ]
+    },
+    {
+      "@id": "urn:cooling.water_flow",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:quantity": "VolumeFlowRate",
+      "S231:unit": "m3/s",
+      "S231:min": 0.0,
+      "S231:max": 0.5,
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:cooling.water_flow_block.u"
+        }
+      ],
+      "urn:oce:semantic-records": "[{\"language\": \"OCE-Point\", \"version\": \"1\", \"format\": \"application/json\", \"payload\": \"{\\\"class\\\": \\\"https://brickschema.org/schema/Brick#Water_Flow_Sensor\\\", \\\"component\\\": \\\"https://brickschema.org/schema/Brick#Pump\\\", \\\"relation\\\": \\\"part\\\", \\\"sourceUnit\\\": \\\"m3/s\\\", \\\"provisional\\\": false}\"}]"
+    },
+    {
+      "@id": "urn:cooling.water_flow_out",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    }
+  ]
+}

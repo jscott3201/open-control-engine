@@ -1,0 +1,89 @@
+{
+  "schema": "oce/bind/v1",
+  "scenario": "commissioned",
+  "bundle": "cooling",
+  "root": "urn:cooling",
+  "cxf_sha256": "2dc860da967e6407f1c67010a7d29f1c236d4a44253f23a212b941514eb467a7",
+  "index_sha256": "4c862d90558179af2cd6eb06cd6d9bb59ea7885bc4aab7301ca918e74c1ab7b4",
+  "sources": [
+    ["cxf", "cooling.cxf.json", "2dc860da967e6407f1c67010a7d29f1c236d4a44253f23a212b941514eb467a7"],
+    ["commissioning", "commissioning.txt", "6655097894d7ffd38ad0768358218dc0d927864098811b917ad02046c21b4e1c"]
+  ],
+  "triples": [
+    ["chiller-type", "urn:site:chiller", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "https://brickschema.org/schema/Brick#Chiller"],
+    ["pump-type", "urn:site:pump", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "https://brickschema.org/schema/Brick#Pump"],
+    ["chiller-pump", "urn:site:chiller", "https://brickschema.org/schema/Brick#hasPart", "urn:site:pump"],
+    ["pump-loop", "urn:site:pump", "https://brickschema.org/schema/Brick#feeds", "urn:site:loop"],
+    ["command-type", "urn:site:pump-command", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "https://brickschema.org/schema/Brick#On_Off_Command"],
+    ["command-owner", "urn:site:pump", "https://brickschema.org/schema/Brick#hasPoint", "urn:site:pump-command"],
+    ["status-type", "urn:site:pump-status", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "https://brickschema.org/schema/Brick#On_Off_Status"],
+    ["status-owner", "urn:site:pump", "https://brickschema.org/schema/Brick#hasPoint", "urn:site:pump-status"],
+    ["flow-type", "urn:site:flow", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "https://brickschema.org/schema/Brick#Water_Flow_Sensor"],
+    ["flow-owner", "urn:site:pump", "https://brickschema.org/schema/Brick#hasPoint", "urn:site:flow"],
+    ["mode-type", "urn:site:mode", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "urn:example:Operating_Mode"],
+    ["mode-owner", "urn:site:chiller", "https://brickschema.org/schema/Brick#hasPoint", "urn:site:mode"],
+    ["day-type", "urn:site:day", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "urn:example:Day_Of_Week"],
+    ["max-type", "urn:site:valve-max", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "urn:example:Max_Valve_Position"],
+    ["position-1-type", "urn:site:valve-1-position", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "https://brickschema.org/schema/Brick#Valve_Position_Sensor"],
+    ["position-1-owner", "urn:site:valve-1", "https://brickschema.org/schema/Brick#hasPoint", "urn:site:valve-1-position"],
+    ["command-2-type", "urn:site:valve-2-command", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "https://brickschema.org/schema/Brick#Valve_Position_Command"],
+    ["command-2-owner", "urn:site:valve-2", "https://brickschema.org/schema/Brick#hasPoint", "urn:site:valve-2-command"],
+    ["season-type", "urn:site:season", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "urn:example:Season"]
+  ],
+  "proposals": [
+    ["urn:cooling.water_flow", ["urn:site:flow"]]
+  ],
+  "host": {
+    "scope": [
+      ["Chiller", "unit", "urn:site:chiller"],
+      ["Loop", "loop", "urn:site:loop"],
+      ["Pump", "device", "urn:site:pump"],
+      ["Site", "site", "urn:site:site"],
+      ["Hall", "space", "urn:site:hall"]
+    ],
+    "uses": [
+      ["use-day", "urn:cooling.day", null, "Site", null, ["class", "selector", "derivation"], [null, null, null, null], ["cxf", "commissioning"], [], []],
+      ["use-flow", "urn:cooling.water_flow", null, "Chiller", null, ["class", "selector", "sourceUnit"], ["VolumeFlowRate", "m3/s", null, null], ["cxf", "commissioning"], ["cxf"], ["cxf"]],
+      ["use-mode", "urn:cooling.mode", "Chiller", "Chiller", null, ["class", "equipment"], [null, null, null, ["COOLING.mode", [[1, "off", "OFF"], [2, "on", "ON"]]]], ["cxf", "commissioning"], [], []],
+      ["use-command", "urn:cooling.pump_command", null, "Pump", null, ["class", "selector"], [null, null, null, null], ["cxf"], [], []],
+      ["use-status", "urn:cooling.pump_status", null, null, "Loop", ["class", "selector"], [null, null, null, null], ["cxf"], [], []],
+      ["use-valve", "urn:cooling.valve_max", "Chiller", "Loop", "Hall", ["class", "equipment", "sourceUnit", "unit", "derivation"], ["dimensionless", "%", "http://qudt.org/vocab/unit/PERCENT", null], ["cxf", "commissioning"], ["commissioning"], ["commissioning"]]
+    ],
+    "domains": [
+      ["day-domain", "urn:site:day", {"kind": "Integer", "min": "1", "max": "7"}, [null, null, null, null]],
+      ["flow-domain", "urn:site:flow", {"kind": "Real", "min": {"value": 0.0, "bits": "0000000000000000"}, "max": {"value": 0.5, "bits": "3fe0000000000000"}}, ["VolumeFlowRate", "m3/s", null, null]],
+      ["mode-domain", "urn:site:mode", {"kind": "Integer", "min": "1", "max": "2"}, [null, null, null, ["COOLING.mode", [[1, "off", "OFF"], [2, "on", "ON"]]]]],
+      ["command-domain", "urn:site:pump-command", {"kind": "Boolean"}, [null, null, null, null]],
+      ["status-domain", "urn:site:pump-status", {"kind": "Boolean"}, [null, null, null, null]],
+      ["max-domain", "urn:site:valve-max", {"kind": "Real", "min": null, "max": null}, ["dimensionless", "%", "http://qudt.org/vocab/unit/PERCENT", null]],
+      ["season-domain", "urn:site:season", {"kind": "Enum", "class": "urn:example:Season", "min": 1, "max": 4}, [null, null, null, null]]
+    ],
+    "constraints": [
+      ["one-pump", "role", "Pump", ["urn:cooling.pump_command", "urn:cooling.pump_status"], ["commissioning"]],
+      ["two-points", "distinct", "Pump", ["urn:cooling.pump_command", "urn:cooling.pump_status"], ["commissioning"]],
+      ["flow-follows-mode", "pair", "Loop", ["urn:cooling.water_flow", "urn:cooling.mode"], ["commissioning"]]
+    ],
+    "pairings": [
+      ["pump-pair", "one-pump", ["urn:site:pump-command", "urn:site:pump-status"], true],
+      ["flow-mode", "flow-follows-mode", ["urn:site:flow", "urn:site:mode"], true]
+    ],
+    "service": [
+      ["hall-service", "urn:site:loop", "Hall", true]
+    ],
+    "populations": [
+      ["valves", "Loop", ["urn:site:valve-1", "urn:site:valve-2"]]
+    ],
+    "feedback": [
+      ["valve-1-feedback", "valves", "urn:site:valve-1", true],
+      ["valve-2-feedback", "valves", "urn:site:valve-2", false]
+    ],
+    "methods": [
+      ["calendar-method", "urn:cooling.day", ["computation", "Civil day of the week at the site, Monday first"], false, [["calendar", "none", []]], ["commissioning"]],
+      ["maximum-method", "urn:cooling.valve_max", ["function", "https://w3id.org/open-control/brick#MaximumValue"], true, [["position", "none", ["https://brickschema.org/schema/Brick#Valve_Position_Sensor"]], ["command", "feedback-absent", ["https://brickschema.org/schema/Brick#Valve_Position_Command"]]], ["commissioning"]]
+    ],
+    "derivations": [
+      ["calendar", "urn:site:day", "Site", "calendar-method", null, [[null, "calendar", "none", []]], ["commissioning"]],
+      ["maximum", "urn:site:valve-max", "Loop", "maximum-method", "valves", [["urn:site:valve-1", "position", "none", ["urn:site:valve-1-position"]], ["urn:site:valve-2", "command", "feedback-absent", ["urn:site:valve-2-command"]]], ["commissioning"]]
+    ]
+  }
+}
