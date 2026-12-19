@@ -39,7 +39,7 @@ fn reason(r: &J, d: &str, reasons: J) {
 fn citations_are_required_by_obligation_and_subject_digest() {
     let mut r = request();
     r["sources"][0][0] = json!("subject-ref");
-    r["sources"][0][2] = json!("renamed");
+    r["sources"][0][1] = json!("renamed");
     r["host"]["uses"][0][7] = json!(["subject-ref", "c"]);
     assert!(bind(&bytes(&r), G, I).unwrap().eligible());
     r["host"]["uses"][0][7] = json!(["c"]);
@@ -211,7 +211,7 @@ fn equal_execution_identity_cannot_authorize_new_evidence() {
             bind(&bytes(&r), &subject, I).unwrap_err().detail,
             "mismatch"
         );
-        r["sources"][0][3] = json!(digest(&subject));
+        r["sources"][0][2] = json!(digest(&subject));
         let out = json!(bind(&bytes(&r), &subject, I).unwrap());
         let row = &out["rows"][0];
         assert_eq!(row["claims"][0][3][0][1], 1);
@@ -292,7 +292,7 @@ fn structural_errors_and_index_substitution_are_atomic() {
     bad(&r, "unknown");
     r["triples"][0][0] = json!("dx");
     bad(&r, "duplicate");
-    r["sources"][0][1] = json!("BAD");
+    r["sources"][0][2] = json!("BAD");
     bad(&r, "malformed");
     let mut r = request();
     r["proposals"] = json!([["urn:gain.u", [r["triples"][1][3]]]]);
@@ -317,7 +317,7 @@ fn inclusive_bytes_and_encoding_limits() {
     g.resize(oce_api::MAX_CXF_BYTES, b' ');
     let mut req = request();
     req["cxf_sha256"] = json!(digest(&g));
-    req["sources"][0][3] = json!(digest(&g));
+    req["sources"][0][2] = json!(digest(&g));
     assert!(bind(&bytes(&req), &g, I).is_ok());
     g.push(b' ');
     assert_eq!(bind(R, &g, I).unwrap_err().detail, "subject-bytes");
@@ -453,7 +453,7 @@ fn effective_graph_slots_are_independent_of_source_claims_and_delivery() {
     let g = bytes(&g);
     let mut r = request();
     r["cxf_sha256"] = json!(digest(&g));
-    r["sources"][0][3] = json!(digest(&g));
+    r["sources"][0][2] = json!(digest(&g));
     r["triples"][1][3] = json!(t);
     let eng = json!(["ThermodynamicTemperature", "K", k, null]);
     let u = &mut r["host"]["uses"][0];
