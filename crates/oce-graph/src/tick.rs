@@ -49,9 +49,10 @@ pub struct EvalContext<'a> {
     pub initial: bool,
     /// The frame's time step in seconds: this frame's time less the previous accepted frame's,
     /// and `0.0` at the initial frame ([`crate::frame::frame_step`] is the one computation).
-    /// Blocks read it through [`Ctx::step`]. A caller of the raw entry supplies the same value
-    /// the frame driver would: in a debug build every class that still stores a previous-time
-    /// word asserts that the word agrees with `initial` and `step` bit for bit (issue #1164).
+    /// Blocks read it through [`Ctx::step`], and it is the only step they have: no class stores
+    /// a previous time (issue #1164). A caller of the raw entry supplies the same value the frame
+    /// driver would. A wrong one is not detected: every integral, filter and slew limit advances
+    /// by it.
     pub step: f64,
     /// The driver's skipped total in seconds: the sum of the intervals the host re-anchored
     /// over. No re-anchor call exists yet, so it is `+0.0`; blocks read it through
@@ -442,64 +443,37 @@ fn shadow_step(
 /// The hot path is allocation/IO/hashing/store-free (`01` §9). See the module docs for the two-pass
 /// (emit-then-separately-update) ordering and why it is required. This function does not panic when
 /// BUILD's validated model, schedule, block, and state-layout invariants hold.
+///
+/// **After an unwind.** A diagnostics sink or a caller-supplied [`Block`] can panic. The frame is
+/// then part-evaluated: some blocks of `ctx.state` hold this frame's state and others the previous
+/// frame's, and nothing in the state records which. A caller that catches the unwind must replace
+/// the whole [`RunState`] (with a copy taken before the call, or a newly allocated state and a new
+/// clock) before it evaluates again; running the same frame a second time would advance by `step`
+/// again every block the first attempt had already updated. This raw entry does not refuse such
+/// a state. The frame driver does: it refuses every later frame with
+/// [`FrameRefusal::FrameTainted`](crate::frame::FrameRefusal::FrameTainted).
 pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
     // Reference execution: without a recorder no firing can return a numeric fault.
-    let _ = eval_frame::<false>(ctx, t_now, Probe::default(), None, true);
+    let _ = eval_frame::<false>(ctx, t_now, Probe::default(), None);
 }
 
-/// [`eval_tick`] for a hand-built test state that no frame driver produced, with no driver
-/// clock: blocks get a context without a supplied step, so the debug check of each
-/// previous-time word against the driver's clock ([`oce_blocks::Ctx::with_step`]) does not run.
-/// `ctx.step` and `ctx.skipped` are ignored.
-///
-/// The raw-evaluator tests of this crate need it for two reasons. Their harness keeps no clock:
-/// it passes `initial: false` and `step: 0.0` on every tick, the first included, which no
-/// driver does. And they evaluate in place after a refused checked attempt, which leaves some
-/// blocks' words at the new time and others at the old one, so no single clock describes the
-/// state. No path outside this crate's tests reaches it: [`eval_tick`], the frame driver and
-/// the checked candidate always evaluate with the clock
-/// (`tests/frame_driver/clock_check.rs` holds them to it). It goes when the words retire
-/// (issue #1164).
-///
-/// The Logical timing classes and `Integers.Stage` store no previous time: on this path they
-/// see a step of `0.0` at every tick and never an initial frame, so a test of their timing
-/// evaluates on a clock it keeps (`eval_tick`, [`eval_with_probe_on_clock`]).
-#[cfg(test)]
-pub(crate) fn eval_tick_without_clock(ctx: &mut EvalContext, t_now: f64) {
-    let _ = eval_frame::<false>(ctx, t_now, Probe::default(), None, false);
-}
-
-/// In-place instrumented evaluator. Refusal here is *not* an atomic frame operation, so it runs
-/// without a driver clock, as [`eval_tick_without_clock`] does.
+/// In-place instrumented evaluator. Refusal here is *not* an atomic frame operation: it leaves the
+/// state part-written, as an unwind of [`eval_tick`] does.
 #[cfg(test)]
 pub(crate) fn eval_with_probe(
     ctx: &mut EvalContext,
     t_now: f64,
     probe: Probe<'_>,
 ) -> Result<(), EvaluationFault> {
-    eval_frame::<true>(ctx, t_now, probe, None, false)
-}
-
-/// [`eval_with_probe`] on the driver's clock: `ctx.initial`, `ctx.step` and `ctx.skipped` reach
-/// every block, as they do from a frame driver. The test that calls it keeps the clock, so it
-/// is for a run of frames in order from a seeded state, which one clock describes.
-#[cfg(test)]
-pub(crate) fn eval_with_probe_on_clock(
-    ctx: &mut EvalContext,
-    t_now: f64,
-    probe: Probe<'_>,
-) -> Result<(), EvaluationFault> {
-    eval_frame::<true>(ctx, t_now, probe, None, true)
+    eval_frame::<true>(ctx, t_now, probe, None)
 }
 
 /// A checked attempt owns all writable buffers but borrows the accepted state's slot directory.
-/// `clocked` is true on every path a frame driver or a caller of [`eval_tick`] takes.
 pub(crate) fn eval_frame<const CHECKED: bool>(
     ctx: &mut EvalContext,
     t_now: f64,
     probe: Probe<'_>,
     layout: Option<(&[StateSlot], &[usize])>,
-    clocked: bool,
 ) -> Result<(), EvaluationFault> {
     let model = ctx.model;
     let schedule = ctx.schedule;
@@ -526,10 +500,9 @@ pub(crate) fn eval_frame<const CHECKED: bool>(
     *t = t_now;
     let cx = Ctx::new(t_now, diag)
         .with_initial(initial)
+        .with_step(step)
         .with_skipped(skipped)
         .with_numeric(probe);
-    // Only a test's hand-built state runs without the driver's step (`eval_tick_without_clock`).
-    let cx = if clocked { cx.with_step(step) } else { cx };
     // The schedule must be tick-ready: `compile` fills `driver_of` (a bare `topo_sort` result does
     // not). Caught in debug so a direct `topo_sort` → `eval_tick` misuse fails loudly, not via an
     // out-of-range gather.

@@ -16,7 +16,7 @@ use crate::frame::{
 use oce_model::EnumClassId;
 
 mod checked;
-mod clock_check;
+mod driver_clock;
 mod unwind;
 
 /// An executable with a sampled delay (so time representability bites) and an adder, its slot

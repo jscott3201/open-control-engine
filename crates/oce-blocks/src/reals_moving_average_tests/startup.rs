@@ -8,7 +8,8 @@ fn rounded_tenth_second_frame_uses_the_full_divisor_after_restore() {
     let block = MovingAverage { delta: 0.1 };
     let mut live = init_region(&block);
     tick(&block, &mut live, 0.2, 1.0);
-    // Capture before the rounded switch. A newly constructed block receives only these words.
+    // Capture before the rounded switch. A newly constructed block receives only these words and
+    // the driver's clock.
     let resumed = MovingAverage { delta: 0.1 };
     let mut restored = live.clone();
     resumed.validate_state(&restored, 0.2, 0.2).unwrap();
@@ -126,7 +127,6 @@ fn invalid_windows_keep_the_effective_floor_or_infinite_warm_up() {
 
 #[derive(Default)]
 struct Sweep {
-    region: Vec<u64>,
     starts: usize,
     frames: usize,
     exact_early: usize,
@@ -139,8 +139,7 @@ impl Sweep {
     fn check_window(&mut self, times: &[f64], frame_ticks: i64, delta_ticks: i64) {
         let delta = delta_ticks as f64 / TICKS_PER_SECOND as f64;
         let block = MovingAverage { delta };
-        self.region.resize(block.state_len(), 0);
-        block.init_state(&mut self.region, &Default::default());
+        let mut region = init_region(&block);
         let start = times[0];
         self.starts += 1;
         for (k, &t) in times.iter().enumerate() {
@@ -157,7 +156,7 @@ impl Sweep {
             let warm_mean = area / (t - start + 1e-3);
             let full_mean = area / delta;
             let expected = if full { full_mean } else { warm_mean };
-            let actual = real(&tick(&block, &mut self.region, t, 1.0));
+            let actual = real(&tick(&block, &mut region, t, 1.0));
             // Only frame zero has zero area and therefore indistinguishable quotients.
             if k > 0 {
                 assert_ne!(warm_mean, full_mean);

@@ -1,12 +1,12 @@
-//! The recorded response of every class that stores a previous-time word, through the facade
-//! (issue #1164, step #1230).
+//! The recorded response of every class that stored a previous-time word, through the facade
+//! (issue #1164).
 //!
-//! The frame driver now computes each frame's step, and the words retire class by class in the
-//! steps that follow. No arithmetic changes, so each of those steps must leave these recordings
-//! byte-identical: they are the "before" bits, taken while every class still computed its step
-//! from its own word. One file per case under `fixtures/previous_time_class_bits/`, one line per
-//! accepted frame: the phase, the frame time, every input and output as hex bits, and the
-//! class's state words other than its previous-time words (`state_words`).
+//! The frame driver computes each frame's step, and the words have retired (issues #1231 and
+//! #1232). No arithmetic changed, so these recordings stayed byte-identical: they are the
+//! "before" bits, taken while every class still computed its step from its own word. One file
+//! per case under `fixtures/previous_time_class_bits/`, one line per accepted frame: the phase,
+//! the frame time, every input and output as hex bits, and the class's state words other than
+//! the previous-time words it had (`state_words`).
 //!
 //! Each case is one block of the class between model inputs and outputs, driven by a seeded
 //! sequence that covers what could tell a stored word from the driver's clock:
@@ -35,6 +35,11 @@
 //! 'test(previous_time_class_bits)'`; the files come out byte-identical to the committed ones.
 //! Regenerate on a later commit only when a change is meant to move a class's response, and
 //! say in the PR which files moved and why.
+//!
+//! The last three cases (`reals_derivative_floored`, `reals_limit_slew_rate_disabled` and
+//! `reals_moving_average_coalescing`) were recorded later, on `development` at `707105d9`,
+//! with the Reals classes still computing their step from their own word (issue #1232): the
+//! same procedure, with that commit as the base.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -298,6 +303,43 @@ const CASES: &[Case] = &[
         outputs: &["Real"],
         retune: ("Ti", 0.5),
     },
+    // Three branches the cases above do not take. A new case goes at the end: a case's place
+    // in this list seeds its sequence.
+    //
+    // `T` at or below its floor about one frame in five, which sets the one-shot warning word.
+    Case {
+        name: "reals_derivative_floored",
+        class: "Reals.Derivative",
+        params: &[("y_start", "double", "0.1")],
+        inputs: &[ERROR, Drive::Real(-0.4, 1.5), ERROR],
+        outputs: &["Real"],
+        retune: ("y_start", -0.2),
+    },
+    // Disabled, `u` passes through and is stored. The step plays no part in it, so this case
+    // shows what is emitted and kept, and not a wrong step.
+    Case {
+        name: "reals_limit_slew_rate_disabled",
+        class: "Reals.LimitSlewRate",
+        params: &[
+            ("raisingSlewRate", "double", "0.9"),
+            ("fallingSlewRate", "double", "-0.6"),
+            ("Td", "double", "0.3"),
+            ("enable", "boolean", "false"),
+        ],
+        inputs: &[ERROR],
+        outputs: &["Real"],
+        retune: ("raisingSlewRate", 0.4),
+    },
+    // A window whose history resolution is 0.146 s, so frames closer than twice that coalesce
+    // and set the block's coalesced word.
+    Case {
+        name: "reals_moving_average_coalescing",
+        class: "Reals.MovingAverage",
+        params: &[("delta", "double", "300.0")],
+        inputs: &[ERROR],
+        outputs: &["Real"],
+        retune: ("delta", 1.2),
+    },
 ];
 
 /// The class's port names from the block library, so a document cannot mis-order them.
@@ -539,8 +581,7 @@ impl Run<'_> {
             write!(self.lines, "\t{}", bits(value)).unwrap();
         }
         self.lines.push('\t');
-        self.lines
-            .push_str(&state_words::column(engine, self.case, self.time));
+        self.lines.push_str(&state_words::column(engine, self.case));
         self.lines.push('\n');
     }
 

@@ -7,7 +7,7 @@
 
 use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
-use crate::dynamics::{PREV_T_UNSET, is_first_tick, slew_limited_step, tick_dt};
+use crate::dynamics::slew_limited_step;
 use crate::numeric::Probe;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_bool, read_real};
 
@@ -16,8 +16,7 @@ const CDL_SMALL: f64 = 1e-37;
 
 pub(crate) const Y_INTERNAL_WORD: usize = 0;
 pub(crate) const PREV_ACTIVE_WORD: usize = 1;
-pub(crate) const PREV_T_WORD: usize = 2;
-const STATE_LEN: usize = 3;
+const STATE_LEN: usize = 2;
 
 fn bool_word(value: bool) -> u64 {
     u64::from(value)
@@ -76,9 +75,19 @@ impl Ramp {
         if self.td >= CDL_EPS { self.td } else { CDL_EPS }
     }
 
-    fn next_internal(self, probe: Probe<'_>, u: f64, active: bool, region: &[u64], dt: f64) -> f64 {
+    /// The limited value after this frame. Arithmetic is observed by `probe`, which need not be
+    /// the context's own: `update_state` repeats what emission already observed.
+    fn next_internal(
+        self,
+        ctx: &Ctx<'_>,
+        probe: Probe<'_>,
+        u: f64,
+        active: bool,
+        region: &[u64],
+    ) -> f64 {
+        let dt = ctx.step();
         debug_assert!(dt >= 0.0, "model time must be monotonic");
-        let first = is_first_tick(region[PREV_T_WORD]);
+        let first = ctx.is_initial();
         let active_rising = active && (first || !word_bool(region[PREV_ACTIVE_WORD]));
         if first || active_rising {
             return u;
@@ -100,9 +109,9 @@ impl Ramp {
         )
     }
 
-    fn output(self, probe: Probe<'_>, u: f64, active: bool, region: &[u64], dt: f64) -> f64 {
+    fn output(self, ctx: &Ctx<'_>, u: f64, active: bool, region: &[u64]) -> f64 {
         if active {
-            self.next_internal(probe, u, active, region, dt)
+            self.next_internal(ctx, ctx.numeric, u, active, region)
         } else {
             u
         }
@@ -135,7 +144,6 @@ impl Block for Ramp {
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
         region[Y_INTERNAL_WORD] = 0.0f64.to_bits();
         region[PREV_ACTIVE_WORD] = 0;
-        region[PREV_T_WORD] = PREV_T_UNSET;
     }
 
     fn emit_from_state(
@@ -147,15 +155,13 @@ impl Block for Ramp {
     ) {
         let u = ctx.real_input(inputs, 0);
         let active = read_bool(inputs, 1);
-        let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
-        emit_real(0, self.output(ctx.numeric, u, active, region, dt), emit);
+        emit_real(0, self.output(ctx, u, active, region), emit);
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let u = read_real(inputs, 0);
         let active = read_bool(inputs, 1);
-        let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
-        let next = canonicalize_real(self.next_internal(Probe::default(), u, active, region, dt));
+        let next = canonicalize_real(self.next_internal(ctx, Probe::default(), u, active, region));
         region[Y_INTERNAL_WORD] = if active {
             ctx.numeric.state_bits(Y_INTERNAL_WORD, next)
         } else {
@@ -163,7 +169,5 @@ impl Block for Ramp {
             next.to_bits()
         };
         region[PREV_ACTIVE_WORD] = bool_word(active);
-        crate::dynamics::check_driver_clock(ctx, region[PREV_T_WORD]);
-        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }

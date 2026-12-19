@@ -14,7 +14,8 @@ use std::cell::RefCell;
 
 use oce_model::{ParamTable, Value};
 
-use super::{Block, Ctx, Diagnostics, MovingAverage, NoopDiagnostics};
+use super::{Block, Diagnostics, MovingAverage, NoopDiagnostics};
+use crate::tests::clocked_region::Region;
 
 #[derive(Default)]
 struct CapturingDiagnostics {
@@ -32,15 +33,13 @@ impl Diagnostics for CapturingDiagnostics {
 
 const COALESCED_WARNING: &str = "MovingAverage: ticks arrived closer than the window history resolution; \
      checkpoints coalesced (window still spans delta)";
-const HEAD_WORD: usize = 3;
-const LEN_WORD: usize = 4;
-const COALESCED_WORD: usize = 5;
-const META_WORDS: usize = 6;
+const HEAD_WORD: usize = 2;
+const LEN_WORD: usize = 3;
+const COALESCED_WORD: usize = 4;
+const META_WORDS: usize = 5;
 
-fn init_region(block: &dyn Block) -> Vec<u64> {
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &ParamTable::default());
-    region
+fn init_region(block: &dyn Block) -> Region {
+    Region::seeded(block, &ParamTable::default())
 }
 
 fn real(value: &Value) -> f64 {
@@ -50,9 +49,9 @@ fn real(value: &Value) -> f64 {
     }
 }
 
-fn emit_real(block: &dyn Block, region: &[u64], t: f64, u: f64) -> Value {
+fn emit_real(block: &dyn Block, region: &Region, t: f64, u: f64) -> Value {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let mut out = None;
     block.emit_from_state(&cx, &[Value::Real(u)], region, &mut |idx, val| {
         assert_eq!(idx, 0);
@@ -63,26 +62,27 @@ fn emit_real(block: &dyn Block, region: &[u64], t: f64, u: f64) -> Value {
 
 fn tick_with_diag(
     block: &dyn Block,
-    region: &mut [u64],
+    region: &mut Region,
     t: f64,
     u: f64,
     diag: &dyn Diagnostics,
 ) -> Value {
-    let cx = Ctx::new(t, diag);
+    let cx = region.ctx(t, diag);
     let mut out = None;
     block.emit_from_state(&cx, &[Value::Real(u)], region, &mut |idx, val| {
         assert_eq!(idx, 0);
         out = Some(val);
     });
     block.update_state(&cx, &[Value::Real(u)], region);
+    region.accept(t);
     out.expect("MovingAverage must emit one output")
 }
 
-fn tick(block: &dyn Block, region: &mut [u64], t: f64, u: f64) -> Value {
+fn tick(block: &dyn Block, region: &mut Region, t: f64, u: f64) -> Value {
     tick_with_diag(block, region, t, u, &NoopDiagnostics)
 }
 
-fn drive(block: &dyn Block, steps: &[(f64, f64)]) -> (Vec<Value>, Vec<u64>) {
+fn drive(block: &dyn Block, steps: &[(f64, f64)]) -> (Vec<Value>, Region) {
     let mut region = init_region(block);
     let trace = steps
         .iter()
@@ -193,23 +193,23 @@ fn irregular_steps(seed: u64, n: usize, dt_lo: f64, dt_hi: f64) -> Vec<(f64, f64
 #[test]
 fn ring_is_sized_from_delta_and_bounded() {
     let words = |delta: f64| MovingAverage { delta }.state_len();
-    // clamp(2*ceil(delta), 2048, 131072) slots plus 4 slack, two words each, plus 6 meta words.
-    assert_eq!(MovingAverage::default().state_len(), 4110);
-    assert_eq!(words(1e-5), 6 + 2 * 2052);
-    assert_eq!(words(300.0), 6 + 2 * 2052);
-    assert_eq!(words(1024.0), 6 + 2 * 2052);
-    assert_eq!(words(1024.5), 6 + 2 * 2054);
-    assert_eq!(words(3600.0), 14_414);
-    assert_eq!(words(65_536.0), 6 + 2 * 131_076);
-    assert_eq!(words(65_535.5), 6 + 2 * 131_076);
-    assert_eq!(words(65_534.5), 6 + 2 * 131_074);
-    assert_eq!(words(131_072.0), 262_158);
+    // clamp(2*ceil(delta), 2048, 131072) slots plus 4 slack, two words each, plus 5 meta words.
+    assert_eq!(MovingAverage::default().state_len(), 4109);
+    assert_eq!(words(1e-5), 5 + 2 * 2052);
+    assert_eq!(words(300.0), 5 + 2 * 2052);
+    assert_eq!(words(1024.0), 5 + 2 * 2052);
+    assert_eq!(words(1024.5), 5 + 2 * 2054);
+    assert_eq!(words(3600.0), 14_413);
+    assert_eq!(words(65_536.0), 5 + 2 * 131_076);
+    assert_eq!(words(65_535.5), 5 + 2 * 131_076);
+    assert_eq!(words(65_534.5), 5 + 2 * 131_074);
+    assert_eq!(words(131_072.0), 262_157);
     // Unvalidated direct constructions stay bounded instead of panicking or overflowing.
     for hostile in [1e9, f64::INFINITY, f64::MAX] {
-        assert_eq!(words(hostile), 6 + 2 * 131_076, "delta={hostile}");
+        assert_eq!(words(hostile), 5 + 2 * 131_076, "delta={hostile}");
     }
     for floored in [f64::NAN, 0.0, -5.0, f64::NEG_INFINITY] {
-        assert_eq!(words(floored), 6 + 2 * 2052, "delta={floored}");
+        assert_eq!(words(floored), 5 + 2 * 2052, "delta={floored}");
     }
 
     let resolution = |delta: f64| MovingAverage { delta }.geometry().resolution;
@@ -393,7 +393,7 @@ fn hour_window_at_one_second_ticks_is_exact_and_never_coalesces() {
 }
 
 /// Drive `steps` and require no coalescing, no warning and a bit-exact unbounded-history trace.
-fn assert_exact_without_coalescing(delta: f64, steps: &[(f64, f64)]) -> Vec<u64> {
+fn assert_exact_without_coalescing(delta: f64, steps: &[(f64, f64)]) -> Region {
     let block = MovingAverage { delta };
     let diag = CapturingDiagnostics::default();
     let mut region = init_region(&block);
@@ -565,19 +565,19 @@ fn full_ring_coalesces_into_the_newest_checkpoint_instead_of_evicting() {
     // checkpoint, so only the defensive capacity guard can stop the append. It must keep the
     // window anchor.
     let block = MovingAverage { delta: 1.0 };
-    let mut region = init_region(&block);
-    let capacity = (region.len() - META_WORDS) / 2;
+    let mut words = init_region(&block).to_vec();
+    let capacity = (words.len() - META_WORDS) / 2;
     let times: Vec<f64> = (0..capacity).map(|k| k as f64 * 0.0004).collect();
     for (slot, &time) in times.iter().enumerate() {
-        region[META_WORDS + slot] = time.to_bits();
-        region[META_WORDS + capacity + slot] = (slot as f64).to_bits();
+        words[META_WORDS + slot] = time.to_bits();
+        words[META_WORDS + capacity + slot] = (slot as f64).to_bits();
     }
     let last = *times.last().unwrap();
-    region[0] = ((capacity - 1) as f64).to_bits();
-    region[1] = 0.0f64.to_bits();
-    region[2] = last.to_bits();
-    region[HEAD_WORD] = 0;
-    region[LEN_WORD] = capacity as u64;
+    words[0] = ((capacity - 1) as f64).to_bits();
+    words[1] = 0.0f64.to_bits();
+    words[HEAD_WORD] = 0;
+    words[LEN_WORD] = capacity as u64;
+    let mut region = Region::after(words, last);
     block.validate_state(&region, last, last).unwrap();
 
     let diag = CapturingDiagnostics::default();
@@ -660,16 +660,15 @@ fn hand_built_regions_refuse_bad_geometry_and_uncovered_window_starts() {
     use crate::state_contract::validate_moving_average;
     let (state_t, prev_t) = (2.0f64, 2.0f64);
     // A capacity-8 ring with a 1 s window: checkpoints at the start (0) and at `prev_t`.
-    let mut moving = [0; 6 + 2 * 8];
-    moving[2] = prev_t.to_bits();
+    let mut moving = [0; META_WORDS + 2 * 8];
     moving[LEN_WORD] = 2;
-    moving[7] = prev_t.to_bits();
+    moving[META_WORDS + 1] = prev_t.to_bits();
     assert!(validate_moving_average(&moving, state_t, prev_t, 8, 1.0).is_ok());
     let mut over_capacity = moving;
-    over_capacity[4] = 9;
+    over_capacity[LEN_WORD] = 9;
     assert!(validate_moving_average(&over_capacity, state_t, prev_t, 8, 1.0).is_err());
     let mut bad_head = moving;
-    bad_head[3] = 8;
+    bad_head[HEAD_WORD] = 8;
     assert!(validate_moving_average(&bad_head, state_t, prev_t, 8, 1.0).is_err());
     assert!(
         validate_moving_average(&moving, state_t, prev_t, 9, 1.0).is_err(),
@@ -678,11 +677,11 @@ fn hand_built_regions_refuse_bad_geometry_and_uncovered_window_starts() {
     // Oldest checkpoint after the start but later than `prev_t - delta`: the window start
     // is no longer covered, so continuation would silently shrink the window.
     let mut uncovered = moving;
-    uncovered[6] = 1.5f64.to_bits();
+    uncovered[META_WORDS] = 1.5f64.to_bits();
     assert!(validate_moving_average(&uncovered, state_t, prev_t, 8, 1.0).is_err());
     // The same oldest checkpoint is legal once it sits at or before `prev_t - delta`.
     let mut covered = moving;
-    covered[6] = 0.5f64.to_bits();
+    covered[META_WORDS] = 0.5f64.to_bits();
     assert!(validate_moving_average(&covered, state_t, prev_t, 8, 1.0).is_ok());
     let mut before_start = moving;
     before_start[1] = 0.25f64.to_bits();

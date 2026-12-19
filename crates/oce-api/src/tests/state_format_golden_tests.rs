@@ -242,6 +242,8 @@ fn vector_image() -> StateImage {
         },
         values,
         words: vec![0x0123_4567_89ab_cdef],
+        // Finite, so the codec carries it; a restore refuses every total but `+0.0`.
+        skipped: 0.75f64.to_bits(),
     }
 }
 
@@ -391,6 +393,7 @@ fn expected_snapshot(image: &StateImage, manifest: &[u8], fingerprint: u128) -> 
     for word in &image.words {
         body.u64(*word);
     }
+    body.u64(image.skipped);
     body.u32(0);
 
     let mut bytes = ExpectedWriter(Vec::new());
@@ -415,6 +418,7 @@ fn production_codec_matches_the_independent_complete_vector() {
     assert_eq!(actual, expected);
     let decoded = EngineStateSnapshot::from_bytes(&expected).unwrap();
     assert_eq!(decoded.as_bytes(), expected);
+    assert_eq!(decoded.image.skipped, image.skipped);
 }
 
 #[test]
@@ -429,7 +433,7 @@ fn populated_portable_vector_is_target_independent() {
     assert_eq!(actual, expected);
     assert_eq!(
         fnv(&actual),
-        281_796_197_308_404_457_241_266_309_651_741_539_345
+        141_751_628_104_404_323_649_120_182_625_404_434_774
     );
     EngineStateSnapshot::from_bytes(&actual).unwrap();
 }

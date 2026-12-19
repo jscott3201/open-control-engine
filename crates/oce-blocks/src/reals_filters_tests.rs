@@ -7,23 +7,20 @@ use std::sync::Arc;
 
 use oce_model::{ParamTable, Value};
 
-use super::{
-    Block, BlockKind, Ctx, Diagnostics, LimitSlewRate, MovingAverage, NoopDiagnostics, lookup,
-};
+use super::{Block, BlockKind, Diagnostics, LimitSlewRate, MovingAverage, NoopDiagnostics, lookup};
+use crate::tests::clocked_region::Region;
 
 fn input(u: f64) -> [Value; 1] {
     [Value::Real(u)]
 }
 
-fn init_region(block: &dyn Block) -> Vec<u64> {
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &ParamTable::default());
-    region
+fn init_region(block: &dyn Block) -> Region {
+    Region::seeded(block, &ParamTable::default())
 }
 
-fn emit_real(block: &dyn Block, region: &[u64], t: f64, u: f64) -> Value {
+fn emit_real(block: &dyn Block, region: &Region, t: f64, u: f64) -> Value {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let mut out = None;
     block.emit_from_state(&cx, &input(u), region, &mut |idx, val| {
         assert_eq!(idx, 0);
@@ -34,27 +31,28 @@ fn emit_real(block: &dyn Block, region: &[u64], t: f64, u: f64) -> Value {
 
 fn tick_with_diag(
     block: &dyn Block,
-    region: &mut [u64],
+    region: &mut Region,
     t: f64,
     u: f64,
     diag: &dyn Diagnostics,
 ) -> Value {
-    let cx = Ctx::new(t, diag);
+    let cx = region.ctx(t, diag);
     let mut out = None;
     block.emit_from_state(&cx, &input(u), region, &mut |idx, val| {
         assert_eq!(idx, 0);
         out = Some(val);
     });
     block.update_state(&cx, &input(u), region);
+    region.accept(t);
     out.expect("dynamic Reals block must emit one output")
 }
 
-fn tick(block: &dyn Block, region: &mut [u64], t: f64, u: f64) -> Value {
+fn tick(block: &dyn Block, region: &mut Region, t: f64, u: f64) -> Value {
     let diag = NoopDiagnostics;
     tick_with_diag(block, region, t, u, &diag)
 }
 
-fn drive(block: &dyn Block, steps: &[(f64, f64)]) -> (Vec<Value>, Vec<u64>) {
+fn drive(block: &dyn Block, steps: &[(f64, f64)]) -> (Vec<Value>, Region) {
     let mut region = init_region(block);
     let mut trace = Vec::with_capacity(steps.len());
     for &(t, u) in steps {
@@ -74,8 +72,7 @@ fn parameter_table(values: &[(&str, Value)]) -> ParamTable {
 
 fn registry_trace(parameters: &ParamTable, steps: &[(f64, f64)]) -> Vec<Value> {
     let block = (lookup("CDL.Reals.LimitSlewRate").unwrap().make)(parameters);
-    let mut region = vec![0; block.state_len()];
-    block.init_state(&mut region, parameters);
+    let mut region = Region::seeded(block.as_ref(), parameters);
     steps
         .iter()
         .map(|&(time, input)| tick(block.as_ref(), &mut region, time, input))
@@ -140,8 +137,8 @@ fn dynamic_reals_contracts_are_stateful_feedthrough_not_loop_cuts() {
         assert_eq!(block.signature().outputs.len(), 1);
         assert!(block.feeds_through(0, 0));
     }
-    assert_eq!(LimitSlewRate::default().state_len(), 2);
-    assert_eq!(MovingAverage::default().state_len(), 6 + 2 * 2052);
+    assert_eq!(LimitSlewRate::default().state_len(), 1);
+    assert_eq!(MovingAverage::default().state_len(), 5 + 2 * 2052);
 }
 
 #[test]
@@ -285,7 +282,7 @@ fn limit_slew_rate_bound_holds_over_seeded_dt_input_sweep() {
         let u = f64::from(((seed >> 32) & 0x3ff) as u32) / 102.3 - 5.0;
         t += dt;
         let prev_state = (step > 0).then(|| f64::from_bits(region[0]));
-        let effective_dt = (step > 0).then(|| t - f64::from_bits(region[1]));
+        let effective_dt = (step > 0).then(|| t - region.time());
 
         let Value::Real(y) = tick(&block, &mut region, t, u) else {
             panic!("LimitSlewRate emits Real");

@@ -11,11 +11,11 @@
     {"class_path": "CDL.Reals.Less", "signature_hash": "5d7bb4e59af4f73f"},
     {"class_path": "CDL.Reals.LessThreshold", "signature_hash": "ee896ae2191cc492"},
     {"class_path": "CDL.Reals.Multiply", "signature_hash": "70d2724a506843ec"},
-    {"class_path": "CDL.Reals.PIDWithReset", "signature_hash": "ee6f0f9fd5282ed6"}
+    {"class_path": "CDL.Reals.PIDWithReset", "signature_hash": "040df2bd72d1a72f"}
   ],
   "instances": [
-    {"block": 0, "class": 7, "stateful": true, "state_words": 3, "initial_state_crc": "edebc359"},
-    {"block": 1, "class": 7, "stateful": true, "state_words": 3, "initial_state_crc": "edebc359"},
+    {"block": 0, "class": 7, "stateful": true, "state_words": 2, "initial_state_crc": "42709aea"},
+    {"block": 1, "class": 7, "stateful": true, "state_words": 2, "initial_state_crc": "42709aea"},
     {"block": 2, "class": 4, "stateful": true, "state_words": 1, "initial_state_crc": "8c28b28a"},
     {"block": 3, "class": 4, "stateful": true, "state_words": 1, "initial_state_crc": "8c28b28a"},
     {"block": 4, "class": 3, "stateful": true, "state_words": 3, "initial_state_crc": "84fbecee"},

@@ -205,7 +205,7 @@ fn timer_goldens_pin_threshold_and_non_dyadic_dt() {
         (0x3fe3_3333_3333_3333, true),
         (0x3fe3_3333_3333_3333, true),
         (0x0000_0000_0000_0000, false),
-        // 0.9 - 0.8 rounds below decimal 0.1; this pins real tick_dt FP residue.
+        // 0.9 - 0.8 rounds below decimal 0.1; this pins the rounding of the driver's step.
         (0x3fb9_9999_9999_9998, false),
     ];
     for (got, (bits, passed)) in trace.iter().zip(expected) {

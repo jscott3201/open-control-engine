@@ -1,7 +1,6 @@
 //! Live Real fields of a seeded or structurally validated block region. State sites use
 //! resolved offsets, including the physical cell of a history ring. Never used per tick.
 
-use crate::dynamics::is_first_tick;
 use crate::state_contract_registry::{Validator, validator};
 use crate::{discrete, discrete_sampled, integers_stage, logical_proof, logical_timing as timing};
 use crate::{
@@ -36,16 +35,10 @@ pub fn observe_live_state(class: &str, params: &ParamTable, words: &[u64], probe
     let real = |i: usize| {
         probe.observe(Site::State(i), f64::from_bits(words[i]));
     };
-    let clock = |i: usize| {
-        if !is_first_tick(words[i]) {
-            real(i);
-        }
-    };
-    // The Logical timing classes and `Integers.Stage` store no previous time (issue #1164), so
-    // nothing here tells a seeded region from a continuation. A seeded Real word of theirs is
-    // `0.0`, or `Stage`'s `holdDuration`: a model built with a non-finite `holdDuration` (the
-    // blob decoder refuses one) is reported at the seed, where it was reported at the first
-    // continuation while a previous-time word marked the seed.
+    // No class stores a previous time (issue #1164), so nothing here tells a seeded region from
+    // a continuation. A seeded Real word is `0.0` or the parameter the class starts from
+    // (`y_start`, `xi_start`, `Stage`'s `holdDuration`), so only a model built with a non-finite
+    // parameter, which the loader and the blob decoder refuse, is reported at the seed.
     let delay = |base: usize| {
         // A seeded delay holds a false previous input.
         if words[base + timing::TD_PREV_U_WORD] != 0 && words[base + timing::TD_HELD_WORD] == 0 {
@@ -130,18 +123,12 @@ pub fn observe_live_state(class: &str, params: &ParamTable, words: &[u64], probe
         }
         Validator::TrueDelay => delay(0),
         Validator::TimerAccumulating => real(timing::ACC_WORD),
-        Validator::Integrator => {
-            real(reals_integrator::X_WORD);
-            clock(reals_integrator::PREV_T_WORD);
-        }
-        Validator::Derivative | Validator::LimitSlewRate => {
-            if !is_first_tick(words[reals_filters::PREV_T_WORD]) {
-                if matches!(contract, Validator::Derivative)
-                    || crate::registry::bool_param(params, "enable", true)
-                {
-                    real(reals_filters::X_WORD);
-                }
-                real(reals_filters::PREV_T_WORD);
+        Validator::Integrator => real(reals_integrator::X_WORD),
+        Validator::Derivative => real(reals_filters::X_WORD),
+        Validator::LimitSlewRate => {
+            // A disabled limiter passes `u` through and never reads the stored value.
+            if crate::registry::bool_param(params, "enable", true) {
+                real(reals_filters::X_WORD);
             }
         }
         Validator::TrueHold => {
@@ -161,7 +148,6 @@ pub fn observe_live_state(class: &str, params: &ParamTable, words: &[u64], probe
             if words[reals_ramp::PREV_ACTIVE_WORD] != 0 {
                 real(reals_ramp::Y_INTERNAL_WORD);
             }
-            clock(reals_ramp::PREV_T_WORD);
         }
         Validator::SunRiseSet => {
             use utilities::{

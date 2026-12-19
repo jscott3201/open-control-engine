@@ -560,6 +560,10 @@ NaN parameter; what was found for each class:
 `blocks/state_contract_stage.rs` holds the eight words to one another and to the parameters.
 The layout and `state_contract_revision` do not change.
 
+> Since issue #1231 the block stores seven words. Word 7 below, its previous time, is now the
+> engine's previous accepted time, which the frame driver owns and a restore supplies to the
+> validator. Words 0 to 6 and every argument here are unchanged.
+
 - **Check 2, the derived condition, changes.** Today
   `word 6 == (word 7 >= word 1 and (word 4 or not word 5))`. After the build
   `word 6 == (dwell_reached(word 7, word 1, holdDuration, word 7) and (word 4 or not word 5))`:

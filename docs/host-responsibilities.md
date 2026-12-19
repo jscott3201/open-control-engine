@@ -431,7 +431,9 @@ The finite 21-signal Linux receipt does not widen it to arbitrary inputs, full c
 Treat a target-domain refusal as a placement failure, not corrupt state; bind placement metadata
 to the authenticated envelope rather than rewriting the OCE bytes.
 
-Snapshots restore absolute model time and the prior-tick monotonicity guard. They do not carry the
+Snapshots restore absolute model time and the previous accepted time, which guards against a
+decreasing time and is what every block's next step is measured from. They also carry the
+[skipped total](state-compatibility.md#capture-parse-and-restore), `+0.0` today. They do not carry the
 real-time UNIX epoch, backend point history, point status or timestamps, backend transaction state,
 or host safety policy. The current connector image, including staged input values, is part of the
 snapshot. Restore the other state outside the engine. Use `EngineCheckpoint` instead when branching

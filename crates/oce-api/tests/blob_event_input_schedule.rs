@@ -26,8 +26,8 @@
 //! 0), so the initial-state CRC differs and the decoder refuses the blob with
 //! `InitialStateMismatch`. It is never re-blessed.
 //!
-//! Since the Logical timing classes lost their previous-time word (issue #1231) each model holds
-//! a class whose signature hash moved, so the restamped fixture stops at
+//! Since the classes that keep time lost their previous-time word (issues #1231 and #1232) each
+//! model holds a class whose signature hash moved, so the restamped fixture stops at
 //! `ClassSignatureMismatch`, which the decoder checks before the schedule and the initial state.
 //! Each test asserts that too, then puts the one thing it is about (the fixture's schedule, or
 //! the fixture's initial-state CRC for each sampler) into the current golden of the same model
@@ -101,7 +101,7 @@ const INSTANCES: u32 = 2;
 const SCHEDULE: u32 = 3;
 
 /// `fixture`, restamped, is refused by a class signature: a class of its model has another
-/// state length in this build (issue #1231).
+/// state length in this build (issues #1231 and #1232).
 fn assert_stops_at_a_class_signature(restamped_fixture: &[u8]) {
     assert!(
         matches!(
@@ -178,8 +178,9 @@ fn the_refused_blob_differs_from_the_current_golden_only_by_its_schedule() {
     // The frozen blob is the golden's document: byte for byte the golden outside the content
     // id (stamped before issue #1234), the trailer and three sections: the schedule, which is
     // what it was frozen for, and the class table and the instances, where the classes that
-    // lost their previous-time word (issue #1231) have another signature hash, state length and
-    // initial-state CRC. The connections, the boundary and every section frame are the golden's.
+    // lost their previous-time word (issues #1231 and #1232) have another signature hash, state
+    // length and initial-state CRC. The connections, the boundary and every section frame are
+    // the golden's.
     let frozen = past_the_version_check(OLD_SCHEDULE);
     assert_eq!(
         sections_that_differ(&frozen, CURRENT),
@@ -265,7 +266,7 @@ fn a_blob_whose_triggered_sampler_starts_with_pre_trigger_false_is_refused() {
     }
     // The frozen blob is the golden's document: byte for byte the golden outside the content
     // id, the trailer, the instances (each block's state length and initial-state CRC) and the
-    // class table (the signature hashes of the classes issue #1231 changed).
+    // class table (the signature hashes of the classes issues #1231 and #1232 changed).
     assert_eq!(
         sections_that_differ(&fixture, SAMPLER_CURRENT),
         [CLASSES, INSTANCES]

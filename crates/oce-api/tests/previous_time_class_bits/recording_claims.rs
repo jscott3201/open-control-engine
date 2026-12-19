@@ -62,6 +62,31 @@ fn least_accumulated(case: &Case) -> Option<usize> {
 /// Two, so that no recording rests on a single threshold crossing; the recordings have 2 to 12.
 const LEAST_TIMED_FRAMES: usize = 2;
 
+/// The cases recorded for a one-shot warning word, with that word's index among the kept words.
+/// `Derivative` sets its word at the first `T` below the floor, `MovingAverage` at the first
+/// checkpoint it coalesces; a re-seed clears both.
+const WARNING_WORDS: [(&str, usize); 2] = [
+    ("reals_derivative_floored", 1),
+    ("reals_moving_average_coalescing", 4),
+];
+
+#[test]
+fn the_warning_word_cases_record_the_word_clear_and_set() {
+    for (name, word) in WARNING_WORDS {
+        let index = CASES.iter().position(|case| case.name == name).unwrap();
+        let case = &CASES[index];
+        let lines = record(index, case, ExecutionMode::Reference);
+        let column = 2 + case.inputs.len() + case.outputs.len();
+        let mut seen = std::collections::BTreeSet::new();
+        for line in lines.lines() {
+            let row: Vec<&str> = line.split('\t').collect();
+            let kept: Vec<&str> = row[column][2..].split([',', '+']).collect();
+            seen.insert(u64::from_str_radix(kept[word], 16).unwrap());
+        }
+        assert_eq!(seen, [0, 1].into(), "{name}");
+    }
+}
+
 #[test]
 fn the_recorded_sequences_exercise_what_they_claim() {
     let mut thin = Vec::new();

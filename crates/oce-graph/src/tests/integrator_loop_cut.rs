@@ -55,10 +55,17 @@ fn integrator_with_reset_cuts_a_sampled_feedback_loop_and_accumulates_in_two_pas
     );
 
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
+    let mut clock = Clock::default();
     let mut integrator_trace = Vec::new();
     let mut add_trace = Vec::new();
     for k in 0..5u32 {
-        tick_once(&b.model, &sched, &b.blocks, &mut state, f64::from(k));
+        tick_once(
+            &b.model,
+            &sched,
+            &b.blocks,
+            &mut state,
+            clock.frame(f64::from(k)),
+        );
         integrator_trace.push(Value::Real(real_value(&state, integrator_out[0])));
         add_trace.push(Value::Real(real_value(&state, add_out[0])));
     }
@@ -76,9 +83,16 @@ fn integrator_with_reset_cuts_a_sampled_feedback_loop_and_accumulates_in_two_pas
 
     let repeat = {
         let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
+        let mut clock = Clock::default();
         (0..5u32)
             .map(|k| {
-                tick_once(&b.model, &sched, &b.blocks, &mut state, f64::from(k));
+                tick_once(
+                    &b.model,
+                    &sched,
+                    &b.blocks,
+                    &mut state,
+                    clock.frame(f64::from(k)),
+                );
                 Value::Real(real_value(&state, integrator_out[0]))
             })
             .collect::<Vec<_>>()
@@ -98,18 +112,19 @@ fn integrator_emit_ignores_current_tick_input_until_next_tick() {
         ));
         let sched = compile(&b.model, &b.blocks).unwrap();
         let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
+        let mut clock = Clock::default();
         set(&mut state, integrator_in[1], Value::Real(0.0));
         set(&mut state, integrator_in[2], Value::Boolean(false));
 
         set(&mut state, integrator_in[0], Value::Real(2.0));
-        tick_once(&b.model, &sched, &b.blocks, &mut state, 0.0);
+        tick_once(&b.model, &sched, &b.blocks, &mut state, clock.frame(0.0));
 
         set(&mut state, integrator_in[0], Value::Real(second_tick_u));
-        tick_once(&b.model, &sched, &b.blocks, &mut state, 1.0);
+        tick_once(&b.model, &sched, &b.blocks, &mut state, clock.frame(1.0));
         let current_tick_y = state.values[integrator_out[0].0 as usize].clone();
 
         set(&mut state, integrator_in[0], Value::Real(0.0));
-        tick_once(&b.model, &sched, &b.blocks, &mut state, 2.0);
+        tick_once(&b.model, &sched, &b.blocks, &mut state, clock.frame(2.0));
         let next_tick_y = state.values[integrator_out[0].0 as usize].clone();
         (current_tick_y, next_tick_y)
     }

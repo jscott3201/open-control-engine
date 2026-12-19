@@ -95,6 +95,7 @@ fn count(source: &ManifestSource<'_>, model_id: &str) -> Result<usize, EngineSta
         manifest: assembled.manifest,
         values,
         words: Vec::new(),
+        skipped: 0.0f64.to_bits(),
     };
     crate::state_codec::counted_snapshot_len(&image, false, manifest_len, source.state.words.len())
 }

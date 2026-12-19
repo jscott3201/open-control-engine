@@ -4,7 +4,8 @@
 
 use oce_model::{ParamTable, Value};
 
-use super::{Block, BlockKind, Ctx, EventInputRole, IntegratorWithReset, NoopDiagnostics};
+use super::{Block, BlockKind, EventInputRole, IntegratorWithReset, NoopDiagnostics};
+use crate::tests::clocked_region::Region;
 
 fn inputs(u: f64, y_reset_in: f64, trigger: bool) -> [Value; 3] {
     [
@@ -14,15 +15,13 @@ fn inputs(u: f64, y_reset_in: f64, trigger: bool) -> [Value; 3] {
     ]
 }
 
-fn init_region(block: &dyn Block) -> Vec<u64> {
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &ParamTable::default());
-    region
+fn init_region(block: &dyn Block) -> Region {
+    Region::seeded(block, &ParamTable::default())
 }
 
-fn emit_real(block: &dyn Block, region: &[u64], t: f64, vals: &[Value]) -> f64 {
+fn emit_real(block: &dyn Block, region: &Region, t: f64, vals: &[Value]) -> f64 {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let mut out = None;
     block.emit_from_state(&cx, vals, region, &mut |idx, val| {
         assert_eq!(idx, 0, "IntegratorWithReset has one output");
@@ -34,15 +33,16 @@ fn emit_real(block: &dyn Block, region: &[u64], t: f64, vals: &[Value]) -> f64 {
     }
 }
 
-fn step(block: &dyn Block, region: &mut [u64], t: f64, vals: &[Value]) -> Value {
+fn step(block: &dyn Block, region: &mut Region, t: f64, vals: &[Value]) -> Value {
     let y = Value::Real(emit_real(block, region, t, vals));
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     block.update_state(&cx, vals, region);
+    region.accept(t);
     y
 }
 
-fn drive(block: &dyn Block, steps: &[(f64, f64, f64, bool)]) -> (Vec<Value>, Vec<u64>) {
+fn drive(block: &dyn Block, steps: &[(f64, f64, f64, bool)]) -> (Vec<Value>, Region) {
     let mut region = init_region(block);
     let mut trace = Vec::with_capacity(steps.len());
     for &(t, u, y_reset_in, trigger) in steps {
@@ -79,7 +79,8 @@ fn integrator_with_reset_state_and_feedthrough_contract() {
     );
     assert_eq!(block.signature().inputs.len(), 3);
     assert_eq!(block.kind(), BlockKind::Stateful);
-    assert_eq!(block.state_len(), 3);
+    // The accumulator and the previous trigger; no previous time.
+    assert_eq!(block.state_len(), 2);
     // `u` stays a loop cut; the reset frame emits this frame's `y_reset_in`, so `y_reset_in` and
     // `trigger` feed through.
     assert!(!block.feeds_through(0, 0), "u must stay a loop-cut edge");
