@@ -9,6 +9,45 @@ For repeated independent runs, `Engine::into_run_seed` consumes a pristine load 
 `RunSeed::fresh_engine` creates a new engine from it. A [run seed](host-responsibilities.md#start-independent-runs-from-one-load)
 is process-local and has no wire contract.
 
+## Crates a host may link
+
+The 1.0 API freeze covers the `oce-api` facade only (owner decision of 2026-12-18 on
+[issue #1241](https://github.com/jscott3201/open-control-engine/issues/1241)). Nothing is published
+to crates.io, so a host depends on `oce-api` through git, pinned to a release tag or an exact
+commit.
+
+The leverage crates under [`crates/leverage/`](../crates/leverage/README.md) sit above the facade,
+and every one of them is `publish = false`. A host may depend on any of the seven libraries among
+them the same way, at an exact commit and at its own risk: before 1.0 their public types, wire
+formats and error codes may change without notice, and the 1.0 freeze does not cover them. Where a
+crate's README calls a code stable, it means a fixed identifier to branch on in place of message
+text, not a code that survives the next commit. A change that breaks one of these crates lands with
+no deprecation period. The changelog names the crate in its **Breaking (API):** entry, or marks a
+format change **Breaking (format):**, so read it when you move the pin.
+
+Pin one commit for `oce-api` and every leverage crate you use. They depend on each other and on
+`oce-api` (`oce-author` on `oce-vocab`, `oce-diff` on `oce-author`, `oce-verify` on `oce-replay`,
+`oce-registry` on `oce-author` and `oce-verify`), and they are built and tested together only at
+the same commit. A release tag names one commit for all of them.
+
+```toml
+[dependencies]
+oce-api = { git = "https://github.com/jscott3201/open-control-engine", rev = "<commit>" }
+oce-verify = { git = "https://github.com/jscott3201/open-control-engine", rev = "<commit>" }
+```
+
+| Crate | May a host pin it by commit? | What may change without notice before 1.0 | In the 1.0 API freeze? |
+| --- | --- | --- | --- |
+| `oce-api` | Yes, at a release tag or an exact commit | Its surface may still change until the freeze | Yes: the freeze covers this crate alone |
+| `oce-author` | Yes, at the host's own risk | Public types; the wire form and its JSON Schema, the text form and the CXF it emits; the finding, wire, parse and import codes | No |
+| `oce-registry` | Yes, at the host's own risk | Public types; the `oce/registry/v1` index and its schema, the selector and the path grammar; the refusal codes | No |
+| `oce-verify` | Yes, at the host's own risk | Public types; `oce/vectors/v1`, `oce/receipt/v1`, `oce/commissioning-spec/v1`, the `units/v1` table and the schemas; every error code | No |
+| `oce-replay` | Yes, at the host's own risk | Public types; the `OCETRACE` trace bytes and the missing-sample policy; the error and refusal kinds | No |
+| `oce-diff` | Yes, at the host's own risk | Public types; the `oce-diff/1` data and its text and Markdown renderings; the `DiffError` codes | No |
+| `oce-bind` | Yes, at the host's own risk | Public types; the `oce/bind/v1` request, the `oce/equipment/v1` index and the report; the decision and refusal codes | No |
+| `oce-vocab` | Yes, at the host's own risk | Public types; the generated and curated data files, the note kinds and the unit scale-factor table | No |
+| `oce-cli` | Not as a library: it ships the `oce` binary, and its library target serves that binary and its tests only | The commands, flags, exit codes and the `oce-report/1` report | No |
+
 ## Identity glossary
 
 - **`DomainKey`** is a database-free semantic key DTO, defined in `oce_model::resolved_model` and
