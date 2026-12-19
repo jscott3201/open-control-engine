@@ -9,12 +9,12 @@
     {"class_path": "CDL.Logical.And", "signature_hash": "fba4488a9b2e9af8"},
     {"class_path": "CDL.Logical.Not", "signature_hash": "46cdc733b196cd9b"},
     {"class_path": "CDL.Reals.Line", "signature_hash": "58b76f20df1446c7"},
-    {"class_path": "CDL.Reals.PIDWithReset", "signature_hash": "ee6f0f9fd5282ed6"},
+    {"class_path": "CDL.Reals.PIDWithReset", "signature_hash": "040df2bd72d1a72f"},
     {"class_path": "CDL.Reals.Sources.Constant", "signature_hash": "b9e8555971726cdf"},
     {"class_path": "CDL.Reals.Switch", "signature_hash": "7c9e0945494c71ac"}
   ],
   "instances": [
-    {"block": 0, "class": 5, "stateful": true, "state_words": 3, "initial_state_crc": "edebc359"},
+    {"block": 0, "class": 5, "stateful": true, "state_words": 2, "initial_state_crc": "42709aea"},
     {"block": 1, "class": 6, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 2, "class": 6, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 3, "class": 6, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},

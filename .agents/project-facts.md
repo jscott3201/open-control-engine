@@ -488,13 +488,14 @@ move with it.
 
 ## The previous-time class recordings move only with a class's response
 
-`crates/oce-api/tests/fixtures/previous_time_class_bits/*.tsv` are 19 recordings, one per case,
-of the 15 classes that stored a previous-time word when they were recorded (issue #1164; the
-Logical family and `Integers.Stage` no longer do, issue #1231): every input and output of 55
+`crates/oce-api/tests/fixtures/previous_time_class_bits/*.tsv` are 22 recordings, one per case,
+of the 15 classes that stored a previous-time word when they were recorded (issue #1164): every
+input and output of 55
 frames as hex bits, with the class's other state words after each frame, through the facade,
 across a snapshot restore, a checkpoint rewind and a `resume`. They were recorded against the sources before the frame driver computed any step
-(issue #1230), and the steps that retire the words (issues #1231 and #1232) must leave them
-byte-identical. Their owner test is `crates/oce-api/tests/previous_time_class_bits.rs`, a module
+(issue #1230; three branches of the Reals classes were added at the base of issue #1232, with
+those classes still unchanged), and the steps that retired the words (issues #1231 and #1232)
+left them byte-identical. Their owner test is `crates/oce-api/tests/previous_time_class_bits.rs`, a module
 of the `facade` binary; its module doc gives the recording procedure. Regenerate with
 `OCE_BLESS_PREVIOUS_TIME_CLASS_BITS=1 cargo nextest run -p oce-api --test facade -E 'test(previous_time_class_bits)'`
 only when a change is meant to move a class's response, run it again without the switch, and say
@@ -770,7 +771,10 @@ dual-path test and `oce-graph`'s `blob_execution` test (run against the `no_std 
 `no-std-build`) both check it, so it moves with any change to a fixture's outputs or state
 trajectory, like the Tier-2 traces. Bless deliberately with
 `OCE_BLESS_FRAME_DIGESTS=1 cargo nextest run -p oce-api --lib -E 'test(/blob_dual_path/)'`, rerun
-both tests without the switch, and say in the PR which fixtures moved and why.
+both tests without the switch, and say in the PR which fixtures moved and why. Beside it
+`blob_frame_output_digests.tsv` holds one digest per fixture of the boundary outputs alone, checked
+by `blob_execution`: it has no bless switch, and a change of state layout must leave it
+byte-identical.
 
 `tests/fixtures/determinism/stage_holds.trace.tsv` and `stage_holds.digest.tsv` use a different
 schedule and writer. Bless them together with `CARGO_TARGET_DIR=target/state-verification RUSTFLAGS="--cfg oce_state_verification" OCE_BLESS_FRAME_DIGESTS=1 cargo test -p

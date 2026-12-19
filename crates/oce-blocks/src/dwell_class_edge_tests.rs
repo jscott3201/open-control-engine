@@ -59,7 +59,7 @@ fn true_hold_with_reset_releases_on_a_nan_timer_word() {
     assert!(boolean(
         &tick(block.as_ref(), &mut region, 1.0, &[false, false])[0]
     ));
-    // Held, one second in. Words: held, timer, previous time.
+    // Held, one second in. Words: held, timer.
     assert_eq!(region[0], 1);
     assert_eq!(f64::from_bits(region[1]), 1.0);
     let held = region.clone();

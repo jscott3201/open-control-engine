@@ -41,11 +41,18 @@ fn greater_h_to_not_trace(inputs: &[f64]) -> (Vec<Value>, Vec<Value>) {
 
     let sched = compile(&b.model, &b.blocks).unwrap();
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
+    let mut clock = Clock::default();
     let mut greater_trace = Vec::with_capacity(inputs.len());
     let mut not_trace = Vec::with_capacity(inputs.len());
     for (k, &u) in inputs.iter().enumerate() {
         state.values[add_in[0].0 as usize] = Value::Real(u);
-        tick_once(&b.model, &sched, &b.blocks, &mut state, k as f64);
+        tick_once(
+            &b.model,
+            &sched,
+            &b.blocks,
+            &mut state,
+            clock.frame(k as f64),
+        );
         greater_trace.push(state.values[greater_out[0].0 as usize].clone());
         not_trace.push(state.values[not_out[0].0 as usize].clone());
     }
@@ -70,11 +77,18 @@ fn hysteresis_to_not_trace(inputs: &[f64]) -> (Vec<Value>, Vec<Value>) {
 
     let sched = compile(&b.model, &b.blocks).unwrap();
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
+    let mut clock = Clock::default();
     let mut hyst_trace = Vec::with_capacity(inputs.len());
     let mut not_trace = Vec::with_capacity(inputs.len());
     for (k, &u) in inputs.iter().enumerate() {
         state.values[add_in[0].0 as usize] = Value::Real(u);
-        tick_once(&b.model, &sched, &b.blocks, &mut state, k as f64);
+        tick_once(
+            &b.model,
+            &sched,
+            &b.blocks,
+            &mut state,
+            clock.frame(k as f64),
+        );
         hyst_trace.push(state.values[hyst_out[0].0 as usize].clone());
         not_trace.push(state.values[not_out[0].0 as usize].clone());
     }
@@ -132,12 +146,13 @@ fn ramp_active_and_output_feedthrough_schedule_current_tick_inputs() {
     );
 
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
+    let mut clock = Clock::default();
     let mut ramp_trace = Vec::new();
     let mut add_trace = Vec::new();
     for (t, u) in [(0.0, 0.0), (1.0, 10.0), (2.0, -10.0)] {
         state.values[ramp_in[0].0 as usize] = Value::Real(u);
         state.values[add_in[1].0 as usize] = Value::Real(0.0);
-        tick_once(&b.model, &sched, &b.blocks, &mut state, t);
+        tick_once(&b.model, &sched, &b.blocks, &mut state, clock.frame(t));
         ramp_trace.push(state.values[ramp_out[0].0 as usize].clone());
         add_trace.push(state.values[add_out[0].0 as usize].clone());
     }

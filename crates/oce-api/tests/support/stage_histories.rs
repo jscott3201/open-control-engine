@@ -18,7 +18,7 @@
 use oce_api::{Engine, EngineStateError, EngineStateSnapshot, OcError, Value};
 use oce_graph::blob::{Executable, StateWordsRefusal};
 
-use super::snapshot_bytes::{reseal, restore_from_bytes};
+use super::snapshot_bytes::{previous_time, reseal, restore_from_bytes};
 
 use super::observations::{entry, stage};
 use super::stage_frames::{DOCUMENT, frame, loaded};
@@ -326,8 +326,10 @@ pub(crate) fn a_development_snapshot_left_with_its_condition_true_after_the_hold
         .as_slice()
         .try_into()
         .unwrap();
-    // The snapshot's time, which is the block's previous time, is the last frame's: 5 s.
-    assert_eq!(TRACE[5].0, 5.0);
+    // The snapshot's previous time, which the state contract judges the words by, is the last
+    // frame's: 5 s.
+    let bytes = source.state_snapshot().expect("captures").into_bytes();
+    assert_eq!(previous_time(&bytes), Some(5.0));
     restore_with_words(&source, &captured, captured).expect("the captured region restores");
     let half = 0.5_f64.to_bits();
     let development = [2, 5.0_f64.to_bits(), half, half, 0, 0, 1];

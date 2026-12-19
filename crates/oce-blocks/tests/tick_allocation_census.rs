@@ -163,7 +163,9 @@ fn tick(
     let mut state = vec![0; block.state_len()];
     block.init_state(&mut state, params);
     let diagnostics = NoopDiagnostics;
-    let warmup = Ctx::new(0.0, &diagnostics);
+    let warmup = Ctx::new(0.0, &diagnostics)
+        .with_initial(true)
+        .with_step(0.0);
     let output_arity = block.resolved_signature().outputs.len();
     assert!(
         output_arity <= output.len(),
@@ -182,11 +184,14 @@ fn tick(
         }
     }
 
-    // Model time advances across the window. Holding it at one instant would re-evaluate blocks
-    // carrying a prior-time state word at a non-monotonic timestamp.
+    // Model time advances by one second a frame across the window, on the clock the frame driver
+    // would supply: the window of a cold start opens with the initial frame.
     let first_time = if warm_up { 1.0 } else { 0.0 };
     let mut step = |index: usize| {
-        let measured = Ctx::new(first_time + index as f64, &diagnostics);
+        let initial = !warm_up && index == 0;
+        let measured = Ctx::new(first_time + index as f64, &diagnostics)
+            .with_initial(initial)
+            .with_step(if initial { 0.0 } else { 1.0 });
         let mut emit = |port, value| output[port] = value;
         match block.kind() {
             BlockKind::Algebraic => block.step_algebraic(&measured, &inputs, &mut emit),

@@ -142,7 +142,8 @@ fn timer_y_now(ctx: &Ctx<'_>, u: bool, region: &[u64]) -> f64 {
     if !u {
         return 0.0;
     }
-    if ctx.is_initial() || !word_bool(region[TIMER_PREV_U_WORD]) {
+    // A seeded region holds a false previous `u`, so the initial frame needs no test of its own.
+    if !word_bool(region[TIMER_PREV_U_WORD]) {
         0.0
     } else {
         ctx.t() - f64::from_bits(region[TIMER_ENTRY_WORD])
@@ -163,7 +164,7 @@ fn timer_passed(ctx: &Ctx<'_>, u: bool, threshold: f64, region: &[u64]) -> bool 
 }
 
 fn update_timer(ctx: &Ctx<'_>, u: bool, region: &mut [u64]) {
-    if u && (ctx.is_initial() || !word_bool(region[TIMER_PREV_U_WORD])) {
+    if u && !word_bool(region[TIMER_PREV_U_WORD]) {
         region[TIMER_ENTRY_WORD] = ctx.numeric.state_bits(PAS_DEB + TIMER_ENTRY_WORD, ctx.t());
     }
     region[TIMER_PREV_U_WORD] = bool_word(u);

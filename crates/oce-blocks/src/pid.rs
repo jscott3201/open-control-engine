@@ -2,8 +2,8 @@
 //!
 //! These blocks use the same tick timing convention as `IntegratorWithReset`: a tick emits from
 //! prior controller state (except on a reset frame, below), then `update_state` advances the
-//! integrator and derivative filter with `dt = 0` on the first tick and `dt = t(k) - t(k-1)`
-//! thereafter. The integrator uses
+//! integrator and derivative filter by the frame driver's step ([`Ctx::step`]): `dt = 0` at the
+//! initial frame and `dt = t(k) - t(k-1)` thereafter. The integrator uses
 //! forward-Euler accumulation; the first-order derivative filter uses implicit Euler for stable
 //! decay at large `dt/(Td/Nd)`. The limited PID recurrence is the Buildings parallel form:
 //!
@@ -42,10 +42,7 @@ use crate::numeric::Expression;
 use alloc::string::String;
 use oce_model::{ParamTable, SimpleController, Value, determinism::canonicalize_real};
 
-use crate::dynamics::{
-    PREV_T_UNSET, first_order_filter_implicit, forward_euler_accumulate,
-    is_first_tick as prev_t_is_unset, tick_dt,
-};
+use crate::dynamics::{first_order_filter_implicit, forward_euler_accumulate};
 use crate::settled::{fire, settled_input};
 use crate::{Block, BlockKind, BlockSignature, Ctx, EventInputRole, PortKind, emit_real};
 
@@ -185,7 +182,6 @@ impl ControllerConfig {
 #[derive(Clone, Copy, Debug)]
 struct StateLayout {
     i: Option<usize>,
-    prev_t: Option<usize>,
     d: Option<usize>,
     prev_trigger: Option<usize>,
     len: usize,
@@ -194,11 +190,6 @@ struct StateLayout {
 fn layout(config: ControllerConfig, with_reset: bool) -> StateLayout {
     let mut next = 0usize;
     let i = config.with_i().then(|| {
-        let slot = next;
-        next += 1;
-        slot
-    });
-    let prev_t = (config.with_i() || config.with_d()).then(|| {
         let slot = next;
         next += 1;
         slot
@@ -215,7 +206,6 @@ fn layout(config: ControllerConfig, with_reset: bool) -> StateLayout {
     });
     StateLayout {
         i,
-        prev_t,
         d,
         prev_trigger,
         len: next,
@@ -251,20 +241,10 @@ pub(crate) fn observe_history(
     if let Some(i) = state.i {
         real(i);
     }
-    if let Some(clock) = state.prev_t
-        && !prev_t_is_unset(words[clock])
-    {
-        real(clock);
-        if let Some(d) = state.d {
-            real(d);
-        }
+    // The initial frame reseeds this word from the inputs; a seeded region holds `0.0` in it.
+    if let Some(d) = state.d {
+        real(d);
     }
-}
-
-fn is_first_tick(region: &[u64], state: StateLayout) -> bool {
-    state
-        .prev_t
-        .is_some_and(|prev_t| prev_t_is_unset(region[prev_t]))
 }
 
 /// Whether this frame is a reset event of `PIDWithReset`: the layout has a trigger word (a mode
@@ -273,17 +253,9 @@ fn is_first_tick(region: &[u64], state: StateLayout) -> bool {
 /// (initialisation leaves the upstream `when` inactive) it fires on `i -> w -> s`.
 fn reset_event(ctx: &Ctx<'_>, inputs: &[Value], region: &[u64], state: StateLayout) -> bool {
     state.prev_trigger.is_some_and(|prev_trigger| {
-        let initial = ctx.is_initial() || is_first_tick(region, state);
         let trigger = settled_input(inputs, TRIGGER_PORT, PID_WITH_RESET_INPUTS, 0);
-        fire(initial, region[prev_trigger] != 0, trigger).any()
+        fire(ctx.is_initial(), region[prev_trigger] != 0, trigger).any()
     })
-}
-
-fn dt(ctx: &Ctx<'_>, region: &[u64], state: StateLayout) -> f64 {
-    match state.prev_t {
-        Some(prev_t) => tick_dt(ctx.t(), region[prev_t]),
-        _ => 0.0,
-    }
 }
 
 fn derivative_x_for_start(ctx: &Ctx<'_>, e: f64, config: ControllerConfig) -> f64 {
@@ -316,7 +288,7 @@ fn derivative_output(
     let Some(d) = state.d else {
         return 0.0;
     };
-    if is_first_tick(region, state) {
+    if ctx.is_initial() {
         config.yd_start
     } else {
         let x = f64::from_bits(region[d]);
@@ -385,8 +357,7 @@ fn update_pid_state(
     region: &mut [u64],
 ) {
     let state = layout(config, with_reset);
-    let first_tick = is_first_tick(region, state);
-    let step_dt = dt(ctx, region, state);
+    let dt = ctx.step();
     let (e, y_i, y_u, y) =
         current_terms(&ctx.already_emitted(), inputs, config, Some(region), state);
 
@@ -414,27 +385,22 @@ fn update_pid_state(
                 ctx.numeric,
                 y_i,
                 ctx.numeric.real(Expression::IntegralSlope, gain * err_i2),
-                step_dt,
+                dt,
             )
         };
         region[i] = ctx.numeric.state_bits(i, canonicalize_real(next_i));
     }
 
     if let Some(d) = state.d {
-        let x = if first_tick {
+        let x = if ctx.is_initial() {
             derivative_x_for_start(ctx, e, config)
         } else {
             f64::from_bits(region[d])
         };
-        let next_d =
-            first_order_filter_implicit(ctx.numeric, x, e, config.derivative_time(), step_dt);
+        let next_d = first_order_filter_implicit(ctx.numeric, x, e, config.derivative_time(), dt);
         region[d] = ctx.numeric.state_bits(d, canonicalize_real(next_d));
     }
 
-    if let Some(prev_t) = state.prev_t {
-        crate::dynamics::check_driver_clock(ctx, region[prev_t]);
-        region[prev_t] = ctx.numeric.state_bits(prev_t, ctx.t());
-    }
     if let Some(prev_trigger) = state.prev_trigger {
         region[prev_trigger] =
             u64::from(settled_input(inputs, TRIGGER_PORT, PID_WITH_RESET_INPUTS, 0).w);
@@ -477,17 +443,14 @@ impl Block for Pid {
         if let Some(i) = state.i {
             region[i] = self.config.xi_start.to_bits();
         }
-        if let Some(prev_t) = state.prev_t {
-            region[prev_t] = PREV_T_UNSET;
-        }
         if let Some(d) = state.d {
             region[d] = 0.0f64.to_bits();
         }
     }
 
-    fn validate_state(&self, region: &[u64], _state_t: f64, prev_t: f64) -> Result<(), String> {
+    fn validate_state(&self, region: &[u64], _state_t: f64, _prev_t: f64) -> Result<(), String> {
         let state = layout(self.config, false);
-        crate::state_contract::validate_pid(region, prev_t, state.prev_t, None)
+        crate::state_contract::validate_pid(region, state.len, None)
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
@@ -585,9 +548,6 @@ impl Block for PidWithReset {
         if let Some(i) = state.i {
             region[i] = self.config.xi_start.to_bits();
         }
-        if let Some(prev_t) = state.prev_t {
-            region[prev_t] = PREV_T_UNSET;
-        }
         if let Some(d) = state.d {
             region[d] = 0.0f64.to_bits();
         }
@@ -596,9 +556,9 @@ impl Block for PidWithReset {
         }
     }
 
-    fn validate_state(&self, region: &[u64], _state_t: f64, prev_t: f64) -> Result<(), String> {
+    fn validate_state(&self, region: &[u64], _state_t: f64, _prev_t: f64) -> Result<(), String> {
         let state = layout(self.config, true);
-        crate::state_contract::validate_pid(region, prev_t, state.prev_t, state.prev_trigger)
+        crate::state_contract::validate_pid(region, state.len, state.prev_trigger)
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {

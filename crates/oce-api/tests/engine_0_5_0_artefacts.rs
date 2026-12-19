@@ -27,10 +27,11 @@ use oce_api::{EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, FORMAT_VERSION, decode};
 // The snapshot byte helpers are declared once in this binary, by `state_old_layout`.
 use crate::state_old_layout::snapshot_bytes::{
-    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TRAILER_BYTES, VERSION_FIELD,
-    computed_trailer, delay_after_two_frames, delay_payload, delay_recipe_values,
-    delay_recipe_words, delay_target, fingerprint, manifest_range, reseal, restamp,
-    restore_from_bytes, stamped_version, trailer, unhex, version_field,
+    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TAIL_WITHOUT_SKIPPED_TOTAL,
+    TRAILER_BYTES, VERSION_FIELD, computed_trailer, delay_after_two_frames, delay_payload,
+    delay_recipe_values, delay_recipe_words, delay_target, fingerprint, manifest_range, reseal,
+    restamp, restore_from_bytes, stamped_version, trailer, unhex, version_field,
+    with_skipped_total,
 };
 
 /// The versions of an `EngineVersionMismatch`, as `(found, expected)`; any other outcome fails.
@@ -264,7 +265,7 @@ fn release_0_5_0_snapshot_is_sound_in_every_respect_but_its_engine_version() {
         fingerprint(1, ENGINE_0_5_0, &bytes[manifest])
     );
     // And it holds the state the recipe produces.
-    let (values, words) = delay_payload(&bytes, HEADER_BYTES);
+    let (values, words) = delay_payload(&bytes, HEADER_BYTES, TAIL_WITHOUT_SKIPPED_TOTAL);
     assert_eq!(values, delay_recipe_values());
     assert_eq!(words, delay_recipe_words());
 }
@@ -302,11 +303,12 @@ fn host_restore_path_stops_at_decode_for_the_release_0_5_0_snapshot() {
 #[test]
 fn release_0_5_0_snapshot_differs_from_this_builds_capture_only_where_the_version_reaches() {
     // The recipe's model binds no Integer to a Real parameter, so release 0.5.0 and this build
-    // capture the same state in the same bytes apart from the version field and the two digests
-    // that cover it. Stamping this build's capture 0.5.0 by hand (version field, fingerprint,
-    // trailer; `restamp` shares no code with the codec) gives the fixture byte for byte: nothing
-    // but the version separates the two, which is why the version is what refuses it.
-    let fixture = release_0_5_0_snapshot();
+    // capture the same state in the same bytes apart from the version field, the two digests
+    // that cover it, and the skipped total this build writes after the state words (issue
+    // #1232), which `with_skipped_total` puts into the fixture. Stamping this build's capture
+    // 0.5.0 by hand (version field, fingerprint, trailer; `restamp` shares no code with the
+    // codec) then gives the fixture byte for byte.
+    let fixture = with_skipped_total(&release_0_5_0_snapshot());
     let captured = delay_after_two_frames()
         .state_snapshot()
         .unwrap()

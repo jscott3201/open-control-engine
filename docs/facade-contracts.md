@@ -52,7 +52,7 @@ of one copy do not match the other.
 | `oce-verify` | Yes, at the host's own risk | Public types; `oce/vectors/v1`, `oce/receipt/v1`, `oce/commissioning-spec/v1`, the `units/v1` table and the schemas; every error code | No |
 | `oce-replay` | Yes, at the host's own risk | Public types; the `OCETRACE` trace bytes and the missing-sample policy; the error and refusal kinds | No |
 | `oce-diff` | Yes, at the host's own risk | Public types; the `oce-diff/1` data and its text and Markdown renderings; the `DiffError` codes | No |
-| `oce-bind` | Yes, at the host's own risk | Public types; the `oce/bind/v1` request, the `oce/equipment/v1` index and the report; the decision and refusal codes | No |
+| `oce-bind` | Yes, at the host's own risk | Public types; the `oce/bind/v1` request and its JSON Schema, the `oce/equipment/v1` index and the report; the decision and refusal codes | No |
 | `oce-vocab` | Yes, at the host's own risk | Public types; the generated and curated data files, the note kinds and the unit scale-factor table | No |
 | `oce-cli` | Not as a library: it ships the `oce` binary, and its library target serves that binary and its tests only | Not covered by this statement; the CLI's own contract is in [its README](../crates/leverage/oce-cli/README.md), and a change to it is marked **CLI:** in the changelog | Not decided here |
 

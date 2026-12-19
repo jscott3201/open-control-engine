@@ -391,6 +391,8 @@ pub(crate) struct StateImage {
     pub(crate) manifest: ExecutionManifest,
     pub(crate) values: Vec<(ConnectorKey, WireValue)>,
     pub(crate) words: Vec<u64>,
+    /// Bits of the skipped total: `+0.0` in every image this build captures or restores.
+    pub(crate) skipped: u64,
 }
 
 impl Engine {
@@ -488,6 +490,7 @@ impl Engine {
             &self.state.words,
             self.state.t,
             self.prev_t,
+            self.skipped,
         )?;
         let mut values = Vec::with_capacity(self.state.values.len());
         for (dense, key) in built.connector_keys_by_dense.iter().enumerate() {
@@ -506,6 +509,7 @@ impl Engine {
             manifest: built.manifest,
             values,
             words: self.state.words.clone(),
+            skipped: self.skipped.to_bits(),
         })
     }
 
@@ -584,7 +588,8 @@ impl Engine {
             .collect::<Result<Vec<_>, _>>()?;
         let state_t = f64::from_bits(image.state_t);
         let prev_t = image.prev_t.map(f64::from_bits);
-        validate_payload(self, &values, &image.words, state_t, prev_t)?;
+        let skipped = f64::from_bits(image.skipped);
+        validate_payload(self, &values, &image.words, state_t, prev_t, skipped)?;
         // A clock beyond the frame-time limit would refuse every later frame; refuse it here.
         if state_t.abs() > crate::MAX_FRAME_TIME_MAGNITUDE {
             return invalid_global("model time exceeds MAX_FRAME_TIME_MAGNITUDE");
@@ -607,6 +612,7 @@ impl Engine {
             words: image.words.clone(),
             state_t,
             prev_t,
+            skipped,
         })
     }
 
@@ -615,8 +621,7 @@ impl Engine {
         self.state.words = prepared.words;
         self.state.t = prepared.state_t;
         self.prev_t = prepared.prev_t;
-        // A snapshot carries no skipped total yet (issue #1164): a restored run has skipped nothing.
-        self.skipped = 0.0;
+        self.skipped = prepared.skipped;
         self.durable_restore_ready = false;
         self.frame_tainted = false;
     }
@@ -627,6 +632,7 @@ struct PreparedRestore {
     words: Vec<u64>,
     state_t: f64,
     prev_t: Option<f64>,
+    skipped: f64,
 }
 
 fn validate_payload(
@@ -635,6 +641,7 @@ fn validate_payload(
     words: &[u64],
     state_t: f64,
     prev_t: Option<f64>,
+    skipped: f64,
 ) -> Result<(), EngineStateError> {
     if values.len() != engine.model.connectors.len() {
         return invalid_global("connector value count differs from loaded model");
@@ -659,6 +666,11 @@ fn validate_payload(
     }
     if !state_t.is_finite() {
         return invalid_global("model time is not finite");
+    }
+    // No call moves the total off zero yet, and no block reads it (issue #1164, recorded
+    // decision): a run that claims to have skipped an interval is not one this engine can continue.
+    if skipped.to_bits() != 0.0f64.to_bits() {
+        return invalid_global("skipped total must be +0.0: this engine cannot skip an interval");
     }
     match prev_t {
         None => {

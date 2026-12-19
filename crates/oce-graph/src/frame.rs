@@ -293,9 +293,8 @@ pub fn check_time(
 /// This is the one place the step is computed. The driver hands the result to every block on
 /// every evaluation ([`EvalContext::step`], [`oce_blocks::Ctx::step`]). For times
 /// [`check_time`] admits it is finite and never below zero. A repeated time gives `0.0`, and
-/// `-0.0` when a frame at `-0.0` follows one at `+0.0` (the subtraction keeps the sign). It is the
-/// same subtraction each class that stores a previous-time word performs on that word, so the
-/// two agree bit for bit (issue #1164).
+/// `-0.0` when a frame at `-0.0` follows one at `+0.0` (the subtraction keeps the sign). No class
+/// stores a previous time (issue #1164), so it is the only step a block has.
 #[must_use]
 pub fn frame_step(prev_t: Option<f64>, time: f64) -> f64 {
     match prev_t {
@@ -452,9 +451,9 @@ pub struct FrameDriver<'a> {
     pub tainted: &'a mut bool,
     /// The skipped total in seconds: the sum of the intervals the host re-anchored over, which
     /// no block integrates or accumulates across. It is run-level state of whoever owns the
-    /// frame clock (the facade's engine, the blob entry), beside `prev_t`. No re-anchor call
-    /// exists yet, so every owner holds `+0.0`, no block reads it and no artefact carries it
-    /// (issue #1164). The driver hands it to every block on every evaluation.
+    /// frame clock (the facade's engine, the blob entry), beside `prev_t`, and an engine state
+    /// snapshot carries it. No re-anchor call exists yet, so every owner holds `+0.0` and no
+    /// block reads it (issue #1164). The driver hands it to every block on every evaluation.
     pub skipped: f64,
 }
 

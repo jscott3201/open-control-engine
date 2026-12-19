@@ -5,8 +5,9 @@
 
 use oce_model::{SimpleController, Value};
 
-use super::{Block, BlockKind, Ctx, NoopDiagnostics, PidWithReset};
+use super::{Block, BlockKind, NoopDiagnostics, PidWithReset};
 use crate::pid::ControllerConfig;
+use crate::tests::clocked_region::Region;
 
 /// `k = 1`, `Ti = 1`, `xi_start = 0`, limits `[-100, 100]`, reset target `y_reset`.
 fn controller(mode: SimpleController, y_reset: f64) -> PidWithReset {
@@ -24,9 +25,9 @@ fn controller(mode: SimpleController, y_reset: f64) -> PidWithReset {
     }
 }
 
-fn emit(block: &dyn Block, inputs: &[Value], region: &[u64], t: f64) -> f64 {
+fn emit(block: &dyn Block, inputs: &[Value], region: &Region, t: f64) -> f64 {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let mut out = None;
     let mut sink = |_: usize, value: Value| out = Some(value);
     if block.kind() == BlockKind::Algebraic {
@@ -41,17 +42,17 @@ fn emit(block: &dyn Block, inputs: &[Value], region: &[u64], t: f64) -> f64 {
 }
 
 /// Run `(t, u_s, u_m, trigger)` frames from the initial state; returns the outputs and the state.
-fn drive(block: &dyn Block, steps: &[(f64, f64, f64, bool)]) -> (Vec<f64>, Vec<u64>) {
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &oce_model::ParamTable::default());
+fn drive(block: &dyn Block, steps: &[(f64, f64, f64, bool)]) -> (Vec<f64>, Region) {
+    let mut region = Region::seeded(block, &oce_model::ParamTable::default());
     let mut trace = Vec::new();
     for &(t, u_s, u_m, trigger) in steps {
         let inputs = [Value::Real(u_s), Value::Real(u_m), Value::Boolean(trigger)];
         trace.push(emit(block, &inputs, &region, t));
         if block.kind() == BlockKind::Stateful {
             let diag = NoopDiagnostics;
-            block.update_state(&Ctx::new(t, &diag), &inputs, &mut region);
+            block.update_state(&region.ctx(t, &diag), &inputs, &mut region);
         }
+        region.accept(t);
     }
     (trace, region)
 }
@@ -104,7 +105,7 @@ fn trigger_true_from_frame_zero_never_resets_even_with_p_plus_d_nonzero() {
     let block = controller(SimpleController::Pi, 5.0);
     let (trace, region) = drive(&block, &frames(&[2.0; 4], &bools("TTTT")));
     assert_bits(&trace, &[2.0, 2.0, 4.0, 6.0]);
-    assert_eq!(region[2], 1, "the held trigger is latched as pre(trigger)");
+    assert_eq!(region[1], 1, "the held trigger is latched as pre(trigger)");
     // y_reset equal to xi_start but P + D = 2: a frame-0 reset would back-solve I = -2 and emit
     // 0 instead of 2; none fires.
     let block = controller(SimpleController::Pi, 0.0);
@@ -216,8 +217,9 @@ fn modes_without_an_integrator_ignore_the_trigger() {
 
 #[test]
 fn reset_frame_is_reproduced_from_a_copied_state() {
-    // Continuing from a copy of the state taken just before the reset frame, or just after it,
-    // gives the uninterrupted trace bit for bit (the block keeps nothing outside its region).
+    // Continuing from a copy of the state and the clock taken just before the reset frame, or just
+    // after it, gives the uninterrupted trace bit for bit (the block keeps nothing outside its
+    // region, and the time of its last frame is the driver's).
     let block = controller(SimpleController::Pid, 5.0);
     let steps = frames(&[1.0, 2.0, 3.0, 1.5, 0.5, 2.5], &bools("FFTTFT"));
     let (whole, _) = drive(&block, &steps);
@@ -229,7 +231,8 @@ fn reset_frame_is_reproduced_from_a_copied_state() {
             let inputs = [Value::Real(u_s), Value::Real(u_m), Value::Boolean(trigger)];
             tail.push(emit(&block, &inputs, &region, t));
             let diag = NoopDiagnostics;
-            block.update_state(&Ctx::new(t, &diag), &inputs, &mut region);
+            block.update_state(&region.ctx(t, &diag), &inputs, &mut region);
+            region.accept(t);
         }
         let joined: Vec<f64> = head.into_iter().chain(tail).collect();
         assert_bits(&joined, &whole);

@@ -203,6 +203,7 @@ fn restored_words_continue_a_run_identically() {
 fn refused_words_change_nothing() {
     let mut invalid_regions = 0;
     let mut stateful = 0;
+    let mut real_words_only = 0;
     for (name, bytes) in goldens() {
         let mut executable = Executable::from_blob(&bytes).unwrap();
         let initial = executable.state_words().to_vec();
@@ -236,13 +237,31 @@ fn refused_words_change_nothing() {
 
         run(&mut executable, 0..TICKS / 2, 0);
         let before = executable.state_words().to_vec();
-        // All-ones words fail the first stateful block's own contract (a previous-time word, a
-        // flag or a ring index).
+        // All-ones words fail the contract of the first block that stores a flag, a time or a
+        // ring index. A PI or PD `PID` and a `LimitSlewRate` store one Real word and no time of
+        // their own (issue #1232), and the contract of a Real word is only that it exists: a
+        // model whose state is all of those takes any words of the right length, as raw words.
+        let checked_block = {
+            let decoded = executable.decoded();
+            let mut slots = decoded.state.slots.iter();
+            slots.find_map(|slot| {
+                let class = &decoded.model.blocks[slot.block.0 as usize].class_iri;
+                let real = ["CDL.Reals.PID", "CDL.Reals.LimitSlewRate"].contains(&class.as_ref());
+                (!(real && slot.len == 1)).then_some(slot.block.0)
+            })
+        };
         let refusal = executable.restore_state_words(&vec![u64::MAX; length]);
-        assert!(
-            matches!(refusal, Err(StateWordsRefusal::InvalidRegion { .. })),
-            "{name}: {refusal:?}"
-        );
+        if let Some(block) = checked_block {
+            assert_eq!(
+                refusal,
+                Err(StateWordsRefusal::InvalidRegion { block }),
+                "{name}"
+            );
+        } else {
+            assert_eq!(refusal, Ok(()), "{name}");
+            executable.restore_state_words(&before).unwrap();
+            real_words_only += 1;
+        }
         assert_eq!(executable.state_words(), before.as_slice(), "{name}");
         // A moving-average ring index far outside the ring is refused, not executed.
         for slot in &executable.decoded().state.slots.clone() {
@@ -251,7 +270,7 @@ fn refused_words_change_nothing() {
                 continue;
             }
             let mut words = before.clone();
-            words[slot.offset + 3] = u64::MAX;
+            words[slot.offset + 2] = u64::MAX;
             assert_eq!(
                 executable.restore_state_words(&words),
                 Err(StateWordsRefusal::InvalidRegion {
@@ -267,5 +286,9 @@ fn refused_words_change_nothing() {
     assert!(
         invalid_regions > 0,
         "a golden with a moving average was exercised"
+    );
+    assert!(
+        real_words_only < stateful / 2,
+        "{real_words_only} of {stateful}"
     );
 }

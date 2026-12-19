@@ -36,7 +36,7 @@ settled process-wide initialization. It measures no time. Print the figures with
 - **Loaded engine:** heap kept by `Engine::with_execution_mode` and `load_cxf`, with the returned
   `LoadReport` and `LoadedModel` dropped. It includes the empty engine's own heap (272 B in
   Reference, 592 B in Checked), which the slot table's "CXF load retained" column leaves out.
-  At this revision the slot harness reports 686,420 → 701,999 B for the controller, the figure
+  At this revision the slot harness reports 686,396 → 701,951 B for the controller, the figure
   below less the empty engine's; the slot table, recorded with #963, shows an earlier revision.
   The `Engine` value itself is a further 800 B wherever the host keeps it.
 - **Seed:** heap kept by `Engine::into_run_seed` on such a load: the graph, the schedule, the I/O
@@ -53,11 +53,11 @@ settled process-wide initialization. It measures no time. Print the figures with
 
 | Fixture | Loaded engine, R → C (B) | Seed (B) | Child, R → C (B) | Snapshot (B) | Capture allocations / bytes | Capture peak (B) | Held (B) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Arithmetic | 6,436 → 6,876 | 6,228 | 1,636 → 2,076 | 1,086 | 119 / 17,674 | 8,334 | 4,465 |
-| Assertion | 6,274 → 6,760 | 5,394 | 1,802 → 2,288 | 1,015 | 124 / 17,545 | 8,385 | 4,408 |
-| Controller (213-block G36) | 686,692 → 702,591 | 612,708 | 294,500 → 310,399 | 381,071 | 12,236 / 4,388,296 | 2,068,900 | 1,091,431 |
-| Delay | 8,994 → 9,522 | 7,906 | 2,958 → 3,486 | 1,508 | 179 / 24,419 | 12,598 | 6,551 |
-| Feedback | 5,921 → 6,369 | 5,568 | 1,905 → 2,353 | 1,180 | 155 / 20,140 | 9,970 | 5,341 |
+| Arithmetic | 6,436 → 6,876 | 6,228 | 1,636 → 2,076 | 1,094 | 119 / 17,698 | 8,358 | 4,489 |
+| Assertion | 6,274 → 6,760 | 5,394 | 1,802 → 2,288 | 1,023 | 124 / 17,569 | 8,409 | 4,432 |
+| Controller (213-block G36) | 686,668 → 702,543 | 612,708 | 294,476 → 310,351 | 381,055 | 12,236 / 4,388,176 | 2,068,804 | 1,091,407 |
+| Delay | 8,994 → 9,522 | 7,906 | 2,958 → 3,486 | 1,516 | 179 / 24,443 | 12,622 | 6,575 |
+| Feedback | 5,921 → 6,369 | 5,568 | 1,905 → 2,353 | 1,188 | 155 / 20,164 | 9,994 | 5,365 |
 
 The seed, snapshot, capture and held figures were the same in both modes. A first named frame
 left every engine's heap where the load left it, so the loaded figure is also the running
@@ -66,7 +66,7 @@ block's authored IRI in every connector key that names the block, in the manifes
 keyed connector values. One capture of it requests 11.5 times its length in all, peaks at 5.4
 times it, and a held handle keeps 2.9 times it. Its Reference child adds 43 % of what a Reference
 load keeps, and its Checked child 44 % of a Checked load. Loaded less seed is the per-run heap,
-73,984 B in Reference and 89,883 B in Checked, so, by difference, about 220 KB of the child in
+73,960 B in Reference and 89,835 B in Checked, so, by difference, about 220 KB of the child in
 either mode is its own copy of the schedule, I/O inventory and load metadata the seed already
 holds.
 

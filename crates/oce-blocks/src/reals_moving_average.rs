@@ -16,7 +16,7 @@ use alloc::string::String;
 use oce_model::{ParamTable, Value};
 
 use crate::dwell::ulp;
-use crate::dynamics::{PREV_T_UNSET, forward_euler_accumulate, is_first_tick, tick_dt};
+use crate::dynamics::forward_euler_accumulate;
 use crate::math;
 use crate::numeric::Probe;
 use crate::sample_lattice::RELATIVE;
@@ -27,11 +27,11 @@ const MIN_DELTA: f64 = 1e-5;
 
 const MU_WORD: usize = 0;
 const T_START_WORD: usize = 1;
-const PREV_T_WORD: usize = 2;
-const HEAD_WORD: usize = 3;
-const LEN_WORD: usize = 4;
-const COALESCED_WORD: usize = 5;
-const META_WORDS: usize = 6;
+const HEAD_WORD: usize = 2;
+const LEN_WORD: usize = 3;
+const COALESCED_WORD: usize = 4;
+/// Words before the ring: the checkpoint times start here, and their `mu` values one capacity on.
+pub(crate) const META_WORDS: usize = 5;
 
 /// Fewest history slots any window gets, so short windows keep a fine resolution.
 const MIN_SLOTS: usize = 2048;
@@ -66,11 +66,9 @@ fn checkpoint_indices(region: &[u64], logical: usize, capacity: usize) -> (usize
 }
 
 pub(crate) fn visit_history(region: &[u64], real: impl Fn(usize)) {
+    // A seeded region holds `0.0` in both, so nothing here needs to tell it from a continuation.
     real(MU_WORD);
-    if !is_first_tick(region[PREV_T_WORD]) {
-        real(T_START_WORD);
-        real(PREV_T_WORD);
-    }
+    real(T_START_WORD);
     let capacity = (region.len() - META_WORDS) / 2;
     for logical in 0..len(region) {
         let (time, integral) = checkpoint_indices(region, logical, capacity);
@@ -198,10 +196,10 @@ fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64
 /// **Ring sizing.** The checkpoint ring is sized at build time from `delta`:
 /// `slots = clamp(2*ceil(delta), 2048, 131072)`, history resolution `r = delta/slots`
 /// (so `r <= delta/2048`, and `r <= 0.5 s` for every `delta <= 65536 s`), and capacity
-/// `slots + 4`. The state region is `6 + 2*capacity` words: `mu`, `tStart`, previous tick time,
-/// ring head, ring length, the coalesce warn latch, then the checkpoint times and the checkpoint
-/// `mu` values. That is 4110 words (about 33 KB) for every `delta <= 1024 s` — including the G36
-/// `delta = 300` — 14414 words for `delta = 3600`, and at most 262158 words (about 2.1 MB) for
+/// `slots + 4`. The state region is `5 + 2*capacity` words: `mu`, `tStart`, ring head, ring
+/// length, the coalesce warn latch, then the checkpoint times and the checkpoint
+/// `mu` values. That is 4109 words (about 33 KB) for every `delta <= 1024 s` — including the G36
+/// `delta = 300` — 14413 words for `delta = 3600`, and at most 262157 words (about 2.1 MB) for
 /// `delta >= 65536 s`. A window longer than 65536 s keeps the full `delta` span at the coarser
 /// resolution `delta/131072`; it is not shortened.
 ///
@@ -260,13 +258,12 @@ impl MovingAverage {
 
     fn mu_now(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
         let mu = f64::from_bits(region[MU_WORD]);
-        let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
-        forward_euler_accumulate(ctx.numeric, mu, ctx.real_input(inputs, 0), dt)
+        forward_euler_accumulate(ctx.numeric, mu, ctx.real_input(inputs, 0), ctx.step())
     }
 
     fn output(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
         let t = ctx.t();
-        let t_start = if is_first_tick(region[PREV_T_WORD]) {
+        let t_start = if ctx.is_initial() {
             t
         } else {
             f64::from_bits(region[T_START_WORD])
@@ -327,7 +324,6 @@ impl Block for MovingAverage {
         region.fill(0);
         region[MU_WORD] = 0.0f64.to_bits();
         region[T_START_WORD] = 0.0f64.to_bits();
-        region[PREV_T_WORD] = PREV_T_UNSET;
     }
 
     fn validate_state(&self, region: &[u64], state_t: f64, prev_t: f64) -> Result<(), String> {
@@ -354,14 +350,12 @@ impl Block for MovingAverage {
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let t = ctx.t();
         let mu_now = self.mu_now(&ctx.already_emitted(), inputs, region);
-        if is_first_tick(region[PREV_T_WORD]) {
+        if ctx.is_initial() {
             region[T_START_WORD] = ctx.numeric.state_bits(T_START_WORD, t);
         }
         let geometry = self.geometry();
         geometry.prune(region, t - self.delta_eff());
         geometry.store(region, t, mu_now, ctx);
         region[MU_WORD] = ctx.numeric.state_bits(MU_WORD, mu_now);
-        crate::dynamics::check_driver_clock(ctx, region[PREV_T_WORD]);
-        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, t);
     }
 }
