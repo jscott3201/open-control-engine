@@ -53,7 +53,7 @@ fn structural_limits_precede_invalid_scalar_values_in_either_document() {
 }
 
 // A full 40-hex commit, the member every source row carried before #1237.
-const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+const EARLIER_REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
 
 #[test]
 fn a_source_row_carrying_a_commit_is_refused_before_counting() {
@@ -63,7 +63,7 @@ fn a_source_row_carrying_a_commit_is_refused_before_counting() {
         let mut r = request();
         for &i in rows {
             let row = r["sources"][i].as_array_mut().unwrap();
-            row.insert(1, json!(COMMIT));
+            row.insert(1, json!(EARLIER_REVISION));
             assert_eq!(row.len(), 4);
         }
         check(&r.to_string(), I, false);
@@ -73,10 +73,10 @@ fn a_source_row_carrying_a_commit_is_refused_before_counting() {
     for row in [
         json!(["g", digest]),
         json!(["g", "gain.cxf.json"]),
-        json!(["g", "gain.cxf.json", digest, COMMIT]),
-        json!(["g", COMMIT, "gain.cxf.json", digest, "extra"]),
+        json!(["g", "gain.cxf.json", digest, EARLIER_REVISION]),
+        json!(["g", EARLIER_REVISION, "gain.cxf.json", digest, "extra"]),
         json!({"id":"g","path":"gain.cxf.json","digest":digest}),
-        json!({"id":"g","commit":COMMIT,"path":"gain.cxf.json","digest":digest}),
+        json!({"id":"g","commit":EARLIER_REVISION,"path":"gain.cxf.json","digest":digest}),
     ] {
         let mut r = request();
         r["sources"][0] = row;
@@ -90,7 +90,7 @@ fn a_source_row_carrying_a_commit_is_refused_before_counting() {
     earlier["sources"][1]
         .as_array_mut()
         .unwrap()
-        .insert(1, json!(COMMIT));
+        .insert(1, json!(EARLIER_REVISION));
     let earlier = format!(r#""s\u006furces":{}"#, earlier["sources"]);
     let field = format!(r#""sources":{table}"#);
     assert!(doc.contains(&field));
@@ -118,7 +118,7 @@ fn a_source_is_identified_by_path_and_digest_alone() {
     // `citations_are_required_by_obligation_and_subject_digest`.
     for i in [0usize, 1] {
         let mut r = request();
-        r["sources"][i][1] = json!(COMMIT);
+        r["sources"][i][1] = json!(EARLIER_REVISION);
         assert_eq!(encode(&bind(&bytes(&r), G, I).unwrap()).unwrap(), answer);
     }
     // A commit in the digest's place is no digest, and neither is any
@@ -126,7 +126,7 @@ fn a_source_is_identified_by_path_and_digest_alone() {
     // so the triple count still takes precedence.
     let digest = request()["sources"][0][2].as_str().unwrap().to_owned();
     for bad in [
-        COMMIT.to_owned(),
+        EARLIER_REVISION.to_owned(),
         digest.to_uppercase(),
         digest[1..].to_owned(),
         format!("{digest}0"),
