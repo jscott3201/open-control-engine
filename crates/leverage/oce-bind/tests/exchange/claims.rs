@@ -17,7 +17,7 @@ fn refused(mut r: J, records: J) -> J {
     g["@graph"][5]["urn:oce:semantic-records"] = json!(records.to_string());
     let g = bytes(&g);
     r["cxf_sha256"] = json!(digest(&g));
-    r["sources"][0][3] = r["cxf_sha256"].clone();
+    r["sources"][0][2] = r["cxf_sha256"].clone();
     // Neither missing Real requirements nor a wrong delivery should be
     // diagnosed before the semantic claims have cleared.
     r["host"]["uses"][0][8] = json!([]);

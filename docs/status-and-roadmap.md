@@ -78,7 +78,10 @@ including refusals. Of those 249 cases, 246 used the CLI and three used the
 native declaration interface for `Mode`, which the wire catalog lacks.
 
 These were synthetic sites at two development commits. The comparison does
-not qualify a building or another revision. The [AHU-0016 walkthrough](../README.md#verify-a-library-bundle)
+not qualify a building or another revision. The request layout has changed
+since: a source no longer carries a commit (issue #1237), so the current engine
+refuses that corpus's requests as `invalid-request/malformed` until the Library
+re-pins. The [AHU-0016 walkthrough](../README.md#verify-a-library-bundle)
 instead replays a released Library v0.3.0 bundle with a receipt stamped by
 Engine 0.9.0.
 
