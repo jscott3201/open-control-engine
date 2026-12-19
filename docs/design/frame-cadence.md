@@ -7,11 +7,8 @@ asks for a Boolean that tells a rule whether an observation was lost since the p
 This note changes no code, golden or published claim. Its build is the eight steps of §7.2. §8 lists
 what the owner settled, what the lead decided, and the four questions still open.
 
-This is the fourth round. Three hand reviews each found new sequences in which the flag read true
-after a loss. The owner therefore decided on 2026-12-19 that, before the last review, the rules
-get a small reference implementation with property tests against a brute-force oracle. This round
-fixes what the third review found and what that model found (§7.1). The review records are on the
-pull request.
+**What a host must do, in one sentence: poll within a quarter period of the declared instant.**
+§1.4 lists what else only the host can see.
 
 **Settled by the owner and not argued here:**
 
@@ -48,10 +45,11 @@ observation has to arrive from outside the graph, as a value on an input. Sectio
 public OBC specification's; the project has not read the text of ANSI/ASHRAE Standard 231-2026,
 and nothing here is a claim about it.
 
-**What stands behind the rules.** The reference model ran every rule of §1 and §3.2 over 1,350
-million generated histories. For a host that keeps the duties of §1.4, no flag read true after a
-loss. For a host that polls on time, the flag read false only after one, apart from some frames in
-`reported` mode (§7.1). No engine or Library harness has run the rules. §9 lists the rest.
+**What stands behind the rules.** Four reviews, whose records are on the pull request, and a
+reference model with a brute-force oracle (§7.1). The model ran every rule of §1 and §3.2 over
+1,350 million generated histories. For a host that keeps the duties of §1.4, no flag read true
+after a loss. For a host that polls on time, the flag read false only after one, apart from some
+frames in `reported` mode. §9 lists what is not verified.
 
 **The consumer.** The Library's event counters v2
 ([open-control-library#286](https://github.com/jscott3201/open-control-library/pull/286), a
@@ -121,9 +119,9 @@ them, so 150 reads false.
 
 The rule compares frames with windows, not with each other, so it never asks which instant a
 frame "was meant for". Two frames in one window, an extra placed frame or an equal-time frame
-never make a frame read false. The other side of this is that **an extra frame less than a period
-from a dropped one can stand in for it**: the inputs were read that close to the instant, so the
-note does not count it as a loss.
+never make a frame read false. The other side of this is that **one extra frame can stand in for one
+dropped frame less than a period away**: the inputs were read that close to the instant, so the
+note does not count it as a loss. It stands in for no second one; a maximum gap cannot tell (§1.7).
 
 ### 1.3 Unknowns read false
 
@@ -135,11 +133,10 @@ one. What the tracker cannot see is in §1.4.
 | A tracker's first frame lies outside `W_0` | It reads false. |
 | A frame comes before the start, including a `t0` given in the wrong unit, or past the horizon | `verdict` refuses it (`BeforeStart`, `PastHorizon`) and the total `flag` returns false. With no token, `accept` records nothing. If the host runs the frame anyway, the next verdict sees the engine's newer time and pends `Restore`. |
 | Any other error: a non-finite time, a stale or used token | Refused: false. The host loop calls the total `flag`, so no error stops it (§3.4). |
-| The clock steps backwards and a time shows it: a frame before the last accepted one, or a frame or a sighting before the last sighting | The tracker pends `ClockStep` and drops its last sighting. A frame before the last accepted one is also refused (`Regression`). This check comes before the range check, so a time before the start counts as well. |
+| The clock steps backwards and a time shows it: a frame before the last accepted one, or a frame or a sighting before the last sighting | The tracker pends `ClockStep` and drops its last sighting. A frame before the last accepted one is also refused (`Regression`). This check comes before the range check, so a time before the start counts as well. The engine refuses every frame until the clock has caught up. |
 | The frame is unplaced | It reads false, with the reason `Unplaced`. |
-| A new tracker starts on an engine that has already accepted frames; the tracker's saved state is older or newer than the engine snapshot; the engine was re-seeded | The engine's last frame time differs from the tracker's. The tracker pends `Restore` and adopts the engine's time. |
+| A new tracker starts on an engine that holds a frame, or the engine is restored or re-seeded under its tracker | The engine's last frame time differs from the tracker's. The tracker pends `Restore` and adopts the engine's time. |
 | The host ran a frame without a verdict, never called `accept`, called it after the engine refused a frame at a new time, or executed at a time that differs from the verdict's | The same check: `Restore`. **A host that never calls `accept` reads false for ever.** |
-| On resume, the schedule differs from the saved one, a saved time is not finite or lies outside the start and the horizon, or a cause bit is unknown | `resume` pends `Restore` and drops the invalid values. |
 | A re-anchor happens that the host did not report | From #1167 on, the engine's re-anchor count differs from the one the tracker last saw, so the tracker pends `Reanchor`. Before #1167 no re-anchor call exists. |
 | A report is raised, or `sighted` finds a lapse, while a frame runs: after its verdict and before `accept` | It stays pending. `accept` clears exactly the set its verdict consumed (§3.2). |
 | The engine refuses the frame | The host does not call `accept`. Everything the verdict consumed stays pending, so a retry reads the same or false. |
@@ -156,10 +153,22 @@ whatever the times say.
 | **Missed poll, no frame**: the poll failed, the process stalled, or the frame was refused and not retried | An empty window between two accepted frames. Under a maximum gap, only if the gap is exceeded; the host can report `Refused` to read false without waiting. |
 | **Missed poll, frame on held values**: the frame ran at its instant on a held or default value | Not in the times: duty 4 below. |
 | **Lapsed subscription**: an input arrives by change of value and its subscription lapsed | Not in the times under a cadence: duty 4. Under a maximum gap with reported sightings, as a silence longer than the gap (§1.7). |
-| **Restore after a gap** | If the tracker's state was restored beside the engine's, every window of the downtime is empty. If not, the engine's last frame time differs from the tracker's. |
 | **Re-anchor**: the host called the re-anchor of #1167; no block evaluated the interval | From #1167 on, the engine's re-anchor count (§3.3). |
 | **Clock step backwards** | A time before one the tracker holds. A step that no such time shows is duty 1. |
-| **Restart without a snapshot** | A new or re-seeded engine, so a new run if the host declares the cadence again. Its first frame reads true only in `W_0` of that cadence. What the old run missed is not counted, because nothing of it is left in the engine. On the old cadence the same run goes on, and the first frame reads false past `W_0`. |
+| **Restart or restore** | The host makes a new tracker, and the engine's last frame time differs from that of a tracker that has seen no frame. Under a tracker that lives on: duty 3. |
+
+**A tracker belongs to one process and one declaration.** After a restart, a re-seed or a new
+declaration the host makes a new one, and nothing of the old one is kept:
+
+- If the engine holds a frame, its first frame reads false. **The cost is one false frame per
+  restart.**
+- If the engine holds none, nothing was lost from it. The first frame reads true only in `W_0` of
+  the declared cadence.
+
+A saved tracker would be wrong. Frames run at 0 and 60 and the state is saved. The power is out for
+three hours, and the machine has no battery-backed clock, so it boots at its saved time. The frame
+at 120 passes every check, and no host can know. Causes the old process learned after the save are
+gone as well.
 
 **The host's duties.** Each is something the tracker cannot see. The third column is a short
 sequence that reads true without the duty, on a 60 s cadence at the quarter unless it says
@@ -167,18 +176,31 @@ otherwise. The reference model shows each one (§7.1).
 
 | | The host | Without it |
 | --- | --- | --- |
-| 1 | Reports `ClockStep` whenever its clock loses time: a step back, a stop, or a wrong reading ahead that is later corrected. After a restart or a re-seed this reaches back to the last frame that the **engine now holds**, or to the start of the run if it holds none. | Frame at 60. The frame due at 120 is lost while the clock loses a minute. The next one reads 120: true. |
-| 2 | Declares the cadence again after a clock step in **either** direction, when its timer does not run on that clock and its jitter is not below `T/2 − J` (§1.5). At the half this is every such host. To declare again is `resume` with the new schedule and the tracker's own state. | At the half, a step of 30 s puts every later frame half a period off its instant, and later drops are hidden. |
-| 3 | Reports `Restore` whenever it restores the engine under a tracker that keeps running. | Frames at 0 and 60, saved. The clock loses 120 s, and the frame due at 180 reads 60 again: false. The saved state comes back, whose last time is also 60. The next frame reads 120: true. |
-| 4 | Reports `MissedPoll` or `LapsedSubscription` before **every** frame that runs on a held or stale value, not once. | The poll fails at 60 and at 120, reported at 60 only: 120 reads true. |
+| 1 | Reports `ClockStep` whenever its clock loses time while it runs: a step back, a stop, or a wrong reading ahead that is later corrected. It looks **after** it took the frame's reading, and after a loss it takes the reading again (§3.4). | Frame at 60. The frame due at 120 is lost while the clock loses a minute. The next one reads 120: true. It reads true as well if the host looked just before the loss, or kept a reading from just before it: the frame with the old reading uses up the cause. |
+| 2 | Runs its timer **on the clock that stamps the frames** when its jitter is not below `T/2 − J` (§1.5). **At the half every host must.** A free-running timer changes phase with each clock step, with each restart, and by drift: at 100 ppm by half of 60 s in three and a half days. At any tolerance, a host that starts its timer again declares the cadence again. | At the half: frames at 0 and 60, a restart, frames at 151 (false) and 211 (true). The one due at 271 is dropped, and the next, at 329, reads true. The quarter hides none of these. |
+| 3 | Reports `Restore` whenever it restores the engine under a tracker that keeps running, also when it puts back state words alone (§3.3). | Frames at 0 and 60, saved. The clock loses 120 s, and the frame due at 180 reads 60 again: false. The saved state comes back, whose last time is also 60. The next frame reads 120: true. |
+| 4 | Reports `MissedPoll` or `LapsedSubscription` before **every** frame that runs on a held or stale value, not once. An input that arrives by change of value is held by design: it gets a `reported` tracker instead (§1.7). | The poll fails at 60 and at 120, reported at 60 only: 120 reads true. |
 | 5 | Keeps the order of a frame (§3.2): nothing else touches the engine from the marks to the `accept`. | A restore or a re-seed between the marks and the execution **is never detected, at that frame or at any later one**: after the execution the engine holds the time the tracker expects. |
 | 6 | After a re-anchor inside a frame, takes the marks and the verdict again before it submits the frame again. | The frame submitted again unchanged carries the first verdict's true across the interval nobody evaluated (§6). |
 | 7 | Calls `accept` only for a frame the engine accepted. | At a new time the marks show the mistake. At a time equal to the last one nothing does, and the pending causes are gone. |
-| 8 | Stores the tracker's state with the same protection as the engine's snapshot. | A saved cause that is cleared is not seen. The other fields are checked against the engine and the schedule. |
+| 8 | Stamps with a clock that runs through a suspend, or reports `ClockStep` on every wake-up. | Frames at 0 and 60. The machine sleeps for an hour, and so does its clock. The next frame reads 120: true. |
 
-Duty 1 does not arise for a host that takes frame times from a monotonic clock, which is what the
-[host responsibilities](../host-responsibilities.md#time-is-host-supplied) already ask for. The
-duties of `reported` mode are in §1.7.
+**"Monotonic" does not mean that a clock runs through a suspend.** Linux's `CLOCK_MONOTONIC` "does
+not count time that the system is suspended"; `CLOCK_BOOTTIME` does
+([clock_gettime(2)](https://man7.org/linux/man-pages/man2/clock_gettime.2.html)). Rust's
+[`Instant`](https://doc.rust-lang.org/std/time/struct.Instant.html) leaves it open, and today reads
+clocks that stop: `CLOCK_MONOTONIC` on Linux, `CLOCK_UPTIME_RAW` on macOS. A paused virtual machine
+can do the same and give its guest no wake-up to see: QEMU's
+[KVM clock](https://github.com/qemu/qemu/commit/00f4d64ee76e873be881a82d893a591487aa7950) counts
+only while the machine runs. Step 5 adds this to the
+[host responsibilities](../host-responsibilities.md#time-is-host-supplied).
+
+**A forward step needs no report.** One that takes a frame out of its window shows as an unplaced
+frame or an empty window. One that does not, so any step within the tolerance of a frame on its
+instant, reads true: no observation was lost, but the engine's elapsed time is too long by the size
+of the step.
+
+The duties of `reported` mode are in §1.7.
 
 A host keeps one tracker per engine and one per schedule, and supplies the conjunction of their
 flags. **An input on a slower schedule than the frames uses the maximum-gap mode with reported
@@ -200,15 +222,14 @@ declaration plus the frame's jitter `j`.
 The second bound holds because two frames around a dropped one are at least `2T − 2j` apart, which
 is then more than `T + 2J`, and every open interval that long contains a whole window. Both bounds
 are sharp: with a sixteenth of a period more, the search finds a hidden drop. So a host on the
-quarter default needs no right phase to be safe, only jitter below a quarter period. A host on the
-half needs phase and jitter together below half a period.
+quarter default needs no right phase to be safe, only jitter below a quarter period: that is the
+sentence at the top of this note. A host on the half needs phase and jitter together below half a
+period, so it needs a timer that runs on the stamping clock (duty 2).
 
-A clock step moves the phase of a host whose timer does not run on that clock, which is why duty 2
-exists. Each verdict reports the frame's margin, so a host or a test can watch how close the
-declaration runs to `J`. A margin that shrinks toward zero is phase drift.
-
-For a host that stamps nominal instants, `e`, `j` and the margin to watch are those of the reading
-that `locate` classifies (§3.1).
+Each verdict reports the frame's margin, so a host or a test can watch how close the declaration
+runs to `J`. A margin that shrinks toward zero is phase drift. For a host that stamps nominal
+instants, `e`, `j` and the margin to watch are those of the reading that `locate` classifies
+(§3.1).
 
 ### 1.6 The Library's committed witnesses
 
@@ -243,8 +264,7 @@ off, it masked 4 of 1,176 in `float_noise` and 4 of 1,176 in `jitter_across_grid
 
 The third declaration differs from the witness texts in two places: it reads every other frame of
 `float_noise` false, where they say the guard's tolerance absorbs the noise, and it reads the start
-of `jitter_half_tick` true, where they say it reads a skip. Neither the reviews nor this note read
-the guard's code.
+of `jitter_half_tick` true, where they say it reads a skip. Nobody has read the guard's code.
 
 **What this means for the Library.** It is choosing between two meanings of the flag, not opting
 files in:
@@ -267,7 +287,8 @@ for an input that arrives by change of value or at a slower rate than the frames
 forms:
 
 - **`MaxGap::frames(start, period)`.** Each accepted frame is a sighting: the host polls every
-  input on every frame. The gap is one and a half periods. `frames_with_gap` takes another gap, of
+  input on every frame, **and submits no frame beside its scheduled ones**. A host that does
+  declares a cadence. The gap is one and a half periods. `frames_with_gap` takes another gap, of
   at least one period and below two, as an explicit choice.
 - **`MaxGap::reported(start, gap)`.** Each `sighted(t)` call is a sighting, and frames are not.
   Use one tracker per subscription: a tracker shared by two stays true while one of them is
@@ -288,19 +309,18 @@ the tracker drops it whenever it no longer can:
 
 | Event | Effect |
 | --- | --- |
-| The run's first sighting | Compared with `start`: later than `start + gap` pends `LapsedSubscription`. |
+| The tracker's first sighting | Compared with `start`: later than `start + gap` pends `LapsedSubscription`. |
 | A sighting at most `gap` after the last | It becomes the last sighting. |
 | A sighting more than `gap` after the last | Pends `LapsedSubscription` and becomes the last sighting. |
 | A sighting before the last | Pends `ClockStep` and becomes the last sighting. |
 | A frame before the last sighting | Pends `ClockStep`; the last sighting is dropped. |
 | A non-finite sighting | Refused, pends `LapsedSubscription`; the last sighting is dropped. |
 | The host reports `ClockStep` or `LapsedSubscription` | The last sighting is dropped. |
-| `resume` | The last sighting is dropped, because the new process holds no copy of the input. |
-| The marks pend `Restore` before the run's first sighting | Counts as a drop: a new tracker on an engine that has run cannot measure from `start`, because it does not know what the clock did since. |
+| A `Restore`, reported or detected, before the first sighting | Counts as a drop: the engine has run, and nobody knows what the clock did since `start`. |
 | The first sighting after a drop | Pends `LapsedSubscription`, because there is nothing to measure the silence from, and becomes the last sighting. |
 
-So after a drop or a resume, the flag stays false until a sighting arrives. The first frame after
-that sighting reads false as well, and the one after it can read true.
+So after a drop, and in a new process, the flag stays false until a sighting arrives. The first
+frame after that sighting reads false as well, and the one after it can read true.
 
 **What a sighting is.** Evidence that the host's copy of the input's value is current at that
 time: a notification that carries the value, or a successful re-read. A keep-alive that carries no
@@ -321,24 +341,20 @@ safe. The gap then holds to within `2J` of real time.
 
 **What true means.**
 
-- In `frames` mode, for a host whose frames lie within jitter `j` of the period `T`, no drop is
-  hidden while `j < (2T − gap) / 2`, and nothing reads false without a loss while
-  `j <= (gap − T) / 2`. At the default gap both bounds are a quarter period, to match the default
-  tolerance, with no phase to declare. A wider gap hides more: `gap = 110` on 60 s hides a drop at
-  5 s of jitter (frames at 0, 65 and 175). A gap of exactly one period reads false whenever the
-  subtraction rounds up.
+- In `frames` mode, for a host that submits only its scheduled frames, within jitter `j` of the
+  period `T`, no drop is hidden while `j < (2T − gap) / 2`, and nothing reads false without a loss
+  while `j <= (gap − T) / 2`. At the default gap both bounds are a quarter period, to match the
+  default tolerance, with no phase to declare. A wider gap hides more: `gap = 110` on 60 s hides a
+  drop at 5 s of jitter (frames at 0, 65 and 175). A gap of exactly one period reads false whenever
+  the subtraction rounds up. **One extra frame can hide two drops**: at 0 and 60, with 120 and 180
+  dropped, and then at 150 and 240, every frame reads true, and the tracker cannot tell.
 - **In `reported` mode, true means only "no silence longer than `gap`".** It says nothing about an
   observation the host meant to make inside the gap, and nothing about dropped frames. A host that
   needs either supplies the conjunction with a cadence or a `frames` tracker.
 
-A slow frame that reads false is a false reading, which is safe. **Detection delay:** a lapse is
-seen at the first frame more than `gap` after the last sighting. An input that changes rarely and
-is not re-read reads false after `gap` even though nothing was lost; a periodic re-read avoids
-that and shortens the delay, since each one is a sighting.
-
-**What other systems do.** Protocols with keep-alives number their messages so that silence can be
-told from loss: OPC UA subscriptions, IEC 61850 GOOSE and MQTT Sparkplug all do. A BACnet COV
-notification carries the value, which makes each one a sighting, but no sequence number.
+**Detection delay:** a lapse is seen at the first frame more than `gap` after the last sighting. An
+input that changes rarely and is not re-read reads false after `gap` even though nothing was lost;
+a periodic re-read avoids that and shortens the delay, since each one is a sighting.
 
 ### 1.8 What the flag does not say
 
@@ -407,8 +423,6 @@ impl Cadence {
     pub fn instant(&self, k: u64) -> Result<f64, CadenceError>;
     /// Where a time falls.
     pub fn locate(&self, time: f64) -> Result<Slot, CadenceError>;
-    /// The defining values as bits, for the persisted state (§3.2).
-    pub fn bits(&self) -> CadenceBits;
 }
 
 pub enum Slot {
@@ -423,25 +437,25 @@ pub enum Slot {
 /// Model seconds of a signed nanosecond offset from a run origin: whole seconds plus the
 /// fraction over 1e9, each converted once and summed once (the formula `oce-replay` uses).
 pub fn seconds_from_nanos(offset: i128) -> f64;
+
+pub enum CadenceError {
+    Start, Period, Tolerance, Horizon, Resolution, Gap,  // at construction
+    NotFinite, BeforeStart, PastHorizon,                 // a time, or an index past the horizon's
+}
 ```
 
-**Errors are found at construction.** `new` and `with_tolerance` refuse, each atomically:
+**Errors are found at construction.** `new` and `with_tolerance` refuse, each atomically, with the
+first of these that does not hold. `M` is `MAX_FRAME_TIME_MAGNITUDE`:
 
-- a `t0` that is not finite or lies beyond `MAX_FRAME_TIME_MAGNITUDE`;
-- a period that is not finite or not above zero;
-- a tolerance that is not finite or negative, or an explicit `J` that is not below `period / 2`;
-- a horizon that is not finite, lies below `t0` or lies beyond `MAX_FRAME_TIME_MAGNITUDE`.
+| Error | Must hold |
+| --- | --- |
+| `Start` | `abs(t0) <= M` |
+| `Period` | `period > 0 && period <= M` |
+| `Tolerance` | For an explicit `J`: `0 <= J && J < period / 2` |
+| `Horizon` | `t0 <= horizon && horizon <= M` |
+| `Resolution` | `(horizon - t0) / period <= 2^53`, where `k as f64` is exact. `period` and, for closed windows, `period - 2 * J` are at least four units in the last place of the larger of `abs(lo_0)` and `abs(horizon)`, because the clock cannot tell nearer instants or windows apart. |
 
-At the horizon they also refuse three conditions:
-
-- an index past 2^53, where `k as f64` stops being exact;
-- instants less than four units in the last place apart. The clock cannot resolve the period
-  there, and the host responsibilities already ask for steps of at least four units.
-- closed windows less than four units apart, which keeps them disjoint as computed.
-
-After construction, no time from the start to the horizon can raise an error. `locate` refuses
-only a non-finite time, a time before the start (`BeforeStart`) and a time past the horizon
-(`PastHorizon`). `instant` refuses an index past the horizon's.
+After construction, no time from the start to the horizon can raise an error.
 
 **From a frame count.** `instant(k)` counts instants since `t0`, not frames executed: a host that
 skips a frame still advances `k`. Use it where the scheduler guarantees the instant, as in a
@@ -504,13 +518,15 @@ pub enum Break { MissedPoll, LapsedSubscription, Restore, Reanchor, ClockStep, R
 /// A set of causes, so no cause is lost when several arrive before one frame.
 pub struct Breaks { /* bits */ }
 
-/// Why a verdict reads as it does, in this order of precedence after `Continuous`.
+/// Why a verdict reads as it does, in this order of precedence after `Continuous`. Under a
+/// maximum gap, `Missed` is a silence above the gap, a late first frame, or no sighting.
 pub enum Reason { Continuous, Pending, Missed, Unplaced }
 
 pub struct Verdict {
     pub continuous: bool,
     pub reason: Reason,
-    /// Windows wholly between the previous accepted frame and this one (cadence only).
+    /// Windows wholly between the previous accepted frame and this one; for a first frame,
+    /// those wholly before it. Zero under a maximum gap.
     pub missed: u64,
     /// The margin (§1.1, and §1.7 under a maximum gap).
     pub margin: f64,
@@ -519,24 +535,17 @@ pub struct Verdict {
     pub token: Token,
 }
 
-/// What a host persists beside each engine snapshot. Opaque, with accessors and a
-/// constructor, so that its contents can grow (the re-anchor count arrives with #1167).
-pub struct ContinuityState { /* … */ }
-impl ContinuityState {
-    /// Stores the parts as given; `resume` checks them.
-    pub fn from_parts(schedule: ScheduleBits, last_frame: Option<f64>,
-                      pending: Breaks) -> ContinuityState;
-    pub fn schedule(&self) -> ScheduleBits;
-    pub fn last_frame(&self) -> Option<f64>;
-    pub fn pending(&self) -> Breaks;
+pub enum ContinuityError {
+    NotFinite,                                         // the time of a verdict or a sighting
+    EngineTime, BeforeStart, PastHorizon, Regression,  // `verdict` only
+    StaleToken,                                        // `accept`
+    NotReported,                                       // `sighted`, on any other schedule
 }
 
 impl FrameContinuity {
+    /// For an engine this process has just loaded, restored or seeded, or a new declaration.
+    /// Nothing of a tracker can be saved (§1.4).
     pub fn new(schedule: Schedule) -> FrameContinuity;
-    /// Never fails: an invalid field or a different schedule pends `Restore` (§1.3). With the
-    /// tracker's own state, this is also how a host declares its cadence again.
-    pub fn resume(schedule: Schedule, state: ContinuityState) -> FrameContinuity;
-    pub fn state(&self) -> ContinuityState;
     pub fn report(&mut self, cause: Break);
     /// A sighting (`MaxGap::reported` only): evidence the host's copy of the input is current.
     pub fn sighted(&mut self, time: f64) -> Result<(), ContinuityError>;
@@ -549,22 +558,26 @@ impl FrameContinuity {
 }
 ```
 
-**Both maximum-gap constructors refuse at construction**, and each condition must succeed, so that
-a NaN is refused too. With `M` for `MAX_FRAME_TIME_MAGNITUDE`:
+**The maximum-gap constructors refuse at construction**, and each condition must succeed, so that a
+NaN is refused too:
 
-| Value | Must hold | Otherwise |
+| Error | Must hold | Otherwise |
 | --- | --- | --- |
-| `start` | `abs(start) <= M` | A start that no frame can reach. |
-| `period` (`frames`) | `period > 0 && period <= M` | |
-| `gap` (`frames_with_gap`) | `period <= gap && gap < 2 * period` | Below a period every frame reads false; from two periods on, no single drop shows. |
-| `gap` (`reported`) | `gap > 0 && gap <= M` | An infinite gap never lapses. |
+| `Start` | `abs(start) <= M` | A start that no frame can reach. |
+| `Period` (`frames`) | `period > 0 && period <= M` | |
+| `Gap` (`frames_with_gap`) | `period <= gap && gap < 2 * period` | Below a period every frame reads false; from two periods on, no single drop shows. |
+| `Gap` (`reported`) | `gap > 0 && gap <= M` | An infinite gap never lapses. |
+
+A maximum gap has no horizon of its own: a frame time above `M` is `PastHorizon`. It has no
+`Resolution` check either, because its future times are not known. The steps of at least four units
+that the host responsibilities ask for are enough.
 
 **What a verdict checks, in order.** Each check costs constant time.
 
 | | Check | When it fails |
 | --- | --- | --- |
-| 1 | The time is finite. | Refused, and nothing moves. |
-| 2 | The engine's last frame time is finite, or there is none. | Refused; pends `Restore`. |
+| 1 | The time is finite. | Refused (`NotFinite`), and nothing moves. |
+| 2 | The engine's last frame time is finite, or there is none. | Refused (`EngineTime`); pends `Restore`. |
 | 3 | The engine's last frame time has the same bits as the tracker's. | Pends `Restore` and adopts the engine's. |
 | 4 | From #1167 on: the engine's re-anchor count is the tracker's. | Pends `Reanchor` and adopts the engine's. |
 | 5 | In `reported` mode, the last sighting is at or before the time. | Pends `ClockStep` and drops the last sighting. |
@@ -606,18 +619,6 @@ other frame. If the engine refuses the frame and the host re-anchors, it goes ba
 re-seed between steps 2 and 5 leaves no trace (duty 5). A different execution time, or a frame run
 without a verdict, shows as `Restore` at the next verdict.
 
-**State between frames.** `ContinuityState` holds the schedule's bits, the last accepted time and
-the union of the two sets of causes; from #1167 on, also the re-anchor count the tracker last saw.
-It holds no sighting, because `resume` would drop it (§1.7).
-
-It does not belong in the engine's snapshot. The snapshot is the engine's own revision-1 bytes,
-and the owner kept the engine injecting nothing. The host keeps the state in the envelope it
-already owes beside each snapshot
-([persist engine state](../host-responsibilities.md#persist-engine-state-outside-the-engine)).
-The two writes need no ordering: any mismatch between tracker and engine reads false at the next
-verdict (§1.3). The crate defines no byte encoding, so the type adds no format under rules 9 and
-10. Its accessors and constructor are frozen API from 1.0; its fields are not public.
-
 ### 3.3 The engine marks
 
 **The marks must come from the engine** the frame executes on, read just before the verdict. A host
@@ -625,19 +626,22 @@ must not form them from its own bookkeeping: the check exists to catch that book
 
 - **The last frame time on the facade: `Engine::last_frame_time(&self) -> Option<f64>`** (step 2).
   It is the model time of the last frame the engine accepted: `None` before the first frame and
-  after a re-seed. This is the facade's existing run state (`prev_t`). Both the in-process state
-  image and the durable snapshot codec already carry it bit for bit, so the read moves no bytes.
+  after a re-seed. A re-anchor accepts no frame, so it leaves this time as it was; #1167 keeps it
+  so, whatever time the engine steps from. This is the facade's existing run state (`prev_t`). Both
+  the in-process state image and the durable snapshot codec already carry it bit for bit, so the
+  read moves no bytes.
 - **The last frame time on the blob entry: `Executable::time()`**, which `oce_graph::blob` already
   exposes. Step 5 documents it, in the crate's README and the host contract, as a firmware host's
   mark; `oce-graph` does not change. `Executable::restore_state_words` leaves that time unchanged,
-  so a firmware host that restores state words reports `Restore` itself.
+  so a firmware host that restores state words reports `Restore` itself. Before the first accepted
+  frame it refuses all words but the initial ones, so an engine with no last frame time holds
+  nothing here either.
 - **The re-anchor count**, the owner's second read, lands with the re-anchor call, on both entries
-  (#1167). Until that call exists there is nothing to count. Today no artefact carries the skipped
-  total either, and a restore resets it to zero
-  ([#1164](https://github.com/jscott3201/open-control-engine/issues/1164)). The snapshot change
-  #1167 owes for the skipped total carries the count too, under rules 9 and 10. A count is
-  preferred to the skipped total because it is exact: a float sum can absorb a short re-anchor
-  into a long total, and the tracker only needs to know that something changed.
+  (#1167). Until that call exists there is nothing to count. Today a snapshot carries the driver's
+  skipped total, which is always zero, and no count (#1266). #1167 adds the count beside it, under
+  rules 9 and 10. A count is preferred to the skipped total because it is exact: a float sum can
+  absorb a short re-anchor into a long total, and the tracker only needs to know that something
+  changed.
 
 These are reads. The engine still injects nothing into a rule.
 
@@ -648,14 +652,15 @@ false, so a misconfigured start time never stops control.
 
 ```rust,ignore
 let cadence = Cadence::new(0.0, 60.0, 3.2e9)?;            // 60 s polls, about a century
-let mut continuity = FrameContinuity::resume(Schedule::Cadence(cadence), saved);
-if clock_lost_time_since(last_frame_of(&engine)) {        // duty 1, across the restart
-    continuity.report(Break::ClockStep);
-}
+let mut continuity = FrameContinuity::new(Schedule::Cadence(cadence));  // in every new process
 loop {
-    wait_for_tick();
-    if clock_lost_time() { continuity.report(Break::ClockStep); }  // never, on a monotonic clock
-    let reading = seconds_from_nanos(now_nanos() - origin_nanos);
+    wait_for_tick();                                      // on the clock read below (duty 2)
+    let mut now = now_nanos();
+    while clock_lost_time() {                             // since the last look (duties 1 and 8)
+        continuity.report(Break::ClockStep);
+        now = now_nanos();                                // a reading from before the loss is void
+    }
+    let reading = seconds_from_nanos(now - origin_nanos);
     // On time: stamp the instant. Otherwise run at the reading; the flag reads false.
     let time = match cadence.locate(reading) {
         Ok(Slot::OnTime { instant, .. }) => instant,
@@ -844,72 +849,57 @@ the crate's tracker beside the reference one. It has four parts:
 - **An oracle** that shares no helper with the rules. It reads a log of what really happened, in
   whole ticks of true time: which observations were due, which frames ran on which inputs, saves,
   restores, re-seeds, re-anchors, and when the host's copy of an input equalled its source. From
-  that it says whether an observation is missing from the engine's state and how long each silence
-  was.
+  that it says which observations are missing from the engine's state, where one extra frame stands
+  in for one observation, and how long each silence was.
 - **A simulated host** that keeps the duties of §1.4 and §1.7. Each can be neglected on its own.
+  What the clock did while the process was down it never learns.
 - **A seeded generator**, and a shrinker that reduces a wrong reading to a few lines.
 
 Sixteen ticks make a period. The histories mix jitter and phase error up to the bounds of §1.5,
 drops, held values, refused, retried and repeated frames, NaN, infinite and wildly wrong clock
-readings, clock steps both ways, lost, repeated and stale accepts, extra frames, restores and
-re-seeds with old and new state, crashes with every saved field damaged in turn, re-anchors,
-notifications, lost messages, keep-alives and dead subscriptions. Frames are stamped with readings
-or with nominal instants, at four tick lengths and three origins up to 1.7e9 s.
+readings, clock steps both ways and inside the host's loop, suspends in which the clock and the
+timer run on or stop, drifting and restarted timers, lost, repeated and stale accepts, extra
+frames, restores of snapshots and of state words, re-seeds, crashes after which the clock ran on,
+stood still or came back at its saved time, re-anchors, notifications, lost messages, keep-alives
+and dead subscriptions. Frames are stamped with readings or with nominal instants, at four tick
+lengths and three origins up to 1.7e9 s.
 
-The property: a flag never reads true when the oracle says that something was lost. The last runs
-used seeds 2 and 3, against which the rules and the model were corrected, and seed 4, which ran
-once, on the final model. Each took 15 million histories for each of thirty combinations: the six
-declarations below, with jitter alone and with drops for both kinds of host, and with everything for
-hosts in bounds.
+The property: a flag never reads true when the oracle says that something was lost. Seeds 7, 8 and 9
+had not been used before. Each ran once, after the last change to the model, with 15 million
+histories for each of thirty combinations: the six declarations below, with jitter alone and with
+drops for both kinds of host, and with everything for hosts in bounds.
 
 | Declaration | Frames judged | Wrongly true | Needlessly false: in bounds | Needlessly false: on time |
 | --- | --- | --- | --- | --- |
-| Cadence, quarter (default) | 1,929 million | 0 | 55.7 % | 0.0 % |
-| Cadence, half | 1,966 million | 0 | 7.5 % | 0.0 % |
-| Cadence, `J` from 0 to `7T/16` | 1,923 million | 0 | 59.6 % | 0.0 % |
-| `frames`, default gap | 1,938 million | 0 | 12.8 % | 0.0 % |
-| `frames`, gap from `T` to below `2T` | 1,922 million | 0 | 12.1 % | 0.0 % |
-| `reported`, gap from `0.6T` to `3.75T` | 1,938 million | 0 | 14.2 % | 0.0 % |
+| Cadence, quarter (default) | 1,923 million | 0 | 55.8 % | 0 |
+| Cadence, half | 1,960 million | 0 | 7.5 % | 0 |
+| Cadence, `J` from 0 to `7T/16` | 1,916 million | 0 | 59.7 % | 0 |
+| `frames`, default gap | 1,932 million | 0 | 12.8 % | 0 |
+| `frames`, gap from `T` to below `2T` | 1,916 million | 0 | 12.0 % | 0 |
+| `reported`, gap from `0.6T` to `3.75T` | 1,938 million | 0 | 14.2 % | 0 |
 
 "In bounds" hosts have any phase and jitter that §1.5 allows, so most false readings there are
 unplaced frames. "On time" hosts have the right phase, jitter within the tolerance and a re-read
 at every frame. Both columns are for jitter alone. With drops as well, an "on time" flag is false
-exactly after a loss, except in `reported` mode. There another 1.35 % of frames read false: a
+exactly after a loss, except in `reported` mode. There another 1.3 % of frames read false: a
 nominal stamp moves a time by up to `J`, a keep-alive without numbering does not count even when the
 copy was current, and a silence of exactly the gap can be lost to rounding.
 
 **What else the tests show.**
 
-- Every rule carries its weight: without it, the search or a named sequence reads true wrongly.
-  Three rules are a second line that the search has not needed, in 60 million histories without
-  each: the checks of the schedule and of the fields on resume, and the in-order condition of §1.2.
-  Each has a direct test.
+- Every rule carries its weight: a test fails when it is taken away. For all but two, the search or
+  a named sequence then reads true wrongly. The two, check 2 of §3.2 and the in-order condition of
+  §1.2, are second lines: another check still catches the frame, as in 60 million histories without
+  each, and a direct test shows what changes.
 - Every duty of §1.4 and §1.7 carries its weight in the same way, and the sequences of §1.4 are
-  named tests.
+  named tests. A tracker saved with its engine reads true wrongly in all six declarations.
 - The bounds of §1.5 and §1.7 are sharp: one tick beyond them, the search finds a hidden drop.
-- The exact sequences of the three reviews are named tests. Those of the third review run against
-  the rules as it read them, where they read true, and against these, where they read false.
+- The exact sequences of the four reviews are named tests.
 
-**What the search found beyond the reviews**, now in the rules or the duties:
-
-| Found | Answer |
-| --- | --- |
-| A clock step back to before the start was refused without a cause, for frames and for sightings | Checks 5 and 6 before 7 (§3.2) |
-| `resume` kept a sighting, though the new process holds no copy of the input | Dropped (§1.7) |
-| The first sighting after a drop measured no silence | Pends a lapse (§1.7) |
-| A new tracker on a restored engine measured its first sighting from a start that a clock step had made stale | Counts as a drop (§1.7) |
-| A reported lapse left the last sighting in place, so the flag read true again on a copy known to be stale | Dropped (§1.7) |
-| A clock step inside an outage, before a restart, or before a restart and a re-seed leaves no trace | Duty 1 |
-| A clock step moves the phase of a free-running timer | Duty 2 |
-| A restore to a state with the same last time leaves no trace | Duty 3 |
-| A held value reported once | Duty 4 |
-| A frame submitted again after a re-anchor kept its flag | Duty 6 |
-| An `accept` after a refused frame at an equal time | Duty 7 |
-| A keep-alive vouched for a value the host did not hold | §1.7 |
-
-**The model does not cover** the precision of §3.1 beyond those tick lengths and origins, a host
-that changes its period or tolerance during a run (one named sequence does), a real engine, two
-threads, the latency of a message, replay (§4) or the binder (§5).
+**The model does not cover** the precision of §3.1 beyond those tick lengths and origins, a new
+declaration with another period or tolerance (the fourth review's own host did), a clock that is
+set while the machine is suspended, a real engine, two threads, the latency of a message, replay
+(§4) or the binder (§5).
 
 **The tests the build adds.** These follow the four pillars of `TESTING.md`; thin coverage is a
 blocking defect. Everything above runs against the crate's tracker. Beyond it:
@@ -958,15 +948,15 @@ that makes it true.
 | 2 | #1239 | `Engine::last_frame_time`, the one mark that does not exist yet (§3.3), with its tests and a fragment (Added). | `oce-api`'s suite and doctests; the engine row's workspace build covers its dependents, since the change only adds a read. Goldens byte-identical: no bytes move. | The engine row |
 | 3 | #1190 | `crates/leverage/oce-cadence` with `Cadence`, `Tolerance`, `Slot`, `CadenceError` and `seconds_from_nanos`. Its README. The freeze exception in the three places §2 names. The "never embedded" amendments. The host-responsibilities text for nominal instants, under "Time is host-supplied". A fragment (Added). No "same bits" sentence yet. Closes #1190. | None. | The engine row: a new crate moves `Cargo.lock` |
 | 4 | #1190 | The crate's bit golden in the determinism subset, and a bare-metal check for a leverage pull request that touches the crate (§2). The files change in this order (AGENTS.md rule 4): `.github/workflows/pr-gate.yml` (every cell that runs the subset, and the bare-metal job's condition), `.github/workflows/release-gate.yml` (its subset and bare-metal cell), `scripts/ci/classify-changes.sh` (an output for the crate's paths, with no lane change), `scripts/ci/check-no-std.sh` (per-crate flags, since the crate has no `alloc` feature), then `.agents/gate.sh` (its subset line). Then the "same bits" sentence of §2, and a fragment. | `release-gate.yml` dispatched on the branch and green before merging. | `full`, since `.agents/gate.sh` changes |
-| 5 | #1239 | `FrameContinuity`, `Schedule`, `MaxGap`, `EngineMarks`, `Break`, `Breaks`, `Reason`, `Verdict`, the token, `ContinuityState` and `flag`. The host contract for continuity in the host responsibilities: the rule, the unknowns, the causes, tolerance and the guarantee, maximum gap and what a sighting is, the host's duties, the order of a frame, the marks on both entries, and the one silent failure. The reference model as the crate's test oracle (§7.1). A fragment (Added). Needs steps 2 and 3. | The committed-witness fixtures with their Library commit. The long search of the model, in release code, on the crate's tracker. | `leverage` |
+| 5 | #1239 | `FrameContinuity`, `Schedule`, `MaxGap`, `EngineMarks`, `Break`, `Breaks`, `Reason`, `Verdict`, the token, `ContinuityError` and `flag`. The host contract for continuity in the host responsibilities: the rule, the unknowns, the causes, tolerance and the guarantee, maximum gap and what a sighting is, the host's duties, which clocks run through a suspend, the order of a frame, the marks on both entries, and the one silent failure. The reference model as the crate's test oracle (§7.1). A fragment (Added). Needs steps 2 and 3. | The committed-witness fixtures with their Library commit. The long search of the model, in release code, on the crate's tracker. | `leverage` |
 | 6 | #1239 | `oce-replay`'s after-run projection: `continuity_column`, the marks from the trace, the refusal under recorded time without a schedule, and the grid default. A fragment (Added). Needs question 2. | Dependent suites: `oce-verify`, `oce-cli`. Trace goldens byte-identical. | The engine row: the new dependency edge moves `Cargo.lock` |
 | 7 | #1239 | The live input `ReplayOptions::continuity`, with the trace encoding as question 3 decides. Fragments, with migration steps if bytes move. Needs question 3. | Dependent suites: `oce-verify`, `oce-cli`. Under 3(a): the four trace fixtures re-blessed in place (rule 9); the workspace version bumped if this is the first format change after a release tag (rule 10); a `**CLI:**` marker, since `oce replay` canonical output changes. | `leverage` |
-| 8 | #1239 | `oce-bind`'s `provided` table and decision, as question 1 decides, with the software-signal subclass facts in the reviewed index (§5). A format fragment with migration steps and a `**CLI:**` marker. Closes #1239. | Hard prerequisite: the Library's exchange change, merged (#1254 has merged). The dependent suite `oce-cli` (`tests/bind.rs`). `oce/bind/v1` in place (rule 9); the version bump and a test that a request of the previous layout is refused with a typed error (rule 10), if this is the first format change after a tag. | `leverage` |
+| 8 | #1239 | `oce-bind`'s `provided` table and decision, as question 1 decides, with the software-signal subclass facts in the reviewed index (§5), and the request schema and its fixtures (#1265). A format fragment with migration steps and a `**CLI:**` marker. Closes #1239. | Hard prerequisite: the Library's exchange change, merged (#1254 has merged). The dependent suite `oce-cli` (`tests/bind.rs`). `oce/bind/v1` in place (rule 9); the version bump and a test that a request of the previous layout is refused with a typed error (rule 10), if this is the first format change after a tag. | `leverage` |
 
 Outside these steps, the pull request of #1167 that adds the re-anchor call does three more things:
 
-- it adds the re-anchor count on both entries and carries it in the snapshot with the skipped
-  total;
+- it adds the re-anchor count on both entries, carries it in the snapshot beside the skipped total,
+  and leaves `last_frame_time` as it was (§3.3);
 - it gives the tracker and `EngineMarks` the count, with the `Reanchor` check;
 - it adds the hold note's paragraph, and says where it documents the call that a frame submitted
   again takes its flag again (§6).
@@ -990,19 +980,19 @@ fail-safe one was taken.
 | --- | --- |
 | An unplaced frame reads false. This is about attribution, not soundness. | §1.2 |
 | The first frame is continuous in the whole first window, as the reading of the owner's "at the start instant". With frames as sightings it is within a quarter period after the start. | §1.2, §1.7 |
-| An extra frame less than a period from a dropped one can stand in for it, and that is not a loss. | §1.2 |
+| One extra frame less than a period from one dropped frame can stand in for it, and that is not a loss. In `frames` mode the host submits no extra frames, because there one can hide two drops. | §1.2, §1.7 |
 | What a sighting is, what time it carries, and that a keep-alive counts only on a numbered transport and for a value the host holds. | §1.7 |
-| A frame before the last sighting is a clock step. Every clock step, reported lapse and resume drops the last sighting, and the next one pends a lapse. | §1.7 |
+| A frame before the last sighting is a clock step. Every clock step and lapse drops the last sighting, and so does a restore before the first; the next one pends a lapse. | §1.7 |
 | The default gap of one and a half periods, the explicit wider one, and the refusal of two periods or more. | §1.7 |
 | The clock is checked before the range. | §3.2 |
-| An engine that holds no frame stands at the start of the cadence as last declared, so what was missed before that is not a loss. | §1.4 |
-| What the tracker cannot see is a host duty, not a new mode or a new input. | §1.4 |
+| An engine that holds no frame has lost nothing, so its first frame may read true. **This rests on [#1135](https://github.com/jscott3201/open-control-engine/issues/1135)**: a parameter edit that carried block state across and cleared the last frame time would hide what was lost. Wherever it keeps state it must keep the time. | §1.4 |
+| What the tracker cannot see is a host duty, not a new mode or a new input. Among them: the host looks for a loss of time after its reading and then reads again, its clock runs through a suspend or it reports each wake-up, and at the half its timer runs on the stamping clock. | §1.4 |
 | An input on a slower schedule uses maximum gap with reported sightings; one tracker per engine, per schedule and per subscription. | §1.4, §1.7 |
-| The re-anchor mark is a count, not the skipped total the owner also allowed. It lands with #1167 on both entries. The facade gains only the last frame time now, and the blob entry's existing `time()` is the firmware host's mark. | §3.3 |
+| `last_frame_time` does not move with a re-anchor. The re-anchor mark is a count, not the skipped total the owner also allowed. It lands with #1167 on both entries. The facade gains only the last frame time now, and the blob entry's existing `time()` is the firmware host's mark. | §3.3 |
 | The fresh and consumed sets with single-use tokens. | §3.2 |
-| The saved state is opaque, with accessors and a constructor, holds no sighting, and lives in the host's envelope, not in the engine snapshot. | §3.2 |
+| A tracker has no saved state: no `resume`, no state type, no schedule bits. After a restart the host cannot know what its clock did while it was down, so a resumed tracker read true after a loss that nobody could report. A new one costs one false frame per restart. This replaces the opaque saved state of the earlier rounds. | §1.4 |
 | How a replay row's status maps to the tracker, apart from question 2, and the refusal of recorded time without a schedule. | §4 |
-| The names: the crate `oce-cadence`, and `Cadence`, `Tolerance`, `Slot`, `FrameContinuity`, `Schedule`, `MaxGap`, `Break`, `Reason` and `Verdict`. | §3 |
+| The names: the crate `oce-cadence`, and `Cadence`, `Tolerance`, `Slot`, `FrameContinuity`, `Schedule`, `MaxGap`, `Break`, `Reason`, `Verdict` and the error variants. | §3 |
 | The crate stays in the leverage lane. Its bit golden joins the determinism subset, and a leverage pull request that touches it gets a bare-metal check. | §2, step 4 |
 | Host-contract text lands with the step that makes it true. | §7.2 |
 | Whether `oce-replay` re-exports `seconds_from_nanos`. | §4 |
@@ -1052,24 +1042,20 @@ fail-safe one was taken.
 - A search is evidence, not a proof. The bounds of §1.5 have the short argument given there; the
   rest of §1.3, §1.7 and §3.2 rests on the histories the generator can make. What it does not cover
   is listed in §7.1.
-- The oracle's meaning was corrected while the search ran. Several red runs were judged faults of
-  the simulated host or of the oracle, not of the rules. The late ones concerned when a new run
-  starts, now as §1.4 states it. A reviewer should check that meaning, since a wrong one would hide
-  a fault.
-- Rare faults need fresh seeds. A model that was clean on 450 million histories of seed 2 failed on
-  the first run of seed 3, which found that duty 1 must reach across a re-seed. Step 5 runs the
-  long search on seeds not used here.
+- The oracle's meaning was corrected while the search ran, and most red runs were faults of the
+  simulated host or the oracle, not of the rules. One fault of the simulated host hid a fault of the
+  rules until the fourth review: it remembered over a restart what its clock had lost. A reviewer
+  should check what the host and the oracle are allowed to know.
+- Rare faults need fresh seeds, so step 5 runs the long search on seeds not used here.
 - The duties of §1.4 and §1.7 are the ones the simulated host needed. A real host can fail in ways
   the simulated one does not have.
 - §1.6 used the committed witness files' frame times, read from a read-only checkout, but neither
   the Library's harness nor its rules' outputs. The guard comparison there rests on the second
   review's reading of the witness texts and on an earlier throwaway model of §1.2 alone.
-- The precision bound of §3.1 is a standard rounding argument that the author checked on 140,000
-  random cases against exact rationals. Step 3's oracle is what proves it.
+- The precision bound of §3.1 rests on a standard argument and the random cases named there. The
+  oracle of step 3 is what proves it.
 - Three things are still to come: the bound on the search's walk (§3.1), the "same bits" on aarch64
   and the bare-metal targets (step 4), and the re-anchor call with its count (#1167).
-- The protocol facts in §1.7 come from the author's knowledge of those protocols. No standard's
-  text was read for this note.
 - The binder option of §5 was read against `oce-bind`'s current reader, the source rows of #1254
   (merged) and the Library's committed exchange. The Library's exchange document has not been
   changed, and the named classes of the owner's decision of 2026-12-19 are in no ontology release
