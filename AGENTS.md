@@ -54,9 +54,9 @@ owns versioned product requirements and their evidence map.
 Milestone work is executed by coding agents starting cold, so the process is the same for every
 work item.
 
-**Pick up.** Work only from an issue in status **Ready** in the current milestone (Linear, team
-`OCE`; the milestone's project lists the order, and "blocked by" relations are the hard
-dependencies). A Ready issue names its entry points, acceptance checks and a "do not touch"
+**Pick up.** Work only from an issue in status **Ready** (Linear, team `OCE`): the current
+release's milestone, a sweep, or the `Host readiness` project. "Blocked by" relations are the
+hard dependencies. A Ready issue names its entry points, acceptance checks and a "do not touch"
 list — those are the contract. An issue that is blocked by another waits on it; read the body. If the issue's spec is thin, write the
 one-page design note first (`docs/design/<topic>.md`), open it as a **draft PR**, and wait for a
 review comment before building (`design-note-first`).
@@ -210,6 +210,23 @@ longer kept.
   text in their brief and do not call Linear.
 - **Public mirror.** An `OCE` issue or comment appears on public GitHub: keep absolute paths and
   private detail out, and cite a clause of the standard instead of copying it.
+- **The queue.** The initiative document "Engine roadmap and queue" has the release order.
+  **Ready is the ordered queue**: start a session from Ready and In Progress. An issue with no
+  milestone is not scheduled. A High issue has a milestone or is in Ready; otherwise it is Medium.
+- **Shape.** A parent states the outcome; its children are PR-sized steps, and a design note is
+  the first child. A step that gets its own PR is a child of the issue it advances. An estimate is
+  set when an issue is made Ready, not before.
+- **Milestones.** One per release, in each project that contributes; children inherit it. In a
+  project both teams share, the milestone names the repository (`Engine 0.14.0`).
+- **Sweeps.** Small fixes are children of one sweep issue per area (docs, CLI, verification,
+  authoring, CI scripts, core hygiene) and close with one batched PR. A sweep is a good second
+  stream beside a core PR.
+- **Work for an embedding host.** The cross-team project `Host readiness` holds what a host that
+  embeds the engine needs. It is priority work outside the release themes (owner, 2026-12-18). A
+  request filed by another design effort arrives in Backlog and gets one review comment from the
+  lead: what the issue got wrong, where it sits, what decision it waits on.
+- **Arrivals.** Triage is empty at wrap-up; anything that arrives from GitHub or another session
+  is triaged at the next session start, with project, Kind, area and priority.
 
 The Linear team document "How agents work in Open Control" has the full conventions.
 
