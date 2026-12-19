@@ -241,32 +241,32 @@ fn filter_accumulator_and_solar_writes(writes: &mut Cases<'_>) {
         "CDL.Reals.IntegratorWithReset",
         &[],
         &[(0.0, &[Real(2.0), Real(1.0), Boolean(false)])],
-        &[0, 1],
+        &[0],
         None,
     );
     writes(
         "CDL.Reals.Derivative",
         &[],
         &[(0.0, &[Real(1.0), Real(1.0), Real(0.0)])],
-        &[0, 1],
+        &[0],
         Some(Site::Expression(Expression::DerivativeSeedProduct)),
     );
     writes(
         "CDL.Reals.LimitSlewRate",
         &[],
         frames,
-        &[0, 1],
+        &[0],
         Some(Site::Expression(Expression::RisingStep)),
     );
     writes(
         "CDL.Reals.Ramp",
         &[],
         &[(0.0, enabled), (1.0, enabled)],
-        &[0, 2],
+        &[0],
         Some(Site::Expression(Expression::RisingStep)),
     );
-    // delta=1 resolves 2048 slots + 4 slack; times begin at 6, integrals at 2058.
-    for (n, offsets) in [(1, &[0, 1, 2, 6, 2058][..]), (2, &[0, 2, 7, 2059][..])] {
+    // delta=1 resolves 2048 slots + 4 slack; times begin at 5, integrals at 2057.
+    for (n, offsets) in [(1, &[0, 1, 5, 2057][..]), (2, &[0, 6, 2058][..])] {
         writes(
             "CDL.Reals.MovingAverage",
             &[("delta", Real(1.0))],
@@ -303,7 +303,7 @@ fn controller_writes(writes: &mut Cases<'_>) {
             class,
             &[("controllerType", controller(4))],
             &[(0.0, inputs), (1.0, inputs)],
-            &[0, 1, 2],
+            &[0, 1],
             Some(Site::Expression(Expression::UnlimitedOutput)),
         );
     }

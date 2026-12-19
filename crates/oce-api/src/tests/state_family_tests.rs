@@ -122,7 +122,7 @@ fn assert_family_round_trip(class_path: &str, parameters: ParamTable, capture_ti
         assert!(f64::from_bits(uninterrupted.state.words[1]) > uninterrupted.state.t);
     }
     if class_path == "CDL.Reals.MovingAverage" {
-        assert_ne!(uninterrupted.state.words[3], 0, "ring head did not advance");
+        assert_ne!(uninterrupted.state.words[2], 0, "ring head did not advance");
     }
     if class_path == "CDL.Utilities.SunRiseSet" {
         assert!(f64::from_bits(uninterrupted.state.words[0]) > uninterrupted.state.t);
@@ -384,7 +384,7 @@ fn moving_average_warn_once_state_survives_restore() {
     for tick in 0..=70 {
         advance(&mut source, tick as f64 * 0.1, &inputs(&graph, false)).unwrap();
     }
-    assert_eq!(source.state.words[5], 1);
+    assert_eq!(source.state.words[4], 1);
     let checkpoint = source.checkpoint().unwrap();
 
     let mut preserved = Engine::new();
@@ -393,7 +393,7 @@ fn moving_average_warn_once_state_survives_restore() {
         .unwrap();
     preserved.restore_checkpoint(&checkpoint).unwrap();
     let mut cleared_image = (*checkpoint.image).clone();
-    cleared_image.words[5] = 0;
+    cleared_image.words[4] = 0;
     let mut cleared = Engine::new();
     cleared.build_model_in_memory(graph.clone(), None).unwrap();
     cleared

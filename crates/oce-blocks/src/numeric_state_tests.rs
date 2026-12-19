@@ -42,7 +42,7 @@ fn assert_fields(class: &str, params: &ParamTable, words: &[u64], offsets: &[usi
         }
         changed[i] = words[i];
         // Also cover the complement in the original layout, including protected
-        // tags, sentinel clocks and both ring indices, without altering its geometry.
+        // tags and both ring indices, without altering its geometry.
         let cell = Cell::new(None);
         observe_live_state(
             class,
@@ -102,8 +102,8 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
                 words[0] = (-1i64).cast_unsigned();
                 &[]
             }
-            // The Logical timing classes and `Stage` store no previous time (issue #1164):
-            // their live Real words are the timers alone.
+            // No class stores a previous time (issue #1164): a timing class's live Real words are
+            // its timers, its integral or its filter state alone.
             "CDL.Integers.Stage" => &[1, 2, 3],
             "CDL.Logical.Proof" => {
                 words.fill(0);
@@ -122,23 +122,18 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
             | "CDL.Reals.Derivative"
             | "CDL.Reals.LimitSlewRate"
             | "CDL.Reals.PID"
-            | "CDL.Reals.PIDWithReset" => {
-                words[1] = 0;
-                &[0, 1]
-            }
+            | "CDL.Reals.PIDWithReset" => &[0],
             "CDL.Logical.TrueFalseHold" | "CDL.Logical.TrueHoldWithReset" => {
                 words[0] = 1;
                 &[1]
             }
             "CDL.Logical.VariablePulse" => &[0, 1, 3],
-            "CDL.Reals.MovingAverage" => {
-                words[2] = 0;
-                &[0, 1, 2]
-            }
+            "CDL.Reals.MovingAverage" => &[0, 1],
             "CDL.Reals.Ramp" => {
+                // The limited value is read only while the previous `active` is true.
+                assert_fields(class, &params, &words, &[]);
                 words[1] = 1;
-                words[2] = 0;
-                &[0, 2]
+                &[0]
             }
             "CDL.Utilities.SunRiseSet" => {
                 words.fill(0);
@@ -181,7 +176,7 @@ fn dormant_delay_and_slew_words_can_be_overwritten_without_becoming_live() {
     let disabled = ParamTable {
         values: vec![("enable".into(), Value::Boolean(false))],
     };
-    assert_fields("CDL.Reals.LimitSlewRate", &disabled, &[nan, 0], &[1]);
+    assert_fields("CDL.Reals.LimitSlewRate", &disabled, &[nan], &[]);
 }
 
 #[test]
@@ -193,18 +188,21 @@ fn only_occupied_cells_of_partial_wrapped_and_full_histories_are_live() {
     assert_fields(mean, &params, &[0, 0, 3, 1, 0, 0, 0], &[0, 4, 5, 6]);
     let average = "CDL.Reals.MovingAverage";
     // Four physical slots. With head=3 and len=2, slots 3 and 0 are occupied.
-    let words = [0, 0, 0, 3, 2, 0, 0, nan, nan, 0, 0, nan, nan, 0];
-    assert_fields(average, &params, &words, &[0, 1, 2, 9, 13, 6, 10]);
+    let words = [0, 0, 3, 2, 0, 0, nan, nan, 0, 0, nan, nan, 0];
+    assert_fields(average, &params, &words, &[0, 1, 8, 12, 5, 9]);
 }
 
 #[test]
-fn controller_mode_resolves_equal_width_layouts_and_dormant_derivatives() {
-    for class in ["CDL.Reals.PID", "CDL.Reals.PIDWithReset"] {
-        for (ordinal, clock, active) in [
-            (1, None, &[][..]),
-            (2, Some(1), &[0, 1]),
-            (3, Some(0), &[0, 1]),
-            (4, Some(1), &[0, 1, 2]),
+fn controller_mode_resolves_equal_width_layouts() {
+    // The integral, then the derivative filter; the PI and PID modes of the reset variant add a
+    // Boolean trigger word after them. A PI and a PD region of `PID` have one word each, and it
+    // is live in both.
+    for (class, trigger) in [("CDL.Reals.PID", 0), ("CDL.Reals.PIDWithReset", 1)] {
+        for (ordinal, width, active) in [
+            (1, 0, &[][..]),
+            (2, 1 + trigger, &[0]),
+            (3, 1, &[0]),
+            (4, 2 + trigger, &[0, 1]),
         ] {
             let params = ParamTable {
                 values: vec![(
@@ -217,24 +215,9 @@ fn controller_mode_resolves_equal_width_layouts_and_dormant_derivatives() {
             };
             let block = (crate::lookup(class).unwrap().make)(&params);
             let mut words = vec![0; block.state_len()];
+            assert_eq!(words.len(), width, "{class} {ordinal}");
+            // A seeded region is finite in every live word, so it needs no exemption.
             block.init_state(&mut words, &params);
-            if let Some(c) = clock {
-                assert_eq!(words[c], crate::dynamics::PREV_T_UNSET);
-                if ordinal >= 3 {
-                    words[c + 1] = f64::NAN.to_bits();
-                }
-                assert_fields(
-                    class,
-                    &params,
-                    &words,
-                    if ordinal == 2 || ordinal == 4 {
-                        &[0]
-                    } else {
-                        &[]
-                    },
-                );
-                words.fill(0);
-            }
             assert_fields(class, &params, &words, active);
         }
     }

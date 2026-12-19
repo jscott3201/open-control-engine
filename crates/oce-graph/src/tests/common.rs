@@ -247,54 +247,9 @@ pub(super) fn param_table(params: &[(&str, Value)]) -> ParamTable {
     }
 }
 
-/// Evaluate one tick (scopes the [`EvalContext`] so `state` is readable afterwards). The state is
-/// hand-built and may be partially written by a refused in-place attempt, so the tick runs
-/// without a driver clock (`eval_tick_without_clock`).
-pub(super) fn tick_once(
-    model: &Model,
-    schedule: &Schedule,
-    blocks: &[Box<dyn Block>],
-    state: &mut RunState,
-    t: f64,
-) {
-    let diag = NoopDiagnostics;
-    let mut ctx = EvalContext {
-        model,
-        schedule,
-        blocks,
-        diagnostics: &diag,
-        state,
-        initial: false,
-        step: 0.0,
-        skipped: 0.0,
-    };
-    crate::tick::eval_tick_without_clock(&mut ctx, t);
-}
-
-pub(super) fn tick_with_diag(
-    model: &Model,
-    schedule: &Schedule,
-    blocks: &[Box<dyn Block>],
-    state: &mut RunState,
-    t: f64,
-    diagnostics: &dyn Diagnostics,
-) {
-    let mut ctx = EvalContext {
-        model,
-        schedule,
-        blocks,
-        diagnostics,
-        state,
-        initial: false,
-        step: 0.0,
-        skipped: 0.0,
-    };
-    crate::tick::eval_tick_without_clock(&mut ctx, t);
-}
-
 /// The frame driver's clock, kept by a test that evaluates frames in order from a seeded state:
 /// the time of the last frame, from which each frame's initial flag and step follow as they do
-/// in [`crate::frame::FrameDriver`].
+/// in [`crate::frame::FrameDriver`]. The classes that keep time read nothing else.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Clock {
     previous: Option<f64>,
@@ -321,26 +276,37 @@ impl Clock {
     }
 }
 
-/// [`tick_once`] on the driver's clock: the unchecked evaluation of `frame`.
-pub(super) fn tick_on_clock(
+/// Evaluate one frame unchecked (scopes the [`EvalContext`] so `state` is readable afterwards).
+pub(super) fn tick_once(
     model: &Model,
     schedule: &Schedule,
     blocks: &[Box<dyn Block>],
     state: &mut RunState,
     frame: ClockFrame,
 ) {
-    let diag = NoopDiagnostics;
+    tick_with_diag(model, schedule, blocks, state, frame, &NoopDiagnostics);
+}
+
+/// [`tick_once`] with a diagnostics sink.
+pub(super) fn tick_with_diag(
+    model: &Model,
+    schedule: &Schedule,
+    blocks: &[Box<dyn Block>],
+    state: &mut RunState,
+    frame: ClockFrame,
+    diagnostics: &dyn Diagnostics,
+) {
     let mut ctx = EvalContext {
         model,
         schedule,
         blocks,
-        diagnostics: &diag,
+        diagnostics,
         state,
         initial: frame.initial,
         step: frame.step,
         skipped: 0.0,
     };
-    crate::tick::eval_tick(&mut ctx, frame.t);
+    eval_tick(&mut ctx, frame.t);
 }
 
 // ---- reference oracle (D6 (c), in-tree, no external graph crate) ---------------------------

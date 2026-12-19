@@ -57,6 +57,7 @@ struct Offsets {
     manifest_length: usize,
     manifest: std::ops::Range<usize>,
     first_value_tag: usize,
+    skipped: usize,
     flags: usize,
 }
 
@@ -80,6 +81,7 @@ fn offsets(bytes: &[u8]) -> Offsets {
         manifest_length,
         manifest: manifest_start..manifest_end,
         first_value_tag,
+        skipped: bytes.len() - 16 - 4 - 8,
         flags: bytes.len() - 16 - 4,
     }
 }
@@ -273,6 +275,29 @@ fn self_consistency_and_value_type_corruption_refuse() {
         EngineStateSnapshot::from_bytes(&nonfinite_time),
         Err(EngineStateError::MalformedSnapshot { .. })
     ));
+
+    // Any finite skipped total decodes, because the bytes alone do not say what an engine can
+    // continue; a non-finite one is no total at all.
+    for (total, offset) in [
+        (0.0, None),
+        (-1.5, None),
+        (f64::NAN, Some(layout.skipped)),
+        (f64::INFINITY, Some(layout.skipped)),
+        (f64::NEG_INFINITY, Some(layout.skipped)),
+    ] {
+        let mut edited = bytes.clone();
+        edited[layout.skipped..layout.skipped + 8].copy_from_slice(&total.to_le_bytes());
+        resign(&mut edited);
+        let found = match EngineStateSnapshot::from_bytes(&edited) {
+            Ok(_) => None,
+            Err(EngineStateError::MalformedSnapshot { offset, detail }) => {
+                assert!(detail.contains("skipped total"), "{total}: {detail}");
+                Some(offset as usize)
+            }
+            Err(other) => panic!("{total}: {other:?}"),
+        };
+        assert_eq!(found, offset, "{total}");
+    }
 
     let mut wrong_value_tag = bytes.clone();
     wrong_value_tag[layout.first_value_tag] = if wrong_value_tag[layout.first_value_tag] == 0 {

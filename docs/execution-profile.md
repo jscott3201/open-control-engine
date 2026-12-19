@@ -46,19 +46,22 @@ restart or projection.
 
 The driver computes the frame's time step once, as the frame time less the previous accepted
 time and `0.0` at the initial frame (`oce_graph::frame::frame_step`), and hands it to every block
-on every evaluation (`Ctx::step()`), with the skipped total (`Ctx::skipped()`). The skipped total
-is run-level state of whoever owns the frame clock; no re-anchor call exists yet, so it is always
-`+0.0`, no class reads it and no blob, snapshot or recording carries it.
+on every evaluation (`Ctx::step()`), with the skipped total (`Ctx::skipped()`) and the initial flag
+(`Ctx::is_initial()`). The previous accepted time and the skipped total are run-level state of
+whoever owns the frame clock. A checkpoint and a [state snapshot](state-compatibility.md) carry
+both. A compiled-schedule blob holds no run state, so it carries neither, and restoring an
+`Executable`'s raw state words leaves its own previous time as it is. No re-anchor call exists
+yet, so the total is always `+0.0`, no class reads it, and a restore refuses any other.
 
-The Logical timing classes (`Timer`, `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`,
-`TrueHoldWithReset`, `VariablePulse`, `Proof`) and `Integers.Stage` read that step and the
-driver's initial flag (`Ctx::is_initial()`) and store no previous time
-([#1231](https://github.com/jscott3201/open-control-engine/issues/1231)): their state regions are
-one word shorter, `Proof`'s five (24 words to 19). The seven Reals classes that keep time
-(`IntegratorWithReset`, `Derivative`, `LimitSlewRate`, `Ramp`, `MovingAverage`, `PID`,
-`PIDWithReset`) still compute their step from a previous-time word, and a debug build asserts on
-every evaluation that the word agrees bit for bit with the driver's step and initial flag
-([#1232](https://github.com/jscott3201/open-control-engine/issues/1232) retires those).
+No class computes a step or stores a previous time
+([#1164](https://github.com/jscott3201/open-control-engine/issues/1164)). The classes that
+accumulate over the step read it from the driver: `Logical.TimerAccumulating`, `TrueDelay`,
+`TrueFalseHold`, `TrueHoldWithReset`, `VariablePulse` and `Proof`, and the Reals classes
+`IntegratorWithReset`, `Derivative`, `LimitSlewRate`, `Ramp`, `MovingAverage`, `PID` and
+`PIDWithReset`. `Logical.Timer` and `Integers.Stage` measure from an instant they store and read
+the frame time instead. All of them that tell a first frame from a later one use the driver's
+initial flag. A block called without a driver has no step: in a debug build `Ctx::step()` asserts
+that the context was given one.
 
 Two callers share it:
 

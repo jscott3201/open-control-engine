@@ -170,7 +170,9 @@ Worked examples of the bar, and where each stands:
   `crates/oce-graph/tests/fixtures/blob_frame_digests.tsv` (46 lines). It moves whenever a
   fixture's outputs or state trajectory does; bless deliberately with
   `OCE_BLESS_FRAME_DIGESTS=1 cargo nextest run -p oce-api --lib -E 'test(/blob_dual_path/)'` and
-  say which fixtures moved and why. The same `blob_execution` binary is the blob path's allocation
+  say which fixtures moved and why. `blob_frame_output_digests.tsv` beside it covers the boundary
+  outputs alone and has no bless switch: a change of state layout moves the first table and leaves
+  this one byte-identical. The same `blob_execution` binary is the blob path's allocation
   census: zero allocations per frame, with a positive control.
 - **Stage trace and digest** — after an intentional change, regenerate `stage_holds.trace.tsv`
   and `stage_holds.digest.tsv` together with `CARGO_TARGET_DIR=target/state-verification RUSTFLAGS="--cfg oce_state_verification" OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance

@@ -164,6 +164,7 @@ mod pid_anti_windup_frame_period;
 mod prepare_frame_preservation;
 mod previous_time_class_bits;
 mod real_parameter_literals;
+mod reals_previous_time_layout;
 mod release_fallback;
 mod replay_matrix;
 mod sample_trigger_negative_start;

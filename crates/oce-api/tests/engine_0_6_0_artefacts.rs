@@ -46,7 +46,7 @@ use crate::stage_settled_state;
 use crate::state_old_layout::snapshot_bytes::{
     ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TRAILER_BYTES, VERSION_FIELD,
     computed_trailer, fingerprint, manifest_range, reseal, restamp, restore_from_bytes,
-    stamped_version, trailer, unhex, version_field,
+    stamped_version, trailer, unhex, version_field, with_skipped_total,
 };
 
 /// The `trim_and_respond_have_hol_false` blob as release 0.6.0 encoded it.
@@ -276,8 +276,9 @@ fn release_0_6_0_snapshot_stamped_with_this_version_is_refused_by_its_state_leng
     // fingerprint, trailer; `restamp` shares no code with the codec) the 0.6.0 snapshot is a
     // whole snapshot of another execution. It holds one state word for the `SampleTrigger`
     // where this build holds two, so this build's capture of the same recipe is longer and the
-    // restore refuses the old one without touching the target.
-    let moved = restamp(&release_0_6_0_snapshot(), ENGINE_VERSION);
+    // restore refuses the old one without touching the target. (The skipped total, which no
+    // release before 0.13.0 wrote, is put in first; without it the body does not decode.)
+    let moved = with_skipped_total(&restamp(&release_0_6_0_snapshot(), ENGINE_VERSION));
     let captured = this_builds_capture();
     assert_eq!(moved.len() + 8, captured.len(), "one more state word");
     let mut target = loaded();
@@ -350,11 +351,11 @@ fn release_0_6_0_stage_snapshot_is_sound_and_refused_by_its_engine_version() {
 
 #[test]
 fn release_0_6_0_stage_words_under_this_version_are_refused_by_length_then_by_the_condition_word() {
-    // What the version stands in front of. Stamped with this version by hand, the 0.6.0
-    // snapshot is one state word longer than this build's capture of the same recipe: the
-    // block stored its previous time, which is now the snapshot's own (issue #1231). The
-    // restore refuses it at the block's state length.
-    let moved = restamp(&release_0_6_0_stage_snapshot(), ENGINE_VERSION);
+    // What the version stands in front of. Stamped with this version and given a skipped total
+    // by hand, the 0.6.0 snapshot is one state word longer than this build's capture of the
+    // same recipe: the block stored its previous time, which is now the snapshot's own (issue
+    // #1231). The restore refuses it at the block's state length.
+    let moved = with_skipped_total(&restamp(&release_0_6_0_stage_snapshot(), ENGINE_VERSION));
     let captured = stage_after_the_recipe_frames()
         .state_snapshot()
         .expect("captures")

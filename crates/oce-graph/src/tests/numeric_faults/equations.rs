@@ -58,13 +58,13 @@ pub(super) fn trace_with_probe(
         if let Some(site) = inject.filter(|_| index + 1 == frames.len()) {
             probe = probe.with_nan_at_site(site);
         }
-        let result = tick_with_recorder_on_clock(&b, &schedule, &mut state, frame, probe);
+        let result = tick_with_recorder(&b, &schedule, &mut state, frame, probe);
         assert_eq!(
             result.err(),
             fault.map(|(site, kind)| expected(id, pass, site, kind)),
             "{class} frame {index}"
         );
-        tick_on_clock(&b.model, &schedule, &b.blocks, &mut reference, frame);
+        tick_once(&b.model, &schedule, &b.blocks, &mut reference, frame);
         if fault.is_none() {
             assert_eq!(state.words, reference.words, "{class} frame {index} state");
         }

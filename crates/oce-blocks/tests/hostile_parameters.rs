@@ -82,7 +82,9 @@ fn exercise(class_path: &str, params: &ParamTable) {
     let diagnostics = NoopDiagnostics;
     for t in [0.0, 1.0] {
         let _ = block.time_is_representable(t, &region);
-        let ctx = Ctx::new(t, &diagnostics);
+        let ctx = Ctx::new(t, &diagnostics)
+            .with_initial(t == 0.0)
+            .with_step(t);
         let mut emitted = 0usize;
         let mut emit = |port: usize, _value: Value| {
             assert!(port < outputs, "emitted port {port} of {outputs}");

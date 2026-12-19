@@ -1,12 +1,12 @@
-//! The recorded response of every class that stores a previous-time word, through the facade
-//! (issue #1164, step #1230).
+//! The recorded response of every class that stored a previous-time word, through the facade
+//! (issue #1164).
 //!
-//! The frame driver now computes each frame's step, and the words retire class by class in the
-//! steps that follow. No arithmetic changes, so each of those steps must leave these recordings
-//! byte-identical: they are the "before" bits, taken while every class still computed its step
-//! from its own word. One file per case under `fixtures/previous_time_class_bits/`, one line per
-//! accepted frame: the phase, the frame time, every input and output as hex bits, and the
-//! class's state words other than its previous-time words (`state_words`).
+//! The frame driver computes each frame's step, and the words have retired (issues #1231 and
+//! #1232). No arithmetic changed, so these recordings stayed byte-identical: they are the
+//! "before" bits, taken while every class still computed its step from its own word. One file
+//! per case under `fixtures/previous_time_class_bits/`, one line per accepted frame: the phase,
+//! the frame time, every input and output as hex bits, and the class's state words other than
+//! the previous-time words it had (`state_words`).
 //!
 //! Each case is one block of the class between model inputs and outputs, driven by a seeded
 //! sequence that covers what could tell a stored word from the driver's clock:
@@ -581,8 +581,7 @@ impl Run<'_> {
             write!(self.lines, "\t{}", bits(value)).unwrap();
         }
         self.lines.push('\t');
-        self.lines
-            .push_str(&state_words::column(engine, self.case, self.time));
+        self.lines.push_str(&state_words::column(engine, self.case));
         self.lines.push('\n');
     }
 

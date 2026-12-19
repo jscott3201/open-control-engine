@@ -116,7 +116,9 @@ before the first accepted frame, anything but the initial words; after it, any r
 own state contract rejects at the executable's current model time (the check the facade's restore
 applies), so words that would index outside a block's buffers are refused, not executed. Model
 time, sequence, policy and connector values are untouched; the next frame recomputes the outputs
-from the words and its inputs. Keep words with the executable and model time they came from.
+from the words and its inputs. Keep words with the executable and model time they came from: no
+block stores the time of its last frame, so words of another model time can pass these checks, and
+the next frame then steps every block by the executable's own clock.
 After a frame unwind, the words and connectors can both contain partial writes: execution and
 word restore refuse with `FrameTainted`. The raw views (`state_words`, `output`, `output_values`
 and `decoded`) remain available for inspection only. Do not deliver these values or use the

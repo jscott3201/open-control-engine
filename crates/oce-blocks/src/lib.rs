@@ -448,7 +448,9 @@ pub struct Ctx<'a> {
 
 impl<'a> Ctx<'a> {
     /// Build a per-tick context from scheduler-owned time and diagnostics sink. The context is not
-    /// the initial frame; see [`Ctx::with_initial`].
+    /// the initial frame ([`Ctx::with_initial`]) and carries no time step: supply one with
+    /// [`Ctx::with_step`] before evaluating a class that keeps time, because [`Ctx::step`] panics
+    /// in a debug build without it.
     #[must_use]
     pub fn new(t: Time, diag: &'a dyn Diagnostics) -> Self {
         Self {
@@ -513,13 +515,9 @@ impl<'a> Ctx<'a> {
     /// The same context carrying the frame driver's time step in seconds: this frame's time
     /// less the previous accepted frame's, and `0.0` at the initial frame. The frame driver
     /// computes it from its own previous accepted time, and the evaluator sets it here on every
-    /// evaluation. A context built without it (a direct single-block context) reports a step of
-    /// `0.0` through [`Ctx::step`].
-    ///
-    /// Until the per-class previous-time words retire (issue #1164), every class that stores one
-    /// still computes its step from the word; a debug build asserts that the word agrees with
-    /// the step and the initial flag supplied here, bit for bit, on every evaluation of such a
-    /// class. A context that never had a step supplied is not checked.
+    /// evaluation. It is the only source of a block's step: no class stores a previous time
+    /// (issue #1164). A direct single-block context must supply it, with `0.0` at the initial
+    /// frame, before it evaluates a class that keeps time.
     #[must_use]
     pub fn with_step(mut self, step: f64) -> Self {
         self.step = Some(step);
@@ -539,8 +537,13 @@ impl<'a> Ctx<'a> {
     /// `0.0` at the initial frame and at a repeated time. On a driver's context it is never
     /// below zero; it is `-0.0` when a frame at `-0.0` follows one at `+0.0`, which the driver
     /// admits as a repeated time.
+    ///
+    /// # Panics
+    /// In a debug build, on a context that was never given a step: a class that integrates would
+    /// otherwise stand still and report nothing. A release build reads `0.0` there.
     #[must_use]
     pub fn step(&self) -> f64 {
+        debug_assert!(self.step.is_some(), "no time step: see Ctx::with_step");
         self.step.unwrap_or(0.0)
     }
 
@@ -702,10 +705,11 @@ pub trait Block: Send + Sync {
 
     /// Validate a post-tick state region against this resolved block's structural invariants.
     ///
-    /// `state_t` and `prev_t` are finite absolute model times in seconds and have equal bits. The
+    /// `state_t` and `prev_t` are finite absolute model times in seconds and have equal bits:
+    /// `prev_t` is the engine's previous accepted time, which no block stores a copy of. The
     /// default implementation handles fixed schemas; parameter-dependent blocks override it.
-    fn validate_state(&self, region: &[u64], state_t: Time, prev_t: Time) -> Result<(), String> {
-        state_contract::validate(self.signature().class_path, region, state_t, prev_t)
+    fn validate_state(&self, region: &[u64], state_t: Time, _prev_t: Time) -> Result<(), String> {
+        state_contract::validate(self.signature().class_path, region, state_t)
     }
 
     /// Whether this resolved block can represent `t_now` in its current state words.

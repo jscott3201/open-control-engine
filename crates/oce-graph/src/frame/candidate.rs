@@ -353,7 +353,6 @@ impl Candidate {
             time,
             Probe::recording(&fault),
             Some((&live.slots, &live.slot_of)),
-            true,
         );
         let warnings = &mut self.warnings;
         let refusal = match result {

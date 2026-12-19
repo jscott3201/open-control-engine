@@ -55,9 +55,18 @@ frame preparation, refused operations, halt and clean resume do not close it. A 
 opens a new window; an ordinary failed reload preserves the prior one. Pending parameter edits
 refuse capture and restore before any window check. Restore preserves the current parameter-edit
 mode, model identity, IO metadata, admission policy, private frame incarnation and Engine-lifetime
-accepted-frame sequence. It replaces connector values, state words, absolute model time and the
-prior-time guard only. A preprepared frame still rechecks time at execution. Retained completed
+accepted-frame sequence. It replaces connector values, state words, absolute model time, the
+previous accepted time and the skipped total only. The previous accepted time is both the
+decreasing-time guard and the time every block's next step is measured from: no block stores one
+of its own. A preprepared frame still rechecks time at execution. Retained completed
 frames remain immutable and are not restored or reissued.
+
+**The skipped total** is the model time no block has integrated
+([execution profile](execution-profile.md)). A checkpoint and a snapshot carry it beside the
+previous time because a run would not continue without it. No call moves it yet, so it is `+0.0`
+in every engine, and capture and restore refuse any other bits, `-0.0` included, with
+`InvalidBlockState` naming `<engine>`. That stands until the call that skips an interval exists
+(decision on issue #1164), so an engine never installs a total it cannot honour.
 
 All **returned** restore errors precede mutation and preserve engine state; the engine has no storage
 state to preserve.
@@ -90,6 +99,8 @@ catalog/profile/executable/IO/state/target facts refuse at parse or restore as f
 | Different execution-state ABI, including a different transition profile | `IncompatibleExecution`, subject `execution-state ABI revision` |
 | Different manifest | `IncompatibleExecution`, first named subject in the order below |
 | Wrong fingerprint or connector mapping after matching manifest | `IncompatibleExecution` |
+| A non-finite skipped total | `MalformedSnapshot` at the total |
+| A finite skipped total other than `+0.0` | `InvalidBlockState`, block `<engine>` |
 | Invalid initialized/pre-first-tick words, clock relationship or class-specific state | `InvalidBlockState` |
 | Missing stable authored identities or registered state contract during capture/target construction | `IneligibleModel`; a load refuses such a model with it first (issue #817), so a model that loads is eligible |
 
@@ -145,13 +156,14 @@ yields well-formed bytes, which is what the host envelope is for.
 
 Snapshots of earlier layouts, kept unblessed (`tests/state_old_layout.rs`). None of the three has
 a version field: its body length sits at bytes 16..24, so this build reads the low six bytes of
-that length as a version and refuses it. A fourth fixture is in this build's layout and names
+that length as a version and refuses it. A fourth fixture has this build's header and names
 another version: `state_engine_0_5_0.hex`, captured on tag `v0.5.0`
 (`tests/engine_0_5_0_artefacts.rs`). It is refused with `EngineVersionMismatch` (found 0.5.0),
 and differs from this build's capture of the same state only in the version field, the
-fingerprint and the trailer. The workspace moved to 0.6.0 for a change of meaning with no change
-of snapshot layout (issue #683: a Real parameter written as an Integer is held as a Real), and
-the version field is what keeps the two apart. A fifth is `state_engine_0_6_0.hex`, the snapshot
+fingerprint, the trailer and the skipped total it does not have (issue #1232). The workspace
+moved to 0.6.0 for a change of meaning with no change of snapshot layout (issue #683: a Real
+parameter written as an Integer is held as a Real), and the version field is what keeps the two
+apart. A fifth is `state_engine_0_6_0.hex`, the snapshot
 of `pulse_snapshot.jsonld` captured on tag `v0.6.0` (`tests/engine_0_6_0_artefacts.rs`), refused
 with `EngineVersionMismatch` (found 0.6.0). The workspace moved to 0.7.0 so that `SampleTrigger`
 can hold an index of any sign in a second state word (issue #835). A sixth is
@@ -174,6 +186,14 @@ for `EngineVersionMismatch` before execution or state replacement.
 On 0.13.0, `tests/engine_0_12_0_artefacts.rs` repeats both checks with the capture from tag
 `v0.12.0` (`state_engine_0_12_0.hex`) and that tag's blob (`blob_engine_0_12_0.oceb`).
 
+**Within 0.13.0 the layout changed twice on `development`**, and no release carries either earlier
+form. The Logical timing classes and `Stage` lost their previous-time word (issue #1231); then
+the seven Reals classes lost theirs and the snapshot gained the skipped total (issue #1232). The
+version field cannot separate these, so the bytes do: a snapshot without the total has a body
+eight bytes short, whatever its model, and decoding stops at `MalformedSnapshot`. Four fixtures
+under `tests/fixtures/previous_time_layout/` pin it (`tests/state_previous_time_layout.rs`,
+`tests/reals_previous_time_layout.rs`).
+
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
   1462.0.0, its body length). Given the six version bytes by hand it fails its trailer, and with
@@ -191,8 +211,8 @@ refuses it there (`MalformedSnapshot` at offset 22).
 
 The byte cap is 67,108,864 inclusive. It bounds the whole snapshot, so it also bounds the state
 words a capturable model may hold. Most classes hold a few words, but `CDL.Reals.MovingAverage`
-sizes its checkpoint ring from `delta`: 4110 words (about 33 KB) for `delta ≤ 1024 s`, about
-`4·delta` words up to 65536 s, and at most 262158 words (about 2.1 MB). A model with a few dozen
+sizes its checkpoint ring from `delta`: 4109 words (about 33 KB) for `delta ≤ 1024 s`, about
+`4·delta` words up to 65536 s, and at most 262157 words (about 2.1 MB). A model with a few dozen
 maximum-size windows loads and runs, but `state_snapshot` refuses it with `SnapshotTooLarge`.
 Nothing checks this total at load. Integers and Real/state words are little-endian; Real payloads
 preserve all bits, including signed zero and NaN payloads. Strings are length-prefixed UTF-8.
@@ -213,7 +233,8 @@ The fixed header is 30 bytes:
 
 The body contains
 u128 execution fingerprint, model ID, model time bits, optional prior-time bits, length-prefixed
-manifest, keyed connector values, state words and zero reserved flags. A 16-byte trailer follows.
+manifest, keyed connector values, state words, the skipped total's eight bytes and zero reserved
+flags. A 16-byte trailer follows.
 Connector records end with optional unit and quantity (0 = absent; 1 plus string = present).
 After boundary outputs, the manifest appends a u32 input-definition count; each entry is path,
 native type, optional typed min and optional typed max (0 = absent; 1 plus value = present).
@@ -310,23 +331,32 @@ or a host `NO_EVAL` window, is host frame policy.
   the trailer and then the fingerprint; every bit of the field, every truncation and the
   precedence against magic, format, length, trailer and body; no input-sized allocation on
   refusal; the host's decode-then-restore path stopping at decode, with a restoring control.
+- `src/tests/state_skipped_total_tests.rs`: every skipped total but `+0.0` refused by both
+  restores and by capture, in both execution modes, on a running and a fresh engine, with the
+  target's bytes and restore window unchanged; non-finite totals refused by the decoder
+  (`src/tests/state_codec_tests.rs`).
+- `tests/state_previous_time_layout.rs`, `tests/reals_previous_time_layout.rs`: blobs and
+  snapshots of the two earlier 0.13.0 layouts. The blobs are refused by `ClassSignatureMismatch`
+  under an unchanged content id; the snapshots by `MalformedSnapshot`, then, with the total put
+  in by hand, by `IncompatibleExecution` at a block's state length, the target unchanged. A
+  snapshot of a model that lost no word differs from this build's capture in the total alone.
 - `tests/state_old_layout.rs`: three snapshots earlier layouts wrote, none with a version field,
   refused at that field or by format revision; the repeatable capture recipe of the two
   populated ones, and the connector values and state words it leaves, read out of both.
 - `tests/engine_0_5_0_artefacts.rs`: the snapshot release 0.5.0 wrote of the same recipe state,
   sound in every respect and refused by its version field, from `from_bytes` and on the host's
-  restore path; equal to this build's capture restamped 0.5.0 by hand; and refused by its
-  trailer, then its fingerprint, when only the version bytes are edited.
+  restore path; with the skipped total put in, equal to this build's capture restamped 0.5.0 by
+  hand; and refused by its trailer, then its fingerprint, when only the version bytes are edited.
 - `tests/engine_0_6_0_artefacts.rs`: the snapshot release 0.6.0 wrote of a model with a
   `SampleTrigger` (issue #835), sound in every respect and refused by its version field, from
-  `from_bytes` and on the host's restore path, and by its trailer, then its fingerprint, when
-  only the version bytes are edited. Unlike the 0.5.0 file it does not equal this build's
-  capture restamped: stamped with this version by hand it is refused with
+  `from_bytes` and on the host's restore path, and by its trailer, then its fingerprint, when only
+  the version bytes are edited. Unlike the 0.5.0 file it does not equal this build's capture
+  restamped: stamped with this version and given the skipped total by hand it is refused with
   `IncompatibleExecution` at the trigger's state length, one word then and two now, and this
-  build's capture of the same state is eight bytes longer. Its second snapshot, of a `Stage`
-  after a firing frame (issue #874), is sound and refused by its version field too; stamped with
-  this version by hand it is refused with `IncompatibleExecution` at the block's state length,
-  eight words then and seven now (issue #1231: the block no longer stores its previous time).
+  build's capture of the same state is eight bytes longer. Its second snapshot, of a `Stage` after
+  a firing frame (issue #874), is sound and refused by its version field too; edited the same way
+  it is refused with `IncompatibleExecution` at the block's state length, eight words then and
+  seven now (issue #1231: the block no longer stores its previous time).
   Its first seven words, written into this build's capture, differ from it in words 4 and 6
   alone, and the block's state contract refuses them with `InvalidBlockState`, because the
   condition word (the firing frame's own, 1) is not the condition of the other words.

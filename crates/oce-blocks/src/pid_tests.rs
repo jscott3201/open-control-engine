@@ -4,8 +4,9 @@
 
 use oce_model::Value;
 
-use super::{Block, BlockKind, Ctx, NoopDiagnostics, Pid, PidWithReset};
+use super::{Block, BlockKind, NoopDiagnostics, Pid, PidWithReset};
 use crate::pid::ControllerConfig;
+use crate::tests::clocked_region::Region;
 
 fn cfg(controller_type: oce_model::SimpleController) -> ControllerConfig {
     ControllerConfig {
@@ -24,15 +25,13 @@ fn pid_reset_inputs(u_s: f64, u_m: f64, trigger: bool) -> [Value; 3] {
     [Value::Real(u_s), Value::Real(u_m), Value::Boolean(trigger)]
 }
 
-fn init_region(block: &dyn Block) -> Vec<u64> {
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &oce_model::ParamTable::default());
-    region
+fn init_region(block: &dyn Block) -> Region {
+    Region::seeded(block, &oce_model::ParamTable::default())
 }
 
-fn emit_real(block: &dyn Block, inputs: &[Value], region: &[u64], t: f64) -> Value {
+fn emit_real(block: &dyn Block, inputs: &[Value], region: &Region, t: f64) -> Value {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let mut out = None;
     if block.kind() == BlockKind::Algebraic {
         block.step_algebraic(&cx, inputs, &mut |idx, val| {
@@ -48,13 +47,19 @@ fn emit_real(block: &dyn Block, inputs: &[Value], region: &[u64], t: f64) -> Val
     out.expect("PID must emit one output")
 }
 
-fn tick(block: &dyn Block, inputs: &[Value], region: &mut [u64], t: f64) -> Value {
+/// What a freshly seeded `block` emits at its initial frame.
+fn first_output(block: &dyn Block, inputs: &[Value]) -> Value {
+    emit_real(block, inputs, &init_region(block), 0.0)
+}
+
+fn tick(block: &dyn Block, inputs: &[Value], region: &mut Region, t: f64) -> Value {
     let y = emit_real(block, inputs, region, t);
     if block.kind() == BlockKind::Stateful {
         let diag = NoopDiagnostics;
-        let cx = Ctx::new(t, &diag);
+        let cx = region.ctx(t, &diag);
         block.update_state(&cx, inputs, region);
     }
+    region.accept(t);
     y
 }
 
@@ -71,7 +76,7 @@ fn assert_trace_bits(got: &[Value], want: &[u64]) {
     }
 }
 
-fn drive_pid(block: &dyn Block, steps: &[(f64, f64, f64)]) -> (Vec<Value>, Vec<u64>) {
+fn drive_pid(block: &dyn Block, steps: &[(f64, f64, f64)]) -> (Vec<Value>, Region) {
     let mut region = init_region(block);
     let mut trace = Vec::with_capacity(steps.len());
     for &(t, u_s, u_m) in steps {
@@ -83,7 +88,7 @@ fn drive_pid(block: &dyn Block, steps: &[(f64, f64, f64)]) -> (Vec<Value>, Vec<u
 fn drive_pid_with_reset(
     block: &dyn Block,
     steps: &[(f64, f64, f64, bool)],
-) -> (Vec<Value>, Vec<u64>) {
+) -> (Vec<Value>, Region) {
     let mut region = init_region(block);
     let mut trace = Vec::with_capacity(steps.len());
     for &(t, u_s, u_m, trigger) in steps {
@@ -109,14 +114,15 @@ fn pid_contract_feedthrough_and_state_layout_are_param_dependent() {
     assert!(p.feeds_through(0, 0));
     assert!(p.feeds_through(1, 0));
 
-    assert_eq!(Pid { config: cfg(Pi) }.state_len(), 2);
-    assert_eq!(Pid { config: cfg(Pd) }.state_len(), 2);
+    // One word for each of the integral, the derivative filter and the previous trigger.
+    assert_eq!(Pid { config: cfg(Pi) }.state_len(), 1);
+    assert_eq!(Pid { config: cfg(Pd) }.state_len(), 1);
     assert_eq!(
         Pid {
             config: cfg(PidMode)
         }
         .state_len(),
-        3
+        2
     );
     assert_eq!(
         Pid {
@@ -153,14 +159,14 @@ fn pid_contract_feedthrough_and_state_layout_are_param_dependent() {
         assert_eq!(plain.event_input_role(1), None);
     }
 
-    assert_eq!(PidWithReset { config: cfg(Pi) }.state_len(), 3);
-    assert_eq!(PidWithReset { config: cfg(Pd) }.state_len(), 2);
+    assert_eq!(PidWithReset { config: cfg(Pi) }.state_len(), 2);
+    assert_eq!(PidWithReset { config: cfg(Pd) }.state_len(), 1);
     assert_eq!(
         PidWithReset {
             config: cfg(PidMode)
         }
         .state_len(),
-        4
+        3
     );
 }
 
@@ -181,10 +187,7 @@ fn pid_mode_gating_reverse_acting_and_inactive_term_guards_are_pinned() {
             ..ControllerConfig::default()
         },
     };
-    assert_real_bits(
-        &emit_real(&p, &pid_inputs(1.0, 0.0), &[], 0.0),
-        2.0f64.to_bits(),
-    );
+    assert_real_bits(&first_output(&p, &pid_inputs(1.0, 0.0)), 2.0f64.to_bits());
 
     let direct = Pid {
         config: ControllerConfig {
@@ -197,7 +200,7 @@ fn pid_mode_gating_reverse_acting_and_inactive_term_guards_are_pinned() {
         },
     };
     assert_real_bits(
-        &emit_real(&direct, &pid_inputs(1.0, 0.0), &[], 0.0),
+        &first_output(&direct, &pid_inputs(1.0, 0.0)),
         (-2.0f64).to_bits(),
     );
 
@@ -302,15 +305,15 @@ fn pid_limiter_boundaries_are_pinned() {
         },
     };
     assert_real_bits(
-        &emit_real(&block, &pid_inputs(1.0, 0.0), &[], 0.0),
+        &first_output(&block, &pid_inputs(1.0, 0.0)),
         1.0f64.to_bits(),
     );
     assert_real_bits(
-        &emit_real(&block, &pid_inputs(2.0, 0.0), &[], 0.0),
+        &first_output(&block, &pid_inputs(2.0, 0.0)),
         1.0f64.to_bits(),
     );
     assert_real_bits(
-        &emit_real(&block, &pid_inputs(-2.0, 0.0), &[], 0.0),
+        &first_output(&block, &pid_inputs(-2.0, 0.0)),
         (-1.0f64).to_bits(),
     );
 }
@@ -343,18 +346,18 @@ fn pid_output_limiter_signed_zero_boundaries_are_pinned() {
     // zero sign — +0.0 against a -0.0 ceiling stays +0.0 (the old det_min zero-pin returned
     // -0.0 here, an engine-invented bit upstream never produces).
     assert_real_bits(
-        &emit_real(&lower_floor, &pid_inputs(0.0, 0.0), &[], 0.0),
+        &first_output(&lower_floor, &pid_inputs(0.0, 0.0)),
         0.0f64.to_bits(),
     );
     assert_real_bits(
-        &emit_real(&upper_ceiling, &pid_inputs(0.0, 0.0), &[], 0.0),
+        &first_output(&upper_ceiling, &pid_inputs(0.0, 0.0)),
         0.0f64.to_bits(),
     );
     // A -0.0 setpoint still emits +0.0: the P term sums with the +0.0 I/D contributions before
     // the clamp, and IEEE addition flushes -0.0 + 0.0 to +0.0 — the passthrough sign itself is
     // pinned at the Limiter block level (reals_arithmetic_tests).
     assert_real_bits(
-        &emit_real(&lower_floor, &pid_inputs(-0.0, 0.0), &[], 0.0),
+        &first_output(&lower_floor, &pid_inputs(-0.0, 0.0)),
         0.0f64.to_bits(),
     );
 }
@@ -502,7 +505,7 @@ fn pid_derivative_filter_uses_yd_start_and_implicit_euler_update() {
             0x4006_aaaa_aaaa_aaaa,
         ],
     );
-    assert_eq!(region[1], 0x3ff7_1c71_c71c_71c8);
+    assert_eq!(region[0], 0x3ff7_1c71_c71c_71c8);
 }
 
 #[test]
@@ -540,7 +543,7 @@ fn pid_derivative_filter_is_bounded_in_formerly_divergent_regime() {
             0x3ff0_000a_2d68_788d,
         ],
     );
-    assert_eq!(region[1], 0x3fef_ffff_fad7_3d19);
+    assert_eq!(region[0], 0x3fef_ffff_fad7_3d19);
 }
 
 #[test]
@@ -577,7 +580,7 @@ fn pid_with_reset_emits_the_reset_at_the_rising_frame_and_held_high_does_not_re_
         ],
     );
     assert_eq!(region[0], 9.0f64.to_bits());
-    assert_eq!(region[2], 0, "trigger low is stored after the final tick");
+    assert_eq!(region[1], 0, "trigger low is stored after the final tick");
 }
 
 #[test]
@@ -617,8 +620,8 @@ fn pid_with_reset_pid_mode_pins_derivative_ordering_across_reset() {
         ],
     );
     assert_eq!(region[0], 0x4018_0000_0000_0000);
-    assert_eq!(region[2], 0x3ffe_0000_0000_0000);
-    assert_eq!(region[3], 0, "trigger low is stored after the final tick");
+    assert_eq!(region[1], 0x3ffe_0000_0000_0000);
+    assert_eq!(region[2], 0, "trigger low is stored after the final tick");
 }
 
 #[test]
@@ -726,12 +729,12 @@ fn pid_non_finite_input_is_panic_free_and_nan_stays_visible() {
     // control signal fails both comparisons and PASSES THROUGH (canonicalized on emit) instead
     // of being silently absorbed into y_min — a faulted loop stays visible downstream.
     assert_real_bits(
-        &emit_real(&block, &pid_inputs(f64::NAN, 0.0), &[], 0.0),
+        &first_output(&block, &pid_inputs(f64::NAN, 0.0)),
         0x7ff8_0000_0000_0000,
     );
     // An infinite error still saturates to the bound, exactly as upstream.
     assert_real_bits(
-        &emit_real(&block, &pid_inputs(f64::INFINITY, 0.0), &[], 0.0),
+        &first_output(&block, &pid_inputs(f64::INFINITY, 0.0)),
         1.0f64.to_bits(),
     );
 }

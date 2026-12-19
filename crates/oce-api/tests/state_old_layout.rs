@@ -63,9 +63,9 @@ pub(crate) mod snapshot_bytes;
 use oce_api::{EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::ENGINE_VERSION;
 use snapshot_bytes::{
-    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TRAILER_BYTES,
-    UNSTAMPED_HEADER_BYTES, VERSION_FIELD, computed_trailer, delay_after_two_frames, delay_payload,
-    delay_recipe_values, delay_recipe_words, delay_target, manifest_range, reseal,
+    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TAIL_WITHOUT_SKIPPED_TOTAL,
+    TRAILER_BYTES, UNSTAMPED_HEADER_BYTES, VERSION_FIELD, computed_trailer, delay_after_two_frames,
+    delay_payload, delay_recipe_values, delay_recipe_words, delay_target, manifest_range, reseal,
     restore_from_bytes, trailer, unhex, unstamped_fingerprint, version_field,
 };
 
@@ -333,7 +333,8 @@ fn populated_fixtures_hold_the_recorded_recipe_state() {
     // And after the manifest, read by hand out of each fixture: the five connector values
     // (0.5 + 2.0 = 2.5 on the `Add`, 2.5 delayed by one sample) and the five `UnitDelay` words.
     for fixture in [&unstamped, &release] {
-        let (values, words) = delay_payload(fixture, UNSTAMPED_HEADER_BYTES);
+        let (values, words) =
+            delay_payload(fixture, UNSTAMPED_HEADER_BYTES, TAIL_WITHOUT_SKIPPED_TOTAL);
         assert_eq!(values.len(), 5);
         assert_eq!(values, delay_recipe_values());
         assert_eq!(words.len(), 5);

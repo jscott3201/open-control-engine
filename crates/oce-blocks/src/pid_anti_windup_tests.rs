@@ -16,8 +16,9 @@
 
 use oce_model::{SimpleController, Value};
 
-use super::{Block, Ctx, NoopDiagnostics, Pid, PidWithReset};
+use super::{Block, NoopDiagnostics, Pid, PidWithReset};
 use crate::pid::ControllerConfig;
+use crate::tests::clocked_region::Region;
 
 /// The Buildings defaults: PI, `k = 1`, `Ti = 0.5 s`, `Ni = 0.9`, limits `[0, 1]`.
 /// `Ti*Ni = 0.45 s`, so the stability bound `2*Ti*Ni` is 0.9 s.
@@ -55,8 +56,7 @@ fn drive(block: &dyn Block, dt: f64, frames: &[(f64, bool)]) -> Vec<Frame> {
 fn drive_at(block: &dyn Block, times: &[f64], frames: &[(f64, bool)]) -> Vec<Frame> {
     assert_eq!(times.len(), frames.len());
     let with_trigger = block.signature().inputs.len() == 3;
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &oce_model::ParamTable::default());
+    let mut region = Region::seeded(block, &oce_model::ParamTable::default());
     let mut out = Vec::with_capacity(frames.len());
     for (&t, &(error, trigger)) in times.iter().zip(frames) {
         let mut inputs = vec![Value::Real(error), Value::Real(0.0)];
@@ -64,10 +64,11 @@ fn drive_at(block: &dyn Block, times: &[f64], frames: &[(f64, bool)]) -> Vec<Fra
             inputs.push(Value::Boolean(trigger));
         }
         let diag = NoopDiagnostics;
-        let cx = Ctx::new(t, &diag);
+        let cx = region.ctx(t, &diag);
         let mut y = None;
         block.emit_from_state(&cx, &inputs, &region, &mut |_, value| y = Some(value));
         block.update_state(&cx, &inputs, &mut region);
+        region.accept(t);
         let Some(Value::Real(y)) = y else {
             panic!("the controller emits one Real, got {y:?}");
         };
@@ -634,8 +635,8 @@ fn uneven_frames_settle_when_the_product_of_their_factors_contracts() {
 
 /// The derivative filter has no such bound. Its step is implicit, `x' = (x + a*e) / (1 + a)` with
 /// `a = dt/(Td/Nd)`, so the distance from the error is divided by `1 + a` each frame: it shrinks
-/// monotonically, without changing sign, at any frame period. In PD mode (state words: the clock,
-/// then the filter) after an error step from 2 to 0.5 with `Td/Nd = 0.01 s`. The first step after
+/// monotonically, without changing sign, at any frame period. In PD mode (one state word, the
+/// filter) after an error step from 2 to 0.5 with `Td/Nd = 0.01 s`. The first step after
 /// the error moves is the one that tells at every ratio (`1.5/(1 + a)`, never zero or negative);
 /// at the large ratios the distance is exactly zero within a few frames and the later pairs then
 /// only assert that it stays there.
@@ -651,17 +652,18 @@ fn derivative_filter_state_approaches_the_error_monotonically_at_any_frame_perio
     let time_constant = config.td / config.nd;
     for ratio in [0.5, 1.0, 2.0, 10.0, 1e3, 1e9] {
         let dt = ratio * time_constant;
-        let mut region = vec![0u64; block.state_len()];
-        block.init_state(&mut region, &oce_model::ParamTable::default());
+        let mut region = Region::seeded(&block, &oce_model::ParamTable::default());
         let mut distances = Vec::new();
         for index in 0..40 {
             let error = if index < 3 { 2.0 } else { 0.5 };
             let inputs = [Value::Real(error), Value::Real(0.0)];
             let diag = NoopDiagnostics;
-            let cx = Ctx::new(f64::from(index) * dt, &diag);
+            let t = f64::from(index) * dt;
+            let cx = region.ctx(t, &diag);
             block.update_state(&cx, &inputs, &mut region);
+            region.accept(t);
             if index >= 2 {
-                distances.push(f64::from_bits(region[1]) - 0.5);
+                distances.push(f64::from_bits(region[0]) - 0.5);
             }
         }
         assert_close(distances[0], 1.5, "the filter starts on the first error");

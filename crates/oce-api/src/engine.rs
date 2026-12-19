@@ -71,8 +71,9 @@ pub struct Engine {
     /// Previous tick's absolute model time — enforces the monotonic-`t_now` contract (CDL §7.16).
     pub(crate) prev_t: Option<f64>,
     /// The frame driver's skipped total in seconds (issue #1164): run-level state beside
-    /// `prev_t`. No re-anchor call exists yet, so it is always `+0.0`; no block reads it and no
-    /// snapshot, blob or recording carries it.
+    /// `prev_t`, and every checkpoint and state snapshot carries it. No re-anchor call exists yet,
+    /// so it is always `+0.0`, a restore refuses any other total and no block reads it. A
+    /// compiled-schedule blob is an executable, not a run, and carries neither.
     pub(crate) skipped: f64,
     /// Runtime-only: an interrupted frame cannot be executed further or captured.
     pub(crate) frame_tainted: bool,

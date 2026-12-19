@@ -445,7 +445,9 @@ impl<'a> Executable<'a> {
     /// words and its inputs.
     ///
     /// This is raw state, not a snapshot: no portability tag, manifest or checksum travels, and
-    /// the caller keeps the words with the executable and model time they belong to.
+    /// the caller keeps the words with the executable and model time they belong to. No block
+    /// stores the time of its last frame, so words taken at another model time can pass the
+    /// validation; the next frame then steps every block by this executable's own clock.
     ///
     /// # Errors
     /// A [`StateWordsRefusal`]; nothing was written.

@@ -5,21 +5,20 @@ use std::sync::Arc;
 use oce_model::determinism::CANONICAL_NAN_BITS;
 use oce_model::{ParamTable, Value};
 
-use super::{Block, BlockKind, Ctx, NoopDiagnostics, PortKind, Ramp, lookup};
+use super::{Block, BlockKind, NoopDiagnostics, PortKind, Ramp, lookup};
+use crate::tests::clocked_region::Region;
 
 fn inputs(u: f64, active: bool) -> [Value; 2] {
     [Value::Real(u), Value::Boolean(active)]
 }
 
-fn init_region(block: &dyn Block) -> Vec<u64> {
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &ParamTable::default());
-    region
+fn init_region(block: &dyn Block) -> Region {
+    Region::seeded(block, &ParamTable::default())
 }
 
-fn tick(block: &dyn Block, region: &mut [u64], t: f64, u: f64, active: bool) -> Value {
+fn tick(block: &dyn Block, region: &mut Region, t: f64, u: f64, active: bool) -> Value {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let vals = inputs(u, active);
     let mut out = None;
     block.emit_from_state(&cx, &vals, region, &mut |idx, val| {
@@ -27,10 +26,11 @@ fn tick(block: &dyn Block, region: &mut [u64], t: f64, u: f64, active: bool) -> 
         out = Some(val);
     });
     block.update_state(&cx, &vals, region);
+    region.accept(t);
     out.expect("Ramp emits y")
 }
 
-fn drive(block: &dyn Block, steps: &[(f64, f64, bool)]) -> (Vec<Value>, Vec<u64>) {
+fn drive(block: &dyn Block, steps: &[(f64, f64, bool)]) -> (Vec<Value>, Region) {
     let mut region = init_region(block);
     let trace = steps
         .iter()
@@ -50,8 +50,7 @@ fn parameter_table(values: &[(&str, Value)]) -> ParamTable {
 
 fn registry_trace(parameters: &ParamTable, steps: &[(f64, f64, bool)]) -> Vec<Value> {
     let block = (lookup("CDL.Reals.Ramp").unwrap().make)(parameters);
-    let mut region = vec![0; block.state_len()];
-    block.init_state(&mut region, parameters);
+    let mut region = Region::seeded(block.as_ref(), parameters);
     steps
         .iter()
         .map(|&(time, input, active)| tick(block.as_ref(), &mut region, time, input, active))
@@ -112,7 +111,8 @@ fn signature_state_and_feedthrough_are_pinned() {
     );
     assert_eq!(ramp.signature().outputs, &[PortKind::Real]);
     assert_eq!(ramp.kind(), BlockKind::Stateful);
-    assert_eq!(ramp.state_len(), 3);
+    // The limited value and the previous `active`; no previous time.
+    assert_eq!(ramp.state_len(), 2);
     assert!(ramp.feeds_through(0, 0));
     assert!(ramp.feeds_through(1, 0));
 }

@@ -16,7 +16,9 @@ use oce_graph::blob::{BlobError, ENGINE_VERSION, decode};
 
 use crate::blob_image::rechecksum;
 use crate::settled_event_state::loaded;
-use crate::state_old_layout::snapshot_bytes::{restamp, restore_from_bytes, unhex};
+use crate::state_old_layout::snapshot_bytes::{
+    restamp, restore_from_bytes, unhex, with_skipped_total,
+};
 
 const SAMPLE_TRIGGER: &str = "CDL.Logical.Sources.SampleTrigger";
 
@@ -138,10 +140,10 @@ fn a_blob_with_the_other_layouts_signature_hash_is_refused_by_that_class() {
 
 #[test]
 fn a_snapshot_of_the_other_layout_is_refused_at_its_state_length_and_changes_nothing() {
-    // The released snapshot of the fixture's document, stamped with this version by hand: one
-    // state word for the `SampleTrigger` where this build holds two.
+    // The released snapshot of the fixture's document, stamped with this version and given the
+    // skipped total by hand: one state word for the `SampleTrigger` where this build holds two.
     let released = unhex(include_str!("fixtures/state_engine_0_6_0.hex"));
-    let other = restamp(&released, ENGINE_VERSION);
+    let other = with_skipped_total(&restamp(&released, ENGINE_VERSION));
     let mut target = loaded();
     let id = target.content_id().unwrap();
     let at_load = target.state_snapshot().unwrap().into_bytes();

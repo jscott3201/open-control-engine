@@ -110,6 +110,20 @@ pub(crate) fn reseal(bytes: &mut [u8]) {
     bytes[start..].copy_from_slice(&checksum.to_le_bytes());
 }
 
+/// The same snapshot with a skipped total of `+0.0` put between its state words and its reserved
+/// flags, and the body length and the trailer recomputed: what the build that wrote `bytes`
+/// would have written had its snapshots carried the total.
+pub(crate) fn with_skipped_total(bytes: &[u8]) -> Vec<u8> {
+    let flags = bytes.len() - TRAILER_BYTES - 4;
+    let mut whole = bytes[..flags].to_vec();
+    whole.extend_from_slice(&[0; 8]);
+    whole.extend_from_slice(&bytes[flags..]);
+    let body = whole.len() - HEADER_BYTES - TRAILER_BYTES;
+    whole[BODY_LENGTH_FIELD].copy_from_slice(&u64::try_from(body).unwrap().to_le_bytes());
+    reseal(&mut whole);
+    whole
+}
+
 /// The six bytes the header spells `version` with.
 pub(crate) fn version_field(version: EngineVersion) -> [u8; 6] {
     let mut field = [0u8; 6];
@@ -129,13 +143,24 @@ pub(crate) fn stamped_version(bytes: &[u8]) -> EngineVersion {
     }
 }
 
-/// Where the canonical manifest sits in a snapshot whose fixed header is `header_bytes` long: the
-/// body is the fingerprint, the model id, the model time, the optional prior time and then the
-/// length-prefixed manifest.
-pub(crate) fn manifest_range(bytes: &[u8], header_bytes: usize) -> Range<usize> {
+/// Offset of the tag of the optional previous time in a snapshot whose fixed header is
+/// `header_bytes` long: the body is the fingerprint, the model id, the model time, then that tag.
+fn prior_time_tag(bytes: &[u8], header_bytes: usize) -> usize {
     let model_id = header_bytes + 16;
     let model_id_len = u32::from_le_bytes(bytes[model_id..model_id + 4].try_into().unwrap());
-    let prior_time_tag = model_id + 4 + usize::try_from(model_id_len).unwrap() + 8;
+    model_id + 4 + usize::try_from(model_id_len).unwrap() + 8
+}
+
+/// The previous accepted time a stamped snapshot carries, `None` before the first frame.
+pub(crate) fn previous_time(bytes: &[u8]) -> Option<f64> {
+    let tag = prior_time_tag(bytes, HEADER_BYTES);
+    (bytes[tag] == 1).then(|| f64::from_le_bytes(bytes[tag + 1..tag + 9].try_into().unwrap()))
+}
+
+/// Where the canonical manifest sits in a snapshot whose fixed header is `header_bytes` long: the
+/// length-prefixed manifest follows the optional previous time.
+pub(crate) fn manifest_range(bytes: &[u8], header_bytes: usize) -> Range<usize> {
+    let prior_time_tag = prior_time_tag(bytes, header_bytes);
     let manifest_len = prior_time_tag + 1 + usize::from(bytes[prior_time_tag] == 1) * 8;
     let start = manifest_len + 8;
     let len = u64::from_le_bytes(bytes[manifest_len..start].try_into().unwrap());
@@ -185,11 +210,21 @@ pub(crate) fn restore_from_bytes(target: &mut Engine, bytes: &[u8]) -> Result<()
 /// 1 out), the port index and the Real value's bits.
 pub(crate) type ConnectorReal = (String, u8, u32, u64);
 
+/// What follows the state words of a snapshot this build writes: a skipped total of `+0.0` and
+/// the reserved flags.
+pub(crate) const TAIL: &[u8] = &[0; 12];
+/// What followed them before a snapshot carried the skipped total: the reserved flags alone.
+pub(crate) const TAIL_WITHOUT_SKIPPED_TOTAL: &[u8] = &[0; 4];
+
 /// The part of a [`DELAY_MODEL`] snapshot that follows the manifest, read by hand: the keyed
-/// connector values, then the state words. Every key of that model is an authored block key and
-/// every value a Real; anything else, nonzero reserved flags or bytes left over before the
-/// trailer fail the test.
-pub(crate) fn delay_payload(bytes: &[u8], header_bytes: usize) -> (Vec<ConnectorReal>, Vec<u64>) {
+/// connector values, then the state words, then `tail`. Every key of that model is an authored
+/// block key and every value a Real; anything else, or any other bytes between the words and the
+/// trailer, fails the test.
+pub(crate) fn delay_payload(
+    bytes: &[u8],
+    header_bytes: usize,
+    tail: &[u8],
+) -> (Vec<ConnectorReal>, Vec<u64>) {
     let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
     let u64_at = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
     let mut at = manifest_range(bytes, header_bytes).end;
@@ -212,11 +247,10 @@ pub(crate) fn delay_payload(bytes: &[u8], header_bytes: usize) -> (Vec<Connector
         .map(|index| u64_at(at + index * 8))
         .collect();
     at += word_count * 8;
-    assert_eq!(u32_at(at), 0, "reserved flags");
     assert_eq!(
-        at + 4,
-        bytes.len() - TRAILER_BYTES,
-        "nothing after the flags"
+        &bytes[at..bytes.len() - TRAILER_BYTES],
+        tail,
+        "after the words"
     );
     (values, words)
 }

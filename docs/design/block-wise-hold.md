@@ -106,10 +106,11 @@ single-pass value. Slice 13 repeats emit and update until the event memory is un
 changes neither advance nor commit. A pass in which a reinitialisation fires changes the
 previous-trigger word, so it is never the settled pass.
 
-Today each frame's input is credited to the interval *before* it: the update of frame `k`
-computes `dt = t(k) − t(k−1)` from the block's own previous-time word (`dynamics.rs:24`) and steps
-with `u(k)`. The two-pass evaluator emits every block from prior state and then updates every
-stateful block (`oce-graph/src/tick.rs:489` and `:547`).
+Today each frame's input is credited to the interval *before* it: the update of frame `k` computes
+`dt = t(k) − t(k−1)` from the block's own previous-time word (since slice 11, reads the driver's
+`Ctx::step()`, the same subtraction) and steps with `u(k)`. The two-pass evaluator emits every
+block from prior state and then updates every stateful block (`oce-graph/src/tick.rs:489` and
+`:547`).
 
 **An advance pass and a commit pass (decision of this note, for review).** The evaluator gains
 two passes: the advance, run first with the step the driver supplies (slice 11), and the commit,
@@ -549,6 +550,9 @@ the same frame; the schedule bytes of such a blob move, inside a change that mov
 ## 7. State words
 
 Slice 11 retires the previous-time words and lands first; slice 12 then adds the held words.
+
+> Slice 11 is built (#1231, #1232). Every class stores the words of the column "After slice 11";
+> the file and line references in this section are to the sources before it.
 
 | Class | Words today | After slice 11 | After slice 12 |
 | --- | --- | --- | --- |
