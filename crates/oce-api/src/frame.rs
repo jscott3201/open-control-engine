@@ -295,6 +295,58 @@ impl Engine {
         })
     }
 
+    /// The model time in seconds of the last frame this engine accepted, with the bits the host
+    /// submitted, or `None` when its run holds no accepted frame.
+    ///
+    /// A host that keeps its own record of the last frame compares the two before the next one:
+    /// different bits mean that the run was restored, re-seeded or advanced without that record.
+    /// Both execution modes keep the time alike.
+    ///
+    /// What sets it:
+    /// - An accepted frame, through [`Self::execute_frame`] or [`Self::execute_slots`], also at
+    ///   an equal time. `-0.0` and `0.0` are equal times with different bits.
+    /// - A restore ([`Self::restore_checkpoint`], [`Self::restore_state`]), to the time the image
+    ///   was captured with, bit for bit, or to `None` for an image captured before a first frame.
+    ///
+    /// What clears it to `None`:
+    /// - A successful load, a reload of the same document included.
+    /// - A re-seed: [`Self::resume`] with parameter edits to apply. The engines of
+    ///   [`crate::RunSeed::fresh_engine`] start at `None`.
+    ///
+    /// What leaves it as it was:
+    /// - Preparing a frame, and a refused frame, in either mode and for any reason.
+    /// - A frame that unwound during evaluation: it was not accepted.
+    /// - A refused load, reload, restore or resume: the previous run is still there.
+    /// - [`Self::halt`], [`Self::set_param`], and a resume with no edits to apply.
+    ///
+    /// A re-anchor of the run's clock, once a call for one exists (issue #1167), accepts no frame
+    /// and leaves this time as it is, whatever time the engine then steps from.
+    ///
+    /// Reads one field: it never allocates, refuses or panics.
+    ///
+    /// ```
+    /// use oce_api::{Engine, OcError, Value};
+    /// # fn main() -> Result<(), OcError> {
+    /// let mut engine = Engine::new();
+    /// engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
+    /// assert_eq!(engine.last_frame_time(), None);
+    ///
+    /// let slots = engine.frame_slots()?;
+    /// let values = [Value::Real(1.0), Value::Real(2.0)];
+    /// engine.execute_slots(&slots, 60.0, &values)?;
+    /// assert_eq!(engine.last_frame_time(), Some(60.0));
+    ///
+    /// // A refused frame leaves it: here, one that goes back in time.
+    /// assert!(engine.execute_slots(&slots, 30.0, &values).is_err());
+    /// assert_eq!(engine.last_frame_time(), Some(60.0));
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn last_frame_time(&self) -> Option<f64> {
+        self.prev_t
+    }
+
     /// Own a canonical-path-ordered snapshot of all executable boundary input definitions.
     ///
     /// Each input is required exactly once. Internal driven inputs and output aliases are not
