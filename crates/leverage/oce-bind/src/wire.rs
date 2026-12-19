@@ -24,7 +24,9 @@ pub struct Request {
     pub root: S,
     cxf_sha256: S,
     index_sha256: S,
-    sources: Vec<(S, S, S, S)>,
+    // (id, repository path, SHA-256 content digest): nothing else
+    // identifies a source. Any other row length is a shape error.
+    sources: Vec<(S, S, S)>,
     pub triples: Vec<(S, S, S, S)>,
     pub host: Host,
     pub proposals: Vec<(S, List)>,
@@ -211,13 +213,13 @@ pub fn read(bytes: &[u8], subject: &[u8], index: &[u8]) -> Result<(Request, Inde
     let mut sources = Set::new();
     let mut subjects = Set::new();
     let mut uncited_subject = false;
-    for (id, commit, path, digest) in &r.sources {
+    for (id, path, digest) in &r.sources {
         c.id(id);
         sources.insert(id);
         if digest == &r.cxf_sha256 {
             subjects.insert(id);
         }
-        c.malformed |= !hex(commit, 40) || path.is_empty() || !hex(digest, 64);
+        c.malformed |= path.is_empty() || !hex(digest, 64);
     }
     for (id, a, p, b) in &r.triples {
         c.id(id);
