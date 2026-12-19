@@ -2,9 +2,9 @@
 //! something was lost, under every rule. The note gives each to the host as a duty, and the last
 //! lines of each test show the duty kept.
 
-use crate::reviews::{Rig, frames, minutes, reported};
+use crate::reviews::{Rig, frames, minutes, minutes_from, reported};
 use crate::rules::{Break, Rules, Tracker};
-use crate::windows::{Cadence, Schedule, Tolerance};
+use crate::windows::Tolerance;
 
 #[test]
 fn a_backward_step_inside_an_outage_is_the_hosts_to_report() {
@@ -22,21 +22,76 @@ fn a_backward_step_inside_an_outage_is_the_hosts_to_report() {
 }
 
 #[test]
-fn a_backward_step_before_a_restart_counts_again_after_a_re_seed() {
-    let sequence = |report: bool| {
-        // The old process ran frames at 0 and 60, the clock lost two minutes, and a frame read 0
-        // again. The engine saved after that frame needs no report: its last frame is later than
-        // the step. Then the host re-seeds it, and the run reaches back across the step.
+fn a_tracker_kept_over_a_restart_hides_what_happened_meanwhile() {
+    // Review 4, M1. The engine and the tracker are saved after the frame at 60, the power is out
+    // for three hours, and the machine has no clock that runs on a battery: it boots at its saved
+    // time, and nothing tells the host.
+    let sequence = |new_tracker: bool| {
         let schedule = minutes(Tolerance::Quarter);
-        let mut rig = Rig::over(Tracker::new(Rules::NOTE, schedule), Some(0.0));
-        rig.marks.last_frame = None;
-        if report {
-            rig.tracker.report(Break::ClockStep);
-        }
-        rig.frame(0.0)
+        let mut rig = Rig::new(Rules::NOTE, schedule);
+        rig.run(&[0.0, 60.0]);
+        let saved = rig.tracker;
+        // What the old process learned after the save is gone too.
+        rig.tracker.report(Break::LapsedSubscription);
+        rig.tracker = if new_tracker {
+            Tracker::new(Rules::NOTE, schedule)
+        } else {
+            saved
+        };
+        rig.run(&[120.0, 180.0])
     };
-    assert!(sequence(false));
-    assert!(!sequence(true));
+    assert_eq!(sequence(false), [true, true]);
+    // A new tracker costs one false frame.
+    assert_eq!(sequence(true), [false, true]);
+}
+
+#[test]
+fn a_clock_that_stops_while_the_machine_is_suspended_hides_the_suspend() {
+    // Review 4, M2. The machine sleeps for an hour after the frame at 60.
+    for schedule in [minutes(Tolerance::Quarter), frames(90.0)] {
+        let sequence = |next: f64, report: bool| {
+            let mut rig = Rig::new(Rules::NOTE, schedule);
+            rig.run(&[0.0, 60.0]);
+            if report {
+                rig.tracker.report(Break::ClockStep);
+            }
+            rig.frame(next)
+        };
+        assert!(sequence(120.0, false));
+        assert!(!sequence(120.0, true));
+        // A clock that runs through the suspend shows it.
+        assert!(!sequence(3_720.0, false));
+    }
+}
+
+#[test]
+fn a_step_beside_the_reading_is_seen_only_by_a_check_after_it() {
+    // The clock loses a minute inside the host's loop. Frames at 0 and 60 have run.
+    let before = || {
+        let mut rig = Rig::new(Rules::NOTE, minutes(Tolerance::Quarter));
+        rig.run(&[0.0, 60.0]);
+        rig
+    };
+    // The check comes first and finds nothing; then the clock steps. The frame due at 120 was
+    // lost, and the one due at 180 reads 120.
+    assert!(before().frame(120.0));
+    // The check comes after the reading and finds the step, but the frame keeps the reading of
+    // 120 from before it. It uses up the cause. The next is lost, and the one after reads 180.
+    let mut kept = before();
+    kept.tracker.report(Break::ClockStep);
+    assert_eq!(kept.run(&[120.0, 180.0]), [false, true]);
+    // The host takes the reading again: 60. The lost frame now shows.
+    let mut again = before();
+    again.tracker.report(Break::ClockStep);
+    assert_eq!(again.run(&[60.0, 180.0]), [false, false]);
+}
+
+#[test]
+fn a_forward_step_below_the_tolerance_reads_true() {
+    // The clock gains ten seconds. No frame is lost, and the engine's elapsed time is ten seconds
+    // too long.
+    let mut rig = Rig::new(Rules::NOTE, minutes(Tolerance::Quarter));
+    assert_eq!(rig.run(&[0.0, 60.0, 130.0]), [true; 3]);
 }
 
 #[test]
@@ -145,9 +200,7 @@ fn a_step_that_moves_the_phase_of_a_free_timer_is_declared_again() {
         rig.run(&[0.0, 60.0]);
         // The clock gains 30 seconds. The timer does not: its ticks now read 150, 210 and 270.
         if declared_again {
-            let moved = Cadence::new(150.0, 60.0, Tolerance::Half, 36_000.0).unwrap();
-            let state = rig.tracker.state();
-            rig.tracker = Tracker::resume(Rules::NOTE, Schedule::Cadence(moved), state);
+            rig.tracker = Tracker::new(Rules::NOTE, minutes_from(150.0, Tolerance::Half));
         }
         // Two seconds late, dropped, two seconds early. The first reads false either way.
         assert!(!rig.frame(152.0));
@@ -158,19 +211,42 @@ fn a_step_that_moves_the_phase_of_a_free_timer_is_declared_again() {
 }
 
 #[test]
-fn a_cleared_cause_in_the_saved_state_leaves_no_trace() {
-    let sequence = |keep: bool| {
-        let schedule = minutes(Tolerance::Quarter);
-        let mut rig = Rig::new(Rules::NOTE, schedule);
+fn a_restarted_free_timer_hides_a_drop_at_the_half_and_not_at_the_quarter() {
+    // Review 4, S1. After a restart the timer ticks at 151, 211, 271 and 331. The frame due at
+    // 271 is dropped, and the next is two seconds early.
+    let sequence = |start: f64, tolerance| {
+        let mut rig = Rig::new(Rules::NOTE, minutes(tolerance));
         rig.run(&[0.0, 60.0]);
-        rig.tracker.report(Break::Other);
-        let mut state = rig.tracker.state();
-        if !keep {
-            state.pending = 0;
-        }
-        rig.tracker = Tracker::resume(Rules::NOTE, schedule, state);
-        rig.frame(120.0)
+        rig.tracker = Tracker::new(Rules::NOTE, minutes_from(start, tolerance));
+        rig.run(&[151.0, 211.0, 329.0])
     };
-    assert!(sequence(false));
-    assert!(!sequence(true));
+    assert_eq!(sequence(0.0, Tolerance::Half), [false, true, true]);
+    assert_eq!(sequence(151.0, Tolerance::Half), [false, true, false]);
+    assert_eq!(sequence(0.0, Tolerance::Quarter), [false; 3]);
+}
+
+#[test]
+fn a_free_timer_drifts_until_the_half_hides_a_drop() {
+    // Review 4, S1. A timer 100 ppm slow is half a minute behind after three and a half days, and
+    // its ticks are a second early or late.
+    let last_flag = |period: f64| {
+        let mut rig = Rig::new(Rules::NOTE, minutes(Tolerance::Half));
+        let tick = |minute: i32, jitter: f64| f64::from(minute) * period + jitter;
+        for minute in 0..4_984 {
+            assert!(rig.frame(tick(minute, 0.0)), "minute {minute}");
+        }
+        rig.frame(tick(4_984, 1.0));
+        rig.frame(tick(4_986, -1.0)) // The one before it is dropped.
+    };
+    assert!(last_flag(60.006));
+    assert!(!last_flag(60.0)); // On the clock that stamps the frames.
+}
+
+#[test]
+fn an_extra_frame_hides_a_drop_from_a_maximum_gap() {
+    // Review 4, S3. The frames due at 120 and 180 are dropped, and one extra frame runs at 150.
+    let times = [0.0, 60.0, 150.0, 240.0];
+    assert_eq!(Rig::new(Rules::NOTE, frames(90.0)).run(&times), [true; 4]);
+    let mut cadence = Rig::new(Rules::NOTE, minutes(Tolerance::Quarter));
+    assert_eq!(cadence.run(&times), [true, true, false, false]);
 }

@@ -5,8 +5,8 @@ use crate::host::{is_missed, run};
 use crate::oracle::{Fact, Ticks, judge};
 use crate::rules::{Break, Rules};
 use crate::script::{
-    Beat, Boot, Damage, Duties, Fate, Happening, Idle, Mode, PERIOD, Script, Setup, Stamp, Timer,
-    Width,
+    Beat, Boot, Duties, Fate, Happening, Idle, Mode, PERIOD, RollBack, Script, Setup, Stamp, Timer,
+    WhileDown, Width,
 };
 
 /// A small seeded generator (`splitmix64`).
@@ -86,7 +86,8 @@ pub enum Premise {
 /// A host, and the jitter it may have.
 pub fn setup(rng: &mut Rng, family: Family, premise: Premise) -> (Setup, Ticks) {
     let stamp = rng.pick(&[Stamp::Reading, Stamp::Nominal]);
-    let timer = rng.pick(&[Timer::Free, Timer::OwnClock]);
+    let mut timer = rng.pick(&[Timer::Free, Timer::OwnClock]);
+    let mut drift = rng.pick(&[0, 0, -1, 1]);
     let beyond = Ticks::from(premise == Premise::Overstepped);
     let (mode, phase, jitter, any_phase) = match family {
         Family::Quarter => scheduled(rng, Width::Quarter, PERIOD / 4, premise),
@@ -107,12 +108,17 @@ pub fn setup(rng: &mut Rng, family: Family, premise: Premise) -> (Setup, Ticks) 
             } else {
                 most
             };
-            (Mode::Frames(Some(gap)), 0, rng.between(0, most), true)
+            let jitter = rng.between(0, most);
+            if jitter == most {
+                drift = 0; // The drift would use up what is left of the bound.
+            }
+            (Mode::Frames(Some(gap)), 0, jitter, true)
         }
         Family::Reported => {
             // Sightings a period apart, each up to the jitter early or late.
+            // Between two on time, a silence of exactly the gap would be lost to the rounding.
             let least = if premise == Premise::OnTime {
-                PERIOD + 6
+                PERIOD + 7
             } else {
                 10
             };
@@ -129,11 +135,22 @@ pub fn setup(rng: &mut Rng, family: Family, premise: Premise) -> (Setup, Ticks) 
     } else {
         stamp
     };
+    if !any_phase {
+        // Nothing tells a host of a drift, and at the half no host may depend on a free timer.
+        drift = 0;
+        if family == Family::Half {
+            timer = Timer::OwnClock;
+        }
+    }
+    if premise != Premise::Kept {
+        drift = 0;
+    }
     let setup = Setup {
         mode,
         stamp,
         timer,
         phase,
+        drift,
         any_phase,
         origin: rng.pick(&[0.0, 1.7e9, -4096.0]),
         // Exactly half a period early needs times that `f64` holds exactly.
@@ -234,7 +251,15 @@ pub fn script(rng: &mut Rng, setup: &Setup, jitter: Ticks, trouble: Trouble) -> 
     Script { beats, happenings }
 }
 
+/// How far a clock steps.
+fn step(rng: &mut Rng) -> Ticks {
+    let small_back = rng.between(-3 * PERIOD, -1);
+    let small_forward = rng.between(1, 2 * PERIOD);
+    rng.pick(&[-PERIOD, -2 * PERIOD, PERIOD, small_back, small_forward])
+}
+
 fn fate(rng: &mut Rng) -> Fate {
+    let inside = step(rng);
     rng.pick(&[
         Fate::Stalls,
         Fate::Stalls,
@@ -256,13 +281,12 @@ fn fate(rng: &mut Rng) -> Fate {
         Fate::RunsWithoutVerdict,
         Fate::RunsAtAnotherTime,
         Fate::RestoredBeforeExecute,
+        Fate::ClockStepsInside(inside),
     ])
 }
 
 fn happening(rng: &mut Rng, reported: bool) -> Happening {
-    let small_back = rng.between(-3 * PERIOD, -1);
-    let small_forward = rng.between(1, 2 * PERIOD);
-    let step = rng.pick(&[-PERIOD, -2 * PERIOD, PERIOD, small_back, small_forward]);
+    let step = step(rng);
     let cause = rng.pick(&[
         Break::MissedPoll,
         Break::LapsedSubscription,
@@ -272,41 +296,19 @@ fn happening(rng: &mut Rng, reported: bool) -> Happening {
         Break::Other,
     ]);
     let older = rng.one_in(3);
-    let saves = [
-        Happening::Save {
-            engine: true,
-            state: true,
-        },
-        Happening::Save {
-            engine: true,
-            state: true,
-        },
-        Happening::Save {
-            engine: true,
-            state: false,
-        },
-        Happening::Save {
-            engine: false,
-            state: true,
-        },
-    ];
-    let boot = rng.pick(&[
-        Boot::Resume(Damage::None),
-        Boot::Resume(Damage::None),
-        Boot::Resume(Damage::None),
-        Boot::Resume(Damage::LastFrame(f64::NAN)),
-        Boot::Resume(Damage::LastFrame(f64::INFINITY)),
-        Boot::Resume(Damage::LastFrame(-1e300)),
-        Boot::Resume(Damage::LastFrameMoved),
-        Boot::Resume(Damage::LastSighting(f64::NAN)),
-        Boot::Resume(Damage::LastSightingMoved),
-        Boot::Resume(Damage::UnknownCauses),
-        Boot::Resume(Damage::OtherSchedule),
-        Boot::Resume(Damage::CausesCleared),
-        Boot::NewTracker,
-        Boot::ColdEngine,
-        Boot::NewRun,
-    ]);
+    let slip = rng.between(1 - PERIOD, PERIOD - 1);
+    let boot = Boot {
+        clock: rng.pick(&[WhileDown::Runs, WhileDown::Stops, WhileDown::BootsAtTheSave]),
+        restores: !rng.one_in(4),
+        declares: rng.one_in(2),
+        slip,
+    };
+    let asleep = rng.pick(&[PERIOD / 4, PERIOD, 3 * PERIOD]);
+    let suspend = Happening::Suspend {
+        ticks: rng.between(1, asleep),
+        clock_stops: rng.one_in(2),
+        timer_stops: rng.one_in(2),
+    };
     let idle = rng.pick(&[
         Idle::At(f64::NAN),
         Idle::At(f64::INFINITY),
@@ -317,9 +319,15 @@ fn happening(rng: &mut Rng, reported: bool) -> Happening {
     let common = [
         Happening::ClockStep(step),
         Happening::ClockStep(step),
+        suspend,
+        suspend,
         Happening::RollBack {
             older,
-            paired: rng.one_in(2),
+            what: rng.pick(&[
+                RollBack::Snapshot,
+                RollBack::SnapshotAndTracker,
+                RollBack::StateWords,
+            ]),
         },
         Happening::Crash {
             down: rng.between(1, 3 * PERIOD),
@@ -331,7 +339,10 @@ fn happening(rng: &mut Rng, reported: bool) -> Happening {
             older,
             boot,
         },
-        Happening::Reseed,
+        Happening::TimerRestarts { slip },
+        Happening::Reseed {
+            declares: rng.one_in(2),
+        },
         Happening::Reanchor {
             reported: rng.one_in(2),
         },
@@ -347,8 +358,8 @@ fn happening(rng: &mut Rng, reported: bool) -> Happening {
         Happening::Resubscribe,
     ];
     match rng.between(0, 9) {
-        0..=3 => rng.pick(&saves),
-        4..=5 if reported => rng.pick(&subscription),
+        0..=2 => Happening::Save,
+        3..=4 if reported => rng.pick(&subscription),
         _ => rng.pick(&common),
     }
 }
@@ -390,12 +401,13 @@ impl std::fmt::Display for Count {
         let share = |part: u64| 100.0 * part as f64 / self.frames as f64;
         write!(
             f,
-            "{} sequences, {} frames, {:.2}% after a loss, {:.2}% false, {:.2}% needlessly",
+            "{} sequences, {} frames, {:.2}% after a loss, {:.2}% false, {:.2}% needlessly ({})",
             self.sequences,
             self.frames,
             share(self.lost),
             share(self.read_false),
             share(self.needless),
+            self.needless,
         )
     }
 }
@@ -524,6 +536,7 @@ fn smaller(found: &WrongTrue) -> Vec<(Setup, Script)> {
             setup.tick != 3.75,
         ),
         (Setup { phase: 0, ..setup }, setup.phase != 0),
+        (Setup { drift: 0, ..setup }, setup.drift != 0),
         (
             Setup {
                 stamp: Stamp::Reading,

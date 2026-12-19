@@ -5,12 +5,12 @@
 //!
 //! - an observation was **missed** when the host meant to make it after the frame the engine's
 //!   state last holds, and the engine's state holds neither it nor an extra frame that polled the
-//!   inputs in its place;
+//!   inputs in its place. One extra frame stands in for one observation;
 //! - a **silence** is the time between two moments at which the host's copy of an input was
 //!   really current.
 //!
 //! The engine's state is whatever a restore made it, so a frame that a restore rolled back is an
-//! observation the engine does not hold.
+//! observation the engine does not hold. An engine that holds no frame has lost nothing.
 
 /// True time, in whole ticks.
 pub type Ticks = i64;
@@ -18,9 +18,9 @@ pub type Ticks = i64;
 /// Something that really happened. The position in the log is the order of events.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Fact {
-    /// The host declared its schedule, which begins then. An engine that holds no frame stands at
-    /// the start of the schedule as last declared.
-    Declared { at: Ticks },
+    /// The host took up its engine, for a schedule that begins then, or now when that is past. An
+    /// engine that holds no frame begins here.
+    TakenUp { at: Ticks },
     /// The host meant to observe now. `scheduled` is false before the schedule's first instant.
     Due { at: Ticks, scheduled: bool },
     /// The engine accepted a frame. `serves` is the log position of the observation it makes, if
@@ -54,11 +54,13 @@ pub enum Fact {
 /// What the engine's state holds.
 #[derive(Clone, Debug)]
 struct Held {
-    /// The log position of the last frame in this state, or of the schedule's declaration.
+    /// The log position of the last frame in this state, or of its beginning.
     since: usize,
     /// When that was.
     at: Ticks,
-    /// When the state's extra frames polled the inputs.
+    /// When the state began.
+    born: Ticks,
+    /// When the extra frames ran that no missed observation has used up.
     extra: Vec<Ticks>,
     /// Whether the state holds any frame.
     ran: bool,
@@ -83,26 +85,22 @@ pub struct Loss {
 /// Judges every accepted frame of a log: its position, its flag and what was lost before it.
 /// `period` is the time between two observations the host means to make.
 pub fn judge(log: &[Fact], period: Ticks) -> Vec<(usize, bool, Loss)> {
-    let mut held = Held {
-        since: 0,
-        at: 0,
+    let begun = |since, at| Held {
+        since,
+        at,
+        born: at,
         extra: Vec::new(),
         ran: false,
         reanchored: false,
     };
-    let mut start = held.clone();
+    let mut start = begun(0, 0);
+    let mut held = start.clone();
     let mut saved: Vec<Held> = Vec::new();
     let mut judged = Vec::new();
     for (position, fact) in log.iter().enumerate() {
         match *fact {
-            Fact::Declared { at } => {
-                start = Held {
-                    since: position,
-                    at,
-                    extra: Vec::new(),
-                    ran: false,
-                    reanchored: false,
-                };
+            Fact::TakenUp { at } => {
+                start = begun(position, at);
                 if !held.ran {
                     held = start.clone();
                 }
@@ -127,14 +125,18 @@ pub fn judge(log: &[Fact], period: Ticks) -> Vec<(usize, bool, Loss)> {
                 if serves.is_none() && fresh {
                     held.extra.push(at);
                 }
-                let missing = missing_observations(log, &held, position, serves, period);
+                let (missing, unused) = missing_observations(log, &held, position, serves, period);
                 let loss = Loss {
                     observation: missing > 0 || held.reanchored || (serves.is_some() && !fresh),
                     missing,
                     frame_silence: at - held.at,
-                    input_silence: input_silence(log, held.since, position, at),
+                    input_silence: input_silence(log, &held, position, at),
                 };
                 judged.push((position, flag, loss));
+                // A frame that read false has told of its loss, so nothing is used up for it.
+                if flag {
+                    held.extra = unused;
+                }
                 held.since = position;
                 held.at = at;
                 held.ran = true;
@@ -146,10 +148,11 @@ pub fn judge(log: &[Fact], period: Ticks) -> Vec<(usize, bool, Loss)> {
     judged
 }
 
-/// Observations the host meant to make between two log positions, apart from the one this frame
-/// makes. Had one been made in this state, its frame would be the previous frame.
+/// How many observations the host meant to make since the last frame in this state, apart from the
+/// one this frame makes, and which extra frames are left. Had one been made in this state, its
+/// frame would be the last.
 ///
-/// An extra frame polls the same inputs, so it stands in for an observation less than a period
+/// An extra frame polls the same inputs, so it stands in for one observation less than a period
 /// away.
 fn missing_observations(
     log: &[Fact],
@@ -157,7 +160,8 @@ fn missing_observations(
     now: usize,
     serves: Option<usize>,
     period: Ticks,
-) -> u64 {
+) -> (u64, Vec<Ticks>) {
+    let mut unused = held.extra.clone();
     let mut missing = 0;
     for (position, fact) in log.iter().enumerate().take(now).skip(held.since + 1) {
         let Fact::Due {
@@ -167,40 +171,34 @@ fn missing_observations(
         else {
             continue;
         };
-        let replaced = held.extra.iter().any(|extra| (extra - at).abs() < period);
-        if serves != Some(position) && !replaced {
-            missing += 1;
+        if serves == Some(position) {
+            continue;
+        }
+        match unused.iter().position(|extra| (extra - at).abs() < period) {
+            Some(replacement) => drop(unused.remove(replacement)),
+            None => missing += 1,
         }
     }
-    missing
+    (missing, unused)
 }
 
-/// The longest silence that ends after `since`, over the moments at which the host's copy equalled
-/// the source's value and the host had proof of it.
-fn input_silence(log: &[Fact], since: usize, now: usize, at: Ticks) -> Option<Ticks> {
+/// The longest silence that ends after the last frame in this state, over the moments at which the
+/// host's copy equalled the source's value and the host had proof of it. No silence reaches back
+/// to before the state began.
+fn input_silence(log: &[Fact], held: &Held, now: usize, at: Ticks) -> Option<Ticks> {
     let mut source = 0_u32;
     let mut copy = None;
     let mut known_stale = false;
-    let mut start = 0;
-    let mut last = None;
+    let mut last = held.born;
     let mut longest = 0;
-    let mut living_proof = false;
     for (position, fact) in log.iter().enumerate().take(now) {
         let proof = match *fact {
-            Fact::Declared { at } => {
-                // A host that goes on living keeps its copy of the input.
-                let held = last.filter(|_| living_proof);
-                start = at;
-                last = Some(held.map_or(at, |held: Ticks| held.max(at)));
-                continue;
-            }
             Fact::Changed => {
                 source += 1;
                 continue;
             }
             Fact::ProcessDied => {
                 copy = None;
-                living_proof = false;
                 continue;
             }
             Fact::KnownStale => {
@@ -215,16 +213,14 @@ fn input_silence(log: &[Fact], since: usize, now: usize, at: Ticks) -> Option<Ti
             Fact::Heard { at } if copy == Some(source) && !known_stale => at,
             _ => continue,
         };
-        living_proof = true;
-        // Before the schedule starts there is no silence to count.
-        let proof = proof.max(start);
-        if position > since {
-            longest = longest.max(proof - last?);
+        let proof = proof.max(held.born);
+        if position > held.since {
+            longest = longest.max(proof - last);
         }
-        last = Some(proof);
+        last = proof;
     }
-    if !living_proof || known_stale {
+    if copy.is_none() || known_stale {
         return None;
     }
-    Some(longest.max(at - last?))
+    Some(longest.max(at - last))
 }

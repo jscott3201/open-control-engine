@@ -1,18 +1,19 @@
-//! The exact sequences of the three reviews of the note, and those the search found, in seconds.
+//! The exact sequences of the note's reviews, and those the search found, in seconds.
 //!
-//! Each one runs twice: without the rule that answers it, where it must read true wrongly, and
-//! with every rule, where it must read false.
+//! Most run twice: without the rule that answers them, where they must read true wrongly, and with
+//! every rule, where they must read false.
 
-use crate::rules::{Break, Marks, Refusal, Rule, Rules, SavedState, Token, Tracker, judge_frames};
+use crate::rules::{Break, Marks, Reason, Refusal, Rule, Rules, Token, Tracker, judge_frames};
 use crate::windows::{Cadence, MaxGap, Schedule, Tolerance};
 
-/// A minute's cadence from zero, with an hour's horizon.
+/// A minute's cadence from zero.
 pub fn minutes(tolerance: Tolerance) -> Schedule {
-    every(60.0, tolerance)
+    minutes_from(0.0, tolerance)
 }
 
-fn every(period: f64, tolerance: Tolerance) -> Schedule {
-    Schedule::Cadence(Cadence::new(0.0, period, tolerance, 36_000.0).unwrap())
+/// A minute's cadence from a start of the host's choice.
+pub fn minutes_from(start: f64, tolerance: Tolerance) -> Schedule {
+    Schedule::Cadence(Cadence::new(start, 60.0, tolerance, 400_000.0).unwrap())
 }
 
 /// Frames as sightings, a minute apart, at a gap the host chose.
@@ -89,10 +90,6 @@ fn needs_since_review(rules: &[Rule], last_flag: impl Fn(Rules) -> bool) {
     needs(rules, last_flag);
 }
 
-fn saved(tracker: &Tracker) -> SavedState {
-    tracker.state()
-}
-
 // --- review 1 -----------------------------------------------------------------------------------
 
 #[test]
@@ -127,26 +124,13 @@ fn a_frame_before_the_first_window_is_refused() {
 }
 
 #[test]
-fn a_resume_under_another_period_reads_false() {
-    needs(&[Rule::ResumeChecksSchedule], |rules| {
-        let mut rig = Rig::new(rules, minutes(Tolerance::Quarter));
-        assert_eq!(rig.run(&[0.0, 60.0, 120.0]), [true; 3]);
-        let state = saved(&rig.tracker);
-        // Frames at 180 and 240 are lost, and the new cadence has no instant there.
-        let slower = every(180.0, Tolerance::Half);
-        Rig::over(Tracker::resume(rules, slower, state), Some(120.0)).frame(269.0)
-    });
-}
-
-#[test]
-fn a_tracker_newer_than_its_engine_reads_false() {
+fn an_engine_rolled_back_under_its_tracker_reads_false_without_a_report() {
     needs(&[Rule::MarksAreCompared], |rules| {
         let mut rig = Rig::new(rules, minutes(Tolerance::Quarter));
         rig.run(&[0.0, 60.0, 120.0]);
-        let newer = saved(&rig.tracker);
         // The engine's snapshot was taken after the frame at 60.
-        let tracker = Tracker::resume(rules, minutes(Tolerance::Quarter), newer);
-        Rig::over(tracker, Some(60.0)).frame(180.0)
+        rig.marks.last_frame = Some(60.0);
+        rig.frame(180.0)
     });
 }
 
@@ -250,66 +234,14 @@ fn a_token_is_used_once_and_only_while_it_is_the_newest() {
 }
 
 #[test]
-fn a_saved_field_that_cannot_be_used_pends_a_restore() {
-    let schedule = minutes(Tolerance::Quarter);
-    let mut rig = Rig::new(Rules::NOTE, schedule);
-    rig.run(&[0.0, 60.0]);
-    let good = saved(&rig.tracker);
-    let resumed = |state| {
-        let tracker = Tracker::resume(Rules::NOTE, schedule, state);
-        let mut rig = Rig::over(tracker, Some(60.0));
-        rig.tracker.verdict(120.0, rig.marks).unwrap()
-    };
-    assert!(resumed(good).continuous);
-    let last_frame = |last_frame| SavedState { last_frame, ..good };
-    for bad in [
-        last_frame(None),
-        last_frame(Some(f64::NAN)),
-        last_frame(Some(f64::INFINITY)),
-        last_frame(Some(-1e300)),
-        last_frame(Some(1e300)),
-        last_frame(Some(60.0_f64.next_up())),
-        SavedState {
-            pending: 1 << 9,
-            ..good
-        },
-        SavedState {
-            schedule: [7; 6],
-            ..good
-        },
-    ] {
-        let verdict = resumed(bad);
-        assert!(!verdict.continuous, "{bad:?}");
-        assert!(verdict.breaks.has(Break::Restore), "{bad:?}");
-    }
-}
-
-#[test]
-fn causes_of_another_build_are_not_dropped_in_silence() {
-    needs(&[Rule::ResumeChecksFields], |rules| {
-        let mut rig = Rig::new(rules, minutes(Tolerance::Quarter));
-        rig.run(&[0.0, 60.0]);
-        let state = SavedState {
-            pending: 1 << 9,
-            ..saved(&rig.tracker)
-        };
-        let tracker = Tracker::resume(rules, minutes(Tolerance::Quarter), state);
-        Rig::over(tracker, Some(60.0)).frame(120.0)
-    });
-}
-
-#[test]
-fn a_saved_cause_stays_pending_until_a_frame_is_accepted() {
-    let schedule = minutes(Tolerance::Quarter);
-    let mut rig = Rig::new(Rules::NOTE, schedule);
+fn a_cause_stays_pending_until_a_frame_is_accepted() {
+    let mut rig = Rig::new(Rules::NOTE, minutes(Tolerance::Quarter));
     rig.run(&[0.0, 60.0]);
     rig.tracker.report(Break::Other);
-    let reported = saved(&rig.tracker);
-    let _ = rig.flag(120.0); // Consumes the cause; no frame runs.
-    for state in [reported, saved(&rig.tracker)] {
-        let tracker = Tracker::resume(Rules::NOTE, schedule, state);
-        assert!(!Rig::over(tracker, Some(60.0)).frame(120.0));
+    for _ in 0..3 {
+        assert!(!rig.flag(120.0).0); // Consumes the cause; no frame runs.
     }
+    assert_eq!(rig.run(&[120.0, 180.0]), [false, true]);
 }
 
 // --- review 3 -----------------------------------------------------------------------------------
@@ -325,23 +257,13 @@ fn an_input_never_sighted_reads_false() {
 }
 
 #[test]
-fn a_resume_without_a_usable_sighting_stays_false_until_one_arrives() {
-    // A: the saved sighting is dropped, the first verdict uses up the restore, and the second
-    // read true with no sighting since the resume.
-    let after_resume = |rules| {
-        let mut rig = Rig::new(rules, reported(900.0));
-        rig.tracker.sighted(0.0).unwrap();
-        rig.frame(0.0);
-        let state = SavedState {
-            last_sighting: Some(f64::NAN),
-            ..saved(&rig.tracker)
-        };
-        Rig::over(Tracker::resume(rules, reported(900.0), state), Some(0.0))
-    };
+fn a_new_tracker_over_a_used_engine_stays_false_until_a_sighting_arrives() {
+    // A: the first verdict uses up the restore, and the second read true with no sighting.
+    let restarted = |rules| Rig::over(Tracker::new(rules, reported(900.0)), Some(0.0));
     needs_since_review(&[Rule::StartIsNotASighting], |rules| {
-        after_resume(rules).run(&[60.0, 120.0])[1]
+        restarted(rules).run(&[60.0, 120.0])[1]
     });
-    let mut rig = after_resume(Rules::NOTE);
+    let mut rig = restarted(Rules::NOTE);
     assert_eq!(rig.run(&[60.0, 120.0]), [false; 2]);
     rig.tracker.sighted(180.0).unwrap();
     assert_eq!(rig.run(&[180.0, 240.0]), [false, true]);
@@ -355,7 +277,9 @@ fn a_first_frame_late_in_the_gap_reads_false() {
     });
     // A quarter period of the start is the bound, whatever the gap is.
     assert!(Rig::new(Rules::NOTE, frames(110.0)).frame(15.0));
-    assert!(!Rig::new(Rules::NOTE, frames(110.0)).frame(15.1));
+    let mut late = Rig::new(Rules::NOTE, frames(110.0));
+    let verdict = late.tracker.verdict(15.1, late.marks).unwrap();
+    assert_eq!((verdict.reason, verdict.missed), (Reason::Missed, 0));
 }
 
 #[test]
@@ -370,25 +294,6 @@ fn a_sighting_after_the_frame_never_vouches_for_a_later_one() {
             rig.run(&[500.0, last])[1]
         });
     }
-}
-
-#[test]
-fn a_saved_sighting_in_the_future_never_vouches() {
-    // B: the maximum gap has no horizon, so the field check cannot refuse it.
-    needs_since_review(
-        &[Rule::ResumeDropsSighting, Rule::ClockStepDropsSighting],
-        |rules| {
-            let mut rig = Rig::new(rules, reported(100.0));
-            rig.tracker.sighted(0.0).unwrap();
-            rig.frame(0.0);
-            let state = SavedState {
-                last_sighting: Some(1_000.0),
-                ..saved(&rig.tracker)
-            };
-            let tracker = Tracker::resume(rules, reported(100.0), state);
-            Rig::over(tracker, Some(0.0)).run(&[500.0, 1_020.0])[1]
-        },
-    );
 }
 
 #[test]
@@ -418,17 +323,17 @@ fn a_previous_time_that_is_no_number_or_later_reads_false() {
     for schedule in [minutes(Tolerance::Quarter), frames(90.0)] {
         for previous in [f64::NAN, 180.0] {
             let judged = judge_frames(Rules::NOTE, &schedule, Some(previous), 120.0);
-            assert_ne!(judged.0, crate::rules::Reason::Continuous, "{previous}");
+            assert_ne!(judged.0, Reason::Continuous, "{previous}");
         }
         assert_eq!(
             judge_frames(Rules::NOTE, &schedule, Some(60.0), 120.0).0,
-            crate::rules::Reason::Continuous
+            Reason::Continuous
         );
     }
     // Without the conjunct the window rule lets the NaN through.
     let reviewed = Rules::NOTE.without(Rule::PreviousNotLater);
     let judged = judge_frames(reviewed, &minutes(Tolerance::Quarter), Some(180.0), 120.0);
-    assert_eq!(judged.0, crate::rules::Reason::Continuous);
+    assert_eq!(judged.0, Reason::Continuous);
 }
 
 #[test]
@@ -472,30 +377,17 @@ fn a_sighting_with_nothing_to_compare_with_pends_a_lapse() {
     needs(&[Rule::UncomparedSightingLapses], |rules| {
         let mut rig = Rig::new(rules, reported(100.0));
         rig.tracker.sighted(0.0).unwrap();
-        rig.frame(0.0);
-        let state = saved(&rig.tracker);
-        // The host is away for ten minutes and reads the input again when it is back.
-        let mut rig = Rig::over(Tracker::resume(rules, reported(100.0), state), Some(0.0));
+        rig.tracker.report(Break::LapsedSubscription);
+        assert!(!rig.frame(60.0));
+        // The subscription comes back after ten minutes.
         rig.tracker.sighted(600.0).unwrap();
         rig.frame(600.0)
     });
 }
 
 #[test]
-fn a_resume_never_trusts_a_copy_the_old_process_held() {
-    needs_since_review(&[Rule::ResumeDropsSighting], |rules| {
-        let mut rig = Rig::new(rules, reported(100.0));
-        rig.tracker.sighted(0.0).unwrap();
-        rig.frame(0.0);
-        // The new process has received nothing: its input is at the default.
-        let tracker = Tracker::resume(rules, reported(100.0), saved(&rig.tracker));
-        Rig::over(tracker, Some(0.0)).frame(60.0)
-    });
-}
-
-#[test]
 fn a_reported_lapse_ends_what_the_last_sighting_vouched_for() {
-    needs_since_review(&[Rule::ReportedLapseDropsSighting], |rules| {
+    needs_since_review(&[Rule::LapseDropsSighting], |rules| {
         let mut rig = Rig::new(rules, reported(900.0));
         rig.tracker.sighted(0.0).unwrap();
         rig.frame(0.0);
@@ -508,12 +400,88 @@ fn a_reported_lapse_ends_what_the_last_sighting_vouched_for() {
 #[test]
 fn a_new_tracker_over_a_used_engine_does_not_measure_from_the_start() {
     needs(&[Rule::RestoreEndsTheStart], |rules| {
-        // The clock lost minutes before the engine's frame at 0, and the old process knew. The new
-        // one does not, and the first value it receives comes 80 seconds after the start by a
-        // clock that cannot say how long that really was.
+        // The first value after a restart comes 80 seconds after the start, by a clock that may
+        // have stood still for hours before that.
         let mut rig = Rig::over(Tracker::new(rules, reported(100.0)), Some(0.0));
         assert!(!rig.frame(60.0));
         rig.tracker.sighted(80.0).unwrap();
         rig.frame(120.0)
     });
+}
+
+// --- review 4 -----------------------------------------------------------------------------------
+
+#[test]
+fn a_reported_restore_ends_the_start_like_a_detected_one() {
+    needs(&[Rule::RestoreEndsTheStart], |rules| {
+        let mut rig = Rig::new(rules, reported(200.0));
+        rig.run(&[60.0]);
+        // A firmware host puts back the state words of an earlier run. The engine's last frame
+        // time stays, so only the report tells, and no value has arrived since that run.
+        rig.tracker.report(Break::Restore);
+        assert!(!rig.frame(120.0));
+        rig.tracker.sighted(150.0).unwrap();
+        rig.frame(180.0)
+    });
+}
+
+#[test]
+fn a_sighting_that_is_no_number_is_a_lapse() {
+    needs(&[Rule::UnusableSightingLapses], |rules| {
+        let mut rig = Rig::new(rules, reported(900.0));
+        rig.tracker.sighted(0.0).unwrap();
+        assert!(rig.frame(0.0));
+        let refused = rig.tracker.sighted(f64::NAN);
+        assert_eq!(refused, Err(Refusal::NotFinite));
+        // The first frame uses up the cause. The sighting at 0 vouches for nothing after it.
+        rig.run(&[60.0, 120.0])[1]
+    });
+}
+
+#[test]
+fn an_engine_time_that_is_no_number_is_refused_as_such() {
+    for time in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let refusal = |rules| {
+            let mut rig = Rig::new(rules, minutes(Tolerance::Quarter));
+            rig.frame(0.0);
+            rig.marks.last_frame = Some(time);
+            rig.tracker.verdict(60.0, rig.marks).err()
+        };
+        assert_eq!(refusal(Rules::NOTE), Some(Refusal::EngineTime));
+        assert_ne!(
+            refusal(Rules::NOTE.without(Rule::EngineTimeIsFinite)),
+            Some(Refusal::EngineTime)
+        );
+    }
+    // The refusal pends a restore and leaves the tracker's own last frame alone.
+    let mut rig = Rig::new(Rules::NOTE, minutes(Tolerance::Quarter));
+    rig.frame(0.0);
+    rig.marks.last_frame = Some(f64::NAN);
+    rig.frame(60.0);
+    rig.marks.last_frame = Some(0.0);
+    let verdict = rig.tracker.verdict(60.0, rig.marks).unwrap();
+    assert!(verdict.breaks.has(Break::Restore) && !verdict.breaks.has(Break::ClockStep));
+    assert!(!verdict.continuous);
+}
+
+#[test]
+fn a_verdict_after_a_restore_counts_from_the_engines_last_frame() {
+    let restored = |rules| {
+        let mut rig = Rig::new(rules, minutes(Tolerance::Quarter));
+        rig.run(&[0.0, 60.0, 120.0]);
+        rig.marks.last_frame = Some(60.0);
+        rig
+    };
+    // The engine no longer holds the frame at 120: one window is empty before the one at 180.
+    let mut rig = restored(Rules::NOTE);
+    assert_eq!(rig.tracker.verdict(180.0, rig.marks).unwrap().missed, 1);
+    // It accepts a frame at 115, so the tracker does not refuse it.
+    let mut rig = restored(Rules::NOTE);
+    assert_eq!(rig.run(&[115.0, 180.0]), [false, true]);
+    let without = Rules::NOTE.without(Rule::MarksAreAdopted);
+    let mut rig = restored(without);
+    assert_eq!(rig.tracker.verdict(180.0, rig.marks).unwrap().missed, 0);
+    let mut rig = restored(without);
+    let refused = rig.tracker.verdict(115.0, rig.marks).unwrap_err();
+    assert_eq!(refused, Refusal::Regression);
 }

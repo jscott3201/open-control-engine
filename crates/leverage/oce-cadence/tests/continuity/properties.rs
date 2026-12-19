@@ -140,9 +140,9 @@ fn the_search_finds_what_the_third_review_found() {
 /// A rule, and a declaration, a starting sequence and a duty whose search needs it. The duty is
 /// [`Duty::ReportVisibleSteps`] where the rule sees a step for itself.
 ///
-/// The search has not needed [`Rule::ResumeChecksSchedule`], [`Rule::ResumeChecksFields`] or
-/// [`Rule::PreviousNotLater`]. The named sequences do.
-const NEEDED: [(Rule, Family, u64, Option<Duty>); 23] = {
+/// The search has not needed [`Rule::EngineTimeIsFinite`], [`Rule::PreviousNotLater`] or
+/// [`Rule::UnusableSightingLapses`]. The named tests do.
+const NEEDED: [(Rule, Family, u64, Option<Duty>); 25] = {
     use Family::{Explicit, Frames, Half, Quarter, Reported, WideFrames};
     const VISIBLE: Option<Duty> = Some(Duty::ReportVisibleSteps);
     [
@@ -161,14 +161,16 @@ const NEEDED: [(Rule, Family, u64, Option<Duty>); 23] = {
         (Rule::ClockBeforeRange, Frames, 0, VISIBLE),
         (Rule::ClockBeforeRange, Reported, 0, VISIBLE),
         (Rule::AcceptClearsOnlyConsumed, Quarter, 0, None),
-        (Rule::RefusedVerdictMovesNothing, Reported, 144_000, None),
+        (Rule::MarksAreAdopted, Reported, 95_000, VISIBLE),
+        (Rule::RefusedVerdictMovesNothing, Half, 79_000, None),
         (Rule::StartIsNotASighting, Reported, 0, None),
         (Rule::FirstFrameNearStart, Frames, 0, None),
         (Rule::FirstFrameNearStart, WideFrames, 0, None),
         (Rule::ClockStepDropsSighting, Reported, 0, VISIBLE),
-        (Rule::EarlierSightingIsClockStep, Reported, 0, VISIBLE),
+        (Rule::EarlierSightingIsClockStep, Reported, 9_000, VISIBLE),
         (Rule::UncomparedSightingLapses, Reported, 0, None),
-        (Rule::ReportedLapseDropsSighting, Reported, 0, None),
+        (Rule::LapseDropsSighting, Reported, 0, None),
+        (Rule::RestoreEndsTheStart, Reported, 0, None),
     ]
 };
 
@@ -187,48 +189,53 @@ fn each_rule_that_is_taken_away_is_missed() {
 }
 
 #[test]
-fn a_resume_that_keeps_its_sighting_is_found() {
-    let mut search = Search::new(Family::Reported, Trouble::All, 10_000);
-    clean(search);
-    search.rules = Rules::NOTE.without(Rule::ResumeDropsSighting);
-    wrong(search);
-}
-
-#[test]
 fn each_duty_that_is_neglected_is_missed() {
     use Family::{Explicit, Frames, Half, Quarter, Reported, WideFrames};
-    for (duty, family) in [
-        (Duty::ReportBackwardSteps, Quarter),
-        (Duty::ReportBackwardSteps, Half),
-        (Duty::ReportBackwardSteps, Frames),
-        (Duty::ReportBackwardSteps, Reported),
-        (Duty::ReportRestore, WideFrames),
-        (Duty::ReportEveryHeldValue, Quarter),
-        (Duty::ReportEveryHeldValue, Frames),
-        (Duty::DeclareAgainAfterStep, Half),
-        (Duty::DeclareAgainAfterStep, Explicit),
-        (Duty::WaitForValue, Reported),
-        (Duty::CountOnlyNumberedKeepAlives, Reported),
-        (Duty::KeepFrameOrder, Quarter),
-        (Duty::KeepFrameOrder, Frames),
-        (Duty::KeepFrameOrder, Reported),
-        (Duty::JudgeAgainAfterReanchor, Quarter),
-        (Duty::JudgeAgainAfterReanchor, Frames),
-        (Duty::AcceptOnlyAccepted, Quarter),
+    for (duty, family, from) in [
+        (Duty::NewTracker, Quarter, 0),
+        (Duty::NewTracker, Half, 0),
+        (Duty::NewTracker, Explicit, 0),
+        (Duty::NewTracker, Frames, 0),
+        (Duty::NewTracker, WideFrames, 0),
+        (Duty::NewTracker, Reported, 0),
+        (Duty::ReportBackwardSteps, Quarter, 0),
+        (Duty::ReportBackwardSteps, Half, 0),
+        (Duty::ReportBackwardSteps, Frames, 0),
+        (Duty::ReportBackwardSteps, Reported, 0),
+        (Duty::ReportWakeUp, Quarter, 0),
+        (Duty::ReportWakeUp, Half, 0),
+        (Duty::ReportWakeUp, Frames, 0),
+        (Duty::ReportWakeUp, Reported, 0),
+        (Duty::ReadThenCheck, Quarter, 0),
+        (Duty::ReadThenCheck, Frames, 0),
+        (Duty::ReadThenCheck, Reported, 0),
+        (Duty::ReadAgain, Quarter, 0),
+        (Duty::ReadAgain, Frames, 0),
+        (Duty::ReadAgain, Reported, 0),
+        (Duty::ReportRestore, Quarter, 0),
+        (Duty::ReportRestore, Half, 0),
+        (Duty::ReportRestore, Frames, 0),
+        (Duty::ReportRestore, Reported, 8_000),
+        (Duty::ReportEveryHeldValue, Quarter, 0),
+        (Duty::ReportEveryHeldValue, Frames, 0),
+        (Duty::DeclareAgain, Quarter, 0),
+        (Duty::DeclareAgain, Explicit, 0),
+        (Duty::DeclareAgain, Frames, 0),
+        (Duty::NoExtraFrames, WideFrames, 5_000),
+        (Duty::WaitForValue, Reported, 0),
+        (Duty::CountOnlyNumberedKeepAlives, Reported, 0),
+        (Duty::KeepFrameOrder, Quarter, 0),
+        (Duty::KeepFrameOrder, Frames, 0),
+        (Duty::KeepFrameOrder, Reported, 0),
+        (Duty::JudgeAgainAfterReanchor, Quarter, 0),
+        (Duty::JudgeAgainAfterReanchor, Frames, 0),
+        (Duty::AcceptOnlyAccepted, Quarter, 0),
     ] {
         let mut search = Search::new(family, Trouble::All, 5_000);
+        search.from = from;
         search.duties = search.duties.without(duty);
         wrong(search);
     }
-}
-
-#[test]
-fn a_start_that_a_restart_made_stale_is_found() {
-    let mut search = Search::new(Family::Reported, Trouble::All, 1_000);
-    (search.seed, search.from) = (2, 7_363_000);
-    clean(search);
-    search.rules = Rules::NOTE.without(Rule::RestoreEndsTheStart);
-    wrong(search);
 }
 
 #[test]

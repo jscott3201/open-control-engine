@@ -1,15 +1,16 @@
-//! A simulated host: it has a clock that can step, a timer, an engine, saved state, a
-//! subscription and a process that can die. It drives the tracker as the note's host contract
-//! says and writes down what really happened for the oracle.
+//! A simulated host: it has a clock that can step and stop, a timer, an engine, saved state, a
+//! subscription, a machine that can be suspended and a process that can die. It drives the
+//! tracker as the note's host contract says and writes down what really happened for the oracle.
 //!
 //! Time passes in whole ticks, [`PERIOD`] to a period. Each duty of the host contract can be
-//! neglected ([`Duty`]), so a test can show what the tracker cannot see for itself.
+//! neglected ([`Duty`]), so a test can show what the tracker cannot see for itself. What happens
+//! to the clock while the process is down the host never learns.
 
 use crate::oracle::{Fact, Loss, Ticks};
-use crate::rules::{Break, Marks, Rules, SavedState, Token, Tracker};
+use crate::rules::{Break, Marks, Rules, Token, Tracker};
 use crate::script::{
-    Beat, Boot, Damage, Duties, Duty, Fate, Happening, Idle, Mode, PERIOD, Script, Setup, Stamp,
-    Timer, Width,
+    Beat, Boot, Duties, Duty, Fate, Happening, Idle, Mode, PERIOD, RollBack, Script, Setup, Stamp,
+    Timer, WhileDown, Width,
 };
 use crate::windows::{Cadence, MAX_FRAME_TIME_MAGNITUDE, MaxGap, Schedule, Slot, Tolerance};
 
@@ -18,8 +19,35 @@ use crate::windows::{Cadence, MAX_FRAME_TIME_MAGNITUDE, MaxGap, Schedule, Slot, 
 struct Engine {
     last_frame: Option<f64>,
     reanchors: u64,
-    /// When the last frame really ran. No part of the marks.
-    ran_at: Option<Ticks>,
+}
+
+/// What a save keeps: the engine, the clock reading, and the tracker for a host that neglects to
+/// make a new one.
+#[derive(Clone, Copy)]
+struct Save {
+    engine: Engine,
+    reading: Ticks,
+    tracker: Tracker,
+}
+
+/// Whether the host's process runs.
+#[derive(Clone, Copy)]
+enum Process {
+    Up,
+    /// Suspended since `from` until `until`.
+    Asleep {
+        from: Ticks,
+        until: Ticks,
+        clock_stops: bool,
+        timer_stops: bool,
+    },
+    /// Dead since `from` until `until`.
+    Down {
+        from: Ticks,
+        until: Ticks,
+        older: bool,
+        boot: Boot,
+    },
 }
 
 impl Engine {
@@ -59,23 +87,17 @@ struct Host<'a> {
     origin: Ticks,
     /// The host's clock minus true time.
     offset: Ticks,
-    running: bool,
-    boot: Option<(Ticks, bool, Boot)>,
-    engines: Vec<Engine>,
-    states: Vec<SavedState>,
-    last_step_back: Option<Ticks>,
-    /// A step the host has not reported, and the latest sighting before it.
+    process: Process,
+    saves: Vec<Save>,
+    /// A loss of time the host has not reported, and the latest sighting before it.
     unreported: bool,
     last_sighting: f64,
-    /// When the host declared the schedule.
-    declared_at: Ticks,
-    phase_moved: bool,
     accepting: Option<(Ticks, Token)>,
     held_reported: bool,
     beats: std::slice::Iter<'a, Beat>,
-    /// The timer's next observation, and the first one its run schedules.
+    /// The timer's next observation, and the phase of a free timer.
     next: i64,
-    first_scheduled: i64,
+    phase: Ticks,
     subscribed: bool,
     sent: u64,
     heard: u64,
@@ -90,11 +112,13 @@ pub fn run(setup: &Setup, script: &Script, rules: Rules, duties: Duties) -> Vec<
         while let Some((_, happening)) = happenings.next_if(|(at, _)| *at <= now) {
             host.happen(now, *happening);
         }
-        if host.accepting.is_some_and(|(at, _)| at <= now) {
+        if host.accepting.is_some_and(|(at, _)| at <= now) && host.awake() {
             host.finish();
         }
-        if host.boot.is_some_and(|(at, _, _)| at <= now) {
-            host.start_process(now);
+        match host.process {
+            Process::Asleep { until, .. } if until <= now => host.wake(now),
+            Process::Down { until, .. } if until <= now => host.start_process(now),
+            _ => {}
         }
         host.tick(now);
     }
@@ -127,30 +151,29 @@ impl<'a> Host<'a> {
             setup,
             rules,
             duties,
-            log: vec![Fact::Declared { at: 0 }],
+            log: vec![Fact::TakenUp { at: 0 }],
             engine: Engine::default(),
             tracker: Tracker::new(rules, schedule),
             origin: 0,
             offset: 0,
-            running: true,
-            boot: None,
-            engines: Vec::new(),
-            states: Vec::new(),
-            last_step_back: None,
+            process: Process::Up,
+            saves: Vec::new(),
             unreported: false,
             last_sighting: f64::NEG_INFINITY,
-            declared_at: Ticks::MIN,
-            phase_moved: false,
             accepting: None,
             held_reported: false,
             beats: script.beats.iter(),
             next: setup.first,
-            first_scheduled: 0,
+            phase: setup.phase,
             subscribed: true,
             sent: 0,
             heard: 0,
             holds_value: false,
         }
+    }
+
+    fn awake(&self) -> bool {
+        matches!(self.process, Process::Up)
     }
 
     fn reading(&self, now: Ticks) -> f64 {
@@ -174,21 +197,36 @@ impl<'a> Host<'a> {
 
     // --- the timer --------------------------------------------------------------------------
 
-    fn tick(&mut self, now: Ticks) {
-        let beat = self.beats.as_slice().first().copied();
-        let beat = beat.unwrap_or(Beat::PLAIN);
-        let clock = match self.setup.timer {
+    /// When the clock that drives the timer reaches observation number `index`.
+    fn instant(&self, index: i64) -> Ticks {
+        match self.setup.timer {
+            Timer::Free => index * PERIOD + self.phase + index.div_euclid(4) * self.setup.drift,
+            Timer::OwnClock => index * PERIOD + self.setup.phase,
+        }
+    }
+
+    /// That clock.
+    fn timer_clock(&self, now: Ticks) -> Ticks {
+        match self.setup.timer {
             Timer::Free => now,
             Timer::OwnClock => now + self.offset,
-        };
-        if clock < self.next * PERIOD + self.setup.phase + beat.jitter {
+        }
+    }
+
+    fn tick(&mut self, now: Ticks) {
+        if matches!(self.process, Process::Asleep { .. }) {
+            return;
+        }
+        let beat = self.beats.as_slice().first().copied();
+        let beat = beat.unwrap_or(Beat::PLAIN);
+        if self.timer_clock(now) < self.instant(self.next) + beat.jitter {
             return;
         }
         self.beats.next();
         let due = self.log.len();
         self.due(now, self.next);
         self.next += 1;
-        if !self.running || beat.fate == Fate::Stalls {
+        if !self.awake() || beat.fate == Fate::Stalls {
             return;
         }
         // A wrong finite reading is a clock that steps and steps back: before the frame when the
@@ -198,18 +236,27 @@ impl<'a> Host<'a> {
             _ => 0.0,
         };
         if wrong < 0.0 {
-            self.stepped_back(now);
+            self.lost_time(Duty::ReportBackwardSteps);
         }
         self.frame(now, Some(due), beat);
         if wrong > 0.0 {
-            self.stepped_back(now);
+            self.lost_time(Duty::ReportBackwardSteps);
         }
     }
 
-    /// The clock has lost time.
-    fn stepped_back(&mut self, now: Ticks) {
-        self.last_step_back = Some(now);
-        if !self.running || !self.duties.keep(Duty::ReportBackwardSteps) {
+    /// The instants that went by while the host could not act, the first possible at `from`: each
+    /// was an observation it meant to make.
+    fn skip_past_instants(&mut self, from: Ticks, now: Ticks) {
+        while self.instant(self.next) <= self.timer_clock(now) {
+            let at = now - (self.timer_clock(now) - self.instant(self.next));
+            self.due(at.max(from), self.next);
+            self.next += 1;
+        }
+    }
+
+    /// The running process sees that its clock has lost time, and that it owes `duty`.
+    fn lost_time(&mut self, duty: Duty) {
+        if !self.awake() || !self.duties.keep(duty) {
             return;
         }
         if self.duties.keep(Duty::ReportVisibleSteps) {
@@ -235,7 +282,9 @@ impl<'a> Host<'a> {
             return;
         }
         self.show_step(time, self.last_sighting);
-        self.last_sighting = time;
+        if time.is_finite() {
+            self.last_sighting = time;
+        }
         let _ = self.tracker.sighted(time);
     }
 
@@ -245,34 +294,51 @@ impl<'a> Host<'a> {
         self.tracker.flag(time, self.engine.marks())
     }
 
-    /// The host means to make its observation number `index` now.
+    /// The host means to make its observation number `index` now. Before the schedule begins it
+    /// makes them for nothing.
     fn due(&mut self, at: Ticks, index: i64) {
-        let scheduled = index >= self.first_scheduled;
+        let since_start = match self.setup.timer {
+            Timer::Free => self.instant(index) + self.offset - self.origin,
+            Timer::OwnClock => index * PERIOD - self.origin,
+        };
+        let known = match self.setup.timer {
+            Timer::Free if !self.setup.any_phase => self.setup.phase,
+            _ => 0,
+        };
+        let scheduled = since_start - known > -PERIOD / 2;
         self.log.push(Fact::Due { at, scheduled });
     }
 
-    fn step_clock(&mut self, now: Ticks, by: Ticks) {
+    fn step_clock(&mut self, now: Ticks, by: Ticks, duty: Duty) {
         self.offset += by;
         if by < 0 {
-            self.stepped_back(now);
+            self.lost_time(duty);
         }
         match self.setup.timer {
-            // The timer's next tick is the first its clock has not reached. It jumps over the
-            // rest, and each was an observation the host meant to make.
+            // The timer's next tick is the first its clock has not reached. A forward step never
+            // repeats an instant; a backward one does.
+            Timer::OwnClock if by > 0 => self.skip_past_instants(now, now),
             Timer::OwnClock => {
-                let clock = now + self.offset - self.setup.phase;
-                let next = clock.div_euclid(PERIOD) + 1;
-                for skipped in self.next..next {
-                    self.due(now, skipped);
-                }
-                // A forward step never repeats an instant; a backward one does.
-                self.next = if by > 0 { self.next.max(next) } else { next };
+                let clock = self.timer_clock(now) - self.setup.phase;
+                self.next = clock.div_euclid(PERIOD) + 1;
             }
-            Timer::Free => self.phase_moved = !self.setup.any_phase,
+            Timer::Free if self.awake() && !self.setup.any_phase => self.phase_moved(now),
+            Timer::Free => {}
         }
-        if self.running && self.phase_moved && self.duties.keep(Duty::DeclareAgainAfterStep) {
-            self.declare_again(now);
-            self.tracker = Tracker::resume(self.rules, self.schedule(), self.tracker.state());
+    }
+
+    /// A free timer starts at another phase. Its first tick is still to come.
+    fn restart_timer(&mut self, now: Ticks, slip: Ticks) {
+        self.phase += slip;
+        while self.instant(self.next) <= now {
+            self.next += 1;
+        }
+    }
+
+    /// A free timer no longer ticks at the declared instants.
+    fn phase_moved(&mut self, now: Ticks) {
+        if self.duties.keep(Duty::DeclareAgain) {
+            self.take_up(now, true);
         }
     }
 
@@ -280,27 +346,57 @@ impl<'a> Host<'a> {
         declare(self.setup, self.origin)
     }
 
-    /// Moves the declared origin onto the timer's next tick, as it now reads.
-    fn declare_again(&mut self, now: Ticks) {
-        self.phase_moved = false;
-        self.declared_at = now;
-        self.first_scheduled = self.next;
-        self.origin = match self.setup.timer {
-            Timer::Free => self.next * PERIOD + self.offset,
-            Timer::OwnClock => self.next * PERIOD,
-        };
-        let at = self.origin - self.offset;
-        self.log.push(Fact::Declared { at });
+    /// Makes a tracker for the engine as it stands. A new declaration begins at the timer's next
+    /// tick, as it now reads.
+    fn take_up(&mut self, now: Ticks, declares: bool) {
+        if declares {
+            self.origin = match self.setup.timer {
+                Timer::Free => self.instant(self.next) + self.offset - self.setup.phase,
+                Timer::OwnClock => self.next * PERIOD,
+            };
+        }
+        self.tracker = Tracker::new(self.rules, self.schedule());
+        self.last_sighting = f64::NEG_INFINITY;
+        let at = (self.origin - self.offset).max(now);
+        self.log.push(Fact::TakenUp { at });
     }
 
     // --- one frame --------------------------------------------------------------------------
 
     fn frame(&mut self, now: Ticks, serves: Option<usize>, beat: Beat) {
         self.finish();
-        let reading = match beat.fate {
+        let mut reading = match beat.fate {
             Fate::BadReading(reading) => reading,
             _ => self.reading(now),
         };
+        let mut serves = serves;
+        let inside = match beat.fate {
+            Fate::ClockStepsInside(by) => by,
+            _ => 0,
+        };
+        let looks_after = self.duties.keep(Duty::ReadThenCheck);
+        if inside < 0 && looks_after {
+            self.step_clock(now, inside, Duty::ReportBackwardSteps);
+        } else if inside < 0 {
+            // The host has looked already, and sees the loss in its next turn.
+            self.step_clock(now, inside, Duty::ReadThenCheck);
+        }
+        if inside < 0 && (!looks_after || self.duties.keep(Duty::ReadAgain)) {
+            // At its new reading the frame is an extra one: the timer may tick there again.
+            reading = self.reading(now);
+            serves = None;
+        }
+        self.observe(now, serves, beat, reading);
+        if inside < 0 && !looks_after {
+            self.lost_time(Duty::ReportBackwardSteps);
+        }
+        if inside > 0 {
+            // The host looks for a loss of time only, so it keeps the reading from before.
+            self.step_clock(now, inside, Duty::ReportBackwardSteps);
+        }
+    }
+
+    fn observe(&mut self, now: Ticks, serves: Option<usize>, beat: Beat, reading: f64) {
         let time = self.stamp(reading);
         if self.setup.stamp == Stamp::Nominal && self.engine.last_frame == Some(time) {
             return; // A second frame for one instant.
@@ -379,7 +475,6 @@ impl<'a> Host<'a> {
     }
 
     fn ran(&mut self, at: Ticks, serves: Option<usize>, fresh: bool, flag: bool) {
-        self.engine.ran_at = Some(at);
         self.log.push(Fact::Frame {
             at,
             serves,
@@ -399,14 +494,16 @@ impl<'a> Host<'a> {
 
     fn happen(&mut self, now: Ticks, happening: Happening) {
         match happening {
-            Happening::ClockStep(by) => self.step_clock(now, by),
+            // A clock that runs through a suspend is not one that steps in it.
+            Happening::ClockStep(_) if matches!(self.process, Process::Asleep { .. }) => {}
+            Happening::ClockStep(by) => self.step_clock(now, by, Duty::ReportBackwardSteps),
             Happening::Change { lost } => {
                 self.log.push(Fact::Changed);
                 self.message(now, true, lost);
             }
             Happening::KeepAlive => self.message(now, false, false),
             Happening::SubscriptionDies => self.subscribed = false,
-            _ if self.running => self.act(now, happening),
+            _ if self.awake() => self.act(now, happening),
             _ => {}
         }
     }
@@ -414,37 +511,53 @@ impl<'a> Host<'a> {
     /// What only a running host does.
     fn act(&mut self, now: Ticks, happening: Happening) {
         match happening {
-            Happening::Save { engine, state } => {
-                if engine {
-                    self.engines.push(self.engine);
-                    self.log.push(Fact::Saved);
-                }
-                if state {
-                    self.states.push(self.tracker.state());
-                }
+            Happening::Suspend {
+                ticks,
+                clock_stops,
+                timer_stops,
+            } => {
+                self.process = Process::Asleep {
+                    from: now,
+                    until: now + ticks,
+                    clock_stops,
+                    timer_stops,
+                };
             }
-            Happening::RollBack { older, paired } => {
+            Happening::TimerRestarts { slip } if self.setup.timer == Timer::Free => {
+                self.restart_timer(now, slip);
+                self.phase_moved(now);
+            }
+            Happening::Save => {
+                self.log.push(Fact::Saved);
+                self.saves.push(Save {
+                    engine: self.engine,
+                    reading: now + self.offset,
+                    tracker: self.tracker,
+                });
+            }
+            Happening::RollBack { older, what } => {
                 self.finish();
-                if !self.restore(older) {
+                let before = self.engine;
+                let words = what == RollBack::StateWords;
+                if words && before.last_frame.is_none() || !self.restore(older) {
                     return;
                 }
-                match newest(&self.states, older) {
-                    Some(state) if paired => {
-                        self.tracker = Tracker::resume(self.rules, self.schedule(), state);
-                        self.report_step_since_last_frame();
-                    }
-                    _ if self.duties.keep(Duty::ReportRestore) => {
-                        self.tracker.report(Break::Restore);
-                    }
-                    _ => {}
+                if words {
+                    self.engine = before;
+                }
+                if what == RollBack::SnapshotAndTracker {
+                    self.take_up(now, false);
+                } else if self.duties.keep(Duty::ReportRestore) {
+                    self.tracker.report(Break::Restore);
                 }
             }
-            Happening::Reseed => {
+            Happening::Reseed { declares } => {
                 self.finish();
                 self.engine.last_frame = None;
-                self.engine.ran_at = None;
                 self.log.push(Fact::Reseeded);
-                self.report_step_since_last_frame();
+                if self.duties.keep(Duty::NewTracker) {
+                    self.take_up(now, declares);
+                }
             }
             Happening::Reanchor { reported } => {
                 self.finish();
@@ -457,13 +570,22 @@ impl<'a> Host<'a> {
                 }
             }
             Happening::Crash { down, older, boot } => {
-                self.running = false;
+                self.process = Process::Down {
+                    from: now,
+                    until: now + down,
+                    older,
+                    boot,
+                };
                 self.subscribed = false;
                 self.accepting = None;
                 self.log.push(Fact::ProcessDied);
-                self.boot = Some((now + down, older, boot));
             }
-            Happening::ExtraFrame => self.frame(now, None, Beat::PLAIN),
+            Happening::ExtraFrame => {
+                let frames = matches!(self.setup.mode, Mode::Frames(_));
+                if !(frames && self.duties.keep(Duty::NoExtraFrames)) {
+                    self.frame(now, None, Beat::PLAIN);
+                }
+            }
             Happening::Report(cause) => self.tracker.report(cause),
             Happening::IdleVerdict(idle) => self.idle_verdict(now, idle),
             Happening::BadSighting(time) => {
@@ -482,6 +604,7 @@ impl<'a> Host<'a> {
             }
             Happening::Reread => self.value(now, self.stamp(self.reading(now))),
             Happening::ClockStep(_)
+            | Happening::TimerRestarts { .. }
             | Happening::Change { .. }
             | Happening::KeepAlive
             | Happening::SubscriptionDies => {}
@@ -507,7 +630,7 @@ impl<'a> Host<'a> {
             return;
         }
         self.sent += 1;
-        if lost || !self.running {
+        if lost || !self.awake() {
             return;
         }
         if self.setup.numbered && self.sent != self.heard + 1 {
@@ -537,88 +660,104 @@ impl<'a> Host<'a> {
 
     /// Puts saved engine state back, if there is any.
     fn restore(&mut self, older: bool) -> bool {
-        let Some(engine) = newest(&self.engines, older) else {
+        let Some(number) = newest(&self.saves, older) else {
             return false;
         };
-        self.engine = engine;
-        self.log
-            .push(Fact::Restored(index_of_newest(self.engines.len(), older)));
+        self.engine = self.saves[number].engine;
+        self.log.push(Fact::Restored(number));
         true
     }
 
-    /// After a restart or a re-seed the tracker may never have heard of a step since its engine's
-    /// last frame, or since the schedule was declared when the engine holds none.
-    fn report_step_since_last_frame(&mut self) {
-        let since = self.engine.ran_at.unwrap_or(self.declared_at);
-        if self.last_step_back.is_some_and(|at| at >= since)
-            && self.duties.keep(Duty::ReportBackwardSteps)
-        {
-            self.tracker.report(Break::ClockStep);
+    /// The machine runs again after a suspend.
+    fn wake(&mut self, now: Ticks) {
+        let Process::Asleep {
+            from,
+            clock_stops,
+            timer_stops,
+            ..
+        } = self.process
+        else {
+            return;
+        };
+        self.process = Process::Up;
+        let slept = now - from;
+        let own = self.setup.timer == Timer::OwnClock;
+        let first = from + self.instant(self.next) - self.timer_clock(from);
+        if clock_stops {
+            self.offset -= slept;
+        }
+        if if own { clock_stops } else { timer_stops } {
+            // The timer goes on where it stopped: whole periods are lost, and the rest is late.
+            for lost in 0..slept / PERIOD {
+                self.due(first + lost * PERIOD, self.next);
+                self.next += i64::from(!own);
+            }
+            if !own {
+                self.phase += slept % PERIOD;
+            }
+        } else {
+            self.skip_past_instants(from, now);
+        }
+        if clock_stops {
+            self.lost_time(Duty::ReportWakeUp);
+        }
+        if !own && !self.setup.any_phase {
+            self.phase_moved(now);
         }
     }
 
+    /// A new process starts. It knows what is on its disk and in its configuration, and nothing
+    /// of what the clock did.
     fn start_process(&mut self, now: Ticks) {
-        let Some((_, older, boot)) = self.boot.take() else {
+        let Process::Down {
+            from, older, boot, ..
+        } = self.process
+        else {
             return;
         };
-        self.running = true;
+        let save = newest(&self.saves, older);
+        let lost = match boot.clock {
+            WhileDown::Runs => 0,
+            WhileDown::Stops => from - now,
+            WhileDown::BootsAtTheSave => {
+                save.map_or(0, |save| self.saves[save].reading - (now + self.offset))
+            }
+        };
+        if lost != 0 {
+            self.step_clock(now, lost, Duty::ReportBackwardSteps);
+        }
+        if self.setup.timer == Timer::Free {
+            self.restart_timer(now, boot.slip);
+        }
+        self.process = Process::Up;
         self.holds_value = false;
         self.held_reported = false;
-        self.engine = Engine::default();
-        let moved = self.phase_moved && self.duties.keep(Duty::DeclareAgainAfterStep);
-        if moved {
-            self.declare_again(now);
-        }
         self.unreported = false;
-        self.last_sighting = f64::NEG_INFINITY;
-        let restored = matches!(boot, Boot::Resume(_) | Boot::NewTracker) && self.restore(older);
-        let state = newest(&self.states, older);
-        if boot == Boot::NewRun {
-            self.declare_again(now);
-        }
+        self.engine = Engine::default();
+        let restored = boot.restores && self.restore(older);
         if !restored {
             self.log.push(Fact::Reseeded);
         }
-        self.tracker = match (boot, state) {
-            (Boot::Resume(damage), Some(state)) => {
-                let state = self.damaged(state, damage);
-                Tracker::resume(self.rules, self.schedule(), state)
-            }
-            (Boot::ColdEngine, Some(state)) => Tracker::resume(self.rules, self.schedule(), state),
-            _ => Tracker::new(self.rules, self.schedule()),
-        };
-        self.report_step_since_last_frame();
-    }
-
-    fn damaged(&self, mut state: SavedState, damage: Damage) -> SavedState {
-        match damage {
-            Damage::None => {}
-            Damage::LastFrame(time) => state.last_frame = Some(time),
-            Damage::LastSighting(time) => state.last_sighting = Some(time),
-            Damage::LastFrameMoved => {
-                state.last_frame = state
-                    .last_frame
-                    .map(|last| last + self.setup.tick * 16.0)
-                    .or(Some(self.setup.origin));
-            }
-            Damage::LastSightingMoved => {
-                state.last_sighting = Some(self.setup.origin + self.setup.tick * 4096.0);
-            }
-            Damage::UnknownCauses => state.pending <<= 8,
-            Damage::OtherSchedule => state.schedule[2] ^= 1,
-            Damage::CausesCleared => state.pending = 0,
+        if let Some(save) = save
+            && restored
+            && !self.duties.keep(Duty::NewTracker)
+        {
+            self.tracker = self.saves[save].tracker;
+            return;
         }
-        state
+        let moved = self.setup.timer == Timer::Free && !self.setup.any_phase;
+        self.take_up(
+            now,
+            boot.declares || moved && self.duties.keep(Duty::DeclareAgain),
+        );
     }
 }
 
-fn newest<T: Copy>(saves: &[T], older: bool) -> Option<T> {
-    saves.get(index_of_newest(saves.len(), older)).copied()
-}
-
-/// The newest save, or the one before it when there is one.
-fn index_of_newest(len: usize, older: bool) -> usize {
-    len.saturating_sub(if older && len > 1 { 2 } else { 1 })
+/// The number of the newest save, or of the one before it when there is one.
+fn newest(saves: &[Save], older: bool) -> Option<usize> {
+    saves
+        .len()
+        .checked_sub(if older && saves.len() > 1 { 2 } else { 1 })
 }
 
 /// Seconds on the model clock of a clock reading in ticks.

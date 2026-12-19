@@ -10,18 +10,29 @@ pub const PERIOD: Ticks = 16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Duty {
-    /// Report every loss of time by the clock, also one since the last frame that a restored
-    /// engine holds.
+    /// Make a new tracker for an engine that this process has loaded, restored or seeded, instead
+    /// of keeping the old process's.
+    NewTracker,
+    /// Report every loss of time by the clock that the running process sees.
     ReportBackwardSteps,
     /// Report also a loss of time that shows in the next time the tracker is given. The tracker
     /// sees those itself, so a host may neglect this one.
     ReportVisibleSteps,
-    /// Report a restore of the engine under a tracker that was not restored with it.
+    /// Report a clock step on every wake-up, when the clock stops while the machine is suspended.
+    ReportWakeUp,
+    /// Look at the clock after the frame's reading, not before it.
+    ReadThenCheck,
+    /// Take the reading again when the clock stepped after it.
+    ReadAgain,
+    /// Report a restore of the engine under a tracker that lives on.
     ReportRestore,
     /// Report a held value before every frame that runs on it, not once.
     ReportEveryHeldValue,
-    /// At a tolerance that a phase error defeats, declare the cadence again after a step.
-    DeclareAgainAfterStep,
+    /// Declare the cadence again, with a new tracker, when the timer restarted, and at a tolerance
+    /// that a phase error defeats also when the clock stepped.
+    DeclareAgain,
+    /// With frames as sightings, submit no frame beside the scheduled ones.
+    NoExtraFrames,
     /// Count a keep-alive only for a value the host holds: none before the first value, and none
     /// after a gap in the numbering until a value arrives.
     WaitForValue,
@@ -88,7 +99,7 @@ pub enum Stamp {
 /// What makes the host tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Timer {
-    /// Intervals that a clock step does not move, such as a monotonic timer.
+    /// Intervals of its own: a clock step, a restart and its own drift move its phase.
     Free,
     /// The same clock that stamps the frames.
     OwnClock,
@@ -102,6 +113,8 @@ pub struct Setup {
     pub timer: Timer,
     /// How far the host's ticks really lie from the instants it declares.
     pub phase: Ticks,
+    /// How far a free timer's phase drifts in every four periods.
+    pub drift: Ticks,
     /// Whether the jitter is small enough that no phase error can hide a drop.
     pub any_phase: bool,
     pub origin: f64,
@@ -142,6 +155,8 @@ pub enum Fate {
     RunsAtAnotherTime,
     /// Another task restores the engine between the verdict and the execution.
     RestoredBeforeExecute,
+    /// The clock steps inside the host's loop, beside the frame's reading.
+    ClockStepsInside(Ticks),
 }
 
 /// One observation the host means to make.
@@ -162,34 +177,37 @@ impl Beat {
     };
 }
 
-/// How saved state comes back wrong.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Damage {
-    None,
-    LastFrame(f64),
-    LastSighting(f64),
-    /// The last frame time is off by a period: finite, in range and wrong.
-    LastFrameMoved,
-    /// The last sighting lies far in the future.
-    LastSightingMoved,
-    /// Another build wrote the causes as bits this one does not define.
-    UnknownCauses,
-    OtherSchedule,
-    /// The pending causes are gone.
-    CausesCleared,
+/// What the clock does while its machine is down. The host that comes back cannot know.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WhileDown {
+    Runs,
+    Stops,
+    /// The machine boots at the reading it saved with the engine.
+    BootsAtTheSave,
 }
 
 /// How a process comes back.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Boot {
-    /// Restore the engine and resume the tracker.
-    Resume(Damage),
-    /// Restore the engine and start a new tracker.
-    NewTracker,
-    /// Lose the engine's snapshot but resume the tracker.
-    ColdEngine,
-    /// Start a new run.
-    NewRun,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Boot {
+    pub clock: WhileDown,
+    /// Restore the engine's snapshot, or lose it.
+    pub restores: bool,
+    /// Declare a schedule that begins at the timer's next tick, or the old one.
+    pub declares: bool,
+    /// How far a free timer's phase moves.
+    pub slip: Ticks,
+}
+
+/// What a restore in the running process puts back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RollBack {
+    /// A snapshot, under the old tracker.
+    Snapshot,
+    /// A snapshot, with a new tracker.
+    SnapshotAndTracker,
+    /// The blocks' state words, as the firmware entry does once a frame has run. The engine's
+    /// last frame time stays, so nothing shows.
+    StateWords,
 }
 
 /// A verdict the host asks for and does not act on.
@@ -205,16 +223,27 @@ pub enum Idle {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Happening {
     ClockStep(Ticks),
-    Save {
-        engine: bool,
-        state: bool,
+    /// The machine is suspended, or its virtual machine is paused.
+    Suspend {
+        ticks: Ticks,
+        clock_stops: bool,
+        /// A free timer may stop with it. A timer on the stamping clock does as the clock does.
+        timer_stops: bool,
     },
+    /// A free timer starts again, at another phase.
+    TimerRestarts {
+        slip: Ticks,
+    },
+    Save,
     /// Restore the engine in the running process, from the newest save or the one before.
     RollBack {
         older: bool,
-        paired: bool,
+        what: RollBack,
     },
-    Reseed,
+    /// Reset the engine to its start values, with or without a new schedule.
+    Reseed {
+        declares: bool,
+    },
     Reanchor {
         reported: bool,
     },

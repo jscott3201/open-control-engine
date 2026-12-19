@@ -38,7 +38,10 @@ fn a_cadence_refuses_what_it_cannot_place() {
     }
     // Before the origin, and too far for a period of a nanosecond to be told apart.
     assert_eq!(build(0.0, 60.0, 15.0, -1.0), Some(BuildRefusal::Horizon));
-    assert_eq!(build(1.7e9, 1e-9, 0.0, 1.8e9), Some(BuildRefusal::Horizon));
+    assert_eq!(
+        build(1.7e9, 1e-9, 0.0, 1.8e9),
+        Some(BuildRefusal::Resolution)
+    );
 }
 
 #[test]

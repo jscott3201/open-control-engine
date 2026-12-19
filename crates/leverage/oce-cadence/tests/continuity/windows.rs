@@ -28,8 +28,11 @@ pub enum BuildRefusal {
     Period,
     /// The tolerance is outside its range.
     Tolerance,
-    /// The horizon is not finite, before the origin, beyond the limit, or unresolvable there.
+    /// The horizon is not finite, before the origin or beyond the facade's limit.
     Horizon,
+    /// Over the span from the start to the horizon, an index is past `2^53`, or the instants or
+    /// the windows lie less than four units in the last place apart.
+    Resolution,
     /// The maximum gap is outside its range.
     Gap,
 }
@@ -88,12 +91,13 @@ impl Cadence {
         if !(t0 <= horizon && horizon <= limit) {
             return Err(BuildRefusal::Horizon);
         }
-        // At the horizon: an exact index, resolvable instants, and windows disjoint as computed.
+        // An exact index, resolvable instants, and windows disjoint as computed, at the larger
+        // magnitude of the start and the horizon.
         let index = (horizon - t0) / period;
-        let unit = 4.0 * ulp(horizon.abs().max(t0.abs()));
+        let unit = 4.0 * ulp(horizon.abs().max((t0 - seconds).abs()));
         let spacing = cadence.partition || period - 2.0 * seconds >= unit;
         if !(index <= 9_007_199_254_740_992.0 && period >= unit && spacing) {
-            return Err(BuildRefusal::Horizon);
+            return Err(BuildRefusal::Resolution);
         }
         Ok(cadence)
     }
@@ -262,26 +266,6 @@ impl Schedule {
         match self {
             Self::Cadence(cadence) => cadence.horizon,
             Self::MaxGap(_) => MAX_FRAME_TIME_MAGNITUDE,
-        }
-    }
-
-    /// The defining values as bits: two schedules are the same when these are.
-    pub fn bits(&self) -> [u64; 6] {
-        match self {
-            Self::Cadence(c) => [
-                0,
-                c.t0.to_bits(),
-                c.period.to_bits(),
-                c.tolerance.to_bits(),
-                u64::from(c.partition),
-                c.horizon.to_bits(),
-            ],
-            Self::MaxGap(MaxGap::Frames { start, period, gap }) => {
-                [1, start.to_bits(), period.to_bits(), gap.to_bits(), 0, 0]
-            }
-            Self::MaxGap(MaxGap::Reported { start, gap }) => {
-                [2, start.to_bits(), gap.to_bits(), 0, 0, 0]
-            }
         }
     }
 }

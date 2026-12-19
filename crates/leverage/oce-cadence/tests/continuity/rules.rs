@@ -1,5 +1,5 @@
-//! The reference implementation of the note's rules: the tracker, its verdicts, tokens, reports,
-//! sightings and resume.
+//! The reference implementation of the note's rules: the tracker, its verdicts, tokens, reports and
+//! sightings. A tracker is never saved: after a restart the host makes a new one.
 //!
 //! It favours saying what the note says over speed. Each rule whose absence lets the flag read
 //! true wrongly can be switched off ([`Rule`]), so a test can show that the search finds the
@@ -7,7 +7,7 @@
 
 use crate::windows::{MaxGap, Schedule};
 
-/// One rule of the note that a property test must miss when it is taken away.
+/// One rule of the note. A test fails when it is taken away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Rule {
@@ -15,22 +15,24 @@ pub enum Rule {
     HalfIsAPartition,
     /// A cadence's first frame is continuous only in the first window (review 1, B1).
     FirstFrameInFirstWindow,
+    /// An engine time that is no number is refused as such. Without it another check refuses the
+    /// frame, under the wrong name.
+    EngineTimeIsFinite,
     /// The engine's last frame time is compared with the tracker's (review 1, B1).
     MarksAreCompared,
+    /// The tracker takes over an engine time that differs. Without it the frame still reads false,
+    /// but the verdict counts from the wrong frame and looks for a clock step from there.
+    MarksAreAdopted,
     /// The engine's re-anchor count is compared with the tracker's (review 1, should-fix 1).
     ReanchorsAreCompared,
     /// A refused clock regression pends a break (review 1, B7).
     RegressionPends,
     /// A clock step is looked for before the range is checked (found by the search).
     ClockBeforeRange,
-    /// Resume compares the saved schedule (review 1, B1).
-    ResumeChecksSchedule,
     /// Accept clears what its verdict consumed and nothing else (review 1, B2; review 2, N1).
     AcceptClearsOnlyConsumed,
     /// A refused verdict moves no cause (review 2, N1).
     RefusedVerdictMovesNothing,
-    /// Resume validates every saved field (review 2, N2).
-    ResumeChecksFields,
     /// The start time is not a sighting (review 3, A, reported mode).
     StartIsNotASighting,
     /// With frames as sightings, the first frame is near the start (review 3, A).
@@ -41,14 +43,14 @@ pub enum Rule {
     PreviousNotLater,
     /// A sighting earlier than the last one is a clock step (review 3, should-fix).
     EarlierSightingIsClockStep,
-    /// Resume drops the last sighting (found by the search).
-    ResumeDropsSighting,
+    /// A sighting whose time is no number is a lapse.
+    UnusableSightingLapses,
     /// A sighting with no earlier one to compare with pends a lapse (found by the search).
     UncomparedSightingLapses,
     /// A reported lapse drops the last sighting (found by the search).
-    ReportedLapseDropsSighting,
-    /// A restore that the marks show ends the first sighting's comparison with the start (found
-    /// by the search).
+    LapseDropsSighting,
+    /// A restore ends the first sighting's comparison with the start, detected (found by the
+    /// search) or reported (review 4, M1).
     RestoreEndsTheStart,
 }
 
@@ -77,9 +79,8 @@ impl Rules {
         .without(Rule::ClockBeforeRange)
         .without(Rule::PreviousNotLater)
         .without(Rule::EarlierSightingIsClockStep)
-        .without(Rule::ResumeDropsSighting)
         .without(Rule::UncomparedSightingLapses)
-        .without(Rule::ReportedLapseDropsSighting)
+        .without(Rule::LapseDropsSighting)
         .without(Rule::RestoreEndsTheStart);
 
     /// Whether `rule` holds.
@@ -103,12 +104,9 @@ pub enum Break {
 
 /// A set of causes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Breaks(pub u16);
+pub struct Breaks(u16);
 
 impl Breaks {
-    /// Every bit the crate defines.
-    pub const DEFINED: u16 = 0x7f;
-
     /// One cause.
     pub fn of(cause: Break) -> Self {
         Self(1 << cause as u8)
@@ -140,21 +138,28 @@ pub struct Marks {
 pub enum Reason {
     Continuous,
     Pending,
-    /// An empty window, or a silence longer than the gap.
+    /// An empty window, a silence longer than the gap, a first frame too late after the start, or
+    /// no sighting at all.
     Missed,
+    /// In no window of the cadence.
     Unplaced,
 }
 
 /// Why a call was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
+    /// The time is not finite.
     NotFinite,
-    BadMarks,
+    /// The engine's last frame time is not finite.
+    EngineTime,
     BeforeStart,
     PastHorizon,
+    /// Before the engine's last frame.
     Regression,
+    /// Not the latest verdict's token, or used already.
     StaleToken,
-    NotReportedMode,
+    /// A sighting on a schedule that does not take them.
+    NotReported,
 }
 
 /// A verdict's single-use receipt.
@@ -169,28 +174,18 @@ pub struct Token {
 pub struct Verdict {
     pub continuous: bool,
     pub reason: Reason,
-    /// Windows wholly between the previous accepted frame and this one.
+    /// Windows wholly between the previous accepted frame and this one, or before a first frame.
+    /// Zero under a maximum gap.
     pub missed: u64,
     pub margin: f64,
     pub breaks: Breaks,
     pub token: Token,
 }
 
-/// What a host saves beside an engine snapshot.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SavedState {
-    pub schedule: [u64; 6],
-    pub last_frame: Option<f64>,
-    /// Read only with [`Rule::ResumeDropsSighting`] off.
-    pub last_sighting: Option<f64>,
-    pub pending: u16,
-    pub reanchors: u64,
-}
-
 /// What the next sighting is compared with, and what vouches for the host's copy.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Sighted {
-    /// No sighting yet in this run: the first is compared with the start.
+    /// No sighting yet: the first is compared with the start.
     Never,
     At(f64),
     /// The last sighting was dropped, or the start can no longer stand in for it.
@@ -212,7 +207,8 @@ pub struct Tracker {
 }
 
 impl Tracker {
-    /// A tracker for a new run.
+    /// A tracker for an engine that this process has just loaded, restored or seeded, or for a
+    /// schedule it has just declared.
     pub fn new(rules: Rules, schedule: Schedule) -> Self {
         Self {
             rules,
@@ -227,63 +223,23 @@ impl Tracker {
         }
     }
 
-    /// A tracker that continues from saved state. Never fails: what it cannot use becomes a
-    /// pending restore.
-    pub fn resume(rules: Rules, schedule: Schedule, state: SavedState) -> Self {
-        let mut tracker = Self::new(rules, schedule);
-        let check = rules.hold(Rule::ResumeChecksFields);
-        tracker.fresh = Breaks(state.pending & Breaks::DEFINED);
-        tracker.reanchors = state.reanchors;
-        if check && state.pending & !Breaks::DEFINED != 0 {
-            tracker.pend(Break::Restore);
-        }
-        if rules.hold(Rule::ResumeChecksSchedule) && state.schedule != schedule.bits() {
-            tracker.pend(Break::Restore);
-        }
-        let usable =
-            |time: &f64| !check || (schedule.start() <= *time && *time <= schedule.horizon());
-        tracker.last_frame = state.last_frame.filter(usable);
-        if tracker.last_frame.is_none() && state.last_frame.is_some() {
-            tracker.pend(Break::Restore);
-        }
-        if rules.hold(Rule::ResumeDropsSighting) {
-            tracker.sighted = Sighted::Dropped;
-        } else if let Some(time) = state.last_sighting {
-            if usable(&time) {
-                tracker.sighted = Sighted::At(time);
-            } else {
-                tracker.pend(Break::Restore);
-            }
-        }
-        tracker
-    }
-
-    /// What to save. Causes a verdict consumed and no accept cleared are still pending.
-    pub fn state(&self) -> SavedState {
-        SavedState {
-            schedule: self.schedule.bits(),
-            last_frame: self.last_frame,
-            last_sighting: match self.sighted {
-                Sighted::At(time) => Some(time),
-                Sighted::Never | Sighted::Dropped => None,
-            },
-            pending: self.fresh.0 | self.consumed.0,
-            reanchors: self.reanchors,
-        }
-    }
-
     /// The host knows of a cause.
     pub fn report(&mut self, cause: Break) {
         self.pend(cause);
-        if cause == Break::LapsedSubscription && self.rules.hold(Rule::ReportedLapseDropsSighting) {
-            self.sighted = Sighted::Dropped;
-        }
     }
 
     /// Every report and every detection writes here, and only here.
     fn pend(&mut self, cause: Break) {
         self.fresh.add(Breaks::of(cause));
-        if cause == Break::ClockStep && self.rules.hold(Rule::ClockStepDropsSighting) {
+        let drops = match cause {
+            Break::ClockStep => self.rules.hold(Rule::ClockStepDropsSighting),
+            Break::LapsedSubscription => self.rules.hold(Rule::LapseDropsSighting),
+            Break::Restore => {
+                self.sighted == Sighted::Never && self.rules.hold(Rule::RestoreEndsTheStart)
+            }
+            _ => false,
+        };
+        if drops {
             self.sighted = Sighted::Dropped;
         }
     }
@@ -291,12 +247,11 @@ impl Tracker {
     /// Evidence that the host's copy of the input was current at `time`.
     pub fn sighted(&mut self, time: f64) -> Result<(), Refusal> {
         let Schedule::MaxGap(MaxGap::Reported { start, gap }) = self.schedule else {
-            return Err(Refusal::NotReportedMode);
+            return Err(Refusal::NotReported);
         };
         if !time.is_finite() {
-            self.pend(Break::LapsedSubscription);
-            if self.rules.hold(Rule::ReportedLapseDropsSighting) {
-                self.sighted = Sighted::Dropped;
+            if self.rules.hold(Rule::UnusableSightingLapses) {
+                self.pend(Break::LapsedSubscription);
             }
             return Err(Refusal::NotFinite);
         }
@@ -383,16 +338,17 @@ impl Tracker {
         if !time.is_finite() {
             return Err(Refusal::NotFinite);
         }
-        if marks.last_frame.is_some_and(|last| !last.is_finite()) {
+        if marks.last_frame.is_some_and(|last| !last.is_finite())
+            && self.rules.hold(Rule::EngineTimeIsFinite)
+        {
             self.pend(Break::Restore);
-            return Err(Refusal::BadMarks);
+            return Err(Refusal::EngineTime);
         }
         let same_frame = self.last_frame.map(f64::to_bits) == marks.last_frame.map(f64::to_bits);
         if !same_frame && self.rules.hold(Rule::MarksAreCompared) {
             self.pend(Break::Restore);
-            self.last_frame = marks.last_frame;
-            if self.sighted == Sighted::Never && self.rules.hold(Rule::RestoreEndsTheStart) {
-                self.sighted = Sighted::Dropped;
+            if self.rules.hold(Rule::MarksAreAdopted) {
+                self.last_frame = marks.last_frame;
             }
         }
         if self.reanchors != marks.reanchors && self.rules.hold(Rule::ReanchorsAreCompared) {
