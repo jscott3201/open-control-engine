@@ -176,8 +176,8 @@ otherwise. The reference model shows each one (§7.1).
 
 | | The host | Without it |
 | --- | --- | --- |
-| 1 | Reports `ClockStep` whenever its clock loses time while it runs: a step back, a stop, or a wrong reading ahead that is later corrected. It looks **after** it took the frame's reading, and after a loss it takes the reading again (§3.4). | Frame at 60. The frame due at 120 is lost while the clock loses a minute. The next one reads 120: true. It reads true as well if the host looked just before the loss, or kept a reading from just before it: the frame with the old reading uses up the cause. |
-| 2 | Runs its timer **on the clock that stamps the frames** when its jitter is not below `T/2 − J` (§1.5). **At the half every host must.** A free-running timer changes phase with each clock step, with each restart, and by drift: at 100 ppm by half of 60 s in three and a half days. At any tolerance, a host that starts its timer again declares the cadence again. | At the half: frames at 0 and 60, a restart, frames at 151 (false) and 211 (true). The one due at 271 is dropped, and the next, at 329, reads true. The quarter hides none of these. |
+| 1 | Reports `ClockStep` whenever its clock loses time while it runs: a step back, a stop, or a wrong reading ahead that is later corrected. It checks **the very reading that stamps the frame**, against a second clock (§3.5). Comparing it with the previous reading is not enough. | Frame at 60. The frame due at 120 is lost while the clock loses a minute. The next one reads 120: true. 120 is later than 60, so the host's own readings show nothing. It reads true as well if the host checked just before the loss, or kept a reading from just before it: the frame with the old reading uses up the cause. |
+| 2 | Runs its timer **on the clock that stamps the frames** when its jitter is not below `T/2 − J` (§1.5). **At the half every host must.** A free-running timer changes phase with each clock step, with each restart, and by drift: at 100 ppm by half of 60 s in three and a half days. At any tolerance, a host that starts a **free-running** timer again declares the cadence again. A timer on the stamping clock keeps its phase over a restart, so its declaration stays. | At the half: frames at 0 and 60, a restart, frames at 151 (false) and 211 (true). The one due at 271 is dropped, and the next, at 329, reads true. The quarter hides none of these. |
 | 3 | Reports `Restore` whenever it restores the engine under a tracker that keeps running, also when it puts back state words alone (§3.3). | Frames at 0 and 60, saved. The clock loses 120 s, and the frame due at 180 reads 60 again: false. The saved state comes back, whose last time is also 60. The next frame reads 120: true. |
 | 4 | Reports `MissedPoll` or `LapsedSubscription` before **every** frame that runs on a held or stale value, not once. An input that arrives by change of value is held by design: it gets a `reported` tracker instead (§1.7). | The poll fails at 60 and at 120, reported at 60 only: 120 reads true. |
 | 5 | Keeps the order of a frame (§3.2): nothing else touches the engine from the marks to the `accept`. | A restore or a re-seed between the marks and the execution **is never detected, at that frame or at any later one**: after the execution the engine holds the time the tracker expects. |
@@ -221,9 +221,10 @@ declaration plus the frame's jitter `j`.
 
 The second bound holds because two frames around a dropped one are at least `2T − 2j` apart, which
 is then more than `T + 2J`, and every open interval that long contains a whole window. Both bounds
-are sharp: with a sixteenth of a period more, the search finds a hidden drop. So a host on the
-quarter default needs no right phase to be safe, only jitter below a quarter period: that is the
-sentence at the top of this note. A host on the half needs phase and jitter together below half a
+are sharp: with a sixteenth of a period more, the search finds a hidden drop. So on the
+quarter default, jitter below a quarter period is enough to be safe, whatever the phase. The
+sentence at the top of this note asks for more, a poll within a quarter period of the declared
+instant, because that is what keeps the flag true. A host on the half needs phase and jitter together below half a
 period, so it needs a timer that runs on the stamping clock (duty 2).
 
 Each verdict reports the frame's margin, so a host or a test can watch how close the declaration
@@ -569,8 +570,9 @@ NaN is refused too:
 | `Gap` (`reported`) | `gap > 0 && gap <= M` | An infinite gap never lapses. |
 
 A maximum gap has no horizon of its own: a frame time above `M` is `PastHorizon`. It has no
-`Resolution` check either, because its future times are not known. The steps of at least four units
-that the host responsibilities ask for are enough.
+`Resolution` check either, because its future times are not known. **Too coarse a clock therefore
+fails open**: at a start of 2^62 s, four dropped frames of a 60 s period read true. The steps of at
+least four units that the host responsibilities ask for exclude it, and are the host's to keep.
 
 **What a verdict checks, in order.** Each check costs constant time.
 
@@ -655,11 +657,8 @@ let cadence = Cadence::new(0.0, 60.0, 3.2e9)?;            // 60 s polls, about a
 let mut continuity = FrameContinuity::new(Schedule::Cadence(cadence));  // in every new process
 loop {
     wait_for_tick();                                      // on the clock read below (duty 2)
-    let mut now = now_nanos();
-    while clock_lost_time() {                             // since the last look (duties 1 and 8)
-        continuity.report(Break::ClockStep);
-        now = now_nanos();                                // a reading from before the loss is void
-    }
+    let (now, lost_time) = clock.read();                  // one checked reading (§3.5)
+    if lost_time { continuity.report(Break::ClockStep); } // duties 1 and 8
     let reading = seconds_from_nanos(now - origin_nanos);
     // On time: stamp the instant. Otherwise run at the reading; the flag reads false.
     let time = match cadence.locate(reading) {
@@ -681,6 +680,46 @@ loop {
 
 The loop asks the engine, not a variable of its own, whether an instant has already run: after a
 restart a variable is empty, and the same instant would run twice.
+
+### 3.5 How a host finds that its clock lost time
+
+A host that stamps with a clock nobody sets, and that runs through a suspend, has nothing to
+check: `lost_time` is always false. **This is the simplest host, and the one to build.** On Linux
+that clock is `CLOCK_BOOTTIME`.
+
+A host that stamps with a clock that can be set needs such a clock beside it, and does this for
+every frame:
+
+1. Read both clocks as one pair, the stamping clock first. The difference is the stamping clock
+   less the second one.
+2. Keep the largest difference seen since the last report.
+3. If this pair's difference is below the largest by more than an allowance, the clock lost time:
+   report `ClockStep`, and start again from this pair's difference.
+4. Stamp the frame from **this pair's** reading, not from another one.
+
+**The allowance** lies above the noise of a pair, or a good clock is reported for ever. At the
+quarter it stays below `T/2 − 2j`: 20 s for a 60 s cadence with 5 s of jitter. At the half it counts
+as part of the error `e` of §1.5.
+
+Other ways to look fail. A throwaway simulation of the quarter counted the frames that read true
+over a silence longer than `T + 2J`. Its clocks step back or forth up to four times in seven
+periods, at any point of a turn, and some steps are undone soon after. Up to half of the frames are
+dropped.
+
+| The host reports a loss when | Wrongly true |
+| --- | --- |
+| Never | 97,564 of 16.5 million |
+| The reading is earlier than the previous one | 72,314 of 16.6 million |
+| The pair's difference fell from the one **last reported** | 112,039 of 127 million |
+| A second pair, read after the reading, fell from the largest | 1,463 of 16.5 million |
+| **The reading's own pair fell from the largest (the rule above)** | 0 of 255 million |
+
+The third misses a clock that gains and later loses the same amount. The fourth misses a loss that
+is corrected between the reading and the look. With no fault of the clock, none of the five read a
+frame false. The simulation covers a cadence at the quarter, stamped by reading and by nominal
+instant; it does not cover the half or a maximum gap. Step 5 takes the rule and these cases into
+the reference model and the crate's tests, and settles whether the crate ships the check as a
+helper.
 
 ## 4. `oce-replay`'s skip records
 
@@ -944,7 +983,7 @@ that makes it true.
 
 | Step | Serves | What lands | Owes beyond the crate's own suites | Gate row |
 | --- | --- | --- | --- | --- |
-| 1 | #1239 | This note marked final, with its entry removed from `website/src/drafts.json`. Nothing else. | None: docs only. | `docs` |
+| 1 | #1239 | This note. Its entry stays in `website/src/drafts.json` while questions are open, as for the other notes. Nothing else. | None: docs only. | `docs` |
 | 2 | #1239 | `Engine::last_frame_time`, the one mark that does not exist yet (§3.3), with its tests and a fragment (Added). | `oce-api`'s suite and doctests; the engine row's workspace build covers its dependents, since the change only adds a read. Goldens byte-identical: no bytes move. | The engine row |
 | 3 | #1190 | `crates/leverage/oce-cadence` with `Cadence`, `Tolerance`, `Slot`, `CadenceError` and `seconds_from_nanos`. Its README. The freeze exception in the three places §2 names. The "never embedded" amendments. The host-responsibilities text for nominal instants, under "Time is host-supplied". A fragment (Added). No "same bits" sentence yet. Closes #1190. | None. | The engine row: a new crate moves `Cargo.lock` |
 | 4 | #1190 | The crate's bit golden in the determinism subset, and a bare-metal check for a leverage pull request that touches the crate (§2). The files change in this order (AGENTS.md rule 4): `.github/workflows/pr-gate.yml` (every cell that runs the subset, and the bare-metal job's condition), `.github/workflows/release-gate.yml` (its subset and bare-metal cell), `scripts/ci/classify-changes.sh` (an output for the crate's paths, with no lane change), `scripts/ci/check-no-std.sh` (per-crate flags, since the crate has no `alloc` feature), then `.agents/gate.sh` (its subset line). Then the "same bits" sentence of §2, and a fragment. | `release-gate.yml` dispatched on the branch and green before merging. | `full`, since `.agents/gate.sh` changes |
@@ -986,7 +1025,8 @@ fail-safe one was taken.
 | The default gap of one and a half periods, the explicit wider one, and the refusal of two periods or more. | §1.7 |
 | The clock is checked before the range. | §3.2 |
 | An engine that holds no frame has lost nothing, so its first frame may read true. **This rests on [#1135](https://github.com/jscott3201/open-control-engine/issues/1135)**: a parameter edit that carried block state across and cleared the last frame time would hide what was lost. Wherever it keeps state it must keep the time. | §1.4 |
-| What the tracker cannot see is a host duty, not a new mode or a new input. Among them: the host looks for a loss of time after its reading and then reads again, its clock runs through a suspend or it reports each wake-up, and at the half its timer runs on the stamping clock. | §1.4 |
+| What the tracker cannot see is a host duty, not a new mode or a new input. Among them: the host checks each frame's own reading for a loss of time, its clock runs through a suspend or it reports each wake-up, at the half its timer runs on the stamping clock, and a host with a free-running timer declares the cadence again when it starts that timer again. | §1.4, §3.5 |
+| A maximum gap has no resolution check: steps of at least four units are the host's to keep. | §3.2 |
 | An input on a slower schedule uses maximum gap with reported sightings; one tracker per engine, per schedule and per subscription. | §1.4, §1.7 |
 | `last_frame_time` does not move with a re-anchor. The re-anchor mark is a count, not the skipped total the owner also allowed. It lands with #1167 on both entries. The facade gains only the last frame time now, and the blob entry's existing `time()` is the firmware host's mark. | §3.3 |
 | The fresh and consumed sets with single-use tokens. | §3.2 |
@@ -1019,7 +1059,7 @@ fail-safe one was taken.
    safe. (c) can wait for a need.
 3. **Does the trace record the continuity option?** (step 7)
    - (a) Yes: every trace's options gain a presence byte and, when the option is set, the input and
-     the schedule's bits. Every trace's canonical bytes change, with the consequences listed for
+     the schedule's declared values, for which the opaque types gain a read. Every trace's canonical bytes change, with the consequences listed for
      step 7.
    - (b) No live option: the column is computed after the run only, and nothing in a trace changes.
 
@@ -1046,6 +1086,9 @@ fail-safe one was taken.
   simulated host or the oracle, not of the rules. One fault of the simulated host hid a fault of the
   rules until the fourth review: it remembered over a restart what its clock had lost. A reviewer
   should check what the host and the oracle are allowed to know.
+- The table of §3.5 comes from a separate throwaway simulation with one author and no second
+  review. The reference model still has the host report every loss at the right moment; it does not
+  simulate a second clock.
 - Rare faults need fresh seeds, so step 5 runs the long search on seeds not used here.
 - The duties of §1.4 and §1.7 are the ones the simulated host needed. A real host can fail in ways
   the simulated one does not have.
