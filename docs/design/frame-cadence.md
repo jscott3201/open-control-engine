@@ -414,7 +414,7 @@ pub enum Tolerance {
 }
 
 #[derive(Clone, Copy)]
-pub struct Cadence { /* t0, period, tolerance, horizon */ }
+pub struct Cadence { /* t0, period, tolerance, horizon, last index */ }
 
 impl Cadence {
     /// `t0 + k * period` with the quarter tolerance and the instants up to `horizon`.
@@ -485,9 +485,9 @@ Two things follow from `Resolution`:
   so no index passes 2^52. An earlier form of the table also asked for `(horizon - t0) / period <=
   2^53`. It could never fail alone, so the crate has no such check.
 - **A period needs eight units, not four.** `new` checks the quarter's windows, half a period
-  apart, before `with_tolerance` can widen them. At UNIX epoch seconds that refuses a period below
-  2e-6 s, and with a horizon of 100 years from zero one below 4e-6 s. The largest index a cadence
-  can reach is then 2^51 - 1.
+  apart, before `with_tolerance` can widen them. With a horizon of 100 years that refuses a period
+  below 4e-6 s when `t0` is zero, and below 8e-6 s when `t0` is in UNIX epoch seconds. The largest
+  index a cadence can reach is then 2^51 - 1.
 
 This is all that a far horizon costs. No stamp depends on it, so a host chooses it far beyond the
 run. An error from `locate` then means that the declaration is wrong, a `t0` on another time base
@@ -711,7 +711,8 @@ loop {
     // On time: stamp the instant. Otherwise run at the reading; the flag reads false.
     let time = match cadence.locate(reading) {
         Ok(Slot::OnTime { instant, .. }) => instant,
-        _ => reading,
+        Ok(Slot::Between { .. }) => reading,
+        Err(error) => { alarm(error); reading }           // the declaration or the clock is wrong
     };
     if engine.last_frame_time() == Some(time) { continue; }  // a second frame for one instant
     let polled = poll_inputs(&mut values);

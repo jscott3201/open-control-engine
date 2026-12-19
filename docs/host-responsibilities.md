@@ -236,7 +236,7 @@ beyond the run, such as 100 years: no stamp depends on it.
 - An error from `locate` means that the declaration is wrong (a `t0` on another time base than the
   readings, for example), that the clock is, or that the horizon has passed. Run the frame at its
   own time, because control must not stop, and raise an alarm: frames are not stamped until the
-  cause is fixed.
+  cause is fixed. The engine refuses only a time that is not finite or is beyond its limit.
 - A host whose scheduler guarantees the instant, such as a simulation, a replay or a hard real-time
   loop, calls `instant(k)`. `k` counts instants since `t0`, so a skipped frame still advances it.
 - A clock that counts nanoseconds is converted by subtracting the run's origin in integers and then

@@ -76,14 +76,14 @@ return the first of these that applies:
 | `Period` | Zero, negative, not finite or beyond that limit. |
 | `Horizon` | Before `t0`, not finite or beyond that limit. |
 | `Tolerance` | Seconds below zero, or not below half the period. |
-| `Resolution` | The clock is too coarse at the cadence's largest time to tell its windows apart. `new` needs a period of eight units in the last place there, 2e-6 s at UNIX epoch seconds. |
+| `Resolution` | The clock is too coarse at the cadence's largest time to tell its windows apart. `new` needs a period of eight units in the last place there. For a horizon of 100 years that is 4e-6 s when `t0` is zero and 8e-6 s when `t0` is in UNIX epoch seconds. |
 
-After that `locate` refuses only a time that is `NotFinite`, `BeforeStart` the first window or
-`PastHorizon`, which is after the last window. Any of them means that the declaration is wrong (a
-`t0` on another time base than the readings, for example), that the clock is, or that the horizon
-has passed. Run such a frame at its own reading, because control must not stop, and raise an alarm:
-frames are not stamped until the cause is fixed. Only a reading that is not finite cannot run, since
-the engine refuses it.
+After that `locate` refuses only three times: `NotFinite`, `BeforeStart` (before the first window)
+and `PastHorizon` (after the last window). Any of them means that the declaration is wrong (a `t0`
+on another time base than the readings, for example), that the clock is, or that the horizon has
+passed. Run such a frame at its own reading, because control must not stop, and raise an alarm:
+frames are not stamped until the cause is fixed. The engine refuses only a reading that is not
+finite or is beyond its frame-time limit.
 
 The last window is whole, so a late reading of the last instant is on time also when it is past the
 horizon. A `PastHorizon` reading is never before the last stamp, so the engine does not refuse it as

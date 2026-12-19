@@ -39,7 +39,8 @@ pub enum Tolerance {
 /// ```
 /// use oce_cadence::{Cadence, CadenceError, Slot, Tolerance};
 ///
-/// let cadence = Cadence::new(0.0, 60.0, 3_600.0)?;
+/// // A poll each minute, with a horizon of 100 years.
+/// let cadence = Cadence::new(0.0, 60.0, 100.0 * 366.0 * 86_400.0)?;
 /// // 70 s is within a quarter period of the instant at 60 s; 80 s is not on time.
 /// assert_eq!(
 ///     cadence.locate(70.0)?,
@@ -151,9 +152,9 @@ impl Cadence {
     /// `t0` is where in the period the host's frames land as well as where they begin: a host that
     /// polls on the half minute says 30, not 0. Choose `horizon` far beyond the run: no stamp
     /// depends on it, and a far one only raises the shortest period accepted. That is eight units
-    /// in the last place of the cadence's largest time: 2e-6 s at UNIX epoch seconds, and 4e-6 s
-    /// for a horizon of 100 years from zero. It holds whatever tolerance [`Self::with_tolerance`]
-    /// sets afterwards.
+    /// in the last place of the cadence's largest time. For a horizon of 100 years it is 4e-6 s
+    /// when `t0` is zero and 8e-6 s when `t0` is in UNIX epoch seconds. It holds whatever tolerance
+    /// [`Self::with_tolerance`] sets afterwards.
     ///
     /// # Errors
     /// The first that applies: [`CadenceError::Start`], [`CadenceError::Period`],
@@ -272,9 +273,9 @@ impl Cadence {
     /// window, [`CadenceError::PastHorizon`]. Each says that the cadence no longer describes the
     /// host: its declaration is wrong (a `t0` on another time base than the readings, for example),
     /// the clock is, or the horizon has passed. Raise an alarm, and run the frame at its own
-    /// reading, because control must not stop; only a reading that is not finite cannot run. A time
-    /// past the horizon is never before the last stamp, so the engine does not refuse it as a step
-    /// back.
+    /// reading, because control must not stop. The engine refuses only a reading that is not finite
+    /// or is beyond its frame-time limit. A time past the horizon is never before the last stamp, so
+    /// the engine does not refuse it as a step back.
     pub fn locate(&self, time: f64) -> Result<Slot, CadenceError> {
         require(time.is_finite(), CadenceError::NotFinite)?;
         require(self.lower(0) <= time, CadenceError::BeforeStart)?;
