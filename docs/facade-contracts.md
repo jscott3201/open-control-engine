@@ -11,24 +11,28 @@ is process-local and has no wire contract.
 
 ## Crates a host may link
 
-The 1.0 API freeze covers the `oce-api` facade only (owner decision of 2026-12-18 on
-[issue #1241](https://github.com/jscott3201/open-control-engine/issues/1241)). Nothing is published
-to crates.io, so a host depends on `oce-api` through git, pinned to a release tag or an exact
-commit.
+The leverage crates are outside the 1.0 API freeze (owner decision of 2026-12-18 on
+[issue #1241](https://github.com/jscott3201/open-control-engine/issues/1241)), which is the `oce-api`
+facade. Whether other supported entries join it, such as the `no_std` `oce-graph` frame and blob
+entries and `oce_blocks::catalog()`, is the separate inventory in the observation note's
+[O-04](https://github.com/jscott3201/open-control-engine/blob/a6f44d6f9e171766a6c04c95aa107ede1bb8dc50/docs/design/observation.md#o-04--make-the-freeze-explicit);
+this section does not settle it. It covers `oce-api` and the leverage crates only.
 
-The leverage crates under [`crates/leverage/`](../crates/leverage/README.md) sit above the facade,
-and every one of them is `publish = false`. A host may depend on any of the seven libraries among
-them the same way, at an exact commit and at its own risk: before 1.0 their public types, wire
-formats and error codes may change without notice, and the 1.0 freeze does not cover them. Where a
-crate's README calls a code stable, it means a fixed identifier to branch on in place of message
-text, not a code that survives the next commit. A change that breaks one of these crates lands with
-no deprecation period. The changelog names the crate in its **Breaking (API):** entry, or marks a
-format change **Breaking (format):**, so read it when you move the pin.
+Nothing is published to crates.io, so a host depends on `oce-api` through git, pinned to a release
+tag or an exact commit. The leverage crates under [`crates/leverage/`](../crates/leverage/README.md)
+sit above the facade, and every one of them is `publish = false`. A host may depend on any of the
+seven libraries among them the same way, at an exact commit and at its own risk: before 1.0 their
+public types, wire formats and error codes may change without notice. Where a crate's README or
+rustdoc calls a code stable, it means a fixed spelling to branch on in place of message text at one
+commit, not a code that survives a move of the pin. A change to one of these crates can land with
+no deprecation period. The changelog normally flags it (**Breaking (API):** names the crate;
+**Breaking (format):** marks a changed format), so read it when you move the pin, but that is a
+convention of this repository and not a notice you can rely on.
 
-Pin one commit for `oce-api` and every leverage crate you use. They depend on each other and on
-`oce-api` (`oce-author` on `oce-vocab`, `oce-diff` on `oce-author`, `oce-verify` on `oce-replay`,
-`oce-registry` on `oce-author` and `oce-verify`), and they are built and tested together only at
-the same commit. A release tag names one commit for all of them.
+Pin every entry to the same commit (`rev`) or the same release tag: `oce-api` and every leverage
+crate you use. They depend on each other and on `oce-api` (`oce-author` on `oce-vocab`, `oce-diff`
+on `oce-author`, `oce-verify` on `oce-replay`, `oce-registry` on `oce-author` and `oce-verify`),
+and they are built and tested together only at the same commit.
 
 ```toml
 [dependencies]
@@ -36,9 +40,13 @@ oce-api = { git = "https://github.com/jscott3201/open-control-engine", rev = "<c
 oce-verify = { git = "https://github.com/jscott3201/open-control-engine", rev = "<commit>" }
 ```
 
-| Crate | May a host pin it by commit? | What may change without notice before 1.0 | In the 1.0 API freeze? |
+Spell every entry the same way: `rev` on all of them, or the same `tag` on all of them. Cargo
+treats a tag and the commit it names as different sources and builds `oce-api` twice, so the types
+of one copy do not match the other.
+
+| Crate | May a host pin it by commit? | What may change without notice before 1.0 (not an exhaustive list: behaviour, limits and defaults may change too) | In the 1.0 API freeze? |
 | --- | --- | --- | --- |
-| `oce-api` | Yes, at a release tag or an exact commit | Its surface may still change until the freeze | Yes: the freeze covers this crate alone |
+| `oce-api` | Yes, at a release tag or an exact commit | Its surface may still change until the freeze | Yes; what else the freeze covers is open ([O-04](https://github.com/jscott3201/open-control-engine/blob/a6f44d6f9e171766a6c04c95aa107ede1bb8dc50/docs/design/observation.md#o-04--make-the-freeze-explicit)) |
 | `oce-author` | Yes, at the host's own risk | Public types; the wire form and its JSON Schema, the text form and the CXF it emits; the finding, wire, parse and import codes | No |
 | `oce-registry` | Yes, at the host's own risk | Public types; the `oce/registry/v1` index and its schema, the selector and the path grammar; the refusal codes | No |
 | `oce-verify` | Yes, at the host's own risk | Public types; `oce/vectors/v1`, `oce/receipt/v1`, `oce/commissioning-spec/v1`, the `units/v1` table and the schemas; every error code | No |
@@ -46,7 +54,13 @@ oce-verify = { git = "https://github.com/jscott3201/open-control-engine", rev = 
 | `oce-diff` | Yes, at the host's own risk | Public types; the `oce-diff/1` data and its text and Markdown renderings; the `DiffError` codes | No |
 | `oce-bind` | Yes, at the host's own risk | Public types; the `oce/bind/v1` request, the `oce/equipment/v1` index and the report; the decision and refusal codes | No |
 | `oce-vocab` | Yes, at the host's own risk | Public types; the generated and curated data files, the note kinds and the unit scale-factor table | No |
-| `oce-cli` | Not as a library: it ships the `oce` binary, and its library target serves that binary and its tests only | The commands, flags, exit codes and the `oce-report/1` report | No |
+| `oce-cli` | Not as a library: it ships the `oce` binary, and its library target serves that binary and its tests only | Not covered by this statement; the CLI's own contract is in [its README](../crates/leverage/oce-cli/README.md), and a change to it is marked **CLI:** in the changelog | Not decided here |
+
+This table is documentation, and nothing checks it. The
+[package validator](ci-and-the-gate.md#the-package-validator) reads each crate's `publish` flag and
+refuses a publishable crate that depends on a private one, but it does not require a leverage crate
+to stay `publish = false`. A new leverage crate, or a change to one's flag, needs this table updated
+by hand.
 
 ## Identity glossary
 

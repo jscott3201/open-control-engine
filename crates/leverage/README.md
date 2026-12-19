@@ -4,12 +4,12 @@ This directory holds the eight crates that sit **above the facade**: historical 
 (`oce-replay`), authoring (`oce-author`), the `oce` command-line tool (`oce-cli`), the block
 vocabulary (`oce-vocab`), verification (`oce-verify`), structural diff (`oce-diff`), offline site
 binding (`oce-bind`) and the registry reader (`oce-registry`). All eight are `publish = false`.
-Later milestones add crates here; the [roadmap](../../docs/status-and-roadmap.md#milestones) names
-them.
+Later milestones may add crates here; see the
+[roadmap](../../docs/status-and-roadmap.md#milestones).
 
 A host may depend on the seven libraries by git at one exact commit, at its own risk: they are
-outside the 1.0 API freeze, which covers `oce-api` only, and their public types, wire formats and
-error codes may change without notice before 1.0. `oce-cli` is a binary, not a library to link.
+outside the 1.0 API freeze, and their public types, wire formats and error codes may change without
+notice before 1.0. `oce-cli` is a binary, not a library to link.
 [Crates a host may link](../../docs/facade-contracts.md#crates-a-host-may-link) has the statement
 crate by crate.
 

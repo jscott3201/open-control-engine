@@ -2,7 +2,8 @@
 
 `oce-bind` is a private std consumer of `oce-api`. It reads three byte slices:
 an `oce/bind/v1` request, the exact emitted CXF subject and the reviewed
-`oce/equipment/v1` index. It opens no files. For the wire tables, matching rules,
+`oce/equipment/v1` index. It opens no files. Its wire form is frozen against the exchange linked
+below, not against change in this repository before 1.0. For the wire tables, matching rules,
 limits and worked example see the [frozen exchange](https://github.com/jscott3201/open-control-library/blob/a33e7a54343699719ef4fc425517bcbcb21e6900/docs/design/binding-exchange.md).
 
 From this directory, try the synthetic stroke example:
