@@ -300,7 +300,9 @@ impl Engine {
     ///
     /// A host that keeps its own record of the last frame compares the two before the next one:
     /// different bits mean that the run was restored, re-seeded or advanced without that record.
-    /// Both execution modes keep the time alike.
+    /// Equal bits do not prove that nothing happened; a host reports its own restores. A run to
+    /// 7 s, a checkpoint, a second frame at 7 s and a restore read 7 throughout, and the state of
+    /// that second frame is gone. Both execution modes keep the time alike.
     ///
     /// What sets it:
     /// - An accepted frame, through [`Self::execute_frame`] or [`Self::execute_slots`], also at
@@ -310,14 +312,15 @@ impl Engine {
     ///
     /// What clears it to `None`:
     /// - A successful load, a reload of the same document included.
-    /// - A re-seed: [`Self::resume`] with parameter edits to apply. The engines of
-    ///   [`crate::RunSeed::fresh_engine`] start at `None`.
+    /// - A re-seed: [`Self::resume`] after any accepted [`Self::set_param`] since the halt, even to
+    ///   the value the parameter already had. The engines of [`crate::RunSeed::fresh_engine`] start
+    ///   at `None`.
     ///
     /// What leaves it as it was:
     /// - Preparing a frame, and a refused frame, in either mode and for any reason.
     /// - A frame that unwound during evaluation: it was not accepted.
     /// - A refused load, reload, restore or resume: the previous run is still there.
-    /// - [`Self::halt`], [`Self::set_param`], and a resume with no edits to apply.
+    /// - [`Self::halt`], [`Self::set_param`], and a resume with no accepted edit since the halt.
     ///
     /// A re-anchor of the run's clock, once a call for one exists (issue #1167), accepts no frame
     /// and leaves this time as it is, whatever time the engine then steps from.

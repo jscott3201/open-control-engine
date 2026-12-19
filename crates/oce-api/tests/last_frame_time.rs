@@ -256,6 +256,12 @@ fn a_resume_clears_the_last_time_only_when_it_applies_edits() {
         assert_last(&engine, Some(5.0));
         engine.resume().unwrap();
         assert_last(&engine, None);
+        // An edit to the value the parameter already has is an edit.
+        run(&mut engine, Entry::Slots, 6.0);
+        engine.halt().unwrap();
+        engine.set_param(GAIN, Value::Real(3.0)).unwrap();
+        engine.resume().unwrap();
+        assert_last(&engine, None);
     }
 }
 
