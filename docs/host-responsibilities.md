@@ -222,6 +222,27 @@ epoch configuration and realtime/storage orchestration are not facade capabiliti
 
 Supply time from a source you trust to be monotonic. The engine cannot detect a clock that jumped.
 
+**Stamp a scheduled frame with the instant it was due, not with the moment the loop woke.**
+[`oce-cadence`](../crates/leverage/oce-cadence/README.md) holds that arithmetic, with no
+dependencies and no `std`. A `Cadence` is the instants `t0 + k * period` up to a horizon, with a
+tolerance around each: a quarter of the period unless the host sets another. Choose the horizon far
+beyond the run, such as 100 years: no stamp depends on it.
+
+- A host whose frames can be late calls `locate` with its clock reading. On time, it gets the
+  instant to stamp the frame with, so the jitter of the loop never reaches the engine. Two readings
+  in one window are one instant: do not run a second frame for it, because
+  [an equal time still advances state](#one-call-is-one-hosttick-transition).
+- A reading between two windows is a late or an early frame: run it at its own time.
+- An error from `locate` means that the declaration is wrong (a `t0` on another time base than the
+  readings, for example), that the clock is, or that the horizon has passed. Run the frame at its
+  own time, because control must not stop, and raise an alarm: frames are not stamped until the
+  cause is fixed. The engine refuses only a time that is not finite or is beyond its limit.
+- A host whose scheduler guarantees the instant, such as a simulation, a replay or a hard real-time
+  loop, calls `instant(k)`. `k` counts instants since `t0`, so a skipped frame still advances it.
+- A clock that counts nanoseconds is converted by subtracting the run's origin in integers and then
+  calling `seconds_from_nanos`. An origin near the start of the run keeps the clock fine: one unit
+  in the last place is 3.7e-9 s a year into a run and 2.4e-7 s at UNIX epoch seconds.
+
 **A dwell can end up to its tolerance early, and needs a clock that is right to a unit.** The eight
 classes that wait a duration (`Stage`, `Timer`, `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`,
 `TrueHoldWithReset`, `Proof` and `VariablePulse`'s minimum hold) decide that it has run by the
@@ -232,9 +253,10 @@ than a quarter of the duration. That is what lets a delay of thirty 0.1 s frames
 thirtieth frame although `f64` cannot hold those instants. Three things follow for a host:
 
 - Supply each frame instant to within a unit in the last place: the nearest `f64` to the real
-  instant, or `t0 + k * period`. A clock made by adding the period (`t += period`) drifts, and at
-  a large start time (UNIX epoch seconds) its rate is off by more than the tolerance covers: a
-  long dwell then ends a frame late, as every dwell could before the rule.
+  instant, or `t0 + k * period` as `oce-cadence` computes it. A clock made by adding the period
+  (`t += period`) drifts, and at a large start time (UNIX epoch seconds) its rate is off by more
+  than the tolerance covers: a long dwell then ends a frame late, as every dwell could before the
+  rule.
 - Do not author a duration to end a hair after a frame and expect the next frame: within the
   tolerance it ends at that frame.
 - Keep frame steps at or above four units in the last place of the frame time (about 1e-6 s at

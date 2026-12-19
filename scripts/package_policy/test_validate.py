@@ -30,6 +30,7 @@ EXPECTED_PRIVATE = {
     "oce-author",
     "oce-bind",
     "oce-bless",
+    "oce-cadence",
     "oce-cli",
     "oce-conformance",
     "oce-diff",
@@ -41,7 +42,7 @@ EXPECTED_PRIVATE = {
 }
 
 
-# Independent raw-byte golden from release.yml as re-pinned for issue #1113, not read from the
+# Independent raw-byte golden from release.yml as re-pinned for issue #1190, not read from the
 # candidate or checker.
 # Non-ASCII bytes are escaped explicitly; line endings and the final LF are pinned.
 APPROVED_WORKFLOW = b"""# release \xe2\x80\x94 the crates.io publish gate.
@@ -62,12 +63,13 @@ APPROVED_WORKFLOW = b"""# release \xe2\x80\x94 the crates.io publish gate.
 # release). Enabling "Required reviewers" there adds a second human gate.
 #
 # All 10 publishable members ship in one dependency-ordered
-# `cargo publish --workspace` (Rust 1.90+). Eleven private members are skipped
+# `cargo publish --workspace` (Rust 1.90+). Twelve private members are skipped
 # by their own `publish = false`: `oce-bless`, `oce-conformance`, the
 # firmware image `oce-firmware-link` (GitHub #449) and the leverage crates
 # `oce-replay` (issue #445), `oce-author` (issue #463), `oce-cli`
 # (issue #489), `oce-vocab` (issue #499), `oce-verify` (issue #519),
-# `oce-diff` (issue #665), `oce-registry` (issue #989) and `oce-bind` (issue #1113).
+# `oce-diff` (issue #665), `oce-registry` (issue #989), `oce-bind` (issue #1113)
+# and `oce-cadence` (issue #1190).
 # crates.io rejects re-publishing an existing
 # version, so a repeat dispatch is a no-op-or-fail, never a clobber.
 #
@@ -126,7 +128,7 @@ jobs:
       - name: tests
         run: cargo test --workspace --locked
 
-      - name: package, feature, and publication contract (10 publishable, 11 private)
+      - name: package, feature, and publication contract (10 publishable, 12 private)
         run: python3 scripts/package_policy/validate.py
 
       - name: publish dry-run (workspace, dependency-ordered)
@@ -415,7 +417,7 @@ class WorkflowApprovalControls(unittest.TestCase):
             report = self.run_policy(workflow)
             self.assertEqual(report[0], 0)
             self.assertEqual(report[2], "")
-            self.assertIn("PASS (21 members; 10 publishable; 11 private)", report[1])
+            self.assertIn("PASS (22 members; 10 publishable; 12 private)", report[1])
             reports.append(report)
         self.assertEqual(reports, [reports[0]] * 3)
 

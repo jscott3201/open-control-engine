@@ -12,8 +12,8 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-# A leverage crate is never embedded, and nothing is published yet; it stays private until a
-# milestone decides otherwise.
+# No leverage crate is embedded except `oce-cadence`, which has no dependencies and is built for it.
+# Nothing is published yet; this crate stays private until a milestone decides otherwise.
 publish = false
 
 [lints]

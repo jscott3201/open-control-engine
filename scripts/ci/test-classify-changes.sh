@@ -238,6 +238,7 @@ OTHER_READMES=(
   scripts/test_changelog.py                           # writes a temporary fragment guide
   .agents/gate.sh                                     # comments; it runs the two README checks
   .agents/revendor-upstream.sh                        # the vendored tree's README
+  crates/leverage/oce-cadence/src/lib.rs              # the crate's own README, as a doctest
   crates/leverage/oce-vocab/tests/vocabulary/declared_units.rs  # the vendored tree's README
   crates/oce-cxf/tests/composite_contract_corpus.rs   # read_fixture: the composite corpus index
   crates/oce-cxf/tests/third_party_manifest/mod.rs    # the vendored tree's README

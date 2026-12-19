@@ -13,7 +13,9 @@ is process-local and has no wire contract.
 
 The leverage crates are outside the 1.0 API freeze (owner decision of 2026-12-18 on
 [issue #1241](https://github.com/jscott3201/open-control-engine/issues/1241)), which is the `oce-api`
-facade. Whether other supported entries join it, such as the `no_std` `oce-graph` frame and blob
+facade, with one exception: `oce-cadence`
+([issue #1190](https://github.com/jscott3201/open-control-engine/issues/1190)) joins the freeze. It
+has no dependencies and is the one leverage crate built to be embedded, in firmware too. Whether other supported entries join it, such as the `no_std` `oce-graph` frame and blob
 entries and `oce_blocks::catalog()`, is the separate inventory in section O-04 of the design note
 `docs/design/observation.md`; this section does not settle it. It covers `oce-api` and the
 leverage crates only.
@@ -21,7 +23,7 @@ leverage crates only.
 Nothing is published to crates.io, so a host depends on `oce-api` through git, pinned to a release
 tag or an exact commit. The leverage crates under [`crates/leverage/`](../crates/leverage/README.md)
 sit above the facade, and every one of them is `publish = false`. A host may depend on any of the
-seven libraries among them the same way, at an exact commit and at its own risk: before 1.0 their
+eight libraries among them the same way, at an exact commit and at its own risk: before 1.0 their
 public types, wire formats and error codes may change without notice. Where a crate's README or
 rustdoc calls a code stable, it means a fixed spelling to branch on in place of message text at one
 commit, not a code that survives a move of the pin. A change to one of these crates can land with
@@ -54,6 +56,7 @@ of one copy do not match the other.
 | `oce-diff` | Yes, at the host's own risk | Public types; the `oce-diff/1` data and its text and Markdown renderings; the `DiffError` codes | No |
 | `oce-bind` | Yes, at the host's own risk | Public types; the `oce/bind/v1` request and its JSON Schema, the `oce/equipment/v1` index and the report; the decision and refusal codes | No |
 | `oce-vocab` | Yes, at the host's own risk | Public types; the generated and curated data files, the note kinds and the unit scale-factor table | No |
+| `oce-cadence` | Yes, at the host's own risk | Public types, the refusals and their order. The instant rule, `t0 + k * period` with one rounding of the product and one of the sum, is held by a golden table | Yes: it joins the `cargo public-api` baseline planned for [1.0](status-and-roadmap.md#milestones) |
 | `oce-cli` | Not as a library: it ships the `oce` binary, and its library target serves that binary and its tests only | Not covered by this statement; the CLI's own contract is in [its README](../crates/leverage/oce-cli/README.md), and a change to it is marked **CLI:** in the changelog | Not decided here |
 
 This table is documentation, and nothing checks it. The
