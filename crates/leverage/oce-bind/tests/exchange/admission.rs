@@ -97,6 +97,12 @@ fn a_source_row_carrying_a_commit_is_refused_before_counting() {
     for pair in [format!("{field},{earlier}"), format!("{earlier},{field}")] {
         check(&doc.replacen(&field, &pair, 1), I, false);
     }
+    // Control: two valid occurrences are a duplicate, in either order.
+    let valid = format!(r#""s\u006furces":{table}"#);
+    for pair in [format!("{field},{valid}"), format!("{valid},{field}")] {
+        let err = bind(doc.replacen(&field, &pair, 1).as_bytes(), G, I).unwrap_err();
+        assert_eq!((err.code, err.detail), ("invalid-request", "duplicate"));
+    }
 }
 
 #[test]
@@ -108,7 +114,8 @@ fn a_source_is_identified_by_path_and_digest_alone() {
     r["sources"].as_array_mut().unwrap().reverse();
     assert_eq!(encode(&bind(&bytes(&r), G, I).unwrap()).unwrap(), answer);
     // A path is never resolved, so a row that kept the commit in place of
-    // its path is a legal row naming that path. The digest still decides.
+    // its path is a legal row naming that path. The subject digest check is
+    // `citations_are_required_by_obligation_and_subject_digest`.
     for i in [0usize, 1] {
         let mut r = request();
         r["sources"][i][1] = json!(COMMIT);

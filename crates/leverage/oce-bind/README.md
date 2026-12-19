@@ -8,6 +8,9 @@ One table has changed since that freeze (issue #1237): a `sources` row is
 `[id, path, digest]`, a repository path and the SHA-256 of the cited bytes in
 64 lowercase hex digits. No commit identifies a source; a row that still
 carries one, `[id, commit, path, digest]`, is `invalid-request/malformed`.
+A path is opaque and checked only for being nonempty, so a commit left in
+the path slot, `[id, commit, digest]`, is read as a path: drop the commit,
+not the path.
 
 From this directory, try the synthetic stroke example:
 
@@ -62,27 +65,26 @@ proven domain, including sample quality and the commissioned fallback policy.
 
 ## Bounds and provenance
 
-Raw request, subject and index limits are 4, 8 and 4 MiB. Next the request
-and index must decode as JSON with the prescribed table shapes. For example,
-a non-array `uses` table, or a `sources` row of any length but three, yields
+Raw request, subject and index limits are 4, 8 and 4 MiB. Next the request and
+index must decode as JSON with the prescribed table shapes. For example, a
+non-array `uses` table, or a `sources` row of any length but three, yields
 `invalid-request/malformed` even alongside 16,385 triples. Once decoded,
 structural limits precede malformed values, duplicates, unknown fields,
-dangling references and mismatches. For example,
-16,385 triples exceed `triples` even with an empty scenario or inverted
-Integer bounds. A Real domain must include both `min` and `max`; use explicit
-`null` for an unbounded endpoint.
-Decoded IRIs are
-at most 1,024 bytes, 65,536 distinct across request and index. At most 16,384
-triples and 32,768 index edges precede matching. Upward FIFO walks charge
-262,144 edge examinations at most, cached by asserted type. Iterative depth-first
-search charges up to 1,048,576 extensions, including local failures; blocked
-components test no tuples. Each depth charges its surviving prefix count times
-its candidate count. Sparse votes supply witnesses and reasons once; fixed-size
-bit masks evaluate the full leaves in batches without storing the product.
-The encoded report cap is 32 MiB including LF. If a lower bound already
-exceeds it, discard report data and finish counting extensions: an assignment
-limit takes precedence. Repeated JSON members are rejected after checking
-every occurrence for malformed values, regardless of order or key escaping.
+dangling references and mismatches. For example, 16,385 triples exceed
+`triples` even with an empty scenario or inverted Integer bounds. A Real
+domain must include both `min` and `max`; use explicit `null` for an unbounded
+endpoint. Decoded IRIs are at most 1,024 bytes, 65,536 distinct across request
+and index. At most 16,384 triples and 32,768 index edges precede matching.
+Upward FIFO walks charge 262,144 edge examinations at most, cached by asserted
+type. Iterative depth-first search charges up to 1,048,576 extensions,
+including local failures; blocked components test no tuples. Each depth
+charges its surviving prefix count times its candidate count. Sparse votes
+supply witnesses and reasons once; fixed-size bit masks evaluate the full
+leaves in batches without storing the product. The encoded report cap is
+32 MiB including LF. If a lower bound already exceeds it, discard report data
+and finish counting extensions: an assignment limit takes precedence. Repeated
+JSON members are rejected after checking every occurrence for malformed
+values, regardless of order or key escaping.
 
 `tests/equipment.json` is the exact [reviewed equipment index](https://github.com/jscott3201/open-control-library/blob/a33e7a54343699719ef4fc425517bcbcb21e6900/tools/lint/tests/fixtures/binding/README.md#reproduce-the-freeze),
 442 explicit subclass facts from [Brick 1.5.0](https://github.com/BrickSchema/Brick/releases/tag/v1.5.0)
