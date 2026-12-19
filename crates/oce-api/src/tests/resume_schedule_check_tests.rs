@@ -22,7 +22,7 @@ use oce_model::{BlockInstance, ParamTable};
 
 use super::event_documents::{Blk, Doc, iri};
 use crate::engine::test_constructor;
-use crate::{Engine, EnumClassId, OcError, RunMode, Value};
+use crate::{Engine, EnumClassId, ExecutionMode, OcError, RunMode, Value};
 
 thread_local! {
     /// The `feeds_through` calls the test blocks have answered on this thread.
@@ -458,6 +458,32 @@ fn both_reset_pid_scenarios_are_refused_at_resume_when_set_param_lets_them_throu
                 assert_eq!(frame(&mut engine, t), frame(&mut fresh, t), "t = {t}");
             }
         }
+    }
+}
+
+#[test]
+fn a_refused_resume_leaves_the_time_of_the_last_accepted_frame() {
+    let _wrapped = test_constructor::install(wrap_delays);
+    let doc = delay_after_its_producer(false);
+    let y_start = iri("d.y_start");
+    for mode in [ExecutionMode::Checked, ExecutionMode::Reference] {
+        let mut engine = Engine::with_execution_mode(mode);
+        engine.load_cxf(&doc.bytes()).expect("loads");
+        outputs(&mut engine);
+        let last = Some(3.0_f64.to_bits());
+        assert_eq!(engine.last_frame_time().map(f64::to_bits), last);
+        engine.halt().expect("halts");
+        engine
+            .set_param(&y_start, Value::Real(1.0))
+            .expect("settable");
+        assert_structural(engine.resume(), &y_start, "reads its late producer");
+        assert_eq!(engine.last_frame_time().map(f64::to_bits), last, "{mode:?}");
+        // Every parameter back at its loaded value, the resume succeeds and still re-seeds.
+        engine
+            .set_param(&y_start, Value::Real(0.0))
+            .expect("settable");
+        engine.resume().expect("resumes");
+        assert_eq!(engine.last_frame_time(), None, "{mode:?}");
     }
 }
 

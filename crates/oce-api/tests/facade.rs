@@ -146,6 +146,7 @@ mod g36_ventilation_zones_ashrae62_1_setpoints;
 mod hash_order_independence;
 mod integer_range_bindings;
 mod integer_respelling_identity;
+mod last_frame_time;
 mod latch_clear_state;
 #[path = "support/latch_frames.rs"]
 mod latch_frames;
