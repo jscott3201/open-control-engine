@@ -12,12 +12,14 @@ use allocation_counter::{AllocationInfo, measure};
 use oce_api::{Engine, ExecutionMode, StatePortability};
 use std::hint::black_box;
 
-/// The snapshot's fixed header and trailer, and the header field that carries the body's length
-/// (`docs/state-compatibility.md`, "Wire revision and integrity").
+// The documented snapshot layout, written out from `docs/state-compatibility.md` rather than read
+// from the codec; the facade's snapshot tests share it.
+#[path = "support/snapshot_bytes.rs"]
+mod snapshot_bytes;
+use snapshot_bytes::{BODY_LENGTH_FIELD, HEADER_BYTES, TRAILER_BYTES};
+
+/// The magic every snapshot starts with (`docs/state-compatibility.md`).
 const SNAPSHOT_MAGIC: &[u8; 8] = b"OCESTAT\0";
-const SNAPSHOT_HEADER_BYTES: usize = 30;
-const SNAPSHOT_BODY_LENGTH_OFFSET: usize = 22;
-const SNAPSHOT_TRAILER_BYTES: usize = 16;
 /// The snapshot byte cap, inclusive (`docs/state-compatibility.md`).
 const MAX_SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
 /// The previous frame's time: absent before the first frame, eight bytes in every later snapshot.
@@ -48,18 +50,16 @@ fn load(bytes: &[u8], mode: ExecutionMode) -> Engine {
 
 /// The body length the header carries, read as `EngineStateSnapshot::from_bytes` reads it.
 fn header_body_length(snapshot: &[u8]) -> usize {
-    let field: [u8; 8] = snapshot[SNAPSHOT_BODY_LENGTH_OFFSET..SNAPSHOT_BODY_LENGTH_OFFSET + 8]
-        .try_into()
-        .unwrap();
+    let field: [u8; 8] = snapshot[BODY_LENGTH_FIELD].try_into().unwrap();
     usize::try_from(u64::from_le_bytes(field)).unwrap()
 }
 
 /// Check one snapshot against the documented layout and return its length.
 fn documented_length(name: &str, snapshot: &[u8]) -> usize {
-    assert_eq!(&snapshot[..8], SNAPSHOT_MAGIC, "{name}");
+    assert_eq!(&snapshot[..SNAPSHOT_MAGIC.len()], SNAPSHOT_MAGIC, "{name}");
     assert_eq!(
         snapshot.len(),
-        SNAPSHOT_HEADER_BYTES + header_body_length(snapshot) + SNAPSHOT_TRAILER_BYTES,
+        HEADER_BYTES + header_body_length(snapshot) + TRAILER_BYTES,
         "{name}: a snapshot is its 30-byte header, the body its header counts and a 16-byte trailer"
     );
     assert!(snapshot.len() <= MAX_SNAPSHOT_BYTES, "{name}");
@@ -83,6 +83,9 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
         (loaded.bytes_current, loaded.count_current),
         "{name} {mode:?}: a second load keeps the same heap"
     );
+    // A harness self-check, not a property of the engine: the two ways of counting a load agree,
+    // which ties the loaded figure to the slot harness's load-only delta and fails if the warm-up
+    // above stopped settling process-wide initialization.
     assert_eq!(
         empty.bytes_current + delta.bytes_current,
         loaded.bytes_current,
@@ -155,7 +158,8 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
     assert_eq!(
         snapshot_after,
         snapshot_before + PREVIOUS_TIME_BYTES,
-        "{name} {mode:?}: the first frame adds only the previous frame's time"
+        "{name} {mode:?}: the first frame adds only the previous frame's time; a block whose \
+         snapshot state grows on its first frame would also trip this"
     );
     assert!(
         usize::try_from(held.bytes_current).unwrap() >= snapshot_after,

@@ -37,8 +37,8 @@ settled process-wide initialization. It measures no time. Print the figures with
   `LoadReport` and `LoadedModel` dropped. It includes the empty engine's own heap (272 B in
   Reference, 592 B in Checked), which the slot table's "CXF load retained" column leaves out.
   At this revision the slot harness reports 686,420 → 701,999 B for the controller, the figure
-  below less the empty engine's; the slot table itself records an earlier revision. The `Engine`
-  value itself is a further 800 B wherever the host keeps it.
+  below less the empty engine's; the slot table, recorded with #963, shows an earlier revision.
+  The `Engine` value itself is a further 800 B wherever the host keeps it.
 - **Seed:** heap kept by `Engine::into_run_seed` on such a load: the graph, the schedule, the I/O
   inventory and the load metadata.
 - **Child:** heap one `RunSeed::fresh_engine` call adds beside its seed. Only the graph is shared.
@@ -64,31 +64,40 @@ left every engine's heap where the load left it, so the loaded figure is also th
 engine's. The controller's snapshot is large for a model of 213 blocks because it spells a
 block's authored IRI in every connector key that names the block, in the manifest and in the
 keyed connector values. One capture of it requests 11.5 times its length in all, peaks at 5.4
-times it, and a held handle keeps 2.9 times it. Its child adds 43 % of what a load keeps.
-Loaded less seed is 73,984 B of per-run heap, so, by difference, about 220,516 B of the
-Reference child is its own copy of the schedule, I/O inventory and load metadata the seed
-already holds.
+times it, and a held handle keeps 2.9 times it. Its Reference child adds 43 % of what a Reference
+load keeps, and its Checked child 44 % of a Checked load. Loaded less seed is the per-run heap,
+73,984 B in Reference and 89,883 B in Checked, so, by difference, about 220 KB of the child in
+either mode is its own copy of the schedule, I/O inventory and load metadata the seed already
+holds.
 
 **What the figures depend on.** They are requested sizes, before the system allocator's rounding
 and bookkeeping, and they are not resident memory. No allocation on these paths depends on debug
-assertions. They depend on type layouts and lengths, which are the same on every 64-bit target
-for one toolchain and lockfile, so they should carry over to 64-bit Linux on x86_64 or arm64; only
-this host was measured. One exception: a target-bound snapshot records the capture architecture
-and operating system as length-prefixed strings, so its length, capture bytes and held bytes
-differ between targets by the lengths of those labels (`aarch64` is one byte longer than
+assertions. Beyond type layouts and lengths, which 64-bit targets share for one toolchain and
+lockfile, they depend on one target detail: the standard library's hash tables size their control
+bytes by the target's group width, 16 bytes with SSE2 on x86_64 and 8 with NEON on arm64
+(hashbrown 0.17.1, the version rustc 1.97.1's standard library links), so each allocated table
+is 8 B larger on x86_64. A loaded engine keeps up to three, the I/O inventory's path indexes; a
+seed keeps the same ones and a child copies them. The loaded, seed and child figures are
+therefore expected to carry over to 64-bit Linux on either architecture to within a few tens of
+bytes (up to 24 B more on x86_64), but were measured on one host only. The capture path uses no hash table. A portable snapshot's
+length is the same on every target. A target-bound snapshot records the capture architecture and
+operating system as length-prefixed strings, so its length, capture bytes and held bytes differ
+between targets by an amount that follows the label lengths (`aarch64` is one byte longer than
 `x86_64`). All five fixtures here are portable.
 
 The harness asserts relations rather than numbers: a second load keeps the same heap as the
-first; the empty engine's heap plus the load's delta is the loaded heap; every child of one seed
+first; as a self-check of the harness, the empty engine's heap plus the load's delta is the
+loaded heap; every child of one seed
 adds the same heap, less than a load keeps, and dropping it frees exactly that; a seed keeps less
 than a loaded engine; a Checked engine or child keeps more than a Reference one, for its
 candidate workspace; a first named frame keeps nothing; a dropped snapshot leaves no allocation
 and a repeated capture costs the same; a held snapshot keeps at least its own length; each
 snapshot is its 30-byte header, the body length that header carries and a 16-byte trailer,
 within the 64 MiB cap; the first frame adds exactly the 8-byte previous time; and the two modes
-write snapshots of equal length. These checks run wherever the `oce-api` suite runs, which per
-PR includes x86_64 and arm64 Linux in debug and release codegen; the figures print only when
-success output is shown.
+write snapshots of equal length. These checks run wherever the `oce-api` suite runs: on a PR
+that runs the determinism lane, that is x86_64 and arm64 Linux in debug and release codegen and
+the macOS arm64 cell; a docs-only or leverage-only PR runs none of them. The figures print only
+when success output is shown.
 
 ## Checked and Reference execution
 
@@ -192,7 +201,10 @@ RSS (`/usr/bin/time -l`, includes harness and allocator) for the entire corpus r
 These are neither blob-decode peaks nor the sum of the individual models' footprints.
 For comparison, the existing full-arena blob test measured 33,555,644 B live after Reference
 decode, 33,554,504 B of candidate arrays and 96 B of workspace, for a Checked peak of
-67,110,244 B while decoding the same blob.
+67,110,244 B while decoding the same blob. The retained and peak columns are from the revision
+this run was recorded with, [#963](https://github.com/jscott3201/open-control-engine/pull/963),
+merged as `4c4eec57`, and are not re-measured; for the controller's retained heap at a later
+revision see [Engine, child and snapshot bytes](#engine-child-and-snapshot-bytes).
 
 **What is copied.** The warm-copy control uses the decoded fixture's real array lengths,
 separately copying `values` + `words` and gather/shadow workspace. Each cell times just that
@@ -346,8 +358,8 @@ conclusion would come from.
 - **Multi-core or concurrent engines.** Single engine, single thread.
 - **Any architecture other than the one in the run header.** CI runs a determinism matrix across
   x86_64 and arm64 precisely because one machine does not speak for both. The byte figures in
-  "Engine, child and snapshot bytes" are the exception that should carry over, for the reason
-  given there; they were still measured on one host only.
+  "Engine, child and snapshot bytes" are expected to carry over to within a few tens of bytes,
+  for the reasons given there, but were measured on one host only.
 - **Time on 64-bit ARM Linux, and the time of a snapshot capture.** No observation in this file
   comes from 64-bit ARM Linux. The hosted arm64 runner is a shared virtual machine, so a timing
   from it would say little about a device; such a run waits for target hardware or a clear need
