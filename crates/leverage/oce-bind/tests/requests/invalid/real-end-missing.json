@@ -1,0 +1,36 @@
+{
+  "schema": "oce/bind/v1",
+  "scenario": "stroke",
+  "bundle": "gain",
+  "root": "urn:gain",
+  "cxf_sha256": "662b593e67ca69a5a9d975bab3164f8e51787b00a40b9c142ed0525e824833f7",
+  "index_sha256": "4c862d90558179af2cd6eb06cd6d9bb59ea7885bc4aab7301ca918e74c1ab7b4",
+  "sources": [
+    ["g", "gain.cxf.json", "662b593e67ca69a5a9d975bab3164f8e51787b00a40b9c142ed0525e824833f7"],
+    ["c", "commissioning.txt", "6655097894d7ffd38ad0768358218dc0d927864098811b917ad02046c21b4e1c"]
+  ],
+  "triples": [
+    ["td", "urn:d", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "https://brickschema.org/schema/Brick#Zone_Damper"],
+    ["tx", "urn:x", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "https://brickschema.org/schema/Brick#Damper_Position_Sensor"],
+    ["dx", "urn:d", "https://brickschema.org/schema/Brick#hasPoint", "urn:x"]
+  ],
+  "proposals": [],
+  "host": {
+    "scope": [
+      ["D", "device", "urn:d"]
+    ],
+    "uses": [
+      ["u", "urn:gain.u", "D", "D", null, ["class", "equipment", "sourceUnit", "unit"], ["dimensionless", "%", "http://qudt.org/vocab/unit/PERCENT", null], ["g", "c"], ["c"], ["c"]]
+    ],
+    "domains": [
+      ["domain", "urn:x", {"kind": "Real", "min": null}, ["dimensionless", "%", "http://qudt.org/vocab/unit/PERCENT", null]]
+    ],
+    "constraints": [],
+    "pairings": [],
+    "service": [],
+    "populations": [],
+    "feedback": [],
+    "methods": [],
+    "derivations": []
+  }
+}
