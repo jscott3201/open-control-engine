@@ -454,9 +454,18 @@ first of these that does not hold. `M` is `MAX_FRAME_TIME_MAGNITUDE`:
 | `Period` | `period > 0 && period <= M` |
 | `Tolerance` | For an explicit `J`: `0 <= J && J < period / 2` |
 | `Horizon` | `t0 <= horizon && horizon <= M` |
-| `Resolution` | `(horizon - t0) / period <= 2^53`, where `k as f64` is exact. `period` and, for closed windows, `period - 2 * J` are at least four units in the last place of the larger of `abs(lo_0)` and `abs(horizon)`, because the clock cannot tell nearer instants or windows apart. |
+| `Resolution` | `period` and, for closed windows, `period - 2 * J` are at least four units in the last place of the larger of `abs(lo_0)` and `abs(horizon)`, because the clock cannot tell nearer instants or windows apart. |
 
 After construction, no time from the start to the horizon can raise an error.
+
+Two things follow from `Resolution`:
+
+- **Every index is exact as an `f64`.** The span is below 2^54 units and the period at least four,
+  so no index passes 2^52. An earlier form of the table also asked for `(horizon - t0) / period <=
+  2^53`. It could never fail alone, so the crate has no such check.
+- **A period needs eight units, not four.** `new` checks the quarter's windows, half a period
+  apart, before `with_tolerance` can widen them. At UNIX epoch seconds that refuses a period below
+  2e-6 s. The largest index a cadence can reach is then 2^51 - 1.
 
 **From a frame count.** `instant(k)` counts instants since `t0`, not frames executed: a host that
 skips a frame still advances `k`. Use it where the scheduler guarantees the instant, as in a
@@ -477,11 +486,18 @@ is stamped with `instant(index)`, so the reading's rounding and jitter never rea
 | Past one or more empty windows | `OnTime` of the window it lies in | That window's instant. | False: missed. |
 | On a shared end at the half | The later window | That instant. | By the rule. |
 
-**The search.** `locate` and the tracker estimate the window from `(t - t0) / T` with one
+**The search.** `locate` and the tracker estimate the window from `(t - lo_0) / T` with one
 float-to-integer conversion. They then walk over computed window ends until those bracket the
 time, so a verdict never depends on the estimate's rounding. Its cost does not grow with the
-length of a gap. The bound on the walk is not proven yet: step 3 owes the proof, or a cap with a
-refusal. Meanwhile the model's test against every window counted checks it (§7.1).
+length of a gap.
+
+**The walk is at most one step, up or down.** A wider tolerance can double the unit, so a period is
+at least four units of the largest time, and the quotient is below 2^51. In periods, the estimate
+is then within 1/8 (the rounded `lo_0`) + 1/4 (the difference) + 1/8 (the division) = 1/2 of the
+exact quotient, and a computed `lo_k` within 1/4 (the product) + 1/8 + 1/8 (two sums) = 1/2 of the
+exact one. Together that is at most one period, so the whole parts differ by at most one. A test
+measures the walk where rounding is at its worst: both directions occur, and never two steps. The
+estimate starts from `lo_0` because the same argument from `t0` allows two.
 
 **Precision on a large clock.**
 
@@ -952,10 +968,10 @@ blocking defect. Everything above runs against the crate's tracker. Beyond it:
   constant cost.
 - **The host loop.** A start time set after the first readings: the frames before it run, with the
   flag false.
-- **Construction.** Every `CadenceError` at its boundary, including index 2^53 accepted and
-  2^53 + 1 refused at the horizon, the four-unit period and window-gap checks at 1.7e9 s and at
-  2^52 s, and an instant at and past `MAX_FRAME_TIME_MAGNITUDE`. After construction, no time up to
-  the horizon errors.
+- **Construction.** Every `CadenceError` at its boundary, including the largest index a cadence can
+  reach (2^51 - 1) accepted and the next refused at the horizon, the four-unit period and
+  window-gap checks at 1.7e9 s and at 2^52 s, and an instant at and past
+  `MAX_FRAME_TIME_MAGNITUDE`. After construction, no time up to the horizon errors.
 - **Large clock.** `t0` of 1.7e9 s and 2^40 s with periods of 0.1 s, 1/3 s and 60 s. Nominal stamps
   at `J = 0` stay continuous over a million frames, and drops are found exactly.
 - **Oracles and goldens.** Instants are checked against exact dyadic arithmetic in integers (the
@@ -1077,8 +1093,8 @@ fail-safe one was taken.
 
 ## 9. Not verified
 
-- No helper exists; every API above is a proposal. The reference model is test code, and no engine
-  or Library harness has run the rules.
+- Of the helpers only §3.1 is built (`oce-cadence`); every other API above is a proposal. The
+  reference model is test code, and no engine or Library harness has run the rules.
 - A search is evidence, not a proof. The bounds of §1.5 have the short argument given there; the
   rest of §1.3, §1.7 and §3.2 rests on the histories the generator can make. What it does not cover
   is listed in §7.1.
@@ -1095,10 +1111,10 @@ fail-safe one was taken.
 - §1.6 used the committed witness files' frame times, read from a read-only checkout, but neither
   the Library's harness nor its rules' outputs. The guard comparison there rests on the second
   review's reading of the witness texts and on an earlier throwaway model of §1.2 alone.
-- The precision bound of §3.1 rests on a standard argument and the random cases named there. The
-  oracle of step 3 is what proves it.
-- Three things are still to come: the bound on the search's walk (§3.1), the "same bits" on aarch64
-  and the bare-metal targets (step 4), and the re-anchor call with its count (#1167).
+- The precision bound of §3.1 rests on a standard argument and on cases: the random ones named
+  there, and those the exact integer oracle of `oce-cadence` checks.
+- Two things are still to come: the "same bits" on aarch64 and the bare-metal targets (step 4), and
+  the re-anchor call with its count (#1167).
 - The binder option of §5 was read against `oce-bind`'s current reader, the source rows of #1254
   (merged) and the Library's committed exchange. The Library's exchange document has not been
   changed, and the named classes of the owner's decision of 2026-12-19 are in no ontology release

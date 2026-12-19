@@ -91,7 +91,7 @@ The engine is, by design:
   lifecycle, transport, TLS, authN/Z, multi-tenancy, off-host durability, and metrics export.
 - **Synchronous and in-process.** Every public method is a blocking synchronous call, and no async
   runtime is pulled at any layer. The check is the dependency set below, not a promise.
-- **`#![forbid(unsafe_code)]` in all 21 workspace members**, belt and braces: each
+- **`#![forbid(unsafe_code)]` in all 22 workspace members**, belt and braces: each
   `crates/*/src/lib.rs`, each `crates/leverage/*/src/lib.rs`, the `oce` binary root
   (`crates/leverage/oce-cli/src/main.rs`) and the firmware image's lib and bin roots carry the crate
   attribute,
@@ -212,11 +212,12 @@ them, because nothing re-measures them in CI.
 ## The crate map
 
 Twelve engine crates, plus the unpublished firmware image `oce-firmware-link` (`firmware/link`),
-which links the `no_std` core into a bare-metal binary, and eight unpublished leverage crates above
+which links the `no_std` core into a bare-metal binary, and nine unpublished leverage crates above
 the facade, `oce-replay` (`crates/leverage/oce-replay`), `oce-author` (`crates/leverage/oce-author`),
 `oce-cli` (`crates/leverage/oce-cli`), `oce-vocab` (`crates/leverage/oce-vocab`), `oce-verify`
 (`crates/leverage/oce-verify`), `oce-diff` (`crates/leverage/oce-diff`), `oce-registry`
-(`crates/leverage/oce-registry`) and `oce-bind` (`crates/leverage/oce-bind`): 21 workspace members, 10 publishable and eleven private.
+(`crates/leverage/oce-registry`), `oce-bind` (`crates/leverage/oce-bind`) and `oce-cadence`
+(`crates/leverage/oce-cadence`): 22 workspace members, 10 publishable and twelve private.
 The dependency direction is acyclic and organized around the seam
 above.
 Their responsibilities below do not imply equal support or publication status: publication is
@@ -257,6 +258,7 @@ host may pin and what may change in them before 1.0.
 
 | Crate | Responsibility |
 | --- | --- |
+| `oce-cadence` | **Leverage, `publish = false`.** [Nominal frame instants](../crates/leverage/oce-cadence/README.md) for a host on a schedule: instants, arrival windows and where a clock reading falls. `no_std` with no dependencies, so it is the one leverage crate a host may embed in firmware. |
 | `oce-bind` | **Leverage, `publish = false`.** [Offline binding](../crates/leverage/oce-bind/README.md) over the facade, with revalidated live frame plans. |
 | `oce-registry` | **Leverage, `publish = false`.** The bounded `oce/registry/v1` reader, provenance lookup and byte-taking [bundle verifier](../crates/leverage/oce-registry/README.md). Re-emits through `oce-author`, checks graph identity through `oce-api` and replays through `oce-verify`. Transport and publication belong to the caller. |
 | `oce-replay` | **Leverage, `publish = false`.** Historical replay ([design note](design/replay.md)): frame sources by slot (owned columns, a bounded CSV reader, step lists), the missing-sample policy (refuse and stop by default; every hold, fallback, skip and refusal recorded), a columnar bit-exact trace with a documented size per frame, and a resumable cursor over the facade's slot entry (`Engine::execute_slots`). It is host policy applied offline, never engine policy; `oce-bless` is its one other `oce-*` edge, as a dev-dependency. |
