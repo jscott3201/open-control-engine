@@ -223,6 +223,8 @@ Their responsibilities below do not imply equal support or publication status: p
 read from each crate's `publish` flag and checked by the
 [package validator](ci-and-the-gate.md#the-package-validator), and a publishable implementation
 crate is registry closure for the facade, not an independently supported host API.
+[Crates a host may link](facade-contracts.md#crates-a-host-may-link) says which leverage crates a
+host may pin and what may change in them before 1.0.
 
 **Execution core (Group A — no store, no database):**
 

@@ -131,7 +131,9 @@ Every refusal of the wire reader is a `WireError`, never a panic. The enum is `#
 so a match on its variants outside this crate needs a wildcard arm; branch on `code()` instead
 (issue #495). `WireError::code(&self) -> &'static str` is one of the stable kebab-case
 codes in `WIRE_CODES`, one per variant in declaration order. The code depends on the variant
-alone, and a code is never renamed or reused; a new variant brings a new code. An in-crate test
+alone, and a code is not renamed or reused within one commit; before 1.0 it may still change (see
+[Crates a host may link](../../../docs/facade-contracts.md#crates-a-host-may-link)); a new variant
+brings a new code. An in-crate test
 (`src/wire/codes_tests.rs`) pins the list against a match with no wildcard arm, so a variant
 cannot be added without a code, and `tests/wire_codes.rs` produces each code from a document.
 

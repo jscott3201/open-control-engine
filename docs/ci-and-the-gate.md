@@ -519,7 +519,7 @@ PR itself owes is fmt, clippy and rustdoc on the crates it changes, those crates
 and doctests, and the evidence its issue asks for, run first-hand on the final head with the real
 tails pasted, and `CI OK` on the head is the gate. The rows below are run first-hand on
 `development` by whoever is landing the batch, after every few merges and before a release PR, and
-the result is recorded on the milestone's tracking issue; a red batch run is fixed forward or
+the result is recorded in a Linear status update on the project the batch belongs to; a red batch run is fixed forward or
 reverted before the next merge, like a red merge-gate run. Still owed on the PR itself: the `full`
 row for a pin advance or a change to `.agents/gate.sh`, `.config/nextest.toml` or
 `scripts/ci/install-wasmtime.sh`, and the dispatch of `release-gate.yml` for a workflow change. The
