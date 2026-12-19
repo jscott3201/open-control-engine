@@ -75,8 +75,16 @@ fn payload_matches_embedded_for_all_four_decisions() {
 fn invalid_and_oversize_have_no_result() {
     let duplicate =
         String::from_utf8_lossy(REQUEST).replacen('{', "{\"schema\":\"oce/bind/v1\",", 1);
+    // The earlier source row, [id, commit, path, digest], is a shape error.
+    let mut earlier: Value = serde_json::from_slice(REQUEST).unwrap();
+    for row in earlier["sources"].as_array_mut().unwrap() {
+        let row = row.as_array_mut().unwrap();
+        row.insert(1, json!("0123456789abcdef0123456789abcdef01234567"));
+    }
+    let earlier = serde_json::to_vec(&earlier).unwrap();
     for (b, code, d) in [
         (duplicate.as_bytes(), "invalid-request", "duplicate"),
+        (&earlier[..], "invalid-request", "malformed"),
         (
             &vec![b' '; oce_bind::MAX_BYTES + 1][..],
             "binding-limit",
@@ -134,7 +142,7 @@ fn cite_subject(r: &mut Value, subject: &Value) -> Vec<u8> {
     let b = serde_json::to_vec(subject).unwrap();
     let hash = format!("{:x}", Sha256::digest(&b));
     r["cxf_sha256"] = json!(hash);
-    r["sources"][0][3] = json!(hash);
+    r["sources"][0][2] = json!(hash);
     b
 }
 #[test]
