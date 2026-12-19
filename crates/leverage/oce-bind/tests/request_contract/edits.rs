@@ -1,5 +1,8 @@
 //! Edit the fuller request everywhere, one place at a time, and compare the schema with the
-//! reader. A rule added to, or dropped from, either one shows up as a disagreement here.
+//! reader. They disagree here when one of them drops a rule that both hold, or adds a rule that
+//! the request or one of its edits breaks. A rule that only the reader holds can go unseen here,
+//! so the fixtures in `requests/invalid` state those, and `large.rs` looks for a limit that the
+//! schema should not have.
 use super::*;
 
 /// Every place in the document, as a JSON pointer.
@@ -54,38 +57,41 @@ fn edits(v: &J) -> Vec<J> {
     out
 }
 
-/// The malformed values no schema can see, worked out from the document.
+/// The malformed values no schema can see, worked out from the document. Only parts that are
+/// well formed on their own count, so a schema that lets a bad part through is not excused.
 fn beyond_a_schema(r: &J) -> bool {
-    let host = &r["host"];
-    let rows = |table: &str| host[table].as_array().unwrap().clone();
+    let rows = |table: &str| r["host"][table].as_array().unwrap();
     let off = rows("domains").iter().any(|row| {
-        let (low, high) = (&row[2]["min"], &row[2]["max"]);
-        let differs = |end: &J| {
-            end.is_object()
-                && format!("{:016x}", end["value"].as_f64().unwrap().to_bits()) != end["bits"]
-        };
-        let number = |end: &J| {
-            let text = end.as_str().and_then(|s| s.parse().ok());
-            end["value"].as_f64().or(end.as_f64()).or(text)
-        };
-        differs(low)
-            || differs(high)
-            || matches!((number(low), number(high)), (Some(a), Some(b)) if a > b)
+        let ends = [&row[2]["min"], &row[2]["max"]];
+        match row[2]["kind"].as_str() {
+            Some("Integer") => inverted(ends.map(|e| e.as_str()?.parse::<i64>().ok())),
+            Some("Enum") => inverted(ends.map(J::as_i64)),
+            Some("Real") => {
+                let ends = ends.map(endpoint);
+                let differs = |(value, bits): (f64, f64)| value.to_bits() != bits.to_bits();
+                ends.into_iter().flatten().any(differs) || inverted(ends.map(|e| Some(e?.0)))
+            }
+            _ => false,
+        }
     });
-    let arity: BTreeMap<String, usize> = rows("constraints")
-        .iter()
-        .filter(|q| q[1] != "distinct")
-        .map(|q| (q[0].to_string(), q[3].as_array().unwrap().len()))
-        .collect();
+    let filled = |v: &J| v.as_array().map(Vec::len).filter(|n| *n > 0);
     off || rows("pairings").iter().any(|p| {
-        let points = p[2].as_array().unwrap().len();
-        host["constraints"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|q| q[0] == p[1])
-            && arity.get(&p[1].to_string()) != Some(&points)
+        rows("constraints").iter().any(|q| {
+            let (inputs, points) = (filled(&q[3]), filled(&p[2]));
+            let both = inputs.is_some() && points.is_some();
+            q[0] == p[1] && both && (q[1] == "distinct" || inputs != points)
+        })
     })
+}
+fn inverted<T: PartialOrd>([low, high]: [Option<T>; 2]) -> bool {
+    matches!((low, high), (Some(low), Some(high)) if low > high)
+}
+/// A Real endpoint's value, and the finite number that its `bits` spell.
+fn endpoint(end: &J) -> Option<(f64, f64)> {
+    let text = end["bits"].as_str()?;
+    let bits = u64::from_str_radix(text, 16).ok()?;
+    let spelled = Some(f64::from_bits(bits)).filter(|n| n.is_finite())?;
+    (format!("{bits:016x}") == text).then_some((end["value"].as_f64()?, spelled))
 }
 
 /// Whether some list of plain strings repeats one. The schema sees that;
@@ -191,7 +197,7 @@ fn the_reader_knows_every_listed_value() {
 }
 
 #[test]
-fn numbers_and_iris_have_one_spelling_in_the_schema_and_the_reader() {
+fn numbers_digests_and_iris_have_one_spelling_in_the_schema_and_the_reader() {
     let schema = schema();
     let bench = Bench::new("../gain.cxf.json");
     let request = parse("../request.json");
@@ -231,6 +237,7 @@ fn numbers_and_iris_have_one_spelling_in_the_schema_and_the_reader() {
         ("01", false),
         (" 1", false),
         ("1.0", false),
+        ("1\n", false),
         ("", false),
     ] {
         let r = with(json!({"kind": "Integer", "min": spelling, "max": spelling}));
@@ -240,9 +247,9 @@ fn numbers_and_iris_have_one_spelling_in_the_schema_and_the_reader() {
         (json!(i64::MIN), true, true),
         (json!(i64::MAX), true, true),
         (json!(i64::MAX as u64 + 1), false, false),
+        // The first double below the range: one below it rounds back in.
+        (json!(-9_223_372_036_854_777_856.0), false, false),
         (json!("1"), false, false),
-        // An integer to JSON Schema, and a fraction to the reader.
-        (json!(1.0), true, false),
     ] {
         let r = with(json!({"kind": "Enum", "class": "Mode", "min": code, "max": code}));
         check("code", &format!("{domain}/min"), &r, conforms, read);
@@ -268,6 +275,18 @@ fn numbers_and_iris_have_one_spelling_in_the_schema_and_the_reader() {
     ] {
         let r = with(json!({"kind": "Real", "min": end, "max": null}));
         check("endpoint", &format!("{domain}/min"), &r, conforms, read);
+    }
+    for (digest, fits) in [
+        ("0123456789abcdef".repeat(4), true),
+        ("0".repeat(63), false),
+        ("0".repeat(65), false),
+        ("0".repeat(64) + "\n", false),
+        ("A".repeat(64), false),
+        ("g".repeat(64), false),
+    ] {
+        let mut r = request.clone();
+        r["sources"][1][2] = json!(digest);
+        check("sha256", "/sources/1/2", &r, fits, fits);
     }
     let node = "/host/scope/0/2";
     for (iri, conforms, read) in [
@@ -311,5 +330,27 @@ fn numbers_and_iris_have_one_spelling_in_the_schema_and_the_reader() {
         // Only the scope names this node, so the rest still resolves.
         r["triples"] = json!([request["triples"][1]]);
         check("iri", node, &r, conforms, read);
+    }
+}
+
+#[test]
+fn a_code_is_written_in_digits_alone() {
+    let (schema, bench) = (schema(), Bench::new("../gain.cxf.json"));
+    let mut r = parse("../request.json");
+    r["host"]["domains"][0][2] =
+        json!({"kind": "Enum", "class": "Mode", "min": "CODE", "max": "CODE"});
+    let with = |spelling: &str| r.to_string().replace("\"CODE\"", spelling);
+    let refusal = |request: &str| bench.report(request.as_bytes()).err();
+    for spelling in ["0", "-1", "100"] {
+        assert_eq!(refusal(&with(spelling)), None, "{spelling}");
+    }
+    // JSON Schema goes by value, so each of these is an integer to it. The
+    // last is one below the range, which a parser that keeps doubles rounds.
+    for spelling in ["1.0", "-0", "1e0", "1E2", "-9223372036854775809"] {
+        let request = with(spelling);
+        let document = serde_json::from_str(&request).unwrap();
+        assert!(schema.accepts(&document), "{spelling}");
+        let malformed = Some(("invalid-request", "malformed"));
+        assert_eq!(refusal(&request), malformed, "{spelling}");
     }
 }

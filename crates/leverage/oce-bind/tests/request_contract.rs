@@ -13,6 +13,8 @@ use std::{
 mod edits;
 #[path = "request_contract/json_schema.rs"]
 mod json_schema;
+#[path = "request_contract/large.rs"]
+mod large;
 use json_schema::Schema;
 
 const TABLES: [&str; 10] = [
@@ -202,6 +204,43 @@ fn a_subject_without_required_inputs_takes_an_empty_uses_table() {
     assert_eq!(json!(report)["rows"], json!([]));
 }
 
+#[test]
+fn a_role_needs_a_constraint_and_a_pairing_even_for_one_input() {
+    let bench = Bench::new("cooling.cxf.json");
+    let command = "urn:cooling.pump_command";
+    // The reasons for each input that is not decided.
+    let undecided = |constraints: J, pairings: J| {
+        let mut r = parse("cooling.json");
+        r["host"]["constraints"] = constraints;
+        r["host"]["pairings"] = pairings;
+        let report = bench.report(r.to_string().as_bytes()).unwrap();
+        let rows = json!(report)["rows"].as_array().unwrap().clone();
+        let open = rows.iter().filter(|row| row["decision"] != "determinate");
+        let open: Vec<_> = open
+            .map(|row| json!([row["input"], row["decision"], row["reasons"]]))
+            .collect();
+        assert_eq!(report.eligible(), open.is_empty());
+        open
+    };
+    // No input is related to another. The one whose selector is a role is
+    // still refused, and no other.
+    assert_eq!(
+        undecided(json!([]), json!([])),
+        [json!([
+            command,
+            "insufficient",
+            [["missing-role", "urn:site:pump-command"]]
+        ])]
+    );
+    let role = json!([["one-pump", "role", "Pump", [command], ["commissioning"]]]);
+    let pairing = |holds: bool| json!([["pump", "one-pump", ["urn:site:pump-command"], holds]]);
+    assert!(undecided(role.clone(), pairing(true)).is_empty());
+    for pairings in [json!([]), pairing(false)] {
+        let open = undecided(role.clone(), pairings);
+        assert!(open.len() == 1 && open[0][0] == command, "{open:?}");
+    }
+}
+
 /// The same JSON value with every object's members in descending order,
 /// whitespace between all tokens and every character of a string escaped.
 fn respelled(v: &J) -> String {
@@ -262,13 +301,30 @@ fn member_order_and_whitespace_reach_nothing_but_the_request_digest() {
 #[test]
 fn row_order_never_matters_and_order_inside_a_row_can() {
     let bench = Bench::new("cooling.cxf.json");
-    let r = parse("cooling.json");
-    let answer = encode(&bench.report(&read("cooling.json")).unwrap()).unwrap();
+    let mut r = parse("cooling.json");
+    // Three tables of the fixture have one row, which has no order to change.
+    for (table, row) in [
+        ("/proposals", json!(["urn:cooling.mode", ["urn:site:mode"]])),
+        (
+            "/host/populations",
+            json!(["valves-too", "Loop", ["urn:site:valve-1"]]),
+        ),
+        (
+            "/host/service",
+            json!(["hall-service-too", "urn:site:loop", "Hall", true]),
+        ),
+    ] {
+        let rows = r.pointer_mut(table).unwrap().as_array_mut().unwrap();
+        rows.push(row);
+    }
+    let answer = bench.report(r.to_string().as_bytes()).unwrap();
+    assert!(answer.eligible());
+    let answer = encode(&answer).unwrap();
     let top = ["sources", "triples", "proposals"].map(|t| format!("/{t}"));
     for at in top.into_iter().chain(TABLES.map(|t| format!("/host/{t}"))) {
         let mut r = r.clone();
         let rows = r.pointer_mut(&at).unwrap().as_array_mut().unwrap();
-        assert!(!rows.is_empty(), "{at}");
+        assert!(rows.len() > 1, "{at}");
         rows.reverse();
         let report = bench.report(r.to_string().as_bytes()).unwrap();
         assert_eq!(encode(&report).unwrap(), answer, "{at}");
@@ -286,11 +342,19 @@ fn row_order_never_matters_and_order_inside_a_row_can() {
 }
 
 #[test]
-fn a_byte_order_mark_is_not_json() {
+fn a_byte_order_mark_and_a_lone_surrogate_are_malformed() {
     let bench = Bench::new("../gain.cxf.json");
-    let marked = [b"\xef\xbb\xbf".to_vec(), read("../request.json")].concat();
     let malformed = ("invalid-request", "malformed");
+    let marked = [b"\xef\xbb\xbf".to_vec(), read("../request.json")].concat();
     assert_eq!(bench.report(&marked).unwrap_err(), malformed);
+    // An escaped pair is one character, and half of it is none.
+    let mut r = parse("../request.json");
+    r["scenario"] = json!("TEXT");
+    let with = |text: &str| r.to_string().replace("TEXT", text).into_bytes();
+    assert!(bench.report(&with("\\ud83d\\udca7")).is_ok());
+    for half in ["\\ud83d", "\\udca7"] {
+        assert_eq!(bench.report(&with(half)).unwrap_err(), malformed);
+    }
 }
 
 #[test]

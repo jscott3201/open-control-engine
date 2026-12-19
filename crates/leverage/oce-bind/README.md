@@ -68,9 +68,10 @@ Validate what you write against the schema, then run `oce bind` on it. The
 schema cannot follow a reference or compute a digest, so a request that
 conforms can still be refused.
 
-[`tests/request_contract.rs`](tests/request_contract.rs) holds the schema, the
-fixtures and the reader to each other. The sections below name the test that
-proves each rule.
+[`tests/request_contract.rs`](tests/request_contract.rs) runs every fixture
+through both the schema and the reader, and compares the two on about 5,000
+single edits of the fuller request and on one large request. Each rule that
+only the reader holds has a fixture or a test that fails without it.
 
 ### Tables
 
@@ -85,22 +86,23 @@ Every table is required. Write `[]` for one you do not use: an absent or
 | `host.scope` | `[id, kind, node]` | No other row names a scope |
 | `host.uses` | `[id, input, context, anchor, served, [field, …], engineering, [source, …], [quantity source, …], [scale source, …]]` | The subject has no required input |
 | `host.domains` | `[id, point, domain, engineering]` | No delivered value is known |
-| `host.constraints` | `[id, relation, scope, [input, …], [source, …]]` | No inputs are related |
-| `host.pairings` | `[id, constraint, [point, …], holds]` | There is no `pair` or `role` constraint |
+| `host.constraints` | `[id, relation, scope, [input, …], [source, …]]` | No inputs are related, and no input's selector is a role: a role needs a `role` constraint even when it is the only input |
+| `host.pairings` | `[id, constraint, [point, …], holds]` | There is no `pair` or `role` constraint, so no input's selector is a role |
 | `host.service` | `[id, server, scope, serves]` | No use has a served scope, or `feeds` triples cover it |
 | `host.populations` | `[id, scope, [member, …]]` | No method is an aggregate |
 | `host.feedback` | `[id, population, member, installed]` | No member falls back on a command |
 | `host.methods` | `[id, input, operation, aggregate, [[branch, fallback, [class, …]], …], [source, …]]` | No input is derived |
 | `host.derivations` | `[id, output, scope, method, population, [[member, branch, fallback, [point, …]], …], [source, …]]` | No input is derived |
 
-So a rule with no derivations, pairings or populations has a point selected
-with rows in `sources`, `triples`, `scope`, `uses` and `domains` alone:
-[`tests/request.json`](tests/request.json) is that request.
+So a rule with no derivations, pairings, populations or roles has a point
+selected with rows in `sources`, `triples`, `scope`, `uses` and `domains`
+alone: [`tests/request.json`](tests/request.json) is that request.
 [`uses-only.json`](tests/requests/uses-only.json) has rows in `sources` and
 `uses` alone. It is read, and its input is refused as insufficient.
 [`cooling.json`](tests/requests/cooling.json) has rows in every table. Tests:
-`unused_tables_are_empty_and_never_absent` and
-`a_subject_without_required_inputs_takes_an_empty_uses_table`.
+`unused_tables_are_empty_and_never_absent`,
+`a_subject_without_required_inputs_takes_an_empty_uses_table` and
+`a_role_needs_a_constraint_and_a_pairing_even_for_one_input`.
 
 ### What the schema cannot check
 
@@ -110,20 +112,26 @@ with rows in `sources`, `triples`, `scope`, `uses` and `domains` alone:
   its population.
 * One use for each required input of the subject and for no other, at most one
   proposal and one method for each input, one derivation for each output, and
-  one row for each triple. A branch is named once in its method, and a code,
-  an id and a symbol once in an enumeration.
+  one row for each triple. The input in a proposal, a constraint or a method
+  has a use. A branch is named once in its method, and a code, an id and a
+  symbol once in an enumeration.
 * `cxf_sha256` is the digest of the subject's bytes, and every use cites a
-  source with that digest. `index_sha256` and `root` match the index and the
-  subject.
+  source with that digest. A use's quantity and scale sources are among its
+  own sources. `index_sha256` and `root` match the index and the subject.
 * A Real endpoint's `bits` are those of its `value`, and `min` is not above
-  `max`. Integer bounds are decimal strings. Enum bounds and codes are JSON
-  integers: `1.0` passes the schema and is refused.
+  `max`. Enum bounds and codes are written in digits alone, with a minus sign
+  below zero: `1.0`, `1e0`, `1E2` and `-0` pass the schema and are refused.
 * A pairing has one point for each input of its constraint, in that order,
   and never names a `distinct` constraint.
 * An IRI has at most 1,024 bytes of UTF-8; a schema counts characters. The
   schema also passes a bad address in brackets and the few non-ASCII
   characters RFC 3987 leaves out.
-* No object repeats a member. The document has no byte order mark.
+* No object repeats a member. The document has no byte order mark, and no
+  escaped surrogate without its other half, such as `"\ud83d"`: some parsers
+  let that through to the schema.
+* In some languages, Python's `re` among them, `$` in a pattern also matches
+  before a final newline. A digest, IRI or decimal that ends in one passes a
+  validator built on those and is refused.
 
 ### Order and whitespace
 
