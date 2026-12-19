@@ -2,16 +2,13 @@
 
 `oce-bind` is a private std consumer of `oce-api`. It reads three byte slices:
 an `oce/bind/v1` request, the exact emitted CXF subject and the reviewed
-`oce/equipment/v1` index. It opens no files. Its wire form is frozen against the exchange linked
-below, not against change in this repository before 1.0. For the wire tables, matching rules,
-limits and worked example see the [frozen exchange](https://github.com/jscott3201/open-control-library/blob/a33e7a54343699719ef4fc425517bcbcb21e6900/docs/design/binding-exchange.md).
-One table has changed since that freeze (issue #1237): a `sources` row is
-`[id, path, digest]`, a repository path and the SHA-256 of the cited bytes in
-64 lowercase hex digits. No commit identifies a source; a row that still
-carries one, `[id, commit, path, digest]`, is `invalid-request/malformed`.
-A path is opaque and checked only for being nonempty, so a commit left in
-the path slot, `[id, commit, digest]`, is read as a path: drop the commit,
-not the path.
+`oce/equipment/v1` index. It opens no files. To write a request, start at
+[Write a request](#write-a-request). For the matching rules, the report and a
+worked example see the [frozen exchange](https://github.com/jscott3201/open-control-library/blob/a33e7a54343699719ef4fc425517bcbcb21e6900/docs/design/binding-exchange.md).
+It is frozen as evidence, not against change here before 1.0: since then a
+`sources` row lost its commit (issue #1237) and is `[id, path, digest]`. A
+path is opaque and only has to be nonempty, so a commit left in its place is
+read as a path.
 
 From this directory, try the synthetic stroke example:
 
@@ -47,6 +44,133 @@ consistent assignment. The producer never executes prose, computes a recipe,
 selects arbitrary ties or converts values. The host supplies values in the
 proven domain, including sample quality and the commissioned fallback policy.
 
+## Write a request
+
+The JSON form is the contract, for a writer in any language:
+
+* [`schema/request.schema.json`](schema/request.schema.json) is a JSON Schema
+  (draft 2020-12). It accepts every request the reader accepts, refuses the
+  mistakes a schema can see, and names every position of every row. In Rust it
+  is `oce_bind::REQUEST_SCHEMA`.
+* [`tests/requests/cases.json`](tests/requests/cases.json) lists the fixtures:
+  three valid requests, and one invalid request for each kind of refusal with
+  the `code` and `detail` it gets. `caught_by` says what finds the mistake
+  first: any `json` parser, the `schema`, or only the `reader`. Paths are
+  relative to the list. Refusals that need a very large document have no
+  fixture, only a row in [the limits](#refusals-and-limits).
+
+The Rust types behind the reader are private, and there is no API that builds
+a request. Like the rest of this crate, the format may
+[change before 1.0](../../../docs/facade-contracts.md#crates-a-host-may-link).
+The schema and the fixtures change with it.
+
+Validate what you write against the schema, then run `oce bind` on it. The
+schema cannot follow a reference or compute a digest, so a request that
+conforms can still be refused.
+
+[`tests/request_contract.rs`](tests/request_contract.rs) holds the schema, the
+fixtures and the reader to each other. The sections below name the test that
+proves each rule.
+
+### Tables
+
+Every table is required. Write `[]` for one you do not use: an absent or
+`null` table is `malformed`.
+
+| Table | Row | Empty when |
+| --- | --- | --- |
+| `sources` | `[id, path, digest]` | The subject has no required input |
+| `triples` | `[id, subject, predicate, object]` | Nothing is known about the site |
+| `proposals` | `[input, [point, …]]` | Every input finds its points by class |
+| `host.scope` | `[id, kind, node]` | No other row names a scope |
+| `host.uses` | `[id, input, context, anchor, served, [field, …], engineering, [source, …], [quantity source, …], [scale source, …]]` | The subject has no required input |
+| `host.domains` | `[id, point, domain, engineering]` | No delivered value is known |
+| `host.constraints` | `[id, relation, scope, [input, …], [source, …]]` | No inputs are related |
+| `host.pairings` | `[id, constraint, [point, …], holds]` | There is no `pair` or `role` constraint |
+| `host.service` | `[id, server, scope, serves]` | No use has a served scope, or `feeds` triples cover it |
+| `host.populations` | `[id, scope, [member, …]]` | No method is an aggregate |
+| `host.feedback` | `[id, population, member, installed]` | No member falls back on a command |
+| `host.methods` | `[id, input, operation, aggregate, [[branch, fallback, [class, …]], …], [source, …]]` | No input is derived |
+| `host.derivations` | `[id, output, scope, method, population, [[member, branch, fallback, [point, …]], …], [source, …]]` | No input is derived |
+
+So a rule with no derivations, pairings or populations has a point selected
+with rows in `sources`, `triples`, `scope`, `uses` and `domains` alone:
+[`tests/request.json`](tests/request.json) is that request.
+[`uses-only.json`](tests/requests/uses-only.json) has rows in `sources` and
+`uses` alone. It is read, and its input is refused as insufficient.
+[`cooling.json`](tests/requests/cooling.json) has rows in every table. Tests:
+`unused_tables_are_empty_and_never_absent` and
+`a_subject_without_required_inputs_takes_an_empty_uses_table`.
+
+### What the schema cannot check
+
+* An id is unique across `sources`, `triples` and all host tables together.
+  A reference resolves to a row of the right table, and a point or node to a
+  triple, a scope or a derivation's output. A feedback row names a member of
+  its population.
+* One use for each required input of the subject and for no other, at most one
+  proposal and one method for each input, one derivation for each output, and
+  one row for each triple. A branch is named once in its method, and a code,
+  an id and a symbol once in an enumeration.
+* `cxf_sha256` is the digest of the subject's bytes, and every use cites a
+  source with that digest. `index_sha256` and `root` match the index and the
+  subject.
+* A Real endpoint's `bits` are those of its `value`, and `min` is not above
+  `max`. Integer bounds are decimal strings. Enum bounds and codes are JSON
+  integers: `1.0` passes the schema and is refused.
+* A pairing has one point for each input of its constraint, in that order,
+  and never names a `distinct` constraint.
+* An IRI has at most 1,024 bytes of UTF-8; a schema counts characters. The
+  schema also passes a bad address in brackets and the few non-ASCII
+  characters RFC 3987 leaves out.
+* No object repeats a member. The document has no byte order mark.
+
+### Order and whitespace
+
+Member order, whitespace, string escapes and the order of rows in a table
+change nothing in the report, which is the same to the byte. They do change
+the request's bytes, and a report is bound to the digest of those:
+`Report::prepare` with any other spelling is `mismatch`. Keep the exact bytes
+you bound. Whitespace counts towards the request's size.
+
+Order inside a row can carry meaning. A pairing's points follow the
+constraint's inputs, and an enumeration is in declared order. Tests:
+`member_order_and_whitespace_reach_nothing_but_the_request_digest` and
+`row_order_never_matters_and_order_inside_a_row_can`.
+
+### Refusals and limits
+
+A refused request gets an `Error` with a `code` and a `detail`, and no report.
+`oce bind` exits 2 with the same two strings and no `result`. This is not a
+refused input: a valid request whose inputs cannot all be decided gets a whole
+report that is not eligible.
+
+| `invalid-request` detail | Meaning |
+| --- | --- |
+| `malformed` | Not JSON, not the shape, or a value spelled wrong. Also a subject that does not load, or an index that is not its own shape |
+| `duplicate` | A repeated member, id, triple, key or list entry |
+| `unknown` | A member, tag, predicate, kind, relation, field, operation or fallback the format does not define, or an id that starts with `index:` |
+| `dangling` | A reference that resolves to nothing, a required input without a use, or a use of any other input |
+| `mismatch` | A digest or root that is not the subject's or the index's, or a use that does not cite the subject |
+
+With several mistakes, the first row of this table that applies is the answer.
+[Bounds](#bounds-and-provenance) says where the limits fall in that order.
+
+| Limit | Code and detail past it |
+| --- | --- |
+| 4 MiB of request, 8 MiB of subject, 4 MiB of index | `binding-limit`: `request-bytes`, `subject-bytes`, `index-bytes` |
+| 1,024 bytes in an IRI | `binding-limit`: `term-bytes` |
+| 65,536 distinct IRIs in the request and the index together | `binding-limit`: `terms` |
+| 16,384 triples | `binding-limit`: `triples` |
+| 1,048,576 search attempts | `binding-limit`: `assignments` |
+| 32 MiB of report | `report-too-large`: `report-bytes` |
+
+Search attempts multiply over inputs that constraints link: two such inputs
+with 1,024 points each are past the limit. A proposal narrows an input's
+points. Tests: `one_past_each_limit_names_it`,
+`the_other_documents_have_limits_of_their_own`, and for the report and the
+exit codes [`oce-cli/tests/bind.rs`](../oce-cli/tests/bind.rs).
+
 ## Host lifecycle
 
 1. Call `oce_bind::bind(request, subject, index)` and retain the immutable report.
@@ -66,7 +190,7 @@ proven domain, including sample quality and the commissioned fallback policy.
 
 ## Bounds and provenance
 
-Raw request, subject and index limits are 4, 8 and 4 MiB. Next the request and
+Raw sizes are checked first. Next the request and
 index must decode as JSON with the prescribed table shapes. For example, a
 non-array `uses` table, or a `sources` row of any length but three, yields
 `invalid-request/malformed` even alongside 16,385 triples. Once decoded,
@@ -74,8 +198,7 @@ structural limits precede malformed values, duplicates, unknown fields,
 dangling references and mismatches. For example, 16,385 triples exceed
 `triples` even with an empty scenario or inverted Integer bounds. A Real
 domain must include both `min` and `max`; use explicit `null` for an unbounded
-endpoint. Decoded IRIs are at most 1,024 bytes, 65,536 distinct across request
-and index. At most 16,384 triples and 32,768 index edges precede matching.
+endpoint. The limits on IRIs and triples, and 32,768 index edges, precede matching.
 Upward FIFO walks charge 262,144 edge examinations at most, cached by asserted
 type. Iterative depth-first search charges up to 1,048,576 extensions,
 including local failures; blocked components test no tuples. Each depth

@@ -25,6 +25,14 @@ pub const MAX_BYTES: usize = 4 << 20;
 pub const MAX_REPORT: usize = 32 << 20;
 /// Reviewed equipment index, including the trailing LF.
 pub const INDEX_SHA256: &str = "4c862d90558179af2cd6eb06cd6d9bb59ea7885bc4aab7301ca918e74c1ab7b4";
+/// JSON Schema (draft 2020-12) of the `oce/bind/v1` request that [`bind`] reads. With the
+/// fixtures in `tests/requests` it is what a request writer relies on, in any language. The
+/// reader also checks what a schema cannot state, and its row types are private:
+///
+/// ```compile_fail,E0603
+/// use oce_bind::wire::Request;
+/// ```
+pub const REQUEST_SCHEMA: &str = include_str!("../schema/request.schema.json");
 /// Atomic refusal. Codes and details are stable machine strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Error {

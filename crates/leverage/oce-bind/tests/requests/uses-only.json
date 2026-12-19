@@ -1,0 +1,27 @@
+{
+  "schema": "oce/bind/v1",
+  "scenario": "uses-only",
+  "bundle": "gain",
+  "root": "urn:gain",
+  "cxf_sha256": "662b593e67ca69a5a9d975bab3164f8e51787b00a40b9c142ed0525e824833f7",
+  "index_sha256": "4c862d90558179af2cd6eb06cd6d9bb59ea7885bc4aab7301ca918e74c1ab7b4",
+  "sources": [
+    ["g", "gain.cxf.json", "662b593e67ca69a5a9d975bab3164f8e51787b00a40b9c142ed0525e824833f7"]
+  ],
+  "triples": [],
+  "proposals": [],
+  "host": {
+    "scope": [],
+    "uses": [
+      ["u", "urn:gain.u", null, null, null, ["class"], [null, null, null, null], ["g"], [], []]
+    ],
+    "domains": [],
+    "constraints": [],
+    "pairings": [],
+    "service": [],
+    "populations": [],
+    "feedback": [],
+    "methods": [],
+    "derivations": []
+  }
+}
