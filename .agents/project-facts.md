@@ -25,7 +25,7 @@ gate is a claim about a gate, and this engine controls physical equipment.
 fmt, clippy and rustdoc on the changed crates, their nextest suites and doctests, and the evidence
 the issue asks for, run first-hand on the final head with the real tails pasted, and `CI OK` on the
 head is the gate. Whoever is landing runs the row first-hand on `development` after every few
-merges and before a release PR, and records the result on the milestone's tracking issue; a red
+merges and before a release PR, and records the result in a Linear status update on the project the batch belongs to; a red
 batch run is fixed forward or reverted before the next merge. A pin advance or a change to
 `.agents/gate.sh`, `.config/nextest.toml` or `scripts/ci/install-wasmtime.sh` still runs `full` on
 its own PR. The rows themselves come from issue #545, owner decision of 2026-11-10 (before it every
