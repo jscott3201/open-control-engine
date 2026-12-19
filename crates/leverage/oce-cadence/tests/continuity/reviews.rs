@@ -504,3 +504,16 @@ fn a_reported_lapse_ends_what_the_last_sighting_vouched_for() {
         rig.run(&[60.0, 120.0])[1]
     });
 }
+
+#[test]
+fn a_new_tracker_over_a_used_engine_does_not_measure_from_the_start() {
+    needs(&[Rule::RestoreEndsTheStart], |rules| {
+        // The clock lost minutes before the engine's frame at 0, and the old process knew. The new
+        // one does not, and the first value it receives comes 80 seconds after the start by a
+        // clock that cannot say how long that really was.
+        let mut rig = Rig::over(Tracker::new(rules, reported(100.0)), Some(0.0));
+        assert!(!rig.frame(60.0));
+        rig.tracker.sighted(80.0).unwrap();
+        rig.frame(120.0)
+    });
+}

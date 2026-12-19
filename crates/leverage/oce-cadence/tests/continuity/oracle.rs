@@ -18,8 +18,9 @@ pub type Ticks = i64;
 /// Something that really happened. The position in the log is the order of events.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Fact {
-    /// A run starts: the engine holds nothing, and the schedule begins.
-    RunStarted { at: Ticks },
+    /// The host declared its schedule, which begins then. An engine that holds no frame stands at
+    /// the start of the schedule as last declared.
+    Declared { at: Ticks },
     /// The host meant to observe now. `scheduled` is false before the schedule's first instant.
     Due { at: Ticks, scheduled: bool },
     /// The engine accepted a frame. `serves` is the log position of the observation it makes, if
@@ -34,7 +35,7 @@ pub enum Fact {
     Saved,
     /// The engine's state became the one saved under this number.
     Restored(usize),
-    /// The engine's state was reset to its start values, in the same run.
+    /// The engine's state was reset to its start values.
     Reseeded,
     /// The engine moved its clock without evaluating the interval.
     Reanchored,
@@ -53,7 +54,7 @@ pub enum Fact {
 /// What the engine's state holds.
 #[derive(Clone, Debug)]
 struct Held {
-    /// The log position of the last frame in this state, or of the run's start.
+    /// The log position of the last frame in this state, or of the schedule's declaration.
     since: usize,
     /// When that was.
     at: Ticks,
@@ -89,32 +90,33 @@ pub fn judge(log: &[Fact], period: Ticks) -> Vec<(usize, bool, Loss)> {
         ran: false,
         reanchored: false,
     };
-    let mut run_start = held.clone();
+    let mut start = held.clone();
     let mut saved: Vec<Held> = Vec::new();
     let mut judged = Vec::new();
     for (position, fact) in log.iter().enumerate() {
         match *fact {
-            Fact::RunStarted { at } => {
-                held = Held {
+            Fact::Declared { at } => {
+                start = Held {
                     since: position,
                     at,
                     extra: Vec::new(),
                     ran: false,
                     reanchored: false,
                 };
-                run_start = held.clone();
+                if !held.ran {
+                    held = start.clone();
+                }
             }
             Fact::Saved => saved.push(held.clone()),
-            // A state with no frame in it is the start of whichever run goes on from it.
             Fact::Restored(number) => {
                 let state = if saved[number].ran {
                     &saved[number]
                 } else {
-                    &run_start
+                    &start
                 };
                 held = state.clone();
             }
-            Fact::Reseeded => held = run_start.clone(),
+            Fact::Reseeded => held = start.clone(),
             Fact::Reanchored => held.reanchored = true,
             Fact::Frame {
                 at,
@@ -185,9 +187,11 @@ fn input_silence(log: &[Fact], since: usize, now: usize, at: Ticks) -> Option<Ti
     let mut living_proof = false;
     for (position, fact) in log.iter().enumerate().take(now) {
         let proof = match *fact {
-            Fact::RunStarted { at } => {
+            Fact::Declared { at } => {
+                // A host that goes on living keeps its copy of the input.
+                let held = last.filter(|_| living_proof);
                 start = at;
-                last = Some(at);
+                last = Some(held.map_or(at, |held: Ticks| held.max(at)));
                 continue;
             }
             Fact::Changed => {
@@ -212,7 +216,7 @@ fn input_silence(log: &[Fact], since: usize, now: usize, at: Ticks) -> Option<Ti
             _ => continue,
         };
         living_proof = true;
-        // Before the run starts there is no silence to count.
+        // Before the schedule starts there is no silence to count.
         let proof = proof.max(start);
         if position > since {
             longest = longest.max(proof - last?);

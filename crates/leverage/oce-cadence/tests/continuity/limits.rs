@@ -22,6 +22,24 @@ fn a_backward_step_inside_an_outage_is_the_hosts_to_report() {
 }
 
 #[test]
+fn a_backward_step_before_a_restart_counts_again_after_a_re_seed() {
+    let sequence = |report: bool| {
+        // The old process ran frames at 0 and 60, the clock lost two minutes, and a frame read 0
+        // again. The engine saved after that frame needs no report: its last frame is later than
+        // the step. Then the host re-seeds it, and the run reaches back across the step.
+        let schedule = minutes(Tolerance::Quarter);
+        let mut rig = Rig::over(Tracker::new(Rules::NOTE, schedule), Some(0.0));
+        rig.marks.last_frame = None;
+        if report {
+            rig.tracker.report(Break::ClockStep);
+        }
+        rig.frame(0.0)
+    };
+    assert!(sequence(false));
+    assert!(!sequence(true));
+}
+
+#[test]
 fn a_restore_between_the_marks_and_the_execution_is_never_seen() {
     // Review 3, D. The state saved after the frame at 0 comes back while the frame at 120 is
     // under way, so the state holds frames 0 and 120 and has lost the one at 60.

@@ -139,7 +139,10 @@ fn the_search_finds_what_the_third_review_found() {
 
 /// A rule, and a declaration, a starting sequence and a duty whose search needs it. The duty is
 /// [`Duty::ReportVisibleSteps`] where the rule sees a step for itself.
-const NEEDED: [(Rule, Family, u64, Option<Duty>); 24] = {
+///
+/// The search has not needed [`Rule::ResumeChecksSchedule`], [`Rule::ResumeChecksFields`] or
+/// [`Rule::PreviousNotLater`]. The named sequences do.
+const NEEDED: [(Rule, Family, u64, Option<Duty>); 23] = {
     use Family::{Explicit, Frames, Half, Quarter, Reported, WideFrames};
     const VISIBLE: Option<Duty> = Some(Duty::ReportVisibleSteps);
     [
@@ -157,7 +160,6 @@ const NEEDED: [(Rule, Family, u64, Option<Duty>); 24] = {
         (Rule::ClockBeforeRange, Quarter, 0, VISIBLE),
         (Rule::ClockBeforeRange, Frames, 0, VISIBLE),
         (Rule::ClockBeforeRange, Reported, 0, VISIBLE),
-        (Rule::ResumeChecksSchedule, Quarter, 0, None),
         (Rule::AcceptClearsOnlyConsumed, Quarter, 0, None),
         (Rule::RefusedVerdictMovesNothing, Reported, 144_000, None),
         (Rule::StartIsNotASighting, Reported, 0, None),
@@ -221,21 +223,21 @@ fn each_duty_that_is_neglected_is_missed() {
 }
 
 #[test]
-fn a_saved_cause_that_is_lost_is_missed() {
-    // Rare: the cause must be the only trace of what was lost.
-    let mut search = Search::new(Family::Half, Trouble::All, 1_000);
-    (search.seed, search.from) = (2, 231_000);
+fn a_start_that_a_restart_made_stale_is_found() {
+    let mut search = Search::new(Family::Reported, Trouble::All, 1_000);
+    (search.seed, search.from) = (2, 7_363_000);
     clean(search);
-    search.duties = search.duties.without(Duty::ProtectSavedCauses);
+    search.rules = Rules::NOTE.without(Rule::RestoreEndsTheStart);
     wrong(search);
 }
 
 #[test]
-#[ignore = "a long run in release code: OCE_CADENCE_SEQUENCES, with --nocapture for the counts"]
+#[ignore = "a long run in release code: OCE_CADENCE_SEQUENCES and OCE_CADENCE_SEED, with --nocapture"]
 #[allow(clippy::print_stderr)] // The counts are the point of the run.
 fn the_long_search_is_clean() {
-    let sequences =
-        std::env::var("OCE_CADENCE_SEQUENCES").map_or(1_000_000, |n| n.parse().unwrap());
+    let number = |name, otherwise| std::env::var(name).map_or(otherwise, |n| n.parse().unwrap());
+    let sequences = number("OCE_CADENCE_SEQUENCES", 1_000_000);
+    let seed = number("OCE_CADENCE_SEED", 2);
     let search_family = |family| {
         for trouble in TROUBLES {
             for premise in [Premise::Kept, Premise::OnTime] {
@@ -244,7 +246,7 @@ fn the_long_search_is_clean() {
                 }
                 let mut search = Search::new(family, trouble, sequences);
                 search.premise = premise;
-                search.seed = 2;
+                search.seed = seed;
                 let count = clean(search);
                 eprintln!("{family:?} {trouble:?} {premise:?}: {count}");
             }

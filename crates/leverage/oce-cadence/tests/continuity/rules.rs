@@ -47,6 +47,9 @@ pub enum Rule {
     UncomparedSightingLapses,
     /// A reported lapse drops the last sighting (found by the search).
     ReportedLapseDropsSighting,
+    /// A restore that the marks show ends the first sighting's comparison with the start (found
+    /// by the search).
+    RestoreEndsTheStart,
 }
 
 /// Which rules hold.
@@ -76,7 +79,8 @@ impl Rules {
         .without(Rule::EarlierSightingIsClockStep)
         .without(Rule::ResumeDropsSighting)
         .without(Rule::UncomparedSightingLapses)
-        .without(Rule::ReportedLapseDropsSighting);
+        .without(Rule::ReportedLapseDropsSighting)
+        .without(Rule::RestoreEndsTheStart);
 
     /// Whether `rule` holds.
     pub const fn hold(self, rule: Rule) -> bool {
@@ -189,7 +193,7 @@ enum Sighted {
     /// No sighting yet in this run: the first is compared with the start.
     Never,
     At(f64),
-    /// The last sighting was dropped.
+    /// The last sighting was dropped, or the start can no longer stand in for it.
     Dropped,
 }
 
@@ -387,6 +391,9 @@ impl Tracker {
         if !same_frame && self.rules.hold(Rule::MarksAreCompared) {
             self.pend(Break::Restore);
             self.last_frame = marks.last_frame;
+            if self.sighted == Sighted::Never && self.rules.hold(Rule::RestoreEndsTheStart) {
+                self.sighted = Sighted::Dropped;
+            }
         }
         if self.reanchors != marks.reanchors && self.rules.hold(Rule::ReanchorsAreCompared) {
             self.pend(Break::Reanchor);

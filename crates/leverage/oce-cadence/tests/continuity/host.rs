@@ -57,8 +57,6 @@ struct Host<'a> {
     tracker: Tracker,
     /// The clock reading, in ticks, that the schedule calls its origin.
     origin: Ticks,
-    /// The origin the run was declared with.
-    run_origin: Ticks,
     /// The host's clock minus true time.
     offset: Ticks,
     running: bool,
@@ -69,12 +67,9 @@ struct Host<'a> {
     /// A step the host has not reported, and the latest sighting before it.
     unreported: bool,
     last_sighting: f64,
-    /// When the host declared the run.
+    /// When the host declared the schedule.
     declared_at: Ticks,
     phase_moved: bool,
-    /// The cadence was declared again and no frame has run since. Over an engine with no frame
-    /// that is a new run.
-    unused_cadence: bool,
     accepting: Option<(Ticks, Token)>,
     held_reported: bool,
     beats: std::slice::Iter<'a, Beat>,
@@ -132,11 +127,10 @@ impl<'a> Host<'a> {
             setup,
             rules,
             duties,
-            log: vec![Fact::RunStarted { at: 0 }],
+            log: vec![Fact::Declared { at: 0 }],
             engine: Engine::default(),
             tracker: Tracker::new(rules, schedule),
             origin: 0,
-            run_origin: 0,
             offset: 0,
             running: true,
             boot: None,
@@ -147,7 +141,6 @@ impl<'a> Host<'a> {
             last_sighting: f64::NEG_INFINITY,
             declared_at: Ticks::MIN,
             phase_moved: false,
-            unused_cadence: false,
             accepting: None,
             held_reported: false,
             beats: script.beats.iter(),
@@ -278,7 +271,7 @@ impl<'a> Host<'a> {
             Timer::Free => self.phase_moved = !self.setup.any_phase,
         }
         if self.running && self.phase_moved && self.duties.keep(Duty::DeclareAgainAfterStep) {
-            self.declare_again();
+            self.declare_again(now);
             self.tracker = Tracker::resume(self.rules, self.schedule(), self.tracker.state());
         }
     }
@@ -288,22 +281,16 @@ impl<'a> Host<'a> {
     }
 
     /// Moves the declared origin onto the timer's next tick, as it now reads.
-    fn declare_again(&mut self) {
+    fn declare_again(&mut self, now: Ticks) {
         self.phase_moved = false;
-        self.unused_cadence = true;
+        self.declared_at = now;
+        self.first_scheduled = self.next;
         self.origin = match self.setup.timer {
             Timer::Free => self.next * PERIOD + self.offset,
             Timer::OwnClock => self.next * PERIOD,
         };
-    }
-
-    /// A new run under the cadence as it is now declared.
-    fn start_run(&mut self, now: Ticks) {
-        self.run_origin = self.origin;
-        self.first_scheduled = self.next;
-        self.declared_at = now;
         let at = self.origin - self.offset;
-        self.log.push(Fact::RunStarted { at });
+        self.log.push(Fact::Declared { at });
     }
 
     // --- one frame --------------------------------------------------------------------------
@@ -393,7 +380,6 @@ impl<'a> Host<'a> {
 
     fn ran(&mut self, at: Ticks, serves: Option<usize>, fresh: bool, flag: bool) {
         self.engine.ran_at = Some(at);
-        self.unused_cadence = false;
         self.log.push(Fact::Frame {
             at,
             serves,
@@ -456,11 +442,9 @@ impl<'a> Host<'a> {
             Happening::Reseed => {
                 self.finish();
                 self.engine.last_frame = None;
-                if self.unused_cadence {
-                    self.start_run(now);
-                } else {
-                    self.log.push(Fact::Reseeded);
-                }
+                self.engine.ran_at = None;
+                self.log.push(Fact::Reseeded);
+                self.report_step_since_last_frame();
             }
             Happening::Reanchor { reported } => {
                 self.finish();
@@ -562,8 +546,8 @@ impl<'a> Host<'a> {
         true
     }
 
-    /// After a restore the tracker may never have heard of a step that its engine's last frame
-    /// came before.
+    /// After a restart or a re-seed the tracker may never have heard of a step since its engine's
+    /// last frame, or since the schedule was declared when the engine holds none.
     fn report_step_since_last_frame(&mut self) {
         let since = self.engine.ran_at.unwrap_or(self.declared_at);
         if self.last_step_back.is_some_and(|at| at >= since)
@@ -583,21 +567,14 @@ impl<'a> Host<'a> {
         self.engine = Engine::default();
         let moved = self.phase_moved && self.duties.keep(Duty::DeclareAgainAfterStep);
         if moved {
-            self.declare_again();
+            self.declare_again(now);
         }
         self.unreported = false;
         self.last_sighting = f64::NEG_INFINITY;
         let restored = matches!(boot, Boot::Resume(_) | Boot::NewTracker) && self.restore(older);
         let state = newest(&self.states, older);
-        // A new tracker over an engine with no frame starts a new run, unless it goes on under
-        // the cadence the run was declared with.
-        let goes_on = matches!(boot, Boot::Resume(_) | Boot::ColdEngine) && state.is_some();
-        let empty = self.engine.last_frame.is_none() && !goes_on;
-        if boot == Boot::NewRun || empty && self.origin != self.run_origin {
-            self.declare_again();
-            self.start_run(now);
-            self.tracker = Tracker::new(self.rules, self.schedule());
-            return;
+        if boot == Boot::NewRun {
+            self.declare_again(now);
         }
         if !restored {
             self.log.push(Fact::Reseeded);
@@ -629,11 +606,7 @@ impl<'a> Host<'a> {
             }
             Damage::UnknownCauses => state.pending <<= 8,
             Damage::OtherSchedule => state.schedule[2] ^= 1,
-            Damage::CausesCleared => {
-                if !self.duties.keep(Duty::ProtectSavedCauses) {
-                    state.pending = 0;
-                }
-            }
+            Damage::CausesCleared => state.pending = 0,
         }
         state
     }

@@ -33,8 +33,6 @@ pub enum Duty {
     JudgeAgainAfterReanchor,
     /// Call accept only for a frame the engine accepted.
     AcceptOnlyAccepted,
-    /// Keep the causes in the saved state. Every other damaged field shows by itself.
-    ProtectSavedCauses,
 }
 
 /// Which duties the host keeps.
