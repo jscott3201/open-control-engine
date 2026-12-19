@@ -3,7 +3,7 @@
 
 extern crate std;
 
-use super::{Cadence, CadenceError, MAX_FRAME_TIME_MAGNITUDE, Tolerance};
+use super::{Cadence, CadenceError, MAX_FRAME_TIME_MAGNITUDE, Slot, Tolerance};
 
 #[test]
 fn the_frame_time_limit_is_the_facades() {
@@ -26,6 +26,7 @@ fn instants_at_the_half_need_four_units_between_them() {
                 horizon,
                 tolerance: period / 2.0,
                 half: true,
+                last: 0,
             }
             .resolved()
         };
@@ -89,21 +90,24 @@ fn coarse_clock(stream: &mut Stream) -> Option<Cadence> {
         .ok()
 }
 
-/// A time that can be located: at or beside the start of a window the search may confuse with its
-/// neighbours, at the horizon, or anywhere.
-fn time_in(cadence: &Cadence, stream: &mut Stream) -> f64 {
+/// A time not before the first window: at or beside the start of a window the search may confuse with
+/// its neighbours, at the horizon, at or beside the end of the last window, past it, or anywhere.
+fn time_from(cadence: &Cadence, stream: &mut Stream) -> f64 {
     let start = cadence.lower(0);
-    let anywhere = start + (cadence.horizon - start) * stream.fraction();
-    let time = match stream.next() % 4 {
+    let end = cadence.end(cadence.last);
+    let anywhere = start + (end - start) * stream.fraction();
+    let time = match stream.next() % 6 {
         0 => anywhere,
         1 => cadence.horizon,
+        2 => stream.pick(&[end.next_down(), end, end.next_up()]),
+        3 => end + cadence.period * stream.pick(&[0.5, 1.0, 1e3, 1e30]),
         _ => {
             let index = cadence.estimate(anywhere) + stream.next() % 2;
             let begin = cadence.lower(index);
             stream.pick(&[begin.next_down(), begin, begin.next_up()])
         }
     };
-    time.clamp(start, cadence.horizon)
+    time.clamp(start, f64::MAX)
 }
 
 #[test]
@@ -114,14 +118,15 @@ fn the_window_search_walks_at_most_one_step_from_its_estimate() {
         let Some(cadence) = coarse_clock(&mut stream) else {
             continue;
         };
-        let time = time_in(&cadence, &mut stream);
+        let time = time_from(&cadence, &mut stream);
         let (estimate, found) = (cadence.estimate(time), cadence.last_begun(time));
         assert!(
             estimate.abs_diff(found) <= 1,
             "{cadence:?} at {time:e}: from {estimate} to {found}"
         );
         // What the walk must end at: the last window that begins at or before the time.
-        assert!(cadence.lower(found) <= time && time < cadence.lower(found + 1));
+        assert!(cadence.lower(found) <= time);
+        assert!(found == cadence.last || time < cadence.lower(found + 1));
         up += u32::from(found > estimate);
         down += u32::from(found < estimate);
         highest = highest.max(found);
@@ -129,6 +134,73 @@ fn the_window_search_walks_at_most_one_step_from_its_estimate() {
     // The bound is reached both ways, and the indices went as high as a cadence can have them.
     assert!(up > 1_000 && down > 1_000, "{up} up, {down} down");
     assert!(highest > 1 << 50, "{highest}");
+}
+
+/// `new` finds the last instant with the same search, before it knows where the cadence ends.
+#[test]
+fn the_last_instant_is_the_largest_at_or_before_the_horizon() {
+    let mut stream = Stream(0x1a57_1057);
+    let (mut walked, mut on_it, mut cut) = (0_u32, 0_u32, 0_u32);
+    for _ in 0..400_000 {
+        let Some(cadence) = coarse_clock(&mut stream) else {
+            continue;
+        };
+        let last = cadence.last;
+        assert!(cadence.nominal(last) <= cadence.horizon, "{cadence:?}");
+        assert!(cadence.horizon < cadence.nominal(last + 1), "{cadence:?}");
+        let endless = Cadence {
+            last: u64::MAX,
+            ..cadence
+        };
+        let (estimate, found) = (
+            endless.estimate(cadence.horizon),
+            endless.last_begun(cadence.horizon),
+        );
+        assert!(estimate.abs_diff(found) <= 1, "{cadence:?}");
+        walked += u32::from(estimate != found);
+        on_it += u32::from(cadence.nominal(last).to_bits() == cadence.horizon.to_bits());
+        cut += u32::from(found > last);
+    }
+    assert!(
+        walked > 1_000 && on_it > 1_000 && cut > 1_000,
+        "{walked} walked, {on_it} on an instant, {cut} in the first half of a window"
+    );
+}
+
+/// The contract of the horizon where rounding is at its worst, the last window's end in the next
+/// binade included.
+#[test]
+fn every_index_located_has_an_instant_and_nothing_past_the_horizon_is_before_the_last() {
+    let mut stream = Stream(0x0e0d_0f17);
+    let (mut on_last, mut past, mut across) = (0_u32, 0_u32, 0_u32);
+    for _ in 0..400_000 {
+        let Some(cadence) = coarse_clock(&mut stream) else {
+            continue;
+        };
+        let last = cadence.nominal(cadence.last);
+        let end = cadence.end(cadence.last);
+        // The last instant is in its own window, so a late reading of it can be on time.
+        assert!(last <= end && !(cadence.half && last == end), "{cadence:?}");
+        across += u32::from(ulp(end) > ulp(cadence.horizon));
+        let time = time_from(&cadence, &mut stream);
+        match cadence.locate(time) {
+            Ok(Slot::OnTime { index, instant, .. }) => {
+                assert_eq!(cadence.instant(index), Ok(instant), "{cadence:?} {time:e}");
+                assert!(instant <= cadence.horizon, "{cadence:?} {time:e}");
+                on_last += u32::from(index == cadence.last);
+            }
+            Ok(Slot::Between { after, .. }) => assert!(after < cadence.last, "{cadence:?}"),
+            Err(error) => {
+                assert_eq!(error, CadenceError::PastHorizon, "{cadence:?} {time:e}");
+                assert!(last <= time, "{cadence:?} {time:e}");
+                past += 1;
+            }
+        }
+    }
+    assert!(
+        on_last > 10_000 && past > 10_000 && across > 1_000,
+        "{on_last} in the last window, {past} past it, {across} ends in the next binade"
+    );
 }
 
 /// The estimate is close at any distance, so a year or 2^40 periods of silence cost no more.
@@ -141,9 +213,15 @@ fn the_search_after_a_long_gap_walks_no_further() {
         (1.0 / 3.0, 1e9),
     ] {
         let cadence = Cadence::new(0.0, period, horizon).unwrap();
-        for time in [0.0, period, horizon / 2.0, horizon.next_down(), horizon] {
+        let past = [2.0 * horizon, 1e300, f64::MAX];
+        let within = [0.0, period, horizon / 2.0, horizon.next_down(), horizon];
+        for time in within.into_iter().chain(past) {
             let walk = cadence.estimate(time).abs_diff(cadence.last_begun(time));
             assert!(walk <= 1, "{walk} steps to {time} at {period}");
         }
     }
+}
+
+fn ulp(value: f64) -> f64 {
+    value.abs().next_up() - value.abs()
 }

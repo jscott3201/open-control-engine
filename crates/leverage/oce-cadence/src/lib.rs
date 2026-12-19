@@ -16,25 +16,27 @@
 //! ```
 //! use oce_cadence::{Cadence, Slot, seconds_from_nanos};
 //!
-//! // A poll each minute, for a year of model time from the start of the run.
-//! let cadence = Cadence::new(0.0, 60.0, 366.0 * 86_400.0)?;
+//! // A poll each minute from the start of the run. The horizon is 100 years, far beyond it.
+//! let cadence = Cadence::new(0.0, 60.0, 100.0 * 366.0 * 86_400.0)?;
 //!
 //! // The loop woke 1.25 s late for frame 2. Its clock counts nanoseconds from the run origin.
 //! let reading = seconds_from_nanos(121_250_000_000);
-//! let time = match cadence.locate(reading)? {
+//! let (time, alarm) = match cadence.locate(reading) {
 //!     // Stamp the frame with the instant, so the 1.25 s never reach the engine.
-//!     Slot::OnTime { instant, .. } => instant,
+//!     Ok(Slot::OnTime { instant, .. }) => (instant, None),
 //!     // Not on time: run the frame anyway, at its own reading.
-//!     Slot::Between { .. } => reading,
+//!     Ok(Slot::Between { .. }) => (reading, None),
+//!     // The cadence does not describe this host any more: run the frame, and raise an alarm.
+//!     Err(error) => (reading, Some(error)),
 //! };
-//! assert_eq!(time, 120.0);
+//! assert_eq!((time, alarm), (120.0, None));
 //! assert_eq!(cadence.instant(2)?, 120.0);
 //! # Ok::<(), oce_cadence::CadenceError>(())
 //! ```
 //!
 //! The crate reads no clock, allocates nothing and depends on nothing, so firmware can link it.
 //! Every check that could go wrong later is made when a [`Cadence`] is built: after that, no time
-//! from the start of the first window to the horizon is refused.
+//! from the start of the first window to the end of the last is refused.
 
 mod cadence;
 mod nanos;

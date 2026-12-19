@@ -164,6 +164,26 @@ pub fn instant(t0: f64, period: f64, k: u64) -> f64 {
     Exact::of(t0).plus(Exact::of(product)).nearest()
 }
 
+/// The index of the last instant at or before the horizon, by doubling and then halving.
+pub fn last_index(t0: f64, period: f64, horizon: f64) -> u64 {
+    let reached = |k| instant(t0, period, k) <= horizon;
+    assert!(reached(0));
+    let mut past = 1;
+    while reached(past) {
+        past *= 2;
+    }
+    let mut last = past / 2;
+    while past - last > 1 {
+        let middle = last + (past - last) / 2;
+        if reached(middle) {
+            last = middle;
+        } else {
+            past = middle;
+        }
+    }
+    last
+}
+
 /// The lower end of a window: the rounded instant less the tolerance, rounded once.
 pub fn lower(t0: f64, period: f64, tolerance: f64, k: u64) -> f64 {
     let centre = Exact::of(instant(t0, period, k));

@@ -1,5 +1,8 @@
 //! What a cadence refuses when it is built, each error on both sides of its boundary, and the
-//! promise that follows: once built, no time from its start to its horizon is refused.
+//! promise that follows: once built, no time from its first window to its last is refused.
+
+#[path = "support/exact.rs"]
+mod exact;
 
 use oce_api::MAX_FRAME_TIME_MAGNITUDE as LIMIT;
 use oce_cadence::CadenceError::{
@@ -118,10 +121,30 @@ fn the_unit_is_the_one_at_the_largest_time_of_the_cadence() {
         Some(Resolution)
     );
     assert_eq!(refused_tolerance(-(top - 5.0), 12.0, 0.0, 4.0), None);
+    // The end of the last window decides: both horizons are on the last instant and below 2^53,
+    // where 12 s is enough. Three seconds later the first is past it, and the second is not.
+    assert_eq!(refused(top - 2.0, 12.0, top - 2.0), Some(Resolution));
+    assert_eq!(refused(top - 4.0, 12.0, top - 4.0), None);
+    assert_eq!(refused(top - 2.0, 16.0, top - 2.0), None);
+    // So does a wider tolerance there: 1.5 s after the instant is below 2^53, 4 s after is not.
+    assert_eq!(
+        refused_tolerance(top - 4.0, 12.0, top - 4.0, 4.0),
+        Some(Resolution)
+    );
+    assert_eq!(refused_tolerance(top - 4.0, 12.0, top - 4.0, 1.5), None);
+    // The horizon still decides where it is the largest of the three: at six seconds the last
+    // window, around 2^53 - 14, ends 8 s before 2^53 for both of these horizons.
+    assert_eq!(
+        refused_tolerance(top - 30.0, 16.0, top, 6.0),
+        Some(Resolution)
+    );
+    assert_eq!(refused_tolerance(top - 30.0, 16.0, top - 1.0, 6.0), None);
     // Eight units at the quarter are four at the half even where the unit doubles.
-    let half = Cadence::new(-(top - 3.0), 8.0, 0.0)
-        .and_then(|cadence| cadence.with_tolerance(Tolerance::Half));
-    assert!(half.is_ok());
+    for (t0, horizon) in [(-(top - 3.0), 0.0), (top - 3.0, top - 3.0)] {
+        let half = Cadence::new(t0, 8.0, horizon)
+            .and_then(|cadence| cadence.with_tolerance(Tolerance::Half));
+        assert!(half.is_ok(), "{half:?}");
+    }
 }
 
 #[test]
@@ -174,32 +197,16 @@ fn an_instant_at_the_limit_is_accepted_and_one_past_it_is_not() {
     assert_eq!(single.instant(1), Err(PastHorizon));
 }
 
-#[test]
-fn an_instant_is_refused_by_the_horizon_and_not_by_the_window_the_horizon_is_in() {
-    let on_an_instant = Cadence::new(0.0, 60.0, 120.0).unwrap();
-    assert_eq!(on_an_instant.instant(2), Ok(120.0));
-    assert_eq!(on_an_instant.instant(3), Err(PastHorizon));
-    // The horizon cuts window 2, [105, 135], before its instant. A reading there is on time, and
-    // the instant it belongs to is the one time a cadence gives that lies past its horizon.
-    let before_it = Cadence::new(0.0, 60.0, 110.0).unwrap();
-    assert_eq!(before_it.instant(2), Err(PastHorizon));
-    assert_eq!(
-        before_it.locate(110.0),
-        Ok(Slot::OnTime {
-            index: 2,
-            instant: 120.0,
-            margin: 5.0
-        })
-    );
-}
+/// A cadence, the start of its first window and the last time it accepts.
+type Sound = (Cadence, f64, f64);
 
-/// Cadences of every kind the constructors accept, the extremes among them, each with the start of
-/// its first window and its horizon.
-fn sound_cadences() -> Vec<(Cadence, f64, f64)> {
+/// Cadences of every kind the constructors accept, the extremes among them.
+fn sound_cadences() -> Vec<Sound> {
     let top = 2.0 * UNIT_OF_ONE;
     let spans = [
         (0.0, 60.0, 3_600.0),
         (0.0, 60.0, 0.0),
+        (0.0, 60.0, 110.0),
         (-0.0, 0.1, 1e3),
         (-7_200.0, 1.0 / 3.0, 7_200.0),
         (30.0, 60.0, 3.2e9),
@@ -207,20 +214,26 @@ fn sound_cadences() -> Vec<(Cadence, f64, f64)> {
         (EPOCH, 8.0 * EPOCH_UNIT, EPOCH + 1.0),
         (UNIT_OF_ONE, 8.0, UNIT_OF_ONE + 1e6),
         (-(top - 3.0), 8.0, top - 1.0),
+        (top - 2.0, 16.0, top - 1.0),
         (-LIMIT, LIMIT / 2.0, LIMIT),
         (0.0, LIMIT, LIMIT),
         (LIMIT, LIMIT / 3.0, LIMIT),
+        (LIMIT, LIMIT, LIMIT),
         (0.0, f64::from_bits(8), f64::from_bits(1_000)),
     ];
     let mut cadences = Vec::new();
     for (t0, period, horizon) in spans {
+        let last = exact::last_index(t0, period, horizon);
+        let end = |seconds| exact::upper(t0, period, seconds, last);
         let quarter = Cadence::new(t0, period, horizon).unwrap();
-        cadences.push((quarter, t0 - period / 4.0, horizon));
+        cadences.push((quarter, t0 - period / 4.0, end(period / 4.0)));
         let half = quarter.with_tolerance(Tolerance::Half).unwrap();
-        cadences.push((half, t0 - period / 2.0, horizon));
+        // The end at the half is the start of a window that is not in the cadence.
+        let next = exact::lower(t0, period, period / 2.0, last + 1);
+        cadences.push((half, t0 - period / 2.0, next.next_down()));
         for seconds in [0.0, period / 8.0, period / 3.0] {
             if let Ok(cadence) = quarter.with_tolerance(Tolerance::Seconds(seconds)) {
-                cadences.push((cadence, t0 - seconds, horizon));
+                cadences.push((cadence, t0 - seconds, end(seconds)));
             }
         }
     }
@@ -228,25 +241,29 @@ fn sound_cadences() -> Vec<(Cadence, f64, f64)> {
 }
 
 #[test]
-fn a_built_cadence_refuses_no_time_from_its_start_to_its_horizon() {
+fn a_built_cadence_refuses_no_time_from_its_first_window_to_its_last() {
     let mut tried = 0;
-    for (cadence, start, horizon) in sound_cadences() {
+    for (cadence, start, end) in sound_cadences() {
         for time in NOT_FINITE {
             assert_eq!(cadence.locate(time), Err(NotFinite), "{cadence:?}");
         }
-        let first = cadence.locate(start);
-        assert!(
-            matches!(first, Ok(Slot::OnTime { index: 0, .. })),
-            "{cadence:?}: {first:?}"
-        );
+        for time in [start, end] {
+            let placed = cadence.locate(time);
+            let Ok(Slot::OnTime { index, instant, .. }) = placed else {
+                panic!("{cadence:?} at {time:e}: {placed:?}");
+            };
+            assert_eq!(cadence.instant(index), Ok(instant), "{cadence:?}");
+        }
         assert_eq!(cadence.locate(start.next_down()), Err(BeforeStart));
-        assert_eq!(cadence.locate(horizon.next_up()), Err(PastHorizon));
+        for past in [end.next_up(), f64::MAX] {
+            assert_eq!(cadence.locate(past), Err(PastHorizon), "{cadence:?}");
+        }
         for step in 0..=1_000_u32 {
             let share = f64::from(step) / 1_000.0;
             // Weighted ends, because the widest span is half of `f64::MAX`.
-            let time = start * (1.0 - share) + horizon * share;
+            let time = start * (1.0 - share) + end * share;
             for time in [time.next_down(), time, time.next_up()] {
-                let time = time.clamp(start, horizon);
+                let time = time.clamp(start, end);
                 match cadence.locate(time) {
                     Ok(Slot::OnTime { margin, .. }) => assert!(margin >= 0.0, "{cadence:?}"),
                     Ok(Slot::Between { margin, .. }) => assert!(margin < 0.0, "{cadence:?}"),
@@ -256,27 +273,39 @@ fn a_built_cadence_refuses_no_time_from_its_start_to_its_horizon() {
             }
         }
     }
-    assert!(tried > 150_000, "{tried}");
+    assert!(tried > 200_000, "{tried}");
 }
 
+/// The text is what an operator reads in the alarm, so it is compared, not only told apart.
 #[test]
-fn every_error_says_something_of_its_own() {
-    let errors = [
-        Start,
-        Period,
-        Range,
-        Horizon,
-        Resolution,
-        CadenceError::Gap,
-        NotFinite,
-        BeforeStart,
-        PastHorizon,
+fn every_error_says_what_is_wrong() {
+    let texts = [
+        (Start, "the first instant is not a time the engine accepts"),
+        (
+            Period,
+            "the period is not above zero and within the frame-time limit",
+        ),
+        (
+            Range,
+            "the tolerance is not at least zero and below half the period",
+        ),
+        (
+            Horizon,
+            "the horizon is not a time from the first instant to the limit",
+        ),
+        (
+            Resolution,
+            "the clock cannot tell the windows apart at the cadence's times",
+        ),
+        (NotFinite, "the time is not finite"),
+        (BeforeStart, "the time is before the first window"),
+        (
+            PastHorizon,
+            "the time is after the last window, or the index after the last instant",
+        ),
     ];
-    let mut texts: Vec<String> = errors.iter().map(ToString::to_string).collect();
-    assert!(texts.iter().all(|text| !text.is_empty()));
-    texts.sort();
-    texts.dedup();
-    assert_eq!(texts.len(), errors.len());
-    let boxed: Box<dyn std::error::Error> = Box::new(Start);
-    assert_eq!(boxed.to_string(), Start.to_string());
+    for (error, text) in texts {
+        let boxed: Box<dyn std::error::Error> = Box::new(error);
+        assert_eq!(boxed.to_string(), text);
+    }
 }

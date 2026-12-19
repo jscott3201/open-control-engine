@@ -69,7 +69,7 @@ miss is the one silent failure. This note relies on nothing the draft measured.
 | **Tolerance** `J` | How far from its instant a frame may lie and still count as that instant's observation. **Quarter**, `J = T/4`, is the default. **Half**, `J = T/2`, is an explicit opt-in. An explicit `J` must satisfy `0 <= J < T/2`. |
 | **Window** `W_k` | For `J < T/2`, the closed interval `[lo_k, hi_k]`, with `lo_k = s_k - J` and `hi_k = s_k + J`, each rounded once. At the half the windows are a partition: `W_k = [lo_k, lo_(k+1))`. A time on a shared end therefore belongs to the later window, the same tie rule as `locate` (§3.1). |
 | **Start** | `lo_0`, the lower end of the first window. |
-| **Horizon** | The latest model time the host will submit under this cadence. It is checked once, at construction (§3.1). |
+| **Horizon** | It bounds the instants: the last one is the largest `s_k` at or before it. The last window is whole, so it can end after the horizon, and no later time is in the cadence. It is checked once, at construction (§3.1). |
 | **Placed** | A frame time is placed when it lies in a window as computed. |
 | **Margin** | For a placed frame, its distance in seconds to the nearer end of its window. For an unplaced frame, minus its distance to the nearest window end. |
 | **Reason** | Why a verdict reads as it does: continuous, a pending break, a missed window, or unplaced (§3.2). |
@@ -131,7 +131,7 @@ one. What the tracker cannot see is in §1.4.
 | Case | What the tracker does |
 | --- | --- |
 | A tracker's first frame lies outside `W_0` | It reads false. |
-| A frame comes before the start, including a `t0` given in the wrong unit, or past the horizon | `verdict` refuses it (`BeforeStart`, `PastHorizon`) and the total `flag` returns false. With no token, `accept` records nothing. If the host runs the frame anyway, the next verdict sees the engine's newer time and pends `Restore`. |
+| A frame comes before the start, including a `t0` given in the wrong unit, or after the last window | `verdict` refuses it (`BeforeStart`, `PastHorizon`) and the total `flag` returns false. With no token, `accept` records nothing. If the host runs the frame anyway, the next verdict sees the engine's newer time and pends `Restore`. |
 | Any other error: a non-finite time, a stale or used token | Refused: false. The host loop calls the total `flag`, so no error stops it (§3.4). |
 | The clock steps backwards and a time shows it: a frame before the last accepted one, or a frame or a sighting before the last sighting | The tracker pends `ClockStep` and drops its last sighting. A frame before the last accepted one is also refused (`Regression`). This check comes before the range check, so a time before the start counts as well. The engine refuses every frame until the clock has caught up. |
 | The frame is unplaced | It reads false, with the reason `Unplaced`. |
@@ -417,7 +417,7 @@ pub enum Tolerance {
 pub struct Cadence { /* t0, period, tolerance, horizon */ }
 
 impl Cadence {
-    /// `t0 + k * period` with the quarter tolerance, for times up to `horizon`.
+    /// `t0 + k * period` with the quarter tolerance and the instants up to `horizon`.
     pub fn new(t0: f64, period: f64, horizon: f64) -> Result<Cadence, CadenceError>;
     pub fn with_tolerance(self, tolerance: Tolerance) -> Result<Cadence, CadenceError>;
     /// Instant `k`: one rounding of the product, one of the sum.
@@ -439,9 +439,10 @@ pub enum Slot {
 /// fraction over 1e9, each converted once and summed once (the formula `oce-replay` uses).
 pub fn seconds_from_nanos(offset: i128) -> f64;
 
+#[non_exhaustive]
 pub enum CadenceError {
-    Start, Period, Tolerance, Horizon, Resolution, Gap,  // at construction
-    NotFinite, BeforeStart, PastHorizon,                 // a time, or an index past the horizon's
+    Start, Period, Tolerance, Horizon, Resolution,  // at construction; step 5 adds `Gap`
+    NotFinite, BeforeStart, PastHorizon,            // a time, or an index after the last instant
 }
 ```
 
@@ -454,9 +455,29 @@ first of these that does not hold. `M` is `MAX_FRAME_TIME_MAGNITUDE`:
 | `Period` | `period > 0 && period <= M` |
 | `Tolerance` | For an explicit `J`: `0 <= J && J < period / 2` |
 | `Horizon` | `t0 <= horizon && horizon <= M` |
-| `Resolution` | `period` and, for closed windows, `period - 2 * J` are at least four units in the last place of the larger of `abs(lo_0)` and `abs(horizon)`, because the clock cannot tell nearer instants or windows apart. |
+| `Resolution` | `period` and, for closed windows, `period - 2 * J` are at least four units in the last place of the largest of `abs(lo_0)`, `abs(horizon)` and the magnitude of the last window's end, because the clock cannot tell nearer instants or windows apart. |
 
-After construction, no time from the start to the horizon can raise an error.
+After construction, no time from the start of the first window to the end of the last can raise an
+error.
+
+**The horizon bounds instants, not readings.** The last instant is the largest `s_k` at or before
+the horizon, and `instant` refuses every later index. `locate` accepts times up to the end of that
+instant's window, also when the window ends after the horizon. Every later time is `PastHorizon`,
+also when it lies before the horizon. At the half the shared end of the last window belongs to the
+next one, which is not in the cadence, so it is `PastHorizon` too. Three things follow:
+
+- Every index that `locate` gives works in `instant`, and no stamp is past the horizon.
+- A late reading of the last instant is still on time.
+- A `PastHorizon` reading is never before the last stamp. So a host whose readings move forward can
+  run its frames on them from there on, and the engine's clock never steps back.
+
+A horizon that bounded readings broke all three. With `t0 = 0`, `T = 60` and a horizon of 110, the
+reading 110 was stamped 120, and the engine refused the raw readings from 110.5 to 119 that came
+after it.
+
+The end of the last window can lie in the next binade, so `Resolution` covers it. It can also lie
+beyond `M`, by at most half a period, as `lo_0` can lie below `-M`. That needs no check: a reading
+there is only compared, its sum is finite, and the stamp is within `M`.
 
 Two things follow from `Resolution`:
 
@@ -465,7 +486,13 @@ Two things follow from `Resolution`:
   2^53`. It could never fail alone, so the crate has no such check.
 - **A period needs eight units, not four.** `new` checks the quarter's windows, half a period
   apart, before `with_tolerance` can widen them. At UNIX epoch seconds that refuses a period below
-  2e-6 s. The largest index a cadence can reach is then 2^51 - 1.
+  2e-6 s, and with a horizon of 100 years from zero one below 4e-6 s. The largest index a cadence
+  can reach is then 2^51 - 1.
+
+This is all that a far horizon costs. No stamp depends on it, so a host chooses it far beyond the
+run. An error from `locate` then means that the declaration is wrong, a `t0` on another time base
+for example, that the clock is, or that the horizon has passed after all. The host runs the frame
+at its own reading and raises an alarm.
 
 **From a frame count.** `instant(k)` counts instants since `t0`, not frames executed: a host that
 skips a frame still advances `k`. Use it where the scheduler guarantees the instant, as in a
@@ -482,7 +509,7 @@ is stamped with `instant(index)`, so the reading's rounding and jitter never rea
 | In window `k`, first frame there | `OnTime { k }` | `s_k` | By the rule. |
 | In window `k` again (a second frame for one instant) | `OnTime { k }` | None: do not run it. An equal-time frame advances state again ([one call is one transition](../host-responsibilities.md#one-call-is-one-hosttick-transition)). | Not asked. |
 | Late past `hi_k`, before `lo_(k+1)` (below the half only) | `Between { after: k }` | Its reading: run it, so control never stops (§3.4). | False: unplaced. |
-| Before the start or past the horizon | Refused | Its reading: run it. | False: refused. |
+| Before the first window or after the last | Refused | Its reading: run it, and raise an alarm. | False: refused. |
 | Past one or more empty windows | `OnTime` of the window it lies in | That window's instant. | False: missed. |
 | On a shared end at the half | The later window | That instant. | By the rule. |
 
@@ -497,7 +524,12 @@ is then within 1/8 (the rounded `lo_0`) + 1/4 (the difference) + 1/8 (the divisi
 exact quotient, and a computed `lo_k` within 1/4 (the product) + 1/8 + 1/8 (two sums) = 1/2 of the
 exact one. Together that is at most one period, so the whole parts differ by at most one. A test
 measures the walk where rounding is at its worst: both directions occur, and never two steps. The
-estimate starts from `lo_0` because the same argument from `t0` allows two.
+estimate starts from `lo_0` because the same argument from `t0` allows two. Both the estimate and
+the walk stop at the last window, so a time after it costs no more, however late.
+
+`new` finds the last instant with the same search, for the horizon, once `Resolution` holds up to
+there. The window that begins last at or before the horizon is the last one, or the one after it
+when the horizon lies in the first half of a window.
 
 **Precision on a large clock.**
 
@@ -600,7 +632,7 @@ least four units that the host responsibilities ask for exclude it, and are the 
 | 4 | From #1167 on: the engine's re-anchor count is the tracker's. | Pends `Reanchor` and adopts the engine's. |
 | 5 | In `reported` mode, the last sighting is at or before the time. | Pends `ClockStep` and drops the last sighting. |
 | 6 | The last accepted frame is at or before the time. | Refused (`Regression`); pends `ClockStep`. |
-| 7 | The time lies between the start and the horizon. | Refused (`BeforeStart`, `PastHorizon`). |
+| 7 | The time lies between the start and the end of the last window (§3.1), or under a maximum gap between the start and `M`. | Refused (`BeforeStart`, `PastHorizon`). |
 | 8 | The rule of §1.2 or §1.7, with nothing pending. | False, with the reason. |
 
 Checks 5 and 6 come before 7 because a clock that steps back far enough gives times before the
@@ -951,6 +983,10 @@ copy was current, and a silence of exactly the gap can be lost to rounding.
 - The bounds of §1.5 and §1.7 are sharp: one tick beyond them, the search finds a hidden drop.
 - The exact sequences of the four reviews are named tests.
 
+**The model has an earlier horizon.** There it bounds times, not instants (§3.1). Its histories last
+at most 14 periods and its horizon is a million periods out, so no figure above depends on it.
+Step 5 gives the model the horizon of §3.1 when it adopts it.
+
 **The model does not cover** the precision of §3.1 beyond those tick lengths and origins, a new
 declaration with another period or tolerance (the fourth review's own host did), a clock that is
 set while the machine is suspended, a real engine, two threads, the latency of a message, replay
@@ -971,7 +1007,10 @@ blocking defect. Everything above runs against the crate's tracker. Beyond it:
 - **Construction.** Every `CadenceError` at its boundary, including the largest index a cadence can
   reach (2^51 - 1) accepted and the next refused at the horizon, the four-unit period and
   window-gap checks at 1.7e9 s and at 2^52 s, and an instant at and past
-  `MAX_FRAME_TIME_MAGNITUDE`. After construction, no time up to the horizon errors.
+  `MAX_FRAME_TIME_MAGNITUDE`. After construction, no time up to the end of the last window errors.
+- **The horizon.** On an instant, before one, and in either half of a window; the end of the last
+  window to the last place, in the next binade too; one instant only. Every index located has an
+  instant. Frame times made from readings that move forward never step back, on an engine too.
 - **Large clock.** `t0` of 1.7e9 s and 2^40 s with periods of 0.1 s, 1/3 s and 60 s. Nominal stamps
   at `J = 0` stay continuous over a million frames, and drops are found exactly.
 - **Oracles and goldens.** Instants are checked against exact dyadic arithmetic in integers (the
@@ -1093,8 +1132,9 @@ fail-safe one was taken.
 
 ## 9. Not verified
 
-- Of the helpers only §3.1 is built (`oce-cadence`); every other API above is a proposal. The
-  reference model is test code, and no engine or Library harness has run the rules.
+- Built so far: `oce-cadence` with §3.1, and `Engine::last_frame_time` of §3.3 (#1269). Every other
+  API above is a proposal. The reference model is test code, and no engine or Library harness has
+  run the rules.
 - A search is evidence, not a proof. The bounds of §1.5 have the short argument given there; the
   rest of §1.3, §1.7 and §3.2 rests on the histories the generator can make. What it does not cover
   is listed in §7.1.

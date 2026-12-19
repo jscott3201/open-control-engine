@@ -13,21 +13,30 @@ so a host can link it in firmware too. It reads no clock. `oce-api` is a dev-dep
 ```rust
 use oce_cadence::{Cadence, CadenceError, Slot, seconds_from_nanos};
 
-/// The model time of a frame, from a clock reading in nanoseconds since the run's origin.
-fn frame_time(cadence: &Cadence, since_origin: i128) -> f64 {
+/// The model time of a frame, from a clock reading in nanoseconds since the run's origin, and the
+/// error to raise an alarm for.
+fn frame_time(cadence: &Cadence, since_origin: i128) -> (f64, Option<CadenceError>) {
     let reading = seconds_from_nanos(since_origin);
     match cadence.locate(reading) {
-        Ok(Slot::OnTime { instant, .. }) => instant,
-        // Late, early or outside the schedule: run the frame at its own reading.
-        Ok(Slot::Between { .. }) | Err(_) => reading,
+        Ok(Slot::OnTime { instant, .. }) => (instant, None),
+        // Late or early: run the frame at its own reading.
+        Ok(Slot::Between { .. }) => (reading, None),
+        // The cadence does not describe this host any more. Run the frame, and raise an alarm.
+        Err(error) => (reading, Some(error)),
     }
 }
 
 fn main() -> Result<(), CadenceError> {
-    // A poll each minute from the start of the run, for at most a year.
-    let cadence = Cadence::new(0.0, 60.0, 366.0 * 86_400.0)?;
-    assert_eq!(frame_time(&cadence, 121_250_000_000), 120.0); // 1.25 s late
-    assert_eq!(frame_time(&cadence, 160_000_000_000), 160.0); // 20 s early
+    // A poll each minute from the start of the run. The horizon is 100 years, far beyond it.
+    const CENTURY: f64 = 100.0 * 366.0 * 86_400.0;
+    let cadence = Cadence::new(0.0, 60.0, CENTURY)?;
+    assert_eq!(frame_time(&cadence, 121_250_000_000), (120.0, None)); // 1.25 s late
+    assert_eq!(frame_time(&cadence, 160_000_000_000), (160.0, None)); // 20 s early
+
+    // A wrong declaration: `t0` in UNIX seconds, and readings that count from the run's origin.
+    let wrong = Cadence::new(1.7e9, 60.0, 1.7e9 + CENTURY)?;
+    let alarm = Some(CadenceError::BeforeStart);
+    assert_eq!(frame_time(&wrong, 121_250_000_000), (121.25, alarm));
     Ok(())
 }
 ```
@@ -49,8 +58,8 @@ an equal time
 | --- | --- |
 | `t0` | The first instant. It also sets where in the period the frames fall: a host that polls on the half minute says 30, not 0. |
 | `period` | Seconds from one instant to the next. |
-| `horizon` | The latest model time the host will submit. Be generous: a far horizon costs only resolution. |
-| `Tolerance` | How far from its instant a frame is still on time. `Quarter` of the period is the default. `Half` leaves no gap between windows, and a time midway belongs to the later instant. `Seconds` takes any value from zero to below half the period. |
+| `horizon` | The last instant is the largest one at or before it. Choose it far beyond the run: no stamp depends on it. A far one only raises the shortest period accepted, to 4e-6 s at 100 years from zero. |
+| `Tolerance` | How far from its instant a frame is still on time. `Quarter` of the period is the default. `Half` leaves no gap between windows, and a time midway belongs to the later instant. `Seconds` takes any value from zero to below half the period. Zero suits times that are stamps already, not clock readings: `3 * 0.1` is not the `0.3` that a clock reads. |
 
 Keep the run's origin near its start. One unit in the last place is 3.7e-9 s a year into a run and
 2.4e-7 s at UNIX epoch seconds. Subtract the origin from a nanosecond clock in integers, then call
@@ -63,13 +72,22 @@ return the first of these that applies:
 
 | Error | Cause |
 | --- | --- |
-| `Start`, `Period`, `Horizon` | Not finite, out of order or beyond the engine's frame-time limit. |
+| `Start` | Not finite, or beyond the engine's frame-time limit. |
+| `Period` | Zero, negative, not finite or beyond that limit. |
+| `Horizon` | Before `t0`, not finite or beyond that limit. |
 | `Tolerance` | Seconds below zero, or not below half the period. |
 | `Resolution` | The clock is too coarse at the cadence's largest time to tell its windows apart. `new` needs a period of eight units in the last place there, 2e-6 s at UNIX epoch seconds. |
 
-After that `locate` refuses only a time that is `NotFinite`, `BeforeStart` or `PastHorizon`. Run
-such a frame at its own reading: a wrong start or horizon must not stop control. `Gap` is reserved
-for a maximum gap between frames, and nothing returns it yet.
+After that `locate` refuses only a time that is `NotFinite`, `BeforeStart` the first window or
+`PastHorizon`, which is after the last window. Any of them means that the declaration is wrong (a
+`t0` on another time base than the readings, for example), that the clock is, or that the horizon
+has passed. Run such a frame at its own reading, because control must not stop, and raise an alarm:
+frames are not stamped until the cause is fixed. Only a reading that is not finite cannot run, since
+the engine refuses it.
+
+The last window is whole, so a late reading of the last instant is on time also when it is past the
+horizon. A `PastHorizon` reading is never before the last stamp, so the engine does not refuse it as
+a step back.
 
 ## Precision
 

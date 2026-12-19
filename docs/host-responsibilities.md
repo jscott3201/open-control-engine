@@ -225,14 +225,18 @@ Supply time from a source you trust to be monotonic. The engine cannot detect a 
 **Stamp a scheduled frame with the instant it was due, not with the moment the loop woke.**
 [`oce-cadence`](../crates/leverage/oce-cadence/README.md) holds that arithmetic, with no
 dependencies and no `std`. A `Cadence` is the instants `t0 + k * period` up to a horizon, with a
-tolerance around each: a quarter of the period unless the host sets another.
+tolerance around each: a quarter of the period unless the host sets another. Choose the horizon far
+beyond the run, such as 100 years: no stamp depends on it.
 
 - A host whose frames can be late calls `locate` with its clock reading. On time, it gets the
   instant to stamp the frame with, so the jitter of the loop never reaches the engine. Two readings
   in one window are one instant: do not run a second frame for it, because
   [an equal time still advances state](#one-call-is-one-hosttick-transition).
-- A reading between two windows, before the first or past the horizon runs as a frame at its own
-  time. Neither a late frame nor a wrong declaration may stop control.
+- A reading between two windows is a late or an early frame: run it at its own time.
+- An error from `locate` means that the declaration is wrong (a `t0` on another time base than the
+  readings, for example), that the clock is, or that the horizon has passed. Run the frame at its
+  own time, because control must not stop, and raise an alarm: frames are not stamped until the
+  cause is fixed.
 - A host whose scheduler guarantees the instant, such as a simulation, a replay or a hard real-time
   loop, calls `instant(k)`. `k` counts instants since `t0`, so a skipped frame still advances it.
 - A clock that counts nanoseconds is converted by subtracting the run's origin in integers and then
