@@ -14,9 +14,9 @@ is process-local and has no wire contract.
 The leverage crates are outside the 1.0 API freeze (owner decision of 2026-12-18 on
 [issue #1241](https://github.com/jscott3201/open-control-engine/issues/1241)), which is the `oce-api`
 facade. Whether other supported entries join it, such as the `no_std` `oce-graph` frame and blob
-entries and `oce_blocks::catalog()`, is the separate inventory in the observation note's
-[O-04](https://github.com/jscott3201/open-control-engine/blob/a6f44d6f9e171766a6c04c95aa107ede1bb8dc50/docs/design/observation.md#o-04--make-the-freeze-explicit);
-this section does not settle it. It covers `oce-api` and the leverage crates only.
+entries and `oce_blocks::catalog()`, is the separate inventory in section O-04 of the design note
+`docs/design/observation.md`; this section does not settle it. It covers `oce-api` and the
+leverage crates only.
 
 Nothing is published to crates.io, so a host depends on `oce-api` through git, pinned to a release
 tag or an exact commit. The leverage crates under [`crates/leverage/`](../crates/leverage/README.md)
@@ -46,7 +46,7 @@ of one copy do not match the other.
 
 | Crate | May a host pin it by commit? | What may change without notice before 1.0 (not an exhaustive list: behaviour, limits and defaults may change too) | In the 1.0 API freeze? |
 | --- | --- | --- | --- |
-| `oce-api` | Yes, at a release tag or an exact commit | Its surface may still change until the freeze | Yes; what else the freeze covers is open ([O-04](https://github.com/jscott3201/open-control-engine/blob/a6f44d6f9e171766a6c04c95aa107ede1bb8dc50/docs/design/observation.md#o-04--make-the-freeze-explicit)) |
+| `oce-api` | Yes, at a release tag or an exact commit | Its surface may still change until the freeze | Yes; what else the freeze covers is open (O-04 of `docs/design/observation.md`) |
 | `oce-author` | Yes, at the host's own risk | Public types; the wire form and its JSON Schema, the text form and the CXF it emits; the finding, wire, parse and import codes | No |
 | `oce-registry` | Yes, at the host's own risk | Public types; the `oce/registry/v1` index and its schema, the selector and the path grammar; the refusal codes | No |
 | `oce-verify` | Yes, at the host's own risk | Public types; `oce/vectors/v1`, `oce/receipt/v1`, `oce/commissioning-spec/v1`, the `units/v1` table and the schemas; every error code | No |
