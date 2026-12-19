@@ -148,8 +148,8 @@ fn capture_then_restore_on_the_same_version_is_byte_identical() {
 #[test]
 fn capture_recipe_on_this_build_holds_the_recorded_values_and_words() {
     // The recipe the old-layout fixtures were captured with, run on this build and read back by
-    // hand: five connector values, five `UnitDelay` words, a zero skipped total. `state_old_layout.rs` holds the
-    // fixtures to the same expectation.
+    // hand: five connector values, five `UnitDelay` words, a zero skipped total.
+    // `state_old_layout.rs` holds the fixtures to the same expectation.
     let (values, words) = delay_payload(&captured(), HEADER_BYTES, TAIL);
     assert_eq!(values, delay_recipe_values());
     assert_eq!(words, delay_recipe_words());
