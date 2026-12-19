@@ -72,6 +72,9 @@ struct Host<'a> {
     /// When the host declared the run.
     declared_at: Ticks,
     phase_moved: bool,
+    /// The cadence was declared again and no frame has run since. Over an engine with no frame
+    /// that is a new run.
+    unused_cadence: bool,
     accepting: Option<(Ticks, Token)>,
     held_reported: bool,
     beats: std::slice::Iter<'a, Beat>,
@@ -144,6 +147,7 @@ impl<'a> Host<'a> {
             last_sighting: f64::NEG_INFINITY,
             declared_at: Ticks::MIN,
             phase_moved: false,
+            unused_cadence: false,
             accepting: None,
             held_reported: false,
             beats: script.beats.iter(),
@@ -286,10 +290,20 @@ impl<'a> Host<'a> {
     /// Moves the declared origin onto the timer's next tick, as it now reads.
     fn declare_again(&mut self) {
         self.phase_moved = false;
+        self.unused_cadence = true;
         self.origin = match self.setup.timer {
             Timer::Free => self.next * PERIOD + self.offset,
             Timer::OwnClock => self.next * PERIOD,
         };
+    }
+
+    /// A new run under the cadence as it is now declared.
+    fn start_run(&mut self, now: Ticks) {
+        self.run_origin = self.origin;
+        self.first_scheduled = self.next;
+        self.declared_at = now;
+        let at = self.origin - self.offset;
+        self.log.push(Fact::RunStarted { at });
     }
 
     // --- one frame --------------------------------------------------------------------------
@@ -379,6 +393,7 @@ impl<'a> Host<'a> {
 
     fn ran(&mut self, at: Ticks, serves: Option<usize>, fresh: bool, flag: bool) {
         self.engine.ran_at = Some(at);
+        self.unused_cadence = false;
         self.log.push(Fact::Frame {
             at,
             serves,
@@ -441,7 +456,11 @@ impl<'a> Host<'a> {
             Happening::Reseed => {
                 self.finish();
                 self.engine.last_frame = None;
-                self.log.push(Fact::Reseeded);
+                if self.unused_cadence {
+                    self.start_run(now);
+                } else {
+                    self.log.push(Fact::Reseeded);
+                }
             }
             Happening::Reanchor { reported } => {
                 self.finish();
@@ -576,11 +595,7 @@ impl<'a> Host<'a> {
         let empty = self.engine.last_frame.is_none() && !goes_on;
         if boot == Boot::NewRun || empty && self.origin != self.run_origin {
             self.declare_again();
-            self.run_origin = self.origin;
-            self.first_scheduled = self.next;
-            let at = self.origin - self.offset;
-            self.declared_at = now;
-            self.log.push(Fact::RunStarted { at });
+            self.start_run(now);
             self.tracker = Tracker::new(self.rules, self.schedule());
             return;
         }

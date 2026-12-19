@@ -3,8 +3,8 @@
 //! lines of each test show the duty kept.
 
 use crate::reviews::{Rig, frames, minutes, reported};
-use crate::rules::{Break, Rules};
-use crate::windows::Tolerance;
+use crate::rules::{Break, Rules, Tracker};
+use crate::windows::{Cadence, Schedule, Tolerance};
 
 #[test]
 fn a_backward_step_inside_an_outage_is_the_hosts_to_report() {
@@ -118,4 +118,41 @@ fn reported_sightings_say_nothing_about_lost_frames() {
     // The frame at 60 did not run.
     assert!(inputs.frame(120.0));
     assert!(!observed.frame(120.0));
+}
+
+#[test]
+fn a_step_that_moves_the_phase_of_a_free_timer_is_declared_again() {
+    let sequence = |declared_again: bool| {
+        let mut rig = Rig::new(Rules::NOTE, minutes(Tolerance::Half));
+        rig.run(&[0.0, 60.0]);
+        // The clock gains 30 seconds. The timer does not: its ticks now read 150, 210 and 270.
+        if declared_again {
+            let moved = Cadence::new(150.0, 60.0, Tolerance::Half, 36_000.0).unwrap();
+            let state = rig.tracker.state();
+            rig.tracker = Tracker::resume(Rules::NOTE, Schedule::Cadence(moved), state);
+        }
+        // Two seconds late, dropped, two seconds early. The first reads false either way.
+        assert!(!rig.frame(152.0));
+        rig.frame(268.0)
+    };
+    assert!(sequence(false));
+    assert!(!sequence(true));
+}
+
+#[test]
+fn a_cleared_cause_in_the_saved_state_leaves_no_trace() {
+    let sequence = |keep: bool| {
+        let schedule = minutes(Tolerance::Quarter);
+        let mut rig = Rig::new(Rules::NOTE, schedule);
+        rig.run(&[0.0, 60.0]);
+        rig.tracker.report(Break::Other);
+        let mut state = rig.tracker.state();
+        if !keep {
+            state.pending = 0;
+        }
+        rig.tracker = Tracker::resume(Rules::NOTE, schedule, state);
+        rig.frame(120.0)
+    };
+    assert!(sequence(false));
+    assert!(!sequence(true));
 }

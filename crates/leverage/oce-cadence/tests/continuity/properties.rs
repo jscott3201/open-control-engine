@@ -236,7 +236,7 @@ fn a_saved_cause_that_is_lost_is_missed() {
 fn the_long_search_is_clean() {
     let sequences =
         std::env::var("OCE_CADENCE_SEQUENCES").map_or(1_000_000, |n| n.parse().unwrap());
-    for family in FAMILIES {
+    let search_family = |family| {
         for trouble in TROUBLES {
             for premise in [Premise::Kept, Premise::OnTime] {
                 if premise == Premise::OnTime && trouble == Trouble::All {
@@ -249,5 +249,11 @@ fn the_long_search_is_clean() {
                 eprintln!("{family:?} {trouble:?} {premise:?}: {count}");
             }
         }
-    }
+    };
+    // One thread for each declaration. A panic in one fails the test once all have ended.
+    std::thread::scope(|scope| {
+        for family in FAMILIES {
+            scope.spawn(move || search_family(family));
+        }
+    });
 }
