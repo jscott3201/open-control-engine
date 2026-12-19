@@ -16,7 +16,9 @@ the section ([cutting a release](ci-and-the-gate.md#cutting-a-release)).
 
 Nothing is published to crates.io. The facade package is `oce-api`, which a host depends on
 through git, pinned to a tag or exact commit. `open-control-engine` is a name reserved for a future umbrella
-release, not a current alias.
+release, not a current alias. A host may also pin the seven leverage libraries at an exact commit,
+at its own risk. They are outside the 1.0 API freeze, and
+[crates a host may link](facade-contracts.md#crates-a-host-may-link) says what may change in each.
 
 ## Milestones
 
@@ -34,7 +36,7 @@ release, not a current alias.
 | **M8** Semantics | Semantic records, physical and trend metadata, connector agreement and offline Brick binding | Released as v0.12.0 ([below](#v0120-semantics-and-site-binding-m8)) |
 | **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Paused for owner assessment |
 | **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package and browser demo | Paused for owner assessment |
-| **1.0** API freeze | Settle the facade including semantic records and inventory; establish a `cargo public-api` baseline | Planned |
+| **1.0** API freeze | Settle the facade including semantic records and inventory; establish a `cargo public-api` baseline. The leverage crates stay outside the freeze ([crates a host may link](facade-contracts.md#crates-a-host-may-link)) | Planned |
 | **M7** Composite lowering | Composites first-class on import, with canonical lowering order and leaf names chosen so a composite has the canonical content id of its flattened form (the id already ignores order), so the library ships reusable routines | After 1.0 |
 | **M6** Reference host | `oce-host`: cadence, staleness limits, the non-finite policy, degraded mode and safe-state outputs as tested code; BOPTEST client and a Docker runtime | After 1.0 |
 | **M9** BACnet device image | One `no_std` image that is a BACnet device: compiled sequence inside, boundary points as objects, MS/TP or B/IP outside, over rusty-bacnet | After 1.0 |
