@@ -150,11 +150,11 @@ covers specific signals and platforms, not every environment.
 ## Choose a site point
 
 First [fetch and verify AHU-0016](../README.md#verify-a-library-bundle) with
-network access. Library v0.3.0 supplies the graph, card and vectors. Expect
-seven scenarios passing and three mutants caught. Compare the stamped 0.9.0
+network access. Library v0.3.1 supplies the graph, card and vectors. Expect
+seven scenarios passing and three mutants caught. Compare the stamped 0.13.0
 receipt with the new run by outcome, not receipt ID. A passing command-overlap
 test cannot establish that a particular valve moved. Open the separate
-[AHU point dictionary](https://github.com/jscott3201/open-control-library/blob/v0.3.0/points/ahu.points.json)
+[AHU point dictionary](https://github.com/jscott3201/open-control-library/blob/v0.3.1/points/ahu.points.json)
 from the same tag; `fetch` does not include it in the bundle. Check equipment
 ownership, command versus feedback, units and site evidence.
 
@@ -206,7 +206,7 @@ supplies converted values and decides whether outputs may drive equipment.
 
 For a larger independent check, see the [Library binding qualification](status-and-roadmap.md#library-binding-qualification).
 It uses frozen development commits and synthetic sites, separate from the
-Library v0.3.0 walkthrough above.
+Library v0.3.1 walkthrough above.
 
 ## Start here
 
