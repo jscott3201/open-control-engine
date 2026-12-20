@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The `no_std + alloc` core on targets without `std` (issue #402): build and clippy for the core
-# four, then a check of each one's dependency graph. Adapted from rusty-bacnet's
-# scripts/ci/check-no-std.sh (same owner), which has the same two halves.
+# The `no_std + alloc` core on targets without `std` (issue #402), and oce-cadence, the one leverage
+# crate built to be embedded (issue #1270): build and clippy for each crate, then a check of each
+# one's dependency graph. Adapted from rusty-bacnet's scripts/ci/check-no-std.sh (same owner), which
+# has the same two halves.
 #
 #   check-no-std.sh                 the default targets below
 #   check-no-std.sh <triple>...     those targets; cargo builds them side by side, in one run
@@ -14,13 +15,18 @@
 # dependency that turns on its std feature still compiles. thumbv7em-none-eabihf (Cortex-M4F) and
 # riscv32imac-unknown-none-elf (RV32IMAC) have no std at all, so the build fails there.
 # wasm32-unknown-unknown has a std, but one whose I/O and threads are stubs; the core builds for
-# it because a browser or WASM host links it. All four crates build with
-# `--no-default-features --features alloc` (their `default` is `std`), lib only: tests and their
-# dev-dependencies need std. Clippy lints the same configuration with `-D warnings`, which is
-# where the core's `clippy.toml` math and hash-collection rules bind (issues #398, #399).
+# it because a browser or WASM host links it. Each crate builds with its own flags (the table
+# below), lib only: tests and their dev-dependencies need std. The core four build with
+# `--no-default-features --features alloc` (their `default` is `std`). oce-cadence has no features
+# and needs neither `std` nor `alloc`, so it builds as a host's manifest gets it, with no flags:
+# `--features alloc` would be an error for it, and `--no-default-features` would hide a default
+# feature that turned `std` on. Crates that share their flags build in one cargo run, as the core
+# four always have. Clippy lints the same configuration with `-D warnings`, which is where the
+# core's `clippy.toml` math and hash-collection rules bind (issues #398, #399).
 #
-# The graph check reads `cargo tree -e normal,no-proc-macro` for each crate on each target (proc
-# macros run on the build host, never on the target) with each package's enabled features. No
+# The graph check reads `cargo tree -e normal,no-proc-macro` for each crate on each target, with
+# that crate's flags (proc macros run on the build host, never on the target), with each package's
+# enabled features. No
 # package may have a `std` feature on, and none may be one of `host_only` below. That names the
 # package when std leaks in (through a workspace entry with default features, say), and it catches
 # a leak that still compiles, as one on wasm32-unknown-unknown does, where std exists.
@@ -30,8 +36,15 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-crates=(oce-model oce-expr oce-blocks oce-graph)
-features=alloc
+# Each crate and the cargo flags that build it without std, as `<crate>|<flags>`. An empty flag
+# field builds the crate with its own default features. A new crate goes here, with its flags.
+crate_flags=(
+  'oce-model|--no-default-features --features alloc'
+  'oce-expr|--no-default-features --features alloc'
+  'oce-blocks|--no-default-features --features alloc'
+  'oce-graph|--no-default-features --features alloc'
+  'oce-cadence|'
+)
 default_targets=(thumbv7em-none-eabihf riscv32imac-unknown-none-elf wasm32-unknown-unknown)
 # Packages a no_std build's graph must never hold: the workspace's std-only crates (the facade, the
 # CXF loader, validation, diagnostics, semantics, the store ports, the conformance suite and the
@@ -82,21 +95,57 @@ if command -v rustup >/dev/null; then
   done
 fi
 
-args=(--no-default-features --features "$features" --locked)
-for crate in "${crates[@]}"; do args+=(-p "$crate"); done
-for triple in "${targets[@]}"; do args+=(--target "$triple"); done
+# How a log line names a set of flags.
+describe() {
+  case $1 in
+    '') echo 'default features' ;;
+    '--no-default-features --features '*) echo "features: ${1#--no-default-features --features }" ;;
+    *) echo "flags: $1" ;;
+  esac
+}
+
+# The distinct flag sets, in table order; bash 3.2 has no associative arrays.
+flag_sets=()
+for entry in "${crate_flags[@]}"; do
+  flags=${entry#*|}
+  seen=false
+  for known in ${flag_sets[@]+"${flag_sets[@]}"}; do
+    if [ "$known" = "$flags" ]; then seen=true; fi
+  done
+  if [ "$seen" = false ]; then flag_sets+=("$flags"); fi
+done
+
+target_args=()
+for triple in "${targets[@]}"; do target_args+=(--target "$triple"); done
 
 status=0
-echo "==> build: ${crates[*]} (features: $features; ${targets[*]})"
-cargo build "${args[@]}" || status=1
-echo "==> clippy: ${crates[*]} (features: $features; ${targets[*]})"
-cargo clippy "${args[@]}" -- -D warnings || status=1
-for crate in "${crates[@]}"; do
-  for triple in "${targets[@]}"; do
-    echo "==> graph: $crate (features: $features; $triple)"
-    graph -p "$crate" --no-default-features --features "$features" --target "$triple" |
-      scan "$crate" "$crate (features: $features; $triple)" || status=1
+built=()
+for flags in "${flag_sets[@]}"; do
+  group=()
+  for entry in "${crate_flags[@]}"; do
+    if [ "${entry#*|}" = "$flags" ]; then group+=("${entry%%|*}"); fi
   done
+  label=$(describe "$flags")
+  # $flags is split into words on purpose, here and in the graph call below: it is a list of cargo
+  # arguments, or nothing.
+  args=($flags --locked)
+  for crate in "${group[@]}"; do args+=(-p "$crate"); done
+  args+=("${target_args[@]}")
+  echo "==> build: ${group[*]} ($label; ${targets[*]})"
+  cargo build "${args[@]}" || status=1
+  echo "==> clippy: ${group[*]} ($label; ${targets[*]})"
+  cargo clippy "${args[@]}" -- -D warnings || status=1
+  for crate in "${group[@]}"; do
+    for triple in "${targets[@]}"; do
+      echo "==> graph: $crate ($label; $triple)"
+      graph -p "$crate" $flags --target "$triple" |
+        scan "$crate" "$crate ($label; $triple)" || status=1
+    done
+  done
+  built+=("${group[*]} ($label)")
 done
-[ "$status" -eq 0 ] && echo "OK: ${crates[*]} build and lint no_std + $features on ${targets[*]}; no std in any graph."
+if [ "$status" -eq 0 ]; then
+  echo "OK: built and linted without std on ${targets[*]}, with no std in any graph:"
+  printf '  %s\n' "${built[@]}"
+fi
 exit "$status"
