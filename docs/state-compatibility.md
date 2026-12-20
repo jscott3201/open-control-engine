@@ -125,9 +125,9 @@ restore incompatibility/state diagnostics is bounded. Do not match error prose t
 
 ## Wire revision and integrity
 
-The wire is **format revision 1 / execution-state ABI revision 1**, on fixed **EventSettled-v1**.
-Both numbers stay 1 until 1.0.0 (issue #509): a change to the layout is made in place and the
-vectors are re-blessed, with no fallback, conversion or decoder that reads two layouts. Any
+The wire is **format revision 1 / execution-state ABI revision 1**, on fixed **HostTick v1**. Both
+numbers stay 1 until 1.0.0 (issue #509): a change to the layout is made in place and the vectors
+are re-blessed, with no fallback, conversion or decoder that reads two layouts. Any
 other format revision returns `UnsupportedFormat`, and any other execution-state ABI revision
 refuses at restore. Rollback uses the prior qualified build and its own authenticated state, or a
 host-approved cold start—not a header edit.

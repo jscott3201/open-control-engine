@@ -1,6 +1,6 @@
 ---
 section: Changed
 ---
-- **Breaking (API):** `oce-api`: `CompatibilityDescriptor::execution_profile` returns
-  `EventSettled-v1`. A 0.12.0 descriptor or replay record now fails `check_compatible` with
-  `ExecutionProfile` rather than `Build` (#1197).
+- **Breaking (API):** `oce-api`: a replay record whose descriptor names another execution
+  profile, such as `EventSettled-v1`, now decodes and fails `check_compatible` with
+  `ExecutionProfile` instead of being refused as `MalformedDescriptor` (#1197).

@@ -79,7 +79,7 @@ by hand.
   `LoadedModel::input_points()`, outside the engine.
 - **Catalog content tag** identifies all canonical facade metadata bytes within catalog schema
   revision 1. It is distinct from the existing registry fingerprint and state compatibility key.
-- **Contract descriptor revision** versions one facade domain's shapes/semantics. EventSettled-v1's
+- **Contract descriptor revision** versions one facade domain's shapes/semantics. HostTick's
   descriptor remains descriptive; it is not a new state-wire or execution-profile selector.
 - **Host build identity** remains consumer-owned and includes the host's source/build/features
   qualifications; catalog metadata alone cannot establish it. The compatibility descriptor's OCE
@@ -257,7 +257,7 @@ they do not promise new JSON wire codecs or schema-driven runtime validation.
 | [IO](../crates/oce-api/contracts/io.schema.json) | Exact connector domains and key roles, declarations and opt-in requests. Enums retain class and ordinal range; strings are metadata. |
 | [Parameters](../crates/oce-api/contracts/parameters.schema.json) | Existing tune-at-rest rows and available static bounds. Absent bounds do not establish freedom from cross-parameter rules. Unit/quantity provenance is currently absent. |
 | [Assertions](../crates/oce-api/contracts/assertions.schema.json) | Each warning retains its class, executable-local `block_index`, `RuntimeWarningCode`, exact message, model time and level. Resolve the optional authored IRI with the emitting frame's `instance_path`. False Assert inputs emit `assert-condition-false` each evaluation with the authored message; true is silent. |
-| [Execution profile](../crates/oce-api/contracts/execution-profile.schema.json) | Fixed EventSettled-v1: one advance per accepted complete frame, including equal timestamps; no Modelica same-time event iteration. Descriptive, not a runtime selector or snapshot revision. |
+| [Execution profile](../crates/oce-api/contracts/execution-profile.schema.json) | Fixed HostTick v1: one advance per accepted complete frame, including equal timestamps; no Modelica same-time event iteration. Descriptive, not a runtime selector or snapshot revision. |
 
 Every completed frame retains warnings. There is no public no-op-sink execution profile or engine
 write-back route. Load has no external side effect and commit ordering is unchanged. These descriptors add no rollback,
@@ -304,7 +304,7 @@ LF after every line, including the last:
 | `io-schema` | Public IO inventory contract revision, not a loaded input-definition digest. |
 | `value-schema` | Public value contract revision, not a new value codec. |
 | `parameter-schema` | Public parameter metadata contract revision, not instance parameter values. |
-| `execution-profile` | Exactly `EventSettled-v1`, the canonical label for fixed EventSettled-v1. |
+| `execution-profile` | Exactly `HostTick-v1`, the canonical label for fixed HostTick v1. |
 | `execution-profile-schema` | Public execution-profile descriptor revision (1). |
 | `oce-api-version` | Exact Cargo package version, including any pre-release/build suffix. |
 | `content` | Verbatim `oce:canon1:` canonical content id, or exactly `none` if none was supplied. |
@@ -394,10 +394,10 @@ Hosts decide whether to execute and what to do with completed values; persistenc
 this API. See the
 [execution contract and evidence](complete-frame-contract.md#current-execution-api).
 
-The single frame path retains the private EventSettled-v1 evaluation/refresh implementation. Host
-loops submit complete frames and own cadence and trace capture. `get_output` and `watch` are
-latest-state, non-receipt views, including internal points. There is no raw output view or storage
-write helper. Parity evidence covers equivalent complete schedules.
+The single frame path retains the private HostTick evaluation/refresh implementation. Host loops
+submit complete frames and own cadence and trace capture. `get_output` and `watch` are latest-state,
+non-receipt views, including internal points. There is no raw output view or storage write helper.
+Parity evidence covers equivalent complete schedules.
 
 ## Slot-indexed execution
 

@@ -317,7 +317,7 @@ const CASES: &[BlockCase] = &[
         &[],
         BOOL_Y,
     ),
-    // EventSettled-v1 profile references: the first tick emits `pre_u_start`, later ticks the
+    // HostTick v1 profile references: the first tick emits `pre_u_start`, later ticks the
     // previous tick's input. Not a Modelica event-iteration oracle (`docs/execution-profile.md`).
     case("logical_pre", "CDL.Logical.Pre", "Pre", U, &[], BOOL_Y),
     case(

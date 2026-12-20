@@ -58,15 +58,15 @@ Staleness limits, fault reactions, and safe-state fallback belong to the host la
 
 ![Pipeline diagram. A build phase runs once per load and off the hot path: load ingests and lowers
 CXF, validate applies the conformance gate, and schedule performs a Kahn topological sort.
-The host prepares complete typed observations, then consumes them in one EventSettled-v1 transition
-with an owned completed result and no storage I/O.](diagrams/pipeline.svg)
+The host prepares complete typed observations, then consumes them in one HostTick transition with
+an owned completed result and no storage I/O.](diagrams/pipeline.svg)
 
 Parsing, elaboration, conformance
 rejection, algebraic- and continuous-loop rejection, and topological sorting all run once per load. What survives is
 a frozen schedule over flat arrays, and TICK walks it: no graph traversal, no hashing, no store
 access in the graph evaluator.
 
-The current runtime is the fixed [EventSettled-v1 execution profile](execution-profile.md): every
+The current runtime is the fixed [HostTick v1 execution profile](execution-profile.md): every
 successful frame execution evaluates this schedule once and advances state once, including at a repeated
 timestamp. It does not implement Modelica same-time event iteration for `CDL.Logical.Pre`.
 
@@ -128,7 +128,7 @@ names `features = ["std"]` on that edge.
 | `oce-model` | `no_std + alloc` | Nothing. `serde` is linked with `alloc` and `derive` only. |
 | `oce-expr` | `no_std + alloc` | The evaluation-fuel meter is one program-wide slot instead of thread-local: evaluate from one execution context at a time, or serialize evaluations across cores and interrupt handlers yourself. |
 | `oce-blocks` | `no_std + alloc` | `catalog()` is absent: its cache is a `std::sync::OnceLock`, and the catalog is host metadata a target does not read. `class_signature_hash` and `class_is_target_bound`, which a blob decoder needs, are present. |
-| `oce-graph` | `no_std + alloc` | Nothing: the [compiled-schedule blob](compiled-schedule-blob.md) decoder, the EventSettled-v1 frame driver and the blob execution entry are part of the `no_std` build; its closure holds no `oce-cxf`, `oce-api`, `serde_json` or `std` (`scripts/ci/check-no-std-entry-closure.sh`). |
+| `oce-graph` | `no_std + alloc` | Nothing: the [compiled-schedule blob](compiled-schedule-blob.md) decoder, the HostTick v1 frame driver and the blob execution entry are part of the `no_std` build; its closure holds no `oce-cxf`, `oce-api`, `serde_json` or `std` (`scripts/ci/check-no-std-entry-closure.sh`). |
 
 Errors derive `core::error::Error` through `thiserror` with its default features off. Every `f64`
 operation that is not in `core` on Rust 1.97 (`floor`, `ceil`, `trunc`, `round`, `sqrt`) goes
@@ -235,7 +235,7 @@ host may pin and what may change in them before 1.0.
 | `oce-expr` | The binding-expression parser and evaluator for parameter assignments (OBC §7.7.2; closed-world, pure). Bounded on structure: input deeper than `MAX_NESTING_DEPTH` (64) or wider than `MAX_EXPR_NODES` (4096) is a typed error, not a stack overflow (`crates/oce-expr/src/lib.rs`). Depth counts real nesting only; a left-associative chain such as `a+b+…` is bounded by the node cap and evaluated iteratively. |
 | `oce-blocks` | The `Block` trait and the native CDL elementary-block library, publicly enumerable at runtime via `catalog()` (`crates/oce-blocks/src/catalog.rs`; `std` builds only) with ports, parameter rules, honest parameter defaults, the class signature hash, the class identity hash (`identity_hash`, what a content id records) and the target-bound flag per class. |
 | `oce-validate` | Loader conformance: subset rejection, single-assignment, type and attribute unification, parameter rules. |
-| `oce-graph` | The deterministic scheduler and executor: direct-feedthrough DAG, algebraic-loop and continuous-loop rejection, its own Kahn topological sort, the tick loop, and the slot-indexed EventSettled-v1 frame driver around it (`oce_graph::frame`) that the facade and the blob entry both call. Also the `OCEB` [compiled-schedule blob](compiled-schedule-blob.md) codec (`oce_graph::blob`): the decoder and the execution entry (`blob::Executable`) a `no_std + alloc` target runs, the byte writer the facade encodes with, and the summary reader (`blob::inspect`) that reports what a blob records and, by running the decoder's own building pass and dropping its result, whether this build accepts it. |
+| `oce-graph` | The deterministic scheduler and executor: direct-feedthrough DAG, algebraic-loop and continuous-loop rejection, its own Kahn topological sort, the tick loop, and the slot-indexed HostTick v1 frame driver around it (`oce_graph::frame`) that the facade and the blob entry both call. Also the `OCEB` [compiled-schedule blob](compiled-schedule-blob.md) codec (`oce_graph::blob`): the decoder and the execution entry (`blob::Executable`) a `no_std + alloc` target runs, the byte writer the facade encodes with, and the summary reader (`blob::inspect`) that reports what a blob records and, by running the decoder's own building pass and dropping its result, whether this build accepts it. |
 | `oce-cxf` | CXF (Control eXchange Format) JSON-LD ↔ model graph, both directions. The resolver owns all lowering: composites are flattened away, parameters grounded and array parameters normalized to per-element scalars, so nothing elaborates the graph after it. Full `.mo` flattening is not implemented. Composite nesting is bounded at 64. Boundary lowering is iterative and separately bounded at 64 non-top `isConnectedTo` hops per path, 65,536 target examinations, and 8 MiB of aggregate target-IRI bytes per document. The accept/reject contract is written out in [cxf-composite-subset.md](cxf-composite-subset.md). |
 | `oce-semantics` | **Active effective-point metadata resolver.** Derives metadata from connector attributes, direction, value type and defaults; this is unrelated to the removed semantic-template loader. Raw `__cdl` / `__CDL` annotation parsing remains deferred. It stays a wired, publishable `oce-api` implementation dependency, not an independently supported API. |
 | `oce-diag` | The shared diagnostic vocabulary (`Severity` / `DiagCode` / `Diagnostic`) across the ingest path. Zero dependencies. |

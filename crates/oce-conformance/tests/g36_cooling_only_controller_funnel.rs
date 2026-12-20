@@ -1,4 +1,4 @@
-//! G36 CoolingOnly.Controller Tier-A EventSettled-v1 exact and L1 funnel-band profile checks.
+//! G36 CoolingOnly.Controller Tier-A HostTick v1 exact and L1 funnel-band profile checks.
 //!
 //! Exact mode covers all ten outputs. Funnel mode routes only the five Real outputs through the
 //! shared near-ULP policy; all five Integer outputs remain Exact-only.
@@ -333,7 +333,7 @@ fn assert_signal_provenance(reference: &CombiTimeTable) {
         assert_eq!(provenance["tier"], "A");
         assert_eq!(provenance["n_samples"], ROWS);
         assert_eq!(provenance["depends_on_oce_blocks"], false);
-        assert_eq!(provenance["execution_profile"], "EventSettled-v1");
+        assert_eq!(provenance["execution_profile"], "HostTick v1");
         assert!(
             provenance["source"]
                 .as_str()

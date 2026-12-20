@@ -1,11 +1,10 @@
 {
   "domain": "execution-profile",
-  "profile": "EventSettled-v1",
+  "profile": "HostTick v1",
   "representation": "Rust facade contract description; not a general JSON codec",
   "revision": 1,
   "semantics": [
     "No Modelica same-time event iteration or solver selection. Host owns cadence.",
-    "Labelled HostTick v1 up to 0.12.0. The 0.13.0 rename changes no frame result: the event iteration the new label names is not built yet (issue #1166).",
     "This descriptor is descriptive, not a runtime/profile selector or a snapshot-format revision.",
     "Existing state wire revision, execution ABI, catalog fingerprint and executable compatibility checks are unchanged.",
     "Only complete typed frames execute. Ordinary preparation/execution refusals precede mutation; no Store reads or writes occur."

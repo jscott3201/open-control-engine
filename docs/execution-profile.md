@@ -3,21 +3,17 @@
 The [generated authority summary](authority-claims.md) distinguishes compiled state revisions from
 the review-only profile name and semantics; it does not define a new profile identity.
 
-Open Control Engine has one execution profile, labelled **EventSettled-v1**. It is fixed, not
-selected through an API option. Engines up to 0.12.0 labelled it **HostTick v1** (`HostTick-v1` in
-the compatibility descriptor); 0.13.0 renamed it in place, at revision 1, and the rename changed no
-frame result (issue #1197). The label names what the event-iteration build (issue #1166, design
-note `docs/design/event-iteration.md`) makes of a frame: every event at the frame's instant settled
-before the frame returns. That build has not landed. Until it does, every frame is evaluated as
-this page describes: one emit pass, one update of every stateful block, and no event iteration at
-an instant. When its driver switch lands (issue #1200), the profile's semantics change in place
-under the same label. Across releases the engine version tells the two meanings apart: 0.13.0 is
-not tagged until the switch lands, so no release carries `EventSettled-v1` with single-pass
-semantics (decision recorded on issue #1166), and a compiled-schedule blob or state snapshot
-written by another version is refused with `EngineVersionMismatch`. Commits on `development`
-between the rename and the switch carry the same version as those after it, so recompile blobs
-and start fresh state from a commit after the switch. A second profile beside this one would need
-its own compatibility and snapshot contract.
+Open Control Engine has one execution profile, labelled **HostTick v1** (`HostTick-v1` in the
+compatibility descriptor). It is fixed, not selected through an API option. Every frame is
+evaluated as this page describes: one emit pass, one update of every stateful block, and no event
+iteration at an instant. The event-iteration build (issue #1166, design note
+`docs/design/event-iteration.md`) will settle every event at the frame's instant before the frame
+returns. The step that switches the driver to it (issue #1200) also renames the profile
+**EventSettled-v1** in place, at revision 1, so no release carries that label with single-pass
+semantics (decision recorded on issue #1166). Across releases the engine version tells the two
+meanings apart: a compiled-schedule blob or state snapshot written by another version is refused
+with `EngineVersionMismatch`. A second profile beside this one would need its own compatibility and
+snapshot contract.
 
 The [complete-frame contract](complete-frame-contract.md) implements read-only preparation and
 one native atomic transition with an immutable output/diagnostic result around this same profile,
@@ -25,7 +21,7 @@ not a second evaluator or profile selector. Preparation does not execute; consum
 and its slot-indexed twin `execute_slots` (issue #444), which runs the same core driver, are the
 only public state-advancing execution surfaces. Legacy execution profiles were removed.
 
-The host facade defaults to `ExecutionMode::Checked`: it evaluates the same EventSettled-v1
+The host facade defaults to `ExecutionMode::Checked`: it evaluates the same HostTick v1
 equations in a reserved candidate and refuses the frame on the first live non-finite value,
 discarding the candidate and its warnings. For conformance and oracle comparison, construct
 `Engine::with_execution_mode(ExecutionMode::Reference)` before loading. Blob execution
@@ -34,7 +30,7 @@ reference equations, including in production firmware; `CheckedExecutable` opts 
 
 ## One frame driver, two callers
 
-EventSettled-v1 is implemented once, in the core: `oce_graph::frame` (design note
+HostTick v1 is implemented once, in the core: `oce_graph::frame` (design note
 [decision 11](design/compiled-schedule-blob.md#decisions), GitHub #401). Its `FrameDriver` checks
 the time (finite, `|t| ≤ MAX_FRAME_TIME_MAGNITUDE`, not before the previous accepted time, a finite
 step, representable by every stateful block), then one value per input slot and, slot by slot,
@@ -81,9 +77,7 @@ labelled latest-state inspections.
 
 ## HostTick v1
 
-This section keeps its 0.12.0 heading, so links to it still resolve; it describes the profile
-labelled EventSettled-v1 since 0.13.0, as the engine evaluates it today. Each successful
-`Engine::execute_frame(prepared)` call is one state transition:
+Each successful `Engine::execute_frame(prepared)` call is one state transition:
 
 1. Preparation snapshots every required typed boundary input and finite nondecreasing model time
    in seconds. Execution rechecks readiness, incarnation, time and sequence capacity before staging.
@@ -127,9 +121,9 @@ is no sparse staging prefix, stored determinant or post-write error path.
 
 The upstream Buildings [`Pre` block](../third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/Logical/Pre.mo)
 defines `y = pre(u)` as a delay of one Modelica event iteration without advancing time. Event
-iteration continues until `u == pre(u)`. EventSettled-v1 deliberately uses a different projection:
+iteration continues until `u == pre(u)`. HostTick v1 deliberately uses a different projection:
 
-| Boundary | EventSettled-v1 behavior |
+| Boundary | HostTick v1 behavior |
 | --- | --- |
 | State allocation | One Boolean memory word is seeded from `pre_u_start`. |
 | Before the first tick | The output connector has its Boolean connector seed, `false`; allocating state does not execute the block. |
@@ -148,7 +142,7 @@ A block whose CDL source has `when trigger then ...` (or `reinit`) on a Boolean 
 event at the frame of the event (issue #768; design note
 [Reset timing at the event](design/reset-timing.md)):
 
-| Boundary | EventSettled-v1 behavior |
+| Boundary | HostTick v1 behavior |
 | --- | --- |
 | Event instant | Frame `k > 0` is the event instant of every Boolean event condition true at frame `k` and false at frame `k - 1`. |
 | Event frame's outputs | The values after the event, computed from frame `k`'s inputs: the frame emits from the reinitialised or re-assigned state. |
@@ -223,7 +217,7 @@ frame here, and a frame can follow another where it was true. The settled-value 
 design note [Event inputs fed by one-frame pulses](design/pulse-event-inputs.md), option (g),
 ruled by the owner on 2026-11-22) decides when an event input fires on such a signal:
 
-| Boundary | EventSettled-v1 behavior |
+| Boundary | HostTick v1 behavior |
 | --- | --- |
 | Cone | The stateless Boolean logic upstream of an event input (`And`, `Or`, `Not`, `Nand`, `Nor`, `Xor`, `MultiAnd`, `MultiOr`, `Logical.Switch`, the Boolean routing classes), classified at load, from the wiring, down to its leaves: a *sample* (a `SampleTrigger` output), a *primitive pulse* (a `Change`, `Integers.Change`, `Edge` or `FallingEdge` that nothing upstream of it, through any chain of blocks, connects to a pulse, a sample or a `Pre`), a *fallback leaf* (a `Pre`, any other edge block, or any other block such a chain reaches) and a *level* (everything else). |
 | Three values | `v`, the frame value; `w`, the cone with every pulse and sample false; `s`, the cone with every pulse false and every sample at its frame value. They are what Modelica's event iteration at the frame's instant takes: before, during, settled. |
@@ -310,7 +304,7 @@ checks are taken against the new thresholds and the condition against the new `t
 stores those settled values in its one update (issue #874; design note
 [`Stage` stores its settled state](design/stage-settled-state.md)):
 
-| Boundary | EventSettled-v1 behavior |
+| Boundary | HostTick v1 behavior |
 | --- | --- |
 | First frame | Initialisation, as the source's: `y = pre_y_start`, `tNext = t + holdDuration`, both thresholds 0, `pre(checkUpper) = false`, `pre(checkLower) = true`. Nothing fires; the frame's checks and condition are stored. |
 | A frame that does not fire | One evaluation: each check from its stored value and threshold, then the condition. They are stored as computed; a second evaluation would change nothing (the design note's lemma, for `h >= 0`). |
@@ -332,7 +326,7 @@ layer reports it as a warning finding, advice that refuses nothing (its decision
 a binding that evaluates to 0 warn, and any positive hold does not; a hold that does not ground is
 refused with its own code and no warning.
 
-**EventSettled-v1 clock domain (#1057).** Before any writes, Reference and Checked reject
+**HostTick clock domain (#1057).** Before any writes, Reference and Checked reject
 the entire frame if any scheduled Stage has `holdDuration > 0` and binary64
 `t + holdDuration == t`. This includes both signs, startup, quiet frames and
 repeated timestamps, even when the equations would not fire. This deliberate
@@ -393,7 +387,7 @@ value >= target   or   target - value <= min(1e-9 * d + 4 * ulp(max(|t|, |target
 
 where `ulp(x)` is the distance from `|x|` to the next larger `f64`.
 
-| Boundary | EventSettled-v1 behavior |
+| Boundary | HostTick v1 behavior |
 | --- | --- |
 | Why | A frame clock whose period is not a power of two (0.1 s, 0.3 s, 1/3 s) cannot hold its instants exactly, so the frame a whole-frame duration names is often a rounding short of the computed expiry. Compared exactly, the class answered one frame late there: on 28% of the 2.6 million expiries measured on such clocks for four of the classes before the build (the design note's section 1). A Modelica tool finds the expiry as a time event and is not late. |
 | The term `1e-9 * d` | Covers a clock whose rate is off by up to one part in 1e9, and the rounding a summed timer adds over a dwell. |
@@ -455,7 +449,7 @@ true when 0 <= (x - k) - shift < u
 Where every `k * period` is a multiple of 1e-6 s in `f64` (a period of 0.25 or 4 s) the shift is 0
 and the rule is the one above, bit for bit.
 
-| Boundary | EventSettled-v1 behavior |
+| Boundary | HostTick v1 behavior |
 | --- | --- |
 | Why | At a frame period that is not a power of two the frame that should open or close a pulse is often a rounding short of the edge, and the classes read it a frame late. |
 | The terms | `1e-9` is the relative term in the periodic family's index tolerance; four units of the clock cover the rounding of the instants and of the quotient at any magnitude (one unit is 2.4e-7 s at 1.7e9 s). |
@@ -494,14 +488,12 @@ visible `Pre` output, and the block's Boolean state word contains the value to e
 successful call. Capture and restore do not evaluate the model. After restore, a call at the restored
 timestamp is a new frame transition.
 
-EventSettled-v1 is part of execution-state ABI revision 1 even though the profile name is not a
+HostTick v1 is part of execution-state ABI revision 1 even though the profile name is not a
 separate wire field. The engine version in the snapshot header stands for it: a snapshot restores
-only on the version that wrote it, so one written under HostTick v1 (0.12.0 or earlier) is refused
-with `EngineVersionMismatch`. When the event-iteration build changes the profile's semantics in
-place, the version keeps a snapshot of one meaning from being restored as the other across
-releases, because 0.13.0 is tagged only after that driver switch (issue #1200). A snapshot written
-on `development` between the rename and the switch carries the same version as one written after
-it, so start fresh state there.
+only on the version that wrote it, and any other is refused with `EngineVersionMismatch`. When the
+event-iteration driver switch (issue #1200) changes the profile's semantics and renames it
+EventSettled-v1 in place, the version keeps a snapshot of one meaning from being restored as the
+other.
 
 The state manifest holds the exact executable IO acceptance domain. The format and ABI revisions
 both stay 1 until 1.0.0; see the [state compatibility contract](state-compatibility.md).
@@ -642,10 +634,10 @@ simultaneous, so `And(Change(a), b)` with `b` rising after `a` changes inside th
 and not in Modelica. No host cadence removes that, only frames short enough that no two sources
 change inside one.
 
-Open Control Engine supports the `CDL.Logical.Pre` interface and the EventSettled-v1 behavior above.
-It does **not** claim exact Modelica or OpenModelica same-time event-iteration equivalence for
-`Pre`, or for a network whose result depends on that iteration. `Pre` is therefore excluded from
-expected-green OpenModelica differential claims under this profile.
+Open Control Engine supports the `CDL.Logical.Pre` interface and the HostTick v1 behavior above. It
+does **not** claim exact Modelica or OpenModelica same-time event-iteration equivalence for `Pre`, or
+for a network whose result depends on that iteration. `Pre` is therefore excluded from expected-green
+OpenModelica differential claims under this profile.
 
 The boundary is pinned through the public facade in
 `crates/oce-api/src/tests/pre_execution_profile_tests.rs`. The tests cover initialization, repeated
@@ -653,11 +645,11 @@ equal-time calls, all host output views, a non-convergent Boolean feedback loop,
 continuation.
 
 The Tier-A references for `Generic.TimeSuppression`, `CoolingOnly.Controller`, and
-`ReliefFanGroup` likewise check EventSettled-v1. Their 20 signal records are independent of
+`ReliefFanGroup` likewise check HostTick v1. Their 20 signal records are independent of
 `oce-blocks`, but they do not claim Modelica `Pre` event-iteration equivalence. Two standalone
 Tier-A goldens under `tools/golden-gen/goldens/CDL/Logical/Pre/` pin the block alone under the same
 profile: a default `pre_u_start=false` trace whose input is already true on the first tick, and a
 `pre_u_start=true` trace whose input is false on the first tick, each followed by holds and
 single-tick toggles. `crates/oce-conformance/tests/per_block_logical.rs` compares the engine with
-both exactly. They carry `execution_profile: "EventSettled-v1"` and are not Modelica event-iteration
+both exactly. They carry `execution_profile: "HostTick v1"` and are not Modelica event-iteration
 oracles either.

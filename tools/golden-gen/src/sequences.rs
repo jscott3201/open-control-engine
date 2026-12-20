@@ -117,7 +117,7 @@ const COOLING_ONLY_DAMPERS: &str = "cooling_only_dampers";
 const COOLING_ONLY_SYSTEM_REQUESTS: &str = "cooling_only_system_requests";
 const REHEAT_OVERRIDES: &str = "reheat_overrides";
 
-/// Whether a G36 reference uses the EventSettled-v1 projection of `CDL.Logical.Pre`.
+/// Whether a G36 reference uses the HostTick v1 projection of `CDL.Logical.Pre`.
 pub(crate) fn uses_one_frame_pre(sequence: &str) -> bool {
     matches!(
         sequence,
@@ -363,7 +363,7 @@ fn sequence_golden(
             frame_rate_dependence(sequence, signal).map(str::to_string),
         );
     if uses_one_frame_pre(sequence) {
-        golden.with_provenance("execution_profile", "EventSettled-v1")
+        golden.with_provenance("execution_profile", "HostTick v1")
     } else {
         golden
     }

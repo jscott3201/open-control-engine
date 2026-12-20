@@ -19,10 +19,10 @@ requirement-to-evidence map; engine boundary tests are not host-compliance evide
 
 The [complete-frame contract](complete-frame-contract.md) supplies current typed, read-only
 preparation and an engine-local load/rebuild fence (PC-032). `execute_frame` consumes a prepared
-submission and returns one immutable `CompletedFrame` after one atomic EventSettled-v1 transition
-(PC-033). PC-034 retains the shared private evaluation core. PC-035 removes the weaker legacy
-profiles; preparation followed by consuming execution, and its slot-indexed twin over the same core
-driver (`execute_slots`, issue #444), are the only public state-advancing execution surfaces.
+submission and returns one immutable `CompletedFrame` after one atomic HostTick transition (PC-033).
+PC-034 retains the shared private evaluation core. PC-035 removes the weaker legacy profiles;
+preparation followed by consuming execution, and its slot-indexed twin over the same core driver
+(`execute_slots`, issue #444), are the only public state-advancing execution surfaces.
 
 Completeness means every executable boundary input exactly once, except omission explicitly
 defined by the executable schema. It does not establish sensor coherence, quality, freshness or
@@ -286,8 +286,7 @@ continuations, but the host cannot rely on which frame samples.
 
 ## One call is one HostTick transition
 
-The engine uses the fixed [EventSettled-v1 execution profile](execution-profile.md), named HostTick
-v1 up to 0.12.0 (the heading keeps that name so links to it resolve). Every successful
+The engine uses the fixed [HostTick v1 execution profile](execution-profile.md). Every successful
 `execute_frame` call advances state once, even when its model time equals the previous timestamp. Equal time
 means zero elapsed time to timers and integrators; it does not make the call observational. In
 particular, `CDL.Logical.Pre` emits its stored Boolean and latches current input once per call.
