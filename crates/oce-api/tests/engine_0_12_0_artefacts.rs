@@ -1,4 +1,4 @@
-//! Frozen release-0.12.0 artefacts for the execution-profile rename (issue #1197).
+//! Frozen release-0.12.0 artefacts for the 0.13.0 version bump (issue #1197).
 //!
 //! The blob is the `generic_air_economizer_high_limits_ashrae_fixed_18.oceb` golden from tag
 //! `v0.12.0` (`332e8287`), SHA-256

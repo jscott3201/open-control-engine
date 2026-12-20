@@ -2,7 +2,7 @@
 #![no_std]
 //! `oce-firmware-link` — the run a bare-metal firmware image performs (issue #402): one checked-in
 //! compiled-schedule blob, decoded by the `no_std` engine entry ([`oce_graph::blob::Executable`])
-//! and driven through [`TICKS`] EventSettled-v1 frames on the host schedule's deterministic inputs.
+//! and driven through [`TICKS`] HostTick v1 frames on the host schedule's deterministic inputs.
 //!
 //! The library is `no_std` on every target and links no `core::fmt`: its output is ASCII lines
 //! built byte by byte ([`line`](mod@line)), so an image's size measures the engine rather than a

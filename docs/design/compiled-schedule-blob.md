@@ -55,7 +55,7 @@ the boundary outputs.
 | --- | --- | --- | --- |
 | 0 | 4 | bytes | Magic `OCEB` (`4f 43 45 42`) |
 | 4 | 2 | `u16` | Format version, `1` |
-| 6 | 2 | `u16` | Execution profile, `1` = EventSettled-v1, named HostTick v1 up to 0.12.0 ([execution profile](../execution-profile.md)) |
+| 6 | 2 | `u16` | Execution profile, `1` = HostTick v1 ([execution profile](../execution-profile.md)) |
 | 8 | 6 | `u16`×3 | Encoder engine version: major, minor, patch (`0, 13, 0` today) |
 | 14 | 2 | `u16` | Reserved flags, must be 0 |
 | 16 | 4 | `u32` | Total blob length in bytes, header and trailer included |
@@ -151,7 +151,7 @@ class hash, the content id and the CRC are the real bytes.
 ```text
 0000  4f 43 45 42                      magic "OCEB"
 0004  01 00                            format 1
-0006  01 00                            profile 1 (EventSettled-v1)
+0006  01 00                            profile 1 (HostTick v1)
 0008  00 00 0d 00 00 00                engine 0.13.0
 000e  00 00                            flags 0
 0010  a2 01 00 00                      total length 418

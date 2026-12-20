@@ -394,10 +394,10 @@ impl Block for LogicalSwitch {
     }
 }
 
-/// `CDL.Logical.Pre` under the fixed EventSettled-v1 execution profile: one-transition Boolean
-/// memory. The first transition emits `pre_u_start`; later transitions emit the input latched by
-/// the preceding successful transition. It is stateful and reports `feeds_through == false`, so it
-/// cuts the direct-feedthrough DAG. The scheduler performs no Modelica same-time event iteration or
+/// `CDL.Logical.Pre` under the fixed HostTick v1 execution profile: one-transition Boolean memory.
+/// The first transition emits `pre_u_start`; later transitions emit the input latched by the
+/// preceding successful transition. It is stateful and reports `feeds_through == false`, so it cuts
+/// the direct-feedthrough DAG. The scheduler performs no Modelica same-time event iteration or
 /// convergence check. To an event input's cone it is a delay (issue #800,
 /// [`crate::EventSignal::Delay`]): Modelica's `pre` settles in the second event iteration and this
 /// block a frame later, so a cone that reads one keeps the rising edge.
@@ -427,10 +427,10 @@ impl Block for Pre {
         EventSignal::Delay
     }
     fn feeds_through(&self, _in_idx: usize, _out_idx: usize) -> bool {
-        false // The output is call-entry state, independent of the current input.
+        false // HostTick output is call-entry state, independent of the current input.
     }
     fn state_len(&self) -> usize {
-        1 // One word carries the input to emit on the next frame.
+        1 // One word carries the input to emit on the next HostTick transition.
     }
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
         region[0] = u64::from(self.y_start);

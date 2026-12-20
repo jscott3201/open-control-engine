@@ -128,12 +128,12 @@ No missing/extra lines, CR/BOM, whitespace or escaping is accepted. Revision fie
 u32 decimal with no leading zeros. Catalog text is `catalog:1:fnv1a128:` plus 32 lowercase hex
 digits; content is `none` or `oce:canon1:` plus 64 lowercase hex digits (an `export` line in its
 place, as release 0.4.0 wrote under the same revision number, is refused). The profile is an
-ASCII letter, then ASCII letters and digits, then `-v` and a positive u32 decimal:
-`EventSettled-v1` from 0.13.0. A record of another label (`HostTick-v1`, which engines up to
-0.12.0 wrote) decodes and is refused by `check_compatible` with `ExecutionProfile`. Package
-version uses SemVer syntax: three canonical u64 decimal components, optional dot-separated ASCII
-alphanumeric/hyphen prerelease (numeric identifiers have no leading zeros), and optional build
-identifiers. Empty identifiers refuse.
+ASCII letter, then ASCII letters and digits, then `-v` and a positive u32 decimal: the engine
+writes `HostTick-v1`. A record of another label (such as `EventSettled-v1`, which the
+event-iteration driver will write, issue #1200) decodes and is refused by `check_compatible`
+with `ExecutionProfile`. Package version uses SemVer syntax: three canonical u64 decimal
+components, optional dot-separated ASCII alphanumeric/hyphen prerelease (numeric identifiers have
+no leading zeros), and optional build identifiers. Empty identifiers refuse.
 
 Structurally valid differing facts can decode, then fail `check_compatible` with the existing
 `CompatibilityMismatch` cause. Descriptor revision other than 2 always refuses eligibility.

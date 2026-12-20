@@ -1,4 +1,4 @@
-//! G36 Generic.TimeSuppression Tier-A EventSettled-v1 profile check.
+//! G36 Generic.TimeSuppression Tier-A HostTick v1 profile check.
 //!
 //! There is intentionally no funnel-band test. The policy header states:
 //! “Boolean/Integer G36 outputs are compared exactly (`_spec/07 §9.3`) and are kept on
@@ -164,7 +164,7 @@ fn assert_signal_provenance(reference: &CombiTimeTable) {
     assert_eq!(prov["signal"], "after_suppression");
     assert_eq!(prov["tier"], "A");
     assert_eq!(prov["depends_on_oce_blocks"], false);
-    assert_eq!(prov["execution_profile"], "EventSettled-v1");
+    assert_eq!(prov["execution_profile"], "HostTick v1");
     assert!(
         prov["source"]
             .as_str()

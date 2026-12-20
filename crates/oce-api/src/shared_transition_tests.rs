@@ -1,4 +1,4 @@
-//! Exactly-once EventSettled-v1 core controls. Counters detect bypass and double evaluation;
+//! Exactly-once HostTick core controls. Counters detect bypass and double evaluation;
 //! the hand-derived alternating Pre output detects an incorrect state transition.
 
 use std::cell::Cell;

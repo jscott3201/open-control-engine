@@ -3,7 +3,7 @@
 //! prior state first, then advance the state with `dt = t(k) - t(k-1)` in `update_state`, where `dt`
 //! is the frame driver's step ([`Ctx::step`]) and not a word of the block's state. A reset
 //! event is the one exception to emitting the prior state: it is applied at the frame where the
-//! trigger rises, so that frame emits the reset value (the EventSettled-v1 rule for events on a
+//! trigger rises, so that frame emits the reset value (the HostTick v1 rule for events on a
 //! Boolean input, `docs/execution-profile.md`).
 //!
 //! Non-finite input *signals* are deliberately not trapped here: NaN/Inf propagate through the

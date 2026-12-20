@@ -67,9 +67,9 @@ pub(crate) fn compare(actual: &str, expected: &str) -> Result<(), ReplayError> {
 }
 
 /// An execution-profile label: an ASCII letter, then ASCII letters and digits, then `-v` and a
-/// revision. Any such label decodes, so a record of another profile (`HostTick-v1`, which engines
-/// up to 0.12.0 wrote) is refused by [`compare`] as `ExecutionProfile`, not as malformed text; only
-/// an equal label is compatible.
+/// revision. Any such label decodes, so a record of another profile (such as `EventSettled-v1`,
+/// the label the event-iteration driver will carry, issue #1200) is refused by [`compare`] as
+/// `ExecutionProfile`, not as malformed text; only an equal label is compatible.
 fn profile(s: &str) -> bool {
     s.split_once("-v").is_some_and(|(name, rev)| {
         name.bytes().next().is_some_and(|b| b.is_ascii_alphabetic())

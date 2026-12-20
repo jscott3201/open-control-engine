@@ -503,8 +503,7 @@ instances is tracked in GitHub #369.
 ## `CDL.Logical.Pre` uses HostTick v1
 
 Registry support for `CDL.Logical.Pre` means the engine accepts its interface and executes the fixed
-[EventSettled-v1 profile](execution-profile.md) (named HostTick v1 up to 0.12.0; the heading keeps
-that name so links to it resolve). It does not mean exact Modelica event-iteration
+[HostTick v1 profile](execution-profile.md). It does not mean exact Modelica event-iteration
 equivalence. `Pre` emits `pre_u_start` on its first successful host tick, then emits the input from
 the preceding successful tick. Repeated calls at one timestamp are separate state transitions.
 
@@ -512,7 +511,7 @@ The scheduler treats `Pre` as a feedthrough cut and accepts a feedback loop with
 corresponding Modelica event iteration converges. This semantic projection applies to any fixture
 containing `Pre`; fixture support and deterministic output do not broaden the conformance claim.
 The Tier-A references for `Generic.TimeSuppression`, `CoolingOnly.Controller`, and
-`ReliefFanGroup` therefore classify their 20 output signals as EventSettled-v1 profile checks, not
+`ReliefFanGroup` therefore classify their 20 output signals as HostTick v1 profile checks, not
 Modelica source-semantics oracles.
 
 ## Atomic block firing refuses some CDL-legal feedback
@@ -739,9 +738,8 @@ block stores its settled state, and every NaN-free run equals the tool); at a ho
 multiple of the frame period the engine keeps its own hold and the tool fires on another
 sequence, an accepted limit registered as `DVG-000016`. The Line and Reliefs results do not cover arbitrary Real
 inputs, general tolerances, solver behavior, or broader G36 behavior. `CDL.Logical.Pre` is
-explicitly excluded from an expected-green OpenModelica differential under EventSettled-v1. The
-global Tier-3 report remains skipped, and no number on this page stands in for that deferred
-coverage.
+explicitly excluded from an expected-green OpenModelica differential under HostTick v1. The global
+Tier-3 report remains skipped, and no number on this page stands in for that deferred coverage.
 
 For what happens when you export a loaded sequence back out to CXF, see
 [`cxf-round-trip.md`](cxf-round-trip.md).

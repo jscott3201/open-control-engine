@@ -1,7 +1,8 @@
 # Event iteration at an instant, and what the host sees of a pulse
 
 **Design note for [#1161](https://github.com/jscott3201/open-control-engine/issues/1161), slice 8
-of the 0.13.0 core correctness pass.** It designs rows `EVT-ITERATE`, `ITERATION-BOUND` and
+of the core correctness pass begun for 0.13.0; the build ships in a later release, with its
+switch (E8).** It designs rows `EVT-ITERATE`, `ITERATION-BOUND` and
 `PULSE-FRAME` of the [CDL semantics audit](cdl-semantics-audit.md); the build is slice 13
 ([#1166](https://github.com/jscott3201/open-control-engine/issues/1166)). Read at `development`
 `8e795e34`. This note changes no code, golden or published claim; the
@@ -22,7 +23,7 @@ and
 | D1 | **A sample is true in the first event iteration only**, as the Modelica specification has it, so its fall is an ordinary change inside the instant. The pinned OpenModelica image advances from 1.25.1 to a release with that behaviour (1.27.1) and the event tables are taken again, under [#1187](https://github.com/jscott3201/open-control-engine/issues/1187); every moved row is reported before a re-bless. | Owner | §2, §10, §11 |
 | D2 | **Transients.** The frame receipt lists each boundary output that reported a transient, with the level it holds, and the replay record gains that field per frame. The report rule covers Integer and Real outputs as well as Boolean. | Owner | §5, §6 |
 | D3 | **First frame.** The initialisation values stand in for the previous level: a `Change` whose input starts off its initial value reads false at frame 0, and a `Pre` whose input starts true reads true. This qualifies the pulse ruling at frame 0 only. | Owner | §2, §5 |
-| D4 | **Profile label.** `HostTick-v1` is renamed `EventSettled-v1`. The revision stays 1. | Owner | §6 |
+| D4 | **Profile label.** `HostTick-v1` is renamed `EventSettled-v1`. The revision stays 1. The rename lands with the switch (step E8), so no release carries the new label with single-pass semantics ([#1264](https://github.com/jscott3201/open-control-engine/issues/1264)). | Owner | §6, §11 |
 | D5 | **Resets** (`IntegratorWithReset`, `PIDWithReset`, `Ramp`). The reset takes effect at the end of the pass that fires it, as the specification has it. The host is told the held value however the trigger is wired: a reset is not a transient. Checked execution probes every pass, so recovery from a non-finite state is a snapshot restore or a reload, not a reset, and the documentation says so. | Owner | §3, §5, §8 |
 | D6 | **The pass bound is derived** from the document (`R + 2`, an event loop budgeted `L` times its depth sum, a work cap refused at load), not a flat number. | Lead | §3 |
 | D7 | **No analysis of loops that cannot settle** is built in slice 13. The frame refusal is the one refusal; the finding is a possible follow-up. | Lead | §3 |
@@ -34,7 +35,7 @@ Settled before this note, by the owner, and not argued here:
 
 | Ruling | Consequence in this note |
 | --- | --- |
-| HostTick v1 is replaced in place at the 0.13.0 bump. No second profile, no compatibility mode. Formats stay at revision 1 and the engine version separates layouts (AGENTS.md rules 9 and 10). | One evaluator. A snapshot or blob of 0.12 or earlier is refused with `EngineVersionMismatch`. |
+| HostTick v1 is replaced in place in the release that lands the switch (E8; first planned for the 0.13.0 bump, moved by [#1264](https://github.com/jscott3201/open-control-engine/issues/1264)). No second profile, no compatibility mode. Formats stay at revision 1 and the engine version separates layouts (AGENTS.md rules 9 and 10). | One evaluator. A snapshot or blob of an earlier release is refused with `EngineVersionMismatch`. |
 | `Pre` is one event iteration, not one frame. | §2. |
 | A pulse output reads true at frame `k` if it fired at any instant since the previous frame. Blocks inside the sequence see the exact instant. | §5 and §6. |
 | A budget exceeded is a typed refusal, never a silent truncation. | §3. |
@@ -733,20 +734,21 @@ one pass, and its report is the held value. The same holds for a repeated timest
 **Layout.** The snapshot gains the report section and `TriggeredMovingMean`'s counter word (§3);
 no block that samples itself needs a new word. The event words of `Latch`, `Toggle` and the other consumers keep their place and change meaning
 from `w` to the previous value at rest. Neither the blob nor the snapshot carries `B` or `L`
-(§3). Format and ABI revisions stay 1. The engine version, 0.13.0 by then, is what refuses a 0.12
-snapshot or blob (`EngineVersionMismatch`), and the slice that first moves a byte in 0.13.0 owns
-the test of that refusal (rule 10).
+(§3). Format and ABI revisions stay 1. The engine version of the release that lands these changes
+is what refuses a snapshot or blob of the release before it (`EngineVersionMismatch`), and the
+first slice after a release tag that moves a byte owns the version bump and the test of that
+refusal (rule 10).
 
 **The profile's revision and its label** are two things. The blob header's
 `EXECUTION_PROFILE` is `1` (`crates/oce-graph/src/blob/mod.rs:180`) and stays 1: rule 9 keeps
 every revision number at 1 until 1.0. The **label** is the compatibility descriptor's
 `HostTick-v1` (`crates/oce-api/src/compatibility.rs:129`) and the `execution_profile:
 "HostTick v1"` that 22 goldens carry. Rule 9 does not decide it; the owner did (D4): the label
-becomes `EventSettled-v1`.
+becomes `EventSettled-v1`, in the step that switches the driver (E8), never before it.
 
 | Option | Effect |
 | --- | --- |
-| Keep `HostTick-v1` (not chosen) | No descriptor byte or golden label moves. Two hazards. A 0.12 descriptor against a 0.13 one is reported as a `Build` mismatch, not `ExecutionProfile`: the check compares labels first and they are equal (`compatibility.rs:221-229`), so the one comparison meant to say "different semantics" stays silent. And any record outside the engine stamped "HostTick v1" (a receipt archive, a commissioning report, a Library fixture) then names two semantics, with only an engine version beside it, if that, to tell them apart. |
+| Keep `HostTick-v1` (not chosen) | No descriptor byte or golden label moves. Two hazards. A 0.12 descriptor against a 0.13 one is reported as a `Build` mismatch, not `ExecutionProfile`: the check compares labels first and they are equal (`compatibility.rs:221-229`), so the one comparison meant to say "different semantics" stays silent. And any record outside the engine stamped "HostTick v1" (a receipt archive, a commissioning report, a Library fixture) then names two semantics, with only an engine version beside it, if that, to tell them apart. Until E8 the engine keeps `HostTick-v1`, and this hazard is accepted for the releases before the switch, whose profile semantics do not change (owner, 2026-12-19, issue [#1264](https://github.com/jscott3201/open-control-engine/issues/1264)). |
 | Rename to `EventSettled-v1`, revision still 1 (decided) | The descriptor mismatch reads `ExecutionProfile`, and an old stamp can never be mistaken for the new semantics. Cost: the descriptor bytes, the 22 golden labels and the files that name the profile (about 85 under `crates/` and `tools/` by a text search), inside a release that re-blesses them anyway. The name says the new thing: a frame is settled, not ticked once. |
 
 It is a new name at revision 1, not a second revision, so rule 9 is kept.
@@ -867,7 +869,7 @@ after the advance, and is the state the next advance starts from.
 
 | File | Heading | Change |
 | --- | --- | --- |
-| `docs/execution-profile.md` | opening paragraphs | Lines 6-8 ("A future profile with different state-transition semantics would require a separate compatibility and snapshot contract") give way to: replaced in place at 0.13.0, the engine version is the identity |
+| `docs/execution-profile.md` | opening paragraphs | Lines 6-8 ("A future profile with different state-transition semantics would require a separate compatibility and snapshot contract") give way to: replaced in place in the release that lands E8, the engine version is the identity |
 | | One frame driver, two callers | "evaluates the frozen schedule once" becomes the phases of §2; the refusal list gains the one found during evaluation; the reference driver's rollback image |
 | | HostTick v1 | Steps 2 and 3; "no hidden same-time evaluation, event queue processing, rollback, or fixed-point search"; the list of classes that settle their own equations; the sentence that every refusal precedes mutation; the heading and every use of the label, renamed `EventSettled-v1` (D4); a new sentence that a non-finite state is cleared by a restore or a reload, not by a reset (D5) |
 | | `CDL.Logical.Pre` | The whole table; the `Pre -> Not -> Pre` paragraph becomes the refusal |
@@ -875,7 +877,7 @@ after the advance, and is the state the next advance starts from.
 | | Pulses on an event input | Replaced by the iteration; the cone, three-value, fallback and frame-0 rows retire; the cost paragraph; the three statements about a sample, by the ruling (§2) |
 | | `Integers.Stage` | "the schedule is still evaluated once"; the table's column title |
 | | Host observation | "There are no intermediate event-iteration rows"; the advice against repeating a timestamp |
-| | Snapshots | Both paragraphs, including "A future same-time event-iteration profile must carry profile identity in the manifest and codec. It must not consume HostTick v1 snapshots as semantically equivalent state": identity is the engine version, and a 0.12 snapshot is refused by it |
+| | Snapshots | Both paragraphs, including "A future same-time event-iteration profile must carry profile identity in the manifest and codec. It must not consume HostTick v1 snapshots as semantically equivalent state": identity is the engine version, and a snapshot of an earlier release is refused by it |
 | | Conformance boundary | `DVG-000003`, `006`, `007`, `009`, `012` move to resolved; `DVG-000010`, expected to resolve with the tables of #1187; the "Not compared" paragraph on pulses read for their duration; the closing paragraphs on `Pre` and the Tier-A references |
 | `docs/cdl-coverage.md` | `CDL.Logical.Pre` uses HostTick v1 | Rewritten; the heading changes, so links to it move |
 | | Atomic block firing refuses some CDL-legal feedback | The delay remedy's wording; a loop through `y_reset_in`, which becomes legal (D5) |
@@ -1006,8 +1008,8 @@ determinism matrix. The eight pilots of §13 are starting points for the rows ma
 - The registry property of §3, for every stateful class, over non-finite values and both zeros;
   and the settle-word property, against a comparison of the whole event memory.
 - The bound: for every synthetic loop-free document, the passes taken never exceed `R + 2`.
-- A snapshot and a blob written by 0.12 are refused by version, and a 0.12 replay record by its
-  descriptor.
+- A snapshot and a blob written by the release before the switch are refused by version, and a
+  replay record of that release by its descriptor.
 - Checked execution with a non-finite integrator state: the frame that fires the reset is
   refused, state bit-identical, and a restore of an earlier snapshot recovers (D5).
 - Hostile input: a ring of the largest admitted number of `Pre` blocks, and a loop-free chain of
@@ -1038,13 +1040,15 @@ therefore either registers those columns as interim differences, each naming E8 
 resolution, or lands together with E8. Which one is decided on #1187 when the number of columns
 is known; the tables are not retaken silently.
 
-**Rules 9 and 10.** Every format stays at revision 1. The workspace is at 0.12.0, the released
-version. The first PR after the `v0.12.0` tag that changes a format's bytes or meaning bumps the
-workspace to 0.13.0, re-blesses, and adds a test that an artefact of the 0.12 layout is refused
-with `EngineVersionMismatch`. If #1165 or another 0.13.0 slice has already done that, E5 and E6
-inherit it and add their own fixtures to the refusal tests; if not, E5 owns it. Within 0.13.0,
-later layout changes (E6, E7, E8) change bytes in place and re-bless, with no further bump:
-unreleased artefacts have no previous layout to refuse.
+**Rules 9 and 10.** Every format stays at revision 1. The first PR after the `v0.12.0` tag that
+changed a format's bytes or meaning bumped the workspace to 0.13.0, re-blessed, and added a test
+that an artefact of the 0.12 layout is refused with `EngineVersionMismatch`; E5 did it
+([#1197](https://github.com/jscott3201/open-control-engine/issues/1197)). 0.13.0 is tagged
+without E6, E7 and E8, so the first of them to land after the `v0.13.0` tag bumps the workspace
+to the next milestone's version (unless another PR has already bumped it), re-blesses, and adds
+a test that an artefact of the 0.13 layout is refused with `EngineVersionMismatch`. Within that
+unreleased version, the later layout changes of E6, E7 and E8 change bytes in place and re-bless,
+with no further bump: unreleased artefacts have no previous layout to refuse.
 
 ### Steps
 
@@ -1054,10 +1058,10 @@ unreleased artefacts have no previous layout to refuse.
 | E2 | **Pilot tables.** The tables of E1 taken in the image #1187 pins, under cvode, dassl and euler, committed with provenance. A column that differs between solvers is recorded as tool-dependent and compared with nothing. D3 and D5 are confirmed on these tables, or reported to the owner before E8 | `tools/openmodelica-event-reference/`, the vendored-evidence paths #1187 names | Tables reproduce from the scripts; three solvers agree per compared column; the rows §13 measured (A, C, E, F, G and `Pre(SampleTrigger)`) reappear | #1187, E1 | after #1187 |
 | E3 | **Class declarations.** Each stateful class declares its event-memory words, its settle words (at most 16) and its depth; `Ctx` gains the phase and the sample flag. The driver still calls each method once, in today's order | `oce-blocks` (`lib.rs` and each family module), `oce-graph` (`frame/`) | The two registry property tests of §3 (depth, over non-finite values and both zeros, with and without the sample active; settle words against a whole-memory comparison). Every golden byte-identical | #1165 | after #1165 |
 | E4 | **Load analysis.** Depths, the iterating set, components, `R`, `B`, the work cap and the slot set, from one function used by BUILD and by the blob decoder. The load report lists the event loops and the bound | `oce-graph` (`build.rs`, `topo.rs`, `blob/`), `oce-validate`, `oce-diag` (the cap's code) | Unit tests on the synthetic graphs of §3 and §10 (`B` per document, the 723 and 724 chains, the ring at the cap); the corpus figures of §7 as a test over the 47 documents; hostile-input tests linear in size. Goldens byte-identical: the only observable change is the cap's load refusal, which no corpus document meets | E3 | after E3 |
-| E5 | **Profile rename (D4).** `HostTick-v1` becomes `EventSettled-v1` in the compatibility descriptor, its schema, the descriptor grammar the replay record embeds (`HostTick-v` plus a number today), the 22 golden labels and the files that name the profile. This is the step that makes a 0.12 against 0.13 descriptor read as a profile mismatch. **Breaking (format)** and **Breaking (API)** fragments with migration notes | `oce-api` (`compatibility.rs`, `contracts/execution-profile.schema.json`), `tools/golden-gen/` (labels only), `docs/replay-record.md` and the other passages of §9 that name the label | The descriptor test reports `ExecutionProfile` for the old label against the new; golden values byte-identical, labels moved (the PR says which and why); rule 10 as above: workspace 0.13.0 and the `EngineVersionMismatch` refusal test of a 0.12 blob and snapshot, unless already landed | none in this plan; coordinate the version bump with #1165 | now |
-| E6 | **Replay wire change and the receipt (D2).** `CompletedFrame` gains the accessor for the outputs that reported a transient, each with its held level; the replay record gains the per-frame field; exact replay compares it. The list is empty at every frame, since nothing iterates yet. **Breaking (format)** (replay wire) and **Breaking (API)** fragments with migration notes | `oce-api` (`frame.rs`, `frame_slots.rs`, `replay.rs`), `crates/leverage/oce-replay`, `docs/replay-record.md`, `docs/facade-contracts.md` | Replay round-trip and exact-replay tests with a non-empty list injected by a test driver; replay fixtures re-blessed for the layout (the PR says which); a replay record written by 0.12 is refused with `CompatibilityMismatch` through the descriptor it carries (its `oce-api-version`, and after E5 its profile label), and the test pins that; workspace version as in "Rules 9 and 10" | E5 or #1165 for the version bump | now, after the bump |
+| E5 | **Version bump (rule 10).** The workspace moves to 0.13.0, with the `EngineVersionMismatch` refusal test of a 0.12 blob and snapshot, and the replay record's descriptor grammar accepts any well-formed profile label, so a record of another label reads as a profile mismatch. Done by [#1197](https://github.com/jscott3201/open-control-engine/issues/1197). The profile rename first planned here moved to E8 ([#1264](https://github.com/jscott3201/open-control-engine/issues/1264)): a release before the switch keeps `HostTick-v1` | `Cargo.toml`, `oce-api` (`replay_descriptor.rs`, `tests/engine_0_12_0_artefacts.rs`) | The refusal test of a 0.12 blob and snapshot; a 0.12 descriptor against a 0.13 one reads as a `Build` mismatch | none in this plan | done |
+| E6 | **Replay wire change and the receipt (D2).** `CompletedFrame` gains the accessor for the outputs that reported a transient, each with its held level; the replay record gains the per-frame field; exact replay compares it. The list is empty at every frame, since nothing iterates yet. **Breaking (format)** (replay wire) and **Breaking (API)** fragments with migration notes | `oce-api` (`frame.rs`, `frame_slots.rs`, `replay.rs`), `crates/leverage/oce-replay`, `docs/replay-record.md`, `docs/facade-contracts.md` | Replay round-trip and exact-replay tests with a non-empty list injected by a test driver; replay fixtures re-blessed for the layout (the PR says which); a replay record written by the release before it is refused with `CompatibilityMismatch` through the descriptor it carries (its `oce-api-version`, and after E8 its profile label), and the test pins that; workspace version as in "Rules 9 and 10" | E5 (done) | now |
 | E7 | **State.** The report slots and `TriggeredMovingMean`'s firing counter in `RunState`; the report section in the snapshot; the rollback image for Reference execution (D8). Every report still equals the held value | `oce-graph` (`lib.rs`, `frame/`, `blob/`), `oce-api` (`state_codec.rs`, `execution_mode.rs`), `oce-blocks` (`TriggeredMovingMean`) | Snapshot round trip, restore and `get_output` after restore; snapshot fixtures re-blessed for the layout (the PR says which); frame goldens byte-identical; the rollback image exercised by an existing refusal (a numeric fault in Reference leaves state bit-identical) | E4, E6 | after E4 |
-| E8 | **The switch.** The driver iterates emit and update to rest per instant; every class moves to per-pass `when` semantics, with the reset at the end of the firing pass (D5) and the sample true in the first pass only (D1); the first frame per D3; Checked probes every pass; `EventIterationUnsettled` with the no-loop field (D10); the event plan, the shadow pass and `settled.rs` are deleted. **Breaking (API)** and **Breaking (format)** fragments with migration notes, including that a non-finite state is cleared by a restore or reload | `oce-graph` (`frame/`, `tick.rs`, `events.rs` removed), `oce-blocks` (every stateful family, `settled.rs` removed), `oce-api` (`error.rs`, `engine.rs`), `oce-conformance`, `tools/golden-gen/`, `docs/execution-profile.md` and the rest of §9 | The goldens of §10 that move, re-blessed against E2's tables and listed row by row in the PR; the 43 G36 fixtures expected to stay byte-identical, checked; the five register entries resolved or kept as §10 says; the engine-property tests of §10 (order, one more pass, atomic refusal, the bound, restore); the tests §10 names as moving; `gate.sh` engine row plus the changed crates' suites | E2, E7, #1187, #1165, library#260 merged and released | last |
+| E8 | **The switch.** The driver iterates emit and update to rest per instant; every class moves to per-pass `when` semantics, with the reset at the end of the firing pass (D5) and the sample true in the first pass only (D1); the first frame per D3; Checked probes every pass; `EventIterationUnsettled` with the no-loop field (D10); the event plan, the shadow pass and `settled.rs` are deleted; the profile rename (D4): `HostTick-v1` becomes `EventSettled-v1` in the compatibility descriptor, its schema, the replay record's descriptor, the 22 golden labels and the files that name the profile. **Breaking (API)** and **Breaking (format)** fragments with migration notes, including that a non-finite state is cleared by a restore or reload and that a descriptor of an earlier release reads as a profile mismatch | `oce-graph` (`frame/`, `tick.rs`, `events.rs` removed), `oce-blocks` (every stateful family, `settled.rs` removed), `oce-api` (`error.rs`, `engine.rs`, `compatibility.rs`, `contracts/execution-profile.schema.json`), `oce-conformance`, `tools/golden-gen/`, `docs/execution-profile.md`, `docs/replay-record.md` and the rest of §9 | The descriptor test reports `ExecutionProfile` for the old label against the new; the golden labels moved, listed in the PR; the goldens of §10 that move, re-blessed against E2's tables and listed row by row in the PR; the 43 G36 fixtures expected to stay byte-identical, checked; the five register entries resolved or kept as §10 says; the engine-property tests of §10 (order, one more pass, atomic refusal, the bound, restore); the tests §10 names as moving; `gate.sh` engine row plus the changed crates' suites | E2, E7, #1187, #1165, library#260 merged and released | last |
 | E9 | **Benchmark and evidence pages.** Passes per frame and the rollback copy measured on the corpus and on a large state; the constants (`L = 8`, the cap `2^20`, 16 settle words) confirmed or changed; the undo journal built only if the copy costs too much (D8). `docs/verification-evidence.md`, `docs/cdl-coverage.md` and the product contract revision | `oce-graph` benches, `docs/` | The benchmark numbers in the PR; a constant that changes re-runs E4's tests | E8 | after E8 |
 | E10 | **Library fixtures.** Replace the three `AHU-0004` fixtures of this repository from the migrated Library | `tools/golden-gen/`, the fixture paths | The three fixtures' goldens regenerated (the PR exists to regenerate them); no other golden moves | E8, library#260 | after E8 |
 
@@ -1080,7 +1084,7 @@ at the top).
 | D2 | The report alone, with no transient list | A host that latches a level into a present value could not tell a one-frame pulse from a level without knowing the model |
 | D2 | The report rule for Boolean outputs only | A pulse converted to a number would report 0 beside a Boolean pulse reporting true, and a count that moved and moved back would not be seen. The price accepted: a Real or Integer output can report a value that existed only between two passes, flagged by the list (§5) |
 | D3 | Show the initialisation pulse at frame 0 | The host would read a level the output does not hold on every `Pre` whose input starts true, and OpenModelica's result at the start time shows the other (§13, rows F). The price accepted: the `Integers.Change` `y` and `up` goldens move at frame 0, and the pulse ruling is qualified there |
-| D4 | Keep `HostTick-v1` | A 0.12 descriptor against a 0.13 one would be reported as a build mismatch, not a profile mismatch, and a record stamped with the old label would name two semantics (§6). Other names considered: `EventIteration-v1`, `SettledFrame-v1` |
+| D4 | Keep `HostTick-v1` | A 0.12 descriptor against a 0.13 one would be reported as a build mismatch, not a profile mismatch, and a record stamped with the old label would name two semantics (§6). Until E8 the engine keeps `HostTick-v1`, and this hazard is accepted for the releases before the switch (owner, 2026-12-19, issue [#1264](https://github.com/jscott3201/open-control-engine/issues/1264)). Other names considered: `EventIteration-v1`, `SettledFrame-v1` |
 | D5 | Keep today's reset timing, the reset value emitted in the pass that fires | A sampler on the same trigger would capture a value upstream does not (§13, row G), and a loop through `y_reset_in` would stay refused |
 | D5 | Treat a reset output like a pulse, with a report slot | An integrator reset to 0 at every frame would report the value from before the reset, which it never holds, on a Real that may drive an actuator; 257 slots on the corpus against 147 (§5) |
 | D5 | Exempt a reset class's emit in the firing pass from the Checked probe | It recovers a non-finite state only when nothing downstream computes a Real from that output in the same pass |
@@ -1265,7 +1269,8 @@ it has risen and fallen inside the instant; its counter shows that it rose.
 - The count of about 85 files that name HostTick is a text search, not a review of each.
 - The build plan's crate and file lists (§11) are from reading the tree at the head this note was
   written on, before #1165 has landed; each step's sub-issue should re-derive its entry points.
-  Whether #1165 or step E5 carries the 0.13.0 version bump is not settled here.
+  Whether #1165 or step E5 carries the 0.13.0 version bump is not settled here. (E5 carried
+  it, issue #1197; the rename it also carried was withdrawn and moved to E8, issue #1264.)
 - D3 and D5 were decided on the pilot rows of §13 (F and G), which are uncommitted runs; step E2
   commits them, and a table that disagrees goes back to the owner before E8.
 - That a 0.12 replay record is refused through its descriptor is read from

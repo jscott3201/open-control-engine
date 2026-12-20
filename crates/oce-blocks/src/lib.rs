@@ -208,9 +208,9 @@ pub enum BlockKind {
 }
 
 /// The part an input plays in a `when` event that its block applies at the frame of the event
-/// (EventSettled-v1, `docs/execution-profile.md`). Such an input feeds through to the block's
-/// output, so feedback into it from that output is an algebraic loop; the role names the delay that
-/// breaks it. Reported by [`Block::event_input_role`] and used only to word load diagnostics.
+/// (HostTick v1, `docs/execution-profile.md`). Such an input feeds through to the block's output,
+/// so feedback into it from that output is an algebraic loop; the role names the delay that breaks
+/// it. Reported by [`Block::event_input_role`] and used only to word load diagnostics.
 ///
 /// Deliberately exhaustive (#367): feedback diagnostics depend on the event role.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]

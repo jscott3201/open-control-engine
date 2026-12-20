@@ -1,4 +1,4 @@
-//! The `no_std + alloc` execution entry: a decoded blob plus the EventSettled-v1 frame driver
+//! The `no_std + alloc` execution entry: a decoded blob plus the HostTick v1 frame driver
 //! ([`crate::frame`]), with inputs and outputs by slot and the state as raw words.
 
 use alloc::vec;
@@ -12,7 +12,7 @@ use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteI
 /// A compiled-schedule blob decoded into a runnable executable: what a bare-metal or WASM target
 /// links instead of the `oce-api` facade.
 ///
-/// [`Self::from_blob`] runs [`decode()`]; [`Self::execute_frame`] runs one EventSettled-v1 frame
+/// [`Self::from_blob`] runs [`decode()`]; [`Self::execute_frame`] runs one HostTick v1 frame
 /// through the same driver the facade's `Engine::execute_frame` calls ([`crate::frame`]), so time
 /// checks, input checks, the non-finite policy, the sequence, staging and evaluation are one
 /// implementation on both sides. Equal timestamps advance state again, as on the facade.
@@ -310,8 +310,8 @@ impl<'a> Executable<'a> {
         self.policy = policy;
     }
 
-    /// Run one EventSettled-v1 frame at `time` model seconds with one value per input slot, and
-    /// return its accepted sequence number (one for the first accepted frame).
+    /// Run one HostTick v1 frame at `time` model seconds with one value per input slot, and return
+    /// its accepted sequence number (one for the first accepted frame).
     ///
     /// A previous frame unwind refuses with [`FrameRefusal::FrameTainted`]; recover by decoding a
     /// fresh executable. Otherwise the check order is the frame driver's ([`crate::frame`]): time, then one value

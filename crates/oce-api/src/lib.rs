@@ -142,7 +142,7 @@ pub use oce_graph::frame::{
     NumericSite,
 };
 pub use run_seed::RunSeed;
-// The EventSettled-v1 time limit and the non-finite input policy are the core frame driver's own
+// The HostTick v1 time limit and the non-finite input policy are the core frame driver's own
 // (`oce_graph::frame`), re-exported so the facade names no second copy.
 pub use io::{
     DeclarationView, IoClass, IoInventory, IoSummary, KeyRoles, PointDirection, PointInfo,

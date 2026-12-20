@@ -1,7 +1,7 @@
 //! Event inputs fed by one-frame pulses: the settled-value rule (issue #800, design note
 //! `docs/design/pulse-event-inputs.md`, option (g), ruled by the owner on 2026-11-22).
 //!
-//! EventSettled-v1 shows every event of the frame interval `(t(k-1), t(k)]` at frame `k`. A Boolean
+//! HostTick v1 shows every event of the frame interval `(t(k-1), t(k)]` at frame `k`. A Boolean
 //! built by stateless logic from levels, primitive pulses (`Change`, `Integers.Change`, `Edge`,
 //! `FallingEdge` of a net with no pulse, sample or `Pre` behind it) and samples
 //! (`SampleTrigger`) takes three values across Modelica's event iteration at that instant:
@@ -43,7 +43,7 @@ pub enum EventSignal {
     /// A `sample()` output, true through every event iteration of its instant:
     /// `Logical.Sources.SampleTrigger`.
     Sample,
-    /// Modelica's `pre()`: an event-iteration delay that the engine shows a frame late
+    /// Modelica's `pre()`: an event-iteration delay that HostTick v1 shows a frame late
     /// (`Logical.Pre`). A cone that reads one falls back to the rising edge.
     Delay,
 }

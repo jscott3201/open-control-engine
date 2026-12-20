@@ -1,4 +1,4 @@
-//! G36 ReliefFanGroup Tier-A EventSettled-v1 profile check through the B3 facade driver.
+//! G36 ReliefFanGroup Tier-A HostTick v1 profile check through the B3 facade driver.
 
 use std::path::{Path, PathBuf};
 
@@ -277,7 +277,7 @@ fn assert_signal_provenance(reference: &CombiTimeTable) {
         assert_eq!(prov["signal"], output.reference_name);
         assert_eq!(prov["tier"], "A");
         assert_eq!(prov["depends_on_oce_blocks"], false);
-        assert_eq!(prov["execution_profile"], "EventSettled-v1");
+        assert_eq!(prov["execution_profile"], "HostTick v1");
         assert!(
             prov["source"]
                 .as_str()

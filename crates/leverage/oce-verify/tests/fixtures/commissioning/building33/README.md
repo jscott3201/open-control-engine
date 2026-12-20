@@ -85,7 +85,7 @@ Four checks, each from outside the authored file:
    cannot (the day's enable is on throughout). OpenModelica reinitialises the integrator at all
    nine changes of the enable (25, 207, 237, 257, 272, 292, 307, 377 and 382 s), **and so does
    the engine**. At 382 s, the re-enable one frame after the disable, Modelica's `Change` is true
-   only at each change's instant; under EventSettled-v1 it is true at 377 s and at 382 s, and the
+   only at each change's instant; under HostTick v1 it is true at 377 s and at 382 s, and the
    settled-value rule of issue #800 makes each frame an event. The 78 frames cannot show the
    difference that rule made (their inputs at 377 s and 382 s are the same, so both give 0);
    `building_33_openmodelica_reenable.rs` reruns them with the supply air at 290 K from 382 s

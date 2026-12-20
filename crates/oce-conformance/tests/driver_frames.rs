@@ -1,4 +1,4 @@
-//! Complete-frame cadence and domain controls. Pre expectations are hand-derived EventSettled-v1
+//! Complete-frame cadence and domain controls. Pre expectations are hand-derived HostTick
 //! recurrences, not Modelica event-iteration evidence; no reference fixture is regenerated.
 
 use oce_api::OcError;

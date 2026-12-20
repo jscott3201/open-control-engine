@@ -1,6 +1,6 @@
-//! Complete input preparation and one EventSettled-v1 transition with an owned outcome.
+//! Complete input preparation and one HostTick transition with an owned outcome.
 //!
-//! The EventSettled-v1 rules themselves (time checks, per-input type/non-finite/domain checks, the
+//! The HostTick v1 rules themselves (time checks, per-input type/non-finite/domain checks, the
 //! accepted-frame sequence, staging, evaluation and the previous-time update) live once in the core
 //! frame driver, [`oce_graph::frame`], which the `no_std` blob entry calls too. This module keeps
 //! what needs names or `std`: key resolution and the unknown/duplicate/missing refusals, the
@@ -38,8 +38,7 @@ pub struct PreparedInputFrame {
     inputs: Vec<(Vec<ConnectorId>, Value)>,
 }
 
-/// An independently owned, immutable result of one accepted complete-frame EventSettled-v1
-/// transition.
+/// An independently owned, immutable result of one accepted complete-frame HostTick transition.
 ///
 /// Retains accepted boundary inputs and executable root boundary outputs in lexical UTF-8
 /// identity order, with exact
@@ -171,7 +170,7 @@ impl fmt::Debug for PreparedInputFrame {
 }
 
 impl Engine {
-    /// Consume a prepared submission and commit exactly one EventSettled-v1 transition.
+    /// Consume a prepared submission and commit exactly one HostTick v1 transition.
     ///
     /// Rechecks readiness, incarnation and time, then the [`crate::NonFiniteInputPolicy`] in force
     /// against the plan's Real values, then sequence capacity, before any mutation.

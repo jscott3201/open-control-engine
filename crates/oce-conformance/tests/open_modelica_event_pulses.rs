@@ -5,7 +5,7 @@
 //! through `Change` into `OnCounter` (`y_start = 3`) at 1 s frames; `u` changes at 2 and 3 s,
 //! 5 s, 7 and 8 s, and 9 s. In Modelica `change(u)` is true only at each change's event instant,
 //! so `OnCounter`'s `when trigger` fires at each: six events, and the count reaches 9. Under the
-//! engine's EventSettled-v1 profile `Change` holds its output for a whole frame; under the
+//! engine's HostTick v1 profile `Change` holds its output for a whole frame; under the
 //! settled-value rule (issue #800, design note `docs/design/pulse-event-inputs.md`) `Change` is a
 //! primitive pulse, so `trigger` fires on every frame it is true and the engine counts every
 //! change too: the count reaches 9 at the same frames.
