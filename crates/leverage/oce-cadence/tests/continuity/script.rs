@@ -44,6 +44,9 @@ pub enum Duty {
     JudgeAgainAfterReanchor,
     /// Call accept only for a frame the engine accepted.
     AcceptOnlyAccepted,
+    /// Give a new tracker the time of a sample only while the host vouches for it: it holds the
+    /// value, and has seen no loss of time and no lapse since.
+    SeedOnlyAVouchedSample,
 }
 
 /// Which duties the host keeps.
@@ -243,6 +246,14 @@ pub enum Happening {
     /// Reset the engine to its start values, with or without a new schedule.
     Reseed {
         declares: bool,
+    },
+    /// The running process puts a new engine in the place of the old one, with new trackers. A
+    /// new schedule begins at the timer's next tick, and the new engine counts its time from
+    /// there. The host may give the new tracker the time of the input's last sample, moved to
+    /// the new engine's time.
+    Replace {
+        declares: bool,
+        seeds: bool,
     },
     Reanchor {
         reported: bool,

@@ -176,7 +176,7 @@ fn a_host_that_never_accepts_reads_false_for_ever() {
 #[test]
 fn the_total_flag_is_the_verdict_and_false_when_it_is_refused() {
     let mut rig = Rig::new(minutes());
-    let mut beside = rig.tracker.clone();
+    let mut beside = FrameContinuity::new(minutes().into());
     for time in [0.0, 60.0, f64::NAN, 30.0, 140.0, 180.0, -20.0, 1e9, 240.0] {
         let marks = EngineMarks::new(rig.last_frame_time);
         let verdict = beside.verdict(time, marks);

@@ -511,7 +511,8 @@ is stamped with `instant(index)`, so the reading's rounding and jitter never rea
 | In window `k` again (a second frame for one instant) | `OnTime { k }` | None: do not run it. An equal-time frame advances state again ([one call is one transition](../host-responsibilities.md#one-call-is-one-hosttick-transition)). | Not asked. |
 | Late past `hi_k`, before `lo_(k+1)` (below the half only) | `Between { after: k }` | Its reading: run it, so control never stops (§3.4). | False: unplaced. |
 | Before the first window or after the last | Refused | Its reading: run it, and raise an alarm. | False: refused. |
-| Past one or more empty windows | `OnTime` of the window it lies in | That window's instant. | False: missed. |
+| Past one or more empty windows, on time for the instant its tick serves | `OnTime` of the window it lies in | That window's instant. | False: missed. |
+| Late for the instant its tick serves, inside a later instant's window | `OnTime` of that later window, whose `index` is not the tick's | Its reading: stamped with the later instant, it would take that instant's frame (§3.4). | False: missed. |
 | On a shared end at the half | The later window | That instant. | By the rule. |
 
 **The search.** `locate` and the tracker estimate the window from `(t - lo_0) / T` with one
@@ -1000,10 +1001,22 @@ no figure depends on it. Step 5 gave the model the horizon of §3.1 when it adop
 (`crates/leverage/oce-cadence/tests/continuity`), and runs the crate's tracker beside the reference
 one there.
 
+**A replaced engine and the seed of its tracker** came into the model with step 5 (#1271). In the
+running process the host puts a new engine in the place of the old one, with a new tracker, and
+may declare a schedule whose time counts from the new engine's first tick. It gives a tracker with
+reported sightings the time of the input's last sample, moved to the new engine's time, where it
+usually lies before the start. For this the oracle's meaning of a silence was made exact in one
+place: the silence that still lasts at a frame began when the host's copy was last really current,
+also when that was before the engine's state began. Before, every silence counted from the state's
+beginning at the earliest, so no seed could be wrong. The search then needed one more duty: the
+host gives no seed from before a loss of time or a lapse it has seen, since the old tracker had
+dropped its sighting then. A named test holds the sequence that reads true without it.
+
 **The model does not cover** the precision of §3.1 beyond those tick lengths and origins, a new
 declaration with another period or tolerance (the fourth review's own host did), a clock that is
 set while the machine is suspended, a real engine, two threads, the latency of a message, replay
-(§4) or the binder (§5).
+(§4) or the binder (§5). Its histories last at most 14 periods, so the horizon of §3.1, the whole
+last window and the precision of a long run are held by named tests only, not by the search.
 
 **The tests the build adds.** These follow the four pillars of `TESTING.md`; thin coverage is a
 blocking defect. Everything above runs against the crate's tracker. Beyond it:

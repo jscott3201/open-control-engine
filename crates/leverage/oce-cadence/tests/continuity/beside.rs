@@ -9,6 +9,11 @@
 //! then a re-anchor is the host's to report. So where the reference tracker sees the count move,
 //! this module reports [`oce_cadence::Break::Reanchor`] to the crate's tracker, at the same point
 //! of the verdict's checks.
+//!
+//! **A saved tracker.** The crate's tracker cannot be copied, because a copy put back later is a
+//! saved tracker, which the contract forbids. A test that shows what such a host gets wrong asks
+//! for [`Tracker::saved`]: the reference tracker copied, and the crate's built again from every
+//! call it was given.
 
 use oce_cadence as built;
 
@@ -44,12 +49,78 @@ pub struct Verdict {
 }
 
 /// Both trackers.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Tracker {
     reference: rules::Tracker,
-    built: Option<built::FrameContinuity>,
+    built: Option<Built>,
     /// The re-anchor count the reference tracker has seen.
     reanchors: u64,
+}
+
+/// The crate's tracker, and every call it was given.
+#[derive(Debug)]
+struct Built {
+    schedule: built::Schedule,
+    tracker: built::FrameContinuity,
+    calls: Vec<Call>,
+}
+
+/// One call on the crate's tracker.
+#[derive(Clone, Copy, Debug)]
+enum Call {
+    Report(built::Break),
+    Sighted(f64),
+    Verdict(f64, built::EngineMarks),
+    Accept(built::Token),
+}
+
+impl Built {
+    fn new(schedule: built::Schedule) -> Self {
+        Self {
+            schedule,
+            tracker: built::FrameContinuity::new(schedule),
+            calls: Vec::new(),
+        }
+    }
+
+    fn report(&mut self, cause: built::Break) {
+        self.calls.push(Call::Report(cause));
+        self.tracker.report(cause);
+    }
+
+    fn sighted(&mut self, time: f64) -> Result<(), built::ContinuityError> {
+        self.calls.push(Call::Sighted(time));
+        self.tracker.sighted(time)
+    }
+
+    fn verdict(
+        &mut self,
+        time: f64,
+        marks: built::EngineMarks,
+    ) -> Result<built::Verdict, built::ContinuityError> {
+        self.calls.push(Call::Verdict(time, marks));
+        self.tracker.verdict(time, marks)
+    }
+
+    fn accept(&mut self, token: built::Token) -> Result<(), built::ContinuityError> {
+        self.calls.push(Call::Accept(token));
+        self.tracker.accept(token)
+    }
+
+    /// A tracker in the same state: a new one that was given the same calls. Its tokens are the
+    /// same, since a token is the number and the time of its verdict.
+    fn again(&self) -> Self {
+        let mut again = Self::new(self.schedule);
+        for call in &self.calls {
+            match *call {
+                Call::Report(cause) => again.report(cause),
+                Call::Sighted(time) => drop(again.sighted(time)),
+                Call::Verdict(time, marks) => drop(again.verdict(time, marks)),
+                Call::Accept(token) => drop(again.accept(token)),
+            }
+        }
+        again
+    }
 }
 
 impl Tracker {
@@ -57,8 +128,17 @@ impl Tracker {
     pub fn new(rules: Rules, schedule: Schedule) -> Self {
         Self {
             reference: rules::Tracker::new(rules, schedule),
-            built: (rules == Rules::NOTE).then(|| built::FrameContinuity::new(declared(&schedule))),
+            built: (rules == Rules::NOTE).then(|| Built::new(declared(&schedule))),
             reanchors: 0,
+        }
+    }
+
+    /// This tracker as a host would have saved it, against the contract.
+    pub fn saved(&self) -> Self {
+        Self {
+            reference: self.reference,
+            built: self.built.as_ref().map(Built::again),
+            reanchors: self.reanchors,
         }
     }
 

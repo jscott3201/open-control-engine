@@ -31,7 +31,7 @@ fn a_tracker_kept_over_a_restart_hides_what_happened_meanwhile() {
         let schedule = minutes(Tolerance::Quarter);
         let mut rig = Rig::new(Rules::NOTE, schedule);
         rig.run(&[0.0, 60.0]);
-        let saved = rig.tracker.clone();
+        let saved = rig.tracker.saved();
         // What the old process learned after the save is gone too.
         rig.tracker.report(Break::LapsedSubscription);
         rig.tracker = if new_tracker {

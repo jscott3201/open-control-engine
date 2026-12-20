@@ -178,7 +178,9 @@ fn a_new_process_over_a_restored_engine_reads_false_once() {
     let mut restarted = Host::start(minutes(), Some(&saved));
     assert_eq!(restarted.engine.last_frame_time(), Some(60.0));
     let marks = EngineMarks::new(restarted.engine.last_frame_time());
-    let verdict = restarted.continuity.clone().verdict(120.0, marks).unwrap();
+    let verdict = FrameContinuity::new(minutes().into())
+        .verdict(120.0, marks)
+        .unwrap();
     assert_eq!(verdict.reason, Reason::Pending);
     assert!(verdict.breaks.contains(Break::Restore));
     assert_eq!(

@@ -144,12 +144,18 @@ fn main() -> Result<(), oce_cadence::CadenceError> {
 ```
 
 - **The order matters.** Nothing else touches the engine from the marks to the `accept`: no
-  restore, no re-seed, no other frame. A host that never calls `accept` reads false for ever.
+  restore, no re-seed, no re-anchor, no other frame. A host that never calls `accept` reads false
+  for ever.
+- **The tracker cannot detect a re-anchor.** The marks hold no skipped model time until the
+  engine has a re-anchor call (issue #1167). A host that skips model time reports
+  `Break::Reanchor`.
 - **The marks come from the engine**, never from the host's own bookkeeping:
   `Engine::last_frame_time()` on the facade, `Executable::time()` on the `no_std` blob entry.
   That is how the tracker finds a restore, a re-seed, and a frame that ran without a verdict.
-- **A tracker has no saved form.** Make a new one in every new process, and for every engine the
-  process loads, restores or seeds. It costs one false frame on an engine that holds a frame.
+- **A tracker has no saved form**, and it is not `Clone`. Make a new one in every new process,
+  and for every engine the process loads, restores or seeds. It costs one false frame on an
+  engine that holds a frame. Under `MaxGap::reported` it also reads false until a sighting has
+  come and one more frame has passed, unless it is given the last sample's time (below).
 - **`verdict`** gives the detail behind the flag: the reason, the number of empty windows, the
   margin to the window's end and the causes consumed.
 - **One late frame gives one false verdict.** Frames at 0, 60, 170 and 180 read true, true, false,
@@ -177,7 +183,8 @@ A `MaxGap` is a schedule without instants.
 
 A host supplies the conjunction of its trackers' flags. A new `reported` tracker in a process that
 kept running is given the time of the input's last good sample first, with `sighted`; that time
-may lie before the start. A new process reads every input again instead.
+may lie before the start. A host that has reported `ClockStep` or `LapsedSubscription` since that
+sample gives none. A new process reads every input again instead.
 
 ### A clock that can be set
 
@@ -225,7 +232,7 @@ return the first of these that applies:
 | `Period` | Zero, negative, not finite or beyond that limit. |
 | `Horizon` | Before `t0`, not finite or beyond that limit. |
 | `Tolerance` | Seconds below zero, or not below half the period. |
-| `Gap` | A maximum gap outside its range: with frames as sightings, below one period or not below two; with reported sightings, not above zero. |
+| `Gap` | A maximum gap outside its range: with frames as sightings, below one period or not below two; with reported sightings, not above zero or beyond the frame-time limit. |
 | `Resolution` | The clock is too coarse at the cadence's largest time to tell its windows apart. `new` needs a period of eight units in the last place there. For a horizon of 100 years that is 4e-6 s when `t0` is zero and 8e-6 s when `t0` is in UNIX epoch seconds. |
 
 After that `locate` refuses only three times: `NotFinite`, `BeforeStart` (before the first window)

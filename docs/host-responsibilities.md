@@ -369,7 +369,7 @@ whatever the times say.
 | Lapsed subscription | Not in the times under a cadence: duty 4. Under reported sightings, a silence longer than the gap. |
 | Clock step backwards | A time before one the tracker holds. A step that no such time shows: duty 1. |
 | Restart or restore | A new tracker over an engine that holds a frame. Under a tracker that lives on: duty 3. |
-| Re-anchor | The re-anchor call does not exist yet (issue #1167). It will bring a count to the engine marks; until then a host that skips model time reports `Reanchor`. |
+| Re-anchor | Not in the times, and not in the engine marks: **the tracker cannot detect a re-anchor.** The engine has no re-anchor call yet; issue #1167 adds it, with the skipped model time in the marks. Until then a host that skips model time by any means reports `Reanchor`. |
 
 Each duty below is something the tracker cannot see. The third column is a sequence that reads
 true without the duty, on a 60 s cadence at the quarter unless it says otherwise.
@@ -392,8 +392,11 @@ the tracker; the power is out for three hours, and the machine boots at its save
 at 120 passes every check, and no host can know.
 
 A new tracker costs one false frame on an engine that holds a frame, and none on an engine that
-holds none: nothing was lost from it. A forward step of the clock needs no report: it shows as an
-unplaced frame or an empty window, or it stays within the tolerance and no observation was lost.
+holds none: nothing was lost from it. Under reported sightings a new tracker also reads false
+until a sighting has come and one more frame has passed, unless the host gives it the last
+sample's time ([below](#maximum-gap-and-what-a-sighting-is)). A forward step of the clock needs
+no report: it shows as an unplaced frame or an empty window, or it stays within the tolerance and
+no observation was lost.
 
 A host keeps one tracker per engine and per schedule, and supplies the conjunction of their flags.
 
@@ -407,9 +410,10 @@ fresh start in the evening makes the day close on a few hours of data.
 Frames at 0, 60, 140 and 180 read true, true, false, true, and so do 0, 60, 170 and 180. The late
 frame reads false, because the window of 120 is empty. The frame after it reads true: the late
 frame was accepted, and no window lies between the two. A host that wants the frame after a late
-one to read false as well reports a cause before it. Leaving out `accept` for the late frame has
-the same effect, at the cost of a misleading cause (`Restore`) and of a replay of the trace that
-does not show the second false.
+one to read false as well reports `Break::Other` before that frame's verdict. It still calls
+`accept` for the late frame, which the engine accepted (duty 7). Leaving the `accept` out instead
+would break that duty, give the misleading cause `Restore`, and not show in a replay of the
+trace.
 
 ### The order of a frame
 
@@ -420,8 +424,8 @@ does not show the second false.
 5. Execute at the verdict's time, the same `f64` bit for bit.
 6. Call `accept` with the verdict's token if the engine accepted the frame.
 
-Nothing else touches the engine from step 2 to step 6: no restore, no re-seed, no other frame. A
-report raised after the verdict waits for the next frame. A different execution time, or a frame
+Nothing else touches the engine from step 2 to step 6: no restore, no re-seed, no re-anchor, no
+other frame. A report raised after the verdict waits for the next frame. A different execution time, or a frame
 run without a verdict, shows as `Restore` at the next verdict.
 
 **The marks come from the engine**, read just before the verdict, never from the host's own
@@ -474,6 +478,11 @@ too, since there was nothing to measure the silence from.
   time may lie before the schedule's start. Without it the flag stays false until the input's next
   sample, and a host with two change-of-value inputs that starts afresh on every false verdict
   never recovers, because their samples never arrive at the same frame.
+- **Only a sample the host still vouches for.** Forget the sample's time when you report
+  `ClockStep` or `LapsedSubscription`, as the tracker drops its sighting then, and give a new
+  tracker none until the input has been read again. Without this: a sample at 0, the clock loses
+  16 s, and a new engine starts whose second frame runs 48 s after the sample by the clock and
+  64 s after it in truth. Under a gap of a minute it reads true.
 - **A new process**, on the same boot or not: the subscription was dead, and a change may have been
   lost. Subscribe or read every input again before the first frame, and count that reading as the
   sighting. A saved read time would let the flag read true over a value nobody checked.

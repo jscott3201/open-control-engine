@@ -247,6 +247,14 @@ pub fn script(rng: &mut Rng, setup: &Setup, jitter: Ticks, trouble: Trouble) -> 
             happenings.push((at, happening(rng, reported)));
         }
     }
+    // Drawn last, so every other part of a history is what its seed gave before this existed.
+    if trouble == Trouble::All && rng.one_in(3) {
+        let replace = Happening::Replace {
+            declares: !rng.one_in(3),
+            seeds: !rng.one_in(4),
+        };
+        happenings.push((rng.between(0, setup.periods * PERIOD - 1), replace));
+    }
     happenings.sort_by_key(|(at, _)| *at);
     Script { beats, happenings }
 }

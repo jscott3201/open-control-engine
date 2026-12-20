@@ -11,6 +11,10 @@
 //!
 //! The engine's state is whatever a restore made it, so a frame that a restore rolled back is an
 //! observation the engine does not hold. An engine that holds no frame has lost nothing.
+//!
+//! A silence that still lasts at a frame is the age of the host's copy: it began when the copy was
+//! last really current, also when that was before the engine's state began. A silence that ended
+//! inside the state counts from the state's beginning at the earliest.
 
 /// True time, in whole ticks.
 pub type Ticks = i64;
@@ -183,13 +187,15 @@ fn missing_observations(
 }
 
 /// The longest silence that ends after the last frame in this state, over the moments at which the
-/// host's copy equalled the source's value and the host had proof of it. No silence reaches back
-/// to before the state began.
+/// host's copy equalled the source's value and the host had proof of it. A silence that has ended
+/// does not reach back to before the state began. The one that still lasts at the frame does: it
+/// began at the last such moment, wherever that lies.
 fn input_silence(log: &[Fact], held: &Held, now: usize, at: Ticks) -> Option<Ticks> {
     let mut source = 0_u32;
     let mut copy = None;
     let mut known_stale = false;
     let mut last = held.born;
+    let mut last_proof = None;
     let mut longest = 0;
     for (position, fact) in log.iter().enumerate().take(now) {
         let proof = match *fact {
@@ -213,6 +219,7 @@ fn input_silence(log: &[Fact], held: &Held, now: usize, at: Ticks) -> Option<Tic
             Fact::Heard { at } if copy == Some(source) && !known_stale => at,
             _ => continue,
         };
+        last_proof = Some(proof);
         let proof = proof.max(held.born);
         if position > held.since {
             longest = longest.max(proof - last);
@@ -222,5 +229,5 @@ fn input_silence(log: &[Fact], held: &Held, now: usize, at: Ticks) -> Option<Tic
     if copy.is_none() || known_stale {
         return None;
     }
-    Some(longest.max(at - last))
+    Some(longest.max(at - last_proof.unwrap_or(last)))
 }

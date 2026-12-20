@@ -14,9 +14,14 @@
 //!
 //! `OCE_CADENCE_SEQUENCES` is the number of histories for each of thirty combinations of a
 //! declaration, a trouble level and a premise. Rare faults need seeds that were not used before:
-//! the design note used 7, 8 and 9, and the tests below use 1 to 4.
+//! the design note used 7, 8 and 9, the tests below use 1 to 4, and the pull request that built
+//! the crate's tracker (#1271) used 11, 12, 13 and 17, then 21, 22 and 23 once a history could
+//! replace its engine. The run ends with how many seeds the hosts gave a new tracker.
+
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::generate::{Count, Family, Premise, Rng, Search, Trouble, WrongTrue};
+use crate::host::SEEDS;
 use crate::reviews::{Rig, minutes};
 use crate::rules::{Rule, Rules};
 use crate::script::Duty;
@@ -241,6 +246,7 @@ fn each_duty_that_is_neglected_is_missed() {
         (Duty::JudgeAgainAfterReanchor, Quarter, 0),
         (Duty::JudgeAgainAfterReanchor, Frames, 0),
         (Duty::AcceptOnlyAccepted, Quarter, 0),
+        (Duty::SeedOnlyAVouchedSample, Reported, 0),
     ] {
         let mut search = Search::new(family, Trouble::All, 5_000);
         search.from = from;
@@ -276,4 +282,13 @@ fn the_long_search_is_clean() {
             scope.spawn(move || search_family(family));
         }
     });
+    let seeds = |count: &AtomicU64| count.load(Ordering::Relaxed);
+    eprintln!(
+        "seeds given to the tracker of a replaced engine: {}, {} before the start, {} after the \
+         first frame",
+        seeds(&SEEDS.given),
+        seeds(&SEEDS.before_start),
+        seeds(&SEEDS.after_first_frame),
+    );
+    assert!(seeds(&SEEDS.before_start) > 0, "no search reached a seed");
 }

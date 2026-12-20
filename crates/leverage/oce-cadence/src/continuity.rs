@@ -34,6 +34,10 @@ impl From<MaxGap> for Schedule {
 /// The marks must come from that engine, not from the host's own bookkeeping: the comparison
 /// exists to catch that bookkeeping going wrong. On the facade the mark is
 /// `oce_api::Engine::last_frame_time()`; on the `no_std` blob entry it is `Executable::time()`.
+///
+/// **The marks do not show a re-anchor.** The tracker cannot detect one until the engine reports
+/// the model time it skipped, which arrives with the re-anchor call (issue #1167). A host that
+/// skips model time by any means reports [`Break::Reanchor`] itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EngineMarks {
     last_frame_time: Option<f64>,
@@ -170,8 +174,17 @@ enum Place {
 /// **A tracker belongs to one process and one declaration, and nothing of it can be saved.** Make
 /// a new one for an engine this process has just loaded, restored or seeded, and for a new
 /// declaration. A copy kept over a restart reads true after a loss nobody could report, because
-/// the host cannot know what its clock did while it was down. A new tracker costs one false frame
-/// on an engine that already holds one.
+/// the host cannot know what its clock did while it was down. A copy put back inside one process
+/// is a saved tracker too, so the type is not `Clone`:
+///
+/// ```compile_fail,E0277
+/// fn copied<T: Clone>() {}
+/// copied::<oce_cadence::FrameContinuity>();
+/// ```
+///
+/// A new tracker costs one false frame on an engine that already holds one. Under
+/// [`MaxGap::reported`] it also reads false until a sighting has come and one more frame has
+/// passed, unless the host gives it the last sample's time first ([`Self::sighted`]).
 ///
 /// What the tracker cannot see is the host's to report: see the
 /// host responsibilities, "Frame continuity is host-computed".
@@ -196,7 +209,7 @@ enum Place {
 /// assert_eq!(flags, [true, true, false, true]);
 /// # Ok::<(), Box<dyn core::error::Error>>(())
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct FrameContinuity {
     schedule: Schedule,
     /// The time of the last frame the tracker knows the engine accepted.
@@ -244,8 +257,9 @@ impl FrameContinuity {
     ///
     /// `time` is the time a frame taken at the same moment would carry, so a value polled for a
     /// frame carries the frame's own time. It may lie before the schedule's start: a new tracker
-    /// in a process that kept running can be given the time of the input's last sample. An
-    /// earlier time than the true one is safe.
+    /// in a process that kept running can be given the time of the input's last sample, unless
+    /// the host has reported [`Break::ClockStep`] or [`Break::LapsedSubscription`] since that
+    /// sample. An earlier time than the true one is safe.
     ///
     /// A sighting more than the gap after the last one, or after the start for the first, pends
     /// [`Break::LapsedSubscription`]; so does one with nothing to be compared with, after a drop.
@@ -300,8 +314,9 @@ impl FrameContinuity {
     ///    or under a maximum gap from the start to the engine's frame-time limit;
     /// 7. the rule: nothing is pending, and no window was left empty or the gap was kept.
     ///
-    /// A successful verdict consumes every pending cause. They stay consumed, and every later
-    /// verdict reads false, until the verdict's token is accepted.
+    /// A successful verdict consumes every pending cause. The causes stay consumed until the
+    /// verdict's token is accepted, so a verdict that consumed any is followed by false verdicts
+    /// until then. One that consumed none leaves later verdicts to the rule.
     ///
     /// # Errors
     /// A refused verdict moves no cause, and the frame reads false:

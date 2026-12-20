@@ -18,7 +18,9 @@ pub enum Break {
     /// The engine's state was put back or replaced under the tracker: a snapshot, state words, a
     /// re-seed, or a frame the tracker gave no verdict for.
     Restore,
-    /// The host re-anchored the engine's clock: no block evaluated the interval.
+    /// The host re-anchored the engine's clock: no block evaluated the interval. The tracker
+    /// cannot detect this until the engine reports the model time it skipped (issue #1167), so a
+    /// host that skips model time reports it.
     Reanchor,
     /// The clock that stamps the frames lost time: it stepped back, stopped, or read ahead and
     /// was corrected. Under reported sightings this also ends what the last sighting vouched for.
