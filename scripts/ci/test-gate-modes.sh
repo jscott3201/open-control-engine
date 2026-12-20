@@ -7,12 +7,13 @@
 # The real script is executed in each mode, in an empty directory, with every expensive child
 # replaced by a stub that succeeds or fails at once (cargo, bash, python3, env, git, rustup).
 # Only `step` labels are read, so this proves which
-# steps a mode REACHES, not that they pass. Four mutated copies prove the check can fail: a
-# `light` that runs the release-codegen steps, a `docs` that runs the compiled lanes, and a `full`
-# whose workspace suite is unreachable (the whole block, and the release-codegen step alone).
+# steps a mode REACHES, not that they pass. Five mutated copies prove the check can fail: a
+# `light` that runs the release-codegen steps, a `docs` that runs the compiled lanes, a `full`
+# whose workspace suite is unreachable (the whole block, and the release-codegen step alone), and a
+# `light` without oce-cadence's bit golden.
 #
 # The script is also run as release-gate.yml's gate job runs it (issue #1147), with
-# OCE_GATE_DELEGATE_TO set: it must reach every step of `full` but the six delegable ones, leave
+# OCE_GATE_DELEGATE_TO set: it must reach every step of `full` but the eight delegable ones, leave
 # exactly those, and refuse the variable in any other mode, value, job or workflow, or outside
 # GitHub Actions. Five more mutants prove those checks can fail.
 
@@ -126,15 +127,17 @@ for state in untracked unstaged staged; do
 done
 
 # The steps release-gate.yml's gate job leaves to the workflow's other jobs (issue #1147): the
-# coverage check and three slices of the debug workspace suite, and the determinism subset in both
-# codegens. Every other run reaches them as plain steps.
+# coverage check and three slices of the debug workspace suite, and the determinism subset and
+# oce-cadence's bit golden (issue #1270) in both codegens. Every other run reaches them as plain
+# steps.
 SLICE_LABELS=(
   'workspace slices: every test in exactly one of three'
   'nextest — workspace, slice 1 of 3'
   'nextest — workspace, slice 2 of 3'
   'nextest — workspace, slice 3 of 3'
 )
-DELEGABLE_LABELS=("${SLICE_LABELS[@]}" 'determinism subset' 'determinism subset (release codegen)')
+DELEGABLE_LABELS=("${SLICE_LABELS[@]}" 'determinism subset' 'determinism subset (release codegen)'
+  'oce-cadence bit golden' 'oce-cadence bit golden (release codegen)')
 
 # labels <gate script> <mode>: the step labels that mode reaches, one per line, sorted. The run
 # never delegates, whatever the caller's environment: release-gate.yml's gate job runs this file
@@ -195,6 +198,11 @@ chain_defects() {
   ! has "$light" 'determinism subset (release codegen)' || echo 'light runs the release-codegen determinism subset'
   ! has "$light" 'strict-bit corpus and controls (release codegen)' || echo 'light runs the release-codegen strict-bit step'
   has "$determinism" 'determinism subset (release codegen)' || echo 'determinism does not run the release-codegen determinism subset'
+  # oce-cadence's bit golden goes where the subset goes (issue #1270).
+  ! has "$leverage" 'oce-cadence bit golden' || echo 'leverage runs the bit golden outside the engine lane'
+  has "$light" 'oce-cadence bit golden' || echo 'light does not run the oce-cadence bit golden'
+  ! has "$light" 'oce-cadence bit golden (release codegen)' || echo 'light runs the release-codegen oce-cadence bit golden'
+  has "$determinism" 'oce-cadence bit golden (release codegen)' || echo 'determinism does not run the release-codegen oce-cadence bit golden'
   has "$determinism" 'strict-bit corpus and controls (release codegen)' || echo 'determinism does not run the release-codegen strict-bit step'
   for label in "${SLICE_LABELS[@]}"; do
     ! has "$determinism" "$label" || echo "determinism runs $label"
@@ -329,6 +337,9 @@ mutant delegable-step-always-left 'full does not run the workspace slices' \
   's/^  if \[ -n "\$DELEGATE_TO" \]; then$/  if true; then/'
 mutant slice-short-circuited 'full does not run the workspace slices: nextest — workspace, slice 2 of 3' \
   "s/^  delegable_step test-suite 'nextest — workspace, slice 2 of 3' /  false \&\& delegable_step test-suite 'nextest — workspace, slice 2 of 3' /"
+# The bit golden (issue #1270) dropped from the engine lane.
+mutant cadence-bit-golden-short-circuited 'light does not run the oce-cadence bit golden' \
+  "s/^delegable_step determinism-matrix 'oce-cadence bit golden' /false \&\& delegable_step determinism-matrix 'oce-cadence bit golden' /"
 mutant delegation-variable-inherited 'the delegating run passes OCE_GATE_DELEGATE_TO to its steps' \
   '/^unset OCE_GATE_DELEGATE_TO$/d' delegation_defects
 mutant delegation-in-another-mode 'delegation is not refused (another mode)' \
@@ -340,4 +351,4 @@ if [ "$failures" -ne 0 ]; then
   echo "FAIL: $failures gate-mode fixture(s) failed"
   exit 1
 fi
-echo "OK: preview propagates failures; gate modes nest (docs, leverage, light, determinism, full); release-gate.yml's gate job alone leaves the delegable steps; and nine mutants are caught."
+echo "OK: preview propagates failures; gate modes nest (docs, leverage, light, determinism, full); release-gate.yml's gate job alone leaves the delegable steps; and ten mutants are caught."
