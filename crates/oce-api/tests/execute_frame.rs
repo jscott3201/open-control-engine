@@ -1,4 +1,4 @@
-//! Native completed frames: hand-derived arithmetic and EventSettled-v1 recurrence oracles.
+//! Native completed frames: hand-derived arithmetic and HostTick recurrence oracles.
 //! Expected files are authored, not generated from engine output. No Modelica solver claim.
 
 use std::fmt::Write as _;

@@ -1,8 +1,7 @@
-//! ASHRAE G36 Generic.TimeSuppression EventSettled-v1 replay through the frozen facade.
+//! ASHRAE G36 Generic.TimeSuppression HostTick v1 replay through the frozen facade.
 //!
-//! The replay uses the implementation-independent 60-second EventSettled-v1 profile schedule and
-//! collects the single Boolean `yAftSup` output exactly. It does not check Modelica `Pre` event
-//! iteration.
+//! The replay uses the implementation-independent 60-second HostTick profile schedule and collects
+//! the single Boolean `yAftSup` output exactly. It does not check Modelica `Pre` event iteration.
 
 use std::collections::HashMap;
 use std::sync::Arc;

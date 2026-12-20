@@ -15,7 +15,7 @@ The requirements below describe the sole public execution path, which has two en
 preparation followed by consuming execution, and its slot-indexed twin. Both run one core driver
 under the same requirements. “Atomic” means an engine-owned transition under
 the ordinary returned-refusal boundary below, not a distributed, persistent or actuator transaction.
-The fixed [EventSettled-v1 profile](execution-profile.md#hosttick-v1) remains unchanged.
+The fixed [HostTick v1 profile](execution-profile.md#hosttick-v1) remains unchanged.
 
 ## Determinants and executable boundary
 
@@ -101,7 +101,7 @@ are specified below; execution retains this prevalidation boundary.
 | Stale loaded-executable or IO compatibility context | Refuse frames and references from a superseded successful load; no implicit rebinding. |
 | Accepted-frame sequence exhausted | Refuse before staging; never wrap or reset the sequence. |
 | Checked execution observes a non-finite Real after admission | Refuse with the first numeric fault; preserve the accepted frame and its clock. |
-| All checks pass, including equal finite time | Accept exactly one EventSettled-v1 transition. |
+| All checks pass, including equal finite time | Accept exactly one HostTick v1 transition. |
 
 For **every ordinary refused frame**, the entire observable engine execution/replay image MUST
 remain unchanged: model time and monotonic guard; state words; connector image (including staged
@@ -123,12 +123,11 @@ for recovery, including on a blob target.
 
 ## Accepted transition and immutable outcome
 
-One successful complete frame MUST perform exactly one EventSettled-v1 transition: stage the
-validated values, emit the frozen schedule once from entry state/current inputs, then update
-stateful blocks once and expose the completed boundary outputs. Model time is finite nondecreasing
-seconds. An equal finite timestamp is valid and advances again; it is neither a read nor an
-idempotent retry. There is no hidden event iteration, convergence test or repeated evaluation to
-reach a fixed point.
+One successful complete frame MUST perform exactly one HostTick v1 transition: stage the validated
+values, emit the frozen schedule once from entry state/current inputs, then update stateful blocks
+once and expose the completed boundary outputs. Model time is finite nondecreasing seconds. An equal
+finite timestamp is valid and advances again; it is neither a read nor an idempotent retry. There is
+no hidden event iteration, convergence test or repeated evaluation to reach a fixed point.
 
 The accepted output frame MUST be immutable and bound to that accepted input/transition and its
 loaded-executable/IO compatibility context. It contains all completed executable boundary outputs
@@ -169,7 +168,7 @@ points, and load/restore/resume may replace their state without a frame. Read re
 Only `CompletedFrame` retains committed boundary results and diagnostics. There is no engine
 storage-write helper.
 
-The core frame driver, `oce_graph::frame::FrameDriver`, is the sole EventSettled-v1 implementation:
+The core frame driver, `oce_graph::frame::FrameDriver`, is the sole HostTick v1 implementation:
 after its checks it stages, evaluates once and advances the clock and sequence, and the facade (both
 its named and its slot entry) and the `no_std` blob entry call it (GitHub #401, issue #444). The
 [instrumented core test](../crates/oce-api/src/shared_transition_tests.rs) detects bypass, double
@@ -201,15 +200,14 @@ omission, duplicates and wrong types preserve the prior image without staging a 
 loaded bytes and the supplied frames alone, that a missing determinant never reuses a prior value,
 and that `oce-api` declares, locks and names no storage crate. The
 [Pre profile tests](../crates/oce-api/src/tests/pre_execution_profile_tests.rs) retain the fixed
-EventSettled-v1 recurrence and snapshot continuation evidence. Compiler absence controls cover the
-default build (`oce-api` declares no features); they do not qualify downstream consumers. The
-product checker is still a bounded traceability/claim-sentinel tool, not proof of semantic
-compliance.
+HostTick recurrence and snapshot continuation evidence. Compiler absence controls cover the default
+build (`oce-api` declares no features); they do not qualify downstream consumers. The product checker is still a bounded
+traceability/claim-sentinel tool, not proof of semantic compliance.
 
 Preparation evidence below fulfills PC-032; the execution evidence below fulfills PC-033 with
 equal-time correlation, retained immutable results and unchanged images on ordinary refusal.
 Explicit omission semantics would require a future executable
-schema change; none is invented here. The existing EventSettled-v1 conformance limits and later
+schema change; none is invented here. The existing HostTick conformance limits and later
 cross-platform/replay qualification still apply.
 
 ## Current preparation API
@@ -378,7 +376,7 @@ Its [v1 contract](replay-record.md) leaves authenticated order and snapshot side
   time and sequence exhaustion; opaque public plans cannot be forged. The instrumented block
   boundary detects even idempotent double updates. No postcommit ordinary failure is invented.
 - [G36 controller](../crates/oce-api/tests/g36_cooling_only_controller.rs): two complete 1,441-row,
-  ten-boundary-output runs against the existing independent Tier-A EventSettled-v1 reference, not
+  ten-boundary-output runs against the existing independent Tier-A HostTick reference, not
   engine self-output or unrestricted Modelica equivalence.
 - [Allocation and latency harness](../crates/oce-api/tests/frame_observations.rs): exact counters
   and positive control, 128 repetitions each of five fixtures. For B nonempty boundary outputs,

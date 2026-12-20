@@ -15,13 +15,12 @@
 //!
 //! - **OpenModelica and the engine reset at all nine changes of the enable.** `Change` is true
 //!   only at each change's instant in Modelica, so each fires the PI's `when trigger`. Under
-//!   EventSettled-v1 `Change` holds for a frame, and the disable at 377 s and the re-enable at
-//!   382 s are consecutive frames; under the settled-value rule (issue #800) `Change` is a
-//!   primitive pulse, so `trigger` fires on both frames and the engine resets at 382 s too.
-//!   Before that rule it reset at eight (one rising edge for 377 and 382 s); here the inputs at
-//!   377 s and 382 s are the same, so that could not show, and
-//!   `building_33_openmodelica_reenable.rs` runs the same frames with the supply air changed at
-//!   382 s.
+//!   HostTick v1 `Change` holds for a frame, and the disable at 377 s and the re-enable at 382 s
+//!   are consecutive frames; under the settled-value rule (issue #800) `Change` is a primitive
+//!   pulse, so `trigger` fires on both frames and the engine resets at 382 s too. Before that rule
+//!   it reset at eight (one rising edge for 377 and 382 s); here the inputs at 377 s and 382 s are
+//!   the same, so that could not show, and `building_33_openmodelica_reenable.rs` runs the same
+//!   frames with the supply air changed at 382 s.
 //! - **At the engine's nine resets, and wherever the enable is off or the line cuts the PI, the
 //!   engine equals OpenModelica to rounding (1e-12).** No integration enters there: `reinit` with
 //!   `y_reset - (P + D)` makes the controller's output `lim(y_reset)` at the instant, and so does
@@ -98,7 +97,7 @@ pub(super) fn sha256(bytes: &[u8]) -> String {
 }
 
 /// The reset instants of the oracle's frames under each reading of `Change -> when trigger`:
-/// Modelica's (every change of the enable) and EventSettled-v1's under the settled-value rule of
+/// Modelica's (every change of the enable) and HostTick v1's under the settled-value rule of
 /// issue #800 (every frame where `Change`, a primitive pulse, is true: the same instants). The
 /// enable is off exactly at the frames labelled `off:`.
 pub(super) fn resets(rows: &[OracleRow]) -> (Vec<f64>, Vec<f64>) {
@@ -224,7 +223,7 @@ fn openmodelica_and_the_engine_reset_at_all_nine_changes_of_the_enable() {
         modelica,
         [25.0, 207.0, 237.0, 257.0, 272.0, 292.0, 307.0, 377.0, 382.0]
     );
-    // The engine (EventSettled-v1, settled-value rule): `Change` true at 377 s and at 382 s is two
+    // The engine (HostTick v1, settled-value rule): `Change` true at 377 s and at 382 s is two
     // events, as in Modelica.
     assert_eq!(engine_resets, modelica);
 }

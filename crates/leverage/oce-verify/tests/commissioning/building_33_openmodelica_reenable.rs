@@ -3,7 +3,7 @@
 //!
 //! The enable falls at 377 s and rises at 382 s, consecutive frames. Modelica's `Change` is true
 //! at each instant, so the PI's `when trigger` fires at both and OpenModelica reinitialises the
-//! integrator at 382 s: the valve is `lim(y_reset) = 0` there. Under EventSettled-v1 `Change` holds
+//! integrator at 382 s: the valve is `lim(y_reset) = 0` there. Under HostTick v1 `Change` holds
 //! its output for a frame, true at 377 s and at 382 s; under the settled-value rule (design note
 //! `docs/design/pulse-event-inputs.md`) it is a primitive pulse, so `trigger` fires on both frames
 //! and the engine resets at 382 s too. `CoolingCoilValveReenableProbe.mo` runs the same frames with

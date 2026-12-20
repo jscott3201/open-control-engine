@@ -1,8 +1,8 @@
-//! The EventSettled-v1 frame driver on hand-built executables: the refusal order, that every
-//! refusal precedes mutation, fan-out staging, equal-time transitions, the sequence and time
-//! limits, the domain rule's edge cases, and the exact typing of Enum and String slots. The
-//! facade-level and blob-level equivalence over the G36 corpus lives in `oce-api`
-//! (`blob_dual_path_tests.rs`) and `tests/blob_execution.rs`.
+//! The HostTick v1 frame driver on hand-built executables: the refusal order, that every refusal
+//! precedes mutation, fan-out staging, equal-time transitions, the sequence and time limits, the
+//! domain rule's edge cases, and the exact typing of Enum and String slots. The facade-level and
+//! blob-level equivalence over the G36 corpus lives in `oce-api` (`blob_dual_path_tests.rs`) and
+//! `tests/blob_execution.rs`.
 //!
 //! No registry block has an Enum or String port, so no load holds an Enum or String boundary
 //! signal: the facade refuses one, detached or attached (issue #817). The driver's checks for

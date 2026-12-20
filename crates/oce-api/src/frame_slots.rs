@@ -1,5 +1,5 @@
 //! Slot-indexed complete-frame execution: names resolved to slots once, then `(t, &[Value])`
-//! frames over the same core EventSettled-v1 driver as the named path (issue #444; design note
+//! frames over the same core HostTick v1 driver as the named path (issue #444; design note
 //! `docs/design/replay.md`, decisions 4 and 14).
 //!
 //! [`Engine::frame_slots`] resolves the executable boundary once into a [`FrameSlots`] map: input
@@ -122,8 +122,7 @@ impl FrameSlots {
     }
 }
 
-/// One accepted slot-indexed EventSettled-v1 transition, borrowed from the engine that committed
-/// it.
+/// One accepted slot-indexed HostTick v1 transition, borrowed from the engine that committed it.
 ///
 /// Outputs are the same values, with the same exact bits, as the [`crate::CompletedFrame`] the
 /// named path would return for the same frame, read in output-slot order
@@ -323,8 +322,8 @@ impl Engine {
         })
     }
 
-    /// Commit exactly one EventSettled-v1 transition at `time` model seconds from one value per
-    /// input slot of `slots`, and borrow its outputs in output-slot order.
+    /// Commit exactly one HostTick v1 transition at `time` model seconds from one value per input
+    /// slot of `slots`, and borrow its outputs in output-slot order.
     ///
     /// The slot-indexed twin of [`Self::prepare_frame`] followed by [`Self::execute_frame`]: the
     /// same core driver ([`oce_graph::frame::FrameDriver`]) checks and commits it, so a frame whose

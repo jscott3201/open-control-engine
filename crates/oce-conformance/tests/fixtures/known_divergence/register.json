@@ -149,7 +149,7 @@
       "reviewed_on": "2026-11-22",
       "reviewed_commit": "56f932479a4d77f647cf0b62d503d37f6cfd66dd",
       "state": "open",
-      "disposition": "Documented EventSettled-v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): a cone that reads a Pre keeps the rising edge (decision 5), because OpenModelica's Pre settles in the second event iteration of an instant and the engine's a frame later. Nothing is refused.",
+      "disposition": "Documented HostTick v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): a cone that reads a Pre keeps the rising edge (decision 5), because OpenModelica's Pre settles in the second event iteration of an instant and the engine's a frame later. Nothing is refused.",
       "upstream_issue": {
         "status": "not_applicable",
         "url": null
@@ -201,7 +201,7 @@
       "reviewed_on": "2026-11-22",
       "reviewed_commit": "56f932479a4d77f647cf0b62d503d37f6cfd66dd",
       "state": "open",
-      "disposition": "Documented EventSettled-v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): the engine evaluates once per frame and shows every event of the frame interval at its end; a frame that spans several instants of a SampleTrigger fires once, and the block warns once (decision 2). The host obligation is a frame step at or below the sample period.",
+      "disposition": "Documented HostTick v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): the engine evaluates once per frame and shows every event of the frame interval at its end; a frame that spans several instants of a SampleTrigger fires once, and the block warns once (decision 2). The host obligation is a frame step at or below the sample period.",
       "upstream_issue": {
         "status": "not_applicable",
         "url": null
@@ -253,7 +253,7 @@
       "reviewed_on": "2026-11-22",
       "reviewed_commit": "56f932479a4d77f647cf0b62d503d37f6cfd66dd",
       "state": "open",
-      "disposition": "Documented EventSettled-v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): EventSettled-v1 snaps every event of the frame interval to the frame's time and evaluates it with the frame's inputs (section 6, snapping); the count of samples agrees, the sampled value is the frame's.",
+      "disposition": "Documented HostTick v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): HostTick v1 snaps every event of the frame interval to the frame's time and evaluates it with the frame's inputs (section 6, snapping); the count of samples agrees, the sampled value is the frame's.",
       "upstream_issue": {
         "status": "not_applicable",
         "url": null
@@ -305,7 +305,7 @@
       "reviewed_on": "2026-11-22",
       "reviewed_commit": "56f932479a4d77f647cf0b62d503d37f6cfd66dd",
       "state": "open",
-      "disposition": "Documented EventSettled-v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): a cone that reads a Pre keeps the rising edge (decision 5); a sample true on every frame is one rising edge through it. Nothing is refused.",
+      "disposition": "Documented HostTick v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): a cone that reads a Pre keeps the rising edge (decision 5); a sample true on every frame is one rising edge through it. Nothing is refused.",
       "upstream_issue": {
         "status": "not_applicable",
         "url": null
@@ -621,7 +621,7 @@
       "reviewed_on": "2026-11-22",
       "reviewed_commit": "7a11a240373c574b940068961bd2e998ca34b3f7",
       "state": "open",
-      "disposition": "Documented EventSettled-v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): every event of the frame interval is snapped to the frame's time (section 6, snapping), as DVG-000005; timC0 shows the same.",
+      "disposition": "Documented HostTick v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): every event of the frame interval is snapped to the frame's time (section 6, snapping), as DVG-000005; timC0 shows the same.",
       "upstream_issue": {
         "status": "not_applicable",
         "url": null
@@ -631,7 +631,7 @@
     },
     {
       "id": "DVG-000012",
-      "summary": "A Pre on one event input of a two-input consumer: Toggle(u = Not(SampleTrigger(3 s, shift 0.5)), clr = Pre(b)) with b rising at 1 s; OpenModelica's pre(b) settles inside the instant and clears the toggle at 1 s, EventSettled-v1's Pre a frame later. The consumer keeps the rising edge on both inputs (decision 5, the per-consumer fallback of the second review of GitHub #805).",
+      "summary": "A Pre on one event input of a two-input consumer: Toggle(u = Not(SampleTrigger(3 s, shift 0.5)), clr = Pre(b)) with b rising at 1 s; OpenModelica's pre(b) settles inside the instant and clears the toggle at 1 s, HostTick v1's Pre a frame later. The consumer keeps the rising edge on both inputs (decision 5, the per-consumer fallback of the second review of GitHub #805).",
       "subject": {
         "class": "CDL.Logical.Toggle",
         "scenario": "MixedFallbackPilot",

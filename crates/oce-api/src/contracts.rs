@@ -38,7 +38,7 @@ pub enum ContractDomain {
     Parameters,
     /// Warning-only block evidence and collection boundaries.
     Assertions,
-    /// Fixed EventSettled-v1 semantics; not a profile selector.
+    /// Fixed HostTick v1 semantics; not a profile selector.
     ExecutionProfile,
 }
 

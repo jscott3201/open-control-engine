@@ -192,7 +192,7 @@ pub(super) fn fixture_status(sequence: &str) -> &'static str {
         | COOLING_ONLY_SYSTEM_REQUESTS
         | REHEAT_OVERRIDES => "supported-runtime-sequence source-verified composite",
         TIME_SUPPRESSION | COOLING_ONLY_CONTROLLER | RELIEF_FAN_GROUP => {
-            "supported-runtime-sequence EventSettled-v1-profile composite"
+            "supported-runtime-sequence HostTick-v1-profile composite"
         }
         SAT | ECON | VAV => "supported-fixture-only fixture-local composition",
         _ => unreachable!("unknown G36 sequence {sequence}"),

@@ -244,28 +244,28 @@ fn malformed_descriptor_fields_refuse_instead_of_becoming_ignored_extensions() {
         DESCRIPTOR.replace("catalog-schema:1", "catalog-schema:0"),
         DESCRIPTOR.replace("io-schema:1", "io-schema:4294967296"),
         DESCRIPTOR.replace("792b6a02", "792B6A02"),
-        DESCRIPTOR.replace("EventSettled-v1", "arbitrary"),
-        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v01"),
-        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v0"),
-        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v"),
-        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-1"),
-        DESCRIPTOR.replace("EventSettled-v1", "Event-Settled-v1"),
-        DESCRIPTOR.replace("EventSettled-v1", "Event_Settled-v1"),
-        DESCRIPTOR.replace("EventSettled-v1", "1EventSettled-v1"),
-        DESCRIPTOR.replace("EventSettled-v1", "-v1"),
-        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v4294967296"),
+        DESCRIPTOR.replace("HostTick-v1", "arbitrary"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v01"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v0"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-1"),
+        DESCRIPTOR.replace("HostTick-v1", "Host-Tick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "Host_Tick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "1HostTick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v4294967296"),
         // Hostile spellings of the profile label: never normalised, never read as another label.
-        DESCRIPTOR.replace("EventSettled-v1", "EventSettl\u{e9}d-v1"),
-        DESCRIPTOR.replace("EventSettled-v1", "\u{415}ventSettled-v1"),
-        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v1 "),
-        DESCRIPTOR.replace("EventSettled-v1", " EventSettled-v1"),
-        DESCRIPTOR.replace("EventSettled-v1", "Event\u{7}Settled-v1"),
-        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v1\t"),
-        DESCRIPTOR.replace("EventSettled-v1", "Event\0Settled-v1"),
-        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v1\0"),
-        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-V1"),
-        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v+1"),
-        DESCRIPTOR.replace("EventSettled-v1", "EventSettled-v-1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostT\u{ed}ck-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "\u{41d}ostTick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v1 "),
+        DESCRIPTOR.replace("HostTick-v1", " HostTick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "Host\u{7}Tick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v1\t"),
+        DESCRIPTOR.replace("HostTick-v1", "Host\0Tick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v1\0"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-V1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v+1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v-1"),
         DESCRIPTOR.replace("0.13.0", "010.13.0"),
         DESCRIPTOR.replace("0.13.0", "0.13.0-01"),
         DESCRIPTOR.replace("0.13.0", "0.13.0+"),
@@ -344,14 +344,15 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
             CompatibilityMismatch::ParameterSchema,
         ),
         (
-            "EventSettled-v1",
-            "EventSettled-v2",
+            "HostTick-v1",
+            "HostTick-v2",
             CompatibilityMismatch::ExecutionProfile,
         ),
-        // The label engines up to 0.12.0 wrote is well formed and names another profile.
+        // The label the event-iteration driver will carry (#1200) is well formed and names
+        // another profile.
         (
-            "EventSettled-v1",
             "HostTick-v1",
+            "EventSettled-v1",
             CompatibilityMismatch::ExecutionProfile,
         ),
         (
@@ -409,32 +410,28 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
 }
 
 #[test]
-fn a_record_carrying_a_release_0_12_0_descriptor_is_a_profile_mismatch() {
-    // Engines up to 0.12.0 wrote the label `HostTick-v1` beside their own version. The profile
-    // line is compared before the version line, so such a record reads as another profile.
+fn a_record_carrying_a_release_0_12_0_descriptor_has_the_same_profile_and_another_build() {
+    // Engines up to 0.12.0 wrote the same label, `HostTick-v1`, beside their own version, so
+    // such a record reads as the same profile and is refused only for its build.
     let expected = CompatibilityDescriptor::current(None);
     let payload = hex(include_str!("fixtures/replay_add.hex"));
     let current_version = format!("oce-api-version:{}\n", env!("CARGO_PKG_VERSION"));
     assert_eq!(
         DESCRIPTOR
-            .matches("execution-profile:EventSettled-v1\n")
+            .matches("execution-profile:HostTick-v1\n")
             .count(),
         1
     );
     assert_eq!(DESCRIPTOR.matches(&current_version).count(), 1);
-    let release = DESCRIPTOR
-        .replace(
-            "execution-profile:EventSettled-v1\n",
-            "execution-profile:HostTick-v1\n",
-        )
-        .replace(&current_version, "oce-api-version:0.12.0\n");
+    let release = DESCRIPTOR.replace(&current_version, "oce-api-version:0.12.0\n");
+    assert_ne!(release, DESCRIPTOR);
     let bytes = assemble(&release, None, &payload);
     for _ in 0..3 {
         let record = ReplayRecord::from_bytes(&bytes).unwrap();
         assert_eq!(
             record.check_compatible(&expected),
             Err(ReplayError::DescriptorMismatch(
-                CompatibilityMismatch::ExecutionProfile
+                CompatibilityMismatch::Build
             ))
         );
     }
@@ -447,22 +444,23 @@ fn a_well_formed_profile_label_decodes_and_compares_exactly_never_as_compatible(
     let expected = CompatibilityDescriptor::current(None);
     let payload = hex(include_str!("fixtures/replay_add.hex"));
     let mut labels = [
-        "eventsettled-v1",
-        "EVENTSETTLED-v1",
-        "eventSettled-v1",
-        "EventSettled-v2",
-        "EventSettled-v10",
-        "EventSettled-v4294967295",
-        "EventSettled1-v1",
+        "hosttick-v1",
+        "HOSTTICK-v1",
+        "hostTick-v1",
+        "HostTick-v2",
+        "HostTick-v10",
+        "HostTick-v4294967295",
+        "HostTick1-v1",
+        "EventSettled-v1",
         "E-v1",
     ]
     .map(String::from)
     .to_vec();
     // The longest well-formed descriptor: a profile name that brings the text to the cap.
     let pad = 1024 - DESCRIPTOR.len();
-    labels.push(format!("EventSettled{}-v1", "a".repeat(pad)));
+    labels.push(format!("HostTick{}-v1", "a".repeat(pad)));
     for label in labels {
-        let text = DESCRIPTOR.replace("EventSettled-v1", &label);
+        let text = DESCRIPTOR.replace("HostTick-v1", &label);
         assert!(text.len() <= 1024, "{label}");
         let bytes = assemble(&text, None, &payload);
         for _ in 0..3 {
@@ -482,12 +480,12 @@ fn a_well_formed_profile_label_decodes_and_compares_exactly_never_as_compatible(
 fn a_well_formed_descriptor_one_byte_past_the_cap_is_malformed() {
     let payload = hex(include_str!("fixtures/replay_add.hex"));
     let at = DESCRIPTOR.replace(
-        "EventSettled-v1",
-        &format!("EventSettled{}-v1", "a".repeat(1024 - DESCRIPTOR.len())),
+        "HostTick-v1",
+        &format!("HostTick{}-v1", "a".repeat(1024 - DESCRIPTOR.len())),
     );
     assert_eq!(at.len(), 1024);
     ReplayRecord::from_bytes(&assemble(&at, None, &payload)).unwrap();
-    let past = at.replace("EventSettled", "EventSettleda");
+    let past = at.replace("HostTick", "HostTicka");
     assert_eq!(past.len(), 1025);
     refuses(
         &assemble(&past, None, &payload),

@@ -458,7 +458,7 @@ pub fn goldens() -> Vec<Golden> {
             1.0,
             0.0,
             "scenario=negative_start_coarse; period=1.0, shift=0.0; ticks t=[-4,-1.5,1,3.5] (start on an instant, tick step 2.5 > period)",
-            "SampleTrigger.mo: t0=integer(start/period)*period+mod(shift,period)=-4 is the start, so the first tick is an instant; every later tick passes two or three instants and is true once (EventSettled-v1: one output per tick)",
+            "SampleTrigger.mo: t0=integer(start/period)*period+mod(shift,period)=-4 is the start, so the first tick is an instant; every later tick passes two or three instants and is true once (HostTick v1: one output per tick)",
         ));
     }
 

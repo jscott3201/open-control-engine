@@ -4,7 +4,7 @@ catalog:catalog:1:fnv1a128:792b6a02de93b1fce53441d22c1aafab
 io-schema:1
 value-schema:1
 parameter-schema:1
-execution-profile:EventSettled-v1
+execution-profile:HostTick-v1
 execution-profile-schema:1
 oce-api-version:0.13.0
 content:none

@@ -389,8 +389,7 @@ release 0.8.0 ahead of the API pass, issue #949; `tests/engine_0_9_0_artefacts.r
 release 0.9.0 for library integration, issue #984; `tests/engine_0_10_0_artefacts.rs`
 covers release 0.10.0 for the bare `-0` change of meaning, issue #719;
 `tests/engine_0_11_0_artefacts.rs` covers release 0.11.0 for connector agreement, issue #829;
-`tests/engine_0_12_0_artefacts.rs` covers release 0.12.0 for the profile rename to
-`EventSettled-v1` ahead of event iteration, issue #1197).
+`tests/engine_0_12_0_artefacts.rs` covers release 0.12.0 for the 0.13.0 bump, issue #1197).
 A version bump is not a release: it cuts no tag
 and leaves the unreleased fragments in `changelog.d/`. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
@@ -759,7 +758,7 @@ the resealed bit flips of one blob that still have a summary (`tests/blob_refusa
 
 ## The frame driver lives in `oce-graph`, and its run digests move with behaviour
 
-The EventSettled-v1 frame driver (time checks, per-slot input checks, the non-finite policy, the
+The HostTick v1 frame driver (time checks, per-slot input checks, the non-finite policy, the
 accepted-frame sequence, staging and the single evaluation) is `oce_graph::frame` (GitHub #401).
 `oce-api`'s `prepare_frame`/`execute_frame` resolve names and call it; `oce_graph::blob::Executable`
 calls it by slot on a `no_std` target. Change a frame rule there, never in the facade:
