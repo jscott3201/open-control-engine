@@ -4,7 +4,7 @@ use core::fmt;
 
 /// The largest frame-time magnitude the engine accepts, in model seconds. A copy of
 /// `oce_api::MAX_FRAME_TIME_MAGNITUDE`, held equal to it by a test.
-const MAX_FRAME_TIME_MAGNITUDE: f64 = f64::MAX / 4.0;
+pub(crate) const MAX_FRAME_TIME_MAGNITUDE: f64 = f64::MAX / 4.0;
 
 /// How many units in the last place instants and windows must lie apart.
 const RESOLVABLE_UNITS: f64 = 4.0;
@@ -112,6 +112,10 @@ pub enum CadenceError {
     /// At the largest time of the cadence the clock is too coarse: the windows, or at half a
     /// period the instants, lie less than four units in the last place apart.
     Resolution,
+    /// The gap of a [`crate::MaxGap`] is outside its range: with frames as sightings, below one
+    /// period or not below two; with reported sightings, not above zero or above the engine's
+    /// frame-time limit. A NaN is outside both.
+    Gap,
     /// The time to locate is a NaN or an infinity.
     NotFinite,
     /// The time to locate is before the start of the first window.
@@ -129,6 +133,7 @@ impl fmt::Display for CadenceError {
             Self::Tolerance => "the tolerance is not at least zero and below half the period",
             Self::Horizon => "the horizon is not a time from the first instant to the limit",
             Self::Resolution => "the clock cannot tell the windows apart at the cadence's times",
+            Self::Gap => "the maximum gap is outside its range",
             Self::NotFinite => "the time is not finite",
             Self::BeforeStart => "the time is before the first window",
             Self::PastHorizon => {
@@ -141,7 +146,7 @@ impl fmt::Display for CadenceError {
 impl core::error::Error for CadenceError {}
 
 /// Refuse with `error` unless `condition` holds. A comparison with a NaN does not hold.
-fn require(condition: bool, error: CadenceError) -> Result<(), CadenceError> {
+pub(crate) fn require(condition: bool, error: CadenceError) -> Result<(), CadenceError> {
     if condition { Ok(()) } else { Err(error) }
 }
 
@@ -294,6 +299,16 @@ impl Cadence {
             after: index,
             margin: (end - time).max(time - self.lower(index + 1)),
         })
+    }
+
+    /// The first window that begins after `time`: every earlier one begins at or before it. One
+    /// past the last window when none does. `time` is finite.
+    pub(crate) fn first_begun_after(&self, time: f64) -> u64 {
+        if self.lower(0) <= time {
+            self.last_begun(time) + 1
+        } else {
+            0
+        }
     }
 
     /// Instant `index` as computed, wherever it lies.

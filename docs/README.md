@@ -285,7 +285,7 @@ questions its reviewer ruled on; the contracts above remain the authority for sh
 | [`oce-diff`](../crates/leverage/oce-diff/README.md) | The structural diff as built: block identity and the bounded rename pass, the `oce-diff/1` data with its four sections and their kinds, what an invalid model means to it, the two renderers, how its cost is pinned and how the goldens regenerate |
 | [`oce-registry`](../crates/leverage/oce-registry/README.md) | Registry schema, path grammar and offline bundle verification |
 | [`oce-bind`](../crates/leverage/oce-bind/README.md) | Offline site binding for required inputs, decision evidence and revalidated live frame plans |
-| [`oce-cadence`](../crates/leverage/oce-cadence/README.md) | Nominal frame instants for a host on a schedule: how to stamp a frame, what is on time, and what a cadence refuses when it is built |
+| [`oce-cadence`](../crates/leverage/oce-cadence/README.md) | Nominal frame instants for a host on a schedule: how to stamp a frame, what is on time, and what a cadence refuses when it is built; the frame-continuity flag and the order of a frame around it |
 | [`CHANGELOG.md`](../CHANGELOG.md) | Notable changes |
 | [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md) | The third-party material in the repository, its licences and where each licence text is kept |
 

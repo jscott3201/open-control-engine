@@ -192,8 +192,8 @@ not count time that the system is suspended"; `CLOCK_BOOTTIME` does
 clocks that stop: `CLOCK_MONOTONIC` on Linux, `CLOCK_UPTIME_RAW` on macOS. A paused virtual machine
 can do the same and give its guest no wake-up to see: QEMU's
 [KVM clock](https://github.com/qemu/qemu/commit/00f4d64ee76e873be881a82d893a591487aa7950) counts
-only while the machine runs. Step 5 adds this to the
-[host responsibilities](../host-responsibilities.md#time-is-host-supplied).
+only while the machine runs. Step 5 added this to the
+[host responsibilities](../host-responsibilities.md#which-clocks-keep-time).
 
 **A forward step needs no report.** One that takes a frame out of its window shows as an unplaced
 frame or an empty window. One that does not, so any step within the tolerance of a frame on its
@@ -441,7 +441,8 @@ pub fn seconds_from_nanos(offset: i128) -> f64;
 
 #[non_exhaustive]
 pub enum CadenceError {
-    Start, Period, Tolerance, Horizon, Resolution,  // at construction; step 5 adds `Gap`
+    Start, Period, Tolerance, Horizon, Resolution,  // at construction
+    Gap,                                            // a maximum gap (§3.2)
     NotFinite, BeforeStart, PastHorizon,            // a time, or an index after the last instant
 }
 ```
@@ -510,7 +511,8 @@ is stamped with `instant(index)`, so the reading's rounding and jitter never rea
 | In window `k` again (a second frame for one instant) | `OnTime { k }` | None: do not run it. An equal-time frame advances state again ([one call is one transition](../host-responsibilities.md#one-call-is-one-hosttick-transition)). | Not asked. |
 | Late past `hi_k`, before `lo_(k+1)` (below the half only) | `Between { after: k }` | Its reading: run it, so control never stops (§3.4). | False: unplaced. |
 | Before the first window or after the last | Refused | Its reading: run it, and raise an alarm. | False: refused. |
-| Past one or more empty windows | `OnTime` of the window it lies in | That window's instant. | False: missed. |
+| Past one or more empty windows, on time for the instant its tick serves | `OnTime` of the window it lies in | That window's instant. | False: missed. |
+| Late for the instant its tick serves, inside a later instant's window | `OnTime` of that later window, whose `index` is not the tick's | Its reading: stamped with the later instant, it would take that instant's frame (§3.4). | False: missed. |
 | On a shared end at the half | The later window | That instant. | By the rule. |
 
 **The search.** `locate` and the tracker estimate the window from `(t - lo_0) / T` with one
@@ -704,14 +706,14 @@ false, so a misconfigured start time never stops control.
 let cadence = Cadence::new(0.0, 60.0, 3.2e9)?;            // 60 s polls, about a century
 let mut continuity = FrameContinuity::new(Schedule::Cadence(cadence));  // in every new process
 loop {
-    wait_for_tick();                                      // on the clock read below (duty 2)
+    let due = wait_for_tick();                            // on the clock read below (duty 2)
     let (now, lost_time) = clock.read();                  // one checked reading (§3.5)
     if lost_time { continuity.report(Break::ClockStep); } // duties 1 and 8
     let reading = seconds_from_nanos(now - origin_nanos);
-    // On time: stamp the instant. Otherwise run at the reading; the flag reads false.
+    // On time for the instant this tick serves: stamp it. Otherwise run at the reading.
     let time = match cadence.locate(reading) {
-        Ok(Slot::OnTime { instant, .. }) => instant,
-        Ok(Slot::Between { .. }) => reading,
+        Ok(Slot::OnTime { index, instant, .. }) if index == due => instant,
+        Ok(_) => reading,                                 // late or early: the flag reads false
         Err(error) => { alarm(error); reading }           // the declaration or the clock is wrong
     };
     if engine.last_frame_time() == Some(time) { continue; }  // a second frame for one instant
@@ -726,6 +728,15 @@ loop {
     }
 }
 ```
+
+**`locate` gives the nearest window, not the instant a late frame was due for.** A frame due at 120
+that runs at 170 is `OnTime` for 180. Stamped 180, it would leave the real instant 180 without a
+frame, because the guard on `last_frame_time` skips it. So the loop compares `index` with the
+instant its tick serves, and runs the frame at its reading when they differ.
+
+**One late frame gives one false verdict.** Frames at 0, 60, 140 and 180 read true, true, false,
+true, and so do 0, 60, 170 and 180: the late frame was accepted, so the next one has lost nothing
+more.
 
 The loop asks the engine, not a variable of its own, whether an instant has already run: after a
 restart a variable is empty, and the same instant would run twice.
@@ -908,7 +919,7 @@ present the gap rule as settled, since question 4 of §8 is open.
 
 > **A re-anchor breaks frame continuity.** The engine's re-anchor count changes with each re-anchor.
 > The frame-continuity helper compares it from frame to frame, so a host's [frame-continuity
-> input](../host-responsibilities.md#time-is-host-supplied) reads false at the first frame after a
+> input](../host-responsibilities.md#frame-continuity-is-host-computed) reads false at the first frame after a
 > re-anchor, whether or not the host reported it. A host that re-anchors inside a frame and submits
 > it again takes the flag again first. Under the semantics audit's gap rule, elapsed-time blocks
 > pause across the re-anchored interval: a delay or a hold resumes where it stopped, and a block
@@ -984,14 +995,31 @@ copy was current, and a silence of exactly the gap can be lost to rounding.
 - The bounds of §1.5 and §1.7 are sharp: one tick beyond them, the search finds a hidden drop.
 - The exact sequences of the four reviews are named tests.
 
-**The model has an earlier horizon.** There it bounds times, not instants (§3.1). Its histories last
-at most 14 periods and its horizon is a million periods out, so no figure above depends on it.
-Step 5 gives the model the horizon of §3.1 when it adopts it.
+**The model had an earlier horizon** when the figures above were taken: it bounded times, not
+instants (§3.1). Its histories last at most 14 periods and its horizon is a million periods out, so
+no figure depends on it. Step 5 gave the model the horizon of §3.1 when it adopted it
+(`crates/leverage/oce-cadence/tests/continuity`), and runs the crate's tracker beside the reference
+one there.
+
+**A replaced engine and the seed of its tracker** came into the model with step 5 (#1271). In the
+running process the host puts a new engine in the place of the old one, with a new tracker, and
+may declare a schedule whose time counts from the new engine's first tick. It gives a tracker with
+reported sightings the time of the input's last sample, moved to the new engine's time, where it
+usually lies before the start. For this the oracle's meaning of a silence was made exact in one
+place: the silence that still lasts at a frame began when the host's copy was last really current,
+also when that was before the engine's state began. Before, every silence counted from the state's
+beginning at the earliest, so no seed could be wrong. The search then needed one more duty: the
+only source of a seed is the last sighting the old tracker still holds, `last_sighting()`, read
+after the host has reported every loss of time it knows of. When the tracker has dropped its
+sighting the host gives nothing. A sample time the host keeps for itself is not a seed, because
+the tracker finds steps that the host never reported. Named tests hold the sequences that read
+true without the duty.
 
 **The model does not cover** the precision of §3.1 beyond those tick lengths and origins, a new
 declaration with another period or tolerance (the fourth review's own host did), a clock that is
 set while the machine is suspended, a real engine, two threads, the latency of a message, replay
-(§4) or the binder (§5).
+(§4) or the binder (§5). Its histories last at most 14 periods, so the horizon of §3.1, the whole
+last window and the precision of a long run are held by named tests only, not by the search.
 
 **The tests the build adds.** These follow the four pillars of `TESTING.md`; thin coverage is a
 blocking defect. Everything above runs against the crate's tracker. Beyond it:
@@ -1133,9 +1161,9 @@ fail-safe one was taken.
 
 ## 9. Not verified
 
-- Built so far: `oce-cadence` with §3.1, and `Engine::last_frame_time` of §3.3 (#1269). Every other
-  API above is a proposal. The reference model is test code, and no engine or Library harness has
-  run the rules.
+- Built so far: `oce-cadence` with §3.1, `Engine::last_frame_time` of §3.3 (#1269), and the tracker
+  of §3.2 with the clock check of §3.5 as `ClockCheck` (#1271). The replay and binder parts are
+  proposals. No Library harness has run the rules.
 - A search is evidence, not a proof. The bounds of §1.5 have the short argument given there; the
   rest of §1.3, §1.7 and §3.2 rests on the histories the generator can make. What it does not cover
   is listed in §7.1.
@@ -1144,8 +1172,10 @@ fail-safe one was taken.
   rules until the fourth review: it remembered over a restart what its clock had lost. A reviewer
   should check what the host and the oracle are allowed to know.
 - The table of §3.5 comes from a separate throwaway simulation with one author and no second
-  review. The reference model still has the host report every loss at the right moment; it does not
-  simulate a second clock.
+  review, and it is not in the tree. Step 5 wrote a smaller one into the crate's tests
+  (`tests/clock_check.rs`): it agrees on which ways to look fail and that the reading's own pair
+  never does, and its counts are its own. The reference model still has the host report every loss
+  at the right moment; it does not simulate a second clock.
 - Rare faults need fresh seeds, so step 5 runs the long search on seeds not used here.
 - The duties of §1.4 and §1.7 are the ones the simulated host needed. A real host can fail in ways
   the simulated one does not have.
