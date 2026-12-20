@@ -8,7 +8,7 @@
 use std::sync::atomic::Ordering;
 
 use crate::beside::Tracker;
-use crate::host::{SEEDS, is_missed, run};
+use crate::host::{SEEDS, is_missed, run, run_counting_seeds};
 use crate::oracle::{Fact, Ticks, judge};
 use crate::reviews::{Rig, reported};
 use crate::rules::{Refusal, Rules};
@@ -49,6 +49,15 @@ fn flags(setup: &Setup, happenings: &[(Ticks, Happening)], duties: Duties) -> Ve
         _ => None,
     });
     frames.collect()
+}
+
+/// How many seeds the host of this history gave a new tracker.
+fn seeds_given(setup: &Setup, happenings: &[(Ticks, Happening)], duties: Duties) -> u64 {
+    let script = Script {
+        beats: Vec::new(),
+        happenings: happenings.to_vec(),
+    };
+    run_counting_seeds(setup, &script, Rules::NOTE, duties).1
 }
 
 fn replace(seeds: bool) -> Happening {
@@ -104,9 +113,8 @@ fn a_host_that_saw_its_clock_lose_time_gives_no_seed() {
         (21, replace(true)),
         (70, Happening::Reread),
     ];
-    let given = SEEDS.given.load(Ordering::Relaxed);
     let after = flags(&host(9), &happenings, Duties::KEPT);
-    assert_eq!(SEEDS.given.load(Ordering::Relaxed), given);
+    assert_eq!(seeds_given(&host(9), &happenings, Duties::KEPT), 0);
     assert_eq!(
         after,
         [
@@ -288,10 +296,9 @@ fn a_loss_of_time_the_host_knows_of_is_reported_before_the_old_tracker_is_read()
         (50, Happening::ClockStep(-30)),
         (64, replace(true)),
     ];
-    let given = SEEDS.given.load(Ordering::Relaxed);
     let leaves_steps = Duties::KEPT.without(Duty::ReportVisibleSteps);
     let after = flags(&host(7), &happenings, leaves_steps);
-    assert_eq!(SEEDS.given.load(Ordering::Relaxed), given);
+    assert_eq!(seeds_given(&host(7), &happenings, leaves_steps), 0);
     assert!(
         after.iter().all(|(at, flag)| *at < 64 || !flag),
         "{after:?}"

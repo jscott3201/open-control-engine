@@ -107,6 +107,8 @@ struct Host<'a> {
     sample: Option<f64>,
     /// A seed the new tracker was given and no verdict has met yet.
     seed: Option<f64>,
+    /// How many seeds this host gave.
+    seeds_given: u64,
     accepting: Option<(Ticks, Token)>,
     held_reported: bool,
     beats: std::slice::Iter<'a, Beat>,
@@ -121,6 +123,17 @@ struct Host<'a> {
 
 /// Runs one script and returns what really happened.
 pub fn run(setup: &Setup, script: &Script, rules: Rules, duties: Duties) -> Vec<Fact> {
+    run_counting_seeds(setup, script, rules, duties).0
+}
+
+/// Runs one script and returns what really happened, and how many seeds this host gave a new
+/// tracker.
+pub fn run_counting_seeds(
+    setup: &Setup,
+    script: &Script,
+    rules: Rules,
+    duties: Duties,
+) -> (Vec<Fact>, u64) {
     let mut host = Host::new(setup, script, rules, duties);
     let mut happenings = script.happenings.iter().peekable();
     for now in (setup.first - 1) * PERIOD..setup.periods * PERIOD {
@@ -137,7 +150,7 @@ pub fn run(setup: &Setup, script: &Script, rules: Rules, duties: Duties) -> Vec<
         }
         host.tick(now);
     }
-    host.log
+    (host.log, host.seeds_given)
 }
 
 /// Whether the loss before a frame makes a true flag wrong, under the meaning of the mode.
@@ -178,6 +191,7 @@ impl<'a> Host<'a> {
             last_sighting: f64::NEG_INFINITY,
             sample: None,
             seed: None,
+            seeds_given: 0,
             accepting: None,
             held_reported: false,
             beats: script.beats.iter(),

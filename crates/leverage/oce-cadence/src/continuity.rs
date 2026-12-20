@@ -256,10 +256,11 @@ impl FrameContinuity {
     /// re-read.
     ///
     /// `time` is the time a frame taken at the same moment would carry, so a value polled for a
-    /// frame carries the frame's own time. It may lie before the schedule's start: a new tracker
-    /// in a process that kept running is given what the tracker it replaces still holds,
-    /// [`Self::last_sighting`], moved to the new engine's time, and nothing when that is `None`.
-    /// An earlier time than the true one is safe.
+    /// frame carries the frame's own time. It may lie before the schedule's start: for a new
+    /// tracker in a process that kept running, the host reports every loss of time it knows of
+    /// to the tracker being replaced, reads [`Self::last_sighting`] from it, and gives the new
+    /// one that time, moved to the new engine's time, and nothing when it reads `None`. An
+    /// earlier time than the true one is safe.
     ///
     /// A sighting more than the gap after the last one, or after the start for the first, pends
     /// [`Break::LapsedSubscription`]; so does one with nothing to be compared with, after a drop.
@@ -303,10 +304,11 @@ impl FrameContinuity {
     /// [`MaxGap::reported`].
     ///
     /// The tracker drops its sighting whenever it can no longer vouch for the host's copy: on a
-    /// reported or detected [`Break::ClockStep`] (a frame or a sighting earlier than a time the
-    /// tracker holds), on a reported [`Break::LapsedSubscription`], on a sighting that is not
-    /// finite, and on a [`Break::Restore`] before the first sighting. A sighting that finds a
-    /// lapse or a clock step itself is still held: it is evidence at its own time.
+    /// reported [`Break::ClockStep`], on one it detects at a verdict (a frame earlier than the
+    /// last sighting or than the last accepted frame), on a reported
+    /// [`Break::LapsedSubscription`], on a sighting that is not finite, and on a
+    /// [`Break::Restore`] before the first sighting. A sighting that finds a lapse, or that is
+    /// earlier than the last one, is itself held: it is evidence at its own time.
     ///
     /// **This is the only source of a seed.** A host that replaces an engine in the running
     /// process reports every loss of time it knows of, reads this from the old tracker, and gives

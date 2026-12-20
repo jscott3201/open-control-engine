@@ -65,6 +65,7 @@ impl Host<'_> {
     pub(super) fn give_seed(&mut self) {
         let Some(sample) = self.sample else { return };
         SEEDS.given.fetch_add(1, Ordering::Relaxed);
+        self.seeds_given += 1;
         if sample < self.schedule().start() {
             SEEDS.before_start.fetch_add(1, Ordering::Relaxed);
         }
