@@ -193,14 +193,17 @@ printf '\033[1mopen-control gate — mode: %s\033[0m\n' "$MODE"
 
 # ── The bare-metal cell (pr-gate.yml's `no-std-build` job) ──────────────────
 # The core four (oce-model, oce-expr, oce-blocks, oce-graph) build without `std` (issues #397,
-# #402), and the firmware image links them for a bare-metal target. This script installs nothing:
+# #402), and the firmware image links them for a bare-metal target. oce-cadence, the one leverage
+# crate built to be embedded, builds beside them with no features (issue #1270); pr-gate.yml runs
+# this cell for a pull request that touches it, which `leverage` mode does not mirror (its closing
+# report says to run `nostd` as well). This script installs nothing:
 # check-no-std.sh and check-firmware-link.sh fail, naming the `rustup target add <target>` command,
 # when a target is missing. A missing target is a failure, never a skip.
 bare_metal_cell() {
   # Build, clippy and the `cargo tree` std-feature scan on thumbv7em-none-eabihf,
-  # riscv32imac-unknown-none-elf and wasm32-unknown-unknown, then the controls that prove both
-  # halves can fail.
-  step 'no_std + alloc core (build, clippy, graph scan)' bash scripts/ci/check-no-std.sh
+  # riscv32imac-unknown-none-elf and wasm32-unknown-unknown, each crate with its own flags, then
+  # the controls that prove both halves can fail.
+  step 'no_std + alloc core and oce-cadence (build, clippy, graph scan)' bash scripts/ci/check-no-std.sh
   step 'no_std check controls' bash scripts/ci/test-check-no-std.sh
   # The math rule (issue #399): the core probe, the clippy.toml list and scope, and the
   # std-float-method mutations in oce-blocks and oce-expr.
@@ -459,6 +462,11 @@ step 'cargo-deny (bans licenses sources)' cargo deny check bans licenses sources
 # These three crates form the state-determinism subset. The scoped conformance strict-bit
 # tests below are additional; the rest of the workspace waits for the release gate — why `full` exists
 # and why a green PR is not evidence that the suite passes.
+# oce-cadence's bit golden rides with the subset (issue #1270): the instants the crate stamps, and
+# the table exact integer arithmetic gives, must equal its checked-in table byte for byte. Each
+# determinism cell runs it before the subset, so here too.
+delegable_step determinism-matrix 'oce-cadence bit golden' \
+  cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail
 delegable_step determinism-matrix 'determinism subset' \
   cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail
 step 'isolated reservation state' python3 scripts/ci/state_verification.py reservation
@@ -479,6 +487,9 @@ step 'strict-bit corpus and controls' \
 if release_codegen; then
   step 'isolated reservation state (release codegen)' python3 scripts/ci/state_verification.py reservation --release
   step 'replay refusal state (release codegen)' python3 scripts/ci/state_verification.py replay --release
+  delegable_step determinism-matrix 'oce-cadence bit golden (release codegen)' \
+    cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release \
+      --cargo-profile release --no-tests=fail
   delegable_step determinism-matrix 'determinism subset (release codegen)' \
     cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci-release \
       --cargo-profile release --no-tests=fail
@@ -590,7 +601,7 @@ row_command() {
   esac
 }
 proof_row_report() {
-  local base paths count needed
+  local base paths count needed advice also
   echo
   echo '────────────────────────────────────────────────────────────────────────────'
   echo 'LOCAL PROOF — the row of the lane-matched table this run is'
@@ -638,11 +649,13 @@ proof_row_report() {
     echo "    origin/development (${base:0:9})."
     return 0
   fi
-  if ! needed="$(printf '%s\n' "$paths" | bash scripts/ci/proof-row.sh 2>/dev/null | sed -n 's/^row=//p')" ||
+  if ! advice="$(printf '%s\n' "$paths" | bash scripts/ci/proof-row.sh 2>/dev/null)" ||
+    ! needed="$(printf '%s\n' "$advice" | sed -n 's/^row=//p')" ||
     [ "$(row_rank "$needed")" -eq 0 ]; then
     echo '  · the row this checkout needs: UNKNOWN. scripts/ci/proof-row.sh did not name one.'
     return 0
   fi
+  also="$(printf '%s\n' "$advice" | sed -n 's/^also=//p')"
   echo "  · the row this checkout needs: \`$needed\` ($(row_command "$needed")), from the $count"
   echo "    path(s) that differ from the merge base with origin/development (${base:0:9}),"
   echo '    uncommitted and untracked files included. Fetch first if that base is stale.'
@@ -652,6 +665,25 @@ proof_row_report() {
     printf '  · \033[31mTHIS MODE DOES NOT COVER THAT ROW.\033[0m Run `%s` and paste that tail.\n' \
       "$(row_command "$needed")"
   fi
+  # proof-row.sh adds `also=nostd` to the leverage row for a change under
+  # crates/leverage/oce-cadence/ (issue #1270): pr-gate.yml runs the bare-metal cell for it, which
+  # `leverage` mode does not run and every heavier mode does.
+  case "$also" in
+    '') ;;
+    nostd)
+      echo '  · it also needs `nostd` (bash .agents/gate.sh nostd): pr-gate.yml runs the bare-metal'
+      echo '    cell for a change under crates/leverage/oce-cadence/.'
+      if [ "$(row_rank "$MODE")" -ge "$(row_rank light)" ]; then
+        echo '  · this mode runs that cell.'
+      else
+        printf '  · \033[31mTHIS MODE DOES NOT RUN THAT CELL.\033[0m Run `%s` and paste that tail too.\n' \
+          'bash .agents/gate.sh nostd'
+      fi
+      ;;
+    *)
+      echo "  · scripts/ci/proof-row.sh also named \`$also\`, which this report does not know; run it."
+      ;;
+  esac
   echo '  · a row does not run every crate'"'"'s tests. Run the suites of the crates the change'
   echo '    touches as well: cargo nextest run -p <crate> --locked --profile ci --no-tests=fail'
 }
@@ -728,6 +760,9 @@ if [ "$MODE" = leverage ]; then
     audits. A `leverage` run mirrors a PR confined to crates/leverage/, the
     docs and the root README.md (whose Quickstart byte-pin and execution it
     did run). If anything else changed, run `bash .agents/gate.sh`.
+  · the bare-metal cell, which pr-gate.yml runs beside the leverage lane for
+    a PR that touches crates/leverage/oce-cadence/ (issue #1270). For such a
+    change, run `bash .agents/gate.sh nostd` as well.
 LEVERAGE
 fi
 
