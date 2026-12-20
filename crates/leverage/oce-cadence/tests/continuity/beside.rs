@@ -142,6 +142,20 @@ impl Tracker {
         }
     }
 
+    /// The last sighting both trackers still hold.
+    pub fn last_sighting(&self) -> Option<f64> {
+        let reference = self.reference.last_sighting();
+        if let Some(built) = &self.built {
+            let built = built.tracker.last_sighting();
+            assert_eq!(
+                built.map(f64::to_bits),
+                reference.map(f64::to_bits),
+                "the last sighting: {built:?} beside {reference:?}"
+            );
+        }
+        reference
+    }
+
     pub fn report(&mut self, cause: Break) {
         self.reference.report(cause);
         if let Some(tracker) = &mut self.built {

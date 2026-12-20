@@ -175,7 +175,7 @@ enum Place {
 /// a new one for an engine this process has just loaded, restored or seeded, and for a new
 /// declaration. A copy kept over a restart reads true after a loss nobody could report, because
 /// the host cannot know what its clock did while it was down. A copy put back inside one process
-/// is a saved tracker too, so the type is not `Clone`:
+/// is a saved tracker too, so the type is not `Clone`, and this does not compile:
 ///
 /// ```compile_fail,E0277
 /// fn copied<T: Clone>() {}
@@ -184,7 +184,7 @@ enum Place {
 ///
 /// A new tracker costs one false frame on an engine that already holds one. Under
 /// [`MaxGap::reported`] it also reads false until a sighting has come and one more frame has
-/// passed, unless the host gives it the last sample's time first ([`Self::sighted`]).
+/// passed, unless the host seeds it from the tracker it replaces ([`Self::last_sighting`]).
 ///
 /// What the tracker cannot see is the host's to report: see the
 /// host responsibilities, "Frame continuity is host-computed".
@@ -257,9 +257,9 @@ impl FrameContinuity {
     ///
     /// `time` is the time a frame taken at the same moment would carry, so a value polled for a
     /// frame carries the frame's own time. It may lie before the schedule's start: a new tracker
-    /// in a process that kept running can be given the time of the input's last sample, unless
-    /// the host has reported [`Break::ClockStep`] or [`Break::LapsedSubscription`] since that
-    /// sample. An earlier time than the true one is safe.
+    /// in a process that kept running is given what the tracker it replaces still holds,
+    /// [`Self::last_sighting`], moved to the new engine's time, and nothing when that is `None`.
+    /// An earlier time than the true one is safe.
     ///
     /// A sighting more than the gap after the last one, or after the start for the first, pends
     /// [`Break::LapsedSubscription`]; so does one with nothing to be compared with, after a drop.
@@ -296,6 +296,42 @@ impl FrameContinuity {
         }
         self.sighting = Sighting::At(time);
         Ok(())
+    }
+
+    /// The time of the last sighting the tracker still holds, in model seconds: `None` before
+    /// the first one, after the tracker dropped it, and on any schedule but
+    /// [`MaxGap::reported`].
+    ///
+    /// The tracker drops its sighting whenever it can no longer vouch for the host's copy: on a
+    /// reported or detected [`Break::ClockStep`] (a frame or a sighting earlier than a time the
+    /// tracker holds), on a reported [`Break::LapsedSubscription`], on a sighting that is not
+    /// finite, and on a [`Break::Restore`] before the first sighting. A sighting that finds a
+    /// lapse or a clock step itself is still held: it is evidence at its own time.
+    ///
+    /// **This is the only source of a seed.** A host that replaces an engine in the running
+    /// process reports every loss of time it knows of, reads this from the old tracker, and gives
+    /// the new one that time, moved to the new engine's time, with [`Self::sighted`] before the
+    /// first verdict. When it reads `None` the host gives nothing, and the new tracker waits for
+    /// a real sighting. A sample time the host keeps for itself is not a seed: the host does not
+    /// know of every step the tracker found.
+    ///
+    /// ```
+    /// use oce_cadence::{EngineMarks, FrameContinuity, MaxGap};
+    ///
+    /// let mut old = FrameContinuity::new(MaxGap::reported(0.0, 60.0)?.into());
+    /// old.sighted(100.0)?;
+    /// assert_eq!(old.last_sighting(), Some(100.0));
+    /// // A frame earlier than the sighting: the clock lost time, and the sighting is dropped.
+    /// assert!(!old.flag(80.0, EngineMarks::new(None)).0);
+    /// assert_eq!(old.last_sighting(), None);
+    /// # Ok::<(), Box<dyn core::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub const fn last_sighting(&self) -> Option<f64> {
+        match self.sighting {
+            Sighting::At(time) => Some(time),
+            Sighting::Never | Sighting::Dropped => None,
+        }
     }
 
     /// The verdict for a frame at `time`, in model seconds, taken before the frame runs. `engine`

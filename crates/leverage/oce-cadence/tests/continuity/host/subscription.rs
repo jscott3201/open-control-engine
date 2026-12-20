@@ -1,10 +1,10 @@
 //! The host's copy of an input: the messages of its subscription, the sightings it gives the
 //! tracker, and what it gives a new tracker of them.
 //!
-//! A host that replaces an engine in the running process still holds the input's value and knows
-//! when it last proved it current. It gives the new tracker that time, moved to the new engine's
-//! time, unless it has seen a loss of time or a lapse since: the old tracker had dropped the
-//! sighting then, and the new one must not get it back.
+//! A host that replaces an engine in the running process still holds the input's value. It gives
+//! the new tracker the last sighting the old one still holds, moved to the new engine's time, and
+//! nothing when the old tracker had dropped its sighting: the tracker knows of steps and lapses
+//! that the host never reported.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -31,12 +31,7 @@ pub static SEEDS: Seeds = Seeds {
 };
 
 impl Host<'_> {
-    /// Reports a cause. The host no longer vouches for a sample from before a loss of time or a
-    /// lapse.
     pub(super) fn report(&mut self, cause: Break) {
-        if matches!(cause, Break::ClockStep | Break::LapsedSubscription) {
-            self.vouched = false;
-        }
         self.tracker.report(cause);
     }
 
@@ -48,18 +43,27 @@ impl Host<'_> {
         if time.is_finite() {
             self.last_sighting = time;
             self.sample = Some(time);
-            self.vouched = true;
         }
         let _ = self.tracker.sighted(time);
     }
 
-    /// Gives a new tracker the time of the input's last sample, if the host vouches for it.
-    pub(super) fn give_seed(&mut self) {
-        let vouched = self.vouched && self.holds_value;
-        let Some(sample) = self.sample else { return };
-        if !vouched && self.duties.keep(Duty::SeedOnlyAVouchedSample) {
-            return;
+    /// What a new tracker may be given, read before the old one goes: the last sighting the old
+    /// tracker still holds, once every loss of time the host knows of is reported. A step the
+    /// host left for the next time to show has not shown yet, and never will in this tracker.
+    pub(super) fn seed_source(&mut self) -> Option<f64> {
+        if !self.duties.keep(Duty::SeedFromTheTracker) {
+            return self.sample;
         }
+        if self.unreported {
+            self.unreported = false;
+            self.report(Break::ClockStep);
+        }
+        self.tracker.last_sighting()
+    }
+
+    /// Gives the new tracker the seed, moved to the new engine's time.
+    pub(super) fn give_seed(&mut self) {
+        let Some(sample) = self.sample else { return };
         SEEDS.given.fetch_add(1, Ordering::Relaxed);
         if sample < self.schedule().start() {
             SEEDS.before_start.fetch_add(1, Ordering::Relaxed);

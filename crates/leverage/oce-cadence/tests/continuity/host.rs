@@ -102,10 +102,9 @@ struct Host<'a> {
     /// A loss of time the host has not reported, and the latest sighting before it.
     unreported: bool,
     last_sighting: f64,
-    /// The time of the last sighting the host gave, in the engine's model time, and whether the
-    /// host still vouches for it: it has seen no loss of time and no lapse since.
+    /// The time of the last sighting the host gave, in the engine's model time, as the host
+    /// keeps it for itself. When the engine is replaced, what the new tracker is to be given.
     sample: Option<f64>,
-    vouched: bool,
     /// A seed the new tracker was given and no verdict has met yet.
     seed: Option<f64>,
     accepting: Option<(Ticks, Token)>,
@@ -178,7 +177,6 @@ impl<'a> Host<'a> {
             unreported: false,
             last_sighting: f64::NEG_INFINITY,
             sample: None,
-            vouched: false,
             seed: None,
             accepting: None,
             held_reported: false,
@@ -283,7 +281,6 @@ impl<'a> Host<'a> {
             self.report(Break::ClockStep);
         } else {
             self.unreported = true;
-            self.vouched = false;
         }
     }
 
@@ -595,6 +592,7 @@ impl<'a> Host<'a> {
                 self.finish();
                 self.engine = Engine::default();
                 self.log.push(Fact::Reseeded);
+                self.sample = self.seed_source();
                 if declares {
                     self.declare_again();
                     self.rebase();
@@ -634,7 +632,6 @@ impl<'a> Host<'a> {
             Happening::Report(cause) => self.report(cause),
             Happening::IdleVerdict(idle) => self.idle_verdict(now, idle),
             Happening::BadSighting(time) => {
-                self.vouched = false;
                 let _ = self.tracker.sighted(time);
             }
             Happening::DeathSeen => {

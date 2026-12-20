@@ -44,9 +44,10 @@ pub enum Duty {
     JudgeAgainAfterReanchor,
     /// Call accept only for a frame the engine accepted.
     AcceptOnlyAccepted,
-    /// Give a new tracker the time of a sample only while the host vouches for it: it holds the
-    /// value, and has seen no loss of time and no lapse since.
-    SeedOnlyAVouchedSample,
+    /// Give a new tracker a seed only from the last sighting the tracker it replaces still holds,
+    /// read after every loss of time the host knows of was reported. A host that neglects this
+    /// gives the sample time it kept for itself.
+    SeedFromTheTracker,
 }
 
 /// Which duties the host keeps.

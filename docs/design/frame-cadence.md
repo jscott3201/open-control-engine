@@ -1009,8 +1009,11 @@ usually lies before the start. For this the oracle's meaning of a silence was ma
 place: the silence that still lasts at a frame began when the host's copy was last really current,
 also when that was before the engine's state began. Before, every silence counted from the state's
 beginning at the earliest, so no seed could be wrong. The search then needed one more duty: the
-host gives no seed from before a loss of time or a lapse it has seen, since the old tracker had
-dropped its sighting then. A named test holds the sequence that reads true without it.
+only source of a seed is the last sighting the old tracker still holds, `last_sighting()`, read
+after the host has reported every loss of time it knows of. When the tracker has dropped its
+sighting the host gives nothing. A sample time the host keeps for itself is not a seed, because
+the tracker finds steps that the host never reported. Named tests hold the sequences that read
+true without the duty.
 
 **The model does not cover** the precision of §3.1 beyond those tick lengths and origins, a new
 declaration with another period or tolerance (the fourth review's own host did), a clock that is

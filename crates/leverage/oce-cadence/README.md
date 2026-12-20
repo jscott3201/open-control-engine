@@ -155,7 +155,7 @@ fn main() -> Result<(), oce_cadence::CadenceError> {
 - **A tracker has no saved form**, and it is not `Clone`. Make a new one in every new process,
   and for every engine the process loads, restores or seeds. It costs one false frame on an
   engine that holds a frame. Under `MaxGap::reported` it also reads false until a sighting has
-  come and one more frame has passed, unless it is given the last sample's time (below).
+  come and one more frame has passed, unless it is seeded from the tracker it replaces (below).
 - **`verdict`** gives the detail behind the flag: the reason, the number of empty windows, the
   margin to the window's end and the causes consumed.
 - **One late frame gives one false verdict.** Frames at 0, 60, 170 and 180 read true, true, false,
@@ -182,9 +182,11 @@ A `MaxGap` is a schedule without instants.
   re-read. True means only "no silence longer than `gap`".
 
 A host supplies the conjunction of its trackers' flags. A new `reported` tracker in a process that
-kept running is given the time of the input's last good sample first, with `sighted`; that time
-may lie before the start. A host that has reported `ClockStep` or `LapsedSubscription` since that
-sample gives none. A new process reads every input again instead.
+kept running is seeded from the tracker it replaces and from nothing else: the host reports every
+loss of time it knows of, reads `last_sighting()` from the old tracker, and gives the new one that
+time, moved to the new engine's time, with `sighted`. It may lie before the start. When
+`last_sighting()` is `None` the tracker has dropped its sighting, and the host gives nothing. A
+new process reads every input again instead.
 
 ### A clock that can be set
 

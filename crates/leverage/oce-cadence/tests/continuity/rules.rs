@@ -223,6 +223,14 @@ impl Tracker {
         }
     }
 
+    /// The last sighting the tracker still holds.
+    pub fn last_sighting(&self) -> Option<f64> {
+        match self.sighted {
+            Sighted::At(time) => Some(time),
+            Sighted::Never | Sighted::Dropped => None,
+        }
+    }
+
     /// The host knows of a cause.
     pub fn report(&mut self, cause: Break) {
         self.pend(cause);

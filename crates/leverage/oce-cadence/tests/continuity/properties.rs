@@ -16,7 +16,8 @@
 //! declaration, a trouble level and a premise. Rare faults need seeds that were not used before:
 //! the design note used 7, 8 and 9, the tests below use 1 to 4, and the pull request that built
 //! the crate's tracker (#1271) used 11, 12, 13 and 17, then 21, 22 and 23 once a history could
-//! replace its engine. The run ends with how many seeds the hosts gave a new tracker.
+//! replace its engine, and 41, 42 and 43 once the seed came from the old tracker; its reviews
+//! used 29 and 31. The run ends with how many seeds the hosts gave a new tracker.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -246,7 +247,7 @@ fn each_duty_that_is_neglected_is_missed() {
         (Duty::JudgeAgainAfterReanchor, Quarter, 0),
         (Duty::JudgeAgainAfterReanchor, Frames, 0),
         (Duty::AcceptOnlyAccepted, Quarter, 0),
-        (Duty::SeedOnlyAVouchedSample, Reported, 0),
+        (Duty::SeedFromTheTracker, Reported, 0),
     ] {
         let mut search = Search::new(family, Trouble::All, 5_000);
         search.from = from;

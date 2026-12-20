@@ -393,8 +393,8 @@ at 120 passes every check, and no host can know.
 
 A new tracker costs one false frame on an engine that holds a frame, and none on an engine that
 holds none: nothing was lost from it. Under reported sightings a new tracker also reads false
-until a sighting has come and one more frame has passed, unless the host gives it the last
-sample's time ([below](#maximum-gap-and-what-a-sighting-is)). A forward step of the clock needs
+until a sighting has come and one more frame has passed, unless the host seeds it from the
+tracker it replaces ([below](#maximum-gap-and-what-a-sighting-is)). A forward step of the clock needs
 no report: it shows as an unplaced frame or an empty window, or it stays within the tolerance and
 no observation was lost.
 
@@ -466,23 +466,28 @@ numbering as `LapsedSubscription`, and only while the host holds a value for it 
 frame carries the frame's own time, the stamp and not the raw reading. A sighting later than the
 next frame counts as a clock step. In doubt an earlier time is safe.
 
-The tracker drops the last sighting whenever it can no longer vouch for the copy: on a clock step,
-on a lapse, on a sighting that is not finite, and on a restore before the first sighting. After a
-drop the flag stays false until a sighting arrives, and for the first frame after that sighting
-too, since there was nothing to measure the silence from.
+The tracker drops the last sighting whenever it can no longer vouch for the copy: on a clock step
+it finds or is told of, on a reported lapse, on a sighting that is not finite, and on a restore
+before the first sighting. After a drop the flag stays false until a sighting arrives, and for the
+first frame after that sighting too, since there was nothing to measure the silence from.
+`last_sighting()` reads what the tracker still holds, and `None` after a drop.
 
 **Give a new tracker what the process knows, and nothing more.**
 
-- **The same process** (it released a hold, or replaced an engine): give each new reported tracker
-  the time of the input's last good sample, moved to the new engine's time, with `sighted`. That
-  time may lie before the schedule's start. Without it the flag stays false until the input's next
-  sample, and a host with two change-of-value inputs that starts afresh on every false verdict
-  never recovers, because their samples never arrive at the same frame.
-- **Only a sample the host still vouches for.** Forget the sample's time when you report
-  `ClockStep` or `LapsedSubscription`, as the tracker drops its sighting then, and give a new
-  tracker none until the input has been read again. Without this: a sample at 0, the clock loses
-  16 s, and a new engine starts whose second frame runs 48 s after the sample by the clock and
-  64 s after it in truth. Under a gap of a minute it reads true.
+- **The same process** (it released a hold, or replaced an engine): the only source of a seed is
+  the tracker being replaced. Report every loss of time you know of, read
+  `last_sighting()` from the old tracker, and give each new reported tracker that time, moved to
+  the new engine's time, with `sighted`. It may lie before the schedule's start. Without a seed
+  the flag stays false until the input's next sample, and a host with two change-of-value inputs
+  that starts afresh on every false verdict never recovers, because their samples never arrive
+  at the same frame.
+- **When `last_sighting()` is `None`, give nothing.** The tracker has dropped its sighting: on a
+  clock step or a lapse, reported or found by the tracker itself. The new tracker then waits for
+  a real sighting. A sample time the host keeps for itself is not a seed, because the host does
+  not know of every step the tracker found. Without this: a sample at 100, then the clock loses
+  30 s and the next frame reads 80, which the tracker takes for a clock step. The host reported
+  nothing, gives a new tracker the sample at 100, and its frame at 150 by the clock, 80 s after
+  the sample in truth, reads true under a gap of a minute.
 - **A new process**, on the same boot or not: the subscription was dead, and a change may have been
   lost. Subscribe or read every input again before the first frame, and count that reading as the
   sighting. A saved read time would let the flag read true over a value nobody checked.

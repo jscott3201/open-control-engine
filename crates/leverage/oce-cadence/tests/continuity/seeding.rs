@@ -1,13 +1,19 @@
 //! A new engine in the place of another, in a process that kept running: what the time of the
-//! input's last sample does for the new tracker, as scripted histories of the simulated host.
-//! The searches of [`crate::properties`] make the same happening at random.
+//! input's last sample does for the new tracker, as scripted histories of the simulated host and
+//! as calls on the trackers. The searches of [`crate::properties`] make the same happening at
+//! random.
+//!
+//! The only source of a seed is the last sighting the old tracker still holds.
 
 use std::sync::atomic::Ordering;
 
+use crate::beside::Tracker;
 use crate::host::{SEEDS, is_missed, run};
 use crate::oracle::{Fact, Ticks, judge};
-use crate::rules::Rules;
+use crate::reviews::{Rig, reported};
+use crate::rules::{Refusal, Rules};
 use crate::script::{Duties, Duty, Happening, Mode, PERIOD, Script, Setup, Stamp, Timer};
+use crate::windows::{MaxGap, Schedule};
 
 /// A host that polls every 16 s and has one input, which arrives by change of value and may be
 /// silent for a minute.
@@ -130,7 +136,7 @@ fn a_seed_later_than_the_first_frame_is_dropped_as_a_clock_step() {
         (70, Happening::Reread),
     ];
     let later = SEEDS.after_first_frame.load(Ordering::Relaxed);
-    let neglectful = Duties::KEPT.without(Duty::SeedOnlyAVouchedSample);
+    let neglectful = Duties::KEPT.without(Duty::SeedFromTheTracker);
     assert_eq!(
         flags(&host(9), &happenings, neglectful),
         [
@@ -165,7 +171,7 @@ fn a_seed_from_before_a_loss_of_time_the_tracker_cannot_see_reads_true_wrongly()
         beats: Vec::new(),
         happenings: happenings.to_vec(),
     };
-    let neglectful = Duties::KEPT.without(Duty::SeedOnlyAVouchedSample);
+    let neglectful = Duties::KEPT.without(Duty::SeedFromTheTracker);
     let log = run(&setup, &script, Rules::NOTE, neglectful);
     let wrong: Vec<Ticks> = judge(&log, PERIOD)
         .into_iter()
@@ -179,4 +185,115 @@ fn a_seed_from_before_a_loss_of_time_the_tracker_cannot_see_reads_true_wrongly()
     // The host that keeps the duty gives no seed, and every frame of the new engine reads false.
     let kept = flags(&setup, &happenings, Duties::KEPT);
     assert_eq!(kept[3..], [(48, false), (64, false), (80, false)]);
+}
+
+#[test]
+fn a_step_the_tracker_found_leaves_nothing_to_seed() {
+    // The second review of the build. One input, silent for a minute at most. The sample at 100
+    // is the last; then the clock loses 30 s, and the host reports nothing.
+    let after_the_step = || {
+        let mut old = Rig::new(Rules::NOTE, reported(60.0));
+        old.tracker.sighted(100.0).unwrap();
+        // The first sighting comes late after the start, so this frame reads false. It is
+        // accepted, and the tracker holds the sighting.
+        old.frame(100.0);
+        assert_eq!(old.tracker.last_sighting(), Some(100.0));
+        // The next frame reads 80. The tracker takes it for a clock step and drops the sighting.
+        assert_eq!(
+            old.tracker.verdict(80.0, old.marks),
+            Err(Refusal::Regression)
+        );
+        old.tracker.last_sighting()
+    };
+    assert_eq!(after_the_step(), None);
+    // The host replaces the engine in the same process, for a schedule that starts at 140, and
+    // runs its first frame at 150 by the clock: 180 in truth, 80 s after the sample.
+    let replaced = || {
+        let schedule = Schedule::MaxGap(MaxGap::reported(140.0, 60.0).unwrap());
+        Rig::over(Tracker::new(Rules::NOTE, schedule), None)
+    };
+    // A host that gives the sample time it kept for itself reads true over the silence.
+    let mut own_copy = replaced();
+    own_copy.tracker.sighted(100.0).unwrap();
+    assert!(own_copy.frame(150.0), "true, wrongly");
+    // The host that keeps the duty reads the old tracker, finds nothing and gives nothing. The
+    // new tracker reads false until the input has really been read again.
+    let mut dutiful = replaced();
+    if let Some(seed) = after_the_step() {
+        dutiful.tracker.sighted(seed).unwrap();
+    }
+    assert_eq!(dutiful.run(&[150.0, 160.0]), [false, false]);
+    dutiful.tracker.sighted(165.0).unwrap();
+    assert_eq!(dutiful.run(&[170.0, 180.0]), [true, true]);
+}
+
+#[test]
+fn the_tracker_holds_no_sighting_after_anything_that_drops_it() {
+    use crate::rules::Break;
+    let held = |act: &dyn Fn(&mut Rig)| {
+        let mut rig = Rig::new(Rules::NOTE, reported(60.0));
+        rig.tracker.sighted(10.0).unwrap();
+        assert!(rig.frame(20.0));
+        act(&mut rig);
+        rig.tracker.last_sighting()
+    };
+    assert_eq!(held(&|_| {}), Some(10.0));
+    assert_eq!(held(&|rig| rig.tracker.report(Break::ClockStep)), None);
+    assert_eq!(
+        held(&|rig| rig.tracker.report(Break::LapsedSubscription)),
+        None
+    );
+    // A frame earlier than the sighting, and one earlier than the last frame.
+    assert_eq!(held(&|rig| _ = rig.flag(5.0)), None);
+    assert_eq!(held(&|rig| _ = rig.flag(15.0)), None);
+    assert_eq!(held(&|rig| _ = rig.tracker.sighted(f64::NAN)), None);
+    // A sighting that finds a lapse, or a clock step, is itself held: it is evidence at its time.
+    assert_eq!(
+        held(&|rig| rig.tracker.sighted(200.0).unwrap()),
+        Some(200.0)
+    );
+    assert_eq!(held(&|rig| rig.tracker.sighted(4.0).unwrap()), Some(4.0));
+    // The causes that say nothing of the input leave it.
+    for cause in [
+        Break::MissedPoll,
+        Break::Restore,
+        Break::Reanchor,
+        Break::Refused,
+        Break::Other,
+    ] {
+        assert_eq!(
+            held(&|rig| rig.tracker.report(cause)),
+            Some(10.0),
+            "{cause:?}"
+        );
+    }
+    // Before the first sighting there is none, and a restore then ends the start's standing.
+    let mut new = Rig::new(Rules::NOTE, reported(60.0));
+    assert_eq!(new.tracker.last_sighting(), None);
+    new.tracker.report(Break::Restore);
+    assert_eq!(new.tracker.last_sighting(), None);
+    // A schedule that takes no sightings holds none.
+    let mut frames = Rig::new(Rules::NOTE, crate::reviews::frames(90.0));
+    assert!(frames.frame(0.0));
+    assert_eq!(frames.tracker.last_sighting(), None);
+}
+
+#[test]
+fn a_loss_of_time_the_host_knows_of_is_reported_before_the_old_tracker_is_read() {
+    // A host may leave a step for the next time to show. When the engine is replaced first, that
+    // time never comes to the old tracker, so the host reports the step before it reads the
+    // sighting, and gives no seed.
+    let happenings = [
+        (0, Happening::Resubscribe),
+        (50, Happening::ClockStep(-30)),
+        (64, replace(true)),
+    ];
+    let given = SEEDS.given.load(Ordering::Relaxed);
+    let leaves_steps = Duties::KEPT.without(Duty::ReportVisibleSteps);
+    let after = flags(&host(7), &happenings, leaves_steps);
+    assert_eq!(SEEDS.given.load(Ordering::Relaxed), given);
+    assert!(
+        after.iter().all(|(at, flag)| *at < 64 || !flag),
+        "{after:?}"
+    );
 }
