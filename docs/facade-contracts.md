@@ -56,7 +56,7 @@ of one copy do not match the other.
 | `oce-diff` | Yes, at the host's own risk | Public types; the `oce-diff/1` data and its text and Markdown renderings; the `DiffError` codes | No |
 | `oce-bind` | Yes, at the host's own risk | Public types; the `oce/bind/v1` request and its JSON Schema, the `oce/equipment/v1` index and the report; the decision and refusal codes | No |
 | `oce-vocab` | Yes, at the host's own risk | Public types; the generated and curated data files, the note kinds and the unit scale-factor table | No |
-| `oce-cadence` | Yes, at the host's own risk | Public types, the refusals and their order. The instant rule, `t0 + k * period` with one rounding of the product and one of the sum, is held by a golden table | Yes: it joins the `cargo public-api` baseline planned for [1.0](status-and-roadmap.md#milestones) |
+| `oce-cadence` | Yes, at the host's own risk | Public types, the refusals and their order. The instant rule, `t0 + k * period` with one rounding of the product and one of the sum, is held by a golden table. The frame-continuity rule, its checks and their order are held against a reference model and a golden table of verdicts | Yes: it joins the `cargo public-api` baseline planned for [1.0](status-and-roadmap.md#milestones) |
 | `oce-cli` | Not as a library: it ships the `oce` binary, and its library target serves that binary and its tests only | Not covered by this statement; the CLI's own contract is in [its README](../crates/leverage/oce-cli/README.md), and a change to it is marked **CLI:** in the changelog | Not decided here |
 
 This table is documentation, and nothing checks it. The

@@ -1,10 +1,11 @@
-# Nominal frame instants for a host (design note docs/design/frame-cadence.md, issue #1190). It
+# Nominal frame instants and the frame-continuity flag for a host (design note
+# docs/design/frame-cadence.md, issues #1190 and #1239). It
 # depends on nothing, so firmware may link it: the one leverage crate that is built to be embedded.
 # `oce-api` is a dev-dependency only: a test holds this crate's copy of the frame-time limit equal
-# to the facade's.
+# to the facade's, and the host-loop tests run on a real engine.
 [package]
 name = "oce-cadence"
-description = "Nominal frame instants and arrival windows for a host that runs Open Control Engine frames on a schedule; no_std, no dependencies."
+description = "Nominal frame instants, arrival windows and the frame-continuity flag for a host that runs Open Control Engine frames on a schedule; no_std, no dependencies."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
