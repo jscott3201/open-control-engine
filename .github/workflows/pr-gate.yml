@@ -1172,8 +1172,10 @@ jobs:
   # The leverage lane: crates/leverage/* (oce-replay first). Layout and dependency rule (oce-api, plus oce-bless as dev), then
   # fmt, clippy -D warnings, rustdoc -D warnings, nextest and cargo-machete for each member, all in
   # scripts/ci/leverage-members.sh so `bash .agents/gate.sh leverage` runs the same commands. It runs
-  # for a change under crates/leverage/ and for every engine change (core implies leverage), and it
-  # never starts the determinism lane.
+  # for a change under crates/leverage/ and for every engine change (core implies leverage). A
+  # leverage change never starts the determinism lane, with one exception: a change under
+  # crates/leverage/oce-cadence/ also runs one determinism-lane job, the bare-metal cell
+  # (no-std-build, on the `cadence` output; issue #1270).
   leverage-lane:
     name: leverage lane
     needs: changes
