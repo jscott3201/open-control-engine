@@ -375,7 +375,8 @@ Settled (owner, 2026-12-18): one crate, `crates/leverage/oce-cadence`, holds bot
   the facade's.
 - **Lane.** It stays in the leverage lane, and AGENTS.md rule 5 is unchanged. Step 4 adds two
   things: its bit golden joins the determinism subset, which runs in the native x86_64 and aarch64
-  cells, and a leverage pull request that touches the crate gets a bare-metal check (§7.2).
+  cells, and a leverage pull request that touches the crate gets a bare-metal check, through the
+  classifier's `cadence` output and without the determinism lane (§7.2).
 
 What the decision carries into the build:
 
@@ -393,9 +394,16 @@ What the decision carries into the build:
   an add on its own. The last bit can still differ where a compiler fuses `t0 + k * T`, as some C
   compilers do by default, and on x87, which rounds twice. So the note claims only this: Rust on
   binary64 targets without x87, and other implementations that neither fuse nor double-round, stamp
-  the same bits. Even that waits until step 4 builds the crate for the three bare-metal targets
-  (`thumbv7em-none-eabihf`, `riscv32imac-unknown-none-elf`, `wasm32-unknown-unknown`) and runs its
-  bit golden in the native aarch64 cells beside x86_64.
+  the same bits. Step 4 (#1270) checks it where CI can run it. The bit golden
+  (`tests/instant_golden.rs`) compares the instants the crate stamps, and those exact integer
+  arithmetic gives, with `tests/fixtures/instants.txt` byte for byte. It runs in the four native
+  determinism cells, x86_64 and aarch64 each in debug and release codegen, on every
+  determinism-lane pull request and nightly, and in the macOS arm64 platform cell; the leverage
+  lane runs it with the crate's suite, on x86_64 in debug codegen, on every leverage or engine pull
+  request. The bare-metal cell builds and lints the crate, with no `std` and no `alloc`, for
+  `thumbv7em-none-eabihf`, `riscv32imac-unknown-none-elf` and `wasm32-unknown-unknown`, on every
+  engine pull request and every pull request that touches the crate. Nothing executes the golden
+  on those three targets, so for them the claim still rests on the argument above.
 
 ## 3. The API
 
@@ -1184,8 +1192,9 @@ fail-safe one was taken.
   review's reading of the witness texts and on an earlier throwaway model of §1.2 alone.
 - The precision bound of §3.1 rests on a standard argument and on cases: the random ones named
   there, and those the exact integer oracle of `oce-cadence` checks.
-- Two things are still to come: the "same bits" on aarch64 and the bare-metal targets (step 4), and
-  the re-anchor call with its count (#1167).
+- One thing is still to come: the re-anchor call with its count (#1167). Step 4 (#1270) runs the
+  bit golden on aarch64 as well as x86_64 and builds the crate for the three bare-metal targets,
+  but does not run it on them (§2).
 - The binder option of §5 was read against `oce-bind`'s current reader, the source rows of #1254
   (merged) and the Library's committed exchange. The Library's exchange document has not been
   changed, and the named classes of the owner's decision of 2026-12-19 are in no ontology release

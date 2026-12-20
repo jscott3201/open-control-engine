@@ -15,12 +15,20 @@ import ci_ok
 LANES = {"determinism-matrix": "core", "leverage-lane": "leverage", "clippy": "core"}
 # The README lane (issue #503): `facade-contract` is the one job filtered on `readme`.
 README_LANES = {**LANES, "facade-contract": "readme"}
+# The bare-metal job (issue #1270): `no-std-build` is the one job filtered on `cadence`.
+CADENCE_LANES = {**LANES, "no-std-build": "cadence"}
 
 
 def outputs(
-    core="true", leverage="true", gate_scripts="false", docs_only="false", readme=None
+    core="true",
+    leverage="true",
+    gate_scripts="false",
+    docs_only="false",
+    readme=None,
+    cadence=None,
 ):
-    # `core` implies `readme`, as the classifier emits it; a case that needs another value says so.
+    # `core` implies `readme` and `cadence`, as the classifier emits them; a case that needs another
+    # value says so.
     return {
         "core": core,
         "leverage": leverage,
@@ -28,6 +36,7 @@ def outputs(
         "gate_scripts": gate_scripts,
         "docs_only": docs_only,
         "preview": "true",
+        "cadence": core if cadence is None else cadence,
     }
 
 
@@ -132,6 +141,45 @@ class ResultCheck(unittest.TestCase):
                          clippy="skipped", facade_contract="skipped")
             self.assert_refused(data, "missing or not true/false.*readme", README_LANES)
 
+    def test_cadence_change_runs_the_bare_metal_job_beside_the_leverage_lane(self):
+        data = needs(outputs(core="false", cadence="true"), determinism_matrix="skipped",
+                     leverage_lane="success", clippy="skipped", no_std_build="success")
+        report = ci_ok.check(data, CADENCE_LANES)
+        self.assertIn("no-std-build: success", report)
+        self.assertIn("determinism-matrix: skipped by the lane filter (core=false)", report)
+
+    def test_other_leverage_change_skips_the_bare_metal_job(self):
+        data = needs(outputs(core="false"), determinism_matrix="skipped",
+                     leverage_lane="success", clippy="skipped", no_std_build="skipped")
+        self.assertIn("no-std-build: skipped by the lane filter (cadence=false)",
+                      ci_ok.check(data, CADENCE_LANES))
+
+    def test_bare_metal_job_skipped_while_cadence_ran_fails(self):
+        for lane_outputs in (outputs(core="false", cadence="true"), outputs()):
+            data = needs(lane_outputs, determinism_matrix="success", leverage_lane="success",
+                         clippy="success", no_std_build="skipped")
+            if lane_outputs["core"] == "false":
+                data["determinism-matrix"] = {"result": "skipped"}
+                data["clippy"] = {"result": "skipped"}
+            self.assert_refused(data, r"'no-std-build': 'skipped while cadence=true'",
+                                CADENCE_LANES)
+
+    def test_bare_metal_job_missing_from_the_lane_map_cannot_skip(self):
+        data = needs(outputs(core="false"), determinism_matrix="skipped",
+                     leverage_lane="success", clippy="skipped", no_std_build="skipped")
+        self.assert_refused(data, r"'no-std-build': 'skipped'")
+
+    def test_cadence_output_is_required(self):
+        for value in (None, "", "yes"):
+            broken = outputs(core="false")
+            if value is None:
+                del broken["cadence"]
+            else:
+                broken["cadence"] = value
+            data = needs(broken, determinism_matrix="skipped", leverage_lane="success",
+                         clippy="skipped", no_std_build="skipped")
+            self.assert_refused(data, "missing or not true/false.*cadence", CADENCE_LANES)
+
     def test_gate_scripts_output_is_still_required(self):
         for value in (None, "", "yes"):
             broken = outputs()
@@ -185,6 +233,9 @@ class ResultCheck(unittest.TestCase):
             (outputs(core="false", gate_scripts="true"), "gate_scripts=true requires core=true"),
             (outputs(leverage="false"), "core=true requires leverage=true"),
             (outputs(readme="false"), "core=true requires readme=true"),
+            (outputs(cadence="false"), "core=true requires cadence=true"),
+            (outputs(core="false", leverage="false", cadence="true"),
+             "cadence=true requires leverage=true"),
             (outputs(core="false", docs_only="true"), "docs_only=true contradicts"),
             (outputs(core="false", leverage="false", readme="true", docs_only="true"),
              "docs_only=true contradicts"),
@@ -288,6 +339,53 @@ class RealWorkflow(unittest.TestCase):
             {job for job, lane in self.lanes.items() if lane == "readme"},
             {"facade-contract"},
         )
+        self.assertIn("no-std-build", self.needed)
+        self.assertEqual(
+            {job for job, lane in self.lanes.items() if lane == "cadence"},
+            {"no-std-build"},
+        )
+
+    def test_cadence_change_adds_the_bare_metal_job_and_no_determinism_job(self):
+        # Issue #1270: oce-cadence stays in the leverage lane, and a change to it runs the
+        # bare-metal cell beside that lane; the determinism lane's other jobs stay skipped.
+        for paths in (
+            ("crates/leverage/oce-cadence/src/cadence.rs",),
+            ("crates/leverage/oce-cadence/tests/fixtures/instants.txt", "docs/a.md"),
+            ("crates/leverage/oce-cadence/Cargo.toml", "crates/leverage/oce-cli/src/lib.rs"),
+        ):
+            data, ran = self.run_for(*paths)
+            self.assertEqual(ran, {"leverage-lane", "no-std-build", "docs-preview"}, paths)
+            report = ci_ok.check(data, self.lanes)
+            self.assertIn("no-std-build: success", report)
+            self.assertIn(
+                "determinism-matrix: skipped by the lane filter (core=false)", report
+            )
+        data, ran = self.run_for("README.md", "crates/leverage/oce-cadence/src/lib.rs")
+        self.assertEqual(
+            ran, {"leverage-lane", "no-std-build", "facade-contract", "docs-preview"}
+        )
+        ci_ok.check(data, self.lanes)
+
+    def test_other_leverage_changes_skip_the_bare_metal_job(self):
+        for path in (
+            "crates/leverage/oce-cli/src/lib.rs",
+            "crates/leverage/README.md",
+            "crates/leverage/oce-cadence-tools/src/lib.rs",
+        ):
+            data, ran = self.run_for(path)
+            self.assertEqual(ran, {"leverage-lane", "docs-preview"}, path)
+            self.assertIn(
+                "no-std-build: skipped by the lane filter (cadence=false)",
+                ci_ok.check(data, self.lanes),
+            )
+
+    def test_bare_metal_failure_fails_a_cadence_change(self):
+        for result in ("failure", "cancelled", "skipped"):
+            data, _ = self.run_for(
+                "crates/leverage/oce-cadence/src/lib.rs", no_std_build=result
+            )
+            with self.assertRaisesRegex(ci_ok.CheckError, "'no-std-build'"):
+                ci_ok.check(data, self.lanes)
 
     def test_readme_only_change_runs_quickstart_and_preview(self):
         for paths in (

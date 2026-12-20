@@ -7,13 +7,16 @@
 #      fails; a feature or crate that merely starts with those names (`stdio`, `serde_json_path`)
 #      does not; an empty graph, or one without the root crate's own line, fails.
 #   2. extern crate std — a copy of the workspace with `extern crate std;` in oce-graph's lib.rs
-#      must fail the script on thumbv7em-none-eabihf, at the build, because that target has no std
-#      (the acceptance control the issue names).
+#      and in oce-cadence's must fail the script on thumbv7em-none-eabihf, at the build, because
+#      that target has no std (the acceptance control issue #402 names), and the build errors
+#      must name both files: oce-cadence builds with flags of its own (issue #1270), so a table
+#      entry or a flag set the script skipped would leave its error out.
 #   3. std that compiles — a copy whose oce-model turns `serde/std` on from its `alloc` feature must
 #      fail on wasm32-unknown-unknown, where std exists and the build and clippy both pass: only
 #      the graph scan can catch it, and it must name serde.
 #
-# The copies hold what the builds read: the workspace manifests and lockfile, the toolchain and
+# Each copy's run is read without colour (run_copy), so CI's CARGO_TERM_COLOR=always cannot hide
+# a message from the greps. The copies hold what the builds read: the workspace manifests and lockfile, the toolchain and
 # clippy configuration, the crates, the firmware members (Cargo.lock lists them) and the reference
 # catalog oce-blocks includes. They build into this checkout's target directory, as
 # test-math-lint.sh's copy does. Needs the thumbv7em-none-eabihf and wasm32-unknown-unknown targets.
@@ -72,10 +75,17 @@ copy() {
   git -C "$dest" init -q
 }
 
-# Run the copy's script on <target>; print its output and return its status.
+# Run the copy's script on <target>; print its output as plain text and return its status. The
+# greps below match rustc's and the script's text literally (`--> <file>:`, `error:`), and CI sets
+# CARGO_TERM_COLOR=always for every step, under which rustc wraps those in ANSI escape sequences
+# (`ESC[1mESC[94m--> ESC[0m...`) and no literal matches. So the run asks for no colour, and any
+# escape sequence that still arrives is stripped before a grep reads the output.
 run_copy() {
-  local dest=$1 target=$2
-  (cd "$dest" && CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}" bash scripts/ci/check-no-std.sh "$target" 2>&1)
+  local dest=$1 target=$2 out status
+  out="$(cd "$dest" && CARGO_TERM_COLOR=never CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}" \
+    bash scripts/ci/check-no-std.sh "$target" 2>&1)" && status=0 || status=$?
+  printf '%s\n' "$out" | sed $'s/\x1b\\[[0-9;]*[[:alpha:]]//g'
+  return "$status"
 }
 
 STD_CRATE="$WORK/extern-crate-std"
@@ -89,17 +99,32 @@ text = open(path).read()
 open(path, "w").write(text.replace("\nextern crate alloc;\n", "\nextern crate alloc;\nextern crate std;\n", 1))
 PY
 grep -qx 'extern crate std;' "$lib" || fail "extern crate std: the edit to oce-graph's lib.rs did not apply"
+# oce-cadence has no `extern crate alloc;` to anchor on: the item goes at the end of its root.
+cadence_lib="$STD_CRATE/crates/leverage/oce-cadence/src/lib.rs"
+grep -qx '#!\[no_std\]' "$cadence_lib" || fail "extern crate std: oce-cadence's lib.rs is no longer #![no_std]; update this control"
+if grep -qx 'extern crate std;' "$cadence_lib"; then
+  fail "extern crate std: oce-cadence's lib.rs already has 'extern crate std;'; update this control"
+fi
+printf '\nextern crate std;\n' >> "$cadence_lib"
+grep -qx 'extern crate std;' "$cadence_lib" || fail "extern crate std: the edit to oce-cadence's lib.rs did not apply"
 set +e
 output="$(run_copy "$STD_CRATE" thumbv7em-none-eabihf)"
 status=$?
 set -e
 if [ "$status" -eq 0 ]; then
-  fail "extern crate std: check-no-std.sh passed with 'extern crate std;' in oce-graph"
-elif grep -Fq "can't find crate for \`std\`" <<<"$output"; then
-  echo "control: 'extern crate std;' in oce-graph fails check-no-std.sh on thumbv7em-none-eabihf, as required"
-else
+  fail "extern crate std: check-no-std.sh passed with 'extern crate std;' in oce-graph and oce-cadence"
+elif ! grep -Fq "can't find crate for \`std\`" <<<"$output"; then
   fail "extern crate std: the script failed, but not because std is missing:
 $output"
+else
+  for root in crates/oce-graph/src/lib.rs crates/leverage/oce-cadence/src/lib.rs; do
+    if grep -Fq -- "--> $root:" <<<"$output"; then
+      echo "control: 'extern crate std;' in $root fails check-no-std.sh on thumbv7em-none-eabihf, as required"
+    else
+      fail "extern crate std: the script failed, but no build error names $root:
+$output"
+    fi
+  done
 fi
 
 STD_FEATURE="$WORK/serde-std"

@@ -4,7 +4,7 @@
 #   git diff --no-renames --name-only BASE HEAD | bash scripts/ci/classify-changes.sh
 #   bash scripts/ci/classify-changes.sh --all        # manual dispatch: every lane runs
 #
-# Reads one repository-relative path per line on stdin and prints six `name=true|false` lines for
+# Reads one repository-relative path per line on stdin and prints seven `name=true|false` lines for
 # `$GITHUB_OUTPUT`. Each output names a set of jobs that must run, not merely a kind of path:
 #
 #   core          the determinism lane: anything that is not a docs-only path or a leverage-crate
@@ -14,6 +14,13 @@
 #                 the core four; never add firmware/ to the docs or leverage allowlists).
 #   leverage      the leverage lane: any path under crates/leverage/, or `core` (an engine change
 #                 can break a crate built on the facade).
+#   cadence       the bare-metal job (issue #1270): any path under crates/leverage/oce-cadence/, or
+#                 `core`. It is not a lane and moves no path between lanes: a change to that crate
+#                 is still `leverage` and not `core`. It adds one job to the leverage lane, the
+#                 bare-metal cell, because oce-cadence is the one leverage crate built to be
+#                 embedded (docs/design/frame-cadence.md §2), so its `no_std` build is checked
+#                 whenever it changes. `core` implies it, as it implies `leverage`: an engine
+#                 change runs the bare-metal cell anyway, and a gate script change can break it.
 #   readme        the README lane (issue #503): the root README.md changed, or `core`. It gates the
 #                 job that runs the two compiled checks reading the root README: the
 #                 byte-pin of its Quickstart against the compiled example
@@ -84,6 +91,13 @@ is_leverage_path() {
   return 1
 }
 
+is_cadence_path() {
+  case "$1" in
+    crates/leverage/oce-cadence/*) return 0 ;;
+  esac
+  return 1
+}
+
 is_gate_script_path() {
   case "$1" in
     scripts/docs/*) return 1 ;;
@@ -93,11 +107,12 @@ is_gate_script_path() {
 }
 
 emit() {
-  printf 'core=%s\nleverage=%s\nreadme=%s\ngate_scripts=%s\ndocs_only=%s\npreview=%s\n' "$1" "$2" "$3" "$4" "$5" "$6"
+  printf 'core=%s\nleverage=%s\nreadme=%s\ngate_scripts=%s\ndocs_only=%s\npreview=%s\ncadence=%s\n' \
+    "$1" "$2" "$3" "$4" "$5" "$6" "$7"
 }
 
 if [ "${1:-}" = "--all" ]; then
-  emit true true true true false true
+  emit true true true true false true true
   exit 0
 fi
 if [ "$#" -ne 0 ]; then
@@ -111,6 +126,7 @@ readme=false
 gate_scripts=false
 docs_only=true
 preview=false
+cadence=false
 count=0
 
 while IFS= read -r path || [ -n "$path" ]; do
@@ -130,6 +146,9 @@ while IFS= read -r path || [ -n "$path" ]; do
     readme=true
   elif is_leverage_path "$path"; then
     leverage=true
+    if is_cadence_path "$path"; then
+      cadence=true
+    fi
   else
     core=true
   fi
@@ -137,7 +156,7 @@ done
 
 if [ "$count" -eq 0 ]; then
   echo "classify-changes: no changed paths; running every lane" >&2
-  emit true true true true false true
+  emit true true true true false true true
   exit 0
 fi
 
@@ -145,7 +164,8 @@ fi
 if [ "$core" = true ]; then
   leverage=true
   readme=true
+  cadence=true
 fi
 
 [ "$docs_only" = false ] && preview=true
-emit "$core" "$leverage" "$readme" "$gate_scripts" "$docs_only" "$preview"
+emit "$core" "$leverage" "$readme" "$gate_scripts" "$docs_only" "$preview" "$cadence"
