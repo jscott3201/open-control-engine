@@ -15,7 +15,8 @@
 #      fail on wasm32-unknown-unknown, where std exists and the build and clippy both pass: only
 #      the graph scan can catch it, and it must name serde.
 #
-# The copies hold what the builds read: the workspace manifests and lockfile, the toolchain and
+# Each copy's run is read without colour (run_copy), so CI's CARGO_TERM_COLOR=always cannot hide
+# a message from the greps. The copies hold what the builds read: the workspace manifests and lockfile, the toolchain and
 # clippy configuration, the crates, the firmware members (Cargo.lock lists them) and the reference
 # catalog oce-blocks includes. They build into this checkout's target directory, as
 # test-math-lint.sh's copy does. Needs the thumbv7em-none-eabihf and wasm32-unknown-unknown targets.
@@ -74,10 +75,17 @@ copy() {
   git -C "$dest" init -q
 }
 
-# Run the copy's script on <target>; print its output and return its status.
+# Run the copy's script on <target>; print its output as plain text and return its status. The
+# greps below match rustc's and the script's text literally (`--> <file>:`, `error:`), and CI sets
+# CARGO_TERM_COLOR=always for every step, under which rustc wraps those in ANSI escape sequences
+# (`ESC[1mESC[94m--> ESC[0m...`) and no literal matches. So the run asks for no colour, and any
+# escape sequence that still arrives is stripped before a grep reads the output.
 run_copy() {
-  local dest=$1 target=$2
-  (cd "$dest" && CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}" bash scripts/ci/check-no-std.sh "$target" 2>&1)
+  local dest=$1 target=$2 out status
+  out="$(cd "$dest" && CARGO_TERM_COLOR=never CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}" \
+    bash scripts/ci/check-no-std.sh "$target" 2>&1)" && status=0 || status=$?
+  printf '%s\n' "$out" | sed $'s/\x1b\\[[0-9;]*[[:alpha:]]//g'
+  return "$status"
 }
 
 STD_CRATE="$WORK/extern-crate-std"
