@@ -111,7 +111,7 @@ is fixed forward or reverted first. `check-workflow-gates.sh` pins each
 workflow's events, branches and exact job set, and requires the three shared jobs to be identical
 in both files. Each test suite runs once a night (issue #1147): `gate (full)` sets
 `OCE_GATE_DELEGATE_TO=release-gate.yml`, and the script leaves its `delegable_step`s (the slices,
-their coverage check and the determinism subset) to the job each names. The script refuses that
+their coverage check, the determinism subset and `oce-cadence`'s bit golden) to the job each names. The script refuses that
 variable anywhere else, so a local `full` runs every step. See
 [CI and the gate](../docs/ci-and-the-gate.md#what-runs-when).
 
@@ -122,7 +122,9 @@ compiles the engine — and so does any change to a gate script, workflow or too
 job executes `.agents/gate.sh` any more (`gate (light)` did; `gate (full)` in `release-gate.yml`
 runs it nightly). A `crates/leverage/**` change runs the leverage and preview jobs beside the
 always-on checks (fmt, file-size, no-secret, docs, gate fixtures, the package/authority/product
-contract and changelog checks); an engine change runs it too. `changelog.d/**` is docs-only.
+contract and changelog checks); an engine change runs it too. A change under
+`crates/leverage/oce-cadence/` also runs the bare-metal cell (the classifier's `cadence` output,
+issue #1270) and stays in the leverage lane. `changelog.d/**` is docs-only.
 A docs-only PR skips Rust test lanes. Documentation a
 test reads (`docs/cxf-composite-subset.md`, and `docs/design/vectors.md` since issue #519) is not
 docs-only: it is an engine change.
@@ -269,6 +271,12 @@ scan even where it compiles); the scripts install nothing, so add the three targ
 (`scripts/ci/check-no-std-entry-closure.sh`), runs `oce-graph`'s `blob_execution` and
 `blob_state_words` suites against the `no_std + alloc` build, and builds the firmware image (next
 section). See [the architecture](../docs/architecture.md#no_std--alloc-the-core-four).
+
+`oce-cadence` is the one leverage crate built for a bare-metal host: `#![no_std]` with no
+dependencies and no features, so it needs neither `std` nor `alloc`. `check-no-std.sh` holds each
+crate's cargo flags in one table and builds, lints and scans `oce-cadence` with none (issue #1270).
+Its bit golden (`tests/instant_golden.rs`) runs in every determinism cell, debug and release, and
+in the macOS cell.
 
 ## The firmware image has a size budget, and runs only nightly
 

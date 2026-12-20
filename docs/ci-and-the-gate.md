@@ -91,6 +91,12 @@ The lane's `oce-cli` suite holds the M3 **"In-repo rules replay"** evidence (vec
 both in-repo library rules, read in place under `crates/oce-api/tests/fixtures/library_rules/`. It
 requires exit 0 and stdout byte-equal to `oce-verify`'s golden receipts, so every leverage and
 engine PR runs it.
+One determinism-lane job has a filter of its own. The [bare-metal cell](#the-bare-metal-cell)
+also runs for a change under `crates/leverage/oce-cadence/` (issue #1270), the one leverage crate
+built to be embedded: such a pull request runs the leverage lane and the bare-metal cell, and no
+other determinism-lane job. The crate's bit golden runs in the determinism cells, so it executes
+on aarch64 and in release codegen for every engine change and nightly, and with the crate's suite
+in the leverage lane on x86_64 in debug codegen.
 The **README lane** is one job, `facade contract and Quickstart` (issue #503). It runs when the
 root `README.md` changes and for every engine change, and it holds the two checks of the README's
 Quickstart that no always-on job runs: the `readme_quickstart` test, which requires the README's
@@ -136,7 +142,9 @@ nor the leverage allowlist, and is not the root README, counts as an engine chan
   The classifier fixture (`scripts/ci/test-classify-changes.sh`) holds that list: it scans the
   crates, scripts and website for root `README.md` readers and checks that each runs
   always or in a lane selected by the README alone.
-- **leverage** paths: `crates/leverage/**`.
+- **leverage** paths: `crates/leverage/**`. Those under `crates/leverage/oce-cadence/` also set
+  the classifier's `cadence` output, on which the bare-metal cell is filtered; every engine change
+  sets it too. It moves no path between lanes: an `oce-cadence` change stays a leverage change.
 - **gate-script** paths: `.agents/gate.sh`, `.github/scripts/**`, `scripts/**` outside
   `scripts/docs/`, `.github/workflows/**` and `.config/**`. A change to how CI runs must prove the
   whole gate still passes, so these count as engine changes too. The classifier still reports them
@@ -153,7 +161,7 @@ described above; the historical timings predate it.
 | --- | --- | --- | --- |
 | docs-only (including root `LICENSE-MIT` and `LICENSE-APACHE`) | `classify changed paths`, fmt, file-size cap, no-secret scan, docs, gate behavior fixtures, the package/authority/product contract and changelog checks, `CI OK` | the determinism lane, `leverage lane` | 3 to 4 minutes, the time of the always-on set's longest job, `gate behavior fixtures`: 166 s and 240 s in runs 43167472832 and 43169110914 (2026-11-12, the same change on two runners), once issue #627 ran its workflow-gate cases four at a time. From GitHub #564 until then that job took 379–393 s (on GitHub #619 and #621), so a docs-only PR waited about 6.5 minutes; it was 2m40s in run 42476084422, before the suite grew |
 | README (the root `README.md`, optionally with docs) | the docs-only set plus `facade contract and Quickstart` | the determinism lane, `leverage lane` | the docs-only time: the README job is shorter than `gate behavior fixtures`. It took 41 s with no rust-cache entry to restore in run 42703119408 (13 s for the facade compiler contract, 11 s to build and run the byte-pin) |
-| leverage-only (`crates/leverage/**`, optionally with docs) | the docs-only set plus `leverage lane` | the determinism lane, `facade contract and Quickstart` | about 1 minute before the first leverage crate (56s in run 42476081207), plus each member's build and tests (`oce-replay` builds the facade and runs its suite) |
+| leverage-only (`crates/leverage/**`, optionally with docs) | the docs-only set plus `leverage lane`, and the bare-metal cell when `crates/leverage/oce-cadence/**` changed (issue #1270) | the determinism lane (apart from that cell for an `oce-cadence` change), `facade contract and Quickstart` | about 1 minute before the first leverage crate (56s in run 42476081207), plus each member's build and tests (`oce-replay` builds the facade and runs its suite) |
 | leverage with the root `README.md` (a landing PR that updates the README's status) | the docs-only set plus `leverage lane` and `facade contract and Quickstart` | the determinism lane | the leverage-only time; the two jobs run side by side |
 | engine (any other path, gate scripts, workflows and tool config included) | every job | none | about 5 minutes: 5 min 11 s in run 42953966045 (2026-11-11), the first with the four-cell determinism matrix back (issue #556), against 2.5 to 4.9 minutes over the seven full-lane runs before it. In that run the release determinism cells took 168 s (aarch64) and 226 s (x86_64), the jobs that wait for the matrix (its fan-in, the wasm32 round-trip leg, the macOS comparison) finished within 41 s of it, and `gate behavior fixtures`, which waits for nothing, took 276 s and finished last. That job then grew into the long pole as the workflow checker's cases did: 379–393 s on GitHub #619 and #621, 492 s on the head of GitHub #624. Issue #627 runs its cases concurrently: in runs 43167472832 and 43169110914 (2026-11-12) it took 166 s and 240 s, the x86_64 release determinism cell (265 s and 253 s) was again the longest job, and the jobs spanned 5 min 24 s and 5 min 21 s. Before issue #502 it was a median of 18.3 minutes over 69 full-lane runs (2026-11-07 to 2026-11-09), and about 26 with `gate (light)` |
 
@@ -469,7 +477,7 @@ are observations of the platform, not qualification of it.
 
 | Cell | Runner | What runs | What it proves | What it does not prove |
 | --- | --- | --- | --- | --- |
-| `portable snapshot (macOS arm64, debug)` and its `portable snapshot comparison` fan-in | `macos-15` (arm64); the fan-in on `ubuntu-latest` | `cargo nextest run -p oce-api -p oce-blocks -p oce-expr --profile ci` (debug codegen), emitting the portable and target-bound state vectors; the fan-in compares them with the Linux x86_64 and aarch64 debug cells' vectors | the determinism subset passes on macOS arm64; the populated portable engine-state snapshot is byte-identical to Linux x86_64 and aarch64; the target-bound snapshot differs from both Linux architectures' | release codegen on macOS; any strict-bit or transcendental result (no strict-bit suite runs, and macOS keeps the 1e-12 aligned band, see [strict-bit evidence](strict-bit-evidence.md)); the rest of the workspace on macOS |
+| `portable snapshot (macOS arm64, debug)` and its `portable snapshot comparison` fan-in | `macos-15` (arm64); the fan-in on `ubuntu-latest` | `oce-cadence`'s bit golden (`cargo nextest run -p oce-cadence --test instant_golden`, issue #1270), then `cargo nextest run -p oce-api -p oce-blocks -p oce-expr --profile ci` (debug codegen), emitting the portable and target-bound state vectors; the fan-in compares them with the Linux x86_64 and aarch64 debug cells' vectors | the determinism subset passes on macOS arm64; the populated portable engine-state snapshot is byte-identical to Linux x86_64 and aarch64; the target-bound snapshot differs from both Linux architectures' | release codegen on macOS; any strict-bit or transcendental result (no strict-bit suite runs, and macOS keeps the 1e-12 aligned band, see [strict-bit evidence](strict-bit-evidence.md)); the rest of the workspace on macOS |
 | `std build and nextest (Windows x86_64, debug)` | `windows-latest` (x86_64, Git Bash) | `cargo build --workspace --locked`, then `cargo nextest run --workspace --locked --profile ci-windows --no-tests=fail` without the five strict-bit binaries `scripts/ci/strict-bits-cell.sh` runs (`strict_bits` and the four aligned per-block suites) | the workspace builds on Windows and every other workspace test passes there, including the bit-exact goldens on a checkout whose git defaults to CRLF (`.gitattributes` keeps them LF) | any determinism or snapshot claim; release codegen; doctests; any strict-bit or transcendental result |
 
 The macOS cell lives in `pr-gate.yml`, not in a separate workflow, because `CI OK` is the only
@@ -671,20 +679,25 @@ This does not check arbitrary Markdown claims or workflow parity, and regenerati
 The bare-metal cell (`bare-metal cell (no_std core, firmware image, size budget)`, job id
 `no-std-build`, determinism lane, issues #397 and #402) proves the `no_std` claim per PR by
 **build and size**; executing the image on a target is the [nightly emulation
-run](#the-nightly-emulation-run)'s, never a PR's. Its steps are thin calls to scripts, so
+run](#the-nightly-emulation-run)'s, never a PR's. It runs on the classifier's `cadence` output:
+for every engine change, and for a pull request that touches `crates/leverage/oce-cadence/`
+(issue #1270). Its steps are thin calls to scripts, so
 `bash .agents/gate.sh nostd` runs exactly the job (and `bash .agents/gate.sh` runs it inside the
-engine lane):
+engine lane; `bash .agents/gate.sh leverage` does not, and says so in its closing report):
 
 - **`scripts/ci/check-no-std.sh`** builds `oce-model`, `oce-expr`, `oce-blocks` and `oce-graph` with
-  `--no-default-features --features alloc` on `thumbv7em-none-eabihf` (Cortex-M4F) and
+  `--no-default-features --features alloc`, and `oce-cadence` with its own features (it has none,
+  and needs neither `std` nor `alloc`; issue #1270), on `thumbv7em-none-eabihf` (Cortex-M4F) and
   `riscv32imac-unknown-none-elf` (RV32IMAC), bare-metal targets whose standard library does not
-  exist, and on `wasm32-unknown-unknown`; runs clippy `-D warnings` on the same configuration; then
+  exist, and on `wasm32-unknown-unknown`; the script holds each crate's flags in one table. It runs
+  clippy `-D warnings` on the same configuration; then
   reads each crate's `cargo tree -e normal,no-proc-macro` per target and fails on any package with
   its `std` feature on or any host-only crate (the workspace's `std` crates, `serde_json`, `rustix`).
   A `std`-only dependency, a `std::` path or a `std`-only `f64` method fails the build; a `std`
   feature that still compiles (on `wasm32-unknown-unknown`, where `std` exists) fails the scan.
   `scripts/ci/test-check-no-std.sh` proves both halves can fail: synthetic graphs through the scan,
-  `extern crate std;` in a workspace copy's `oce-graph` (the build fails on thumbv7em), and
+  `extern crate std;` in a workspace copy's `oce-graph` and `oce-cadence` (the build fails on
+  thumbv7em, with an error naming each crate's root), and
   `serde/std` turned on through a copy's `oce-model` (build and clippy pass on wasm32; the scan
   names `serde`). The shape is rusty-bacnet's `check-no-std.sh`.
 - **The math rule** (issue #399): the clippy `disallowed-methods` rule binds each core crate's
@@ -767,7 +780,10 @@ goldens), and the fan-in requires those bytes identical in all four cells
 and each file 123,608 bytes, the goldens' total, so a truncated
 artifact cannot pass ([compiled-schedule blob](compiled-schedule-blob.md), GitHub #400).
 `bash .agents/gate.sh full` writes the artifact the same way and checks its size.
-Nothing is emulated; every test in the subset runs in every cell.
+Nothing is emulated; every test in the subset runs in every cell. Before the subset, each cell
+runs `oce-cadence`'s bit golden in its own codegen (issue #1270): the nominal frame instants the
+crate stamps must equal, byte for byte, a checked-in table that the test also derives with exact
+integer arithmetic. It needs no fan-in, because every cell compares with the same file.
 
 **Release codegen is per-PR again** (issue #556). From issue #502 the release cells of this
 matrix and the debug-against-release comparisons ran only after the merge: a release cell was the
@@ -1018,8 +1034,9 @@ itself, and a slice takes well under half of it. Which slice runs longest change
 with the runner: the spread is runner variance, not a heavy slice. `gate (full)` sets
 `OCE_GATE_DELEGATE_TO=release-gate.yml` on its script step, and the
 script then leaves its `delegable_step`s to the job each names: the slices and their coverage
-check to `test-suite`, the debug and release determinism subset to `determinism-matrix`, whose
-x86_64 cells run the same commands on the same platform. The script refuses the variable in any
+check to `test-suite`, the debug and release determinism subset and `oce-cadence`'s bit golden
+(issue #1270) to `determinism-matrix`, whose x86_64 cells run the same commands on the same
+platform. The script refuses the variable in any
 other mode, job or workflow and outside GitHub Actions, so a local `bash .agents/gate.sh full` runs
 every step, the slices one after another. `check-workflow-gates.sh` pins the delegable lines
 exactly, requires each command, verbatim, in the job it names, and allows the variable on that one
