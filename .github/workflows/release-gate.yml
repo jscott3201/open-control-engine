@@ -438,12 +438,15 @@ jobs:
   #
   # It leaves to this workflow's other jobs the steps they run verbatim (issue #1147): the three
   # slices of the debug workspace suite and their coverage check (`test-suite`), and the
-  # determinism subset in debug and release codegen (`determinism-matrix`, whose x86_64 cells run
-  # those commands on this platform). OCE_GATE_DELEGATE_TO on the script's step does that, and
+  # determinism subset and oce-cadence's bit golden in debug and release codegen
+  # (`determinism-matrix`, whose x86_64 cells run those commands on this platform).
+  # OCE_GATE_DELEGATE_TO on the script's step does that, and
   # the script refuses it anywhere but this job in `full` mode and lists what it left in its
   # closing report. check-workflow-gates.sh pins the script's `delegable_step` lines, requires each
   # command in the job it names, and allows the variable on this step only. Every other step of
   # `full`, the doctests among them, runs here; a local `bash .agents/gate.sh full` runs all of them.
+  # Among them is this workflow's bare-metal cell, the script's `check-no-std.sh` step, which builds
+  # oce-cadence for the three targets beside the core four (issue #1270).
   #
   # This job is the nightly long pole, most of it the release workspace build. Nothing waits on it.
   gate:
@@ -492,8 +495,9 @@ jobs:
   # checkout ref; this file runs them nightly, on dispatch, on release PRs and on pushes to
   # `main`. check-workflow-gates.sh holds both files to every cell and comparison, and requires
   # std-build-windows to be byte-identical here and in merge-gate.yml. Each cell runs the three-crate
-  # state-determinism subset under its own architecture and codegen and emits populated portable
-  # and target-bound state vectors; determinism-compare fans the vectors in. No cell is emulated,
+  # state-determinism subset and oce-cadence's bit golden under its own architecture and codegen and
+  # emits populated portable and target-bound state vectors; determinism-compare fans the vectors
+  # in. No cell is emulated,
   # and none is skipped: a runner type that is unavailable leaves its cell queued and
   # its workflow's aggregate unreported.
   determinism-matrix:
@@ -570,6 +574,17 @@ jobs:
         env:
           OCE_ROUND_TRIP_OUT: target/determinism/round-trip
         run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail
+      # oce-cadence's bit golden (issue #1270; docs/design/frame-cadence.md §2), as pr-gate.yml
+      # runs it: the instants the crate stamps, and the table exact integer arithmetic gives, must
+      # both equal tests/fixtures/instants.txt byte for byte. Every cell compares with the same
+      # checked-in file, so no fan-in is needed. It runs before the subset, so the JUnit report the
+      # cell keeps is the subset's. `gate (full)` leaves both steps to this job.
+      - name: oce-cadence bit golden (debug codegen)
+        if: matrix.codegen == 'debug'
+        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail
+      - name: oce-cadence bit golden (release codegen)
+        if: matrix.codegen == 'release'
+        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release --cargo-profile release --no-tests=fail
       # OCE_BLOB_OUT receives the 47 compiled-schedule blob goldens' bytes as this cell encodes them
       # (oce-api tests/blob_goldens.rs), concatenated in fixture order, for the fan-in comparison.
       - name: cargo nextest determinism subset (debug codegen)

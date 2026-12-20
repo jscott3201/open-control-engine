@@ -8,14 +8,17 @@
 # Windows platform cell that loses its runner, its lane, its comparison or its strict-bit exclusion,
 # and a blob round trip that loses a leg, its recording, its comparison or its pinned wasmtime, and
 # a README lane (issue #503) whose job loses its lane-map entry, its lane, its classifier output or
-# its byte-pin step, fail closed. The determinism matrix is all four cells in pr-gate.yml and in
-# release-gate.yml (issue #556; from issue #502 until then pr-gate.yml held the two debug cells
-# only), and the fixtures follow it: both files must hold both codegen modes, the release steps and
-# the cross-codegen as well as the cross-architecture comparisons, and must run the same steps as
-# each other; only the debug cells of pr-gate.yml may save the shared rust-cache entry. Two
-# workflows run outside a pull request (issue #545): merge-gate.yml, on every push to
-# `development`, must hold exactly the Windows cell under an aggregate that is not `CI OK`, with a
-# pinned checkout ref and a concurrency group that never cancels a run in progress, and
+# its byte-pin step, fail closed, and so do a bare-metal cell that leaves the `cadence` output
+# (issue #1270) or a job that joins it, and an oce-cadence bit golden that leaves a determinism
+# cell, the macOS cell or the gate script's delegable steps, loses its codegen selector or its
+# hard-fail-on-zero-tests, is masked, or runs after the subset. The determinism matrix is all four
+# cells in pr-gate.yml and in release-gate.yml (issue #556; from issue #502 until then pr-gate.yml
+# held the two debug cells only), and the fixtures follow it: both files must hold both codegen
+# modes, the release steps and the cross-codegen as well as the cross-architecture comparisons, and
+# must run the same steps as each other; only the debug cells of pr-gate.yml may save the shared
+# rust-cache entry. Two workflows run outside a pull request (issue #545): merge-gate.yml, on every
+# push to `development`, must hold exactly the Windows cell under an aggregate that is not `CI OK`,
+# with a pinned checkout ref and a concurrency group that never cancels a run in progress, and
 # release-gate.yml, nightly, on dispatch, on release PRs and on pushes to `main`, must hold exactly
 # the heavy job set. The controls fail when a release cell or a comparison leaves pr-gate.yml,
 # when the Windows cell leaves the merge gate or any other job enters it, when a heavy job leaves
@@ -87,6 +90,7 @@ jobs:
     outputs:
       core: ${{ steps.classify.outputs.core }}
       leverage: ${{ steps.classify.outputs.leverage }}
+      cadence: ${{ steps.classify.outputs.cadence }}
       readme: ${{ steps.classify.outputs.readme }}
       preview: ${{ steps.classify.outputs.preview }}
       gate_scripts: ${{ steps.classify.outputs.gate_scripts }}
@@ -286,6 +290,7 @@ jobs:
         with:
           tool: nextest@0.9.143
       - run: test "$(uname -s)-$(uname -m)" = Darwin-arm64
+      - run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail
       - env:
           OCE_PORTABLE_STATE_OUT: target/portable-state-debug.bin
           OCE_TARGET_STATE_OUT: target/target-state-debug.bin
@@ -324,7 +329,7 @@ jobs:
       - run: test -s target/nextest/ci/junit.xml
   no-std-build:
     needs: changes
-    if: needs.changes.outputs.core == 'true'
+    if: needs.changes.outputs.cadence == 'true'
     steps:
       - run: rustup target add thumbv7em-none-eabihf riscv32imac-unknown-none-elf wasm32-unknown-unknown
       - run: bash scripts/ci/check-no-std.sh
@@ -385,7 +390,7 @@ jobs:
             strict-bit-matrix=core strict-bit-compare=core
             determinism-matrix=core determinism-compare=core crate-tests=core
             portable-snapshot-macos=core portable-snapshot-compare=core
-            no-std-build=core
+            no-std-build=cadence
             blob-round-trip-wasm=core
         run: python3 scripts/ci/ci_ok.py
 EOF
@@ -618,6 +623,12 @@ jobs:
         run: >-
           rm -rf target/nextest/{ci,ci-release}/junit.xml
           target/{portable,target}-state-{debug,release}.bin
+      - name: oce-cadence bit golden (debug codegen)
+        if: matrix.codegen == 'debug'
+        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail
+      - name: oce-cadence bit golden (release codegen)
+        if: matrix.codegen == 'release'
+        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release --cargo-profile release --no-tests=fail
       - if: matrix.codegen == 'debug'
         run: cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail
         env:
@@ -805,11 +816,16 @@ step 'prefetch the offline tool workspaces' bash scripts/ci/prefetch-offline-too
 step 'structural oracle (input hygiene)' \
   cargo nextest run -p oce-cxf --locked --profile ci \
   -E 'binary(fixture_structural_oracle)' --no-tests=fail
+delegable_step determinism-matrix 'oce-cadence bit golden' \
+  cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail
 delegable_step determinism-matrix 'determinism subset' \
   cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail
 if release_codegen; then
   step 'isolated reservation state (release codegen)' python3 scripts/ci/state_verification.py reservation --release
   step 'replay refusal state (release codegen)' python3 scripts/ci/state_verification.py replay --release
+  delegable_step determinism-matrix 'oce-cadence bit golden (release codegen)' \
+    cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release \
+      --cargo-profile release --no-tests=fail
   delegable_step determinism-matrix 'determinism subset (release codegen)' \
     cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci-release \
       --cargo-profile release --no-tests=fail
@@ -3323,7 +3339,82 @@ firmware_host_run_dropped() {
 }
 
 no_std_build_out_of_lane_map() {
-  edit_pr_gate "$1" '/^            no-std-build=core$/d'
+  edit_pr_gate "$1" '/^            no-std-build=cadence$/d'
+}
+
+# The bare-metal cell's own filter (issue #1270): back on `core`, a leverage pull request that
+# touches oce-cadence would skip it; on `leverage`, every leverage pull request would run it.
+no_std_build_on_core_lane() {
+  edit_pr_gate "$1" \
+    -e '/^  no-std-build:$/,/^    if:/ s/outputs.cadence/outputs.core/' \
+    -e 's/^            no-std-build=cadence$/            no-std-build=core/'
+}
+
+no_std_build_on_leverage_lane() {
+  edit_pr_gate "$1" \
+    -e '/^  no-std-build:$/,/^    if:/ s/outputs.cadence/outputs.leverage/' \
+    -e 's/^            no-std-build=cadence$/            no-std-build=leverage/'
+}
+
+# Another job moved onto the bare-metal filter: the determinism cells would then run for every
+# change to oce-cadence. The lane map pins each job to its own filter.
+determinism_on_cadence_lane() {
+  edit_pr_gate "$1" \
+    -e '/^  determinism-matrix:$/,/^    if:/ s/outputs.core/outputs.cadence/' \
+    -e 's/determinism-matrix=core/determinism-matrix=cadence/'
+}
+
+drop_changes_cadence_output() {
+  edit_pr_gate "$1" '/cadence: \${{ steps.classify.outputs.cadence }}/d'
+}
+
+# oce-cadence's bit golden in the determinism cells and the macOS cell (issue #1270).
+cadence_golden_dropped_from_both_files() {
+  both_edit "$1" '/^        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail$/d'
+}
+
+cadence_release_golden_dropped_per_pr() {
+  edit_pr_gate "$1" '/^        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release --cargo-profile release --no-tests=fail$/d'
+}
+
+cadence_release_golden_on_the_debug_selector_in_both_files() {
+  both_edit "$1" "/^      - name: oce-cadence bit golden (release codegen)\$/,+1 s/'release'/'debug'/"
+}
+
+cadence_golden_on_zero_tests_in_both_files() {
+  both_edit "$1" 's/^\(        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci\) --no-tests=fail$/\1/'
+}
+
+cadence_golden_failure_masked_in_both_files() {
+  both_edit "$1" 's/^\(        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release --cargo-profile release --no-tests=fail\)$/\1 || true/'
+}
+
+cadence_golden_after_the_subset_in_both_files() {
+  local workflow
+  for workflow in "$1/pr-gate.yml" "$1/release-gate.yml"; do
+    awk '
+      /^  determinism-matrix:$/ { inside = 1 }
+      inside && /^  [^ ]/ && !/^  determinism-matrix:$/ { inside = 0 }
+      inside && $0 == "      - name: oce-cadence bit golden (debug codegen)" { held = 3 }
+      held > 0 { step = step $0 "\n"; held--; next }
+      inside && pending && /^      - / { printf "%s", step; step = ""; pending = 0 }
+      { print }
+      inside && $0 == "        run: cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail" { pending = 1 }
+    ' "$workflow" > "$workflow.tmp"
+    mv "$workflow.tmp" "$workflow"
+  done
+}
+
+cadence_golden_dropped_from_macos() {
+  edit_pr_gate "$1" '/^  portable-snapshot-macos:$/,/^  [^ ]/ { /run: cargo nextest run -p oce-cadence --test instant_golden /d; }'
+}
+
+gate_script_without_the_cadence_golden() {
+  edit_gate_script "$1" "/^delegable_step determinism-matrix 'oce-cadence bit golden' /,+1d"
+}
+
+gate_script_cadence_golden_as_a_plain_step() {
+  edit_gate_script "$1" "s/^  delegable_step determinism-matrix 'oce-cadence bit golden (release codegen)' /  step 'oce-cadence bit golden (release codegen)' /"
 }
 
 release_gate_without_no_std_targets() {
@@ -4365,7 +4456,7 @@ run_case windows-out-of-release-ci-ok fail windows_out_of_release_ci_ok \
 run_case windows-cell-removed fail windows_cell_removed \
   "release-gate.yml does not hold exactly its pinned job set"
 run_case no-std-check-script-dropped fail no_std_check_script_dropped \
-  "build, lint and graph-scan the core four no_std + alloc on every target"
+  "build, lint and graph-scan the core four and oce-cadence without std on every target"
 run_case no-std-controls-dropped fail no_std_controls_dropped \
   "prove the no_std check fails on std"
 run_case no-std-riscv-target-dropped fail no_std_riscv_target_dropped \
@@ -4397,6 +4488,33 @@ run_case firmware-lib-without-forbid fail firmware_lib_without_forbid \
   "line 1 must be #![forbid(unsafe_code)]"
 run_case firmware-bin-without-forbid fail firmware_bin_without_forbid \
   "must carry #![forbid(unsafe_code)]"
+run_case no-std-build-on-core-lane fail no_std_build_on_core_lane \
+  "job no-std-build runs on lane core, not cadence"
+run_case no-std-build-on-leverage-lane fail no_std_build_on_leverage_lane \
+  "job no-std-build runs on lane leverage, not cadence"
+run_case determinism-on-cadence-lane fail determinism_on_cadence_lane \
+  "job determinism-matrix runs on lane cadence, not core"
+run_case missing-changes-cadence-output fail drop_changes_cadence_output \
+  "changes job exports the cadence lane output"
+run_case cadence-golden-dropped-from-both-files fail cadence_golden_dropped_from_both_files \
+  "must run oce-cadence's bit golden once in the debug determinism cells"
+run_case cadence-release-golden-dropped-per-pr fail cadence_release_golden_dropped_per_pr \
+  "pr-gate.yml must run oce-cadence's bit golden once in the release determinism cells"
+run_case cadence-release-golden-on-the-debug-selector-in-both-files fail \
+  cadence_release_golden_on_the_debug_selector_in_both_files \
+  "must run oce-cadence's bit golden once in the release determinism cells, under if: matrix.codegen == 'release'"
+run_case cadence-golden-on-zero-tests-in-both-files fail cadence_golden_on_zero_tests_in_both_files \
+  "must run oce-cadence's bit golden once in the debug determinism cells"
+run_case cadence-golden-failure-masked-in-both-files fail cadence_golden_failure_masked_in_both_files \
+  "must run oce-cadence's bit golden once in the release determinism cells"
+run_case cadence-golden-after-the-subset-in-both-files fail cadence_golden_after_the_subset_in_both_files \
+  "run oce-cadence's debug bit golden before the debug subset"
+run_case cadence-golden-dropped-from-macos fail cadence_golden_dropped_from_macos \
+  "the macOS cell runs oce-cadence's bit golden with hard-fail-on-zero-tests"
+run_case gate-script-without-the-cadence-golden fail gate_script_without_the_cadence_golden \
+  "does not leave exactly the pinned steps to release-gate.yml's jobs"
+run_case gate-script-cadence-golden-as-a-plain-step fail gate_script_cadence_golden_as_a_plain_step \
+  "does not leave exactly the pinned steps to release-gate.yml's jobs"
 run_case no-std-build-out-of-lane-map fail no_std_build_out_of_lane_map \
   "CI OK JOB_LANES does not match the lane-filtered jobs' if: lines"
 run_case no-std-build-out-of-ci-ok fail no_std_build_out_of_ci_ok \

@@ -222,10 +222,46 @@ require_native_cell_matrix() {
   fi
 }
 
+# oce-cadence's bit golden (issue #1270) in one codegen of the determinism cells: exactly one step
+# whose `if:` is the static selector of that codegen and whose next line runs the golden's command
+# for it, at the indents of a step under `steps:`, before the subset of the same codegen. The
+# selector is pinned because a step condition is the only thing that can leave a cell without it:
+# a debug selector on the release step would run the golden twice in the debug cells and never
+# under release codegen, and every cell would still be green.
+CADENCE_GOLDEN_DEBUG='cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail'
+CADENCE_GOLDEN_RELEASE='cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release --cargo-profile release --no-tests=fail'
+require_cadence_golden_step() {
+  local path="$1" codegen="$2" command subset
+  case "$codegen" in
+    debug)
+      command="$CADENCE_GOLDEN_DEBUG"
+      subset='run: cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail'
+      ;;
+    release)
+      command="$CADENCE_GOLDEN_RELEASE"
+      subset='run: cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci-release --cargo-profile release --no-tests=fail'
+      ;;
+    *) echo "BUG: require_cadence_golden_step: unknown codegen '$codegen'"; exit 1 ;;
+  esac
+  if ! awk -v run_line="        run: $command" -v selector="        if: matrix.codegen == '$codegen'" '
+    /^  determinism-matrix:$/ { inside = 1; next }
+    inside && /^  [^ ]/ { exit }
+    inside && /^[[:space:]]*#/ { next }
+    inside && $0 == run_line { runs++; if (previous == selector) found++ }
+    { previous = $0 }
+    END { exit !(found == 1 && runs == 1) }
+  ' "$path"; then
+    echo "FAIL: $path must run oce-cadence's bit golden once in the $codegen determinism cells, under if: matrix.codegen == '$codegen'"
+    exit 1
+  fi
+  require_job_order "$path" 'determinism-matrix' "run: $command" "$subset" \
+    "run oce-cadence's $codegen bit golden before the $codegen subset, so the cell keeps the subset's report"
+}
+
 # The determinism cells, in pr-gate.yml (per PR, issue #556) and release-gate.yml (nightly). Every cell refuses a runner
 # of the wrong architecture, records the blob round trip (issue #403), runs the debug subset with
-# hard-fail-on-zero-tests, emits both state vectors, archives its round-trip suite for the fan-in
-# and uploads under its own name.
+# hard-fail-on-zero-tests and oce-cadence's bit golden before it (issue #1270), emits both state
+# vectors, archives its round-trip suite for the fan-in and uploads under its own name.
 require_determinism_cells() {
   path="$1"
   require_job_pattern "$path" 'determinism-matrix' 'test "\$\(uname -m\)" = "\$CELL_ARCH"$' \
@@ -275,11 +311,13 @@ require_determinism_cells() {
   require_job_line "$path" 'determinism-matrix' \
     'python3 scripts/ci/state_verification.py cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst' \
     'archive each architecture'"'"'s debug blob round trip for the fan-in'
+  require_cadence_golden_step "$path" debug
 }
 
-# The release-codegen determinism cells (pr-gate.yml and release-gate.yml): the subset and the blob round trip
-# under `--cargo-profile release`, their state vectors, and the report and vector checks that follow
-# the cell's codegen so a matrix edit cannot leave a release cell a green no-op.
+# The release-codegen determinism cells (pr-gate.yml and release-gate.yml): the subset, oce-cadence's
+# bit golden and the blob round trip under `--cargo-profile release`, their state vectors, and the
+# report and vector checks that follow the cell's codegen so a matrix edit cannot leave a release
+# cell a green no-op.
 require_release_codegen_determinism_cells() {
   path="$1"
   require_job_pattern "$path" 'determinism-matrix' \
@@ -296,6 +334,7 @@ require_release_codegen_determinism_cells() {
     'refuse an absent or empty nextest determinism report'
   require_job_pattern "$path" 'determinism-matrix' 'test -s "target/portable-state-\$CELL_CODEGEN\.bin"$' \
     'refuse a determinism cell that emitted no portable state vector'
+  require_cadence_golden_step "$path" release
 }
 
 # The determinism fan-in's cross-architecture half, in either workflow: portable bytes equal,
@@ -654,7 +693,9 @@ require_step_env_run() {
 require_gate_delegation() {
   local gate="$1" release="$2" expected actual line job command workflow count
   expected="$(cat <<'DELEGABLE'
+delegable_step determinism-matrix 'oce-cadence bit golden' cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail
 delegable_step determinism-matrix 'determinism subset' cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail
+delegable_step determinism-matrix 'oce-cadence bit golden (release codegen)' cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release --cargo-profile release --no-tests=fail
 delegable_step determinism-matrix 'determinism subset (release codegen)' cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci-release --cargo-profile release --no-tests=fail
 delegable_step test-suite 'workspace slices: every test in exactly one of three' python3 scripts/ci/workspace_slices.py 3
 delegable_step test-suite 'nextest — workspace, slice 1 of 3' cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:1/3
@@ -1442,8 +1483,8 @@ refuse_masked_step_status() {
 }
 
 # The per-PR lane filter (issue #393). A job-level `if:` is allowed only in the exact form
-# `needs.changes.outputs.<lane> == 'true'` for core, leverage, readme or preview, on a job that needs
-# `changes`. `gate_scripts` is not a filter lane (issue #502 retired `gate (light)`, the one job it
+# `needs.changes.outputs.<lane> == 'true'` for core, leverage, cadence, readme or preview, on a job
+# that needs `changes`. `gate_scripts` is not a filter lane (issue #502 retired `gate (light)`, the one job it
 # gated): it stays a classifier output, informational like `docs_only`, and a job filtered on it
 # fails here. CI OK's JOB_LANES must list exactly the filtered jobs with their lanes, because it
 # is what lets ci_ok.py accept their `skipped` result, and CI OK must run that result check. The
@@ -1453,6 +1494,9 @@ refuse_masked_step_status() {
 # Quickstart byte-pin and the executed Quickstart run when the README changes without the
 # determinism lane, and cannot drift back onto `core` (where a README-only change would skip them)
 # or lose their JOB_LANES entry (where ci_ok.py would read their skip as a failure).
+# The `cadence` output (issue #1270) is the bare-metal cell's: `no-std-build` is pinned to it, so a
+# leverage pull request that touches crates/leverage/oce-cadence/ runs that cell without the
+# determinism lane, and it cannot drift back onto `core`, where such a change would skip it.
 require_lane_filter() {
   path="$1"
   local conditions expected actual job condition lane want got job_ids
@@ -1460,7 +1504,7 @@ require_lane_filter() {
   expected=""
   while IFS=$'\t' read -r job condition; do
     [ -n "$job" ] || continue
-    if [[ "$condition" =~ ^needs\.changes\.outputs\.(core|leverage|readme|preview)\ ==\ \'true\'$ ]]; then
+    if [[ "$condition" =~ ^needs\.changes\.outputs\.(core|leverage|cadence|readme|preview)\ ==\ \'true\'$ ]]; then
       lane="${BASH_REMATCH[1]}"
     else
       echo "FAIL: $path job $job has a job-level if: that is not a lane filter: $condition"
@@ -1490,7 +1534,7 @@ require_lane_filter() {
   for want in \
     determinism-matrix=core determinism-compare=core strict-bit-matrix=core strict-bit-compare=core \
     crate-tests=core golden-gen-hygiene=core golden-gen-firewall=core build=core clippy=core \
-    rustdoc=core deny=core unused-deps=core default-no-db=core no-std-build=core \
+    rustdoc=core deny=core unused-deps=core default-no-db=core no-std-build=cadence \
     blob-round-trip-wasm=core portable-snapshot-macos=core portable-snapshot-compare=core \
     leverage-lane=leverage facade-contract=readme docs-preview=preview \
     changes=always fmt=always file-size-cap=always no-secret-scan=always docs=always \
@@ -1510,7 +1554,7 @@ require_lane_filter() {
   done
   require_job_pattern "$path" 'ci-ok' '^[[:space:]]*(- )?run: python3 scripts/ci/ci_ok\.py$' \
     'CI OK runs the lane-aware result check'
-  for lane in core leverage readme preview gate_scripts docs_only; do
+  for lane in core leverage cadence readme preview gate_scripts docs_only; do
     require_job_pattern "$path" 'changes' \
       "^      $lane: \\\$\\{\\{ steps\\.classify\\.outputs\\.$lane \\}\\}\$" \
       "changes job exports the $lane lane output"
@@ -2093,6 +2137,12 @@ require_job_pattern "$ci" 'portable-snapshot-macos' 'test "\$\(uname -s\)-\$\(un
 require_job_pattern "$ci" 'portable-snapshot-macos' \
   '^[[:space:]]*(- )?run: cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail$' \
   'the macOS cell runs the debug determinism subset with hard-fail-on-zero-tests'
+# oce-cadence's bit golden (issue #1270), before the subset so the cell keeps the subset's report.
+require_job_line "$ci" 'portable-snapshot-macos' "$CADENCE_GOLDEN_DEBUG" \
+  'the macOS cell runs oce-cadence'"'"'s bit golden with hard-fail-on-zero-tests'
+require_job_order "$ci" 'portable-snapshot-macos' "run: $CADENCE_GOLDEN_DEBUG" \
+  'run: cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail' \
+  'the macOS cell runs oce-cadence'"'"'s bit golden before the subset'
 require_job_pattern "$ci" 'portable-snapshot-macos' 'OCE_PORTABLE_STATE_OUT: target/portable-state-debug\.bin' \
   'the macOS cell emits its portable state vector'
 require_job_pattern "$ci" 'portable-snapshot-macos' 'OCE_TARGET_STATE_OUT: target/target-state-debug\.bin' \
@@ -2125,14 +2175,14 @@ require_job_pattern "$ci" 'crate-tests' '^[[:space:]]*(- )?run: test -s target/n
   'refuse an absent or empty crate-suite report'
 # The `no_std + alloc` build of the core four (issue #397): both targets, no default features, and
 # the oce-expr suite that exercises the program-wide fuel meter.
-# The bare-metal cell (issues #397, #402): the three targets, the core four's build, clippy and
-# graph scan with its controls, the oce-expr suite without std, and the firmware image's build,
-# size budget, size-checker controls and host run. The scripts own the commands; check-no-std.sh
-# names the crates, features and targets.
+# The bare-metal cell (issues #397, #402): the three targets, the build, clippy and graph scan of
+# the core four and oce-cadence (issue #1270) with its controls, the oce-expr suite without std,
+# and the firmware image's build, size budget, size-checker controls and host run. The scripts own
+# the commands; check-no-std.sh names the crates, each crate's flags and the targets.
 no_std_targets='rustup target add thumbv7em-none-eabihf riscv32imac-unknown-none-elf wasm32-unknown-unknown'
 require_job_literal "$ci" 'no-std-build' "$no_std_targets" 'install the no_std targets'
 require_job_pattern "$ci" 'no-std-build' '^[[:space:]]*(- )?run: bash scripts/ci/check-no-std\.sh$' \
-  'build, lint and graph-scan the core four no_std + alloc on every target'
+  'build, lint and graph-scan the core four and oce-cadence without std on every target'
 require_job_pattern "$ci" 'no-std-build' '^[[:space:]]*(- )?run: bash scripts/ci/test-check-no-std\.sh$' \
   'prove the no_std check fails on std'
 require_job_literal "$ci" 'no-std-build' \
