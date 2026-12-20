@@ -13,7 +13,8 @@
 //! ```
 //!
 //! `OCE_CADENCE_SEQUENCES` is the number of histories for each of thirty combinations of a
-//! declaration, a trouble level and a premise. Rare faults need seeds that were not used before:
+//! declaration, a trouble level and a premise, and for six more in which the host leaves a clock
+//! step for the next time to show. Rare faults need seeds that were not used before:
 //! the design note used 7, 8 and 9, the tests below use 1 to 4, and the pull request that built
 //! the crate's tracker (#1271) used 11, 12, 13 and 17, then 21, 22 and 23 once a history could
 //! replace its engine, and 41, 42 and 43 once the seed came from the old tracker; its reviews
@@ -276,6 +277,12 @@ fn the_long_search_is_clean() {
                 eprintln!("{family:?} {trouble:?} {premise:?}: {count}");
             }
         }
+        // A host may leave a step for the next time to show.
+        let mut search = Search::new(family, Trouble::All, sequences);
+        search.seed = seed;
+        search.duties = search.duties.without(Duty::ReportVisibleSteps);
+        let count = clean(search);
+        eprintln!("{family:?} All Kept, visible steps not reported: {count}");
     };
     // One thread for each declaration. A panic in one fails the test once all have ended.
     std::thread::scope(|scope| {
