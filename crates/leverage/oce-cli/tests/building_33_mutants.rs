@@ -7,7 +7,9 @@
 //! - **the derivation**: `derive_valve.py`'s valve signal over the synthetic frames that take
 //!   every branch the valve signal can show, compared bit for bit (`valve_oracle.txt`);
 //! - **the day**: the Building 33 day's receipt, whose body (the verdict, every figure and the
-//!   warnings) must equal the golden's.
+//!   warnings) must equal the golden's. Its run-time warnings are part of that body, so a mutant
+//!   that trips a block's warning-level assert is caught there even where the outputs agree:
+//!   swapping the high limit's support points does so (issue #767).
 //!
 //! The structural check in `oce-verify` (`building_33_transcription.rs`: every parameter, block,
 //! modifier and connection against what `derive_declarations.py` read from the `.mo`) catches
@@ -21,7 +23,10 @@
 mod support;
 
 use oce_author::{EmitOptions, emit, parse_text};
-use oce_verify::{CommissionOptions, CommissioningSpec, SpecInputs, SpecLimits, run_commissioning};
+use oce_verify::{
+    CommissionOptions, CommissioningSpec, MAX_RUN_WARNINGS, SpecInputs, SpecLimits,
+    run_commissioning,
+};
 
 use support::building33::{TREND_FILES, example_file, matches_oracle, trend, verify_fixture};
 
@@ -81,13 +86,13 @@ const MUTANTS: [Mutant; 10] = [
         caught_by_day: false,
     },
     Mutant {
-        name: "the high limit's two support points swapped",
+        name: SWAPPED_SUPPORT_POINTS,
         edits: &[
             ("TSupMax.y -> higLim.x2", "TSupMax.y -> higLim.x1"),
             ("TSupMin.y -> higLim.x1", "TSupMin.y -> higLim.x2"),
         ],
         caught_by_derivation: true,
-        caught_by_day: false,
+        caught_by_day: true,
     },
     Mutant {
         name: "the enable dropped from the product",
@@ -114,6 +119,9 @@ const MUTANTS: [Mutant; 10] = [
         caught_by_day: false,
     },
 ];
+
+/// The mutant whose run-time warning the day's receipt carries (issue #767).
+const SWAPPED_SUPPORT_POINTS: &str = "the high limit's two support points swapped";
 
 /// The authored text with `edits` applied; each `old` must occur exactly once.
 fn mutated(edits: &[(&str, &str)]) -> String {
@@ -201,12 +209,58 @@ fn mutants_of_the_pi_controller_are_caught() {
 }
 
 #[test]
-fn mutants_of_the_high_limit_are_caught_by_the_derivation_and_the_day_cannot_see_them() {
+fn the_dropped_high_limit_is_caught_by_the_derivation_and_the_day_cannot_see_it() {
     // The day's supply air is below 50 degF (the line's upper support point) at 56 instants,
     // 71,875 to 73,975 s, where the limit ranges from 0.85 (at 48.8 degF) to 0.99 and stays above
     // the valve by at least 0.068 (at 71,905 s): the limit never cuts the signal on this data,
     // so only the derivation's frames can show it.
-    check(5..7);
+    check(5..6);
+}
+
+#[test]
+fn swapped_high_limit_support_points_warn_at_every_accepted_frame_of_the_day() {
+    // The swap still leaves the valve signal unchanged on the day's data, for the reason above,
+    // but it puts `x1 = TSupMax` (283.15 K) above `x2 = TSupMin` (278.71 K). Upstream `Line.mo`
+    // asserts `x2 > x1` at warning level while either limit is on, and the engine raises that
+    // warning at every evaluation (issue #767): the two support points are constants, so every
+    // frame the engine accepts warns once, and the receipt that the golden says has no warning
+    // now carries them.
+    check(6..7);
+    let golden = golden_body();
+    assert_eq!(golden["warnings_total"], 0, "the unmutated points increase");
+    let mutant = MUTANTS
+        .iter()
+        .find(|mutant| mutant.name == SWAPPED_SUPPORT_POINTS)
+        .expect("the swapped mutant is listed");
+    let body = day_body(emitted(&mutated(mutant.edits)));
+    assert_eq!(
+        body["outputs"], golden["outputs"],
+        "the valve signal is unchanged"
+    );
+    assert_eq!(
+        body["frames"], golden["frames"],
+        "no frame is refused for it"
+    );
+    let frames = &body["frames"];
+    let accepted = frames["executed"].as_u64().unwrap() + frames["substituted"].as_u64().unwrap();
+    assert!(accepted > 0);
+    assert_eq!(body["warnings_total"].as_u64(), Some(accepted));
+    let warnings = body["warnings"].as_array().expect("a list of warnings");
+    assert_eq!(
+        warnings.len(),
+        MAX_RUN_WARNINGS,
+        "the receipt keeps the first of them"
+    );
+    for warning in warnings {
+        assert_eq!(warning["block"], "CDL.Reals.Line");
+        assert_eq!(warning["code"], "line-support-points-not-increasing");
+        assert_eq!(warning["message"], "x2 must be bigger than x1");
+        assert_eq!(
+            warning["instance_path"],
+            "urn:oce:author:CoolingCoilValve.higLim"
+        );
+    }
+    assert_eq!(body["load_warnings"], golden["load_warnings"]);
 }
 
 #[test]

@@ -4,6 +4,7 @@
   "revision": 1,
   "semantics": [
     "False CDL.Utilities.Assert input emits Warning on every evaluation, including repeated false and equal-time calls; true is silent.",
+    "CDL.Reals.Line with limitBelow or limitAbove true emits Warning on every evaluation in which x2 > x1 is false under IEEE comparison; with both limits false it is silent.",
     "MovingAverage, Derivative, SunRiseSet and SampleTrigger warn once per instance under their respective conditions. The sink never deduplicates or escalates warnings.",
     "Every accepted complete frame retains emitted warnings in evaluator emission order, without sorting or deduplication.",
     "Frame execution calls no Store method. A completed result is not a durability or equipment-delivery receipt."
@@ -12,7 +13,7 @@
     "AssertEvent": {
       "block": "String producer class path",
       "block_index": "u32 index in the executing model, not a cross-compilation identity",
-      "code": ["moving-average-coalesced", "derivative-time-constant-clamped", "atan2-both-zero", "log-domain", "extractor-empty", "extractor-index-clamped", "calendar-time-unavailable", "sun-rise-set-unavailable", "assert-condition-false", "sample-trigger-span"],
+      "code": ["moving-average-coalesced", "derivative-time-constant-clamped", "atan2-both-zero", "log-domain", "extractor-empty", "extractor-index-clamped", "calendar-time-unavailable", "sun-rise-set-unavailable", "assert-condition-false", "sample-trigger-span", "line-support-points-not-increasing"],
       "level": "AssertLevel::Warning",
       "message": "String display text; Assert retains the exact authored message",
       "t": "f64 model seconds"

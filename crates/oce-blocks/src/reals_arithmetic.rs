@@ -15,6 +15,10 @@ use oce_model::{
 use crate::math;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_bool, read_real};
 
+#[cfg(test)]
+#[path = "reals_arithmetic_line_tests.rs"]
+mod line_tests;
+
 /// `CDL.Reals.Sources.Constant` — the only truly stateless source: `y = k` (`03` §4.1).
 #[derive(Clone, Copy, Debug)]
 pub struct Constant {
@@ -483,11 +487,47 @@ impl Block for Limiter {
 /// freely. Stateless `[A]`, full feedthrough. A degenerate `x1 == x2` follows the same `f64` formula
 /// and degrades to IEEE NaN/Inf rather than panicking. A NaN `u` follows the deterministic min/max
 /// policy in whichever limit gates are enabled; an inverted `x1 > x2` domain follows the same IEEE
-/// formula without adding a runtime assertion.
+/// formula.
+///
+/// # The support-point warning
+///
+/// Upstream `Line.mo` (lines 35-39 of the pinned file) asserts at warning level, when either
+/// limit is on, that `x2 > x1`. The block mirrors that assert: with `limitBelow` or `limitAbove`
+/// true, every evaluation in which `x2 > x1` is false emits one
+/// [`RuntimeWarningCode::LineSupportPointsNotIncreasing`](crate::RuntimeWarningCode) through
+/// [`Ctx::warn`], with upstream's sentence less its `getInstanceName()` suffix; the host names the
+/// instance from the block index, as for every warning. With both limits off it never warns.
+/// The comparison is IEEE `>`, so equal support points warn (`-0.0` against `0.0` included), and
+/// so does a NaN in either; infinities compare as ordered values. The warning changes no output
+/// bit: the line is evaluated through the support points as given.
+///
+/// It fires on **every** evaluation while the condition holds, not once. The upstream assert is a
+/// stateless equation gated only by the two `Evaluate=true` parameters, with no `pre`, `edge` or
+/// warn-once state, so the engine follows it as it follows `CDL.Utilities.Assert`; Modelica's
+/// advice to report a warning-level assert once is a tool's reporting choice, and the engine's
+/// sink never deduplicates. A host that wants one report per episode deduplicates.
+///
+/// Under checked execution no NaN or infinite value reaches the block: a non-finite support point
+/// is refused before the block runs (at the boundary inputs, or where an upstream block produced
+/// it), so it raises no warning. A finite order that does not increase warns, and the block's
+/// arithmetic is then checked as for any line: the first non-finite intermediate refuses the
+/// frame, and the warnings the frame raised are discarded with it. Equal support points are
+/// always refused, since a zero run makes the slope non-finite. A falling order is refused when
+/// its run overflows (`x1 = f64::MAX`, `x2 = -f64::MAX`), when its slope overflows (`x1 = 5e-324`,
+/// `x2 = 0.0` with `f2 - f1 = 10` gives `-inf`), or when a later product or sum overflows;
+/// otherwise its frame is accepted and keeps the warning. Reference execution keeps the warning in
+/// every case.
 #[derive(Clone, Copy, Debug)]
 pub struct Line {
     pub(crate) limit_below: bool,
     pub(crate) limit_above: bool,
+}
+
+impl Line {
+    /// Whether upstream's `x2 > x1` assert is active: either limit on.
+    pub(crate) const fn checks_support_points(&self) -> bool {
+        self.limit_below || self.limit_above
+    }
 }
 
 impl Default for Line {
@@ -527,6 +567,15 @@ impl Block for Line {
         let x2 = read_real(inputs, 2);
         let f2 = read_real(inputs, 3);
         let u = read_real(inputs, 4);
+        // Upstream's condition verbatim: false for equal support points and for a NaN in either.
+        let increasing = x2 > x1;
+        if self.checks_support_points() && !increasing {
+            ctx.warn(
+                self.signature().class_path,
+                crate::RuntimeWarningCode::LineSupportPointsNotIncreasing,
+                crate::warning_budget::LINE_WARNING,
+            );
+        }
         let x_lim = match (self.limit_below, self.limit_above) {
             (true, true) => det_min(det_max(u, x1), x2),
             (true, false) => det_max(u, x1),
