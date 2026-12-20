@@ -22,6 +22,10 @@ const SITES: &[(&str, &str)] = &[
         r#"ctx.warn("CDL.Logical.Sources.SampleTrigger",crate::RuntimeWarningCode::SampleTriggerSpan,SAMPLE_SPAN_WARNING);"#,
     ),
     (
+        "reals_arithmetic.rs",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::LineSupportPointsNotIncreasing,crate::warning_budget::LINE_WARNING);",
+    ),
+    (
         "reals_filters.rs",
         r#"ctx.warn("CDL.Reals.Derivative",crate::RuntimeWarningCode::DerivativeTimeConstantClamped,crate::warning_budget::DERIVATIVE_WARNING);"#,
     ),
@@ -244,6 +248,7 @@ pinned_warning_codes! {
     SunRiseSetUnavailable => "sun-rise-set-unavailable", &["CDL.Utilities.SunRiseSet"];
     AssertConditionFalse => "assert-condition-false", &["CDL.Utilities.Assert"];
     SampleTriggerSpan => "sample-trigger-span", &["CDL.Logical.Sources.SampleTrigger"];
+    LineSupportPointsNotIncreasing => "line-support-points-not-increasing", &["CDL.Reals.Line"];
 }
 
 #[test]
@@ -350,6 +355,34 @@ fn every_registry_class_contributes_its_exact_maximum_or_nothing() {
         ("CDL.Routing.RealExtractor", 38),
         ("CDL.Routing.BooleanExtractor", 38),
         ("CDL.Routing.IntegerExtractor", 38),
+        ("CDL.Reals.Line", 25),
     ]);
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn a_line_reserves_its_warning_only_while_a_limit_checks_its_support_points() {
+    let gates = |below: Option<bool>, above: Option<bool>| ParamTable {
+        values: [("limitBelow", below), ("limitAbove", above)]
+            .into_iter()
+            .filter_map(|(name, value)| value.map(|on| (name.into(), Value::Boolean(on))))
+            .collect(),
+    };
+    // Upstream's sentence less its instance suffix, counted by hand: 25 ASCII bytes.
+    assert_eq!(LINE_WARNING, "x2 must be bigger than x1");
+    for (below, above, reserved) in [
+        (None, None, Some(25)),
+        (Some(true), Some(true), Some(25)),
+        (Some(true), Some(false), Some(25)),
+        (Some(false), Some(true), Some(25)),
+        (Some(false), None, Some(25)),
+        (None, Some(false), Some(25)),
+        (Some(false), Some(false), None),
+    ] {
+        assert_eq!(
+            warning_message_bytes("CDL.Reals.Line", &gates(below, above)),
+            reserved,
+            "limitBelow {below:?}, limitAbove {above:?}"
+        );
+    }
 }

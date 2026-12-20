@@ -152,6 +152,7 @@ mod latch_clear_state;
 mod latch_frames;
 mod leaf_guard_types;
 mod library_rule_state_continuation;
+mod line_support_point_warning;
 mod load_cxf_trace;
 mod native_pass_through;
 mod non_finite_bounds;

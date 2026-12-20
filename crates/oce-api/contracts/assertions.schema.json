@@ -12,7 +12,7 @@
     "AssertEvent": {
       "block": "String producer class path",
       "block_index": "u32 index in the executing model, not a cross-compilation identity",
-      "code": ["moving-average-coalesced", "derivative-time-constant-clamped", "atan2-both-zero", "log-domain", "extractor-empty", "extractor-index-clamped", "calendar-time-unavailable", "sun-rise-set-unavailable", "assert-condition-false", "sample-trigger-span"],
+      "code": ["moving-average-coalesced", "derivative-time-constant-clamped", "atan2-both-zero", "log-domain", "extractor-empty", "extractor-index-clamped", "calendar-time-unavailable", "sun-rise-set-unavailable", "assert-condition-false", "sample-trigger-span", "line-support-points-not-increasing"],
       "level": "AssertLevel::Warning",
       "message": "String display text; Assert retains the exact authored message",
       "t": "f64 model seconds"

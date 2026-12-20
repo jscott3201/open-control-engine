@@ -283,6 +283,7 @@ fn warning_code_schema(_: &mut SchemaGenerator) -> Schema {
         SunRiseSetUnavailable,
         AssertConditionFalse,
         SampleTriggerSpan,
+        LineSupportPointsNotIncreasing,
     ];
     json_schema!({ "type": "string", "enum": codes.map(oce_api::RuntimeWarningCode::as_str) })
 }

@@ -39,7 +39,8 @@
             "calendar-time-unavailable",
             "sun-rise-set-unavailable",
             "assert-condition-false",
-            "sample-trigger-span"
+            "sample-trigger-span",
+            "line-support-points-not-increasing"
           ],
           "type": "string"
         },

@@ -24,6 +24,9 @@ pub enum RuntimeWarningCode {
     AssertConditionFalse,
     /// A sample trigger crossed more than one instant.
     SampleTriggerSpan,
+    /// A line with either input limit on saw `x2 > x1` false: equal support points, `x2` below
+    /// `x1`, or a NaN in either.
+    LineSupportPointsNotIncreasing,
 }
 
 // The exhaustive forward match also supplies every arm of the reverse lookup.
@@ -60,6 +63,7 @@ impl RuntimeWarningCode {
         SunRiseSetUnavailable => "sun-rise-set-unavailable",
         AssertConditionFalse => "assert-condition-false",
         SampleTriggerSpan => "sample-trigger-span",
+        LineSupportPointsNotIncreasing => "line-support-points-not-increasing",
     }
 
     /// All warning causes for a registry class. Empty for silent and unknown classes.
@@ -79,6 +83,7 @@ impl RuntimeWarningCode {
             "CDL.Utilities.SunRiseSet" => &[Self::SunRiseSetUnavailable],
             "CDL.Utilities.Assert" => &[Self::AssertConditionFalse],
             "CDL.Logical.Sources.SampleTrigger" => &[Self::SampleTriggerSpan],
+            "CDL.Reals.Line" => &[Self::LineSupportPointsNotIncreasing],
             _ => &[],
         }
     }
