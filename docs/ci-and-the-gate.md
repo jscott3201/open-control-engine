@@ -477,7 +477,7 @@ are observations of the platform, not qualification of it.
 
 | Cell | Runner | What runs | What it proves | What it does not prove |
 | --- | --- | --- | --- | --- |
-| `portable snapshot (macOS arm64, debug)` and its `portable snapshot comparison` fan-in | `macos-15` (arm64); the fan-in on `ubuntu-latest` | `oce-cadence`'s bit golden (`cargo nextest run -p oce-cadence --test instant_golden`, issue #1270), then `cargo nextest run -p oce-api -p oce-blocks -p oce-expr --profile ci` (debug codegen), emitting the portable and target-bound state vectors; the fan-in compares them with the Linux x86_64 and aarch64 debug cells' vectors | the determinism subset passes on macOS arm64; the populated portable engine-state snapshot is byte-identical to Linux x86_64 and aarch64; the target-bound snapshot differs from both Linux architectures' | release codegen on macOS; any strict-bit or transcendental result (no strict-bit suite runs, and macOS keeps the 1e-12 aligned band, see [strict-bit evidence](strict-bit-evidence.md)); the rest of the workspace on macOS |
+| `portable snapshot (macOS arm64, debug)` and its `portable snapshot comparison` fan-in | `macos-15` (arm64); the fan-in on `ubuntu-latest` | `oce-cadence`'s bit golden (`cargo nextest run -p oce-cadence --test instant_golden`, issue #1270), then `cargo nextest run -p oce-api -p oce-blocks -p oce-expr --profile ci` (debug codegen), emitting the portable and target-bound state vectors; the fan-in compares them with the Linux x86_64 and aarch64 debug cells' vectors | `oce-cadence`'s nominal instants equal its checked-in bit table on macOS arm64; the determinism subset passes on macOS arm64; the populated portable engine-state snapshot is byte-identical to Linux x86_64 and aarch64; the target-bound snapshot differs from both Linux architectures' | release codegen on macOS; any strict-bit or transcendental result (no strict-bit suite runs, and macOS keeps the 1e-12 aligned band, see [strict-bit evidence](strict-bit-evidence.md)); the rest of the workspace on macOS |
 | `std build and nextest (Windows x86_64, debug)` | `windows-latest` (x86_64, Git Bash) | `cargo build --workspace --locked`, then `cargo nextest run --workspace --locked --profile ci-windows --no-tests=fail` without the five strict-bit binaries `scripts/ci/strict-bits-cell.sh` runs (`strict_bits` and the four aligned per-block suites) | the workspace builds on Windows and every other workspace test passes there, including the bit-exact goldens on a checkout whose git defaults to CRLF (`.gitattributes` keeps them LF) | any determinism or snapshot claim; release codegen; doctests; any strict-bit or transcendental result |
 
 The macOS cell lives in `pr-gate.yml`, not in a separate workflow, because `CI OK` is the only
@@ -544,7 +544,7 @@ building release-codegen test binaries, about three times per PR.
 | The PR's changed paths | Local proof | What it adds to the row above |
 | --- | --- | --- |
 | docs only | `bash .agents/gate.sh docs` | fmt, the file-size cap, the no-secret scan, the package/authority/product contract and its controls, the changelog checks, the gate fixtures and the documentation checks (staging, authority literals, links): the always-on jobs of `pr-gate.yml`. Nothing is compiled. |
-| `crates/leverage/**`, docs, the root `README.md` | `bash .agents/gate.sh leverage` | the leverage lane (each member's fmt, clippy, rustdoc, nextest and cargo-machete) and the README lane (the Quickstart byte-pin and its execution) |
+| `crates/leverage/**`, docs, the root `README.md` | `bash .agents/gate.sh leverage`, and `bash .agents/gate.sh nostd` as well when `crates/leverage/oce-cadence/**` changed (issue #1270) | the leverage lane (each member's fmt, clippy, rustdoc, nextest and cargo-machete) and the README lane (the Quickstart byte-pin and its execution); for an `oce-cadence` change, the bare-metal cell, which `pr-gate.yml` runs for it and `leverage` mode does not |
 | anything else (the engine lane), the core four, `oce-cxf` and `oce-api` included | `bash .agents/gate.sh` | everything that compiles the engine, in debug codegen: the database-free check, the golden-gen firewall, the facade compiler contract, cargo-machete, clippy, build, the bare-metal cell, rustdoc, cargo-deny, the determinism subset, the strict-bit corpus and the two input-hygiene audits |
 | a pin advance (`third_party/**`, `tools/reference-catalog/**`, or either of the two pin-guard files `scripts/ci/proof-row.sh` lists), `.agents/gate.sh` itself, `.config/nextest.toml` or `scripts/ci/install-wasmtime.sh` | `bash .agents/gate.sh full` | the determinism subset and the strict-bit step under release codegen, the workspace suite in debug codegen (in three slices, after the check that every test is in exactly one) and in release codegen, the doctests, the blob matrix artifact and the blob round trip |
 
@@ -575,7 +575,10 @@ nothing more, and `proof-row.sh` never names `determinism`. The mode remains.
 - **Which row.** The lane boundaries are the classifier's ([Lanes](#lanes-what-a-pr-runs)):
   documentation a test reads, a gate script, a workflow and a tool config are engine changes.
   `scripts/ci/proof-row.sh` reads changed paths on stdin and prints the row
-  (`git diff --no-renames --name-only origin/development... | bash scripts/ci/proof-row.sh`); it
+  (`git diff --no-renames --name-only origin/development... | bash scripts/ci/proof-row.sh`), as
+  `row=<mode>`, with a second line `also=nostd` when the row is `leverage` and a path is under
+  `crates/leverage/oce-cadence/` (issue #1270): `pr-gate.yml` runs the bare-metal cell for that
+  crate, and only `nostd` and the engine and heavier rows run it locally. It
   holds the exact path list of the last row (its two source files are the pin-guard files
   `crates/oce-cxf/tests/third_party_manifest/` and
   `crates/oce-blocks/src/registry/catalog_guard_support.rs`), and names the heaviest row for a
@@ -587,8 +590,9 @@ nothing more, and `proof-row.sh` never names `determinism`. The mode remains.
   files that hold one changes.
 - **The script says which row a run was.** Every gate run ends with a `LOCAL PROOF` block: the row
   the run covered, and the row the checkout needs, from the paths that differ from the merge base
-  with `origin/development` (uncommitted and untracked files included). When the mode is lighter
-  than the row, the block says so in the tail the author pastes. It is advice and never changes
+  with `origin/development` (uncommitted and untracked files included), and the extra `nostd`
+  run when `proof-row.sh` names one. When the mode is lighter than the row, or a `leverage` run
+  leaves out that cell, the block says so in the tail the author pastes. It is advice and never changes
   the exit status: a CI checkout has no `origin/development`, and a stale one must not fail a gate.
 - **A heavier row always satisfies a lighter one**, because each mode runs everything the modes
   before it run. `scripts/ci/test-gate-modes.sh` holds that: it executes the script in each of the
@@ -977,7 +981,8 @@ the piped spelling fails every time.
 
 A PR with no checks still looks a lot like a PR with no failing checks — confirm `CI OK` actually
 reported, and on a docs-only or leverage-only PR expect the determinism jobs to show as skipped, not
-green.
+green; a leverage-only PR that touches `crates/leverage/oce-cadence/` runs the bare-metal cell
+(issue #1270), and only that one.
 
 ## cargo-deny is not skippable, but advisories do not gate a PR
 
