@@ -507,11 +507,16 @@ impl Block for Limiter {
 /// advice to report a warning-level assert once is a tool's reporting choice, and the engine's
 /// sink never deduplicates. A host that wants one report per episode deduplicates.
 ///
-/// Under checked execution a NaN support point is refused at the block's inputs before it runs,
-/// and equal support points make the slope non-finite, so that frame is refused with a numeric
-/// fault and its warnings are discarded with it. `x2 < x1` keeps the arithmetic finite unless
-/// `x2 - x1` overflows, so that frame is accepted and keeps the warning. Reference execution
-/// keeps the warning in all three cases.
+/// Under checked execution no NaN or infinite value reaches the block: a non-finite support point
+/// is refused before the block runs (at the boundary inputs, or where an upstream block produced
+/// it), so it raises no warning. A finite order that does not increase warns, and the block's
+/// arithmetic is then checked as for any line: the first non-finite intermediate refuses the
+/// frame, and the warnings the frame raised are discarded with it. Equal support points are
+/// always refused, since a zero run makes the slope non-finite. A falling order is refused when
+/// its run overflows (`x1 = f64::MAX`, `x2 = -f64::MAX`), when its slope overflows (`x1 = 5e-324`,
+/// `x2 = 0.0` with `f2 - f1 = 10` gives `-inf`), or when a later product or sum overflows;
+/// otherwise its frame is accepted and keeps the warning. Reference execution keeps the warning in
+/// every case.
 #[derive(Clone, Copy, Debug)]
 pub struct Line {
     pub(crate) limit_below: bool,

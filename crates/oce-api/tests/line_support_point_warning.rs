@@ -6,8 +6,11 @@
 //! that condition by hand; none is engine output read back. Three Lines share five boundary
 //! inputs: `lin` with both limits at their default (on), `above` with only `limitAbove` on, and
 //! `free` with both off. A frame whose support points do not increase warns once for each of the
-//! first two and never for `free`. Checked execution refuses equal support points at the slope
-//! and a NaN at the boundary, discarding the frame's warnings; reference execution keeps them.
+//! first two and never for `free`. Checked execution refuses a frame whose line arithmetic leaves
+//! the finite numbers (equal points always; a falling order when its run or slope overflows),
+//! discarding the warnings it raised, and refuses a NaN or infinite support point at the boundary
+//! before any Line runs; reference execution keeps every warning. A last test adds an `Assert`
+//! and checks that a frame where every emitter fires fills the shared reservation exactly.
 
 use oce_api::{
     Engine, ExecutionMode, NonFiniteInputPolicy, NumericExpression, NumericKind, NumericOrigin,
@@ -29,6 +32,8 @@ const LINES: [(&str, Option<bool>, Option<bool>, &str); 3] = [
 ];
 const MESSAGE: &str = "x2 must be bigger than x1";
 const CLASS: &str = "CDL.Reals.Line";
+const ASSERT_CLASS: &str = "CDL.Utilities.Assert";
+const ALARM: &str = "freezestat tripped";
 
 /// One warning as a host sees it: authored instance, code, message and the bits of its time.
 type Seen = (String, RuntimeWarningCode, String, u64);
@@ -198,7 +203,8 @@ fn sorted(mut seen: Vec<Seen>) -> Vec<Seen> {
     seen
 }
 
-fn assert_slope_refusal(error: &OcError, kind: NumericKind) {
+/// Assert a refusal inside a Line's own arithmetic, at the expression spelled `expression`.
+fn assert_line_refusal(error: &OcError, kind: NumericKind, expression: &str) {
     let OcError::Numeric { fault, .. } = error else {
         panic!("{error:?}")
     };
@@ -210,14 +216,11 @@ fn assert_slope_refusal(error: &OcError, kind: NumericKind) {
         panic!("{fault:?}")
     };
     assert_eq!((class, pass), (CLASS, NumericPass::Emit));
-    assert_eq!(site, NumericSite::Expression(slope()));
-}
-
-fn slope() -> NumericExpression {
-    *NumericExpression::ALL
+    let named = *NumericExpression::ALL
         .iter()
-        .find(|e| e.as_str() == "slope")
-        .unwrap()
+        .find(|e| e.as_str() == expression)
+        .unwrap();
+    assert_eq!(site, NumericSite::Expression(named));
 }
 
 #[test]
@@ -238,9 +241,9 @@ fn checked_frames_keep_the_warning_for_a_falling_order_and_refuse_equal_points()
     assert!(after.is_empty(), "no warning carries over: {after:?}");
     // Equal points, of either zero sign, divide by zero at the slope: refused, warnings dropped.
     let equal = run(3.0, [4.0, 0.0, 4.0, 10.0, 3.0]).unwrap_err();
-    assert_slope_refusal(&equal, NumericKind::PositiveInfinity);
+    assert_line_refusal(&equal, NumericKind::PositiveInfinity, "slope");
     let signed = run(3.0, [0.0, 0.0, -0.0, 10.0, 3.0]).unwrap_err();
-    assert_slope_refusal(&signed, NumericKind::NegativeInfinity);
+    assert_line_refusal(&signed, NumericKind::NegativeInfinity, "slope");
     // A NaN support point never reaches the block: the input gate refuses it.
     let nan = run(3.0, [f64::NAN, 0.0, 6.0, 10.0, 3.0]).unwrap_err();
     assert!(matches!(nan, OcError::InputNonFinite(_)), "{nan:?}");
@@ -274,6 +277,8 @@ fn reference_frames_keep_the_warning_for_every_non_increasing_order() {
         (f64::INFINITY, f64::INFINITY, true),
         (f64::NEG_INFINITY, f64::INFINITY, false),
         (-0.0, 5e-324, false),
+        // Its slope overflows, which only a checked frame refuses.
+        (5e-324, 0.0, true),
     ] {
         let seen = frame(&mut named, &mut slotted, t, [x1, 0.0, x2, 10.0, 3.0]).unwrap();
         let expected = if warns {
@@ -284,6 +289,202 @@ fn reference_frames_keep_the_warning_for_every_non_increasing_order() {
         assert_eq!(sorted(seen), expected, "x1 {x1:?}, x2 {x2:?}");
         t += 1.0;
     }
+}
+
+#[test]
+fn checked_frames_refuse_a_falling_order_whose_run_or_slope_overflows() {
+    let refuse = NonFiniteInputPolicy::Refuse;
+    let (mut named, mut slotted) = (
+        engine(ExecutionMode::Checked, refuse),
+        engine(ExecutionMode::Checked, refuse),
+    );
+    let mut run = |t, x| frame(&mut named, &mut slotted, t, x);
+    // A run of one subnormal: the rise of 10 over a run of -5e-324 overflows at the slope.
+    let tiny = run(0.0, [5e-324, 0.0, 0.0, 10.0, 3.0]).unwrap_err();
+    assert_line_refusal(&tiny, NumericKind::NegativeInfinity, "slope");
+    // The run itself overflows: -MAX - MAX is -inf before any division.
+    let wide = run(1.0, [f64::MAX, 0.0, -f64::MAX, 10.0, 3.0]).unwrap_err();
+    assert_line_refusal(&wide, NumericKind::NegativeInfinity, "run");
+    // Both Lines warned before each fault; the refusals published neither warning, then or now.
+    assert_eq!(
+        sorted(run(2.0, [6.0, 0.0, 2.0, 10.0, 3.0]).unwrap()),
+        both_checking_lines(2.0)
+    );
+}
+
+#[test]
+fn checked_frames_refuse_infinite_support_points_at_the_boundary_before_any_line_runs() {
+    for policy in [NonFiniteInputPolicy::Refuse, NonFiniteInputPolicy::Admit] {
+        let (mut named, mut slotted) = (
+            engine(ExecutionMode::Checked, policy),
+            engine(ExecutionMode::Checked, policy),
+        );
+        let mut run = |t, x| frame(&mut named, &mut slotted, t, x);
+        // Under `Admit` the first non-finite slot names the kind; `x1`'s slot precedes `x2`'s.
+        for (t, x1, x2, kind) in [
+            (0.0, f64::INFINITY, 6.0, NumericKind::PositiveInfinity),
+            (1.0, 2.0, f64::NEG_INFINITY, NumericKind::NegativeInfinity),
+            (
+                2.0,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                NumericKind::NegativeInfinity,
+            ),
+            (
+                3.0,
+                f64::INFINITY,
+                f64::INFINITY,
+                NumericKind::PositiveInfinity,
+            ),
+        ] {
+            let error = run(t, [x1, 0.0, x2, 10.0, 3.0]).unwrap_err();
+            match policy {
+                NonFiniteInputPolicy::Refuse => {
+                    assert!(matches!(error, OcError::InputNonFinite(_)), "{error:?}");
+                }
+                _ => {
+                    let OcError::Numeric { fault, .. } = &error else {
+                        panic!("{error:?}")
+                    };
+                    assert!(
+                        matches!(fault.origin, NumericOrigin::BoundaryInput { .. }),
+                        "{fault:?}"
+                    );
+                    assert_eq!(fault.kind, kind, "x1 {x1:?}, x2 {x2:?}");
+                }
+            }
+        }
+        // No Line ran on those frames, so nothing they raised reaches a later one.
+        let quiet = run(4.0, [2.0, 0.0, 6.0, 10.0, 3.0]).unwrap();
+        assert!(quiet.is_empty(), "{policy:?}: {quiet:?}");
+        assert_eq!(
+            sorted(run(5.0, [6.0, 0.0, 2.0, 10.0, 3.0]).unwrap()),
+            both_checking_lines(5.0)
+        );
+    }
+}
+
+/// The three-Line document with an `Assert` beside the Lines, on a Boolean boundary input `ok`.
+fn model_with_assert() -> Vec<u8> {
+    let mut doc: Json = serde_json::from_slice(&model()).unwrap();
+    let graph = doc["@graph"].as_array_mut().unwrap();
+    let root = &mut graph[0];
+    root["S231:containsBlock"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"@id": id("check")}));
+    root["S231:hasInput"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"@id": id("ok")}));
+    let boolean = json!({"@id": "S231:Boolean"});
+    graph.extend([
+        json!({"@id": id("check"),
+            "@type": "http://example.org#Buildings.Controls.OBC.CDL.Utilities.Assert",
+            "S231:hasInput": {"@id": id("check.u")},
+            "S231:hasParameter": {"@id": id("check.message")}}),
+        json!({"@id": id("check.message"), "@type": "S231:Parameter",
+            "S231:isOfDataType": {"@id": "S231:String"}, "S231:value": format!("\"{ALARM}\"")}),
+        json!({"@id": id("check.u"), "@type": "S231:BooleanInput",
+            "S231:isOfDataType": boolean.clone()}),
+        json!({"@id": id("ok"), "@type": "S231:BooleanInput", "S231:isOfDataType": boolean,
+            "S231:isConnectedTo": [{"@id": id("check.u")}]}),
+    ]);
+    serde_json::to_vec(&doc).unwrap()
+}
+
+#[test]
+fn a_line_warning_and_an_assert_warning_fill_their_shared_reservation_exactly() {
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
+    engine
+        .load_cxf(&model_with_assert())
+        .expect("the reservation fits");
+    let blob = engine.compile_blob().expect("the model compiles").bytes;
+    // What the checked loader reserves, summed as `Candidate::build` sums it: one record per
+    // emitting instance, with its class path and its message bytes.
+    let decoded = oce_graph::blob::decode(&blob).unwrap();
+    let (mut records, mut bytes) = (0, 0);
+    for (instance, block) in decoded.model.blocks.iter().zip(&decoded.blocks) {
+        let class = block.signature().class_path;
+        if let Some(message) = oce_blocks::warning_message_bytes(class, &instance.params) {
+            records += 1;
+            bytes += class.len() + message;
+        }
+    }
+    // By hand: `lin` and `above` at 14 + 25 bytes each, the Assert at 20 + 18; `free` is silent.
+    let by_hand = 2 * (CLASS.len() + MESSAGE.len()) + ASSERT_CLASS.len() + ALARM.len();
+    assert_eq!((records, bytes), (3, by_hand));
+    assert_eq!(by_hand, 116);
+
+    let mut named: Vec<(String, Value)> = INPUTS
+        .iter()
+        .zip([6.0, 0.0, 2.0, 10.0, 3.0])
+        .map(|(i, v)| (id(i), Value::Real(v)))
+        .collect();
+    named.push((id("ok"), Value::Boolean(false)));
+    let borrowed: Vec<_> = named.iter().map(|(p, v)| (p.as_str(), v.clone())).collect();
+    let plan = engine.prepare_frame(1.0, &borrowed).unwrap();
+    let done = engine
+        .execute_frame(plan)
+        .expect("every emitter fires within the reservation");
+    let mut seen: Vec<_> = done
+        .diagnostics()
+        .iter()
+        .map(|w| {
+            let path = done.instance_path(w.block_index).unwrap().to_owned();
+            (path, w.block.clone(), w.code, w.message.clone())
+        })
+        .collect();
+    seen.sort_by(|a, b| a.0.cmp(&b.0));
+    let line = |name: &str| {
+        (
+            id(name),
+            CLASS.to_owned(),
+            RuntimeWarningCode::LineSupportPointsNotIncreasing,
+            MESSAGE.to_owned(),
+        )
+    };
+    let assertion = (
+        id("check"),
+        ASSERT_CLASS.to_owned(),
+        RuntimeWarningCode::AssertConditionFalse,
+        ALARM.to_owned(),
+    );
+    assert_eq!(seen, [line("above"), assertion, line("lin")]);
+    let used: usize = seen
+        .iter()
+        .map(|(_, class, _, message)| class.len() + message.len())
+        .sum();
+    assert_eq!((seen.len(), used), (records, bytes), "filled exactly");
+
+    // The checked blob entry reserves from the same instances and accepts the same frame.
+    #[derive(Default)]
+    struct Tally(RefCell<(usize, usize)>);
+    impl Diagnostics for Tally {
+        fn warn(&self, source: &str, _: u32, _: RuntimeWarningCode, message: &str, _: f64) {
+            let mut tally = self.0.borrow_mut();
+            tally.0 += 1;
+            tally.1 += source.len() + message.len();
+        }
+    }
+    let mut executable = CheckedExecutable::from_blob(&blob).expect("the blob's reservation fits");
+    let slot_values: Vec<_> = executable
+        .inputs()
+        .iter()
+        .map(|input| {
+            named
+                .iter()
+                .find(|(p, _)| p == input.path)
+                .unwrap()
+                .1
+                .clone()
+        })
+        .collect();
+    let tally = Tally::default();
+    executable
+        .execute_frame(1.0, &slot_values, &tally)
+        .expect("every emitter fires within the blob's reservation");
+    assert_eq!(tally.0.take(), (records, bytes));
 }
 
 #[test]
