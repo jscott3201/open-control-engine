@@ -34,14 +34,14 @@ says what a host reports about missed frames.
   stores a class's state, so a later layout change leaves IDs alone. Re-issue
   stored IDs and receipts with `oce id` and `oce verify`. The README fetches
   AHU-0016 from Library v0.3.1, stamped by Engine 0.13.0.
-- **Upgrading from 0.12.0:** recompile blobs from source, start with fresh
-  state, recapture replay records and rerun verification. Old blobs and
-  snapshots fail with `EngineVersionMismatch`. The profile label stays
-  `HostTick-v1`.
 - **Recheck models and bind requests.** `==` and `<>` on Boolean, String or
   Real values no longer load, nor does a loop closed through an integrator or
   `MovingAverage` with no `CDL.Discrete` block on it. Each bind request source
   drops its commit. Follow the [upgrade checklist](https://github.com/jscott3201/open-control-engine/blob/v0.13.0/docs/status-and-roadmap.md#move-from-0120-to-0130).
+- **Upgrading from 0.12.0:** recompile blobs from source, start with fresh
+  state, recapture replay records and rerun verification. Old blobs and
+  snapshots fail with `EngineVersionMismatch`. The profile label stays
+  `HostTick-v1`.
 
 ### Migration notes
 
@@ -49,9 +49,9 @@ says what a host reports about missed frames.
   unknown name sits in a relation, arithmetic, a function call or the right of `==`; it was
   `conditional-guard-unsupported`. Expect one finding per occurrence, so `undefined == undefined`
   gives two. A `!` is now a separate `not` wherever it is written, so `a and!b` loads. A name
-  before it no longer joins it: `a!and b` read as `anot and b` when the owner declared `anot`,
-  and is now refused; write the name in full. Guards CDL allows that were refused now load
-  (#1156). ([21c94b9](https://github.com/jscott3201/open-control-engine/commit/21c94b9ee324bde98711f8bc831b83464d51abfe))
+  before it no longer joins it: `a!and b` read as `anot and b` when the class the guard is
+  written in declared a Boolean parameter named `anot`, and is now refused; write the name in
+  full. Guards CDL allows that were refused now load (#1156). ([21c94b9](https://github.com/jscott3201/open-control-engine/commit/21c94b9ee324bde98711f8bc831b83464d51abfe))
 
 - A document that compares a Boolean, String or Real with `==` or `<>`, or two enumeration
   types, no longer loads (#1186, #1192). Write Boolean `a == b` as

@@ -389,8 +389,9 @@ snapshots ([state compatibility](state-compatibility.md)).
 Use this checklist for **0.12.0 → 0.13.0**, whether building a preview or
 using the tag. Coming from 0.11.0, follow the [0.12.0 checklist](#move-from-0110-to-0120)
 first. The [migration notes](../CHANGELOG.md#0130---2026-12-21) list the affected crates
-and error variants. Steps 1 to 4 make models load, code build and bind requests
-parse. Steps 5 to 8 rebuild and recheck what 0.12.0 produced.
+and error variants. Steps 1 to 4 make models load and code build, add the new
+warning code and make bind requests parse. Steps 5 to 8 rebuild and recheck what
+0.12.0 produced.
 
 1. **Fix models that no longer load.**
 
@@ -415,14 +416,15 @@ parse. Steps 5 to 8 rebuild and recheck what 0.12.0 produced.
      occurrence. A `!` now reads as a separate `not` wherever it is written:
      `a and!b` loads as `a and not b`, where it used to run into `andnot` and was
      refused. No action is needed unless a guard relied on the old reading, which
-     joined a name before the `!`: `a!and b` read as `anot and b`, and `n!<3` as
-     `nnot <3`, when the owner declared `anot` or `nnot`. Those spellings no
-     longer parse; write the name in full.
+     joined a name before the `!`: `a!and b` read as `anot and b`, and loaded when
+     the class the guard is written in declared a Boolean parameter named `anot`.
+     That spelling no longer parses; write the name in full.
    - **`Stage` hold.** A hand-built model whose `Integers.Stage` has a non-finite
      `holdDuration` is refused at a checked load instead of when it runs.
 
 2. **Update Rust code, stored receipts and diagnostic matching.** Hosts that run
-   frames through `Engine` or `blob::Executable` need no change for the step.
+   frames through `Engine` or `blob::Executable` need no change for the driver's
+   step.
 
    - Code that builds `oce_graph::EvalContext` adds
      `step: oce_graph::frame::frame_step(prev, t)`, with `prev` the previous
