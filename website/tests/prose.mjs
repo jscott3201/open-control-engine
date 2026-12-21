@@ -37,7 +37,7 @@ export function checkProse(root) {
   } else {
     assert(api.includes('Inspect semantic_interface() for ordered evidence and compare the CLI views.'));
     assert(limits.includes('inventory reports and offline binding decisions'));
-    assert(limits.includes('migration checklist for content IDs'));
+    assert(limits.includes('migration checklist for models that no longer load'));
     assert(library.includes('plan lifetime and revalidation before reusing'));
   }
   assert.throws(() => verify(install.replace(checkout, 'another checkout'), scope), /Wrong checkout prose/);

@@ -19,10 +19,13 @@ read the model time of the last accepted frame and
 Every content ID moves once.
 
 **[Upgrading from 0.12.0](docs/status-and-roadmap.md#move-from-0120-to-0130)?**
-Rebuild compiled schedules from source, start with fresh state, recapture replay
-records and re-issue content IDs and receipts. APIs and formats can change
-before 1.0. Nothing is published to crates.io, and there is no release schedule
-or support commitment.
+Models that compare Boolean, String or Real values with `==` or `<>`, or close a
+loop through an integrator or `MovingAverage` with no `CDL.Discrete` block, no
+longer load. Bind requests drop the commit from each `sources` row. Then rebuild
+compiled schedules from source, start with fresh state, recapture replay records
+and re-issue content IDs and receipts. APIs and formats can change before 1.0.
+Nothing is published to crates.io, and there is no release schedule or support
+commitment.
 
 ## Try the `oce` CLI
 
@@ -75,7 +78,7 @@ cargo run --locked -p oce-cli -- verify AHU-0016/vectors.json \
 In the printed receipt, `body.totals.scenarios.pass` is 7 and
 `body.mutants.caught` is 3. To reproduce the original receipt, follow the library's
 [verification procedure](https://github.com/jscott3201/open-control-library/blob/v0.3.1/SCHEMA.md#verification)
-with its own `ENGINE_PIN` (Engine 0.13.0 for Library v0.3.1).
+with its own `ENGINE_PIN`: Engine 0.13.0, commit `00ee4ddd`, for Library v0.3.1.
 
 For a building, match each command to the correct valve on the same air handler,
 convert to percent and check the card's occupancy or fan condition. Test inputs

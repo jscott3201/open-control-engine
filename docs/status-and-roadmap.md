@@ -85,9 +85,11 @@ See the [0.13.0 changes](../CHANGELOG.md#0130---2026-12-21) and the
 The engine's own test copies of two Library rules, AHU-0004 and AHU-0016, date from the
 Engine 0.9.0 era. Until they are copied again from Library v0.3.1, planned for 0.14.0
 ([#1235](https://github.com/jscott3201/open-control-engine/issues/1235)), the `oce-cli`
-replay gate compares their spec IDs, pass results and receipt bodies with every content
-ID left out. The [README walkthrough](../README.md#verify-a-library-bundle) fetches
-AHU-0016 from Library v0.3.1, stamped by Engine 0.13.0, and checks its content ID.
+replay gate compares the receipt it issues for each rule with the Library's own receipt by
+spec ID, pass result and body, and leaves out every content ID. It still compares that
+receipt byte for byte with `oce-verify`'s golden receipt, content IDs included. The
+[README walkthrough](../README.md#verify-a-library-bundle) fetches AHU-0016 from Library
+v0.3.1, stamped by Engine 0.13.0, and checks its content ID.
 
 ### v0.12.0: semantics and site binding (M8)
 
@@ -387,35 +389,10 @@ snapshots ([state compatibility](state-compatibility.md)).
 Use this checklist for **0.12.0 → 0.13.0**, whether building a preview or
 using the tag. Coming from 0.11.0, follow the [0.12.0 checklist](#move-from-0110-to-0120)
 first. The [migration notes](../CHANGELOG.md#0130---2026-12-21) list the affected crates
-and error variants.
+and error variants. Steps 1 to 4 make models load, code build and bind requests
+parse. Steps 5 to 8 rebuild and recheck what 0.12.0 produced.
 
-1. **Rebuild compiled schedules and start with fresh state.** 0.12.0 blobs and
-   snapshots fail with `EngineVersionMismatch`, on `BlobError` and on
-   `EngineStateError`. The layouts changed too. The Logical timing classes,
-   `Integers.Stage` and the Reals classes that integrate, filter, limit or
-   average over time store no previous time. Every snapshot ends with the frame
-   driver's skipped total, eight bytes after the state words. A blob or snapshot
-   from an earlier 0.13.0 development build is refused as well, with
-   `ClassSignatureMismatch` or `MalformedSnapshot`.
-2. **Re-issue content IDs and receipts once.** A content ID no longer covers how
-   the engine stores a class's state. Every `oce:canon1:` ID moves and keeps its
-   form, and with it every receipt ID and the content ID in each blob header.
-   Outputs and state do not change. Run `oce id` on each document and `oce verify`
-   on each vector set, and re-stamp registry bundles. An old ID gives
-   `ContentIdMismatch`, or `graph-id-mismatch` from `oce fetch` for a bundle
-   stamped by an earlier engine, so fetch AHU-0016 from
-   [Library v0.3.1](../README.md#verify-a-library-bundle), not v0.3.0. To rebuild
-   an ID from the catalog and the document, read `CatalogEntry::identity_hash`
-   or `oce_blocks::class_identity_hash`.
-3. **Recapture replay records.** The execution profile keeps the label
-   `HostTick-v1`, so a 0.12.0 compatibility descriptor or replay record differs
-   only in its version and `check_compatible` reports `Build`. A record whose
-   descriptor carries another well-formed label now decodes and fails with
-   `ExecutionProfile`; match that instead of `MalformedDescriptor`. The label
-   becomes `EventSettled-v1` in the release that lands event iteration's driver
-   switch ([#1200](https://github.com/jscott3201/open-control-engine/issues/1200)),
-   planned for 0.16.0 ([execution profile](execution-profile.md)).
-4. **Fix models that no longer load.**
+1. **Fix models that no longer load.**
 
    - **Equality.** `==` and `<>` on a Boolean, String or Real operand, or
      between two enumeration types, are refused: `grounding-failed` in a
@@ -435,19 +412,17 @@ and error variants.
    - **Guards.** Guards that CDL allows and the engine refused now load. Where an
      unknown name sits in a relation, arithmetic, a function call or the right
      of `==`, the refusal is `conditional-guard-unknown-parameter`, once per
-     occurrence. Add a space in `a!and b`: a `!` no longer joins the next name.
+     occurrence. A `!` now reads as a separate `not` wherever it is written:
+     `a and!b` loads as `a and not b`, where it used to run into `andnot` and was
+     refused. No action is needed unless a guard relied on the old reading, which
+     joined a name before the `!`: `a!and b` read as `anot and b`, and `n!<3` as
+     `nnot <3`, when the owner declared `anot` or `nnot`. Those spellings no
+     longer parse; write the name in full.
    - **`Stage` hold.** A hand-built model whose `Integers.Stage` has a non-finite
      `holdDuration` is refused at a checked load instead of when it runs.
 
-5. **Update bind requests.** Drop the second member, the commit, from each
-   `sources` row of an `oce/bind/v1` request: `[id, commit, path, digest]`
-   becomes `[id, path, digest]`. Keep the path, since a commit left in its
-   place reads as a path. Check requests against the
-   [request schema](../crates/leverage/oce-bind/README.md#write-a-request),
-   rebuild stored requests once and bind again before preparing a plan, which
-   needs the exact request bytes. Decisions for the same sources do not change.
-6. **Update Rust code below the facade.** Hosts that run frames through `Engine`
-   or `blob::Executable` need no change for the step.
+2. **Update Rust code, stored receipts and diagnostic matching.** Hosts that run
+   frames through `Engine` or `blob::Executable` need no change for the step.
 
    - Code that builds `oce_graph::EvalContext` adds
      `step: oce_graph::frame::frame_step(prev, t)`, with `prev` the previous
@@ -458,7 +433,9 @@ and error variants.
      context without a step; a release build reads `0.0`.
    - A host that calls `restore_state_words` keeps the model time and a checksum
      beside the words and checks both before restoring. The engine no longer
-     refuses words taken at another model time.
+     refuses words taken at another model time, nor, in the reference mode,
+     corrupt words of a PI or PD `PID` or of a `LimitSlewRate`: no previous time
+     is stored to check them by.
    - Match `BuildError::ContinuousLoop`, `BlobError::ContinuousLoop` and
      `DiagCode::ContinuousLoop`. In `oce-expr`, equality between unlike kinds,
      other than Integer beside Real, is `ExprError::UnsupportedEquality`, not
@@ -469,11 +446,55 @@ and error variants.
      4, 8 and 12 to 0, 3, 6 and 9 and its timer entry from 16 to 12. In the Reals
      classes that keep time, the words after the previous time move down by one.
 
-7. **Expect a new warning code.** `CDL.Reals.Line` with a limit now warns
+3. **Expect a new warning code.** `CDL.Reals.Line` with a limit now warns
    `line-support-points-not-increasing` on each evaluation where `x2 > x1` is
    false. Each such `Line` adds a record and 39 bytes to the checked warning
    reservation, so a tight arena can be refused with
    `CheckedLoadError::Reservation`. Add the code wherever you match warnings.
+4. **Update bind requests.** Delete the second member, the commit, from each
+   `sources` row of an `oce/bind/v1` request: `[id, commit, path, digest]`
+   becomes `[id, path, digest]`. Delete the commit, not the path: a row that
+   keeps four members is refused as `invalid-request`, and a row that keeps the
+   commit where the path was is accepted, with the commit read as the path.
+   Check requests against the
+   [request schema](../crates/leverage/oce-bind/README.md#write-a-request),
+   rebuild stored requests once and bind again before preparing a plan, which
+   needs the exact request bytes. Decisions for the same sources do not change.
+5. **Rebuild compiled schedules and start with fresh state.** 0.12.0 blobs and
+   snapshots fail with `EngineVersionMismatch`, on `BlobError` and on
+   `EngineStateError`. The layouts changed too. The Logical timing classes,
+   `Integers.Stage` and the Reals classes that integrate, filter, limit or
+   average over time store no previous time. Every snapshot ends with the frame
+   driver's skipped total, eight bytes after the state words. A blob or snapshot
+   from an earlier 0.13.0 development build is refused as well, with
+   `ClassSignatureMismatch` or `MalformedSnapshot`.
+6. **Re-issue content IDs and receipts once.** A content ID no longer covers how
+   the engine stores a class's state. Every `oce:canon1:` ID moves and keeps its
+   form, and with it every receipt ID and the content ID in each blob header.
+   This change alone moves no output or state. Run `oce id` on each document and
+   `oce verify` on each vector set, and re-stamp registry bundles. A 0.12.0 ID
+   is refused where it is checked:
+
+   - `check_compatible` reports `Build` for a 0.12.0 compatibility descriptor or
+     replay record, because it compares the version before the content ID
+     (step 7).
+   - `oce fetch` refuses a selector that names a 0.12.0 ID with
+     `content-id-mismatch` (exit 1), because the Library now stamps the new ID,
+     and a bundle stamped by an earlier engine with `graph-id-mismatch` (exit 2).
+     Fetch every bundle again from
+     [Library v0.3.1](../README.md#verify-a-library-bundle), stamped by Engine
+     0.13.0.
+
+   To rebuild an ID from the catalog and the document, read
+   `CatalogEntry::identity_hash` or `oce_blocks::class_identity_hash`.
+7. **Recapture replay records.** The execution profile keeps the label
+   `HostTick-v1`. A 0.12.0 compatibility descriptor or replay record differs
+   first in its version, so `check_compatible` reports `Build`. A record whose
+   descriptor carries another well-formed label now decodes and fails with
+   `ExecutionProfile`; match that instead of `MalformedDescriptor`. The label
+   becomes `EventSettled-v1` in the release that lands event iteration's driver
+   switch ([#1200](https://github.com/jscott3201/open-control-engine/issues/1200)),
+   planned for 0.16.0 ([execution profile](execution-profile.md)).
 8. **Rerun verification.** `CDL.Logical.VariablePulse` now rounds each cycle
    start to six decimals as the source class does, so a frame near a cycle
    start can change. The `algebraic-loop` message names a delay as the remedy.

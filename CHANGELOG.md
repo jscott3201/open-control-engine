@@ -48,8 +48,10 @@ says what a host reports about missed frames.
 - If a host matches guard refusals by code, read `conditional-guard-unknown-parameter` where an
   unknown name sits in a relation, arithmetic, a function call or the right of `==`; it was
   `conditional-guard-unsupported`. Expect one finding per occurrence, so `undefined == undefined`
-  gives two. A `!` written against a name (`a!and b`) no longer joins it (`anot`) and is refused;
-  add a space. Guards CDL allows that were refused now load (#1156). ([21c94b9](https://github.com/jscott3201/open-control-engine/commit/21c94b9ee324bde98711f8bc831b83464d51abfe))
+  gives two. A `!` is now a separate `not` wherever it is written, so `a and!b` loads. A name
+  before it no longer joins it: `a!and b` read as `anot and b` when the owner declared `anot`,
+  and is now refused; write the name in full. Guards CDL allows that were refused now load
+  (#1156). ([21c94b9](https://github.com/jscott3201/open-control-engine/commit/21c94b9ee324bde98711f8bc831b83464d51abfe))
 
 - A document that compares a Boolean, String or Real with `==` or `<>`, or two enumeration
   types, no longer loads (#1186, #1192). Write Boolean `a == b` as
