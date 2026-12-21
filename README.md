@@ -12,13 +12,15 @@ what to do with them. **The engine has no fail-safe policy.**
 | Check an existing HVAC fault rule | [Verify a library bundle](#verify-a-library-bundle) and compare its evidence with your building signals. |
 | Connect physical equipment | Read [Before you drive equipment](#before-you-drive-equipment) before using any output. |
 
-**[Engine 0.12.0](CHANGELOG.md#0120---2026-12-17).** [Inspect a sequence’s inputs](docs/README.md#inspect-the-interface),
-trace their units and check proposed site bindings offline. A matching content ID
-doesn’t tell you which sensor to use.
+**[Engine 0.13.0](CHANGELOG.md#0130---2026-12-21).** Helpers for an embedding host:
+[stamp frames and compute the frame-continuity flag](crates/leverage/oce-cadence/README.md),
+read the model time of the last accepted frame and
+[check an `oce bind` request against its schema](crates/leverage/oce-bind/README.md#write-a-request).
+Every content ID moves once.
 
-**[Upgrading from 0.11.0](docs/status-and-roadmap.md#move-from-0110-to-0120)?**
-Rebuild compiled schedules from source, start with fresh state and recheck
-connector bounds, IDs, bindings and receipts. APIs and formats can change
+**[Upgrading from 0.12.0](docs/status-and-roadmap.md#move-from-0120-to-0130)?**
+Rebuild compiled schedules from source, start with fresh state, recapture replay
+records and re-issue content IDs and receipts. APIs and formats can change
 before 1.0. Nothing is published to crates.io, and there is no release schedule
 or support commitment.
 
@@ -29,7 +31,7 @@ for a release build. For a preview, use the exact commit named by the guide
 and run the Cargo command from its root. No building connection or database is needed.
 
 ```sh
-git clone --branch v0.12.0 https://github.com/jscott3201/open-control-engine
+git clone --branch v0.13.0 https://github.com/jscott3201/open-control-engine
 cd open-control-engine
 cargo run --locked -p oce-cli -- check crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce
 ```
@@ -138,7 +140,7 @@ To embed the engine, depend on the facade package, `oce-api`, through git, pinne
 
 ```toml
 [dependencies]
-oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.12.0" }
+oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.13.0" }
 ```
 
 ## Before you drive equipment
@@ -181,9 +183,8 @@ JSON-LD exchange format (CXF) and compiles a fixed schedule.
   timing, supported semantics and the slot-indexed path.
 - [Compiled schedules](docs/compiled-schedule-blob.md) and [state compatibility](docs/state-compatibility.md):
   run the `no_std` core with `alloc` or restore a compatible snapshot.
-  Engine 0.12.0 refuses 0.11.0 blobs and snapshots with `EngineVersionMismatch`.
-  `development` carries 0.13.0, which refuses 0.12.0 blobs and snapshots the same way and
-  keeps the execution profile's label `HostTick-v1` until event iteration lands.
+  Engine 0.13.0 refuses 0.12.0 blobs and snapshots with `EngineVersionMismatch`. It keeps
+  the execution profile's label `HostTick-v1` until event iteration lands.
 - [CLI reference](crates/leverage/oce-cli/README.md): author and emit CXF,
   compare revisions, verify scenarios or check recorded trends. Exit 0 means
   yes, 1 means no and 2 means the tool could not answer.

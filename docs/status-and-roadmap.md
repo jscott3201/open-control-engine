@@ -1,7 +1,7 @@
 # Status and roadmap
 
 The [README](../README.md) shows how to try and embed the engine. This page
-summarizes each version, [how to upgrade from 0.11.0](#move-from-0110-to-0120)
+summarizes each version, [how to upgrade from 0.12.0](#move-from-0120-to-0130)
 and what each planned milestone is for.
 [`CHANGELOG.md`](../CHANGELOG.md) lists released changes with PR or commit references, and the
 design notes and crate READMEs linked below hold the detail.
@@ -34,12 +34,20 @@ at its own risk. They are outside the 1.0 API freeze, except `oce-cadence`, and
 | **M3b** Registry and library integration | Fetch and verify bundles by id, replay observations, check the library nightly and reuse validated loads | Released as v0.10.0 ([below](#v0100-registry-and-library-integration-m3b-december-2026)) |
 | **0.11.0** Correctness pass | CXF input checks, memory and CPU bounds, commissioning false passes, `Stage` clock and state checks, conformance bounds and CLI file safety | Released as v0.11.0 ([below](#v0110-correctness-pass-december-2026)) |
 | **M8** Semantics | Semantic records, physical and trend metadata, connector agreement and offline Brick binding | Released as v0.12.0 ([below](#v0120-semantics-and-site-binding-m8)) |
-| **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Paused for owner assessment |
-| **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package and browser demo | Paused for owner assessment |
+| **0.13.0** Host helpers | The frame driver's step, content IDs that leave out state layout, frame cadence and continuity helpers, the time of the last accepted frame and the bind request contract | Released as v0.13.0 ([below](#v0130-host-helpers-december-2026)) |
+| **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Paused until after the 0.19.0 facade pass |
+| **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package and browser demo | Paused until after the 0.19.0 facade pass |
 | **1.0** API freeze | Settle the facade including semantic records and inventory; establish a `cargo public-api` baseline. The baseline includes `oce-cadence`; the other leverage crates stay outside the freeze ([crates a host may link](facade-contracts.md#crates-a-host-may-link)) | Planned |
 | **M7** Composite lowering | Composites first-class on import, with canonical lowering order and leaf names chosen so a composite has the canonical content id of its flattened form (the id already ignores order), so the library ships reusable routines | After 1.0 |
 | **M6** Reference host | `oce-host`: cadence, staleness limits, the non-finite policy, degraded mode and safe-state outputs as tested code; BOPTEST client and a Docker runtime | After 1.0 |
 | **M9** BACnet device image | One `no_std` image that is a BACnet device: compiled sequence inside, boundary points as objects, MS/TP or B/IP outside, over rusty-bacnet | After 1.0 |
+
+After 0.13.0 the planned order is held inputs with the exact PID step (0.14.0,
+[#1165](https://github.com/jscott3201/open-control-engine/issues/1165)), one declaration
+per block class (0.15.0), event iteration (0.16.0,
+[#1200](https://github.com/jscott3201/open-control-engine/issues/1200)), time events and
+feedback loops (0.17.0), language coverage (0.18.0) and a facade pass (0.19.0). The Python
+and WebAssembly bindings follow the facade pass. 1.0 has no date.
 
 Mechanical Muse is a deprecated prototype. Its historical fixtures retain their provenance.
 A [separate successor application](https://github.com/jscott3201/open-control-engine/issues/1012#issuecomment-7781551965)
@@ -50,6 +58,36 @@ Sequences, routines and their test vectors live in the separate
 only the minimal conformance corpus.
 
 ## Released
+
+### v0.13.0: host helpers (December 2026)
+
+Engine 0.13.0 carries the helpers an embedding host needs first.
+[`oce-cadence`](../crates/leverage/oce-cadence/README.md), a `no_std` crate with no
+dependencies, gives the nominal instant of each frame and places a late clock reading.
+`FrameContinuity` computes the flag that reads false when a scheduled observation was
+missed, and `ClockCheck` finds a stamping clock that lost time
+([frame continuity](host-responsibilities.md#frame-continuity-is-host-computed)).
+Its golden instants are checked bit for bit on x86_64, aarch64 and macOS arm64, and the
+crate joins the 1.0 API freeze. `Engine::last_frame_time` reads the model time of the last
+accepted frame. `oce-bind` ships a [request schema and fixtures](../crates/leverage/oce-bind/README.md#write-a-request),
+and a request now names each source by path and digest alone.
+
+The frame driver computes each frame's time step once and hands it to every block, so
+the classes that keep time store no previous time. A content ID no longer covers how a class
+stores its state: every ID moved once, and a later layout change moves none. Conditional
+guards accept the Boolean parameter expressions of CDL §7.7.1. Equality on Boolean,
+String and Real values, and a feedback loop through a continuous block with no discrete
+block on it, are refused at load.
+
+See the [0.13.0 changes](../CHANGELOG.md#0130---2026-12-21) and the
+[upgrade checklist](#move-from-0120-to-0130).
+
+The engine's own test copies of two Library rules, AHU-0004 and AHU-0016, date from the
+Engine 0.9.0 era. Until they are copied again from Library v0.3.1, planned for 0.14.0
+([#1235](https://github.com/jscott3201/open-control-engine/issues/1235)), the `oce-cli`
+replay gate compares their spec IDs, pass results and receipt bodies with every content
+ID left out. The [README walkthrough](../README.md#verify-a-library-bundle) fetches
+AHU-0016 from Library v0.3.1, stamped by Engine 0.13.0, and checks its content ID.
 
 ### v0.12.0: semantics and site binding (M8)
 
@@ -79,11 +117,13 @@ native declaration interface for `Mode`, which the wire catalog lacks.
 
 These were synthetic sites at two development commits. The comparison does
 not qualify a building or another revision. The request layout has changed
-since: a source no longer carries a commit (issue #1237), so the current engine
-refuses that corpus's requests as `invalid-request/malformed` until the Library
-re-pins. The [AHU-0016 walkthrough](../README.md#verify-a-library-bundle)
-instead replays a released Library v0.3.0 bundle with a receipt stamped by
-Engine 0.9.0.
+since: a source no longer carries a commit (issue #1237), so Engine 0.13.0
+refuses that corpus's requests as `invalid-request/malformed`. Library v0.3.1
+pins Engine `00ee4ddd` (0.13.0) and [ran its 161 requests again](https://github.com/jscott3201/open-control-library/blob/v0.3.1/docs/design/binding-exchange.md#qualification-against-the-pinned-engine)
+with the new rows: every request moved and every answer body stayed
+byte-identical. At v0.12.0 the [AHU-0016 walkthrough](../README.md#verify-a-library-bundle)
+instead replayed a released Library v0.3.0 bundle with a receipt stamped by
+Engine 0.9.0; it now uses Library v0.3.1.
 
 ### v0.11.0: correctness pass (December 2026)
 
@@ -338,12 +378,106 @@ print the same version. For a release build, use the matching tag. The
 [published book](https://jscott3201.github.io/open-control-engine/) follows
 `main`; the local preview pairs the guide and Rust reference with one checkout.
 
-`development` carries **0.13.0**. It refuses blobs and state snapshots written by 0.12.0 with
-`EngineVersionMismatch`, so recompile blobs from source and start fresh state. Its compatibility
-descriptor keeps the execution profile label `HostTick-v1`, so a 0.12.0 descriptor or replay record
-differs from it only in its version and reads as a `Build` mismatch. The label becomes
-`EventSettled-v1` in the release that lands event iteration's driver switch (issue #1200), planned
-for 0.16.0 ([execution profile](execution-profile.md)).
+Until the next release, `development` prints 0.13.0. The first change to a format's
+bytes or meaning moves it to 0.14.0, and from then on it refuses 0.13.0 blobs and
+snapshots ([state compatibility](state-compatibility.md)).
+
+## Move from 0.12.0 to 0.13.0
+
+Use this checklist for **0.12.0 → 0.13.0**, whether building a preview or
+using the tag. Coming from 0.11.0, follow the [0.12.0 checklist](#move-from-0110-to-0120)
+first. The [migration notes](../CHANGELOG.md#0130---2026-12-21) list the affected crates
+and error variants.
+
+1. **Rebuild compiled schedules and start with fresh state.** 0.12.0 blobs and
+   snapshots fail with `EngineVersionMismatch`, on `BlobError` and on
+   `EngineStateError`. The layouts changed too. The Logical timing classes,
+   `Integers.Stage` and the Reals classes that integrate, filter, limit or
+   average over time store no previous time. Every snapshot ends with the frame
+   driver's skipped total, eight bytes after the state words. A blob or snapshot
+   from an earlier 0.13.0 development build is refused as well, with
+   `ClassSignatureMismatch` or `MalformedSnapshot`.
+2. **Re-issue content IDs and receipts once.** A content ID no longer covers how
+   the engine stores a class's state. Every `oce:canon1:` ID moves and keeps its
+   form, and with it every receipt ID and the content ID in each blob header.
+   Outputs and state do not change. Run `oce id` on each document and `oce verify`
+   on each vector set, and re-stamp registry bundles. An old ID gives
+   `ContentIdMismatch`, or `graph-id-mismatch` from `oce fetch` for a bundle
+   stamped by an earlier engine, so fetch AHU-0016 from
+   [Library v0.3.1](../README.md#verify-a-library-bundle), not v0.3.0. To rebuild
+   an ID from the catalog and the document, read `CatalogEntry::identity_hash`
+   or `oce_blocks::class_identity_hash`.
+3. **Recapture replay records.** The execution profile keeps the label
+   `HostTick-v1`, so a 0.12.0 compatibility descriptor or replay record differs
+   only in its version and `check_compatible` reports `Build`. A record whose
+   descriptor carries another well-formed label now decodes and fails with
+   `ExecutionProfile`; match that instead of `MalformedDescriptor`. The label
+   becomes `EventSettled-v1` in the release that lands event iteration's driver
+   switch ([#1200](https://github.com/jscott3201/open-control-engine/issues/1200)),
+   planned for 0.16.0 ([execution profile](execution-profile.md)).
+4. **Fix models that no longer load.**
+
+   - **Equality.** `==` and `<>` on a Boolean, String or Real operand, or
+     between two enumeration types, are refused: `grounding-failed` in a
+     parameter binding, `conditional-guard-unsupported` in a guard and
+     `ExprError::UnsupportedEquality` in `oce-expr`. Write Boolean `a == b` as
+     `(a and b) or (not a and not b)` and Real `x == v` as `x >= v and x <= v`
+     or with a tolerance you choose. `/` gives a Real, so write `n / 2 == 1` as
+     `n == 2`, not `div(n, 2) == 1`, which also holds for 3. Two enumeration
+     types never compared equal: write `false` for `==` and `true` for `<>`.
+     Integer equality and equality within one enumeration type stay.
+   - **Continuous feedback loops.** A loop closed through
+     `CDL.Reals.IntegratorWithReset` or `MovingAverage` with no `CDL.Discrete`
+     block on it is refused with `BuildError::ContinuousLoop` (`continuous-loop`),
+     and a blob holding one with `BlobError::ContinuousLoop`. Insert a
+     `CDL.Discrete.UnitDelay` or a sampler at the period the loop should run
+     at, or open the loop. Revalidate the result: its behaviour changes.
+   - **Guards.** Guards that CDL allows and the engine refused now load. Where an
+     unknown name sits in a relation, arithmetic, a function call or the right
+     of `==`, the refusal is `conditional-guard-unknown-parameter`, once per
+     occurrence. Add a space in `a!and b`: a `!` no longer joins the next name.
+   - **`Stage` hold.** A hand-built model whose `Integers.Stage` has a non-finite
+     `holdDuration` is refused at a checked load instead of when it runs.
+
+5. **Update bind requests.** Drop the second member, the commit, from each
+   `sources` row of an `oce/bind/v1` request: `[id, commit, path, digest]`
+   becomes `[id, path, digest]`. Keep the path, since a commit left in its
+   place reads as a path. Check requests against the
+   [request schema](../crates/leverage/oce-bind/README.md#write-a-request),
+   rebuild stored requests once and bind again before preparing a plan, which
+   needs the exact request bytes. Decisions for the same sources do not change.
+6. **Update Rust code below the facade.** Hosts that run frames through `Engine`
+   or `blob::Executable` need no change for the step.
+
+   - Code that builds `oce_graph::EvalContext` adds
+     `step: oce_graph::frame::frame_step(prev, t)`, with `prev` the previous
+     evaluated time (`None` before the first), and `skipped: 0.0`. Code that
+     builds `FrameDriver` adds `skipped: 0.0`. No class checks a supplied step.
+   - Code that calls an `oce-blocks` block directly builds its context with
+     `with_initial` and `with_step`. In a debug build `Ctx::step()` panics on a
+     context without a step; a release build reads `0.0`.
+   - A host that calls `restore_state_words` keeps the model time and a checksum
+     beside the words and checks both before restoring. The engine no longer
+     refuses words taken at another model time.
+   - Match `BuildError::ContinuousLoop`, `BlobError::ContinuousLoop` and
+     `DiagCode::ContinuousLoop`. In `oce-expr`, equality between unlike kinds,
+     other than Integer beside Real, is `ExprError::UnsupportedEquality`, not
+     `TypeError`. A connector bound that compares two Booleans, Strings,
+     numbers with a Real among them or enumeration types is `grounding-failed`,
+     not `malformed-document`.
+   - In stored fault receipts, `Logical.Proof`'s delay timers move from words 0,
+     4, 8 and 12 to 0, 3, 6 and 9 and its timer entry from 16 to 12. In the Reals
+     classes that keep time, the words after the previous time move down by one.
+
+7. **Expect a new warning code.** `CDL.Reals.Line` with a limit now warns
+   `line-support-points-not-increasing` on each evaluation where `x2 > x1` is
+   false. Each such `Line` adds a record and 39 bytes to the checked warning
+   reservation, so a tight arena can be refused with
+   `CheckedLoadError::Reservation`. Add the code wherever you match warnings.
+8. **Rerun verification.** `CDL.Logical.VariablePulse` now rounds each cycle
+   start to six decimals as the source class does, so a frame near a cycle
+   start can change. The `algebraic-loop` message names a delay as the remedy.
+   Rerun vectors and mutant checks and refresh receipts.
 
 ## Move from 0.11.0 to 0.12.0
 
