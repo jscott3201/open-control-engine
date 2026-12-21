@@ -5,6 +5,7 @@ mod authority_claims_tests;
 mod blob_dual_path_tests;
 mod boundary_alias_tests;
 pub(crate) mod common;
+mod continuous_loop_diagnostics;
 mod contract_schemas;
 mod diagnostics_access;
 // The integration tests' flat-document builder, read in place (`oce_api` is this crate here).
@@ -33,6 +34,7 @@ mod state_manifest_refusal_tests;
 mod state_portability_tests;
 mod state_resource_tests;
 mod state_restore_validation_tests;
+mod state_skipped_total_tests;
 mod state_tests;
 mod state_time_boundary_tests;
 mod watch_tests;

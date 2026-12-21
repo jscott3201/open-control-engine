@@ -50,10 +50,10 @@ visible of them proves nothing about correctness at all.
 | Layer | Artifact | Count | Independent of the engine? |
 | --- | --- | --- | --- |
 | Tier-2 determinism goldens | `crates/oce-conformance/tests/fixtures/golden/g36_traces/` | 46 traces + 46 `.prov.json` | **No** — engine self-output, by construction |
-| Tier-A source references | `tools/golden-gen/goldens/` | 409 provenance records, 407 signal goldens | Yes — CI-enforced code-dependency firewall |
+| Tier-A source references | `tools/golden-gen/goldens/` | 411 provenance records, 409 signal goldens | Yes — CI-enforced code-dependency firewall |
 | Tier-A HostTick profile references | `tools/golden-gen/goldens/G36/`, `tools/golden-gen/goldens/CDL/Logical/Pre/` | 22 signal goldens: 20 G36, 2 standalone `Pre` | Independent implementation of the engine profile; not a Modelica oracle |
 | Structural oracle | `third_party/modelica-buildings-cdl/cxf/` | 45 vendored translations (44 G36 and the Building 33 sequence); 31 comparable fixtures | Yes — an independent translation of the same upstream source |
-| Tier-1 per-block oracle comparisons | `crates/oce-conformance/tests/per_block_*.rs` | 16 suites; 294 CDL signal goldens: 273 existing exact plus 21 exact on qualified Linux, unchanged 1e-12 aligned band on unqualified targets; [bounded receipt](strict-bit-evidence.md) | Yes — Tier-A generator is outside the engine workspace |
+| Tier-1 per-block oracle comparisons | `crates/oce-conformance/tests/per_block_*.rs` | 16 suites; 296 CDL signal goldens: 275 existing exact plus 21 exact on qualified Linux, unchanged 1e-12 aligned band on unqualified targets; [bounded receipt](strict-bit-evidence.md) | Yes — Tier-A generator is outside the engine workspace |
 | Scoped Tier-3 cross-implementation differentials | `crates/oce-conformance/tests/fixtures/open_modelica/` | 4 named cases: 2 Boolean, 1 finite Real matrix, and 1 composed G36 leaf; global report skipped | Yes — pinned OpenModelica and Buildings execution |
 | Event timing against OpenModelica | `crates/oce-conformance/tests/fixtures/open_modelica/{integers_on_counter,discrete_triggered_*,reals_*_with_reset}/` | 5 classes, 2 ten-frame scenarios each, exact; an integrating ramp; 1 registered divergence (consecutive pulses); one run per pilot | Yes — pinned OpenModelica and Buildings execution, one run |
 | Dymola reference results, closed loop | `crates/oce-conformance/tests/fixtures/lbnl/` | 1 composite (`Utilities.OptimalStart`), 3 validation traces of 101 instants: `optOn` exact, `tOpt` within 3 s, the plant's `TZon` within 5 mK; nightly | Yes for the reference — Dymola output the Buildings repository stores, not run here; the plant is this repository's transcription |
@@ -93,17 +93,17 @@ fails if any package named `oce-*` appears anywhere in its dependency graph. It 
 `cargo metadata` error, or output that does not contain the `golden-gen` package itself, is a
 failure rather than a pass. It runs as its own CI job and again inside `.agents/gate.sh`.
 
-The layer contains **431 Tier-A provenance records**, every one of them recording `"tier": "A"` and
+The layer contains **433 Tier-A provenance records**, every one of them recording `"tier": "A"` and
 `"depends_on_oce_blocks": false` — counts verified across the tree, with zero records carrying
-`true`. Of these, 409 records check source semantics and 22 check HostTick v1:
+`true`. Of these, 411 records check source semantics and 22 check HostTick v1:
 
-- **296 CDL records** — 294 per-signal goldens, plus two fold-time provenance-only records with no
+- **298 CDL records** — 296 per-signal goldens, plus two fold-time provenance-only records with no
   CSV beside them (`goldens/CDL/Types/types.prov.json`, pinning enum ordinals, and
   `goldens/CDL/Constants/constants.prov.json`).
 - **135 G36 sequence signal goldens**, spanning all 46 fixtures; two of them belong to a 1/16 s
   FreezeProtection scenario that reuses that fixture.
 
-**429 of those are signal goldens — 408 with existing exact comparisons and 21 inventoried
+**431 of those are signal goldens — 410 with existing exact comparisons and 21 inventoried
 accepted Linux exact cases, still aligned-tolerance on unqualified platforms.** The
 [per-PR native matrix](strict-bit-evidence.md#per-pr-native-matrix) re-establishes them on every
 pull request: Linux x86_64/aarch64 × debug/release on native runners, two byte-identical runs per
@@ -114,7 +114,7 @@ this pinned corpus. macOS-arm64 remains
 unqualified until M06-PR02; neither libm mathematical correctness nor arbitrary-input or whole-engine
 exactness follows. No Sim policy changes. The retained capture archives from runs 35492290613 and
 37382761120 are reconstructed history, not current qualification.
-The 294 CDL signals are compared by the 16
+The 296 CDL signals are compared by the 16
 `crates/oce-conformance/tests/per_block_*.rs` suites. All but one go through a shared harness that drives each
 block through the frozen facade, asserts the comparison is unmasked, and asserts
 `compared_points == reference.n_rows` so a zero-row comparison cannot pass vacuously. The
@@ -130,13 +130,13 @@ libm-dependent Real goldens through the inventory: exact on the two qualified Li
 `per_block_reals_sources_transcendental.rs` counted in both, because its two `CalendarTime`
 cases compare exactly while its single `Sin` case is inventoried. Boolean outputs in the aligned
 suites still compare by bits even in that mode (`crates/oce-conformance/src/aligned.rs:214`), so
-all 294 CDL goldens are exact on qualified Linux targets, versus 273 exact and 21 aligned elsewhere.
+all 296 CDL goldens are exact on qualified Linux targets, versus 275 exact and 21 aligned elsewhere.
 The 135 G36 signals are compared by 23 `*_funnel.rs` and four `*_oracle.rs` per-fixture suites in the same
 directory. Their recorded comparison regimes tally exactly: 104 `Value::bit_eq` f64, 19 exact
 encoded integer, 12 exact 0.0/1.0.
 
-The semantic claim is narrower than the 429-comparison count. **407 signal goldens check CDL /
-Buildings source semantics**: 386 existing exact and 21 native-matrix-qualified Linux cases (conservative
+The semantic claim is narrower than the 431-comparison count. **409 signal goldens check CDL /
+Buildings source semantics**: 388 existing exact and 21 native-matrix-qualified Linux cases (conservative
 aligned-tolerance on unqualified platforms). The remaining **22 exact signals** check HostTick v1:
 20 G36 signals belong to `Generic.TimeSuppression`, `CoolingOnly.Controller`, and `ReliefFanGroup`,
 and two are the standalone `CDL.Logical.Pre` goldens (`execution_profile: "HostTick v1"`, with a
@@ -233,8 +233,10 @@ from every G36 record:
   Tier-A goldens (`k = 0.37`, saturating at `yMax = 0.42`), which do separate the three forms.
   The engine matches them exactly in `crates/oce-conformance/tests/per_block_reals_dynamics.rs`
   (`reals_dynamics_blocks_match_exact_oracle`, cases `reals_pid_pi_recurrence` and
-  `reals_pid_with_reset_pi_recurrence`). No `oce-blocks` unit test exercises anti-windup with
-  `k ≠ 1`.
+  `reals_pid_with_reset_pi_recurrence`). In `oce-blocks`, the unit test
+  `saturated_step_factor_crosses_minus_one_at_twice_ti_times_ni_for_any_gain`
+  (`pid_anti_windup_tests.rs`) runs the limited step at `k` = 0.1, 1 and 10 and requires the
+  same factor `1 − dt/(Ti·Ni)` at each, which the other two forms do not give.
 
   `crates/oce-conformance/tests/g36_reference_frame_rate_labels.rs` recomputes each ratio from the
   fixture's resolved PI parameters and the golden's time grid. It traces which outputs each
@@ -1207,7 +1209,7 @@ process captures per cell and a fail-closed eight-capture comparison. That [per-
 covers the 21 formerly banded Real cases; Linux exact comparison is not a macOS qualification.
 
 The remainder of `oce-conformance` still follows release/full-gate coverage. The complete set of
-429 reference comparisons — 408 existing exact plus 21 exact on qualified Linux, unchanged 1e-12
+431 reference comparisons — 410 existing exact plus 21 exact on qualified Linux, unchanged 1e-12
 aligned elsewhere — runs in the full local gate and release workflow (nightly against
 `development`, release PRs, pushes to `main`, and manual dispatch; not on each merge since
 issue #545). Two `oce-cxf` input-hygiene audits also run per-PR:
@@ -1254,7 +1256,7 @@ If you are evaluating this engine, the defensible summary is:
 
 - Determinism is **tested**, on two architectures, per PR, against committed goldens, in debug
   and release codegen, with debug compared against release.
-- Agreement with CDL / Buildings **source semantics** is bounded by 407 oracle comparisons: 386
+- Agreement with CDL / Buildings **source semantics** is bounded by 409 oracle comparisons: 388
   existing exact plus 21 exact on qualified Linux and at the unchanged 1e-12 aligned band on
   unqualified targets. The [retained strict-bit evidence](strict-bit-evidence.md) applies only to
   the pinned corpus/toolchain. References behind the code-dependency firewall cover 132 of 133

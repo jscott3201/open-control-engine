@@ -14,9 +14,10 @@ fn old_same_clock_latches_are_refused_before_the_first_resumed_frame() {
         let mut reference = Executable::from_blob(bytes).unwrap();
         let mut checked = CheckedExecutable::from_blob(bytes).unwrap();
         let at = t.to_bits();
-        let good = [0, at, 0, 0, 0, 1, 0, at].repeat(2);
+        // Seven words a stage: the previous time is the executable's own, set below.
+        let good = [0, at, 0, 0, 0, 1, 0].repeat(2);
         let half = 0.5_f64.to_bits();
-        let bad = [2, at, half, half, 1, 1, 1, at].repeat(2);
+        let bad = [2, at, half, half, 1, 1, 1].repeat(2);
         for live in [&mut reference, &mut checked.live] {
             live.prev_t = Some(t);
             live.sequence = 1;

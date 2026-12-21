@@ -1,15 +1,16 @@
 //! The state contract of `CDL.Integers.Stage` (`docs/design/stage-settled-state.md`, section 5):
-//! which eight-word regions a restore accepts, judged word against word and against the
+//! which seven-word regions a restore accepts, judged word against word and against the
 //! instance's own parameters (`n`, `holdDuration`, `pre_y_start`); why every region the block
 //! writes passes but one class, which a ruling refuses; and what a region that passes can do.
 //!
 //! The words are `y`, `tNext`, the upper and lower thresholds, `pre(checkUpper)`,
-//! `pre(checkLower)`, the stored `when` condition and the previous time.
+//! `pre(checkLower)` and the stored `when` condition. The previous time is not a word: the
+//! restore supplies the engine's own previous accepted time (issue #1164), written `prev_t` below.
 
 use alloc::string::String;
 
 use crate::integers_stage::{IntegerStage, threshold, when_condition};
-use crate::state_contract::{bool_word, expect_len, finite, prev_word};
+use crate::state_contract::{bool_word, expect_len, finite};
 
 /// Validate a `CDL.Integers.Stage` region after a completed frame at `prev_t` (a finite time)
 /// against the instance `stage`. Never panics.
@@ -20,9 +21,9 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 /// `(k - 1) as f64 / N as f64` (the block's `threshold(k, N)`), `hold` for `holdDuration`, and
 /// say the hold *moves* `x` when `x + hold != x` in `f64`.
 ///
-/// 1. **Domains.** Eight words; `tNext` finite or `+inf`; both thresholds finite; Boolean check
-///    and condition words; word 7 equal to the previous time.
-/// 2. **The condition word is derived:** `word 6 == (reached(word 7, word 1) and (word 4 or not
+/// 1. **Domains.** Seven words; `tNext` finite or `+inf`; both thresholds finite; Boolean check
+///    and condition words.
+/// 2. **The condition word is derived:** `word 6 == (reached(prev_t, word 1) and (word 4 or not
 ///    word 5))`, where `reached(t, tNext)` is the dwell-expiry rule for this hold,
 ///    `dwell_reached(t, tNext, hold, t)`: `t >= tNext`, or `tNext - t` within the tolerance
 ///    (issue #883, `docs/design/dwell-expiry-tolerance.md`; at most `hold / 4`, and none for a
@@ -32,7 +33,7 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 /// 4. **No positive-hold latch.** Refuse the remaining true conditions for positive holds,
 ///    even at their own deadline, of either sign (issue #1051). Unlike check 3 this can
 ///    refuse genuine states. See `docs/design/restored-clock.md`.
-/// 5. **`tNext` is at most one hold after the stored time:** `tNext <= word 7 + hold`.
+/// 5. **`tNext` is at most one hold after the previous time:** `tNext <= prev_t + hold`.
 /// 6. **The stage and its thresholds are a triple the block assigns:** `(y, upper, lower)` is
 ///    `(pre_y_start, +0, +0)`; or `(y, thr(y + 1), thr(y))` for `y` in `1..N`, or
 ///    `(N, thr(N), thr(N))`; or `(0, +0, thr(k))` for some `k` in `1..=N`. Bit for bit.
@@ -42,7 +43,7 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 /// By induction over frames: the region the first frame writes passes checks 1 to 3, 5 and 6,
 /// and a frame at `t` writes a region that passes them from any region that passes them. Frame
 /// times are finite and never go back (the frame driver refuses a regression; a restore sets
-/// the previous time to word 7), and a repeated time is a frame like any other. So every region
+/// the previous time to `prev_t`), and a repeated time is a frame like any other. So every region
 /// the block writes passes those five checks, whether it ran from its first frame or from a
 /// restored region this function accepted, except at a NaN or `-inf` hold, which only a direct
 /// construction holds (the loader and the blob decoder refuse a non-finite one), or a negative
@@ -75,12 +76,12 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 ///   still latched since initialization or a firing. No such latch can now be imported.
 ///   Raw calls bypassing frame admission can still create one. A middle stage can recover if its checks
 ///   reach upper false and lower true; equal thresholds at the top can keep it stuck.
-/// - **Check 5.** The first frame and a firing frame at `t` write `tNext = t + hold` and
-///   word 7 `= t`: the bound, by the same expression. A frame that does not fire keeps `tNext`
-///   and writes word 7 `= t` at or after the stored word 7; rounding is monotone, so the old
-///   bound is at most the new one. A NaN bound refuses. Near the largest times `word 7 + hold`
-///   can round to `+inf`; the check then accepts any `tNext`, `+inf` included, and the block
-///   stores `+inf` there itself. No sum panics.
+/// - **Check 5.** The first frame and a firing frame at `t` write `tNext = t + hold`, and the
+///   engine's previous time becomes `t`: the bound, by the same expression. A frame that does not
+///   fire keeps `tNext`, and the previous time moves to its `t`, at or after the earlier one;
+///   rounding is monotone, so the old bound is at most the new one. A NaN bound refuses. Near
+///   the largest times `prev_t + hold` can round to `+inf`; the check then accepts any `tNext`,
+///   `+inf` included, and the block stores `+inf` there itself. No sum panics.
 /// - **Check 6.** The first frame writes `(pre_y_start, +0, +0)` and a frame that does not fire
 ///   changes none of the three words. A firing frame assigns `y` from the stage search, which
 ///   answers in `0..=N`, the upper threshold `thr(N)` at `y = N` and `thr(y + 1)` below it
@@ -96,7 +97,7 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 /// # Liveness
 ///
 /// Take `hold > 0` and `0 <= h <= 0.5`, the loader's domain, and a region that passes, whose
-/// stored time the hold moves to an admissible `t1 = word 7 + hold`. Word 6 is false
+/// previous time the hold moves to an admissible `t1 = prev_t + hold`. Word 6 is false
 /// by checks 3 and 4. The frame at `t1` fires: `t1 >= tNext` by check 5, and input 2
 /// makes the upper check true (both thresholds are in `[0, 1]` by check 6), or at stage
 /// `N` input -1 makes the lower check false. Either moves `y`. This is an existence
@@ -107,7 +108,7 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 /// The input is not stored, and neither is the time of the last firing, so these cannot be told
 /// from a region a run writes:
 ///
-/// - With word 6 false, `tNext` anywhere up to one hold after word 7, the past included: a run
+/// - With word 6 false, `tNext` anywhere up to one hold after `prev_t`, the past included: a run
 ///   that started earlier writes it. The next change can then come sooner than `holdDuration`
 ///   after the last one before the restore, once; the firing it takes sets `tNext` from its own
 ///   time.
@@ -123,7 +124,7 @@ pub(crate) fn validate_integer_stage(
     prev_t: f64,
     stage: &IntegerStage,
 ) -> Result<(), String> {
-    expect_len(region, 8)?;
+    expect_len(region, 7)?;
     let t_next = f64::from_bits(region[1]);
     if t_next.is_nan() || t_next == f64::NEG_INFINITY {
         return Err("next-event time must be finite or positive infinity".into());
@@ -133,10 +134,9 @@ pub(crate) fn validate_integer_stage(
     bool_word(region, 4)?;
     bool_word(region, 5)?;
     bool_word(region, 6)?;
-    prev_word(region, 7, prev_t)?;
     // Every update stores the condition of its own time, `tNext` and checks (in a firing frame,
     // the settled evaluation's: docs/design/stage-settled-state.md), so word 6 is a function of
-    // words 1, 4, 5 and 7.
+    // words 1, 4 and 5 and the previous time.
     let hold = stage.hold_duration;
     let condition = when_condition(
         prev_t,

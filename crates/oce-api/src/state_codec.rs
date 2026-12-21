@@ -7,6 +7,11 @@
 //! accepts only its own. It is checked straight after the two revision fields, before the body
 //! length, the trailer or any body byte is read: both revisions stay 1 until 1.0.0, so the
 //! version is the only field that tells this build's layout from another's.
+//!
+//! The body's last fields are the state words, the frame driver's skipped total (eight bytes, a
+//! finite `f64`) and four reserved zero bytes. A development build of this same version wrote no
+//! skipped total (issue #1232): its body is eight bytes short of this layout, so the decoder
+//! refuses it as truncated whatever its words hold.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -134,6 +139,7 @@ fn write_snapshot_fields(
     for word in &image.words {
         writer.u64(*word);
     }
+    writer.u64(image.skipped);
     writer.u32(0);
     let body_length = writer
         .position()
@@ -288,6 +294,11 @@ pub(crate) fn decode_snapshot(bytes: &[u8]) -> Result<StateImage, EngineStateErr
             "state word count differs from the manifest slots",
         );
     }
+    let skipped_offset = reader.offset();
+    let skipped = reader.u64()?;
+    if !f64::from_bits(skipped).is_finite() {
+        return malformed(skipped_offset, "skipped total is not finite");
+    }
     let flags_offset = reader.offset();
     let flags = reader.u32()?;
     if flags != 0 {
@@ -308,6 +319,7 @@ pub(crate) fn decode_snapshot(bytes: &[u8]) -> Result<StateImage, EngineStateErr
         manifest,
         values,
         words,
+        skipped,
     })
 }
 

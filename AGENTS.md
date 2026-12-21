@@ -34,7 +34,8 @@ Read in this order, every session, before the first change:
 3. [`docs/architecture.md`](docs/architecture.md) — the layers, the OBC §7.17 seam, what the engine
    will never do.
 4. [`TESTING.md`](TESTING.md) — the four pillars; thin coverage is a blocking defect.
-5. The GitHub issue you are assigned, then its milestone's tracking issue.
+5. The issue you are assigned (Linear team `OCE`, mirrored to GitHub Issues), then its project and
+   milestone; see "Planning and tracking" below.
 
 The owner's planning record is two documents kept out of the tree: the **Review & Growth
 Ideation** doc (reasoning and decisions) and the **Milestone Work Plan** (M1–M9, library track,
@@ -53,12 +54,12 @@ owns versioned product requirements and their evidence map.
 Milestone work is executed by coding agents starting cold, so the process is the same for every
 work item.
 
-**Pick up.** Work only from an open issue in the current milestone (GitHub Milestones; the
-`tracking` issue lists the order and the hard dependencies). An issue labelled `agent-ready`
-names its entry points, acceptance checks and a "do not touch" list — those are the contract. An
-issue labelled `blocked` waits on another; read the body. If the issue's spec is thin, write the
-one-page design note first (`docs/design/<topic>.md`), open it as a **draft PR**, and wait for a
-review comment before building (`design-note-first`).
+**Pick up.** Work only from an issue in status **Ready** (Linear, team `OCE`). The lead hands it to
+you with its text and any open blocker in the brief; "blocked by" relations are the hard
+dependencies, and a blocked issue waits. A Ready issue names its entry points, acceptance checks and
+a "do not touch" list: those are the contract. If the issue is labelled `design-note-first`, or its
+spec is thin, write the one-page design note (`docs/design/<topic>.md`), open it as a **draft PR**
+and wait for a review comment; the build follows as its own issue and PR.
 
 **Branch.** From `development`: `<area>/<what-it-does>` (`facade/pure-engine`,
 `ci/native-arm64-runners`). Never a lane tag, milestone or issue number as the name.
@@ -73,7 +74,7 @@ the crates the PR changes, those crates' nextest suites and doctests, and whatev
 issue itself asks for, and **paste the tail of the real output** into the PR description. `CI OK`
 on the head is the gate. The gate script's row for the PR's paths (the table below) is batched
 (owner decision of 2026-11-21): whoever is landing runs it first-hand on `development` after every
-few merges and before a release PR, and records the result on the milestone's tracking issue. A
+few merges and before a release PR, and records the result in a Linear status update on the project the batch belongs to. A
 red batch run is fixed forward or reverted before the next merge, like a red merge-gate run. A
 summary of a gate is a claim about a gate, and this engine controls physical equipment, so the PR
 body states plainly which commands ran and that the gate row is batched.
@@ -112,7 +113,7 @@ strict-bit matrix: the merge decision still reads `CI OK` from the `pr-gate` run
 No row runs every crate's suite, and the PR owes the changed crates' suites itself
 (`cargo nextest run -p <crate> --locked --profile ci --no-tests=fail`). An update of the branch
 from `development` **with no conflicts** needs `CI OK` reported on the new head, not a local
-re-run; a rebase with conflicts, or a fix round, re-runs the changed crates' suites. Then confirm the 46 G36 fixture goldens and 431 provenance goldens
+re-run; a rebase with conflicts, or a fix round, re-runs the changed crates' suites. Then confirm the 46 G36 fixture goldens and 433 provenance goldens
 are byte-identical (`git status --porcelain -- tools/golden-gen/goldens` prints nothing) unless the
 issue says the PR exists to regenerate them — then the description says why and which. The
 determinism set additionally includes `stage_holds`: 47 blobs and 94 recording files; the G36
@@ -146,7 +147,7 @@ The merge needs that run not red, or its failure already being fixed forward (an
 issue that names the run); a red nightly nobody has picked up is fixed forward or reverted
 first. Branches delete on merge. Release PRs go
 `development → main` through `release-gate.yml`, which runs the whole heavy set on them, and are
-tagged `v0.x` at the end of each milestone.
+tagged `v0.x` at the end of each release.
 
 **Standing rules for every PR**
 
@@ -187,10 +188,67 @@ tagged `v0.x` at the end of each milestone.
 
 ---
 
+## 🗂️ Planning and tracking
+
+Since 2026-12-17 the tracker is **Linear** (workspace `aionforgelabs`), team **`OCE`**. GitHub
+Issues stay public and sync both ways; the GitHub Project board and GitHub Milestones are no
+longer kept.
+
+- **Where things live.** Issues, status, priority and estimates: Linear. Workstreams: Linear
+  projects. A release: a milestone of the release's name inside each project that contributes to
+  it. The road to 1.0: the initiative `Open Control Engine 1.0`, whose documents hold the roadmap,
+  assessments and hand-offs. Code, PRs and CI: GitHub.
+- **Numbers.** `#N` always means the GitHub issue or PR; a Linear issue is `OCE-N`. Issues open on
+  2026-12-17 kept their number (`OCE-1130` is `#1130`); later ones differ, and the Linear issue
+  links its GitHub twin. Changelog fragments keep citing the GitHub number.
+- **Status.** Triage, Backlog, **Ready**, In Progress, In Review, Done. Ready means shaped, estimated and
+  unblocked, and replaces the `agent-ready` label. Blocked is a "blocked by" relation, not a
+  status or a label.
+- **Owner decisions.** An issue labelled `Needs decision` is not started. The answer is a comment
+  that begins "Decision (owner, date)"; the label then comes off.
+- **Who writes.** Only the lead session writes to Linear. Implementers and reviewers get the issue
+  text in their brief and do not call Linear.
+- **Public mirror.** An `OCE` issue or comment appears on public GitHub: keep absolute paths and
+  private detail out, and cite a clause of the standard instead of copying it.
+The lead session keeps the rules below. An implementer works from the issue text in its brief and
+does not need Linear.
+
+- **The queue.** The document "Engine roadmap and queue" on the initiative `Open Control Engine 1.0`
+  has the release order and names the current release. **Ready is the ordered queue**: the highest
+  priority goes first, and the roadmap document breaks ties. Ready holds issues of the current
+  release's milestone, children of a sweep, and `OCE` issues of the `Host readiness` project.
+  Outside Ready, an issue with no milestone is not scheduled. Reserve Urgent and High for issues
+  that have a milestone or are Ready or further along; set any other to Medium.
+- **Shape.** A parent states the outcome; its children are PR-sized steps, and only children are
+  made Ready. When a parent needs a design note, the note is its first child, labelled `design-note-
+  first`, and the build is a later child with its own PR. A step that gets its own PR is a child of
+  the issue it advances. An estimate is set when an issue is made Ready, so Ready means shaped,
+  estimated and unblocked.
+- **Milestones.** One per release, named for the version, in each project that contributes; the lead
+  sets it on the children too. In a project both teams share, the name carries the repository
+  (`Engine <version>`).
+- **Sweeps.** A small fix noticed during other work becomes a child of its area's sweep issue (docs,
+  CLI, verification, authoring, CI scripts, core hygiene), not a drive-by. A sweep closes with one
+  batched PR. A sweep other than core hygiene is a good second stream beside a core PR; one that
+  touches `scripts/**` or the gate files owes the row `proof-row.sh` names.
+- **Work for an embedding host.** The cross-team project `Host readiness` holds what a host that
+  embeds the engine needs. It sits outside the release themes and is taken before a release issue of
+  equal priority (owner decision of 2026-12-18). The standing rules apply unchanged, and its `OCL`
+  issues belong to the library.
+- **Arrivals.** An issue that arrives from GitHub, from another session or from another design
+  effort is triaged by the lead: project, Kind and area labels, priority, milestone and "blocked by"
+  relations, with one comment that says what the issue got wrong, where it was placed and what
+  decision it waits on. Arrivals during a session are triaged before the session ends and the rest
+  at the next session start, so Triage is empty when a session ends.
+
+The Linear team document "How agents work in Open Control" has the full conventions.
+
+---
+
 ## 🌐 Hosting and CI
 
 - **GitHub is the host**: `origin` is `github.com/jscott3201/open-control-engine`; branches, PRs,
-  issues, milestones, reviews and CI live there. Use `gh` for PR and issue operations. (Pull
+  reviews and CI live there, and its Issues mirror Linear. Use `gh` for PR operations. (Pull
   requests merged on the previous host before the October 2026 move share numbers with GitHub
   PRs, so cite PRs merged on GitHub as `(GitHub #N)` outside fragments.)
 - **CI is GitHub Actions** in `.github/workflows/`, on Linux runners plus two platform observation

@@ -31,6 +31,9 @@ oce-bless = { workspace = true }
 # `oce_graph::blob::Executable` and the `oce_blocks::Diagnostics` sink it reports warnings to.
 oce-blocks = { workspace = true, features = ["std"] }
 oce-graph = { workspace = true, features = ["std"] }
+# The strict-bit table of the maths functions no block calls yet (issue #1209) observes the very
+# items `oce-blocks`' `math` module re-exports from the pinned `libm`.
+libm = { workspace = true }
 sha2 = "0.10"
 
 # Integration-test binaries. Cargo's default builds every file under `tests/` as its own binary, and

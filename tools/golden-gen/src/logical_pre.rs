@@ -52,7 +52,7 @@ fn pre_golden(
     input_desc: &'static str,
 ) -> Golden {
     let time: Vec<f64> = (0..u.len()).map(|k| (k as f64) * 60.0).collect();
-    let y = host_tick_pre(pre_u_start, u);
+    let y = one_frame_pre(pre_u_start, u);
     let golden = Golden::new(
         CLASS_PATH,
         "y",
@@ -82,7 +82,7 @@ fn pre_golden(
 }
 
 /// One-transition Boolean memory: emit the held value, then latch the current input.
-fn host_tick_pre(pre_u_start: bool, u: &[bool]) -> Vec<bool> {
+fn one_frame_pre(pre_u_start: bool, u: &[bool]) -> Vec<bool> {
     let mut held = pre_u_start;
     u.iter()
         .map(|&input| {
@@ -95,19 +95,19 @@ fn host_tick_pre(pre_u_start: bool, u: &[bool]) -> Vec<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::host_tick_pre;
+    use super::one_frame_pre;
 
     #[test]
     fn first_tick_emits_the_start_value_and_later_ticks_lag_the_input_by_one() {
         assert_eq!(
-            host_tick_pre(false, &[true, true, false, true]),
+            one_frame_pre(false, &[true, true, false, true]),
             [false, true, true, false]
         );
-        assert_eq!(host_tick_pre(true, &[false, false]), [true, false]);
+        assert_eq!(one_frame_pre(true, &[false, false]), [true, false]);
     }
 
     #[test]
     fn empty_input_emits_nothing() {
-        assert!(host_tick_pre(true, &[]).is_empty());
+        assert!(one_frame_pre(true, &[]).is_empty());
     }
 }

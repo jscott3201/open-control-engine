@@ -8,14 +8,17 @@
 # Windows platform cell that loses its runner, its lane, its comparison or its strict-bit exclusion,
 # and a blob round trip that loses a leg, its recording, its comparison or its pinned wasmtime, and
 # a README lane (issue #503) whose job loses its lane-map entry, its lane, its classifier output or
-# its byte-pin step, fail closed. The determinism matrix is all four cells in pr-gate.yml and in
-# release-gate.yml (issue #556; from issue #502 until then pr-gate.yml held the two debug cells
-# only), and the fixtures follow it: both files must hold both codegen modes, the release steps and
-# the cross-codegen as well as the cross-architecture comparisons, and must run the same steps as
-# each other; only the debug cells of pr-gate.yml may save the shared rust-cache entry. Two
-# workflows run outside a pull request (issue #545): merge-gate.yml, on every push to
-# `development`, must hold exactly the Windows cell under an aggregate that is not `CI OK`, with a
-# pinned checkout ref and a concurrency group that never cancels a run in progress, and
+# its byte-pin step, fail closed, and so do a bare-metal cell that leaves the `cadence` output
+# (issue #1270) or a job that joins it, and an oce-cadence bit golden that leaves a determinism
+# cell, the macOS cell or the gate script's delegable steps, loses its codegen selector or its
+# hard-fail-on-zero-tests, is masked, or runs after the subset. The determinism matrix is all four
+# cells in pr-gate.yml and in release-gate.yml (issue #556; from issue #502 until then pr-gate.yml
+# held the two debug cells only), and the fixtures follow it: both files must hold both codegen
+# modes, the release steps and the cross-codegen as well as the cross-architecture comparisons, and
+# must run the same steps as each other; only the debug cells of pr-gate.yml may save the shared
+# rust-cache entry. Two workflows run outside a pull request (issue #545): merge-gate.yml, on every
+# push to `development`, must hold exactly the Windows cell under an aggregate that is not `CI OK`,
+# with a pinned checkout ref and a concurrency group that never cancels a run in progress, and
 # release-gate.yml, nightly, on dispatch, on release PRs and on pushes to `main`, must hold exactly
 # the heavy job set. The controls fail when a release cell or a comparison leaves pr-gate.yml,
 # when the Windows cell leaves the merge gate or any other job enters it, when a heavy job leaves
@@ -87,6 +90,7 @@ jobs:
     outputs:
       core: ${{ steps.classify.outputs.core }}
       leverage: ${{ steps.classify.outputs.leverage }}
+      cadence: ${{ steps.classify.outputs.cadence }}
       readme: ${{ steps.classify.outputs.readme }}
       preview: ${{ steps.classify.outputs.preview }}
       gate_scripts: ${{ steps.classify.outputs.gate_scripts }}
@@ -188,6 +192,7 @@ jobs:
       - run: python3 scripts/ci/test_ci_ok.py
       - run: python3 scripts/ci/test_library_canary.py
       - run: python3 scripts/ci/test_release_ci_ok.py
+      - run: python3 scripts/ci/test_workspace_slices.py
       - run: bash scripts/ci/test-leverage-members.sh
   golden-gen-firewall:
     needs: changes
@@ -285,6 +290,7 @@ jobs:
         with:
           tool: nextest@0.9.143
       - run: test "$(uname -s)-$(uname -m)" = Darwin-arm64
+      - run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail
       - env:
           OCE_PORTABLE_STATE_OUT: target/portable-state-debug.bin
           OCE_TARGET_STATE_OUT: target/target-state-debug.bin
@@ -323,7 +329,7 @@ jobs:
       - run: test -s target/nextest/ci/junit.xml
   no-std-build:
     needs: changes
-    if: needs.changes.outputs.core == 'true'
+    if: needs.changes.outputs.cadence == 'true'
     steps:
       - run: rustup target add thumbv7em-none-eabihf riscv32imac-unknown-none-elf wasm32-unknown-unknown
       - run: bash scripts/ci/check-no-std.sh
@@ -384,7 +390,7 @@ jobs:
             strict-bit-matrix=core strict-bit-compare=core
             determinism-matrix=core determinism-compare=core crate-tests=core
             portable-snapshot-macos=core portable-snapshot-compare=core
-            no-std-build=core
+            no-std-build=cadence
             blob-round-trip-wasm=core
         run: python3 scripts/ci/ci_ok.py
 EOF
@@ -504,10 +510,19 @@ jobs:
       - name: Require legacy book and renderer parity for promotion
         run: bash scripts/docs/release-book.sh promotion
   test-suite:
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2, 3]
     steps:
       - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v4
         with:
           ref: ${{ env.CHECKOUT_REF }}
+      - uses: Swatinem/rust-cache@0123456789abcdef0123456789abcdef01234567 # v2
+        with:
+          shared-key: nextest
+          save-if: ${{ matrix.slice == 1 }}
       - uses: taiki-e/install-action@0123456789abcdef0123456789abcdef01234567 # v2
         with:
           tool: nextest@0.9.143
@@ -515,8 +530,11 @@ jobs:
         run: rm -f target/nextest/ci/junit.xml
       - name: Prefetch the tool workspaces the tests build offline
         run: bash scripts/ci/prefetch-offline-tools.sh
-      - run: cargo nextest run --workspace --locked --profile ci --no-tests=fail
-      - run: cargo test --workspace --doc --locked
+      - run: python3 scripts/ci/workspace_slices.py 3
+      - name: cargo nextest run, this job's slice
+        env:
+          WORKSPACE_SLICE: ${{ matrix.slice }}
+        run: cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition "slice:$WORKSPACE_SLICE/3"
       - run: test -s target/nextest/ci/junit.xml
   fmt:
     steps:
@@ -570,7 +588,10 @@ jobs:
           rustup target add wasm32-wasip1
           bash scripts/ci/install-wasmtime.sh
       - run: rm -f target/nextest/ci-release-workspace/junit.xml
-      - run: bash .agents/gate.sh full
+      - name: Run the gate script in full mode
+        env:
+          OCE_GATE_DELEGATE_TO: release-gate.yml
+        run: bash .agents/gate.sh full
       - run: test -s target/nextest/ci-release-workspace/junit.xml
   determinism-matrix:
     runs-on: ${{ matrix.runner }}
@@ -602,6 +623,12 @@ jobs:
         run: >-
           rm -rf target/nextest/{ci,ci-release}/junit.xml
           target/{portable,target}-state-{debug,release}.bin
+      - name: oce-cadence bit golden (debug codegen)
+        if: matrix.codegen == 'debug'
+        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail
+      - name: oce-cadence bit golden (release codegen)
+        if: matrix.codegen == 'release'
+        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release --cargo-profile release --no-tests=fail
       - if: matrix.codegen == 'debug'
         run: cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail
         env:
@@ -777,24 +804,42 @@ EOF
   } > "$dir/merge-gate.yml"
   # The gate script (issue #545): the release gate's workspace suite under release codegen runs
   # only through it, so the checker reads the shape of its `full` block. The release subset step
-  # above the block is the look-alike that writes the shared `ci-release` report.
+  # above the block is the look-alike that writes the shared `ci-release` report. Its delegable
+  # steps (issue #1147) are the ones release-gate.yml's gate job leaves to the job each names.
   cat > "$(dirname "$dir")/gate.sh" <<'EOF'
 # Comment lines never count: cargo nextest run --workspace --locked --profile ci-release-workspace --cargo-profile release --no-tests=fail
+# Nor here: delegable_step build 'build' cargo build --workspace --locked
+delegable_step() {
+  step "$2" "${@:3}"
+}
 step 'prefetch the offline tool workspaces' bash scripts/ci/prefetch-offline-tools.sh
 step 'structural oracle (input hygiene)' \
   cargo nextest run -p oce-cxf --locked --profile ci \
   -E 'binary(fixture_structural_oracle)' --no-tests=fail
+delegable_step determinism-matrix 'oce-cadence bit golden' \
+  cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail
+delegable_step determinism-matrix 'determinism subset' \
+  cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail
 if release_codegen; then
   step 'isolated reservation state (release codegen)' python3 scripts/ci/state_verification.py reservation --release
   step 'replay refusal state (release codegen)' python3 scripts/ci/state_verification.py replay --release
-  step 'determinism subset (release codegen)' \
+  delegable_step determinism-matrix 'oce-cadence bit golden (release codegen)' \
+    cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release \
+      --cargo-profile release --no-tests=fail
+  delegable_step determinism-matrix 'determinism subset (release codegen)' \
     cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci-release \
       --cargo-profile release --no-tests=fail
 fi
 # Comments between the header and the steps are allowed.
 if [ "$MODE" = full ]; then
-  step 'nextest — workspace' \
-    cargo nextest run --workspace --locked --profile ci --no-tests=fail
+  delegable_step test-suite 'workspace slices: every test in exactly one of three' \
+    python3 scripts/ci/workspace_slices.py 3
+  delegable_step test-suite 'nextest — workspace, slice 1 of 3' \
+    cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:1/3
+  delegable_step test-suite 'nextest — workspace, slice 2 of 3' \
+    cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:2/3
+  delegable_step test-suite 'nextest — workspace, slice 3 of 3' \
+    cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition slice:3/3
   # So is a comment between two steps.
   step 'nextest — workspace (release codegen)' \
     cargo nextest run --workspace --locked --profile ci-release-workspace --cargo-profile release --no-tests=fail
@@ -1337,7 +1382,7 @@ release_gate_requires_the_shared_report() {
 }
 
 release_gate_cell_writes_the_workspace_report() {
-  edit_release_gate "$1" 's/^      - run: cargo test --workspace --doc --locked$/&\n      - run: cargo nextest run -p oce-api --locked --profile ci-release-workspace --cargo-profile release/'
+  edit_release_gate "$1" 's/^      - run: python3 scripts\/ci\/workspace_slices\.py 3$/&\n      - run: cargo nextest run -p oce-api --locked --profile ci-release-workspace --cargo-profile release/'
 }
 
 pr_gate_writes_the_workspace_report() {
@@ -1449,7 +1494,7 @@ build_failure_masked() {
 }
 
 errexit_turned_off() {
-  edit_release_gate "$1" 's/^      - run: cargo test --workspace --doc --locked$/      - run: |\n          set +e\n          cargo test --workspace --doc --locked/'
+  edit_release_gate "$1" 's/^      - run: python3 scripts\/ci\/workspace_slices\.py 3$/      - run: |\n          set +e\n          python3 scripts\/ci\/workspace_slices.py 3/'
 }
 
 # The foreign-restore line is the last line of its command, so anything after it is a suffix to
@@ -1488,7 +1533,7 @@ unpinned_line_in_the_background() { unpinned_line_suffix "$1" ' \&'; }
 
 # Every way of turning errexit off inside a step.
 set_plus_in_the_gate_step() {
-  edit_release_gate "$1" "s/^      - run: cargo test --workspace --doc --locked\$/      - run: |\n          $2\n          cargo test --workspace --doc --locked/"
+  edit_release_gate "$1" "s/^      - run: python3 scripts\/ci\/workspace_slices\.py 3\$/      - run: |\n          $2\n          python3 scripts\/ci\/workspace_slices.py 3/"
 }
 
 errexit_and_nounset_turned_off() { set_plus_in_the_gate_step "$1" 'set +eu'; }
@@ -1579,11 +1624,11 @@ plain_bash_shell_everywhere() {
 
 # The release gate's side of the save-if exception.
 release_gate_save_if_dropped() {
-  edit_release_gate "$1" '/^          save-if: /d'
+  edit_release_gate "$1" '/^  determinism-matrix:$/,/^  [^ ]/ {/^          save-if: /d;}'
 }
 
 release_gate_cells_never_save() {
-  edit_release_gate "$1" 's/^          save-if: .*$/          save-if: false/'
+  edit_release_gate "$1" '/^  determinism-matrix:$/,/^  [^ ]/ s/^          save-if: .*$/          save-if: false/'
 }
 
 # The gate-mode and wasmtime-installer fixtures run on every PR beside the proof-row ones.
@@ -1878,7 +1923,7 @@ release_gate_schedule_without_a_cron() {
 }
 
 gate_script_debug_suite_dropped() {
-  edit_gate_script "$1" '/^    cargo nextest run --workspace --locked --profile ci --no-tests=fail$/d'
+  edit_gate_script "$1" "/^  delegable_step test-suite 'nextest — workspace, slice 2 of 3' \\\\$/,/--partition slice:2\/3$/d"
 }
 
 gate_script_doctests_dropped() {
@@ -1902,14 +1947,14 @@ release_gate_script_report_checked_before_the_script() {
   dir="$1"
   awk '
     /^      - run: test -s target\/nextest\/ci-release-workspace\/junit.xml$/ { next }
-    /^      - run: bash .agents\/gate.sh full$/ { print "      - run: test -s target/nextest/ci-release-workspace/junit.xml" }
+    /^      - name: Run the gate script in full mode$/ { print "      - run: test -s target/nextest/ci-release-workspace/junit.xml" }
     { print }
   ' "$dir/release-gate.yml" > "$dir/release-gate.yml.tmp"
   mv "$dir/release-gate.yml.tmp" "$dir/release-gate.yml"
 }
 
 release_gate_runs_the_light_script() {
-  edit_release_gate "$1" 's/^      - run: bash .agents\/gate.sh full$/      - run: bash .agents\/gate.sh/'
+  edit_release_gate "$1" 's/^        run: bash .agents\/gate.sh full$/        run: bash .agents\/gate.sh/'
 }
 
 release_gate_installs_wasmtime_into_target() {
@@ -1937,10 +1982,6 @@ release_gate_without_the_fixtures() { drop_release_gate_job "$1" gate-fixtures; 
 
 release_gate_deny_without_advisories() {
   edit_release_gate "$1" 's/^      - run: cargo deny check bans licenses sources advisories$/      - run: cargo deny check bans licenses sources/'
-}
-
-release_gate_doctests_dropped() {
-  edit_release_gate "$1" '/^      - run: cargo test --workspace --doc --locked$/d'
 }
 
 release_gate_job_only_on_schedule() {
@@ -2351,7 +2392,7 @@ drop_release_gate_aarch64_runner() {
 }
 
 release_gate_fail_fast() {
-  edit_release_gate "$1" 's/^      fail-fast: false$/      fail-fast: true/'
+  edit_release_gate "$1" '/^  determinism-matrix:$/,/^  [^ ]/ s/^      fail-fast: false$/      fail-fast: true/'
 }
 
 drop_release_gate_determinism_matrix() {
@@ -2460,7 +2501,7 @@ reinstall_release_cross_target() {
   dir="$1"
   awk '
     { print }
-    /^      - run: cargo test --workspace --doc --locked$/ {
+    /^      - run: python3 scripts\/ci\/workspace_slices\.py 3$/ {
       print "      - run: cargo nextest run --workspace --target aarch64-unknown-linux-gnu"
     }
   ' "$dir/release-gate.yml" > "$dir/release-gate.yml.tmp"
@@ -3024,7 +3065,7 @@ release_canary_on_push() {
 
 release_step_condition_on_event() {
   edit_release_gate "$1" \
-    "s/^      - run: cargo test --workspace --doc --locked$/      - if: github.event_name != 'push'\n        run: cargo test --workspace --doc --locked/"
+    "s/^      - run: cargo machete$/      - if: github.event_name != 'push'\n        run: cargo machete/"
 }
 
 step_condition_on_lane_output() {
@@ -3141,7 +3182,122 @@ windows_cell_removed() {
 
 # The Windows cell's suite line must not vouch for the full suite's.
 release_full_suite_debug_run_dropped() {
-  edit_release_gate "$1" '/^  test-suite:$/,/^  [^ ]/ {/^      - run: cargo nextest run --workspace --locked --profile ci --no-tests=fail$/d;}'
+  edit_release_gate "$1" '/^  test-suite:$/,/^  [^ ]/ {/^        run: cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition /d;}'
+}
+
+# The debug workspace suite in three slices, one per test-suite cell (issue #1147). A slice runs
+# only its own tests, and CI OK reads one result for the whole matrix, so each of these drops part
+# of the suite while every remaining cell stays green.
+release_gate_slice_dropped() {
+  edit_release_gate "$1" 's/^        slice: \[1, 2, 3\]$/        slice: [1, 2]/'
+}
+
+release_gate_slice_cells_fail_fast() {
+  edit_release_gate "$1" '/^  test-suite:$/,/^  [^ ]/ s/^      fail-fast: false$/      fail-fast: true/'
+}
+
+release_gate_slice_cell_added_by_include() {
+  edit_release_gate "$1" 's/^        slice: \[1, 2, 3\]$/&\n        include:\n          - slice: 4/'
+}
+
+release_gate_slice_hardcoded() {
+  edit_release_gate "$1" 's/^          WORKSPACE_SLICE: \${{ matrix\.slice }}$/          WORKSPACE_SLICE: 1/'
+}
+
+release_gate_slice_of_two() {
+  edit_release_gate "$1" 's/--partition "slice:\$WORKSPACE_SLICE\/3"$/--partition "slice:$WORKSPACE_SLICE\/2"/'
+}
+
+release_gate_slice_env_with_another_key() {
+  edit_release_gate "$1" 's/^          WORKSPACE_SLICE: \${{ matrix\.slice }}$/&\n          NEXTEST_PARTITION_OFFSET: 1/'
+}
+
+release_gate_slice_coverage_check_dropped() {
+  edit_release_gate "$1" '/^      - run: python3 scripts\/ci\/workspace_slices\.py 3$/d'
+}
+
+release_gate_slice_coverage_check_after_the_slice() {
+  dir="$1"
+  awk '
+    /^      - run: python3 scripts\/ci\/workspace_slices\.py 3$/ { held = $0; next }
+    { print }
+    /^        run: cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition / { print held }
+  ' "$dir/release-gate.yml" > "$dir/release-gate.yml.tmp"
+  mv "$dir/release-gate.yml.tmp" "$dir/release-gate.yml"
+}
+
+release_gate_every_slice_saves_the_cache() {
+  edit_release_gate "$1" 's/^          save-if: \${{ matrix\.slice == 1 }}$/          save-if: true/'
+}
+
+pr_gate_without_the_slice_controls() {
+  edit_pr_gate "$1" '/^      - run: python3 scripts\/ci\/test_workspace_slices\.py$/d'
+}
+
+# A step condition in test-suite, even the static matrix selector require_static_step_conditions
+# admits elsewhere, lets the other cells run only the coverage check and go green (the review of
+# GitHub #1154 passed both of these through the checker as it then stood).
+release_gate_slice_run_on_one_cell() {
+  edit_release_gate "$1" "s/^      - name: cargo nextest run, this job's slice$/&\n        if: matrix.slice == '1'/"
+}
+
+release_gate_slice_report_on_one_cell() {
+  edit_release_gate "$1" "/^  test-suite:\$/,/^  [^ ]/ s/^      - run: test -s target\/nextest\/ci\/junit\.xml\$/      - if: matrix.slice == '1'\n        run: test -s target\/nextest\/ci\/junit.xml/"
+}
+
+release_gate_slice_cell_without_a_timeout() {
+  edit_release_gate "$1" '/^  test-suite:$/,/^  [^ ]/ {/^    timeout-minutes: 60$/d;}'
+}
+
+release_gate_slice_cell_timeout_raised() {
+  edit_release_gate "$1" '/^  test-suite:$/,/^  [^ ]/ s/^    timeout-minutes: 60$/    timeout-minutes: 360/'
+}
+
+# The delegation variable counted in a workflow of either extension GitHub runs.
+delegation_set_in_a_yaml_workflow() {
+  printf '%s\n' 'on: workflow_dispatch' 'env:' '  OCE_GATE_DELEGATE_TO: release-gate.yml' > "$1/other.yaml"
+}
+
+# The steps the gate job leaves to the workflow's other jobs (issue #1147): the gate script names
+# them, each command must be in the job it names, and the variable that turns delegation on is set
+# once, on the gate job's script step.
+gate_script_slice_left_to_another_job() {
+  edit_gate_script "$1" "s/^  delegable_step test-suite 'nextest — workspace, slice 1 of 3' /  delegable_step determinism-matrix 'nextest — workspace, slice 1 of 3' /"
+}
+
+gate_script_another_step_left() {
+  edit_gate_script "$1" "s/^step 'structural oracle (input hygiene)' /delegable_step determinism-matrix 'structural oracle (input hygiene)' /"
+}
+
+gate_script_delegable_step_behind_a_condition() {
+  edit_gate_script "$1" "s/^delegable_step determinism-matrix 'determinism subset' /true \&\& delegable_step determinism-matrix 'determinism subset' /"
+}
+
+gate_script_left_subset_narrowed() {
+  edit_gate_script "$1" 's/^  cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail$/  cargo nextest run -p oce-api --locked --profile ci --no-tests=fail/'
+}
+
+# The determinism-cell rules pin the same command and report first; the delegation's own
+# requirement (each left command in the job it names) is the backstop if they ever narrow.
+release_gate_cell_without_the_left_subset() {
+  edit_release_gate "$1" '/^  determinism-matrix:$/,/^  [^ ]/ s/^        run: cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail$/        run: cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail --no-capture/'
+}
+
+delegation_set_in_pr_gate() {
+  edit_pr_gate "$1" 's/^      - run: python3 scripts\/ci\/test_workspace_slices\.py$/      - env:\n          OCE_GATE_DELEGATE_TO: release-gate.yml\n        run: python3 scripts\/ci\/test_workspace_slices.py/'
+}
+
+delegation_named_in_a_pr_gate_comment() {
+  edit_pr_gate "$1" 's/^      - run: python3 scripts\/ci\/test_workspace_slices\.py$/      # OCE_GATE_DELEGATE_TO is release-gate.yml'"'"'s gate job'"'"'s alone.\n&/'
+}
+
+delegation_not_set() {
+  edit_release_gate "$1" -e '/^        env:$/{N;/\n          OCE_GATE_DELEGATE_TO: release-gate\.yml$/d;}'
+}
+
+delegation_set_on_the_job() {
+  edit_release_gate "$1" -e '/^        env:$/{N;/\n          OCE_GATE_DELEGATE_TO: release-gate\.yml$/d;}' \
+    -e 's/^  gate:$/&\n    env:\n      OCE_GATE_DELEGATE_TO: release-gate.yml/'
 }
 
 # The bare-metal cell (issues #397, #402).
@@ -3183,7 +3339,82 @@ firmware_host_run_dropped() {
 }
 
 no_std_build_out_of_lane_map() {
-  edit_pr_gate "$1" '/^            no-std-build=core$/d'
+  edit_pr_gate "$1" '/^            no-std-build=cadence$/d'
+}
+
+# The bare-metal cell's own filter (issue #1270): back on `core`, a leverage pull request that
+# touches oce-cadence would skip it; on `leverage`, every leverage pull request would run it.
+no_std_build_on_core_lane() {
+  edit_pr_gate "$1" \
+    -e '/^  no-std-build:$/,/^    if:/ s/outputs.cadence/outputs.core/' \
+    -e 's/^            no-std-build=cadence$/            no-std-build=core/'
+}
+
+no_std_build_on_leverage_lane() {
+  edit_pr_gate "$1" \
+    -e '/^  no-std-build:$/,/^    if:/ s/outputs.cadence/outputs.leverage/' \
+    -e 's/^            no-std-build=cadence$/            no-std-build=leverage/'
+}
+
+# Another job moved onto the bare-metal filter: the determinism cells would then run for every
+# change to oce-cadence. The lane map pins each job to its own filter.
+determinism_on_cadence_lane() {
+  edit_pr_gate "$1" \
+    -e '/^  determinism-matrix:$/,/^    if:/ s/outputs.core/outputs.cadence/' \
+    -e 's/determinism-matrix=core/determinism-matrix=cadence/'
+}
+
+drop_changes_cadence_output() {
+  edit_pr_gate "$1" '/cadence: \${{ steps.classify.outputs.cadence }}/d'
+}
+
+# oce-cadence's bit golden in the determinism cells and the macOS cell (issue #1270).
+cadence_golden_dropped_from_both_files() {
+  both_edit "$1" '/^        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail$/d'
+}
+
+cadence_release_golden_dropped_per_pr() {
+  edit_pr_gate "$1" '/^        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release --cargo-profile release --no-tests=fail$/d'
+}
+
+cadence_release_golden_on_the_debug_selector_in_both_files() {
+  both_edit "$1" "/^      - name: oce-cadence bit golden (release codegen)\$/,+1 s/'release'/'debug'/"
+}
+
+cadence_golden_on_zero_tests_in_both_files() {
+  both_edit "$1" 's/^\(        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci\) --no-tests=fail$/\1/'
+}
+
+cadence_golden_failure_masked_in_both_files() {
+  both_edit "$1" 's/^\(        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release --cargo-profile release --no-tests=fail\)$/\1 || true/'
+}
+
+cadence_golden_after_the_subset_in_both_files() {
+  local workflow
+  for workflow in "$1/pr-gate.yml" "$1/release-gate.yml"; do
+    awk '
+      /^  determinism-matrix:$/ { inside = 1 }
+      inside && /^  [^ ]/ && !/^  determinism-matrix:$/ { inside = 0 }
+      inside && $0 == "      - name: oce-cadence bit golden (debug codegen)" { held = 3 }
+      held > 0 { step = step $0 "\n"; held--; next }
+      inside && pending && /^      - / { printf "%s", step; step = ""; pending = 0 }
+      { print }
+      inside && $0 == "        run: cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci --no-tests=fail" { pending = 1 }
+    ' "$workflow" > "$workflow.tmp"
+    mv "$workflow.tmp" "$workflow"
+  done
+}
+
+cadence_golden_dropped_from_macos() {
+  edit_pr_gate "$1" '/^  portable-snapshot-macos:$/,/^  [^ ]/ { /run: cargo nextest run -p oce-cadence --test instant_golden /d; }'
+}
+
+gate_script_without_the_cadence_golden() {
+  edit_gate_script "$1" "/^delegable_step determinism-matrix 'oce-cadence bit golden' /,+1d"
+}
+
+gate_script_cadence_golden_as_a_plain_step() {
+  edit_gate_script "$1" "s/^  delegable_step determinism-matrix 'oce-cadence bit golden (release codegen)' /  step 'oce-cadence bit golden (release codegen)' /"
 }
 
 release_gate_without_no_std_targets() {
@@ -3778,8 +4009,6 @@ run_case release-gate-without-the-fixtures fail release_gate_without_the_fixture
   "release-gate.yml does not hold exactly its pinned job set"
 run_case release-gate-deny-without-advisories fail release_gate_deny_without_advisories \
   "release gate sweeps advisories with bans, licenses and sources"
-run_case release-gate-doctests-dropped fail release_gate_doctests_dropped \
-  "release-gate.yml job test-suite is missing required gate pattern: doctest gate"
 run_case release-gate-job-only-on-schedule fail release_gate_job_only_on_schedule \
   "release-gate.yml gating job has a job-level if: that CI OK would read as failure: gate"
 run_case release-gate-aggregate-renamed fail release_gate_aggregate_renamed \
@@ -4077,7 +4306,54 @@ run_case missing-nextest-report-requirements fail remove_nextest_report_requirem
 run_case missing-release-nextest-report-requirements fail remove_release_nextest_report_requirements \
   "release-gate.yml job test-suite is missing required gate pattern: release gate refuses an absent or empty nextest report"
 run_case release-full-suite-debug-run-dropped fail release_full_suite_debug_run_dropped \
-  "release-gate.yml job test-suite is missing required gate pattern: debug nextest with hard-fail-on-zero-tests"
+  "release-gate.yml job test-suite is missing required gate pattern: each slice cell runs the script's slice command on its own slice"
+run_case release-gate-slice-dropped fail release_gate_slice_dropped \
+  "release-gate.yml job test-suite does not run exactly the three slices of the workspace suite"
+run_case release-gate-slice-cells-fail-fast fail release_gate_slice_cells_fail_fast \
+  "release-gate.yml job test-suite does not run exactly the three slices of the workspace suite"
+run_case release-gate-slice-cell-added-by-include fail release_gate_slice_cell_added_by_include \
+  "release-gate.yml job test-suite does not run exactly the three slices of the workspace suite"
+run_case release-gate-slice-hardcoded fail release_gate_slice_hardcoded \
+  "release-gate.yml job test-suite is missing required gate pattern: each slice cell runs the script's slice command on its own slice"
+run_case release-gate-slice-of-two fail release_gate_slice_of_two \
+  "release-gate.yml job test-suite is missing required gate pattern: each slice cell runs the script's slice command on its own slice"
+run_case release-gate-slice-env-with-another-key fail release_gate_slice_env_with_another_key \
+  "release-gate.yml job test-suite is missing required gate pattern: each slice cell runs the script's slice command on its own slice"
+run_case release-gate-slice-coverage-check-dropped fail release_gate_slice_coverage_check_dropped \
+  "release-gate.yml job test-suite is missing required gate pattern: every test of the workspace suite in exactly one slice"
+run_case release-gate-slice-coverage-check-after-the-slice fail release_gate_slice_coverage_check_after_the_slice \
+  "release-gate.yml job test-suite is missing required gate pattern: the slice coverage check runs before the slice"
+run_case release-gate-every-slice-saves-the-cache fail release_gate_every_slice_saves_the_cache \
+  "release-gate.yml job test-suite is missing required gate pattern: only the first slice saves the shared rust-cache entry"
+run_case pr-gate-without-the-slice-controls fail pr_gate_without_the_slice_controls \
+  "pr-gate.yml job gate-fixtures is missing required gate pattern: run the workspace slice coverage controls on every PR"
+run_case release-gate-slice-run-on-one-cell fail release_gate_slice_run_on_one_cell \
+  "release-gate.yml job test-suite has a step-level if:; every slice cell must run every step"
+run_case release-gate-slice-report-on-one-cell fail release_gate_slice_report_on_one_cell \
+  "release-gate.yml job test-suite has a step-level if:; every slice cell must run every step"
+run_case release-gate-slice-cell-without-a-timeout fail release_gate_slice_cell_without_a_timeout \
+  "release-gate.yml job test-suite is missing required gate pattern: each slice cell stops at 60 minutes"
+run_case release-gate-slice-cell-timeout-raised fail release_gate_slice_cell_timeout_raised \
+  "release-gate.yml job test-suite is missing required gate pattern: each slice cell stops at 60 minutes"
+run_case delegation-set-in-a-yaml-workflow fail delegation_set_in_a_yaml_workflow \
+  "the workflows set OCE_GATE_DELEGATE_TO on 2 lines; only release-gate.yml's gate job may, once, on its script step"
+run_case gate-script-slice-left-to-another-job fail gate_script_slice_left_to_another_job \
+  "gate.sh full block does not open with exactly the workspace suite"
+run_case gate-script-another-step-left fail gate_script_another_step_left \
+  "gate.sh does not leave exactly the pinned steps to release-gate.yml's jobs (delegable_step)"
+run_case gate-script-delegable-step-behind-a-condition fail gate_script_delegable_step_behind_a_condition \
+  "gate.sh does not leave exactly the pinned steps to release-gate.yml's jobs (delegable_step)"
+run_case gate-script-left-subset-narrowed fail gate_script_left_subset_narrowed \
+  "gate.sh does not leave exactly the pinned steps to release-gate.yml's jobs (delegable_step)"
+run_case release-gate-cell-without-the-left-subset fail release_gate_cell_without_the_left_subset \
+  "release-gate.yml job determinism-matrix is missing required gate pattern: debug determinism subset with hard-fail-on-zero-tests"
+run_case delegation-set-in-pr-gate fail delegation_set_in_pr_gate \
+  "the workflows set OCE_GATE_DELEGATE_TO on 2 lines; only release-gate.yml's gate job may, once, on its script step"
+run_case delegation-named-in-a-pr-gate-comment pass delegation_named_in_a_pr_gate_comment
+run_case delegation-not-set fail delegation_not_set \
+  "the workflows set OCE_GATE_DELEGATE_TO on 0 lines; only release-gate.yml's gate job may, once, on its script step"
+run_case delegation-set-on-the-job fail delegation_set_on_the_job \
+  "release-gate.yml job gate is missing required gate pattern: the gate job alone leaves the delegable steps to this workflow's jobs"
 run_case stale-nextest-pin fail downgrade_nextest_pin \
   "pinned cargo-nextest 0.9.143 install"
 run_case tag-referenced-action fail unpin_action \
@@ -4132,7 +4408,7 @@ run_case unpinned-canary-checkout fail unpinned_canary_checkout 'has a checkout 
 run_case release-canary-on-push fail release_canary_on_push \
   'library canary runs only on schedule and dispatch'
 run_case release-step-condition-on-event fail release_step_condition_on_event \
-  "test-suite: github.event_name != 'push'"
+  "unused-deps: github.event_name != 'push'"
 run_case step-condition-on-lane-output fail step_condition_on_lane_output \
   "gate-fixtures: needs.changes.outputs.core == 'true'"
 run_case step-condition-false fail step_condition_false \
@@ -4180,7 +4456,7 @@ run_case windows-out-of-release-ci-ok fail windows_out_of_release_ci_ok \
 run_case windows-cell-removed fail windows_cell_removed \
   "release-gate.yml does not hold exactly its pinned job set"
 run_case no-std-check-script-dropped fail no_std_check_script_dropped \
-  "build, lint and graph-scan the core four no_std + alloc on every target"
+  "build, lint and graph-scan the core four and oce-cadence without std on every target"
 run_case no-std-controls-dropped fail no_std_controls_dropped \
   "prove the no_std check fails on std"
 run_case no-std-riscv-target-dropped fail no_std_riscv_target_dropped \
@@ -4212,6 +4488,33 @@ run_case firmware-lib-without-forbid fail firmware_lib_without_forbid \
   "line 1 must be #![forbid(unsafe_code)]"
 run_case firmware-bin-without-forbid fail firmware_bin_without_forbid \
   "must carry #![forbid(unsafe_code)]"
+run_case no-std-build-on-core-lane fail no_std_build_on_core_lane \
+  "job no-std-build runs on lane core, not cadence"
+run_case no-std-build-on-leverage-lane fail no_std_build_on_leverage_lane \
+  "job no-std-build runs on lane leverage, not cadence"
+run_case determinism-on-cadence-lane fail determinism_on_cadence_lane \
+  "job determinism-matrix runs on lane cadence, not core"
+run_case missing-changes-cadence-output fail drop_changes_cadence_output \
+  "changes job exports the cadence lane output"
+run_case cadence-golden-dropped-from-both-files fail cadence_golden_dropped_from_both_files \
+  "must run oce-cadence's bit golden once in the debug determinism cells"
+run_case cadence-release-golden-dropped-per-pr fail cadence_release_golden_dropped_per_pr \
+  "pr-gate.yml must run oce-cadence's bit golden once in the release determinism cells"
+run_case cadence-release-golden-on-the-debug-selector-in-both-files fail \
+  cadence_release_golden_on_the_debug_selector_in_both_files \
+  "must run oce-cadence's bit golden once in the release determinism cells, under if: matrix.codegen == 'release'"
+run_case cadence-golden-on-zero-tests-in-both-files fail cadence_golden_on_zero_tests_in_both_files \
+  "must run oce-cadence's bit golden once in the debug determinism cells"
+run_case cadence-golden-failure-masked-in-both-files fail cadence_golden_failure_masked_in_both_files \
+  "must run oce-cadence's bit golden once in the release determinism cells"
+run_case cadence-golden-after-the-subset-in-both-files fail cadence_golden_after_the_subset_in_both_files \
+  "run oce-cadence's debug bit golden before the debug subset"
+run_case cadence-golden-dropped-from-macos fail cadence_golden_dropped_from_macos \
+  "the macOS cell runs oce-cadence's bit golden with hard-fail-on-zero-tests"
+run_case gate-script-without-the-cadence-golden fail gate_script_without_the_cadence_golden \
+  "does not leave exactly the pinned steps to release-gate.yml's jobs"
+run_case gate-script-cadence-golden-as-a-plain-step fail gate_script_cadence_golden_as_a_plain_step \
+  "does not leave exactly the pinned steps to release-gate.yml's jobs"
 run_case no-std-build-out-of-lane-map fail no_std_build_out_of_lane_map \
   "CI OK JOB_LANES does not match the lane-filtered jobs' if: lines"
 run_case no-std-build-out-of-ci-ok fail no_std_build_out_of_ci_ok \

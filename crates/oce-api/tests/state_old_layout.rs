@@ -63,9 +63,9 @@ pub(crate) mod snapshot_bytes;
 use oce_api::{EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::ENGINE_VERSION;
 use snapshot_bytes::{
-    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TRAILER_BYTES,
-    UNSTAMPED_HEADER_BYTES, VERSION_FIELD, computed_trailer, delay_after_two_frames, delay_payload,
-    delay_recipe_values, delay_recipe_words, delay_target, manifest_range, reseal,
+    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TAIL_WITHOUT_SKIPPED_TOTAL,
+    TRAILER_BYTES, UNSTAMPED_HEADER_BYTES, VERSION_FIELD, computed_trailer, delay_after_two_frames,
+    delay_payload, delay_recipe_values, delay_recipe_words, delay_target, manifest_range, reseal,
     restore_from_bytes, trailer, unhex, unstamped_fingerprint, version_field,
 };
 
@@ -229,7 +229,7 @@ fn unstamped_snapshot_given_a_version_field_fails_its_trailer_then_its_fingerpri
 #[test]
 fn unstamped_header_whose_length_spells_this_version_is_refused_at_the_length_field() {
     // The one unstamped header the version check cannot refuse: a body whose length, in its low
-    // six bytes, is this build's version field (786432 bytes for 0.12.0). The top two bytes of that
+    // six bytes, is this build's version field (851968 bytes for 0.13.0). The top two bytes of that
     // length and the first six of the fingerprint are then read as the body length, which cannot
     // be the true one. When the spelled length is past the 64 MiB cap (any patch above zero), no
     // such snapshot can exist and the size check refuses a buffer that long.
@@ -333,7 +333,8 @@ fn populated_fixtures_hold_the_recorded_recipe_state() {
     // And after the manifest, read by hand out of each fixture: the five connector values
     // (0.5 + 2.0 = 2.5 on the `Add`, 2.5 delayed by one sample) and the five `UnitDelay` words.
     for fixture in [&unstamped, &release] {
-        let (values, words) = delay_payload(fixture, UNSTAMPED_HEADER_BYTES);
+        let (values, words) =
+            delay_payload(fixture, UNSTAMPED_HEADER_BYTES, TAIL_WITHOUT_SKIPPED_TOTAL);
         assert_eq!(values.len(), 5);
         assert_eq!(values, delay_recipe_values());
         assert_eq!(words.len(), 5);

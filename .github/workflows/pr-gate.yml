@@ -12,20 +12,21 @@
 # batch `development` -> `main`, where .github/workflows/release-gate.yml runs the heavy gate.
 #
 # This per-PR gate is the LIGHT gate: the near-instant checks plus the compile-requiring lints
-# (clippy -D warnings), a workspace build, the bare-metal cell (the `no_std + alloc` core four and
-# the firmware image's build and size budget), rustdoc, cargo-machete, cargo-deny, gate-script
-# behavior fixtures, the package/feature/publication contract, stale crate-status header lint,
-# golden-gen hygiene and golden freshness, the targeted cross-arch determinism subset for
-# oce-api/oce-blocks/oce-expr in debug and release codegen, the blob round trip (x86_64, aarch64 and
-# wasm32-wasip1 from one recorded artifact), the macOS arm64 portable-snapshot platform cell, the
-# x86_64 debug suites of oce-graph/oce-validate/oce-model/oce-cxf, the documentation checks
-# (staging, authority, links), the scoped strict-bit matrix, the facade contract and Quickstart,
-# and the leverage lane. It does NOT run the full workspace test suite, the Windows cell or
-# `bash .agents/gate.sh`: the Windows std build/nextest cell runs in merge-gate.yml on every
-# merge into `development`, and the remaining crates' suites and the executed gate script in
-# release-gate.yml, nightly (issue #545). The release-codegen determinism cells and their
-# cross-codegen comparisons, which ran after the merge from issue #502, are per-PR again
-# (issue #556), so no change owes a local release-codegen run before it merges.
+# (clippy -D warnings), a workspace build, the bare-metal cell (the `no_std + alloc` core four,
+# oce-cadence, and the firmware image's build and size budget), rustdoc, cargo-machete, cargo-deny,
+# gate-script behavior fixtures, the package/feature/publication contract, stale crate-status header
+# lint, golden-gen hygiene and golden freshness, the targeted cross-arch determinism subset for
+# oce-api/oce-blocks/oce-expr in debug and release codegen with oce-cadence's bit golden beside it,
+# the blob round trip (x86_64, aarch64 and wasm32-wasip1 from one recorded artifact), the macOS
+# arm64 portable-snapshot platform cell, the x86_64 debug suites of
+# oce-graph/oce-validate/oce-model/oce-cxf, the documentation checks (staging, authority, links),
+# the scoped strict-bit matrix, the facade contract and Quickstart, and the leverage lane. It does
+# NOT run the full workspace test suite, the Windows cell or `bash .agents/gate.sh`: the Windows
+# std build/nextest cell runs in merge-gate.yml on every merge into `development`, and the
+# remaining crates' suites and the executed gate script in release-gate.yml, nightly (issue #545).
+# The release-codegen determinism cells and their cross-codegen comparisons, which ran after the
+# merge from issue #502, are per-PR again (issue #556), so no change owes a local release-codegen
+# run before it merges.
 #
 # Lanes (issue #393). The `changes` job classifies the PR's changed paths
 # (scripts/ci/classify-changes.sh, fail-closed: a path no allowlist matches counts as engine):
@@ -39,6 +40,11 @@
 #   * preview — production guide and public Rust reference. Includes every core and README
 #     change, both content trees, staging, examples and shared inputs (issue #1083).
 #     Verify the event SHA, including the merge commit on a pull request.
+#   * cadence — the `no-std-build` job (issue #1270). It is not a lane of its own: it runs for
+#     crates/leverage/oce-cadence/**, the one leverage crate built to be embedded, and for every
+#     core change, so a leverage pull request that touches that crate gets the bare-metal check
+#     beside the leverage lane, without the determinism lane. The crate's bit golden runs in the
+#     determinism cells, which stay on core.
 #   * gate_scripts — informational, like docs_only: no job is filtered on it. It is 'true' when
 #     .agents/gate.sh, .github/scripts/**, scripts/** (outside scripts/docs/),
 #     .github/workflows/** or .config/** change, and it implies core, so such a change runs the
@@ -135,6 +141,7 @@ jobs:
     outputs:
       core: ${{ steps.classify.outputs.core }}
       leverage: ${{ steps.classify.outputs.leverage }}
+      cadence: ${{ steps.classify.outputs.cadence }}
       readme: ${{ steps.classify.outputs.readme }}
       preview: ${{ steps.classify.outputs.preview }}
       gate_scripts: ${{ steps.classify.outputs.gate_scripts }}
@@ -357,6 +364,8 @@ jobs:
         run: python3 scripts/ci/test_library_canary.py
       - name: Release aggregate controls
         run: python3 scripts/ci/test_release_ci_ok.py
+      - name: Workspace slice coverage controls
+        run: python3 scripts/ci/test_workspace_slices.py
       - name: leverage dependency-rule fixtures
         run: bash scripts/ci/test-leverage-members.sh
 
@@ -465,6 +474,18 @@ jobs:
         env:
           OCE_ROUND_TRIP_OUT: target/determinism/round-trip
         run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail
+      # oce-cadence's bit golden (issue #1270; docs/design/frame-cadence.md §2): the instants
+      # `t0 + k * period` the crate stamps must equal tests/fixtures/instants.txt byte for byte, as
+      # hexadecimal bits, and so must the table that exact integer arithmetic gives. Every cell
+      # compares with the same checked-in file, so no fan-in is needed: four green cells are the
+      # same bits on both architectures in both codegens. It runs before the subset, so the JUnit
+      # report the cell keeps is the subset's.
+      - name: oce-cadence bit golden (debug codegen)
+        if: matrix.codegen == 'debug'
+        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail
+      - name: oce-cadence bit golden (release codegen)
+        if: matrix.codegen == 'release'
+        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release --cargo-profile release --no-tests=fail
       # OCE_BLOB_OUT receives the 47 compiled-schedule blob goldens' bytes as this cell encodes them
       # (oce-api tests/blob_goldens.rs), concatenated in fixture order, for the fan-in comparison.
       - name: cargo nextest determinism subset (debug codegen)
@@ -696,7 +717,8 @@ jobs:
   #
   # macOS arm64, debug codegen only: the same three-crate subset as a determinism cell, emitting
   # populated portable and target-bound state vectors that portable-snapshot-compare checks against
-  # the Linux debug cells. It runs no strict-bit suite.
+  # the Linux debug cells, and oce-cadence's bit golden before it (issue #1270). It runs no
+  # strict-bit suite.
   portable-snapshot-macos:
     name: portable snapshot (macOS arm64, debug)
     needs: changes
@@ -723,6 +745,8 @@ jobs:
           target/{portable,target}-state-debug.bin
           target/platform-snapshot &&
           mkdir -p target/platform-snapshot
+      - name: oce-cadence bit golden (debug codegen)
+        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail
       - name: cargo nextest determinism subset (debug codegen)
         env:
           OCE_PORTABLE_STATE_OUT: target/portable-state-debug.bin
@@ -1000,16 +1024,20 @@ jobs:
 
   # The bare-metal cell (issues #397, #402). The core four — oce-model, oce-expr, oce-blocks,
   # oce-graph — build `no_std + alloc`, and a firmware image links them into a bare-metal binary.
-  # `check-no-std.sh` builds and lints the four with `--no-default-features --features alloc` on
-  # thumbv7em-none-eabihf (Cortex-M4F) and riscv32imac-unknown-none-elf (RV32IMAC), which have no
-  # `std` at all, and on wasm32-unknown-unknown, then scans each crate's `cargo tree` per target and
-  # fails on any package with its `std` feature on or any host-only crate: a `std`-only dependency,
-  # a `std::` path or a `std`-only `f64` method fails the build, and a `std` feature that still
-  # compiles fails the scan. `test-check-no-std.sh` proves both halves can fail (`extern crate std;`
-  # in oce-graph, `serde/std` turned on through oce-model). `scripts/ci/test-math-lint.sh` proves
-  # the math rule (issue #399) can fail. The oce-expr unit suite runs without the `std` feature, because
-  # that build replaces the thread-local evaluation-fuel meter with a program-wide one; one test
-  # thread, since that meter is shared by the whole test binary.
+  # `check-no-std.sh` builds and lints the four with `--no-default-features --features alloc`, and
+  # oce-cadence with its own features (it has none, and needs neither `std` nor `alloc`; issue
+  # #1270), on thumbv7em-none-eabihf (Cortex-M4F) and riscv32imac-unknown-none-elf (RV32IMAC), which
+  # have no `std` at all, and on wasm32-unknown-unknown, then scans each crate's `cargo tree` per
+  # target and fails on any package with its `std` feature on or any host-only crate: a `std`-only
+  # dependency, a `std::` path or a `std`-only `f64` method fails the build, and a `std` feature that
+  # still compiles fails the scan. The job runs on the `cadence` output: for every core change, and
+  # for a leverage pull request that touches crates/leverage/oce-cadence/, which runs no other
+  # determinism-lane job. `test-check-no-std.sh` proves both halves can fail (`extern crate std;`
+  # in oce-graph and in oce-cadence, `serde/std` turned on through oce-model).
+  # `scripts/ci/test-math-lint.sh` proves the math rule (issue #399) can fail. The oce-expr unit
+  # suite runs without the `std` feature, because that build replaces the thread-local
+  # evaluation-fuel meter with a program-wide one; one test thread, since that meter is shared by
+  # the whole test binary.
   # The blob execution entry (issue #401): `check-no-std-entry-closure.sh` requires the `no_std`
   # oce-graph closure to hold no oce-cxf, oce-api, serde_json or std (with controls that must trip),
   # and the `blob_execution` and `blob_state_words` suites run against the `no_std + alloc` build of
@@ -1024,7 +1052,7 @@ jobs:
   no-std-build:
     name: bare-metal cell (no_std core, firmware image, size budget)
     needs: changes
-    if: needs.changes.outputs.core == 'true'
+    if: needs.changes.outputs.cadence == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -1040,7 +1068,7 @@ jobs:
           cache-bin: false
       - name: Install the no_std targets
         run: rustup target add thumbv7em-none-eabihf riscv32imac-unknown-none-elf wasm32-unknown-unknown
-      - name: no_std + alloc core (build, clippy and graph scan on every target)
+      - name: no_std + alloc core and oce-cadence (build, clippy and graph scan on every target)
         run: bash scripts/ci/check-no-std.sh
       - name: no_std check controls (extern crate std, a std feature that compiles)
         run: bash scripts/ci/test-check-no-std.sh
@@ -1144,8 +1172,10 @@ jobs:
   # The leverage lane: crates/leverage/* (oce-replay first). Layout and dependency rule (oce-api, plus oce-bless as dev), then
   # fmt, clippy -D warnings, rustdoc -D warnings, nextest and cargo-machete for each member, all in
   # scripts/ci/leverage-members.sh so `bash .agents/gate.sh leverage` runs the same commands. It runs
-  # for a change under crates/leverage/ and for every engine change (core implies leverage), and it
-  # never starts the determinism lane.
+  # for a change under crates/leverage/ and for every engine change (core implies leverage). A
+  # leverage change never starts the determinism lane, with one exception: a change under
+  # crates/leverage/oce-cadence/ also runs one determinism-lane job, the bare-metal cell
+  # (no-std-build, on the `cadence` output; issue #1270).
   leverage-lane:
     name: leverage lane
     needs: changes
@@ -1173,8 +1203,8 @@ jobs:
 
   # The single required status for branch protection on `development`. It reports on every run
   # (`always()`), needs every other job, and runs scripts/ci/ci_ok.py: a job passes on `success`, or
-  # on `skipped` only when it is listed in JOB_LANES (core, leverage, readme or preview) and its lane
-  # output from `changes` is 'false'.
+  # on `skipped` only when it is listed in JOB_LANES (core, leverage, cadence, readme or preview) and
+  # its lane output from `changes` is 'false'.
   # A skip while its lane ran, a skip of an unfiltered job, any failure or cancellation, and a
   # failed or inconsistent `changes` job all fail. check-workflow-gates.sh asserts that `needs:`
   # lists every other job, that JOB_LANES equals the lane-filtered jobs' `if:` lines, and that this
@@ -1234,7 +1264,7 @@ jobs:
             strict-bit-compare=core
             clippy=core
             build=core
-            no-std-build=core
+            no-std-build=cadence
             rustdoc=core
             deny=core
             facade-contract=readme

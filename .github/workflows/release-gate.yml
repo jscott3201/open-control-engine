@@ -50,8 +50,9 @@
 # WHAT RUNS HERE vs. pr-gate.yml:
 #   * NEW value — the FULL test suite. pr-gate.yml runs only the targeted `oce-api`/`oce-blocks`/`oce-expr`
 #     determinism subset, so this gate is the first place every OTHER crate's tests execute:
-#       - `cargo nextest run` for every unit + integration test in the workspace (`test-suite`),
-#       - `cargo test --doc` for doctests, which nextest cannot run (`test-suite`),
+#       - `cargo nextest run` for every unit + integration test in the workspace, in three slices,
+#         one `test-suite` job each (issue #1147); `gate (full)` leaves the slices to those jobs,
+#       - `cargo test --doc` for doctests, which nextest cannot run (`gate (full)`),
 #       - the same suite under release codegen, for release panic-freedom regressions. That run
 #         is `gate (full)`'s: .agents/gate.sh in `full` mode executes it under the nextest
 #         profile `ci-release-workspace`, which no other run uses, and the job requires that
@@ -63,7 +64,8 @@
 #     regression where tests silently stop compiling or being discovered. It covers unit tests,
 #     the workspace's integration-test targets (`crates/*/tests/`, including the `oce-cxf`
 #     round-trip and deferral suites), and — via the separate `cargo test --doc` step — the
-#     doctests nextest cannot run.
+#     doctests nextest cannot run. Each test suite runs once a night (issue #1147): a step of the gate
+#     script that another job here runs verbatim is that job's, and `gate (full)` leaves it to it.
 #   * Re-run of the light correctness gates against the RELEASE TIP. A `development` -> `main`
 #     PR matches no other workflow, so without these the release PR would be ENTIRELY ungated.
 #     `development` also drifts between the last per-PR run and the release cut, and the merge
@@ -120,6 +122,13 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
   # A scheduled run tests the `development` tip; a push run and a dispatched run test the commit
   # the event names, the same one in every job; a release PR tests its merge ref.
+  # On a scheduled run each job resolves `development` when it checks out, so a merge that lands
+  # while the run's jobs start can leave them on different commits. For the three `test-suite`
+  # cells that means each one's coverage check passes for its own commit while, together, they
+  # miss a test that commit added or removed and run another twice; and `gate (full)` leaves the
+  # determinism subset to cells that may hold another commit than its own. A dispatched or push
+  # run is not exposed; a release PR's merge ref moves only if `main` does. The next night's run
+  # covers what one missed; resolving one SHA for every job is issue #506.
   CHECKOUT_REF: ${{ github.event_name == 'schedule' && 'development' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.sha || github.ref }}
 
 defaults:
@@ -184,11 +193,29 @@ jobs:
       - name: Require legacy book and renderer parity for promotion
         run: bash scripts/docs/release-book.sh promotion
 
-  # The workspace suite in debug codegen, and the doctests. The release-codegen run of the same
-  # suite is `gate (full)`'s (see the header): this job does not build the release workspace.
+  # The workspace suite in debug codegen, in three slices, one job each (issue #1147). The commands
+  # are `.agents/gate.sh`'s: its `full` block runs the same three slices one after another, and
+  # `gate (full)` below leaves them to this job (OCE_GATE_DELEGATE_TO), so each test runs once a
+  # night. Before, this job ran the whole suite as one nextest run and `gate (full)` ran it again,
+  # each time close to the `ci` profile's 15-minute global timeout, which it reached in both jobs
+  # (issue #1130); each slice has that budget to itself. nextest's `slice:K/3`
+  # deals the suite's tests out in turn, so every slice holds a third of each binary's tests, the
+  # heavy constructed-budget cases included. The first step lists all three slices and requires
+  # every test in exactly one of them; check-workflow-gates.sh pins the matrix to exactly
+  # [1, 2, 3], the slice command to the script's, and refuses any step condition here, so every
+  # cell runs every step; `CI OK` needs this job, whose result is success only when every slice
+  # succeeded. Which slice runs longest varies from run to run with the runner. The doctests and
+  # the release-codegen workspace suite are `gate (full)`'s. A scheduled run's cells can hold
+  # different commits (CHECKOUT_REF, above).
   test-suite:
-    name: test suite, debug codegen (nextest + doctests)
+    name: test suite, debug codegen (slice ${{ matrix.slice }} of 3)
     runs-on: ubuntu-latest
+    # Past a cold build and the slice's 15-minute nextest budget; pinned by the checker.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2, 3]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -199,6 +226,9 @@ jobs:
         with:
           shared-key: nextest
           cache-bin: false
+          # Every slice builds the whole workspace's debug test binaries; one entry is enough, and
+          # it is the superset the x86_64 determinism cells and the per-PR cells warm-start from.
+          save-if: ${{ matrix.slice == 1 }}
       - uses: taiki-e/install-action@183e4297cca2404691e9380e1307288dced5c82a # v2.87.25
         with:
           tool: nextest@0.9.143
@@ -209,14 +239,14 @@ jobs:
       # hold theirs (issue #610). check-workflow-gates.sh requires this step before the suite.
       - name: Prefetch the tool workspaces the tests build offline
         run: bash scripts/ci/prefetch-offline-tools.sh
-      # Unit + integration tests. `--no-tests=fail` makes the hard-fail-on-empty intent
-      # explicit (nextest's default is `auto`, which only *happens* to resolve to fail for a
-      # whole-workspace run — pinning it keeps the gate correct if the invocation ever narrows).
-      - name: cargo nextest run (unit + integration)
-        run: cargo nextest run --workspace --locked --profile ci --no-tests=fail
-      # Doctests — the second mandatory step, since nextest does not run doctests.
-      - name: cargo test --doc (doctests)
-        run: cargo test --workspace --doc --locked
+      - name: Require every test of the suite in exactly one of the three slices
+        run: python3 scripts/ci/workspace_slices.py 3
+      # Unit + integration tests, this job's slice. `--no-tests=fail` makes the hard-fail-on-empty
+      # intent explicit: a slice that holds no test fails rather than passing.
+      - name: cargo nextest run, this job's slice (unit + integration)
+        env:
+          WORKSPACE_SLICE: ${{ matrix.slice }}
+        run: cargo nextest run --workspace --locked --profile ci --no-tests=fail --partition "slice:$WORKSPACE_SLICE/3"
       - name: Require the nextest JUnit report
         run: test -s target/nextest/ci/junit.xml
 
@@ -406,8 +436,19 @@ jobs:
   # shape of the script's `full` block, and that no other line of the script, this file or
   # pr-gate.yml names the profile.
   #
-  # This job is the nightly long pole (88.7 minutes in run 42767547196, 55.7 of them the release
-  # workspace build). Nothing waits on it.
+  # It leaves to this workflow's other jobs the steps they run verbatim (issue #1147): the three
+  # slices of the debug workspace suite and their coverage check (`test-suite`), and the
+  # determinism subset and oce-cadence's bit golden in debug and release codegen
+  # (`determinism-matrix`, whose x86_64 cells run those commands on this platform).
+  # OCE_GATE_DELEGATE_TO on the script's step does that, and
+  # the script refuses it anywhere but this job in `full` mode and lists what it left in its
+  # closing report. check-workflow-gates.sh pins the script's `delegable_step` lines, requires each
+  # command in the job it names, and allows the variable on this step only. Every other step of
+  # `full`, the doctests among them, runs here; a local `bash .agents/gate.sh full` runs all of them.
+  # Among them is this workflow's bare-metal cell, the script's `check-no-std.sh` step, which builds
+  # oce-cadence for the three targets beside the core four (issue #1270).
+  #
+  # This job is the nightly long pole, most of it the release workspace build. Nothing waits on it.
   gate:
     name: gate (full)
     runs-on: ubuntu-latest
@@ -441,7 +482,10 @@ jobs:
           bash scripts/ci/install-wasmtime.sh
       - name: Clear the cached release-codegen workspace report
         run: rm -f target/nextest/ci-release-workspace/junit.xml
-      - run: bash .agents/gate.sh full
+      - name: Run the gate script in full mode, leaving to this workflow's jobs the steps they run
+        env:
+          OCE_GATE_DELEGATE_TO: release-gate.yml
+        run: bash .agents/gate.sh full
       - name: Require the release-codegen workspace suite's nextest JUnit report
         run: test -s target/nextest/ci-release-workspace/junit.xml
 
@@ -451,8 +495,9 @@ jobs:
   # checkout ref; this file runs them nightly, on dispatch, on release PRs and on pushes to
   # `main`. check-workflow-gates.sh holds both files to every cell and comparison, and requires
   # std-build-windows to be byte-identical here and in merge-gate.yml. Each cell runs the three-crate
-  # state-determinism subset under its own architecture and codegen and emits populated portable
-  # and target-bound state vectors; determinism-compare fans the vectors in. No cell is emulated,
+  # state-determinism subset and oce-cadence's bit golden under its own architecture and codegen and
+  # emits populated portable and target-bound state vectors; determinism-compare fans the vectors
+  # in. No cell is emulated,
   # and none is skipped: a runner type that is unavailable leaves its cell queued and
   # its workflow's aggregate unreported.
   determinism-matrix:
@@ -479,10 +524,11 @@ jobs:
         with:
           shared-key: nextest
           cache-bin: false
-          # The x86_64 cells only restore: release-gate.yml's `test-suite` shares this key and
-          # its entry (the whole workspace's debug dependency set) is the superset the per-PR
-          # cells warm-start from, so a faster cell must not write the key first. No other job
-          # builds on arm64, so those cells save, which seeds the per-PR arm64 cells.
+          # The x86_64 cells only restore: release-gate.yml's `test-suite` (its first slice)
+          # shares this key and its entry (the whole workspace's debug dependency set) is the
+          # superset the per-PR cells warm-start from, so a faster cell must not write the key
+          # first. No other job builds on arm64, so those cells save, which seeds the per-PR arm64
+          # cells.
           save-if: ${{ matrix.arch == 'aarch64' }}
       - uses: taiki-e/install-action@183e4297cca2404691e9380e1307288dced5c82a # v2.87.25
         with:
@@ -528,6 +574,17 @@ jobs:
         env:
           OCE_ROUND_TRIP_OUT: target/determinism/round-trip
         run: python3 scripts/ci/state_verification.py cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail
+      # oce-cadence's bit golden (issue #1270; docs/design/frame-cadence.md §2), as pr-gate.yml
+      # runs it: the instants the crate stamps, and the table exact integer arithmetic gives, must
+      # both equal tests/fixtures/instants.txt byte for byte. Every cell compares with the same
+      # checked-in file, so no fan-in is needed. It runs before the subset, so the JUnit report the
+      # cell keeps is the subset's. `gate (full)` leaves both steps to this job.
+      - name: oce-cadence bit golden (debug codegen)
+        if: matrix.codegen == 'debug'
+        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci --no-tests=fail
+      - name: oce-cadence bit golden (release codegen)
+        if: matrix.codegen == 'release'
+        run: cargo nextest run -p oce-cadence --test instant_golden --locked --profile ci-release --cargo-profile release --no-tests=fail
       # OCE_BLOB_OUT receives the 47 compiled-schedule blob goldens' bytes as this cell encodes them
       # (oce-api tests/blob_goldens.rs), concatenated in fixture order, for the fan-in comparison.
       - name: cargo nextest determinism subset (debug codegen)

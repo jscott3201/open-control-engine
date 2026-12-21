@@ -2,8 +2,9 @@
 # Fixtures for classify-changes.sh, plus two guards: every documentation file a test reads is
 # excluded from the docs-only class, and every test or script that reads the root README.md is run
 # by a job that runs on README changes (issues #503 and #1083). Each case feeds a
-# changed-path list and compares all six outputs, so a rule that widens (a core path read as
-# docs-only, leverage-only or README-only) fails here.
+# changed-path list and compares all seven outputs, so a rule that widens (a core path read as
+# docs-only, leverage-only or README-only, or the bare-metal output turning a cadence change into a
+# core one) fails here.
 
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -26,13 +27,16 @@ expect() {
   fi
 }
 
-all='core=true leverage=true readme=true gate_scripts=true docs_only=false preview=true '
-core='core=true leverage=true readme=true gate_scripts=false docs_only=false preview=true '
-leverage='core=false leverage=true readme=false gate_scripts=false docs_only=false preview=true '
-readme='core=false leverage=false readme=true gate_scripts=false docs_only=false preview=true '
-readme_leverage='core=false leverage=true readme=true gate_scripts=false docs_only=false preview=true '
-docs='core=false leverage=false readme=false gate_scripts=false docs_only=true preview=false '
-preview="${docs%preview=false }preview=true "
+all='core=true leverage=true readme=true gate_scripts=true docs_only=false preview=true cadence=true '
+core='core=true leverage=true readme=true gate_scripts=false docs_only=false preview=true cadence=true '
+leverage='core=false leverage=true readme=false gate_scripts=false docs_only=false preview=true cadence=false '
+readme='core=false leverage=false readme=true gate_scripts=false docs_only=false preview=true cadence=false '
+readme_leverage='core=false leverage=true readme=true gate_scripts=false docs_only=false preview=true cadence=false '
+docs='core=false leverage=false readme=false gate_scripts=false docs_only=true preview=false cadence=false '
+preview="${docs%preview=false cadence=false }preview=true cadence=false "
+# oce-cadence (issue #1270): still the leverage lane, plus the bare-metal job.
+cadence="${leverage%cadence=false }cadence=true "
+readme_cadence="${readme_leverage%cadence=false }cadence=true "
 
 expect leverage-readme "$leverage" 'crates/leverage/README.md'
 expect leverage-crate-source "$leverage" $'crates/leverage/oce-host/src/lib.rs\ncrates/leverage/oce-host/Cargo.toml'
@@ -66,6 +70,22 @@ cd - >/dev/null
 expect npm-lock "$core" 'website/package-lock.json'
 expect reference "$core" 'website/rustdoc.mjs'
 expect example "$leverage" 'crates/leverage/oce-registry/examples/read_index.rs'
+# The one leverage crate built to be embedded (issue #1270): a change to it runs the bare-metal job
+# beside the leverage lane, and never the determinism lane. Another crate, a lookalike name or the
+# leverage README beside it changes nothing.
+expect cadence-source "$cadence" 'crates/leverage/oce-cadence/src/cadence.rs'
+expect cadence-manifest "$cadence" 'crates/leverage/oce-cadence/Cargo.toml'
+expect cadence-golden "$cadence" 'crates/leverage/oce-cadence/tests/fixtures/instants.txt'
+expect cadence-readme "$cadence" 'crates/leverage/oce-cadence/README.md'
+expect cadence-plus-docs "$cadence" $'crates/leverage/oce-cadence/src/lib.rs\ndocs/design/frame-cadence.md\nchangelog.d/1-a.md'
+expect cadence-plus-leverage "$cadence" $'crates/leverage/oce-cli/src/lib.rs\ncrates/leverage/oce-cadence/src/lib.rs'
+expect cadence-plus-readme "$readme_cadence" $'README.md\ncrates/leverage/oce-cadence/src/lib.rs'
+expect cadence-plus-core "$core" $'crates/leverage/oce-cadence/src/lib.rs\ncrates/oce-api/src/lib.rs'
+expect cadence-plus-gate-script "$all" $'crates/leverage/oce-cadence/src/lib.rs\nscripts/ci/check-no-std.sh'
+expect cadence-prefix-lookalike "$leverage" 'crates/leverage/oce-cadence-tools/src/lib.rs'
+expect cadence-without-slash "$leverage" 'crates/leverage/oce-cadence'
+expect cadence-design-note-alone "$preview" 'docs/design/frame-cadence.md'
+expect cadence-outside-leverage "$core" 'crates/oce-cadence/src/lib.rs'
 expect verifier "$all" 'scripts/ci/verify-preview.sh'
 expect promotion "$all" '.github/workflows/release-gate.yml'
 expect fragment "$docs" 'changelog.d/123-change.md'
@@ -238,6 +258,7 @@ OTHER_READMES=(
   scripts/test_changelog.py                           # writes a temporary fragment guide
   .agents/gate.sh                                     # comments; it runs the two README checks
   .agents/revendor-upstream.sh                        # the vendored tree's README
+  crates/leverage/oce-cadence/src/lib.rs              # the crate's own README, as a doctest
   crates/leverage/oce-vocab/tests/vocabulary/declared_units.rs  # the vendored tree's README
   crates/oce-cxf/tests/composite_contract_corpus.rs   # read_fixture: the composite corpus index
   crates/oce-cxf/tests/third_party_manifest/mod.rs    # the vendored tree's README

@@ -6,9 +6,8 @@ use alloc::{format, string::String, string::ToString};
 use oce_model::determinism::CANONICAL_NAN_BITS;
 
 use crate::BlockKind;
+use crate::reals_moving_average::META_WORDS as RING;
 use crate::state_contract_registry::{self, Validator};
-
-const PREV_T_UNSET: u64 = u64::MAX;
 
 pub(crate) fn revision(class_path: &str, kind: BlockKind) -> u32 {
     if kind == BlockKind::Stateful && state_contract_registry::validator(class_path).is_some() {
@@ -18,12 +17,7 @@ pub(crate) fn revision(class_path: &str, kind: BlockKind) -> u32 {
     }
 }
 
-pub(crate) fn validate(
-    class_path: &str,
-    region: &[u64],
-    state_t: f64,
-    prev_t: f64,
-) -> Result<(), String> {
+pub(crate) fn validate(class_path: &str, region: &[u64], state_t: f64) -> Result<(), String> {
     let validator = state_contract_registry::validator(class_path)
         .ok_or_else(|| "stateful class has no registered state contract".to_string())?;
     match validator {
@@ -53,55 +47,42 @@ pub(crate) fn validate(
             bool_word(region, 0)?;
             crate::logical_latch::validate_event_word(region, 1)
         }
-        Validator::Proof => validate_proof(region, state_t, prev_t),
-        Validator::Timer => validate_timer(region, state_t, prev_t),
+        // No class stores a previous time (issue #1164): the contract of a timing class is the
+        // region's length and the domain of its Boolean words, with the time checks noted. A
+        // region of the length a class had with a previous-time word is refused by `expect_len`.
+        Validator::Proof => validate_proof(region, state_t),
+        Validator::Timer => validate_timer(region, state_t),
         Validator::TimerAccumulating => {
-            expect_len(region, 5)?;
-            prev_word(region, 1, prev_t)?;
-            bool_word(region, 2)?;
-            bool_word(region, 3)?;
-            bool_word(region, 4)
-        }
-        Validator::TrueDelay => {
             expect_len(region, 4)?;
-            prev_word(region, 1, prev_t)?;
+            bool_word(region, 1)?;
             bool_word(region, 2)?;
             bool_word(region, 3)
         }
-        Validator::TrueHold => {
+        Validator::TrueDelay => {
             expect_len(region, 3)?;
-            bool_word(region, 0)?;
-            prev_word(region, 2, prev_t)
+            bool_word(region, 1)?;
+            bool_word(region, 2)
+        }
+        Validator::TrueHold => {
+            expect_len(region, 2)?;
+            bool_word(region, 0)
         }
         Validator::VariablePulse => {
-            expect_len(region, 5)?;
+            expect_len(region, 4)?;
             finite_not_after(region, 1, state_t, "cycle_t0")?;
-            bool_word(region, 2)?;
-            prev_word(region, 4, prev_t)
+            bool_word(region, 2)
         }
         Validator::Comparator => {
             expect_len(region, 1)?;
             bool_word(region, 0)
         }
-        Validator::Integrator => {
-            expect_len(region, 3)?;
-            prev_word(region, 1, prev_t)?;
-            bool_word(region, 2)
-        }
-        Validator::Derivative => {
-            expect_len(region, 3)?;
-            prev_word(region, 1, prev_t)?;
-            bool_word(region, 2)
-        }
-        Validator::LimitSlewRate => {
+        // Each has a Real word first (the integral, the filter state, the limited value), then
+        // a Boolean one: the previous trigger, the warning latch, the previous `active`.
+        Validator::Integrator | Validator::Derivative | Validator::Ramp => {
             expect_len(region, 2)?;
-            prev_word(region, 1, prev_t)
+            bool_word(region, 1)
         }
-        Validator::Ramp => {
-            expect_len(region, 3)?;
-            bool_word(region, 1)?;
-            prev_word(region, 2, prev_t)
-        }
+        Validator::LimitSlewRate => expect_len(region, 1),
         Validator::SunRiseSet => validate_sun_rise_set(region),
         Validator::Sampled
         | Validator::SampleTrigger
@@ -111,20 +92,15 @@ pub(crate) fn validate(
     }
 }
 
+/// Validate a `CDL.Reals.PID` or `CDL.Reals.PIDWithReset` region against the resolved layout of
+/// its `controllerType`: `words` state words (none in P mode), and a Boolean previous-trigger word
+/// where the layout has one.
 pub(crate) fn validate_pid(
     region: &[u64],
-    prev_t: f64,
-    prev_t_index: Option<usize>,
+    words: usize,
     trigger_index: Option<usize>,
 ) -> Result<(), String> {
-    let Some(prev_t_index) = prev_t_index else {
-        return if region.is_empty() {
-            Ok(())
-        } else {
-            Err("algebraic controller carries state words".into())
-        };
-    };
-    prev_word(region, prev_t_index, prev_t)?;
+    expect_len(region, words)?;
     if let Some(trigger_index) = trigger_index {
         bool_word(region, trigger_index)?;
     }
@@ -158,32 +134,34 @@ fn validate_triggered_moving_mean(region: &[u64]) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_timer(region: &[u64], state_t: f64, prev_t: f64) -> Result<(), String> {
-    expect_len(region, 4)?;
+/// `CDL.Logical.Timer`: three words, a finite entry time, Boolean previous-input and `passed`
+/// words, and an active timer's entry time not after model time.
+fn validate_timer(region: &[u64], state_t: f64) -> Result<(), String> {
+    expect_len(region, 3)?;
     let entry = finite(region, 0, "entry time")?;
-    prev_word(region, 1, prev_t)?;
+    bool_word(region, 1)?;
     bool_word(region, 2)?;
-    bool_word(region, 3)?;
-    if region[2] == 1 && entry > state_t {
+    if region[1] == 1 && entry > state_t {
         return Err("active timer entry time is later than model time".into());
     }
     Ok(())
 }
 
-fn validate_proof(region: &[u64], state_t: f64, prev_t: f64) -> Result<(), String> {
-    expect_len(region, 24)?;
-    for base in [0, 4, 8, 12] {
-        prev_word(region, base + 1, prev_t)?;
+/// `CDL.Logical.Proof`: 19 words; each delay's previous-input and held words Boolean; a finite
+/// timer entry, not after model time while the timer is active; and the timer's previous
+/// input, the edge word and the four latch words Boolean.
+fn validate_proof(region: &[u64], state_t: f64) -> Result<(), String> {
+    expect_len(region, 19)?;
+    for base in [0, 3, 6, 9] {
+        bool_word(region, base + 1)?;
         bool_word(region, base + 2)?;
-        bool_word(region, base + 3)?;
     }
-    let entry = finite(region, 16, "proof timer entry")?;
-    prev_word(region, 17, prev_t)?;
-    bool_word(region, 18)?;
-    if region[18] == 1 && entry > state_t {
+    let entry = finite(region, 12, "proof timer entry")?;
+    bool_word(region, 13)?;
+    if region[13] == 1 && entry > state_t {
         return Err("active proof timer entry is later than model time".into());
     }
-    for index in 19..24 {
+    for index in 14..19 {
         bool_word(region, index)?;
     }
     Ok(())
@@ -191,6 +169,9 @@ fn validate_proof(region: &[u64], state_t: f64, prev_t: f64) -> Result<(), Strin
 
 /// Validate a `CDL.Reals.MovingAverage` region against its resolved ring `capacity` and
 /// effective window `delta` (both derived from the block's `delta` parameter).
+///
+/// The block stores the checkpoint of every accepted frame, so the newest checkpoint's time is
+/// the engine's previous accepted time `prev_t`, bit for bit.
 pub(crate) fn validate_moving_average(
     region: &[u64],
     state_t: f64,
@@ -198,13 +179,12 @@ pub(crate) fn validate_moving_average(
     capacity: usize,
     delta: f64,
 ) -> Result<(), String> {
-    expect_len(region, 6 + 2 * capacity)?;
+    expect_len(region, RING + 2 * capacity)?;
     finite_not_after(region, 1, state_t, "start time")?;
     let start = f64::from_bits(region[1]);
-    prev_word(region, 2, prev_t)?;
-    let head = usize::try_from(region[3]).map_err(|_| "ring head exceeds usize".to_string())?;
-    let len = usize::try_from(region[4]).map_err(|_| "ring length exceeds usize".to_string())?;
-    bool_word(region, 5)?;
+    let head = usize::try_from(region[2]).map_err(|_| "ring head exceeds usize".to_string())?;
+    let len = usize::try_from(region[3]).map_err(|_| "ring length exceeds usize".to_string())?;
+    bool_word(region, 4)?;
     if head >= capacity || !(1..=capacity).contains(&len) {
         return Err(format!(
             "ring head/length out of range: head={head}, len={len}, capacity={capacity}"
@@ -213,13 +193,13 @@ pub(crate) fn validate_moving_average(
     let mut prior = None;
     for logical in 0..len {
         let physical = (head + logical) % capacity;
-        let time = finite(region, 6 + physical, "history time")?;
+        let time = finite(region, RING + physical, "history time")?;
         if time > state_t || prior.is_some_and(|prior| time < prior) {
             return Err("history times must be ordered and not later than model time".into());
         }
         prior = Some(time);
     }
-    let oldest = f64::from_bits(region[6 + head]);
+    let oldest = f64::from_bits(region[RING + head]);
     if oldest < start {
         return Err("oldest history time precedes the start time".into());
     }
@@ -227,7 +207,7 @@ pub(crate) fn validate_moving_average(
         return Err("history no longer covers the window start".into());
     }
     let last = (head + len - 1) % capacity;
-    if region[6 + last] != prev_t.to_bits() {
+    if region[RING + last] != prev_t.to_bits() {
         return Err("last history time differs from previous tick time".into());
     }
     Ok(())
@@ -306,19 +286,6 @@ fn finite_not_after(region: &[u64], index: usize, state_t: f64, name: &str) -> R
     }
 }
 
-pub(crate) fn prev_word(region: &[u64], index: usize, prev_t: f64) -> Result<(), String> {
-    let word = *region
-        .get(index)
-        .ok_or_else(|| "previous-time word is missing".to_string())?;
-    if word == prev_t.to_bits() {
-        Ok(())
-    } else if word == PREV_T_UNSET {
-        Err("previous-time word is still unset after a completed tick".into())
-    } else {
-        Err("previous-time word differs from engine previous time".into())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use alloc::sync::Arc;
@@ -370,7 +337,7 @@ mod tests {
         // PI, PD and PID as the enumeration values a qualified member grounds to: the reader
         // takes nothing else (issue #734, ruling R2), so an Integer here built PI three times.
         // Each variant really is built: its state words differ (PI, PD, PID).
-        for (ordinal, pid_words, reset_words) in [(2, 2, 3), (3, 2, 2), (4, 3, 4)] {
+        for (ordinal, pid_words, reset_words) in [(2, 1, 2), (3, 1, 1), (4, 2, 3)] {
             let params = ParamTable {
                 values: vec![(
                     Arc::from("controllerType"),
@@ -412,7 +379,9 @@ mod tests {
                 .collect::<Vec<_>>();
             let mut region = vec![0; block.state_len()];
             block.init_state(&mut region, &params);
-            let context = Ctx::new(0.0, &NoopDiagnostics);
+            let context = Ctx::new(0.0, &NoopDiagnostics)
+                .with_initial(true)
+                .with_step(0.0);
             block.emit_from_state(&context, &inputs, &region, &mut |_, _| {});
             block.update_state(&context, &inputs, &mut region);
             block
@@ -430,7 +399,6 @@ mod tests {
             ("CDL.Discrete.TriggeredMovingMean", 2, 0),
             ("CDL.Discrete.UnitDelay", 4, 2),
             ("CDL.Integers.OnCounter", 3, 0),
-            ("CDL.Integers.Stage", 7, PREV_T_UNSET),
             // The stored `when` condition disagreeing with the time, `tNext` and check words.
             ("CDL.Integers.Stage", 6, 1),
             // At the default `n = 1`, hold 0 and `pre_y_start = 0`, after one frame at 0 s: a
@@ -442,7 +410,7 @@ mod tests {
             ("CDL.Integers.Stage", 3, 0.5f64.to_bits()),
             ("CDL.Logical.Pre", 0, 2),
             ("CDL.Logical.Latch", 0, 2),
-            ("CDL.Logical.Proof", 19, 2),
+            ("CDL.Logical.Proof", 14, 2),
             (
                 "CDL.Logical.Sources.SampleTrigger",
                 0,
@@ -451,18 +419,18 @@ mod tests {
             // Its flag word: `STARTED` cleared, and a bit outside the two flags.
             ("CDL.Logical.Sources.SampleTrigger", 1, 0),
             ("CDL.Logical.Sources.SampleTrigger", 1, 1 | 1 << 2),
-            ("CDL.Logical.Timer", 1, PREV_T_UNSET),
-            ("CDL.Logical.TimerAccumulating", 1, PREV_T_UNSET),
-            ("CDL.Logical.TrueDelay", 1, PREV_T_UNSET),
+            ("CDL.Logical.Timer", 1, 2),
+            ("CDL.Logical.TimerAccumulating", 1, 2),
+            ("CDL.Logical.TrueDelay", 1, 2),
             ("CDL.Logical.TrueFalseHold", 0, 2),
             ("CDL.Logical.VariablePulse", 1, f64::INFINITY.to_bits()),
             ("CDL.Reals.Greater", 0, 2),
-            ("CDL.Reals.IntegratorWithReset", 1, PREV_T_UNSET),
-            ("CDL.Reals.Derivative", 2, 2),
-            ("CDL.Reals.LimitSlewRate", 1, PREV_T_UNSET),
-            ("CDL.Reals.MovingAverage", 4, 0),
-            ("CDL.Reals.PID", 1, PREV_T_UNSET),
-            ("CDL.Reals.PIDWithReset", 1, PREV_T_UNSET),
+            ("CDL.Reals.IntegratorWithReset", 1, 2),
+            ("CDL.Reals.Derivative", 1, 2),
+            ("CDL.Reals.MovingAverage", 3, 0),
+            // The newest checkpoint, in the first slot, at another time than the previous frame.
+            ("CDL.Reals.MovingAverage", 5, (-1.0f64).to_bits()),
+            ("CDL.Reals.PIDWithReset", 1, 2),
             ("CDL.Reals.Ramp", 1, 2),
             ("CDL.Utilities.SunRiseSet", 3, 0),
         ];
@@ -488,7 +456,10 @@ mod tests {
                 .collect::<Vec<_>>();
             let mut region = vec![0; block.state_len()];
             block.init_state(&mut region, &params);
-            block.update_state(&Ctx::new(0.0, &NoopDiagnostics), &inputs, &mut region);
+            let initial = Ctx::new(0.0, &NoopDiagnostics)
+                .with_initial(true)
+                .with_step(0.0);
+            block.update_state(&initial, &inputs, &mut region);
             block.validate_state(&region, 0.0, 0.0).unwrap();
             region[word] = bad_value;
             assert!(
@@ -503,52 +474,50 @@ mod tests {
         let state_t: f64 = 2.0;
         let prev_t: f64 = 2.0;
 
-        let timer = [1.0f64.to_bits(), prev_t.to_bits(), 1, 0];
-        assert!(validate_timer(&timer, state_t, prev_t).is_ok());
+        let timer = [1.0f64.to_bits(), 1, 0];
+        assert!(validate_timer(&timer, state_t).is_ok());
         let mut bad_timer = timer;
         bad_timer[0] = 3.0f64.to_bits();
-        assert!(validate_timer(&bad_timer, state_t, prev_t).is_err());
+        assert!(validate_timer(&bad_timer, state_t).is_err());
+        // The region of the layout that stored a previous time is one word too long.
+        let with_previous_time = [1.0f64.to_bits(), prev_t.to_bits(), 1, 0];
+        assert!(validate_timer(&with_previous_time, state_t).is_err());
 
-        let mut proof = [0; 24];
-        for index in [1, 5, 9, 13, 17] {
-            proof[index] = prev_t.to_bits();
-        }
-        proof[16] = 1.0f64.to_bits();
-        proof[18] = 1;
-        assert!(validate_proof(&proof, state_t, prev_t).is_ok());
-        proof[16] = 3.0f64.to_bits();
-        assert!(validate_proof(&proof, state_t, prev_t).is_err());
+        let mut proof = [0; 19];
+        proof[12] = 1.0f64.to_bits();
+        proof[13] = 1;
+        assert!(validate_proof(&proof, state_t).is_ok());
+        proof[12] = 3.0f64.to_bits();
+        assert!(validate_proof(&proof, state_t).is_err());
+        assert!(validate_proof(&[0; 24], state_t).is_err());
 
         // A capacity-8 ring with a 1 s window: checkpoints at the start (0) and at `prev_t`.
-        let mut moving = [0; 6 + 2 * 8];
+        let mut moving = [0; 5 + 2 * 8];
         moving[1] = 0.0f64.to_bits();
-        moving[2] = prev_t.to_bits();
-        moving[4] = 2;
-        moving[6] = 0.0f64.to_bits();
-        moving[7] = prev_t.to_bits();
+        moving[3] = 2;
+        moving[5] = 0.0f64.to_bits();
+        moving[6] = prev_t.to_bits();
         assert!(validate_moving_average(&moving, state_t, prev_t, 8, 1.0).is_ok());
+        // The newest checkpoint is judged against the engine's previous time, bit for bit.
+        let mut early = moving;
+        early[6] = 1.5f64.to_bits();
+        assert!(validate_moving_average(&early, state_t, prev_t, 8, 1.0).is_err());
+        assert!(validate_moving_average(&early, state_t, 1.5, 8, 1.0).is_ok());
         let mut bad_order = moving;
-        bad_order[2] = 1.0f64.to_bits();
-        bad_order[6] = prev_t.to_bits();
-        bad_order[7] = 1.0f64.to_bits();
+        bad_order[5] = prev_t.to_bits();
+        bad_order[6] = 1.0f64.to_bits();
         assert!(validate_moving_average(&bad_order, state_t, 1.0, 8, 1.0).is_err());
         let mut bad_length = moving;
-        bad_length[4] = 0;
+        bad_length[3] = 0;
         assert!(validate_moving_average(&bad_length, state_t, prev_t, 8, 1.0).is_err());
+        // The region of the layout that stored a previous time is one word too long.
+        assert!(validate_moving_average(&[0; 6 + 2 * 8], state_t, prev_t, 8, 1.0).is_err());
 
-        let variable_pulse = [0, 1.0f64.to_bits(), 0, 0, prev_t.to_bits()];
-        assert!(
-            validate(
-                "CDL.Logical.VariablePulse",
-                &variable_pulse,
-                state_t,
-                prev_t
-            )
-            .is_ok()
-        );
+        let variable_pulse = [0, 1.0f64.to_bits(), 0, 0];
+        assert!(validate("CDL.Logical.VariablePulse", &variable_pulse, state_t).is_ok());
         let mut future_cycle = variable_pulse;
         future_cycle[1] = 3.0f64.to_bits();
-        assert!(validate("CDL.Logical.VariablePulse", &future_cycle, state_t, prev_t).is_err());
+        assert!(validate("CDL.Logical.VariablePulse", &future_cycle, state_t).is_err());
 
         // `CDL.Integers.Stage`'s time words are judged against its hold:
         // `integers_stage_state_tests.rs`.

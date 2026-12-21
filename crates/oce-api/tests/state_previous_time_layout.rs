@@ -1,0 +1,206 @@
+//! A blob and a state snapshot of the layout in which the Logical timing classes stored a
+//! previous time, presented to this build (issue #1231, rule 10 of the agent guide).
+//!
+//! The words went inside one engine version: `development` carried 0.13.0 before and after, so
+//! the version field in each header, which separates the layouts of different releases
+//! (`engine_0_12_0_artefacts.rs`), does not separate these. What does:
+//!
+//! - **The blob**: its class table carries each class's signature hash, which covers the class's
+//!   state length. `Logical.Proof` had 24 state words and has 19, so decoding stops at
+//!   [`BlobError::ClassSignatureMismatch`] for class 0, before any state is allocated.
+//! - **The snapshot**: no snapshot of 0.13.0 carried the skipped total until every class had
+//!   lost its word (issue #1232), so the fixture's body is eight bytes short of this build's and
+//!   decoding stops at [`EngineStateError::MalformedSnapshot`]. That holds for every model, with
+//!   or without such a class (`reals_previous_time_layout.rs`). Behind it stands the manifest,
+//!   which records each block's state length: the test also presents the fixture with the total
+//!   put in, which decodes, and a restore then refuses it as
+//!   [`EngineStateError::IncompatibleExecution`] naming the block's state length, 24 against 19.
+//!   Both leave the target unchanged.
+//!
+//! Every class that lost a word lost at least one, so no region of the old layout has the
+//! length of the new one. The fixtures are never re-blessed. When the workspace version next
+//! moves, both are refused one step earlier, by `EngineVersionMismatch`; each test says which
+//! refusal it expects from the version the fixture carries.
+//!
+//! **Capture recipe.** On `development` at the commit before this change (`7697b632`, GitHub
+//! #1236, workspace version 0.13.0), with its own `target` directory, save the test below as
+//! `crates/oce-api/tests/layout_capture.rs` and run
+//! `OCE_CAPTURE_DIR=<dir> cargo test -p oce-api --test layout_capture --locked`. The model is
+//! `fixtures/previous_time_layout/proof.jsonld`: one `Logical.Proof` with a `debounce` of 0.25 s
+//! and a `feedbackDelay` of 0.5000001 s, its two inputs and two outputs at the boundary.
+//!
+//! ```text
+//! //! Capture recipe of the previous-time-layout fixtures. Scratch: never committed.
+//! use oce_api::{Engine, Value};
+//!
+//! #[test]
+//! fn write_the_capture() {
+//!     let dir = std::env::var("OCE_CAPTURE_DIR").unwrap();
+//!     let mut engine = Engine::new();
+//!     engine
+//!         .load_cxf(include_bytes!("fixtures/previous_time_layout/proof.jsonld"))
+//!         .unwrap();
+//!     // The blob is `Engine::compile_blob`'s bytes, before any frame.
+//!     let blob = engine.compile_blob().unwrap().bytes;
+//!     std::fs::write(format!("{dir}/proof_with_previous_time_words.oceb"), blob).unwrap();
+//!     // Three accepted frames, with the status true and the measurement false.
+//!     for time in [0.0, 0.25, 0.5] {
+//!         let inputs = [
+//!             ("http://example.org#m.in_u_s", Value::Boolean(true)),
+//!             ("http://example.org#m.in_u_m", Value::Boolean(false)),
+//!         ];
+//!         let frame = engine.prepare_frame(time, &inputs).unwrap();
+//!         engine.execute_frame(frame).unwrap();
+//!     }
+//!     // The snapshot is `Engine::state_snapshot`'s bytes as one line of lowercase hex.
+//!     let bytes = engine.state_snapshot().unwrap().into_bytes();
+//!     let mut hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+//!     hex.push('\n');
+//!     std::fs::write(format!("{dir}/proof_with_previous_time_words.hex"), hex).unwrap();
+//! }
+//! ```
+
+use oce_api::{Engine, EngineStateError, OcError, Value};
+use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, crc32c, decode};
+
+use crate::state_old_layout::snapshot_bytes::{
+    computed_trailer, restore_from_bytes, stamped_version, trailer, unhex, with_skipped_total,
+};
+
+const MODEL: &[u8] = include_bytes!("fixtures/previous_time_layout/proof.jsonld");
+const BLOB: &[u8] =
+    include_bytes!("fixtures/previous_time_layout/proof_with_previous_time_words.oceb");
+const SNAPSHOT: &str =
+    include_str!("fixtures/previous_time_layout/proof_with_previous_time_words.hex");
+
+/// The capture's inputs: the status true and the measurement false.
+const INPUTS: [(&str, Value); 2] = [
+    ("http://example.org#m.in_u_s", Value::Boolean(true)),
+    ("http://example.org#m.in_u_m", Value::Boolean(false)),
+];
+
+/// The fixture's model, loaded by this build.
+fn proof() -> Engine {
+    let mut engine = Engine::new();
+    engine.load_cxf(MODEL).expect("the Proof model loads");
+    engine
+}
+
+/// The capture's three frames, run by this build.
+fn after_three_frames() -> Engine {
+    let mut engine = proof();
+    for time in [0.0, 0.25, 0.5] {
+        let frame = engine.prepare_frame(time, &INPUTS).expect("a frame");
+        engine.execute_frame(frame).expect("the frame runs");
+    }
+    engine
+}
+
+#[test]
+fn a_blob_with_previous_time_words_is_refused_by_its_class_signature() {
+    // The bytes are whole: the trailing CRC is the one the body gives.
+    let (body, crc) = BLOB.split_at(BLOB.len() - 4);
+    assert_eq!(crc, crc32c(body).to_le_bytes());
+    let summary = oce_api::inspect_blob(BLOB).expect("the structural pass reads the blob");
+    let refusal = decode(BLOB).err();
+    assert_eq!(Executable::from_blob(BLOB).err(), refusal);
+    if summary.engine_version == ENGINE_VERSION {
+        // Same engine version, older layout: the one class, `Logical.Proof`, has another
+        // state length, which its signature hash covers.
+        assert!(
+            matches!(
+                refusal,
+                Some(BlobError::ClassSignatureMismatch { class: 0, expected, found })
+                    if expected != found
+            ),
+            "{refusal:?}"
+        );
+    } else {
+        assert!(
+            matches!(refusal, Some(BlobError::EngineVersionMismatch { .. })),
+            "{refusal:?}"
+        );
+    }
+    // The same model compiled by this build decodes, so the refusal is of the layout.
+    let current = proof().compile_blob().expect("a blob").bytes;
+    assert_ne!(current, BLOB);
+    decode(&current).expect("this build's own blob");
+}
+
+/// `bytes`, a whole snapshot a 0.13.0 development build wrote without the skipped total, are
+/// refused before any model is compared and leave `target` as it was. While this build carries
+/// the same version the body is too short for its layout; afterwards the version refuses first.
+pub(crate) fn assert_refused_for_want_of_the_skipped_total(target: &mut Engine, bytes: &[u8]) {
+    assert_eq!(trailer(bytes), computed_trailer(bytes), "a whole snapshot");
+    let before = target.state_snapshot().expect("a snapshot").into_bytes();
+    match restore_from_bytes(target, bytes) {
+        Err(OcError::State(EngineStateError::MalformedSnapshot { offset, detail }))
+            if stamped_version(bytes) == ENGINE_VERSION =>
+        {
+            // The decoder is at the skipped total, where the old body has its four flag bytes.
+            assert_eq!(offset as usize, bytes.len() - 16 - 4, "{detail}");
+        }
+        Err(OcError::State(EngineStateError::EngineVersionMismatch { .. }))
+            if stamped_version(bytes) != ENGINE_VERSION => {}
+        other => panic!("expected a refusal of the layout, got {other:?}"),
+    }
+    assert_unchanged(target, &before);
+}
+
+/// `bytes` with the skipped total put in decode, and a restore refuses them at the state length
+/// of the block named `block`, with `target` left as it was.
+pub(crate) fn assert_refused_by_a_state_length(
+    target: &mut Engine,
+    bytes: &[u8],
+    block: &str,
+    lengths: (&str, &str),
+) {
+    if stamped_version(bytes) != ENGINE_VERSION {
+        return; // The version refuses first, whatever the body holds.
+    }
+    let before = target.state_snapshot().expect("a snapshot").into_bytes();
+    match restore_from_bytes(target, &with_skipped_total(bytes)) {
+        Err(OcError::State(EngineStateError::IncompatibleExecution {
+            subject,
+            snapshot,
+            target,
+        })) => {
+            assert_eq!(subject, format!("block {block} state length"));
+            assert_eq!((snapshot.as_str(), target.as_str()), lengths);
+        }
+        other => panic!("expected a state-length refusal, got {other:?}"),
+    }
+    assert_unchanged(target, &before);
+}
+
+fn assert_unchanged(target: &Engine, before: &[u8]) {
+    let after = target.state_snapshot().expect("a snapshot");
+    assert!(after.as_bytes() == before, "a refused restore moved state");
+}
+
+#[test]
+fn a_snapshot_with_previous_time_words_is_refused_and_changes_nothing() {
+    let bytes = unhex(SNAPSHOT);
+    let mut target = proof();
+    let loaded = target.state_snapshot().expect("a snapshot").into_bytes();
+    assert_refused_for_want_of_the_skipped_total(&mut target, &bytes);
+    assert_refused_by_a_state_length(&mut target, &bytes, "http://example.org#m.b", ("24", "19"));
+
+    // The control: the same frames captured by this build restore into the same target and
+    // move it, so the refusals above are of the layout and left the restore window open.
+    let current = after_three_frames()
+        .state_snapshot()
+        .expect("a snapshot")
+        .into_bytes();
+    assert_ne!(current, loaded);
+    assert_eq!(
+        current.len() + 5 * 8,
+        with_skipped_total(&bytes).len(),
+        "five state words fewer"
+    );
+    restore_from_bytes(&mut target, &current).expect("this build's own snapshot");
+    assert_eq!(
+        target.state_snapshot().expect("a snapshot").as_bytes(),
+        current
+    );
+}

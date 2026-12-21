@@ -38,12 +38,18 @@ fn assert_emit_only(class: &str, params: &[(&str, Value)], frames: &[(f64, &[Val
     let mut words = vec![0; block.state_len()];
     block.init_state(&mut words, &param_table(params));
     let (&(time, values), previous) = frames.split_last().unwrap();
+    let mut clock = Clock::default();
+    let on_clock = |frame: ClockFrame| {
+        Ctx::new(frame.t, &NoopDiagnostics)
+            .with_initial(frame.initial)
+            .with_step(frame.step)
+    };
     for &(t, inputs) in previous {
-        block.update_state(&Ctx::new(t, &NoopDiagnostics), inputs, &mut words);
+        block.update_state(&on_clock(clock.frame(t)), inputs, &mut words);
     }
     let cell = Cell::new(None);
-    let ctx = Ctx::new(time, &NoopDiagnostics)
-        .with_numeric(Probe::recording(&cell).with_nan_at_site(site));
+    let ctx =
+        on_clock(clock.frame(time)).with_numeric(Probe::recording(&cell).with_nan_at_site(site));
     block.emit_from_state(&ctx, values, &words, &mut |_, _| {});
     assert_eq!(
         cell.take(),
@@ -65,8 +71,10 @@ fn scheduled_write_cases_cover_every_registered_class_with_real_state() {
                      params: &[(&str, Value)],
                      frames: &[(f64, &[Value])],
                      offsets: &[usize],
-                     site| {
-        assert!(!offsets.is_empty(), "{class}");
+                     site: Option<Site>| {
+        // Each case names a state write or, for a frame that writes no Real word, the
+        // expression only its emission observes.
+        assert!(!offsets.is_empty() || site.is_some(), "{class}");
         writes(class, params, frames, offsets, site);
         covered.insert(class);
     };
@@ -164,51 +172,54 @@ fn logical_timer_writes(writes: &mut Cases<'_>) {
     let idle: &[Value] = &[Boolean(false), Boolean(false)];
     let timer = "CDL.Logical.Timer";
     let threshold = &[("t", Real(4.0))];
-    writes(timer, threshold, &[(0.0, on)], &[0, 1], None);
+    writes(timer, threshold, &[(0.0, on)], &[0], None);
+    // A later frame of a running timer writes no Real word: the entry time stands, and no
+    // previous time is stored (issue #1164).
     writes(
         timer,
         threshold,
         &[(0.0, on), (1.0, on)],
-        &[1],
+        &[],
         Some(Site::Expression(Expression::DwellGap)),
     );
     writes(
         "CDL.Logical.TimerAccumulating",
         threshold,
         &[(0.0, enabled), (1.0, enabled)],
-        &[0, 1],
+        &[0],
         Some(Site::Expression(Expression::DwellGap)),
     );
     writes(
         "CDL.Logical.TrueDelay",
         &[("delayTime", Real(4.0))],
         &[(0.0, off), (1.0, on), (2.0, on)],
-        &[0, 1],
+        &[0],
         Some(Site::Expression(Expression::DelayElapsedTime)),
     );
     writes(
         "CDL.Logical.TrueFalseHold",
         &[("trueHoldDuration", Real(4.0))],
         &[(0.0, on), (1.0, off)],
-        &[1, 2],
+        &[1],
         Some(Site::Expression(Expression::HoldTimer)),
     );
     writes(
         "CDL.Logical.TrueHoldWithReset",
         &[("duration", Real(4.0))],
         &[(0.0, enabled), (1.0, idle)],
-        &[1, 2],
+        &[1],
         Some(Site::Expression(Expression::HoldTimer)),
     );
     let both: &[Value] = &[Boolean(true), Boolean(true)];
     let proof = "CDL.Logical.Proof";
     let params = &[("debounce", Real(4.0)), ("feedbackDelay", Real(5.0))];
-    for (first, next, timers) in [(idle, both, [0, 8]), (both, idle, [4, 12])] {
+    // The delay timers at 0, 3, 6 and 9, and the inner timer's entry time at 12.
+    for (first, next, timers) in [(idle, both, [0, 6]), (both, idle, [3, 9])] {
         writes(
             proof,
             params,
             &[(0.0, first), (1.0, next)],
-            &[timers[0], timers[1], 1, 5, 9, 13, 16, 17],
+            &[timers[0], timers[1], 12],
             Some(Site::Expression(Expression::DelayThreshold)),
         );
     }
@@ -216,7 +227,7 @@ fn logical_timer_writes(writes: &mut Cases<'_>) {
         "CDL.Logical.VariablePulse",
         &[],
         &[(0.0, &[Real(0.5)])],
-        &[0, 1, 3, 4],
+        &[0, 1, 3],
         Some(Site::Expression(Expression::DutyChange)),
     );
 }
@@ -225,37 +236,37 @@ fn filter_accumulator_and_solar_writes(writes: &mut Cases<'_>) {
     let real: &[Value] = &[Real(2.0)];
     let enabled: &[Value] = &[Real(2.0), Boolean(true)];
     let frames: &[(f64, &[Value])] = &[(0.0, real), (1.0, real)];
-    writes("CDL.Integers.Stage", &[], &frames[..1], &[1, 2, 3, 7], None);
+    writes("CDL.Integers.Stage", &[], &frames[..1], &[1, 2, 3], None);
     writes(
         "CDL.Reals.IntegratorWithReset",
         &[],
         &[(0.0, &[Real(2.0), Real(1.0), Boolean(false)])],
-        &[0, 1],
+        &[0],
         None,
     );
     writes(
         "CDL.Reals.Derivative",
         &[],
         &[(0.0, &[Real(1.0), Real(1.0), Real(0.0)])],
-        &[0, 1],
+        &[0],
         Some(Site::Expression(Expression::DerivativeSeedProduct)),
     );
     writes(
         "CDL.Reals.LimitSlewRate",
         &[],
         frames,
-        &[0, 1],
+        &[0],
         Some(Site::Expression(Expression::RisingStep)),
     );
     writes(
         "CDL.Reals.Ramp",
         &[],
         &[(0.0, enabled), (1.0, enabled)],
-        &[0, 2],
+        &[0],
         Some(Site::Expression(Expression::RisingStep)),
     );
-    // delta=1 resolves 2048 slots + 4 slack; times begin at 6, integrals at 2058.
-    for (n, offsets) in [(1, &[0, 1, 2, 6, 2058][..]), (2, &[0, 2, 7, 2059][..])] {
+    // delta=1 resolves 2048 slots + 4 slack; times begin at 5, integrals at 2057.
+    for (n, offsets) in [(1, &[0, 1, 5, 2057][..]), (2, &[0, 6, 2058][..])] {
         writes(
             "CDL.Reals.MovingAverage",
             &[("delta", Real(1.0))],
@@ -292,7 +303,7 @@ fn controller_writes(writes: &mut Cases<'_>) {
             class,
             &[("controllerType", controller(4))],
             &[(0.0, inputs), (1.0, inputs)],
-            &[0, 1, 2],
+            &[0, 1],
             Some(Site::Expression(Expression::UnlimitedOutput)),
         );
     }

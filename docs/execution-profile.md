@@ -3,9 +3,17 @@
 The [generated authority summary](authority-claims.md) distinguishes compiled state revisions from
 the review-only profile name and semantics; it does not define a new profile identity.
 
-Open Control Engine currently has one execution profile: **HostTick v1**. It is fixed, not selected
-through an API option. A future profile with different state-transition semantics would require a
-separate compatibility and snapshot contract.
+Open Control Engine has one execution profile, labelled **HostTick v1** (`HostTick-v1` in the
+compatibility descriptor). It is fixed, not selected through an API option. Every frame is
+evaluated as this page describes: one emit pass, one update of every stateful block, and no event
+iteration at an instant. The event-iteration build (issue #1166, design note
+`docs/design/event-iteration.md`) will settle every event at the frame's instant before the frame
+returns. The step that switches the driver to it (issue #1200) also renames the profile
+**EventSettled-v1** in place, at revision 1, so no release carries that label with single-pass
+semantics (decision recorded on issue #1166). Across releases the engine version tells the two
+meanings apart: a compiled-schedule blob or state snapshot written by another version is refused
+with `EngineVersionMismatch`. A second profile beside this one would need its own compatibility and
+snapshot contract.
 
 The [complete-frame contract](complete-frame-contract.md) implements read-only preparation and
 one native atomic transition with an immutable output/diagnostic result around this same profile,
@@ -13,7 +21,7 @@ not a second evaluator or profile selector. Preparation does not execute; consum
 and its slot-indexed twin `execute_slots` (issue #444), which runs the same core driver, are the
 only public state-advancing execution surfaces. Legacy execution profiles were removed.
 
-The host facade defaults to `ExecutionMode::Checked`: it evaluates the same HostTick
+The host facade defaults to `ExecutionMode::Checked`: it evaluates the same HostTick v1
 equations in a reserved candidate and refuses the frame on the first live non-finite value,
 discarding the candidate and its warnings. For conformance and oracle comparison, construct
 `Engine::with_execution_mode(ExecutionMode::Reference)` before loading. Blob execution
@@ -31,6 +39,25 @@ refusal precedes any mutation. It then stages each value into every fan-out targ
 frozen schedule once, sets the previous time and advances the sequence. It is slot-indexed and
 name-free, selects no diagnostic policy (the caller passes the sink) and performs no storage IO,
 restart or projection.
+
+The driver computes the frame's time step once, as the frame time less the previous accepted
+time and `0.0` at the initial frame (`oce_graph::frame::frame_step`), and hands it to every block
+on every evaluation (`Ctx::step()`), with the skipped total (`Ctx::skipped()`) and the initial flag
+(`Ctx::is_initial()`). The previous accepted time and the skipped total are run-level state of
+whoever owns the frame clock. A checkpoint and a [state snapshot](state-compatibility.md) carry
+both. A compiled-schedule blob holds no run state, so it carries neither, and restoring an
+`Executable`'s raw state words leaves its own previous time as it is. No re-anchor call exists
+yet, so the total is always `+0.0`, no class reads it, and a restore refuses any other.
+
+No class computes a step or stores a previous time
+([#1164](https://github.com/jscott3201/open-control-engine/issues/1164)). The classes that
+accumulate over the step read it from the driver: `Logical.TimerAccumulating`, `TrueDelay`,
+`TrueFalseHold`, `TrueHoldWithReset`, `VariablePulse` and `Proof`, and the Reals classes
+`IntegratorWithReset`, `Derivative`, `LimitSlewRate`, `Ramp`, `MovingAverage`, `PID` and
+`PIDWithReset`. `Logical.Timer` and `Integers.Stage` measure from an instant they store and read
+the frame time instead. All of them that tell a first frame from a later one use the driver's
+initial flag. A block called without a driver has no step: in a debug build `Ctx::step()` asserts
+that the context was given one.
 
 Two callers share it:
 
@@ -68,6 +95,15 @@ order. See
 [Atomic block firing refuses some CDL-legal feedback](cdl-coverage.md#atomic-block-firing-refuses-some-cdl-legal-feedback)
 for which classes can trigger it and the remedies.
 
+Step 3 advances each stateful block on its own, from the inputs of the frame. A feedback loop
+closed through the state of a continuous block, an integrator fed back through a gain for example,
+is one continuous system, and stepping its blocks one at a time is an explicit step of that
+system: an integrator fed back through a gain `-a` becomes `x(k+1) = (1 - a·h)·x(k)`, which
+diverges when `a·h > 2`. So the engine refuses such a loop at load with `continuous-loop` until it
+solves these loops jointly. The same loop through a `CDL.Discrete` block, a `UnitDelay` or a
+sampler, is a sampled loop and loads. See
+[Loops closed through a continuous block are refused](cdl-coverage.md#loops-closed-through-a-continuous-block-are-refused).
+
 Repeating a timestamp does not repeat an observation of the same transition. Every successful call
 advances state again. Time-dependent blocks see zero elapsed time, but call-based state still
 changes. The engine performs no hidden same-time evaluation, event queue processing, rollback, or
@@ -98,7 +134,7 @@ iteration continues until `u == pre(u)`. HostTick v1 deliberately uses a differe
 
 Schedule acceptance is based on direct-feedthrough shape, not event convergence. A Boolean loop such
 as `Pre -> Not -> Pre` is accepted and alternates once per tick call. That network has no same-time
-Boolean fixed point, but HostTick v1 neither rejects it nor emits a non-convergence diagnostic.
+Boolean fixed point, but the engine neither rejects it nor emits a non-convergence diagnostic.
 
 ## Events on a Boolean input
 
@@ -117,7 +153,8 @@ event at the frame of the event (issue #768; design note
 The blocks this concerns are `Reals.PIDWithReset` (PI and PID modes: `trigger` feeds through; the
 reset back-solves the integrator to `y_reset - (P + D)` from the frame's terms, and the frame emits
 through the normal path, `P + D + (y_reset - (P + D))`, which can differ from `y_reset` by an ulp),
-`Reals.IntegratorWithReset` (`trigger` and `y_reset_in` feed through; `u` stays a loop cut),
+`Reals.IntegratorWithReset` (`trigger` and `y_reset_in` feed through; `u` does not, but a loop
+closed through `u` with no `CDL.Discrete` block on it is a refused `continuous-loop`),
 `Integers.OnCounter` (`trigger` and `reset` feed through), and `Discrete.TriggeredSampler` and
 `Discrete.TriggeredMax` (no event at frame 0; both already fed through). `PIDWithReset` in the P
 and PD modes has no integrator, ignores `trigger` and does not feed it through. `Logical.Change`, `Edge` and
@@ -142,7 +179,7 @@ eight; at each engine reset they agree to 1e-12
 (`crates/leverage/oce-verify/tests/commissioning/building_33_openmodelica_frames.rs`). The ninth is
 the limit below.
 
-Modelica settles feedback into an event input by event iteration, which HostTick v1 does not run.
+Modelica settles feedback into an event input by event iteration, which the engine does not run.
 The engine refuses such a model with `algebraic-loop`, and the record of the event input names the
 remedy: a `Logical.Pre` on the path into a Boolean event input, or a `Discrete.UnitDelay` on the
 path into `IntegratorWithReset.y_reset_in` (a delay of exactly one frame only when its
@@ -272,8 +309,8 @@ stores those settled values in its one update (issue #874; design note
 | First frame | Initialisation, as the source's: `y = pre_y_start`, `tNext = t + holdDuration`, both thresholds 0, `pre(checkUpper) = false`, `pre(checkLower) = true`. Nothing fires; the frame's checks and condition are stored. |
 | A frame that does not fire | One evaluation: each check from its stored value and threshold, then the condition. They are stored as computed; a second evaluation would change nothing (the design note's lemma, for `h >= 0`). |
 | A frame that fires | The condition is true and the stored one false. `y`, `tNext = t + holdDuration` and the two thresholds are assigned once, and the frame emits that `y`. The two checks and the condition are then computed once more, against the new thresholds and `tNext`, and those are stored. Two evaluations are the fixed point: a third changes nothing, and the `when` fires at most once at an instant. There is no loop and no bound to reach. |
-| Repeated `t_now` | A new transition. With the same `u` all eight state words stay bit-identical; with another `u` the checks follow it, and nothing fires before `tNext`. |
-| State | Eight words, as before: `y`, `tNext`, the two thresholds, the two checks, the condition, the previous time. After every frame `word 6 == (reached(word 7, word 1) and (word 4 or not word 5))`, where `reached` is the [expiry rule](#dwell-expiry) for this hold, and a restore refuses a region that breaks it: so a 0.7.0 development snapshot taken before issue #883's build at a frame inside the tolerance before `tNext`, with the checks open and word 6 false, is refused. Capture and restore also require `tNext` at most one hold after word 7 and a stage/threshold triple assigned by the block or its initial triple. With a positive hold, word 6 must be false: a true condition where the hold moves `tNext` is inconsistent, and where it rounds away the [continuation policy](design/restored-clock.md) refuses even genuine latches of either sign, including recoverable ones. Either signed-zero hold retains the settled rule. A past deadline with word 6 false can still pass because the last firing time and input are absent. The layout and `state_contract_revision` are unchanged; a snapshot of engine 0.6.0, which stored the first evaluation, is refused by its version. |
+| Repeated `t_now` | A new transition. With the same `u` all seven state words stay bit-identical; with another `u` the checks follow it, and nothing fires before `tNext`. |
+| State | Seven words: `y`, `tNext`, the two thresholds, the two checks, the condition. The previous time is the engine's own previous accepted time, which a restore supplies; the block stores none (issue #1231). After every frame `word 6 == (reached(previous time, word 1) and (word 4 or not word 5))`, where `reached` is the [expiry rule](#dwell-expiry) for this hold, and a restore refuses a region that breaks it: so a 0.7.0 development snapshot taken before issue #883's build at a frame inside the tolerance before `tNext`, with the checks open and word 6 false, is refused. Capture and restore also require `tNext` at most one hold after the previous time and a stage/threshold triple assigned by the block or its initial triple. With a positive hold, word 6 must be false: a true condition where the hold moves `tNext` is inconsistent, and where it rounds away the [continuation policy](design/restored-clock.md) refuses even genuine latches of either sign, including recoverable ones. Either signed-zero hold retains the settled rule. A past deadline with word 6 false can still pass because the last firing time and input are absent. `state_contract_revision` is unchanged; a snapshot of engine 0.6.0, which stored the first evaluation, is refused by its version, and a region of the eight-word layout by its length. |
 | Expiry | The [expiry rule](#dwell-expiry) of the dwell-time classes (issue #883): `t >= tNext`, or `tNext - t` within the tolerance for this `holdDuration`. `holdDuration = 0` takes no tolerance. |
 | Non-finite `u` | NaN makes every comparison false: both checks fall, and a firing selects stage 0 with the lower threshold kept. Pinned, not claimed equal to any tool (issues #363 and #653). |
 
@@ -397,6 +434,21 @@ x   = (t - anchor) / period + tol
 true when x - floor(x) < width
 ```
 
+`VariablePulse.mo` rounds each cycle start to six decimals,
+`t_sta = t0 + round(integer((time - t0) / period) * period, 6)`, and ends the cycle at
+`t_end = t_sta + u * period`; the on-time `u * period` is not rounded. The engine rounds the same
+start, inside the same rule (issue #1179): the frame picks its cell `k = floor(x)` as above and
+compares its position with the start moved by the rounding, a cap of a quarter cell standing in
+for the width terms at `u >= 1`:
+
+```text
+shift = (round(k * period, 6) - k * period) / period
+true when 0 <= (x - k) - shift < u
+```
+
+Where every `k * period` is a multiple of 1e-6 s in `f64` (a period of 0.25 or 4 s) the shift is 0
+and the rule is the one above, bit for bit.
+
 | Boundary | HostTick v1 behavior |
 | --- | --- |
 | Why | At a frame period that is not a power of two the frame that should open or close a pulse is often a rounding short of the edge, and the classes read it a frame late. |
@@ -404,8 +456,8 @@ true when x - floor(x) < width
 | The cap | A quarter of the narrower of the true and false stretches, so a frame exactly on a start is true and one exactly on a fall false however narrow either stretch, down to a few units of the quotient `(t - anchor) / period`. |
 | On which clocks | A host that supplies each frame instant to within a unit in the last place (the nearest `f64`, `t0 + k * dt` or `k * dt`): at 0.1, 0.2, 0.3 and 1/3 s frames from starts between -1.7e9 and 1.7e9 s, a float-exact port of the rule (not the engine) read none of 957 million frames wrong; the engine's own tests drive both classes over about 3 million such frames, and two goldens pin frames at 1767225600 s that the `1e-9` term alone reads wrong. A clock made by adding the period drifts past the tolerance (at 0.1 s frames from 0, after about 1535 s); that is the host's ([host responsibilities](host-responsibilities.md)). |
 | Early by | At most `1e-9 * period + 4 * ulp(max(|t|, |anchor|))`: a frame that close before an edge counts as on it. 9.5e-7 s at 1.7e9 s for a period of a second or less. |
-| Against the source | `Sources.Pulse`'s `sample(t0, period)` instants are not rounded one by one, and neither is the lattice. `VariablePulse.mo` rounds each cycle start `k * period` to six decimals; the engine does not, so a start can differ by up to 5e-7 s where `k * period` is not a multiple of 1e-6 (a period of 1/3 s). |
-| Endpoints | `Sources.Pulse` is true at width 1 on a finite clock with a valid period. A non-finite time or a period that is not finite or not positive reads false; invalid parameters degrade as before. For `VariablePulse`, a non-finite time or anchor, an invalid adjusted period, or a non-finite cycle index `(t - t0) / period` makes the cycle false for every duty ratio. A minimum hold above about 8.9e307 s overflows the adjusted period. Otherwise the cycle is false at `u <= 0` (including `-inf`) and NaN, and true at `u >= 1` (including `+inf`, issue #921). The minimum hold still applies to changes of output; no state layout changes. |
+| Against the source | `Sources.Pulse`'s `sample(t0, period)` instants are not rounded one by one, and neither is its lattice. `VariablePulse`'s cycle starts are rounded as the source rounds them (issue #1179), so a cycle can open up to 5e-7 s after or before `t0 + k * period` where `k * period` is not a multiple of 1e-6 s. With a period of 1/3 s and `t0 = 0` the cycle at 2/3 s opens at 0.666667 s: a frame on 2/3 s is false and the frame after it true. A frame up to the tolerance before a moved edge still counts as on it, so where the tolerance's cost in seconds, `1e-9 * period + 4 * ulp(max(|t|, |t0|))`, exceeds the move, the frame on `t0 + k * period` before a start moved later reads true where the source reads it false: the tolerance's documented cost (Early by), not a wrong answer. For the third of a microsecond that a period in thirds of a second moves, that holds from about 2^29 s of `max(|t|, |t0|)` (four units pass 5e-7 s, the largest move, from 2^30 s) and, from time 0, at a period above about 333 s: at a period of 2000/3 s the frame on 2000/3 s reads true at `u = 0.5` and at `u = 1`, where the source's start is 666.666667 s; the same holds at 86400/7 s. Below the cost, at a period of 200/3 s from time 0 or from an anchor at 2^28 s, the frame reads false as in the source. The mirror holds at a falling edge: where the cost exceeds the move, a frame up to the tolerance before an end the rounding moved later reads false where the source reads it true. At 2000/3 s and `u = 0.5` from time 0 the frame at 1000 s, before the end at 1000.0000003 s, reads false; at 200/3 s the frame at 100 s reads true as in the source. |
+| Endpoints | `Sources.Pulse` is true at width 1 on a finite clock with a valid period. A non-finite time or a period that is not finite or not positive reads false; invalid parameters degrade as before. For `VariablePulse`, a non-finite time or anchor, an invalid adjusted period, or a non-finite cycle index `(t - t0) / period` makes the cycle false for every duty ratio. A minimum hold above about 8.9e307 s overflows the adjusted period. Otherwise the cycle is false at `u <= 0` (including `-inf`) and NaN. At `u >= 1` (including `+inf`, issue #921) it is true from each cycle's rounded start: where the rounding moves a start later, the frames between `t0 + k * period` and that start are false, and at `u = 1` so are those from the end of a cycle whose start moved earlier to the next cycle (issue #1179). A cycle start whose rounding overflows (`k * period` above about 1.8e302 s) is infinite in the source and reads false. The minimum hold still applies to changes of output; no state layout changes. |
 | Sampled blocks | The periodic family (`SampleTrigger`, the sampled `Discrete` classes) uses its [sample index rule](design/periodic-sample-index.md), evaluating the clock unit at the boundary and anchor rather than the frame (issue #919). |
 
 ## Host observation
@@ -426,7 +478,7 @@ build/executable context and optional state sidecars, then drive the same prepar
 No sequence container, embedded snapshot, profile selector or second evaluator is introduced.
 
 Do not drive event iteration by repeatedly executing frames with the same timestamp unless repeated
-HostTick state transitions are the intended behavior. Those calls also update every other stateful
+frame transitions are the intended behavior. Those calls also update every other stateful
 block, not only `Pre`.
 
 ## Snapshots
@@ -434,11 +486,14 @@ block, not only `Pre`.
 A state snapshot stores both sides of the call boundary: connector values contain the currently
 visible `Pre` output, and the block's Boolean state word contains the value to emit on the next
 successful call. Capture and restore do not evaluate the model. After restore, a call at the restored
-timestamp is a new HostTick transition.
+timestamp is a new frame transition.
 
-HostTick v1 is part of execution-state ABI revision 1 even though the profile name is not a separate
-wire field. A future same-time event-iteration profile must carry profile identity in the manifest
-and codec. It must not consume HostTick v1 snapshots as semantically equivalent state.
+HostTick v1 is part of execution-state ABI revision 1 even though the profile name is not a
+separate wire field. The engine version in the snapshot header stands for it: a snapshot restores
+only on the version that wrote it, and any other is refused with `EngineVersionMismatch`. When the
+event-iteration driver switch (issue #1200) changes the profile's semantics and renames it
+EventSettled-v1 in place, the version keeps a snapshot of one meaning from being restored as the
+other.
 
 The state manifest holds the exact executable IO acceptance domain. The format and ABI revisions
 both stay 1 until 1.0.0; see the [state compatibility contract](state-compatibility.md).

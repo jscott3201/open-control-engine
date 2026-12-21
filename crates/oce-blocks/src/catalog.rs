@@ -6,7 +6,8 @@ use std::sync::OnceLock;
 use alloc::vec::Vec;
 
 use crate::class_signature::{
-    class_is_target_bound, entry_signature_hash, is_reserved, naming_policy,
+    ClassIdentityHash, class_is_target_bound, entry_identity_hash, entry_signature_hash,
+    is_reserved, naming_policy,
 };
 use crate::{ParamRule, PortKind, port_names, registry};
 use oce_model::ParamTable;
@@ -134,6 +135,12 @@ pub struct CatalogEntry {
     /// the naming policy and flags, every rule and every default, but not a derived default's
     /// formula text.
     pub signature_hash: u64,
+    /// Class identity hash: the value [`crate::class_identity_hash`] returns for this class,
+    /// which a canonical content id (`oce:canon1:`) records for every block of the class (issue
+    /// #1234). It covers what the signature hash covers except the state length, the
+    /// state-contract revision and the target-bound flag, behind its own domain tag, so a host
+    /// can rebuild a document's content id from this catalog and the document alone.
+    pub identity_hash: ClassIdentityHash,
     /// Whether any parameter rule drives resolved port structure.
     pub width_driven: bool,
     /// Conservative class-level state hint.
@@ -185,6 +192,7 @@ fn build_catalog() -> Vec<CatalogEntry> {
                 param_rules: rules,
                 param_defaults: registry::param_defaults(entry.class_path),
                 signature_hash: entry_signature_hash(entry),
+                identity_hash: entry_identity_hash(entry),
                 width_driven,
                 stateful: block.signature().stateful,
                 reserved: is_reserved(entry.class_path),

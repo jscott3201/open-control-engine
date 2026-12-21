@@ -26,7 +26,7 @@ fn config(mappings: Vec<PointMapEntry>, outputs: &[&str]) -> VerifyConfig {
     VerifyConfig {
         references: vec![ReferenceSpec {
             model: "frame-cadence".into(),
-            sequence: "hosttick".into(),
+            sequence: "frame-recurrence".into(),
             point_name_mapping: mappings,
         }],
         tolerances: Tolerances {

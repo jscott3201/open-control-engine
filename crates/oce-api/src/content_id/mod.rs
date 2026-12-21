@@ -33,8 +33,8 @@ pub enum ContentIdError {
         /// The block's dense index.
         block: u32,
     },
-    /// A block's class has no class signature hash in this build's registry.
-    #[error("class `{class_path}` is not registered, so it has no class signature hash")]
+    /// A block's class has no class identity hash in this build's registry.
+    #[error("class `{class_path}` is not registered, so it has no class identity hash")]
     #[non_exhaustive]
     UnregisteredClass {
         /// The unregistered class path.
@@ -59,7 +59,7 @@ impl Engine {
     /// This is the only place an id is minted. It names the loaded flat graph after flattening,
     /// port binding, grounding and §7.10 unification: boundary inputs and outputs (name, type,
     /// `quantity`, `unit`, `displayUnit`, each input's effective acceptance domain and fan-out),
-    /// non-reserved blocks (name, class path, class signature hash, bound parameters sorted by
+    /// non-reserved blocks (name, class path, class identity hash, bound parameters sorted by
     /// name) and connections by port index. Instance IRIs enter without their namespace (the IRI
     /// up to its last `#`, `/` or `:`). Authored order, `SemanticPoint` records, an authoring
     /// tool's provenance id (`derived_from`), comments, the root `@type` and label, internal

@@ -94,10 +94,10 @@ fn at_the_re_enable_after_a_one_frame_disable_the_engine_resets_as_openmodelica_
     let rows = probe_rows();
     let openmodelica = probe();
     let engine = engine_signal(&rows);
-    let (modelica, hosttick) = resets(&rows);
+    let (modelica, engine_resets) = resets(&rows);
     assert_eq!(modelica.last(), Some(&382.0));
     assert_eq!(
-        hosttick, modelica,
+        engine_resets, modelica,
         "the engine resets at every change, 382 s included"
     );
     // Identical to the unprobed run before the probe: the same frames, the same signal.

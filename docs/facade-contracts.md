@@ -9,6 +9,62 @@ For repeated independent runs, `Engine::into_run_seed` consumes a pristine load 
 `RunSeed::fresh_engine` creates a new engine from it. A [run seed](host-responsibilities.md#start-independent-runs-from-one-load)
 is process-local and has no wire contract.
 
+## Crates a host may link
+
+The leverage crates are outside the 1.0 API freeze (owner decision of 2026-12-18 on
+[issue #1241](https://github.com/jscott3201/open-control-engine/issues/1241)), which is the `oce-api`
+facade, with one exception: `oce-cadence`
+([issue #1190](https://github.com/jscott3201/open-control-engine/issues/1190)) joins the freeze. It
+has no dependencies and is the one leverage crate built to be embedded, in firmware too. Whether other supported entries join it, such as the `no_std` `oce-graph` frame and blob
+entries and `oce_blocks::catalog()`, is the separate inventory in section O-04 of the design note
+`docs/design/observation.md`; this section does not settle it. It covers `oce-api` and the
+leverage crates only.
+
+Nothing is published to crates.io, so a host depends on `oce-api` through git, pinned to a release
+tag or an exact commit. The leverage crates under [`crates/leverage/`](../crates/leverage/README.md)
+sit above the facade, and every one of them is `publish = false`. A host may depend on any of the
+eight libraries among them the same way, at an exact commit and at its own risk: before 1.0 their
+public types, wire formats and error codes may change without notice. Where a crate's README or
+rustdoc calls a code stable, it means a fixed spelling to branch on in place of message text at one
+commit, not a code that survives a move of the pin. A change to one of these crates can land with
+no deprecation period. The changelog normally flags it (**Breaking (API):** names the crate;
+**Breaking (format):** marks a changed format), so read it when you move the pin, but that is a
+convention of this repository and not a notice you can rely on.
+
+Pin every entry to the same commit (`rev`) or the same release tag: `oce-api` and every leverage
+crate you use. They depend on each other and on `oce-api` (`oce-author` on `oce-vocab`, `oce-diff`
+on `oce-author`, `oce-verify` on `oce-replay`, `oce-registry` on `oce-author` and `oce-verify`),
+and they are built and tested together only at the same commit.
+
+```toml
+[dependencies]
+oce-api = { git = "https://github.com/jscott3201/open-control-engine", rev = "<commit>" }
+oce-verify = { git = "https://github.com/jscott3201/open-control-engine", rev = "<commit>" }
+```
+
+Spell every entry the same way: `rev` on all of them, or the same `tag` on all of them. Cargo
+treats a tag and the commit it names as different sources and builds `oce-api` twice, so the types
+of one copy do not match the other.
+
+| Crate | May a host pin it by commit? | What may change without notice before 1.0 (not an exhaustive list: behaviour, limits and defaults may change too) | In the 1.0 API freeze? |
+| --- | --- | --- | --- |
+| `oce-api` | Yes, at a release tag or an exact commit | Its surface may still change until the freeze | Yes; what else the freeze covers is open (O-04 of `docs/design/observation.md`) |
+| `oce-author` | Yes, at the host's own risk | Public types; the wire form and its JSON Schema, the text form and the CXF it emits; the finding, wire, parse and import codes | No |
+| `oce-registry` | Yes, at the host's own risk | Public types; the `oce/registry/v1` index and its schema, the selector and the path grammar; the refusal codes | No |
+| `oce-verify` | Yes, at the host's own risk | Public types; `oce/vectors/v1`, `oce/receipt/v1`, `oce/commissioning-spec/v1`, the `units/v1` table and the schemas; every error code | No |
+| `oce-replay` | Yes, at the host's own risk | Public types; the `OCETRACE` trace bytes and the missing-sample policy; the error and refusal kinds | No |
+| `oce-diff` | Yes, at the host's own risk | Public types; the `oce-diff/1` data and its text and Markdown renderings; the `DiffError` codes | No |
+| `oce-bind` | Yes, at the host's own risk | Public types; the `oce/bind/v1` request and its JSON Schema, the `oce/equipment/v1` index and the report; the decision and refusal codes | No |
+| `oce-vocab` | Yes, at the host's own risk | Public types; the generated and curated data files, the note kinds and the unit scale-factor table | No |
+| `oce-cadence` | Yes, at the host's own risk | Public types, the refusals and their order. The instant rule, `t0 + k * period` with one rounding of the product and one of the sum, is held by a golden table. The frame-continuity rule, its checks and their order are held against a reference model and a golden table of verdicts | Yes: it joins the `cargo public-api` baseline planned for [1.0](status-and-roadmap.md#milestones) |
+| `oce-cli` | Not as a library: it ships the `oce` binary, and its library target serves that binary and its tests only | Not covered by this statement; the CLI's own contract is in [its README](../crates/leverage/oce-cli/README.md), and a change to it is marked **CLI:** in the changelog | Not decided here |
+
+This table is documentation, and nothing checks it. The
+[package validator](ci-and-the-gate.md#the-package-validator) reads each crate's `publish` flag and
+refuses a publishable crate that depends on a private one, but it does not require a leverage crate
+to stay `publish = false`. A new leverage crate, or a change to one's flag, needs this table updated
+by hand.
+
 ## Identity glossary
 
 - **`DomainKey`** is a database-free semantic key DTO, defined in `oce_model::resolved_model` and
@@ -124,7 +180,15 @@ cycle exists, so the model may be CDL-legal, and the refusal is a
 fail-closed engine coverage limit. The message says so and suggests splitting the block. The block
 shapes that can trigger it and the remedies are listed under
 [Atomic block firing refuses some CDL-legal feedback](cdl-coverage.md#atomic-block-firing-refuses-some-cdl-legal-feedback),
-and scheduling such models is tracked in GitHub issue #347. CXF loads use authored IRIs. Exactly
+and scheduling such models is tracked in GitHub issue #347. A `continuous-loop` refusal (issue #1208)
+is the third code: a feedback loop closed through the state of a `CDL.Reals.IntegratorWithReset` or
+`CDL.Reals.MovingAverage` with no `CDL.Discrete` block on it. The model is CDL-legal, and the
+refusal is a coverage limit of this engine
+([Loops closed through a continuous block](cdl-coverage.md#loops-closed-through-a-continuous-block-are-refused)).
+Its subjects are member connector identities in cycle order from the state edge's input, at most
+`oce_graph::MAX_CONTINUOUS_LOOP_MEMBERS` (32) of them; `<n>` in each message is the length of the
+whole cycle, and the last listed member of a longer cycle names its next member as `not listed`.
+CXF loads use authored IRIs. Exactly
 one cycle is reported even when several exist: a depth-first search over the connectors (or blocks) left unscheduled, visiting roots
 and successors in declaration order, reports the first cycle it closes. Like every receipt, the
 records are in **subject order, not loop order**. Each message is bounded independently of the loop
@@ -192,7 +256,7 @@ they do not promise new JSON wire codecs or schema-driven runtime validation.
 | [Values](../crates/oce-api/contracts/values.schema.json) | Existing `Value`, `ValueType` and `ConnectorId` aliases remain. Real values use bit-preserving binary64; enums retain class and ordinal. Constructor representability does not establish operation-specific validity. Connector IDs are model-local indices. |
 | [IO](../crates/oce-api/contracts/io.schema.json) | Exact connector domains and key roles, declarations and opt-in requests. Enums retain class and ordinal range; strings are metadata. |
 | [Parameters](../crates/oce-api/contracts/parameters.schema.json) | Existing tune-at-rest rows and available static bounds. Absent bounds do not establish freedom from cross-parameter rules. Unit/quantity provenance is currently absent. |
-| [Assertions](../crates/oce-api/contracts/assertions.schema.json) | Each warning retains its class, executable-local `block_index`, `RuntimeWarningCode`, exact message, model time and level. Resolve the optional authored IRI with the emitting frame's `instance_path`. False Assert inputs emit `assert-condition-false` each evaluation with the authored message; true is silent. |
+| [Assertions](../crates/oce-api/contracts/assertions.schema.json) | Each warning retains its class, executable-local `block_index`, `RuntimeWarningCode`, exact message, model time and level. Resolve the optional authored IRI with the emitting frame's `instance_path`. False Assert inputs emit `assert-condition-false` each evaluation with the authored message; true is silent. A `Line` with either limit on emits `line-support-points-not-increasing` each evaluation in which `x2 > x1` is false (#767). |
 | [Execution profile](../crates/oce-api/contracts/execution-profile.schema.json) | Fixed HostTick v1: one advance per accepted complete frame, including equal timestamps; no Modelica same-time event iteration. Descriptive, not a runtime selector or snapshot revision. |
 
 Every completed frame retains warnings. There is no public no-op-sink execution profile or engine

@@ -30,7 +30,7 @@ pub(crate) fn fields(text: &str) -> Result<[&str; 10], ReplayError> {
     if lines.next().is_some()
         || [0, 1, 3, 4, 5, 7].into_iter().any(|i| !revision(fields[i]))
         || !tag(fields[2], "catalog:1:fnv1a128:")
-        || !fields[6].strip_prefix("HostTick-v").is_some_and(revision)
+        || !profile(fields[6])
         || !version(fields[8])
         || !(fields[9] == "none" || crate::ContentId::parse(fields[9]).is_ok())
     {
@@ -64,6 +64,18 @@ pub(crate) fn compare(actual: &str, expected: &str) -> Result<(), ReplayError> {
         }
     }
     Ok(())
+}
+
+/// An execution-profile label: an ASCII letter, then ASCII letters and digits, then `-v` and a
+/// revision. Any such label decodes, so a record of another profile (such as `EventSettled-v1`,
+/// the label the event-iteration driver will carry, issue #1200) is refused by [`compare`] as
+/// `ExecutionProfile`, not as malformed text; only an equal label is compatible.
+fn profile(s: &str) -> bool {
+    s.split_once("-v").is_some_and(|(name, rev)| {
+        name.bytes().next().is_some_and(|b| b.is_ascii_alphabetic())
+            && name.bytes().all(|b| b.is_ascii_alphanumeric())
+            && revision(rev)
+    })
 }
 
 fn revision(s: &str) -> bool {

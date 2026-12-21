@@ -64,7 +64,8 @@ fn a_change_wired_straight_in_is_a_primitive_pulse() {
     assert_eq!(counts, [0, 1, 2, 3, 3], "every frame where u changed");
 }
 
-/// One tick with the initial flag, as the frame driver sets it.
+/// One tick with the initial flag, as the frame driver sets it. The step is zero at every tick:
+/// no class here integrates over time.
 fn tick_initial(
     b: &ModelBuilder,
     schedule: &Schedule,
@@ -80,6 +81,8 @@ fn tick_initial(
         diagnostics: &diag,
         state,
         initial,
+        step: 0.0,
+        skipped: 0.0,
     };
     eval_tick(&mut ctx, t);
 }
@@ -129,6 +132,8 @@ fn clamping_extractor_in_a_pulse_cone_warns_only_for_the_real_firing() {
                 state: &mut state,
                 diagnostics: &diagnostics,
                 initial,
+                step: 0.0,
+                skipped: 0.0,
             },
             0.0,
         );

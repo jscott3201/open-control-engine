@@ -408,13 +408,18 @@ high when x - floor(x) < width
   instant, `round(integer(time/period)*period + mod(shift,period), n=6)`, for a run that starts
   in `[0, period)`, after which its `sample(t0, period)` instants are `t0 + k * period`, not
   rounded one by one. For `VariablePulse`, the cycle anchor `t0`. The source writes that cycle's
-  start as `t0 + round(integer((time-t0)/period)*period, n=6)`; the lattice does not round
-  `k * period`, which moves a start by up to 5e-7 s where `k * period` is not a multiple of
-  1e-6 (a period of 1/3 s). `Sources.Pulse` is true at width 1, false at a time that is not
+  start as `t0 + round(integer((time-t0)/period)*period, n=6)`. This note's lattice did not
+  round `k * period`, which moved a start by up to 5e-7 s where `k * period` is not a multiple of
+  1e-6 (a period of 1/3 s); issue #1179 superseded that: `VariablePulse` now compares the
+  frame's position in its cell `k = floor(x)` with the start moved by the rounding, true when
+  `0 <= (x - k) - (round(k * period, 6) - k * period) / period < u`, which is the rule above
+  wherever the rounding moves nothing ([execution profile](../execution-profile.md#pulse-lattice)).
+  `Sources.Pulse` is true at width 1, false at a time that is not
   finite, and degrades invalid parameters as before. For a finite positive adjusted period and
   finite cycle index `(t - t0) / period`, `VariablePulse`
-  is false at `u <= 0` (including `-inf`) and at NaN, and true at `u >= 1` (including `+inf`):
-  the source compares `time < t_sta + u * period` (issue #921). A non-finite `t`, `t0` or
+  is false at `u <= 0` (including `-inf`) and at NaN, and true at `u >= 1` (including `+inf`)
+  from each cycle's rounded start: the source compares `time >= t_sta` and
+  `time < t_sta + u * period` (issues #921, #1179). A non-finite `t`, `t0` or
   cycle index makes the cycle false for every duty ratio. The helper reads a `period` that is not finite, or not positive, as
   false: `VariablePulse`'s adjusted period `max(period, 2.02 * minTruFalHol)` is `+inf` for a
   minimum hold above about 8.9e307 s, where the source's `integer((time-t0)/period)*period` is
@@ -554,6 +559,10 @@ NaN parameter; what was found for each class:
 
 `blocks/state_contract_stage.rs` holds the eight words to one another and to the parameters.
 The layout and `state_contract_revision` do not change.
+
+> Since issue #1231 the block stores seven words. Word 7 below, its previous time, is now the
+> engine's previous accepted time, which the frame driver owns and a restore supplies to the
+> validator. Words 0 to 6 and every argument here are unchanged.
 
 - **Check 2, the derived condition, changes.** Today
   `word 6 == (word 7 >= word 1 and (word 4 or not word 5))`. After the build

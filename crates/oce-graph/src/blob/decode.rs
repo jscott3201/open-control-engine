@@ -59,6 +59,8 @@ use crate::{ConstructedBudget, MAX_STATE_WORDS, Schedule, allocate_state, build_
 /// 8. boundary inputs, connections (direction, kind, distinct blocks, not an input target, one
 ///    driver), undriven inputs and boundary outputs;
 /// 9. the schedule: a permutation that respects emit-before under this build's `feeds_through`;
+///    then no feedback loop closes through the state of a continuous block
+///    ([`BlobError::ContinuousLoop`], the check [`compile`](crate::compile) makes, issue #1208);
 /// 10. the state budget, then each stateful block's initial-state CRC.
 ///
 /// I/O paths and `SemanticPoint` payloads borrow from `bytes`. The allocations are listed in the
@@ -102,6 +104,13 @@ pub(super) fn build<'a>(layout: &Layout<'a>, counts: &Counts) -> Result<Decoded<
 
     let order = build_order(layout, &model, &blocks, &owners)?;
     drop(owners);
+    // Step 9, continued: no feedback loop closes through a continuous block (issue #1208), the
+    // check BUILD makes. Its scratch is freed here, before the state is reserved.
+    if let Some(found) = crate::continuous::find(&model, &blocks, &driver_of, false) {
+        return Err(BlobError::ContinuousLoop {
+            block: found.block.0,
+        });
+    }
     let mut schedule = Schedule {
         order,
         connector_order: Vec::new(),

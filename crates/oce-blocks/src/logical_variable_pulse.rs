@@ -9,16 +9,14 @@ use crate::numeric::Expression;
 use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
 use crate::dwell::dwell_reached_with_probe;
-use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
 use crate::numeric::Probe;
-use crate::pulse_lattice::pulse_high_with_probe;
+use crate::pulse_lattice::rounded_cycle_high_with_probe;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, Time};
 
 pub(crate) const SAMPLED_U_WORD: usize = 0;
 pub(crate) const T0_WORD: usize = 1;
 const HELD_WORD: usize = 2;
 pub(crate) const TIMER_WORD: usize = 3;
-pub(crate) const PREV_T_WORD: usize = 4;
 
 /// Minimum valid `minTruFalHol` parameter from `CDL.Constants.small`.
 pub(crate) const MIN_VARIABLE_PULSE_TIME: f64 = 1e-37;
@@ -36,22 +34,38 @@ pub(crate) const MAX_DELTA_U: f64 = 0.5;
 /// the tolerance of the dwell-expiry rule (issue #883, `docs/design/dwell-expiry-tolerance.md`).
 ///
 /// The cycle window is not a dwell: it is a position on a lattice anchored at the cycle anchor
-/// `t0`, true on `[t0 + k * period, t0 + (k + u) * period)` for every whole `k`. The frame decides
-/// which cycle it is in by the pulse lattice's rule (`crate::pulse_lattice`, issue #910, owner
-/// ruling of 2026-12-06), within at most `1e-9 * period` plus four units in the last place of the
-/// larger of `|t|` and `|t0|`, and never more than a quarter of the narrower of the true and
-/// false stretches. So at a frame period that is not a power of two the frame that starts or ends
-/// a cycle does so at the frame it names, including at a large `t0`, on a host clock that
+/// `t0`. As in the source's inner cycle, cycle `k` starts at `t_sta = t0 + round(k * period, 6)`
+/// (the `Buildings.Utilities.Math.Functions.round` of `integer((time-t0)/period)*period`, half
+/// away from zero) and is true on `[t_sta, t_sta + u * period)` (issue #1179); the on-time
+/// `u * period` itself is not rounded. The frame decides which cycle it is in, and where it lies
+/// against the rounded edges, by the pulse lattice's rule (`crate::pulse_lattice`, issue #910,
+/// owner ruling of 2026-12-06), within at most `1e-9 * period` plus four units in the last place
+/// of the larger of `|t|` and `|t0|`, and never more than a quarter of the narrower of the true
+/// and false stretches. So at a frame period that is not a power of two the frame that starts or
+/// ends a cycle does so at the frame it names, including at a large `t0`, on a host clock that
 /// supplies each instant to within a unit in the last place (`docs/host-responsibilities.md`),
-/// and a frame up to that tolerance before an edge counts as on it. The source writes the cycle start as
-/// `t0 + round(integer((time-t0)/period)*period, n=6)`; the engine does not round `k * period`
-/// to six decimals, so where `k * period` is not a multiple of 1e-6 (a period of 1/3 s) a cycle
-/// starts and ends up to 5e-7 s from where the source puts it. For a finite positive adjusted
-/// period and finite cycle index `(t - t0) / period`,
-/// `u >= 1` (including `+inf`) is true; `u <= 0` (including `-inf`) and NaN are false, as in
-/// the source's `time < t_sta + u * period`. A non-finite `t` or `t0` reads false. A minimum
-/// hold above about 8.9e307 s makes the adjusted period `+inf`: the source's cycle start is
-/// then NaN (`0 * inf`). Either an overflowed period or an overflowed index reads false for every duty.
+/// and a frame up to that tolerance before an edge counts as on it. Where `k * period` is not a
+/// multiple of 1e-6 s (a period of 1/3 s) the rounding moves a start by up to 5e-7 s: a start
+/// moved later reads false from `t0 + k * period` until it, and one moved earlier ends its cycle
+/// early, as the source's own instants are, while the tolerance's cost in seconds,
+/// `1e-9 * period + 4 * ulp(max(|t|, |t0|))`, is below the move. Where the cost exceeds the move
+/// the frame on `t0 + k * period` counts as on the rounded start and reads true where the source's
+/// `time >= t_sta` is false: the tolerance's documented cost (a frame up to it early). For the
+/// third of a microsecond that periods in thirds of a second move, that is from about 2^29 s of
+/// `max(|t|, |t0|)` at any period (four units pass 5e-7 s, the largest move, from 2^30 s), and
+/// from time 0 at a period above about 333 s: at a period of 2000/3 s, from `t0 = 0`, the frame on
+/// 2000/3 s reads true at `u = 0.5` and at `u = 1`, where the source's start is 666.666667 s.
+/// The mirror holds at an end the rounding moved later: a frame up to the tolerance before it
+/// reads false where the source reads it true (at 2000/3 s and `u = 0.5`, the frame at 1000 s,
+/// before the end at 1000.0000003 s). For
+/// a finite positive adjusted period and finite cycle index
+/// `(t - t0) / period`, `u <= 0` (including `-inf`) and NaN are false, as in the source's
+/// `time < t_sta + u * period`; `u >= 1` (including `+inf`) is true except before a start the
+/// rounding moved later, and at `u` below `1 + 5e-7 / period` after an end it moved earlier. A
+/// non-finite `t` or `t0` reads false. A minimum hold above about 8.9e307 s makes the adjusted
+/// period `+inf`: the source's cycle start is then NaN (`0 * inf`). Either an overflowed period or
+/// an overflowed index reads false for every duty, and so does a cycle start above about
+/// 1.8e302 s, whose rounding overflows.
 ///
 /// `minTruFalHol` is the minimum dwell time for either output state. If
 /// `period < 2*minTruFalHol`, the Buildings source emits a warning and uses
@@ -85,7 +99,7 @@ impl Default for LogicalVariablePulse {
 
 impl LogicalVariablePulse {
     fn step(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> VariablePulseStep {
-        let first_tick = is_first_tick(region[PREV_T_WORD]);
+        let first_tick = ctx.is_initial();
         let t = ctx.t();
         let u = ctx.real_input(inputs, 0);
         let sampled_u = f64::from_bits(region[SAMPLED_U_WORD]);
@@ -146,7 +160,7 @@ impl Block for LogicalVariablePulse {
     }
 
     fn state_len(&self) -> usize {
-        5
+        4
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
@@ -154,7 +168,6 @@ impl Block for LogicalVariablePulse {
         region[T0_WORD] = 0.0f64.to_bits();
         region[HELD_WORD] = bool_word(false);
         region[TIMER_WORD] = 0.0f64.to_bits();
-        region[PREV_T_WORD] = PREV_T_UNSET;
     }
 
     fn emit_from_state(
@@ -177,7 +190,6 @@ impl Block for LogicalVariablePulse {
         region[TIMER_WORD] = ctx
             .numeric
             .state_bits(TIMER_WORD, canonicalize_real(step.timer));
-        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }
 
@@ -197,7 +209,7 @@ fn held_output_and_timer(
     min_hold: f64,
 ) -> (bool, f64) {
     let held = word_bool(region[HELD_WORD]);
-    let elapsed = tick_dt(ctx.t(), region[PREV_T_WORD]);
+    let elapsed = ctx.step();
     let previous = f64::from_bits(region[TIMER_WORD]);
     if cycle_y == held {
         // Only the update pass needs the next timer when no edge is pending.
@@ -227,16 +239,12 @@ fn cycle_output(ctx: &Ctx<'_>, u: f64, t0: Time, period: f64) -> bool {
     {
         return false;
     }
-    if !u.is_finite() {
-        return u == f64::INFINITY;
-    }
-    if u <= 0.0 {
+    // `t_end = t_sta + u * period` is at or before `t_sta` (or NaN) here, so no instant lies in
+    // `[t_sta, t_end)`.
+    if u.is_nan() || u <= 0.0 {
         return false;
     }
-    if u >= 1.0 {
-        return true;
-    }
-    pulse_high_with_probe(t, t0, period, u, ctx.numeric)
+    rounded_cycle_high_with_probe(t, t0, period, u, ctx.numeric)
 }
 
 fn adjusted_period(block: LogicalVariablePulse, probe: Probe<'_>) -> f64 {

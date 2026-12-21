@@ -6,6 +6,8 @@ mod block_harness;
 mod controls;
 #[path = "strict_bits/evidence.rs"]
 mod evidence;
+#[path = "strict_bits/functions.rs"]
+mod functions;
 #[path = "strict_bits/matrix.rs"]
 mod matrix;
 

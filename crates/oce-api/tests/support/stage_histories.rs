@@ -18,7 +18,7 @@
 use oce_api::{Engine, EngineStateError, EngineStateSnapshot, OcError, Value};
 use oce_graph::blob::{Executable, StateWordsRefusal};
 
-use super::snapshot_bytes::{reseal, restore_from_bytes};
+use super::snapshot_bytes::{previous_time, reseal, restore_from_bytes};
 
 use super::observations::{entry, stage};
 use super::stage_frames::{DOCUMENT, frame, loaded};
@@ -43,10 +43,11 @@ const TRACE: [(f64, f64); 12] = [
 /// frame's, so after an event a one-frame hold behaved like a zero hold.
 const SETTLED: [i64; 12] = [0, 1, 2, 1, 2, 1, 1, 2, 2, 1, 2, 1];
 
-/// The block's eight state words after the firing frame at 2 s: `y = 2`, `tNext = 3`, both
-/// thresholds at 0.5, both checks true against them, the condition false (`2 < 3`) and the
-/// frame time. The engine before issue #874's build stored the firing condition, 1, in word 6.
-const AFTER_THE_FIRING_AT_2_S: [u64; 8] = [
+/// The block's seven state words after the firing frame at 2 s: `y = 2`, `tNext = 3`, both
+/// thresholds at 0.5, both checks true against them and the condition false (`2 < 3`). The
+/// frame time is the snapshot's own; the block stores none (issue #1231). The engine before
+/// issue #874's build stored the firing condition, 1, in word 6.
+const AFTER_THE_FIRING_AT_2_S: [u64; 7] = [
     2,
     0x4008_0000_0000_0000,
     0x3fe0_0000_0000_0000,
@@ -54,7 +55,6 @@ const AFTER_THE_FIRING_AT_2_S: [u64; 8] = [
     1,
     1,
     0,
-    0x4000_0000_0000_0000,
 ];
 /// Drive a separate embedded entry from load, including the prefix for a restored engine.
 fn history(
@@ -102,9 +102,9 @@ pub(crate) fn a_one_frame_hold_follows_the_input_through_the_facade_and_the_deco
         let outputs: Vec<Value> = executable.output_values().cloned().collect();
         assert_eq!(outputs.len(), 1);
         assert!(outputs[0].bit_eq(&Value::Integer(y)), "t {t}");
-        // The stage is the model's only stateful block: its eight words are the state.
+        // The stage is the model's only stateful block: its seven words are the state.
         let words = stage(&engine, executable.state_words());
-        assert_eq!(words.len(), 8);
+        assert_eq!(words.len(), 7);
         assert_eq!(words[0], y as u64, "word 0 is y, t {t}");
         if t == 2.0 {
             assert_eq!(words, AFTER_THE_FIRING_AT_2_S);
@@ -134,7 +134,7 @@ pub(crate) fn a_capture_after_any_frame_restores_and_continues_bit_for_bit() {
         // Every frame but the one at 6 s starts a hold (the first frame's, then a firing; at
         // 8 s the block fires at the top stage and `y` stays 2), so all but one capture are
         // taken with the hold running: `tNext` past the frame time.
-        let hold_running = f64::from_bits(words[1]) > f64::from_bits(words[7]);
+        let hold_running = f64::from_bits(words[1]) > TRACE[capture].0;
         assert_eq!(hold_running, capture != 6, "frame {capture}");
         let bytes = source.state_snapshot().expect("captures").into_bytes();
         let snapshot = EngineStateSnapshot::from_bytes(&bytes).expect("decodes");
@@ -241,16 +241,16 @@ pub(crate) fn a_repeated_timestamp_keeps_the_hold_and_settles_on_its_own_sample(
     }
 }
 
-/// Restores, into a freshly loaded engine, `source`'s snapshot with the stage's eight words
+/// Restores, into a freshly loaded engine, `source`'s snapshot with the stage's seven words
 /// replaced by `words` and the trailer recomputed. A refused restore must leave the target at its
 /// load state; an accepted one holds exactly `words`.
-fn restore_with_words(source: &Engine, original: &[u64], words: [u64; 8]) -> Result<(), OcError> {
+fn restore_with_words(source: &Engine, original: &[u64], words: [u64; 7]) -> Result<(), OcError> {
     let bytes = source.state_snapshot().expect("captures").into_bytes();
     let captured: Vec<u8> = stage(source, original)
         .iter()
         .flat_map(|word| word.to_le_bytes())
         .collect();
-    assert_eq!(captured.len(), 64, "the stage is the only stateful block");
+    assert_eq!(captured.len(), 56, "the stage is the only stateful block");
     let found: Vec<usize> = (0..=bytes.len() - captured.len())
         .filter(|&at| bytes[at..at + captured.len()] == captured[..])
         .collect();
@@ -298,7 +298,7 @@ fn assert_refused_naming(result: Result<(), OcError>, rule: &str) {
 }
 
 /// The decoded blob, run over `frames`, refuses `words` and keeps its own.
-fn assert_blob_refuses(frames: &[(f64, f64)], words: [u64; 8]) {
+fn assert_blob_refuses(frames: &[(f64, f64)], words: [u64; 7]) {
     let blob = loaded().compile_blob().expect("compiles").bytes;
     let mut executable = Executable::from_blob(&blob).expect("decodes");
     for &(t, u) in frames {
@@ -316,20 +316,23 @@ fn assert_blob_refuses(frames: &[(f64, f64)], words: [u64; 8]) {
 
 pub(crate) fn a_development_snapshot_left_with_its_condition_true_after_the_hold_is_refused() {
     // A 0.7.0 development build before issue #874's build never saw its condition fall after a
-    // firing, so once the hold had run it stored word 6 true with word 7 at `tNext`: here stage 2,
-    // both thresholds 0.5, at 5 s. The equality holds; a hold of 1 s moves `tNext`, and this
+    // firing, so once the hold had run it stored word 6 true at a time equal to `tNext`: here
+    // stage 2, both thresholds 0.5, at 5 s. The equality holds; a hold of 1 s moves `tNext`, and this
     // build never stores word 6 true there, so the restore refuses it. Run, it would keep stage 2
     // for good (`integers_stage_state_tests.rs`).
     let mut source = loaded();
-    let captured: [u64; 8] = run(&mut source, &TRACE[..=5])[5]
+    let captured: [u64; 7] = run(&mut source, &TRACE[..=5])[5]
         .1
         .as_slice()
         .try_into()
         .unwrap();
-    assert_eq!(f64::from_bits(captured[7]), 5.0);
+    // The snapshot's previous time, which the state contract judges the words by, is the last
+    // frame's: 5 s.
+    let bytes = source.state_snapshot().expect("captures").into_bytes();
+    assert_eq!(previous_time(&bytes), Some(5.0));
     restore_with_words(&source, &captured, captured).expect("the captured region restores");
     let half = 0.5_f64.to_bits();
-    let development = [2, 5.0_f64.to_bits(), half, half, 0, 0, 1, 5.0_f64.to_bits()];
+    let development = [2, 5.0_f64.to_bits(), half, half, 0, 0, 1];
     assert_refused_naming(
         restore_with_words(&source, &captured, development),
         "true where the hold moves the next-event time",
@@ -405,15 +408,13 @@ const LATCH: &str = "positive hold cannot advance the next-event time";
 
 pub(crate) fn a_snapshot_latched_behind_a_far_past_next_event_time_is_refused() {
     // The deep review's regions (owner ruling of 2026-12-03 on issue #892): the condition word
-    // true with `tNext = -f64::MAX`, which the hold cannot move, at a stored time it moves. Run,
+    // true with `tNext = -f64::MAX`, which the hold cannot move, at a snapshot time (2 s) it
+    // moves. Run,
     // `y` stays at 2, or at 0, for good whatever the input. Check 4 refuses both.
     let mut source = loaded();
     run(&mut source, &TRACE[..3]);
-    let (far, half, two) = (f64::MIN.to_bits(), 0.5_f64.to_bits(), 2.0_f64.to_bits());
-    for words in [
-        [2, far, half, half, 1, 1, 1, two],
-        [0, far, 0, half, 1, 1, 1, two],
-    ] {
+    let (far, half) = (f64::MIN.to_bits(), 0.5_f64.to_bits());
+    for words in [[2, far, half, half, 1, 1, 1], [0, far, 0, half, 1, 1, 1]] {
         assert_refused_naming(
             restore_with_words(&source, &AFTER_THE_FIRING_AT_2_S, words),
             LATCH,
@@ -425,7 +426,7 @@ pub(crate) fn a_snapshot_latched_behind_a_far_past_next_event_time_is_refused() 
     restore_with_words(
         &source,
         &AFTER_THE_FIRING_AT_2_S,
-        [2, far, half, half, 0, 1, 0, two],
+        [2, far, half, half, 0, 1, 0],
     )
     .expect("restores");
 }
@@ -439,7 +440,8 @@ pub(crate) fn a_resealed_latch_fails_even_at_its_own_clock_on_either_sign() {
     ] {
         // The original traces: startup outside the band, 0 then 0.8 (#904),
         // and 0 then 0.33 (recoverable middle stage at n=3). Substitute both
-        // clock fields and the words into an ordinary same-version snapshot.
+        // clock fields, which hold the block's previous time, and the words into an ordinary
+        // same-version snapshot.
         for (n, y, upper, lower) in [
             (2, 0, 0.0_f64, 0.0_f64),
             (2, 2, 0.5, 0.5),
@@ -467,18 +469,9 @@ pub(crate) fn a_resealed_latch_fails_even_at_its_own_clock_on_either_sign() {
                 let good = source.state_snapshot().unwrap();
                 let mut bytes = good.as_bytes().to_vec();
                 let old: Vec<_> = image.iter().flat_map(|w| w.to_le_bytes()).collect();
-                let at = bytes.windows(64).position(|w| w == old).unwrap();
-                let words = [
-                    y,
-                    t.to_bits(),
-                    upper.to_bits(),
-                    lower.to_bits(),
-                    1,
-                    1,
-                    1,
-                    t.to_bits(),
-                ];
-                for (chunk, w) in bytes[at..at + 64].chunks_exact_mut(8).zip(words) {
+                let at = bytes.windows(56).position(|w| w == old).unwrap();
+                let words = [y, t.to_bits(), upper.to_bits(), lower.to_bits(), 1, 1, 1];
+                for (chunk, w) in bytes[at..at + 56].chunks_exact_mut(8).zip(words) {
                     chunk.copy_from_slice(&w.to_le_bytes());
                 }
                 let clocks: Vec<_> = bytes

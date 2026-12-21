@@ -30,6 +30,7 @@ fn structural_limits_precede_invalid_scalar_values_in_either_document() {
         "/cxf_sha256",
         "/index_sha256",
         "/sources/0/1",
+        "/sources/0/2",
     ] {
         let mut r = request();
         *r.pointer_mut(ptr).unwrap() = json!("");
@@ -48,6 +49,94 @@ fn structural_limits_precede_invalid_scalar_values_in_either_document() {
             .to_string()
             .replacen(r#""scenario":"stroke""#, pair, 1);
         check(&doc, I, true);
+    }
+}
+
+// A full 40-hex commit, the member every source row carried before #1237.
+const EARLIER_REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
+
+#[test]
+fn a_source_row_carrying_a_commit_is_refused_before_counting() {
+    // The earlier layout, [id, commit, path, digest], in every row and in
+    // either row alone. Its shape is refused even beside 16,385 triples.
+    for rows in [&[0usize, 1][..], &[0][..], &[1][..]] {
+        let mut r = request();
+        for &i in rows {
+            let row = r["sources"][i].as_array_mut().unwrap();
+            row.insert(1, json!(EARLIER_REVISION));
+            assert_eq!(row.len(), 4);
+        }
+        check(&r.to_string(), I, false);
+    }
+    // One member short or one long, or the members named: never a row.
+    let digest = request()["sources"][0][2].clone();
+    for row in [
+        json!(["g", digest]),
+        json!(["g", "gain.cxf.json"]),
+        json!(["g", "gain.cxf.json", digest, EARLIER_REVISION]),
+        json!(["g", EARLIER_REVISION, "gain.cxf.json", digest, "extra"]),
+        json!({"id":"g","path":"gain.cxf.json","digest":digest}),
+        json!({"id":"g","commit":EARLIER_REVISION,"path":"gain.cxf.json","digest":digest}),
+    ] {
+        let mut r = request();
+        r["sources"][0] = row;
+        check(&r.to_string(), I, false);
+    }
+    // A repeated `sources` member with a commit row is refused as a shape
+    // error, never as a duplicate, whichever occurrence comes first.
+    let doc = request().to_string();
+    let table = request()["sources"].to_string();
+    let mut earlier = request();
+    earlier["sources"][1]
+        .as_array_mut()
+        .unwrap()
+        .insert(1, json!(EARLIER_REVISION));
+    let earlier = format!(r#""s\u006furces":{}"#, earlier["sources"]);
+    let field = format!(r#""sources":{table}"#);
+    assert!(doc.contains(&field));
+    for pair in [format!("{field},{earlier}"), format!("{earlier},{field}")] {
+        check(&doc.replacen(&field, &pair, 1), I, false);
+    }
+    // Control: two valid occurrences are a duplicate, in either order.
+    let valid = format!(r#""s\u006furces":{table}"#);
+    for pair in [format!("{field},{valid}"), format!("{valid},{field}")] {
+        let err = bind(doc.replacen(&field, &pair, 1).as_bytes(), G, I).unwrap_err();
+        assert_eq!((err.code, err.detail), ("invalid-request", "duplicate"));
+    }
+}
+
+#[test]
+fn a_source_is_identified_by_path_and_digest_alone() {
+    // The re-blessed fixture binds, in either source order.
+    let mut r = request();
+    assert_eq!(r["sources"][0].as_array().unwrap().len(), 3);
+    let answer = encode(&bind(&bytes(&r), G, I).unwrap()).unwrap();
+    r["sources"].as_array_mut().unwrap().reverse();
+    assert_eq!(encode(&bind(&bytes(&r), G, I).unwrap()).unwrap(), answer);
+    // A path is never resolved, so a row that kept the commit in place of
+    // its path is a legal row naming that path. The subject digest check is
+    // `citations_are_required_by_obligation_and_subject_digest`.
+    for i in [0usize, 1] {
+        let mut r = request();
+        r["sources"][i][1] = json!(EARLIER_REVISION);
+        assert_eq!(encode(&bind(&bytes(&r), G, I).unwrap()).unwrap(), answer);
+    }
+    // A commit in the digest's place is no digest, and neither is any
+    // spelling of a SHA-256 but 64 lowercase hex digits. These are values,
+    // so the triple count still takes precedence.
+    let digest = request()["sources"][0][2].as_str().unwrap().to_owned();
+    for bad in [
+        EARLIER_REVISION.to_owned(),
+        digest.to_uppercase(),
+        digest[1..].to_owned(),
+        format!("{digest}0"),
+        format!("{}g", &digest[1..]),
+    ] {
+        for i in [0usize, 1] {
+            let mut r = request();
+            r["sources"][i][2] = json!(bad);
+            check(&r.to_string(), I, true);
+        }
     }
 }
 

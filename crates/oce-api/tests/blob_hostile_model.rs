@@ -34,6 +34,8 @@ fn the_hand_built_models_decode_and_tick() {
         state: &mut decoded.state,
         // The frame driver's first frame is the initial one (issue #800).
         initial: true,
+        step: 0.0,
+        skipped: 0.0,
     };
     eval_tick(&mut ctx, 0.0);
     assert_eq!(

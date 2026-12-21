@@ -691,10 +691,16 @@ fn make_limiter(p: &ParamTable) -> Box<dyn Block> {
 }
 
 fn make_line(p: &ParamTable) -> Box<dyn Block> {
-    Box::new(Line {
+    Box::new(line_from_params(p))
+}
+
+/// The `Line` its constructor builds from `p`, without boxing it: the checked-frame warning
+/// reservation reads the same two limits the block runs with, and allocates nothing.
+pub(crate) fn line_from_params(p: &ParamTable) -> Line {
+    Line {
         limit_below: bool_param(p, "limitBelow", LINE_LIMIT_BELOW_DEFAULT),
         limit_above: bool_param(p, "limitAbove", LINE_LIMIT_ABOVE_DEFAULT),
-    })
+    }
 }
 
 fn make_greater(p: &ParamTable) -> Box<dyn Block> {

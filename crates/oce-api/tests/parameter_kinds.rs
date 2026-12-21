@@ -391,6 +391,7 @@ fn a_pulse_with_an_integer_amplitude_round_trips_through_the_blob_and_resumes() 
     let mut decoded = decode(&blob.bytes).expect("the blob decodes");
     let times = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0];
     let mut from_blob = Vec::new();
+    let mut previous = None;
     for &time in &times {
         let mut ctx = EvalContext {
             model: &decoded.model,
@@ -400,8 +401,11 @@ fn a_pulse_with_an_integer_amplitude_round_trips_through_the_blob_and_resumes() 
             state: &mut decoded.state,
             // The frame driver's first frame is the initial one (issue #800).
             initial: from_blob.is_empty(),
+            step: oce_graph::frame::frame_step(previous, time),
+            skipped: 0.0,
         };
         eval_tick(&mut ctx, time);
+        previous = Some(time);
         from_blob.push(decoded.state.values[0].clone());
     }
     let mut uninterrupted = loaded(&doc);

@@ -56,7 +56,7 @@ impl fmt::Display for CatalogContentId {
 /// let receipt = oce_api::CompatibilityDescriptor::current(None);
 /// let bytes = receipt.to_string();
 /// assert!(bytes.starts_with("oce-compatibility:1\ncatalog-schema:1\n"));
-/// assert!(bytes.ends_with("oce-api-version:0.12.0\ncontent:none\n"));
+/// assert!(bytes.ends_with("oce-api-version:0.13.0\ncontent:none\n"));
 /// receipt.check_compatible(&receipt)?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -175,7 +175,7 @@ impl CompatibilityDescriptor {
         self.execution_profile
     }
 
-    /// Public execution-profile descriptor revision, separate from the HostTick version.
+    /// Public execution-profile descriptor revision, separate from the label's own `-v1`.
     #[must_use]
     pub fn execution_profile_schema_revision(&self) -> u32 {
         self.execution_profile_schema
@@ -304,7 +304,7 @@ pub enum CompatibilityMismatch {
     ValueSchema,
     /// Parameter contract revisions differ.
     ParameterSchema,
-    /// Fixed HostTick label or its public descriptor revision differs.
+    /// Fixed execution-profile label or its public descriptor revision differs.
     ExecutionProfile,
     /// Public OCE package versions differ; equality is not unique-build qualification.
     Build,

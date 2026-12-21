@@ -247,32 +247,53 @@ pub(super) fn param_table(params: &[(&str, Value)]) -> ParamTable {
     }
 }
 
-/// Evaluate one tick (scopes the [`EvalContext`] so `state` is readable afterwards).
+/// The frame driver's clock, kept by a test that evaluates frames in order from a seeded state:
+/// the time of the last frame, from which each frame's initial flag and step follow as they do
+/// in [`crate::frame::FrameDriver`]. The classes that keep time read nothing else.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Clock {
+    previous: Option<f64>,
+}
+
+/// One frame of a [`Clock`]: its time, whether it is the initial frame, and its step.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ClockFrame {
+    pub(super) t: f64,
+    pub(super) initial: bool,
+    pub(super) step: f64,
+}
+
+impl Clock {
+    /// The frame at `t`, which becomes the previous frame.
+    pub(super) fn frame(&mut self, t: f64) -> ClockFrame {
+        let frame = ClockFrame {
+            t,
+            initial: self.previous.is_none(),
+            step: crate::frame::frame_step(self.previous, t),
+        };
+        self.previous = Some(t);
+        frame
+    }
+}
+
+/// Evaluate one frame unchecked (scopes the [`EvalContext`] so `state` is readable afterwards).
 pub(super) fn tick_once(
     model: &Model,
     schedule: &Schedule,
     blocks: &[Box<dyn Block>],
     state: &mut RunState,
-    t: f64,
+    frame: ClockFrame,
 ) {
-    let diag = NoopDiagnostics;
-    let mut ctx = EvalContext {
-        model,
-        schedule,
-        blocks,
-        diagnostics: &diag,
-        state,
-        initial: false,
-    };
-    eval_tick(&mut ctx, t);
+    tick_with_diag(model, schedule, blocks, state, frame, &NoopDiagnostics);
 }
 
+/// [`tick_once`] with a diagnostics sink.
 pub(super) fn tick_with_diag(
     model: &Model,
     schedule: &Schedule,
     blocks: &[Box<dyn Block>],
     state: &mut RunState,
-    t: f64,
+    frame: ClockFrame,
     diagnostics: &dyn Diagnostics,
 ) {
     let mut ctx = EvalContext {
@@ -281,9 +302,11 @@ pub(super) fn tick_with_diag(
         blocks,
         diagnostics,
         state,
-        initial: false,
+        initial: frame.initial,
+        step: frame.step,
+        skipped: 0.0,
     };
-    eval_tick(&mut ctx, t);
+    eval_tick(&mut ctx, frame.t);
 }
 
 // ---- reference oracle (D6 (c), in-tree, no external graph crate) ---------------------------

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -162,22 +163,30 @@ npm() { record "$@"; }
                 f"window.search = Object.assign(window.search, JSON.parse('{payload}'));"
             )
 
-        historical = "docs/design/pulse-event-inputs.html"
-        searchable = routes - {historical}
+        historical = [
+            "docs/design/commissioning.html",
+            "docs/design/pulse-event-inputs.html",
+            "docs/design/vectors.html",
+        ]
+        searchable = routes - set(historical)
         write_index(searchable - {"docs/architecture.html"})
         with self.assertRaisesRegex(ValueError, "missing .*docs/architecture.html"):
             check_staged.check(book, rendered=True)
-        write_index(routes)
-        with self.assertRaisesRegex(ValueError, "unexpected .*pulse-event-inputs.html"):
-            check_staged.check(book, rendered=True)
+        # Each note left out of search must stay out: indexing any one of them fails.
+        for note in historical:
+            write_index(searchable | {note})
+            with self.assertRaisesRegex(ValueError, re.escape(f"unexpected {[note]}")):
+                check_staged.check(book, rendered=True)
         write_index(searchable)
         check_staged.check(book, rendered=True)
-        (output / historical).unlink()
-        with self.assertRaisesRegex(
-            ValueError, "missing or empty rendered page: " + historical
-        ):
-            check_staged.check(book, rendered=True)
-        (output / historical).write_text("<main></main>")
+        # Left out of search, still rendered for navigation and print.
+        for note in historical:
+            (output / note).unlink()
+            with self.assertRaisesRegex(
+                ValueError, "missing or empty rendered page: " + note
+            ):
+                check_staged.check(book, rendered=True)
+            (output / note).write_text("<main></main>")
         (output / "untrusted").symlink_to(page)
         with self.assertRaisesRegex(ValueError, "symlink in book artifact"):
             check_staged.check(book, rendered=True)

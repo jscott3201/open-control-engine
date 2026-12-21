@@ -8,6 +8,7 @@
 //! classes it deliberately omits has not drifted.
 
 use crate::port_names::{all_port_names, port_names};
+use crate::tests::clocked_region::Region;
 use crate::{ParamRule, PortKind, lookup};
 use oce_model::ParamTable;
 
@@ -241,7 +242,7 @@ fn every_silently_exposed_side_carries_names() {
 /// asserted to clear would be the one that sets, and this fails.
 #[test]
 fn true_hold_with_reset_names_match_its_behaviour() {
-    use crate::{Block, Ctx, NoopDiagnostics, TrueHoldWithReset};
+    use crate::{Block, NoopDiagnostics, TrueHoldWithReset};
     use oce_model::Value;
 
     let named = port_names("CDL.Logical.TrueHoldWithReset").expect("named");
@@ -253,11 +254,10 @@ fn true_hold_with_reset_names_match_its_behaviour() {
         .expect("a clear input is declared");
 
     let block = TrueHoldWithReset { duration: 10.0 };
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &ParamTable::default());
+    let mut region = Region::seeded(&block, &ParamTable::default());
     let diag = NoopDiagnostics;
-    let emit = |region: &[u64], t: f64, inputs: &[Value]| -> Vec<Value> {
-        let cx = Ctx::new(t, &diag);
+    let emit = |region: &Region, t: f64, inputs: &[Value]| -> Vec<Value> {
+        let cx = region.ctx(t, &diag);
         let mut out = Vec::new();
         block.emit_from_state(&cx, inputs, region, &mut |_, val| out.push(val));
         out
@@ -268,9 +268,10 @@ fn true_hold_with_reset_names_match_its_behaviour() {
     inputs[1 - clr_idx] = Value::Boolean(true);
     let held = emit(&region, 0.0, &inputs);
     {
-        let cx = Ctx::new(0.0, &diag);
+        let cx = region.ctx(0.0, &diag);
         block.update_state(&cx, &inputs, &mut region);
     }
+    region.accept(0.0);
     assert!(
         matches!(held[0], Value::Boolean(true)),
         "the port declared `u` must set the held output, got {:?}",

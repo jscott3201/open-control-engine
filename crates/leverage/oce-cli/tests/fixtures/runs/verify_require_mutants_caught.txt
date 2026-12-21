@@ -12,7 +12,7 @@ exit: 1
       "caught": 2,
       "entries": [
         {
-          "content_id": "oce:canon1:51957923779ade8ae4f92de7c5db801645be802ba54aa1f973be08a51fa3ac69",
+          "content_id": "oce:canon1:afec82a72460efff05537a7bf10b36138fb831145c7f39b1f9545cf9b6c6b9a1",
           "digest": "fnv1a128:3289fe0b2d6d46ca7bc29f45e45f98f2",
           "failure": {
             "actual": true,
@@ -27,7 +27,7 @@ exit: 1
           "status": "caught"
         },
         {
-          "content_id": "oce:canon1:82eedd94cb92b5c56dfe3fdd44be680a4bc6ef6c119bd37752ddfd036e6e7605",
+          "content_id": "oce:canon1:a043c9c8550726918c6c017ad00236d4b6a267d7b9d79a2bd8c9a979cbbb7be1",
           "digest": "fnv1a128:b71a34872dfc99aaf01e5d78676fafe2",
           "failure": {
             "actual": true,
@@ -42,7 +42,7 @@ exit: 1
           "status": "caught"
         },
         {
-          "content_id": "oce:canon1:5b7f72d4b257d992ba6a4ea5ae47e4b54e4469c0108ad78d5ac51dd91a9c3b52",
+          "content_id": "oce:canon1:bd58b8d5e4d9bbea5c14d07a9339180a3933f28c5d85408f8353b1ab898ca26f",
           "digest": "fnv1a128:27671aa2f26fe81ea7b040ae54b39ece",
           "path": "mutants/late_alarm.cxf.json",
           "status": "survived"
@@ -227,11 +227,11 @@ exit: 1
   "comparison": {
     "mode": "exact"
   },
-  "content_id": "oce:canon1:bfe1a653a424236fc8b67497677359c845e1237564b0c1fe0c293d9c012260a9",
-  "engine_version": "0.12.0",
+  "content_id": "oce:canon1:73526c5c7eebacb2417d3637cbfdc024e2501e9d416ce74e8f9a399def16a185",
+  "engine_version": "0.13.0",
   "kind": "vectors",
   "passed": true,
-  "receipt_id": "receipt:fnv1a128:e3a629c8c1b7b9c1159ac48735095dfc",
+  "receipt_id": "receipt:fnv1a128:4744411375ec0bf6287e0ddd7a803707",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:73c30b975111f1985fd957e3e471cc47",
   "timings": {

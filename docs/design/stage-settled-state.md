@@ -306,6 +306,10 @@ ABI revision stays 1, and no profile identity is added.
 > #892 latch exception and its liveness and test expectations. Capture and restore
 > now refuse a positive-hold latch at either sign, including at its own deadline.
 
+> Since issue #1231 the block stores seven words: the previous time (word 7 below) is the
+> engine's previous accepted time, read from the frame driver and supplied to the validator.
+> Words 0 to 6 are as this note describes them.
+
 **The layout stays.** Eight words, `state_len` 8, the same order: `y`, `tNext`, the two
 thresholds, the two checks, the condition, the previous time.
 

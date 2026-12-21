@@ -99,10 +99,14 @@ fn four_weeks_offline_count_once_for_timer_and_integral_unless_reset() {
             checked.execute_frame(t, &row, &NoopDiagnostics).unwrap();
 
             let mut outputs = vec![Value::Real(emitted[step])];
-            let mut words = vec![stored[step].to_bits(), t.to_bits(), u64::from(resumed)];
+            // The integrator stores its integral and the previous trigger, the timer its entry
+            // time, the previous input and `passed`; neither stores a previous time.
+            let mut words = vec![stored[step].to_bits()];
             if class == "CDL.Logical.Timer" {
                 outputs.push(Value::Boolean(true));
-                words.push(1);
+                words.extend([u64::from(resumed), 1]);
+            } else {
+                words.push(u64::from(resumed));
             }
             assert_eq!(baseline.outputs().len(), outputs.len());
             for (i, expected) in outputs.iter().enumerate() {

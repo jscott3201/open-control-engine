@@ -12,13 +12,16 @@ pub(crate) const CALENDAR_WARNING: &str =
     "CalendarTime: invalid reference time or timestamp outside 2010-01-01..2051-01-01";
 pub(crate) const DERIVATIVE_WARNING: &str = "Derivative: time-constant input T is NaN or below the 100*eps floor; clamping T_nonZero to 1e-13";
 pub(crate) const EXTRACTOR_WARNING: &str = "The extract index is out of the range.";
+/// Upstream `Line.mo`'s assert message without its `" in " + getInstanceName()` suffix.
+pub(crate) const LINE_WARNING: &str = "x2 must be bigger than x1";
 pub(crate) const SOLAR_WARNING: &str =
     "SunRiseSet: invalid coordinates/timezone or no bounded sunrise/sunset solution";
 
 /// Maximum message bytes per attempted frame for a registry instance, or `None` if silent.
 /// Every emitting registry instance contributes one record and the length of its class path
 /// in addition to these bytes. Extractor warning branches are mutually exclusive; neither
-/// shadow firings nor seeding publish diagnostics. String lengths are UTF-8 byte counts.
+/// shadow firings nor seeding publish diagnostics. A `Line` with both limits off is silent.
+/// String lengths are UTF-8 byte counts.
 #[must_use]
 #[doc(hidden)]
 pub fn warning_message_bytes(class: &str, params: &ParamTable) -> Option<usize> {
@@ -34,6 +37,12 @@ pub fn warning_message_bytes(class: &str, params: &ParamTable) -> Option<usize> 
         "CDL.Reals.MovingAverage" => crate::reals_moving_average::COALESCED_WARNING,
         "CDL.Logical.Sources.SampleTrigger" => crate::logical::SAMPLE_SPAN_WARNING,
         "CDL.Utilities.SunRiseSet" => SOLAR_WARNING,
+        "CDL.Reals.Line" => {
+            if !crate::registry::line_from_params(params).checks_support_points() {
+                return None;
+            }
+            LINE_WARNING
+        }
         "CDL.Utilities.Assert" => params
             .values
             .iter()

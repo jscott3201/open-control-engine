@@ -62,7 +62,7 @@ The host prepares complete typed observations, then consumes them in one HostTic
 an owned completed result and no storage I/O.](diagrams/pipeline.svg)
 
 Parsing, elaboration, conformance
-rejection, algebraic-loop rejection, and topological sorting all run once per load. What survives is
+rejection, algebraic- and continuous-loop rejection, and topological sorting all run once per load. What survives is
 a frozen schedule over flat arrays, and TICK walks it: no graph traversal, no hashing, no store
 access in the graph evaluator.
 
@@ -91,7 +91,7 @@ The engine is, by design:
   lifecycle, transport, TLS, authN/Z, multi-tenancy, off-host durability, and metrics export.
 - **Synchronous and in-process.** Every public method is a blocking synchronous call, and no async
   runtime is pulled at any layer. The check is the dependency set below, not a promise.
-- **`#![forbid(unsafe_code)]` in all 21 workspace members**, belt and braces: each
+- **`#![forbid(unsafe_code)]` in all 22 workspace members**, belt and braces: each
   `crates/*/src/lib.rs`, each `crates/leverage/*/src/lib.rs`, the `oce` binary root
   (`crates/leverage/oce-cli/src/main.rs`) and the firmware image's lib and bin roots carry the crate
   attribute,
@@ -134,7 +134,11 @@ Errors derive `core::error::Error` through `thiserror` with its default features
 operation that is not in `core` on Rust 1.97 (`floor`, `ceil`, `trunc`, `round`, `sqrt`) goes
 through `libm`, in the default build too, so the two builds share one numeric path; those five are
 exact in IEEE 754, and `crates/oce-blocks/tests/libm_std_parity.rs` checks them against the `std`
-methods bit for bit. Each of those calls goes through the crate's `math` module — the one place
+methods bit for bit. The transcendental functions are not exactly specified: the blocks that call
+them are observed through the [strict-bit corpus](strict-bit-evidence.md), and `expm1` and
+`log1p`, which `oce-blocks` exports before any block calls them, through a table of their own
+([maths functions no block calls yet](strict-bit-evidence.md#maths-functions-no-block-calls-yet)).
+Each of those calls goes through the crate's `math` module — the one place
 that names `libm` — and clippy refuses any `std`-only float method elsewhere in the four crates' `src/` trees, unit
 tests included (`tests/` files are separate crates outside the lint, where the `std` methods serve
 as the oracle)
@@ -208,17 +212,20 @@ them, because nothing re-measures them in CI.
 ## The crate map
 
 Twelve engine crates, plus the unpublished firmware image `oce-firmware-link` (`firmware/link`),
-which links the `no_std` core into a bare-metal binary, and eight unpublished leverage crates above
+which links the `no_std` core into a bare-metal binary, and nine unpublished leverage crates above
 the facade, `oce-replay` (`crates/leverage/oce-replay`), `oce-author` (`crates/leverage/oce-author`),
 `oce-cli` (`crates/leverage/oce-cli`), `oce-vocab` (`crates/leverage/oce-vocab`), `oce-verify`
 (`crates/leverage/oce-verify`), `oce-diff` (`crates/leverage/oce-diff`), `oce-registry`
-(`crates/leverage/oce-registry`) and `oce-bind` (`crates/leverage/oce-bind`): 21 workspace members, 10 publishable and eleven private.
+(`crates/leverage/oce-registry`), `oce-bind` (`crates/leverage/oce-bind`) and `oce-cadence`
+(`crates/leverage/oce-cadence`): 22 workspace members, 10 publishable and twelve private.
 The dependency direction is acyclic and organized around the seam
 above.
 Their responsibilities below do not imply equal support or publication status: publication is
 read from each crate's `publish` flag and checked by the
 [package validator](ci-and-the-gate.md#the-package-validator), and a publishable implementation
 crate is registry closure for the facade, not an independently supported host API.
+[Crates a host may link](facade-contracts.md#crates-a-host-may-link) says which leverage crates a
+host may pin and what may change in them before 1.0.
 
 **Execution core (Group A — no store, no database):**
 
@@ -226,9 +233,9 @@ crate is registry closure for the facade, not an independently supported host AP
 | --- | --- |
 | `oce-model` | Pure value/connector/instance/connection types; the `Value` enum (Real/Integer/Boolean/String/Enum) and the flattened model graph — the shared executable truth. Also the plain-data resolved-model DTOs (`resolved_model`) that `oce-api` returns from a load and `oce-store` re-exports, so neither of those crates depends on the other. |
 | `oce-expr` | The binding-expression parser and evaluator for parameter assignments (OBC §7.7.2; closed-world, pure). Bounded on structure: input deeper than `MAX_NESTING_DEPTH` (64) or wider than `MAX_EXPR_NODES` (4096) is a typed error, not a stack overflow (`crates/oce-expr/src/lib.rs`). Depth counts real nesting only; a left-associative chain such as `a+b+…` is bounded by the node cap and evaluated iteratively. |
-| `oce-blocks` | The `Block` trait and the native CDL elementary-block library, publicly enumerable at runtime via `catalog()` (`crates/oce-blocks/src/catalog.rs`; `std` builds only) with ports, parameter rules, honest parameter defaults, the class signature hash and the target-bound flag per class. |
+| `oce-blocks` | The `Block` trait and the native CDL elementary-block library, publicly enumerable at runtime via `catalog()` (`crates/oce-blocks/src/catalog.rs`; `std` builds only) with ports, parameter rules, honest parameter defaults, the class signature hash, the class identity hash (`identity_hash`, what a content id records) and the target-bound flag per class. |
 | `oce-validate` | Loader conformance: subset rejection, single-assignment, type and attribute unification, parameter rules. |
-| `oce-graph` | The deterministic scheduler and executor: direct-feedthrough DAG, algebraic-loop rejection, its own Kahn topological sort, the tick loop, and the slot-indexed HostTick v1 frame driver around it (`oce_graph::frame`) that the facade and the blob entry both call. Also the `OCEB` [compiled-schedule blob](compiled-schedule-blob.md) codec (`oce_graph::blob`): the decoder and the execution entry (`blob::Executable`) a `no_std + alloc` target runs, the byte writer the facade encodes with, and the summary reader (`blob::inspect`) that reports what a blob records and, by running the decoder's own building pass and dropping its result, whether this build accepts it. |
+| `oce-graph` | The deterministic scheduler and executor: direct-feedthrough DAG, algebraic-loop and continuous-loop rejection, its own Kahn topological sort, the tick loop, and the slot-indexed HostTick v1 frame driver around it (`oce_graph::frame`) that the facade and the blob entry both call. Also the `OCEB` [compiled-schedule blob](compiled-schedule-blob.md) codec (`oce_graph::blob`): the decoder and the execution entry (`blob::Executable`) a `no_std + alloc` target runs, the byte writer the facade encodes with, and the summary reader (`blob::inspect`) that reports what a blob records and, by running the decoder's own building pass and dropping its result, whether this build accepts it. |
 | `oce-cxf` | CXF (Control eXchange Format) JSON-LD ↔ model graph, both directions. The resolver owns all lowering: composites are flattened away, parameters grounded and array parameters normalized to per-element scalars, so nothing elaborates the graph after it. Full `.mo` flattening is not implemented. Composite nesting is bounded at 64. Boundary lowering is iterative and separately bounded at 64 non-top `isConnectedTo` hops per path, 65,536 target examinations, and 8 MiB of aggregate target-IRI bytes per document. The accept/reject contract is written out in [cxf-composite-subset.md](cxf-composite-subset.md). |
 | `oce-semantics` | **Active effective-point metadata resolver.** Derives metadata from connector attributes, direction, value type and defaults; this is unrelated to the removed semantic-template loader. Raw `__cdl` / `__CDL` annotation parsing remains deferred. It stays a wired, publishable `oce-api` implementation dependency, not an independently supported API. |
 | `oce-diag` | The shared diagnostic vocabulary (`Severity` / `DiagCode` / `Diagnostic`) across the ingest path. Zero dependencies. |
@@ -251,6 +258,7 @@ crate is registry closure for the facade, not an independently supported host AP
 
 | Crate | Responsibility |
 | --- | --- |
+| `oce-cadence` | **Leverage, `publish = false`.** [Nominal frame instants](../crates/leverage/oce-cadence/README.md) for a host on a schedule: instants, arrival windows and where a clock reading falls, and the frame-continuity flag a host supplies when an observation was lost. `no_std` with no dependencies, so it is the one leverage crate a host may embed in firmware. |
 | `oce-bind` | **Leverage, `publish = false`.** [Offline binding](../crates/leverage/oce-bind/README.md) over the facade, with revalidated live frame plans. |
 | `oce-registry` | **Leverage, `publish = false`.** The bounded `oce/registry/v1` reader, provenance lookup and byte-taking [bundle verifier](../crates/leverage/oce-registry/README.md). Re-emits through `oce-author`, checks graph identity through `oce-api` and replays through `oce-verify`. Transport and publication belong to the caller. |
 | `oce-replay` | **Leverage, `publish = false`.** Historical replay ([design note](design/replay.md)): frame sources by slot (owned columns, a bounded CSV reader, step lists), the missing-sample policy (refuse and stop by default; every hold, fallback, skip and refusal recorded), a columnar bit-exact trace with a documented size per frame, and a resumable cursor over the facade's slot entry (`Engine::execute_slots`). It is host policy applied offline, never engine policy; `oce-bless` is its one other `oce-*` edge, as a dev-dependency. |

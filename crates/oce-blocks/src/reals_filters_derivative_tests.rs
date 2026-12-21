@@ -9,7 +9,8 @@ use std::cell::RefCell;
 
 use oce_model::{ParamTable, Value};
 
-use super::{Block, BlockKind, Ctx, Derivative, Diagnostics, NoopDiagnostics};
+use super::{Block, BlockKind, Derivative, Diagnostics, NoopDiagnostics};
+use crate::tests::clocked_region::Region;
 
 const CANONICAL_NAN: u64 = 0x7ff8_0000_0000_0000;
 const T_FLOOR_WARNING: &str = "Derivative: time-constant input T is NaN or below the 100*eps floor; clamping T_nonZero to 1e-13";
@@ -31,10 +32,8 @@ impl Diagnostics for CapturingDiagnostics {
     }
 }
 
-fn init_region(block: &dyn Block) -> Vec<u64> {
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &ParamTable::default());
-    region
+fn init_region(block: &dyn Block) -> Region {
+    Region::seeded(block, &ParamTable::default())
 }
 
 /// `Derivative` inputs in the upstream connector declaration order `k, T, u`.
@@ -44,14 +43,14 @@ fn derivative_inputs(k: f64, t_const: f64, u: f64) -> [Value; 3] {
 
 fn derivative_emit(
     block: &Derivative,
-    region: &[u64],
+    region: &Region,
     t: f64,
     k: f64,
     t_const: f64,
     u: f64,
 ) -> Value {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let mut out = None;
     block.emit_from_state(
         &cx,
@@ -67,14 +66,14 @@ fn derivative_emit(
 
 fn derivative_tick_with_diag(
     block: &Derivative,
-    region: &mut [u64],
+    region: &mut Region,
     t: f64,
     k: f64,
     t_const: f64,
     u: f64,
     diag: &dyn Diagnostics,
 ) -> Value {
-    let cx = Ctx::new(t, diag);
+    let cx = region.ctx(t, diag);
     let mut out = None;
     block.emit_from_state(
         &cx,
@@ -86,12 +85,13 @@ fn derivative_tick_with_diag(
         },
     );
     block.update_state(&cx, &derivative_inputs(k, t_const, u), region);
+    region.accept(t);
     out.expect("Derivative must emit one output")
 }
 
 fn derivative_tick(
     block: &Derivative,
-    region: &mut [u64],
+    region: &mut Region,
     t: f64,
     k: f64,
     t_const: f64,
@@ -106,7 +106,7 @@ fn derivative_drive_with_diag(
     block: &Derivative,
     steps: &[(f64, f64, f64, f64)],
     diag: &dyn Diagnostics,
-) -> (Vec<Value>, Vec<u64>) {
+) -> (Vec<Value>, Region) {
     let mut region = init_region(block);
     let mut trace = Vec::with_capacity(steps.len());
     for &(t, k, t_const, u) in steps {
@@ -123,7 +123,7 @@ fn derivative_drive_with_diag(
     (trace, region)
 }
 
-fn derivative_drive(block: &Derivative, steps: &[(f64, f64, f64, f64)]) -> (Vec<Value>, Vec<u64>) {
+fn derivative_drive(block: &Derivative, steps: &[(f64, f64, f64, f64)]) -> (Vec<Value>, Region) {
     let diag = NoopDiagnostics;
     derivative_drive_with_diag(block, steps, &diag)
 }
@@ -155,8 +155,8 @@ fn derivative_contract_is_three_input_stateful_feedthrough() {
             "Derivative input {input} must feed through"
         );
     }
-    // State: filter word x, previous-time word, and the one-shot T-floor warn latch.
-    assert_eq!(derivative.state_len(), 3);
+    // State: filter word x and the one-shot T-floor warn latch; no previous time.
+    assert_eq!(derivative.state_len(), 2);
 }
 
 #[test]

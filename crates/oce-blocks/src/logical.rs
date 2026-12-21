@@ -14,7 +14,7 @@ use crate::state_contract_sample_clock::{
     SAMPLE_TRIGGER_STARTED, SAMPLE_TRIGGER_WARNED,
 };
 use crate::{
-    Block, BlockKind, BlockSignature, Ctx, EventSignal, PortKind, PortShape,
+    Block, BlockKind, BlockSignature, Ctx, EventSignal, FeedthroughInputs, PortKind, PortShape,
     ResolvedBlockSignature, Time, read_bool,
 };
 
@@ -160,6 +160,14 @@ impl Block for MultiAnd {
     fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool {
         out_idx == 0 && in_idx < self.inputs.len()
     }
+
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        if out_idx == 0 {
+            FeedthroughInputs::All
+        } else {
+            FeedthroughInputs::NONE
+        }
+    }
     fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let y = !self.inputs.is_empty() && (0..self.inputs.len()).all(|i| read_bool(inputs, i));
         emit(0, Value::Boolean(y));
@@ -211,6 +219,14 @@ impl Block for MultiOr {
     }
     fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool {
         out_idx == 0 && in_idx < self.inputs.len()
+    }
+
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        if out_idx == 0 {
+            FeedthroughInputs::All
+        } else {
+            FeedthroughInputs::NONE
+        }
     }
     fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let y = (0..self.inputs.len()).any(|i| read_bool(inputs, i));

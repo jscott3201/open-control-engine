@@ -245,14 +245,35 @@ fn malformed_descriptor_fields_refuse_instead_of_becoming_ignored_extensions() {
         DESCRIPTOR.replace("io-schema:1", "io-schema:4294967296"),
         DESCRIPTOR.replace("792b6a02", "792B6A02"),
         DESCRIPTOR.replace("HostTick-v1", "arbitrary"),
-        DESCRIPTOR.replace("0.12.0", "010.12.0"),
-        DESCRIPTOR.replace("0.12.0", "0.12.0-01"),
-        DESCRIPTOR.replace("0.12.0", "0.12.0+"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v01"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v0"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-1"),
+        DESCRIPTOR.replace("HostTick-v1", "Host-Tick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "Host_Tick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "1HostTick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v4294967296"),
+        // Hostile spellings of the profile label: never normalised, never read as another label.
+        DESCRIPTOR.replace("HostTick-v1", "HostT\u{ed}ck-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "\u{41d}ostTick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v1 "),
+        DESCRIPTOR.replace("HostTick-v1", " HostTick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "Host\u{7}Tick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v1\t"),
+        DESCRIPTOR.replace("HostTick-v1", "Host\0Tick-v1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v1\0"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-V1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v+1"),
+        DESCRIPTOR.replace("HostTick-v1", "HostTick-v-1"),
+        DESCRIPTOR.replace("0.13.0", "010.13.0"),
+        DESCRIPTOR.replace("0.13.0", "0.13.0-01"),
+        DESCRIPTOR.replace("0.13.0", "0.13.0+"),
         DESCRIPTOR.replace("content:none", "content:"),
         // The descriptor release 0.4.0 wrote under this same revision number (its last three
         // lines differ): the `export` line is refused by the grammar, never read as content.
         DESCRIPTOR.replace(
-            "execution-profile-schema:1\noce-api-version:0.12.0\ncontent:none",
+            "execution-profile-schema:1\noce-api-version:0.13.0\ncontent:none",
             "execution-profile-schema:2\noce-api-version:0.4.0\nexport:none",
         ),
         DESCRIPTOR.replace("content:none", "export:none"),
@@ -327,14 +348,21 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
             "HostTick-v2",
             CompatibilityMismatch::ExecutionProfile,
         ),
+        // The label the event-iteration driver will carry (#1200) is well formed and names
+        // another profile.
+        (
+            "HostTick-v1",
+            "EventSettled-v1",
+            CompatibilityMismatch::ExecutionProfile,
+        ),
         (
             "execution-profile-schema:1",
             "execution-profile-schema:2",
             CompatibilityMismatch::ExecutionProfile,
         ),
         (
-            "0.12.0",
-            "0.12.0-next.1+build.01",
+            "0.13.0",
+            "0.13.0-next.1+build.01",
             CompatibilityMismatch::Build,
         ),
         (
@@ -378,6 +406,90 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
         Err(ReplayError::DescriptorMismatch(
             CompatibilityMismatch::ContentIdMismatch
         ))
+    );
+}
+
+#[test]
+fn a_record_carrying_a_release_0_12_0_descriptor_has_the_same_profile_and_another_build() {
+    // Engines up to 0.12.0 wrote the same label, `HostTick-v1`, beside their own version, so
+    // such a record reads as the same profile and is refused only for its build.
+    let expected = CompatibilityDescriptor::current(None);
+    let payload = hex(include_str!("fixtures/replay_add.hex"));
+    let current_version = format!("oce-api-version:{}\n", env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        DESCRIPTOR
+            .matches("execution-profile:HostTick-v1\n")
+            .count(),
+        1
+    );
+    assert_eq!(DESCRIPTOR.matches(&current_version).count(), 1);
+    let release = DESCRIPTOR.replace(&current_version, "oce-api-version:0.12.0\n");
+    assert_ne!(release, DESCRIPTOR);
+    let bytes = assemble(&release, None, &payload);
+    for _ in 0..3 {
+        let record = ReplayRecord::from_bytes(&bytes).unwrap();
+        assert_eq!(
+            record.check_compatible(&expected),
+            Err(ReplayError::DescriptorMismatch(
+                CompatibilityMismatch::Build
+            ))
+        );
+    }
+}
+
+#[test]
+fn a_well_formed_profile_label_decodes_and_compares_exactly_never_as_compatible() {
+    // The grammar accepts any well-formed label so another profile reads as a profile mismatch.
+    // A case variant, another revision or a longer name decodes, then never compares as equal.
+    let expected = CompatibilityDescriptor::current(None);
+    let payload = hex(include_str!("fixtures/replay_add.hex"));
+    let mut labels = [
+        "hosttick-v1",
+        "HOSTTICK-v1",
+        "hostTick-v1",
+        "HostTick-v2",
+        "HostTick-v10",
+        "HostTick-v4294967295",
+        "HostTick1-v1",
+        "EventSettled-v1",
+        "E-v1",
+    ]
+    .map(String::from)
+    .to_vec();
+    // The longest well-formed descriptor: a profile name that brings the text to the cap.
+    let pad = 1024 - DESCRIPTOR.len();
+    labels.push(format!("HostTick{}-v1", "a".repeat(pad)));
+    for label in labels {
+        let text = DESCRIPTOR.replace("HostTick-v1", &label);
+        assert!(text.len() <= 1024, "{label}");
+        let bytes = assemble(&text, None, &payload);
+        for _ in 0..3 {
+            let record = ReplayRecord::from_bytes(&bytes).unwrap();
+            assert_eq!(
+                record.check_compatible(&expected),
+                Err(ReplayError::DescriptorMismatch(
+                    CompatibilityMismatch::ExecutionProfile
+                )),
+                "{label}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_well_formed_descriptor_one_byte_past_the_cap_is_malformed() {
+    let payload = hex(include_str!("fixtures/replay_add.hex"));
+    let at = DESCRIPTOR.replace(
+        "HostTick-v1",
+        &format!("HostTick{}-v1", "a".repeat(1024 - DESCRIPTOR.len())),
+    );
+    assert_eq!(at.len(), 1024);
+    ReplayRecord::from_bytes(&assemble(&at, None, &payload)).unwrap();
+    let past = at.replace("HostTick", "HostTicka");
+    assert_eq!(past.len(), 1025);
+    refuses(
+        &assemble(&past, None, &payload),
+        ReplayError::MalformedDescriptor,
     );
 }
 

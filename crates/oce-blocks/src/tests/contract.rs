@@ -1,3 +1,4 @@
+use super::clocked_region::Region;
 use super::common::*;
 
 #[test]
@@ -407,7 +408,7 @@ fn registry_make_resolves_parameters() {
         ],
     });
     assert_eq!(pid.kind(), BlockKind::Stateful);
-    assert_eq!(pid.state_len(), 3);
+    assert_eq!(pid.state_len(), 2);
 
     let p_reset = (lookup("CDL.Reals.PIDWithReset").unwrap().make)(&ParamTable {
         values: vec![(
@@ -437,22 +438,19 @@ fn registry_make_resolves_parameters() {
             (Arc::from("yMax"), Value::Real(100.0)),
         ],
     });
-    let mut region = vec![0u64; pi_reset.state_len()];
-    pi_reset.init_state(&mut region, &ParamTable::default());
-    let diag = NoopDiagnostics;
-    let cx = Ctx::new(0.0, &diag);
+    let mut region = Region::seeded(pi_reset.as_ref(), &ParamTable::default());
     // Frame 0 with the trigger low, then a rising trigger: that frame emits the reset target.
     let low = [Value::Real(1.0), Value::Real(0.0), Value::Boolean(false)];
-    pi_reset.update_state(&cx, &low, &mut region);
+    pi_reset.update_state(&region.ctx(0.0, &NoopDiagnostics), &low, &mut region);
     let inputs = [Value::Real(1.0), Value::Real(0.0), Value::Boolean(true)];
     assert!(
         emit(pi_reset.as_ref(), &inputs, &region)[0].bit_eq(&Value::Real(4.25)),
         "PIDWithReset.y_reset must default to the resolved xi_start parameter"
     );
 
-    fn tick_real(block: &dyn Block, region: &mut [u64], t: Time, u: f64) -> Value {
+    fn tick_real(block: &dyn Block, region: &mut Region, t: Time, u: f64) -> Value {
         let diag = NoopDiagnostics;
-        let cx = Ctx::new(t, &diag);
+        let cx = region.ctx(t, &diag);
         let inputs = [Value::Real(u)];
         let mut out = None;
         block.emit_from_state(&cx, &inputs, region, &mut |idx, val| {
@@ -460,6 +458,7 @@ fn registry_make_resolves_parameters() {
             out = Some(val);
         });
         block.update_state(&cx, &inputs, region);
+        region.accept(t);
         out.expect("single-output stateful block emits one value")
     }
 
@@ -467,24 +466,21 @@ fn registry_make_resolves_parameters() {
         values: vec![(Arc::from("samplePeriod"), Value::Real(0.5))],
     };
     let sampler = (lookup("CDL.Discrete.Sampler").unwrap().make)(&sampled_params);
-    let mut region = vec![0u64; sampler.state_len()];
-    sampler.init_state(&mut region, &sampled_params);
+    let mut region = Region::seeded(sampler.as_ref(), &sampled_params);
     assert!(tick_real(sampler.as_ref(), &mut region, 0.0, 1.0).bit_eq(&Value::Real(1.0)));
     assert!(tick_real(sampler.as_ref(), &mut region, 0.25, 2.0).bit_eq(&Value::Real(1.0)));
     assert!(tick_real(sampler.as_ref(), &mut region, 0.5, 3.0).bit_eq(&Value::Real(3.0)));
     assert!(tick_real(sampler.as_ref(), &mut region, 0.75, 4.0).bit_eq(&Value::Real(3.0)));
 
     let zero_hold = (lookup("CDL.Discrete.ZeroOrderHold").unwrap().make)(&sampled_params);
-    let mut region = vec![0u64; zero_hold.state_len()];
-    zero_hold.init_state(&mut region, &sampled_params);
+    let mut region = Region::seeded(zero_hold.as_ref(), &sampled_params);
     assert!(tick_real(zero_hold.as_ref(), &mut region, 0.0, 1.0).bit_eq(&Value::Real(1.0)));
     assert!(tick_real(zero_hold.as_ref(), &mut region, 0.25, 2.0).bit_eq(&Value::Real(1.0)));
     assert!(tick_real(zero_hold.as_ref(), &mut region, 0.5, 3.0).bit_eq(&Value::Real(1.0)));
     assert!(tick_real(zero_hold.as_ref(), &mut region, 0.75, 4.0).bit_eq(&Value::Real(3.0)));
 
     let first_hold = (lookup("CDL.Discrete.FirstOrderHold").unwrap().make)(&sampled_params);
-    let mut region = vec![0u64; first_hold.state_len()];
-    first_hold.init_state(&mut region, &sampled_params);
+    let mut region = Region::seeded(first_hold.as_ref(), &sampled_params);
     assert!(tick_real(first_hold.as_ref(), &mut region, 0.0, 1.0).bit_eq(&Value::Real(1.0)));
     assert!(tick_real(first_hold.as_ref(), &mut region, 0.25, 2.0).bit_eq(&Value::Real(1.0)));
     assert!(tick_real(first_hold.as_ref(), &mut region, 0.5, 3.0).bit_eq(&Value::Real(1.0)));
@@ -497,8 +493,7 @@ fn registry_make_resolves_parameters() {
             (Arc::from("Td"), Value::Real(0.1)),
         ],
     });
-    let mut region = vec![0u64; slew.state_len()];
-    slew.init_state(&mut region, &ParamTable::default());
+    let mut region = Region::seeded(slew.as_ref(), &ParamTable::default());
     assert!(tick_real(slew.as_ref(), &mut region, 0.0, 0.0).bit_eq(&Value::Real(0.0)));
     assert!(tick_real(slew.as_ref(), &mut region, 1.0, 10.0).bit_eq(&Value::Real(2.0)));
     assert!(tick_real(slew.as_ref(), &mut region, 2.0, -10.0).bit_eq(&Value::Real(-1.0)));
@@ -511,11 +506,10 @@ fn registry_make_resolves_parameters() {
         ],
     });
     assert_eq!(ramp.kind(), BlockKind::Stateful);
-    assert_eq!(ramp.state_len(), 3);
-    let mut region = vec![0u64; ramp.state_len()];
-    ramp.init_state(&mut region, &ParamTable::default());
+    assert_eq!(ramp.state_len(), 2);
+    let region = Region::seeded(ramp.as_ref(), &ParamTable::default());
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(0.0, &diag);
+    let cx = region.ctx(0.0, &diag);
     let mut out = None;
     let inputs = [Value::Real(10.0), Value::Boolean(true)];
     ramp.emit_from_state(&cx, &inputs, &region, &mut |idx, val| {
@@ -535,7 +529,7 @@ fn registry_make_resolves_parameters() {
         ],
     });
     assert_eq!(proof.kind(), BlockKind::Stateful);
-    assert_eq!(proof.state_len(), 24);
+    assert_eq!(proof.state_len(), 19);
 
     let stage = (lookup("CDL.Integers.Stage").unwrap().make)(&ParamTable {
         values: vec![
@@ -545,19 +539,24 @@ fn registry_make_resolves_parameters() {
         ],
     });
     assert_eq!(stage.kind(), BlockKind::Stateful);
-    assert_eq!(stage.state_len(), 8);
-    let mut region = vec![0u64; stage.state_len()];
-    stage.init_state(&mut region, &ParamTable::default());
+    assert_eq!(stage.state_len(), 7);
+    let region = Region::seeded(stage.as_ref(), &ParamTable::default());
+    let mut emitted = None;
+    stage.emit_from_state(
+        &region.ctx(0.0, &NoopDiagnostics),
+        &[Value::Real(1.0)],
+        &region,
+        &mut |_, value| emitted = Some(value),
+    );
     assert!(
-        emit(stage.as_ref(), &[Value::Real(1.0)], &region)[0].bit_eq(&Value::Integer(3)),
+        emitted.is_some_and(|y| y.bit_eq(&Value::Integer(3))),
         "Stage.pre_y_start must seed the initial output until a post-initial tick updates"
     );
 
     let moving_average = (lookup("CDL.Reals.MovingAverage").unwrap().make)(&ParamTable {
         values: vec![(Arc::from("delta"), Value::Real(0.25))],
     });
-    let mut region = vec![0u64; moving_average.state_len()];
-    moving_average.init_state(&mut region, &ParamTable::default());
+    let mut region = Region::seeded(moving_average.as_ref(), &ParamTable::default());
     assert!(tick_real(moving_average.as_ref(), &mut region, 0.0, 0.0).bit_eq(&Value::Real(0.0)));
     assert!(tick_real(moving_average.as_ref(), &mut region, 0.25, 4.0).bit_eq(&Value::Real(4.0)));
     assert!(tick_real(moving_average.as_ref(), &mut region, 0.5, 0.0).bit_eq(&Value::Real(0.0)));
@@ -667,4 +666,31 @@ fn _assert_block_object_send_sync() {
     fn needs<T: Send + Sync + ?Sized>() {}
     needs::<dyn Block>();
     needs::<Box<dyn Block>>();
+}
+
+#[test]
+fn a_context_reports_the_step_and_skipped_total_it_was_given() {
+    let ctx = Ctx::new(4.0, &NoopDiagnostics)
+        .with_step(1.5)
+        .with_skipped(0.25);
+    assert!(!ctx.is_initial());
+    assert_eq!(ctx.step().to_bits(), 1.5f64.to_bits());
+    assert_eq!(ctx.skipped().to_bits(), 0.25f64.to_bits());
+    // Scoping the context to a block keeps the frame's clock.
+    let scoped = ctx.for_block(oce_model::BlockId(3));
+    assert_eq!(scoped.step().to_bits(), 1.5f64.to_bits());
+    assert_eq!(scoped.skipped().to_bits(), 0.25f64.to_bits());
+    // The step is handed on as given: the zero of a frame at `-0.0` after one at `+0.0`.
+    let zero = Ctx::new(-0.0, &NoopDiagnostics).with_step(-0.0 - 0.0);
+    assert_eq!(zero.step().to_bits(), (-0.0f64).to_bits());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "no time step: see Ctx::with_step")]
+fn a_block_that_keeps_time_refuses_a_context_without_a_step() {
+    let block = IntegratorWithReset::default();
+    let mut region = Region::seeded(&block, &ParamTable::default());
+    let inputs = [Value::Real(1.0), Value::Real(0.0), Value::Boolean(false)];
+    block.update_state(&Ctx::new(0.0, &NoopDiagnostics), &inputs, &mut region);
 }

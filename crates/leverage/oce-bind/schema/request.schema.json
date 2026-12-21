@@ -1,0 +1,546 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:oce:bind:request:1",
+  "title": "oce/bind/v1",
+  "description": "The request `oce-bind` reads. Every member and every table is required; an unused table is []. Rows are arrays of fixed length, named here by title.",
+  "$comment": "The reader alone checks repeated object members, names unique across tables, rows unique by key, references, digests against the subject and index, one use for each required input, bits against value, min against max, pairing arity, UTF-8 byte lengths, 4 MiB for the document, 65,536 distinct IRIs with the index, and the search and report limits.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "scenario",
+    "bundle",
+    "root",
+    "cxf_sha256",
+    "index_sha256",
+    "sources",
+    "triples",
+    "proposals",
+    "host"
+  ],
+  "properties": {
+    "schema": {"const": "oce/bind/v1"},
+    "scenario": {"$ref": "#/$defs/text", "description": "Copied into the report."},
+    "bundle": {"$ref": "#/$defs/text", "description": "Copied into the report."},
+    "root": {"$ref": "#/$defs/iri", "description": "The subject's root IRI."},
+    "cxf_sha256": {
+      "$ref": "#/$defs/sha256",
+      "description": "The subject's digest. Cite it as a source on every use."
+    },
+    "index_sha256": {
+      "$ref": "#/$defs/sha256",
+      "description": "The equipment index's digest. The reader accepts the one it was built with."
+    },
+    "sources": {
+      "description": "Documents that other rows cite by id.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/source"}
+    },
+    "triples": {
+      "description": "The site graph. No inference: state each type, point, part and feed.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/triple"},
+      "maxItems": 16384
+    },
+    "proposals": {
+      "description": "Points to evaluate in place of discovery. One row at most for each input.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/proposal"}
+    },
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "uses",
+        "domains",
+        "constraints",
+        "pairings",
+        "service",
+        "populations",
+        "feedback",
+        "methods",
+        "derivations"
+      ],
+      "properties": {
+        "scope": {
+          "description": "Scopes that other rows name by id.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/scope"}
+        },
+        "uses": {
+          "description": "One row for each required input.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/use"}
+        },
+        "domains": {
+          "description": "Delivered values.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/delivery"}
+        },
+        "constraints": {
+          "description": "Relations between inputs.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/constraint"}
+        },
+        "pairings": {
+          "description": "Evidence for constraints.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/pairing"}
+        },
+        "service": {
+          "description": "What serves what.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/service"}
+        },
+        "populations": {
+          "description": "Members an aggregate covers.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/population"}
+        },
+        "feedback": {
+          "description": "Installed feedback.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/feedback"}
+        },
+        "methods": {
+          "description": "Derivation methods.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/method"}
+        },
+        "derivations": {
+          "description": "Commissioned recipes.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/derivation"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "sha256": {
+      "description": "SHA-256 of raw bytes, 64 lowercase hex digits.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "id": {
+      "description": "A name the host chooses, or a reference to one. Declared names are unique across sources, triples and every host row; `index:` is reserved. Uniqueness and whether a reference resolves are for the reader.",
+      "type": "string",
+      "minLength": 1,
+      "not": {"pattern": "^index:"}
+    },
+    "iri": {
+      "description": "An expanded absolute IRI, compared byte for byte: no prefix, no normalization. The patterns are the scheme and character set, one fragment at most, and the authority with its optional port.",
+      "$comment": "For the reader alone: 1,024 UTF-8 bytes (maxLength counts characters), the address inside brackets, and the non-ASCII code points RFC 3987 leaves out.",
+      "type": "string",
+      "maxLength": 1024,
+      "allOf": [
+        {
+          "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:([A-Za-z0-9._~!$&'()*+,;=:@/?#\\[\\]-]|%[0-9A-Fa-f]{2}|[^\\x00-\\x9f])+$"
+        },
+        {"pattern": "^[^#]*(#[^#]*)?$"},
+        {
+          "pattern": "^[^:]*:(//([^/?#@\\[\\]]*@)?([^/?#@:\\[\\]]*|\\[[A-Za-z0-9._~!$&'()*+,;=:-]+\\])(:[0-9]*)?([/?#][^\\[\\]]*)?|/?([^/\\[\\]][^\\[\\]]*)?)$"
+        }
+      ]
+    },
+    "code": {
+      "description": "A signed 64-bit integer. Write it without a fraction or exponent: `1.0` is a JSON Schema integer, and the reader refuses it.",
+      "type": "integer",
+      "minimum": -9223372036854775808,
+      "maximum": 9223372036854775807
+    },
+    "citations": {
+      "description": "Source ids, at least one.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/id"}
+    },
+    "points": {
+      "description": "A set of IRIs.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/iri"}
+    },
+    "fallback": {"enum": ["none", "feedback-absent"]},
+    "engineering": {
+      "description": "Quantity, scale, QUDT unit IRI and interface enumeration. Use null for what is not stated.",
+      "type": "array",
+      "minItems": 4,
+      "items": false,
+      "prefixItems": [
+        {
+          "title": "quantity",
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/text"}]
+        },
+        {
+          "title": "scale",
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/text"}]
+        },
+        {"title": "unit", "oneOf": [{"type": "null"}, {"$ref": "#/$defs/iri"}]},
+        {
+          "title": "enumeration",
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/enumeration"}]
+        }
+      ]
+    },
+    "enumeration": {
+      "description": "An interface enumeration in declared order. The reader refuses a repeated code, id or symbol.",
+      "type": "array",
+      "minItems": 2,
+      "items": false,
+      "prefixItems": [
+        {"title": "identity", "$ref": "#/$defs/text"},
+        {
+          "title": "items",
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/member"}
+        }
+      ]
+    },
+    "member": {
+      "description": "One member of an interface enumeration.",
+      "type": "array",
+      "minItems": 3,
+      "items": false,
+      "prefixItems": [
+        {"title": "code", "$ref": "#/$defs/code"},
+        {"title": "id", "$ref": "#/$defs/text"},
+        {"title": "symbol", "$ref": "#/$defs/text"}
+      ]
+    },
+    "domain": {
+      "description": "What values a point delivers. The reader refuses min above max.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {"kind": {"const": "Boolean"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "min", "max"],
+          "properties": {
+            "kind": {"const": "Integer"},
+            "min": {"$ref": "#/$defs/decimal"},
+            "max": {"$ref": "#/$defs/decimal"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "class", "min", "max"],
+          "properties": {
+            "kind": {"const": "Enum"},
+            "class": {"$ref": "#/$defs/text"},
+            "min": {"$ref": "#/$defs/code"},
+            "max": {"$ref": "#/$defs/code"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "min", "max"],
+          "properties": {
+            "kind": {"const": "Real"},
+            "min": {"$ref": "#/$defs/endpoint"},
+            "max": {"$ref": "#/$defs/endpoint"}
+          }
+        }
+      ]
+    },
+    "decimal": {
+      "description": "A signed 64-bit integer as a decimal string: no plus sign, no leading zero, no `-0`.",
+      "type": "string",
+      "pattern": "^(0|-?([1-9][0-9]{0,17}|[1-8][0-9]{18}|9[01][0-9]{17}|92[01][0-9]{16}|922[0-2][0-9]{15}|9223[0-2][0-9]{14}|92233[0-6][0-9]{13}|922337[01][0-9]{12}|92233720[0-2][0-9]{10}|922337203[0-5][0-9]{9}|9223372036[0-7][0-9]{8}|92233720368[0-4][0-9]{7}|922337203685[0-3][0-9]{6}|9223372036854[0-6][0-9]{5}|92233720368547[0-6][0-9]{4}|922337203685477[0-4][0-9]{3}|9223372036854775[0-7][0-9]{2}|922337203685477580[0-7])|-9223372036854775808)$"
+    },
+    "endpoint": {
+      "description": "null leaves the end unbounded. Otherwise a finite number and its IEEE-754 binary64 bits, 16 lowercase hex digits. The reader refuses bits that are not the value's; 0 and -0 differ.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "bits"],
+          "properties": {
+            "value": {
+              "type": "number",
+              "minimum": -1.7976931348623157e+308,
+              "maximum": 1.7976931348623157e+308
+            },
+            "bits": {
+              "type": "string",
+              "pattern": "^([0-689a-e][0-9a-f]{2}|7([0-9a-e][0-9a-f]|f[0-9a-e])|f([0-9a-e][0-9a-f]|f[0-9a-e]))[0-9a-f]{13}$"
+            }
+          }
+        }
+      ]
+    },
+    "source": {
+      "description": "A cited document. The path is opaque and never opened.",
+      "type": "array",
+      "minItems": 3,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "path", "$ref": "#/$defs/text"},
+        {"title": "digest", "$ref": "#/$defs/sha256"}
+      ]
+    },
+    "triple": {
+      "description": "One statement about the site. A triple is stated once, whatever its id.",
+      "type": "array",
+      "minItems": 4,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "subject", "$ref": "#/$defs/iri"},
+        {
+          "title": "predicate",
+          "enum": [
+            "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+            "https://brickschema.org/schema/Brick#hasPoint",
+            "https://brickschema.org/schema/Brick#hasPart",
+            "https://brickschema.org/schema/Brick#feeds"
+          ]
+        },
+        {"title": "object", "$ref": "#/$defs/iri"}
+      ]
+    },
+    "proposal": {
+      "description": "Evaluate exactly these points for this input, even none. Without a row the points are discovered by class.",
+      "type": "array",
+      "minItems": 2,
+      "items": false,
+      "prefixItems": [
+        {"title": "input", "$ref": "#/$defs/iri"},
+        {"title": "points", "$ref": "#/$defs/points"}
+      ]
+    },
+    "scope": {
+      "description": "Select a site node by kind.",
+      "type": "array",
+      "minItems": 3,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "kind", "enum": ["unit", "site", "space", "device", "loop"]},
+        {"title": "node", "$ref": "#/$defs/iri"}
+      ]
+    },
+    "use": {
+      "description": "What one required input asks for. One row for each required input of the subject.",
+      "type": "array",
+      "minItems": 10,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "input", "$ref": "#/$defs/iri"},
+        {"title": "context scope", "oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+        {"title": "anchor scope", "oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+        {"title": "served scope", "oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+        {
+          "title": "required fields",
+          "type": "array",
+          "uniqueItems": true,
+          "contains": {"const": "class"},
+          "items": {
+            "enum": [
+              "class",
+              "equipment",
+              "selector",
+              "sourceUnit",
+              "unit",
+              "derivation"
+            ]
+          }
+        },
+        {"title": "required engineering", "$ref": "#/$defs/engineering"},
+        {"title": "sources", "$ref": "#/$defs/citations"},
+        {
+          "title": "quantity sources",
+          "description": "A subset of this row's sources.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/id"}
+        },
+        {
+          "title": "scale sources",
+          "description": "A subset of this row's sources.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/id"}
+        }
+      ]
+    },
+    "delivery": {
+      "description": "What a point delivers.",
+      "type": "array",
+      "minItems": 4,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "point", "$ref": "#/$defs/iri"},
+        {"title": "domain", "$ref": "#/$defs/domain"},
+        {"title": "engineering", "$ref": "#/$defs/engineering"}
+      ]
+    },
+    "constraint": {
+      "description": "A relation over inputs, in order.",
+      "type": "array",
+      "minItems": 5,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "relation", "enum": ["pair", "role", "distinct"]},
+        {"title": "scope", "$ref": "#/$defs/id"},
+        {
+          "title": "inputs",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/iri"}
+        },
+        {"title": "sources", "$ref": "#/$defs/citations"}
+      ]
+    },
+    "pairing": {
+      "description": "Affirm or deny one tuple of points for a `pair` or `role` constraint, one point per constraint input and in that order. Never for `distinct`.",
+      "type": "array",
+      "minItems": 4,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "constraint", "$ref": "#/$defs/id"},
+        {
+          "title": "points",
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/iri"}
+        },
+        {"title": "holds", "type": "boolean"}
+      ]
+    },
+    "service": {
+      "description": "Whether a node serves a scope.",
+      "type": "array",
+      "minItems": 4,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "server", "$ref": "#/$defs/iri"},
+        {"title": "served scope", "$ref": "#/$defs/id"},
+        {"title": "serves", "type": "boolean"}
+      ]
+    },
+    "population": {
+      "description": "The complete set of members.",
+      "type": "array",
+      "minItems": 3,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "scope", "$ref": "#/$defs/id"},
+        {"title": "members", "$ref": "#/$defs/points"}
+      ]
+    },
+    "feedback": {
+      "description": "Whether feedback is installed for a member of a population.",
+      "type": "array",
+      "minItems": 4,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "population", "$ref": "#/$defs/id"},
+        {"title": "member", "$ref": "#/$defs/iri"},
+        {"title": "installed", "type": "boolean"}
+      ]
+    },
+    "method": {
+      "description": "How one input is derived. One row at most for each input.",
+      "type": "array",
+      "minItems": 6,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "input", "$ref": "#/$defs/iri"},
+        {
+          "title": "operation",
+          "description": "`function` with an IRI, or `computation` with text that is compared and never run.",
+          "oneOf": [
+            {
+              "type": "array",
+              "minItems": 2,
+              "items": false,
+              "prefixItems": [
+                {"const": "function"},
+                {"$ref": "#/$defs/iri"}
+              ]
+            },
+            {
+              "type": "array",
+              "minItems": 2,
+              "items": false,
+              "prefixItems": [
+                {"const": "computation"},
+                {"$ref": "#/$defs/text"}
+              ]
+            }
+          ]
+        },
+        {"title": "aggregate", "type": "boolean"},
+        {
+          "title": "alternatives",
+          "type": "array",
+          "items": {"$ref": "#/$defs/alternative"}
+        },
+        {"title": "sources", "$ref": "#/$defs/citations"}
+      ]
+    },
+    "alternative": {
+      "description": "One branch of a method, named once in that method. Point classes are in order and may repeat.",
+      "type": "array",
+      "minItems": 3,
+      "items": false,
+      "prefixItems": [
+        {"title": "branch", "$ref": "#/$defs/text"},
+        {"title": "fallback", "$ref": "#/$defs/fallback"},
+        {"title": "classes", "type": "array", "items": {"$ref": "#/$defs/iri"}}
+      ]
+    },
+    "derivation": {
+      "description": "A commissioned recipe for one output. One row at most for each output.",
+      "type": "array",
+      "minItems": 7,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "output", "$ref": "#/$defs/iri"},
+        {"title": "scope", "$ref": "#/$defs/id"},
+        {"title": "method", "$ref": "#/$defs/id"},
+        {
+          "title": "population",
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]
+        },
+        {"title": "groups", "type": "array", "items": {"$ref": "#/$defs/group"}},
+        {"title": "sources", "$ref": "#/$defs/citations"}
+      ]
+    },
+    "group": {
+      "description": "Source points of one member, or of the whole recipe when the member is null. Points match the branch's classes in order.",
+      "type": "array",
+      "minItems": 4,
+      "items": false,
+      "prefixItems": [
+        {"title": "member", "oneOf": [{"type": "null"}, {"$ref": "#/$defs/iri"}]},
+        {"title": "branch", "$ref": "#/$defs/text"},
+        {"title": "fallback", "$ref": "#/$defs/fallback"},
+        {"title": "points", "type": "array", "items": {"$ref": "#/$defs/iri"}}
+      ]
+    }
+  }
+}

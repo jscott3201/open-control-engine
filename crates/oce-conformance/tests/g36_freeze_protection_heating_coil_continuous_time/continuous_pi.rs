@@ -97,7 +97,7 @@ pub enum Mode {
     Saturated(f64),
 }
 
-/// Forward Euler with the frame convention of the HostTick engine: each frame's output uses the
+/// Forward Euler with the frame convention of the engine: each frame's output uses the
 /// state before the frame, and the frame then integrates its own error over the time since the
 /// previous frame (nothing on the first frame).
 pub fn forward_euler(pi: &ContinuousPi, errors: &[f64], step: f64) -> Vec<f64> {
@@ -115,7 +115,7 @@ pub fn forward_euler(pi: &ContinuousPi, errors: &[f64], step: f64) -> Vec<f64> {
 pub const ROUNDING_PER_FRAME: f64 = 1e-12;
 
 /// Continuous-time PI outputs at each frame instant, and a per-frame bound on how far a
-/// forward-Euler trace with the HostTick frame convention can lie from them.
+/// forward-Euler trace with the engine's frame convention can lie from them.
 pub struct ClosedForm {
     /// Closed-form PI output at each frame instant.
     pub output: Vec<f64>,

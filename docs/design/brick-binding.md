@@ -207,8 +207,12 @@ source references and fact identifiers. Compare plan eligibility separately.
 The binder receives no expected answers.
 
 * **Evidence — Library consumer.** Check in the model, scope and domain facts,
-  source revisions/digests and expected rows keyed by (bundle, expanded input IRI)
-  per scenario. A Library author independent of the binder implementer and the
+  source paths and content digests and expected rows keyed by (bundle, expanded
+  input IRI) per scenario. A request identifies a source by path and digest
+  alone, with no commit ([#1237](https://github.com/jscott3201/open-control-engine/issues/1237)).
+  The [request contract](../../crates/leverage/oce-bind/README.md#write-a-request)
+  has the form a host writes: the schema, the fixtures and the refusals.
+  A Library author independent of the binder implementer and the
   annotation generator writes the expectations by hand. An independent reviewer
   traces each decision, candidate set and reason to source rows and model edges.
   Review and freeze the table **before binder implementation or comparison**.

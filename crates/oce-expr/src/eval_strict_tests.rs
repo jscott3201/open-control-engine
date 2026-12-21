@@ -70,7 +70,10 @@ fn every_absorbing_construct_refuses_its_non_finite_intermediate() {
         ("abs(-1/0)", "-inf"),
         ("floor(1e400)", "inf"),
         ("nanK > 0", "NaN"),
+        // The non-finite operand is refused where it is read, before `==` refuses a Real
+        // operand (issue #1186) or an ordering reads it.
         ("nanK == nanK", "NaN"),
+        ("nanK >= nanK", "NaN"),
         ("(1/0) - (1/0)", "inf"),
         ("ok * 0 + 1/0 * 0", "inf"),
         // Arrays and reductions: an element, a reduction overflow, a comprehension body.
@@ -185,7 +188,7 @@ fn inf_alias_arithmetic_is_ordinary_finite_arithmetic() {
         // Comparison and pass-through behave as "largest Real".
         for (template, expected) in [
             ("A > 1e308", true),
-            ("A == A", true),
+            ("A >= A and A <= A", true),
             ("-A < -1e308", true),
             ("A >= 1.7976931348623157e308", true),
         ] {
@@ -198,6 +201,17 @@ fn inf_alias_arithmetic_is_ordinary_finite_arithmetic() {
                 "`{text}`"
             );
         }
+        // It is a Real, so `==` refuses it as any other (issue #1186).
+        let text = "A == A".replace('A', alias);
+        assert_eq!(
+            refused(&text),
+            ExprError::UnsupportedEquality {
+                op: crate::BinOp::Eq,
+                left: "Real",
+                right: "Real",
+            },
+            "`{text}`"
+        );
         // Overflowing it is refused at load; truncating it to an Integer is refused everywhere.
         for (template, expected) in [
             ("A*2", ExprError::NonFinite { value: "inf" }),

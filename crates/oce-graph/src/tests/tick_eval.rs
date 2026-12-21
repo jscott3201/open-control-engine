@@ -17,10 +17,11 @@ fn tick_feedforward_add_and_source_seed() {
 
     let sched = compile(&b.model, &b.blocks).unwrap();
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
+    let mut clock = Clock::default();
     // Constant outputs are seeded before the first tick (§7 req 3).
     assert!(state.values[o0[0].0 as usize].bit_eq(&Value::Real(2.0)));
 
-    tick_once(&b.model, &sched, &b.blocks, &mut state, 0.0);
+    tick_once(&b.model, &sched, &b.blocks, &mut state, clock.frame(0.0));
     assert!(state.values[add_out[0].0 as usize].bit_eq(&Value::Real(7.0)));
 }
 
@@ -32,12 +33,20 @@ fn init_warning_source_uses_noop_diagnostics_and_tick_delivers_to_sink() {
     let diag = CapturingDiagnostics::default();
 
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
+    let mut clock = Clock::default();
     assert!(
         diag.events.borrow().is_empty(),
         "pre-frame source seeding must drop warnings"
     );
 
-    tick_with_diag(&b.model, &sched, &b.blocks, &mut state, 3.0, &diag);
+    tick_with_diag(
+        &b.model,
+        &sched,
+        &b.blocks,
+        &mut state,
+        clock.frame(3.0),
+        &diag,
+    );
     let events = diag.events.borrow();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].source, "test.WarningSource");
@@ -87,8 +96,9 @@ fn run_stateful_blocks_for(times: &[f64]) -> RunState {
 
     let sched = compile(&b.model, &b.blocks).unwrap();
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
+    let mut clock = Clock::default();
     for &t in times {
-        tick_once(&b.model, &sched, &b.blocks, &mut state, t);
+        tick_once(&b.model, &sched, &b.blocks, &mut state, clock.frame(t));
     }
     state
 }
@@ -124,9 +134,16 @@ fn unit_delay_loop_sequence(n: usize) -> Vec<Value> {
 
     let sched = compile(&b.model, &b.blocks).unwrap();
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
+    let mut clock = Clock::default();
     (0..n)
         .map(|k| {
-            tick_once(&b.model, &sched, &b.blocks, &mut state, k as f64);
+            tick_once(
+                &b.model,
+                &sched,
+                &b.blocks,
+                &mut state,
+                clock.frame(k as f64),
+            );
             state.values[add_out[0].0 as usize].clone()
         })
         .collect()
@@ -179,8 +196,15 @@ fn tick_loop_breaker_scheduled_before_its_producer() {
     );
 
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
+    let mut clock = Clock::default();
     for k in 0..4u32 {
-        tick_once(&b.model, &sched, &b.blocks, &mut state, f64::from(k));
+        tick_once(
+            &b.model,
+            &sched,
+            &b.blocks,
+            &mut state,
+            clock.frame(f64::from(k)),
+        );
         let want = Value::Real(f64::from(k + 1));
         let got = &state.values[add_out[0].0 as usize];
         assert!(got.bit_eq(&want), "tick {k}: got {got:?}, want {want:?}");
@@ -189,7 +213,7 @@ fn tick_loop_breaker_scheduled_before_its_producer() {
 
 #[test]
 fn pre_cut_feedback_advances_without_event_iteration() {
-    // This loop has no same-time Boolean fixed point. HostTick v1 accepts it and advances once per
+    // This loop has no same-time Boolean fixed point. The engine accepts it and advances once per
     // call, including repeated calls at one timestamp.
     let mut b = ModelBuilder::default();
     let (_pre, pre_in, pre_out) = b.block_real(make(
@@ -202,9 +226,10 @@ fn pre_cut_feedback_advances_without_event_iteration() {
 
     let sched = compile(&b.model, &b.blocks).unwrap();
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
+    let mut clock = Clock::default();
     let expected = [false, true, false, true];
     for (k, exp) in expected.iter().enumerate() {
-        tick_once(&b.model, &sched, &b.blocks, &mut state, 0.0);
+        tick_once(&b.model, &sched, &b.blocks, &mut state, clock.frame(0.0));
         let got = &state.values[pre_out[0].0 as usize];
         assert!(
             got.bit_eq(&Value::Boolean(*exp)),

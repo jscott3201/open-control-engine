@@ -102,6 +102,8 @@ fn drive(
     let diagnostics = NoopDiagnostics;
     let mut t = origin;
     let mut initial = true;
+    // The time of the last frame the block took: the frame driver's step is measured from it.
+    let mut previous = origin;
     for step in 0..STEPS {
         if step > 0 {
             t += TIME_STEPS[(step - 1) % TIME_STEPS.len()];
@@ -120,7 +122,9 @@ fn drive(
             values.push(Value::Boolean(combination & 1 == 1));
             values.push(Value::Boolean(combination & 2 == 2));
         }
-        let cx = Ctx::new(t, &diagnostics).with_initial(initial);
+        let cx = Ctx::new(t, &diagnostics)
+            .with_initial(initial)
+            .with_step(if initial { 0.0 } else { t - previous });
         let mut written = vec![false; outputs.len()];
         let mut breaches = Vec::new();
         let mut emit = |port: usize, value: Value| {
@@ -163,6 +167,7 @@ fn drive(
             format!("{label} origin {origin} settled {settled} step {step} t {t}: {breach}")
         }));
         tally.frames += 1;
+        previous = t;
         initial = false;
     }
 }

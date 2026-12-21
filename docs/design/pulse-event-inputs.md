@@ -691,7 +691,7 @@ its superseded wording kept).
   `TimerAccumulating`'s reset shows 0 either way, each as OpenModelica does.
 - **The stored word is read only by the event test.** Each consumer stores `w` in the word that
   held the previous input: `OnCounter` words 1 and 2 (trigger, reset), `TriggeredSampler`,
-  `TriggeredMax` and `TriggeredMovingMean` word 1, `IntegratorWithReset` word 2, `PIDWithReset`'s
+  `TriggeredMax` and `TriggeredMovingMean` word 1, `IntegratorWithReset` word 2 (word 1 since #1232), `PIDWithReset`'s
   trigger word (PI and PID only), `Latch` and `Toggle` word 1 (`u`'s; `clr`'s is not stored),
   `TimerAccumulating` word 3. In
   every class that word is read only by `fire(...)`, the event test, never by an output, by

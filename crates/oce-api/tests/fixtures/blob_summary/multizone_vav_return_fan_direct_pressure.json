@@ -1,21 +1,21 @@
 {
   "format_version": 1,
-  "engine_version": "0.12.0",
-  "content_id": "oce:canon1:9c50bcf3b9b96399a492c3873da1cb98be6f57a1356a32dbcb7669734c549a2f",
+  "engine_version": "0.13.0",
+  "content_id": "oce:canon1:e04cd10f9246dee47e7539da8a7d7b236f992d2a687065b8ed270e82b898bdbc",
   "target_bound": false,
   "classes": [
     {"class_path": "CDL.Logical.And", "signature_hash": "fba4488a9b2e9af8"},
     {"class_path": "CDL.Reals.Divide", "signature_hash": "5ad12a2a9d7991a3"},
     {"class_path": "CDL.Reals.Line", "signature_hash": "58b76f20df1446c7"},
-    {"class_path": "CDL.Reals.MovingAverage", "signature_hash": "63a93f78876e8589"},
-    {"class_path": "CDL.Reals.PID", "signature_hash": "b4b36229c49f1f48"},
+    {"class_path": "CDL.Reals.MovingAverage", "signature_hash": "de6a74de3561ad34"},
+    {"class_path": "CDL.Reals.PID", "signature_hash": "5e6252da9000b309"},
     {"class_path": "CDL.Reals.Sources.Constant", "signature_hash": "b9e8555971726cdf"},
     {"class_path": "CDL.Reals.Switch", "signature_hash": "7c9e0945494c71ac"},
     {"class_path": "urn:oce:lowering#PassThrough.Boolean", "signature_hash": "08af7fe1126e3eb8"}
   ],
   "instances": [
-    {"block": 0, "class": 3, "stateful": true, "state_words": 4110, "initial_state_crc": "0a5e7b75"},
-    {"block": 1, "class": 4, "stateful": true, "state_words": 2, "initial_state_crc": "863f63a7"},
+    {"block": 0, "class": 3, "stateful": true, "state_words": 4109, "initial_state_crc": "d0236d6d"},
+    {"block": 1, "class": 4, "stateful": true, "state_words": 1, "initial_state_crc": "8c28b28a"},
     {"block": 2, "class": 2, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 3, "class": 2, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 4, "class": 6, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},

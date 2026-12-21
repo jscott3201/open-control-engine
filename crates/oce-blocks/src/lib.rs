@@ -52,14 +52,19 @@ mod class_signature;
 mod constructed;
 mod declared_parameters;
 mod element_extents;
+mod feedthrough;
 pub use catalog_rules::ParamRuleProjection;
-pub use class_signature::{class_is_target_bound, class_signature_hash};
+pub use class_signature::{
+    ClassIdentityHash, class_identity_hash, class_is_target_bound, class_signature_hash,
+};
 pub use constructed::{ConstructedBudget, MAX_CONSTRUCTED_WORDS, MAX_CONSTRUCTION_PEAK_BYTES};
+pub use feedthrough::FeedthroughInputs;
 mod conversions;
 mod discrete;
 mod discrete_sampled;
 mod dwell;
 mod dynamics;
+mod held_input;
 mod integers;
 mod integers_edge;
 mod integers_stage;
@@ -435,12 +440,17 @@ pub struct Ctx<'a> {
     t: Time,
     diag: &'a dyn Diagnostics,
     initial: bool,
+    /// `None` on a context no frame driver built.
+    step: Option<f64>,
+    skipped: f64,
     numeric: numeric::Probe<'a>,
 }
 
 impl<'a> Ctx<'a> {
     /// Build a per-tick context from scheduler-owned time and diagnostics sink. The context is not
-    /// the initial frame; see [`Ctx::with_initial`].
+    /// the initial frame ([`Ctx::with_initial`]) and carries no time step: supply one with
+    /// [`Ctx::with_step`] before evaluating a class that keeps time, because [`Ctx::step`] panics
+    /// in a debug build without it.
     #[must_use]
     pub fn new(t: Time, diag: &'a dyn Diagnostics) -> Self {
         Self {
@@ -448,6 +458,8 @@ impl<'a> Ctx<'a> {
             diag,
             block_index: 0,
             initial: false,
+            step: None,
+            skipped: 0.0,
             numeric: numeric::Probe::default(),
         }
     }
@@ -498,6 +510,47 @@ impl<'a> Ctx<'a> {
     #[must_use]
     pub fn is_initial(&self) -> bool {
         self.initial
+    }
+
+    /// The same context carrying the frame driver's time step in seconds: this frame's time
+    /// less the previous accepted frame's, and `0.0` at the initial frame. The frame driver
+    /// computes it from its own previous accepted time, and the evaluator sets it here on every
+    /// evaluation. It is the only source of a block's step: no class stores a previous time
+    /// (issue #1164). A direct single-block context must supply it, with `0.0` at the initial
+    /// frame, before it evaluates a class that keeps time.
+    #[must_use]
+    pub fn with_step(mut self, step: f64) -> Self {
+        self.step = Some(step);
+        self
+    }
+
+    /// The same context carrying the driver's skipped total in seconds: the sum of the intervals
+    /// the host re-anchored over. No re-anchor call exists yet, so the driver always supplies
+    /// `+0.0`, and no class reads it.
+    #[must_use]
+    pub fn with_skipped(mut self, skipped: f64) -> Self {
+        self.skipped = skipped;
+        self
+    }
+
+    /// The frame's time step in seconds, as the frame driver computed it ([`Ctx::with_step`]):
+    /// `0.0` at the initial frame and at a repeated time. On a driver's context it is never
+    /// below zero; it is `-0.0` when a frame at `-0.0` follows one at `+0.0`, which the driver
+    /// admits as a repeated time.
+    ///
+    /// # Panics
+    /// In a debug build, on a context that was never given a step: a class that integrates would
+    /// otherwise stand still and report nothing. A release build reads `0.0` there.
+    #[must_use]
+    pub fn step(&self) -> f64 {
+        debug_assert!(self.step.is_some(), "no time step: see Ctx::with_step");
+        self.step.unwrap_or(0.0)
+    }
+
+    /// The driver's skipped total in seconds ([`Ctx::with_skipped`]); `+0.0` today.
+    #[must_use]
+    pub fn skipped(&self) -> f64 {
+        self.skipped
     }
 
     /// Current model time in seconds.
@@ -558,6 +611,37 @@ pub trait Block: Send + Sync {
     /// same-tick) depends on input `in_idx`. This is what cuts the DAG for loop-breakers
     /// (`01` §4.2; `03` §3). Loop-breaker `[S]` blocks return `false` for the state-bearing path.
     fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool;
+
+    /// The inputs output `out_idx` feeds through from, described in constant space: exactly the
+    /// inputs `i` below the resolved input count for which [`Block::feeds_through`]`(i, out_idx)`
+    /// is true ([`FeedthroughInputs`] defines each form). A graph search reads this to follow each
+    /// of a block's feedthrough edges once instead of asking every `(input, output)` pair, which
+    /// for a wide routing block is quadratic in its ports.
+    ///
+    /// The default is [`FeedthroughInputs::Scan`], which makes no claim; it is exact for any
+    /// block. Every registry class whose port count is set by a parameter answers a description
+    /// instead, and `tests/feedthrough_inputs.rs` holds every registry class's answer to its own
+    /// [`Block::feeds_through`] across parameter tables. Called only with `out_idx` below the
+    /// resolved output count; any other value returns some answer. Never panics.
+    ///
+    /// # What a wrong answer costs
+    ///
+    /// `oce-graph`'s continuous-loop check (BUILD and the compiled-schedule decoder) reads only
+    /// this answer for a block's feedthrough, so an answer that disagrees with
+    /// [`Block::feeds_through`] is a safety defect, not a slow path:
+    ///
+    /// - **An input too few** hides that edge: a feedback loop closed through it and the state of
+    ///   a continuous block loads, and runs with a frame-dependent trajectory instead of being
+    ///   refused.
+    /// - **An input too many** adds an edge the block does not have: a legal model is refused as
+    ///   a continuous loop.
+    /// - **[`FeedthroughInputs::Scan`]** is always exact but costs one
+    ///   [`Block::feeds_through`] query per input for each output the search reaches: inputs ×
+    ///   outputs for the block, quadratic in its ports when a parameter sets their count. Only a
+    ///   class with a fixed port count may answer it.
+    fn feedthrough_inputs(&self, _out_idx: usize) -> FeedthroughInputs {
+        FeedthroughInputs::Scan
+    }
 
     /// The role input `in_idx` plays in a `when` event this resolved block applies at the frame of
     /// the event, or `None` when it plays none. Every input with a role also feeds through
@@ -621,10 +705,11 @@ pub trait Block: Send + Sync {
 
     /// Validate a post-tick state region against this resolved block's structural invariants.
     ///
-    /// `state_t` and `prev_t` are finite absolute model times in seconds and have equal bits. The
+    /// `state_t` and `prev_t` are finite absolute model times in seconds and have equal bits:
+    /// `prev_t` is the engine's previous accepted time, which no block stores a copy of. The
     /// default implementation handles fixed schemas; parameter-dependent blocks override it.
-    fn validate_state(&self, region: &[u64], state_t: Time, prev_t: Time) -> Result<(), String> {
-        state_contract::validate(self.signature().class_path, region, state_t, prev_t)
+    fn validate_state(&self, region: &[u64], state_t: Time, _prev_t: Time) -> Result<(), String> {
+        state_contract::validate(self.signature().class_path, region, state_t)
     }
 
     /// Whether this resolved block can represent `t_now` in its current state words.
@@ -1026,9 +1111,6 @@ mod catalog_tests;
 #[cfg(test)]
 mod settled_tests;
 
-#[cfg(test)]
-mod class_signature_tests;
-
 #[cfg(all(test, feature = "std"))]
 mod class_metadata_tests;
 
@@ -1038,6 +1120,8 @@ mod authority_claims_tests;
 #[cfg(test)]
 mod param_rules_tests;
 
+#[cfg(test)]
+mod math_exact_tests;
 #[cfg(test)]
 mod math_tests;
 #[cfg(test)]
@@ -1128,6 +1212,9 @@ mod integers_stage_state_latch_tests;
 mod integers_stage_state_closure_tests;
 
 #[cfg(test)]
+mod pid_anti_windup_tests;
+
+#[cfg(test)]
 mod pid_reset_tests;
 
 #[cfg(test)]
@@ -1138,6 +1225,24 @@ mod psychrometrics_tests;
 
 #[cfg(test)]
 mod pulse_lattice_tests;
+
+#[cfg(test)]
+mod pulse_lattice_rounding_tests;
+
+#[cfg(test)]
+mod held_input_oracle_tests;
+#[cfg(test)]
+mod held_input_reference_tests;
+#[cfg(test)]
+mod held_input_slew_overflow_tests;
+#[cfg(test)]
+mod held_input_slew_tests;
+#[cfg(test)]
+mod held_input_split_tests;
+#[cfg(test)]
+mod held_input_test_support;
+#[cfg(test)]
+mod held_input_tests;
 
 #[cfg(test)]
 mod reals_integrator_tests;

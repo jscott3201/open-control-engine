@@ -125,6 +125,8 @@ use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteI
 pub struct Executable<'a> {
     decoded: Decoded<'a>,
     prev_t: Option<f64>,
+    /// The skipped total: always `+0.0` until a re-anchor call exists (issue #1167).
+    skipped: f64,
     sequence: u64,
     frame_tainted: bool,
     policy: NonFiniteInputPolicy,
@@ -259,6 +261,7 @@ impl<'a> Executable<'a> {
         Self {
             decoded,
             prev_t: None,
+            skipped: 0.0,
             sequence: 0,
             frame_tainted: false,
             policy: NonFiniteInputPolicy::default(),
@@ -356,6 +359,7 @@ impl<'a> Executable<'a> {
                 prev_t: &mut self.prev_t,
                 sequence: &mut self.sequence,
                 tainted: &mut self.frame_tainted,
+                skipped: self.skipped,
             },
             table,
         )
@@ -441,7 +445,9 @@ impl<'a> Executable<'a> {
     /// words and its inputs.
     ///
     /// This is raw state, not a snapshot: no portability tag, manifest or checksum travels, and
-    /// the caller keeps the words with the executable and model time they belong to.
+    /// the caller keeps the words with the executable and model time they belong to. No block
+    /// stores the time of its last frame, so words taken at another model time can pass the
+    /// validation; the next frame then steps every block by this executable's own clock.
     ///
     /// # Errors
     /// A [`StateWordsRefusal`]; nothing was written.

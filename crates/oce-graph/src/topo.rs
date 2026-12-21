@@ -306,7 +306,7 @@ fn first_cycle<K: Ord>(
 /// Render a connector for diagnostics: its authored identity ([`oce_model::Connector::iri`]) when
 /// the graph carries one, otherwise — hand-built unnamed graphs — the block class IRI and dense
 /// ids: `<class-iri>#b<block>.<dir>#c<conn>`.
-fn connector_path(model: &Model, c: ConnectorId) -> ConnectorPath {
+pub(crate) fn connector_path(model: &Model, c: ConnectorId) -> ConnectorPath {
     let conn = &model.connectors[c.0 as usize];
     if let Some(iri) = &conn.iri {
         return ConnectorPath(iri.to_string());

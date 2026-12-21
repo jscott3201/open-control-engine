@@ -23,7 +23,8 @@ fn a_past_stage_latch_is_refused_atomically_in_both_modes() {
             let t = 1000.0_f64;
             let mut target = <$runtime>::from_blob(bytes).unwrap();
             let half = 0.5_f64.to_bits();
-            let bad = [2, ($t).to_bits(), half, half, 1, 1, 1, t.to_bits()].repeat(2);
+            // Seven words a stage; the previous time is the executable's own, `t`.
+            let bad = [2, ($t).to_bits(), half, half, 1, 1, 1].repeat(2);
             target
                 .execute_frame(t, &[Value::Real(0.0)], &NoopDiagnostics)
                 .unwrap();
@@ -31,7 +32,7 @@ fn a_past_stage_latch_is_refused_atomically_in_both_modes() {
             for first in [0, 1] {
                 let mut incoming = bad.clone();
                 if first == 1 {
-                    incoming[..8].copy_from_slice(&good[..8]);
+                    incoming[..7].copy_from_slice(&good[..7]);
                     incoming[0] = 1;
                     incoming[2] = 0.5_f64.to_bits();
                 }
@@ -53,7 +54,7 @@ fn a_past_stage_latch_is_refused_atomically_in_both_modes() {
             target
                 .execute_frame(t + 1.0, &[Value::Real(0.8)], &NoopDiagnostics)
                 .unwrap();
-            assert_eq!((target.state_words()[0], target.state_words()[8]), (2, 2));
+            assert_eq!((target.state_words()[0], target.state_words()[7]), (2, 2));
         }};
     }
     for t in [-1e300_f64, f64::MIN] {
@@ -202,6 +203,7 @@ fn restored_words_continue_a_run_identically() {
 fn refused_words_change_nothing() {
     let mut invalid_regions = 0;
     let mut stateful = 0;
+    let mut real_words_only = 0;
     for (name, bytes) in goldens() {
         let mut executable = Executable::from_blob(&bytes).unwrap();
         let initial = executable.state_words().to_vec();
@@ -235,13 +237,31 @@ fn refused_words_change_nothing() {
 
         run(&mut executable, 0..TICKS / 2, 0);
         let before = executable.state_words().to_vec();
-        // All-ones words fail the first stateful block's own contract (a previous-time word, a
-        // flag or a ring index).
+        // All-ones words fail the contract of the first block that stores a flag, a time or a
+        // ring index. A PI or PD `PID` and a `LimitSlewRate` store one Real word and no time of
+        // their own (issue #1232), and the contract of a Real word is only that it exists: a
+        // model whose state is all of those takes any words of the right length, as raw words.
+        let checked_block = {
+            let decoded = executable.decoded();
+            let mut slots = decoded.state.slots.iter();
+            slots.find_map(|slot| {
+                let class = &decoded.model.blocks[slot.block.0 as usize].class_iri;
+                let real = ["CDL.Reals.PID", "CDL.Reals.LimitSlewRate"].contains(&class.as_ref());
+                (!(real && slot.len == 1)).then_some(slot.block.0)
+            })
+        };
         let refusal = executable.restore_state_words(&vec![u64::MAX; length]);
-        assert!(
-            matches!(refusal, Err(StateWordsRefusal::InvalidRegion { .. })),
-            "{name}: {refusal:?}"
-        );
+        if let Some(block) = checked_block {
+            assert_eq!(
+                refusal,
+                Err(StateWordsRefusal::InvalidRegion { block }),
+                "{name}"
+            );
+        } else {
+            assert_eq!(refusal, Ok(()), "{name}");
+            executable.restore_state_words(&before).unwrap();
+            real_words_only += 1;
+        }
         assert_eq!(executable.state_words(), before.as_slice(), "{name}");
         // A moving-average ring index far outside the ring is refused, not executed.
         for slot in &executable.decoded().state.slots.clone() {
@@ -250,7 +270,7 @@ fn refused_words_change_nothing() {
                 continue;
             }
             let mut words = before.clone();
-            words[slot.offset + 3] = u64::MAX;
+            words[slot.offset + 2] = u64::MAX;
             assert_eq!(
                 executable.restore_state_words(&words),
                 Err(StateWordsRefusal::InvalidRegion {
@@ -266,5 +286,9 @@ fn refused_words_change_nothing() {
     assert!(
         invalid_regions > 0,
         "a golden with a moving average was exercised"
+    );
+    assert!(
+        real_words_only < stateful / 2,
+        "{real_words_only} of {stateful}"
     );
 }

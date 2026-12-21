@@ -14,8 +14,8 @@ use crate::constructed::buffer_words;
 use crate::math;
 use crate::numeric::Probe;
 use crate::{
-    Block, BlockKind, BlockSignature, Ctx, MAX_RESOLVED_PORT_WIDTH, PortKind, PortShape,
-    ResolvedBlockSignature, Time, emit_real,
+    Block, BlockKind, BlockSignature, Ctx, FeedthroughInputs, MAX_RESOLVED_PORT_WIDTH, PortKind,
+    PortShape, ResolvedBlockSignature, Time, emit_real,
 };
 
 /// Minimum accepted integer/logical source table period from the pinned Buildings source.
@@ -440,6 +440,10 @@ impl Block for RealTimeTable {
         false
     }
 
+    fn feedthrough_inputs(&self, _out_idx: usize) -> FeedthroughInputs {
+        FeedthroughInputs::NONE
+    }
+
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let sample = self.table.sample(ctx, self.smoothness, self.extrapolation);
         for out in 0..self.table.nout {
@@ -558,6 +562,10 @@ impl Block for IntegerTimeTable {
         false
     }
 
+    fn feedthrough_inputs(&self, _out_idx: usize) -> FeedthroughInputs {
+        FeedthroughInputs::NONE
+    }
+
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let row = self.row_at(ctx);
         for out in 0..self.table.nout {
@@ -621,6 +629,10 @@ impl Block for LogicalTimeTable {
 
     fn feeds_through(&self, _in_idx: usize, _out_idx: usize) -> bool {
         false
+    }
+
+    fn feedthrough_inputs(&self, _out_idx: usize) -> FeedthroughInputs {
+        FeedthroughInputs::NONE
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {

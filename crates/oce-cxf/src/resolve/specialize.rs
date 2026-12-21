@@ -3,22 +3,18 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use oce_diag::{DiagCode, Diagnostic};
-use oce_expr::{BinOp, EvalResult, ExprAst, Scope, UnOp};
-use oce_model::{
-    EnumClassId, Value, enum_class_id, enum_member_ordinal, enumeration_spelling_hint,
-    is_g36_type_path,
-};
+use oce_expr::{EvalResult, Scope};
+use oce_model::{EnumClassId, enum_class_id, enum_member_ordinal};
 
 use crate::bridge::class_path_of;
 use crate::document_groundings::DocumentGroundings;
 use crate::dto::{IriRef, Node};
-use crate::ground::non_canonical_enumeration_message;
 use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::ScopeFrame;
 
 use super::composite::is_runtime_composite;
 use super::declaration_scope::{Pass, WithheldFindings, evaluate_declarations};
+use super::guard_expressions::evaluate_guard;
 use super::instance_interface::{contains_block_referents, is_derivation_shaped};
 use super::local_name;
 use super::value_types::first_type;
@@ -264,7 +260,7 @@ fn complete_scope<'a>(
     groundings: &mut DocumentGroundings,
     withheld: &mut WithheldFindings<'a>,
     diags: &mut ResolverDiagnostics,
-) -> CompleteScope {
+) -> CompleteScope<'a> {
     let composite_chain = is_runtime_composite(parent);
     let evaluation = evaluate_declarations(
         parent,
@@ -281,328 +277,38 @@ fn complete_scope<'a>(
         },
     );
     withheld.record(&parent.id, evaluation.withheld);
+    // The local names the chain declares, as `evaluate_declarations` binds them, whether or not
+    // they ground: a guard naming one that did not is told so.
+    let declared = parent
+        .has_parameter
+        .iter()
+        .chain(parent.has_constant.iter())
+        .map(|r| local_name(&r.id))
+        .chain(members.iter().map(|iri| local_name(iri)))
+        .collect();
     CompleteScope {
         scope: evaluation.scope,
+        declared,
     }
-}
-
-fn evaluate_guard(
-    node: &Node,
-    scope: &CompleteScope,
-    diags: &mut ResolverDiagnostics,
-) -> Option<bool> {
-    let subject: Arc<str> = Arc::from(node.id.as_str());
-    let Some(expr) = node.cond_expr.as_deref() else {
-        diags.push(
-            Diagnostic::error(
-                DiagCode::ConditionalGuardUnsupported,
-                "conditional node is missing S231:conditionalExpression",
-            )
-            .with_subject(subject),
-        );
-        return None;
-    };
-    let ast = match crate::ground::parse_prepared(expr, normalize_guard_expr) {
-        Ok(ast) => ast,
-        Err(e) => {
-            diags.push(
-                Diagnostic::error(
-                    DiagCode::ConditionalGuardUnsupported,
-                    format!("conditional guard did not parse: {e}"),
-                )
-                .with_subject(subject),
-            );
-            return None;
-        }
-    };
-    if !validate_guard_ast(&ast, scope, &subject, diags) {
-        return None;
-    }
-    match crate::ground::evaluate_parsed_finite(&ast, scope) {
-        Ok(EvalResult::Scalar(Value::Boolean(value))) => Some(value),
-        Ok(_) => {
-            diags.push(
-                Diagnostic::error(
-                    DiagCode::ConditionalGuardUnsupported,
-                    "conditional guard did not evaluate to Boolean",
-                )
-                .with_subject(subject),
-            );
-            None
-        }
-        Err(e) => {
-            diags.push(
-                Diagnostic::error(
-                    DiagCode::ConditionalGuardUnsupported,
-                    format!("conditional guard failed to evaluate: {e}"),
-                )
-                .with_subject(subject),
-            );
-            None
-        }
-    }
-}
-
-fn normalize_guard_expr(expr: &str) -> String {
-    let mut out = String::with_capacity(expr.len());
-    let mut chars = expr.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '!' {
-            if chars.peek() == Some(&'=') {
-                chars.next();
-                out.push_str("<>");
-            } else {
-                out.push_str("not ");
-            }
-        } else {
-            out.push(ch);
-        }
-    }
-    out
-}
-
-fn validate_guard_ast(
-    ast: &ExprAst,
-    scope: &CompleteScope,
-    subject: &Arc<str>,
-    diags: &mut ResolverDiagnostics,
-) -> bool {
-    match ast {
-        ExprAst::Ident(name) => validate_boolean_param(name, scope, subject, diags),
-        ExprAst::Unary(UnOp::Not, inner) => match inner.as_ref() {
-            ExprAst::Ident(name) => validate_boolean_param(name, scope, subject, diags),
-            _ => unsupported(subject, "only `!parameter` is allowed in G36 guards", diags),
-        },
-        ExprAst::Binary(BinOp::And | BinOp::Or, left, right) => {
-            // A long `a and b and …` chain is walked iteratively along its left spine; every
-            // operand is still validated, in source order, so each one reports its own refusal.
-            let mut rights = vec![right.as_ref()];
-            let mut leftmost = left.as_ref();
-            while let ExprAst::Binary(BinOp::And | BinOp::Or, left, right) = leftmost {
-                rights.push(right);
-                leftmost = left;
-            }
-            let mut ok = validate_guard_ast(leftmost, scope, subject, diags);
-            for right in rights.into_iter().rev() {
-                ok &= validate_guard_ast(right, scope, subject, diags);
-            }
-            ok
-        }
-        ExprAst::Binary(BinOp::Eq | BinOp::Ne, left, right) => {
-            validate_enum_comparison(left, right, scope, subject, diags)
-        }
-        _ => unsupported(
-            subject,
-            "guard uses functions, arithmetic, runtime references, or literals outside the profile",
-            diags,
-        ),
-    }
-}
-
-fn validate_boolean_param(
-    name: &str,
-    scope: &CompleteScope,
-    subject: &Arc<str>,
-    diags: &mut ResolverDiagnostics,
-) -> bool {
-    match scope.value(name) {
-        Some(Value::Boolean(_)) => true,
-        Some(_) => unsupported(subject, "bare guard parameter must be Boolean", diags),
-        None => unknown_param(subject, name, diags),
-    }
-}
-
-fn validate_enum_comparison(
-    left: &ExprAst,
-    right: &ExprAst,
-    scope: &CompleteScope,
-    subject: &Arc<str>,
-    diags: &mut ResolverDiagnostics,
-) -> bool {
-    let ExprAst::Ident(param) = left else {
-        return unsupported(
-            subject,
-            "G36 enum comparisons must be `parameter == Enum.literal`",
-            diags,
-        );
-    };
-    let Some(param_value) = scope.value(param) else {
-        return unknown_param(subject, param, diags);
-    };
-    let Value::Enum {
-        class: param_class, ..
-    } = param_value
-    else {
-        return unsupported(
-            subject,
-            "G36 enum comparison parameter is not an enum",
-            diags,
-        );
-    };
-    let ExprAst::EnumRef(reference) = right else {
-        return unsupported(
-            subject,
-            "G36 enum comparison requires a fully-qualified enum literal",
-            diags,
-        );
-    };
-    let Some((class_path, literal)) = reference.rsplit_once('.') else {
-        diags.raise(|| {
-            Diagnostic::error(
-                DiagCode::UnknownEnumLiteral,
-                format!(
-                    "G36 enum literal `{}` is not fully qualified",
-                    crate::excerpt::quoted(reference)
-                ),
-            )
-            .with_subject(Arc::clone(subject))
-        });
-        return false;
-    };
-    let Some(reference_class) = enum_class_id(class_path) else {
-        // A guard literal names its enumeration by the canonical class path only (issue #762):
-        // one whose last segment names a known enumeration is refused naming that path.
-        if let Some(row) = enumeration_spelling_hint(class_path) {
-            let expected = format!(
-                "{}.{}",
-                row.qualified_path,
-                oce_expr::expected_member(row.qualified_path, literal)
-            );
-            diags.raise(|| {
-                Diagnostic::error(
-                    DiagCode::UnknownEnumType,
-                    non_canonical_enumeration_message(class_path, &expected),
-                )
-                .with_subject(Arc::clone(subject))
-            });
-            return false;
-        }
-        let code = if is_g36_type_path(class_path) {
-            DiagCode::UnknownEnumType
-        } else {
-            DiagCode::ConditionalGuardUnsupported
-        };
-        diags.raise(|| {
-            Diagnostic::error(
-                code,
-                format!(
-                    "unsupported guard enum type `{}`",
-                    oce_diag::quoted_identifier(class_path)
-                ),
-            )
-            .with_subject(Arc::clone(subject))
-        });
-        return false;
-    };
-    if enum_member_ordinal(reference_class, literal).is_none() {
-        diags.raise(|| {
-            Diagnostic::error(
-                DiagCode::UnknownEnumLiteral,
-                format!(
-                    "unknown guard enum literal `{}`",
-                    oce_diag::quoted_identifier(reference)
-                ),
-            )
-            .with_subject(Arc::clone(subject))
-        });
-        return false;
-    }
-    if *param_class != reference_class {
-        return unsupported(subject, "guard compares different enum classes", diags);
-    }
-    true
-}
-
-/// Raise the refusal of a guard operand naming no parameter of the parent, on the conditional
-/// subject. Raised, so once the list has ended an operand costs a count (issue #711): one guard can
-/// hold thousands of operands, each a few bytes, and each refusal names the subject's `@id`.
-fn unknown_param(subject: &Arc<str>, name: &str, diags: &mut ResolverDiagnostics) -> bool {
-    diags.raise(|| {
-        Diagnostic::error(
-            DiagCode::ConditionalGuardUnknownParameter,
-            format!(
-                "conditional guard references unknown parameter `{}`",
-                oce_diag::quoted_identifier(name)
-            ),
-        )
-        .with_subject(Arc::clone(subject))
-    });
-    false
-}
-
-#[cfg(test)]
-#[test]
-fn guard_pays_for_source_before_normalization() {
-    oce_expr::with_eval_budget(2, || {
-        let ast = crate::ground::parse_prepared("!x", normalize_guard_expr).unwrap();
-        assert!(matches!(ast, ExprAst::Unary(UnOp::Not, _)));
-        assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
-        assert!(matches!(
-            crate::ground::parse_prepared("!x", |_| -> String { panic!("unpaid normalization") }),
-            Err(oce_expr::ExprError::ExpressionTooExpensive { limit: 2 })
-        ));
-    });
-}
-
-#[cfg(test)]
-#[test]
-fn unknown_guard_parameters_close_on_the_first_displayed_finding_that_does_not_fit() {
-    let owner: Arc<str> = Arc::from("x".repeat(256 * 1024));
-    let shown = format!("{}…", "x".repeat(509));
-    let message = "conditional guard references unknown parameter `unknownFlag`";
-    let mut diagnostics = ResolverDiagnostics::new();
-    let room = message.len() + shown.len();
-    diagnostics.push(Diagnostic::error(
-        DiagCode::MalformedDocument,
-        " ".repeat(oce_diag::MAX_DIAGNOSTIC_TEXT_BYTES - room),
-    ));
-    for _ in 0..3 {
-        unknown_param(&owner, "unknownFlag", &mut diagnostics);
-    }
-    assert_eq!(diagnostics.len(), 3);
-    assert_eq!(
-        diagnostics[1],
-        Diagnostic::error(DiagCode::ConditionalGuardUnknownParameter, message)
-            .with_subject(shown.clone())
-    );
-    assert_eq!(
-        diagnostics[2],
-        Diagnostic::error(
-            DiagCode::ResourceLimitExceeded,
-            format!(
-                "2 more diagnostic(s) are not listed, the first of them `conditional-guard-unknown-parameter` on `{shown}`: a diagnostic list holds at most 8388608 bytes of message and subject text"
-            )
-        )
-    );
-}
-
-/// Raise the refusal of a guard operand outside the G36 guard profile, on the conditional subject;
-/// raised for the reason [`unknown_param`] is.
-fn unsupported(subject: &Arc<str>, message: &str, diags: &mut ResolverDiagnostics) -> bool {
-    diags.raise(|| {
-        Diagnostic::error(DiagCode::ConditionalGuardUnsupported, message)
-            .with_subject(Arc::clone(subject))
-    });
-    false
 }
 
 /// A parent's own grounded declarations (one frame over the empty root; own names are unique),
-/// hash-indexed for guard lookups.
-struct CompleteScope {
+/// hash-indexed for guard lookups: the scope a conditional guard reads
+/// ([`super::guard_expressions`]).
+pub(super) struct CompleteScope<'a> {
     scope: Arc<ScopeFrame>,
+    /// Every local name the parent's chain declares, grounded or not.
+    declared: HashSet<&'a str>,
 }
 
-impl CompleteScope {
-    fn value(&self, name: &str) -> Option<&Value> {
-        // Every own entry is a grounded scalar (`evaluate_declarations` grounds scalars only).
-        match self.scope.lookup(name) {
-            Some(EvalResult::Scalar(value)) => Some(value),
-            _ => None,
-        }
+impl CompleteScope<'_> {
+    /// Whether the parent declares `name`, whether or not it grounded to a scalar.
+    pub(super) fn declares(&self, name: &str) -> bool {
+        self.declared.contains(name)
     }
 }
 
-impl Scope for CompleteScope {
+impl Scope for CompleteScope<'_> {
     fn lookup(&self, name: &str) -> Option<&EvalResult> {
         self.scope.lookup(name)
     }

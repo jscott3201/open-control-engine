@@ -27,7 +27,8 @@ implemented in GitHub #896 deliberately refused some reachable states. In
 `state_contract_stage.rs`, check 3 requires `deadline + hold == deadline` for a true
 condition and positive hold. Check 4 refuses a negative deadline only **after** the
 stored time has advanced past it and adding the hold moves that time. At capture above,
-deadline (word 1) and clock (word 7) still agree. See [the prior decision](stage-settled-state.md).
+deadline (word 1) and clock (then word 7; since issue #1231 the snapshot's own previous
+time) still agree. See [the prior decision](stage-settled-state.md).
 
 ## The same jump elsewhere
 

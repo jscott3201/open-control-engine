@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 // Review these with the candidate README and migration notes. The Library
 // moves independently of engine releases; never derive it from an engine tag.
 const candidateLibrary = {
-  tag: 'v0.3.0',
-  revision: '81ca32f440a6c071e13d487ef089b8a43b5e7ef3',
-  content: 'oce:canon1:2c138913093068ab32184b8f2da806c632adebf2855f88b95882a13ebf6864f9',
+  tag: 'v0.3.1',
+  revision: '5fafc77c4fca5fb148edc37a3fcb79693fd873c2',
+  content: 'oce:canon1:6178acd87dbc5ff9e5df103dc8b20f95f96630020c857c31c65a3ae3713fd9dc',
 };
 const baselines = new Map([
   ['0.11.0', '0.10.0'],
   ['0.12.0', '0.11.0'],
+  ['0.13.0', '0.12.0'],
 ]);
 
 /** @param {string} version @param {typeof import('./identity.mjs').edition.promotion} historical

@@ -1,12 +1,22 @@
 //! Stateful `CDL.Logical` timing and hold blocks.
 //!
-//! The time-based blocks all use the shared `dynamics` tick-delta convention: `dt=0` on the first
-//! tick and otherwise `ctx.t() - prev_t`. No block assumes a fixed internal step.
+//! The time-based blocks take each frame's step from the frame driver ([`Ctx::step`]: `0.0` at
+//! the initial frame, otherwise the frame time less the previous accepted time) and its initial
+//! flag ([`Ctx::is_initial`]). None stores a previous time, and none assumes a fixed step
+//! (issue #1164).
+//!
+//! State layouts, in words:
+//!
+//! | Class | Words |
+//! | --- | --- |
+//! | `Timer` | 0 entry time, 1 previous `u`, 2 `passed` |
+//! | `TimerAccumulating` | 0 accumulated time, 1 previous `u`, 2 previous `reset` (`w`), 3 `passed` |
+//! | `TrueDelay` | 0 timer, 1 previous `u`, 2 held output |
+//! | `TrueFalseHold`, `TrueHoldWithReset` | 0 held output, 1 timer |
 
 use oce_model::{ParamTable, Value, determinism::det_max};
 
 use crate::dwell::dwell_reached_with_probe;
-use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
 use crate::numeric::Expression;
 use crate::settled::{fire, settled_input};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_bool};
@@ -24,9 +34,8 @@ fn positive_duration(x: f64) -> f64 {
 }
 
 pub(crate) const ACC_WORD: usize = 0;
-pub(crate) const PREV_T_WORD: usize = 1;
-pub(crate) const PREV_U_WORD: usize = 2;
-const TIMER_PASSED_WORD: usize = 3;
+pub(crate) const PREV_U_WORD: usize = 1;
+const TIMER_PASSED_WORD: usize = 2;
 
 /// `CDL.Logical.Timer` — elapsed time since the last rising edge of `u`.
 ///
@@ -56,7 +65,9 @@ impl Timer {
         if !u {
             return 0.0;
         }
-        if is_first_tick(region[PREV_T_WORD]) || !word_bool(region[PREV_U_WORD]) {
+        // A seeded region holds a false previous `u`, so the initial frame needs no test of
+        // its own.
+        if !word_bool(region[PREV_U_WORD]) {
             0.0
         } else {
             ctx.t() - f64::from_bits(region[ACC_WORD])
@@ -103,12 +114,11 @@ impl Block for Timer {
     }
 
     fn state_len(&self) -> usize {
-        4
+        3
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
         region[ACC_WORD] = 0.0f64.to_bits();
-        region[PREV_T_WORD] = PREV_T_UNSET;
         region[PREV_U_WORD] = 0;
         region[TIMER_PASSED_WORD] = bool_word(self.t <= 0.0);
     }
@@ -130,17 +140,16 @@ impl Block for Timer {
         let u = read_bool(inputs, 0);
         let y = self.y_now(ctx, inputs, region);
         let passed = self.passed_now(&ctx.already_emitted(), inputs, region, y);
-        if u && (is_first_tick(region[PREV_T_WORD]) || !word_bool(region[PREV_U_WORD])) {
+        if u && !word_bool(region[PREV_U_WORD]) {
             region[ACC_WORD] = ctx.numeric.state_bits(ACC_WORD, ctx.t());
         }
-        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
         region[PREV_U_WORD] = bool_word(u);
         region[TIMER_PASSED_WORD] = bool_word(passed);
     }
 }
 
-const TA_PREV_RESET_WORD: usize = 3;
-const TA_PASSED_WORD: usize = 4;
+const TA_PREV_RESET_WORD: usize = 2;
+const TA_PASSED_WORD: usize = 3;
 
 /// `CDL.Logical.TimerAccumulating` — accumulated true-time, cleared by a `reset` event. `reset`
 /// takes the settled-value rule of issue #800 (`docs/design/pulse-event-inputs.md`; its previous
@@ -175,9 +184,13 @@ impl TimerAccumulating {
     /// Whether `when reset` fires at this frame, by the settled-value rule (issue #800): at the
     /// initial frame (initialisation leaves the `when` inactive) it fires on `i -> w -> s`.
     fn reset_event(ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> bool {
-        let initial = ctx.is_initial() || is_first_tick(region[PREV_T_WORD]);
         let reset = settled_input(inputs, 1, 2, 0);
-        fire(initial, word_bool(region[TA_PREV_RESET_WORD]), reset).any()
+        fire(
+            ctx.is_initial(),
+            word_bool(region[TA_PREV_RESET_WORD]),
+            reset,
+        )
+        .any()
     }
 
     fn y_now(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
@@ -186,10 +199,10 @@ impl TimerAccumulating {
             return 0.0;
         }
         let acc = f64::from_bits(region[ACC_WORD]);
-        if !u || is_first_tick(region[PREV_T_WORD]) || !word_bool(region[PREV_U_WORD]) {
+        if !u || ctx.is_initial() || !word_bool(region[PREV_U_WORD]) {
             acc
         } else {
-            acc + tick_dt(ctx.t(), region[PREV_T_WORD])
+            acc + ctx.step()
         }
     }
 
@@ -243,12 +256,11 @@ impl Block for TimerAccumulating {
     }
 
     fn state_len(&self) -> usize {
-        5
+        4
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
         region[ACC_WORD] = 0.0f64.to_bits();
-        region[PREV_T_WORD] = PREV_T_UNSET;
         region[PREV_U_WORD] = 0;
         region[TA_PREV_RESET_WORD] = 0;
         region[TA_PASSED_WORD] = bool_word(self.t <= 0.0);
@@ -271,7 +283,6 @@ impl Block for TimerAccumulating {
         let y = self.y_now(ctx, inputs, region);
         let passed = self.passed_now(&ctx.already_emitted(), inputs, region, y);
         region[ACC_WORD] = ctx.numeric.state_bits(ACC_WORD, y);
-        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
         region[PREV_U_WORD] = bool_word(read_bool(inputs, 0));
         region[TA_PREV_RESET_WORD] = bool_word(settled_input(inputs, 1, 2, 0).w);
         region[TA_PASSED_WORD] = bool_word(passed);
@@ -279,9 +290,8 @@ impl Block for TimerAccumulating {
 }
 
 pub(crate) const TD_TIMER_WORD: usize = 0;
-pub(crate) const TD_PREV_T_WORD: usize = 1;
-pub(crate) const TD_PREV_U_WORD: usize = 2;
-pub(crate) const TD_HELD_WORD: usize = 3;
+pub(crate) const TD_PREV_U_WORD: usize = 1;
+pub(crate) const TD_HELD_WORD: usize = 2;
 
 /// `CDL.Logical.TrueDelay` — delays rising edges by `delayTime`; falling edges pass immediately.
 /// `[S]`, feedthrough `y <- {u}`, not a loop cut.
@@ -302,7 +312,7 @@ impl TrueDelay {
         if !u {
             return (false, 0.0);
         }
-        let first = is_first_tick(region[TD_PREV_T_WORD]);
+        let first = ctx.is_initial();
         let held = word_bool(region[TD_HELD_WORD]);
         let prev_u = word_bool(region[TD_PREV_U_WORD]);
         let delay = positive_duration(self.delay_time);
@@ -317,8 +327,7 @@ impl TrueDelay {
         } else if !prev_u {
             (delay <= 0.0, 0.0)
         } else {
-            let timer =
-                f64::from_bits(region[TD_TIMER_WORD]) + tick_dt(ctx.t(), region[TD_PREV_T_WORD]);
+            let timer = f64::from_bits(region[TD_TIMER_WORD]) + ctx.step();
             (
                 dwell_reached_with_probe(
                     ctx.numeric,
@@ -353,12 +362,11 @@ impl Block for TrueDelay {
     }
 
     fn state_len(&self) -> usize {
-        4
+        3
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
         region[TD_TIMER_WORD] = 0.0f64.to_bits();
-        region[TD_PREV_T_WORD] = PREV_T_UNSET;
         region[TD_PREV_U_WORD] = 0;
         region[TD_HELD_WORD] = 0;
     }
@@ -383,7 +391,6 @@ impl Block for TrueDelay {
         } else {
             timer.to_bits()
         };
-        region[TD_PREV_T_WORD] = ctx.numeric.state_bits(TD_PREV_T_WORD, ctx.t());
         region[TD_PREV_U_WORD] = bool_word(read_bool(inputs, 0));
         region[TD_HELD_WORD] = bool_word(y);
     }
@@ -391,7 +398,6 @@ impl Block for TrueDelay {
 
 pub(crate) const HOLD_HELD_WORD: usize = 0;
 pub(crate) const HOLD_TIMER_WORD: usize = 1;
-pub(crate) const HOLD_PREV_T_WORD: usize = 2;
 
 /// `CDL.Logical.TrueFalseHold` — minimum dwell time for both true and false output states.
 /// `[S]`, feedthrough `y <- {u}`, not a loop cut.
@@ -420,12 +426,11 @@ impl Default for TrueFalseHold {
 impl TrueFalseHold {
     fn output_and_timer(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> (bool, f64) {
         let u = read_bool(inputs, 0);
-        if is_first_tick(region[HOLD_PREV_T_WORD]) {
+        if ctx.is_initial() {
             return (u, 0.0);
         }
         let held = word_bool(region[HOLD_HELD_WORD]);
-        let timer =
-            f64::from_bits(region[HOLD_TIMER_WORD]) + tick_dt(ctx.t(), region[HOLD_PREV_T_WORD]);
+        let timer = f64::from_bits(region[HOLD_TIMER_WORD]) + ctx.step();
         if u == held {
             (held, timer)
         } else {
@@ -469,13 +474,12 @@ impl Block for TrueFalseHold {
     }
 
     fn state_len(&self) -> usize {
-        3
+        2
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
         region[HOLD_HELD_WORD] = 0;
         region[HOLD_TIMER_WORD] = 0.0f64.to_bits();
-        region[HOLD_PREV_T_WORD] = PREV_T_UNSET;
     }
 
     fn emit_from_state(
@@ -495,7 +499,6 @@ impl Block for TrueFalseHold {
         let (y, timer) = self.output_and_timer(&ctx.already_emitted(), inputs, region);
         region[HOLD_HELD_WORD] = bool_word(y);
         region[HOLD_TIMER_WORD] = ctx.numeric.state_bits(HOLD_TIMER_WORD, timer);
-        region[HOLD_PREV_T_WORD] = ctx.numeric.state_bits(HOLD_PREV_T_WORD, ctx.t());
     }
 }
 
@@ -533,12 +536,12 @@ impl TrueHoldWithReset {
         if clr {
             return (false, 0.0);
         }
-        if is_first_tick(region[HOLD_PREV_T_WORD]) {
+        if ctx.is_initial() {
             return (u, 0.0);
         }
         let held = word_bool(region[HOLD_HELD_WORD]);
         let timer = if held {
-            f64::from_bits(region[HOLD_TIMER_WORD]) + tick_dt(ctx.t(), region[HOLD_PREV_T_WORD])
+            f64::from_bits(region[HOLD_TIMER_WORD]) + ctx.step()
         } else {
             0.0
         };
@@ -578,13 +581,12 @@ impl Block for TrueHoldWithReset {
     }
 
     fn state_len(&self) -> usize {
-        3
+        2
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
         region[HOLD_HELD_WORD] = 0;
         region[HOLD_TIMER_WORD] = 0.0f64.to_bits();
-        region[HOLD_PREV_T_WORD] = PREV_T_UNSET;
     }
 
     fn emit_from_state(
@@ -604,6 +606,5 @@ impl Block for TrueHoldWithReset {
         let (y, timer) = self.output_and_timer(&ctx.already_emitted(), inputs, region);
         region[HOLD_HELD_WORD] = bool_word(y);
         region[HOLD_TIMER_WORD] = ctx.numeric.state_bits(HOLD_TIMER_WORD, timer);
-        region[HOLD_PREV_T_WORD] = ctx.numeric.state_bits(HOLD_PREV_T_WORD, ctx.t());
     }
 }

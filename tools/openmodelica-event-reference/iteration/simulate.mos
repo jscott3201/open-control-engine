@@ -1,0 +1,17 @@
+// Simulate one event-iteration pilot (issue #1193, docs/design/event-iteration.md section 13) in
+// an OpenModelica container. run_pilots.sh writes this file with @PILOT@ and @METHOD@ replaced
+// into the run directory and runs it there; the two libraries are mounted read-only at /libs, the
+// pilots at /scripts, and the container has no network. The pilot is simulated from 0 to 9.3 s
+// under @METHOD@ (cvode, dassl or euler) at tolerance 1e-6, written every 0.1 s and before and
+// after every event, every variable kept, protected ones included (-emit_protected). The stop
+// time is on no sample instant, no half second and no change of any pilot's inputs, so the run's
+// last row is not an event's; canonicalize.py projects the frames 0 to 9 s and never reads it.
+setCommandLineOptions("-d=nogen");
+loadFile("/libs/msl/Complex.mo"); getErrorString();
+loadFile("/libs/msl/ModelicaServices/package.mo"); getErrorString();
+loadFile("/libs/msl/Modelica/package.mo"); getErrorString();
+loadFile("/libs/buildings/Buildings/package.mo"); getErrorString();
+loadFile("/scripts/@PILOT@.mo"); getErrorString();
+simulate(@PILOT@, startTime=0, stopTime=9.3, numberOfIntervals=93,
+  tolerance=1e-6, method="@METHOD@", outputFormat="csv", simflags="-emit_protected");
+getErrorString();

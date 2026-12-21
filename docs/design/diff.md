@@ -171,7 +171,7 @@ a parse refusal of either input, a CXF load refusal, I/O). Exit 1 never means a 
 
 The canonical content id ([content-id note](content-id.md), GitHub #470) is `oce:canon1:` and the
 SHA-256 of a canonical encoding of the **loaded flat graph**: boundary I/O definitions, blocks by
-authored name with class, class signature hash and bound parameters sorted by name, and connections
+authored name with class, class identity hash and bound parameters sorted by name, and connections
 by port index. Authored order, JSON spelling and the instance namespace never enter it; authored
 names do (owner, 2026-11-09), so a rename moves it and this crate's rename pass explains the
 change. It replaces the order-bearing export tag (`cxf:fnv1a128:` over the emitted bytes), and

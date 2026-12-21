@@ -1,0 +1,14 @@
+{ "@context": { "S231": "http://data.ashrae.org/S231#" }, "@graph": [
+{ "@id": "http://example.org#m", "@type": "S231:Block", "S231:label": "m", "S231:containsBlock": [{ "@id": "http://example.org#m.b" }], "S231:hasInput": [{ "@id": "http://example.org#m.in_u_s" }, { "@id": "http://example.org#m.in_u_m" }], "S231:hasOutput": [{ "@id": "http://example.org#m.out_yLocFal" }, { "@id": "http://example.org#m.out_yLocTru" }] },
+{ "@id": "http://example.org#m.b", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Proof", "S231:label": "b", "S231:hasParameter": [{ "@id": "http://example.org#m.b.debounce" }, { "@id": "http://example.org#m.b.feedbackDelay" }], "S231:hasInput": [{ "@id": "http://example.org#m.b.u_s" }, { "@id": "http://example.org#m.b.u_m" }], "S231:hasOutput": [{ "@id": "http://example.org#m.b.yLocFal" }, { "@id": "http://example.org#m.b.yLocTru" }] },
+{ "@id": "http://example.org#m.b.debounce", "S231:value": { "@value": "0.25", "@type": "http://www.w3.org/2001/XMLSchema#double" } },
+{ "@id": "http://example.org#m.b.feedbackDelay", "S231:value": { "@value": "0.5000001", "@type": "http://www.w3.org/2001/XMLSchema#double" } },
+{ "@id": "http://example.org#m.in_u_s", "@type": "S231:BooleanInput", "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:label": "in_u_s", "S231:isConnectedTo": [{ "@id": "http://example.org#m.b.u_s" }] },
+{ "@id": "http://example.org#m.b.u_s", "@type": "S231:BooleanInput", "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:label": "b.u_s" },
+{ "@id": "http://example.org#m.in_u_m", "@type": "S231:BooleanInput", "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:label": "in_u_m", "S231:isConnectedTo": [{ "@id": "http://example.org#m.b.u_m" }] },
+{ "@id": "http://example.org#m.b.u_m", "@type": "S231:BooleanInput", "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:label": "b.u_m" },
+{ "@id": "http://example.org#m.b.yLocFal", "@type": "S231:BooleanOutput", "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:label": "b.yLocFal", "S231:isConnectedTo": [{ "@id": "http://example.org#m.out_yLocFal" }] },
+{ "@id": "http://example.org#m.out_yLocFal", "@type": "S231:BooleanOutput", "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:label": "out_yLocFal" },
+{ "@id": "http://example.org#m.b.yLocTru", "@type": "S231:BooleanOutput", "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:label": "b.yLocTru", "S231:isConnectedTo": [{ "@id": "http://example.org#m.out_yLocTru" }] },
+{ "@id": "http://example.org#m.out_yLocTru", "@type": "S231:BooleanOutput", "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:label": "out_yLocTru" }
+] }

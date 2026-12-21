@@ -5,10 +5,16 @@
 //! is lowered. Each member is now held in its catalog type there too, as the parameter table
 //! holds it: `2` and `2.0` on a Real member are one Real to the guard, an Integer member keeps
 //! its Integer (and `2.0` on it is still refused), and Boolean and enumeration members are read
-//! as written. The guards here name a Boolean member whose expression reads the others (a guard
-//! is a Boolean parameter, its negation, a conjunction or an enumeration comparison). Every case
-//! is written in each spelling of its number and compared with the same guard written on a
-//! composite over declared parameters, which issue #735 already held in their declared types.
+//! as written. Most guards here name a Boolean member whose expression reads the others, the only
+//! way a guard could read them before issue #1156 let a guard be any Boolean parameter
+//! expression; one test writes the expression on the connector itself. Every case is written in
+//! each spelling of its number and compared with the same guard written on a composite over
+//! declared parameters, which issue #735 already held in their declared types.
+//!
+//! `==` and `<>` compare two Integers or two values of one enumeration type; with a Real operand
+//! they are refused (issue #1186). A Real member is a Real however its number is spelt, so an
+//! equality over one is refused in every spelling, on a leaf and on a composite alike, and the
+//! Real cases here are written with orderings.
 //!
 //! What the base (84db2d76) did is stated beside each case that it decided differently.
 
@@ -329,17 +335,17 @@ fn comparisons_and_arithmetic_over_a_real_member_agree_in_every_spelling_and_on_
     // Each row: the flag, and what it decides over 2 (no row differed between spellings on the
     // base: small Integers are exact either way, and `/` is a Real quotient for both).
     let small = [
-        ("x == 2", Guard::Holds),
-        ("x == 2.0", Guard::Holds),
-        ("x <> 2", Guard::Fails),
+        ("x >= 2 and x <= 2", Guard::Holds),
+        ("x >= 2.0 and x <= 2.0", Guard::Holds),
+        ("x < 2 or x > 2", Guard::Fails),
         ("x < 3", Guard::Holds),
         ("x <= 2", Guard::Holds),
         ("x > 2", Guard::Fails),
         ("x / 4 > 0.4", Guard::Holds),
-        ("div(x, 4) == 0", Guard::Holds),
-        ("x * x == 4", Guard::Holds),
+        ("div(x, 4) <= 0 and div(x, 4) >= 0", Guard::Holds),
+        ("x * x >= 4 and x * x <= 4", Guard::Holds),
         ("x - 3 < 0", Guard::Holds),
-        ("x + 0.5 == 2.5", Guard::Holds),
+        ("x + 0.5 >= 2.5 and x + 0.5 <= 2.5", Guard::Holds),
     ];
     for (flag, expected) in small {
         assert_eq!(agreed(&spellings(2), flag), expected, "{flag}");
@@ -359,6 +365,99 @@ fn comparisons_and_arithmetic_over_a_real_member_agree_in_every_spelling_and_on_
     ];
     for (n, flag, expected) in boundaries {
         assert_eq!(agreed(&spellings(n), flag), expected, "{flag} at {n}");
+    }
+}
+
+#[test]
+fn an_equality_over_a_real_member_is_refused_in_every_spelling_on_a_leaf_and_a_composite() {
+    // Each of these decided before issue #1186 (all held but `x <> 2`). The member is a Real in
+    // its catalog type, so `2`, `2.0`, the typed literals and `1 + 1` are all one Real operand:
+    // the flag does not ground, and the guard that reads it names a parameter with no value.
+    let refused = Guard::Refused(vec![
+        "conditional-guard-unknown-parameter".to_owned(),
+        "grounding-failed".to_owned(),
+    ]);
+    for flag in [
+        "x == 2",
+        "x == 2.0",
+        "x <> 2",
+        "2 == x",
+        "div(x, 4) == 0",
+        "x * x == 4",
+        "x + 0.5 == 2.5",
+        "x == x",
+    ] {
+        assert_eq!(agreed(&spellings(2), flag), refused, "{flag}");
+    }
+    // The refusal names the operator and both operand kinds, on the member that did not ground.
+    for (doc, subject) in [
+        (pid_over("2", "x == 2"), format!("{NS}S.blk.reverseActing")),
+        (composite_over("2", "x == 2"), format!("{NS}S.flag")),
+    ] {
+        let error = load(&doc).err().expect("the flag does not ground");
+        let grounding: Vec<_> = error
+            .all_diagnostics()
+            .filter(|d| d.code.as_str() == "grounding-failed")
+            .map(|d| {
+                (
+                    d.subject.as_deref().map(str::to_owned),
+                    d.message.to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            grounding,
+            [(
+                Some(subject),
+                "expression binding did not ground: `==` between Real and Integer is not a CDL \
+                 parameter expression: `==` and `<>` compare two Integers, or two values of one \
+                 enumeration type"
+                    .to_owned()
+            )]
+        );
+    }
+    // Written on the connector itself, the guard is refused as one the engine cannot decide.
+    for literal in spellings(2) {
+        let doc = leaf_document(
+            &Leaf {
+                guard: "yMax == 2",
+                ..PID
+            },
+            &[
+                ("controllerType", quoted(P)),
+                ("yMin", "-1.0e300".to_owned()),
+                ("yMax", literal.clone()),
+                ("reverseActing", "true".to_owned()),
+            ],
+            &[],
+        );
+        assert_eq!(
+            leaf_guard(&doc),
+            Guard::Refused(vec!["conditional-guard-unsupported".to_owned()]),
+            "{literal}"
+        );
+        let error = load(&doc).err().expect("the guard is refused");
+        let reasons: Vec<_> = error
+            .all_diagnostics()
+            .filter(|d| d.is_error())
+            .map(|d| {
+                (
+                    d.subject.as_deref().map(str::to_owned),
+                    d.message.to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            reasons,
+            [(
+                Some(format!("{NS}S.blk.y")),
+                "conditional guard failed to evaluate: `==` between Real and Integer is not a \
+                 CDL parameter expression: `==` and `<>` compare two Integers, or two values of \
+                 one enumeration type"
+                    .to_owned()
+            )],
+            "{literal}"
+        );
     }
 }
 
@@ -400,9 +499,17 @@ fn signed_zeros_extremes_and_non_finite_values_agree_on_a_leaf_and_a_composite()
         "-0.0".to_owned(),
         format!(r#"{{"@value":"-0","@type":"{XSD}integer"}}"#),
     ];
-    assert_eq!(agreed(&zeros, "x == 0"), Guard::Holds);
+    assert_eq!(agreed(&zeros, "x >= 0 and x <= 0"), Guard::Holds);
     assert_eq!(agreed(&zeros, "x < 0"), Guard::Fails);
-    assert_eq!(agreed(&zeros, "x <> x"), Guard::Fails);
+    assert_eq!(agreed(&zeros, "x < x or x > x"), Guard::Fails);
+    // An equality of signed zeros is an equality of Reals: refused (issue #1186), where
+    // `x == 0` held and `x <> x` failed before.
+    let equality = Guard::Refused(vec![
+        "conditional-guard-unknown-parameter".to_owned(),
+        "grounding-failed".to_owned(),
+    ]);
+    assert_eq!(agreed(&zeros, "x == 0"), equality);
+    assert_eq!(agreed(&zeros, "x <> x"), equality);
     let non_finite = Guard::Refused(vec![
         "conditional-guard-unknown-parameter".to_owned(),
         "non-finite-parameter".to_owned(),
@@ -410,12 +517,15 @@ fn signed_zeros_extremes_and_non_finite_values_agree_on_a_leaf_and_a_composite()
     // `1 / 0` and `1e308 * 10` do not evaluate to a finite value: the flag does not ground.
     assert_eq!(agreed(&zeros, "1 / x < 0"), non_finite);
     assert_eq!(agreed(&["1e308".to_owned()], "x * 10 > x"), non_finite);
-    assert_eq!(agreed(&["1e308".to_owned()], "x <> x"), Guard::Fails);
+    assert_eq!(
+        agreed(&["1e308".to_owned()], "x < x or x > x"),
+        Guard::Fails
+    );
     assert_eq!(agreed(&["5e-324".to_owned()], "x * 10 > x"), Guard::Holds);
     // A member that is not finite never grounds; the guard cannot read it.
     for expression in ["0.0 / 0.0", "1e308 * 10"] {
         assert_eq!(
-            agreed(&[quoted(expression)], "x == 0"),
+            agreed(&[quoted(expression)], "x <= 0"),
             Guard::Refused(vec![
                 "conditional-guard-unknown-parameter".to_owned(),
                 "grounding-failed".to_owned(),
@@ -585,6 +695,85 @@ fn a_leaf_guard_does_not_see_an_enclosing_parameter_in_any_spelling() {
         ]);
         assert_eq!(composite_guard(&composite), Guard::Fails, "{literal}");
     }
+}
+
+#[test]
+fn an_expression_guard_on_a_leaf_connector_reads_its_members_in_their_catalog_types() {
+    // Issue #1156: the guard on the connector may be the expression itself, read over the
+    // leaf's own members as their catalog types hold them. `yMax` is a Real member, so at 2^53
+    // `yMax + 1 > yMax` is a Real sum that rounds back, and fails, in every spelling.
+    let pid = |guard: &str, y_max: &str| {
+        leaf_document(
+            &Leaf { guard, ..PID },
+            &[
+                ("controllerType", quoted(P)),
+                ("yMin", "-1.0e300".to_owned()),
+                ("yMax", y_max.to_owned()),
+                ("reverseActing", "true".to_owned()),
+            ],
+            &[],
+        )
+    };
+    for literal in spellings(TWO_POW_53) {
+        assert_eq!(
+            leaf_guard(&pid("yMax + 1 > yMax", &literal)),
+            Guard::Fails,
+            "{literal}"
+        );
+    }
+    // A relation, a Table 7.2 function, and an enumeration literal written on the left.
+    assert_eq!(
+        leaf_guard(&pid(
+            &format!("{P} == controllerType and abs(yMin) > yMax"),
+            "2"
+        )),
+        Guard::Holds
+    );
+    assert_eq!(
+        leaf_guard(&pid(
+            &format!("controllerType <> {P} or not reverseActing"),
+            "2"
+        )),
+        Guard::Fails
+    );
+    // The leaf's own input is not a parameter.
+    assert_eq!(
+        leaf_guard(&pid("u_s > 0", "2")),
+        Guard::Refused(vec!["conditional-guard-unknown-parameter".to_owned()])
+    );
+}
+
+#[test]
+fn a_guard_reads_no_class_default() {
+    // `yMax` has a class default but the document does not list it, so the guard written on the
+    // connector does not see it and names it as an unknown parameter, the code and message a
+    // name the owner never declares gets.
+    let doc = leaf_document(
+        &Leaf {
+            guard: "yMax > 0",
+            ..PID
+        },
+        &[("controllerType", quoted(P))],
+        &[],
+    );
+    let error = load(&doc).err().expect("the guard is refused");
+    let guard: Vec<_> = error
+        .all_diagnostics()
+        .filter(|d| d.code.as_str() == "conditional-guard-unknown-parameter")
+        .map(|d| {
+            (
+                d.subject.as_deref().map(str::to_owned),
+                d.message.to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        guard,
+        [(
+            Some(format!("{NS}S.blk.y")),
+            "conditional guard references unknown parameter `yMax`".to_owned()
+        )]
+    );
 }
 
 #[test]

@@ -1,19 +1,20 @@
 use super::{
-    Block, Ctx, FallingEdge, IntegerChange, Latch, LogicalChange, NoopDiagnostics, OnCounter,
-    Timer, TimerAccumulating, Toggle, TrueDelay, TrueFalseHold, TrueHoldWithReset, lookup,
+    Block, FallingEdge, IntegerChange, Latch, LogicalChange, NoopDiagnostics, OnCounter, Timer,
+    TimerAccumulating, Toggle, TrueDelay, TrueFalseHold, TrueHoldWithReset, lookup,
 };
+use crate::tests::clocked_region::Region;
 use oce_model::{ParamTable, Value};
 use std::sync::Arc;
 
-fn init_region(block: &dyn Block) -> Vec<u64> {
-    let mut region = vec![0u64; block.state_len()];
-    block.init_state(&mut region, &ParamTable::default());
-    region
+fn init_region(block: &dyn Block) -> Region {
+    Region::seeded(block, &ParamTable::default())
 }
 
-fn emit_at(block: &dyn Block, region: &[u64], t: f64, inputs: &[Value]) -> Vec<Value> {
+/// What `block` emits at `t` from hand-built `words`, as a frame at 0 s left them.
+fn emit_at(block: &dyn Block, words: &[u64], t: f64, inputs: &[Value]) -> Vec<Value> {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let region = &Region::after(words.to_vec(), 0.0);
+    let cx = region.ctx(t, &diag);
     let mut out = Vec::new();
     block.emit_from_state(&cx, inputs, region, &mut |idx, val| {
         assert_eq!(idx, out.len(), "outputs must be emitted in port order");
@@ -22,19 +23,20 @@ fn emit_at(block: &dyn Block, region: &[u64], t: f64, inputs: &[Value]) -> Vec<V
     out
 }
 
-fn tick_at(block: &dyn Block, region: &mut [u64], t: f64, inputs: Vec<Value>) -> Vec<Value> {
+fn tick_at(block: &dyn Block, region: &mut Region, t: f64, inputs: Vec<Value>) -> Vec<Value> {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag);
+    let cx = region.ctx(t, &diag);
     let mut out = Vec::new();
     block.emit_from_state(&cx, &inputs, region, &mut |idx, val| {
         assert_eq!(idx, out.len(), "outputs must be emitted in port order");
         out.push(val);
     });
     block.update_state(&cx, &inputs, region);
+    region.accept(t);
     out
 }
 
-fn run(block: &dyn Block, steps: &[(f64, Vec<Value>)]) -> (Vec<Vec<Value>>, Vec<u64>) {
+fn run(block: &dyn Block, steps: &[(f64, Vec<Value>)]) -> (Vec<Vec<Value>>, Region) {
     let mut region = init_region(block);
     let trace = steps
         .iter()
@@ -57,8 +59,7 @@ fn registry_trace(
     steps: &[(f64, Vec<Value>)],
 ) -> Vec<Vec<Value>> {
     let block = (lookup(class_path).unwrap().make)(parameters);
-    let mut region = vec![0; block.state_len()];
-    block.init_state(&mut region, parameters);
+    let mut region = Region::seeded(block.as_ref(), parameters);
     steps
         .iter()
         .map(|(time, inputs)| tick_at(block.as_ref(), &mut region, *time, inputs.clone()))
@@ -204,7 +205,7 @@ fn timer_goldens_pin_threshold_and_non_dyadic_dt() {
         (0x3fe3_3333_3333_3333, true),
         (0x3fe3_3333_3333_3333, true),
         (0x0000_0000_0000_0000, false),
-        // 0.9 - 0.8 rounds below decimal 0.1; this pins real tick_dt FP residue.
+        // 0.9 - 0.8 rounds below decimal 0.1; this pins the rounding of the driver's step.
         (0x3fb9_9999_9999_9998, false),
     ];
     for (got, (bits, passed)) in trace.iter().zip(expected) {
@@ -339,7 +340,7 @@ fn timer_accumulating_passed_latch_holds_and_reset_sets_threshold_value() {
 #[test]
 fn timer_accumulating_passed_hold_is_stateful_not_running_gated() {
     let acc = TimerAccumulating { t: 1.0 };
-    let held_passed_region = [0x3fe0_0000_0000_0000, 0.0f64.to_bits(), 0, 0, 1];
+    let held_passed_region = [0x3fe0_0000_0000_0000, 0, 0, 1];
     let got = emit_at(
         &acc,
         &held_passed_region,
@@ -465,11 +466,11 @@ fn timing_latch_feedthrough_perturbations_pin_current_input_surface() {
 
     let timer = Timer { t: 1.0 };
     assert_real_bits(
-        &emit_at(&timer, &[half, zero, 1, 0], 1.0, &[Value::Boolean(true)])[0],
+        &emit_at(&timer, &[half, 1, 0], 1.0, &[Value::Boolean(true)])[0],
         0x3fe0_0000_0000_0000,
     );
     assert_real_bits(
-        &emit_at(&timer, &[half, zero, 1, 0], 1.0, &[Value::Boolean(false)])[0],
+        &emit_at(&timer, &[half, 1, 0], 1.0, &[Value::Boolean(false)])[0],
         zero,
     );
 
@@ -477,7 +478,7 @@ fn timing_latch_feedthrough_perturbations_pin_current_input_surface() {
     assert_real_bits(
         &emit_at(
             &acc,
-            &[half, zero, 1, 0, 0],
+            &[half, 1, 0, 0],
             1.0,
             &[Value::Boolean(true), Value::Boolean(false)],
         )[0],
@@ -486,7 +487,7 @@ fn timing_latch_feedthrough_perturbations_pin_current_input_surface() {
     assert_real_bits(
         &emit_at(
             &acc,
-            &[half, zero, 1, 0, 0],
+            &[half, 1, 0, 0],
             1.0,
             &[Value::Boolean(true), Value::Boolean(true)],
         )[0],
@@ -498,11 +499,11 @@ fn timing_latch_feedthrough_perturbations_pin_current_input_surface() {
         delay_on_init: true,
     };
     assert_bool(
-        &emit_at(&delay, &[half, zero, 1, 0], 1.0, &[Value::Boolean(true)])[0],
+        &emit_at(&delay, &[half, 1, 0], 1.0, &[Value::Boolean(true)])[0],
         true,
     );
     assert_bool(
-        &emit_at(&delay, &[half, zero, 1, 0], 1.0, &[Value::Boolean(false)])[0],
+        &emit_at(&delay, &[half, 1, 0], 1.0, &[Value::Boolean(false)])[0],
         false,
     );
 
@@ -511,11 +512,11 @@ fn timing_latch_feedthrough_perturbations_pin_current_input_surface() {
         false_hold_duration: 1.0,
     };
     assert_bool(
-        &emit_at(&hold, &[0, one, zero], 1.0, &[Value::Boolean(true)])[0],
+        &emit_at(&hold, &[0, one], 1.0, &[Value::Boolean(true)])[0],
         true,
     );
     assert_bool(
-        &emit_at(&hold, &[0, one, zero], 1.0, &[Value::Boolean(false)])[0],
+        &emit_at(&hold, &[0, one], 1.0, &[Value::Boolean(false)])[0],
         false,
     );
 
@@ -523,7 +524,7 @@ fn timing_latch_feedthrough_perturbations_pin_current_input_surface() {
     assert_bool(
         &emit_at(
             &reset_hold,
-            &[1, half, zero],
+            &[1, half],
             0.25,
             &[Value::Boolean(false), Value::Boolean(false)],
         )[0],
@@ -532,7 +533,7 @@ fn timing_latch_feedthrough_perturbations_pin_current_input_surface() {
     assert_bool(
         &emit_at(
             &reset_hold,
-            &[1, half, zero],
+            &[1, half],
             0.25,
             &[Value::Boolean(false), Value::Boolean(true)],
         )[0],

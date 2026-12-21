@@ -35,12 +35,12 @@ pub(crate) const EXPECTED: &[DocExpectation] = &[
         rel: "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/Economizers/Controller.jsonld",
         counts: &[
             ("class-not-found", "error", 7),
-            ("conditional-guard-unknown-parameter", "error", 19),
+            ("conditional-guard-unknown-parameter", "error", 29),
             ("grounding-failed", "error", 6),
             ("undriven-boundary-output", "warning", 7),
             ("unresolved-reference", "error", 69),
         ],
-        duplicate_triples: 2,
+        duplicate_triples: 12,
     },
     DocExpectation {
         rel: "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/Economizers/Subsequences/Enable.jsonld",
@@ -63,11 +63,11 @@ pub(crate) const EXPECTED: &[DocExpectation] = &[
     DocExpectation {
         rel: "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/Economizers/Subsequences/Limits/SeparateWithDP.jsonld",
         counts: &[
-            ("conditional-guard-unknown-parameter", "error", 17),
+            ("conditional-guard-unknown-parameter", "error", 32),
             ("grounding-failed", "error", 11),
             ("single-assignment", "error", 3),
         ],
-        duplicate_triples: 2,
+        duplicate_triples: 17,
     },
     DocExpectation {
         rel: "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/Economizers/Subsequences/Modulations/Reliefs.jsonld",
@@ -82,12 +82,11 @@ pub(crate) const EXPECTED: &[DocExpectation] = &[
     DocExpectation {
         rel: "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/FreezeProtection.jsonld",
         counts: &[
-            ("conditional-guard-unknown-parameter", "error", 132),
-            ("conditional-guard-unsupported", "error", 1),
+            ("conditional-guard-unknown-parameter", "error", 167),
             ("grounding-failed", "error", 2),
             ("single-assignment", "error", 17),
         ],
-        duplicate_triples: 58,
+        duplicate_triples: 93,
     },
     DocExpectation {
         rel: "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/OutdoorAirFlow/ASHRAE62_1/AHU.jsonld",
@@ -131,8 +130,8 @@ pub(crate) const EXPECTED: &[DocExpectation] = &[
     },
     DocExpectation {
         rel: "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/PlantRequests.jsonld",
-        counts: &[("conditional-guard-unknown-parameter", "error", 29)],
-        duplicate_triples: 0,
+        counts: &[("conditional-guard-unknown-parameter", "error", 58)],
+        duplicate_triples: 29,
     },
     DocExpectation {
         rel: "Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/SetPoints/ReliefDamper.jsonld",
@@ -192,11 +191,11 @@ pub(crate) const EXPECTED: &[DocExpectation] = &[
     DocExpectation {
         rel: "Buildings/Controls/OBC/ASHRAE/G36/Generic/AirEconomizerHighLimits.jsonld",
         counts: &[
-            ("conditional-guard-unknown-parameter", "error", 139),
+            ("conditional-guard-unknown-parameter", "error", 273),
             ("grounding-failed", "error", 46),
             ("single-assignment", "error", 11),
         ],
-        duplicate_triples: 0,
+        duplicate_triples: 134,
     },
     DocExpectation {
         rel: "Buildings/Controls/OBC/ASHRAE/G36/Generic/TimeSuppression.jsonld",
@@ -215,12 +214,12 @@ pub(crate) const EXPECTED: &[DocExpectation] = &[
         rel: "Buildings/Controls/OBC/ASHRAE/G36/TerminalUnits/CoolingOnly/Controller.jsonld",
         counts: &[
             ("class-not-found", "error", 9),
-            ("conditional-guard-unknown-parameter", "error", 8),
+            ("conditional-guard-unknown-parameter", "error", 16),
             ("grounding-failed", "error", 8),
             ("undriven-boundary-output", "warning", 13),
             ("unresolved-reference", "error", 64),
         ],
-        duplicate_triples: 0,
+        duplicate_triples: 8,
     },
     DocExpectation {
         rel: "Buildings/Controls/OBC/ASHRAE/G36/TerminalUnits/CoolingOnly/Subsequences/ActiveAirFlow.jsonld",
@@ -335,8 +334,7 @@ pub(crate) const EXPECTED: &[DocExpectation] = &[
 pub(crate) const AGGREGATE: CorpusAggregate = CorpusAggregate {
     counts: &[
         ("class-not-found", "error", 18),
-        ("conditional-guard-unknown-parameter", "error", 426),
-        ("conditional-guard-unsupported", "error", 1),
+        ("conditional-guard-unknown-parameter", "error", 657),
         ("grounding-failed", "error", 214),
         ("malformed-document", "error", 10),
         ("non-subset-construct", "error", 111),
@@ -350,6 +348,6 @@ pub(crate) const AGGREGATE: CorpusAggregate = CorpusAggregate {
         ("connection source not found", 58),
         ("connection target not found", 51),
     ],
-    duplicates_by_code: &[("conditional-guard-unknown-parameter", 85)],
-    duplicates_total: 85,
+    duplicates_by_code: &[("conditional-guard-unknown-parameter", 316)],
+    duplicates_total: 316,
 };

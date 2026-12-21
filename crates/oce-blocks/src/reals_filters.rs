@@ -9,9 +9,7 @@
 use crate::numeric::Expression;
 use oce_model::{ParamTable, Value, determinism::det_max};
 
-use crate::dynamics::{
-    PREV_T_UNSET, first_order_filter_implicit, is_first_tick, slew_limited_step, tick_dt,
-};
+use crate::dynamics::{first_order_filter_implicit, slew_limited_step};
 use crate::numeric::Probe;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
 
@@ -19,8 +17,7 @@ const EPS: f64 = 1e-15;
 const MIN_PARAM: f64 = 100.0 * EPS;
 
 pub(crate) const X_WORD: usize = 0;
-pub(crate) const PREV_T_WORD: usize = 1;
-const TWO_WORD_STATE: usize = 2;
+const LIMIT_SLEW_RATE_STATE_WORDS: usize = 1;
 
 fn positive(x: f64) -> f64 {
     // Deterministic positive-floor clamp. `Derivative` feeds this live INPUT data (its time
@@ -48,8 +45,8 @@ const DERIVATIVE_T_INPUT: usize = 1;
 const DERIVATIVE_U_INPUT: usize = 2;
 
 /// One-shot warn latch for a clamped [`Derivative`] time-constant input (`0` = not yet warned).
-const DERIVATIVE_T_WARNED_WORD: usize = 2;
-const DERIVATIVE_STATE_WORDS: usize = 3;
+const DERIVATIVE_T_WARNED_WORD: usize = 1;
+const DERIVATIVE_STATE_WORDS: usize = 2;
 
 /// `CDL.Reals.Derivative` — first-order filtered derivative:
 /// `y = (k/T_nonZero)*(u-x)`, `x' = (u-x)/T_nonZero`, `T_nonZero = max(T, 100*eps)`, discretized
@@ -89,8 +86,11 @@ pub struct Derivative {
 }
 
 impl Derivative {
-    fn x_now(self, probe: Probe<'_>, inputs: &[Value], region: &[u64]) -> f64 {
-        if is_first_tick(region[PREV_T_WORD]) {
+    /// The state this frame's equations read: the seed from the live inputs at the initial
+    /// frame, the stored value after it. The seed's arithmetic is observed by `probe`, which
+    /// need not be the context's own: `update_state` repeats what emission already observed.
+    fn x_now(self, ctx: &Ctx<'_>, probe: Probe<'_>, inputs: &[Value], region: &[u64]) -> f64 {
+        if ctx.is_initial() {
             derivative_x_for_start(
                 probe,
                 read_real(inputs, DERIVATIVE_U_INPUT),
@@ -109,7 +109,7 @@ impl Derivative {
         let u = ctx.real_input(inputs, DERIVATIVE_U_INPUT);
         // Mirrors the upstream association exactly: `y = (k/T_nonZero)*(u-x)`.
         let gain = ctx.numeric.real(Expression::DerivativeGain, k / t_non_zero);
-        let x = self.x_now(ctx.numeric, inputs, region);
+        let x = self.x_now(ctx, ctx.numeric, inputs, region);
         gain * ctx.numeric.real(Expression::DerivativeDifference, u - x)
     }
 }
@@ -139,7 +139,6 @@ impl Block for Derivative {
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
         region[X_WORD] = 0.0f64.to_bits();
-        region[PREV_T_WORD] = PREV_T_UNSET;
         region[DERIVATIVE_T_WARNED_WORD] = 0;
     }
 
@@ -168,11 +167,9 @@ impl Block for Derivative {
             region[DERIVATIVE_T_WARNED_WORD] = 1;
         }
         let t_non_zero = positive(t_raw);
-        let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
-        let x = self.x_now(Probe::default(), inputs, region);
-        let next = first_order_filter_implicit(ctx.numeric, x, u, t_non_zero, dt);
+        let x = self.x_now(ctx, Probe::default(), inputs, region);
+        let next = first_order_filter_implicit(ctx.numeric, x, u, t_non_zero, ctx.step());
         region[X_WORD] = ctx.numeric.state_bits(X_WORD, next);
-        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }
 
@@ -217,9 +214,12 @@ impl LimitSlewRate {
         positive(self.td)
     }
 
-    fn next_y(self, probe: Probe<'_>, u: f64, region: &[u64], dt: f64) -> f64 {
+    /// The output and next state. Arithmetic is observed by `probe`, which need not be the
+    /// context's own: `update_state` repeats what emission already observed.
+    fn next_y(self, ctx: &Ctx<'_>, probe: Probe<'_>, u: f64, region: &[u64]) -> f64 {
+        let dt = ctx.step();
         debug_assert!(dt >= 0.0, "model time must be monotonic");
-        if !self.enable || is_first_tick(region[PREV_T_WORD]) {
+        if !self.enable || ctx.is_initial() {
             return u;
         }
         let y = f64::from_bits(region[X_WORD]);
@@ -255,12 +255,11 @@ impl Block for LimitSlewRate {
     }
 
     fn state_len(&self) -> usize {
-        TWO_WORD_STATE
+        LIMIT_SLEW_RATE_STATE_WORDS
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
         region[X_WORD] = 0.0f64.to_bits();
-        region[PREV_T_WORD] = PREV_T_UNSET;
     }
 
     fn emit_from_state(
@@ -270,23 +269,17 @@ impl Block for LimitSlewRate {
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
-        emit_real(
-            0,
-            self.next_y(ctx.numeric, ctx.real_input(inputs, 0), region, dt),
-            emit,
-        );
+        let u = ctx.real_input(inputs, 0);
+        emit_real(0, self.next_y(ctx, ctx.numeric, u, region), emit);
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let u = read_real(inputs, 0);
-        let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
-        let next = self.next_y(Probe::default(), u, region, dt);
+        let next = self.next_y(ctx, Probe::default(), u, region);
         region[X_WORD] = if self.enable {
             ctx.numeric.state_bits(X_WORD, next)
         } else {
             next.to_bits()
         };
-        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }

@@ -27,10 +27,11 @@ use oce_api::{EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, FORMAT_VERSION, decode};
 // The snapshot byte helpers are declared once in this binary, by `state_old_layout`.
 use crate::state_old_layout::snapshot_bytes::{
-    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TRAILER_BYTES, VERSION_FIELD,
-    computed_trailer, delay_after_two_frames, delay_payload, delay_recipe_values,
-    delay_recipe_words, delay_target, fingerprint, manifest_range, reseal, restamp,
-    restore_from_bytes, stamped_version, trailer, unhex, version_field,
+    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TAIL_WITHOUT_SKIPPED_TOTAL,
+    TRAILER_BYTES, VERSION_FIELD, computed_trailer, delay_after_two_frames, delay_payload,
+    delay_recipe_values, delay_recipe_words, delay_target, fingerprint, manifest_range, reseal,
+    restamp, restore_from_bytes, stamped_version, trailer, unhex, version_field,
+    with_skipped_total,
 };
 
 /// The versions of an `EngineVersionMismatch`, as `(found, expected)`; any other outcome fails.
@@ -99,13 +100,14 @@ fn release_0_5_0_blob_is_refused_by_its_engine_version() {
 }
 
 #[test]
-fn release_0_5_0_blob_differs_from_this_builds_in_one_parameter_and_the_sample_triggers_state() {
+fn release_0_5_0_blob_differs_from_this_builds_in_one_parameter_and_the_state_of_two_classes() {
     // Why the version moved to 0.6.0: the two encodings of one document have the same length,
     // and the 0.5.0 one holds a parameter as the Integer 2 (tag 1, little-endian `i64`) where
     // this build writes the Real 2.0 (tag 0, the bits of the `f64`). Since 0.7.0 the
     // `SampleTrigger` the sequence holds has two state words (issue #835), which moves three
-    // more fields. Outside the version, the content id and the trailer, those four are every
-    // difference, listed here byte for byte.
+    // more fields, and since issue #1231 its `TrueDelay` has three state words where it had
+    // four, which moves three again. Outside the version, the content id and the trailer,
+    // those seven are every difference, listed here byte for byte.
     assert_eq!(RELEASE_0_5_0.len(), SAME_DOCUMENT_NOW.len());
     let (then, now) = (RELEASE_0_5_0, SAME_DOCUMENT_NOW);
     let trailer = then.len() - 4;
@@ -114,21 +116,46 @@ fn release_0_5_0_blob_differs_from_this_builds_in_one_parameter_and_the_sample_t
         .filter(|&index| then[index] != now[index])
         .collect();
 
-    // 1. The class signature hash of `SampleTrigger`: the eight bytes after its class path.
-    let path = b"CDL.Logical.Sources.SampleTrigger";
-    let paths: Vec<usize> = (0..now.len() - path.len())
-        .filter(|&at| &now[at..at + path.len()] == path)
-        .collect();
-    assert_eq!(paths.len(), 1, "one class record for SampleTrigger");
-    let hash = paths[0] + path.len()..paths[0] + path.len() + 8;
-    assert_ne!(then[hash.clone()], now[hash.clone()]);
+    // The class signature hash of a class: the eight bytes after its one class path.
+    let hash_of = |path: &[u8]| {
+        let paths: Vec<usize> = (0..now.len() - path.len())
+            .filter(|&at| &now[at..at + path.len()] == path)
+            .collect();
+        assert_eq!(paths.len(), 1, "one class record");
+        let hash = paths[0] + path.len()..paths[0] + path.len() + 8;
+        assert_ne!(then[hash.clone()], now[hash.clone()]);
+        hash
+    };
+    // A block's state word count and the CRC of its initial state after it: the first
+    // difference at or after `from`.
+    let state_fields = |from: usize, words_then: u32, words_now: u32| {
+        let count = *differing
+            .iter()
+            .find(|&&index| index >= from)
+            .expect("a state word count moved");
+        let count = count..count + 4;
+        assert_eq!(then[count.clone()], words_then.to_le_bytes());
+        assert_eq!(now[count.clone()], words_now.to_le_bytes());
+        let crc = count.end..count.end + 4;
+        assert_ne!(then[crc.clone()], now[crc.clone()]);
+        (count, crc)
+    };
 
-    // 2. The parameter value: tag and eight value bytes.
+    // 1 and 2. The class signature hashes of `SampleTrigger` and `TrueDelay`.
+    let trigger_hash = hash_of(b"CDL.Logical.Sources.SampleTrigger");
+    let delay_hash = hash_of(b"CDL.Logical.TrueDelay");
+    assert!(trigger_hash.end <= delay_hash.start);
+
+    // 3 and 4. The delay's state word count, 4 then and 3 now, and its initial-state CRC: the
+    // delay is the first block.
+    let (delay_count, delay_crc) = state_fields(delay_hash.end, 4, 3);
+
+    // 5. The parameter value: tag and eight value bytes.
     let mut real = vec![0u8];
     real.extend_from_slice(&2.0f64.to_bits().to_le_bytes());
     let mut integer = vec![1u8];
     integer.extend_from_slice(&2i64.to_le_bytes());
-    let moved: Vec<usize> = (hash.end..trailer - 9)
+    let moved: Vec<usize> = (delay_crc.end..trailer - 9)
         .filter(|&at| then[at..at + 9] == integer[..] && now[at..at + 9] == real[..])
         .collect();
     assert_eq!(
@@ -138,30 +165,31 @@ fn release_0_5_0_blob_differs_from_this_builds_in_one_parameter_and_the_sample_t
     );
     let parameter = moved[0]..moved[0] + 9;
 
-    // 3 and 4. The trigger's state word count, 1 then and 2 now, and the CRC of its initial
+    // 6 and 7. The trigger's state word count, 1 then and 2 now, and the CRC of its initial
     // state after it: the last differences before the trailer.
-    let count = *differing
-        .iter()
-        .find(|&&index| index >= parameter.end)
-        .expect("the state word count moved");
-    let count = count..count + 4;
-    assert_eq!(then[count.clone()], 1u32.to_le_bytes());
-    assert_eq!(now[count.clone()], 2u32.to_le_bytes());
-    let crc = count.end..count.end + 4;
-    assert_ne!(then[crc.clone()], now[crc.clone()]);
+    let (trigger_count, trigger_crc) = state_fields(parameter.end, 1, 2);
 
     // Nothing else differs.
-    let known = [&hash, &parameter, &count, &crc];
+    let known = [
+        &trigger_hash,
+        &delay_hash,
+        &delay_count,
+        &delay_crc,
+        &parameter,
+        &trigger_count,
+        &trigger_crc,
+    ];
     for index in &differing {
         assert!(
             known.iter().any(|range| range.contains(index)),
-            "byte {index} differs outside the four known fields"
+            "byte {index} differs outside the seven known fields"
         );
     }
     for range in known {
         assert!(differing.iter().any(|index| range.contains(index)));
     }
-    // The content id covers the parameter and the class's state length, so it moved with them.
+    // The content id covers the parameter, so it moved with it; it was stamped again when the
+    // state layout left the id (issue #1234).
     assert_ne!(then[CONTENT_ID_BYTES], now[CONTENT_ID_BYTES]);
     assert_eq!(now[VERSION_BYTES], {
         let version = ENGINE_VERSION;
@@ -237,7 +265,7 @@ fn release_0_5_0_snapshot_is_sound_in_every_respect_but_its_engine_version() {
         fingerprint(1, ENGINE_0_5_0, &bytes[manifest])
     );
     // And it holds the state the recipe produces.
-    let (values, words) = delay_payload(&bytes, HEADER_BYTES);
+    let (values, words) = delay_payload(&bytes, HEADER_BYTES, TAIL_WITHOUT_SKIPPED_TOTAL);
     assert_eq!(values, delay_recipe_values());
     assert_eq!(words, delay_recipe_words());
 }
@@ -275,11 +303,12 @@ fn host_restore_path_stops_at_decode_for_the_release_0_5_0_snapshot() {
 #[test]
 fn release_0_5_0_snapshot_differs_from_this_builds_capture_only_where_the_version_reaches() {
     // The recipe's model binds no Integer to a Real parameter, so release 0.5.0 and this build
-    // capture the same state in the same bytes apart from the version field and the two digests
-    // that cover it. Stamping this build's capture 0.5.0 by hand (version field, fingerprint,
-    // trailer; `restamp` shares no code with the codec) gives the fixture byte for byte: nothing
-    // but the version separates the two, which is why the version is what refuses it.
-    let fixture = release_0_5_0_snapshot();
+    // capture the same state in the same bytes apart from the version field, the two digests
+    // that cover it, and the skipped total this build writes after the state words (issue
+    // #1232), which `with_skipped_total` puts into the fixture. Stamping this build's capture
+    // 0.5.0 by hand (version field, fingerprint, trailer; `restamp` shares no code with the
+    // codec) then gives the fixture byte for byte.
+    let fixture = with_skipped_total(&release_0_5_0_snapshot());
     let captured = delay_after_two_frames()
         .state_snapshot()
         .unwrap()

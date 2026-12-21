@@ -31,9 +31,65 @@
 //!   `inf` Modelica-alias compatibility constant (bare or `…Constants.<name>` qualified),
 //!   [`BuiltinConst`].
 //! - **Identifier references** — resolved against a [`Scope`] (other in-scope params/constants).
-//! - **Operators** — unary `-`/`not`; binary `+ - * /`, relational `> >= < <= == <>`, `and`/`or`.
+//! - **Operators** — unary `-`/`not`; binary `+ - * /`, the orderings `> >= < <=` on Reals and
+//!   Integers, `==`/`<>`, `and`/`or`.
+//! - **Equality** — `==` and `<>` compare two Integers, or two values of one enumeration type,
+//!   and nothing else: a Boolean, a String or a Real on either side is
+//!   [`ExprError::UnsupportedEquality`] (issue #1186; see "Equality" below).
 //! - **Scalar built-ins** — `abs sign sqrt div mod rem floor ceil integer min max` (2-arg
 //!   `min`/`max`), with the exact CDL numeric promotion and R10.x semantics.
+//!
+//! # Equality
+//!
+//! CDL §7.7.1 lists the relations `> >= < <= == <>` for Real and Integer parameters and gives
+//! Boolean parameters `and`, `or`, `not` and `fill(..)` only; it says its expressions are
+//! Modelica's with a limited set, and Modelica forbids `==` and `<>` on Reals outside a
+//! function. So `==` and `<>` are decided by the kind of each operand's **value**, at
+//! evaluation, and are accepted for exactly two pairings:
+//!
+//! - two Integers, compared exactly;
+//! - two values of one enumeration type. This is beyond the published text: the guards of the
+//!   reference Guideline 36 library are written with it.
+//!
+//! Every other pairing is [`ExprError::UnsupportedEquality`], which names the operator and both
+//! kinds: a Boolean, a String or a Real on either side, a mixed Integer and Real pair, an
+//! Integer made Real by `/` or a function (`n / 2 == 1`), an Integer beside an enumeration
+//! value, and two values of different enumeration types, as Modelica types the operator (issue
+//! #1192). The orderings are untouched: `x >= 1.5 and x <= 1.5` decides what `x == 1.5` would,
+//! and `abs(x - 1.5) <= tol` tests against a tolerance the author chooses. An Integer division
+//! is not a substitute for `/`: `div(n, 2) == 1` holds for `n = 3`, where `n / 2 == 1` does
+//! not; write `n == 2`, or `n / 2 >= 1 and n / 2 <= 1`. A String can still
+//! be written and be a parameter's value; no operator reads one (issue #1185 tracks how its
+//! escapes are read).
+//!
+//! The other form this crate reads beyond the published text is the bare constant names `pi`,
+//! `eps`, `small` and `inf`, which hide a parameter of the same name (issue #1184).
+//!
+//! ```
+//! use oce_expr::{BinOp, EvalResult, ExprError, Scope, eval_str};
+//! use oce_model::Value;
+//!
+//! struct Empty;
+//! impl Scope for Empty {
+//!     fn lookup(&self, _: &str) -> Option<&EvalResult> {
+//!         None
+//!     }
+//! }
+//!
+//! // `/` always yields a Real, so this is a Real comparison however it is spelt.
+//! assert_eq!(
+//!     eval_str("4 / 2 == 2", &Empty).unwrap_err(),
+//!     ExprError::UnsupportedEquality {
+//!         op: BinOp::Eq,
+//!         left: "Real",
+//!         right: "Integer",
+//!     }
+//! );
+//! let Ok(EvalResult::Scalar(same)) = eval_str("4 == 2 * 2", &Empty) else {
+//!     panic!("two Integers compare");
+//! };
+//! assert!(same.bit_eq(&Value::Boolean(true)));
+//! ```
 //!
 //! # 1-D arrays
 //!
@@ -131,6 +187,8 @@ mod eval_comprehension;
 mod eval_comprehension_tests;
 #[cfg(test)]
 mod eval_enumeration_tests;
+#[cfg(test)]
+mod eval_equality_tests;
 mod eval_strict;
 #[cfg(test)]
 mod eval_strict_tests;
@@ -298,9 +356,10 @@ pub enum BinOp {
     Lt,
     /// `<=` — numeric comparison → `Boolean`.
     Le,
-    /// `==` — equality over numeric, boolean, or string operands → `Boolean`.
+    /// `==` — equality of two Integers, or of two values of one enumeration type → `Boolean`.
+    /// Any other pair of operands is [`ExprError::UnsupportedEquality`].
     Eq,
-    /// `<>` — inequality (CDL/Modelica "not equal"), same operand types as `==` → `Boolean`.
+    /// `<>` — inequality (CDL/Modelica "not equal"), same operand kinds as `==` → `Boolean`.
     Ne,
     /// `and` — Boolean operands only → `Boolean`.
     And,
@@ -459,6 +518,11 @@ pub enum Shape {
     },
 }
 
+/// The source spelling of the operator an [`ExprError::UnsupportedEquality`] names.
+fn equality_symbol(op: BinOp) -> &'static str {
+    if op == BinOp::Ne { "<>" } else { "==" }
+}
+
 /// The member a [`ExprError::NonCanonicalEnumeration`] names as the spelling expected: `member`
 /// itself when the enumeration at `canonical` has a member of exactly that name, else the
 /// placeholder `<member>`.
@@ -558,6 +622,34 @@ pub enum ExprError {
         expected: &'static str,
         /// The operand type actually supplied.
         found: &'static str,
+    },
+    /// `==` or `<>` was written between operands this crate does not compare for equality
+    /// (issue #1186). The two accepted pairings are two Integers and two values of one
+    /// enumeration type; this is every other one, decided by the kind of each operand's value
+    /// at evaluation: a Boolean, a String or a Real on either side (a mixed Integer and Real
+    /// pair included, and an Integer expression made Real by `/` or a function), an Integer
+    /// beside an enumeration value, and two values of different enumeration types (issue #1192).
+    ///
+    /// CDL §7.7.1 gives Booleans `and`, `or`, `not` and `fill(..)` only, and Modelica forbids
+    /// `==` and `<>` on Reals outside a function. Write a Boolean equality `a == b` as
+    /// `(a and b) or (not a and not b)`, and a Real equality `x == v` as two orderings
+    /// (`x >= v and x <= v`, which decides the same) or against a tolerance
+    /// (`abs(x - v) <= tol`, which does not).
+    #[error(
+        "`{}` between {left} and {right} is not a CDL parameter expression: `==` and `<>` \
+         compare two Integers, or two values of one enumeration type",
+        equality_symbol(*op)
+    )]
+    UnsupportedEquality {
+        /// The operator as written: [`BinOp::Eq`] or [`BinOp::Ne`].
+        op: BinOp,
+        /// The kind of the left operand's value: `Real`, `Integer`, `Boolean`, `String` or
+        /// `Enumeration`. Between two values of different enumeration types each side is
+        /// instead its type's canonical class path, from the model's own table (or a generic
+        /// phrase for a class that table does not hold), so it is never document text.
+        left: &'static str,
+        /// The kind of the right operand's value, named as `left` is.
+        right: &'static str,
     },
     /// Evaluation would spend more than [`MAX_EVAL_FUEL`] deterministic work units (one per AST
     /// node evaluated, one per array element constructed, read or reduced) — a resource-limit

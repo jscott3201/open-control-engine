@@ -127,10 +127,13 @@ exact order: `oce-compatibility`, `catalog-schema`, `catalog`, `io-schema`, `val
 No missing/extra lines, CR/BOM, whitespace or escaping is accepted. Revision fields are positive
 u32 decimal with no leading zeros. Catalog text is `catalog:1:fnv1a128:` plus 32 lowercase hex
 digits; content is `none` or `oce:canon1:` plus 64 lowercase hex digits (an `export` line in its
-place, as release 0.4.0 wrote under the same revision number, is refused). The profile is `HostTick-v`
-plus a positive u32 decimal. Package version uses SemVer syntax: three canonical u64 decimal
-components, optional dot-separated ASCII alphanumeric/hyphen prerelease (numeric identifiers
-have no leading zeros), and optional build identifiers. Empty identifiers refuse.
+place, as release 0.4.0 wrote under the same revision number, is refused). The profile is an
+ASCII letter, then ASCII letters and digits, then `-v` and a positive u32 decimal: the engine
+writes `HostTick-v1`. A record of another label (such as `EventSettled-v1`, which the
+event-iteration driver will write, issue #1200) decodes and is refused by `check_compatible`
+with `ExecutionProfile`. Package version uses SemVer syntax: three canonical u64 decimal
+components, optional dot-separated ASCII alphanumeric/hyphen prerelease (numeric identifiers have
+no leading zeros), and optional build identifiers. Empty identifiers refuse.
 
 Structurally valid differing facts can decode, then fail `check_compatible` with the existing
 `CompatibilityMismatch` cause. Descriptor revision other than 2 always refuses eligibility.
@@ -210,6 +213,6 @@ manifest validation. A post-execution mismatch does not undo a prior accepted tr
   their `determinism-compare` fan-in in `pr-gate.yml` now carry the state vectors across
   architectures; the replay vectors are not yet wired into that artifact plumbing. Local artifact equality never fabricates hosted results or macOS qualification.
 
-No state format/ABI, HostTick, catalog facts, conformance tolerance, dependencies, supported feature
-selections, downstream repository pins or release claims change. The new facade items are additive
-additions to the pre-1.0 facade.
+No state format/ABI, execution profile, catalog facts, conformance tolerance, dependencies,
+supported feature selections, downstream repository pins or release claims change. The new facade
+items are additive additions to the pre-1.0 facade.

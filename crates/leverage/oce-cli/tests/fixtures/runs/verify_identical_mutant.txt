@@ -6,7 +6,7 @@ exit: 2
     {
       "at": "mutants[0]",
       "code": "mutant-identical",
-      "detail": "mutant `copy.cxf.json` has the subject's content id oce:canon1:f4c4aaff330f0d99a457ef62738d9670238c0680d9ecd25b63f034ade47e9f95: it promises the subject's outputs",
+      "detail": "mutant `copy.cxf.json` has the subject's content id oce:canon1:3f57432c93c45d4eabe1e08e3404572fdb65cb615a3803ffc771c32b45313e64: it promises the subject's outputs",
       "span": null
     }
   ],

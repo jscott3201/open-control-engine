@@ -409,9 +409,9 @@ fn restored_checkpoint_span_overflow_is_reported_in_the_same_emission() {
         .unwrap();
     let mut words = checked.live.state_words().to_vec();
     words[1] = (-f64::MAX).to_bits(); // finite t_start
-    words[4] = 2;
-    words[6] = words[1];
-    words[7] = time.to_bits();
+    words[3] = 2;
+    words[5] = words[1];
+    words[6] = time.to_bits();
     // target = time - delta = 0: numerator finite, denominator infinite.
     checked.restore_state_words(&words).unwrap();
     assert!(

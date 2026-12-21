@@ -135,6 +135,36 @@ fn member_guard_naming_an_undeclared_identifier_refuses_with_the_member_subject(
 }
 
 #[test]
+fn a_member_guard_written_as_an_expression_is_decided_over_the_same_members() {
+    // Issue #1156: the member scope of site 3 takes any guard expression, and the expression
+    // decides as the literal it evaluates to does.
+    for (guard, literal) in [
+        ("pre_u_start and 1 + 1 == 2", "true"),
+        ("pre_u_start and not (sum(i for i in 1:3) < 6)", "true"),
+        ("not pre_u_start or abs(-2) < 1", "false"),
+    ] {
+        assert_eq!(
+            import(&guarded_member_doc(guard)),
+            import(&guarded_member_doc(literal)),
+            "{guard}"
+        );
+    }
+    assert_eq!(
+        import(&guarded_member_doc("pre_u_start and 1 + 1 == 2")),
+        Ok(vec![])
+    );
+    // A member with no value, the instance's input `u`, is not in the scope.
+    assert_eq!(
+        import(&guarded_member_doc("pre_u_start and u")),
+        Err(vec![error_with_subject(
+            DiagCode::ConditionalGuardUnknownParameter,
+            "M.pre.y",
+            "conditional guard references unknown parameter `u`",
+        )])
+    );
+}
+
+#[test]
 fn guard_errors_name_the_conditional_member_and_the_unknown_parameter() {
     let name = "p".repeat(513);
     for (suffix, shown) in [
@@ -456,7 +486,8 @@ fn derivation_shaped_pair_reports_each_grounding_verdict_once() {
 fn pruned_parent_control_loads_clean_and_its_loud_guard_twin_refuses() {
     // A subject only the specialize pass reaches reports ZERO grounding verdicts — the ruled
     // zero — while a failure that affects a pruning decision stays loud: the twin's guard
-    // names the valueless `q` and refuses with the member as subject.
+    // names the valueless `q`, as a declared parameter with no value, and refuses with the
+    // member as subject.
     assert_eq!(
         import(&pruned_parent_doc()),
         Ok(vec![]),
@@ -468,7 +499,8 @@ fn pruned_parent_control_loads_clean_and_its_loud_guard_twin_refuses() {
         Err(vec![error_with_subject(
             DiagCode::ConditionalGuardUnknownParameter,
             "M.sub.y",
-            "conditional guard references unknown parameter `q`",
+            "conditional guard references parameter `q`, which has no scalar value at load (an \
+             array, a declaration with no value, or one that did not ground)",
         )]),
         "a guard failure that affects a pruning decision still refuses, member as subject"
     );

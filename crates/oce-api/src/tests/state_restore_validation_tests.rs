@@ -165,12 +165,13 @@ fn a_latch_precedes_checked_numeric_validation_of_an_overflowing_deadline() {
         .unwrap();
     let overflow = source.checkpoint().unwrap();
     let mut image = (*overflow.image).clone();
-    // An old negative deadline that the second hold cannot move.
-    image.words[9] = f64::MIN.to_bits();
-    image.words[12] = 1;
-    image.words[14] = 1;
+    // An old negative deadline that the second hold cannot move. Each `Stage` holds seven
+    // words, so the second block's `tNext`, upper check and condition are words 8, 11 and 13.
+    image.words[8] = f64::MIN.to_bits();
+    image.words[11] = 1;
+    image.words[13] = 1;
     assert_eq!(image.words[1], f64::INFINITY.to_bits());
-    assert_eq!((image.words[6], image.words[14]), (0, 1));
+    assert_eq!((image.words[6], image.words[13]), (0, 1));
 
     let mut target = Engine::with_execution_mode(crate::ExecutionMode::Checked);
     target.load_cxf(doc.as_bytes()).unwrap();
@@ -207,9 +208,9 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
             // asking live admission to accept this clock.
             source.prev_t = Some(t);
             source.state.t = t;
-            for region in source.state.words.chunks_exact_mut(8) {
+            // The previous time is the engine's, set above; each block stores only `tNext`.
+            for region in source.state.words.chunks_exact_mut(7) {
                 region[1] = t.to_bits();
-                region[7] = t.to_bits();
             }
             let quiet = source.checkpoint().unwrap();
             let quiet_snapshot = source.state_snapshot().unwrap();
@@ -241,9 +242,9 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
                 }
             }
             let half = 0.5_f64.to_bits();
-            let latched = [2, t.to_bits(), half, half, 1, 1, 1, t.to_bits()].repeat(2);
+            let latched = [2, t.to_bits(), half, half, 1, 1, 1].repeat(2);
             source.state.words.copy_from_slice(&latched);
-            assert_eq!((latched[6], latched[14]), (1, 1));
+            assert_eq!((latched[6], latched[13]), (1, 1));
             let subject = |i| crate::state_manifest::block_subject(&source, i);
             for capture in [
                 source.checkpoint().map(drop),
@@ -266,7 +267,7 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
             let before = target.state_snapshot().unwrap();
             for first in [0, 1] {
                 let mut image = (*quiet.image).clone();
-                let offset = first * 8;
+                let offset = first * 7;
                 image.words[offset..].copy_from_slice(&latched[offset..]);
                 let incoming = EngineCheckpoint {
                     image: Arc::new(image),
@@ -289,7 +290,7 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
             assert_eq!(
                 (
                     target.verification_words()[0],
-                    target.verification_words()[8]
+                    target.verification_words()[7]
                 ),
                 (2, 2)
             );

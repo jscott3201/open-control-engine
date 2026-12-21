@@ -143,7 +143,7 @@ const REFERENCE_COLUMNS: &[&str] = &[
 ];
 
 #[test]
-fn exact_host_tick_profile_compares_every_controller_output_at_every_validation_tick() {
+fn exact_profile_reference_compares_every_controller_output_at_every_validation_tick() {
     let reference = CombiTimeTable::read(&reference_path())
         .unwrap_or_else(|error| panic!("CoolingOnly.Controller reference read failed: {error}"));
     assert_eq!(reference.name, "G36_cooling_only_controller_reference");

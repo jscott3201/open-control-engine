@@ -118,7 +118,7 @@ const COOLING_ONLY_SYSTEM_REQUESTS: &str = "cooling_only_system_requests";
 const REHEAT_OVERRIDES: &str = "reheat_overrides";
 
 /// Whether a G36 reference uses the HostTick v1 projection of `CDL.Logical.Pre`.
-pub(crate) fn uses_host_tick_pre_profile(sequence: &str) -> bool {
+pub(crate) fn uses_one_frame_pre(sequence: &str) -> bool {
     matches!(
         sequence,
         TIME_SUPPRESSION | COOLING_ONLY_CONTROLLER | RELIEF_FAN_GROUP
@@ -362,7 +362,7 @@ fn sequence_golden(
             "frame_rate_dependence",
             frame_rate_dependence(sequence, signal).map(str::to_string),
         );
-    if uses_host_tick_pre_profile(sequence) {
+    if uses_one_frame_pre(sequence) {
         golden.with_provenance("execution_profile", "HostTick v1")
     } else {
         golden

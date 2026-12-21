@@ -462,7 +462,7 @@ fn hand_wired_weighted_sum_preserves_indices_boundary_values_and_identity() {
     ));
     assert_eq!(
         engine.content_id().unwrap().to_string(),
-        "oce:canon1:493952a55a6efd2005da8813802d0c57b4cc5d9e56c3ad944ab3437711a8fbf6"
+        "oce:canon1:6c4c3ecffbaffdbfea9360966525635d8fc49d261ed622290e6856dd38ae5ce7"
     );
     let named = doc.to_string();
     let mixed = named.replace(".blk.u_2\"", ".blk.in1\"");

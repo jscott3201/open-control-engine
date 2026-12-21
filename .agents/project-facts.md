@@ -6,11 +6,13 @@ Things worth knowing before you change this repo that the code does not tell you
 
 ```bash
 bash .agents/gate.sh docs         # a docs-only PR: the always-on checks, no cargo build
-bash .agents/gate.sh leverage     # crates/leverage/**, docs, the root README.md
+bash .agents/gate.sh leverage     # crates/leverage/**, docs, the root README.md; with
+                                  # `nostd` as well for crates/leverage/oce-cadence/**
 bash .agents/gate.sh              # any other change: the engine lane, debug codegen
 bash .agents/gate.sh full         # a pin advance, .agents/gate.sh, .config/nextest.toml or
                                   # scripts/ci/install-wasmtime.sh: adds the release-codegen
-                                  # subset, the workspace suite and doctests; also what CI executes nightly
+                                  # subset, the workspace suite (debug in three slices)
+                                  # and doctests; also what CI executes nightly
 
 bash .agents/gate.sh determinism  # not a row: the engine lane plus the release-codegen subset, to
                                   # reproduce a red release determinism cell on one host
@@ -24,7 +26,7 @@ gate is a claim about a gate, and this engine controls physical equipment.
 fmt, clippy and rustdoc on the changed crates, their nextest suites and doctests, and the evidence
 the issue asks for, run first-hand on the final head with the real tails pasted, and `CI OK` on the
 head is the gate. Whoever is landing runs the row first-hand on `development` after every few
-merges and before a release PR, and records the result on the milestone's tracking issue; a red
+merges and before a release PR, and records the result in a Linear status update on the project the batch belongs to; a red
 batch run is fixed forward or reverted before the next merge. A pin advance or a change to
 `.agents/gate.sh`, `.config/nextest.toml` or `scripts/ci/install-wasmtime.sh` still runs `full` on
 its own PR. The rows themselves come from issue #545, owner decision of 2026-11-10 (before it every
@@ -32,7 +34,9 @@ PR owed `full`, 30 minutes cold). The first four lines
 above are the four rows, lightest first, and each runs everything the one before it runs.
 `scripts/ci/proof-row.sh` maps changed paths to a row using the lane classifier and holds the
 exact path lists, and every gate run ends by printing the row the checkout needs beside the row
-it covered, so a tail that is too light says so. The `full` row is a pin advance (`third_party/**`,
+it covered, so a tail that is too light says so. For a leverage change under
+`crates/leverage/oce-cadence/` it also prints `also=nostd`, since pr-gate.yml runs the bare-metal
+cell for it and `leverage` mode does not (issue #1270). The `full` row is a pin advance (`third_party/**`,
 `tools/reference-catalog/**`, and two pin-guard files, `crates/oce-cxf/tests/third_party_manifest/**`
 and `crates/oce-blocks/src/registry/catalog_guard_support.rs`), `.agents/gate.sh`, whose
 `full`-only steps no lighter mode executes, and the two files only those steps exercise,
@@ -98,7 +102,8 @@ update the `library-drift` issue; other dispatches log the result. A broken chec
 fails `CI OK`. Only release PRs and pushes skip that job.
 
 The heavy set runs nightly, not per merge (issue #545): `release-gate.yml` runs the workspace
-suite in debug and release codegen, the doctests, the executed gate script (`gate (full)`),
+suite in debug codegen (three nextest slices, one `test-suite` job each) and in release codegen,
+the doctests, the executed gate script (`gate (full)`),
 cargo-deny with advisories, the light gates again, the determinism matrix and the Windows cell, against the
 `development` tip every night, on manual dispatch, on every `development` → `main` release PR and
 on pushes to `main`. It took about two hours per merge when it ran on each one. Before a
@@ -107,7 +112,11 @@ determinism-lane merge, check the latest nightly with
 the merge needs it not red, or its failure already being fixed forward; otherwise the red nightly
 is fixed forward or reverted first. `check-workflow-gates.sh` pins each
 workflow's events, branches and exact job set, and requires the three shared jobs to be identical
-in both files. See [CI and the gate](../docs/ci-and-the-gate.md#what-runs-when).
+in both files. Each test suite runs once a night (issue #1147): `gate (full)` sets
+`OCE_GATE_DELEGATE_TO=release-gate.yml`, and the script leaves its `delegable_step`s (the slices,
+their coverage check, the determinism subset and `oce-cadence`'s bit golden) to the job each names. The script refuses that
+variable anywhere else, so a local `full` runs every step. See
+[CI and the gate](../docs/ci-and-the-gate.md#what-runs-when).
 
 The per-PR gate has four lanes under the one `CI OK` (issues #393, #503 and #1083). Its first job classifies the
 PR's changed paths with plain git and `scripts/ci/classify-changes.sh`, fail-closed: any path that
@@ -116,7 +125,9 @@ compiles the engine — and so does any change to a gate script, workflow or too
 job executes `.agents/gate.sh` any more (`gate (light)` did; `gate (full)` in `release-gate.yml`
 runs it nightly). A `crates/leverage/**` change runs the leverage and preview jobs beside the
 always-on checks (fmt, file-size, no-secret, docs, gate fixtures, the package/authority/product
-contract and changelog checks); an engine change runs it too. `changelog.d/**` is docs-only.
+contract and changelog checks); an engine change runs it too. A change under
+`crates/leverage/oce-cadence/` also runs the bare-metal cell (the classifier's `cadence` output,
+issue #1270) and stays in the leverage lane. `changelog.d/**` is docs-only.
 A docs-only PR skips Rust test lanes. Documentation a
 test reads (`docs/cxf-composite-subset.md`, and `docs/design/vectors.md` since issue #519) is not
 docs-only: it is an engine change.
@@ -264,6 +275,12 @@ scan even where it compiles); the scripts install nothing, so add the three targ
 `blob_state_words` suites against the `no_std + alloc` build, and builds the firmware image (next
 section). See [the architecture](../docs/architecture.md#no_std--alloc-the-core-four).
 
+`oce-cadence` is the one leverage crate built for a bare-metal host: `#![no_std]` with no
+dependencies and no features, so it needs neither `std` nor `alloc`. `check-no-std.sh` holds each
+crate's cargo flags in one table and builds, lints and scans `oce-cadence` with none (issue #1270).
+Its bit golden (`tests/instant_golden.rs`) runs in every determinism cell, debug and release, and
+in the macOS cell.
+
 ## The firmware image has a size budget, and runs only nightly
 
 The firmware's 64 KiB allocator is sized for the embedded 5,299-byte
@@ -338,6 +355,15 @@ and compares it; regenerate with
 switch, and say in the PR which ids moved and why. Its `# Engine version:` line moves with a
 workspace version bump.
 
+`class_identities.tsv` beside it pins every catalog class's identity hash
+(`oce_blocks::class_identity_hash`, issue #1234), the hash a content id records for a block's
+class; the same test file and switch own it. A content id does not cover a class's state layout,
+so a change to a state layout moves neither file (the blobs and `class_signatures.tsv` move
+instead); a change to a class's ports, parameter rules or defaults moves that class's row here and
+the id of every document that holds the class, in the pin and wherever else an id is recorded
+(receipts under `oce-verify`, CLI transcripts, `oce-diff` comparisons, blob headers and
+summaries, hand-pinned ids in tests and in `scripts/quantity-evidence/`).
+
 ## Formats stay at revision 1, and the workspace version separates layouts
 
 Every format and schema the project defines stays at revision 1 until 1.0.0 (owner ruling,
@@ -373,7 +399,8 @@ version-only bump ahead of issue #919; `tests/engine_0_8_0_artefacts.rs` does th
 release 0.8.0 ahead of the API pass, issue #949; `tests/engine_0_9_0_artefacts.rs` covers
 release 0.9.0 for library integration, issue #984; `tests/engine_0_10_0_artefacts.rs`
 covers release 0.10.0 for the bare `-0` change of meaning, issue #719;
-`tests/engine_0_11_0_artefacts.rs` covers release 0.11.0 for connector agreement, issue #829).
+`tests/engine_0_11_0_artefacts.rs` covers release 0.11.0 for connector agreement, issue #829;
+`tests/engine_0_12_0_artefacts.rs` covers release 0.12.0 for the 0.13.0 bump, issue #1197).
 A version bump is not a release: it cuts no tag
 and leaves the unreleased fragments in `changelog.d/`. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
@@ -389,7 +416,8 @@ worked hex in `docs/design/compiled-schedule-blob.md`, the sentences in the root
 version examples in `docs/state-compatibility.md` and `docs/design/vectors.md`), and the version literals in
 `blob_goldens.rs`, `compatibility.rs`, `compatibility_tests.rs`, `replay_codec.rs`,
 `scripts/ci/test-check-no-std.sh` and `scripts/ci/test-leverage-members.sh`. If the version
-gains a digit, update the hand-counted descriptor and record lengths in `tests/replay.rs`.
+gains a digit, or the execution-profile label changes length, update the hand-counted descriptor
+and record lengths in `tests/replay.rs`.
 It also moves the
 three inline state pins in `crates/oce-api/src/tests/`, because a snapshot's header, fingerprint
 and trailer carry the version: the empty-model bytes and fingerprint in `state_tests.rs` and the
@@ -399,10 +427,12 @@ and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtu
 (`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`,
 `state_engine_0_6_0.hex`, `state_engine_0_6_0_stage.hex`, `state_engine_0_7_0.hex`,
 `state_engine_0_8_0.hex`, `state_engine_0_9_0.hex`, `state_engine_0_10_0.hex`,
-`state_engine_0_11_0.hex`, `state_before_settled_rule.hex`) and the blobs beside them
+`state_engine_0_11_0.hex`, `state_engine_0_12_0.hex`, `state_before_settled_rule.hex`) and the
+blobs beside them
 (`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`, `blob_engine_0_6_0.oceb`, `blob_engine_0_7_0.oceb`,
 `blob_engine_0_8_0.oceb`, `blob_engine_0_9_0.oceb`, `blob_engine_0_10_0.oceb`,
-`blob_engine_0_11_0.oceb`, and the three 0.6.0 development blobs kept for another refusal,
+`blob_engine_0_11_0.oceb`, `blob_engine_0_12_0.oceb`, and the three 0.6.0 development blobs kept
+for another refusal,
 `blob_trigger_scheduled_after_its_reader.oceb`,
 `blob_triggered_sampler_pre_trigger_false.oceb` and `blob_matrix_gain_with_counts.oceb`) are
 artefacts of earlier layouts or versions and never move. A test that keeps a frozen blob to
@@ -410,7 +440,7 @@ show a refusal other than its version restamps it in memory after the bump
 (`support/blob_image.rs`, `restamped`), so the refusal it observes stays the one it is about. A bump also moves the "another version" literals so
 they stay different from the current one (`compatibility_tests.rs` names the next minor), and
 the version-field arithmetic in `state_old_layout.rs` and `docs/state-compatibility.md` (the body
-length whose low six bytes spell the version: 786,432 for 0.12.0). It also moves the five golden receipts under
+length whose low six bytes spell the version: 851,968 for 0.13.0). It also moves the five golden receipts under
 `crates/leverage/oce-verify/tests/fixtures/receipts/`, whose `engine_version` is inside the hashed
 part of every `receipt_id` (vectors note decision 33):
 `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, then again without the switch. The same
@@ -422,6 +452,9 @@ commissioning/run > commissioning/run/oracle.txt` and the same with `change-of-v
 what `python3 -I derive_canonical.py --receipt <golden>` prints for the four
 `tolerance_*.receipt.json` into `tests/receipt_goldens.rs` and for
 `commissioning/building33/receipts/day.receipt.json` into `tests/commissioning/building_33_day.rs`.
+`tests/commissioning/run_freshness.rs` pins `freshness.receipt.json`'s id inline before it blesses
+the file, so set the new id there first (the failing assertion prints it), bless again, and check
+it with `derive_canonical.py`.
 `commissioning/building33/cooling_coil_valve.cxf.json` is `oce emit`'s output for the authored
 text beside it, so its `S231:translationSoftwareVersion` moves by hand
 (`oce-cli`'s `building_33_commission.rs` compares it), and `run_receipts.rs` names the version.
@@ -462,6 +495,21 @@ Regenerate with `OCE_BLESS_CLASS_PORTS=1 cargo nextest run -p oce-blocks --test 
 it again without the switch, and say in the PR which lines moved and why. It is separate from the
 revision-1 catalog, whose bytes (`crates/oce-api/contracts/catalog.json`) and content id do not
 move with it.
+
+## The previous-time class recordings move only with a class's response
+
+`crates/oce-api/tests/fixtures/previous_time_class_bits/*.tsv` are 22 recordings, one per case,
+of the 15 classes that stored a previous-time word when they were recorded (issue #1164): every
+input and output of 55
+frames as hex bits, with the class's other state words after each frame, through the facade,
+across a snapshot restore, a checkpoint rewind and a `resume`. They were recorded against the sources before the frame driver computed any step
+(issue #1230; three branches of the Reals classes were added at the base of issue #1232, with
+those classes still unchanged), and the steps that retired the words (issues #1231 and #1232)
+left them byte-identical. Their owner test is `crates/oce-api/tests/previous_time_class_bits.rs`, a module
+of the `facade` binary; its module doc gives the recording procedure. Regenerate with
+`OCE_BLESS_PREVIOUS_TIME_CLASS_BITS=1 cargo nextest run -p oce-api --test facade -E 'test(previous_time_class_bits)'`
+only when a change is meant to move a class's response, run it again without the switch, and say
+in the PR which files moved and why.
 
 ## The `oce-author` goldens and schema move with the authoring surface
 
@@ -733,7 +781,10 @@ dual-path test and `oce-graph`'s `blob_execution` test (run against the `no_std 
 `no-std-build`) both check it, so it moves with any change to a fixture's outputs or state
 trajectory, like the Tier-2 traces. Bless deliberately with
 `OCE_BLESS_FRAME_DIGESTS=1 cargo nextest run -p oce-api --lib -E 'test(/blob_dual_path/)'`, rerun
-both tests without the switch, and say in the PR which fixtures moved and why.
+both tests without the switch, and say in the PR which fixtures moved and why. Beside it
+`blob_frame_output_digests.tsv` holds one digest per fixture of the boundary outputs alone, checked
+by `blob_execution`: it has no bless switch, and a change of state layout must leave it
+byte-identical.
 
 `tests/fixtures/determinism/stage_holds.trace.tsv` and `stage_holds.digest.tsv` use a different
 schedule and writer. Bless them together with `CARGO_TARGET_DIR=target/state-verification RUSTFLAGS="--cfg oce_state_verification" OCE_BLESS_FRAME_DIGESTS=1 cargo test -p
@@ -789,7 +840,7 @@ After GitHub #605 moved the root to rustix 1.1.6, the tag verify of `v0.5.0` (no
 these tests on the tools' rustix 1.1.4 (issue #610).
 
 `bash scripts/ci/prefetch-offline-tools.sh` fetches the tools' crates. pr-gate's `crate-tests`,
-release-gate's `test-suite`, `release.yml`'s verify and `.agents/gate.sh` run it before the tests.
+release-gate's `test-suite` (each slice), `release.yml`'s verify and `.agents/gate.sh` run it before the tests.
 `check-workflow-gates.sh` refuses a non-Windows job that runs the oce-cxf or workspace suite
 without it, and a gate script without it. To run these suites by hand on a fresh cargo home, run
 the script first.

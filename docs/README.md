@@ -6,10 +6,10 @@ For implementation contracts and contributor material, skip to the [reference ma
 
 ## Run a sequence
 
-This walkthrough uses **Engine 0.12.0**. Use the [tagged checkout](../README.md#try-the-oce-cli)
+This walkthrough uses **Engine 0.13.0**. Use the [tagged checkout](../README.md#try-the-oce-cli)
 for a release build or the exact commit shown in your preview. Coming from
-0.11.0? [Check the migration steps](status-and-roadmap.md#move-from-0110-to-0120)
-before loading existing models. The 0.11.0 CLI lacks `points`, `doc` and `bind`.
+0.12.0? [Check the migration steps](status-and-roadmap.md#move-from-0120-to-0130)
+before loading existing models. Releases before 0.12.0 lack `points`, `doc` and `bind`.
 
 With Git, rustup and a native linker, start a POSIX shell at the checkout root.
 Use the default Cargo target directory:
@@ -23,7 +23,7 @@ sequence=crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce
 "$oce" check "$sequence"
 ```
 
-Expect `oce 0.12.0`, successful validation and a load report with `ok: true`
+Expect `oce 0.13.0`, successful validation and a load report with `ok: true`
 and `block_count: 2`. The first build may download dependencies. Keep this shell
 open for the remaining commands. If you see `not-found`, check the working
 directory and the report's `input` path. If a command is unrecognized, rebuild
@@ -133,7 +133,7 @@ with explicit mappings, tolerance and coverage.
 
 Run `cargo run --locked -p oce-api --example quickstart` for a larger example.
 Expect five frames with `oa_temperature_delta` falling from 6 to 2. Loading
-orders the blocks; the host sets cadence. Each accepted HostTick advances
+orders the blocks; the host sets cadence. Each accepted frame advances
 once, even at repeated time. There is no continuous solver between samples.
 Choose a grid that can observe the events you care about.
 
@@ -150,11 +150,11 @@ covers specific signals and platforms, not every environment.
 ## Choose a site point
 
 First [fetch and verify AHU-0016](../README.md#verify-a-library-bundle) with
-network access. Library v0.3.0 supplies the graph, card and vectors. Expect
-seven scenarios passing and three mutants caught. Compare the stamped 0.9.0
+network access. Library v0.3.1 supplies the graph, card and vectors. Expect
+seven scenarios passing and three mutants caught. Compare the stamped 0.13.0
 receipt with the new run by outcome, not receipt ID. A passing command-overlap
 test cannot establish that a particular valve moved. Open the separate
-[AHU point dictionary](https://github.com/jscott3201/open-control-library/blob/v0.3.0/points/ahu.points.json)
+[AHU point dictionary](https://github.com/jscott3201/open-control-library/blob/v0.3.1/points/ahu.points.json)
 from the same tag; `fetch` does not include it in the bundle. Check equipment
 ownership, command versus feedback, units and site evidence.
 
@@ -206,7 +206,7 @@ supplies converted values and decides whether outputs may drive equipment.
 
 For a larger independent check, see the [Library binding qualification](status-and-roadmap.md#library-binding-qualification).
 It uses frozen development commits and synthetic sites, separate from the
-Library v0.3.0 walkthrough above.
+Library v0.3.1 walkthrough above.
 
 ## Start here
 
@@ -215,7 +215,7 @@ Library v0.3.0 walkthrough above.
 | [Status and roadmap](status-and-roadmap.md) | What each release delivered, what `development` carries, the follow-ups each milestone left open and what each planned milestone covers |
 | [Product contract](product-contract.md) | Versioned executable-CXF/HostTick requirements, domain-owner delegations, limitations, evidence and explicitly future outcomes |
 | [Complete-frame contract](complete-frame-contract.md) | How a complete typed frame is prepared, executed or refused, the slot-indexed entry included, and what each refusal leaves unchanged |
-| [Versioned facade contracts](facade-contracts.md) | The identity glossary, catalog identity and the contract descriptors a host can pin |
+| [Versioned facade contracts](facade-contracts.md) | Which crates a host may link and what the 1.0 freeze covers, the identity glossary, catalog identity and the contract descriptors a host can pin |
 | [Authority claims and supersession](authority-claims.md) | The generated cross-domain summary, checked versus review-only boundaries, source-owner update procedure, and non-exhaustive supersession map, from the [index](authority-claims.json) |
 | [Architecture](architecture.md) | How the engine is layered, where the metadata seam (§7.17 of the OpenBuildingControl (OBC) specification; ANSI/ASHRAE 231-2026 §5.13) sits, what each of the 12 engine crates, the firmware image and the leverage crates (the `oce` CLI, the block vocabulary, the vector format and the structural diff included) owns, and the platform and MSRV policy |
 | [Compiled-schedule blob](compiled-schedule-blob.md) | What an `OCEB` blob carries from a `std` host to a `no_std` target, what it leaves behind, how it is versioned, and what the decoder trusts and refuses |
@@ -284,7 +284,8 @@ questions its reviewer ruled on; the contracts above remain the authority for sh
 | [`oce-verify`](../crates/leverage/oce-verify/README.md) | The vector format `oce/vectors/v1` and the run as built: what a load checks and in what order, the bounds, the canonical form and `spec_id`, how a set is bound to a subject and each scenario replayed and compared, mutant mode and its score, the receipt and its `receipt_id`, the error codes and the pinned JSON Schema |
 | [`oce-diff`](../crates/leverage/oce-diff/README.md) | The structural diff as built: block identity and the bounded rename pass, the `oce-diff/1` data with its four sections and their kinds, what an invalid model means to it, the two renderers, how its cost is pinned and how the goldens regenerate |
 | [`oce-registry`](../crates/leverage/oce-registry/README.md) | Registry schema, path grammar and offline bundle verification |
-| [`oce-bind`](../crates/leverage/oce-bind/README.md) | Offline site binding for required inputs, decision evidence and revalidated live frame plans |
+| [`oce-bind`](../crates/leverage/oce-bind/README.md) | Offline site binding for required inputs, decision evidence and revalidated live frame plans; the JSON Schema and fixtures for an `oce/bind/v1` request |
+| [`oce-cadence`](../crates/leverage/oce-cadence/README.md) | Nominal frame instants for a host on a schedule: how to stamp a frame, what is on time, and what a cadence refuses when it is built; the frame-continuity flag and the order of a frame around it |
 | [`CHANGELOG.md`](../CHANGELOG.md) | Notable changes |
 | [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md) | The third-party material in the repository, its licences and where each licence text is kept |
 

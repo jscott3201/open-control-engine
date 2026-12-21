@@ -3,7 +3,10 @@
 # it names. The controls are the directions that would let an author paste a lighter proof than
 # the change needs: a pin advance or a gate-script change read as anything but `full`, an engine
 # path read as leverage or docs, and an uncomputable diff read as anything but the heaviest row.
-# Since issue #556 there is also the opposite control: nothing is read as `determinism`.
+# Since issue #556 there is also the opposite control: nothing is read as `determinism`. Since
+# issue #1270 a leverage change that touches oce-cadence must name `also=nostd` beside its row,
+# because pr-gate.yml runs the bare-metal cell for it and `leverage` mode does not; no other row
+# may name it. A <want> that holds a second line is compared whole.
 
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -46,6 +49,19 @@ expect leverage-plus-docs leverage $'crates/leverage/oce-cli/src/lib.rs\ndocs/ci
 expect readme-alone leverage 'README.md'
 expect readme-plus-docs leverage $'README.md\nCHANGELOG.md'
 expect readme-plus-leverage leverage $'README.md\ncrates/leverage/oce-author/src/lib.rs\nCHANGELOG.md'
+
+# Row 2 with the bare-metal cell (issue #1270): a path under crates/leverage/oce-cadence/ adds
+# `also=nostd`, alone or beside documentation, the README or another leverage crate. A heavier
+# row runs the cell itself, and a name that only starts with the crate's is another crate.
+expect cadence-source $'leverage\nalso=nostd' 'crates/leverage/oce-cadence/src/lib.rs'
+expect cadence-golden $'leverage\nalso=nostd' 'crates/leverage/oce-cadence/tests/fixtures/instants.txt'
+expect cadence-plus-docs $'leverage\nalso=nostd' $'crates/leverage/oce-cadence/Cargo.toml\ndocs/design/frame-cadence.md'
+expect cadence-plus-readme $'leverage\nalso=nostd' $'README.md\ncrates/leverage/oce-cadence/src/lib.rs'
+expect cadence-plus-leverage $'leverage\nalso=nostd' $'crates/leverage/oce-cli/src/lib.rs\ncrates/leverage/oce-cadence/src/lib.rs'
+expect cadence-plus-engine light $'crates/leverage/oce-cadence/src/lib.rs\ncrates/oce-api/src/lib.rs'
+expect cadence-plus-gate-script full $'crates/leverage/oce-cadence/src/lib.rs\n.agents/gate.sh'
+expect cadence-design-note-alone docs 'docs/design/frame-cadence.md'
+expect cadence-name-prefix leverage 'crates/leverage/oce-cadence-tools/src/lib.rs'
 
 # Row 3: the engine lane without release codegen.
 expect workflow light '.github/workflows/merge-gate.yml'

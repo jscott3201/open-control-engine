@@ -103,7 +103,7 @@ const REFERENCE_COLUMNS: &[&str] = &[
 ];
 
 #[test]
-fn g36_relief_fan_group_host_tick_profile_matches_engine_output() {
+fn g36_relief_fan_group_profile_reference_matches_engine_output() {
     let reference = CombiTimeTable::read(&reference_path())
         .unwrap_or_else(|err| panic!("ReliefFanGroup reference read failed: {err}"));
     assert_eq!(

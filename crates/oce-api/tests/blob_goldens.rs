@@ -17,7 +17,7 @@ use oce_graph::blob::{decode, encode};
 
 /// The canonical content id of the worked example the blob notes dump.
 const WORKED_EXAMPLE_CONTENT_ID: &str =
-    "oce:canon1:22d010e1298d0a1392a8bcc0475d9e201c2b41406bd90593c5207b60aa015a51";
+    "oce:canon1:921dbec783dbd3dd3e8d9a1000928cd751b526b0bf0ca2928bc57169e388488c";
 
 fn golden_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/blob")
@@ -147,7 +147,7 @@ fn the_worked_example_has_the_design_note_layout() {
     assert_eq!(bytes.len(), 418);
     assert_eq!(&bytes[..4], b"OCEB");
     assert_eq!(&bytes[4..8], [1, 0, 1, 0]);
-    assert_eq!(&bytes[8..14], [0, 0, 12, 0, 0, 0]);
+    assert_eq!(&bytes[8..14], [0, 0, 13, 0, 0, 0]);
     assert_eq!(&bytes[14..20], [0, 0, 0xa2, 0x01, 0, 0]);
     assert_eq!(compiled.content_id.as_str(), WORKED_EXAMPLE_CONTENT_ID);
     // Section frames at the offsets the note's dump shows.
@@ -193,6 +193,58 @@ fn the_per_class_signature_hash_table_matches_its_golden() {
 mod blob_image;
 #[path = "support/blob_summary_facts.rs"]
 mod blob_summary_facts;
+
+/// The checked-frame warning reservation of each golden, summed as `Candidate::build` sums it:
+/// one record for each instance `oce_blocks::warning_message_bytes` names, holding the class path
+/// and that many message bytes. The "Checked execution" row of `docs/host-responsibilities.md`
+/// quotes the corpus maxima and the supply-fan blob's figure; this keeps them true.
+#[test]
+fn the_checked_warning_reservations_are_the_documented_ones() {
+    let mut reservations = Vec::new();
+    for name in FIXTURES {
+        let bytes = std::fs::read(golden_dir().join(format!("{name}.oceb"))).unwrap();
+        let decoded = decode(&bytes).unwrap();
+        let (mut records, mut text) = (0_usize, 0_usize);
+        for (instance, block) in decoded.model.blocks.iter().zip(&decoded.blocks) {
+            let class = block.signature().class_path;
+            if let Some(message) = oce_blocks::warning_message_bytes(class, &instance.params) {
+                records += 1;
+                text += class.len() + message;
+            }
+        }
+        reservations.push((*name, records, text));
+    }
+    let most = |pick: fn(&(&str, usize, usize)) -> usize| {
+        let max = reservations.iter().map(pick).max().unwrap();
+        let names: Vec<&str> = reservations
+            .iter()
+            .filter(|reservation| pick(reservation) == max)
+            .map(|reservation| reservation.0)
+            .collect();
+        (max, names)
+    };
+    // Four Asserts and four Lines with a limit on; 4 records and 256 bytes before issue #767.
+    let controller = vec!["cooling_only_controller"];
+    assert_eq!(
+        most(|r| r.1),
+        (8, controller.clone()),
+        "most records: {reservations:?}"
+    );
+    assert_eq!(
+        most(|r| r.2),
+        (412, controller),
+        "most bytes: {reservations:?}"
+    );
+    let fan = reservations
+        .iter()
+        .find(|reservation| reservation.0 == "multizone_vav_supply_fan")
+        .unwrap();
+    assert_eq!(
+        (fan.1, fan.2),
+        (3, 368),
+        "the supply-fan blob the firmware image embeds"
+    );
+}
 
 fn summary_golden_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/blob_summary")

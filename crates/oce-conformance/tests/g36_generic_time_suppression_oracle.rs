@@ -41,7 +41,7 @@ const REFERENCE_COLUMNS: &[&str] = &[
 ];
 
 #[test]
-fn g36_generic_time_suppression_host_tick_profile_matches_engine_output() {
+fn g36_generic_time_suppression_profile_reference_matches_engine_output() {
     let reference = CombiTimeTable::read(&reference_path())
         .unwrap_or_else(|err| panic!("Generic TimeSuppression reference read failed: {err}"));
     assert_eq!(reference.name, "G36_generic_time_suppression_reference");

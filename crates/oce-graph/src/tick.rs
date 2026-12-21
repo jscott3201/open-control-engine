@@ -7,8 +7,9 @@
 //! never allocates" as a whole-engine guarantee.
 //!
 //! **HostTick v1.** Every `eval_tick` call is one state transition, even if a facade caller repeats
-//! the model timestamp. The evaluator does not perform Modelica same-time event iteration or
-//! convergence checks. `CDL.Logical.Pre` is therefore one-transition memory in this profile.
+//! the model timestamp. The evaluator does not yet perform Modelica same-time event iteration or
+//! convergence checks (issue #1166 builds them). `CDL.Logical.Pre` is therefore one-transition
+//! memory.
 //!
 //! **Two passes per tick (binding correction to the §9 sketch).** Pass 1 *emits*: every block
 //! produces all its outputs atomically (`[A]` via `step_algebraic`, `[S]` via `emit_from_state`
@@ -46,6 +47,17 @@ pub struct EvalContext<'a> {
     /// frame driver's previous accepted time is unset). Blocks read it through
     /// [`Ctx::is_initial`]; issue #800, decision 3.
     pub initial: bool,
+    /// The frame's time step in seconds: this frame's time less the previous accepted frame's,
+    /// and `0.0` at the initial frame ([`crate::frame::frame_step`] is the one computation).
+    /// Blocks read it through [`Ctx::step`], and it is the only step they have: no class stores
+    /// a previous time (issue #1164). A caller of the raw entry supplies the same value the frame
+    /// driver would. A wrong one is not detected: every integral, filter and slew limit advances
+    /// by it.
+    pub step: f64,
+    /// The driver's skipped total in seconds: the sum of the intervals the host re-anchored
+    /// over. No re-anchor call exists yet, so it is `+0.0`; blocks read it through
+    /// [`Ctx::skipped`], and none does today.
+    pub skipped: f64,
 }
 
 /// BUILD step 4 (`01` §7): allocate the mutable [`RunState`] for a model. Lays out one fixed-size
@@ -431,12 +443,22 @@ fn shadow_step(
 /// The hot path is allocation/IO/hashing/store-free (`01` §9). See the module docs for the two-pass
 /// (emit-then-separately-update) ordering and why it is required. This function does not panic when
 /// BUILD's validated model, schedule, block, and state-layout invariants hold.
+///
+/// **After an unwind.** A diagnostics sink or a caller-supplied [`Block`] can panic. The frame is
+/// then part-evaluated: some blocks of `ctx.state` hold this frame's state and others the previous
+/// frame's, and nothing in the state records which. A caller that catches the unwind must replace
+/// the whole [`RunState`] (with a copy taken before the call, or a newly allocated state and a new
+/// clock) before it evaluates again; running the same frame a second time would advance by `step`
+/// again every block the first attempt had already updated. This raw entry does not refuse such
+/// a state. The frame driver does: it refuses every later frame with
+/// [`FrameRefusal::FrameTainted`](crate::frame::FrameRefusal::FrameTainted).
 pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
     // Reference execution: without a recorder no firing can return a numeric fault.
     let _ = eval_frame::<false>(ctx, t_now, Probe::default(), None);
 }
 
-/// In-place instrumented evaluator. Refusal here is *not* an atomic frame operation.
+/// In-place instrumented evaluator. Refusal here is *not* an atomic frame operation: it leaves the
+/// state part-written, as an unwind of [`eval_tick`] does.
 #[cfg(test)]
 pub(crate) fn eval_with_probe(
     ctx: &mut EvalContext,
@@ -458,6 +480,8 @@ pub(crate) fn eval_frame<const CHECKED: bool>(
     let blocks = ctx.blocks;
     let diag = ctx.diagnostics;
     let initial = ctx.initial;
+    let step = ctx.step;
+    let skipped = ctx.skipped;
     let RunState {
         values,
         words,
@@ -476,6 +500,8 @@ pub(crate) fn eval_frame<const CHECKED: bool>(
     *t = t_now;
     let cx = Ctx::new(t_now, diag)
         .with_initial(initial)
+        .with_step(step)
+        .with_skipped(skipped)
         .with_numeric(probe);
     // The schedule must be tick-ready: `compile` fills `driver_of` (a bare `topo_sort` result does
     // not). Caught in debug so a direct `topo_sort` → `eval_tick` misuse fails loudly, not via an

@@ -116,7 +116,9 @@ before the first accepted frame, anything but the initial words; after it, any r
 own state contract rejects at the executable's current model time (the check the facade's restore
 applies), so words that would index outside a block's buffers are refused, not executed. Model
 time, sequence, policy and connector values are untouched; the next frame recomputes the outputs
-from the words and its inputs. Keep words with the executable and model time they came from.
+from the words and its inputs. Keep words with the executable and model time they came from: no
+block stores the time of its last frame, so words of another model time can pass these checks, and
+the next frame then steps every block by the executable's own clock.
 After a frame unwind, the words and connectors can both contain partial writes: execution and
 word restore refuse with `FrameTainted`. The raw views (`state_words`, `output`, `output_values`
 and `decoded`) remain available for inspection only. Do not deliver these values or use the
@@ -294,6 +296,8 @@ For 0.11.0, `tests/engine_0_10_0_artefacts.rs` checks the refusal of a blob comp
 and changes the content id (issue #719); rebuild from source.
 On 0.12.0, `tests/engine_0_11_0_artefacts.rs` checks a frozen release blob and snapshot
 for `EngineVersionMismatch` before execution or state replacement.
+On 0.13.0 (issue #1197), `tests/engine_0_12_0_artefacts.rs` does the same for the blob and
+snapshot of tag `v0.12.0` (`blob_engine_0_12_0.oceb`, `state_engine_0_12_0.hex`).
 
 Each class carries an FNV-1a-64 **class signature hash** over a canonical record of the class: the
 default instance's kind, state length and state-contract revision, its port kinds and names, the
@@ -424,8 +428,10 @@ kind, state length and arity, connectors in range and not already claimed), then
 used and every connector claimed; boundary inputs (not Enum-typed, typed targets used once,
 typed, finite and uncrossed bounds), connections (output to input, equal kinds, distinct blocks, never into a boundary
 input, one driver per input), undriven inputs and boundary outputs (output sources, unique paths);
-the schedule (a permutation that respects emit-before under the target's own feedthrough); the state
-budget (`MAX_STATE_WORDS`) and each initial-state CRC.
+the schedule (a permutation that respects emit-before under the target's own feedthrough); no
+feedback loop closed through the state of a continuous block (`ContinuousLoop`, naming the
+lowest-numbered `IntegratorWithReset` or `MovingAverage` on one, the check the load makes, issue
+#1208); the state budget (`MAX_STATE_WORDS`) and each initial-state CRC.
 
 The constructed budget is checked inside the instance pass, so `ConstructedTooLarge` names the
 first block (in id order) whose construction crosses it and wins over everything checked after
@@ -477,14 +483,16 @@ every pair of defects for each artefact; the earlier check wins in every pair.
 A blob of the 46 G36 catalog fixtures is 306 to 17,001 bytes (123,098 in all). `decode` allocates
 what it returns — the model arena, the blocks and whatever their constructors allocate, the schedule,
 the run state and the I/O table — plus one default-parameter block per class for its signature
-hash and four scratch vectors, all freed before it returns; I/O paths and payloads borrow the input
-bytes. `crates/oce-api/tests/blob_allocations.rs` pins that count exactly for every fixture, and
+hash and four scratch vectors, and, when a block is an `IntegratorWithReset` or a `MovingAverage`,
+the continuous-loop check's five buffers (24 bytes per connector and 20 per block), all
+freed before it returns, the check itself taking time linear in the connectors and blocks however
+wide a block is ([CDL coverage](cdl-coverage.md#loops-closed-through-a-continuous-block-are-refused)); I/O paths and payloads borrow the input bytes. `crates/oce-api/tests/blob_allocations.rs` pins that count exactly for every fixture, and
 `blob_peak_allocation.rs` pins peak memory for hostile and dense shapes against the bound in the
 [trust model](#trust-model): the linear term, the constructed budget and the state budget.
 Executing frames allocates nothing: `crates/oce-graph/tests/blob_execution.rs` decodes every golden
 once and runs its 160 frames inside a counting-allocator region that must record zero
 allocations, against the `no_std + alloc` build of `oce-graph` in the `no-std-build` job. On the
-64-bit host the 46 decodes total 6,021 allocations and 1,023,211 bytes; the 7,360 frames allocate
+64-bit host the 46 decodes total 6,036 allocations and 1,045,879 bytes; the 7,360 frames allocate
 nothing, including the 172 warnings delivered to the counting sink. The
 [architecture's](architecture.md#determinism-and-the-two-allocation-carve-outs) two carve-outs
 still apply.
@@ -591,7 +599,7 @@ without a panic, and a missing, foreign, swapped or oversized file.
 | `SemanticPoint` payloads are non-computational | `blob_semantic_seam.rs` fills and mutates every payload byte and requires an identical executable and identical outputs |
 | A summary states what the blob holds, identically on every cell | `blob_goldens.rs`: the summary of each of the 46 blobs equals its checked-in JSON under `crates/oce-api/tests/fixtures/blob_summary/` byte for byte, in every determinism cell and both platform cells, and an independent JSON reader finds the same facts in it; `blob_summary.rs`: each summary equals what the test-side writer derives from the decoded executable (class per block, this build's hashes, the CRC of the words the decoder allocated) and the content id the engine minted and the content-id pin records; `oce-graph`'s `tests/blob_summary.rs` holds the core reader to the decoder over the same goldens |
 | A changed class hash or initial-state CRC shows in the summary, and nowhere else | `blob_summary.rs`: every bit of every class hash and of every instance's CRC of one golden, then state length, kind, content id and I/O paths. The decoder refuses a changed hash, CRC, state length or kind with its named error and accepts a changed content id or path, which it carries without checking; in every case the summary differs from the original in exactly that field |
-| A summary has no refusal exactly when this build's decoder accepts the blob, and otherwise carries the decoder's own error | `support/blob_summary_facts.rs`: every summary any test reads is checked there, core and facade, against `decode` on the same bytes. `blob_goldens.rs` and `blob_summary.rs`: all 46 goldens, fresh and checked in, have no refusal. `blob_summary_acceptance.rs`: nine blobs the decoder refuses after its structural pass (schedule, undriven input, duplicate output path, non-finite and duplicated parameters, connector out of range, unused class, another initial state) and fifteen more (every other instance field, both enum faults, a claimed connector, boundary input, connection and output faults, the other schedule faults, one word past the state budget) summarise as written with exactly the error `decode` returns; a blob with four defects reports the decoder's first, then the next as each is repaired, then none; an unregistered class and a class index outside the table are refused by index and never reported as a decode refusal. `blob_summary.rs`: every flipped bit of every class hash and initial-state CRC carries its named refusal. `blob_summary_hostile.rs`: the 10,000 seeded mutations hold the field to the decoder's verdict in every case. `oce-graph`'s `tests/blob_summary.rs`: every one-bit change of two goldens, resealed, through the core reader alone |
+| A summary has no refusal exactly when this build's decoder accepts the blob, and otherwise carries the decoder's own error | `support/blob_summary_facts.rs`: every summary any test reads is checked there, core and facade, against `decode` on the same bytes. `blob_goldens.rs` and `blob_summary.rs`: all 46 goldens, fresh and checked in, have no refusal. `blob_summary_acceptance.rs`: ten blobs the decoder refuses after its structural pass (schedule, undriven input, duplicate output path, non-finite and duplicated parameters, connector out of range, unused class, a loop through an integrator's state, another initial state) and fifteen more (every other instance field, both enum faults, a claimed connector, boundary input, connection and output faults, the other schedule faults, one word past the state budget) summarise as written with exactly the error `decode` returns; a blob with four defects reports the decoder's first, then the next as each is repaired, then none; an unregistered class and a class index outside the table are refused by index and never reported as a decode refusal. `blob_summary.rs`: every flipped bit of every class hash and initial-state CRC carries its named refusal. `blob_summary_hostile.rs`: the 10,000 seeded mutations hold the field to the decoder's verdict in every case. `oce-graph`'s `tests/blob_summary.rs`: every one-bit change of two goldens, resealed, through the core reader alone |
 | The summary reader refuses hostile bytes as the decoder does, never a panic | `blob_summary_hostile.rs`: every prefix and resealed truncation, every header defect alone and in every pair that can occur (the earlier check wins, as in the decoder), `u32::MAX` in every count and length at its own offset, misframed sections, trailing bytes, invalid UTF-8, tags outside their tables and every list out of canonical order give the decoder's identical error, and 10,000 seeded byte mutations never part from the decoder's verdict; `blob_summary_allocations.rs` pins zero allocations for a refusal of every kind (framing, structure, a 200,000-entry unregistered class table, a class index outside the table on the last of 100,000 blocks); for every golden, three blobs the decoder refuses, the 200,000-input accepted shape, a blob at the state budget, blobs at and past the constructed budget and the longest lists it requires the summary's allocation count to equal `decode`'s for the same bytes plus one per non-empty list, and its peak to equal the larger of `decode`'s peak and the lists' bytes |
 
 On a bare-metal target the blob runs in the firmware image (`firmware/link`, GitHub #449, issue

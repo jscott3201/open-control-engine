@@ -3,8 +3,10 @@
 #
 #   git diff --no-renames --name-only BASE HEAD | bash scripts/ci/proof-row.sh
 #
-# Reads one repository-relative path per line on stdin and prints one line, `row=<name>`, where
-# the name is the `.agents/gate.sh` mode whose tail the author pastes into the pull request:
+# Reads one repository-relative path per line on stdin and prints `row=<name>`, where the name is
+# the `.agents/gate.sh` mode whose tail the author pastes into the pull request, and, only when the
+# row leaves out a job pr-gate.yml runs for the change, a second line `also=<mode>` naming the mode
+# that runs it, whose tail the author pastes as well:
 #
 #   docs         documentation outside Rust test lanes: `bash .agents/gate.sh docs`
 #                The clean-checkout preview runs separately from all rows.
@@ -20,6 +22,12 @@
 #                the two files only those steps exercise: .config/nextest.toml and
 #                scripts/ci/install-wasmtime.sh.
 #                `bash .agents/gate.sh full`.
+#
+#   also=nostd   with `row=leverage` alone, when a path is under crates/leverage/oce-cadence/
+#                (classify-changes.sh's `cadence` output, issue #1270): pr-gate.yml runs the
+#                bare-metal cell for that crate beside the leverage lane, and `leverage` mode does
+#                not run it. `bash .agents/gate.sh nostd`. Every heavier row runs the cell, so it
+#                is never printed beside one, and a lighter row cannot hold such a path.
 #
 # `determinism` is not a row (issue #556). From issue #545 it was owed by a change to what the
 # release-codegen determinism subset builds, because no per-PR CI job ran that subset under
@@ -108,6 +116,7 @@ lane() {
 }
 core="$(lane core)"
 docs_only="$(lane docs_only)"
+cadence="$(lane cadence)"
 
 if [ "$full" = true ]; then
   echo 'row=full'
@@ -115,6 +124,9 @@ elif [ "$docs_only" = true ] && [ "$core" = false ]; then
   echo 'row=docs'
 elif [ "$core" = false ]; then
   echo 'row=leverage'
+  if [ "$cadence" = true ]; then
+    echo 'also=nostd'
+  fi
 else
   echo 'row=light'
 fi

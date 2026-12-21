@@ -1,7 +1,7 @@
 {
   "format_version": 1,
-  "engine_version": "0.12.0",
-  "content_id": "oce:canon1:132df52719d1f67221e9847d42315d305cedec49a02edf5b7b503e2e5208afbb",
+  "engine_version": "0.13.0",
+  "content_id": "oce:canon1:5429dae25bf7ad24dead11d8812ef65696087450b3222a2aa7f83a9af7b937d6",
   "target_bound": false,
   "classes": [
     {"class_path": "CDL.Conversions.IntegerToReal", "signature_hash": "b1e0f5e45f4b4450"},
@@ -12,7 +12,7 @@
     {"class_path": "CDL.Logical.Not", "signature_hash": "46cdc733b196cd9b"},
     {"class_path": "CDL.Logical.Sources.Constant", "signature_hash": "980566b789e5ad6f"},
     {"class_path": "CDL.Logical.Sources.SampleTrigger", "signature_hash": "9fc64b1b7b23d9ca"},
-    {"class_path": "CDL.Logical.TrueDelay", "signature_hash": "d321114ffed6027d"},
+    {"class_path": "CDL.Logical.TrueDelay", "signature_hash": "923042e3dcf4c388"},
     {"class_path": "CDL.Reals.Abs", "signature_hash": "986478b84bc974f0"},
     {"class_path": "CDL.Reals.Add", "signature_hash": "16155b3c77c7b918"},
     {"class_path": "CDL.Reals.GreaterThreshold", "signature_hash": "ff7f20680e44a176"},
@@ -27,7 +27,7 @@
     {"class_path": "CDL.Utilities.Assert", "signature_hash": "c6a4aa4fbf06debd"}
   ],
   "instances": [
-    {"block": 0, "class": 8, "stateful": true, "state_words": 4, "initial_state_crc": "b2af8c7a"},
+    {"block": 0, "class": 8, "stateful": true, "state_words": 3, "initial_state_crc": "84fbecee"},
     {"block": 1, "class": 11, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 2, "class": 19, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 3, "class": 17, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},

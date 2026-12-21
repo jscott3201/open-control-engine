@@ -12,7 +12,7 @@ use oce_model::Value;
 
 use crate::EvalContext;
 use crate::blob::{Executable, RestoreFault, StateWordsRefusal, decode};
-use crate::tick::{check_continuation, eval_with_probe, seed_state};
+use crate::tick::{check_continuation, eval_frame, seed_state};
 
 fn relief_fan_group() -> (Executable<'static>, Vec<Value>) {
     let bytes =
@@ -61,9 +61,9 @@ fn restore_checks_occupied_checkpoint_integrals_before_installing_structurally_v
     let slot = moving_average(&exec);
     let (block, offset) = (slot.block, slot.offset);
     let initial = exec.state_words().to_vec();
-    let cap = (slot.len - 6) / 2;
-    assert_eq!(&initial[offset + 3..offset + 5], &[0, 1]);
-    let first = 6 + cap;
+    let cap = (slot.len - 5) / 2;
+    assert_eq!(&initial[offset + 2..offset + 4], &[0, 1]);
+    let first = 5 + cap;
     let mut words = initial.clone();
     words[offset + first + 1] = f64::NAN.to_bits(); // unused checkpoint
     let cell = Cell::new(None);
@@ -97,7 +97,7 @@ fn invalid_ring_occupancy_precedes_a_nonfinite_accumulator() {
         exec.restore_state_words_with_probe(&words, Probe::recording(&cell)),
         Err(RestoreFault::Numeric(_))
     ));
-    words[slot.offset + 4] = 0; // initialized ring must have at least one checkpoint
+    words[slot.offset + 3] = 0; // initialized ring must have at least one checkpoint
     assert_eq!(
         exec.restore_state_words_with_probe(&words, Probe::recording(&cell)),
         Err(RestoreFault::Structural(StateWordsRefusal::InvalidRegion {
@@ -183,6 +183,7 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
         }
         for frame in 0..TICKS {
             let time = time_at(frame);
+            let previous = frame.checked_sub(1).map(time_at);
             let mut inputs = Vec::new();
             for (slot, input) in recorded.inputs.iter().enumerate() {
                 let value = input_value(
@@ -211,7 +212,8 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
                 "{name} frame {frame}"
             );
             super::checked_frames::same_frame(&checked.live, &reference);
-            eval_with_probe(
+            // A clean run from the seed, on the clock a frame driver would supply.
+            eval_frame::<true>(
                 &mut EvalContext {
                     model: &recorded.model,
                     schedule: &recorded.schedule,
@@ -219,9 +221,12 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
                     state: &mut recorded.state,
                     diagnostics: &NoopDiagnostics,
                     initial: frame == 0,
+                    step: crate::frame::frame_step(previous, time),
+                    skipped: 0.0,
                 },
                 time,
                 Probe::recording(&cell),
+                None,
             )
             .unwrap_or_else(|fault| panic!("{name} frame {frame}: {fault:?}"));
             check_continuation(

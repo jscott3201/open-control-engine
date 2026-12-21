@@ -70,6 +70,11 @@ pub struct Engine {
     pub(crate) state: RunState,
     /// Previous tick's absolute model time — enforces the monotonic-`t_now` contract (CDL §7.16).
     pub(crate) prev_t: Option<f64>,
+    /// The frame driver's skipped total in seconds (issue #1164): run-level state beside
+    /// `prev_t`, and every checkpoint and state snapshot carries it. No re-anchor call exists yet,
+    /// so it is always `+0.0`, a restore refuses any other total and no block reads it. A
+    /// compiled-schedule blob is an executable, not a run, and carries neither.
+    pub(crate) skipped: f64,
     /// Runtime-only: an interrupted frame cannot be executed further or captured.
     pub(crate) frame_tainted: bool,
     /// Stable durable identity of the loaded model projection.
@@ -127,6 +132,7 @@ impl Engine {
             blocks: Vec::new(),
             state: RunState::default(),
             prev_t: None,
+            skipped: 0.0,
             frame_tainted: false,
             model_id: DomainKey::default(),
             semantic_warnings: Vec::new(),
@@ -148,7 +154,8 @@ impl Engine {
     ///
     /// Instantiates each block from the `oce-blocks` registry by its `class_iri`, runs the
     /// `oce-graph` BUILD (direct-feedthrough DAG → deterministic Kahn schedule, hard-rejecting
-    /// algebraic loops per CDL §7.16), allocates the parameter-seeded run state, builds the IO
+    /// algebraic loops per CDL §7.16 and loops closed through a continuous block's state, which
+    /// this engine does not yet solve), allocates the parameter-seeded run state, builds the IO
     /// inventory + parameter table, and projects the plain-data
     /// [`oce_model::resolved_model::ResolvedModel`]. No storage is touched. Replaces all per-run
     /// state, so calling it again reloads a fresh model.
@@ -271,6 +278,7 @@ impl Engine {
             self.mode = RunMode::Running;
             self.params_dirty = false;
             self.prev_t = None;
+            self.skipped = 0.0;
             self.model_id = loaded.model_id.clone();
             self.semantic_warnings = semantic_warnings;
             self.loaded = true;

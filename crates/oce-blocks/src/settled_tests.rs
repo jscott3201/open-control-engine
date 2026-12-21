@@ -82,7 +82,8 @@ fn make(class: &str, params: &[(&str, Value)]) -> Box<dyn Block> {
     (lookup(class).unwrap_or_else(|| panic!("{class}")).make)(&table)
 }
 
-/// One frame: emit then update, with `initial` marking the frame driver's first frame.
+/// One frame: emit then update, with `initial` marking the frame driver's first frame. Every
+/// trace here is on a 1 s clock, so a later frame's step is 1 s.
 fn frame(
     block: &dyn Block,
     region: &mut [u64],
@@ -91,7 +92,9 @@ fn frame(
     inputs: &[Value],
 ) -> Vec<Value> {
     let diag = NoopDiagnostics;
-    let cx = Ctx::new(t, &diag).with_initial(initial);
+    let cx = Ctx::new(t, &diag)
+        .with_initial(initial)
+        .with_step(if initial { 0.0 } else { 1.0 });
     let mut out = Vec::new();
     block.emit_from_state(&cx, inputs, region, &mut |_, v| out.push(v));
     block.update_state(&cx, inputs, region);
