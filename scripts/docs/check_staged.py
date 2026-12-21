@@ -53,7 +53,11 @@ def check_search(path: Path, published: set[str]) -> None:
         raise ValueError("search documents do not match URLs")
     indexed = {url.partition("#")[0] for url in urls}
     # Independent of book.toml: even a valid but overly broad exclusion must fail.
-    excluded = {"docs/design/pulse-event-inputs.html"}
+    excluded = {
+        "docs/design/commissioning.html",
+        "docs/design/pulse-event-inputs.html",
+        "docs/design/vectors.html",
+    }
     if not excluded <= published or indexed != published - excluded:
         raise ValueError(
             f"search coverage: missing {sorted(published - excluded - indexed)}, "

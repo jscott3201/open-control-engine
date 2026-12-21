@@ -18,6 +18,12 @@ git-repository-url = "https://github.com/jscott3201/open-control-engine"
 no-section-label = true
 hash-files = true
 
-# Keep this historical note in navigation and print, outside legacy search.
+# mdBook warns, and the release book fails, when its search index passes 10,000,000
+# bytes. These historical design notes, the two largest and the one-frame pulse note,
+# stay in navigation, print and direct links, outside legacy search. The guide keeps
+# every design note out of its own search. scripts/docs/check_staged.py lists them
+# independently.
 [output.html.search.chapter]
+"docs/design/commissioning.md" = { enable = false }
 "docs/design/pulse-event-inputs.md" = { enable = false }
+"docs/design/vectors.md" = { enable = false }
