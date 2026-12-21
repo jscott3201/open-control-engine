@@ -19,6 +19,237 @@ issue citations for numbered fragments. It checks commit pins with full history 
 entries under this heading. The PR checklist and review
 determine whether a behaviour, surface or published claim changed and needs a fragment.
 
+## [0.13.0] - 2026-12-21
+
+### Release highlights
+
+Engine 0.13.0 carries helpers for an embedding host. `oce-cadence` gives the
+nominal instant of each frame and computes the frame-continuity flag.
+`Engine::last_frame_time` reads back the model time of the last accepted frame.
+`oce-bind` ships a JSON Schema and fixtures for its request, so a request
+written in any language can be checked before binding. The [host contract](https://github.com/jscott3201/open-control-engine/blob/v0.13.0/docs/host-responsibilities.md#frame-continuity-is-host-computed)
+says what a host reports about missed frames.
+
+- **Every content ID moves once.** An ID no longer covers how the engine
+  stores a class's state, so a later layout change leaves IDs alone. Re-issue
+  stored IDs and receipts with `oce id` and `oce verify`. The README fetches
+  AHU-0016 from Library v0.3.1, stamped by Engine 0.13.0.
+- **Recheck models and bind requests.** `==` and `<>` on Boolean, String or
+  Real values no longer load, nor does a loop closed through an integrator or
+  `MovingAverage` with no `CDL.Discrete` block on it. Each bind request source
+  drops its commit. Follow the [upgrade checklist](https://github.com/jscott3201/open-control-engine/blob/v0.13.0/docs/status-and-roadmap.md#move-from-0120-to-0130).
+- **Upgrading from 0.12.0:** recompile blobs from source, start with fresh
+  state, recapture replay records and rerun verification. Old blobs and
+  snapshots fail with `EngineVersionMismatch`. The profile label stays
+  `HostTick-v1`.
+
+### Migration notes
+
+- If a host matches guard refusals by code, read `conditional-guard-unknown-parameter` where an
+  unknown name sits in a relation, arithmetic, a function call or the right of `==`; it was
+  `conditional-guard-unsupported`. Expect one finding per occurrence, so `undefined == undefined`
+  gives two. A `!` is now a separate `not` wherever it is written, so `a and!b` loads. A name
+  before it no longer joins it: `a!and b` read as `anot and b` when the class the guard is
+  written in declared a Boolean parameter named `anot`, and is now refused; write the name in
+  full. Guards CDL allows that were refused now load (#1156). ([21c94b9](https://github.com/jscott3201/open-control-engine/commit/21c94b9ee324bde98711f8bc831b83464d51abfe))
+
+- A document that compares a Boolean, String or Real with `==` or `<>`, or two enumeration
+  types, no longer loads (#1186, #1192). Write Boolean `a == b` as
+  `(a and b) or (not a and not b)`; Real `x == v` as `x >= v and x <= v`, or a tolerance you
+  choose; `n / 2 == 1` as `n == 2`, not `div(n, 2) == 1`, which holds for 3. Two enumeration
+  types never compared equal: write `false` for `==` and `true` for `<>`, or compare one type. ([b9f5f44](https://github.com/jscott3201/open-control-engine/commit/b9f5f44b3045e4aec8a48c37b5208a889f18fb2f))
+
+- Recompile blobs from source, start fresh state, recapture replay records and rerun verification
+  on 0.13.0 (#1197). The execution profile keeps the label `HostTick-v1`, so a 0.12.0 descriptor
+  or replay record fails `check_compatible` with `Build`. Match `ExecutionProfile`, not
+  `MalformedDescriptor`, for a replay record that carries a label other than `HostTick-v1`. ([7d64fbd](https://github.com/jscott3201/open-control-engine/commit/7d64fbd2efe8bb17f111e1039d21c32591e7483f))
+
+- A model whose integrator or `MovingAverage` output returns to its own input through Real
+  blocks, with no `CDL.Discrete` block on the loop, no longer loads (#1208). Insert a
+  `CDL.Discrete.UnitDelay` or a sampler (`Sampler`, `ZeroOrderHold`) at the period the loop
+  should be sampled at and revalidate it, since its behaviour changes, or open the loop. Code
+  matching `BuildError` or `BlobError` adds a `ContinuousLoop` arm, and receipt readers the
+  `continuous-loop` code. ([dfe29ff](https://github.com/jscott3201/open-control-engine/commit/dfe29ff17811e9e5d467869149f23ae756a3d391))
+
+- Code that builds `oce_graph::EvalContext` adds `step: oce_graph::frame::frame_step(prev, t)`,
+  with `prev` the previous evaluated time (`None` before the first), and `skipped: 0.0`; code
+  that builds `FrameDriver` adds `skipped: 0.0` (#1230). No class stores a previous time to
+  check a supplied `initial` or `step` against, so a wrong one is not detected. `Engine` and
+  `blob::Executable` callers change nothing. ([b2f02d1](https://github.com/jscott3201/open-control-engine/commit/b2f02d1ac5a7675a950f063d20a59f69910c38a5))
+
+- Recompile blobs and discard snapshots of models that hold `Logical.Timer`,
+  `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`, `TrueHoldWithReset`, `VariablePulse`,
+  `Proof` or `Integers.Stage` (#1231): a development blob gets `ClassSignatureMismatch`, a
+  development snapshot `MalformedSnapshot`. In stored fault receipts, `Proof`'s
+  delay timers move from words 0, 4, 8, 12 to 0, 3, 6, 9 and its timer entry from 16 to 12. ([a6f44d6](https://github.com/jscott3201/open-control-engine/commit/a6f44d6f9e171766a6c04c95aa107ede1bb8dc50))
+
+- Recompile blobs that hold one of the seven Reals classes that keep time, and recapture every
+  development snapshot (#1232). In stored fault receipts, state words after the previous time move
+  down by one. Code that calls an `oce-blocks` block itself builds its context with `with_initial`
+  and `with_step`. A host that calls `restore_state_words` keeps the model time and a checksum
+  beside the words, and checks both before it restores them. ([377524c](https://github.com/jscott3201/open-control-engine/commit/377524cf2e6ff792bed0d327b136b54a7cd5e866))
+
+- Re-issue every stored content id and receipt once (#1234): run `oce id` on each document and
+  `oce verify` on each vector set, recompile blobs, and re-stamp registry bundles. An earlier id
+  has the same form and no longer matches: `ContentIdMismatch`, or `graph-id-mismatch` from
+  `oce fetch` for a bundle stamped by an earlier engine. Outputs and state do not change. ([7697b63](https://github.com/jscott3201/open-control-engine/commit/7697b63227957a9aa707ffec66ff7d46cebfeb8a))
+
+- Drop the second member, the commit, from every `sources` row of an `oce/bind/v1` request
+  (#1237): `[id, commit, path, digest]` becomes `[id, path, digest]`. Keep the path: it is only
+  checked for being nonempty, so a commit left in its place reads as a path. Rebuild stored
+  requests once, then bind again before preparing a plan, since `prepare` needs the exact request
+  bytes. Decisions and reports for the same sources do not change. ([9fc8564](https://github.com/jscott3201/open-control-engine/commit/9fc8564e634f20b11470c1562891c0c3b6b3eecf))
+
+### Added
+
+- A conditional guard may be any Boolean parameter expression of CDL §7.7.1 with the Table 7.2
+  functions. It also reads `==`/`<>` on two values of one enumeration type, which that text does
+  not list; on Booleans, Strings and Reals they are refused (#1186). `if` and other functions
+  are refused (#1156). ([21c94b9](https://github.com/jscott3201/open-control-engine/commit/21c94b9ee324bde98711f8bc831b83464d51abfe))
+
+- `oce-cadence`, a `no_std` crate with no dependencies, gives a host the nominal instants of its
+  schedule: `Cadence::instant` for frame `k`, `Cadence::locate` for a late clock reading, and
+  `seconds_from_nanos`. It joins the 1.0 API freeze (#1190). ([63613db](https://github.com/jscott3201/open-control-engine/commit/63613db004570c0e939caac9da2eab83708da45f))
+
+- `oce_graph::MAX_CONTINUOUS_LOOP_MEMBERS` (32) bounds the cycle members
+  `BuildError::ContinuousLoop` lists, beside the cycle's full length, and
+  `oce_diag::DiagCode::ContinuousLoop` is the code `continuous-loop` (#1208). ([dfe29ff](https://github.com/jscott3201/open-control-engine/commit/dfe29ff17811e9e5d467869149f23ae756a3d391))
+
+- `oce_blocks::Block::feedthrough_inputs`, defaulted, and `FeedthroughInputs` describe the inputs
+  an output feeds through from in constant space; every width-driven class answers one, so the
+  continuous-loop check stays linear on a wide block (#1208). ([dfe29ff](https://github.com/jscott3201/open-control-engine/commit/dfe29ff17811e9e5d467869149f23ae756a3d391))
+
+- `oce-blocks`' pinned maths module adds `expm1`, `log1p`, `frexp` and `scalbn` for the coming
+  held-input steps; no block calls them yet. Every native Linux strict-bit cell now reproduces a
+  pinned table of `expm1` and `log1p` bits, each within one unit of a decimal reference (#1209). ([3731bca](https://github.com/jscott3201/open-control-engine/commit/3731bca56a1bb5b91840674e422cc1cf9214c7ae))
+
+- `oce_blocks::class_identity_hash` returns the hash a content id records for a block's class
+  (`ClassIdentityHash`), and `oce_blocks::catalog()` publishes it as
+  `CatalogEntry::identity_hash`, so an id can be rebuilt from the catalog and the document
+  (#1234). ([7697b63](https://github.com/jscott3201/open-control-engine/commit/7697b63227957a9aa707ffec66ff7d46cebfeb8a))
+
+- A host may pin `oce-author`, `oce-registry`, `oce-verify`, `oce-replay`, `oce-diff`,
+  `oce-bind` and `oce-vocab` by commit at its own risk. They are outside the 1.0 API freeze, and
+  their types, wire formats and error codes may change without notice before 1.0 (#1241). ([9310c02](https://github.com/jscott3201/open-control-engine/commit/9310c02d217a7aeca6158b08385c2a658f755142))
+
+- The benchmarks page records, for five fixtures in each execution mode, the heap a loaded engine
+  keeps, the heap one `RunSeed::fresh_engine` child adds, the state snapshot's length and the
+  allocations of one capture. They are byte observations, not budgets or timings (#1243). ([707105d](https://github.com/jscott3201/open-control-engine/commit/707105d97a377f7f99a5bb253816fb2c4bc07d16))
+
+- `oce-bind` ships a JSON Schema for an `oce/bind/v1` request, also as `oce_bind::REQUEST_SCHEMA`,
+  and valid and invalid request fixtures with the refusal each one gets. Its README states the
+  rows, limits and refusals for a writer in any language (#1245). ([191f08c](https://github.com/jscott3201/open-control-engine/commit/191f08c79240088d8874ecc8b9b2fbd60e689b99))
+
+- `Engine::last_frame_time` in `oce-api` reads the model time of the last frame the engine
+  accepted, bit for bit. It is `None` before the first frame and after a re-seed, so a host can
+  check it against its own record of the run (#1269). ([f6b692d](https://github.com/jscott3201/open-control-engine/commit/f6b692d04dc03f059ae61bffd2ac7650edbebc5b))
+
+- `oce-cadence` computes the frame-continuity flag: `FrameContinuity` reads false when a scheduled
+  observation was missed, under a `Cadence` or a `MaxGap`, and `ClockCheck` finds a stamping clock
+  that lost time. The
+  [host contract](https://github.com/jscott3201/open-control-engine/blob/v0.13.0/docs/host-responsibilities.md#frame-continuity-is-host-computed)
+  lists what a host reports (#1271). ([837b7a6](https://github.com/jscott3201/open-control-engine/commit/837b7a63298d55191a13851916e711e0a69da9a0))
+
+### Changed
+
+- The nightly release gate runs each suite once. The debug workspace suite runs
+  in three nextest slices, one job each with its own 15-minute budget, after a
+  check that every test is in exactly one slice. `bash .agents/gate.sh full`
+  runs the same slices in turn (#1147). ([69132b3](https://github.com/jscott3201/open-control-engine/commit/69132b3b777057ae841bc26023be809eaafc4a1a))
+
+- **Breaking (API):** `oce-cxf` and `oce-api` move some guard refusals to
+  `conditional-guard-unknown-parameter`: an unknown name in a form outside the old subset
+  (`x > 1`) or a bare literal right of `==` (`p == WaterBased`), once per occurrence (#1156). ([21c94b9](https://github.com/jscott3201/open-control-engine/commit/21c94b9ee324bde98711f8bc831b83464d51abfe))
+
+- **Breaking (API):** in `oce-expr`, `==` or `<>` between unlike kinds, but Integer beside
+  Real, is `ExprError::UnsupportedEquality`, not `TypeError`. A connector bound comparing
+  two Booleans, Strings, numbers (one Real) or enumeration types is `grounding-failed`, not
+  `malformed-document` (#1186). ([b9f5f44](https://github.com/jscott3201/open-control-engine/commit/b9f5f44b3045e4aec8a48c37b5208a889f18fb2f))
+
+- **Breaking (API):** `oce-expr`, `oce-cxf` and `oce-api` refuse `==` and `<>` on a Boolean,
+  String or Real operand: `grounding-failed` in a binding, `conditional-guard-unsupported` in a
+  guard, `ExprError::UnsupportedEquality` in `oce-expr`. Integer and same-type enumeration
+  equality stay (#1186). ([b9f5f44](https://github.com/jscott3201/open-control-engine/commit/b9f5f44b3045e4aec8a48c37b5208a889f18fb2f))
+
+- **Breaking (API):** `oce-expr`, `oce-cxf` and `oce-api` refuse `==` and `<>` between values of
+  two different enumeration types in a parameter binding (`grounding-failed`), where it grounded
+  to `false`. A guard was already refused; its message now names both types (#1192). ([b9f5f44](https://github.com/jscott3201/open-control-engine/commit/b9f5f44b3045e4aec8a48c37b5208a889f18fb2f))
+
+- **Breaking (format):** The engine version is 0.13.0. Blobs and state snapshots written by 0.12.0
+  are refused with `EngineVersionMismatch`; the layouts of several classes and of every snapshot
+  also changed (#1231, #1232). Verification receipt IDs move with the version (#1197). ([f25e540](https://github.com/jscott3201/open-control-engine/commit/f25e54094db9245243a94b93753560a0a10f5595))
+
+- **Breaking (API):** `oce-api`: a replay record whose descriptor carries a well-formed profile
+  label other than `HostTick-v1` decodes and fails `check_compatible` with `ExecutionProfile`;
+  a label of another name was refused as `MalformedDescriptor` (#1197). ([f25e540](https://github.com/jscott3201/open-control-engine/commit/f25e54094db9245243a94b93753560a0a10f5595))
+
+- The `algebraic-loop` error and receipt messages name a delay as the remedy and no longer
+  suggest an integrator, since a loop closed through one is now refused as `continuous-loop`
+  (#1208). ([dfe29ff](https://github.com/jscott3201/open-control-engine/commit/dfe29ff17811e9e5d467869149f23ae756a3d391))
+
+- **Breaking (API):** `oce-graph`'s blob decoder refuses a blob holding such a loop with
+  `BlobError::ContinuousLoop`, naming the block, and `oce_api::inspect_blob` reports it as the
+  summary's `decode_refusal` (#1208). ([dfe29ff](https://github.com/jscott3201/open-control-engine/commit/dfe29ff17811e9e5d467869149f23ae756a3d391))
+
+- **Breaking (API):** `oce-graph` and `oce-api` refuse at load a feedback loop closed through a
+  `CDL.Reals.IntegratorWithReset` or `MovingAverage` with no `CDL.Discrete` block on it, which
+  loaded before: `BuildError::ContinuousLoop`, receipt code `continuous-loop` (#1208). ([dfe29ff](https://github.com/jscott3201/open-control-engine/commit/dfe29ff17811e9e5d467869149f23ae756a3d391))
+
+- **Breaking (API):** `oce-graph`'s `EvalContext` gains `step` and `skipped`, and `FrameDriver`
+  gains `skipped`: the frame driver now computes each frame's time step once
+  (`oce_graph::frame::frame_step`) and hands it to every block, which reads it as
+  `oce_blocks::Ctx::step()` (#1230). ([b2f02d1](https://github.com/jscott3201/open-control-engine/commit/b2f02d1ac5a7675a950f063d20a59f69910c38a5))
+
+- **Breaking (format):** the Logical timing classes and `Integers.Stage` store no previous
+  time, so each state region is shorter (`Logical.Proof`'s by five words). A 0.13.0
+  development blob or snapshot of one is refused. Outputs and content ids do not move (#1231). ([a6f44d6](https://github.com/jscott3201/open-control-engine/commit/a6f44d6f9e171766a6c04c95aa107ede1bb8dc50))
+
+- **Breaking (API):** in `oce-blocks`, a directly evaluated class that keeps time takes its first
+  frame and its step from the context alone. In a debug build `Ctx::step()` panics on a context
+  that was not given one; a release build reads `0.0` (#1232). ([377524c](https://github.com/jscott3201/open-control-engine/commit/377524cf2e6ff792bed0d327b136b54a7cd5e866))
+
+- **Breaking (API):** in `oce-graph`, `blob::Executable::restore_state_words` accepts some words
+  it used to refuse: words taken at another model time, and in the reference mode corrupt words
+  of a PI or PD `PID` or a `LimitSlewRate`. No previous time is stored to check them by (#1232). ([377524c](https://github.com/jscott3201/open-control-engine/commit/377524cf2e6ff792bed0d327b136b54a7cd5e866))
+
+- **Breaking (format):** the Reals classes that integrate, filter, limit or average over time
+  store no previous time, so each state region is one word shorter. A 0.13.0 development blob of
+  one is refused. Outputs and content ids do not move (#1232). ([377524c](https://github.com/jscott3201/open-control-engine/commit/377524cf2e6ff792bed0d327b136b54a7cd5e866))
+
+- **Breaking (format):** every engine state snapshot now ends with the frame driver's skipped
+  total, eight bytes after the state words. It is always `+0.0` in this release: a restore refuses
+  any other finite total with `InvalidBlockState` and the decoder a non-finite one (#1232). ([377524c](https://github.com/jscott3201/open-control-engine/commit/377524cf2e6ff792bed0d327b136b54a7cd5e866))
+
+- A checked load refuses a hand-built model whose `Integers.Stage` has a non-finite
+  `holdDuration`, as a numeric fault of the seeded next-event time. It used to load and be
+  refused when it ran. CXF documents and blobs with one are refused as before (#1232). ([377524c](https://github.com/jscott3201/open-control-engine/commit/377524cf2e6ff792bed0d327b136b54a7cd5e866))
+
+- **Breaking (format):** a content id (`oce:canon1:`) no longer covers how the engine stores a
+  class's state. Every content id moves once, and with it every receipt id and the content id
+  in each blob header; a later change to a state layout moves none (#1234). ([7697b63](https://github.com/jscott3201/open-control-engine/commit/7697b63227957a9aa707ffec66ff7d46cebfeb8a))
+
+- **Breaking (format):** an `oce/bind/v1` request identifies each source by repository path and
+  SHA-256 digest alone: a `sources` row is `[id, path, digest]`. `oce-bind` and `oce bind` refuse
+  a row that still carries the 40-hex commit as `invalid-request`/`malformed` (#1237). ([9fc8564](https://github.com/jscott3201/open-control-engine/commit/9fc8564e634f20b11470c1562891c0c3b6b3eecf))
+
+- `oce-cadence`'s golden table of instants is now checked bit for bit on x86_64 and aarch64 in
+  debug and release codegen, and on macOS arm64, and the crate is built without `std` for
+  `thumbv7em-none-eabihf`, `riscv32imac-unknown-none-elf` and `wasm32-unknown-unknown` (#1270). ([6f88b52](https://github.com/jscott3201/open-control-engine/commit/6f88b52658a4665f29e8a71efa509afa1f9fc527))
+
+- The README walkthrough, the book and the guide fetch AHU-0016 from Library v0.3.1, stamped by
+  Engine 0.13.0. Engine 0.13.0 computes a new content id for the Library v0.3.0 graph, so the
+  earlier walkthrough failed with `graph-id-mismatch` (#1288). ([862ebbf](https://github.com/jscott3201/open-control-engine/commit/862ebbf0894ebce854a7a885ccd0e601ff3698b3))
+
+### Fixed
+
+- `CDL.Reals.Line` with a limit on now warns as upstream does: `line-support-points-not-increasing`
+  on each evaluation where `x2 > x1` is false. Each such `Line` adds a record and 39 bytes to the
+  checked warning reservation, so a tight arena can be refused with `CheckedLoadError::Reservation` (#767). ([00ee4dd](https://github.com/jscott3201/open-control-engine/commit/00ee4dddc2a5a134dfdea72c27b4d3cee0a43239))
+
+- `CDL.Logical.VariablePulse` rounds each cycle start to six decimals as `VariablePulse.mo` does:
+  at a period of 1/3 s from time 0, a frame on 2/3 s is false. A frame within `1e-9 * period`
+  plus four clock units before a moved start still counts as on it, as at any edge (#1179). ([264faf6](https://github.com/jscott3201/open-control-engine/commit/264faf64fb30be0877f2deed57ff27dce4e39153))
+
 ## [0.12.0] - 2026-12-17
 
 ### Release highlights

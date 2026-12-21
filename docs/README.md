@@ -6,10 +6,10 @@ For implementation contracts and contributor material, skip to the [reference ma
 
 ## Run a sequence
 
-This walkthrough uses **Engine 0.12.0**. Use the [tagged checkout](../README.md#try-the-oce-cli)
+This walkthrough uses **Engine 0.13.0**. Use the [tagged checkout](../README.md#try-the-oce-cli)
 for a release build or the exact commit shown in your preview. Coming from
-0.11.0? [Check the migration steps](status-and-roadmap.md#move-from-0110-to-0120)
-before loading existing models. The 0.11.0 CLI lacks `points`, `doc` and `bind`.
+0.12.0? [Check the migration steps](status-and-roadmap.md#move-from-0120-to-0130)
+before loading existing models. Releases before 0.12.0 lack `points`, `doc` and `bind`.
 
 With Git, rustup and a native linker, start a POSIX shell at the checkout root.
 Use the default Cargo target directory:
@@ -23,7 +23,7 @@ sequence=crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce
 "$oce" check "$sequence"
 ```
 
-Expect `oce 0.12.0`, successful validation and a load report with `ok: true`
+Expect `oce 0.13.0`, successful validation and a load report with `ok: true`
 and `block_count: 2`. The first build may download dependencies. Keep this shell
 open for the remaining commands. If you see `not-found`, check the working
 directory and the report's `input` path. If a command is unrecognized, rebuild
@@ -284,7 +284,7 @@ questions its reviewer ruled on; the contracts above remain the authority for sh
 | [`oce-verify`](../crates/leverage/oce-verify/README.md) | The vector format `oce/vectors/v1` and the run as built: what a load checks and in what order, the bounds, the canonical form and `spec_id`, how a set is bound to a subject and each scenario replayed and compared, mutant mode and its score, the receipt and its `receipt_id`, the error codes and the pinned JSON Schema |
 | [`oce-diff`](../crates/leverage/oce-diff/README.md) | The structural diff as built: block identity and the bounded rename pass, the `oce-diff/1` data with its four sections and their kinds, what an invalid model means to it, the two renderers, how its cost is pinned and how the goldens regenerate |
 | [`oce-registry`](../crates/leverage/oce-registry/README.md) | Registry schema, path grammar and offline bundle verification |
-| [`oce-bind`](../crates/leverage/oce-bind/README.md) | Offline site binding for required inputs, decision evidence and revalidated live frame plans |
+| [`oce-bind`](../crates/leverage/oce-bind/README.md) | Offline site binding for required inputs, decision evidence and revalidated live frame plans; the JSON Schema and fixtures for an `oce/bind/v1` request |
 | [`oce-cadence`](../crates/leverage/oce-cadence/README.md) | Nominal frame instants for a host on a schedule: how to stamp a frame, what is on time, and what a cadence refuses when it is built; the frame-continuity flag and the order of a frame around it |
 | [`CHANGELOG.md`](../CHANGELOG.md) | Notable changes |
 | [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md) | The third-party material in the repository, its licences and where each licence text is kept |

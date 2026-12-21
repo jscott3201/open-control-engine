@@ -415,10 +415,12 @@ main dispatches. Only a verified book reaches the upload and protected deploymen
 Both paths require rendered authority controls, a warning-free build, all expected pages
 and generated link and anchor checks. A warning blocks release; fix it before promotion.
 
-To keep the legacy search index below mdBook's warning threshold, only the historical
-[one-frame pulse design note](design/pulse-event-inputs.md) is omitted from that index.
-It remains in navigation, print and direct links. The rendered check verifies the index
-against every other published chapter. Astro's search policy is independent.
+mdBook warns when its search index passes 10,000,000 bytes. To stay below that, three
+historical design notes are left out of that index: the two largest,
+[commissioning](design/commissioning.md) and [vectors](design/vectors.md), and the
+[one-frame pulse note](design/pulse-event-inputs.md). They remain in navigation, print and
+direct links. The rendered check verifies the index against every other published chapter.
+Astro's search policy is independent: the guide leaves every design note out of its search.
 
 `scripts/docs/release-book.sh` gets mdBook only from `scripts/docs/install-mdbook.sh`,
 which downloads the pinned upstream release archive, checks its SHA-256 against
