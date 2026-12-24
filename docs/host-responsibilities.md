@@ -132,8 +132,9 @@ A checked frame inspects **every**
 submitted Real (even an unselected input under `Admit`) and checks active block equations and
 state writes. `OcError::Numeric` names the boundary path or authored instance and its site.
 A returned fault preserves the previous frame, including its time, sequence and capturable
-state. A corrected frame may retry at the same time. An unwind during warning delivery taints
-the engine, because delivery starts after commit.
+state. A corrected frame may retry at the same time, except
+[when a held input overflows](#when-a-held-input-overflows). An unwind during warning delivery
+taints the engine, because delivery starts after commit.
 
 The mode is fixed for the engine's lifetime. To change modes, restore a checkpoint or snapshot
 into an engine constructed for the target mode. Checked restore validates occupied numeric
@@ -165,6 +166,26 @@ Producing the replacement value is the host's obligation, and the engine does no
 
 Do not substitute a bound or a type seed merely to get a frame accepted; a plausible value that
 the sensor never reported is the masking this refusal exists to prevent.
+
+### When a held input overflows
+
+`IntegratorWithReset` and `MovingAverage` integrate the input of the last accepted frame
+([Inputs held between frames](execution-profile.md#inputs-held-between-frames)). If that input is
+finite but so large that the integral overflows, Checked execution refuses the frame that ends the
+interval. The frame's own inputs have no part in the overflow, so a corrected frame at that time,
+or at any later one, is refused again, whatever its inputs, unless it resets the block. The ways
+out, in order of cost:
+
+1. **Submit a frame at the last accepted time** with a corrected input. No interval ends there, so
+   the frame is accepted and its input replaces the held one. This helps only where the held value
+   comes from host inputs alone. A value that another block computes from its state comes out the
+   same, and the next frame is refused again.
+2. **Reset the block.** A frame at which the `trigger` of `IntegratorWithReset` rises discards the
+   interval. `MovingAverage` has no reset.
+3. **Load the model again**, then restore a snapshot taken before the large value was held, or
+   start without one. With inputs and parameters that do not overflow, this always works. A
+   snapshot taken after the frame that brought the large value holds that value too, and the
+   refusal returns with it.
 
 ### On a `no_std` target
 

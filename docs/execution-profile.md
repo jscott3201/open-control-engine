@@ -137,10 +137,10 @@ the input of a frame to hold until the next one, and solve their equations exact
 | Repeated time | No interval ends, so the integral, the accumulated time and the averaging window keep every bit. The new input replaces the held one: the last value given at an instant is the one that acts from it on. |
 | Reset | The interval up to the event is discarded for the reset value, and the next interval starts from it with the input of the event's frame. |
 | `MovingAverage` | `u` does not feed through to `y`, as in the source (`u = der(mu)`). A loop through it alone is a `continuous-loop`. |
-| `TimerAccumulating` | An interval counts when `u` was true at its start, so the interval that ends where `u` falls counts. At that frame `passed` becomes true only if the accumulated time crossed `t` before the frame, by more than the [dwell tolerance](#dwell-expiry). Where the crossing and the fall coincide it stays false, as the source documents, until `u` next rises. |
+| `TimerAccumulating` | An interval counts when `u` was true at its start, so the interval that ends where `u` falls counts. At that frame `passed` becomes true only if the accumulated time crossed `t` before the frame, by more than the [dwell tolerance](#dwell-expiry). Where the crossing and the fall coincide it stays false, as the source documents, until `u` next rises. A pulse one frame wide adds one frame period, so `passed` can become true from pulses alone. |
 | NaN or infinite input, reference execution | The frame that supplies it shows nothing. The next interval of positive length makes the state NaN or infinite. Only a reset clears it; `MovingAverage` has none. |
 | NaN or infinite input, checked execution | The frame that supplies it is refused, and what was held stays held. |
-| Overflow, checked execution | A finite held input can overflow the state over a long interval. The frame that ends the interval is refused where the block emits. So is every later frame, because the refused one replaced nothing. A frame at the last accepted time replaces the held input; a reset at the frame discards the interval. |
+| Overflow, checked execution | A finite held input can overflow the state over a long interval. The frame that ends the interval is refused where the block emits. So is every later frame, whatever its inputs, because the refused one replaced nothing; only a reset at the frame discards the interval. A frame at the last accepted time replaces the held input, which helps only where that input comes from host inputs alone. The way out in every other case is in [When a held input overflows](host-responsibilities.md#when-a-held-input-overflows). |
 
 The other five continuous classes, `Reals.Derivative`, `LimitSlewRate`, `Ramp`, `PID` and
 `PIDWithReset`, do not hold yet: they still apply each frame's input to the interval before it, in
@@ -658,11 +658,11 @@ engine table from before the change (`stage_tenth_frame.exact_expiry.engine.csv`
 on every run and clock.
 
 Not compared, and not matched by any event rule: a pulse read for its duration (`TrueDelay`,
-`Timer`, `TrueFalseHold`, `TrueHoldWithReset`, a `MovingAverage` of a converted pulse) lasts a
-frame here and no time in Modelica; and events at different times inside one frame are treated as
-simultaneous, so `And(Change(a), b)` with `b` rising after `a` changes inside the frame fires here
-and not in Modelica. No host cadence removes that, only frames short enough that no two sources
-change inside one.
+`Timer`, `TimerAccumulating`, `TrueFalseHold`, `TrueHoldWithReset`, a `MovingAverage` or an
+`IntegratorWithReset` of a converted pulse) lasts a frame here and no time in Modelica; and events
+at different times inside one frame are treated as simultaneous, so `And(Change(a), b)` with `b`
+rising after `a` changes inside the frame fires here and not in Modelica. No host cadence removes
+that, only frames short enough that no two sources change inside one.
 
 Open Control Engine supports the `CDL.Logical.Pre` interface and the HostTick v1 behavior above. It
 does **not** claim exact Modelica or OpenModelica same-time event-iteration equivalence for `Pre`, or
