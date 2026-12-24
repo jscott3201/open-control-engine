@@ -1,8 +1,10 @@
 //! Artefacts of the layout in which the Reals classes stored a previous time and a state snapshot
 //! carried no skipped total, presented to this build (issue #1232, rule 10 of the agent guide).
 //!
-//! `development` carried 0.13.0 before and after, so neither header tells the layouts apart.
-//! What does:
+//! `development` carried 0.13.0 before and after, so neither header told the layouts apart.
+//! Since 0.14.0 (issue #1212) both do, and each fixture is refused by `EngineVersionMismatch`
+//! first. What told them apart until then still stands behind the version, so each test also
+//! presents its fixture restamped in memory with this build's version:
 //!
 //! - **The blob**: its class table carries each class's signature hash, which covers the class's
 //!   state length. All six classes of the fixture lost a word, so decoding stops at
@@ -14,9 +16,7 @@
 //!   way; with the total put in it is this build's own snapshot of the same frames, byte for
 //!   byte. Behind the decoder stands the manifest, which records each block's state length.
 //!
-//! The fixtures are never re-blessed. When the workspace version next moves, each is refused
-//! one step earlier, by `EngineVersionMismatch`, and the tests follow the version the fixture
-//! carries. `state_previous_time_layout.rs` has the Logical family's fixtures.
+//! The fixtures are never re-blessed. `state_previous_time_layout.rs` has the Logical family's.
 //!
 //! **Capture recipe.** On `development` at the commit before this change (`707105d9`, workspace
 //! version 0.13.0), with its own `target` directory, copy
@@ -73,14 +73,15 @@
 use std::collections::BTreeMap;
 
 use oce_api::{BlobSummary, Engine, EngineStateSnapshot, Value};
-use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, crc32c, decode};
+use oce_graph::blob::{ENGINE_VERSION, decode};
 
+use crate::blob_image::restamped;
 use crate::state_old_layout::snapshot_bytes::{
-    delay_after_two_frames, delay_target, restamp, restore_from_bytes, stamped_version, unhex,
-    with_skipped_total,
+    delay_after_two_frames, delay_target, restamp, restore_from_bytes, unhex, with_skipped_total,
 };
 use crate::state_previous_time_layout::{
-    assert_refused_by_a_state_length, assert_refused_for_want_of_the_skipped_total,
+    assert_refused_by_a_state_length, assert_refused_by_the_version_then_by_class_zero,
+    assert_refused_for_want_of_the_skipped_total,
 };
 
 const MODEL: &[u8] = include_bytes!("fixtures/previous_time_layout/reals.jsonld");
@@ -130,27 +131,8 @@ fn classes(summary: &BlobSummary) -> BTreeMap<&str, (u64, u32)> {
 
 #[test]
 fn a_blob_with_previous_time_words_is_refused_by_its_class_signature() {
-    // The bytes are whole: the trailing CRC is the one the body gives.
-    let (body, crc) = BLOB.split_at(BLOB.len() - 4);
-    assert_eq!(crc, crc32c(body).to_le_bytes());
-    let old = oce_api::inspect_blob(BLOB).expect("the structural pass reads the blob");
-    let refusal = decode(BLOB).err();
-    assert_eq!(Executable::from_blob(BLOB).err(), refusal);
-    if old.engine_version == ENGINE_VERSION {
-        assert!(
-            matches!(
-                refusal,
-                Some(BlobError::ClassSignatureMismatch { class: 0, expected, found })
-                    if expected != found
-            ),
-            "{refusal:?}"
-        );
-    } else {
-        assert!(
-            matches!(refusal, Some(BlobError::EngineVersionMismatch { .. })),
-            "{refusal:?}"
-        );
-    }
+    assert_refused_by_the_version_then_by_class_zero(BLOB);
+    let old = oce_api::inspect_blob(&restamped(BLOB)).expect("the structural pass reads the blob");
     // The same model compiled by this build decodes, so the refusal is of the layout.
     let current = reals().compile_blob().expect("a blob").bytes;
     decode(&current).expect("this build's own blob");
@@ -204,18 +186,16 @@ fn a_snapshot_without_the_skipped_total_is_refused_for_a_model_that_lost_no_word
 
     // Nothing but the total is missing: with it, and this build's version, the bytes are what
     // this build writes after the same two frames, and they restore.
-    let whole = with_skipped_total(&bytes);
+    let whole = restamp(&with_skipped_total(&bytes), ENGINE_VERSION);
     let current = delay_after_two_frames()
         .state_snapshot()
         .expect("a snapshot")
         .into_bytes();
-    assert_eq!(restamp(&whole, ENGINE_VERSION), current);
-    if stamped_version(&bytes) == ENGINE_VERSION {
-        EngineStateSnapshot::from_bytes(&whole).expect("a whole snapshot of this version");
-        restore_from_bytes(&mut target, &whole).expect("the same model and layout");
-        assert_eq!(
-            target.state_snapshot().expect("a snapshot").as_bytes(),
-            current
-        );
-    }
+    assert_eq!(whole, current);
+    EngineStateSnapshot::from_bytes(&whole).expect("a whole snapshot of this version");
+    restore_from_bytes(&mut target, &whole).expect("the same model and layout");
+    assert_eq!(
+        target.state_snapshot().expect("a snapshot").as_bytes(),
+        current
+    );
 }

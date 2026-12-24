@@ -400,7 +400,8 @@ release 0.8.0 ahead of the API pass, issue #949; `tests/engine_0_9_0_artefacts.r
 release 0.9.0 for library integration, issue #984; `tests/engine_0_10_0_artefacts.rs`
 covers release 0.10.0 for the bare `-0` change of meaning, issue #719;
 `tests/engine_0_11_0_artefacts.rs` covers release 0.11.0 for connector agreement, issue #829;
-`tests/engine_0_12_0_artefacts.rs` covers release 0.12.0 for the 0.13.0 bump, issue #1197).
+`tests/engine_0_12_0_artefacts.rs` covers release 0.12.0 for the 0.13.0 bump, issue #1197;
+`tests/engine_0_13_0_artefacts.rs` covers release 0.13.0 for the held inputs, issue #1212).
 A version bump is not a release: it cuts no tag
 and leaves the unreleased fragments in `changelog.d/`. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
@@ -427,12 +428,12 @@ and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtu
 (`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`,
 `state_engine_0_6_0.hex`, `state_engine_0_6_0_stage.hex`, `state_engine_0_7_0.hex`,
 `state_engine_0_8_0.hex`, `state_engine_0_9_0.hex`, `state_engine_0_10_0.hex`,
-`state_engine_0_11_0.hex`, `state_engine_0_12_0.hex`, `state_before_settled_rule.hex`) and the
-blobs beside them
+`state_engine_0_11_0.hex`, `state_engine_0_12_0.hex`, `state_engine_0_13_0.hex`,
+`state_before_settled_rule.hex`) and the blobs beside them
 (`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`, `blob_engine_0_6_0.oceb`, `blob_engine_0_7_0.oceb`,
 `blob_engine_0_8_0.oceb`, `blob_engine_0_9_0.oceb`, `blob_engine_0_10_0.oceb`,
-`blob_engine_0_11_0.oceb`, `blob_engine_0_12_0.oceb`, and the three 0.6.0 development blobs kept
-for another refusal,
+`blob_engine_0_11_0.oceb`, `blob_engine_0_12_0.oceb`, `blob_engine_0_13_0.oceb`, and the three
+0.6.0 development blobs kept for another refusal,
 `blob_trigger_scheduled_after_its_reader.oceb`,
 `blob_triggered_sampler_pre_trigger_false.oceb` and `blob_matrix_gain_with_counts.oceb`) are
 artefacts of earlier layouts or versions and never move. A test that keeps a frozen blob to
@@ -440,7 +441,7 @@ show a refusal other than its version restamps it in memory after the bump
 (`support/blob_image.rs`, `restamped`), so the refusal it observes stays the one it is about. A bump also moves the "another version" literals so
 they stay different from the current one (`compatibility_tests.rs` names the next minor), and
 the version-field arithmetic in `state_old_layout.rs` and `docs/state-compatibility.md` (the body
-length whose low six bytes spell the version: 851,968 for 0.13.0). It also moves the five golden receipts under
+length whose low six bytes spell the version: 917,504 for 0.14.0). It also moves the five golden receipts under
 `crates/leverage/oce-verify/tests/fixtures/receipts/`, whose `engine_version` is inside the hashed
 part of every `receipt_id` (vectors note decision 33):
 `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, then again without the switch. The same

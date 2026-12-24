@@ -89,7 +89,7 @@ fn export_bytes_are_unchanged_by_the_canonical_id() {
         .replace("MinLoop.gt.u2", "MinLoop.gt.in1");
     assert_eq!(
         independent_fnv1a128(historical.as_bytes()),
-        0xf167_b931_fd06_e734_5a2a_af28_91cb_c686
+        0x0e04_f54a_c605_3f78_4500_603e_ea8f_09a3
     );
 }
 
@@ -258,11 +258,11 @@ fn content_id_is_independent_of_authored_graph_order() {
     };
     assert_eq!(
         independent_fnv1a128(historical(export_a).as_bytes()),
-        0x1367_933b_53cc_d779_6758_0812_fd77_43ca
+        0x8863_5276_90bf_93d9_a5dd_5b93_52d6_ff81
     );
     assert_eq!(
         independent_fnv1a128(historical(export_b).as_bytes()),
-        0xffd5_f802_4456_1ffc_08f7_2188_48d8_ddbe
+        0x6145_a157_4bf4_fdd5_d530_2e82_998c_f6f9
     );
     // The canonical id names the loaded graph, so authored order no longer moves it.
     assert_eq!(id_a, id_b);

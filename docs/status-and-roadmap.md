@@ -380,9 +380,9 @@ print the same version. For a release build, use the matching tag. The
 [published book](https://jscott3201.github.io/open-control-engine/) follows
 `main`; the local preview pairs the guide and Rust reference with one checkout.
 
-Until the next release, `development` prints 0.13.0. The first change to a format's
-bytes or meaning moves it to 0.14.0, and from then on it refuses 0.13.0 blobs and
-snapshots ([state compatibility](state-compatibility.md)).
+`development` carries **0.14.0**. It refuses blobs and state snapshots written by 0.13.0
+with `EngineVersionMismatch`, so recompile blobs from source and start fresh state
+([state compatibility](state-compatibility.md)).
 
 ## Move from 0.12.0 to 0.13.0
 

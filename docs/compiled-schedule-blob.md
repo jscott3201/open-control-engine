@@ -297,7 +297,9 @@ and changes the content id (issue #719); rebuild from source.
 On 0.12.0, `tests/engine_0_11_0_artefacts.rs` checks a frozen release blob and snapshot
 for `EngineVersionMismatch` before execution or state replacement.
 On 0.13.0 (issue #1197), `tests/engine_0_12_0_artefacts.rs` does the same for the blob and
-snapshot of tag `v0.12.0` (`blob_engine_0_12_0.oceb`, `state_engine_0_12_0.hex`).
+snapshot of tag `v0.12.0` (`blob_engine_0_12_0.oceb`, `state_engine_0_12_0.hex`), and on 0.14.0
+(issue #1212) `tests/engine_0_13_0_artefacts.rs` for those of tag `v0.13.0`
+(`blob_engine_0_13_0.oceb`, `state_engine_0_13_0.hex`).
 
 Each class carries an FNV-1a-64 **class signature hash** over a canonical record of the class: the
 default instance's kind, state length and state-contract revision, its port kinds and names, the

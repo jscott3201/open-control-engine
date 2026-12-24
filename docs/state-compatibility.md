@@ -185,6 +185,8 @@ On 0.12.0, `tests/engine_0_11_0_artefacts.rs` checks a frozen release blob and s
 for `EngineVersionMismatch` before execution or state replacement.
 On 0.13.0, `tests/engine_0_12_0_artefacts.rs` repeats both checks with the capture from tag
 `v0.12.0` (`state_engine_0_12_0.hex`) and that tag's blob (`blob_engine_0_12_0.oceb`).
+On 0.14.0, `tests/engine_0_13_0_artefacts.rs` repeats them with the capture and the blob of tag
+`v0.13.0` (`state_engine_0_13_0.hex`, `blob_engine_0_13_0.oceb`).
 
 **Within 0.13.0 the layout changed twice on `development`**, and no release carries either earlier
 form. The Logical timing classes and `Stage` lost their previous-time word (issue #1231); then
@@ -205,7 +207,7 @@ under `tests/fixtures/previous_time_layout/` pin it (`tests/state_previous_time_
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (851,968 bytes for 0.13.0, and none under the byte cap once the patch is above
+this build's version (917,504 bytes for 0.14.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 

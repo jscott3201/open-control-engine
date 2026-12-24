@@ -566,7 +566,8 @@ Slice 11 retires the previous-time words and lands first; slice 12 then adds the
 
 Slice 12 removes no word. P-mode PIDs stay stateless. Slice 5's stored clock scale for
 `TimerAccumulating` is separate. Each class's `state_contract_revision` stays 1 (rule 9); the
-validators in `state_contract.rs` follow the layouts.
+validators in `state_contract.rs` follow the layouts. The engine version separates them: slice 11
+shipped in 0.13.0, and the first switch, B5, moves the workspace to 0.14.0 (§11).
 
 **For slice 11 (#1164): the previous-time words in the code.** Fifteen classes store nineteen
 of them (the issue says "about 12"):
@@ -706,7 +707,7 @@ costs stated for every option. The alternatives not chosen follow the table.
 | Per-class goldens under `tools/golden-gen/goldens/CDL/` | `Reals/IntegratorWithReset`, `PID`, `PIDWithReset`, `Derivative`, `MovingAverage`, `LimitSlewRate`, `Ramp` and `Logical/TimerAccumulating`. The generator derives each response in its own arithmetic form, not the engine's. |
 | G36 fixture goldens | The 14 fixtures that hold a continuous class; the golden of every other fixture stays byte-identical. |
 | Library evidence | Its 13 routines that hold a continuous class, in `open-control-library`. |
-| Blobs and snapshots | Those that hold a converted class, by layout, at each of the switches B5, B6 and B7 (§11). The workspace version is already 0.13.0 from slice 11. |
+| Blobs and snapshots | Those that hold a converted class, by layout, at each of the switches B5, B6 and B7 (§11). All blobs and snapshots move once more, by version, in B5, which bumps the workspace to 0.14.0. |
 
 **Against OpenModelica**, on the `tools/openmodelica-event-reference` harness, at the release
 the pin advances to under
@@ -790,13 +791,17 @@ change no frame result. B5, B6 and B7 are the switches, by class group.
 
 | Dependency | What it is | Which steps wait |
 | --- | --- | --- |
-| [#1164](https://github.com/jscott3201/open-control-engine/issues/1164) | Slice 11: the driver supplies the step and the previous-time words go (§7). It bumps the workspace to 0.13.0 | B3 and everything after it |
+| [#1164](https://github.com/jscott3201/open-control-engine/issues/1164) | Slice 11: the driver supplies the step and the previous-time words go (§7). Released in 0.13.0 | B3 and everything after it |
 | [#1207](https://github.com/jscott3201/open-control-engine/issues/1207) | The PID step as a normative algorithm, with its reference script (§5) | **B7 is blocked by it**, and through B7 so are B9 and B10 |
 | [#1187](https://github.com/jscott3201/open-control-engine/issues/1187) | The pinned OpenModelica image advances to a release in which a sample is true in the first event iteration only | B8 and B9: no table of this slice is taken with 1.25.1 |
 
-**Rules 9 and 10.** Every format stays at revision 1 and the workspace is at 0.13.0 from slice
-11. The switches change state layouts in place and re-bless, with no further bump: unreleased
-artefacts have no previous layout to refuse.
+**Rules 9 and 10.** Every format stays at revision 1. `v0.13.0` was tagged after slice 11 and
+before any switch, so B5, the first change of a layout after that tag, bumps the workspace to
+0.14.0 and tests that a 0.13.0 blob and a 0.13.0 snapshot are refused with
+`EngineVersionMismatch`. B6 and B7 change their layouts in place and re-bless, with no further
+bump: unreleased artefacts have no previous layout to refuse. (Corrected on 2026-12-24 with
+[#1212](https://github.com/jscott3201/open-control-engine/issues/1212). The note was written when
+the workspace was at an untagged 0.13.0, and said that no switch needed a bump.)
 
 ### Steps
 
@@ -816,8 +821,9 @@ artefacts have no previous layout to refuse.
 **The interim between B5 and B7.** B5 and B6 do not wait for #1207. While they are in and B7
 is not, the converted classes hold their inputs and the PID family keeps today's step, with the
 driver's step from slice 11: a sequence that holds both runs under two conventions. That state
-is consistent and tested, but it is a development state. This note's requirement is that 0.13.0
-is not tagged in it, because the ruling is one input-hold change with the exact PID step in it.
+is consistent and tested, but it is a development state. This note's requirement is that 0.14.0
+is not tagged in it, from B5 until B7 is in, because the ruling is one input-hold change with the
+exact PID step in it.
 The price of not waiting is that a G36 fixture holding both a PID and another continuous class
 is re-blessed twice; the PID's own goldens move once, in B7.
 

@@ -188,6 +188,7 @@ JSON-LD exchange format (CXF) and compiles a fixed schedule.
   run the `no_std` core with `alloc` or restore a compatible snapshot.
   Engine 0.13.0 refuses 0.12.0 blobs and snapshots with `EngineVersionMismatch`. It keeps
   the execution profile's label `HostTick-v1` until event iteration lands.
+  `development` carries 0.14.0, which refuses 0.13.0 blobs and snapshots the same way.
 - [CLI reference](crates/leverage/oce-cli/README.md): author and emit CXF,
   compare revisions, verify scenarios or check recorded trends. Exit 0 means
   yes, 1 means no and 2 means the tool could not answer.
