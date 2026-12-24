@@ -145,8 +145,9 @@ pub(crate) struct PidStates {
 ///
 /// - `h = 0` returns the states as they were given, whatever they are. A NaN, negative or infinite
 ///   `h` returns a NaN for each state the class has.
-/// - A NaN or infinite `e`, `x_i` or (with a derivative part) `x_d` gives a NaN integrator state,
-///   and the filter state `e + x_d`.
+/// - A NaN or infinite `e`, `x_i` or (with a derivative part) `x_d` gives a NaN integrator state.
+///   A NaN or infinite `e` or `x_d` gives the filter state `e + x_d`; the filter does not read
+///   `x_i`, so a bad `x_i` alone leaves its state the ordinary response.
 /// - **Rule R:** where `k e` or `k nd (e - x_d)` is not representable, the integrator state is a
 ///   NaN. The filter state is not affected.
 /// - Where the exact integrator state is beyond the double range, the result is the infinity of its

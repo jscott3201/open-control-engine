@@ -87,6 +87,11 @@ fn a_step_that_ends_where_the_second_phase_would_start() {
     let phases = |h| at_step(&row, h).1.phases;
     assert_eq!([below(row.h), row.h, above(row.h)].map(phases), [1, 1, 2]);
     assert_continuous(&row, row.h, Threshold::SecondPhase);
+    // The same tie where the output ends at the lower limit. A second phase of no length
+    // would move no state, but would ask whether the output leaves again: 394 maths calls, where
+    // `listing.py` over the pinned functions makes 388.
+    row.parameters.y_min = 0.5;
+    assert_eq!(at_step(&row, row.h).1.maths_calls, 388);
 }
 
 #[test]
