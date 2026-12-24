@@ -382,8 +382,10 @@ mod tests {
             let context = Ctx::new(0.0, &NoopDiagnostics)
                 .with_initial(true)
                 .with_step(0.0);
+            // The initial frame: the evaluator skips the advance.
             block.emit_from_state(&context, &inputs, &region, &mut |_, _| {});
             block.update_state(&context, &inputs, &mut region);
+            block.commit_state(&context, &inputs, &mut region);
             block
                 .validate_state(&region, 0.0, 0.0)
                 .unwrap_or_else(|error| panic!("{}: {error}", entry.class_path));

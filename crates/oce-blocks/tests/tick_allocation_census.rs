@@ -78,6 +78,44 @@ impl Block for FirstTickAllocation {
     }
 }
 
+/// Allocates in the advance only, or in the commit only.
+struct AllocatesAroundTheTick {
+    in_advance: bool,
+}
+
+impl AllocatesAroundTheTick {
+    fn allocate_if(allocates: bool) {
+        if allocates {
+            let allocated: Vec<u64> = Vec::with_capacity(64);
+            std::hint::black_box(&allocated);
+        }
+    }
+}
+
+impl Block for AllocatesAroundTheTick {
+    fn signature(&self) -> &'static BlockSignature {
+        static SIGNATURE: BlockSignature =
+            BlockSignature::new("Test.AllocatesAroundTheTick", &[], &[], true);
+        &SIGNATURE
+    }
+
+    fn kind(&self) -> BlockKind {
+        BlockKind::Stateful
+    }
+
+    fn feeds_through(&self, _in_idx: usize, _out_idx: usize) -> bool {
+        false
+    }
+
+    fn advance_state(&self, _ctx: &Ctx<'_>, _region: &mut [u64]) {
+        Self::allocate_if(self.in_advance);
+    }
+
+    fn commit_state(&self, _ctx: &Ctx<'_>, _inputs: &[Value], _region: &mut [u64]) {
+        Self::allocate_if(!self.in_advance);
+    }
+}
+
 fn force_params(rules: &[ParamRule], width: usize) -> ParamTable {
     #[derive(Clone, Copy)]
     enum ArrayElementKind {
@@ -151,6 +189,29 @@ fn measure_window(ticks: usize, step: &mut dyn FnMut(usize)) -> AllocationInfo {
     })
 }
 
+/// One frame of `block`: every call the evaluator makes, in its order, with the advance skipped at
+/// the initial frame and at a zero step.
+fn frame(
+    block: &dyn Block,
+    ctx: &Ctx<'_>,
+    inputs: &[Value],
+    state: &mut [u64],
+    output: &mut [Value],
+) {
+    let mut emit = |port: usize, value| output[port] = value;
+    match block.kind() {
+        BlockKind::Algebraic => block.step_algebraic(ctx, inputs, &mut emit),
+        BlockKind::Stateful => {
+            if !ctx.is_initial() && ctx.step() != 0.0 {
+                block.advance_state(ctx, state);
+            }
+            block.emit_from_state(ctx, inputs, state, &mut emit);
+            block.update_state(ctx, inputs, state);
+            block.commit_state(ctx, inputs, state);
+        }
+    }
+}
+
 fn tick(
     block: &dyn Block,
     params: &ParamTable,
@@ -174,14 +235,7 @@ fn tick(
     );
 
     if warm_up {
-        let mut emit = |index, value| output[index] = value;
-        match block.kind() {
-            BlockKind::Algebraic => block.step_algebraic(&warmup, &inputs, &mut emit),
-            BlockKind::Stateful => {
-                block.emit_from_state(&warmup, &inputs, &state, &mut emit);
-                block.update_state(&warmup, &inputs, &mut state);
-            }
-        }
+        frame(block, &warmup, &inputs, &mut state, output);
     }
 
     // Model time advances by one second a frame across the window, on the clock the frame driver
@@ -192,14 +246,7 @@ fn tick(
         let measured = Ctx::new(first_time + index as f64, &diagnostics)
             .with_initial(initial)
             .with_step(if initial { 0.0 } else { 1.0 });
-        let mut emit = |port, value| output[port] = value;
-        match block.kind() {
-            BlockKind::Algebraic => block.step_algebraic(&measured, &inputs, &mut emit),
-            BlockKind::Stateful => {
-                block.emit_from_state(&measured, &inputs, &state, &mut emit);
-                block.update_state(&measured, &inputs, &mut state);
-            }
-        }
+        frame(block, &measured, &inputs, &mut state, output);
     };
     measure_window(ticks, &mut step)
 }
@@ -314,6 +361,21 @@ fn periodic_allocations_are_visible_in_the_measured_window() {
         AllocationInfo::default(),
         "a pure step must stay clean across the measured window"
     );
+}
+
+#[test]
+fn allocations_in_the_advance_and_in_the_commit_are_visible() {
+    let ticks = MEASURED_TICKS as u64;
+    // The initial frame, which only the cold window holds, has no advance.
+    for (in_advance, want) in [(true, [ticks - 1, ticks]), (false, [ticks, ticks])] {
+        let windows = measure_block_windows(
+            || Box::new(AllocatesAroundTheTick { in_advance }),
+            &ParamTable::default(),
+            0.0,
+            &mut [],
+        );
+        assert_eq!(windows.map(|info| info.count_total), want);
+    }
 }
 
 #[test]

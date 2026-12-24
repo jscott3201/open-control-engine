@@ -1,5 +1,5 @@
 //! What the frame driver and the checked candidate hand every block: the initial flag, the step
-//! measured from the last *accepted* frame, and the skipped total, on both passes of a frame.
+//! measured from the last *accepted* frame, and the skipped total, on every pass of a frame.
 //!
 //! No class stores a previous time (issue #1164), so a block cannot notice a wrong step: an
 //! integral would simply advance by it. The rig's first block therefore records the context of
@@ -44,6 +44,9 @@ impl Block for Recorder {
     fn state_len(&self) -> usize {
         1
     }
+    fn advance_state(&self, ctx: &Ctx<'_>, _: &mut [u64]) {
+        self.record("advance", ctx);
+    }
     fn emit_from_state(
         &self,
         ctx: &Ctx<'_>,
@@ -59,6 +62,9 @@ impl Block for Recorder {
     }
     fn update_state(&self, ctx: &Ctx<'_>, _: &[Value], _: &mut [u64]) {
         self.record("update", ctx);
+    }
+    fn commit_state(&self, ctx: &Ctx<'_>, _: &[Value], _: &mut [u64]) {
+        self.record("commit", ctx);
     }
 }
 
@@ -103,13 +109,18 @@ fn seen(frames: &[(f64, f64, bool)], checked: bool) -> Vec<Seen> {
     log.clone()
 }
 
-/// Both passes of one frame.
-fn frame(t: f64, initial: bool, step: f64) -> [Seen; 2] {
-    ["emit", "update"].map(|pass| (pass, t, initial, step.to_bits(), SKIPPED.to_bits()))
+/// Every pass of one frame, in order. The advance runs only where an interval ends.
+fn frame(t: f64, initial: bool, step: f64) -> Vec<Seen> {
+    let advances = !initial && step != 0.0;
+    ["advance", "emit", "update", "commit"]
+        .into_iter()
+        .filter(|&pass| advances || pass != "advance")
+        .map(|pass| (pass, t, initial, step.to_bits(), SKIPPED.to_bits()))
+        .collect()
 }
 
 #[test]
-fn both_drivers_hand_every_block_their_own_clock_on_both_passes() {
+fn both_drivers_hand_every_block_their_own_clock_on_every_pass() {
     let frames = [
         (0.0, 1.0, true),
         (0.1, 1.0, true),
@@ -150,5 +161,7 @@ fn a_discarded_checked_attempt_does_not_move_the_previous_time() {
         seen.iter().any(|&(_, t, ..)| t == 2.0),
         "the attempt reached the block: {seen:?}"
     );
-    assert_eq!(seen[seen.len() - 2..], frame(4.0, false, 3.0));
+    let last = frame(4.0, false, 3.0);
+    assert_eq!(last.len(), 4);
+    assert_eq!(seen[seen.len() - 4..], last);
 }

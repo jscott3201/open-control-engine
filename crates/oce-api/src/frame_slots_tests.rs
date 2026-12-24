@@ -201,6 +201,9 @@ impl Block for CountedBlock {
     fn init_state(&self, words: &mut [u64], params: &ParamTable) {
         self.inner.init_state(words, params);
     }
+    fn advance_state(&self, ctx: &Ctx<'_>, words: &mut [u64]) {
+        self.inner.advance_state(ctx, words);
+    }
     fn emit_from_state(
         &self,
         ctx: &Ctx<'_>,
@@ -214,6 +217,9 @@ impl Block for CountedBlock {
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], words: &mut [u64]) {
         self.updates.fetch_add(1, Ordering::SeqCst);
         self.inner.update_state(ctx, inputs, words);
+    }
+    fn commit_state(&self, ctx: &Ctx<'_>, inputs: &[Value], words: &mut [u64]) {
+        self.inner.commit_state(ctx, inputs, words);
     }
 }
 

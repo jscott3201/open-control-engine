@@ -11,13 +11,26 @@
 //! convergence checks (issue #1166 builds them). `CDL.Logical.Pre` is therefore one-transition
 //! memory.
 //!
-//! **Two passes per tick (binding correction to the §9 sketch).** Pass 1 *emits*: every block
-//! produces all its outputs atomically (`[A]` via `step_algebraic`, `[S]` via `emit_from_state`
-//! from **prior** state). Pass 2 *updates* `[S]` state via `update_state`. The update pass is
-//! **separate** — run after every emit — so a loop-breaker's `update_state` reads its feedback
-//! input at the **current** tick's value. (An inline per-block "emit then update" would make a
-//! loop-breaker scheduled before its input's producer latch the *previous* tick's input, yielding a
-//! two-tick delay instead of one for the canonical `Pre`/`UnitDelay` feedback loop.)
+//! **Four passes per tick (binding correction to the §9 sketch).** Each runs over the whole schedule
+//! before the next starts.
+//!
+//! 1. *Advance*: every `[S]` block carries its interval state over the step via `advance_state`,
+//!    reading only its own state and the step. Skipped at the initial frame and at a zero step.
+//! 2. *Emit*: every block produces all its outputs atomically (`[A]` via `step_algebraic`, `[S]`
+//!    via `emit_from_state` from **prior** state).
+//! 3. *Update*: every `[S]` block stores what the frame's inputs and events change via
+//!    `update_state`.
+//! 4. *Commit*: every `[S]` block stores the inputs it holds until the next frame via
+//!    `commit_state`.
+//!
+//! `docs/design/block-wise-hold.md` §1 defines the four; no registry class overrides the advance or
+//! the commit yet, so both are no-ops today.
+//!
+//! The update pass is **separate** — run after every emit — so a loop-breaker's `update_state`
+//! reads its feedback input at the **current** tick's value. (An inline per-block "emit then
+//! update" would make a loop-breaker scheduled before its input's producer latch the *previous*
+//! tick's input, yielding a two-tick delay instead of one for the canonical `Pre`/`UnitDelay`
+//! feedback loop.)
 
 use alloc::{boxed::Box, vec, vec::Vec};
 use oce_blocks::numeric::{Fault, Probe, Site};
@@ -209,7 +222,7 @@ pub(crate) fn seed_state(
 }
 
 /// Inspect the occupied history of a structurally validated continuation before installing it
-/// or entering recording on existing state. Never called by either per-frame pass.
+/// or entering recording on existing state. Never called by a per-frame pass.
 pub(crate) fn check_continuation(
     model: &Model,
     blocks: &[Box<dyn Block>],
@@ -278,8 +291,10 @@ pub(crate) struct EvaluationFault {
 pub(crate) enum Pass {
     Seed,
     StateEntry,
+    Advance,
     Emit,
     Update,
+    Commit,
 }
 
 fn finish_firing(probe: Probe<'_>, block: BlockId, pass: Pass) -> Result<(), EvaluationFault> {
@@ -440,8 +455,8 @@ fn shadow_step(
 /// prevent sampled-clock errors and positive Stage holds rounding away.
 /// Host-driven external inputs must already be staged into `state.values`. Calling this function
 /// again with the same `t_now` performs another transition; it is not an internal event iteration.
-/// The hot path is allocation/IO/hashing/store-free (`01` §9). See the module docs for the two-pass
-/// (emit-then-separately-update) ordering and why it is required. This function does not panic when
+/// The hot path is allocation/IO/hashing/store-free (`01` §9). See the module docs for the order of
+/// the four passes and why the update is separate from the emit. This function does not panic when
 /// BUILD's validated model, schedule, block, and state-layout invariants hold.
 ///
 /// **After an unwind.** A diagnostics sink or a caller-supplied [`Block`] can panic. The frame is
@@ -512,7 +527,22 @@ pub(crate) fn eval_frame<const CHECKED: bool>(
         "Schedule.driver_of not populated — build the schedule with compile(), not topo_sort()"
     );
 
-    // PASS 1 — emit (atomic block firing: all of a block's outputs are produced in one call).
+    // ADVANCE — carry [S] interval state to this frame. No interval ends at the initial frame or at
+    // a repeated time; the comparison is by value, because `-0.0` after `+0.0` steps by `-0.0`.
+    if !initial && step != 0.0 {
+        for &bid in &schedule.order {
+            let blk_impl = blocks[bid.0 as usize].as_ref();
+            if blk_impl.kind() != BlockKind::Stateful {
+                continue;
+            }
+            let slot = slots[slot_of[bid.0 as usize]];
+            let region = &mut words[slot.offset..slot.offset + slot.len];
+            blk_impl.advance_state(&cx.for_block(bid), region);
+            finish_firing(probe, bid, Pass::Advance)?;
+        }
+    }
+
+    // EMIT — atomic block firing: all of a block's outputs are produced in one call.
     for &bid in &schedule.order {
         let cx = cx.for_block(bid);
         let blk = &model.blocks[bid.0 as usize];
@@ -570,31 +600,50 @@ pub(crate) fn eval_frame<const CHECKED: bool>(
         }
     }
 
-    // PASS 2 — update [S] state, after every emit, so updates read current-tick inputs.
+    // Nothing writes a connector or a shadow value after the emit, so a block's update and commit
+    // gather the same inputs.
+    let view = ShadowView {
+        w: shadow_w,
+        s: shadow_s,
+        i: initial.then_some(&shadow_i[..]),
+    };
+    let gather_inputs = |bid: BlockId, scratch: &mut [Value]| {
+        let index = bid.0 as usize;
+        let settled = blocks[index].settled_event_inputs();
+        gather(
+            &model.blocks[index],
+            settled,
+            schedule,
+            values,
+            view,
+            scratch,
+        )
+    };
+
+    // UPDATE — [S] state, after every emit, so updates read current-tick inputs.
     for &bid in &schedule.order {
         let blk_impl = blocks[bid.0 as usize].as_ref();
         if blk_impl.kind() != BlockKind::Stateful {
             continue;
         }
-        let blk = &model.blocks[bid.0 as usize];
-        let view = ShadowView {
-            w: shadow_w,
-            s: shadow_s,
-            i: initial.then_some(&shadow_i[..]),
-        };
-        let n = gather(
-            blk,
-            blk_impl.settled_event_inputs(),
-            schedule,
-            values,
-            view,
-            scratch,
-        );
-        let inputs = &scratch[..n];
+        let n = gather_inputs(bid, scratch);
         let slot = slots[slot_of[bid.0 as usize]];
         let region = &mut words[slot.offset..slot.offset + slot.len];
-        blk_impl.update_state(&cx.for_block(bid), inputs, region);
+        blk_impl.update_state(&cx.for_block(bid), &scratch[..n], region);
         finish_firing(probe, bid, Pass::Update)?;
+    }
+
+    // COMMIT — the inputs an [S] block holds until the next frame, after every update.
+    for &bid in &schedule.order {
+        let blk_impl = blocks[bid.0 as usize].as_ref();
+        if blk_impl.kind() != BlockKind::Stateful {
+            continue;
+        }
+        let n = gather_inputs(bid, scratch);
+        let slot = slots[slot_of[bid.0 as usize]];
+        let region = &mut words[slot.offset..slot.offset + slot.len];
+        blk_impl.commit_state(&cx.for_block(bid), &scratch[..n], region);
+        finish_firing(probe, bid, Pass::Commit)?;
     }
     Ok(())
 }

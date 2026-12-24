@@ -1,9 +1,12 @@
 //! Retry and publication at the checked blob boundary.
 
+use std::sync::Mutex;
+
 use super::*;
 use crate::blob::{BlobInput, BlobSource, CheckedExecutable, Executable, encode};
 use crate::frame::{
-    CheckedFrameError, FrameRefusal, NumericFault, NumericOrigin, NumericPass, NumericSite,
+    Candidate, CheckedFrameError, FrameRefusal, NumericFault, NumericKind, NumericOrigin,
+    NumericPass, NumericSite,
 };
 use oce_blocks::numeric::Expression;
 
@@ -420,4 +423,272 @@ fn restored_checkpoint_span_overflow_is_reported_in_the_same_emission() {
     );
     assert_eq!(checked.live.state_words(), words);
     assert_eq!(checked.live.sequence(), 1);
+}
+
+/// The pass and the block that raise a fault, when one is to.
+type Armed = Arc<Mutex<Option<(NumericPass, usize)>>>;
+
+/// Two words, `[interval, held]`. Every pass that may write its state does so, warns with the
+/// pass's name, and then observes an infinity when it is the armed firing, so a refusal has
+/// something to discard.
+struct FaultingPass {
+    signature: &'static BlockSignature,
+    index: usize,
+    armed: Armed,
+    log: Arc<Mutex<Vec<(NumericPass, usize)>>>,
+}
+
+impl FaultingPass {
+    fn fire(&self, pass: NumericPass, ctx: &Ctx<'_>) {
+        self.log.lock().unwrap().push((pass, self.index));
+        let (_, name) = PASSES.into_iter().find(|(p, _)| *p == pass).unwrap();
+        ctx.warn(
+            "",
+            oce_blocks::RuntimeWarningCode::AssertConditionFalse,
+            name,
+        );
+        if *self.armed.lock().unwrap() == Some((pass, self.index)) {
+            // Only a library class can observe through a context, so let one store the infinity:
+            // on a fresh region `TriggeredMax` stores its input in word 0.
+            make("CDL.Discrete.TriggeredMax", &[]).update_state(
+                ctx,
+                &[Value::Real(f64::INFINITY), Value::Boolean(false)],
+                &mut [0; 3],
+            );
+        }
+    }
+}
+
+impl Block for FaultingPass {
+    fn signature(&self) -> &'static BlockSignature {
+        self.signature
+    }
+    fn kind(&self) -> BlockKind {
+        BlockKind::Stateful
+    }
+    fn feeds_through(&self, _: usize, _: usize) -> bool {
+        false
+    }
+    fn state_len(&self) -> usize {
+        2
+    }
+    fn advance_state(&self, ctx: &Ctx<'_>, region: &mut [u64]) {
+        let [interval, held] = [region[0], region[1]].map(f64::from_bits);
+        region[0] = (interval + held * ctx.step()).to_bits();
+        self.fire(NumericPass::Advance, ctx);
+    }
+    fn emit_from_state(
+        &self,
+        ctx: &Ctx<'_>,
+        _: &[Value],
+        region: &[u64],
+        emit: &mut dyn FnMut(usize, Value),
+    ) {
+        emit(0, Value::Real(f64::from_bits(region[0])));
+        self.fire(NumericPass::Emit, ctx);
+    }
+    fn update_state(&self, ctx: &Ctx<'_>, _: &[Value], region: &mut [u64]) {
+        region[0] = (f64::from_bits(region[0]) + 1.0).to_bits();
+        self.fire(NumericPass::Update, ctx);
+    }
+    fn commit_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        let Value::Real(u) = inputs[0] else {
+            panic!("a Real input, got {:?}", inputs[0]);
+        };
+        region[1] = u.to_bits();
+        self.fire(NumericPass::Commit, ctx);
+    }
+}
+
+/// The passes of one frame in order, each with the word the receipt's text names it by.
+const PASSES: [(NumericPass, &str); 4] = [
+    (NumericPass::Advance, "advance"),
+    (NumericPass::Emit, "emit"),
+    (NumericPass::Update, "update"),
+    (NumericPass::Commit, "commit"),
+];
+
+type FaultingRig<'a> = (
+    CheckedExecutable<'a>,
+    Executable<'a>,
+    Armed,
+    Arc<Mutex<Vec<(NumericPass, usize)>>>,
+);
+
+/// Two [`FaultingPass`] blocks in checked execution, and the same two never armed in reference
+/// execution, with the switch and the log of the checked pair.
+fn faulting_rig(bytes: &[u8]) -> FaultingRig<'_> {
+    let decoded = |armed: &Armed, log: &Arc<Mutex<Vec<_>>>| {
+        let mut decoded = crate::blob::decode(bytes).unwrap();
+        for (index, block) in decoded.blocks.iter_mut().enumerate() {
+            *block = Box::new(FaultingPass {
+                signature: block.signature(),
+                index,
+                armed: Arc::clone(armed),
+                log: Arc::clone(log),
+            });
+        }
+        decoded
+    };
+    let (armed, log) = (Arc::default(), Arc::default());
+    let mut checked = CheckedExecutable::from_decoded(decoded(&armed, &log)).unwrap();
+    // Two blocks warn in each of four passes, with the pass's name.
+    checked.candidate = Candidate::for_test_emitter(&checked.live.decoded().state, 8, 64);
+    let reference = Executable::from_decoded(decoded(&Arc::default(), &Arc::default()));
+    (checked, reference, armed, log)
+}
+
+fn faulting_blob() -> Vec<u8> {
+    blob(&[
+        ("CDL.Reals.IntegratorWithReset", &[]),
+        ("CDL.Reals.IntegratorWithReset", &[]),
+    ])
+}
+
+/// `u` for block 0 and ten times it for block 1, so that neither can pass for the other.
+fn faulting_inputs(u: f64) -> [Value; 6] {
+    let [reset, trigger] = [Value::Real(0.0), Value::Boolean(false)];
+    [
+        Value::Real(u),
+        reset.clone(),
+        trigger.clone(),
+        Value::Real(10.0 * u),
+        reset,
+        trigger,
+    ]
+}
+
+/// Absolute values, where the other tests compare with a run of the same evaluator: whose words
+/// each firing writes, and whose index its warning carries.
+#[test]
+fn every_pass_fires_each_block_on_its_own_words_and_under_its_own_index() {
+    let bytes = faulting_blob();
+    let (mut checked, mut reference, _, _) = faulting_rig(&bytes);
+    let sinks = [(); 2].map(|()| CapturingDiagnostics::default());
+    for (time, u) in [(0.0, 3.0), (2.0, 5.0)] {
+        let inputs = faulting_inputs(u);
+        checked.execute_frame(time, &inputs, &sinks[0]).unwrap();
+        reference.execute_frame(time, &inputs, &sinks[1]).unwrap();
+    }
+    // Frame 0 updates 0 to 1 and holds 3 (30). Frame 2 advances by 2 * 3 to 7 (2 * 30, to 61),
+    // emits that, updates it by 1 and holds 5 (50).
+    for live in [&checked.live, &reference] {
+        let decoded = live.decoded();
+        for (block, y, want) in [(0, 7.0, [8.0, 5.0]), (1, 61.0, [62.0, 50.0])] {
+            let slot = decoded.state.slots[decoded.state.slot_of[block]];
+            let words = &decoded.state.words[slot.offset..slot.offset + slot.len];
+            assert_eq!(words, want.map(f64::to_bits), "block {block}");
+            let output = decoded.model.blocks[block].outputs[0];
+            assert!(decoded.state.values[output.0 as usize].bit_eq(&Value::Real(y)));
+        }
+    }
+    let want: Vec<_> = [(0.0, &PASSES[1..]), (2.0, &PASSES[..])]
+        .into_iter()
+        .flat_map(|(time, passes)| {
+            passes
+                .iter()
+                .flat_map(move |&(_, name)| [(name, 0, time), (name, 1, time)])
+        })
+        .collect();
+    for sink in &sinks {
+        let events = sink.events.borrow();
+        let got: Vec<_> = events
+            .iter()
+            .map(|event| {
+                let time = f64::from_bits(event.time_bits);
+                (event.message.as_str(), event.block_index, time)
+            })
+            .collect();
+        assert_eq!(got, want);
+    }
+}
+
+#[test]
+fn a_fault_in_any_pass_keeps_nothing_of_the_frame_and_names_the_pass() {
+    let bytes = faulting_blob();
+    for (position, (pass, name)) in PASSES.into_iter().enumerate() {
+        // On the first frame, which has no advance to refuse, and on a later one; in each block.
+        for (accepted, faulting) in [(0, 0), (0, 1), (2, 0), (2, 1)] {
+            if accepted == 0 && pass == NumericPass::Advance {
+                continue;
+            }
+            let (mut checked, mut reference, armed, log) = faulting_rig(&bytes);
+            let (sink, oracle) = (
+                CapturingDiagnostics::default(),
+                CapturingDiagnostics::default(),
+            );
+            for frame in 0..accepted {
+                let (time, inputs) = (f64::from(frame), faulting_inputs(3.0));
+                checked.execute_frame(time, &inputs, &sink).unwrap();
+                reference.execute_frame(time, &inputs, &oracle).unwrap();
+            }
+            same_frame(&checked.live, &reference);
+
+            *armed.lock().unwrap() = Some((pass, faulting));
+            log.lock().unwrap().clear();
+            let inputs = faulting_inputs(5.0);
+            let error = checked.execute_frame(4.0, &inputs, &sink).unwrap_err();
+            let CheckedFrameError::Numeric(fault) = error else {
+                panic!("a numeric fault, got {error:?}");
+            };
+            assert_eq!(
+                fault,
+                NumericFault {
+                    kind: NumericKind::PositiveInfinity,
+                    origin: NumericOrigin::Block {
+                        index: u32::try_from(faulting).unwrap(),
+                        class: "CDL.Reals.IntegratorWithReset",
+                        pass,
+                        site: NumericSite::InternalWord(0),
+                    },
+                }
+            );
+            assert_eq!(
+                fault.to_string(),
+                format!(
+                    "positive infinity in CDL.Reals.IntegratorWithReset (block {faulting}), {name}, \
+                     internal word 0"
+                )
+            );
+            // Every earlier pass ran on both blocks; the faulting one stopped at the fault.
+            let skipped = usize::from(accepted == 0);
+            let mut ran: Vec<_> = PASSES[skipped..position]
+                .iter()
+                .flat_map(|&(earlier, _)| [(earlier, 0), (earlier, 1)])
+                .collect();
+            ran.extend((0..=faulting).map(|block| (pass, block)));
+            assert_eq!(*log.lock().unwrap(), ran);
+            assert_eq!(checked.candidate.discarded_warnings, (ran.len(), false));
+            same_frame(&checked.live, &reference);
+            assert_eq!(*sink.events.borrow(), *oracle.events.borrow());
+
+            // The same frame is accepted once nothing faults, from the state before the refusal.
+            *armed.lock().unwrap() = None;
+            checked.execute_frame(4.0, &inputs, &sink).unwrap();
+            reference.execute_frame(4.0, &inputs, &oracle).unwrap();
+            same_frame(&checked.live, &reference);
+            assert_eq!(*sink.events.borrow(), *oracle.events.borrow());
+        }
+    }
+}
+
+#[test]
+fn a_skipped_advance_cannot_refuse_the_frame() {
+    let bytes = faulting_blob();
+    let (mut checked, _, armed, log) = faulting_rig(&bytes);
+    *armed.lock().unwrap() = Some((NumericPass::Advance, 0));
+    let inputs = faulting_inputs(1.0);
+    // The first frame, a repeated time, and a step of `-0.0`.
+    for (sequence, time) in (1..).zip([0.0, 0.0, -0.0]) {
+        assert_eq!(
+            checked.execute_frame(time, &inputs, &NoopDiagnostics),
+            Ok(sequence)
+        );
+    }
+    let mut log = log.lock().unwrap();
+    assert!(!log.is_empty());
+    assert!(log.drain(..).all(|(pass, _)| pass != NumericPass::Advance));
+    drop(log);
+    let refused = checked.execute_frame(1.0, &inputs, &NoopDiagnostics);
+    assert!(matches!(refused, Err(CheckedFrameError::Numeric(_))));
 }
