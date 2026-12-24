@@ -274,9 +274,13 @@ fn the_pass_receipts_count_the_library_scenarios() {
     let ahu_0004 = run(&goldens[1], &VerifyOptions::default());
     let totals = body(&ahu_0004).totals;
     assert!(ahu_0004.header.passed);
-    assert_eq!((totals.scenarios.total, totals.scenarios.pass), (10, 10));
-    assert_eq!(totals.frames.executed, 490);
-    assert_eq!(totals.instants.failed, 0);
+    assert_eq!((totals.scenarios.total, totals.scenarios.pass), (13, 13));
+    assert_eq!(totals.frames.executed, 949);
+    assert_eq!(
+        (totals.instants.checked, totals.instants.failed),
+        (1876, 0),
+        "both outputs, `yFault` and `yWindowValid`"
+    );
     for receipt in [&ahu_0016, &ahu_0004] {
         assert!(body(receipt).load_warnings.is_empty());
         for scenario in &body(receipt).scenarios {

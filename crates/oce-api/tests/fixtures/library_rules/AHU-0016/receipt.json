@@ -10,8 +10,8 @@
       "caught": 3,
       "entries": [
         {
-          "content_id": "oce:canon1:04208f42d45157ed7b7490245e8b8b472e07370a3848c29f73ef4cafcae74d1a",
-          "digest": "fnv1a128:64e7ff6f1abed28f11a6f2a01b1d7ecb",
+          "content_id": "oce:canon1:bb8e2a49cacd3e7c621daca80c9044fff5ed0fa1eefb156446ccf44e2af88c9f",
+          "digest": "fnv1a128:9a81f27ec3878e89b709df9138473ca2",
           "failure": {
             "actual": false,
             "code": "value-mismatch",
@@ -25,8 +25,8 @@
           "status": "caught"
         },
         {
-          "content_id": "oce:canon1:9f431c254d2fcd1972d0d3099af27c63b8289aa46d4df2c77b01a89672a4d450",
-          "digest": "fnv1a128:82ded58f511b69fb9d3133f668b1e8b0",
+          "content_id": "oce:canon1:eaa30a36a7a1350a61796bd9f2cabcb71c42f020fd74f139b08bb9a9445a6707",
+          "digest": "fnv1a128:685ebe98316164c3d7197d0317f74fdd",
           "failure": {
             "actual": false,
             "code": "value-mismatch",
@@ -40,8 +40,8 @@
           "status": "caught"
         },
         {
-          "content_id": "oce:canon1:82eedd94cb92b5c56dfe3fdd44be680a4bc6ef6c119bd37752ddfd036e6e7605",
-          "digest": "fnv1a128:b71a34872dfc99aaf01e5d78676fafe2",
+          "content_id": "oce:canon1:1362db12f7630ccaad43314650e6946743931f94adc3cecef19ccc652b433d66",
+          "digest": "fnv1a128:b26dda67435d387be09e91d446526789",
           "failure": {
             "actual": true,
             "code": "value-mismatch",
@@ -234,13 +234,13 @@
   "comparison": {
     "mode": "exact"
   },
-  "content_id": "oce:canon1:bfe1a653a424236fc8b67497677359c845e1237564b0c1fe0c293d9c012260a9",
-  "engine_version": "0.9.0",
+  "content_id": "oce:canon1:6178acd87dbc5ff9e5df103dc8b20f95f96630020c857c31c65a3ae3713fd9dc",
+  "engine_version": "0.13.0",
   "kind": "vectors",
   "passed": true,
-  "receipt_id": "receipt:fnv1a128:6baf79d84d46e15490b7973746888af8",
+  "receipt_id": "receipt:fnv1a128:f77434f5b4b1e27561f257b38ea3b6cc",
   "schema": "oce/receipt/v1",
-  "spec_id": "spec:fnv1a128:e297c2233b179506b8fd12d3c4dd00b8",
+  "spec_id": "spec:fnv1a128:d6f1d086788964d353821d679d0fc7dc",
   "timings": {
     "compare_ms": 0,
     "load_ms": 0,

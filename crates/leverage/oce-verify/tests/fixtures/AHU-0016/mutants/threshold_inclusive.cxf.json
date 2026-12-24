@@ -17,8 +17,8 @@
         { "@id": "urn:open-control-library:bundle:ahu_0016.persist" }
       ],
       "S231:hasInput": [
-        { "@id": "urn:open-control-library:bundle:ahu_0016.htg_vlv_cmd" },
-        { "@id": "urn:open-control-library:bundle:ahu_0016.clg_vlv_cmd" }
+        { "@id": "urn:open-control-library:bundle:ahu_0016.Valve_Position_Command__Heating_Valve" },
+        { "@id": "urn:open-control-library:bundle:ahu_0016.Valve_Position_Command__Cooling_Valve" }
       ],
       "S231:hasOutput": [
         { "@id": "urn:open-control-library:bundle:ahu_0016.yFault" }
@@ -168,13 +168,13 @@
     },
 
     {
-      "@id": "urn:open-control-library:bundle:ahu_0016.htg_vlv_cmd",
+      "@id": "urn:open-control-library:bundle:ahu_0016.Valve_Position_Command__Heating_Valve",
       "@type": "S231:RealInput",
       "S231:isOfDataType": { "@id": "S231:Real" },
       "S231:isConnectedTo": { "@id": "urn:open-control-library:bundle:ahu_0016.htgThr.u" }
     },
     {
-      "@id": "urn:open-control-library:bundle:ahu_0016.clg_vlv_cmd",
+      "@id": "urn:open-control-library:bundle:ahu_0016.Valve_Position_Command__Cooling_Valve",
       "@type": "S231:RealInput",
       "S231:isOfDataType": { "@id": "S231:Real" },
       "S231:isConnectedTo": { "@id": "urn:open-control-library:bundle:ahu_0016.clgThr.u" }

@@ -766,6 +766,11 @@ exposed routines pass on the engine at slice 12's head with no expectation edite
 stops the slice and goes to open-control-library#260; it is not re-blessed. Three scenario
 descriptions cite times that move, and updating them is the Library's.
 
+**Since then (2026-12-24, [#1235](https://github.com/jscott3201/open-control-engine/issues/1235)).** This
+repository's copy of `AHU-0004` is the one of Library v0.3.1. It counts with a sampled counter and
+holds no `MovingAverage`, so its vectors no longer say anything about this slice. In that release
+`HW-0011`, `VAV-0005` and `VFD-0004` still average a pulse, and they are the Library's evidence.
+
 **Checked for this note, by script and not by an engine run:**
 
 | Check | Result |

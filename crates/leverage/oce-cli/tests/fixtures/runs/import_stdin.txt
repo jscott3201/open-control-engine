@@ -3,9 +3,9 @@ exit: 0
 sequence ahu_0016
 derived_from none
 origin_root "urn:open-control-library:bundle:ahu_0016"
-in htg_vlv_cmd : Real @origin("in","urn:open-control-library:bundle:ahu_0016.htg_vlv_cmd")
-in clg_vlv_cmd : Real @origin("in","urn:open-control-library:bundle:ahu_0016.clg_vlv_cmd")
-out yFault : Boolean @origin("out","urn:open-control-library:bundle:ahu_0016.yFault")
+in Valve_Position_Command__Heating_Valve : Real @origin("in","urn:open-control-library:bundle:ahu_0016.Valve_Position_Command__Heating_Valve") @record("OCE-Point","1","application/json","{\"class\":\"https://brickschema.org/schema/Brick#Valve_Position_Command\",\"component\":\"https://brickschema.org/schema/Brick#Heating_Valve\",\"equipment\":\"https://brickschema.org/schema/Brick#Air_Handling_Unit\",\"label\":\"htg_vlv_cmd\",\"name\":\"Valve_Position_Command__Heating_Valve\",\"provisional\":false,\"relation\":\"part\",\"s223\":{\"aspects\":[\"Binary-Position\"],\"medium\":null,\"pattern\":\"QuantifiableActuatableProperty on the hot-water Valve via hasProperty; Actuator actuatedByProperty this command and actuates the valve\",\"property_class\":\"QuantifiableActuatableProperty\",\"quantitykind\":\"DimensionlessRatio\",\"unit\":\"PERCENT\"},\"sourceUnit\":\"%\",\"unit\":\"http://qudt.org/vocab/unit/PERCENT\"}")
+in Valve_Position_Command__Cooling_Valve : Real @origin("in","urn:open-control-library:bundle:ahu_0016.Valve_Position_Command__Cooling_Valve") @record("OCE-Point","1","application/json","{\"class\":\"https://brickschema.org/schema/Brick#Valve_Position_Command\",\"component\":\"https://brickschema.org/schema/Brick#Cooling_Valve\",\"equipment\":\"https://brickschema.org/schema/Brick#Air_Handling_Unit\",\"label\":\"clg_vlv_cmd\",\"name\":\"Valve_Position_Command__Cooling_Valve\",\"provisional\":false,\"relation\":\"part\",\"s223\":{\"aspects\":[\"Binary-Position\"],\"medium\":null,\"pattern\":\"QuantifiableActuatableProperty on the chilled-water Valve via hasProperty\",\"property_class\":\"QuantifiableActuatableProperty\",\"quantitykind\":\"DimensionlessRatio\",\"unit\":\"PERCENT\"},\"sourceUnit\":\"%\",\"unit\":\"http://qudt.org/vocab/unit/PERCENT\"}")
+out yFault : Boolean @origin("out","urn:open-control-library:bundle:ahu_0016.yFault") @record("OCE-Point","1","application/json","{\"name\":\"yFault\"}") @record("OCL-Output","1","text/plain","True while both valves have been open beyond their thresholds for at least alarm_delay")
 block htgThr = CDL.Reals.GreaterThreshold(t = 5.0)
 block clgThr = CDL.Reals.GreaterThreshold(t = 5.0)
 block bothOpen = CDL.Logical.And
@@ -14,6 +14,6 @@ htgThr.y -> bothOpen.u1
 clgThr.y -> bothOpen.u2
 bothOpen.y -> persist.u
 persist.y -> yFault
-htg_vlv_cmd -> htgThr.u
-clg_vlv_cmd -> clgThr.u
+Valve_Position_Command__Heating_Valve -> htgThr.u
+Valve_Position_Command__Cooling_Valve -> clgThr.u
 --- stderr

@@ -184,7 +184,7 @@ fn cases() -> Vec<(
     let ahu = library_subject("AHU-0016");
     let defaults = VerifyOptions::default();
     let run = |text: &str, subject: &[u8]| run_with(text, subject, &defaults);
-    let both_open = r#""htg_vlv_cmd": 20.0, "clg_vlv_cmd": 30.0"#;
+    let both_open = r#""Valve_Position_Command__Heating_Valve": 20.0, "Valve_Position_Command__Cooling_Valve": 30.0"#;
     let params = |body: &str| {
         format!(
             r#"{{"schema": "oce/vectors/v1", "clock": {{"step_s": 60, "horizon_s": 1800}}, "params": {{{body}}}, "scenarios": [{}]}}"#,
@@ -340,9 +340,8 @@ fn cases() -> Vec<(
                 }),
             ),
         ),
-        // AHU-0016's set compares 216 instants and loads its 7,294-byte rule 8 times (58,352
-        // bytes) for 217 frames (1,582,798 byte-frames); `tests/work_budgets.rs` pins each budget
-        // at its bound.
+        // AHU-0016's set compares 216 instants, loads 9,649 bytes 8 times (77,192) and runs 217 frames
+        // (2,093,833 byte-frames); `tests/work_budgets.rs` pins each budget at its bound.
         (
             "too-many-instants",
             "scenarios".to_owned(),
@@ -362,7 +361,7 @@ fn cases() -> Vec<(
                 &support::ahu_scenarios(),
                 &ahu,
                 &with_limits(VerifyLimits {
-                    max_total_load_bytes: 58_351,
+                    max_total_load_bytes: 77_191,
                     ..VerifyLimits::MAX
                 }),
             ),
@@ -374,7 +373,7 @@ fn cases() -> Vec<(
                 &support::ahu_scenarios(),
                 &ahu,
                 &with_limits(VerifyLimits {
-                    max_total_frame_bytes: 1_582_797,
+                    max_total_frame_bytes: 2_093_832,
                     ..VerifyLimits::MAX
                 }),
             ),
@@ -445,7 +444,7 @@ fn cases() -> Vec<(
                     ahu_mutants()[..1].to_vec(),
                     vec![(
                         "mutants/no_persistence.cxf.json".to_owned(),
-                        edited(&ahu, &[("ahu_0016.clg_vlv_cmd", "ahu_0016.clg_valve")]),
+                        edited(&ahu, &[("Valve_Position_Command__Cooling", "Cooling")]),
                     )],
                     ahu_mutants()[2..].to_vec(),
                 ]
@@ -555,7 +554,7 @@ fn every_reachable_code_is_produced_by_its_case_at_the_place_it_names() {
             ("mutant-param-refused", error.cause() == Some("param-range")),
             (
                 "mutant-boundary-differs",
-                error.path() == Some("urn:open-control-library:bundle:ahu_0016.clg_valve"),
+                error.path() == Some("urn:open-control-library:bundle:ahu_0016.Cooling_Valve"),
             ),
         ];
         for (kind, holds) in detailed_kinds {

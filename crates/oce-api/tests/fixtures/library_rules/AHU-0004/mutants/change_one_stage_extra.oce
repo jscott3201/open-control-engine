@@ -1,0 +1,86 @@
+sequence ahu_0004
+derived_from none
+
+in Operating_Mode_Status : Integer
+out yFault : Boolean
+out yWindowValid : Boolean
+
+block chg = CDL.Integers.Change
+block persist = CDL.Logical.TrueDelay(delayTime = 3600, delayOnInit = true)
+block noReset = CDL.Logical.Sources.Constant(k = false)
+block changeCount = CDL.Integers.OnCounter
+block changeCountReal = CDL.Conversions.IntegerToReal
+block changeNow = CDL.Discrete.Sampler(samplePeriod = 300.0)
+block changeDelay1 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeDelay2 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeDelay3 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeDelay4 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeDelay5 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeDelay6 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeDelay7 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeDelay8 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeDelay9 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeDelay10 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeDelay11 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeDelay12 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeDelay13 = CDL.Discrete.UnitDelay(samplePeriod = 300.0)
+block changeInWindow = CDL.Reals.Subtract
+block changeInWindowInt = CDL.Conversions.RealToInteger
+block cntHigh = CDL.Integers.GreaterThreshold(t = 7)
+block cntHighGuarded = CDL.Logical.And
+block guardTime = CDL.Reals.Sources.CivilTime
+block guardPeriod = CDL.Reals.Sources.Constant(k = 300.0)
+block guardRatio = CDL.Reals.Divide
+block guardShift = CDL.Reals.AddParameter(p = 1000000.500001)
+block guardIndex = CDL.Reals.Round(n = 0)
+block guardIndexNow = CDL.Discrete.Sampler(samplePeriod = 300.0)
+block guardIndexPrev = CDL.Discrete.UnitDelay(samplePeriod = 300.0, y_start = 1000000.0)
+block guardStep = CDL.Reals.Subtract
+block guardStepOk = CDL.Reals.LessThreshold(t = 1.5)
+block guardNoSkip = CDL.Logical.TrueDelay(delayTime = 3600.0)
+block guardOn = CDL.Logical.Sources.Constant(k = true)
+block guardFull = CDL.Logical.TrueDelay(delayTime = 3600.0, delayOnInit = true)
+block guardValid = CDL.Logical.And
+block guardNoSkipHeld = CDL.Logical.TrueDelay(delayTime = 7200.0)
+
+Operating_Mode_Status -> chg.u
+persist.y -> yFault
+chg.y -> changeCount.trigger
+noReset.y -> changeCount.reset
+changeCount.y -> changeCountReal.u
+changeCountReal.y -> changeNow.u
+changeCountReal.y -> changeDelay1.u
+changeDelay1.y -> changeDelay2.u
+changeDelay2.y -> changeDelay3.u
+changeDelay3.y -> changeDelay4.u
+changeDelay4.y -> changeDelay5.u
+changeDelay5.y -> changeDelay6.u
+changeDelay6.y -> changeDelay7.u
+changeDelay7.y -> changeDelay8.u
+changeDelay8.y -> changeDelay9.u
+changeDelay9.y -> changeDelay10.u
+changeDelay10.y -> changeDelay11.u
+changeDelay11.y -> changeDelay12.u
+changeDelay12.y -> changeDelay13.u
+changeNow.y -> changeInWindow.u1
+changeDelay13.y -> changeInWindow.u2
+changeInWindow.y -> changeInWindowInt.u
+changeInWindowInt.y -> cntHigh.u
+cntHigh.y -> cntHighGuarded.u1
+guardNoSkip.y -> cntHighGuarded.u2
+cntHighGuarded.y -> persist.u
+guardTime.y -> guardRatio.u1
+guardPeriod.y -> guardRatio.u2
+guardRatio.y -> guardShift.u
+guardShift.y -> guardIndex.u
+guardIndex.y -> guardIndexNow.u
+guardIndex.y -> guardIndexPrev.u
+guardIndexNow.y -> guardStep.u1
+guardIndexPrev.y -> guardStep.u2
+guardStep.y -> guardStepOk.u
+guardStepOk.y -> guardNoSkip.u
+guardStepOk.y -> guardNoSkipHeld.u
+guardOn.y -> guardFull.u
+guardFull.y -> guardValid.u1
+guardNoSkipHeld.y -> guardValid.u2
+guardValid.y -> yWindowValid
