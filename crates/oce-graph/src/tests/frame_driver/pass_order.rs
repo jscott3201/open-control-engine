@@ -215,6 +215,18 @@ fn each_pass_runs_over_the_whole_schedule_before_the_next() {
         // A repeated time skips the advance again, and only the advance.
         bench.frame(3.0, &[real(2.0)]);
         assert_eq!(passes(&log), without_advance);
+
+        // Each block advanced and committed its own words from its own input. Block 1 held 2 over
+        // (1, 3] and (3, 4], so its state is 2 * 2 + 2 * 1 = 6, and it now holds the boundary's 7.
+        // Block 0 held block 1's output: its first, -0, over (1, 3], then the 4 of time 3 over
+        // (3, 4], so its state is 4 * 1 = 4, and it now holds the 6 block 1 emits at time 4.
+        bench.frame(4.0, &[real(7.0)]);
+        let region = |block: usize| {
+            let slot = bench.state.slots[bench.state.slot_of[block]];
+            [INTERVAL, HELD].map(|word| f64::from_bits(bench.state.words[slot.offset + word]))
+        };
+        assert_eq!(region(1), [6.0, 7.0]);
+        assert_eq!(region(0), [4.0, 6.0]);
     }
 }
 

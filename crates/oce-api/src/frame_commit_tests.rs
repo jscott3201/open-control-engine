@@ -288,6 +288,9 @@ impl oce_blocks::Block for CountedBlock {
     fn feeds_through(&self, input: usize, output: usize) -> bool {
         self.inner.feeds_through(input, output)
     }
+    fn advance_state(&self, ctx: &oce_blocks::Ctx<'_>, words: &mut [u64]) {
+        self.inner.advance_state(ctx, words);
+    }
     fn emit_from_state(
         &self,
         ctx: &oce_blocks::Ctx<'_>,
@@ -301,6 +304,9 @@ impl oce_blocks::Block for CountedBlock {
     fn update_state(&self, ctx: &oce_blocks::Ctx<'_>, inputs: &[Value], words: &mut [u64]) {
         self.updates.fetch_add(1, Ordering::SeqCst);
         self.inner.update_state(ctx, inputs, words);
+    }
+    fn commit_state(&self, ctx: &oce_blocks::Ctx<'_>, inputs: &[Value], words: &mut [u64]) {
+        self.inner.commit_state(ctx, inputs, words);
     }
 }
 
@@ -355,7 +361,7 @@ fn loaded_empty_executable_commits_without_allocations_or_outputs() {
     assert!(!engine.durable_restore_ready);
 }
 
-/// Only installed for one call. Write an unmistakable partial state word in pass two, after
+/// Only installed for one call. Write an unmistakable partial state word in the update pass, after
 /// staging and output emission, and unwind instead of returning to the driver's commit.
 struct InterruptedUpdate(&'static oce_blocks::BlockSignature);
 

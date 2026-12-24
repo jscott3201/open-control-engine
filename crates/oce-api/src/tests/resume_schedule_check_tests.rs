@@ -85,6 +85,9 @@ impl Block for ParameterFeedthrough {
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         self.inner.step_algebraic(ctx, inputs, emit);
     }
+    fn advance_state(&self, ctx: &Ctx<'_>, region: &mut [u64]) {
+        self.inner.advance_state(ctx, region);
+    }
     fn emit_from_state(
         &self,
         ctx: &Ctx<'_>,
@@ -96,6 +99,9 @@ impl Block for ParameterFeedthrough {
     }
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         self.inner.update_state(ctx, inputs, region);
+    }
+    fn commit_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        self.inner.commit_state(ctx, inputs, region);
     }
 }
 

@@ -93,8 +93,13 @@ fn exercise(class_path: &str, params: &ParamTable) {
         match kind {
             BlockKind::Algebraic => block.step_algebraic(&ctx, &values, &mut emit),
             BlockKind::Stateful => {
+                // The evaluator's order, and its two reasons to skip the advance.
+                if !ctx.is_initial() && ctx.step() != 0.0 {
+                    block.advance_state(&ctx, &mut region);
+                }
                 block.emit_from_state(&ctx, &values, &region, &mut emit);
                 block.update_state(&ctx, &values, &mut region);
+                block.commit_state(&ctx, &values, &mut region);
             }
         }
     }

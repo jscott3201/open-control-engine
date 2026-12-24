@@ -753,10 +753,13 @@ pub trait Block: Send + Sync {
     /// no interval ends there, so every word keeps its bits, and an implementation is never called
     /// with a zero step. It takes no inputs because this frame's are not yet computed.
     ///
-    /// An implementation should not observe its result as a numeric fault: it cannot know whether a
-    /// reset at this frame will discard it. The emitted outputs and [`Block::commit_state`] are
-    /// where checked execution sees a non-finite advance. A fault that is observed here still
-    /// refuses the frame, and the receipt names this pass.
+    /// The evaluator does not inspect `region`, here or after any later pass, so a non-finite
+    /// result refuses nothing by itself, checked execution included. An implementation should not
+    /// report one here through the context's numeric probe either: it cannot know whether a reset
+    /// at this frame will discard it. If it does, checked execution refuses the frame and the
+    /// receipt names this pass. A non-finite advance is seen later: at emit, where the evaluator
+    /// observes every `Real` output, if an output shows it, and otherwise only if the
+    /// implementation observes the word it stores, normally in [`Block::commit_state`].
     ///
     /// The default is a no-op, for an `[A]` block and for an `[S]` block with no interval state. A
     /// block that delegates to another must forward it, as it does every state method.
@@ -783,9 +786,14 @@ pub trait Block: Send + Sync {
     /// [`Block::update_state`], so `region` holds this frame's update.
     ///
     /// `inputs` is what [`Block::update_state`] received at this frame, the values
-    /// [`Block::settled_event_inputs`] appends included. In checked execution this is where the
-    /// advanced state and the held words are observed: a non-finite one refuses the frame, and
-    /// none of the frame's state is kept.
+    /// [`Block::settled_event_inputs`] appends included.
+    ///
+    /// **A non-finite word stored here is not refused automatically.** The evaluator does not
+    /// inspect `region`. Checked execution refuses the frame only for a value the implementation
+    /// itself observes through the context's numeric probe, as this crate's classes do for the live
+    /// `Real` words they store; the refused frame then keeps none of its state. The probe is
+    /// internal to this crate, so a block implemented elsewhere has no such check: a non-finite
+    /// word it stores is kept, and the accepted frame's next advance starts from it.
     ///
     /// The default is a no-op, for an `[A]` block and for an `[S]` block that holds no input. A
     /// block that delegates to another must forward it, as it does every state method.
