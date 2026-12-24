@@ -393,8 +393,9 @@ or a host `NO_EVAL` window, is host frame policy.
   load, export and frame output identical across independently seeded hashers, with a harness
   control; no hash collection in the four `no_std` crates.
 - `tests/library_rule_state_continuation.rs`: durable restart of two unedited Library fault rules
-  (persistence timer, moving window) at every tick, chained and mid-dwell, against an
+  (persistence timer, sampled change counter) at every tick, chained and mid-dwell, against an
   uninterrupted run, with cold-start divergence controls and typed refusals on advanced or foreign
-  targets.
+  targets. The `MovingAverage` restart evidence is its `moving_average_window` module, over the
+  engine-owned counter `tests/fixtures/moving_window_count.jsonld`.
 - Existing continuation, family, lifecycle and Pre suites retain complete-frame continuation and
   current warning/state semantics. These tests qualify OCE boundaries, never host compliance.
