@@ -57,8 +57,8 @@ impl Engine {
   `MovingAverage` overrides. The class signature hash is taken from a default instance with no
   period, so it does not move.
 
-A smaller ring also counts less against the state and snapshot limits. A model with many long
-windows can therefore load with a declared period and be refused without one.
+A smaller ring also counts less against the state and snapshot limits, so a model with many long
+windows can load with a declared period and be refused without one.
 
 ## 2. The slot rule
 
@@ -76,15 +76,17 @@ new (see "Differences"). The four spare entries are today's `SLACK_SLOTS` and mu
 newest checkpoint when the one before it is less than `2r` old. That one is never newer than frame
 `k−2`. So a merge needs `t(k) − t(k−2) < 2r`. When `n < T`, `2r ≤ p − p/(2δ/p + 1)`, which is below
 `p`. **The claim holds: two checkpoints merge only when two consecutive gaps together are shorter
-than one period.** The margin `p/(2δ/p + 1)` absorbs the rounding of the stamps and of the
-quotient.
+than one period.** The margin `p/(2δ/p + 1)` absorbs the rounding of the stamps and of the quotient
+while one ulp of the clock is smaller than it. At `1.8e9` s that holds for every period of 1 ms or
+more; at `1e12` s it failed with 10 ms.
 
 **How many entries a window needs.** The worst allowed case is every pair of gaps adding up to
 exactly `p`, one gap almost zero. The part `(t − δ, t]` then holds up to `2⌈δ/p⌉` checkpoints. One
 more is needed at or before `t − δ`, for the partial interval at the window's edge. The need is
-`2⌈δ/p⌉ + 1`, and the capacity `⌈2δ/p⌉ + 5` is always at least three more. The need can be one more
-than `n`, which is why the spare entries matter. A host that runs faster still never fills the
-ring: merging keeps at most `n + 3` entries.
+`2⌈δ/p⌉ + 1`, which can be one more than `n`; that is why the spare entries matter. This is exact in
+rational arithmetic. In binary64 the runs of this note and its review saw one or two entries more,
+and at least two of the capacity still spare. A host that runs faster never fills the ring: merging
+keeps at most `n + 3` entries.
 
 | Frames, with `n < T` | Two gaps add up to | Result |
 | --- | --- | --- |
@@ -92,9 +94,9 @@ ring: merging keeps at most `n + 3` entries.
 | Stamps up to a quarter, or 0.45, of a period off | at least `1.5p`, or `1.1p` | exact |
 | Twice as fast as declared | `p` | exact |
 | One extra frame between two planned ones | `p` | exact; two extra frames merge |
-| Three times as fast | `2p/3` | merges at the third frame and warns, if the window holds more than 8 real frames; a shorter window stays exact because of the floor |
+| Three times as fast | `2p/3` | merges from the third frame on and warns once, if the window holds more than 8 real frames; a shorter window stays exact because of the floor |
 | One frame late, by up to a whole period | at least `p` | exact |
-| A backlog: three or more frames inside one period | less than `p` | merges and warns |
+| A backlog: three or more frames inside one period | less than `p` | merges; the first merge of a run warns (§6) |
 | One long gap | more than `p` | exact; older checkpoints are dropped |
 | Window shorter than the period (`δ = 45`, `p = 60`) | any above | `n = 8`; planned frames need 2 entries |
 
@@ -105,16 +107,15 @@ keeps today's 131,072 slots, `2r` is 9.2 s, and it merges.
 
 **A smaller ring makes a merge coarser.** The documented bound on the output's error,
 `r·range/(2δ)`, is `range/(2n)`: at most 0.02 % of the input's range today, 6 % at 8 slots. The
-first merge comes before the first output it can change, by about one window. So the warning is
-early, but a host must act on it.
+warning is early, about one window before the first output a merge can change, but it comes once
+(§6).
 
-**What the script checked.** Every row of the table, for windows of 900, 1,800 and 7,200 s and for
-short ones, against an unbounded history; 5,968 random histories at the allowed limit, with clocks
-up to `1.8e9` s (no merge, never more than the need above); dense random frames (never a full
+**What the script checked.** In binary64 Python, not the engine: every row of the table against an
+unbounded history, for windows of 900, 1,800 and 7,200 s and for short ones; 5,968 random histories
+at the allowed limit, with clocks up to `1.8e9` s (no merge); dense random frames (never a full
 ring); and 117,941 pairs of one-decimal `δ` and `p`, of which 3,017 round down to a whole quotient.
-It is binary64 Python, not the engine.
 
-| Rule (library step) | Windows, s | State words of its windows, today → declared |
+| Rule (step at `f2190f46`) | Windows, s | State words of its windows, today → declared |
 | --- | --- | ---: |
 | AHU-0022 (150 s) | 900, 900, 7200, 7200 | 65,848 → 496 |
 | HW-0011 (60 s) | six of 1800 | 43,284 → 816 |
@@ -122,7 +123,8 @@ It is binary64 Python, not the engine.
 | VFD-0004 (60 s) | six of 900 | 24,660 → 456 |
 | VAV-0005 (60 s) | three of 1800 | 21,642 → 408 |
 
-The words are arithmetic, with the 6 words of #1212. The issue's throwaway prototype measured the
+The words are arithmetic, with the 6 words of #1212. AHU-0022 is about to change its step and gain a
+window (jscott3201/open-control-library#327). The issue's throwaway prototype measured the
 whole child engine: AHU-0022 fell from 1,069,280 B to 12,836 B, with the sharing of #1262 included.
 
 ## 3. The compiled blob
@@ -134,21 +136,26 @@ whole child engine: AHU-0022 fell from 1,069,280 B to 12,836 B, with the sharing
   with a period is 16 bytes longer. A payload that is not a legal period, or not 8 bytes, is
   `Malformed`. The format stays at revision 1 and changes in place. #1212 already moves the
   workspace to 0.14.0; if a release is tagged first, this change bumps the version (rule 10).
+- **The format's document.** `docs/compiled-schedule-blob.md` says "The format has no optional or
+  skippable sections." This change replaces that sentence: section 6 is the one optional section,
+  and a decoder still refuses a section it does not know.
 - **Loading.** `Executable::from_blob` and `CheckedExecutable::from_blob` take the recorded period.
-  Both, and `inspect_blob`, show it. `oce-diff` prints it too: two blobs that differ only in the
-  period have one content id and different initial-state CRCs, and the reader needs the cause.
+  `Decoded` carries it, `Decoded::source()` passes it on to the encoder, and both `from_decoded`
+  entries keep it. Without that a program with no window would lose it silently, because nothing
+  else in its blob depends on it. The executables, `inspect_blob` and `oce-diff` show it.
 - **Asking for another.** A second entry, `from_blob_declared(bytes, Option<FramePeriod>)`, refuses
-  with `BlobError::FramePeriodMismatch { recorded, requested }`. Each side can be "not declared".
+  with `BlobError::FramePeriodMismatch { recorded, requested }`, after the framing pass and before
+  any block is built. Each side can be "not declared".
 - **Content id.** It does not change. It covers the class identity hash, which leaves the state
   length out, and it leaves out what the host configures ([content id](content-id.md)). So two
   blobs with one content id can have different bytes. A host that caches blobs by content id adds
   the period to the key.
 
-## 4. The snapshot
+## 4. The snapshot and the checkpoint
 
-The layout belongs to the note for
-[#1261](https://github.com/jscott3201/open-control-engine/issues/1261). This feature needs four
-things from it:
+The layout and the checkpoint's program record belong to the note for
+[#1261](https://github.com/jscott3201/open-control-engine/issues/1261) (draft in #1308). This
+feature needs five things from it:
 
 1. One plain field for the period, of fixed width, in which "not declared" differs from every legal
    period. Zero is not a legal period, so eight zero bytes can say it.
@@ -156,7 +163,10 @@ things from it:
    state length, so without this order the refusal would not name the cause.
 3. The error is `EngineStateError::FramePeriodMismatch { snapshot, target }`, both optional. Its
    text prints both periods, or "not declared".
-4. The check applies to every program, with a window or not (open point 4).
+4. `EngineCheckpoint` holds the period in its program record. `to_snapshot` reads only the
+   checkpoint, so it writes the period from there. `restore_checkpoint` compares it before the
+   identity and refuses with the same error.
+5. Both checks apply to every program, with a window or not (open point 4).
 
 The compatibility descriptor does not change: the period belongs to one loaded program.
 
@@ -170,9 +180,19 @@ engine stays halted, as today.
 
 ## 6. The warning
 
-The code stays `moving-average-coalesced`. It is raised once for each block in a run. The latch is a
-state word, so a restored run does not repeat it; a new child or a `resume` starts again. A block
-that the declaration made smaller (`n < T`) uses the new text:
+The code stays `moving-average-coalesced`. **One warning covers the whole continued run, across
+restores.** The latch is a state word, so later merges are silent, and a run restored from a latched
+state never warns. A new child, a new load or a `resume` with edited parameters starts again. Today
+that hides an error of at most 0.02 % of the input's range; with a declared period it can be 6 %.
+
+Example: `δ = 1800`, `p = 60`. Two extra frames, at 245 and 250 s, merge once, warn and change no
+output. Two hours later the host goes to 20 s frames. Of the next 300 frames 150 merge and 105
+outputs change, by up to 0.49 for inputs between −50 and 50, and nothing is reported.
+
+The latch stays as it is: clearing it on restore would change a state word, and a restored run must
+continue bit for bit (open point 6). So the host has to keep the warning (§7).
+
+A block that the declaration made smaller (`n < T`) uses the new text:
 
 > MovingAverage: frames closer than the declared frame period allows; checkpoints coalesced (window
 > still spans delta)
@@ -183,11 +203,13 @@ warnings does not grow. The number itself is not in the text; the accessor gives
 
 ## 7. What the documentation tells a host
 
-`Engine::declared_frame_period()` returns what was declared, also before the first load. The section
-"Time is host-supplied" of [host responsibilities](../host-responsibilities.md) gains:
+`Engine::declared_frame_period()` returns what was declared, also before a load. "Time is
+host-supplied" in [host responsibilities](../host-responsibilities.md) gains:
 
-- Declare the period your frames really have. A period too short costs memory only. A period more
-  than twice too long can change outputs, and the warning reports it.
+- Declare the period your frames really have. A period too short costs memory only. Once two real
+  gaps together are shorter than the declared period, outputs can change.
+- Keep the warning with the run, beside its snapshots. From then on treat that block's windows as
+  inexact, also after a restore, until a fresh start. No second warning will come.
 - With the cadence helper, give the same number to `Cadence::new` and to `FramePeriod`. The engine
   cannot read it from the helper, which sits above the facade.
 - With uneven frames, declare the shortest normal gap. The gap of a `MaxGap` schedule is the longest
@@ -201,29 +223,32 @@ warnings does not grow. The number itself is not in the text; the accessor gives
 | # | Pull request | Contents |
 | --- | --- | --- |
 | 1 | Blocks | `FramePeriod`, the shared constructor function, the slot rule, the second warning text. No caller declares a period yet; every golden is byte-identical. |
-| 2 | Blob | Section 6, the decoder, `from_blob_declared`, `inspect_blob`, `oce-diff`. `BlobSource` gains a field, so **Breaking (API)** for `oce-graph`; **Breaking (format)**. The facade still passes "not declared". |
-| 3 | Facade | After #1261: `EngineOptions`, the accessor, the seed, `resume`, `compile_blob`, the snapshot field and its error, host text, benchmark rows, the library rules. **Breaking (format)** for the snapshot. |
+| 2 | Blob | Section 6, the decoder, `Decoded` and `source()`, `from_blob_declared`, `inspect_blob`, `oce-diff`, `docs/compiled-schedule-blob.md`. `BlobSource` gains a field, so **Breaking (API)** for `oce-graph`; **Breaking (format)**. The facade still passes "not declared". |
+| 3 | Facade | After #1261: `EngineOptions`, the accessor, the seed, `resume`, `compile_blob`, the snapshot field, the checkpoint's program record and their error, host text, benchmark rows, the library rules. **Breaking (format)** for the snapshot. |
 
 In this order no engine can declare a period that its blob or snapshot would drop.
 
 | Test | Passes when |
 | --- | --- |
 | Sizes | `n` for the cases of §2, `T` for a very short `p`, 8 for a very long one; no period gives today's lengths |
-| Twice the real spacing | A period of twice the real frame spacing is bit-identical to no period, no warning. Includes 30 s frames that start at 0.1 s, and 0.1 s frames |
+| Twice the real spacing | A period of twice the real frame spacing is bit-identical to no period, no warning. The cases are pinned: `δ = 1800`, `p = 60`, 30 s frames from 0.1 s; and `δ = 60`, `p = 0.2`, 0.1 s frames. Both fail without the `+ 1`; in a short window the floor of 8 would hide that |
 | Three times the real spacing | One warning with the new text, before the first changed output; no warning for a window of 8 real frames |
 | Allowed histories | Seeded stamps with every pair of gaps at least `p`: equal to the unbounded history; late frame, extra frame and long gap included |
 | Backlog and dense frames | Warns once; the ring never fills; the error stays within `range/(2n)` |
+| Restored latch | A run that has warned, restored from a snapshot and from a checkpoint, merges again: no second warning, and bit-identical to the run that was not stopped |
 | Very long window | One week at 1 s: today's ring and today's text |
 | Period refusals | Zero, negative, NaN, infinite: typed error |
 | Seed and `resume` | Children report the period and have its layout; after a change of `delta`, the state equals a fresh load's |
-| Blob | Every undeclared golden byte-identical; round trip; facade and executable agree frame by frame; hostile section 6; mismatch in both directions; same content id and class hashes |
+| Blob | Every undeclared golden byte-identical; round trip; facade and executable agree frame by frame; decode, `source()` and encode give the same bytes, also for a program with no window; hostile section 6; mismatch in both directions; same content id and class hashes |
 | Snapshot | Mismatch in both directions, "not declared" included, raised before the identity, also for a program with no window; a run restored in mid-window continues bit for bit |
+| Checkpoint | The same refusal from `restore_checkpoint`, for rings of equal and of different size; checkpoint, `to_snapshot`, restore keeps the period |
 | Frame cost | A frame that merges and warns allocates nothing |
-| Library rules | AHU-0022, VAV-0005, HW-0011, VFD-0004 and SYS-0006, each at its library step: outputs bit for bit with and without the period, planned stamps and stamps up to 0.25 and 0.45 of a period off. The rule's output must take both values, and a period five times too long must change outputs in all five, so the test can fail |
+| Library rules | AHU-0022, VAV-0005, HW-0011, VFD-0004 and SYS-0006, each at its step in the pinned library commit: outputs bit for bit with and without the period, planned stamps and stamps up to 0.25 and 0.45 of a period off. The rule's output must take both values, and a period five times too long must change outputs in all five, so the test can fail |
 
 `docs/benchmarks.md` gains two rows in the memory table and the same two in the slot-frame table:
-"Windowed rule (AHU-0022), not declared" and "Windowed rule (AHU-0022), declared 150 s". They are
-measured on the final build, not copied from the prototype.
+"Windowed rule (AHU-0022), not declared" and the same with "declared" and the period. The period is
+the rule's step at the pinned library commit. They are measured on the final build, not copied from
+the prototype.
 
 ## 9. Other rings
 
@@ -254,9 +279,9 @@ in `oce-blocks` is a small constant for its mode. The search covered every `stat
 2. **`from_blob_declared` (§3).** Recommended: add it. It is firmware's one check that its timer and
    its program agree. The alternative is the accessor alone, and a comparison in the host.
 3. **The number in the warning text (§6).** Recommended: words only. The text comes from the
-   `no_std` block crate. Printing a real number there can link float formatting into firmware, whose budget
-   allows no new `core::fmt` function. That cost was not measured. The alternative is a text built
-   once with the block.
+   `no_std` block crate. Printing a real number there can link float formatting into firmware, whose
+   budget allows no new `core::fmt` function (not measured). The alternative is a text built once
+   with the block.
 4. **Refuse a snapshot of a program with no window when only the period differs (§4).** Its layout
    is the same, so it could be restored. Recommended: refuse. One rule for every program is easier
    to rely on, and a period changes rarely. The cost is one cold start of every program when a host
@@ -264,3 +289,7 @@ in `oce-blocks` is a small constant for its mode. The search covered every `stat
 5. **Where the five rules live.** Recommended: copy the five graphs (151 kB) to the existing library
    fixtures, with inputs that the test generates. The library's own vectors (471 kB) then run with a
    declared period in the library, after it moves its engine pin.
+6. **Warn again after a restore (§6).** Recommended: no. The latch stays, and the host keeps the
+   warning with the run. The alternative is a second warning at the first merge after a restore. The
+   latch would then be cleared or live outside the state words, and a restored run would no longer
+   equal the one that was not stopped.
