@@ -42,6 +42,17 @@ The program record holds neither the graph nor the blocks. So a checkpoint keeps
 host can drop the engine and still encode, and `resume` can still edit an unshared graph in place. A
 load builds the record, the seed and its children share it, and a `resume` with edits replaces it.
 
+**Building the record** makes every check of the manifest's content that today only decoding the
+snapshot makes. `validate_manifest` alone is not enough: for connections it looks at direction and
+presence, and `assemble_manifest` sorts but keeps a duplicate, which only the decoder refuses. So
+the decoder's strict-order checks move to the front of `validate_manifest`, with today's messages:
+the seven `push_strict` calls (enum classes, parameter names, block keys, connector keys,
+connections, driver keys, state-slot keys), the same comparison of input definitions in
+`read_inputs`, and the search for a repeated enum member name. The decoder still calls
+`validate_manifest` at its end; until then its allocation budget bounds what it reads. `resume`
+builds the record inside its `rebuilt` closure, from the new blocks and state, because only an error
+of that closure puts the old parameter values back.
+
 **Capture into an existing checkpoint.** `checkpoint_into` runs today's refusals, then
 `validate_payload` on the live state, and only then copies into the buffers it was given. A refusal
 leaves the earlier capture as it was: it can be the host's only recovery point after `FrameTainted`.
@@ -56,7 +67,8 @@ capture allocate.
 thread. `EngineCheckpoint` and `EngineStateSnapshot` must both be `Send + Sync`. `guards.rs` pins
 that for `Engine` and `RunSeed`, and #1278 adds these two. `state_snapshot` becomes the two steps in
 one call. `checkpoint_into` takes `&mut`, so a host that is still encoding one checkpoint on another
-thread captures into a second one. In #1278 the bytes do not change.
+thread captures into a second one. In #1278 the bytes do not change, and `to_snapshot` still decodes
+what it wrote.
 
 **Restoring a checkpoint.**
 
@@ -145,7 +157,7 @@ change only through `halt`, `set_param` and `resume(&mut self)`. That `resume` r
 thread holds the engine, which may be the scan thread, but no frame can run during it, and it
 already rebuilds every block, allocates new state and restarts the run. The record adds one manifest
 assembly, its validation and one hash. The prototype's 0.8 ms for a whole `checkpoint` is the
-nearest figure; the build measures the real one. An error takes the existing rollback.
+nearest figure; the build measures the real one.
 
 ## Every refusal, and where it goes
 
@@ -157,20 +169,15 @@ writes all twelve fields: every list after its count, every text after its lengt
 after its tag, and numbers at a fixed width. The bytes can be read in only one way, so two different
 manifests never have the same bytes.
 
-| Finding today | After #1261 |
-| --- | --- |
-| Arithmetic portability | `TargetDomainMismatch` on another platform, checked first as today; otherwise mismatch |
-| Enum class path, members, count | Mismatch |
-| Block key, class, kind, count | Mismatch |
-| Block state revision, block state length | Mismatch |
-| Parameter name, value (by bits), count | Mismatch |
-| Block input and output bindings, and their counts | Mismatch |
-| Connector path, declaration order, type, unit, quantity, count | Mismatch |
-| Connections | Mismatch |
-| Block schedule, connector schedule, driver map | Mismatch |
-| State slots | Mismatch |
-| External inputs, boundary outputs | Mismatch |
-| Input definition path, type, minimum, maximum, count | Mismatch |
+Arithmetic portability stays `TargetDomainMismatch` on another platform, checked first as today;
+otherwise it is a mismatch. Every other finding becomes a mismatch:
+
+* enum classes: path, members, count;
+* blocks: key, class, kind, count, state revision and length, input and output bindings and their
+  counts, parameter names, values (by bits) and count;
+* connectors: path, declaration order, type, unit, quantity, count; connections;
+* block schedule, connector schedule, driver map, state slots;
+* external inputs, boundary outputs; input definitions: path, type, minimum, maximum, count.
 
 **Checks of `prepare_restore`, `validate_payload` and `validate_manifest`.**
 
@@ -188,7 +195,7 @@ manifests never have the same bytes.
 | Words before the first frame equal `init_state` | Stays |
 | Each block's `validate_state` | Stays |
 | Checked: every restored number finite | Stays `Numeric` |
-| `validate_manifest` on the engine's own manifest. Today every `state_snapshot` runs it, because it decodes its own output | From #1278 on it runs once, when the program record is built. A load refuses with the same `MalformedSnapshot`, and an edited `resume` rolls back |
+| `validate_manifest` and the strict orders, on the engine's own manifest. Today every `state_snapshot` runs them, because it decodes its own output | From #1278 on they run when the program record is built: a load refuses with the same `MalformedSnapshot`, and an edited `resume` rolls back. The decode of its own output stays in `to_snapshot` until #1261, and from then on in `program_manifest` |
 
 **Every `EngineStateError` variant.**
 
@@ -201,7 +208,7 @@ manifests never have the same bytes.
 | `IneligibleModel` | Found when the record is built. A capture has nothing left to find, except the state contract check in `validate_payload` |
 | `SnapshotTooLarge` | #1278: the record stores the counted length, and a capture past the cap refuses, as today. #1261: the load checks export and snapshot, as today with a `resource-limit-exceeded` error. After it, only `from_bytes`, the export call and a `resume` with a text over 4 GiB return this variant, and encoding keeps it as a guard |
 | `UnsupportedFormat`, `EngineVersionMismatch`, `IntegrityMismatch` | Unchanged, in the same order |
-| `MalformedSnapshot` | Stays for the new fields. Its checks of the embedded manifest move to the export's decoder |
+| `MalformedSnapshot` | Stays for the new fields. Its checks of the embedded manifest move to the program record and the export's decoder |
 | `TargetDomainMismatch` | Unchanged |
 | `IncompatibleExecution` | Kept for the rows above and as the result of comparing two exports |
 | `InvalidBlockState`, `Numeric` | Unchanged |
@@ -274,18 +281,28 @@ between, so a host can bound all of it.
 to know what changed. A host stores it once for each program, not with each snapshot.
 `ProgramManifest` is `Clone + Send + Sync` and has `identity()`, `model_id()`, `as_bytes()`,
 `from_bytes()` and `compare(&other)`. `compare` returns today's `IncompatibleExecution` with today's
-subjects. The export has its own header with the engine version, and another version is refused. Its
-decoder is today's bounded manifest decoder with its allocation budget. A snapshot gains
-`program_identity()` and `model_id()`, so that a host can find the export that belongs to it.
+subjects. A snapshot gains `program_identity()` and `model_id()`, so that a host can find the export
+that belongs to it. The layout, little-endian and at most 64 MiB in all:
+
+| Field | Bytes |
+| --- | --- |
+| Header as in a snapshot, with the magic `OCEPROG` and a zero byte: magic, format 1, ABI, engine version, body length | 30 |
+| Model id, as in the snapshot: cut to at most 256 bytes, so that the two compare equal | 4 + n |
+| Manifest: `u64` length, then today's canonical bytes | 8 + m |
+| FNV-1a-128 of every byte before it | 16 |
+
+The identity is not stored: `identity()` hashes the ABI revision, the engine version and the
+manifest bytes, so it cannot disagree with them. Another engine version is refused. The decoder is
+today's bounded manifest decoder with its allocation budget. `program_manifest` decodes what it
+wrote before it returns it, as a capture does today. That covers the budget too, which building the
+record does not check.
 
 ## Who reads the names out of the bytes today
 
-No leverage crate, command or benchmark in this repository does. `oce-replay` counts and stores
-snapshots whole, and the CLI's replay JSON prints the raw bytes, so a trace with snapshots changes
-and gets shorter. Four places are affected:
+No leverage crate, command or benchmark in this repository does. `oce-replay` stores snapshots
+whole, and the CLI's replay JSON prints the raw bytes, so a trace with snapshots gets shorter.
 
-* `EngineStateSnapshot::portability()` (`state_snapshot.rs`) reads the manifest. It reads the
-  placement field instead.
+* `EngineStateSnapshot::portability()` reads the manifest, and then the placement field.
 * The snapshot's `Debug` prints a block count, which goes. The connector count stays.
 * `scripts/quantity-evidence/capture.rs` hashes the snapshot under the key `manifest`. It should
   hash the export instead.
@@ -306,30 +323,58 @@ so it needs the workspace at 0.14.0; the first format change after v0.13.0 makes
 [#1212](https://github.com/jscott3201/open-control-engine/issues/1212) is expected to be it. #1277
 adds the period to the snapshot after #1261.
 
-**Rewritten in #1278.** Three tests edit `engine.model` after the load and expect a capture to see
-it. With a record built at load it does not, so they must build the record from the edited model:
-`only_local_checkpoints_can_key_an_unnamed_block_and_connector`,
-`capture_rejects_an_enum_parameter_outside_its_canonical_descriptor` and
-`capture_cannot_return_a_snapshot_rejected_by_the_canonical_decoder`. The last one then shows that
-`validate_manifest` still runs. Thirteen places build `EngineCheckpoint { image }` by hand and need
-a test constructor: in `state_compatibility_tests.rs`, `state_family_tests.rs`,
-`state_restore_validation_tests.rs`, `state_skipped_total_tests.rs` and `state_tests.rs`. What all
-of them refuse stays the same.
+**Rewritten in #1278.** What all of these refuse stays the same.
 
-**Re-blessed or rewritten in #1261**
+* Three tests edit `engine.model` after the load and expect a capture to see it. They must build
+  the record from the edited model.
+  `capture_rejects_an_enum_parameter_outside_its_canonical_descriptor` and
+  `capture_cannot_return_a_snapshot_rejected_by_the_canonical_decoder` then find their refusal
+  there, the second with the same "connections are duplicate or out of order".
+* The third, `only_local_checkpoints_can_key_an_unnamed_block_and_connector`, also restores a
+  checkpoint with a `BlockKey::Dense`. No loaded engine can have one, because the load refuses an
+  unnamed block. #1278 keeps that path: its record still holds a manifest, and the builder takes the
+  `durable` flag of `assemble_manifest`, which only this test sets to false.
+* Thirteen places build `EngineCheckpoint { image }` by hand and need a test constructor: in
+  `state_compatibility_tests.rs`, `state_family_tests.rs`, `state_restore_validation_tests.rs`,
+  `state_skipped_total_tests.rs` and `state_tests.rs`.
+* Others read `checkpoint.image`, and use `to_snapshot` or the record: `frame_commit_tests.rs`,
+  `frame_slots_tests.rs`, `state_resource_tests.rs`, `state_manifest_refusal_tests.rs` and
+  `connection_vector_permutation_does_not_change_execution_identity` in `state_tests.rs`.
+* `state_io_tests.rs` decodes a bare input list and expects the order refusal, which moves to
+  `validate_manifest`.
+
+**Re-blessed or rewritten in #1261.** This list comes from searches of `crates/` and `scripts/` at
+`2a7a55d3`: for each variant and message that changes, `.image`, the helpers of
+`snapshot_bytes.rs`, and snapshot lengths. Nothing was compiled, so the build may still find more.
 
 * The layout: `state_format_golden_tests.rs` (its String connector value goes),
-  `state_codec_tests.rs`, the empty-model bytes in `state_tests.rs`, the byte readers in
-  `tests/support/snapshot_bytes.rs`, and `connection_endpoint_cost.rs`.
-* Tests that use the manifest of a decoded snapshot, and now use an export or the placement field:
-  `state_manifest_refusal_tests.rs`, `state_compatibility_tests.rs`, `state_portability_tests.rs`,
-  `state_lowering_tests.rs` and `state_resource_tests.rs`. In the last, the exact-cap test uses a
-  String parameter, which now fills the export and not the snapshot.
-* `state_engine_version.rs`: `version_field_patched_with_a_new_trailer_fails_the_fingerprint`
+  `state_codec_tests.rs`, `state_engine_version.rs`, the empty-model bytes in `state_tests.rs`,
+  `connection_endpoint_cost.rs`, and the readers in `tests/support/snapshot_bytes.rs`, which keep
+  the old layout for the frozen fixtures.
+* The length: `memory_observations.rs` and `snapshot_fit_tests.rs` expect 8 more bytes after the
+  first frame, and now get none. The second also compares the counted length with the snapshot's,
+  and pads its exact-cap model with the root `@id`. That is only the model id, which is now cut, so
+  it pads the message of an `Assert` block. The exact-cap test in `state_resource_tests.rs` pads a
+  String parameter, which now fills only the export. `load_budgets.rs` expects at least six copies
+  of a block's name for each port in the length that a load refuses, and the export has five. It
+  also quotes the load's message in three places, which then names the export.
+* `IncompatibleExecution` becomes `ProgramMismatch`: `state_contract.rs` (two places),
+  `composition_identity.rs`, `library_rule_state_continuation.rs`, `state_tests.rs`,
+  `state_compatibility_tests.rs`, `state_format_golden_tests.rs`, `state_manifest_refusal_tests.rs`
+  and `state_resource_tests.rs`. A test that names the subject also compares two exports.
+* A decoded snapshot has no manifest: the last four, `state_portability_tests.rs` and
+  `state_lowering_tests.rs` use an export or the placement field. `state_skipped_total_tests.rs` and
+  `state_restore_validation_tests.rs` edit a decoded image and encode it again; they edit the bytes.
+* `from_bytes` no longer finds "execution fingerprint does not match its manifest":
+  `state_old_layout.rs`, `engine_0_5_0_artefacts.rs`, `engine_0_6_0_artefacts.rs` and
+  `state_codec_tests.rs` keep their fixtures and expect another refusal. In
+  `state_engine_version.rs`, `version_field_patched_with_a_new_trailer_fails_the_fingerprint`
   becomes a `ProgramMismatch` at restore. PC-038 links it by name.
-* Tests that stamp an old snapshot with this version, or compare its length with today's:
+* Tests that stamp an old snapshot with this version, or compare its bytes or length with today's:
   `reals_previous_time_layout.rs`, `state_previous_time_layout.rs`, `content_id_state_layout.rs`,
   `engine_0_5_0_artefacts.rs` and `engine_0_6_0_artefacts.rs`.
+* Dense keys go, with the `durable` and `allow_dense` flags, because the identity covers durable
+  keys only. The dense-key test keeps its two refusals and loses its checkpoint.
 
 **Tests for #1262.** Results, snapshots and seed behaviour are unchanged; the memory harness shows
 the smaller child.
@@ -348,8 +393,10 @@ the smaller child.
   the shared schedule is used as proof.
 * A child of another seed, an engine loaded separately, and a hand-built model of the same program
   with another dense order accept the checkpoint.
+* Every strict-order check refuses at the build of the record and in the decoder, with one message.
 * A refused capture (tainted frame, latched `Stage`, nonzero skipped total, a String parameter past
-  the cap) leaves the given checkpoint unchanged, bit for bit.
+  the cap) leaves the given checkpoint unchanged, bit for bit. #1261 rewrites the last case, because
+  that capture succeeds from then on.
 * `docs/benchmarks.md` gains rows for the copy with and without validation.
 
 **Tests for #1261**
@@ -359,14 +406,13 @@ the smaller child.
   digest and once on the export's `compare`.
 * Two String parameters of one length that differ only past 64 MiB give two identities.
 * An export over the cap is refused at load, with the engine unchanged. No model whose export fits
-  reaches the snapshot's check, so a unit test runs that check with a smaller cap.
-* A `resume` with a String parameter past the cap succeeds. The snapshot keeps its length, a capture
-  works, and only `program_manifest` refuses.
+  reaches the snapshot's check, so a unit test runs that check with a smaller cap. After a `resume`
+  with a String parameter past the cap, a capture works and only `program_manifest` refuses.
 * Every truncation, every single-bit change, and every bound of the hostile input table with a
   trailer made to match. A census shows no allocation before a refusal except its message.
 * The length is the same before the first frame, after it and after many, and equals both
-  `state_snapshot_len` and the bytes written. The memory harness's relation "the first frame adds
-  8 bytes" becomes "adds nothing".
+  `state_snapshot_len` and the bytes written.
+* For every fixture, the export decodes to the same bytes and the record's identity.
 * A buffer one byte short, exact and longer. A census of capture plus `write_snapshot`: nothing.
 * A frozen 0.13.0 snapshot is refused by its version. A snapshot in the old layout that carries this
   build's version is refused with a typed error.
@@ -381,10 +427,9 @@ migration notes.
 
 ## Not saved, and left out
 
-* **Real history.** #1261 names five library rules with long windows. Their snapshots stay large
-  until #1277 sizes the windows from the frame period.
-* **Authentication, compression, snapshots of only what changed, and reading another version's
-  bytes** are not part of this.
+#1261 names five library rules with long windows of real history. Their snapshots stay large until
+#1277 sizes the windows from the frame period. Authentication, compression, snapshots of only what
+changed, and reading another version's bytes are not part of this.
 
 ## Differences from the design answer
 
@@ -396,8 +441,9 @@ migration notes.
    of another platform, which `pr-gate.yml` tests, and `portability()` read the architecture and OS
    from the manifest. Without the field, such a snapshot would only say that the program differs.
 3. **Decoding its own output must not build an image.** The answer keeps that check and also asks
-   for no allocation. The check becomes the borrowed walk, and its look at the manifest moves to the
-   program record. No allocation covers the copy in #1278, and encoding only from #1261 on.
+   for no allocation. From #1261 on the check becomes the borrowed walk. What only the manifest
+   decoder finds today, its strict orders included, is checked when the program record is built. No
+   allocation covers the copy in #1278, and encoding only from #1261 on.
 4. **The encoder cannot check block state.** Capture refuses a state that restore would refuse, for
    example a latched `Stage`, and `validate_payload` needs the blocks for that. The check stays in
    the capture, on the engine's thread. The prototype's 1 to 3 µs did not include it.
@@ -409,13 +455,11 @@ migration notes.
 
 ## Decided
 
-By the design answer of 2026-12-24 on the issues:
+By the design answer of 2026-12-24 on the issues, which also accepts every difference above:
 
-1. The capture validates the live state. If #1278 measures a cost that matters for long windows, the
-   figure comes back for a decision.
-2. The load checks the export and the snapshot separately against the 64 MiB cap.
-3. A `resume` with edits builds the record, and with it the digest, at once.
-4. The eight bytes of the period are reserved; all zero bits mean not declared. #1261 lands before
-   the facade part of #1277.
-5. #1278 and #1261 ship together. If #1261 slips, #1278 waits with it.
-6. Every item under "Differences from the design answer" is accepted.
+* The capture validates the live state. If #1278 measures a cost that matters for long windows, the
+  figure comes back for a decision.
+* The load checks the export and the snapshot separately against the 64 MiB cap.
+* A `resume` with edits builds the record, and with it the digest, at once.
+* The eight bytes of the period are reserved, and #1261 lands before the facade part of #1277.
+* #1278 and #1261 ship together. If #1261 slips, #1278 waits with it.
