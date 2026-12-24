@@ -110,6 +110,16 @@ and the previous time always takes its bytes. So the length cannot change while 
 can change only at a load or at a `resume` with edited parameters, because an editable parameter can
 size a block's state. A host asks for the length again after either.
 
+**The 64 MiB limit.** The load checks the export (below) and the snapshot separately, each against
+the cap. A model whose manifest fits, but not together with its keyed values, now loads; the
+fragment says so. After the load no capture can meet the limit. Each connector takes at least 31
+bytes of the export and at most 9 of the snapshot, and the state words are held to 32 MiB
+(`MAX_STATE_WORDS`), so a program whose export fits has a snapshot under 51 MiB (computed). That
+holds after an edited `resume` too: the connectors are the same, and too many state words are
+refused there as `StateTooLarge`, with a rollback. As today, that `resume` does not count the texts
+again. A long String parameter can push only the export past the cap, and then only the export call
+refuses.
+
 A String value has no tag. No CXF port can be a String, so only a hand-built model can have one, and
 it is refused as `IneligibleModel`.
 
@@ -189,7 +199,7 @@ manifests never have the same bytes.
 | `DurableTargetAdvanced` | Unchanged, `restore_state` only |
 | `NotPristine` | Unchanged, and not a restore check |
 | `IneligibleModel` | Found when the record is built. A capture has nothing left to find, except the state contract check in `validate_payload` |
-| `SnapshotTooLarge` | #1278: the record stores the counted length, and a capture past the cap refuses, as today. #1261: stays for the bytes `from_bytes` is given, as a guard on encoding, and for the export; a longer String parameter no longer blocks a snapshot |
+| `SnapshotTooLarge` | #1278: the record stores the counted length, and a capture past the cap refuses, as today. #1261: the load checks export and snapshot, as today with a `resource-limit-exceeded` error. After it, only `from_bytes`, the export call and a `resume` with a text over 4 GiB return this variant, and encoding keeps it as a guard |
 | `UnsupportedFormat`, `EngineVersionMismatch`, `IntegrityMismatch` | Unchanged, in the same order |
 | `MalformedSnapshot` | Stays for the new fields. Its checks of the embedded manifest move to the export's decoder |
 | `TargetDomainMismatch` | Unchanged |
@@ -348,6 +358,10 @@ the smaller child.
   `every_manifest_field_refuses_deterministically_without_mutating_the_engine` runs once on the
   digest and once on the export's `compare`.
 * Two String parameters of one length that differ only past 64 MiB give two identities.
+* An export over the cap is refused at load, with the engine unchanged. No model whose export fits
+  reaches the snapshot's check, so a unit test runs that check with a smaller cap.
+* A `resume` with a String parameter past the cap succeeds. The snapshot keeps its length, a capture
+  works, and only `program_manifest` refuses.
 * Every truncation, every single-bit change, and every bound of the hostile input table with a
   trailer made to match. A census shows no allocation before a refusal except its message.
 * The length is the same before the first frame, after it and after many, and equals both
@@ -393,14 +407,15 @@ migration notes.
 7. **#1278 alone costs memory.** To write today's bytes without the engine, the program record must
    hold the whole assembled manifest. #1261 replaces it with the digest and the order.
 
-## Open points
+## Decided
 
-1. **Where the live state is validated.** Recommendation: in the capture, as in difference 4. If
-   #1278 measures a cost that matters for long windows, bring that figure back before moving the
-   check to the encoder, where a bad state would be found too late to refuse the capture.
-2. **The 64 MiB count at load.** Today it covers names and state in one snapshot. Recommendation:
-   check the export and the snapshot separately, each against the same cap. A model whose manifest
-   fits, but not together with its keyed values, would then load. The fragment says so.
-3. **The record in `resume`: at once, or on first use.** Recommendation: at once, so that no later
-   capture has a hidden cost or a late refusal. Measure it in #1278 and #1261.
-4. **Release.** Recommendation: no release with #1278 and without #1261, because of difference 7.
+By the design answer of 2026-12-24 on the issues:
+
+1. The capture validates the live state. If #1278 measures a cost that matters for long windows, the
+   figure comes back for a decision.
+2. The load checks the export and the snapshot separately against the 64 MiB cap.
+3. A `resume` with edits builds the record, and with it the digest, at once.
+4. The eight bytes of the period are reserved; all zero bits mean not declared. #1261 lands before
+   the facade part of #1277.
+5. #1278 and #1261 ship together. If #1261 slips, #1278 waits with it.
+6. Every item under "Differences from the design answer" is accepted.
