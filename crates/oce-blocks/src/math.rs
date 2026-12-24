@@ -29,8 +29,9 @@
 //!
 //! `expm1` and `log1p` are here for the held-input kernels of the continuous classes, and `frexp`
 //! and `scalbn` for the exact held-input PID step (issue #1209; decision D3 of
-//! `docs/design/block-wise-hold.md`). The kernels in `held_input.rs` call `expm1` (issue #1211).
-//! Nothing calls the other three yet, so each carries an `unused_imports` expectation outside the
+//! `docs/design/block-wise-hold.md`). The kernels in `held_input.rs` call `expm1` (issue #1211),
+//! and the PID step in `held_input/pid_step.rs` calls it with `frexp` and `scalbn` (issue #1229).
+//! Nothing calls `log1p` yet, so it carries an `unused_imports` expectation outside the
 //! crate's tests; the first caller removes it, since an expectation that is no longer met is a
 //! warning the gate's `-D warnings` refuses. `expm1` and `log1p` are not exactly specified, so the
 //! parity suite holds them to a stated per-target bound of the `std` methods (two units, more on
@@ -82,26 +83,12 @@ pub(crate) use libm::log1p;
 /// `0.5 <= |f| < 1` for every finite non-zero `x`, subnormals included, and `f` carrying `x`'s
 /// sign. Exact: nothing is rounded. `frexp(+-0)` is `(+-0, 0)`; an infinity or a NaN comes back
 /// unchanged with exponent `0`.
-#[cfg_attr(
-    not(test),
-    expect(
-        unused_imports,
-        reason = "the held-input PID step calls it (issue #1214)"
-    )
-)]
 pub(crate) use libm::frexp;
 
 /// `x * 2^n` (C `scalbn`), without forming `2^n`: exact whenever the result is a normal number,
 /// rounded once (to nearest, ties to even) when it is subnormal, an infinity of `x`'s sign when it
 /// overflows and a zero of `x`'s sign when it underflows. `scalbn(+-0, n) = +-0`,
 /// `scalbn(+-inf, n) = +-inf`, and a NaN gives a NaN.
-#[cfg_attr(
-    not(test),
-    expect(
-        unused_imports,
-        reason = "the held-input PID step calls it (issue #1214)"
-    )
-)]
 pub(crate) use libm::scalbn;
 
 /// `f64::rem_euclid` without `std`: the expression the 1.97 standard library evaluates
