@@ -12,10 +12,11 @@ slot arithmetic was checked with a small throwaway Python copy of the ring; its 
 
 **Built after [#1212](https://github.com/jscott3201/open-control-engine/issues/1212)**, which moves
 `MovingAverage` to held inputs ([hold note](block-wise-hold.md) §2, §7). These statements depend on
-it: the block has 6 words beside the ring (5 today); a checkpoint is stored, and the warning
-raised, in the advance pass, which skips the first frame and a zero step; and a history that kept
-every frame gives the exact delayed value. They were checked on its branch at `fbcc2ab7`, not merged
-yet, where the sizing and the merge test are today's. If either changes, §2 has to be checked again.
+it: the block has 6 words beside the ring (5 today); every checkpoint after the first is stored, and
+the warning raised, in the advance pass, which skips the first frame and a zero step; and a history
+that kept every frame gives the exact delayed value. They were checked on its branch at `fbcc2ab7`,
+not merged yet, where the sizing and the merge test are today's. If either changes, §2 has to be
+checked again.
 
 ## 1. Where the period is declared
 
@@ -92,10 +93,10 @@ keeps at most `n + 3` entries.
 | Planned stamps | `2p` | exact |
 | Stamps up to a quarter, or 0.45, of a period off | at least `1.5p`, or `1.1p` | exact |
 | Twice as fast as declared | `p` | exact |
-| One extra frame between two planned ones | `p` | exact; two extra frames merge |
-| Three times as fast | `2p/3` | merges from the third frame on and warns once, if the window holds more than 8 real frames; a shorter window stays exact because of the floor |
+| One extra frame between two planned ones | `p` | exact; two extra frames can merge |
+| Three times as fast | `2p/3` | merges from the third frame on and warns once, if the window holds more than 8 real frames. Fewer than 8 stays exact because of the floor; at 8 the rounding of a stamp decides |
 | One frame late, by up to a whole period | at least `p` | exact |
-| A backlog: three or more frames inside one period | less than `p` | merges; the first merge of a run warns (§6) |
+| A backlog: three or more frames inside one period | less than `p` | can merge; a block's first merge warns (§6) |
 | One long gap | more than `p` | exact; older checkpoints are dropped |
 | Window shorter than the period (`δ = 45`, `p = 60`) | any above | `n = 8`; planned frames need 2 entries |
 
@@ -106,8 +107,8 @@ keeps today's 131,072 slots, `2r` is 9.2 s, and it merges.
 
 **A smaller ring makes a merge coarser.** The documented bound on the output's error,
 `r·range/(2δ)`, is `range/(2n)`: at most 0.02 % of the input's range today, 6 % at 8 slots. The
-warning is early, about one window before the first output a merge can change, but it comes once
-(§6).
+warning is early, about one window before the first output a merge can change, but each block gives
+it once (§6).
 
 **What the script checked.** In binary64 Python, not the engine: every row of the table against an
 unbounded history, for windows of 900, 1,800 and 7,200 s and for short ones; 5,968 random histories
@@ -143,9 +144,10 @@ whole child engine: AHU-0022 fell from 1,069,280 B to 12,836 B, with the sharing
   entries keep it. Without that a program with no window would lose it silently, because nothing
   else in its blob depends on it. The executables, `inspect_blob` and `oce-diff` show it.
 - **Asking for another.** A second entry, `from_blob_declared(bytes, Option<FramePeriod>)`, refuses
-  with `BlobError::FramePeriodMismatch { recorded, requested }`, after the framing pass and before
-  any block is built. Each side can be "not declared". With it, firmware checks that its timer and
-  its program agree.
+  with `BlobError::FramePeriodMismatch { recorded, requested }`. Both executables get it. It
+  compares after the structural pass, so that a malformed blob still reports `Malformed` first, and
+  before any block is built. Each side can be "not declared". With it, firmware checks that its
+  timer and its program agree.
 - **Content id.** It does not change. It covers the class identity hash, which leaves the state
   length out, and it leaves out what the host configures ([content id](content-id.md)). So two
   blobs with one content id can have different bytes. A host that caches blobs by content id adds
@@ -180,11 +182,12 @@ engine stays halted, as today.
 
 ## 6. The warning
 
-The code stays `moving-average-coalesced`. **The warning comes once in every run, at the first
-merge.** Later merges are silent, whether the run was restored or never stopped. The latch is a
-state word, so a run restored from a latched state does not warn. A new child, a new load or a
-`resume` with edited parameters starts again. Today that hides an error of at most 0.02 % of the
-input's range; with a declared period it can be 6 %.
+The code stays `moving-average-coalesced`. **The warning comes once in every run for each window
+block, at that block's first merge.** A rule with four windows can warn four times. A block's later
+merges are silent, whether the run was restored or never stopped. The latch is a word of the block's
+own state, so a block restored with it set does not warn. A new child, a new load or a `resume` with
+edited parameters starts again. Today, silencing later merges hides an error of at most 0.02 % of
+the input's range; with a declared period it can be 6 %.
 
 Example: `δ = 1800`, `p = 60`. Two extra frames, at 245 and 250 s, merge once, warn and change no
 output. Two hours later the host goes to 20 s frames. Of the next 300 frames 150 merge and 105
@@ -210,9 +213,9 @@ host-supplied" in [host responsibilities](../host-responsibilities.md) gains:
 - The warning does not give the declared number; `declared_frame_period()` does.
 - Declare the period your frames really have. A period too short costs memory only. Once two real
   gaps together are shorter than the declared period, outputs can change.
-- The warning comes once in a run, at the first merge. From then on treat that block's windows as
-  inexact until a fresh start; a later merge is not reported.
-- Keep the warning with the run, beside its snapshots, and show it again after a restore.
+- The warning comes once in every run for each window block, at that block's first merge. From then
+  on treat that block's window as inexact until a fresh start; its later merges are not reported.
+- Keep each warning with the run, beside its snapshots, and show it again after a restore.
 - With the cadence helper, give the same number to `Cadence::new` and to `FramePeriod`. The engine
   cannot read it from the helper, which sits above the facade.
 - With uneven frames, declare the shortest normal gap. The gap of a `MaxGap` schedule is the longest
@@ -229,19 +232,21 @@ host-supplied" in [host responsibilities](../host-responsibilities.md) gains:
 | 2 | Blob | Section 6, the decoder, `Decoded` and `source()`, `from_blob_declared`, `inspect_blob`, `oce-diff`, `docs/compiled-schedule-blob.md`. `BlobSource` gains a field, so **Breaking (API)** for `oce-graph`; **Breaking (format)**. The facade still passes "not declared". |
 | 3 | Facade | After #1261: `EngineOptions`, the accessor, the seed, `resume`, `compile_blob`, the snapshot field, the checkpoint's program record and their error, host text, benchmark rows, the library rules. **Breaking (format)** for the snapshot. |
 
-In this order no engine can declare a period that its blob or snapshot would drop. The migration
-note of pull request 3 tells a host to declare its period in the same upgrade that takes the new
-snapshot format. Old snapshots are refused then anyway, so it costs no second cold start. A host
-that declares later, or changes its period, starts every program cold once.
+In this order no engine can declare a period that its blob or snapshot would drop. If a release is
+tagged after #1261, the snapshot change of pull request 3 bumps the version too (rule 10).
+
+The migration note of pull request 3 tells a host to declare its period in the upgrade that first
+offers it. An upgrade refuses old snapshots anyway, so it costs no second cold start. A host that
+declares later, or changes its period, starts every program cold once.
 
 | Test | Passes when |
 | --- | --- |
 | Sizes | `n` for the cases of §2, `T` for a very short `p`, 8 for a very long one; no period gives today's lengths |
 | Twice the real spacing | A period of twice the real frame spacing is bit-identical to no period, no warning. The cases are pinned: `δ = 1800`, `p = 60`, 30 s frames from 0.1 s; and `δ = 60`, `p = 0.2`, 0.1 s frames. Both fail without the `+ 1`; in a short window the floor of 8 would hide that |
-| Three times the real spacing | One warning with the new text, before the first changed output; no warning for a window of 8 real frames |
+| Three times the real spacing | One warning with the new text, before the first changed output; no warning for a window of 7 real frames |
 | Allowed histories | Seeded stamps with every pair of gaps at least `p`: equal to the unbounded history; late frame, extra frame and long gap included |
-| Backlog and dense frames | Warns once; the ring never fills; the error stays within `range/(2n)` |
-| Restored latch | A run that has warned is saved, restored and merges again, from a snapshot and from a checkpoint. Its outputs and its state are bit-identical to those of the run that never stopped, and there is no second warning |
+| Backlog and dense frames | Each window block warns once; the ring never fills; the error stays within `range/(2n)` |
+| Restored latch | A run that has warned is saved, restored and merges again, from a snapshot and from a checkpoint. Its outputs and its state are bit-identical to those of the run that never stopped, and that block gives no second warning |
 | Very long window | One week at 1 s: today's ring and today's text |
 | Period refusals | Zero, negative, NaN, infinite: typed error |
 | Seed and `resume` | Children report the period and have its layout; after a change of `delta`, the state equals a fresh load's |
@@ -267,7 +272,7 @@ is a count, not a time, so a frame period says nothing about it. No other class 
 other state length in `oce-blocks` is a small constant for its mode. The search covered every
 `state_len` in the crate.
 
-**Reading the latch.** The saved latch already says that a run has merged. A read-only call could
+**Reading the latch.** The saved latch already says that a block has merged. A read-only call could
 report it later without changing any state. That is a possible addition; no issue is filed for it.
 
 ## Differences from the design answer
@@ -279,7 +284,8 @@ These are differences from the first answer. The second one accepts them all.
    `p = 60` and 30 s frames from 0.1 s, 6,000 frames gave 3 merges and 4 changed outputs, by up to
    0.19 for inputs between −50 and 50. For `δ = 60`, `p = 0.2` and 0.1 s frames, 2,168 of 6,000
    outputs changed. With one more slot there were none. It costs 16 bytes for each window.
-2. **"One of three times warns"** is true only when the window holds more than 8 real frames.
+2. **"One of three times warns"** is certain only when the window holds more than 8 real frames. At
+   exactly 8 the rounding of a stamp decides, and below that there is no merge.
 3. **"Late frames never merge"** is true for a frame up to one period late, not for a backlog.
 4. **The execution mode is not a load option.** It is fixed by the constructor
    (`engine.rs`, `with_execution_mode`), so the period is too.
