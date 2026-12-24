@@ -12,7 +12,7 @@
 //! model** (`01` §7/§9) a block object is an *immutable* description (class + resolved
 //! parameters); all mutable `[S]` state lives in an engine-owned `RunState.words` region, never in
 //! the block struct. The split between [`Block::emit_from_state`] (emit from **prior** state) and
-//! [`Block::update_state`] (advance state after) is what lets `oce-graph` evaluate a tick in
+//! [`Block::update_state`] (store state after) is what lets `oce-graph` evaluate a tick in
 //! topological order and cut algebraic loops at non-feedthrough stateful blocks. This crate is
 //! **Group A**: no store, no database (D-OWNER-1); a block carries behavior only — never per-tick
 //! state in the struct, never non-computational metadata (OBC §7.17). The host-facing metadata the
@@ -38,7 +38,7 @@ compile_error!(
 
 use alloc::{borrow::Cow, boxed::Box, string::String, vec::Vec};
 
-use oce_model::{ParamTable, Value, ValueType, determinism::canonicalize_real};
+use oce_model::{ParamTable, Value, ValueType};
 
 mod catalog;
 mod catalog_rules;
@@ -81,6 +81,7 @@ mod param_kinds;
 mod param_templates;
 mod pid;
 pub mod port_names;
+mod port_values;
 mod psychrometrics;
 mod pulse_lattice;
 mod reals_arithmetic;
@@ -160,6 +161,7 @@ pub use logical_timing::{Timer, TimerAccumulating, TrueDelay, TrueFalseHold, Tru
 pub use logical_variable_pulse::LogicalVariablePulse;
 pub use lowering::{BooleanPassThrough, IntegerPassThrough, RealPassThrough};
 pub use pid::{Pid, PidWithReset};
+pub(crate) use port_values::{emit_real, read_bool, read_int, read_real};
 pub use psychrometrics::{DewPointTDryBulPhi, SpecificEnthalpyTDryBulPhi, WetBulbTDryBulPhi};
 pub use reals_arithmetic::{
     Abs, Add, AddParameter, Average, Constant, Divide, Limiter, Line, Max, Min, Modulo, Multiply,
@@ -583,7 +585,10 @@ impl Diagnostics for NoopDiagnostics {
 /// heap-backed fallback above that width.
 ///
 /// `[A]` blocks override [`Block::step_algebraic`]. `[S]` blocks set [`Block::state_len`], seed via
-/// [`Block::init_state`], and override [`Block::emit_from_state`] + [`Block::update_state`].
+/// [`Block::init_state`], and override [`Block::emit_from_state`] + [`Block::update_state`]. One
+/// that integrates an input over the time between frames also overrides [`Block::advance_state`]
+/// and [`Block::commit_state`]. The evaluator runs the four in the order advance, emit, update,
+/// commit, each over the whole schedule before the next.
 ///
 /// The trait is **`Send + Sync`** (R-API-PY-2 / `08` R-ENG-1): a block holds only resolved
 /// parameters — plain owned `f64`/`bool` data, no `Rc`/`RefCell`/raw pointers (per-instance mutable
@@ -740,6 +745,23 @@ pub trait Block: Send + Sync {
     ) {
     }
 
+    /// `[S]` advance pass: carry the interval state in `region` across the step that ends at this
+    /// frame, as the block's exact response over [`Ctx::step`] to the values it held since the
+    /// previous frame. Runs once per frame, before any block emits.
+    ///
+    /// The evaluator skips it at the initial frame and at a step equal to zero (`-0.0` included):
+    /// no interval ends there, so every word keeps its bits, and an implementation is never called
+    /// with a zero step. It takes no inputs because this frame's are not yet computed.
+    ///
+    /// An implementation should not observe its result as a numeric fault: it cannot know whether a
+    /// reset at this frame will discard it. The emitted outputs and [`Block::commit_state`] are
+    /// where checked execution sees a non-finite advance. A fault that is observed here still
+    /// refuses the frame, and the receipt names this pass.
+    ///
+    /// The default is a no-op, for an `[A]` block and for an `[S]` block with no interval state. A
+    /// block that delegates to another must forward it, as it does every state method.
+    fn advance_state(&self, _ctx: &Ctx<'_>, _region: &mut [u64]) {}
+
     /// `[S]` output pass: emit outputs from **prior** state — `region` is read-only here — before
     /// any state update this tick (`01` §9 req 2, R-TRAIT-1). `[A]` blocks: default no-op.
     fn emit_from_state(
@@ -751,9 +773,23 @@ pub trait Block: Send + Sync {
     ) {
     }
 
-    /// `[S]` state pass: advance `x(t) → x'(t)` into the mutable `region`, exactly once per tick,
-    /// after [`Block::emit_from_state`] (`01` §9 req 2, R-TRAIT-2). `[A]` blocks: default no-op.
+    /// `[S]` update pass: store what this frame's inputs and events change in the mutable `region`,
+    /// exactly once per tick, after every block has emitted ([`Block::emit_from_state`]; `01` §9
+    /// req 2, R-TRAIT-2). `[A]` blocks: default no-op.
     fn update_state(&self, _ctx: &Ctx<'_>, _inputs: &[Value], _region: &mut [u64]) {}
+
+    /// `[S]` commit pass: store the held words, the value of each input this block integrates over
+    /// the interval that starts at this frame. Runs once per frame, last: after every block has run
+    /// [`Block::update_state`], so `region` holds this frame's update.
+    ///
+    /// `inputs` is what [`Block::update_state`] received at this frame, the values
+    /// [`Block::settled_event_inputs`] appends included. In checked execution this is where the
+    /// advanced state and the held words are observed: a non-finite one refuses the frame, and
+    /// none of the frame's state is kept.
+    ///
+    /// The default is a no-op, for an `[A]` block and for an `[S]` block that holds no input. A
+    /// block that delegates to another must forward it, as it does every state method.
+    fn commit_state(&self, _ctx: &Ctx<'_>, _inputs: &[Value], _region: &mut [u64]) {}
 }
 
 /// Output-column kind expected for a flattened `CDL.*.Sources.TimeTable` matrix.
@@ -1052,54 +1088,6 @@ impl RegistryEntry {
     #[must_use]
     pub fn param_rules(&self) -> &'static [ParamRule] {
         registry::param_rules(self.class_path)
-    }
-}
-
-// ---- shared hot-path value readers (used by block impls) ------------------------------------
-//
-// Inputs are gathered from typed connector values that `oce-validate` has already type-checked
-// (CDL forbids implicit coercion, §7.10/A.9), so a wrong variant here is a build/validation bug,
-// not a runtime condition. The readers never panic on the tick: they `debug_assert` the type and
-// fall back to the type's zero in release so a mis-wired model degrades rather than aborting.
-
-/// Read input `i` as a `Real`, defaulting to `0.0` on a (validation-prevented) type mismatch.
-#[must_use]
-pub(crate) fn read_real(inputs: &[Value], i: usize) -> f64 {
-    match inputs.get(i) {
-        Some(Value::Real(x)) => *x,
-        other => {
-            debug_assert!(false, "expected Real input at {i}, found {other:?}");
-            0.0
-        }
-    }
-}
-
-/// Emit a `Real` output after canonicalizing target-dependent NaN encodings.
-pub(crate) fn emit_real(port: usize, y: f64, emit: &mut dyn FnMut(usize, Value)) {
-    emit(port, Value::Real(canonicalize_real(y)));
-}
-
-/// Read input `i` as a `Boolean`, defaulting to `false` on a (validation-prevented) type mismatch.
-#[must_use]
-pub(crate) fn read_bool(inputs: &[Value], i: usize) -> bool {
-    match inputs.get(i) {
-        Some(Value::Boolean(b)) => *b,
-        other => {
-            debug_assert!(false, "expected Boolean input at {i}, found {other:?}");
-            false
-        }
-    }
-}
-
-/// Read input `i` as an `Integer`, defaulting to `0` on a (validation-prevented) type mismatch.
-#[must_use]
-pub(crate) fn read_int(inputs: &[Value], i: usize) -> i64 {
-    match inputs.get(i) {
-        Some(Value::Integer(n)) => *n,
-        other => {
-            debug_assert!(false, "expected Integer input at {i}, found {other:?}");
-            0
-        }
     }
 }
 

@@ -23,7 +23,7 @@
 //! [`CompiledSchedule`]); BUILD entry point is [`compile`]; TICK entry point is [`eval_tick`]
 //! (alias [`run_tick`]) operating on an [`EvalContext`].
 //!
-//! BUILD (DAG + dual Kahn sorts + loop rejection) and TICK (state allocation + the two-pass eval
+//! BUILD (DAG + dual Kahn sorts + loop rejection) and TICK (state allocation + the four-pass eval
 //! loop) are implemented; catalog breadth and ingest features grow around this scheduler contract.
 //!
 //! **FRAME.** [`frame`] is the HostTick v1 frame driver around [`eval_tick`]: time and input

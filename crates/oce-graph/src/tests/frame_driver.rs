@@ -17,6 +17,7 @@ use oce_model::EnumClassId;
 
 mod checked;
 mod driver_clock;
+mod pass_order;
 mod unwind;
 
 /// An executable with a sampled delay (so time representability bites) and an adder, its slot

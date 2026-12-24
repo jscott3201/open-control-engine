@@ -30,10 +30,14 @@ pub enum NumericPass {
     Seed,
     /// Occupied continuation during restore.
     StateEntry,
+    /// Interval state carried over the step, before output evaluation.
+    Advance,
     /// Output evaluation.
     Emit,
     /// State update.
     Update,
+    /// Held inputs and interval state stored for the next frame, after every update.
+    Commit,
 }
 
 /// Location within one block; expression names are interpreted with the block class.
@@ -112,8 +116,10 @@ impl fmt::Display for NumericFault {
                 let pass = match pass {
                     NumericPass::Seed => "seed",
                     NumericPass::StateEntry => "state entry",
+                    NumericPass::Advance => "advance",
                     NumericPass::Emit => "emit",
                     NumericPass::Update => "update",
+                    NumericPass::Commit => "commit",
                 };
                 write!(f, "{kind} in {class} (block {index}), {pass}, {site}")
             }
@@ -127,8 +133,10 @@ impl NumericFault {
         let pass = match fault.pass {
             Pass::Seed => NumericPass::Seed,
             Pass::StateEntry => NumericPass::StateEntry,
+            Pass::Advance => NumericPass::Advance,
             Pass::Emit => NumericPass::Emit,
             Pass::Update => NumericPass::Update,
+            Pass::Commit => NumericPass::Commit,
         };
         let site = match fault.fault.site {
             Site::Input(port) => NumericSite::Input(port),
