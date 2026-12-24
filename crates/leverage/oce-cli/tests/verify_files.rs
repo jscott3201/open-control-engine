@@ -343,7 +343,7 @@ fn listing(count: usize) -> String {
         .map(|i| format!(r#"{{"path": "m{i}.cxf.json"}}"#))
         .collect();
     format!(
-        r#"{{"schema": "oce/vectors/v1", "clock": {{"step_s": 60, "horizon_s": 60}}, "mutants": [{}], "scenarios": [{{"name": "s", "inputs": {{"htg_vlv_cmd": 0.0, "clg_vlv_cmd": 0.0}}, "expect": []}}]}}"#,
+        r#"{{"schema": "oce/vectors/v1", "clock": {{"step_s": 60, "horizon_s": 60}}, "mutants": [{}], "scenarios": [{{"name": "s", "inputs": {{"Valve_Position_Command__Heating_Valve": 0.0, "Valve_Position_Command__Cooling_Valve": 0.0}}, "expect": []}}]}}"#,
         mutants.join(", ")
     )
 }

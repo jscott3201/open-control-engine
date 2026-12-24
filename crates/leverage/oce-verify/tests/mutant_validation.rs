@@ -55,8 +55,8 @@ fn a_mutant_whose_boundary_differs_by_one_port_is_an_error_naming_it() {
     for (bytes, path) in [
         // One input path renamed.
         (
-            edited(&ahu, &[("ahu_0016.htg_vlv_cmd", "ahu_0016.htg_valve")]),
-            format!("{AHU_0016}htg_valve"),
+            edited(&ahu, &[("Valve_Position_Command__Heating", "Heating")]),
+            format!("{AHU_0016}Heating_Valve"),
         ),
         // One output path renamed.
         (

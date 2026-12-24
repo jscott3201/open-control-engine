@@ -40,12 +40,15 @@ refused	unresolved-reference	-	-	crates/oce-api/tests/fixtures/frame_delay.jsonl
 refused	unresolved-reference	-	-	crates/oce-api/tests/fixtures/frame_pre.jsonld
 refused	unresolved-reference	-	-	crates/oce-api/tests/fixtures/legacy_frame_add.jsonld
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0004/graph.cxf.jsonld
+same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0004/mutants/change_one_stage_extra.cxf.jsonld
+same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0004/mutants/change_one_stage_short.cxf.jsonld
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0004/mutants/count_threshold_low.cxf.jsonld
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0004/mutants/no_persistence.cxf.jsonld
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0016/mutants/cooling_threshold_high.cxf.jsonld
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0016/mutants/heating_threshold_high.cxf.jsonld
 same-id	-	0	0	crates/oce-api/tests/fixtures/library_rules/AHU-0016/mutants/no_persistence.cxf.jsonld
+same-id	-	0	0	crates/oce-api/tests/fixtures/moving_window_count.jsonld
 same-id	-	4	0	crates/oce-api/tests/fixtures/previous_time_layout/proof.jsonld
 author-refused	invalid-name	20	0	crates/oce-api/tests/fixtures/previous_time_layout/reals.jsonld
 same-id	-	2	0	crates/oce-api/tests/fixtures/pulse_snapshot.jsonld

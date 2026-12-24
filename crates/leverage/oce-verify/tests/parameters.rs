@@ -15,7 +15,7 @@ use support::{
     refused, subject,
 };
 
-const BOTH_OPEN: &str = r#""htg_vlv_cmd": 20.0, "clg_vlv_cmd": 30.0"#;
+const BOTH_OPEN: &str = r#""Valve_Position_Command__Heating_Valve": 20.0, "Valve_Position_Command__Cooling_Valve": 30.0"#;
 
 fn window(output: &str, from_s: u32, to_s: u32, equals: &str) -> String {
     format!(r#"{{"output": "{output}", "from_s": {from_s}, "to_s": {to_s}, "equals": {equals}}}"#)
@@ -255,13 +255,18 @@ fn an_edit_no_pass_admits_is_param_refused_with_its_class() {
     assert_eq!(error.subject(), "scenarios[0]");
     assert_eq!(error.path(), Some(format!("{HYSTERESIS}hys.uLow").as_str()));
     assert_eq!(error.cause(), Some("param-range"));
-    // An edit outside a static bound is refused on its own: `Reals.MovingAverage` declares
-    // `delta(min=1E-5)`, and AHU-0004's moving window is `rate.delta`.
+    // An edit outside a static bound is refused on its own: `Discrete.Sampler` declares
+    // `samplePeriod(min=1E-3)`, and AHU-0004 reads its change counter through `changeNow`.
     let error = refused(
         &support::set_on(
             "300",
-            "14400",
-            &with_params("s", r#""rate.delta": 0.0"#, r#""operating_state": 0"#, ""),
+            "21600",
+            &with_params(
+                "s",
+                r#""changeNow.samplePeriod": 0.0"#,
+                r#""Operating_Mode_Status": 0"#,
+                "",
+            ),
         ),
         &library_subject("AHU-0004"),
     );
@@ -271,7 +276,7 @@ fn an_edit_no_pass_admits_is_param_refused_with_its_class() {
     );
     assert_eq!(
         error.path(),
-        Some("urn:open-control-library:bundle:ahu_0004.rate.delta")
+        Some("urn:open-control-library:bundle:ahu_0004.changeNow.samplePeriod")
     );
 }
 

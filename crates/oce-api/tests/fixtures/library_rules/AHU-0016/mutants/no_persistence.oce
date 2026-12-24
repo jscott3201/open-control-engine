@@ -1,8 +1,8 @@
 sequence ahu_0016
 derived_from none
 
-in htg_vlv_cmd : Real
-in clg_vlv_cmd : Real
+in Valve_Position_Command__Heating_Valve : Real
+in Valve_Position_Command__Cooling_Valve : Real
 out yFault : Boolean
 
 block htgThr = CDL.Reals.GreaterThreshold(t = 5.0)
@@ -10,8 +10,8 @@ block clgThr = CDL.Reals.GreaterThreshold(t = 5.0)
 block bothOpen = CDL.Logical.And
 block persist = CDL.Logical.TrueDelay(delayTime = 0, delayOnInit = true)
 
-htg_vlv_cmd -> htgThr.u
-clg_vlv_cmd -> clgThr.u
+Valve_Position_Command__Heating_Valve -> htgThr.u
+Valve_Position_Command__Cooling_Valve -> clgThr.u
 htgThr.y -> bothOpen.u1
 clgThr.y -> bothOpen.u2
 bothOpen.y -> persist.u

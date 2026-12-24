@@ -302,22 +302,28 @@ window. The CXF graphs are unedited copies and the vectors are the Library's sce
 `oce/vectors/v1` format (`tests/fixtures/library_rules/`):
 
 - **AHU-0016** (simultaneous heating and cooling): a `Logical.TrueDelay` persistence timer of 900 s.
-- **AHU-0004** (excessive operating-state changes): `Integers.Change`, a 3600 s
-  `Reals.MovingAverage` window and a 3600 s `Logical.TrueDelay`.
+- **AHU-0004** (excessive operating-state changes): `Integers.Change` into an `Integers.OnCounter`,
+  read every 300 s by a `Discrete.Sampler` and compared with its value an hour earlier, held by
+  twelve `Discrete.UnitDelay` stages; a 3600 s `Logical.TrueDelay`; and a second output,
+  `yWindowValid`, that is true only while the count covers a full hour with no sample skipped.
 
-For all 17 scenarios, a restart after load and after every tick, and a chained restart after every
+For all 20 scenarios, a restart after load and after every tick, and a chained restart after every
 tick, reproduce the uninterrupted run bit for bit: every boundary and internal output, and the full
 canonical state bytes. Named restarts land mid-dwell (AHU-0016 at 480 s, half way through the
-delay) and inside partly filled or draining windows (AHU-0004 at 900, 1800, 7800 and 11400 s); a
-cold start at the same point diverges in every case, so the restored state is load-bearing. The
-uninterrupted run also meets every Library expectation window. No block in either rule loses
-state across a restart.
+delay) and inside partly filled or draining windows (AHU-0004 at 900, 3000, 7800 and 11400 s); a
+cold start at the same point diverges in every case, so the restored state is load-bearing. On a
+60 s cadence, restarts also land between two sample instants, where the counter holds a change that
+the sampler has not read. The uninterrupted run also meets every Library expectation window. No
+block in either rule loses state across a restart. Neither rule holds a `Reals.MovingAverage` any
+more, so the same restarts also run over an engine-owned counter that does
+(`tests/fixtures/moving_window_count.jsonld`).
 
 Restore continues **model time**; it does not decide what a gap in that time means. If the first
 frame after a restart arrives later than one tick after the snapshot, the restored blocks treat the
 gap as elapsed time: a satisfied `TrueDelay` counts the outage toward its delay, and
-`MovingAverage` integrates the first post-restart input over the whole gap (with AHU-0004, one
-state change seen across a one-hour gap reads as twelve). The same frames would do the same in an
+`MovingAverage` integrates the first post-restart input over the whole gap (with that counter, one
+state change seen across a one-hour gap reads as twelve). AHU-0004 watches its own sample instants:
+a gap that skips one clears `yWindowValid` and the alarm. The same frames would do the same in an
 engine that never restarted. Choosing the resume time, and whether an outage is a gap, a cold start
 or a host `NO_EVAL` window, is host frame policy.
 
@@ -387,8 +393,9 @@ or a host `NO_EVAL` window, is host frame policy.
   load, export and frame output identical across independently seeded hashers, with a harness
   control; no hash collection in the four `no_std` crates.
 - `tests/library_rule_state_continuation.rs`: durable restart of two unedited Library fault rules
-  (persistence timer, moving window) at every tick, chained and mid-dwell, against an
+  (persistence timer, sampled change counter) at every tick, chained and mid-dwell, against an
   uninterrupted run, with cold-start divergence controls and typed refusals on advanced or foreign
-  targets.
+  targets. The `MovingAverage` restart evidence is its `moving_average_window` module, over the
+  engine-owned counter `tests/fixtures/moving_window_count.jsonld`.
 - Existing continuation, family, lifecycle and Pre suites retain complete-frame continuation and
   current warning/state semantics. These tests qualify OCE boundaries, never host compliance.
