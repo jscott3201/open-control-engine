@@ -180,17 +180,18 @@ engine stays halted, as today.
 
 ## 6. The warning
 
-The code stays `moving-average-coalesced`. **One warning covers the whole continued run, across
-restores.** The latch is a state word, so later merges are silent, and a run restored from a latched
-state never warns. A new child, a new load or a `resume` with edited parameters starts again. Today
-that hides an error of at most 0.02 % of the input's range; with a declared period it can be 6 %.
+The code stays `moving-average-coalesced`. **The warning comes once in every run, at the first
+merge.** Later merges are silent, whether the run was restored or never stopped. The latch is a
+state word, so a run restored from a latched state does not warn. A new child, a new load or a
+`resume` with edited parameters starts again. Today that hides an error of at most 0.02 % of the
+input's range; with a declared period it can be 6 %.
 
 Example: `δ = 1800`, `p = 60`. Two extra frames, at 245 and 250 s, merge once, warn and change no
 output. Two hours later the host goes to 20 s frames. Of the next 300 frames 150 merge and 105
 outputs change, by up to 0.49 for inputs between −50 and 50, and nothing is reported.
 
-The latch stays as it is: clearing it on restore would change a state word, and a restored run must
-continue bit for bit (see "Open point"). So the host has to keep the warning (§7).
+The latch stays as it was saved: a restored run must continue bit for bit. So the host has to keep
+the warning (§7).
 
 A block that the declaration made smaller (`n < T`) uses the new text:
 
@@ -209,8 +210,9 @@ host-supplied" in [host responsibilities](../host-responsibilities.md) gains:
 - The warning does not give the declared number; `declared_frame_period()` does.
 - Declare the period your frames really have. A period too short costs memory only. Once two real
   gaps together are shorter than the declared period, outputs can change.
-- Keep the warning with the run, beside its snapshots. From then on treat that block's windows as
-  inexact, also after a restore, until a fresh start. No second warning will come.
+- The warning comes once in a run, at the first merge. From then on treat that block's windows as
+  inexact until a fresh start; a later merge is not reported.
+- Keep the warning with the run, beside its snapshots, and show it again after a restore.
 - With the cadence helper, give the same number to `Cadence::new` and to `FramePeriod`. The engine
   cannot read it from the helper, which sits above the facade.
 - With uneven frames, declare the shortest normal gap. The gap of a `MaxGap` schedule is the longest
@@ -239,7 +241,7 @@ that declares later, or changes its period, starts every program cold once.
 | Three times the real spacing | One warning with the new text, before the first changed output; no warning for a window of 8 real frames |
 | Allowed histories | Seeded stamps with every pair of gaps at least `p`: equal to the unbounded history; late frame, extra frame and long gap included |
 | Backlog and dense frames | Warns once; the ring never fills; the error stays within `range/(2n)` |
-| Restored latch | A run that has warned, restored from a snapshot and from a checkpoint, merges again: no second warning, and bit-identical to the run that was not stopped |
+| Restored latch | A run that has warned is saved, restored and merges again, from a snapshot and from a checkpoint. Its outputs and its state are bit-identical to those of the run that never stopped, and there is no second warning |
 | Very long window | One week at 1 s: today's ring and today's text |
 | Period refusals | Zero, negative, NaN, infinite: typed error |
 | Seed and `resume` | Children report the period and have its layout; after a change of `delta`, the state equals a fresh load's |
@@ -258,11 +260,15 @@ library runs its own vectors with a declared period after it moves its engine pi
 the rule's step at the pinned library commit. They are measured on the final build, not copied from
 the prototype.
 
-## 9. Other rings
+## 9. Left out
 
-`CDL.Discrete.TriggeredMovingMean` keeps its last `n` triggered samples. Its size is a count, not a
-time, so a frame period says nothing about it. No other class is affected: every other state length
-in `oce-blocks` is a small constant for its mode. The search covered every `state_len` in the crate.
+**Other rings.** `CDL.Discrete.TriggeredMovingMean` keeps its last `n` triggered samples. Its size
+is a count, not a time, so a frame period says nothing about it. No other class is affected: every
+other state length in `oce-blocks` is a small constant for its mode. The search covered every
+`state_len` in the crate.
+
+**Reading the latch.** The saved latch already says that a run has merged. A read-only call could
+report it later without changing any state. That is a possible addition; no issue is filed for it.
 
 ## Differences from the design answer
 
@@ -286,18 +292,12 @@ These are differences from the first answer. The second one accepts them all.
 
 ## Decided
 
-Second design answer of 2026-12-24 on the issue:
+Design answers of 2026-12-24 on this note. No point is open.
 
 - The extra slot (§2): yes.
 - `from_blob_declared` (§3): add it.
 - The warning text (§6): words only, no number.
 - A snapshot with another period (§4): refused for every program, with a window or not.
 - The five library rules (§8): copied into the engine's library fixtures.
+- A second warning after a restore (§6): no.
 - Order (§8): #1261 lands before the facade part.
-
-## Open point
-
-**Warn again after a restore (§6).** Recommended: no. The latch stays, and the host keeps the
-warning with the run. The alternative is a second warning at the first merge after a restore. The
-latch would then be cleared or live outside the state words, and a restored run would no longer
-equal the one that was not stopped.
