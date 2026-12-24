@@ -214,7 +214,8 @@ fn only_the_accumulating_timer_keeps_the_threshold_while_idle() {
             (0.0, true, false, 0.0, false, 0.0, false),
             (0.5, true, false, 0.5, false, 0.5, false),
             (1.0, true, false, 1.0, true, 1.0, true),
-            (1.5, false, false, 0.0, false, 1.0, true),
+            // The half second that ends where u falls still counts.
+            (1.5, false, false, 0.0, false, 1.5, true),
             (2.0, false, true, 0.0, false, 0.0, false),
             // A held reset does not clear each frame. Reach the threshold again
             // before releasing reset and giving it a fresh rise with u still high.

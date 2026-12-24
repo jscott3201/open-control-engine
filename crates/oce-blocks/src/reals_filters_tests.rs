@@ -36,15 +36,9 @@ fn tick_with_diag(
     u: f64,
     diag: &dyn Diagnostics,
 ) -> Value {
-    let cx = region.ctx(t, diag);
-    let mut out = None;
-    block.emit_from_state(&cx, &input(u), region, &mut |idx, val| {
-        assert_eq!(idx, 0);
-        out = Some(val);
-    });
-    block.update_state(&cx, &input(u), region);
-    region.accept(t);
-    out.expect("dynamic Reals block must emit one output")
+    let mut out = region.frame(block, t, &input(u), diag);
+    assert_eq!(out.len(), 1, "dynamic Reals block must emit one output");
+    out.remove(0)
 }
 
 fn tick(block: &dyn Block, region: &mut Region, t: f64, u: f64) -> Value {
@@ -129,16 +123,19 @@ fn assert_real_bits(got: &Value, want: u64) {
 }
 
 #[test]
-fn dynamic_reals_contracts_are_stateful_feedthrough_not_loop_cuts() {
-    let blocks: [&dyn Block; 2] = [&LimitSlewRate::default(), &MovingAverage::default()];
-    for block in blocks {
+fn the_rate_limiter_feeds_through_and_the_moving_average_does_not() {
+    let blocks: [(&dyn Block, bool); 2] = [
+        (&LimitSlewRate::default(), true),
+        (&MovingAverage::default(), false),
+    ];
+    for (block, feeds_through) in blocks {
         assert_eq!(block.kind(), BlockKind::Stateful);
         assert_eq!(block.signature().inputs.len(), 1);
         assert_eq!(block.signature().outputs.len(), 1);
-        assert!(block.feeds_through(0, 0));
+        assert_eq!(block.feeds_through(0, 0), feeds_through);
     }
     assert_eq!(LimitSlewRate::default().state_len(), 1);
-    assert_eq!(MovingAverage::default().state_len(), 5 + 2 * 2052);
+    assert_eq!(MovingAverage::default().state_len(), 6 + 2 * 2052);
 }
 
 #[test]
@@ -154,16 +151,12 @@ fn dynamic_reals_outputs_canonicalize_nan_bits() {
         0x7ff8000000000000,
     );
 
-    let moving_average = MovingAverage::default();
-    assert_real_bits(
-        &emit_real(
-            &moving_average,
-            &init_region(&moving_average),
-            0.0,
-            negative_nan,
-        ),
-        0x7ff8000000000000,
+    // The average shows its input a frame later.
+    let (trace, _) = drive(
+        &MovingAverage::default(),
+        &[(0.0, negative_nan), (1.0, 1.0)],
     );
+    assert_trace_bits(&trace, &[0, 0x7ff8000000000000]);
 }
 
 #[test]

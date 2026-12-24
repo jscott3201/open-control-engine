@@ -2,7 +2,7 @@
 //! (issue #1164).
 //!
 //! The frame driver computes each frame's step, and the words have retired (issues #1231 and
-//! #1232). No arithmetic changed, so these recordings stayed byte-identical: they are the
+//! #1232). That change moved no arithmetic, so these recordings stayed byte-identical: they are the
 //! "before" bits, taken while every class still computed its step from its own word. One file
 //! per case under `fixtures/previous_time_class_bits/`, one line per accepted frame: the phase,
 //! the frame time, every input and output as hex bits, and the class's state words other than
@@ -35,6 +35,11 @@
 //! 'test(previous_time_class_bits)'`; the files come out byte-identical to the committed ones.
 //! Regenerate on a later commit only when a change is meant to move a class's response, and
 //! say in the PR which files moved and why.
+//!
+//! The files of `IntegratorWithReset`, `MovingAverage` and `TimerAccumulating` were recorded
+//! again when those classes began to integrate the input held since the last frame (issue #1212):
+//! their outputs changed, and the first two store that input in a state word of its own. The
+//! other files still hold the original bits.
 //!
 //! The last three cases (`reals_derivative_floored`, `reals_limit_slew_rate_disabled` and
 //! `reals_moving_average_coalescing`) were recorded later, on `development` at `707105d9`,

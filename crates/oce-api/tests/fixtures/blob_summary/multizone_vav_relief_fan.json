@@ -12,13 +12,13 @@
     {"class_path": "CDL.Reals.Divide", "signature_hash": "5ad12a2a9d7991a3"},
     {"class_path": "CDL.Reals.GreaterThreshold", "signature_hash": "ff7f20680e44a176"},
     {"class_path": "CDL.Reals.LessThreshold", "signature_hash": "ee896ae2191cc492"},
-    {"class_path": "CDL.Reals.MovingAverage", "signature_hash": "de6a74de3561ad34"},
+    {"class_path": "CDL.Reals.MovingAverage", "signature_hash": "63a93f78876e8589"},
     {"class_path": "CDL.Reals.Multiply", "signature_hash": "70d2724a506843ec"},
     {"class_path": "CDL.Reals.PID", "signature_hash": "5e6252da9000b309"},
     {"class_path": "CDL.Reals.Sources.Constant", "signature_hash": "b9e8555971726cdf"}
   ],
   "instances": [
-    {"block": 0, "class": 8, "stateful": true, "state_words": 4109, "initial_state_crc": "d0236d6d"},
+    {"block": 0, "class": 8, "stateful": true, "state_words": 4110, "initial_state_crc": "1289744a"},
     {"block": 1, "class": 11, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 2, "class": 5, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 3, "class": 11, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},

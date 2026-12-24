@@ -103,7 +103,7 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
                 &[]
             }
             // No class stores a previous time (issue #1164): a timing class's live Real words are
-            // its timers, its integral or its filter state alone.
+            // its timers, its integral, its filter state or the input it holds.
             "CDL.Integers.Stage" => &[1, 2, 3],
             "CDL.Logical.Proof" => {
                 words.fill(0);
@@ -118,8 +118,9 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
                 &[0]
             }
             "CDL.Logical.TimerAccumulating" => &[0],
-            "CDL.Reals.IntegratorWithReset"
-            | "CDL.Reals.Derivative"
+            // The integral and the held input.
+            "CDL.Reals.IntegratorWithReset" => &[0, 2],
+            "CDL.Reals.Derivative"
             | "CDL.Reals.LimitSlewRate"
             | "CDL.Reals.PID"
             | "CDL.Reals.PIDWithReset" => &[0],
@@ -128,7 +129,8 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
                 &[1]
             }
             "CDL.Logical.VariablePulse" => &[0, 1, 3],
-            "CDL.Reals.MovingAverage" => &[0, 1],
+            // The integral, the start time and the held input, beside the occupied checkpoints.
+            "CDL.Reals.MovingAverage" => &[0, 1, 5],
             "CDL.Reals.Ramp" => {
                 // The limited value is read only while the previous `active` is true.
                 assert_fields(class, &params, &words, &[]);
@@ -188,8 +190,8 @@ fn only_occupied_cells_of_partial_wrapped_and_full_histories_are_live() {
     assert_fields(mean, &params, &[0, 0, 3, 1, 0, 0, 0], &[0, 4, 5, 6]);
     let average = "CDL.Reals.MovingAverage";
     // Four physical slots. With head=3 and len=2, slots 3 and 0 are occupied.
-    let words = [0, 0, 3, 2, 0, 0, nan, nan, 0, 0, nan, nan, 0];
-    assert_fields(average, &params, &words, &[0, 1, 8, 12, 5, 9]);
+    let words = [0, 0, 3, 2, 0, 0, 0, nan, nan, 0, 0, nan, nan, 0];
+    assert_fields(average, &params, &words, &[0, 1, 5, 9, 13, 6, 10]);
 }
 
 #[test]

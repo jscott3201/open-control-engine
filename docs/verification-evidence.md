@@ -417,15 +417,13 @@ from it in every class, and a reference rewritten under either fails the facade 
 first frame it changes.
 
 A sixth pilot integrates a nonzero, stepped input through `IntegratorWithReset` with two resets
-(`open_modelica_integrator_ramp.rs`). At its uniform 1 s frames, with inputs held between them, the
-engine trails OpenModelica by exactly one frame of the input held at the last reset or at the start
-(0.5, then 2), equals it at each reset frame, and on 1/16, 1/32 and 1/64 s frames the offset halves
-with the step. That one-frame lag is the same after a reset as after the start because the reset
-frame takes no Euler step (decision 4 of the [reset timing note](design/reset-timing.md)); a reset
-frame that took its step fails the test. OpenModelica shows the lag is uniform at a uniform step; it
-does not show the convention is the only right one. At uneven steps the difference after the reset
-(or start) at frame `r` is `k * [sum over j of u(j) * (dt(j) - dt(j+1)) - u(r) * dt(r+1)]`, the sum
-over the frames after `r`, not one frame of a single input.
+(`open_modelica_integrator_ramp.rs`). With inputs held between frames the engine equals OpenModelica
+at every one of its ten frames, on 1, 1/16, 1/32 and 1/64 s frames alike: bit for bit at the start
+and at the two reset frames, where the tool assigns the value, and elsewhere within 1e-8, which is
+the tool's own error at those frames. The inputs and steps are dyadic, so the engine's answers are
+also the exact solution bit for bit. Before issue #1212 the engine trailed by one frame of the input
+held at the last reset or at the start, because each frame credited its input to the interval before
+it ([Inputs held between frames](execution-profile.md#inputs-held-between-frames)).
 
 A seventh pilot counts, with `OnCounter`, the `Change` pulses of a signal that changes on
 consecutive frames (`open_modelica_event_pulses.rs`). OpenModelica counts each change (the count

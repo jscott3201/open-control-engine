@@ -2,10 +2,10 @@
 //!
 //! Upstream (`Buildings/Controls/OBC/CDL/Reals/MovingAverage.mo`) integrates `mu = ∫u`, delays it
 //! by `delta` and emits `y = (mu - delay(mu, delta))/delta` once `time >= tStart + delta`, or
-//! `(mu - delay(mu, delta))/(time - tStart + 1e-3)` during warm-up. The engine discretizes `mu`
-//! with the shared forward-Euler accumulator on the current tick input, so between two ticks the
-//! reconstructed input is the later tick's `u` held over the gap, and `delay(mu, delta)` is the
-//! linear interpolation of `mu` between the two retained checkpoints that bracket `t - delta`.
+//! `(mu - delay(mu, delta))/(time - tStart + 1e-3)` during warm-up. The engine holds `u` between
+//! frames at its value at the last accepted one (`docs/design/block-wise-hold.md` §1). `mu` is then
+//! exactly linear between two frames, so `delay(mu, delta)` is the linear interpolation of `mu`
+//! between the two retained checkpoints that bracket `t - delta`.
 //!
 //! The ring that holds those checkpoints is sized from `delta` at build time (see
 //! [`MovingAverage`]), so the window always spans the full `delta`; the ring never evicts an
@@ -13,14 +13,14 @@
 
 use crate::numeric::Expression;
 use alloc::string::String;
-use oce_model::{ParamTable, Value};
+use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
 use crate::dwell::ulp;
 use crate::dynamics::forward_euler_accumulate;
 use crate::math;
-use crate::numeric::Probe;
+use crate::numeric::{Probe, Site};
 use crate::sample_lattice::RELATIVE;
-use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real};
+use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
 
 /// Upstream `delta(min=1E-5)`; also the internal positive floor for an unvalidated `delta`.
 const MIN_DELTA: f64 = 1e-5;
@@ -30,8 +30,10 @@ const T_START_WORD: usize = 1;
 const HEAD_WORD: usize = 2;
 const LEN_WORD: usize = 3;
 const COALESCED_WORD: usize = 4;
+/// The held `u`: its value at the last accepted frame, integrated over the interval after it.
+const HELD_U_WORD: usize = 5;
 /// Words before the ring: the checkpoint times start here, and their `mu` values one capacity on.
-pub(crate) const META_WORDS: usize = 5;
+pub(crate) const META_WORDS: usize = 6;
 
 /// Fewest history slots any window gets, so short windows keep a fine resolution.
 const MIN_SLOTS: usize = 2048;
@@ -69,6 +71,7 @@ pub(crate) fn visit_history(region: &[u64], real: impl Fn(usize)) {
     // A seeded region holds `0.0` in both, so nothing here needs to tell it from a continuation.
     real(MU_WORD);
     real(T_START_WORD);
+    real(HELD_U_WORD);
     let capacity = (region.len() - META_WORDS) / 2;
     for logical in 0..len(region) {
         let (time, integral) = checkpoint_indices(region, logical, capacity);
@@ -91,10 +94,10 @@ impl RingGeometry {
         )
     }
 
-    fn write(self, probe: Probe<'_>, region: &mut [u64], logical: usize, t: f64, mu: f64) {
+    fn write(self, region: &mut [u64], logical: usize, t: f64, mu: f64) {
         let (time, integral) = checkpoint_indices(region, logical, self.capacity);
-        region[time] = probe.state_bits(time, t);
-        region[integral] = probe.state_bits(integral, mu);
+        region[time] = t.to_bits();
+        region[integral] = mu.to_bits();
     }
 
     /// Drop the oldest checkpoint while the next one is still at or before `cutoff`, so exactly
@@ -111,10 +114,6 @@ impl RingGeometry {
     /// touches logical slot 0, so the window start stays covered.
     fn store(self, region: &mut [u64], t: f64, mu: f64, ctx: &Ctx<'_>) {
         let count = len(region);
-        if count > 0 && self.point(region, count - 1).0.to_bits() == t.to_bits() {
-            self.write(ctx.numeric, region, count - 1, t, mu);
-            return;
-        }
         let too_close = count >= 2 && t - self.point(region, count - 2).0 < 2.0 * self.resolution;
         if too_close || count >= self.capacity {
             if region[COALESCED_WORD] == 0 {
@@ -125,39 +124,29 @@ impl RingGeometry {
                 );
                 region[COALESCED_WORD] = 1;
             }
-            self.write(ctx.numeric, region, count - 1, t, mu);
+            self.write(region, count - 1, t, mu);
             return;
         }
-        self.write(ctx.numeric, region, count, t, mu);
+        self.write(region, count, t, mu);
         region[LEN_WORD] = (count + 1) as u64;
     }
 
-    /// `mu` at `target` by linear interpolation over the retained checkpoints, closed by the
-    /// current `(t_now, mu_now)` point.
-    fn mu_at(self, ctx: &Ctx<'_>, region: &[u64], delta: f64, mu_now: f64) -> f64 {
-        let count = len(region);
-        if count == 0 {
-            return mu_now;
+    /// `mu` at the start of the window, `t - delta`, by linear interpolation over the retained
+    /// checkpoints. The newest is `(t, mu)`: the advance stored it, or no time has passed since.
+    fn mu_at_window_start(self, ctx: &Ctx<'_>, region: &[u64], delta: f64, mu: f64) -> f64 {
+        let target = ctx.numeric.real(Expression::DelayedTime, ctx.t() - delta);
+        let mut prev = self.point(region, 0);
+        if target <= prev.0 {
+            return prev.1;
         }
-        let t_now = ctx.t();
-        let target = ctx.numeric.real(Expression::DelayedTime, t_now - delta);
-        let first = self.point(region, 0);
-        if target <= first.0 {
-            return first.1;
-        }
-        let mut prev = first;
-        for logical in 1..count {
+        for logical in 1..len(region) {
             let next = self.point(region, logical);
             if target <= next.0 {
                 return interpolate(ctx.numeric, prev, next, target);
             }
             prev = next;
         }
-        if target <= t_now {
-            interpolate(ctx.numeric, prev, (t_now, mu_now), target)
-        } else {
-            mu_now
-        }
+        mu
     }
 }
 
@@ -182,12 +171,14 @@ fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64
 
 /// `CDL.Reals.MovingAverage` — sliding-window mean over exactly `delta` seconds.
 ///
-/// **Discretization.** `mu` advances by forward Euler on the current input,
-/// `mu_k = mu_{k-1} + u_k*(t_k - t_{k-1})`, and `delay(mu, delta)` is `mu` linearly interpolated at
-/// `t - delta` between retained checkpoints. Once the first window is full the output is
-/// `(mu(t) - mu(t - delta))/delta` — the mean over `[t - delta, t]` of the input held backward
-/// over each tick gap — and before that it is the upstream warm-up quotient
-/// `(mu(t) - mu(tStart))/(t - tStart + 1e-3)`. A frame uses the full-window divisor when
+/// **The held input.** `u` is held between frames at its value at the last accepted one, so
+/// `mu_k = mu_{k-1} + u_{k-1}*(t_k - t_{k-1})` is the exact integral, and `delay(mu, delta)`, `mu`
+/// interpolated linearly at `t - delta` between retained checkpoints, is exact too, also when a
+/// step is longer than `delta`. Once the first window is full the output is
+/// `(mu(t) - mu(t - delta))/delta`, the mean of the held input over `[t - delta, t]`, and before
+/// that it is the upstream warm-up quotient `(mu(t) - mu(tStart))/(t - tStart + 1e-3)`. The output
+/// reads no input of its own frame: the first frame emits 0 whatever `u` is, and a new `u` shows
+/// from the next frame on. A frame uses the full-window divisor when
 /// `(t - tStart)/delta + tol >= 1`, with `tol = min(1e-9 + 4*ulp(max(|t|, |tStart|))/delta, 1/4)`.
 /// Only the divisor gets this tolerance: the history lookup still uses `t - delta`. With a fixed
 /// start, both elapsed time and the clock magnitude used for `tol` are nondecreasing in forward
@@ -196,10 +187,10 @@ fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64
 /// **Ring sizing.** The checkpoint ring is sized at build time from `delta`:
 /// `slots = clamp(2*ceil(delta), 2048, 131072)`, history resolution `r = delta/slots`
 /// (so `r <= delta/2048`, and `r <= 0.5 s` for every `delta <= 65536 s`), and capacity
-/// `slots + 4`. The state region is `5 + 2*capacity` words: `mu`, `tStart`, ring head, ring
-/// length, the coalesce warn latch, then the checkpoint times and the checkpoint
-/// `mu` values. That is 4109 words (about 33 KB) for every `delta <= 1024 s` — including the G36
-/// `delta = 300` — 14413 words for `delta = 3600`, and at most 262157 words (about 2.1 MB) for
+/// `slots + 4`. The state region is `6 + 2*capacity` words: `mu`, `tStart`, ring head, ring
+/// length, the coalesce warn latch, the held `u`, then the checkpoint times and the checkpoint
+/// `mu` values. That is 4110 words (about 33 KB) for every `delta <= 1024 s` — including the G36
+/// `delta = 300` — 14414 words for `delta = 3600`, and at most 262158 words (about 2.1 MB) for
 /// `delta >= 65536 s`. A window longer than 65536 s keeps the full `delta` span at the coarser
 /// resolution `delta/131072`; it is not shortened.
 ///
@@ -217,10 +208,11 @@ fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64
 /// which bounds the ring at `slots + 3` entries. The window still spans `delta`; only the
 /// interpolation inside a coalesced gap (shorter than `2r`) is coarser, which moves `y` by at most
 /// `r*range/(2*delta)` for an input spanning `range` over that gap. The first coalesce warns once
-/// per instance through `Ctx::warn` during `update_state`. Nothing is ever evicted from inside
+/// per instance through `Ctx::warn` during the advance pass. Nothing is ever evicted from inside
 /// the window.
 ///
-/// `[S]`, feedthrough `y <- {u}`, not a loop cut. Never panics; the tick path never allocates.
+/// `[S]`, no feedthrough. A loop closed through `u` and only Real connectors is a continuous loop,
+/// which the build refuses (`continuous-loop`). Never panics; the tick path never allocates.
 #[derive(Clone, Copy, Debug)]
 pub struct MovingAverage {
     pub(crate) delta: f64,
@@ -256,29 +248,22 @@ impl MovingAverage {
         }
     }
 
-    fn mu_now(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
-        let mu = f64::from_bits(region[MU_WORD]);
-        forward_euler_accumulate(ctx.numeric, mu, ctx.real_input(inputs, 0), ctx.step())
-    }
-
-    fn output(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
+    fn output(self, ctx: &Ctx<'_>, region: &[u64]) -> f64 {
+        if ctx.is_initial() {
+            // `mu` is 0 at `tStart`; the commit of this frame stores the first checkpoint.
+            return 0.0;
+        }
         let t = ctx.t();
-        let t_start = if ctx.is_initial() {
-            t
-        } else {
-            f64::from_bits(region[T_START_WORD])
-        };
-        let mu_now = self.mu_now(ctx, inputs, region);
+        let t_start = f64::from_bits(region[T_START_WORD]);
+        let mu = f64::from_bits(region[MU_WORD]);
         let delta = self.delta_eff();
-        let mu_del = self.geometry().mu_at(ctx, region, delta, mu_now);
+        let mu_del = self.geometry().mu_at_window_start(ctx, region, delta, mu);
         let denom = if first_window_full(ctx.numeric, t, t_start, delta) {
             delta
         } else {
             t - t_start + 1e-3
         };
-        ctx.numeric
-            .real(Expression::WindowIntegral, mu_now - mu_del)
-            / denom
+        ctx.numeric.real(Expression::WindowIntegral, mu - mu_del) / denom
     }
 }
 
@@ -312,8 +297,8 @@ impl Block for MovingAverage {
         BlockKind::Stateful
     }
 
-    fn feeds_through(&self, in_idx: usize, _out_idx: usize) -> bool {
-        in_idx == 0
+    fn feeds_through(&self, _in_idx: usize, _out_idx: usize) -> bool {
+        false
     }
 
     fn state_len(&self) -> usize {
@@ -321,9 +306,8 @@ impl Block for MovingAverage {
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
+        // Every Real word starts at `+0.0`, whose bits are 0.
         region.fill(0);
-        region[MU_WORD] = 0.0f64.to_bits();
-        region[T_START_WORD] = 0.0f64.to_bits();
     }
 
     fn validate_state(&self, region: &[u64], state_t: f64, prev_t: f64) -> Result<(), String> {
@@ -337,25 +321,36 @@ impl Block for MovingAverage {
         )
     }
 
+    fn advance_state(&self, ctx: &Ctx<'_>, region: &mut [u64]) {
+        let mu = f64::from_bits(region[MU_WORD]);
+        let held_u = f64::from_bits(region[HELD_U_WORD]);
+        // The advance raises no fault: the emit and the commit observe its result.
+        let mu = forward_euler_accumulate(Probe::default(), mu, held_u, ctx.step());
+        let mu = canonicalize_real(mu);
+        region[MU_WORD] = mu.to_bits();
+        let geometry = self.geometry();
+        geometry.prune(region, ctx.t() - self.delta_eff());
+        geometry.store(region, ctx.t(), mu, ctx);
+    }
+
     fn emit_from_state(
         &self,
         ctx: &Ctx<'_>,
-        inputs: &[Value],
+        _inputs: &[Value],
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        emit_real(0, self.output(ctx, inputs, region), emit);
+        emit_real(0, self.output(ctx, region), emit);
     }
 
-    fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let t = ctx.t();
-        let mu_now = self.mu_now(&ctx.already_emitted(), inputs, region);
+    fn commit_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        let mu = f64::from_bits(region[MU_WORD]);
+        ctx.numeric.observe(Site::State(MU_WORD), mu);
         if ctx.is_initial() {
-            region[T_START_WORD] = ctx.numeric.state_bits(T_START_WORD, t);
+            region[T_START_WORD] = ctx.numeric.state_bits(T_START_WORD, ctx.t());
+            self.geometry().store(region, ctx.t(), mu, ctx);
         }
-        let geometry = self.geometry();
-        geometry.prune(region, t - self.delta_eff());
-        geometry.store(region, t, mu_now, ctx);
-        region[MU_WORD] = ctx.numeric.state_bits(MU_WORD, mu_now);
+        let u = canonicalize_real(read_real(inputs, 0));
+        region[HELD_U_WORD] = ctx.numeric.state_bits(HELD_U_WORD, u);
     }
 }

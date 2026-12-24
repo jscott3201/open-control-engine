@@ -409,7 +409,7 @@ fn sample_trigger_checks_the_clock_boundary_used_for_its_boolean_decision() {
 }
 
 #[test]
-fn moving_average_detects_the_integral_increment_before_delay_interpolation() {
+fn moving_average_names_an_overflowed_interval_where_the_interpolation_reads_it() {
     let mut b = ModelBuilder::default();
     let (id, inputs, out) = b.block_real(make(
         "CDL.Reals.MovingAverage",
@@ -419,8 +419,9 @@ fn moving_average_detects_the_integral_increment_before_delay_interpolation() {
     for value in [4.0, f64::MAX] {
         let mut state = allocate_state(&b.model, &b.blocks).unwrap();
         let mut clock = Clock::default();
-        observed_tick(&b, &schedule, &mut state, clock.frame(0.0)).unwrap();
+        // Held for 2 s, against a window of 1 s: its start lies inside the interval.
         state.values[inputs[0].0 as usize] = Value::Real(value);
+        observed_tick(&b, &schedule, &mut state, clock.frame(0.0)).unwrap();
         let frame = clock.frame(2.0);
         let mut attempt = state.clone();
         let result = observed_tick(&b, &schedule, &mut attempt, frame);
@@ -431,7 +432,7 @@ fn moving_average_detects_the_integral_increment_before_delay_interpolation() {
                 Err(expected(
                     id,
                     Pass::Emit,
-                    Site::Expression(Expression::IntegralIncrement),
+                    Site::Expression(Expression::CheckpointDifference),
                     NonFinite::PositiveInfinity
                 ))
             );

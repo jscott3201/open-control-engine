@@ -3,21 +3,25 @@
 //! The time-based blocks take each frame's step from the frame driver ([`Ctx::step`]: `0.0` at
 //! the initial frame, otherwise the frame time less the previous accepted time) and its initial
 //! flag ([`Ctx::is_initial`]). None stores a previous time, and none assumes a fixed step
-//! (issue #1164).
+//! (issue #1164). `TimerAccumulating` holds its `u` between frames and accumulates in the advance
+//! pass (`docs/design/block-wise-hold.md`); the others do their timing in the emit and the update.
 //!
 //! State layouts, in words:
 //!
 //! | Class | Words |
 //! | --- | --- |
 //! | `Timer` | 0 entry time, 1 previous `u`, 2 `passed` |
-//! | `TimerAccumulating` | 0 accumulated time, 1 previous `u`, 2 previous `reset` (`w`), 3 `passed` |
+//! | `TimerAccumulating` | 0 accumulated time, 1 previous and held `u`, 2 previous `reset` (`w`), 3 `passed` |
 //! | `TrueDelay` | 0 timer, 1 previous `u`, 2 held output |
 //! | `TrueFalseHold`, `TrueHoldWithReset` | 0 held output, 1 timer |
 
-use oce_model::{ParamTable, Value, determinism::det_max};
+use oce_model::{
+    ParamTable, Value,
+    determinism::{canonicalize_real, det_max},
+};
 
-use crate::dwell::dwell_reached_with_probe;
-use crate::numeric::Expression;
+use crate::dwell::{dwell_passed_before, dwell_reached_with_probe};
+use crate::numeric::{Expression, Site};
 use crate::settled::{fire, settled_input};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_bool};
 
@@ -155,17 +159,27 @@ const TA_PASSED_WORD: usize = 3;
 /// takes the settled-value rule of issue #800 (`docs/design/pulse-event-inputs.md`; its previous
 /// word holds `w`, read only by the event test), so a pulse true on consecutive frames resets at
 /// each; `u`, read for its duration, keeps the rising edge.
-/// Outputs `(y, passed)`. `y` accumulates true-time and holds while `u` is false; reset clears the
-/// accumulation to zero. `passed` is a Modelica discrete latch: reset sets it to `t <= 0`, a rising
-/// `u` samples the accumulated value before the new interval, crossing the threshold while `u` is
-/// true sets it, and `not u` holds the previous value. `[S]`, feedthrough
-/// `y,passed <- {u,reset}`, not a loop cut.
+/// Outputs `(y, passed)`. `u` is held between frames, so an interval is accumulated when `u` was
+/// true at its start, the last one of each true run included (upstream's `yAcc = pre(y)` at a
+/// falling `u`); `y` holds while `u` is false, and reset clears it to zero. `passed` is a Modelica
+/// discrete latch: reset sets it to `t <= 0`, a rising `u` samples the accumulated value before the
+/// new interval, crossing the threshold while `u` is true sets it, and `not u` holds the previous
+/// value. `[S]`, feedthrough `y,passed <- {u,reset}`, not a loop cut: `passed` reads this frame's
+/// `u`, and upstream's `y` depends on `u` structurally.
 ///
 /// Both comparisons of the accumulated time with the threshold, while `u` is true and at a
 /// rising `u`, are the dwell-expiry rule (issue #883, `docs/design/dwell-expiry-tolerance.md`):
 /// reached, or within the tolerance. They are the same comparison of one value with one
 /// threshold, so a `passed` set inside the tolerance is not cleared at the next rising edge.
 /// `y` is emitted as computed. A threshold at or below 0 takes no tolerance.
+///
+/// **A falling `u`.** The threshold may have been crossed inside the interval that ends at the
+/// frame where `u` falls, while `u` was still true, and then `passed` is true from that frame on.
+/// A crossing at the falling frame itself does not set it: "In the limiting case where the timer
+/// value reaches the threshold `t` and the input `u` becomes `false` simultaneously, the output
+/// `passed` remains `false`" (`TimerAccumulating.mo`). An accumulated time within the dwell-expiry
+/// tolerance of the threshold, on either side, is such a crossing. The next rising `u` then finds
+/// the threshold reached and sets `passed`, as upstream's `passed = t <= yAcc` does.
 ///
 /// **A limit on a negative clock.** The tolerance's unit is that of the frame time, which
 /// shrinks as a negative clock runs toward zero. If the clock passes a power of two toward zero
@@ -193,39 +207,35 @@ impl TimerAccumulating {
         .any()
     }
 
-    fn y_now(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
-        let u = read_bool(inputs, 0);
+    /// The accumulated time at this frame: the advance added the interval that ends here.
+    fn y_now(ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
         if Self::reset_event(ctx, inputs, region) {
-            return 0.0;
-        }
-        let acc = f64::from_bits(region[ACC_WORD]);
-        if !u || ctx.is_initial() || !word_bool(region[PREV_U_WORD]) {
-            acc
+            0.0
         } else {
-            acc + ctx.step()
+            f64::from_bits(region[ACC_WORD])
         }
     }
 
-    fn passed_now(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64], live_y: f64) -> bool {
+    fn passed_now(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> bool {
         let u = read_bool(inputs, 0);
-        let reset_rising = Self::reset_event(ctx, inputs, region);
-        let u_rising = u && !word_bool(region[PREV_U_WORD]);
+        let held_u = word_bool(region[PREV_U_WORD]);
         let pre_passed = word_bool(region[TA_PASSED_WORD]);
-        if reset_rising {
+        let acc = f64::from_bits(region[ACC_WORD]);
+        let reached = || dwell_reached_with_probe(ctx.numeric, acc, self.t, self.t, ctx.t());
+        if Self::reset_event(ctx, inputs, region) {
             self.t <= 0.0
-        } else if u_rising {
+        } else if u && !held_u {
             // Upstream `when u then passed = t <= yAcc`: the same value against the same
             // threshold as the clause below, so the same rule, or a `passed` set inside the
             // tolerance would be cleared here.
-            dwell_reached_with_probe(
-                ctx.numeric,
-                f64::from_bits(region[ACC_WORD]),
-                self.t,
-                self.t,
-                ctx.t(),
-            )
-        } else if u && dwell_reached_with_probe(ctx.numeric, live_y, self.t, self.t, ctx.t()) {
-            true
+            reached()
+        } else if u {
+            // Upstream `elsewhen u and time >= t + entryTime - yAcc`.
+            pre_passed || reached()
+        } else if held_u {
+            // The same clause, if it fired inside the interval that ends at this falling edge;
+            // upstream `elsewhen not u then passed = pre(passed)` keeps what it found.
+            pre_passed || dwell_passed_before(acc, self.t, self.t, ctx.t())
         } else {
             pre_passed
         }
@@ -266,6 +276,13 @@ impl Block for TimerAccumulating {
         region[TA_PASSED_WORD] = bool_word(self.t <= 0.0);
     }
 
+    fn advance_state(&self, ctx: &Ctx<'_>, region: &mut [u64]) {
+        if word_bool(region[PREV_U_WORD]) {
+            let acc = f64::from_bits(region[ACC_WORD]) + ctx.step();
+            region[ACC_WORD] = canonicalize_real(acc).to_bits();
+        }
+    }
+
     fn emit_from_state(
         &self,
         ctx: &Ctx<'_>,
@@ -273,19 +290,23 @@ impl Block for TimerAccumulating {
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        let y = self.y_now(ctx, inputs, region);
-        let passed = self.passed_now(ctx, inputs, region, y);
-        emit_real(0, y, emit);
-        emit(1, Value::Boolean(passed));
+        emit_real(0, Self::y_now(ctx, inputs, region), emit);
+        emit(1, Value::Boolean(self.passed_now(ctx, inputs, region)));
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let y = self.y_now(ctx, inputs, region);
-        let passed = self.passed_now(&ctx.already_emitted(), inputs, region, y);
-        region[ACC_WORD] = ctx.numeric.state_bits(ACC_WORD, y);
-        region[PREV_U_WORD] = bool_word(read_bool(inputs, 0));
+        let acc = Self::y_now(ctx, inputs, region);
+        let passed = self.passed_now(&ctx.already_emitted(), inputs, region);
+        region[ACC_WORD] = acc.to_bits();
         region[TA_PREV_RESET_WORD] = bool_word(settled_input(inputs, 1, 2, 0).w);
         region[TA_PASSED_WORD] = bool_word(passed);
+    }
+
+    fn commit_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        let acc = f64::from_bits(region[ACC_WORD]);
+        ctx.numeric.observe(Site::State(ACC_WORD), acc);
+        // The previous `u` of the next frame's edge tests is also the `u` held until it.
+        region[PREV_U_WORD] = bool_word(read_bool(inputs, 0));
     }
 }
 

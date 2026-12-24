@@ -169,15 +169,15 @@ fn integrator_resets_on_a_later_rise_and_skips_the_event_step() {
         &[("k", real(2.)), ("y_start", real(3.))],
     );
     // Half a second at u = 4 adds four. The rise after the long gap
-    // discards that gap; only the following half second adds another four.
+    // discards that gap, and each half second after it adds another four.
     for (t, trigger, reset, y) in [
         (20., true, 9., 3.),
-        (20.5, true, 9., 3.),
-        (21., false, 9., 7.),
+        (20.5, true, 9., 7.),
+        (21., false, 9., 11.),
         (24., true, 5., 5.),
-        (24.5, true, 8., 5.),
-        (25., true, 8., 9.),
-        (26., false, 8., 13.),
+        (24.5, true, 8., 9.),
+        (25., true, 8., 13.),
+        (26., false, 8., 21.),
         (27., true, -2., -2.),
     ] {
         assert_real(
@@ -307,13 +307,13 @@ fn windows_start_at_the_first_frame_and_weight_elapsed_time() {
     let path = "CDL.Reals.MovingAverage";
     for start in [0., 100.] {
         let mut engine = loaded(path, &[("delta", real(2.))]);
-        // Area at 2 s: 0.5*4 + 1.5*8 = 14. At 3 s the retained
-        // portion is one second at 8, followed by one at -2.
+        // Each input lasts until the next frame. Area at 2 s: 0.5*9 + 1.5*4 =
+        // 10.5. At 3 s the retained portion is one second at 4, then one at 8.
         for (elapsed, u, y) in [
             (0., 9., 0.),
-            (0.5, 4., 2. / 0.501),
-            (2., 8., 7.),
-            (3., -2., 3.),
+            (0.5, 4., 4.5 / 0.501),
+            (2., 8., 5.25),
+            (3., -2., 6.),
         ] {
             signal(&mut engine, start + elapsed, u, y);
         }
@@ -329,7 +329,7 @@ fn windows_start_at_the_first_frame_and_weight_elapsed_time() {
     // both configurations are halfway through the effective first window.
     for delta in [1e-6, 1e-5] {
         let mut engine = loaded(path, &[("delta", real(delta))]);
-        signal(&mut engine, 0., 0., 0.);
+        signal(&mut engine, 0., 1., 0.);
         signal(&mut engine, 5e-6, 1., 5e-6 / (5e-6 + 0.001));
         signal(&mut engine, 1e-5, 1., 1.);
     }

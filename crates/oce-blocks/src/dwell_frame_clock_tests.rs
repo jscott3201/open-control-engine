@@ -81,13 +81,7 @@ fn make(class: &str, table: &ParamTable) -> (Box<dyn Block>, Region) {
 }
 
 fn tick(block: &dyn Block, region: &mut Region, t: f64, inputs: &[Value]) -> Vec<Value> {
-    let diag = NoopDiagnostics;
-    let cx = region.ctx(t, &diag);
-    let mut out = Vec::new();
-    block.emit_from_state(&cx, inputs, region, &mut |_, value| out.push(value));
-    block.update_state(&cx, inputs, region);
-    region.accept(t);
-    out
+    region.frame(block, t, inputs, &NoopDiagnostics)
 }
 
 fn boolean(value: &Value) -> bool {

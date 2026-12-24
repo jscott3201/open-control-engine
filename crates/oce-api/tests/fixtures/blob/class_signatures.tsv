@@ -43,10 +43,10 @@ ae23b2e14307f99e	CDL.Reals.Hysteresis
 5d7bb4e59af4f73f	CDL.Reals.Less
 ee896ae2191cc492	CDL.Reals.LessThreshold
 7c9e0945494c71ac	CDL.Reals.Switch
-79103c6a27312e84	CDL.Reals.IntegratorWithReset
+f2eb95c1dbe81477	CDL.Reals.IntegratorWithReset
 d11ed1cb748bbd29	CDL.Reals.Derivative
 f364aa926078e592	CDL.Reals.LimitSlewRate
-de6a74de3561ad34	CDL.Reals.MovingAverage
+63a93f78876e8589	CDL.Reals.MovingAverage
 257179ec9a85a02c	CDL.Reals.Ramp
 5e6252da9000b309	CDL.Reals.PID
 040df2bd72d1a72f	CDL.Reals.PIDWithReset

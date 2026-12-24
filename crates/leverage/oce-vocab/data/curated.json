@@ -548,7 +548,7 @@
           "evidence": "Pinned Reals/IntegratorWithReset.mo and crates/oce-blocks/src/reals_integrator.rs; engine_agreement::reals_control::integrator_resets_on_a_later_rise_and_skips_the_event_step",
           "kind": "pitfall",
           "subject": "trigger",
-          "text": "A level already high at the first frame leaves y_start in place. A later rise emits y_reset_in immediately, without multiplying it by k or adding that frame's integral. Held high, the next frame emits the stored reset before integration advances."
+          "text": "A level already high at the first frame leaves y_start in place. A later rise emits y_reset_in immediately, without multiplying it by k or keeping the interval before it. Held high, it does not reset again: the next frame adds to it the integral of the u given at the reset."
         }
       ]
     },

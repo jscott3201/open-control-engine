@@ -303,14 +303,6 @@ impl Witnesses {
             Emit,
             &[FilterIncrement, FallingStep, RisingStep],
         );
-        let u = &[Real(1.), Real(0.), Boolean(false)][..];
-        self.run(
-            "CDL.Reals.IntegratorWithReset",
-            &[],
-            &[(0., u), (1., u)],
-            Update,
-            &[IntegralSlope, IntegralIncrement, IntegralSum],
-        );
         self.run(
             "CDL.Reals.MovingAverage",
             &[("delta", Real(1.5))],

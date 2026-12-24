@@ -431,7 +431,7 @@ fn provenance_source(g: &Golden) -> &'static str {
     } else if g.class_path == "CDL.Reals.LimitSlewRate" {
         "Buildings CDL.Reals.LimitSlewRate.mo plus the project-wide implicit Reals dynamics convention (implicit lag, then post-filter increment clamp); re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine"
     } else if g.class_path == "CDL.Reals.MovingAverage" {
-        "Buildings CDL.Reals.MovingAverage.mo window mean under the documented held-backward host-tick reconstruction, integrated piece by piece over [t-delta, t] without accumulating or interpolating mu; independent re-derivation"
+        "Buildings CDL.Reals.MovingAverage.mo window mean of an input held from each frame to the next (docs/design/block-wise-hold.md), integrated piece by piece over [t-delta, t] without accumulating or interpolating mu; independent re-derivation"
     } else if g.class_path == "CDL.Reals.Ramp" {
         "closed-form discrete recurrence from Buildings CDL.Reals.Ramp.mo plus the project-wide implicit Reals dynamics convention; re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine"
     } else if g.class_path == "CDL.Reals.Sources.Sin" {

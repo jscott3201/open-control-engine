@@ -533,7 +533,7 @@ readings to model time.
   then on.
 - After a restore, choose the origin so that the first frame follows the restored last frame time
   by one period. An origin taken from wall time makes the outage elapsed model time: a running
-  `TrueDelay` counts it, and `MovingAverage` spreads the first input over it
+  `TrueDelay` counts it, and `MovingAverage` holds the last input before the snapshot over it
   ([Restore continues model time](state-compatibility.md#continuation-of-published-library-rules)).
 - With model time kept contiguous, a rule that looks for a gap in model time does not see the
   outage. The frame-continuity flag is what tells it: the first frame after a restore reads false.

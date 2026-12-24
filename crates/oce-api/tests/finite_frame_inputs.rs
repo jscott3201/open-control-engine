@@ -203,14 +203,14 @@ fn integer_and_boolean_inputs_are_unaffected() {
 
 #[test]
 fn a_run_that_saw_refusals_is_bit_identical_to_one_that_never_did() {
-    // The integrator emits its prior accumulator, then advances it by u * dt (dt = 0 on the
-    // first tick); the frame where the trigger rises emits and stores y_reset_in instead.
-    // Hand-derived: x = 0 after t=0 (2 * 0), x = 0 + (-1) * 1 = -1 after t=1; the trigger rises
-    // at t=3, so that frame emits the reset value 0 (it would read -1 without the reset). A
-    // non-finite sample reaching it would latch NaN forever.
+    // Each input holds until the next frame; the frame where the trigger rises emits and stores
+    // y_reset_in instead of the integral. Hand-derived: y = 0 at t=0, y = 2 * 1 = 2 at t=1; the
+    // trigger rises at t=3, so that frame emits the reset value 0 (it would read 2 - 2 * 2 = -2
+    // without the reset). The second frame at t=3 replaces the input, so y = 4 * 4.5 = 18 at
+    // t=7.5. A non-finite sample reaching it would latch NaN forever.
     let script = [
         (0.0, entries(2.0, 0.0, false, 1)),
-        (1.0, entries(-1.0, 0.0, false, 1)),
+        (1.0, entries(-2.0, 0.0, false, 1)),
         (3.0, entries(0.5, 0.0, true, 1)),
         (3.0, entries(4.0, 5.0, false, 3)),
         (7.5, entries(0.25, 0.0, false, -2)),
@@ -221,8 +221,13 @@ fn a_run_that_saw_refusals_is_bit_identical_to_one_that_never_did() {
         .map(|(time, frame)| output_bits(&run(&mut clean, *time, frame)))
         .collect();
     let reference_state = clean.state_snapshot().unwrap();
-    assert_eq!(reference[1][2], ("urn:fin:y".to_owned(), 0.0_f64.to_bits()));
-    assert_eq!(reference[2][2], ("urn:fin:y".to_owned(), 0.0_f64.to_bits()));
+    for (frame, y) in [(0, 0.0_f64), (1, 2.0), (2, 0.0), (3, 0.0), (4, 18.0)] {
+        assert_eq!(
+            reference[frame][2],
+            ("urn:fin:y".to_owned(), y.to_bits()),
+            "frame {frame}"
+        );
+    }
     for bits in NON_FINITE {
         let bad = f64::from_bits(bits);
         let mut noisy = loaded();

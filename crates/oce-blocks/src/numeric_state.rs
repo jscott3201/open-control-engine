@@ -123,7 +123,10 @@ pub fn observe_live_state(class: &str, params: &ParamTable, words: &[u64], probe
         }
         Validator::TrueDelay => delay(0),
         Validator::TimerAccumulating => real(timing::ACC_WORD),
-        Validator::Integrator => real(reals_integrator::X_WORD),
+        Validator::Integrator => {
+            real(reals_integrator::X_WORD);
+            real(reals_integrator::HELD_U_WORD);
+        }
         Validator::Derivative => real(reals_filters::X_WORD),
         Validator::LimitSlewRate => {
             // A disabled limiter passes `u` through and never reads the stored value.

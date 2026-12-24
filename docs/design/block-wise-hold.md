@@ -383,6 +383,15 @@ Source: `y = if u then yAcc + time − entryTime else yAcc`, and on `not u`, `yA
   Its feedthrough stays as declared: `passed` reads `u(k)`, and the source's `y` depends on `u`
   structurally.
 
+**Erratum (2026-12-24, [#1212](https://github.com/jscott3201/open-control-engine/issues/1212)).** The rule for `passed` above is wrong at one point: a
+threshold reached exactly at the frame where `u` falls. The source keeps `passed` false there.
+Its documentation says so (`TimerAccumulating.mo:158`), and its equations agree: `not u` fires at
+that instant, and the `when` that sets `passed` needs `u`. So the falling frame sets `passed` only if
+`acc⁻` is past the threshold, not when it has just reached it. The comparison takes the dwell
+tolerance on both sides: an `acc⁻` within it, short or past, is a crossing at the frame. The next
+rising `u` then compares the accumulated time with the threshold and sets `passed`, as the source's
+`when u then passed = t <= yAcc` does.
+
 ## 3. A `FirstOrderHold` upstream
 
 `Discrete.FirstOrderHold` emits `pre_uSample + pre(c)·(time − tSample)` (`FirstOrderHold.mo:67`):

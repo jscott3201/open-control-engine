@@ -9,10 +9,12 @@
 //!
 //! - `OnCounter` with every event input delayed, none true at frame 0, matches the previous engine
 //!   count for count;
-//! - the integrating blocks match it in the frame of each reset and, under steady inputs, in
-//!   every output up to and including that frame; afterwards they lag it by the integration step
-//!   the reset frame does not take, and with changing inputs the reset value itself differs,
-//!   because it is taken from the inputs of the frame the delayed event fires at;
+//! - `PIDWithReset` matches it in the frame of each reset and, under steady inputs, in every
+//!   output up to and including that frame; afterwards it lags it by the integration step the
+//!   reset frame does not take, and with changing inputs the reset value itself differs, because
+//!   it is taken from the inputs of the frame the delayed event fires at;
+//! - `IntegratorWithReset` integrates the input each frame holds until the next one (issue
+//!   #1212), which the previous engine did not, so its two cases are derived from the rule alone;
 //! - the documented exception: an event input true at frame 0, which the previous engine ignored,
 //!   becomes an event at frame 1 behind a `Pre` (`pre_u_start = false`).
 //!
@@ -297,35 +299,25 @@ fn integrator_feeding_either_event_input_is_an_algebraic_loop() {
 }
 
 #[test]
-fn integrator_behind_pre_resets_at_the_previous_frame_then_lags_a_step() {
-    // Previous engine, no Pre: 0, 0, 1, 2, 3 (> 2.5 at frame 4: reset in that update), 0, 1, 2.
-    const PREVIOUS_ENGINE: [f64; 8] = [0.0, 0.0, 1.0, 2.0, 3.0, 0.0, 1.0, 2.0];
-    // Behind Pre the event fires at frame 5: emits 0 and stores it with no step, so frame 6
-    // emits 0 again: 0, 0, 1, 2, 3, 0, 0, 1 (the hand derivation of the design note's 0, 0, 1,
-    // 10, 10, 11 shape with reset 0).
-    let rule = [0.0, 0.0, 1.0, 2.0, 3.0, 0.0, 0.0, 1.0];
+fn integrator_behind_pre_resets_the_frame_after_its_output_crosses_the_threshold() {
+    // Each second adds 1. y(3) = 3 > 2.5 raises the threshold at frame 3, Pre shows it at frame 4,
+    // and the reset to 0 there discards the interval that would have given 4.
+    let rule = [0.0, 1.0, 2.0, 3.0, 0.0, 1.0, 2.0, 3.0];
     let frames: Vec<_> = (0..8)
         .map(|_| vec![("u", Value::Real(1.0)), ("yr", Value::Real(0.0))])
         .collect();
     let got = run(&self_resetting_integrator(true, true), &frames);
     assert_bits(&got, &reals(&rule));
-    assert_bits(&got[..6], &reals(&PREVIOUS_ENGINE[..6]));
-    assert_ne!(got[6].as_real().unwrap(), PREVIOUS_ENGINE[6]);
 }
 
 #[test]
-fn integrator_with_both_event_inputs_delayed_resets_to_the_previous_engines_value_then_lags() {
-    // Boundary trigger rises at frames 2 and 5; y feeds y_reset_in. Previous engine, no delay:
-    // frame 2 stores y(2) = 1, shown at 3; 1 + 1 = 2 at 4; frame 5 stores y(5) = 3, shown at 6.
-    const PREVIOUS_ENGINE: [f64; 8] = [0.0, 0.0, 1.0, 1.0, 2.0, 3.0, 3.0, 4.0];
-    // Delayed (Pre on trigger, UnitDelay(1 s) on y_reset_in): the event fires at 3 with
-    // y_reset_in(3) = y(2) = 1, emits 1 with no step, so 1 again at 4; at 6 with y(5) = 2.
-    let rule = [0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0];
+fn integrator_with_both_event_inputs_delayed_resets_to_its_output_of_the_frame_before() {
+    // The boundary trigger rises at frames 2 and 5, and Pre shows it at 3 and 6. UnitDelay(1 s)
+    // gives y_reset_in(3) = y(2) = 2 and y_reset_in(6) = y(5) = 4; every other second adds 1.
+    let rule = [0.0, 1.0, 2.0, 2.0, 3.0, 4.0, 4.0, 5.0];
     let frames: Vec<_> = (0..8)
         .map(|i| vec![("u", Value::Real(1.0)), ("trg", Value::Boolean(i % 3 == 2))])
         .collect();
     let got = run(&self_resetting_integrator(false, true), &frames);
     assert_bits(&got, &reals(&rule));
-    assert_bits(&got[..4], &reals(&PREVIOUS_ENGINE[..4]));
-    assert_ne!(got[4].as_real().unwrap(), PREVIOUS_ENGINE[4]);
 }

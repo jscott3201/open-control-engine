@@ -61,9 +61,9 @@ fn restore_checks_occupied_checkpoint_integrals_before_installing_structurally_v
     let slot = moving_average(&exec);
     let (block, offset) = (slot.block, slot.offset);
     let initial = exec.state_words().to_vec();
-    let cap = (slot.len - 5) / 2;
+    let cap = (slot.len - 6) / 2;
     assert_eq!(&initial[offset + 2..offset + 4], &[0, 1]);
-    let first = 5 + cap;
+    let first = 6 + cap;
     let mut words = initial.clone();
     words[offset + first + 1] = f64::NAN.to_bits(); // unused checkpoint
     let cell = Cell::new(None);
@@ -125,7 +125,7 @@ fn an_interrupted_frame_refuses_even_a_numerically_faulting_continuation() {
         exec.restore_state_words_with_probe(&words, Probe::recording(&cell)),
         Err(RestoreFault::Numeric(_))
     ));
-    // The third closely spaced checkpoint coalesces and notifies the host mid-update.
+    // The third closely spaced checkpoint coalesces and notifies the host in the advance pass.
     let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         exec.execute_frame(2e-9, &inputs, &InterruptOnCoalescing)
     }));

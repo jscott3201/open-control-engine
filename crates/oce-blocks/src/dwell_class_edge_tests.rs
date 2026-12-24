@@ -31,14 +31,8 @@ fn make(class: &str, table: &ParamTable) -> (Box<dyn Block>, Region) {
 }
 
 fn tick(block: &dyn Block, region: &mut Region, t: f64, inputs: &[bool]) -> Vec<Value> {
-    let diag = NoopDiagnostics;
-    let cx = region.ctx(t, &diag);
     let inputs: Vec<Value> = inputs.iter().map(|u| Value::Boolean(*u)).collect();
-    let mut out = Vec::new();
-    block.emit_from_state(&cx, &inputs, region, &mut |_, value| out.push(value));
-    block.update_state(&cx, &inputs, region);
-    region.accept(t);
-    out
+    region.frame(block, t, &inputs, &NoopDiagnostics)
 }
 
 fn boolean(value: &Value) -> bool {
@@ -134,16 +128,46 @@ fn timer_accumulating_never_reads_true_false_true_across_a_rising_edge() {
         );
         let (passed, accumulated) = frame(true, false, &mut region);
         assert!(passed, "three steps in, from {start}");
-        // `u` drops for two frames: `passed` holds and the accumulated time does not move.
-        assert_eq!(frame(false, false, &mut region), (true, accumulated));
-        assert_eq!(frame(false, false, &mut region), (true, accumulated));
-        // The rising edge reads the same accumulated time against the same threshold.
+        // `u` drops for two frames: `passed` holds. The first of them ends an interval over which
+        // `u` was true, and after it the accumulated time does not move.
+        let (passed, after_the_fall) = frame(false, false, &mut region);
+        assert!(passed && after_the_fall > accumulated, "from {start}");
+        assert_eq!(frame(false, false, &mut region), (true, after_the_fall));
         assert_eq!(
             frame(true, false, &mut region),
-            (true, accumulated),
+            (true, after_the_fall),
             "the rising edge, from {start}"
         );
         assert!(frame(true, false, &mut region).0);
+    }
+    // `u` falls at the time of the frame that set `passed`, so nothing is accumulated and the
+    // rising edge reads the very value the threshold comparison read.
+    for start in [0.0, 1_000_000.0, 1.7e9] {
+        let table = params(&[("t", Value::Real(0.3))]);
+        let (block, mut region) = make("CDL.Logical.TimerAccumulating", &table);
+        let mut t = start;
+        let mut passed = Vec::new();
+        for (u, step) in [
+            (false, 0.0),
+            (true, 0.1),
+            (true, 0.1),
+            (true, 0.1),
+            (true, 0.1),
+            (false, 0.0),
+            (false, 0.1),
+            (true, 0.1),
+            (true, 0.1),
+        ] {
+            t += step;
+            passed.push(boolean(
+                &tick(block.as_ref(), &mut region, t, &[u, false])[1],
+            ));
+        }
+        assert_eq!(
+            passed,
+            [false, false, false, false, true, true, true, true, true],
+            "from {start}"
+        );
     }
     // The case is the one the rule exists for: from 1e6 s the three steps sum to less than
     // the threshold, so the exact comparison at the edge would have answered false.
@@ -171,16 +195,16 @@ fn timer_accumulating_can_pass_at_a_later_edge_where_the_clock_is_coarser() {
     let rise = two_30 - 12.0;
     tick(block.as_ref(), &mut region, rise - 1.0, &[false, true]);
     tick(block.as_ref(), &mut region, rise, &[true, false]);
+    // `u` falls there: the interval that ends at the fall is accumulated, and does not reach the
+    // threshold.
     let y = tick(
         block.as_ref(),
         &mut region,
         rise + threshold - short,
-        &[true, false],
+        &[false, false],
     );
     assert!(!boolean(&y[1]));
     assert_eq!(f64::from_bits(region[0]), threshold - short);
-    let y = tick(block.as_ref(), &mut region, two_30 - 1.0, &[false, false]);
-    assert!(!boolean(&y[1]));
     // Past 2^30 s four units are 9.5e-7 s: the edge finds the same value expired.
     let y = tick(block.as_ref(), &mut region, two_30 + 1.0, &[true, false]);
     assert!(boolean(&y[1]));
@@ -189,7 +213,10 @@ fn timer_accumulating_can_pass_at_a_later_edge_where_the_clock_is_coarser() {
 /// Design note, section 2.4, the documented limit (accepted by the lead session on
 /// 2026-12-04, not an owner ruling): when a negative clock passes a power of two toward zero
 /// between the frame that set `passed` and a later rising edge, the edge's tolerance is the
-/// smaller one and `passed` reads true, false, true. Pinned so a change to it is seen.
+/// smaller one and `passed` reads true, false, true. It takes a `u` that falls at the time of
+/// the frame that set `passed`, or within the missing time after it: the interval up to a later
+/// fall is accumulated and carries the value past the threshold. Pinned so a change to it is
+/// seen.
 #[test]
 fn timer_accumulating_on_a_negative_clock_can_clear_passed_across_a_power_of_two() {
     let threshold = 10.0;
@@ -204,7 +231,7 @@ fn timer_accumulating_on_a_negative_clock_can_clear_passed_across_a_power_of_two
     let mut passed = Vec::new();
     for (t, u) in [
         (set_at, true),
-        (set_at + 0.25, false),
+        (set_at, false),
         (-(two_30 - 1.0), true),
         (-(two_30 - 1.25), true),
     ] {
@@ -336,15 +363,9 @@ fn first_frame_reading(
     output: usize,
     wanted: bool,
 ) -> Option<usize> {
-    let diag = NoopDiagnostics;
     (0..12_u8).find_map(|frame| {
-        let cx = region.ctx(f64::from(frame), &diag);
         let k = usize::from(frame);
-        let inputs = inputs(k);
-        let mut out = Vec::new();
-        block.emit_from_state(&cx, &inputs, region, &mut |_, value| out.push(value));
-        block.update_state(&cx, &inputs, region);
-        region.accept(f64::from(frame));
+        let out = region.frame(block, f64::from(frame), &inputs(k), &NoopDiagnostics);
         (boolean(&out[output]) == wanted).then_some(k)
     })
 }

@@ -213,8 +213,8 @@ refuses it there (`MalformedSnapshot` at offset 22).
 
 The byte cap is 67,108,864 inclusive. It bounds the whole snapshot, so it also bounds the state
 words a capturable model may hold. Most classes hold a few words, but `CDL.Reals.MovingAverage`
-sizes its checkpoint ring from `delta`: 4109 words (about 33 KB) for `delta ≤ 1024 s`, about
-`4·delta` words up to 65536 s, and at most 262157 words (about 2.1 MB). A model with a few dozen
+sizes its checkpoint ring from `delta`: 4110 words (about 33 KB) for `delta ≤ 1024 s`, about
+`4·delta` words up to 65536 s, and at most 262158 words (about 2.1 MB). A model with a few dozen
 maximum-size windows loads and runs, but `state_snapshot` refuses it with `SnapshotTooLarge`.
 Nothing checks this total at load. Integers and Real/state words are little-endian; Real payloads
 preserve all bits, including signed zero and NaN payloads. Strings are length-prefixed UTF-8.
@@ -318,8 +318,9 @@ state across a restart.
 Restore continues **model time**; it does not decide what a gap in that time means. If the first
 frame after a restart arrives later than one tick after the snapshot, the restored blocks treat the
 gap as elapsed time: a satisfied `TrueDelay` counts the outage toward its delay, and
-`MovingAverage` integrates the first post-restart input over the whole gap (with AHU-0004, one
-state change seen across a one-hour gap reads as twelve). The same frames would do the same in an
+`MovingAverage` holds the last input before the snapshot over the whole gap (with AHU-0004, one
+state change seen at the last frame before a one-hour gap reads as twelve, and one seen at the first
+frame after it counts once). The same frames would do the same in an
 engine that never restarted. Choosing the resume time, and whether an outage is a gap, a cold start
 or a host `NO_EVAL` window, is host frame policy.
 

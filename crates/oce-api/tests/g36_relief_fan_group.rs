@@ -65,7 +65,9 @@ fn pair(path: &str, value: Value) -> (String, Value) {
 }
 
 fn input_row(t: f64) -> Inputs {
-    let supply_enabled = (300.0..2220.0).contains(&t);
+    // The averaged pressure closes the dampers at 2220 s, through the latch; the supply fans stop a
+    // row later, so that row shows the latch alone.
+    let supply_enabled = (300.0..2235.0).contains(&t);
     Inputs {
         supply: [supply_enabled, supply_enabled],
         pressure: if (300.0..1620.0).contains(&t) {
@@ -321,7 +323,7 @@ fn relief_fan_group_trace(time: &[f64]) -> Trace {
         let proof_real = row.proof.map(bool_to_real);
         let ena_rel = REL_FAN_MAT.map(|fan| fan[0] * supply_real[0] + fan[1] * supply_real[1]);
         let gai = each4(|i| ena_rel[i] * STA_VEC[i]);
-        let average = moving_average.output(t, row.pressure);
+        let average = moving_average.output(t);
         let controller = (average / DP_BUI_SET - 1.0).clamp(0.0, 1.0);
         let ena_rel_group = row.supply[0] || row.supply[1];
         let gated_controller =
@@ -455,19 +457,21 @@ struct MovingAverageState {
     t_start: f64,
     prev_t: Option<f64>,
     mu: f64,
+    /// The input of frame `prev_t`, which the interval since it integrates (issue #1212).
+    held: f64,
     points: Vec<(f64, f64)>,
 }
 
 impl MovingAverageState {
     const DELTA: f64 = 300.0;
 
-    fn mu_now(&self, t: f64, input: f64) -> f64 {
-        self.mu + input * self.prev_t.map_or(0.0, |prev| t - prev)
+    fn mu_now(&self, t: f64) -> f64 {
+        self.mu + self.held * self.prev_t.map_or(0.0, |prev| t - prev)
     }
 
-    fn output(&self, t: f64, input: f64) -> f64 {
+    fn output(&self, t: f64) -> f64 {
         let t_start = self.prev_t.map_or(t, |_| self.t_start);
-        let mu_now = self.mu_now(t, input);
+        let mu_now = self.mu_now(t);
         let mu_del = self.mu_at(t - Self::DELTA, t, mu_now);
         let denom = crate::moving_average::divisor(t, t_start, Self::DELTA);
         (mu_now - mu_del) / denom
@@ -475,13 +479,14 @@ impl MovingAverageState {
 
     fn update(&mut self, t: f64, input: f64) {
         let first = self.prev_t.is_none();
-        let mu_now = self.mu_now(t, input);
+        let mu_now = self.mu_now(t);
         if first {
             self.t_start = t;
         }
         self.prune(t - Self::DELTA);
         self.store(t, mu_now);
         self.mu = mu_now;
+        self.held = input;
         self.prev_t = Some(t);
     }
 

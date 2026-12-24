@@ -23,8 +23,9 @@
 //! 4. *Commit*: every `[S]` block stores the inputs it holds until the next frame via
 //!    `commit_state`.
 //!
-//! `docs/design/block-wise-hold.md` §1 defines the four; no registry class overrides the advance or
-//! the commit yet, so both are no-ops today.
+//! `docs/design/block-wise-hold.md` §1 defines the four. The classes that integrate a held input
+//! override the advance and the commit: `CDL.Reals.IntegratorWithReset`, `CDL.Reals.MovingAverage`
+//! and `CDL.Logical.TimerAccumulating` (issue #1212). For every other class both are no-ops.
 //!
 //! The update pass is **separate** — run after every emit — so a loop-breaker's `update_state`
 //! reads its feedback input at the **current** tick's value. (An inline per-block "emit then

@@ -580,8 +580,8 @@ every mode, `PIDWithReset` in its stateful modes, `IntegratorWithReset` and `OnC
 event inputs feed through, issue #768), and the multi-output stateful blocks
 `Logical.Timer`, `Logical.TimerAccumulating`, `Logical.Proof` and `Integers.Change`. Feedback
 through any of them is either a genuine connector-level loop (`algebraic-loop`) or is cut by a
-state-holding block; a loop cut only by the state of `IntegratorWithReset` is refused as a
-`continuous-loop` ([below](#loops-closed-through-a-continuous-block-are-refused)). The scheduler also handles a stateful block that has a state-only output next
+state-holding block; a loop cut only by the state of `IntegratorWithReset` or `MovingAverage`
+is refused as a `continuous-loop` ([below](#loops-closed-through-a-continuous-block-are-refused)). The scheduler also handles a stateful block that has a state-only output next
 to a feedthrough output, but no registered class has that shape today. The scheduler's own tests
 cover that case with synthetic blocks.
 
@@ -652,10 +652,10 @@ sample; and the **state edge** `u → y` of `CDL.Reals.IntegratorWithReset` and
   `TimerAccumulating.u` or through `Logical.Pre`, is not a continuous loop, nor is one that
   leaves and comes back, through a comparison and `BooleanToReal` or through `RealToInteger` and
   `IntegerToReal`;
-- a loop through `PID`, `LimitSlewRate`, `Derivative`, `Ramp` or `MovingAverage` alone, with no
-  integrator, closes through feedthrough only and stays an `algebraic-loop`. `MovingAverage`
-  declares `u → y` as feedthrough until its block-wise hold lands, so a loop through it alone is
-  refused as `algebraic-loop` first, and one through it and an integrator as `continuous-loop`.
+- a loop through `MovingAverage` alone is refused with `continuous-loop` too: its `u` reaches `y`
+  only through its state (issue #1212);
+- a loop through `PID`, `LimitSlewRate`, `Derivative` or `Ramp` alone, with no state edge, closes
+  through feedthrough only and stays an `algebraic-loop`.
 
 The algebraic-loop checks run first: a model with both kinds of loop is refused as
 `algebraic-loop`. Feedback from an integrator's own `y` into its own `trigger` or `y_reset_in`
@@ -723,8 +723,8 @@ exhaustive `CDL.Logical.Nand` Boolean case, one stateful `CDL.Logical.Toggle` ev
 finite `CDL.Reals.Line` matrix with exact binary64 operations, and one seven-state exact-bit case
 for the composed G36 `Reliefs` leaf. Beside them, one OpenModelica run per pilot checks the event
 timing of `OnCounter`, `TriggeredSampler`, `TriggeredMax`, `IntegratorWithReset` and `PIDWithReset`
-(PI) exactly over two ten-frame scenarios each, and `IntegratorWithReset`'s integration on a ramp
-(issue #670); runs of upstream's `CoolingCoilValve` check its resets on the 78 synthetic Building 33
+(PI) exactly over two ten-frame scenarios each, and `IntegratorWithReset`'s integration on a ramp,
+which it equals at every frame (issues #670 and #1212); runs of upstream's `CoolingCoilValve` check its resets on the 78 synthetic Building 33
 frames (issue #787). Two of them showed the engine and OpenModelica apart where a pulse such as
 `Change` is true on two consecutive frames; the settled-value rule of issue #800 resolved both, and
 eight pilots against the pinned Buildings classes check it, with ten registered differences that
