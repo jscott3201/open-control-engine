@@ -48,8 +48,10 @@ presence, and `assemble_manifest` sorts but keeps a duplicate, which only the de
 the decoder's strict-order checks move to the front of `validate_manifest`, with today's messages:
 the seven `push_strict` calls (enum classes, parameter names, block keys, connector keys,
 connections, driver keys, state-slot keys), the same comparison of input definitions in
-`read_inputs`, and the search for a repeated enum member name. The decoder still calls
-`validate_manifest` at its end; until then its allocation budget bounds what it reads. `resume`
+`read_inputs`, and the search for a repeated enum member name. They keep the order of the bytes, so
+the first message stays the same. A refusal while the record is built names offset 0, because there
+are no bytes yet. The decoder still calls `validate_manifest` at its end; until then its allocation
+budget bounds what it reads, and it still claims the index of the member search. `resume`
 builds the record inside its `rebuilt` closure, from the new blocks and state, because only an error
 of that closure puts the old parameter values back.
 
@@ -280,9 +282,10 @@ between, so a host can bound all of it.
 **The manifest export.** `program_manifest` assembles the manifest on request, for a host that wants
 to know what changed. A host stores it once for each program, not with each snapshot.
 `ProgramManifest` is `Clone + Send + Sync` and has `identity()`, `model_id()`, `as_bytes()`,
-`from_bytes()` and `compare(&other)`. `compare` returns today's `IncompatibleExecution` with today's
-subjects. A snapshot gains `program_identity()` and `model_id()`, so that a host can find the export
-that belongs to it. The layout, little-endian and at most 64 MiB in all:
+`from_bytes()` and `compare(&other)`. `compare` checks the ABI revision first, because the manifest
+does not hold it, and returns today's `IncompatibleExecution` with today's subjects. A snapshot
+gains `program_identity()` and `model_id()`, so that a host can find the export that belongs to it.
+The layout, little-endian and at most 64 MiB in all:
 
 | Field | Bytes |
 | --- | --- |
@@ -295,7 +298,9 @@ The identity is not stored: `identity()` hashes the ABI revision, the engine ver
 manifest bytes, so it cannot disagree with them. Another engine version is refused. The decoder is
 today's bounded manifest decoder with its allocation budget. `program_manifest` decodes what it
 wrote before it returns it, as a capture does today. That covers the budget too, which building the
-record does not check.
+record does not check. So a program with very long names can load and capture while
+`program_manifest` returns `MalformedSnapshot`, which names the budget. Today `state_snapshot`
+refuses such a program.
 
 ## Who reads the names out of the bytes today
 
@@ -360,11 +365,14 @@ adds the period to the snapshot after #1261.
   also quotes the load's message in three places, which then names the export.
 * `IncompatibleExecution` becomes `ProgramMismatch`: `state_contract.rs` (two places),
   `composition_identity.rs`, `library_rule_state_continuation.rs`, `state_tests.rs`,
-  `state_compatibility_tests.rs`, `state_format_golden_tests.rs`, `state_manifest_refusal_tests.rs`
-  and `state_resource_tests.rs`. A test that names the subject also compares two exports.
-* A decoded snapshot has no manifest: the last four, `state_portability_tests.rs` and
-  `state_lowering_tests.rs` use an export or the placement field. `state_skipped_total_tests.rs` and
-  `state_restore_validation_tests.rs` edit a decoded image and encode it again; they edit the bytes.
+  `state_compatibility_tests.rs`, `state_manifest_refusal_tests.rs` and `state_resource_tests.rs`. A
+  test that names the subject also compares two exports. `state_format_golden_tests.rs` keeps the
+  error: it refuses another ABI revision.
+* A decoded snapshot has no manifest: `state_compatibility_tests.rs`,
+  `state_format_golden_tests.rs`, `state_manifest_refusal_tests.rs`, `state_resource_tests.rs`,
+  `state_portability_tests.rs` and `state_lowering_tests.rs` use an export or the placement field.
+  `state_skipped_total_tests.rs` and `state_restore_validation_tests.rs` edit a decoded image and
+  encode it again; they edit the bytes.
 * `from_bytes` no longer finds "execution fingerprint does not match its manifest":
   `state_old_layout.rs`, `engine_0_5_0_artefacts.rs`, `engine_0_6_0_artefacts.rs` and
   `state_codec_tests.rs` keep their fixtures and expect another refusal. In
