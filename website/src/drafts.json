@@ -5,6 +5,7 @@
   "cdl-semantics-audit",
   "connector-propagation",
   "documentation-release",
+  "engine-state-snapshot",
   "event-iteration",
   "explicit-quantity-evidence",
   "frame-cadence",
