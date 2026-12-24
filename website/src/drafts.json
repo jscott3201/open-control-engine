@@ -4,6 +4,7 @@
   "brick-binding",
   "cdl-semantics-audit",
   "connector-propagation",
+  "declared-frame-period",
   "documentation-release",
   "engine-state-snapshot",
   "event-iteration",
