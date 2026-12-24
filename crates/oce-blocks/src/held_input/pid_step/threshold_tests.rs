@@ -96,8 +96,8 @@ fn a_leave_from_an_excess_of_exactly_zero() {
     let (row, trace) = assert_meets("equality: u₀ = 0 in V2", Threshold::NoExcess);
     assert_eq!((trace.switches, trace.end_regime), (4, Some(-1.0)));
     assert!(matches!(row.exact, Exact::Ordinary(_)));
-    // The same start by hand: `P = 0.5`, `x_I = 0.5` and the limit 1 put a PI exactly on its upper
-    // limit; I9 calls it between the limits, so V2 is not reached and nothing is lost.
+    // A step that starts exactly on the limit does not come this way: `P = -0.5`, `x_I = 1.5` and
+    // the limit 1. I9 calls that start between the limits, so nothing leaves and nothing switches.
     let mut row = named("equality: a = 1 in G2");
     (row.e, row.states.x_i, row.h) = (-0.5, 1.5, 0.25);
     let (states, trace) = at_step(&row, row.h);
