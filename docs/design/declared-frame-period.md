@@ -155,14 +155,15 @@ whole child engine: AHU-0022 fell from 1,069,280 B to 12,836 B, with the sharing
 
 ## 4. The snapshot and the checkpoint
 
-The layout and the checkpoint's program record belong to the note for
-[#1261](https://github.com/jscott3201/open-control-engine/issues/1261) (draft in #1308). This
-feature needs five things from it:
+The layout and the checkpoint's program record belong to the
+[snapshot note](engine-state-snapshot.md) (#1278, #1261), which reserves the place for the period.
+This feature fills it:
 
 1. One plain field for the period: the eight reserved bytes hold its bits. All zero bits mean "not
-   declared", because zero is not a legal period.
-2. The field is compared bit for bit before the program identity. The identity covers each block's
-   state length, so without this order the refusal would not name the cause.
+   declared", because zero is not a legal period. `from_bytes` refuses any other illegal value.
+2. The field is compared bit for bit after the target platform and the ABI revision, and before the
+   program identity. The identity covers each block's state length, so without this order the
+   refusal would not name the cause.
 3. The error is `EngineStateError::FramePeriodMismatch { snapshot, target }`, both optional. Its
    text prints both periods, or "not declared".
 4. `EngineCheckpoint` holds the period in its program record. `to_snapshot` reads only the
