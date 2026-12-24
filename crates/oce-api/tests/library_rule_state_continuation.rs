@@ -1,11 +1,14 @@
 //! Durable state continuation over two published open-control-library fault rules.
 //!
-//! AHU-0016 holds a `Logical.TrueDelay` persistence timer (900 s); AHU-0004 holds a
-//! `Reals.MovingAverage` trailing window (3600 s) feeding another `TrueDelay` (3600 s). Both CXF
-//! graphs are byte-copied from the Library, never edited; their scenario vectors are the
-//! Library's in the `oce/vectors/v1` format (see `fixtures/library_rules/README.md`). An engine
-//! crate cannot depend on the leverage crate that owns that format (`oce-verify`), so this test
-//! keeps its own small reader of the shape.
+//! AHU-0016 holds a `Logical.TrueDelay` persistence timer (900 s). AHU-0004 counts state changes
+//! over the trailing hour with an `Integers.OnCounter`, a `Discrete.Sampler` and twelve
+//! `Discrete.UnitDelay` stages on a 300 s grid, feeds the count to a `TrueDelay` (3600 s), and
+//! reports with a second output, `yWindowValid`, whether the count can be read. Both CXF graphs
+//! are byte-copied from the Library, never edited; their scenario vectors are the Library's in the
+//! `oce/vectors/v1` format (see `fixtures/library_rules/README.md`). An engine crate cannot depend
+//! on the leverage crate that owns that format (`oce-verify`), so this test keeps its own small
+//! reader of the shape. `moving_average_window` runs the same schedules through the counter that
+//! AHU-0004 had before, a `Reals.MovingAverage`, which neither rule holds any more.
 //!
 //! Run A drives one engine uninterrupted across each scenario. Run B captures
 //! `Engine::state_snapshot` partway, takes the bytes through a host-envelope stand-in, parses them
@@ -14,6 +17,12 @@
 //! compared with `Value::bit_eq`) and the full canonical state bytes after every frame must equal
 //! Run A's. The Library vectors' own expectations are checked against Run A, and a cold start at
 //! the same point must diverge, so equality cannot come from state that was never at risk.
+//!
+//! `sampled_window` places AHU-0004's named restarts: inside the counting window, inside a sample
+//! interval, while the alarm delay runs, and across an outage.
+
+mod moving_average_window;
+mod sampled_window;
 
 use oce_api::{
     Engine, EngineStateError, EngineStateSnapshot, OcError, PointDirection, StatePortability,
@@ -413,47 +422,52 @@ fn library_fixtures_meet_their_own_vectors_uninterrupted() {
     }
 }
 
-/// Run B for every single restart point: the bytes Run A captured after tick `k` (or after load,
-/// before any frame) resume a fresh engine, which must then reproduce Run A's remaining rows.
+/// Run B for one restart point: the bytes Run A captured after tick `point` (or after load, before
+/// any frame) resume a fresh engine, which must then reproduce Run A's remaining rows.
 ///
-/// To keep the sweep inside the per-PR CI budget, continuation rows compare every boundary and
+/// To keep the sweeps inside the per-PR CI budget, continuation rows compare every boundary and
 /// internal output bit-exactly and the final row also compares the full canonical state bytes.
 /// The chained and mid-window tests compare state bytes after every frame.
-fn assert_single_restart_at_every_tick(rule: &Rule) {
-    for scenario in &scenarios(rule) {
+fn assert_single_restart(rule: &Rule, scenario: &Scenario, a: &[Row], point: Option<u64>) {
+    let captured = match point {
+        None => load(rule).state_snapshot().unwrap().into_bytes(),
+        Some(tick) => a[tick as usize].state.clone().unwrap(),
+    };
+    let mut engine = resume(rule, captured, 1);
+    let next = point.map_or(0, |k| k + 1);
+    for tick in next..=scenario.ticks {
+        let last = tick == scenario.ticks;
+        let row = advance(&mut engine, scenario, tick, last);
+        let reference = &a[tick as usize];
+        assert!(
+            same_outputs(reference, &row) && (!last || reference.state == row.state),
+            "{} / {} / restart after {point:?}: diverged at t = {} s\nA: {:?}\nB: {:?}",
+            rule.id,
+            scenario.name,
+            reference.time,
+            reference.connectors,
+            row.connectors
+        );
+    }
+}
+
+fn assert_single_restart_at_every_tick(rule: &Rule, scenarios: &[Scenario]) {
+    for scenario in scenarios {
         let a = uninterrupted(rule, scenario);
-        let at_load = load(rule).state_snapshot().unwrap().into_bytes();
-        let points = std::iter::once((None, at_load))
-            .chain((0..scenario.ticks).map(|k| (Some(k), a[k as usize].state.clone().unwrap())));
-        for (point, captured) in points {
-            let mut engine = resume(rule, captured, 1);
-            let next = point.map_or(0, |k| k + 1);
-            for tick in next..=scenario.ticks {
-                let last = tick == scenario.ticks;
-                let row = advance(&mut engine, scenario, tick, last);
-                let reference = &a[tick as usize];
-                assert!(
-                    same_outputs(reference, &row) && (!last || reference.state == row.state),
-                    "{} / {} / restart after {point:?}: diverged at t = {} s\nA: {:?}\nB: {:?}",
-                    rule.id,
-                    scenario.name,
-                    reference.time,
-                    reference.connectors,
-                    row.connectors
-                );
-            }
+        for point in std::iter::once(None).chain((0..scenario.ticks).map(Some)) {
+            assert_single_restart(rule, scenario, &a, point);
         }
     }
 }
 
 #[test]
 fn persistence_rule_single_restart_at_every_tick_continues_identically() {
-    assert_single_restart_at_every_tick(&AHU_0016);
+    assert_single_restart_at_every_tick(&AHU_0016, &scenarios(&AHU_0016));
 }
 
 #[test]
-fn moving_window_rule_single_restart_at_every_tick_continues_identically() {
-    assert_single_restart_at_every_tick(&AHU_0004);
+fn counting_rule_single_restart_at_every_tick_continues_identically() {
+    assert_single_restart_at_every_tick(&AHU_0004, &scenarios(&AHU_0004));
 }
 
 #[test]
@@ -498,39 +512,6 @@ fn persistence_timer_survives_a_mid_dwell_restart() {
     let a = uninterrupted(rule, transient);
     let b = interrupted(rule, transient, &[Some(mid)]);
     assert_identical(rule, transient, "mid-dwell, released", &a, &b);
-}
-
-#[test]
-fn moving_window_and_persistence_survive_mid_window_restarts() {
-    let rule = &AHU_0004;
-    let all = scenarios(rule);
-    // (scenario, snapshot time, what the state holds at that instant)
-    let points = [
-        // Window still filling (t < 3600 s), count above os_max, persist mid-delay.
-        ("sustained_thrash", 1800.0),
-        // Full window, persist 1800 s into its 3600 s delay after count crossed at 6000 s.
-        ("eight_per_hour_trips", 7800.0),
-        // Fault asserted, burst over, count decaying as pulses leave the trailing hour.
-        ("burst_ages_out_of_window", 11400.0),
-        // Partially filled window carrying an extrapolated warm-up rate.
-        ("warmup_rate_never_asserts", 900.0),
-    ];
-    for (name, seconds) in points {
-        let scenario = scenario(&all, name);
-        let a = uninterrupted(rule, scenario);
-        let tick = tick_at(scenario, seconds);
-        let count = connector(&a[tick as usize], "count.y");
-        assert!(
-            matches!(count, Value::Real(value) if value > 0.0),
-            "{name}: window holds pulses at {seconds} s, count = {count:?}"
-        );
-        let b = interrupted(rule, scenario, &[Some(tick)]);
-        assert_identical(rule, scenario, &format!("mid-window {seconds} s"), &a, &b);
-        assert!(
-            cold_start_diverges(rule, scenario, tick, &a),
-            "{name}: a cold start at {seconds} s would empty the window"
-        );
-    }
 }
 
 #[test]

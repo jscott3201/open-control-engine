@@ -127,7 +127,7 @@ Run one model from a fresh state and observe its outputs. Unlike `verify`, this 
 expectations, computes no comparisons and writes no receipt. Run once per independent scenario.
 
 ```sh
-printf 'time,clg_vlv_cmd,htg_vlv_cmd\n0,0,0\n60,1,1\n' | oce replay rule.cxf.jsonld -
+printf 'time,Valve_Position_Command__Cooling_Valve,Valve_Position_Command__Heating_Valve\n0,0,0\n60,1,1\n' | oce replay rule.cxf.jsonld -
 oce replay controller.oce trend.csv --time-column stamp --origin 2026-11-08T00:00:00Z \
   --map TZon=temperature --grid-step 5 --missing hold:60 --on-refusal continue
 oce replay - trend.csv --from cxf --format canonical < rule.cxf.jsonld > run.trace
@@ -250,8 +250,9 @@ note](../../../docs/design/vectors.md), "CLI"; the owner's rulings in "Part 4's 
   - `compare_ms`: `0`, because comparing cannot be timed apart from running outside the library.
 - **The in-repo replay gate.** `tests/replay_gate.rs` runs the built binary over both in-repo
   library rules, read in place, and requires exit `0` and stdout byte-equal to `oce-verify`'s
-  golden receipts. It runs in the leverage lane on every PR. This is the M3 "In-repo rules
-  replay" evidence.
+  golden receipts. It also holds each receipt's content id, spec id, pass result and body to the
+  receipt the library committed for the rule. It runs in the leverage lane on every PR. This is
+  the M3 "In-repo rules replay" evidence.
 
 ## `oce verify --commission`
 

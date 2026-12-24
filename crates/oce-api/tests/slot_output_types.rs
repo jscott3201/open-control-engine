@@ -252,12 +252,12 @@ fn every_corpus_output_is_typed_as_declared_before_any_frame_and_every_frame_agr
         assert_eq!(slots.output_types(), types.as_slice(), "{name}");
     }
     // Volume pins: the 132 catalog outputs (102 Real, 18 Integer, 12 Boolean, counted from the
-    // documents) plus one Boolean per library rule; ten fixtures interleave types. A sweep that
-    // stops discovering outputs, or a corpus with no mixed-type boundary, would otherwise pass
-    // vacuously.
-    assert_eq!((real, integer, boolean), (102, 18, 14));
+    // documents) plus the library rules' three Boolean ones, two of them AHU-0004's; ten fixtures
+    // interleave types. A sweep that stops discovering outputs, or a corpus with no mixed-type
+    // boundary, would otherwise pass vacuously.
+    assert_eq!((real, integer, boolean), (102, 18, 15));
     assert_eq!(frames, 48 * u64::from(TICKS));
-    assert_eq!(values, (102 + 18 + 14) * u64::from(TICKS));
+    assert_eq!(values, (102 + 18 + 15) * u64::from(TICKS));
     assert_eq!((mixed, transposed), (10, 10));
 }
 

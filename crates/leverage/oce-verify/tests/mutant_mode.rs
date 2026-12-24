@@ -177,7 +177,7 @@ fn against_a_subject_that_does_not_pass_no_mutant_runs() {
     // A subject that checks nothing (`no_data`) is not a pass either.
     let nothing = r#"{"schema": "oce/vectors/v1", "clock": {"step_s": 60, "horizon_s": 1800},
         "mutants": [{"path": "mutants/late_alarm.cxf.json"}],
-        "scenarios": [{"name": "s", "inputs": {"htg_vlv_cmd": 0.0, "clg_vlv_cmd": 0.0}, "expect": []}]}"#;
+        "scenarios": [{"name": "s", "inputs": {"Valve_Position_Command__Heating_Valve": 0.0, "Valve_Position_Command__Cooling_Valve": 0.0}, "expect": []}]}"#;
     let late = vec![(
         "mutants/late_alarm.cxf.json".to_owned(),
         mutant("late_alarm"),
@@ -196,9 +196,9 @@ fn a_mutant_that_narrows_an_input_bound_so_a_frame_is_refused_is_caught() {
     let narrowed = edited(
         &library_subject("AHU-0016"),
         &[(
-            r#""@id": "urn:open-control-library:bundle:ahu_0016.htg_vlv_cmd",
+            r#""@id": "urn:open-control-library:bundle:ahu_0016.Valve_Position_Command__Heating_Valve",
       "@type": "S231:RealInput","#,
-            r#""@id": "urn:open-control-library:bundle:ahu_0016.htg_vlv_cmd",
+            r#""@id": "urn:open-control-library:bundle:ahu_0016.Valve_Position_Command__Heating_Valve",
       "@type": "S231:RealInput",
       "S231:max": 25.0,"#,
         )],

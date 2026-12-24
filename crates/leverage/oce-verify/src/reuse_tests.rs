@@ -491,7 +491,7 @@ fn delay_restarts_at_zero_with_the_current_scenarios_period() {
             let at = delay.unwrap_or(900);
             let before = at - 60;
             format!(
-                r#"{{"name":"s{i}",{params}"inputs":{{"htg_vlv_cmd":20,"clg_vlv_cmd":30}},
+                r#"{{"name":"s{i}",{params}"inputs":{{"Valve_Position_Command__Heating_Valve":20,"Valve_Position_Command__Cooling_Valve":30}},
                 "expect":[{{"output":"yFault","from_s":0,"to_s":{before},"equals":false}},
                 {{"output":"yFault","from_s":{at},"to_s":1200,"equals":true}}]}}"#
             )

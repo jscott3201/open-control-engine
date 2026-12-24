@@ -451,6 +451,10 @@ counters first
 slice 13 depends on that. The engine's three `AHU-0004` fixtures are then replaced from the
 migrated Library, not re-blessed.
 
+**Since then (2026-12-24, [#1235](https://github.com/jscott3201/open-control-engine/issues/1235)).**
+The engine's copy is the one of Library v0.3.1, where `AHU-0004` counts with a sampled counter and
+averages no pulse.
+
 | | A: slice 12, then 13 (ruled) | B: slice 13, then 12 |
 | --- | --- | --- |
 | Value held before slice 13 | The single-pass frame value | None: slice 12 starts on settled values |
@@ -474,6 +478,7 @@ So the vectors must pass unchanged. Slice 12 owes running them, and the Library'
 other 10 routines, on the engine. A failure stops the slice and goes to #260; it is not re-blessed.
 Three scenario descriptions cite times that move (the two above, and `startup_pulse_is_inert`, whose
 frame-0 pulse now counts 12 for one frame, below the delay); updating them is the Library's.
+(Since Library v0.3.1 the rule holds no `MovingAverage`, so its vectors no longer test slice 12.)
 
 **How the exposure was scanned.** A second throwaway script, not committed, read each document's
 connections directed as in §3b:

@@ -29,8 +29,8 @@
         }
       ],
       "inputs": {
-        "clg_vlv_cmd": 0.0,
-        "htg_vlv_cmd": 45.0
+        "Valve_Position_Command__Cooling_Valve": 0.0,
+        "Valve_Position_Command__Heating_Valve": 45.0
       },
       "name": "normal_heating"
     },
@@ -45,8 +45,8 @@
         }
       ],
       "inputs": {
-        "clg_vlv_cmd": 60.0,
-        "htg_vlv_cmd": 0.0
+        "Valve_Position_Command__Cooling_Valve": 60.0,
+        "Valve_Position_Command__Heating_Valve": 0.0
       },
       "name": "normal_cooling"
     },
@@ -67,8 +67,8 @@
         }
       ],
       "inputs": {
-        "clg_vlv_cmd": 30.0,
-        "htg_vlv_cmd": 20.0
+        "Valve_Position_Command__Cooling_Valve": 30.0,
+        "Valve_Position_Command__Heating_Valve": 20.0
       },
       "name": "both_open"
     },
@@ -83,8 +83,8 @@
         }
       ],
       "inputs": {
-        "clg_vlv_cmd": 4.0,
-        "htg_vlv_cmd": 3.0
+        "Valve_Position_Command__Cooling_Valve": 4.0,
+        "Valve_Position_Command__Heating_Valve": 3.0
       },
       "name": "both_below_threshold"
     },
@@ -99,8 +99,8 @@
         }
       ],
       "inputs": {
-        "clg_vlv_cmd": 0.0,
-        "htg_vlv_cmd": 0.0
+        "Valve_Position_Command__Cooling_Valve": 0.0,
+        "Valve_Position_Command__Heating_Valve": 0.0
       },
       "name": "deadband"
     },
@@ -115,8 +115,8 @@
         }
       ],
       "inputs": {
-        "clg_vlv_cmd": 5.0,
-        "htg_vlv_cmd": 5.0
+        "Valve_Position_Command__Cooling_Valve": 5.0,
+        "Valve_Position_Command__Heating_Valve": 5.0
       },
       "name": "threshold_edge"
     },
@@ -131,7 +131,7 @@
         }
       ],
       "inputs": {
-        "clg_vlv_cmd": [
+        "Valve_Position_Command__Cooling_Valve": [
           {
             "t": 0,
             "value": 30.0
@@ -141,7 +141,7 @@
             "value": 0.0
           }
         ],
-        "htg_vlv_cmd": 20.0
+        "Valve_Position_Command__Heating_Valve": 20.0
       },
       "name": "transient_overlap"
     }

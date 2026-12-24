@@ -3,7 +3,7 @@ exit: 0
 {
   "block_count": 4,
   "command": "check",
-  "content_id": "oce:canon1:73526c5c7eebacb2417d3637cbfdc024e2501e9d416ce74e8f9a399def16a185",
+  "content_id": "oce:canon1:6178acd87dbc5ff9e5df103dc8b20f95f96630020c857c31c65a3ae3713fd9dc",
   "errors": [],
   "findings": [],
   "form": "cxf",
@@ -14,7 +14,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:open-control-library:bundle:ahu_0016.clg_vlv_cmd",
+      "path": "urn:open-control-library:bundle:ahu_0016.Valve_Position_Command__Cooling_Valve",
       "quantity": null,
       "type": "Real",
       "unit": null
@@ -24,7 +24,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:open-control-library:bundle:ahu_0016.htg_vlv_cmd",
+      "path": "urn:open-control-library:bundle:ahu_0016.Valve_Position_Command__Heating_Valve",
       "quantity": null,
       "type": "Real",
       "unit": null
@@ -94,4 +94,4 @@ exit: 0
   "tool": "oce"
 }
 --- stderr
-oce check ../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld: loads: 4 block(s), 2 input(s), 1 output(s), 4 parameter(s), 0 load warning(s); the report is 2178 bytes
+oce check ../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld: loads: 4 block(s), 2 input(s), 1 output(s), 4 parameter(s), 0 load warning(s); the report is 2230 bytes

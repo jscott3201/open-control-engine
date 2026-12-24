@@ -61,7 +61,7 @@ fn authored_forms_and_library_fault_samples_are_consumable_by_tick() {
     let rule = "../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld";
     let run = oce(
         &["replay", rule, "-"],
-        b"time,clg_vlv_cmd,htg_vlv_cmd\n0,0,0\n60,0,0\n",
+        b"time,Valve_Position_Command__Cooling_Valve,Valve_Position_Command__Heating_Valve\n0,0,0\n60,0,0\n",
     );
     assert_eq!(run.code, 0, "{}", run.transcript());
     let report = run.report();

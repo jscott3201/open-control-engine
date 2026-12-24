@@ -1051,7 +1051,7 @@ passing within its band, both golden receipts labelled `data: synthetic`.
 
 - The two in-repo library rules are read in place from
   `crates/oce-api/tests/fixtures/library_rules/`: their `vectors.json` files
-  (`tests/in_repo_rules.rs`), `graph.cxf.jsonld` subjects and five listed mutants.
+  (`tests/in_repo_rules.rs`), `graph.cxf.jsonld` subjects and seven listed mutants.
 - `tests/fixtures/receipts/*.receipt.json` are the golden receipts: the pass receipts of both
   rules, a fail receipt (`both_open_900.vectors.json`, AHU-0016's set with `both_open`'s first
   window ending at 900 s, where the delay fires) and a `no_data` receipt

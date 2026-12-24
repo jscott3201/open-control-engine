@@ -8,7 +8,7 @@ exit: 0
   "params": [],
   "inputs": [
     {
-      "name": "htg_vlv_cmd",
+      "name": "Valve_Position_Command__Heating_Valve",
       "type": "Real",
       "guard": "",
       "quantity": "",
@@ -18,12 +18,19 @@ exit: 0
       "unit": "",
       "originSubject": {
         "direction": "in",
-        "iri": "urn:open-control-library:bundle:ahu_0016.htg_vlv_cmd"
+        "iri": "urn:open-control-library:bundle:ahu_0016.Valve_Position_Command__Heating_Valve"
       },
-      "records": []
+      "records": [
+        {
+          "language": "OCE-Point",
+          "version": "1",
+          "format": "application/json",
+          "payload": "{\"class\":\"https://brickschema.org/schema/Brick#Valve_Position_Command\",\"component\":\"https://brickschema.org/schema/Brick#Heating_Valve\",\"equipment\":\"https://brickschema.org/schema/Brick#Air_Handling_Unit\",\"label\":\"htg_vlv_cmd\",\"name\":\"Valve_Position_Command__Heating_Valve\",\"provisional\":false,\"relation\":\"part\",\"s223\":{\"aspects\":[\"Binary-Position\"],\"medium\":null,\"pattern\":\"QuantifiableActuatableProperty on the hot-water Valve via hasProperty; Actuator actuatedByProperty this command and actuates the valve\",\"property_class\":\"QuantifiableActuatableProperty\",\"quantitykind\":\"DimensionlessRatio\",\"unit\":\"PERCENT\"},\"sourceUnit\":\"%\",\"unit\":\"http://qudt.org/vocab/unit/PERCENT\"}"
+        }
+      ]
     },
     {
-      "name": "clg_vlv_cmd",
+      "name": "Valve_Position_Command__Cooling_Valve",
       "type": "Real",
       "guard": "",
       "quantity": "",
@@ -33,9 +40,16 @@ exit: 0
       "unit": "",
       "originSubject": {
         "direction": "in",
-        "iri": "urn:open-control-library:bundle:ahu_0016.clg_vlv_cmd"
+        "iri": "urn:open-control-library:bundle:ahu_0016.Valve_Position_Command__Cooling_Valve"
       },
-      "records": []
+      "records": [
+        {
+          "language": "OCE-Point",
+          "version": "1",
+          "format": "application/json",
+          "payload": "{\"class\":\"https://brickschema.org/schema/Brick#Valve_Position_Command\",\"component\":\"https://brickschema.org/schema/Brick#Cooling_Valve\",\"equipment\":\"https://brickschema.org/schema/Brick#Air_Handling_Unit\",\"label\":\"clg_vlv_cmd\",\"name\":\"Valve_Position_Command__Cooling_Valve\",\"provisional\":false,\"relation\":\"part\",\"s223\":{\"aspects\":[\"Binary-Position\"],\"medium\":null,\"pattern\":\"QuantifiableActuatableProperty on the chilled-water Valve via hasProperty\",\"property_class\":\"QuantifiableActuatableProperty\",\"quantitykind\":\"DimensionlessRatio\",\"unit\":\"PERCENT\"},\"sourceUnit\":\"%\",\"unit\":\"http://qudt.org/vocab/unit/PERCENT\"}"
+        }
+      ]
     }
   ],
   "outputs": [
@@ -52,7 +66,20 @@ exit: 0
         "direction": "out",
         "iri": "urn:open-control-library:bundle:ahu_0016.yFault"
       },
-      "records": []
+      "records": [
+        {
+          "language": "OCE-Point",
+          "version": "1",
+          "format": "application/json",
+          "payload": "{\"name\":\"yFault\"}"
+        },
+        {
+          "language": "OCL-Output",
+          "version": "1",
+          "format": "text/plain",
+          "payload": "True while both valves have been open beyond their thresholds for at least alarm_delay"
+        }
+      ]
     }
   ],
   "blocks": [
@@ -109,8 +136,8 @@ exit: 0
     "clgThr.y -> bothOpen.u2",
     "bothOpen.y -> persist.u",
     "persist.y -> yFault",
-    "htg_vlv_cmd -> htgThr.u",
-    "clg_vlv_cmd -> clgThr.u"
+    "Valve_Position_Command__Heating_Valve -> htgThr.u",
+    "Valve_Position_Command__Cooling_Valve -> clgThr.u"
   ]
 }
 --- stderr

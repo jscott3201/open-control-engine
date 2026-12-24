@@ -4,15 +4,17 @@
 //! `tests/funnel_tick_grid.rs` (GitHub #687) measured that a series on a vector clock's grid is
 //! inside its own funnel for every `x` tolerance from none to ten ticks, the one failure being
 //! rounding with no `y` tolerance and a step of about a million. The two rules vendored here,
-//! AHU-0016 and AHU-0004, are what a tolerance window would sit on: their 22 windows are Boolean
+//! AHU-0016 and AHU-0004, are what a tolerance window would sit on: their 56 windows are Boolean
 //! `equals` windows. Read as tolerance windows, each window's expectation over its own ticks is
 //! the reference a self-enclosure call would see (a Boolean as 0 or 1), and every one of them
 //! is inside its own envelope under both envelopes, at an `x` tolerance of none, one and two
 //! steps, with no `y` tolerance and with a small one. The same holds for each scenario's
-//! expectations joined into one series over the whole clock, which has the windows' edges as
-//! steps. Had any been refused, the build would have stopped and reported on the issue.
+//! expectations on one output joined into one series over the whole clock, which has the windows'
+//! edges as steps. Had any been refused, the build would have stopped and reported on the issue.
 
 mod support;
+
+use std::collections::BTreeMap;
 
 use oce_verify::{
     CompareLimits, Envelope, Expectation, Literal, Series, Tolerances, VectorSet, VerifyLimits,
@@ -111,31 +113,33 @@ fn every_window_of_the_in_repo_rules_is_inside_its_own_envelope() {
             counted += 1;
         }
     }
-    assert_eq!(counted, 22, "the library has 22 windows in the two rules");
+    assert_eq!(counted, 56, "the library has 56 windows in the two rules");
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]
 fn each_scenarios_expectations_over_the_clock_are_inside_their_own_envelope() {
-    // A sharper reference than one window: a scenario's windows joined in tick order, so each
-    // window edge where the expected level changes is a step of the series. Ticks no window
-    // covers hold the level before them.
+    // A sharper reference than one window: a scenario's windows on one output joined in tick
+    // order, so each window edge where the expected level changes is a step of the series. Ticks
+    // no window covers hold the level before them.
     let mut failures = Vec::new();
-    let mut stepped = 0;
+    let (mut series, mut stepped) = (0, 0);
     for name in LIBRARY_RULES {
         let set = rule(name);
         let clock = set.clock();
-        for scenario in set.scenarios() {
-            let mut levels: Vec<Option<f64>> =
-                vec![None; usize::try_from(clock.tick_count()).expect("fits")];
-            for expectation in scenario.expectations() {
-                if let Expectation::Window(window) = expectation {
-                    for tick in window.first_tick()..=window.last_tick() {
-                        let at = usize::try_from(tick).expect("fits");
-                        levels[at] = Some(level(window.equals().expect("exact")));
-                    }
-                }
+        // Per scenario and output, the level its windows expect at each tick.
+        let mut joined: BTreeMap<String, Vec<Option<f64>>> = BTreeMap::new();
+        for (label, window) in windows(&set) {
+            let scenario = label.split('[').next().expect("a name");
+            let levels = joined
+                .entry(format!("{scenario} {}", window.output()))
+                .or_insert_with(|| vec![None; usize::try_from(clock.tick_count()).expect("fits")]);
+            for tick in window.first_tick()..=window.last_tick() {
+                let at = usize::try_from(tick).expect("fits");
+                levels[at] = Some(level(window.equals().expect("exact")));
             }
+        }
+        for (label, levels) in joined {
             let mut held = 0.0;
             let y: Vec<f64> = levels
                 .iter()
@@ -147,18 +151,21 @@ fn each_scenarios_expectations_over_the_clock_are_inside_their_own_envelope() {
             if y.windows(2).any(|pair| pair[0] != pair[1]) {
                 stepped += 1;
             }
+            series += 1;
             let x: Vec<f64> = (0..clock.tick_count())
                 .map(|tick| clock.tick_time(tick).expect("a tick"))
                 .collect();
             failures.extend(self_enclosed(
-                &format!("{name} {}", scenario.name()),
+                &format!("{name} {label}"),
                 &x,
                 &y,
                 clock.step_s(),
             ));
         }
     }
-    assert!(stepped > 0, "some scenario's expectation steps");
+    // AHU-0016 has one output, and one scenario raises it. AHU-0004 has two in each of its 13
+    // scenarios: `yWindowValid` rises in all of them, `yFault` in five.
+    assert_eq!((series, stepped), (7 + 2 * 13, 1 + 13 + 5));
     assert!(failures.is_empty(), "{failures:#?}");
 }
 

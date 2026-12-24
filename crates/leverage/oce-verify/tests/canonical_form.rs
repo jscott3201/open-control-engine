@@ -27,13 +27,13 @@ fn goldens() -> Vec<Golden> {
             name: "AHU-0016",
             source: library_vectors("AHU-0016"),
             canonical: "canonical/AHU-0016.json",
-            spec_id: "spec:fnv1a128:e297c2233b179506b8fd12d3c4dd00b8",
+            spec_id: "spec:fnv1a128:d6f1d086788964d353821d679d0fc7dc",
         },
         Golden {
             name: "AHU-0004",
             source: library_vectors("AHU-0004"),
             canonical: "canonical/AHU-0004.json",
-            spec_id: "spec:fnv1a128:c6d0ebb89a743bcc7f48f556abeacf58",
+            spec_id: "spec:fnv1a128:b8e875eac80c4d847fa2090d9c28e176",
         },
         Golden {
             name: "every_field",

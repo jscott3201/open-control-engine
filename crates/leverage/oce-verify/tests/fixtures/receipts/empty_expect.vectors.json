@@ -5,7 +5,7 @@
     {
       "name": "both_open_unchecked",
       "description": "AHU-0016's both_open inputs with nothing expected: the run checks no instant",
-      "inputs": { "htg_vlv_cmd": 20.0, "clg_vlv_cmd": 30.0 },
+      "inputs": { "Valve_Position_Command__Heating_Valve": 20.0, "Valve_Position_Command__Cooling_Valve": 30.0 },
       "expect": []
     }
   ]

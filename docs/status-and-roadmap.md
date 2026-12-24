@@ -82,12 +82,11 @@ block on it, are refused at load.
 See the [0.13.0 changes](../CHANGELOG.md#0130---2026-12-21) and the
 [upgrade checklist](#move-from-0120-to-0130).
 
-The engine's own test copies of two Library rules, AHU-0004 and AHU-0016, date from the
-Engine 0.9.0 era. Until they are copied again from Library v0.3.1, planned for 0.14.0
-([#1235](https://github.com/jscott3201/open-control-engine/issues/1235)), the `oce-cli`
-replay gate compares the receipt it issues for each rule with the Library's own receipt by
-spec ID, pass result and body, and leaves out every content ID. It still compares that
-receipt byte for byte with `oce-verify`'s golden receipt, content IDs included. The
+At this release the engine's own test copies of two Library rules, AHU-0004 and AHU-0016,
+dated from the Engine 0.9.0 era, so the `oce-cli` replay gate compared the receipt it issues
+for each rule with the Library's own receipt by spec ID, pass result and body, and left out
+every content ID. On `development` the copies are those of Library v0.3.1, and the gate
+compares the content IDs too ([#1235](https://github.com/jscott3201/open-control-engine/issues/1235)). The
 [README walkthrough](../README.md#verify-a-library-bundle) fetches AHU-0016 from Library
 v0.3.1, stamped by Engine 0.13.0, and checks its content ID.
 
