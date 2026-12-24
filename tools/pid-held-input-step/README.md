@@ -1,7 +1,8 @@
 # The held-input PID step: reference
 
 The reference for [the design note](../../docs/design/pid-held-input-step.md) of issue #1207.
-Standard-library Python 3, no build, no dependency. Nothing in the engine reads these files.
+Standard-library Python 3, no build, no dependency. Nothing in the engine reads the scripts; its
+tests read a file that `fuzz.py` wrote (below).
 
 | File | What it is |
 | --- | --- |
@@ -21,6 +22,10 @@ decimal strings with 41 significant digits, and
 the case's status (`ok`, `unrepresentable` where the exact integrator state is beyond the double
 range, `term beyond range` where the note's rule R returns NaN; for the last the states are
 `null`).
+
+The engine's tests read one such file, `crates/oce-blocks/tests/fixtures/held_input/pid_step.jsonl`.
+It was written with `--cases 100 --jobs 1`, which gives the same lines in the same order every
+time; more jobs write the cases of a stratum in the order they finish.
 
 `math.exp`, `math.expm1` and `math.log` are the platform's functions, not the engine's pinned
 maths module. The bits `listing.py` produces are the platform's; the note says what carries over
