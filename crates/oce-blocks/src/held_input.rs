@@ -8,8 +8,13 @@
 //! | Kernel | Equation it solves, input `v` held | Classes it is for |
 //! | --- | --- | --- |
 //! | [`decay_fraction`] | the fraction `1 - e^-a` of a first-order decay completed after `a` time constants | every decay step |
-//! | [`decay_step`] | `der(x) = (v - x) / T` over `a = h / T` time constants | `Derivative`, the PID's derivative filter |
+//! | [`decay_step`] | `der(x) = (v - x) / T` over `a = h / T` time constants | `Derivative` |
 //! | [`slew_step`] | `der(y) = clamp((v - y) / Td, falling, rising)` over a step `h` | `LimitSlewRate`, `Ramp` |
+//!
+//! The PID classes need more than these three: their integrator has an anti-windup term that acts
+//! only at a limit, and their derivative filter has rules of its own for an error or a state that is
+//! not finite. Their step is in the child module [`pid_step`], which states its own contract; what
+//! follows here is about the three kernels above.
 //!
 //! No class calls them yet (issue #1211): the classes switch in later steps of issue #1165, so
 //! each kernel carries a `dead_code` expectation outside the crate's tests, which its first
@@ -36,6 +41,8 @@
 //! step length: the saturation shortcut below never returns the target for a NaN state.
 
 use crate::math;
+
+mod pid_step;
 
 /// The fraction of a first-order decay completed after `a` time constants: `g(a) = 1 - e^-a`,
 /// computed as `-expm1(-a)` so that it keeps every digit for a small `a` (`1 - exp(-a)` loses
@@ -99,7 +106,7 @@ pub(crate) fn decay_fraction(a: f64) -> f64 {
     not(test),
     expect(
         dead_code,
-        reason = "Derivative and the PID filter call it when they switch to the held-input step (issue #1165)"
+        reason = "Derivative calls it when it switches to the held-input step (issue #1165)"
     )
 )]
 #[must_use]
