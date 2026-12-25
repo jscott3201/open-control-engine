@@ -1,4 +1,5 @@
-//! Process-local checkpoints and canonical durable engine-state snapshots.
+//! Canonical durable engine-state snapshots, the image they decode to, and the checks and the
+//! commit a restore of either form makes. The process-local form is in `state_checkpoint.rs`.
 
 use std::fmt;
 use std::sync::Arc;
@@ -23,24 +24,6 @@ const _: () = assert!(
 );
 
 pub(crate) use crate::state_snapshot::StatePortability as Portability;
-
-/// A process-local, codec-free engine-state image for deterministic branching.
-#[derive(Clone)]
-pub struct EngineCheckpoint {
-    pub(crate) image: Arc<StateImage>,
-}
-
-impl fmt::Debug for EngineCheckpoint {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("EngineCheckpoint")
-            .field("model_id_prefix", &model_id_prefix(&self.image.model_id))
-            .field("model_id_bytes", &self.image.model_id.len())
-            .field("connectors", &self.image.values.len())
-            .field("state_words", &self.image.words.len())
-            .field("time", &f64::from_bits(self.image.state_t))
-            .finish_non_exhaustive()
-    }
-}
 
 /// Canonical durable bytes for same-loaded-executable continuation in another engine process.
 ///
@@ -68,7 +51,7 @@ impl fmt::Debug for EngineStateSnapshot {
     }
 }
 
-fn model_id_prefix(model_id: &str) -> &str {
+pub(crate) fn model_id_prefix(model_id: &str) -> &str {
     let mut end = model_id.len().min(64);
     while !model_id.is_char_boundary(end) {
         end -= 1;
@@ -138,7 +121,8 @@ pub enum EngineStateError {
         /// This build's engine version.
         expected: EngineVersion,
     },
-    /// Bytes violate the structural or canonical encoding contract.
+    /// Bytes violate the structural or canonical encoding contract. A load, and a resume with
+    /// edits, refuse with it at offset 0 a program whose own snapshot would.
     #[error("malformed or non-canonical state snapshot at byte {offset}: {detail}")]
     MalformedSnapshot {
         /// Byte offset where validation first proves the problem.
@@ -396,38 +380,6 @@ pub(crate) struct StateImage {
 }
 
 impl Engine {
-    /// Capture an opaque process-local image that may later rewind a compatible engine.
-    ///
-    /// # Errors
-    /// Returns [`EngineStateError::FrameTainted`] inside [`OcError::State`] after a frame unwind;
-    /// a partial transition is not a recovery point. Also refuses when no model is loaded,
-    /// parameter edits are pending, the state contract is incomplete, the state is invalid, or the image is too
-    /// large. The operation does not call the store or mutate the engine.
-    pub fn checkpoint(&self) -> Result<EngineCheckpoint, OcError> {
-        self.frame_preconditions()?;
-        let built = crate::state_manifest::build_manifest(self, false)?;
-        let image = self.capture_image(built)?;
-        crate::state_codec::encoded_snapshot_len(&image, true)?;
-        Ok(EngineCheckpoint {
-            image: Arc::new(image),
-        })
-    }
-
-    /// Restore a compatible process-local checkpoint, including its absolute model time.
-    ///
-    /// Unlike durable restore, this operation may rewind a running engine. Validation is complete
-    /// before any field changes; a refusal leaves engine and store state untouched.
-    ///
-    /// # Errors
-    /// Returns [`OcError::State`] if the target or checkpoint is incompatible. In Checked mode,
-    /// [`EngineStateError::Numeric`] identifies a non-finite value in the incoming image.
-    pub fn restore_checkpoint(&mut self, checkpoint: &EngineCheckpoint) -> Result<(), OcError> {
-        self.restore_preconditions(false)?;
-        let prepared = self.prepare_restore(&checkpoint.image, false)?;
-        self.commit_restore(prepared);
-        Ok(())
-    }
-
     /// Capture canonical durable continuation bytes for the loaded executable model.
     ///
     /// Persistence, build qualification, authentication, freshness, generation fencing and actuator
@@ -435,13 +387,12 @@ impl Engine {
     /// is accepted by the bounded canonical decoder; capture never returns an unparseable artifact.
     /// After a frame unwind, capture refuses with [`EngineStateError::FrameTainted`] so a partial
     /// transition cannot become a durable continuation.
+    ///
+    /// This is [`Self::checkpoint`] and [`crate::EngineCheckpoint::to_snapshot`] in one call, and
+    /// refuses what either refuses. A host that must not spend the time to encode between two frames makes
+    /// the two calls itself, the second on another thread.
     pub fn state_snapshot(&self) -> Result<EngineStateSnapshot, OcError> {
-        self.frame_preconditions()?;
-        let built = crate::state_manifest::build_manifest(self, true)?;
-        let image = self.capture_image(built)?;
-        let bytes = crate::state_codec::encode_snapshot(&image, false)?;
-        enforce_size(bytes.len())?;
-        Ok(EngineStateSnapshot::from_bytes(&bytes)?)
+        Ok(self.checkpoint()?.to_snapshot()?)
     }
 
     /// Continue a durable snapshot in a freshly loaded compatible engine.
@@ -457,7 +408,7 @@ impl Engine {
     /// In Checked mode, [`EngineStateError::Numeric`] identifies a non-finite value in the incoming image.
     pub fn restore_state(&mut self, snapshot: &EngineStateSnapshot) -> Result<(), OcError> {
         self.restore_preconditions(true)?;
-        let prepared = self.prepare_restore(&snapshot.image, true)?;
+        let prepared = self.prepare_restore(&snapshot.image)?;
         self.commit_restore(prepared);
         Ok(())
     }
@@ -472,7 +423,7 @@ impl Engine {
         Ok(())
     }
 
-    fn restore_preconditions(&self, durable: bool) -> Result<(), EngineStateError> {
+    pub(crate) fn restore_preconditions(&self, durable: bool) -> Result<(), EngineStateError> {
         self.capture_preconditions()?;
         if durable && !self.durable_restore_ready {
             return Err(EngineStateError::DurableTargetAdvanced);
@@ -480,47 +431,8 @@ impl Engine {
         Ok(())
     }
 
-    fn capture_image(
-        &self,
-        built: crate::state_manifest::BuiltManifest,
-    ) -> Result<StateImage, EngineStateError> {
-        validate_payload(
-            self,
-            &self.state.values,
-            &self.state.words,
-            self.state.t,
-            self.prev_t,
-            self.skipped,
-        )?;
-        let mut values = Vec::with_capacity(self.state.values.len());
-        for (dense, key) in built.connector_keys_by_dense.iter().enumerate() {
-            values.push((
-                key.clone(),
-                WireValue::from_value(&self.state.values[dense])?,
-            ));
-        }
-        values.sort_by(|left, right| left.0.cmp(&right.0));
-        Ok(StateImage {
-            execution_revision: EXECUTION_ABI_REVISION,
-            fingerprint: built.fingerprint,
-            model_id: self.model_id.as_str().to_owned(),
-            state_t: self.state.t.to_bits(),
-            prev_t: self.prev_t.map(f64::to_bits),
-            manifest: built.manifest,
-            values,
-            words: self.state.words.clone(),
-            skipped: self.skipped.to_bits(),
-        })
-    }
-
-    fn prepare_restore(
-        &self,
-        image: &StateImage,
-        durable: bool,
-    ) -> Result<PreparedRestore, EngineStateError> {
-        if durable {
-            check_target_domain(&image.manifest.portability)?;
-        }
+    fn prepare_restore(&self, image: &StateImage) -> Result<PreparedRestore, EngineStateError> {
+        check_target_domain(&image.manifest.portability)?;
         if image.execution_revision != EXECUTION_ABI_REVISION {
             return Err(crate::state_diagnostics::incompatible(
                 "execution-state ABI revision",
@@ -528,35 +440,18 @@ impl Engine {
                 &EXECUTION_ABI_REVISION,
             ));
         }
-        let target = crate::state_manifest::build_manifest(self, durable)?;
-        crate::state_manifest::compare_manifests(&image.manifest, &target.manifest)?;
-        if image.fingerprint != target.fingerprint {
-            return Err(crate::state_diagnostics::incompatible(
-                "execution fingerprint",
-                &image.fingerprint,
-                &target.fingerprint,
-            ));
-        }
-        if image.values.len() != target.connector_keys_by_dense.len() {
-            return Err(crate::state_diagnostics::incompatible(
-                "connector value count",
-                &image.values.len(),
-                &target.connector_keys_by_dense.len(),
-            ));
-        }
-        let mut values: Vec<Option<Value>> = vec![None; target.connector_keys_by_dense.len()];
+        let target = self.program()?;
+        target.check_same_program(&image.manifest, image.fingerprint)?;
+        target.check_value_count(image.values.len())?;
+        let mut values: Vec<Option<Value>> = vec![None; image.values.len()];
         for (key, wire_value) in &image.values {
-            let dense = target
-                .dense_by_sorted_key
-                .get(key)
-                .copied()
-                .ok_or_else(|| {
-                    crate::state_diagnostics::incompatible_text(
-                        &format!("connector {}", key.owner.subject()),
-                        "present",
-                        "missing",
-                    )
-                })?;
+            let dense = target.dense_of(key).ok_or_else(|| {
+                crate::state_diagnostics::incompatible_text(
+                    &format!("connector {}", key.owner.subject()),
+                    "present",
+                    "missing",
+                )
+            })?;
             let want = self.model.connectors[dense].value_type;
             let value = wire_value.to_target_value(want).map_err(|detail| {
                 crate::state_diagnostics::incompatible_text(
@@ -586,10 +481,26 @@ impl Engine {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let state_t = f64::from_bits(image.state_t);
-        let prev_t = image.prev_t.map(f64::from_bits);
-        let skipped = f64::from_bits(image.skipped);
-        validate_payload(self, &values, &image.words, state_t, prev_t, skipped)?;
+        self.prepare_payload(
+            values,
+            &image.words,
+            f64::from_bits(image.state_t),
+            image.prev_t.map(f64::from_bits),
+            f64::from_bits(image.skipped),
+        )
+    }
+
+    /// The checks a restore makes of a run's values, words and clock once their program is known
+    /// to be this engine's, whichever form they came in. `values` are in dense connector order.
+    pub(crate) fn prepare_payload(
+        &self,
+        values: Vec<Value>,
+        words: &[u64],
+        state_t: f64,
+        prev_t: Option<f64>,
+        skipped: f64,
+    ) -> Result<PreparedRestore, EngineStateError> {
+        validate_payload(self, &values, words, state_t, prev_t, skipped)?;
         // A clock beyond the frame-time limit would refuse every later frame; refuse it here.
         if state_t.abs() > crate::MAX_FRAME_TIME_MAGNITUDE {
             return invalid_global("model time exceeds MAX_FRAME_TIME_MAGNITUDE");
@@ -599,7 +510,7 @@ impl Engine {
                 &self.model,
                 &self.blocks,
                 &self.state,
-                &image.words,
+                words,
                 &values,
             )
             .map_err(|fault| EngineStateError::Numeric {
@@ -609,14 +520,14 @@ impl Engine {
         }
         Ok(PreparedRestore {
             values,
-            words: image.words.clone(),
+            words: words.to_vec(),
             state_t,
             prev_t,
             skipped,
         })
     }
 
-    fn commit_restore(&mut self, prepared: PreparedRestore) {
+    pub(crate) fn commit_restore(&mut self, prepared: PreparedRestore) {
         self.state.values = prepared.values;
         self.state.words = prepared.words;
         self.state.t = prepared.state_t;
@@ -627,7 +538,8 @@ impl Engine {
     }
 }
 
-struct PreparedRestore {
+/// A checked run state, ready to replace an engine's.
+pub(crate) struct PreparedRestore {
     values: Vec<Value>,
     words: Vec<u64>,
     state_t: f64,
@@ -635,7 +547,13 @@ struct PreparedRestore {
     skipped: f64,
 }
 
-fn validate_payload(
+/// The checks of a run's state that need the loaded program: its shape, its clock and every
+/// block's own words. A capture makes them of the live state before it copies it, and a restore of
+/// the state that comes in, so what one gives out the other takes.
+///
+/// It allocates nothing but its refusals when there is a previous time. Without one it allocates
+/// a word image to compare with what the blocks initialize.
+pub(crate) fn validate_payload(
     engine: &Engine,
     values: &[Value],
     words: &[u64],

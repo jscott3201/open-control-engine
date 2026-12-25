@@ -20,8 +20,9 @@ latency observations. Historical throughput runs retain their original method an
 
 ## Engine, child and snapshot bytes
 
-2026-12-18, engine at `a6f44d6f` with only the observation module added. Apple M5, arm64 macOS
-27.3, rustc 1.97.1. Default features, locked dependencies. Debug and release codegen (workspace
+2026-12-25, engine at `ba74fc1a` with the change of
+[#1278](https://github.com/jscott3201/open-control-engine/issues/1278). Apple M5, arm64 macOS
+27.4, rustc 1.97.1. Default features, locked dependencies. Debug and release codegen (workspace
 thin LTO, one codegen unit) printed identical figures. These are observations of that revision on
 that host, not a promise about `HEAD` and not a budget: no test pins a number, so a figure can
 move with the code without failing anything.
@@ -34,41 +35,92 @@ settled process-wide initialization. It measures no time. Print the figures with
 `cargo nextest run -p oce-api --locked --profile ci --no-tests=fail --test frame_observations -E 'test(/^memory_observations::/)' --success-output immediate`.
 
 - **Loaded engine:** heap kept by `Engine::with_execution_mode` and `load_cxf`, with the returned
-  `LoadReport` and `LoadedModel` dropped. It includes the empty engine's own heap (272 B in
-  Reference, 592 B in Checked), which the slot table's "CXF load retained" column leaves out.
-  At this revision the slot harness reports 686,396 → 701,951 B for the controller, the figure
-  below less the empty engine's; the slot table, recorded with #963, shows an earlier revision.
-  The `Engine` value itself is a further 800 B wherever the host keeps it.
+  `LoadReport` and `LoadedModel` dropped. It includes the empty engine's own heap (672 B in
+  Reference, 992 B in Checked), which the slot table's "CXF load retained" column leaves out.
+  Without it a load of the controller keeps 947,748 → 963,611 B at this revision; the slot table,
+  recorded with #963, shows an earlier one.
+  The `Engine` value itself is a further 448 B wherever the host keeps it.
 - **Seed:** heap kept by `Engine::into_run_seed` on such a load: the graph, the schedule, the I/O
-  inventory and the load metadata.
-- **Child:** heap one `RunSeed::fresh_engine` call adds beside its seed. Only the graph is shared.
-  The child has its own blocks, state, parameter table and, in Checked, candidate workspace, and
-  its own copies of the schedule, I/O inventory and load metadata.
+  inventory, the load metadata and the program record.
+- **Child:** heap one `RunSeed::fresh_engine` call adds beside its seed. The child shares all that
+  the seed holds. It has its own blocks, state, parameter table, frame generation (with an index
+  of the block paths) and, in Checked, candidate workspace.
+- **Tuned program:** heap a child adds when the host first tunes it, with `halt`, `set_param` and
+  `resume`: a graph of its own, which it keeps and which later edits write into, and a program
+  record of its own, which each later edit replaces. Both share the names of blocks and connectors
+  with the graph they are made from, so the figure leaves those out. The record has its own copies
+  of class paths, parameter names, `String` parameter values and boundary output names, and those
+  count. A dash marks a document with no parameter that a host can set.
 - **Snapshot:** the length of `Engine::state_snapshot` after one accepted frame at model time zero
   with the harness's constant inputs. Before the first frame each snapshot is 8 B shorter: it has
   no previous frame time.
 - **Capture:** allocations and requested bytes summed over one `state_snapshot` call whose handle
   is dropped inside the measurement, and the peak additional heap during that call. **Held** is
   the heap an `EngineStateSnapshot` keeps while the host holds it: its bytes and the decoded image.
+- **Checkpoint:** heap one `Engine::checkpoint` keeps beside its engine: the connector values and
+  the state words, in two allocations, or one for a program without state words. The program record
+  is the engine's. `Engine::checkpoint_into` a checkpoint that has held the program allocates
+  nothing, in every row.
 
-| Fixture | Loaded engine, R → C (B) | Seed (B) | Child, R → C (B) | Snapshot (B) | Capture allocations / bytes | Capture peak (B) | Held (B) |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Arithmetic | 6,436 → 6,876 | 6,228 | 1,636 → 2,076 | 1,094 | 119 / 17,698 | 8,358 | 4,489 |
-| Assertion | 6,274 → 6,760 | 5,394 | 1,802 → 2,288 | 1,023 | 124 / 17,569 | 8,409 | 4,432 |
-| Controller (213-block G36) | 686,668 → 702,543 | 612,708 | 294,476 → 310,351 | 381,055 | 12,236 / 4,388,176 | 2,068,804 | 1,091,407 |
-| Delay | 8,994 → 9,522 | 7,906 | 2,958 → 3,486 | 1,516 | 179 / 24,443 | 12,622 | 6,575 |
-| Feedback | 5,921 → 6,369 | 5,568 | 1,905 → 2,353 | 1,188 | 155 / 20,164 | 9,994 | 5,365 |
+| Fixture | Loaded engine, R → C (B) | Seed (B) | Child, R → C (B) | Tuned program (B) | Snapshot (B) | Capture allocations / bytes | Capture peak (B) | Held (B) | Checkpoint (B) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Arithmetic | 9,115 → 9,555 | 8,907 | 208 → 648 | – | 1,094 | 100 / 13,801 | 6,333 | 4,489 | 72 |
+| Assertion | 9,135 → 9,621 | 8,255 | 880 → 1,366 | 3,841 | 1,023 | 103 / 13,490 | 6,208 | 4,432 | 72 |
+| Controller (213-block G36) | 948,420 → 964,603 | 874,436 | 73,984 → 90,167 | 405,616 | 381,079 | 11,153 / 3,486,807 | 1,780,883 | 1,091,455 | 13,344 |
+| Delay | 12,902 → 13,430 | 11,814 | 1,088 → 1,616 | 5,720 | 1,516 | 153 / 18,902 | 9,271 | 6,575 | 160 |
+| Feedback | 9,041 → 9,489 | 8,688 | 353 → 801 | – | 1,188 | 134 / 15,661 | 7,485 | 5,365 | 104 |
 
-The seed, snapshot, capture and held figures were the same in both modes. A first named frame
-left every engine's heap where the load left it, so the loaded figure is also the running
-engine's. The controller's snapshot is large for a model of 213 blocks because it spells a
+The seed, tuned program, snapshot, capture, held and checkpoint figures were the same in both modes. A first
+named frame left every engine's heap where the load left it, so the loaded figure is also the
+running engine's. The controller's snapshot is large for a model of 213 blocks because it spells a
 block's authored IRI in every connector key that names the block, in the manifest and in the
-keyed connector values. One capture of it requests 11.5 times its length in all, peaks at 5.4
-times it, and a held handle keeps 2.9 times it. Its Reference child adds 43 % of what a Reference
-load keeps, and its Checked child 44 % of a Checked load. Loaded less seed is the per-run heap,
-73,960 B in Reference and 89,835 B in Checked, so, by difference, about 220 KB of the child in
-either mode is its own copy of the schedule, I/O inventory and load metadata the seed already
-holds.
+keyed connector values. One `state_snapshot` of it requests 9.1 times its length in all, peaks at
+4.7 times it, and a held handle keeps 2.9 times it. Its Reference child adds 8 % of what a
+Reference load keeps, and its Checked child 9 % of a Checked load. In every row a child is the
+loaded engine less the seed, to the byte.
+
+A host that runs one program on many units therefore needs the seed's heap once, and the child's
+heap and one `Engine` value for each unit that keeps the seed's parameters. A unit tuned through
+`resume` also holds its own graph and program record: for the controller in Checked, 405,616 B
+beside the child's 90,167 B.
+
+**What the program record moved.** Until
+[#1278](https://github.com/jscott3201/open-control-engine/issues/1278) each capture built the
+execution manifest again and dropped it. A load now keeps it, in the record that the engine, its
+children and their checkpoints share. The same harness on `ba74fc1a`, before that change:
+
+| Fixture | Record (B) | Tuned child before → now (B) | `state_snapshot` allocations / bytes before → now |
+|---|---:|---:|---:|
+| Arithmetic | 2,263 | – | 119 / 17,698 → 100 / 13,801 |
+| Assertion | 2,445 | 1,396 → 3,841 | 124 / 17,569 → 103 / 13,490 |
+| Controller (213-block G36) | 261,312 | 144,304 → 405,616 | 12,236 / 4,388,320 → 11,153 / 3,486,807 |
+| Delay | 3,492 | 2,228 → 5,720 | 179 / 24,443 → 153 / 18,902 |
+| Feedback | 2,704 | – | 155 / 20,164 → 134 / 15,661 |
+
+A loaded engine and a seed each keep the record's bytes more, once for all children that keep the
+seed's parameters. A child itself keeps what it kept.
+
+**What sharing the program moved.** Until
+[#1262](https://github.com/jscott3201/open-control-engine/issues/1262) a child shared only the
+graph and the model id, and copied the schedule, the I/O inventory and the semantic warnings. The
+same harness on `9826da04`, before that change:
+
+| Fixture | Child before, R → C (B) | Child now, R → C (B) | Less for each child (B) |
+|---|---:|---:|---:|
+| Arithmetic | 1,636 → 2,076 | 208 → 648 | 1,428 |
+| Assertion | 1,802 → 2,288 | 880 → 1,366 | 922 |
+| Controller (213-block G36) | 294,500 → 310,683 | 73,984 → 90,167 | 220,516 |
+| Delay | 2,958 → 3,486 | 1,088 → 1,616 | 1,870 |
+| Feedback | 1,905 → 2,353 | 353 → 801 | 1,552 |
+
+- **Loaded engine and seed:** 416 B more in every row. The three parts moved from the `Engine`
+  value, 800 B before, to three heap allocations with reference counts. The value and the heap of
+  one engine together grew by 56 B.
+- **Snapshot, capture and held:** unchanged by it. A snapshot holds its own bytes and decoded
+  image, never a part of the engine.
+
+This table was first recorded on 2026-12-18 at `a6f44d6f`. Between that revision and `9826da04`
+only the controller's figures moved, each by about 0.1 % or less.
 
 **What the figures depend on.** They are requested sizes, before the system allocator's rounding
 and bookkeeping, and they are not resident memory. No allocation on these paths depends on debug
@@ -77,9 +129,10 @@ lockfile, they depend on one target detail: the standard library's hash tables s
 bytes by the target's group width, 16 bytes with SSE2 on x86_64 and 8 with NEON on arm64
 (hashbrown 0.17.1, the version rustc 1.97.1's standard library links), so each allocated table
 is 8 B larger on x86_64. A loaded engine keeps up to three, the I/O inventory's path indexes; a
-seed keeps the same ones and a child copies them. The loaded, seed and child figures are
-therefore expected to carry over to 64-bit Linux on either architecture to within a few tens of
-bytes (up to 24 B more on x86_64), but were measured on one host only. The capture path uses no hash table. A portable snapshot's
+seed keeps the same ones, and its children share them and have none of their own. The loaded,
+seed and child figures are therefore expected to carry over to 64-bit Linux on either
+architecture to within a few tens of bytes (up to 24 B more on x86_64 for a loaded engine and a
+seed), but were measured on one host only. The capture path uses no hash table. A portable snapshot's
 length is the same on every target. A target-bound snapshot records the capture architecture and
 operating system as length-prefixed strings, so its length, capture bytes and held bytes differ
 between targets by an amount that follows the label lengths (`aarch64` is one byte longer than
@@ -87,10 +140,14 @@ between targets by an amount that follows the label lengths (`aarch64` is one by
 
 The harness asserts relations rather than numbers: a second load keeps the same heap as the
 first; as a self-check of the harness, the empty engine's heap plus the load's delta is the
-loaded heap; every child of one seed
-adds the same heap, less than a load keeps, and dropping it frees exactly that; a seed keeps less
-than a loaded engine; a Checked engine or child keeps more than a Reference one, for its
-candidate workspace; a first named frame keeps nothing; a dropped snapshot leaves no allocation
+loaded heap; every child of one seed adds the same heap, exactly what a load keeps beyond a seed,
+so a copy of any part of the program fails the check; a `state_snapshot` costs one checkpoint and
+its encoding, a capture into a kept checkpoint allocates nothing, and a dropped checkpoint frees
+what it added; dropping a child frees exactly what it added,
+in any order and with the seed there or gone; dropping the seed before children that were not tuned
+frees nothing, and the last of them frees the program; tuning a child adds a graph and a record once, and
+dropping the seed after its only child was tuned frees part of what the seed held; a Checked engine
+or child keeps more than a Reference one, for its candidate workspace; a first named frame keeps nothing; a dropped snapshot leaves no allocation
 and a repeated capture costs the same; a held snapshot keeps at least its own length; each
 snapshot is its 30-byte header, the body length that header carries and a 16-byte trailer,
 within the 64 MiB cap; the first frame adds exactly the 8-byte previous time; and the two modes
@@ -98,6 +155,42 @@ write snapshots of equal length. These checks run wherever the `oce-api` suite r
 that runs the determinism lane, that is x86_64 and arm64 Linux in debug and release codegen and
 the macOS arm64 cell; a docs-only or leverage-only PR runs none of them. The figures print only
 when success output is shown.
+
+## Capture, encoding and restore
+
+2026-12-25, `ba74fc1a` before and after the change of
+[#1278](https://github.com/jscott3201/open-control-engine/issues/1278). Apple M5, arm64 macOS
+27.4, rustc 1.97.1, release codegen, Checked. Both builds ran in turn, three times each, on a
+machine that other work shared. Each run reports the median of 9 to 25 batches of a call; a cell
+gives the lowest and highest of the three runs. No test holds any of these times.
+
+| Program | Connectors / state words | Copy alone | `checkpoint_into` | `to_snapshot` | Snapshot length (B) |
+|---|---:|---:|---:|---:|---:|
+| Feedback loop | 11 / 5 | 0.015–0.016 µs | 0.046–0.048 µs | 28 µs | 4,708 |
+| Controller (213-block G36) | 521 / 105 | 0.74–0.77 µs | 3.2–3.4 µs | 2.0–2.2 ms | 381,079 |
+| `MovingAverage`, 300 s | 2 / 4,110 | 0.26–0.28 µs | 0.45–0.50 µs | 98–100 µs | 33,854 |
+| `MovingAverage`, one day | 2 / 262,158 | 25–28 µs | 75–84 µs | 5.3–6.8 ms | 2,098,238 |
+
+**Copy alone** writes the buffers without a check, which no public call does. The difference to
+`checkpoint_into` is the validation of the live state. For the one-day window, whose 131,072 slots
+are the most one `MovingAverage` holds, it is about 50 µs. Print both with
+`cargo nextest run -p oce-api --release --locked --profile ci --no-tests=fail --lib -E 'test(report_capture_time)' --success-output immediate`.
+The other columns and the table below came from a throwaway program over the public calls.
+
+| Call | Feedback loop, before → after | Controller, before → after | One-day window, before → after |
+|---|---:|---:|---:|
+| `checkpoint` | 9.2–10.2 → 0.08–0.09 µs | 682–727 → 3.5–3.8 µs | 210–228 → 66–71 µs |
+| `state_snapshot` | 33–40 → 28–29 µs | 2.7–3.1 → 2.0–2.2 ms | 5.7–7.5 → 5.4–6.8 ms |
+| `restore_checkpoint`, same program record | 7.5–8.2 → 0.10 µs | 627–656 → 5.3–5.7 µs | 131–137 → 125–142 µs |
+| `restore_checkpoint`, from another load | 7.5–8.2 → 0.3–0.4 µs | 627–656 → 23–35 µs | 131–137 → 119–147 µs |
+| `resume` with one edit | 0.62–0.69 → 10.6–10.8 µs | 17 → 867–897 µs | not measured |
+| `load_cxf` | 92–99 → 103–107 µs | 6.9–7.6 → 7.9–8.2 ms | 117–142 → 128–129 µs |
+
+The manifest work moved from every capture and restore to the load and to the `resume` with edits.
+A frame does none of it. For the controller an edited `resume` takes about 0.85 ms more, close to
+what each checkpoint cost before: of its 1,688 allocations and 930,972 requested bytes, building
+the record makes 1,540 and 887,220. The cost follows the size of the program, not of the edit, so a
+host pays it once for a `resume` that folds in many edits.
 
 ## Checked and Reference execution
 

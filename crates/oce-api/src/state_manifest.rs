@@ -17,17 +17,9 @@ use crate::state::{
 
 const PASS_THROUGH_PREFIX: &str = "urn:oce:lowering#PassThrough.";
 
-pub(crate) struct BuiltManifest {
-    pub(crate) manifest: ExecutionManifest,
-    pub(crate) fingerprint: u128,
-    pub(crate) connector_keys_by_dense: Vec<ConnectorKey>,
-    pub(crate) dense_by_sorted_key: BTreeMap<ConnectorKey, usize>,
-}
-
 /// What a manifest reads of a loaded model: the model, its constructed blocks, its schedule, its
-/// run state's slots and its input definitions. A loaded engine lends its own
-/// ([`Engine::manifest_source`]); the load lends the parts it is about to commit, so it can count
-/// the snapshot of a model before the engine holds it.
+/// run state's slots and its input definitions. A load and a `resume` lend the parts they are about
+/// to commit, so either can refuse while the engine still holds what it had.
 pub(crate) struct ManifestSource<'e> {
     pub(crate) model: &'e oce_model::ModelGraph,
     pub(crate) blocks: &'e [Box<dyn oce_blocks::Block>],
@@ -36,8 +28,10 @@ pub(crate) struct ManifestSource<'e> {
     pub(crate) frame_definitions: &'e [crate::InputDefinition],
 }
 
+#[cfg(test)]
 impl Engine {
-    /// The parts of this engine a manifest reads.
+    /// The parts of this engine a manifest reads, for the tests that assemble one from a live
+    /// engine and compare it with the record the engine holds.
     pub(crate) fn manifest_source(&self) -> ManifestSource<'_> {
         ManifestSource {
             model: &self.model,
@@ -49,31 +43,11 @@ impl Engine {
     }
 }
 
-/// A manifest and the keys it gives each connector, before it is encoded.
+/// A manifest that nothing has checked yet, with the place of each of its connectors.
 pub(crate) struct AssembledManifest {
     pub(crate) manifest: ExecutionManifest,
-    pub(crate) connector_keys_by_dense: Vec<ConnectorKey>,
-    pub(crate) dense_by_sorted_key: BTreeMap<ConnectorKey, usize>,
-}
-
-pub(crate) fn build_manifest(
-    engine: &Engine,
-    durable: bool,
-) -> Result<BuiltManifest, EngineStateError> {
-    let assembled = assemble_manifest(&engine.manifest_source(), durable)?;
-    let manifest_bytes =
-        crate::state_manifest_codec::encode_manifest(&assembled.manifest, !durable)?;
-    let fingerprint = fingerprint(
-        crate::state::EXECUTION_ABI_REVISION,
-        ENGINE_VERSION,
-        &manifest_bytes,
-    );
-    Ok(BuiltManifest {
-        manifest: assembled.manifest,
-        fingerprint,
-        connector_keys_by_dense: assembled.connector_keys_by_dense,
-        dense_by_sorted_key: assembled.dense_by_sorted_key,
-    })
+    /// The dense index of each entry of `manifest.connectors`, in that order.
+    pub(crate) connector_order: Box<[u32]>,
 }
 
 /// The manifest of `source`, keyed durably when `durable`, not yet encoded: every key shares the
@@ -258,7 +232,7 @@ pub(crate) fn assemble_manifest(
         .iter()
         .map(|id| block_keys[id.0 as usize].clone())
         .collect();
-    let connector_order = source
+    let scheduled_connectors = source
         .schedule
         .connector_order
         .iter()
@@ -326,17 +300,21 @@ pub(crate) fn assemble_manifest(
         connectors,
         connections,
         schedule,
-        connector_order,
+        connector_order: scheduled_connectors,
         driver_of,
         state_slots,
         external_inputs,
         boundary_outputs,
         input_definitions: crate::state_io::build_inputs(source.frame_definitions)?,
     };
+    // The map holds the keys in the order `manifest.connectors` was sorted in.
+    let connector_order = dense_by_sorted_key
+        .into_values()
+        .map(|dense| u32::try_from(dense).map_err(|_| too_large(dense)))
+        .collect::<Result<_, _>>()?;
     Ok(AssembledManifest {
         manifest,
-        connector_keys_by_dense,
-        dense_by_sorted_key,
+        connector_order,
     })
 }
 
@@ -529,13 +507,33 @@ pub(crate) fn fingerprint(
     engine_version: EngineVersion,
     manifest_bytes: &[u8],
 ) -> u128 {
+    let mut hash = fingerprint_prefix(execution_revision, engine_version);
+    hash.write_bytes(manifest_bytes);
+    hash.finish()
+}
+
+/// The length of `manifest`'s canonical bytes and its [`fingerprint`] under this build's revision
+/// and version, without holding those bytes. There is no fingerprint of a manifest past
+/// `MAX_SNAPSHOT_BYTES`: no snapshot can carry it.
+///
+/// # Errors
+/// [`EngineStateError::SnapshotTooLarge`] when a count or a text passes the format's 32-bit
+/// fields; [`EngineStateError::IneligibleModel`] for an index key, unless `allow_dense`.
+pub(crate) fn manifest_identity(
+    manifest: &ExecutionManifest,
+    allow_dense: bool,
+) -> Result<(usize, Option<u128>), EngineStateError> {
+    let prefix = fingerprint_prefix(crate::state::EXECUTION_ABI_REVISION, ENGINE_VERSION);
+    crate::state_manifest_codec::hash_manifest(manifest, allow_dense, prefix)
+}
+
+fn fingerprint_prefix(execution_revision: u32, engine_version: EngineVersion) -> StableHash {
     let mut hash = StableHash::new();
     hash.write_u32(execution_revision);
     hash.write_u16(engine_version.major);
     hash.write_u16(engine_version.minor);
     hash.write_u16(engine_version.patch);
-    hash.write_bytes(manifest_bytes);
-    hash.finish()
+    hash
 }
 
 /// Whether a block class restricts state placement to the capturing target. The one list lives in

@@ -23,7 +23,7 @@
 
 [thumbv7em-none-eabihf.blob-frames]
 text = 181200
-rodata = 68112
+rodata = 76416
 data = 64
 bss = 73440
 flash = 259840
@@ -34,7 +34,7 @@ memmove_functions = 0
 
 [riscv32imac-unknown-none-elf.blob-frames]
 text = 214656
-rodata = 68512
+rodata = 76944
 data = 64
 bss = 73440
 flash = 289488

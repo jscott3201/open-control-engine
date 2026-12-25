@@ -35,6 +35,7 @@ fn image(engine: &Engine) -> Vec<String> {
         frame_tainted,
         model_id,
         semantic_warnings,
+        program,
         params,
         mode,
         params_dirty,
@@ -76,6 +77,7 @@ fn image(engine: &Engine) -> Vec<String> {
             skipped.to_bits()
         ),
         format!("{semantic_warnings:?}"),
+        format!("{:?} {program:?}", program.as_ref().map(Arc::as_ptr)),
         format!("{params:?} {mode:?} {params_dirty}"),
         format!(
             "{:?}",

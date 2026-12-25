@@ -19,7 +19,7 @@ const HELD_U_WORD: usize = 5;
 #[test]
 fn the_first_frame_emits_zero_and_holds_the_input_from_any_start_time() {
     for start in [-40.0, 0.0, 1.7e9] {
-        let block = MovingAverage { delta: 4.0 };
+        let block = MovingAverage::new(4.0);
         let mut region = init_region(&block);
         // Whatever `u` is: the window holds nothing yet, and `u` starts to count from here.
         for u in [3.0, -1e300, f64::INFINITY] {
@@ -43,7 +43,7 @@ fn the_first_frame_emits_zero_and_holds_the_input_from_any_start_time() {
 
 #[test]
 fn the_output_does_not_read_the_input_of_its_own_frame() {
-    let block = MovingAverage { delta: 2.0 };
+    let block = MovingAverage::new(2.0);
     let (_, region) = drive(&block, &[(0.0, 1.0), (1.0, 4.0), (2.5, 2.0)]);
     let y = emit_real(&block, &region, 3.0, 0.0);
     for u in [-1e9, 7.0, f64::NAN, f64::NEG_INFINITY] {
@@ -55,7 +55,7 @@ fn the_output_does_not_read_the_input_of_its_own_frame() {
 
 #[test]
 fn a_zero_step_keeps_every_word_but_the_held_input() {
-    let block = MovingAverage { delta: 1.0 };
+    let block = MovingAverage::new(1.0);
     let diag = CapturingDiagnostics::default();
     let mut region = init_region(&block);
     let mut y = 0.0;
@@ -80,7 +80,7 @@ fn a_zero_step_keeps_every_word_but_the_held_input() {
 fn a_negative_zero_time_after_zero_stores_nothing_and_the_state_restores() {
     // A step of `-0.0 - 0.0` is zero by value. The newest checkpoint then keeps the time `+0.0`
     // while the driver's last accepted time is `-0.0`: the validator compares them by value.
-    let block = MovingAverage { delta: 1.0 };
+    let block = MovingAverage::new(1.0);
     for (first, second) in [(0.0, -0.0), (-0.0, 0.0)] {
         let mut region = init_region(&block);
         tick(&block, &mut region, first, 2.0);
@@ -103,7 +103,7 @@ fn a_non_finite_held_input_is_canonical_and_stays_in_the_integral() {
         (f64::INFINITY, f64::INFINITY.to_bits()),
         (f64::NEG_INFINITY, f64::NEG_INFINITY.to_bits()),
     ] {
-        let block = MovingAverage { delta: 1.0 };
+        let block = MovingAverage::new(1.0);
         let mut region = init_region(&block);
         tick(&block, &mut region, 0.0, 1.0);
         // The frame that supplies it shows the mean up to its own time.
@@ -132,7 +132,7 @@ fn one_interval_equals_the_same_interval_in_parts_with_the_input_held() {
     // Exact on this grid: `mu` is linear while `u` is held, so frames in between add checkpoints
     // on the line and the mean at the end is the same, in warm-up and past the first window.
     for (delta, end) in [(8.0, 4.0), (4.0, 4.0), (1.0, 4.0)] {
-        let block = MovingAverage { delta };
+        let block = MovingAverage::new(delta);
         let start = [(0.0, -2.0), (1.0, 6.0)];
         let mean = |times: &[f64]| {
             let mut steps = start.to_vec();
@@ -158,7 +158,7 @@ fn one_interval_equals_the_same_interval_in_parts_with_the_input_held() {
 #[test]
 fn a_region_copied_between_frames_continues_bit_for_bit() {
     // In warm-up, past the first window and at a repeated time, on steps whose sums round.
-    let block = MovingAverage { delta: 0.7 };
+    let block = MovingAverage::new(0.7);
     let steps = [
         (0.1, 0.7),
         (0.4, -1.1),
@@ -181,7 +181,7 @@ fn a_region_copied_between_frames_continues_bit_for_bit() {
 
 #[test]
 fn the_advance_stores_the_checkpoint_and_the_commit_only_the_held_input() {
-    let block = MovingAverage { delta: 10.0 };
+    let block = MovingAverage::new(10.0);
     let mut region = init_region(&block);
     tick(&block, &mut region, 0.0, 3.0);
     let cx = region.ctx(2.0, &NoopDiagnostics);

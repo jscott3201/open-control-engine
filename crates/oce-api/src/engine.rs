@@ -47,10 +47,11 @@ impl FrameGeneration {
 /// The single owned facade handle: a plain struct with no storage backend and no type parameter
 /// (no database, D-OWNER-1). Durability is the host's, outside the engine.
 /// Not `Clone` (it owns mutable run state); intended to be shared across threads as `Arc<Engine>`.
-/// `Engine` **is** `Send + Sync` (`08` R-ENG-1 / R-API-PY-2): the load-frozen `Arc<ModelGraph>`
-/// is `Send + Sync`, `blocks: Vec<Box<dyn Block>>` is `Send + Sync` now that `oce-blocks` declares
-/// `Block: Send + Sync`, and every other field is plain owned data — no `unsafe`, no raw pointers
-/// (R-API-3). CI-asserted by `guards::_assert_engine_send_sync`.
+/// `Engine` **is** `Send + Sync` (`08` R-ENG-1 / R-API-PY-2): what a load freezes and the children
+/// of a run seed share behind `Arc` (the graph, the schedule, the IO inventory, the model id, the
+/// semantic warnings and the program record) is `Send + Sync`, `blocks: Vec<Box<dyn Block>>` is
+/// `Send + Sync` now that `oce-blocks` declares `Block: Send + Sync`, and every other field is plain owned data — no
+/// `unsafe`, no raw pointers (R-API-3). CI-asserted by `guards::_assert_engine_send_sync`.
 /// Fields are `pub(crate)`: the split-out method modules (`params`/`frame`/`io`) and the
 /// in-crate test harness read engine state directly, but nothing escapes the crate.
 pub struct Engine {
@@ -60,10 +61,12 @@ pub struct Engine {
     pub(crate) cxf_byte_limit: usize,
     /// Host frame-admission policy for non-finite Real inputs; outside run state and its codecs.
     pub(crate) non_finite_input_policy: crate::NonFiniteInputPolicy,
-    /// The flat executable truth (D1), frozen at load.
+    /// The flat executable truth (D1), frozen at load. The one shared field that is ever edited:
+    /// `resume` writes edited parameters through `Arc::make_mut`, which detaches a shared graph.
     pub(crate) model: Arc<ModelGraph>,
-    /// The frozen Kahn schedule (D6; store-free).
-    pub(crate) schedule: Schedule,
+    /// The frozen Kahn schedule (D6; store-free). Only the load commit assigns it; the children of
+    /// a run seed share it.
+    pub(crate) schedule: Arc<Schedule>,
     /// Instantiated, parameter-resolved block impls, indexed by `BlockId.0` (frozen at load).
     pub(crate) blocks: Vec<Box<dyn Block>>,
     /// The sole mutable per-tick structure (`01` §8).
@@ -79,8 +82,14 @@ pub struct Engine {
     pub(crate) frame_tainted: bool,
     /// Stable durable identity of the loaded model projection.
     pub(crate) model_id: DomainKey,
-    /// Should-level semantic diagnostics from the load-time resolver.
-    pub(crate) semantic_warnings: Vec<oce_diag::Diagnostic>,
+    /// Should-level semantic diagnostics from the load-time resolver. Assigned and shared as the
+    /// schedule is.
+    pub(crate) semantic_warnings: Arc<[oce_diag::Diagnostic]>,
+    /// The record of the loaded program that a checkpoint counts a reference to, absent before the
+    /// first load. A load builds it, a `resume` with edits builds another and nothing edits one,
+    /// so it describes `model` as the last of them left it. Edits that are only staged
+    /// (`params_dirty`) are not in it, and no state is captured or restored while there are any.
+    pub(crate) program: Option<Arc<crate::state_program::ProgramRecord>>,
     /// The live parameter table (`08` §4): a dotted-path mirror of the model's block params.
     pub(crate) params: ParamTable,
     /// The tune-at-rest lifecycle gate (`08` §4); `Running` post-load.
@@ -88,7 +97,8 @@ pub struct Engine {
     /// Set by `set_param`; drives the re-fold + re-instantiate on `resume`.
     pub(crate) params_dirty: bool,
     /// The typed IO inventory: built at load for frame preparation and latest-state inspection.
-    pub(crate) io: IoInventory,
+    /// Assigned and shared as the schedule is.
+    pub(crate) io: Arc<IoInventory>,
     /// True only after a model has completed the full load path successfully.
     pub(crate) loaded: bool,
     /// Snapshot restore ([`Engine::restore_state`]) is a startup operation: open after a
@@ -128,18 +138,19 @@ impl Engine {
             cxf_byte_limit: crate::MAX_CXF_BYTES,
             non_finite_input_policy: crate::NonFiniteInputPolicy::default(),
             model: Arc::new(ModelGraph::new()),
-            schedule: Schedule::default(),
+            schedule: Arc::default(),
             blocks: Vec::new(),
             state: RunState::default(),
             prev_t: None,
             skipped: 0.0,
             frame_tainted: false,
             model_id: DomainKey::default(),
-            semantic_warnings: Vec::new(),
+            semantic_warnings: Arc::default(),
+            program: None,
             params: ParamTable::default(),
             mode: RunMode::Running,
             params_dirty: false,
-            io: IoInventory::default(),
+            io: Arc::default(),
             loaded: false,
             durable_restore_ready: false,
             frame_generation: Arc::default(),
@@ -177,8 +188,7 @@ impl Engine {
     /// constructed blocks exceed [`oce_graph::MAX_CONSTRUCTED_WORDS`], the graph has an algebraic
     /// loop or its state exceeds [`oce_graph::MAX_STATE_WORDS`], in that order; [`OcError::Load`]
     /// if semantic resolution or the projection fails; [`OcError::State`] if no durable snapshot
-    /// can be taken of it (a connector with no IRI, two blocks under one IRI), last. A test gives a
-    /// hand-built graph the identities a load requires with `tests::common::identified` (issue
+    /// can be taken of it (a connector with no IRI, two blocks under one IRI), last. A test gives a hand-built graph the identities a load requires with `tests::common::identified` (issue
     /// #817). Never panics on host input covered by the validation seam (R-ERR-1).
     #[cfg(test)]
     pub(crate) fn build_model_in_memory(
@@ -245,7 +255,7 @@ impl Engine {
             // The last refusal before the commit: the model must have a durable snapshot (issue
             // #817), and the one it would write, counted and not built, must fit
             // `MAX_SNAPSHOT_BYTES` (issue #815). Capture separately validates live state.
-            crate::snapshot_fit::check_durable_snapshot(
+            let program = crate::snapshot_fit::durable_program(
                 &crate::state_manifest::ManifestSource {
                     model: &model,
                     blocks: &blocks,
@@ -253,7 +263,7 @@ impl Engine {
                     state: &state,
                     frame_definitions: &io.frame_definitions,
                 },
-                resolved_model.model_id.as_str(),
+                &resolved_model.model_id,
             )?;
             let semantic_warnings = semantics.diagnostics;
             // Commit boundary: every ordinary fallible stage is complete and nothing outside this
@@ -268,19 +278,20 @@ impl Engine {
             };
             self.model = Arc::new(model);
             self.blocks = blocks;
-            self.schedule = schedule;
+            self.schedule = Arc::new(schedule);
             self.state = state;
             if let Some(workspace) = self.checked.as_mut() {
                 workspace.candidate = candidate;
             }
-            self.io = io;
+            self.io = Arc::new(io);
             self.params = params;
             self.mode = RunMode::Running;
             self.params_dirty = false;
             self.prev_t = None;
             self.skipped = 0.0;
             self.model_id = loaded.model_id.clone();
-            self.semantic_warnings = semantic_warnings;
+            self.semantic_warnings = semantic_warnings.into();
+            self.program = Some(Arc::new(program));
             self.loaded = true;
             self.frame_generation = FrameGeneration::for_model(&self.model);
             self.durable_restore_ready = true;

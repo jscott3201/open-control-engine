@@ -243,6 +243,12 @@ class). `diff` is infallible because both inputs are parsed models; `DiffError` 
 `#[non_exhaustive]`) covers a topology whose blocks share no single root prefix and a blob the
 facade refuses to decode.
 
+*Amended 2026-12-25 (issue #1313).* Each side of a `BlobComparison` also has a `frame_period`: the
+declared frame period its blob records, written only when there is one. It is shown and is not a
+fourth axis. Two blobs of one program for two periods are `same` by content id and class table.
+Their `initial_state` is `different` only where the period sized a moving window, so for a program
+without one, only `same_bytes` and the two sides tell the blobs apart.
+
 ## Worked examples
 
 Recreated in the M2 text form from three revision pairs in the earlier prototype's history: a

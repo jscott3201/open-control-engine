@@ -117,6 +117,8 @@ pub(crate) struct Image {
     pub(crate) counts: Counts,
     /// Bytes appended to each section's payload (index 0 is section 1).
     pub(crate) section_tail: [Vec<u8>; 5],
+    /// The bits section 6 records; `None` writes no section 6.
+    pub(crate) frame_period: Option<u64>,
     /// Bytes between the last section and the trailer.
     pub(crate) body_tail: Vec<u8>,
 }
@@ -141,6 +143,7 @@ impl Image {
             outputs: Vec::new(),
             counts: Counts::default(),
             section_tail: Default::default(),
+            frame_period: None,
             body_tail: Vec::new(),
         }
     }
@@ -150,6 +153,7 @@ impl Image {
     pub(crate) fn from_decoded(decoded: &Decoded<'_>) -> Self {
         let mut image = Self::new();
         image.content_id = decoded.content_id.unwrap_or([0; 32]);
+        image.frame_period = decoded.frame_period.map(|p| p.seconds().to_bits());
         let mut paths: Vec<&str> = decoded
             .model
             .blocks
@@ -232,7 +236,7 @@ impl Image {
         image
     }
 
-    /// The five section payloads, in order.
+    /// The payloads of sections 1 to 5, in order.
     pub(crate) fn sections(&self) -> [Vec<u8>; 5] {
         let mut classes = Vec::new();
         u32_(&mut classes, self.counts.classes, self.classes.len());
@@ -329,7 +333,8 @@ impl Image {
         sections
     }
 
-    /// The whole blob: header, the five framed sections, the body tail and a correct trailer.
+    /// The whole blob: header, the five framed sections, section 6 when a period is set, the body
+    /// tail and a correct trailer.
     pub(crate) fn to_bytes(&self) -> Vec<u8> {
         let sections = self.sections();
         let mut framed = Vec::new();
@@ -337,6 +342,9 @@ impl Image {
             framed.extend_from_slice(&(index as u32 + 1).to_le_bytes());
             framed.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_le_bytes());
             framed.extend_from_slice(payload);
+        }
+        if let Some(bits) = self.frame_period {
+            framed.extend_from_slice(&section_6(&bits.to_le_bytes()));
         }
         framed.extend_from_slice(&self.body_tail);
         self.assemble(&framed)
@@ -358,6 +366,13 @@ impl Image {
         reseal(&mut bytes);
         bytes
     }
+}
+
+/// Section 6 as framed, around any payload: the id, the payload's length and the payload.
+pub(crate) fn section_6(payload: &[u8]) -> Vec<u8> {
+    let mut framed = 6u32.to_le_bytes().to_vec();
+    bytes_(&mut framed, payload);
+    framed
 }
 
 /// Rewrite a blob body's total length (header offset 16) and append its CRC-32C trailer. `body`

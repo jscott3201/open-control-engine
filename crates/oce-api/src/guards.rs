@@ -91,6 +91,9 @@ fn _assert_engine_send_sync() {
     needs_send_sync::<Engine>();
     needs_send_sync::<RunSeed>();
     needs_send_sync::<Arc<Engine>>();
+    // A host captures between two frames and encodes on another thread (issue #1278).
+    needs_send_sync::<EngineCheckpoint>();
+    needs_send_sync::<EngineStateSnapshot>();
 }
 
 // ---- R-API-PY-3 — every type that reaches Python is owned-convertible (`Clone`, no borrow) ----
@@ -167,6 +170,9 @@ fn _assert_frozen_signatures() {
     ) -> Result<(crate::LoadReceipt, LoadedModel), crate::OperationFailure> =
         Engine::load_cxf_with_receipt;
     let _: fn(&Engine) -> Result<EngineCheckpoint, OcError> = Engine::checkpoint;
+    let _: fn(&Engine, &mut EngineCheckpoint) -> Result<(), OcError> = Engine::checkpoint_into;
+    let _: fn(&EngineCheckpoint) -> Result<EngineStateSnapshot, EngineStateError> =
+        EngineCheckpoint::to_snapshot;
     let _: fn(Engine) -> Result<RunSeed, (Box<Engine>, OcError)> = Engine::into_run_seed;
     let _: fn(&RunSeed) -> Result<Engine, OcError> = RunSeed::fresh_engine;
     let _: fn(&mut Engine, &EngineCheckpoint) -> Result<(), OcError> = Engine::restore_checkpoint;

@@ -40,6 +40,20 @@ impl<'a> CheckedExecutable<'a> {
             .map_err(CheckedBlobError::Checked)
     }
 
+    /// [`Self::from_blob`], refusing a blob that records another frame period than `requested`.
+    /// `None` is "not declared", as in [`Executable::from_blob_declared`].
+    ///
+    /// # Errors
+    /// [`CheckedBlobError::Decode`] with [`BlobError::FramePeriodMismatch`] when the periods
+    /// differ; otherwise as [`Self::from_blob`].
+    pub fn from_blob_declared(
+        bytes: &'a [u8],
+        requested: Option<FramePeriod>,
+    ) -> Result<Self, CheckedBlobError> {
+        Self::from_decoded(decode_declared(bytes, requested).map_err(CheckedBlobError::Decode)?)
+            .map_err(CheckedBlobError::Checked)
+    }
+
     /// Prepare a freshly decoded executable for checked operation.
     ///
     /// # Errors
@@ -151,6 +165,12 @@ impl<'a> CheckedExecutable<'a> {
     #[must_use]
     pub fn content_id(&self) -> Option<[u8; 32]> {
         self.live.content_id()
+    }
+    /// The declared frame period the blob records, or `None`
+    /// ([`Executable::declared_frame_period`]).
+    #[must_use]
+    pub fn declared_frame_period(&self) -> Option<FramePeriod> {
+        self.live.declared_frame_period()
     }
     /// Inspect the live image. A tainted image is not a recovery point.
     #[must_use]

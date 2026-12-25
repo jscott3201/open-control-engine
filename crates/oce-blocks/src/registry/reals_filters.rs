@@ -82,7 +82,9 @@ fn make_limit_slew_rate(p: &ParamTable) -> Box<dyn Block> {
 }
 
 fn make_moving_average(p: &ParamTable) -> Box<dyn Block> {
-    Box::new(MovingAverage {
-        delta: real_param(p, "delta", MOVING_AVERAGE_DELTA_FALLBACK),
-    })
+    Box::new(MovingAverage::new(real_param(
+        p,
+        "delta",
+        MOVING_AVERAGE_DELTA_FALLBACK,
+    )))
 }

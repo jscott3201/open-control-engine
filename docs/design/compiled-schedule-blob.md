@@ -33,7 +33,8 @@ the boundary outputs.
   **No floating-point text appears anywhere.**
 - Typed values, value types and optional values use the snapshot's tag tables unchanged (table
   below).
-- Sections appear in a fixed order, each exactly once. Each has a section frame (`u32` id, `u32`
+- Sections appear in a fixed order, each exactly once, except that section 6 may be missing
+  (decision 6 as amended for issue #1313). Each has a section frame (`u32` id, `u32`
   payload length), and its payload must be consumed exactly.
 - Every list has one canonical order, stated per section. The decoder refuses a blob whose lists
   are out of order, duplicated, or carry unused entries.
@@ -62,7 +63,9 @@ the boundary outputs.
 | 20 | 32 | bytes | Content id (decision 5) |
 
 **Section frame.** Each section is `u32` section id, then `u32` payload length, then the payload.
-Ids 1 to 5 appear in that order.
+Ids 1 to 5 appear in that order. *(Amended 2026-12-25, issue #1313.)* One optional section, id 6,
+may follow them: the frame period the program was compiled for, a `u64` with the bits of its
+seconds (`docs/design/declared-frame-period.md`, section 3).
 
 **1 Classes.** The payload is a `u32` count followed by one record per class, strictly increasing by
 UTF-8 bytes of `class_path`. Every class is used by at least one instance.
@@ -370,6 +373,12 @@ ignoring a future override section. In a format that commands equipment, every b
 affect computation must be understood or refused. The only skipped bytes are `SemanticPoint`
 payloads, and OBC §7.17 makes those non-computational.
 
+*Amended 2026-12-25 (issue #1313).* Section 6 is optional and not skippable. Its absence is a
+statement, "no declared frame period", so a blob without one keeps the bytes it had. When it is
+there, every decoder reads it before it builds a block, because the period sizes state. The rule
+above stands: a decoder refuses a section it does not know, and one built before section 6 existed
+refuses a blob that has it (`TrailingBytes`).
+
 **7. Integrity.** The trailer is CRC-32C, the Castagnoli polynomial (reflected `0x82F63B78`,
 initial value and final XOR `0xFFFFFFFF`; the check value of `"123456789"` is `0xE3069283`). It
 covers every byte before the trailer. The implementation is a bitwise, table-less loop of about 15
@@ -413,7 +422,7 @@ flags.
 - string interning tables
 - endianness negotiation
 - carried state words or snapshot restore on the target
-- skippable or optional sections
+- skippable or optional sections (issue #1313 later added one optional section, decision 6)
 - an architecture stamp
 
 **11. One HostTick v1 frame driver, in the core.** The note so far decides the bytes; this
@@ -617,6 +626,7 @@ length and the trailer, so a foreign artefact of either kind reports its version
 | Item | Bytes |
 | --- | --- |
 | Fixed: header 52, five section frames 40, section counts 28, trailer 4 | 124 |
+| Declared frame period, when one is recorded: section frame 8, period 8 | 16 |
 | Per class | 12 + class-path length |
 | Per block instance, schedule entry included | 29 + 4 per port + parameters |
 | Per parameter | 4 + name length + `value`, where `value` includes its tag byte (Real/Integer 9, Boolean 2, String 5 + length, Enum 9 + class-path length) |

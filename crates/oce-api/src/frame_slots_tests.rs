@@ -47,7 +47,7 @@ fn plan(engine: &Engine, time: f64) -> PreparedInputFrame {
 fn image(engine: &Engine) -> String {
     let checkpoint = engine
         .checkpoint()
-        .map(|c| crate::state_codec::encode_snapshot(&c.image, true).unwrap())
+        .map(|c| c.to_snapshot().unwrap().into_bytes())
         .map_err(|e| e.to_string());
     let snapshot = engine
         .state_snapshot()

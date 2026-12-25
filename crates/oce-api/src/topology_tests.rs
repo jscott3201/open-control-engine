@@ -29,7 +29,7 @@ fn unnamed_instance_and_port_keep_their_topology_io_and_parameter_names() {
     model.connectors[output.0 as usize].iri = None;
     let output_path = format!("conn#{}", output.0);
     // Rebuild both indexes; the ones built at load still hold the original IRIs.
-    engine.io = crate::IoInventory::build_at_load(model);
+    engine.io = Arc::new(crate::IoInventory::build_at_load(model));
     engine.params = crate::ParamTable::build_at_load(model);
     let topology = engine.topology();
     assert_eq!(topology.blocks.len(), 1);

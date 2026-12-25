@@ -4,7 +4,7 @@
 //! error the facade documents it never returns are reached here. The public entry's tests are
 //! `tests/blob_*.rs`.
 
-use oce_api::{BlobError, ContentId, MalformedFault, OcError};
+use oce_api::{BlobError, ContentId, FramePeriod, MalformedFault, OcError};
 
 use super::{
     BlobSide, ClassChange, Equality, Instance, class_changes, content_id, initial_state, refused,
@@ -223,6 +223,7 @@ fn a_blob_refusal_is_unreadable_blob_and_any_other_error_is_kept_as_itself() {
 fn a_side_is_written_as_accepted_and_its_content_id() {
     let accepted = BlobSide {
         content_id: Some(id('0')),
+        frame_period: None,
         decode_refusal: None,
     };
     assert!(accepted.accepted());
@@ -235,6 +236,7 @@ fn a_side_is_written_as_accepted_and_its_content_id() {
     );
     let refused = BlobSide {
         content_id: None,
+        frame_period: None,
         decode_refusal: Some(BlobError::UnusedClass { class: 3 }),
     };
     assert!(!refused.accepted());
@@ -242,6 +244,32 @@ fn a_side_is_written_as_accepted_and_its_content_id() {
         serde_json::to_string(&refused).expect("a side serializes"),
         "{\"accepted\":false,\"content_id\":null}"
     );
+}
+
+#[test]
+fn a_side_shows_the_frame_period_its_blob_records_as_a_real_with_its_bits() {
+    let written = |seconds: f64| {
+        let side = BlobSide {
+            content_id: None,
+            frame_period: Some(FramePeriod::from_seconds(seconds).expect("a period")),
+            decode_refusal: None,
+        };
+        serde_json::to_value(&side).expect("a side serializes")
+    };
+    for (seconds, real, bits) in [
+        (60.0, "60.0", "0x404e000000000000"),
+        (0.1, "0.1", "0x3fb999999999999a"),
+        (f64::from_bits(1), "5e-324", "0x0000000000000001"),
+    ] {
+        assert_eq!(
+            written(seconds),
+            serde_json::json!({
+                "accepted": true,
+                "content_id": null,
+                "frame_period": { "real": real, "bits": bits },
+            })
+        );
+    }
 }
 
 #[test]

@@ -17,7 +17,7 @@ use std::hint::black_box;
 use allocation_counter::measure;
 use blob_corpus::{FIXTURES, golden};
 use oce_graph::StateSlot;
-use oce_graph::blob::{Decoded, decode};
+use oce_graph::blob::{BlobError, Decoded, Executable, decode};
 use oce_model::{BlockId, Value};
 
 fn some(n: usize) -> u64 {
@@ -179,6 +179,36 @@ fn decode_allocates_exactly_what_its_documentation_lists() {
             assert!(range.contains(&path.as_ptr()), "{name}: {path} is copied");
         }
     }
+}
+
+/// The checked-in blob that records a declared frame period (`blob_goldens.rs` owns it).
+const DECLARED_PERIOD: &[u8] = include_bytes!("fixtures/blob_declared_period.oceb");
+
+#[test]
+fn a_blob_of_another_frame_period_is_refused_before_anything_is_allocated() {
+    let mut refusal = None;
+    let refused = measure(|| {
+        refusal = Executable::from_blob_declared(DECLARED_PERIOD, None).err();
+    });
+    assert!(matches!(
+        refusal,
+        Some(BlobError::FramePeriodMismatch { .. })
+    ));
+    assert_eq!(refused.count_total, 0);
+
+    // Asked for its own period, the same blob allocates what the documentation lists, and the
+    // period adds nothing to the list.
+    let mut decoded = None;
+    let measured = measure(|| {
+        decoded = Some(decode(DECLARED_PERIOD).unwrap());
+    });
+    let decoded = decoded.unwrap();
+    assert_eq!(measured.count_total, documented(&decoded));
+    assert!(decoded.frame_period.is_some());
+    let accepted = measure(|| {
+        black_box(Executable::from_blob_declared(DECLARED_PERIOD, decoded.frame_period).unwrap());
+    });
+    assert_eq!(accepted.count_total, measured.count_total);
 }
 
 /// `Change(u)` through `n` `Not` blocks into `m` counters, each reset by its own `false` constant,

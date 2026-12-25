@@ -402,6 +402,7 @@ fn wide_blob(class: &str, params: &[(&str, Value)], looped: bool) -> (Vec<u8>, u
         content_id: None,
         inputs: &inputs,
         outputs: &[],
+        frame_period: None,
     })
     .unwrap();
     (bytes, bound(&b))

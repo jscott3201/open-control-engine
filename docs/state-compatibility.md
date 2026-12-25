@@ -40,8 +40,10 @@ changes to implementation code with unchanged descriptors belong to host build q
 
 | Operation | Contract |
 | --- | --- |
-| `checkpoint` | Owned process-local image; compatible restore can rewind. No persistence format or external authority. |
-| `state_snapshot` | Validate loaded state, stable authored identities and registered state contracts; encode and run the bounded canonical decoder before returning. Every success can be parsed by this build. No evaluation or storage calls. |
+| `checkpoint` | Validate loaded state, then copy it into a new process-local checkpoint; compatible restore can rewind. No persistence format or external authority. |
+| `checkpoint_into` | The same, into a checkpoint the host already has. Every refusal comes before the first write, so a refused capture leaves that checkpoint bit for bit as it was. A repeated capture allocates nothing ([details](#capture-between-two-frames-encode-elsewhere)). |
+| `EngineCheckpoint::to_snapshot` | Encode a checkpoint as the bytes `state_snapshot` would have returned when it was taken, and run the bounded canonical decoder before returning. Needs no engine; runs on any thread. |
+| `state_snapshot` | `checkpoint` and `to_snapshot` in one call. Every success can be parsed by this build. No evaluation or storage calls. |
 | `from_bytes` | Refuse bytes another engine version wrote, then validate wire structure and manifest self-consistency, not compatibility with a loaded target or every class-specific state invariant. Unknown execution ABI can parse but cannot restore. |
 | `restore_state` | Check readiness, target domain, execution ABI, full manifest/fingerprint and payload before one in-memory commit. No evaluation or storage calls. |
 | `restore_checkpoint` | Same prepare/commit discipline, without the startup-window restriction. Not a durable-byte bypass. |
@@ -60,6 +62,31 @@ previous accepted time and the skipped total only. The previous accepted time is
 decreasing-time guard and the time every block's next step is measured from: no block stores one
 of its own. A preprepared frame still rechecks time at execution. Retained completed
 frames remain immutable and are not restored or reissued.
+
+### Capture between two frames, encode elsewhere
+
+A checkpoint holds every connector value, the state words, the clock and a counted reference to the
+**program record**: the execution manifest of the program, its fingerprint and the order of its
+connectors. The record is built once and never edited. A load builds it, the children of a run seed
+and all their checkpoints share it, and a resume with parameter edits replaces it for its own engine
+alone. It holds neither the model graph nor the blocks, so a checkpoint keeps no engine alive and
+still encodes after its engine is gone.
+
+- **What a capture allocates.** Nothing, while the engine has a previous frame time and the
+  checkpoint has held a program at least as large. A larger program grows the two buffers, which
+  never shrink. Without a previous time (before the first frame, after a reload or a resume with
+  edits, or after restoring state from before a first frame) the check compares the state words with
+  freshly initialized ones, and allocates those for the length of the call.
+- **What restoring one compares.** An engine that holds the checkpoint's own record takes it at once.
+  That is the engine it came from, or another child of the same seed, with no edited resume since.
+  Any other engine compares the two manifests and fingerprints in full. So a child of another seed,
+  or an engine that loaded the same program alone, takes the checkpoint, with its values put in that
+  engine's connector order. An engine whose parameters or graph differ refuses it with
+  `IncompatibleExecution`. Every restore then makes the payload checks below.
+
+The build of the record makes every check of the manifest's content that the decoder makes, with the
+same words, at offset 0. A load, and a resume with edits, therefore refuses with `State` a program
+whose own snapshot would be malformed. No tracked document reaches that refusal.
 
 **The skipped total** is the model time no block has integrated
 ([execution profile](execution-profile.md)). A checkpoint and a snapshot carry it beside the
@@ -93,7 +120,7 @@ catalog/profile/executable/IO/state/target facts refuse at parse or restore as f
 | Header naming another engine version, before the length, trailer or body is read | `EngineVersionMismatch` with the found and expected versions |
 | Inconsistent total length | `MalformedSnapshot` at the body-length field (offset 22) |
 | Corrupted header, body or trailer after a valid version and length | `IntegrityMismatch` with computed and carried checksums |
-| Invalid tags/UTF-8/counts, duplicate or unordered sections, inconsistent references, fingerprint, flags or payload shape | `MalformedSnapshot` with deterministic offset/detail |
+| Invalid tags/UTF-8/counts, duplicate or unordered sections, inconsistent references, fingerprint, flags or payload shape | `MalformedSnapshot` with deterministic offset/detail. An order or a repeated name in the manifest names the manifest's end; a load, and a resume with edits, make the same checks of their own manifest at offset 0 |
 | Restore without a successful load; pending edits; advanced durable target | `NoLoadedModel`, `PendingParameterEdits`, `DurableTargetAdvanced`, in that order |
 | Foreign target-bound architecture or OS | `TargetDomainMismatch` before execution compatibility |
 | Different execution-state ABI, including a different transition profile | `IncompatibleExecution`, subject `execution-state ABI revision` |
@@ -102,7 +129,7 @@ catalog/profile/executable/IO/state/target facts refuse at parse or restore as f
 | A non-finite skipped total | `MalformedSnapshot` at the total |
 | A finite skipped total other than `+0.0` | `InvalidBlockState`, block `<engine>` |
 | Invalid initialized/pre-first-tick words, clock relationship or class-specific state | `InvalidBlockState` |
-| Missing stable authored identities or registered state contract during capture/target construction | `IneligibleModel`; a load refuses such a model with it first (issue #817), so a model that loads is eligible |
+| Missing stable authored identities or registered state contract when the program record is built | `IneligibleModel` from the load (issue #817), or from a resume with edits, which rolls back; so a loaded model is eligible |
 
 Manifest comparison order is portability; referenced enum paths and ordered members; blocks by
 canonical key (key, canonical class, algebraic/stateful kind, state revision/length, raw parameter
@@ -214,9 +241,9 @@ refuses it there (`MalformedSnapshot` at offset 22).
 The byte cap is 67,108,864 inclusive. It bounds the whole snapshot, so it also bounds the state
 words a capturable model may hold. Most classes hold a few words, but `CDL.Reals.MovingAverage`
 sizes its checkpoint ring from `delta`: 4110 words (about 33 KB) for `delta ≤ 1024 s`, about
-`4·delta` words up to 65536 s, and at most 262158 words (about 2.1 MB). A model with a few dozen
-maximum-size windows loads and runs, but `state_snapshot` refuses it with `SnapshotTooLarge`.
-Nothing checks this total at load. Integers and Real/state words are little-endian; Real payloads
+`4·delta` words up to 65536 s, and at most 262158 words (about 2.1 MB). A model can hold 15
+maximum-size windows: a load refuses more than 4,194,304 state words (`StateTooLarge`), and it
+counts the whole snapshot against the byte cap. Integers and Real/state words are little-endian; Real payloads
 preserve all bits, including signed zero and NaN payloads. Strings are length-prefixed UTF-8.
 Compound keys sort by complete encoded key bytes (including little-endian lengths/indices), not
 Rust numeric or natural string ordering. Named parameter and input-definition paths use UTF-8
@@ -250,8 +277,9 @@ or adversarial collision protection**. Recomputing both can produce well-formed 
 Host authentication binds exact bytes, not these FNV values.
 
 The decoder bounds counts, lengths and charged allocation workspace; the byte cap is not a
-process peak-memory or CPU deadline guarantee. Capture also bears encoding/decoding allocation
-costs; it is not an allocation-free hot-path operation. OCE owns no filesystem. Truncation tests
+process peak-memory or CPU deadline guarantee. `state_snapshot` and `EngineCheckpoint::to_snapshot`
+bear the encoding and decoding allocations: call neither on a hot path. The capture between frames
+is `checkpoint_into` a kept checkpoint. OCE owns no filesystem. Truncation tests
 model partial durable bytes, not device power-loss resilience or atomic file publication.
 
 ## Portability domains and evidence limits
@@ -387,8 +415,20 @@ or a host `NO_EVAL` window, is host frame policy.
   `src/tests/state_family_tests/offline_continuation.rs` match uninterrupted execution
   bit for bit on the named, Checked slot, Reference blob and Checked blob paths.
   See [host recovery](host-responsibilities.md) and the [validation order](design/restored-clock.md).
+- `tests/checkpoint_observations.rs`: for the frame harness's five fixtures in both modes, a
+  checkpoint's bytes equal `state_snapshot` at its moment after more frames, on another thread and
+  without its engine; a repeated capture, and one into a checkpoint that held a larger program,
+  makes no allocation.
+- `src/state_checkpoint_tests.rs`: every refused capture leaves the given checkpoint unchanged bit
+  for bit; restores into a sibling, a child of another seed, a separate load and the same program
+  under another dense connector order, both ways; refusals between children with different
+  parameters and one shared schedule; and nothing of an engine kept alive.
+- `src/state_program_tests.rs`: the record equals one built from the live engine after a load, in
+  a child, after an edited resume and after a refused one that is corrected; every strict order of
+  the manifest refuses at the record and in the decoder with one message, the first in the bytes
+  first.
 - `src/tests/state_manifest_refusal_tests.rs`: rechecksummed field mutation corpus, repeat typed
-  diagnostics, full snapshot/checkpoint before/after images and retained lifecycle fences; capture refuses a deliberately injected noncanonical producer image.
+  diagnostics, full snapshot/checkpoint before/after images and retained lifecycle fences; the program record refuses a deliberately injected noncanonical producer image.
 - `src/tests/state_format_golden_tests.rs`, `state_tests.rs`, `state_io.rs`: independent full
   codec construction, checked byte/fingerprint goldens and hand-assembled domain encoding.
 - `src/tests/state_codec_tests.rs`, `state_resource_tests.rs`, `state_restore_validation_tests.rs`:

@@ -92,10 +92,28 @@ fn optional_tags_and_noncanonical_definition_order_refuse_exactly() {
         max: None,
     };
     for entries in [vec![entry("u"), entry("u")], vec![entry("z"), entry("a")]] {
+        // The list decodes as it stands. The check of its order is the manifest's, which the
+        // decoder and the build of a program record both make.
         let mut writer = Writer::new();
         write_inputs(&mut writer, &entries).unwrap();
+        let manifest = ExecutionManifest {
+            portability: crate::state::Portability::Portable,
+            enums: Vec::new(),
+            blocks: Vec::new(),
+            connectors: Vec::new(),
+            connections: Vec::new(),
+            schedule: Vec::new(),
+            connector_order: Vec::new(),
+            driver_of: Vec::new(),
+            state_slots: Vec::new(),
+            external_inputs: Vec::new(),
+            boundary_outputs: Vec::new(),
+            input_definitions: decode(&writer.finish().unwrap()).unwrap(),
+        };
+        assert_eq!(manifest.input_definitions, entries);
+        let refused = crate::state_manifest_validation::validate_manifest(&manifest, 7, true);
         assert!(
-            matches!(decode(&writer.finish().unwrap()), Err(EngineStateError::MalformedSnapshot { detail, .. })
+            matches!(refused, Err(EngineStateError::MalformedSnapshot { offset: 7, detail })
             if detail == "input definitions are duplicate or out of order")
         );
     }

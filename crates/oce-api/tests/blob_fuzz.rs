@@ -1,5 +1,6 @@
-//! A property test over random byte mutations of every compiled-schedule blob golden
-//! (GitHub #400): whatever the bytes, `decode` returns a value or a typed refusal and never panics.
+//! A property test over random byte mutations of every compiled-schedule blob golden, the one that
+//! records a declared frame period included (GitHub #400, issue #1313): whatever the bytes, `decode`
+//! returns a value or a typed refusal and never panics.
 //!
 //! A seeded xorshift64* generator (no dependency) picks a golden, flips one to four random bytes
 //! to random values, and in nine cases out of ten re-checksums the result, so the mutation reaches
@@ -10,6 +11,7 @@
 // Shared helpers, declared once for this binary in its root `facade.rs`:
 // `support/blob_corpus.rs` and `support/blob_image.rs`.
 use crate::blob_corpus;
+use crate::blob_declared;
 use crate::blob_image;
 
 use blob_corpus::{FIXTURES, golden};
@@ -42,7 +44,8 @@ pub(crate) fn env_u64(name: &str, default: u64) -> u64 {
 fn random_byte_mutations_never_panic_the_decoder() {
     let cases = env_u64("OCE_BLOB_FUZZ_CASES", 10_000);
     let mut rng = XorShift(env_u64("OCE_BLOB_FUZZ_SEED", 0x0CEB_0400_F022_5EED).max(1));
-    let goldens: Vec<Vec<u8>> = FIXTURES.iter().map(|name| golden(name)).collect();
+    let mut goldens: Vec<Vec<u8>> = FIXTURES.iter().map(|name| golden(name)).collect();
+    goldens.push(std::fs::read(blob_declared::golden_path()).unwrap());
     let (mut accepted, mut integrity, mut deeper) = (0u64, 0u64, 0u64);
     for case in 0..cases {
         let source = &goldens[rng.below(goldens.len())];

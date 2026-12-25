@@ -321,8 +321,10 @@ seeded threads and byte-compares every output.
 `tests/fixtures/blob_summary/` holds one `.json` per blob: what `oce_api::inspect_blob` reports
 for it (issue #448), compared byte for byte by the same binary. A summary moves when its blob's
 engine version, content id, class table, a class hash, a block's state length or initial-state
-CRC, or an I/O path does, and the same switch re-blesses both. Four kinds of change move them,
-deliberately:
+CRC, or an I/O path does, and the same switch re-blesses both. One more blob,
+`tests/fixtures/blob_declared_period.oceb`, records a declared frame period (issue #1313); it is
+outside the 46 and the determinism matrix, and the same test binary and switch own it. Four kinds of
+change move them, deliberately:
 
 - **A workspace version bump.** The header carries the encoder's engine version and the decoder
   accepts only its own, so every blob changes (header and CRC only) when `workspace.package.version`
@@ -405,8 +407,8 @@ covers release 0.10.0 for the bare `-0` change of meaning, issue #719;
 A version bump is not a release: it cuts no tag
 and leaves the unreleased fragments in `changelog.d/`. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
-`[workspace.dependencies]`) and `Cargo.lock`, the 47 determinism blob goldens (version bytes
-and CRC), the Stage trace header (the new blob hash), and the 46 G36 summaries under `blob_summary/`
+`[workspace.dependencies]`) and `Cargo.lock`, the 47 determinism blob goldens and
+`blob_declared_period.oceb` (version bytes and CRC), the Stage trace header (the new blob hash), and the 46 G36 summaries under `blob_summary/`
 (the `engine_version` line). After the blob bless, regenerate the Stage trace and digest with
 `CARGO_TARGET_DIR=target/state-verification RUSTFLAGS="--cfg oce_state_verification" OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test blob_round_trip
 the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`; do not run this unfiltered.
