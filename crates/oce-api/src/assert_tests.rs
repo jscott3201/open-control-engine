@@ -58,7 +58,7 @@ fn loaded_warning_engine() -> Engine {
     // This hand-assembled executable installs a custom producer outside the checked warning census.
     let mut eng = Engine::with_execution_mode(crate::ExecutionMode::Reference);
     eng.model = Arc::new(model);
-    eng.schedule = schedule;
+    eng.schedule = Arc::new(schedule);
     eng.blocks = blocks;
     eng.state = state;
     eng.loaded = true;
