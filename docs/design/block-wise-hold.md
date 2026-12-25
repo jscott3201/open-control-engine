@@ -579,6 +579,7 @@ Slice 11 retires the previous-time words and lands first; slice 12 then adds the
 
 > Slice 11 is built (#1231, #1232). Every class stores the words of the column "After slice 11";
 > the file and line references in this section are to the sources before it.
+> The held words are built for every class of this table but `PID` and `PIDWithReset` (#1212, #1213).
 
 | Class | Words today | After slice 11 | After slice 12 |
 | --- | --- | --- | --- |
@@ -705,6 +706,18 @@ costs stated for every option. The alternatives not chosen follow the table.
 | D7 | **A NaN input to `LimitSlewRate` in Reference execution propagates and sticks.** The output is NaN from the next frame until a snapshot restore or a rebuild. `Ramp` shares the kernel and the rule: its `y_internal` is NaN until `active` next rises, where the source's own `reinit` loads `u`. No divergence is registered, and today's drop of the NaN increment (`oce-model/src/determinism.rs:60`) is removed. Checked execution, the host default (`oce-api/src/execution_mode.rs:19`), refuses the frame that carries the NaN and leaves the state untouched. | Owner | It is the literal consequence of the vendored `LimitSlewRate.mo`, which has no reset, and the standing rule is alignment with the CDL source with divergences removed, not documented. It is also the rule of §1 that every other continuous class follows. | §1, §2 |
 | D8 | **Slice 12 introduces advance and commit; slice 13 adds only the loop over emit and update.** The held value is defined by the owner's ruling on a sample's fall (#1161), and which pass shows a reset's value is the event-iteration note's D5; neither changes slice 12. | Lead | Both notes state the same contract. The cost is a commit pass that, with one pass per instant, does nothing a combined update could not. | §1 |
 
+**Errata (2026-12-24, [#1213](https://github.com/jscott3201/open-control-engine/issues/1213)).**
+
+- **D5, the clamp of the filter increment.** Only `LimitSlewRate` and `Ramp` called it, so
+  `filter-increment` (26) lost its last site with B6 and not with the PID step. The two bounds of the
+  clamp went with it: `falling-step` (25) and `rising-step` (74), which D5 does not name. The six
+  others D5 expects to go with the PID step still have their site there.
+- **D4, where the entries live.** The strict-bit corpus cannot widen. It is one capture at one Git
+  revision, the retained archives must match its inventory of 21 signals, and its oracle column is
+  the goldens, which D4 wants accepted after it. The entries are a table beside it, `held_inputs.tsv`,
+  as `expm1` and `log1p` have: exact answers from a script, and the engine's bits, which every native
+  cell must return. The entries of the PID step can join it.
+
 **Considered and not chosen.**
 
 - **D1.** Keeping the audit's cap (halve the step to a fixed depth, then refuse) costs the
@@ -730,7 +743,7 @@ costs stated for every option. The alternatives not chosen follow the table.
 
 | Evidence | Re-bless |
 | --- | --- |
-| Per-class goldens under `tools/golden-gen/goldens/CDL/` | `Reals/IntegratorWithReset`, `PID`, `PIDWithReset`, `Derivative`, `MovingAverage`, `LimitSlewRate`, `Ramp` and `Logical/TimerAccumulating`. The generator derives each response in its own arithmetic form, not the engine's. |
+| Per-class goldens under `tools/golden-gen/goldens/CDL/` | `Reals/IntegratorWithReset`, `PID`, `PIDWithReset`, `Derivative`, `MovingAverage`, `LimitSlewRate`, `Ramp` and `Logical/TimerAccumulating`. The generator derives each response in its own arithmetic form, not the engine's. (Corrected on 2026-12-24 with [#1213](https://github.com/jscott3201/open-control-engine/issues/1213): for the decays the goldens are bit-exact and another form differs in the last place, so the generator transcribes the forms of §2, with its own pinned `libm`. Its tests hold them against the textbook exponential, a fine-step integration and answers in exact arithmetic.) |
 | G36 fixture goldens | The 14 fixtures that hold a continuous class; the golden of every other fixture stays byte-identical. |
 | Library evidence | Its 13 routines that hold a continuous class, in `open-control-library`. |
 | Blobs and snapshots | Those that hold a converted class, by layout, at each of the switches B5, B6 and B7 (§11). All blobs and snapshots move once more, by version, in B5, which bumps the workspace to 0.14.0. |

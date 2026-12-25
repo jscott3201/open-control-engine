@@ -1,11 +1,11 @@
-//! The pinned maths functions no block calls yet, observed bit for bit in every strict-bit cell.
+//! The pinned `expm1` and `log1p`, observed bit for bit in every strict-bit cell.
 //!
-//! `expm1` and `log1p` joined `oce-blocks`' `math` module ahead of the classes that will call them
-//! (issue #1209; decision D3 of `docs/design/block-wise-hold.md`). Until a block calls them there is
-//! no block signal to put in `corpus.json`; those signals come with the classes (decision D4). This
-//! table observes the functions themselves. `oce_blocks::math::{expm1, log1p}` re-export
-//! `libm::{expm1, log1p}` (a `use`, not a wrapper), the very items called here, so these are the
-//! bits a block calling `math::expm1` gets.
+//! They joined `oce-blocks`' `math` module ahead of the classes that call them (issue #1209;
+//! decision D3 of `docs/design/block-wise-hold.md`). The classes themselves are observed by
+//! `held_inputs.rs` as each begins to (decision D4); no class calls `log1p` yet. This table observes
+//! the functions themselves. `oce_blocks::math::{expm1, log1p}` re-export `libm::{expm1, log1p}`
+//! (a `use`, not a wrapper), the very items called here, so these are the bits a block calling
+//! `math::expm1` gets.
 //!
 //! `functions.tsv` holds each input with two words. `reference` is the correctly rounded value,
 //! from `derive_functions.py` beside it, which computes with Python's `decimal` and shares no code

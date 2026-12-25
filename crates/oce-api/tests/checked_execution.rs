@@ -8,18 +8,20 @@ use oce_api::{
 use crate::parameter_documents::{Shape, document, source, value};
 
 #[test]
-fn public_expression_ids_and_spellings_are_unique_and_contiguous() {
+fn public_expression_ids_and_spellings_are_unique_and_a_removed_id_stays_unused() {
     use oce_api::NumericExpression;
     use std::collections::BTreeSet;
 
     // The position of each spelling is its public ID. Keep this witness independent of the
-    // declaration and check the whole table, including its length.
+    // declaration and check the whole table, including its length. A dash holds the place of an
+    // identifier that lost its last arithmetic site: 25 `falling-step`, 26 `filter-increment` and
+    // 74 `rising-step` with the implicit slew step (issue #1213). A new one goes at the end.
     let pinned = "\
         angular-frequency checkpoint-difference checkpoint-fraction checkpoint-increment
         clock-tolerance cycle-index decimal-factor delay-elapsed-time delay-threshold delayed-time
         derivative-difference derivative-gain derivative-scale derivative-seed derivative-seed-offset
         derivative-seed-product derivative-term derivative-time dry-air-enthalpy dry-bulb-term
-        duty-change dwell-gap elapsed-time elapsed-windows end-time falling-step filter-increment
+        duty-change dwell-gap elapsed-time elapsed-windows end-time - -
         filter-numerator filter-step-ratio filtered-value folded-phase hold-elapsed-time
         hold-increment hold-timer humidity-ratio humidity-square-root humidity-to-power-15
         ice-pressure-exponent ice-pressure-power-negative-125 ice-pressure-power-negative-15
@@ -30,7 +32,7 @@ fn public_expression_ids_and_spellings_are_unique_and_contiguous() {
         moisture-contribution multiple normalized-error offset-time percent-humidity periodic-range
         periodic-table-time phase phase-advance pressure-difference previous-maximum
         proof-timer-elapsed-time proportional-plus-derivative proportional-term quotient
-        ramp-increment ramp-product reset-integral-term rise rising-step run sample-boundary
+        ramp-increment ramp-product reset-integral-term rise - run sample-boundary
         sample-boundary-offset sample-clock-tolerance sample-elapsed-time sample-index sample-phase
         sample-phase-multiple sample-phase-quotient sample-sum scaled-input scaled-phase
         scaled-table-time segment-duration segment-elapsed-time setpoint-minus-measurement
@@ -44,14 +46,18 @@ fn public_expression_ids_and_spellings_are_unique_and_contiguous() {
     let actual = NumericExpression::ALL
         .iter()
         .map(|site| (usize::from(site.id()), site.as_str()));
-    assert!(actual.eq(pinned.split_ascii_whitespace().enumerate()));
-    assert_eq!(
+    let live = || {
         pinned
             .split_ascii_whitespace()
-            .collect::<BTreeSet<_>>()
-            .len(),
-        NumericExpression::ALL.len()
-    );
+            .enumerate()
+            .filter(|(_, spelling)| *spelling != "-")
+    };
+    assert!(actual.eq(live()));
+    let spellings: BTreeSet<_> = live().map(|(_, spelling)| spelling).collect();
+    assert_eq!(spellings.len(), NumericExpression::ALL.len());
+    for removed in ["falling-step", "filter-increment", "rising-step"] {
+        assert!(!spellings.contains(removed), "{removed}");
+    }
 }
 
 use crate::divide_stage;

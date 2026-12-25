@@ -200,7 +200,9 @@ each frame until the next one, so a frame's own input does not show in its
 output. The pin declares a minimum `delta` of `1e-5` s. The engine
 accepts smaller positive values but uses `1e-5` s. For `LimitSlewRate` the pin
 declares `Constants.eps` as the minimum `Td`; the engine floors positive
-`Td` at `1e-13` s. Disabling the limiter bypasses both filtering and limiting.
+`Td` at `1e-13` s. While enabled, the output of `LimitSlewRate` moves toward the
+input held since the frame before, so a change shows from the next frame on.
+Disabling the limiter bypasses both filtering and limiting.
 
 For a boundary level, an initially high
 `trigger` does not reset either integrator. A later rise sets the state of

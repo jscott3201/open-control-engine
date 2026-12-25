@@ -38,8 +38,10 @@
 //!
 //! The files of `IntegratorWithReset`, `MovingAverage` and `TimerAccumulating` were recorded
 //! again when those classes began to integrate the input held since the last frame (issue #1212):
-//! their outputs changed, and the first two store that input in a state word of its own. The
-//! other files still hold the original bits.
+//! their outputs changed, and the first two store that input in a state word of its own. Those of
+//! `Derivative`, `LimitSlewRate` and `Ramp` were recorded again when those classes began to take
+//! the exact response to their held inputs (issue #1213), which they store as well. The other
+//! files still hold the original bits.
 //!
 //! The last three cases (`reals_derivative_floored`, `reals_limit_slew_rate_disabled` and
 //! `reals_moving_average_coalescing`) were recorded later, on `development` at `707105d9`,

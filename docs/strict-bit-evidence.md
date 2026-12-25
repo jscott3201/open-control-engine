@@ -57,14 +57,14 @@ cannot get a runner stays queued, its fan-in never starts, and `CI OK` never rep
 branch protection keeps the pull request unmergeable. There is no fallback to emulation, no
 skipped cell and no stored result that stands in for a missing run.
 
-## Maths functions no block calls yet
+## The functions behind the held-input steps
 
-`expm1` and `log1p` joined `oce-blocks`' `math` module ahead of the continuous classes that will
-call them (issue [#1209](https://github.com/jscott3201/open-control-engine/issues/1209), decision
-D3 of the block-wise hold note, `docs/design/block-wise-hold.md`). Until a block calls them there
-is no block signal to add to the corpus; those signals come with the classes, in the change that puts
-the functions into state (decision D4). In the meantime the functions themselves are observed in
-every strict-bit cell, through a table of their own beside the corpus:
+`expm1` and `log1p` joined `oce-blocks`' `math` module ahead of the continuous classes that need
+them (issue [#1209](https://github.com/jscott3201/open-control-engine/issues/1209), decision
+D3 of the block-wise hold note, `docs/design/block-wise-hold.md`). `Derivative`, `LimitSlewRate` and
+`Ramp` call `expm1` since issue #1213 ([below](#classes-that-hold-a-decay-in-their-state)); no
+class calls `log1p` yet. The functions themselves are observed in every strict-bit cell, through a
+table of their own beside the corpus:
 [`functions.tsv`](../crates/oce-conformance/tests/fixtures/strict_bits/functions.tsv), 96 inputs
 of `expm1` and 82 of `log1p`. They are the IEEE special values, signed zeros and every class of
 subnormal, an input on each side of every branch threshold of the pinned `libm` sources (found by
@@ -96,6 +96,46 @@ accuracy, not about bits.
 This is no more a `libm` guarantee than the corpus is: an observation over 178 inputs. `frexp`
 and `scalbn`, exported in the same change for the held-input PID step, are exact operations and
 need no observation; `oce-blocks` tests them against an integer definition of their bits.
+
+## Classes that hold a decay in their state
+
+`CDL.Reals.Derivative`, `LimitSlewRate` and `Ramp` carry their state from frame to frame by the exact
+response to the input held between them (issue
+[#1213](https://github.com/jscott3201/open-control-engine/issues/1213)), so a result of `expm1` stays
+in the state and reaches every later frame. Decision D4 of the block-wise hold note asks for native
+evidence of such state before any golden of these classes is accepted. The corpus cannot take it: it
+is one capture of 21 signals at one Git revision, whose inventory the retained archives must match,
+and its oracle column is the goldens themselves. The frames have a table of their own,
+[`held_inputs.tsv`](../crates/oce-conformance/tests/fixtures/strict_bits/held_inputs.tsv): 83 frames
+in eight scenarios, each a one-block document that the engine loads and drives in reference
+execution.
+
+| Scenario | What its frames show |
+| --- | --- |
+| `derivative-decay` | steps of `2^-30` to 38 time constants; with `k = T`, a frame with `u = 0` emits the state |
+| `derivative-floored-time-constant` | `T` at zero and below, `k` and `T` moving |
+| `derivative-overflow` | a difference that overflows, an infinite `u`, a NaN |
+| `limit-slew-rate-switch` | the limiting rate, the switch inside a step and the decay after it, both ways |
+| `limit-slew-rate-lag` | the lag alone, from a step of `2^-24` s to one of 500 s |
+| `limit-slew-rate-extremes` | a distance that overflows, an infinite `u`, a NaN that stays |
+| `ramp-active` | `active` rising twice and falling, the rate, the switch, the lag |
+| `ramp-default-time-constant` | `Td = 0.001` s: complete decays, a NaN that a rising `active` ends |
+
+`reference` is the exact continuous-time answer rounded once, from
+[`derive_held_inputs.py`](../crates/oce-conformance/tests/fixtures/strict_bits/derive_held_inputs.py):
+rational arithmetic, with the exponential from Python's `decimal` at 130 digits, and the state
+carried unrounded over the whole scenario. The script names what each interval did, and the test
+requires each scenario to show its cases. `observed` is what the engine returned when the table was
+captured. The `held_inputs` module of the `strict_bits` binary requires every cell to return
+`observed` bit for bit, a NaN as any NaN, and `observed` to stay near `reference`: within four units
+in the last place, or 32 in `derivative-decay`, whose later frames emit what is left of a large state
+after several time constants (28 units of 0.001 there, from a start of 10).
+`OCE_STRICT_HELD_INPUTS_OUT=<new file>` writes a capture and refuses an existing file. Like the
+corpus, this is an observation of 83 frames, not a claim about every input.
+
+The goldens of these classes are compared bit for bit on every target, not at the band of the 21
+corpus signals: their exponential is the same pure-Rust `libm` everywhere. Only the four native Linux
+cells are evidence for that. A difference on another target is a finding, not a reason for a band.
 
 ## Receipt log
 

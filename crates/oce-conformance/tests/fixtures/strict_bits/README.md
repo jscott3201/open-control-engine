@@ -15,10 +15,10 @@ the Tier-A references and across cells, byte-identical repeats, and a fresh coll
 same checkout for provenance and inventory. Nothing in this directory admits, skips or relaxes that
 check (GitHub #392 retired the digest-bound receipt).
 
-## `functions.tsv`: the maths functions no block calls yet
+## `functions.tsv`: `expm1` and `log1p`
 
 `functions.tsv` pins what the pinned `libm` returns for `expm1` and `log1p`, the two functions
-`oce-blocks`' `math` module exports before any block calls them (issue #1209), and every
+`oce-blocks`' `math` module exports for the held-input steps (issue #1209), and every
 strict-bit cell must reproduce it bit for bit (`tests/strict_bits/functions.rs`). Its `reference`
 column is the correctly rounded value from `derive_functions.py` here (Python's `decimal`, no
 `libm`); its `observed` column was captured once, on macOS arm64 in debug codegen. It differs from
@@ -37,7 +37,31 @@ mv target/functions.tsv "$table"   # after reviewing every `observed` that diffe
 The script writes `observed` equal to `reference`; the capture replaces it with the bits of the
 cell it runs on, and refuses to overwrite a file. Nothing re-blesses the table: a cell that returns
 other bits fails, and the difference is adjudicated, not copied in. See
-[the strict-bit evidence](../../../../../docs/strict-bit-evidence.md#maths-functions-no-block-calls-yet).
+[the strict-bit evidence](../../../../../docs/strict-bit-evidence.md#the-functions-behind-the-held-input-steps).
+
+## `held_inputs.tsv`: frames of the classes that hold a decay
+
+`held_inputs.tsv` pins 83 frames of `CDL.Reals.Derivative`, `LimitSlewRate` and `Ramp`, whose state
+goes through `expm1` (issue #1213), driven through the engine in eight scenarios. Every strict-bit
+cell must reproduce the `observed` column bit for bit (`tests/strict_bits/held_inputs.rs`). The
+`reference` column is the exact continuous-time answer, rounded once, from `derive_held_inputs.py`
+here: rational arithmetic, Python's `decimal` for the exponential, and no code of the engine or of
+`libm`. The `observed` column was captured once, on macOS arm64 in debug codegen, before any golden
+of the three classes was regenerated. To rebuild the table after a deliberate change to its
+scenarios, from the repository root:
+
+```bash
+table=crates/oce-conformance/tests/fixtures/strict_bits/held_inputs.tsv
+python3 -I crates/oce-conformance/tests/fixtures/strict_bits/derive_held_inputs.py > "$table"
+OCE_STRICT_HELD_INPUTS_OUT=target/held_inputs.tsv cargo nextest run -p oce-conformance \
+  --test strict_bits \
+  -E 'test(=held_inputs::capture_held_input_frames_without_reblessing_the_reference)'
+mv target/held_inputs.tsv "$table"   # after reviewing every `observed` that differs from `reference`
+```
+
+As with `functions.tsv`, nothing re-blesses the table: a cell that returns other bits fails, and the
+difference is adjudicated, not copied in. See
+[the strict-bit evidence](../../../../../docs/strict-bit-evidence.md#classes-that-hold-a-decay-in-their-state).
 
 ## `receipts.json`: a log, not a gate
 

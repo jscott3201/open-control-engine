@@ -5,12 +5,16 @@ use super::*;
 use Value::{Boolean, Integer, Real};
 use oce_blocks::Ctx;
 
-/// The pass that observes `class`'s Real state writes. A class that integrates a held input
-/// (issue #1212) has written its last word only at the commit, and observes them all there.
+/// The pass that observes `class`'s Real state writes. A class that holds an input over the
+/// interval (issues #1212 and #1213) has written its last word only at the commit, and observes
+/// them all there.
 fn write_pass(class: &str) -> Pass {
     match class {
         "CDL.Reals.IntegratorWithReset"
         | "CDL.Reals.MovingAverage"
+        | "CDL.Reals.Derivative"
+        | "CDL.Reals.LimitSlewRate"
+        | "CDL.Reals.Ramp"
         | "CDL.Logical.TimerAccumulating" => Pass::Commit,
         _ => Pass::Update,
     }
@@ -276,22 +280,19 @@ fn filter_accumulator_and_solar_writes(writes: &mut Cases<'_>) {
         "CDL.Reals.Derivative",
         &[],
         &[(0.0, &[Real(1.0), Real(1.0), Real(0.0)])],
-        &[0],
+        // The filter state, the held `u` and the held time constant.
+        &[0, 2, 3],
         Some(Site::Expression(Expression::DerivativeSeedProduct)),
     );
-    writes(
-        "CDL.Reals.LimitSlewRate",
-        &[],
-        frames,
-        &[0],
-        Some(Site::Expression(Expression::RisingStep)),
-    );
+    // The output and the held `u`; the exact step evaluates no expression of its own.
+    writes("CDL.Reals.LimitSlewRate", &[], frames, &[0, 1], None);
+    // The internal value and the held `u`.
     writes(
         "CDL.Reals.Ramp",
         &[],
         &[(0.0, enabled), (1.0, enabled)],
-        &[0],
-        Some(Site::Expression(Expression::RisingStep)),
+        &[0, 2],
+        None,
     );
     // The integral, the start time and the held `u`. A checkpoint copies the integral and the
     // frame time, so it has no observation of its own. The first frame evaluates no expression.

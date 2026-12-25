@@ -290,14 +290,8 @@ fn timetable_guards_observe_the_segment_and_periodic_elapsed_time() {
 }
 
 #[test]
-fn clipped_falling_steps_and_window_decisions_preserve_the_first_fault() {
+fn window_decisions_preserve_the_first_fault() {
     for (x, extreme) in [(2.0, false), (f64::MAX, true)] {
-        trace(
-            "CDL.Reals.LimitSlewRate",
-            &[("fallingSlewRate", Real(-x)), ("Td", Real(1.0))],
-            &[(0.0, &[Real(1.0)]), (2.0, &[Real(1.0)])],
-            extreme.then_some((Site::Expression(Expression::FallingStep), NegativeInfinity)),
-        );
         trace(
             "CDL.Reals.MovingAverage",
             &[("delta", Real(1e-5))],
@@ -388,22 +382,6 @@ fn elapsed_time_and_sample_arithmetic_follow_the_active_path() {
                 PositiveInfinity,
             )),
         );
-        for (class, active) in [("CDL.Reals.LimitSlewRate", false), ("CDL.Reals.Ramp", true)] {
-            let mut inputs = vec![Real(1.0)];
-            if active {
-                inputs.push(Boolean(true));
-            }
-            trace(
-                class,
-                &[
-                    ("raisingSlewRate", Real(x)),
-                    ("fallingSlewRate", Real(-1.0)),
-                    ("Td", Real(1.0)),
-                ],
-                &[(0.0, &inputs), (2.0, &inputs)],
-                extreme.then_some((Site::Expression(Expression::RisingStep), PositiveInfinity)),
-            );
-        }
         trace(
             "CDL.Reals.MovingAverage",
             &[("delta", Real(1.0))],

@@ -8,6 +8,8 @@ mod controls;
 mod evidence;
 #[path = "strict_bits/functions.rs"]
 mod functions;
+#[path = "strict_bits/held_inputs.rs"]
+mod held_inputs;
 #[path = "strict_bits/matrix.rs"]
 mod matrix;
 

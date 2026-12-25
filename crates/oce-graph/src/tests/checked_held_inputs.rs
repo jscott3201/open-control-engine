@@ -3,7 +3,8 @@
 //! a host leaves an interval that overflows, and words restored between two frames.
 //!
 //! `docs/design/block-wise-hold.md` §1 states the rules. The held `u` of `TimerAccumulating` is a
-//! Boolean, so only the other two classes can be given a non-finite one.
+//! Boolean, so only the other two classes can be given a non-finite one. The classes whose
+//! response is a decay (issue #1213) are in `decay_classes`.
 
 use core::cell::Cell;
 
@@ -18,6 +19,8 @@ use crate::frame::{
 };
 use crate::tick::{EvaluationFault, Pass, eval_with_probe};
 use Value::{Boolean, Real};
+
+mod decay_classes;
 
 const INTEGRATOR: &str = "CDL.Reals.IntegratorWithReset";
 const AVERAGE: &str = "CDL.Reals.MovingAverage";

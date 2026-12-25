@@ -42,7 +42,7 @@ impl Block for Recorder {
         true
     }
     fn state_len(&self) -> usize {
-        1
+        2
     }
     fn advance_state(&self, ctx: &Ctx<'_>, _: &mut [u64]) {
         self.record("advance", ctx);
@@ -75,9 +75,9 @@ const SKIPPED: f64 = 0.25;
 /// return every evaluation the recorder saw.
 fn seen(frames: &[(f64, f64, bool)], checked: bool) -> Vec<Seen> {
     let log = Arc::new(Mutex::new(Vec::new()));
-    // A class with one state word, whose block the recorder replaces.
+    // A class with as many state words as the recorder, whose block the recorder replaces.
     let mut rig = rig_with("CDL.Reals.LimitSlewRate", &[]);
-    assert_eq!(rig.state.words.len(), 1);
+    assert_eq!(rig.state.words.len(), 2);
     rig.blocks[0] = Box::new(Recorder(Arc::clone(&log)));
     let mut candidate = checked.then(|| Candidate::for_test_emitter(&rig.state, 8, 1024));
     for &(time, u, accepted) in frames {

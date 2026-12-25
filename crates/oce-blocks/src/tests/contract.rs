@@ -489,8 +489,10 @@ fn registry_make_resolves_parameters() {
     });
     let mut region = Region::seeded(slew.as_ref(), &ParamTable::default());
     assert!(tick_real(slew.as_ref(), &mut region, 0.0, 0.0).bit_eq(&Value::Real(0.0)));
-    assert!(tick_real(slew.as_ref(), &mut region, 1.0, 10.0).bit_eq(&Value::Real(2.0)));
-    assert!(tick_real(slew.as_ref(), &mut region, 2.0, -10.0).bit_eq(&Value::Real(-1.0)));
+    // Each frame shows the response to the input of the one before it.
+    assert!(tick_real(slew.as_ref(), &mut region, 1.0, 10.0).bit_eq(&Value::Real(0.0)));
+    assert!(tick_real(slew.as_ref(), &mut region, 2.0, -10.0).bit_eq(&Value::Real(2.0)));
+    assert!(tick_real(slew.as_ref(), &mut region, 3.0, -10.0).bit_eq(&Value::Real(-1.0)));
 
     let ramp = (lookup("CDL.Reals.Ramp").unwrap().make)(&ParamTable {
         values: vec![
@@ -500,7 +502,7 @@ fn registry_make_resolves_parameters() {
         ],
     });
     assert_eq!(ramp.kind(), BlockKind::Stateful);
-    assert_eq!(ramp.state_len(), 2);
+    assert_eq!(ramp.state_len(), 3);
     let region = Region::seeded(ramp.as_ref(), &ParamTable::default());
     let diag = NoopDiagnostics;
     let cx = region.ctx(0.0, &diag);

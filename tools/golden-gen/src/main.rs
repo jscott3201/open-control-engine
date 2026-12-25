@@ -13,6 +13,7 @@
 mod csv;
 mod discrete_sources;
 mod dwell;
+mod held_lag;
 #[cfg(test)]
 mod integer_domain_tests;
 mod integers_conversions;

@@ -89,7 +89,9 @@ it everything downstream of that emission.
 frame `k − 1`, the reset replaces the result, and the interval after the event integrates
 frame `k`'s input from the reset value. The rule above and decision 4 stand: the interval before the
 event is not kept. The one-frame lag behind OpenModelica that `open_modelica_integrator_ramp.rs` measured
-is gone. `PIDWithReset` still steps as described here, until issue #1214.
+is gone. `PIDWithReset` still steps as described here, until issue #1214. `Ramp` holds `u` and
+`active` in the same way since issue #1213: a rising `active` emits the frame's `u`, as above, and the
+limited value moves from it toward that `u` until the next frame.
 
 **Frame 0 is initialisation.** At frame 0 a `when` fires only if its condition holds `initial()`
 (`TriggeredMovingMean`, `Toggle`, `TrueDelay`, `TrueFalseHold`, the sampled family); every other

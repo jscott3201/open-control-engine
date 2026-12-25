@@ -245,6 +245,9 @@ workspace, `oce-cli`, `oce-author`.
 | `Logical.Timer`, `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`, `Proof`, `VariablePulse` | elapsed-time sums | none; frame-grid expiry is the [dwell note](dwell-expiry-tolerance.md)'s subject |
 | `Discrete.*`, `Reals.Sources.*`, `Logical.Sources.*` | sample index or closed form in `t` | none |
 
+(Issues #1212 and #1213 have since replaced the steps of `Derivative`, `IntegratorWithReset`,
+`MovingAverage`, `LimitSlewRate`, `Ramp` and `TimerAccumulating` with exact responses to a held input.)
+
 The integral of the two PID classes is the only block-level step with a stability bound. A loop
 the sequence itself closes through an `IntegratorWithReset` or a `UnitDelay` has a bound set by
 the loop's own gain; that is a property of the sequence and its frame period, outside the
