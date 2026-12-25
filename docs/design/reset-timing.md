@@ -85,8 +85,8 @@ frame `k` covers `[t_(k−1), t_k]`, which lies before the event, so the state t
 it everything downstream of that emission.
 
 **Later (issue #1212).** `IntegratorWithReset` now holds each frame's input until the next frame
-([Block-wise input hold](block-wise-hold.md)). Frame `k` first advances over `[t_(k−1), t_k]` with the
-input of frame `k − 1`, the reset replaces the result, and the interval after the event integrates
+([Block-wise input hold](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/block-wise-hold.md)).
+Frame `k` first advances over `[t_(k−1), t_k]` with the input of frame `k − 1`, the reset replaces the result, and the interval after the event integrates
 frame `k`'s input from the reset value. The rule above and decision 4 stand: the interval before the
 event is not kept. The one-frame lag behind OpenModelica that `open_modelica_integrator_ramp.rs` measured
 is gone. `PIDWithReset` still steps as described here, until issue #1214.

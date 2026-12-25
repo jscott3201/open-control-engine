@@ -128,7 +128,8 @@ A continuous class integrates its input over the time between frames, where the 
 value of it. `Reals.IntegratorWithReset`, `Reals.MovingAverage` and `Logical.TimerAccumulating` take
 the input of a frame to hold until the next one, and solve their equations exactly for it (issue
 [#1212](https://github.com/jscott3201/open-control-engine/issues/1212); design note
-[Block-wise input hold](design/block-wise-hold.md)). Each stores the held input in a state word.
+[Block-wise input hold](https://github.com/jscott3201/open-control-engine/blob/development/docs/design/block-wise-hold.md)).
+Each stores the held input in a state word.
 
 | Boundary | HostTick v1 behavior |
 | --- | --- |
