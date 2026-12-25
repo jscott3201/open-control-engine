@@ -18,13 +18,15 @@
 
 #![allow(clippy::print_stdout)] // The work-order capture command requires passing-test evidence.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use allocation_counter::{AllocationInfo, measure};
 use oce_blocks::{
-    Block, BlockKind, BlockSignature, Ctx, NoopDiagnostics, ParamRule, PortKind, catalog, lookup,
+    Block, BlockKind, BlockSignature, Ctx, Diagnostics, FramePeriod, NoopDiagnostics, ParamRule,
+    PortKind, RuntimeWarningCode, catalog, lookup,
 };
 use oce_model::{ParamTable, Value};
 
@@ -394,6 +396,57 @@ fn initial_tick_allocations_are_visible_without_warm_up() {
         AllocationInfo::default(),
         "the post-warm-up window must not invent a recurring allocation"
     );
+}
+
+/// Counts warnings, and on request allocates for each one.
+struct CountedWarnings {
+    seen: Cell<u32>,
+    allocates: bool,
+}
+
+impl Diagnostics for CountedWarnings {
+    fn warn(&self, _: &str, _: u32, code: RuntimeWarningCode, message: &str, _: f64) {
+        assert_eq!(code, RuntimeWarningCode::MovingAverageCoalesced);
+        self.seen.set(self.seen.get() + 1);
+        if self.allocates {
+            std::hint::black_box(message.to_owned());
+        }
+    }
+}
+
+#[test]
+fn a_window_frame_that_coalesces_and_warns_allocates_nothing() {
+    let params = ParamTable {
+        values: vec![("delta".into(), Value::Real(1800.0))],
+    };
+    let period = FramePeriod::from_seconds(60.0).unwrap();
+    let entry = lookup("CDL.Reals.MovingAverage").unwrap();
+    // The second run lets the sink allocate, which shows that the warning is inside the region.
+    for allocates in [false, true] {
+        let block = entry.build(&params, Some(period));
+        let mut state = vec![0; block.state_len()];
+        block.init_state(&mut state, &params);
+        let sink = CountedWarnings {
+            seen: Cell::new(0),
+            allocates,
+        };
+        let mut output = [Value::Real(0.0)];
+        let mut at = |t: f64| {
+            let ctx = Ctx::new(t, &sink)
+                .with_initial(t == 0.0)
+                .with_step(if t == 0.0 { 0.0 } else { 20.0 });
+            let inputs = [Value::Real(1.0)];
+            measure(|| frame(block.as_ref(), &ctx, &inputs, &mut state, &mut output))
+        };
+        // Three times as fast as declared: the third frame is the first to coalesce.
+        let quiet = [at(0.0), at(20.0)];
+        assert_eq!(quiet, [AllocationInfo::default(); 2]);
+        assert_eq!(sink.seen.get(), 0);
+        let warned = at(40.0);
+        assert_eq!(sink.seen.get(), 1);
+        assert_eq!(warned != AllocationInfo::default(), allocates);
+        assert_eq!(state[3], 2, "the third checkpoint replaced the second");
+    }
 }
 
 #[test]

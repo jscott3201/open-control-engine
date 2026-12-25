@@ -31,7 +31,7 @@ const SITES: &[(&str, &str)] = &[
     ),
     (
         "reals_moving_average.rs",
-        r#"ctx.warn("CDL.Reals.MovingAverage",crate::RuntimeWarningCode::MovingAverageCoalesced,COALESCED_WARNING);"#,
+        r#"ctx.warn("CDL.Reals.MovingAverage",crate::RuntimeWarningCode::MovingAverageCoalesced,self.coalesced_warning);"#,
     ),
     (
         "reals_sources.rs",
@@ -358,6 +358,16 @@ fn every_registry_class_contributes_its_exact_maximum_or_nothing() {
         ("CDL.Reals.Line", 25),
     ]);
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn a_moving_average_reserves_the_longer_of_its_two_warnings() {
+    use crate::reals_moving_average::{COALESCED_WARNING, DECLARED_PERIOD_WARNING};
+    // Counted by hand: ASCII sentences of 120 and 116 bytes.
+    assert_eq!(COALESCED_WARNING.len(), 120);
+    assert_eq!(DECLARED_PERIOD_WARNING.len(), 116);
+    let reserved = warning_message_bytes("CDL.Reals.MovingAverage", &ParamTable::default());
+    assert_eq!(reserved, Some(120));
 }
 
 #[test]

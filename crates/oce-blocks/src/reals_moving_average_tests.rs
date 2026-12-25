@@ -6,8 +6,11 @@
 //! held input (each tick's `u` up to the next tick) piece by piece and never interpolates `mu`.
 //! `unbounded_history` replays the engine's documented recurrence with an unbounded `Vec` history,
 //! so whenever no tick coalesces the engine must match it bit for bit. The rules of the frame
-//! driver's passes are in `interval_rules`.
+//! driver's passes are in `interval_rules`, and a ring sized for a declared frame period is in
+//! `declared_period` and `declared_period_histories`.
 
+mod declared_period;
+mod declared_period_histories;
 mod interval_rules;
 mod startup;
 
@@ -187,7 +190,7 @@ fn irregular_steps(seed: u64, n: usize, dt_lo: f64, dt_hi: f64) -> Vec<(f64, f64
 
 #[test]
 fn ring_is_sized_from_delta_and_bounded() {
-    let words = |delta: f64| MovingAverage { delta }.state_len();
+    let words = |delta: f64| MovingAverage::new(delta).state_len();
     // clamp(2*ceil(delta), 2048, 131072) slots plus 4 slack, two words each, plus 6 meta words.
     assert_eq!(MovingAverage::default().state_len(), 4110);
     assert_eq!(words(1e-5), 6 + 2 * 2052);
@@ -207,7 +210,7 @@ fn ring_is_sized_from_delta_and_bounded() {
         assert_eq!(words(floored), 6 + 2 * 2052, "delta={floored}");
     }
 
-    let resolution = |delta: f64| MovingAverage { delta }.geometry().resolution;
+    let resolution = |delta: f64| MovingAverage::new(delta).geometry().resolution;
     assert_eq!(resolution(300.0).to_bits(), (300.0f64 / 2048.0).to_bits());
     for delta in [1024.0, 3600.0, 65_536.0] {
         assert_eq!(
@@ -221,7 +224,7 @@ fn ring_is_sized_from_delta_and_bounded() {
 
 #[test]
 fn startup_steady_and_variable_dt_window_are_pinned() {
-    let block = MovingAverage { delta: 1.0 };
+    let block = MovingAverage::new(1.0);
     let steps = [(0.0, 2.0), (0.5, 2.0), (1.0, 4.0), (1.5, 4.0), (2.25, 1.0)];
     let (trace, region) = drive(&block, &steps);
     assert_trace_bits(
@@ -240,7 +243,7 @@ fn startup_steady_and_variable_dt_window_are_pinned() {
 
 #[test]
 fn non_dyadic_residue_and_the_missing_feedthrough_are_pinned() {
-    let block = MovingAverage { delta: 0.3 };
+    let block = MovingAverage::new(0.3);
     let steps = [
         (0.0, 0.2),
         (0.1, 0.2),
@@ -276,7 +279,7 @@ fn non_dyadic_residue_and_the_missing_feedthrough_are_pinned() {
 
 #[test]
 fn sub_millisecond_delta_uses_true_full_window_denominator() {
-    let block = MovingAverage { delta: 5.0e-4 };
+    let block = MovingAverage::new(5.0e-4);
     let dt = 1.0e-4;
     let steps = [
         (0.0, 0.0),
@@ -307,7 +310,7 @@ fn step_after_six_hundred_one_second_ticks_averages_over_the_full_window() {
     // The reported reproduction: delta=600 s, 1 s ticks, u steps 0 -> 100 at t=640. The held
     // input is 100 from t=640 on, so at t=700 the window integral is 100*(700-640) = 6000 and
     // y = 6000/600 = 10. A 64-checkpoint ring divided the integral by its retained 64 s span.
-    let block = MovingAverage { delta: 600.0 };
+    let block = MovingAverage::new(600.0);
     let diag = CapturingDiagnostics::default();
     let mut region = init_region(&block);
     let steps: Vec<(f64, f64)> = (0..=700)
@@ -337,7 +340,7 @@ fn long_irregular_run_matches_the_exact_window_mean() {
     // ~200 ticks per 300 s window over ~7 windows, every gap >= r = 300/1024 s.
     let delta = 300.0;
     let steps = irregular_steps(0x9e37_79b9_7f4a_7c15, 1400, 0.3, 2.7);
-    let block = MovingAverage { delta };
+    let block = MovingAverage::new(delta);
     let diag = CapturingDiagnostics::default();
     let mut region = init_region(&block);
     let mirror = unbounded_history(delta, &steps);
@@ -367,7 +370,7 @@ fn hour_window_at_one_second_ticks_is_exact_and_never_coalesces() {
     let steps: Vec<(f64, f64)> = (0..9000)
         .map(|k| (f64::from(k), math::floor(20.0 * stream.next())))
         .collect();
-    let block = MovingAverage { delta };
+    let block = MovingAverage::new(delta);
     let diag = CapturingDiagnostics::default();
     let mut region = init_region(&block);
     let mirror = unbounded_history(delta, &steps);
@@ -388,7 +391,7 @@ fn hour_window_at_one_second_ticks_is_exact_and_never_coalesces() {
 
 /// Drive `steps` and require no coalescing, no warning and a bit-exact unbounded-history trace.
 fn assert_exact_without_coalescing(delta: f64, steps: &[(f64, f64)]) -> Region {
-    let block = MovingAverage { delta };
+    let block = MovingAverage::new(delta);
     let diag = CapturingDiagnostics::default();
     let mut region = init_region(&block);
     let mirror = unbounded_history(delta, steps);
@@ -463,7 +466,7 @@ fn coalescing_starts_at_the_first_gap_pair_shorter_than_two_r() {
     }
     let short = t + 0.749_999_999;
     steps.push((short, 1.0));
-    let block = MovingAverage { delta: 1024.0 };
+    let block = MovingAverage::new(1024.0);
     let diag = CapturingDiagnostics::default();
     let mut region = init_region(&block);
     for &(time, u) in &steps[..steps.len() - 1] {
@@ -486,7 +489,7 @@ fn ticks_denser_than_the_resolution_coalesce_without_shrinking_the_window() {
     // delta=1 s -> r = 1/2048 s; ticks every 1/4096 s put ~4096 ticks in each window.
     let delta = 1.0;
     let r = 1.0 / 2048.0;
-    let block = MovingAverage { delta };
+    let block = MovingAverage::new(delta);
     let diag = CapturingDiagnostics::default();
     let mut region = init_region(&block);
     let capacity = (region.len() - META_WORDS) / 2;
@@ -540,7 +543,7 @@ fn ticks_denser_than_the_resolution_coalesce_without_shrinking_the_window() {
 #[test]
 fn constant_input_is_exact_even_when_coalesced() {
     // mu is linear for a constant input, so coalescing cannot move the mean.
-    let block = MovingAverage { delta: 0.5 };
+    let block = MovingAverage::new(0.5);
     let mut region = init_region(&block);
     for k in 0..10_000 {
         let t = f64::from(k) * 1.0e-4;
@@ -558,7 +561,7 @@ fn full_ring_coalesces_into_the_newest_checkpoint_instead_of_evicting() {
     // 0.0004 s apart, all inside one 1 s window. The next tick is 2r past the second-newest
     // checkpoint, so only the defensive capacity guard can stop the append. It must keep the
     // window anchor.
-    let block = MovingAverage { delta: 1.0 };
+    let block = MovingAverage::new(1.0);
     let mut words = init_region(&block).to_vec();
     let capacity = (words.len() - META_WORDS) / 2;
     let times: Vec<f64> = (0..capacity).map(|k| k as f64 * 0.0004).collect();
@@ -589,7 +592,7 @@ fn window_longer_than_the_slot_cap_keeps_its_full_span_at_a_coarser_resolution()
     // delta = 2*131072 s -> resolution 2 s, so 1 s ticks coalesce (and warn once), but the
     // window is neither shortened nor refused.
     let delta = 262_144.0;
-    let block = MovingAverage { delta };
+    let block = MovingAverage::new(delta);
     assert_eq!(block.geometry().resolution.to_bits(), 2.0f64.to_bits());
     let diag = CapturingDiagnostics::default();
     let mut region = init_region(&block);
@@ -610,12 +613,12 @@ fn window_longer_than_the_slot_cap_keeps_its_full_span_at_a_coarser_resolution()
 
 #[test]
 fn resolved_validator_refuses_foreign_sizes_and_uncovered_windows() {
-    let block = MovingAverage { delta: 10.0 };
+    let block = MovingAverage::new(10.0);
     let steps: Vec<(f64, f64)> = (0..50).map(|k| (f64::from(k), 1.0)).collect();
     let (_, region) = drive(&block, &steps);
     block.validate_state(&region, 49.0, 49.0).unwrap();
 
-    let other = MovingAverage { delta: 2000.0 };
+    let other = MovingAverage::new(2000.0);
     assert!(other.validate_state(&region, 49.0, 49.0).is_err());
 
     // Advancing the head past the anchor would leave the window start uncovered.
@@ -627,7 +630,7 @@ fn resolved_validator_refuses_foreign_sizes_and_uncovered_windows() {
 
 #[test]
 fn runs_and_mid_run_state_copies_continue_bit_identically() {
-    let block = MovingAverage { delta: 120.0 };
+    let block = MovingAverage::new(120.0);
     let steps = irregular_steps(42, 3000, 0.2, 1.4);
     let (trace_a, region_a) = drive(&block, &steps);
     let (trace_b, region_b) = drive(&block, &steps);
