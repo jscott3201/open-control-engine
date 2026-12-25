@@ -151,11 +151,18 @@ FRAME_CASES = (
 
 POSITIVE = """use oce_api::{AssertLevel, CompletedFrame, Engine, PreparedInputFrame, Value};
 fn send_sync<T: Send + Sync>() {}
-fn supported(bytes: &[u8]) -> Result<(), oce_api::OcError> {
+fn options() -> Result<oce_api::EngineOptions, oce_api::FramePeriodError> {
+    let mut options = oce_api::EngineOptions::default();
+    options.execution_mode = oce_api::ExecutionMode::Checked;
+    options.frame_period = Some(oce_api::FramePeriod::from_seconds(60.0)?);
+    Ok(options)
+}
+fn supported(bytes: &[u8], options: oce_api::EngineOptions) -> Result<(), oce_api::OcError> {
     send_sync::<Engine>();
     send_sync::<PreparedInputFrame>();
     send_sync::<CompletedFrame>();
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_options(options);
+    let _: Option<oce_api::FramePeriod> = engine.declared_frame_period();
     let _: usize = engine.cxf_byte_limit();
     engine.set_cxf_byte_limit(oce_api::MAX_CXF_BYTES / 2)?;
     let bounded = oce_api::OcError::CxfTooLarge { actual_bytes: 2, limit_bytes: 1 };

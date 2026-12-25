@@ -96,7 +96,7 @@ All integers are little-endian. The format and ABI revisions stay at 1. The fixe
 | Offset | Field | Bytes |
 | --- | --- | --- |
 | 0 | Header, as today: magic 8, format 4, ABI 4, engine version 6, body length 8 | 30 |
-| 30 | Declared frame period: place reserved for [#1277](https://github.com/jscott3201/open-control-engine/issues/1277). Eight zero bytes mean not declared | 8 |
+| 30 | Declared frame period ([#1277](https://github.com/jscott3201/open-control-engine/issues/1277)): the bits of the seconds. Eight zero bytes mean not declared | 8 |
 | 38 | Program identity, SHA-256 | 32 |
 | 70 | Placement tag: 0 portable, 1 target-bound. Target-bound adds the architecture and the OS, each a `u32` length (1 to 32) and UTF-8 | 1, or 9 and both texts |
 | then | Model id: `u32` length and UTF-8, cut to at most 256 bytes at a character boundary. For messages only | 4 + n |

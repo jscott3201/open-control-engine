@@ -17,24 +17,39 @@
 
 use std::ops::Range;
 
-use oce_api::EngineVersion;
+use oce_api::{EngineStateError, EngineVersion};
 use oce_graph::blob::ENGINE_VERSION;
 
 use super::snapshot_bytes::{
-    ABI_FIELD, BODY_LENGTH_FIELD, ConnectorReal, HEADER_BYTES, PERIOD_FIELD, TRAILER_BYTES,
-    VERSION_FIELD, fnv, framed, identity, reseal, version_field,
+    ABI_FIELD, BODY_LENGTH_FIELD, ConnectorReal, HEADER_BYTES, IDENTITY_FIELD, PERIOD_FIELD,
+    TRAILER_BYTES, VERSION_FIELD, fnv, framed, identity, reseal, version_field,
 };
 
 /// Bytes in the header of a snapshot written before the engine version was stamped: magic, both
 /// revisions, then the body length at `16..24`.
 pub(crate) const UNSTAMPED_HEADER_BYTES: usize = 24;
 
-/// Where and why this build refuses a snapshot of that layout under its own version: the
-/// fingerprint lies where the reserved frame period is.
-pub(crate) const REFUSED_BY_THE_LAYOUT: (u64, &str) = (
-    PERIOD_FIELD.start as u64,
-    "the reserved frame-period field is not zero",
-);
+/// Require that `error` refuses `bytes`, a snapshot of that layout under this build's version, for
+/// its layout.
+///
+/// The old fingerprint starts where the declared frame period lies now. About half of all
+/// fingerprints spell no period there, and the body is refused at once. The others do, any 32 bytes
+/// can be an identity, and the walk ends at the first field behind it that is out of its bound.
+#[track_caller]
+pub(crate) fn assert_refused_by_the_layout(bytes: &[u8], error: &EngineStateError) {
+    let EngineStateError::MalformedSnapshot { offset, .. } = error else {
+        panic!("expected MalformedSnapshot, got {error:?}");
+    };
+    let offset = usize::try_from(*offset).unwrap();
+    let bits = u64_at(bytes, PERIOD_FIELD.start);
+    let seconds = f64::from_bits(bits);
+    if bits == 0 || (seconds.is_finite() && seconds > 0.0) {
+        let behind = IDENTITY_FIELD.end..bytes.len() - TRAILER_BYTES;
+        assert!(behind.contains(&offset), "{error}");
+    } else {
+        assert_eq!(offset, PERIOD_FIELD.start, "{error}");
+    }
+}
 
 /// What followed the state words before a snapshot carried the skipped total: the reserved flags
 /// alone. No release wrote anything else.

@@ -371,6 +371,7 @@ impl Engine {
             // edits, keeping each replaced value so a refused rebuild can put it back, then rebuild
             // blocks/state/outputs via the shared helpers.
             let execution_mode = self.execution_mode();
+            let frame_period = self.frame_period;
             let model = std::sync::Arc::make_mut(&mut self.model);
             let mut replaced: Vec<(usize, usize, Value)> = Vec::new();
             for (row, e) in self.params.entries.iter().enumerate() {
@@ -383,7 +384,7 @@ impl Engine {
                 }
             }
             let rebuilt = (|| {
-                let blocks = instantiate_blocks(model)?;
+                let blocks = instantiate_blocks(model, frame_period)?;
                 if let Some(block) =
                     emit_order::first_emit_before_violation(model, &self.schedule.order, &blocks)
                 {
@@ -415,6 +416,7 @@ impl Engine {
                         schedule: &self.schedule,
                         state: &state,
                         frame_definitions: &self.io.frame_definitions,
+                        frame_period,
                     },
                     &self.model_id,
                     any_length,

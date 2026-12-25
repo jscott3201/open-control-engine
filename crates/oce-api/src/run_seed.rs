@@ -2,6 +2,7 @@
 
 use std::{fmt, sync::Arc};
 
+use oce_blocks::FramePeriod;
 use oce_graph::{Schedule, allocate_state};
 use oce_model::{ModelGraph, resolved_model::DomainKey};
 
@@ -16,7 +17,7 @@ use crate::{
 ///
 /// Created by [`Engine::into_run_seed`]. The seed retains the graph, schedule, I/O,
 /// load metadata, the program record that its children's checkpoints refer to and host settings,
-/// but no state template. It has no stored form.
+/// the declared frame period among them, but no state template. It has no stored form.
 /// Use a checkpoint or snapshot instead to continue an existing run.
 ///
 /// Its children share what it retains instead of copying it. When the seed is dropped first,
@@ -46,6 +47,7 @@ pub struct RunSeed {
     semantic_warnings: Arc<[oce_diag::Diagnostic]>,
     program: Arc<ProgramRecord>,
     execution_mode: ExecutionMode,
+    frame_period: Option<FramePeriod>,
     cxf_byte_limit: usize,
     non_finite_input_policy: NonFiniteInputPolicy,
 }
@@ -55,6 +57,7 @@ impl fmt::Debug for RunSeed {
         f.debug_struct("RunSeed")
             .field("blocks", &self.model.blocks.len())
             .field("execution_mode", &self.execution_mode)
+            .field("frame_period", &self.frame_period)
             .field("semantic_warnings", &self.semantic_warnings.len())
             .finish_non_exhaustive()
     }
@@ -105,6 +108,7 @@ impl Engine {
             io,
             model_id,
             semantic_warnings,
+            frame_period,
             cxf_byte_limit,
             non_finite_input_policy,
             program: _,
@@ -125,6 +129,7 @@ impl Engine {
         } = self;
         Ok(RunSeed {
             execution_mode,
+            frame_period,
             model,
             schedule,
             io,
@@ -140,11 +145,11 @@ impl Engine {
 impl RunSeed {
     /// Start an independent running engine at the original load's initial state.
     ///
-    /// Each child inherits the execution mode, CXF byte limit and non-finite input
-    /// policy. It shares the seed's schedule, I/O inventory and load metadata, and the
-    /// graph until a parameter rebuild detaches it. It has its own blocks, state,
-    /// parameter table, frame generation and sequence starting at zero, so no child
-    /// observes another's run or edits.
+    /// Each child inherits the execution mode, declared frame period, CXF byte limit and
+    /// non-finite input policy, and it cannot choose another period. It shares the seed's
+    /// schedule, I/O inventory and load metadata, and the graph until a parameter rebuild
+    /// detaches it. It has its own blocks, state, parameter table, frame generation and sequence
+    /// starting at zero, so no child observes another's run or edits.
     ///
     /// # Errors
     /// In either mode, failure to reserve the state words returns
@@ -167,7 +172,7 @@ impl RunSeed {
     /// allocations such as blocks, state slots and the parameter table use the
     /// standard allocation failure handler, which may abort the process.
     pub fn fresh_engine(&self) -> Result<Engine, OcError> {
-        let blocks = instantiate_blocks(&self.model)?;
+        let blocks = instantiate_blocks(&self.model, self.frame_period)?;
         let mut state = allocate_state(&self.model, &blocks)?;
         let candidate = self
             .execution_mode
@@ -187,6 +192,7 @@ impl RunSeed {
             model_id: self.model_id.clone(),
             semantic_warnings: Arc::clone(&self.semantic_warnings),
             program: Some(Arc::clone(&self.program)),
+            frame_period: self.frame_period,
             cxf_byte_limit: self.cxf_byte_limit,
             non_finite_input_policy: self.non_finite_input_policy,
             frame_generation: FrameGeneration::for_model(&self.model),

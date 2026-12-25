@@ -1,8 +1,9 @@
 //! Compiled-schedule blobs of programs compiled for a declared frame period (issue #1313).
 //!
-//! No host can declare a period yet, so [`compiled_for`] stands in for a facade that does: it
-//! takes a blob the facade wrote, builds the same blocks again for a period with
-//! `RegistryEntry::build` and encodes them. The rest of the program does not depend on the period.
+//! [`compiled_for`] needs no engine that declares one: it takes a blob the facade wrote, builds the
+//! same blocks again for a period with `RegistryEntry::build` and encodes them. The rest of the
+//! program does not depend on the period. `declared_frame_period.rs` holds what an engine with a
+//! period writes to it.
 //!
 //! One such blob is checked in, at [`golden_path`], outside the 46 catalog goldens and the
 //! determinism matrix. `blob_goldens.rs` owns and blesses it, and `oce-graph`'s `blob_execution`

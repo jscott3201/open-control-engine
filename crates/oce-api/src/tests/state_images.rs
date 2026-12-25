@@ -12,7 +12,7 @@ use crate::state::ExecutionManifest;
 use crate::state_codec::SnapshotValue;
 use crate::{Engine, EngineStateError, EngineStateSnapshot, ProgramManifest, StatePortability};
 
-/// Offset of the body, which starts with the reserved frame period.
+/// Offset of the body, which starts with the declared frame period.
 pub(crate) const BODY: usize = 30;
 /// Offset of the program identity.
 pub(crate) const IDENTITY: usize = BODY + 8;
@@ -73,6 +73,7 @@ pub(crate) fn put_text(out: &mut Vec<u8>, text: &str) {
 #[derive(Clone, Debug)]
 pub(crate) struct SnapshotImage {
     pub(crate) execution_revision: u32,
+    /// The bits of the declared frame period, zero for none.
     pub(crate) period: u64,
     pub(crate) identity: [u8; 32],
     pub(crate) placement: StatePortability,
@@ -93,7 +94,9 @@ impl SnapshotImage {
         let mut values = parts.values(&snapshot.bytes);
         let image = Self {
             execution_revision: parts.execution_revision,
-            period: 0,
+            period: parts
+                .frame_period
+                .map_or(0, |period| period.seconds().to_bits()),
             identity: *parts.identity.digest(),
             placement: snapshot.placement.clone(),
             model_id: snapshot.model_id().to_owned(),

@@ -1,12 +1,12 @@
 //! The bytes of a state snapshot (format revision 1): how a checkpoint is written into them, and
 //! the walk that admits them again.
 //!
-//! The frame is `state_framing.rs`'s. The body is, in order: eight reserved zero bytes, the
-//! program identity, the placement, the model id, model time, a flag and the previous time, the
-//! connector values under a count, the state words under a count, the skipped total and four
-//! reserved zero bytes. No authored name is in it except the model id, which is cut and which only
-//! messages use. The values follow the connector order of the program's manifest and the words its
-//! state slots, so an equal identity fixes which is which.
+//! The frame is `state_framing.rs`'s. The body is, in order: the declared frame period (its bits,
+//! or eight zero bytes for none), the program identity, the placement, the model id, model time, a
+//! flag and the previous time, the connector values under a count, the state words under a count,
+//! the skipped total and four reserved zero bytes. No authored name is in it except the model id,
+//! which is cut and which only messages use. The values follow the connector order of the
+//! program's manifest and the words its state slots, so an equal identity fixes which is which.
 //!
 //! **The length follows the program, never the run.** Every value takes the bytes its connector's
 //! type fixes, and the previous time takes its place before the first frame too. So a program
@@ -19,6 +19,7 @@
 
 use std::ops::{Range, RangeInclusive};
 
+use oce_blocks::FramePeriod;
 use oce_model::{Value, ValueType};
 
 use crate::program_identity::ProgramIdentity;
@@ -121,8 +122,12 @@ fn write_body<S: Sink>(
     checkpoint: &EngineCheckpoint,
 ) -> Result<(), EngineStateError> {
     let program = &checkpoint.program;
-    // The declared frame period. No program declares one yet.
-    writer.u64(0);
+    // Zero is not a period, so all zero bits are free to mean that none was declared.
+    writer.u64(
+        program
+            .frame_period
+            .map_or(0, |period| period.seconds().to_bits()),
+    );
     writer.bytes(program.identity.digest());
     match &program.placement {
         StatePortability::Portable => writer.u8(0),
@@ -178,6 +183,8 @@ fn write_body<S: Sink>(
 #[derive(Clone, Debug)]
 pub(crate) struct SnapshotParts {
     pub(crate) execution_revision: u32,
+    /// The frame period declared for the program, `None` for none.
+    pub(crate) frame_period: Option<FramePeriod>,
     pub(crate) identity: ProgramIdentity,
     /// The architecture and the operating system of a target-bound snapshot.
     pub(crate) placement: Option<(Range<usize>, Range<usize>)>,
@@ -288,9 +295,13 @@ pub(crate) fn read_snapshot(bytes: &[u8]) -> Result<SnapshotParts, EngineStateEr
     let mut reader = Reader::borrowing(framed.body, HEADER_BYTES as u64);
 
     let offset = reader.offset();
-    if reader.u64()? != 0 {
-        return malformed(offset, "the reserved frame-period field is not zero");
-    }
+    let frame_period = match reader.u64()? {
+        0 => None,
+        bits => match FramePeriod::from_seconds(f64::from_bits(bits)) {
+            Ok(period) => Some(period),
+            Err(error) => return malformed(offset, error.to_string()),
+        },
+    };
     let digest = reader.slice(ProgramIdentity::BYTES)?;
     let identity = ProgramIdentity::from_digest(digest.try_into().expect("fixed-size slice"));
 
@@ -376,6 +387,7 @@ pub(crate) fn read_snapshot(bytes: &[u8]) -> Result<SnapshotParts, EngineStateEr
     debug_assert!(reader.is_empty(), "the word count accounts for every byte");
     Ok(SnapshotParts {
         execution_revision: framed.execution_revision,
+        frame_period,
         identity,
         placement,
         model_id,

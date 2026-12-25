@@ -94,7 +94,7 @@ keeps at most `n + 3` entries.
 | Planned stamps | `2p` | exact |
 | Stamps up to a quarter, or 0.45, of a period off | at least `1.5p`, or `1.1p` | exact |
 | Twice as fast as declared | `p` | exact |
-| One extra frame between two planned ones | `p` | exact; two extra frames can merge |
+| One extra frame between two planned ones that are stamped a whole period apart | `p` | exact; two extra frames less than a period apart can merge |
 | Three times as fast | `2p/3` | merges from the third frame on and warns once, if the window holds more than 8 real frames. Fewer than 8 stays exact because of the floor; at 8 the rounding of a stamp decides |
 | One frame late, by up to a whole period | at least `p` | exact |
 | A backlog: three or more frames inside one period | less than `p` | can merge; a block's first merge warns (§6) |
@@ -132,6 +132,10 @@ ring); and 117,941 pairs of one-decimal `δ` and `p`, of which 3,017 round down 
 The words are arithmetic, with the 6 words of #1212. AHU-0022 is about to change its step and gain a
 window (jscott3201/open-control-library#327). The issue's throwaway prototype measured the
 whole child engine: AHU-0022 fell from 1,069,280 B to 12,836 B, with the sharing of #1262 included.
+
+*(Added 2026-12-25, issue #1314.)* AHU-0022 has changed: at library `v0.4.0` its step is 30 s and
+its windows are 120, 900, 900 and 900 s, which take 16,440 words without a period and 440 with it.
+The other four rows still hold at `v0.4.0`.
 
 ## 3. The compiled blob
 
@@ -260,7 +264,7 @@ declares later, or changes its period, starts every program cold once.
 | Blob | Every undeclared golden byte-identical; round trip; facade and executable agree frame by frame; decode, `source()` and encode give the same bytes, also for a program with no window; hostile section 6; mismatch in both directions; same content id and class hashes |
 | Snapshot | Mismatch in both directions, "not declared" included, raised before the identity, also for a program with no window; a run restored in mid-window continues bit for bit |
 | Checkpoint | The same refusal from `restore_checkpoint`, for rings of equal and of different size; checkpoint, `to_snapshot`, restore keeps the period |
-| Frame cost | A frame that merges and warns allocates nothing |
+| Frame cost | A frame that merges allocates nothing. *(Amended 2026-12-25, issue #1314.)* Neither does one that warns, in the block and in a compiled program. At the facade the first warning of an engine allocates its record, as [slot frames](../complete-frame-contract.md#current-slot-indexed-execution-api) always did |
 | Library rules | AHU-0022, VAV-0005, HW-0011, VFD-0004 and SYS-0006, each at its step in the pinned library commit: outputs bit for bit with and without the period, planned stamps and stamps up to 0.25 and 0.45 of a period off. The rule's output must take both values, and a period five times too long must change outputs in all five, so the test can fail |
 
 The five graphs (151 kB at `f2190f46`) are copied into the engine's library fixtures, and the

@@ -29,6 +29,7 @@ mod state_compatibility_tests;
 mod state_continuation_tests;
 pub(crate) mod state_family_tests;
 mod state_format_golden_tests;
+mod state_frame_period_tests;
 pub(crate) mod state_images;
 mod state_lifecycle_tests;
 mod state_lowering_tests;

@@ -50,10 +50,11 @@ pub struct BlobSummary {
     /// The id is read, never recomputed: nothing checks
     /// it against the blob's body, so it is evidence only as far as the bytes are authenticated.
     pub content_id: Option<ContentId>,
-    /// The declared frame period the blob records, which sized the program's moving windows;
-    /// `None` when it records none, as every blob that
-    /// [`Engine::compile_blob`](crate::Engine::compile_blob) writes today. The content id does not
-    /// cover it: two blobs of one model for two periods record one content id.
+    /// The declared frame period the blob records, which sized the program's moving windows: the
+    /// one of the engine that wrote it
+    /// ([`Engine::declared_frame_period`](crate::Engine::declared_frame_period)). `None` when it
+    /// records none, because that engine declared none. The content id does not cover it: two blobs
+    /// of one model for two periods record one content id.
     pub frame_period: Option<FramePeriod>,
     /// The class table, in blob order.
     pub classes: Vec<BlobClass>,

@@ -25,7 +25,8 @@ pub(crate) const VERSION_FIELD: Range<usize> = 16..22;
 pub(crate) const BODY_LENGTH_FIELD: Range<usize> = 22..30;
 /// Bytes in the fixed header, of a snapshot and of an exported manifest; the body follows.
 pub(crate) const HEADER_BYTES: usize = 30;
-/// The reserved frame period, the first field of a snapshot's body: eight zero bytes.
+/// The declared frame period, the first field of a snapshot's body: its bits, or eight zero bytes for
+/// none.
 pub(crate) const PERIOD_FIELD: Range<usize> = 30..38;
 /// The identity of the snapshot's program, a SHA-256.
 pub(crate) const IDENTITY_FIELD: Range<usize> = 38..70;

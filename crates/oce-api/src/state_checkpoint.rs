@@ -19,6 +19,7 @@ use crate::state_snapshot::EngineStateSnapshot;
 /// A checkpoint owns two buffers, the connector values and the state words, and counts a
 /// reference to a record of the program they belong to. It holds no engine, model graph or block:
 /// the engine can run on, be edited or be dropped, and the checkpoint still restores and encodes.
+/// The record also holds the engine's declared frame period, for both.
 /// It has no stored form of its own. [`Self::to_snapshot`] and [`Self::write_snapshot`] make the
 /// bytes a host stores.
 ///
@@ -261,13 +262,14 @@ impl Engine {
     ///
     /// The checkpoint can come from this engine, from another child of its [`crate::RunSeed`], or
     /// from an engine that loaded the same program on its own. Within one seed, while neither
-    /// engine has resumed with edits, the program is known to be the same. Otherwise the two
-    /// identities are compared ([`crate::ProgramIdentity`]).
+    /// engine has resumed with edits, the program is known to be the same. Otherwise the declared
+    /// frame periods are compared, and then the two identities ([`crate::ProgramIdentity`]).
     ///
     /// # Errors
     /// All inside [`OcError::State`]: [`EngineStateError::NoLoadedModel`] and
     /// [`EngineStateError::PendingParameterEdits`] for the target,
-    /// [`EngineStateError::ProgramMismatch`] for a checkpoint of another program, and
+    /// [`EngineStateError::FramePeriodMismatch`] for a checkpoint of an engine with another declared
+    /// frame period, [`EngineStateError::ProgramMismatch`] for one of another program, and
     /// [`EngineStateError::InvalidBlockState`] for state a block's own contract refuses. In Checked
     /// mode, [`EngineStateError::Numeric`] identifies a non-finite value in the incoming state.
     pub fn restore_checkpoint(&mut self, checkpoint: &EngineCheckpoint) -> Result<(), OcError> {
@@ -304,6 +306,7 @@ impl Engine {
             target.check_value_count(checkpoint.values.len())?;
             checkpoint.values.clone()
         } else {
+            target.check_frame_period(source.frame_period)?;
             target.check_identity(source.identity, source.model_id.as_str())?;
             target.reordered(source, &checkpoint.values)?
         };

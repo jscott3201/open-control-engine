@@ -174,7 +174,7 @@ fn every_tracked_fixture_imports_byte_identically() {
             )
         )
     });
-    // The original corpus tracks 241 `.jsonld` files; a walk that silently shrinks fails here. One of
+    // The original corpus tracks 246 `.jsonld` files; a walk that silently shrinks fails here. One of
     // them, the vendored `cxf-core/CXF-Core.jsonld` (issue #499), is the upstream class library
     // rather than a sequence; its import outcome is pinned like every other file's. Two are the
     // extension-block refusal fixtures under `invalid/` (issue #537). One is the vendored
@@ -183,8 +183,9 @@ fn every_tracked_fixture_imports_byte_identically() {
     // `Utilities.OptimalStart` specializations under `fixtures/utilities/` (GitHub #832).
     // Seven are library fault-rule mutants (GitHub #517, issue #1235). One is the moving-average
     // counter of `oce-api`'s restart tests (issue #1235). Two are the models of `oce-api`'s
-    // previous-time-layout refusal tests (issues #1231 and #1232).
-    assert_eq!(corpus.len(), 241, "fixture corpus size changed");
+    // previous-time-layout refusal tests (issues #1231 and #1232). Five are the library rules with
+    // moving windows of its frame-period tests (issue #1314).
+    assert_eq!(corpus.len(), 246, "fixture corpus size changed");
     assert_eq!(controls.len(), 7, "nested-boundary fixture count changed");
     compare_corpus(&corpus, &golden_path());
     compare_corpus(

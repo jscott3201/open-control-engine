@@ -3,7 +3,8 @@
 //! two refusals that keep a decoded program from running with windows its blob does not describe.
 //!
 //! The programs are G36 catalog blobs compiled again for a period (`support/blob_declared.rs`),
-//! because no host can declare one yet. `oce-graph`'s `blob_execution` test runs one of them.
+//! which needs no engine. `declared_frame_period.rs` has the engine that declares one, and
+//! `oce-graph`'s `blob_execution` test runs one of these blobs.
 
 // Shared helpers, declared once for this binary in its root `facade.rs`.
 use crate::blob_corpus;
@@ -93,7 +94,7 @@ fn malformed(at: u32, fault: MalformedFault) -> BlobError {
 }
 
 #[test]
-fn a_blob_the_facade_writes_records_no_period() {
+fn a_blob_of_an_engine_without_a_period_records_none() {
     for name in FIXTURES {
         let bytes = golden(name);
         let decoded = decode(&bytes).unwrap();

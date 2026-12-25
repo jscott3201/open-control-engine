@@ -217,8 +217,9 @@ A hash is written as `0x` and 16 lowercase hex digits, never a JSON number. `to_
   `different` where the period sized a moving window, and only the two sides say why. Blobs of a
   program without a moving window are `same` on every axis: for 10 s and for 60 s, only
   `same_bytes` (`false`) and the two sides tell them apart. They are still not interchangeable: a
-  target that asks for its period (`from_blob_declared`) refuses the other one. No host can declare
-  a period yet, so `Engine::compile_blob` writes none.
+  target that asks for its period (`from_blob_declared`) refuses the other one. A blob records the
+  period of the engine that compiled it (`EngineOptions::frame_period`), and none when that engine
+  declared none.
 - **Compared is not runnable.** A blob this build would refuse to run still has a summary when
   its framing reads (a class signature hash or an initial-state CRC that is not this build's, a
   parameter, connector, connection or schedule fault), and it is compared. Its side carries the

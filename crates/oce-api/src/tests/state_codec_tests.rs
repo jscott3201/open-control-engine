@@ -11,7 +11,7 @@ use crate::{Engine, EngineStateError, EngineStateSnapshot};
 const VERSION_FIELD: std::ops::Range<usize> = 16..22;
 /// Offset of the body-length field, which every length refusal names.
 const BODY_LENGTH: usize = 22;
-/// Bytes in the fixed header; the body starts here with the reserved frame period.
+/// Bytes in the fixed header; the body starts here with the declared frame period.
 const HEADER: usize = BODY;
 
 const MINIMAL_LOOP: &[u8] = include_bytes!("../../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
@@ -228,7 +228,7 @@ enum Defect {
     BodyLength,
     /// A trailer that does not match the bytes before it.
     Trailer,
-    /// A frame period that is not zero: the first field of the body, and the first body check.
+    /// A negative frame period: the first field of the body, and the first body check.
     Period,
 }
 
@@ -276,7 +276,9 @@ fn with_defects(valid: &[u8], defects: &[Defect]) -> Vec<u8> {
                 let body = u64_at(&bytes, BODY_LENGTH) + 1;
                 bytes[BODY_LENGTH..HEADER].copy_from_slice(&body.to_le_bytes());
             }
-            Defect::Period => bytes[HEADER] ^= 1,
+            Defect::Period => {
+                bytes[HEADER..HEADER + 8].copy_from_slice(&(-900.0f64).to_le_bytes());
+            }
             Defect::Oversized | Defect::Short | Defect::Trailer => {}
         }
     }
@@ -322,7 +324,13 @@ fn present(defect: Defect, bytes: &[u8]) -> bool {
             fnv(&bytes[..len - TRAILER])
                 != u128::from_le_bytes(bytes[len - TRAILER..].try_into().unwrap())
         }
-        Defect::Period => len >= HEADER + 8 && u64_at(bytes, HEADER) != 0,
+        Defect::Period => {
+            len >= HEADER + 8 && {
+                let bits = u64_at(bytes, HEADER);
+                let seconds = f64::from_bits(bits);
+                bits != 0 && !(seconds.is_finite() && seconds > 0.0)
+            }
+        }
     }
 }
 
@@ -358,7 +366,7 @@ fn refusal(defect: Defect, bytes: &[u8]) -> String {
         },
         Defect::Period => EngineStateError::MalformedSnapshot {
             offset: HEADER as u64,
-            detail: "the reserved frame-period field is not zero".into(),
+            detail: "the frame period must be greater than zero seconds".into(),
         },
     };
     format!("{error:?}")

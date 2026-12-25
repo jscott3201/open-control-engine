@@ -52,7 +52,8 @@
 //!
 //! All three carry their program's manifest, as every snapshot did until 0.14.0 (issue #1261), and
 //! `support/snapshot_with_manifest.rs` reads that layout. A later header does not help them: the
-//! body is refused where this build has eight reserved zero bytes and they have a fingerprint.
+//! body is refused, where they have a fingerprint and this build a declared frame period or at the
+//! first field behind it that is out of its bound.
 //!
 //! `support/snapshot_bytes.rs` holds the same recipe for this build
 //! (`delay_after_two_frames`). The state it leaves is model time 1.0 with an equal prior time,
@@ -69,13 +70,13 @@ pub(crate) mod snapshot_with_manifest;
 use oce_api::{EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::ENGINE_VERSION;
 use snapshot_bytes::{
-    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TRAILER_BYTES, VERSION_FIELD,
-    computed_trailer, delay_after_two_frames, delay_recipe_values, delay_recipe_words,
-    delay_target, reseal, restore_from_bytes, trailer, unhex, version_field,
+    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, PERIOD_FIELD, TRAILER_BYTES,
+    VERSION_FIELD, computed_trailer, delay_after_two_frames, delay_recipe_values,
+    delay_recipe_words, delay_target, reseal, restore_from_bytes, trailer, unhex, version_field,
 };
 use snapshot_with_manifest::{
-    REFUSED_BY_THE_LAYOUT, TAIL_WITHOUT_SKIPPED_TOTAL, UNSTAMPED_HEADER_BYTES, delay_payload,
-    manifest_range, unstamped_fingerprint,
+    TAIL_WITHOUT_SKIPPED_TOTAL, UNSTAMPED_HEADER_BYTES, assert_refused_by_the_layout,
+    delay_payload, manifest_range, restamp, unstamped_fingerprint,
 };
 
 /// What this build reads at the version field of the populated fixtures: their body length is
@@ -200,7 +201,7 @@ fn host_restore_path_stops_at_decode_for_the_unstamped_snapshot() {
 fn unstamped_snapshot_given_a_version_field_fails_its_trailer_then_its_layout() {
     // A host could try to move an unstamped snapshot forward by inserting the version bytes. The
     // trailer refuses the edit; with the trailer recomputed the body does, which starts with a
-    // fingerprint where this build's starts with the reserved frame period.
+    // fingerprint where this build's starts with the declared frame period.
     let mut edited = with_version_field_inserted(&unstamped_snapshot());
     assert_eq!(
         usize::try_from(u64::from_le_bytes(
@@ -222,11 +223,40 @@ fn unstamped_snapshot_given_a_version_field_fails_its_trailer_then_its_layout() 
 
     reseal(&mut edited);
     match EngineStateSnapshot::from_bytes(&edited) {
-        Err(EngineStateError::MalformedSnapshot { offset, detail }) => {
-            assert_eq!((offset, detail.as_str()), REFUSED_BY_THE_LAYOUT);
-        }
-        Err(other) => panic!("expected MalformedSnapshot, got {other:?}"),
+        Err(error) => assert_refused_by_the_layout(&edited, &error),
         Ok(_) => panic!("an edited and resealed unstamped snapshot was accepted"),
+    }
+}
+
+/// The fingerprint covers the engine version, so what it spells as a frame period moves with every
+/// release. Whatever that is, the layout refuses every kept snapshot under this build's version.
+#[test]
+fn a_snapshot_with_a_manifest_is_refused_whatever_period_its_fingerprint_spells() {
+    let stamped = [
+        include_str!("fixtures/state_engine_0_5_0.hex"),
+        include_str!("fixtures/state_engine_0_6_0.hex"),
+        include_str!("fixtures/state_engine_0_6_0_stage.hex"),
+        include_str!("fixtures/state_engine_0_13_0.hex"),
+        include_str!("fixtures/previous_time_layout/delay_without_skipped_total.hex"),
+        include_str!("fixtures/previous_time_layout/proof_with_previous_time_words.hex"),
+        include_str!("fixtures/previous_time_layout/reals_with_previous_time_words.hex"),
+    ]
+    .map(|hex| restamp(&unhex(hex), ENGINE_VERSION));
+    let unstamped =
+        [unstamped_snapshot(), release_snapshot()].map(|bytes| with_version_field_inserted(&bytes));
+    for (index, bytes) in stamped.into_iter().chain(unstamped).enumerate() {
+        // No period, legal ones and illegal ones.
+        for spelled in [0.0, 60.0, f64::MAX, f64::from_bits(1), -60.0, f64::NAN] {
+            let mut bytes = bytes.clone();
+            bytes[FORMAT_FIELD].copy_from_slice(&1u32.to_le_bytes());
+            bytes[ABI_FIELD].copy_from_slice(&1u32.to_le_bytes());
+            bytes[PERIOD_FIELD].copy_from_slice(&spelled.to_le_bytes());
+            reseal(&mut bytes);
+            match EngineStateSnapshot::from_bytes(&bytes) {
+                Err(error) => assert_refused_by_the_layout(&bytes, &error),
+                Ok(_) => panic!("snapshot {index} was accepted with {spelled}"),
+            }
+        }
     }
 }
 

@@ -6,8 +6,8 @@
 //! block is exactly what its registry constructor makes.
 //!
 //! The compiled-schedule blob records the period a program was built for, and its decoder calls
-//! [`RegistryEntry::build`] with it (issue #1313). The facade does not declare one yet, so no
-//! loaded program differs (issue #1314).
+//! [`RegistryEntry::build`] with it (issue #1313). The facade takes the period at construction and
+//! builds every program it loads with it (`oce_api::EngineOptions`, issue #1314).
 
 use alloc::boxed::Box;
 use core::num::NonZeroU64;
@@ -118,8 +118,8 @@ impl RegistryEntry {
     /// signature hash ([`crate::class_signature_hash`]) is taken that way, from a default
     /// instance, and does not depend on any declared period.
     ///
-    /// The blob decoder calls this with the period its blob records. The facade does not call it
-    /// yet, so a host cannot declare a period (issue #1314).
+    /// The blob decoder calls this with the period its blob records, and the facade with the one
+    /// its host declared.
     ///
     /// Never panics for a registered class.
     #[must_use]

@@ -97,6 +97,12 @@ fn _assert_complete_frame_shapes() {
 fn _assert_engine_monomorphic() {
     let _: fn() -> Engine = Engine::new;
     let _: fn() -> Engine = <Engine as Default>::default;
+    // The settings of an engine are one owned value, which a binding fills from keyword arguments.
+    needs_clone::<crate::EngineOptions>();
+    needs_send_sync::<crate::EngineOptions>();
+    let _: fn() -> crate::EngineOptions = crate::EngineOptions::default;
+    let _: fn(crate::EngineOptions) -> Engine = Engine::with_options;
+    let _: fn(&Engine) -> Option<crate::FramePeriod> = Engine::declared_frame_period;
 }
 
 // ---- R-API-PY-2 / R-THREAD-1 — the engine handle is `Send + Sync` (shareable as `Arc<Engine>`) ----

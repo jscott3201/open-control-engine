@@ -20,27 +20,28 @@ latency observations. Historical throughput runs retain their original method an
 
 ## Engine, child and snapshot bytes
 
-2026-12-25, engine at `a92c5370` with the change of
-[#1261](https://github.com/jscott3201/open-control-engine/issues/1261). Apple M5, arm64 macOS
+2026-12-25, engine at `1d728f2f` with the change of
+[#1314](https://github.com/jscott3201/open-control-engine/issues/1314). Apple M5, arm64 macOS
 27.4, rustc 1.97.1. Default features, locked dependencies. Debug and release codegen (workspace
 thin LTO, one codegen unit) printed identical figures. These are observations of that revision on
 that host, not a promise about `HEAD` and not a budget: no test pins a number, so a figure can
 move with the code without failing anything.
 
 The [memory harness](../crates/oce-api/tests/memory_observations.rs), a module of the
-`frame_observations` binary, loads the same five fixtures as the complete-frame harness, and a
-program the size of an air handler, in each execution mode. It counts requested heap bytes and
+`frame_observations` binary, loads the same five fixtures as the complete-frame harness, a program
+the size of an air handler, and one fault rule with and without a declared frame period, in each
+execution mode. It counts requested heap bytes and
 allocations on the measuring thread with the counting allocator the binary already links, after one
 unmeasured load of the same fixture has settled process-wide initialization. It measures no time.
 Print the figures with
 `cargo nextest run -p oce-api --locked --profile ci --no-tests=fail --test frame_observations -E 'test(/^memory_observations::/)' --success-output immediate`.
 
-- **Loaded engine:** heap kept by `Engine::with_execution_mode` and `load_cxf`, with the returned
+- **Loaded engine:** heap kept by `Engine::with_options` and `load_cxf`, with the returned
   `LoadReport` and `LoadedModel` dropped. It includes the empty engine's own heap (672 B in
   Reference, 992 B in Checked), which the slot table's "CXF load retained" column leaves out.
-  Without it a load of the controller keeps 688,672 → 704,535 B at this revision; the slot table,
+  Without it a load of the controller keeps 688,680 → 704,543 B at this revision; the slot table,
   recorded with #963, shows an earlier one.
-  The `Engine` value itself is a further 448 B wherever the host keeps it.
+  The `Engine` value itself is a further 456 B wherever the host keeps it.
 - **Seed:** heap kept by `Engine::into_run_seed` on such a load: the graph, the schedule, the I/O
   inventory, the load metadata and the program record.
 - **Child:** heap one `RunSeed::fresh_engine` call adds beside its seed. The child shares all that
@@ -67,15 +68,21 @@ Print the figures with
   Guideline 36 sequences of a multizone air handler with a relief damper into one root
   ([`air_handler.rs`](../crates/oce-api/tests/support/air_handler.rs)): 294 blocks and 719
   connectors. Nothing wires one sequence to another, and no name gets longer for it.
+- **Windowed rule:** AHU-0022 of open-control-library
+  ([copied](../crates/oce-api/tests/fixtures/library_rules/README.md)), a fault rule of 14 blocks.
+  Four of them are moving windows, one of 120 s and three of 900 s. Its vectors run at 30 s, which is
+  the declared period.
 
 | Fixture | Loaded engine, R → C (B) | Seed (B) | Child, R → C (B) | Tuned program (B) | Snapshot (B) | Capture allocations / bytes | Held (B) | Checkpoint (B) | Export (B) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Arithmetic | 7,016 → 7,456 | 6,808 | 208 → 648 | – | 181 | 2 / 272 | 200 | 72 | 920 |
-| Assertion | 6,854 → 7,340 | 5,974 | 880 → 1,366 | 1,560 | 154 | 2 / 248 | 176 | 72 | 880 |
-| Controller (213-block G36) | 689,344 → 705,527 | 615,360 | 73,984 → 90,167 | 146,540 | 4,104 | 3 / 17,464 | 4,120 | 13,344 | 337,267 |
-| Delay | 9,582 → 10,110 | 8,494 | 1,088 → 1,616 | 2,400 | 232 | 3 / 408 | 248 | 160 | 1,255 |
-| Feedback | 6,505 → 6,953 | 6,152 | 353 → 801 | – | 161 | 3 / 288 | 184 | 104 | 1,025 |
-| Air handler (294 blocks) | 1,016,079 → 1,038,731 | 931,117 | 84,962 → 107,614 | 223,512 | 5,923 | 3 / 24,184 | 5,944 | 18,240 | 536,200 |
+| Arithmetic | 7,024 → 7,464 | 6,816 | 208 → 648 | – | 181 | 2 / 272 | 200 | 72 | 920 |
+| Assertion | 6,862 → 7,348 | 5,982 | 880 → 1,366 | 1,568 | 154 | 2 / 248 | 176 | 72 | 880 |
+| Controller (213-block G36) | 689,352 → 705,535 | 615,368 | 73,984 → 90,167 | 146,548 | 4,104 | 3 / 17,464 | 4,120 | 13,344 | 337,267 |
+| Delay | 9,590 → 10,118 | 8,502 | 1,088 → 1,616 | 2,408 | 232 | 3 / 408 | 248 | 160 | 1,255 |
+| Feedback | 6,513 → 6,961 | 6,160 | 353 → 801 | – | 161 | 3 / 288 | 184 | 104 | 1,025 |
+| Air handler (294 blocks) | 1,016,087 → 1,038,739 | 931,125 | 84,962 → 107,614 | 223,520 | 5,923 | 3 / 24,184 | 5,944 | 18,240 | 536,200 |
+| Windowed rule (AHU-0022), not declared | 176,035 → 309,527 | 41,035 | 135,000 → 268,492 | 7,676 | 131,936 | 3 / 264,280 | 131,952 | 132,328 | 15,955 |
+| Windowed rule (AHU-0022), declared 30 s | 48,035 → 53,527 | 41,035 | 7,000 → 12,492 | 7,676 | 3,936 | 3 / 8,280 | 3,952 | 4,328 | 15,955 |
 
 The seed, tuned program, snapshot, capture, held, checkpoint and export figures were the same in both
 modes. A first named frame left every engine's heap where the load left it, so the loaded figure is
@@ -90,8 +97,18 @@ the loaded engine less the seed, to the byte.
 
 A host that runs one program on many units therefore needs the seed's heap once, and the child's
 heap and one `Engine` value for each unit that keeps the seed's parameters. A unit tuned through
-`resume` also holds its own graph and program record: for the controller in Checked, 146,540 B
+`resume` also holds its own graph and program record: for the controller in Checked, 146,548 B
 beside the child's 90,167 B.
+
+**What a declared period moves.** Without one, each of the four windows has 2,048 history slots,
+together 16,440 state words. For a frame every 30 s they need 9 slots and three times 61, together 440
+words. A loaded engine and a child each keep 128,000 B less in Reference and 256,000 B less in
+Checked, which holds the state twice. A snapshot is 128,000 B shorter, and a capture asks for
+256,000 B less, because it holds a checkpoint and a snapshot. The seed, the export and the tuned
+program do not move: none of them holds state. The period itself takes 8 B in the program record
+and 8 B in the `Engine` value, declared or not, so every seed, loaded engine and tuned program here
+has 8 B more than the same harness printed before
+[#1314](https://github.com/jscott3201/open-control-engine/issues/1314).
 
 **What the program record moved.** Until
 [#1278](https://github.com/jscott3201/open-control-engine/issues/1278) each capture built the
@@ -99,7 +116,8 @@ execution manifest again and dropped it. That change kept it, in the record that
 children and their checkpoints share.
 [#1261](https://github.com/jscott3201/open-control-engine/issues/1261) keeps an identity and the
 connector order instead, 152 B and 4 B for each connector, and took the names out of the snapshot.
-The same harness on `ba74fc1a`, before both, on `a92c5370`, between them, and now:
+The same harness on `ba74fc1a`, before both, on `a92c5370`, between them, and on `f268071a`, with
+both, before the record also held a period:
 
 | Fixture | Record (B) | Tuned program (B) | Snapshot (B) | `state_snapshot` allocations / bytes |
 |---|---:|---:|---:|---:|
@@ -311,11 +329,24 @@ means; the table reports the median across 12 processes per mode and the median 
 | Full `TriggeredMovingMean` (4,194,304 words) | 38 → 599,146.5 | +599,108 (11,256.5) | 4,793,208.5 → 5,984,979.5 | 33,559,162 → 67,113,762 | 33,564,856 → 67,119,456 |
 | Four quiet assertions | 56 → 79 | +24 (2) | 437.5 → 520.5 | 7,210 → 11,650 | 24,269 → 28,709 |
 | Four publishing assertions | 115 → 200 | +85.5 (1.5) | 625 → 958.5 | 7,210 → 11,650 | 24,269 → 28,709 |
+| Windowed rule (AHU-0022), not declared² | 312.5 → 2,129 | +1,832.5 (35) | 2,688 → 5,167 | 175,363 → 308,535 | 218,318 → 351,490 |
+| Windowed rule (AHU-0022), declared 30 s² | 310 → 422.5 | +109.5 (9.5) | 1,188 → 1,625 | 47,363 → 52,535 | 95,582 → 95,582 |
 
 ¹ Average the 46 per-fixture observations within each process, then pair the processes.
+
+² Measured on 2026-12-25 with the change of
+[#1314](https://github.com/jscott3201/open-control-engine/issues/1314) on `1d728f2f`, by the same
+method in a run of its own (`slot_cost_observations::reference_windowed_rule` and
+`checked_windowed_rule`), after one unmeasured load. Apple M5, arm64 macOS 27.4, rustc 1.97.1,
+release codegen. The Mac was not idle: two builds of another project ran, and the load average was
+5.6 on 10 cores. Compare these two rows with each other and not with the rows above, which were not
+measured again. The declared period makes the warm Checked frame 1,702 (24) ns shorter, because
+Checked copies the whole state for each frame and the windows are 128,000 B smaller. It does not
+move the Reference frame, +1.5 (12) ns, which copies no state.
+
 Retained and peak are additional heap bytes during `load_cxf` on the measuring thread, with
 the fresh `Engine`, input document and harness outside that scope. The warmed slot frame's
-additional peak was **0 B** in both modes on all 50 rows. The median process high-water
+additional peak was **0 B** in both modes on all 52 rows. The median process high-water
 RSS (`/usr/bin/time -l`, includes harness and allocator) for the entire corpus run was
 10,960,896 → 10,944,512 B; for the four stress rows together, 40,452,096 → 76,185,600 B.
 These are neither blob-decode peaks nor the sum of the individual models' footprints.

@@ -91,6 +91,7 @@ mod cxf_property_key_spellings;
 mod cxf_repeated_members;
 mod cxf_shared_parameter_identity;
 mod cxf_unit_spellings;
+mod declared_frame_period;
 mod declared_output_lookup;
 mod derived_connector_types;
 mod device_filtered_inventory;
@@ -157,6 +158,7 @@ mod latch_clear_state;
 #[path = "support/latch_frames.rs"]
 mod latch_frames;
 mod leaf_guard_types;
+mod library_rule_frame_period;
 mod library_rule_state_continuation;
 mod line_support_point_warning;
 mod load_cxf_trace;
