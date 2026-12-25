@@ -63,6 +63,9 @@ Other outcomes in `crates/oce-blocks/src/` are distinct from Stage's stored edge
   the step. Enabled `LimitSlewRate` filters first, then clamps the increment between
   falling and rising rates times `dt`; those bounds can themselves overflow. Disabled
   or on its first frame it passes input through (`pid.rs`, `reals_filters.rs`, `dynamics.rs`).
+  (Issue #1213 replaced the steps of `Derivative` and `LimitSlewRate` with exact responses to a held
+  input. An overflowing `dt / T` is there a decay that is complete, and no finite operand overflows
+  either step.)
 - **Preflight refusal.** With a one-second period and zero shift, `SampleTrigger`
   already fails at `-1e300`. Sampled `Discrete` blocks can start there with a local
   origin but cannot take the jump. The lattice index must be finite in `[-2^63, 2^63)`;

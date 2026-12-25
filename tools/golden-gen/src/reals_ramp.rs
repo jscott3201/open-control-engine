@@ -1,9 +1,11 @@
 //! Reference traces for base `CDL.Reals.Ramp`.
 //!
-//! These goldens use the project-wide discrete convention for continuous Reals dynamics: implicit
-//! one-pole step, then slew-clamp the per-tick increment. They are derived from the source
-//! `Ramp.mo` equations and intentionally keep this base block separate from `Sources.Ramp`.
+//! These goldens solve the source `Ramp.mo` equations for a `u` and an `active` that hold each
+//! frame's value until the next frame (`docs/design/block-wise-hold.md`, issue #1213). The solution
+//! over one interval is `held_lag`'s, shared with `LimitSlewRate`. They keep this base block
+//! separate from `Sources.Ramp`.
 
+use crate::held_lag::{MATH_LIBRARY, rate_limited_lag};
 use crate::oracle::{Golden, InputSeries, Sample, ValueKind};
 
 fn r(x: f64) -> Sample {
@@ -53,7 +55,7 @@ pub fn goldens() -> Vec<Golden> {
             &[0.0, 10.0, 20.0, 20.0],
             &[false, true, true, true],
             "scenario=active_reinitialize; raisingSlewRate=0.5, fallingSlewRate=-0.5, Td=1; active rises at t=1",
-            "active rising reinitializes y_internal to current u on that tick; held active ticks then slew-limit from the reset value",
+            "active rising reinitializes y_internal to the frame's u=10, which is held until t=2, so y(2)=10; toward u=20 it then moves at 0.5 per second, so y(3)=10.5",
         ),
         ramp_golden(
             "clamped_edges",
@@ -62,11 +64,11 @@ pub fn goldens() -> Vec<Golden> {
                 falling_slew_rate: -3.0,
                 td: 0.1,
             },
-            vec![0.0, 1.0, 2.0],
-            &[0.0, 10.0, -10.0],
-            &[true, true, true],
-            "scenario=clamped_edges; raisingSlewRate=2, fallingSlewRate=-3, Td=0.1; u=[0,10,-10]",
-            "held-active output increments are clamped to raisingSlewRate*dt and fallingSlewRate*dt after the implicit lag step",
+            vec![0.0, 1.0, 2.0, 3.0],
+            &[0.0, 10.0, -10.0, -10.0],
+            &[true, true, true, true],
+            "scenario=clamped_edges; raisingSlewRate=2, fallingSlewRate=-3, Td=0.1; u=[0,10,-10,-10]",
+            "each interval moves by its rate times its length toward the u of its start: 0 toward 0, then +2 toward 10, then -3 toward -10",
         ),
         ramp_golden(
             "implicit_residue",
@@ -78,8 +80,8 @@ pub fn goldens() -> Vec<Golden> {
             vec![0.0, 0.1, 0.2, 0.4],
             &[0.3, 0.5, 0.5, 0.1],
             &[true, true, true, true],
-            "scenario=implicit_residue; raisingSlewRate=100, fallingSlewRate=-100, Td=1; non-dyadic decimal times/inputs",
-            "large slew bounds leave the implicit one-pole recurrence visible, pinning f64 residue from non-dyadic dt and inputs",
+            "scenario=implicit_residue; raisingSlewRate=100, fallingSlewRate=-100, Td=1; non-dyadic decimal times/inputs; the name dates from the implicit step this golden first pinned",
+            "the slew bounds are never reached, so each interval is the lag y+(u-y)*(1-exp(-h/Td)) with the u of its start, pinning f64 residue from non-dyadic steps and inputs",
         ),
     ]
 }
@@ -110,6 +112,7 @@ fn ramp_golden(
         input_desc,
         rule_desc,
     )
+    .with_provenance("math_library", MATH_LIBRARY)
     .with_inputs(vec![
         input_r("u", u.iter().copied()),
         input_b("active", active.iter().copied()),
@@ -117,49 +120,28 @@ fn ramp_golden(
     .with_scenario(scenario)
 }
 
+/// The solution at each frame. The internal value starts at `u`, starts again at the `u` of a frame
+/// where `active` rises, and follows the `u` of the frame that starts each interval in which
+/// `active` is true. The output is that value while `active` is true and `u` otherwise.
 fn ramp_y(params: RampOracle, time: &[f64], u: &[f64], active: &[bool]) -> Vec<Sample> {
     assert_eq!(time.len(), u.len());
     assert_eq!(time.len(), active.len());
-    let mut initialized = false;
-    let mut prev_t = 0.0;
-    let mut prev_active = false;
-    let mut y_internal = 0.0;
-    let mut out = Vec::with_capacity(time.len());
-
-    for ((&t, &u), &active) in time.iter().zip(u).zip(active) {
-        let dt = if initialized { t - prev_t } else { 0.0 };
-        let active_rising = active && (!initialized || !prev_active);
-        if !initialized || active_rising {
-            y_internal = u;
-        } else if active {
-            y_internal = ramp_limited_step(y_internal, u, params, dt);
-        }
-
-        out.push(r(if active { y_internal } else { u }));
-        initialized = true;
-        prev_t = t;
-        prev_active = active;
-    }
-
-    out
-}
-
-fn ramp_limited_step(y: f64, u: f64, params: RampOracle, dt: f64) -> f64 {
-    let alpha = dt / params.td;
-    let filtered = (y + alpha * u) / (1.0 + alpha);
-    y + clamp(
-        filtered - y,
-        params.falling_slew_rate * dt,
-        params.raising_slew_rate * dt,
-    )
-}
-
-fn clamp(value: f64, lower: f64, upper: f64) -> f64 {
-    if value < lower {
-        lower
-    } else if value > upper {
-        upper
-    } else {
-        value
-    }
+    let mut y_internal = u[0];
+    (0..time.len())
+        .map(|n| {
+            if n > 0 && active[n - 1] {
+                y_internal = rate_limited_lag(
+                    y_internal,
+                    u[n - 1],
+                    params.td,
+                    time[n] - time[n - 1],
+                    params.falling_slew_rate,
+                    params.raising_slew_rate,
+                );
+            } else if active[n] {
+                y_internal = u[n];
+            }
+            r(if active[n] { y_internal } else { u[n] })
+        })
+        .collect()
 }

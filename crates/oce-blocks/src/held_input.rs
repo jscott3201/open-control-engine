@@ -16,10 +16,6 @@
 //! not finite. Their step is in the child module [`pid_step`], which states its own contract; what
 //! follows here is about the three kernels above.
 //!
-//! No class calls them yet (issue #1211): the classes switch in later steps of issue #1165, so
-//! each kernel carries a `dead_code` expectation outside the crate's tests, which its first
-//! caller removes (an expectation that is no longer met is a warning the gate refuses).
-//!
 //! **What every kernel is.** `no_std`, allocation-free and panic-free for every `f64` operand;
 //! the only transcendental calls are `math::expm1` and `math::exp`, at most two a step. A kernel
 //! reads no connector, raises no fault and probes nothing (decision D6 of the note: the output
@@ -33,8 +29,7 @@
 //! itself `-0.0`, as it is while falling).
 //!
 //! **A `-0.0` state does not survive an advance.** For the same reason the first positive step
-//! from a `-0.0` state toward a `-0.0` or `+0.0` target gives `+0.0`, as today's steps do. The
-//! classes that switch (issue #1213) should check any fixture that holds a `-0.0` input.
+//! from a `-0.0` state toward a `-0.0` or `+0.0` target gives `+0.0`.
 //!
 //! **NaN propagates and sticks** (decision D7 and the lead decision of 2026-12-18 on issue
 //! #1211). A NaN state, target, step or step number gives a NaN, in every branch and at every
@@ -58,13 +53,6 @@ mod pid_step;
 ///
 /// Within one unit in the last place of `1 - e^-a`, as far as the pinned `expm1` is (see
 /// `math::expm1`). Never panics.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the decay classes call it when they switch to the held-input step (issue #1165)"
-    )
-)]
 #[must_use]
 pub(crate) fn decay_fraction(a: f64) -> f64 {
     -math::expm1(-a)
@@ -102,13 +90,6 @@ pub(crate) fn decay_fraction(a: f64) -> f64 {
 /// units. Over the oracle's table the worst distance is 2 units, and 3 in the split sweep: the
 /// worst over those inputs, not bounds. `held_input_oracle_tests.rs`
 /// and `held_input_split_tests.rs` derive the two bounds and test them.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "Derivative calls it when it switches to the held-input step (issue #1165)"
-    )
-)]
 #[must_use]
 pub(crate) fn decay_step(x: f64, target: f64, a: f64) -> f64 {
     let g = decay_fraction(a);
@@ -199,13 +180,6 @@ pub(crate) fn decay_step(x: f64, target: f64, a: f64) -> f64 {
 /// result is still defined and finite, but the bound does not hold. The classes floor `td` at
 /// `1e-13` (`LimitSlewRate`) and `1e-15` (`Ramp`), far inside it. `held_input_oracle_tests.rs`
 /// and `held_input_split_tests.rs` derive the two bounds and test them.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "LimitSlewRate and Ramp call it when they switch to the held-input step (issue #1165)"
-    )
-)]
 #[must_use]
 pub(crate) fn slew_step(y: f64, v: f64, td: f64, h: f64, falling: f64, rising: f64) -> f64 {
     let d = v - y;
@@ -225,10 +199,6 @@ pub(crate) fn slew_step(y: f64, v: f64, td: f64, h: f64, falling: f64, rising: f
 
 /// The slew step from outside the linear region: at `rate` until the distance to `v` is `band`
 /// (`rate * td`, the edge of the linear region on this side), then the decay toward `v`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only the slew step calls it (issue #1165)")
-)]
 fn rate_limited_step(y: f64, v: f64, d: f64, td: f64, h: f64, rate: f64, band: f64) -> f64 {
     let switch_time = (d - band) / rate;
     if h <= switch_time {
@@ -250,10 +220,6 @@ fn rate_limited_step(y: f64, v: f64, d: f64, td: f64, h: f64, rate: f64, band: f
 /// distance and half the bands. Halving and doubling are exact here (every halved quantity is
 /// far above the subnormals, or negligible beside one that is), so the result is rounded as
 /// often as the direct form's.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only the slew step calls it (issue #1165)")
-)]
 fn slew_step_in_halves(y: f64, v: f64, td: f64, h: f64, falling: f64, rising: f64) -> f64 {
     let half_distance = v * 0.5 - y * 0.5;
     let falling_half_band = half_band(falling, td);
@@ -284,10 +250,6 @@ fn slew_step_in_halves(y: f64, v: f64, td: f64, h: f64, falling: f64, rising: f6
 
 /// Half of `rate * td`: the product halved, or `(rate / 2) * td` where the product overflows
 /// (which can still be infinite: then no finite distance is outside the band).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only the slew step calls it (issue #1165)")
-)]
 fn half_band(rate: f64, td: f64) -> f64 {
     let band = rate * td;
     if band.is_finite() {

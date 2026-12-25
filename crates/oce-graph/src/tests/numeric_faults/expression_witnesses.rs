@@ -285,25 +285,6 @@ impl Witnesses {
             ],
         );
         self.run(
-            "CDL.Reals.Derivative",
-            &seed,
-            &first,
-            Update,
-            &[
-                FilterStepRatio,
-                WeightedFilterInput,
-                FilterNumerator,
-                FilteredValue,
-            ],
-        );
-        self.run(
-            "CDL.Reals.LimitSlewRate",
-            &[("Td", Real(1.))],
-            &[(0., &[Real(0.)]), (2., &[Real(1.)])],
-            Emit,
-            &[FilterIncrement, FallingStep, RisingStep],
-        );
-        self.run(
             "CDL.Reals.MovingAverage",
             &[("delta", Real(1.5))],
             &[(0., &[Real(0.)]), (1., &[Real(2.)]), (2., &[Real(0.)])],
@@ -433,6 +414,19 @@ impl Witnesses {
                 DerivativeSeedProduct,
                 DerivativeSeedOffset,
                 DerivativeSeed,
+            ],
+        );
+        // The implicit filter step, which only the PID classes still take.
+        self.run(
+            "CDL.Reals.PID",
+            &pid,
+            &[(0., &[Real(0.), Real(0.)]), (1., &[Real(2.), Real(0.)])],
+            Update,
+            &[
+                FilterStepRatio,
+                WeightedFilterInput,
+                FilterNumerator,
+                FilteredValue,
             ],
         );
         self.run(

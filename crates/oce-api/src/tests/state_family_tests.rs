@@ -490,7 +490,9 @@ fn real_filter_comparator_and_controller_state_contracts_continue_bit_exactly() 
             }
             _ => ParamTable::default(),
         };
-        assert_family_round_trip(class_path, parameters, 2);
+        for capture_tick in 0..=2 {
+            assert_family_round_trip(class_path, parameters.clone(), capture_tick);
+        }
     }
     assert_family_round_trip(
         "CDL.Reals.PIDWithReset",

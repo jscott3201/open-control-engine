@@ -1,4 +1,4 @@
-# The pinned maths functions no block calls yet (issue #1209), observed in every strict-bit cell.
+# The pinned maths functions `expm1` and `log1p` (issue #1209), observed in every strict-bit cell.
 # Inputs and `reference` (the correctly rounded value) come from derive_functions.py beside this
 # file, which computes with Python's decimal module and shares no code with the engine or libm.
 # `observed` is what the pinned libm 0.2.16 returned when the table was captured (README.md here

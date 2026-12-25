@@ -109,9 +109,10 @@ qualifies a host's substitution policy.
 ## Refuse non-finite Real inputs
 
 A NaN or infinite input sample is a hazard that no block masks reliably. One NaN can latch `PID`,
-`Derivative` or `MovingAverage` state until reload, and `Line` or `LimitSlewRate` can turn it into
-a finite, believable command. Reference block maths deliberately propagates non-finite values, as CDL does,
-so the protection belongs at the boundary.
+`Derivative`, `LimitSlewRate` or `MovingAverage` state until reload, and `Line` can turn it into
+a finite, believable command. An infinite `u` moves `LimitSlewRate` or an active `Ramp` at its
+finite rate, which looks like any other ramp. Reference block maths deliberately propagates
+non-finite values, as CDL does, so the protection belongs at the boundary.
 
 `Engine::set_non_finite_input_policy` selects what preparation does with a NaN (either sign, any
 payload) or infinite value on a Real boundary input:
@@ -173,8 +174,8 @@ the sensor never reported is the masking this refusal exists to prevent.
 ([Inputs held between frames](execution-profile.md#inputs-held-between-frames)). If that input is
 finite but so large that the integral overflows, Checked execution refuses the frame that ends the
 interval. The frame's own inputs have no part in the overflow, so a corrected frame at that time,
-or at any later one, is refused again, whatever its inputs, unless it resets the block. The ways
-out, in order of cost:
+or at any later one, is refused again, whatever its inputs, unless it resets the block.
+The ways out, in order of cost:
 
 1. **Submit a frame at the last accepted time** with a corrected input. No interval ends there, so
    the frame is accepted and its input replaces the held one. This helps only where the held value
@@ -198,6 +199,19 @@ out, in order of cost:
    until the next frame. Do not restore in place at the later time. `MovingAverage` refuses the
    words there (`InvalidRegion`), and a sampled class may; a model without such a block accepts them
    and loses the time between, with no error.
+
+`Derivative`, `LimitSlewRate` and `Ramp` hold their inputs too. After the first frame their state
+stays between its last value and the held input, so it does not overflow. The output of
+`Derivative`, `(k/T)*(u - x)`, can: its state `x` moves toward a huge held `u`, and a frame with an
+ordinary `u` is then refused. So is the same frame at any later time, because the refused one
+replaced nothing. The ways out, in order of cost:
+
+1. **Submit a frame at the last accepted time** with a corrected `u`. There `x` is what it was at
+   that frame, so the frame is accepted unless `x` was already huge then, for example after a huge
+   first `u`. As above, this needs a `u` that comes from host inputs alone.
+2. **If that frame is refused too, submit frames with `k = 0`** and the corrected `u`, where `k` is
+   a host input, until `x` has decayed to that `u`.
+3. **Load the model again**, as above.
 
 ### On a `no_std` target
 

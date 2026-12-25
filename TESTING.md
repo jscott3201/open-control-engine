@@ -460,9 +460,11 @@ case" is itself a finding to resolve, not a pass.
 - **Math discipline (issue #399):** in the `no_std` core four, call an `f64` method only if `core`
   has it; every other operation goes through the crate's `math` module (`oce-blocks` and `oce-expr`
   each have one), which re-exports the pinned `libm` the strict-bit evidence is bound to: through
-  the 21-signal corpus for the blocks that call a transcendental, and through a table of its own
-  for `expm1` and `log1p`, which no block calls yet
-  ([strict-bit evidence](docs/strict-bit-evidence.md#maths-functions-no-block-calls-yet)). The root
+  the 21-signal corpus for the memoryless and solar blocks that call a transcendental, through a
+  table for [`expm1` and `log1p`](docs/strict-bit-evidence.md#the-functions-behind-the-held-input-steps),
+  and through one for
+  [the classes that hold a decay](docs/strict-bit-evidence.md#classes-that-hold-a-decay-in-their-state),
+  whose goldens are bit-exact on every target. The root
   `clippy.toml` lists every `std`-only `f64`/`f32` method under `disallowed-methods`, each core
   crate root denies the lint (the rest of the workspace and `tools/golden-gen` allow it), so it binds
   each core crate's `src/` tree, unit tests included. Files under `tests/` are separate crates

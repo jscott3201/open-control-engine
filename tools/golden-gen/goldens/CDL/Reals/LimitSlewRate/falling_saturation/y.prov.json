@@ -3,7 +3,7 @@
   "scenario": "falling_saturation",
   "signal": "y",
   "tier": "A",
-  "source": "Buildings CDL.Reals.LimitSlewRate.mo plus the project-wide implicit Reals dynamics convention (implicit lag, then post-filter increment clamp); re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine",
+  "source": "closed-form solution of Buildings CDL.Reals.LimitSlewRate.mo for an input held from each frame to the next (docs/design/block-wise-hold.md); re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine",
   "value_kind": "Real",
   "compare_regime": "Real banded/bit-exact (rtoly~1e-9; exact f64 ops -> bit-exact)",
   "n_samples": 5,
@@ -14,7 +14,8 @@
     { "name": "u", "value_kind": "Real", "values": [5.0, -5.0, -5.0, -5.0, -5.0] }
   ],
   "input": "raisingSlewRate=0.5, fallingSlewRate=-1.0, Td=0.2, enable=true; u=[5,-5,-5,-5,-5]",
-  "reference_rule": "Buildings CDL.Reals.LimitSlewRate.mo plus the project-wide implicit Reals dynamics convention (implicit lag, then post-filter increment clamp); t=0 first-tick y=u; t=1..4 falling-clamped at -1.0*dt",
+  "reference_rule": "Buildings CDL.Reals.LimitSlewRate.mo solved with u held between frames; y(0)=u(0); y(1)=5, since u(0)=5 is held; then -1 per second at the falling rate: y=4,3,2",
+  "math_library": "libm 0.2.16, default-features=false, pure Rust deterministic math",
   "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
   "generator": "golden-gen 0.0.0",
   "depends_on_oce_blocks": false

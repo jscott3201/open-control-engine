@@ -820,9 +820,9 @@ per-PR matrix **is** the native evidence for exact comparison of the 21 pinned R
 ([strict-bit evidence](strict-bit-evidence.md#per-pr-native-matrix)); no stored receipt admits
 anything, and the fan-in uploads `matrix.json` and a candidate receipt-log record as the
 `strict-bit-matrix` artifact. Each cell's `strict_bits` run also reproduces, bit for bit, the
-pinned table of `expm1` and `log1p`, which no block calls yet
-([strict-bit evidence](strict-bit-evidence.md#maths-functions-no-block-calls-yet)). Unqualified
-targets retain the unchanged 1e-12 aligned band. This is not the whole conformance suite or a libm
+pinned tables of [`expm1` and `log1p`](strict-bit-evidence.md#the-functions-behind-the-held-input-steps)
+and of [the classes that hold a decay](strict-bit-evidence.md#classes-that-hold-a-decay-in-their-state).
+Unqualified targets retain the unchanged 1e-12 aligned band for the 21 cases. This is not the whole conformance suite or a libm
 accuracy claim.
 
 **A runner type that is unavailable fails the check closed.** A cell that cannot get an

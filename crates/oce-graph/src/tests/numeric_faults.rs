@@ -672,46 +672,55 @@ fn a_nan_derivative_time_constant_faults_but_a_finite_floor_is_clean() {
     assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(0.0)));
 }
 
+/// The exact slew step is finite wherever the continuous response is, which for finite inputs is
+/// everywhere: also where the distance to the input, the travel or the limit itself overflows.
 #[test]
-fn a_slew_limit_accepts_a_finite_increment_but_cannot_mask_filter_overflow() {
+fn a_slew_limit_accepts_every_finite_input_and_rate() {
+    const MAX: f64 = f64::MAX;
     for class in ["CDL.Reals.LimitSlewRate", "CDL.Reals.Ramp"] {
-        let mut b = ModelBuilder::default();
-        let (id, inputs, out) = b.block_real(make(
-            class,
-            &[
-                ("Td", Value::Real(1.0)),
-                ("raisingSlewRate", Value::Real(1.0)),
-            ],
-        ));
-        let schedule = compile(&b.model, &b.blocks).unwrap();
-        for value in [8.0, f64::MAX] {
+        for (rising, falling, first, then, after_2_s) in [
+            (1.0, -1.0, 0.0, 8.0, 2.0),
+            (1.0, -1.0, 0.0, MAX, 2.0),
+            (1.0, -1.0, MAX, -MAX, MAX),
+            // `rate * h` overflows, and `rate * Td` is all of the distance or half of it.
+            (MAX, -1.0, 1.0, 1.0, 1.0),
+            (1.0, -MAX, 1.0, 1.0, 1.0),
+            (MAX / 4.0, -1.0, -MAX, MAX, -MAX / 2.0),
+        ] {
+            let mut b = ModelBuilder::default();
+            let (_, inputs, out) = b.block_real(make(
+                class,
+                &[
+                    ("Td", Value::Real(1.0)),
+                    ("raisingSlewRate", Value::Real(rising)),
+                    ("fallingSlewRate", Value::Real(falling)),
+                ],
+            ));
+            let schedule = compile(&b.model, &b.blocks).unwrap();
             let mut state = allocate_state(&b.model, &b.blocks).unwrap();
             let mut clock = Clock::default();
             if let Some(active) = inputs.get(1) {
                 state.values[active.0 as usize] = Value::Boolean(true);
             }
-            observed_tick(&b, &schedule, &mut state, clock.frame(0.0)).unwrap();
-            state.values[inputs[0].0 as usize] = Value::Real(value);
-            let frame = clock.frame(2.0);
-            let mut attempt = state.clone();
-            let result = observed_tick(&b, &schedule, &mut attempt, frame);
-            tick_once(&b.model, &schedule, &b.blocks, &mut state, frame);
-            if value == f64::MAX {
+            for (t, u) in [(0.0, first), (0.0, then), (2.0, then), (1e300, then)] {
+                state.values[inputs[0].0 as usize] = Value::Real(u);
+                let mut reference = state.clone();
+                let frame = clock.frame(t);
                 assert_eq!(
-                    result,
-                    Err(expected(
-                        id,
-                        Pass::Emit,
-                        Site::Expression(Expression::WeightedFilterInput),
-                        NonFinite::PositiveInfinity
-                    ))
+                    observed_tick(&b, &schedule, &mut state, frame),
+                    Ok(()),
+                    "{class} from {first:e} to {then:e} at {t:e}"
                 );
-            } else {
-                result.unwrap();
-                assert_eq!(attempt.words, state.words);
-                assert!(attempt.values[out[0].0 as usize].bit_eq(&Value::Real(2.0)));
+                tick_once(&b.model, &schedule, &b.blocks, &mut reference, frame);
+                assert_eq!(state.words, reference.words);
+                let Value::Real(now) = state.values[out[0].0 as usize] else {
+                    panic!("{class} emits a Real");
+                };
+                assert!(now.is_finite(), "{class}: {now:e} at {t:e}");
+                if t == 2.0 {
+                    assert_eq!(now.to_bits(), after_2_s.to_bits(), "{class} to {then:e}");
+                }
             }
-            assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(2.0)));
         }
     }
 }

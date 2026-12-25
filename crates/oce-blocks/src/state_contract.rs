@@ -77,23 +77,35 @@ pub(crate) fn validate(class_path: &str, region: &[u64], state_t: f64) -> Result
             bool_word(region, 0)
         }
         // Each has a Real word first (the integral, the filter state, the limited value), then
-        // a Boolean one: the previous trigger, the warning latch, the previous `active`. The
-        // integrator's third word is its held `u`, which may be any Real.
-        Validator::Integrator => {
+        // a Boolean one: the previous trigger, the warning latch, the previous `active`. Their
+        // third word is the held `u`, which may be any Real, as both words of `LimitSlewRate` may.
+        Validator::Integrator | Validator::Ramp => {
             expect_len(region, 3)?;
             bool_word(region, 1)
         }
-        Validator::Derivative | Validator::Ramp => {
-            expect_len(region, 2)?;
-            bool_word(region, 1)
+        Validator::Derivative => {
+            expect_len(region, 4)?;
+            bool_word(region, 1)?;
+            held_time_constant(region, 3)
         }
-        Validator::LimitSlewRate => expect_len(region, 1),
+        Validator::LimitSlewRate => expect_len(region, 2),
         Validator::SunRiseSet => validate_sun_rise_set(region),
         Validator::Sampled
         | Validator::SampleTrigger
         | Validator::IntegerStage
         | Validator::Pid
         | Validator::MovingAverage => Err("state validator requires resolved block data".into()),
+    }
+}
+
+/// A held time constant: what every frame stores is floored, so a word that is NaN or below the
+/// floor was not written by the block. A step divided by it would leave the domain of the decay.
+fn held_time_constant(region: &[u64], index: usize) -> Result<(), String> {
+    let held = f64::from_bits(region[index]);
+    if held >= crate::reals_filters::MIN_PARAM {
+        Ok(())
+    } else {
+        Err("held time constant is not at or above its floor".into())
     }
 }
 
@@ -435,6 +447,10 @@ mod tests {
             ("CDL.Reals.Greater", 0, 2),
             ("CDL.Reals.IntegratorWithReset", 1, 2),
             ("CDL.Reals.Derivative", 1, 2),
+            // The held time constant: below the floor, negative, and NaN.
+            ("CDL.Reals.Derivative", 3, 0.99e-13f64.to_bits()),
+            ("CDL.Reals.Derivative", 3, (-1.0f64).to_bits()),
+            ("CDL.Reals.Derivative", 3, CANONICAL_NAN_BITS),
             ("CDL.Reals.MovingAverage", 3, 0),
             // The newest checkpoint, in the first slot, at another time than the previous frame.
             ("CDL.Reals.MovingAverage", RING, (-1.0f64).to_bits()),

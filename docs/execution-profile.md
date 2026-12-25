@@ -124,28 +124,32 @@ is no sparse staging prefix, stored determinant or post-write error path.
 
 ## Inputs held between frames
 
-A continuous class integrates its input over the time between frames, where the engine has no
-value of it. `Reals.IntegratorWithReset`, `Reals.MovingAverage` and `Logical.TimerAccumulating` take
-the input of a frame to hold until the next one, and solve their equations exactly for it (issue
-[#1212](https://github.com/jscott3201/open-control-engine/issues/1212); design note
-`docs/design/block-wise-hold.md`). Each stores the held input in a state word.
+A continuous class carries its state over the time between frames, where the engine has no value of
+its input. Six classes take the input of a frame to hold until the next one, and solve their
+equations exactly for it (design note `docs/design/block-wise-hold.md`): `Reals.IntegratorWithReset`,
+`Reals.MovingAverage` and `Logical.TimerAccumulating`
+([#1212](https://github.com/jscott3201/open-control-engine/issues/1212)), and `Reals.Derivative`,
+`Reals.LimitSlewRate` and `Reals.Ramp`
+([#1213](https://github.com/jscott3201/open-control-engine/issues/1213)). Each stores what it holds
+in state words.
 
 | Boundary | HostTick v1 behavior |
 | --- | --- |
 | Interval | `(t(k-1), t(k)]` integrates `u(k-1)`, the input of the last accepted frame, and the result shows at frame `k`. Frame `k`'s own input shows nothing yet at `k`. One interval equals the same interval cut into parts by frames that repeat the input, up to rounding. |
-| First frame | No interval ends. The block emits its start value and stores the input. `MovingAverage` emits 0. |
-| Repeated time | No interval ends, so the integral, the accumulated time and the averaging window keep every bit. The new input replaces the held one: the last value given at an instant is the one that acts from it on. |
-| Reset | The interval up to the event is discarded for the reset value, and the next interval starts from it with the input of the event's frame. |
+| First frame | No interval ends. The block emits its start value and stores the input. `MovingAverage` emits 0, `LimitSlewRate` and `Ramp` emit `u`, and `Derivative` starts its filter where `y` is `y_start` (at `u` where `k` is zero). |
+| Repeated time | No interval ends, so the integral, the accumulated time, the averaging window, the filter state and the limited output keep every bit. The new input replaces the held one: the last value given at an instant is the one that acts from it on. |
+| Reset | The interval up to the event is discarded for the reset value, and the next interval starts from it with the input of the event's frame. A rising `active` of `Ramp` is such an event: the frame emits its own `u`, and the limited value starts there. |
+| `Derivative` | The filter state follows the held `u` with the held `T`, exactly: after a time `h` the part `exp(-h/T)` of the distance is left. The output `(k/T)*(u - x)` also reads the frame's own `k`, `T` and `u`, so a step of `D` shows as `(k/T)*D` at its frame and decays after it. |
+| `LimitSlewRate`, `Ramp` while `active` | The output moves at the limiting rate while it is farther from the held `u` than `Td` times that rate, and approaches `u` exponentially from there. The change from one to the other falls at its own instant inside the interval. A frame's own `u` acts from the next frame on; the feedthrough of `u` that a loop is judged by stays declared. |
 | `MovingAverage` | `u` does not feed through to `y`, as in the source (`u = der(mu)`). A loop through it alone is a `continuous-loop`. |
 | `TimerAccumulating` | An interval counts when `u` was true at its start, so the interval that ends where `u` falls counts. At that frame `passed` becomes true only if the accumulated time crossed `t` before the frame, by more than the [dwell tolerance](#dwell-expiry). Where the crossing and the fall coincide it stays false, as the source documents, until `u` next rises. A pulse one frame wide adds one frame period, so `passed` can become true from pulses alone. |
-| NaN or infinite input, reference execution | The frame that supplies it shows nothing. The next interval of positive length makes the state NaN or infinite. Only a reset clears it; `MovingAverage` has none. |
+| NaN or infinite input, reference execution | The frame that supplies it shows nothing, except where the frame's own `u` passes through: in `Derivative` at every frame, in `LimitSlewRate` and `Ramp` at the first frame, in `Ramp` where `active` rises or is false, and in a `LimitSlewRate` with `enable` false. The next interval of positive length makes the state NaN or infinite; an infinite `u` moves `LimitSlewRate` and `Ramp` at their finite rate instead. A repeated time that replaces the input before that keeps the state clean. The exception is a state that starts from the frame's own inputs: that of these three classes at the first frame, and that of `Ramp` where `active` rises. It is NaN or infinite at once, and a repeated time keeps it. Only a reset clears a NaN, and `Ramp` has one in the next rising `active`. `MovingAverage`, `Derivative` and `LimitSlewRate` have none: one NaN into an enabled `LimitSlewRate` gives NaN to the end of the run, as its source equation does. |
 | NaN or infinite input, checked execution | The frame that supplies it is refused, and what was held stays held. |
-| Overflow, checked execution | A finite held input can overflow the state over a long interval. The frame that ends the interval is refused where the block emits. So is every later frame, whatever its inputs, because the refused one replaced nothing; only a reset at the frame discards the interval. A frame at the last accepted time replaces the held input, which helps only where that input comes from host inputs alone. The way out in every other case is in [When a held input overflows](host-responsibilities.md#when-a-held-input-overflows). |
+| Overflow, checked execution | A finite held input can overflow the state of an integrating class over a long interval. The frame that ends the interval is refused where the block emits. So is every later frame, whatever its inputs, because the refused one replaced nothing; only a reset at the frame discards the interval. A frame at the last accepted time replaces the held input, which helps only where that input comes from host inputs alone. After the first frame the state of `Derivative`, `LimitSlewRate` and `Ramp` stays between its last value and the held input, but the output of `Derivative` can overflow while its state is near a huge earlier `u`. The ways out are in [When a held input overflows](host-responsibilities.md#when-a-held-input-overflows). |
 
-The other five continuous classes, `Reals.Derivative`, `LimitSlewRate`, `Ramp`, `PID` and
-`PIDWithReset`, do not hold yet: they still apply each frame's input to the interval before it, in
-their update ([#1213](https://github.com/jscott3201/open-control-engine/issues/1213),
-[#1214](https://github.com/jscott3201/open-control-engine/issues/1214)). Until they do, a model that
+The other two continuous classes, `Reals.PID` and `PIDWithReset`, do not hold yet: they still apply
+each frame's input to the interval before it, in their update
+([#1214](https://github.com/jscott3201/open-control-engine/issues/1214)). Until they do, a model that
 holds both kinds runs under both conventions.
 
 ## `CDL.Logical.Pre`

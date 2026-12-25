@@ -569,10 +569,10 @@
       "descriptions": [],
       "notes": [
         {
-          "evidence": "Pinned Reals/LimitSlewRate.mo and crates/oce-blocks/src/reals_filters.rs; engine_agreement::reals_control::slew_filters_before_limiting_each_elapsed_step",
+          "evidence": "Pinned Reals/LimitSlewRate.mo and crates/oce-blocks/src/reals_filters.rs; engine_agreement::reals_control::slew_moves_toward_the_input_of_the_frame_before",
           "kind": "pitfall",
           "subject": "Td",
-          "text": "The engine filters before limiting and floors positive Td at 1e-13 s. With Td = 1 s and raisingSlewRate = 2 per second, a one-second step from 0 toward 2 reaches 1; toward 10 it reaches 2. With enable false it reaches 10 directly but still requires raisingSlewRate."
+          "text": "y moves toward the u of the frame before, so a change of u shows from the next frame on. With Td = 1 s and raisingSlewRate = 2 per second, one second from 0 toward 10 reaches 2; within 2 of u it slows to a decay with time constant Td. A positive Td below 1e-13 s acts as 1e-13 s. With enable false y is the current u, but raisingSlewRate is still required."
         }
       ]
     },

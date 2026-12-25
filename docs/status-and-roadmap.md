@@ -382,10 +382,10 @@ print the same version. For a release build, use the matching tag. The
 `development` carries **0.14.0**. It refuses blobs and state snapshots written by 0.13.0
 with `EngineVersionMismatch`, so recompile blobs from source and start fresh state
 ([state compatibility](state-compatibility.md)). On `development`, `IntegratorWithReset`,
-`MovingAverage` and `TimerAccumulating` integrate the input each frame holds until the
-next one, so their outputs differ from 0.13.0
-([inputs held between frames](execution-profile.md#inputs-held-between-frames), #1212).
-`Derivative`, `LimitSlewRate`, `Ramp` and the PID classes follow before 0.14.0 is tagged.
+`MovingAverage`, `TimerAccumulating`, `Derivative`, `LimitSlewRate` and `Ramp` respond exactly to
+the input each frame holds until the next one, so their outputs differ from 0.13.0
+([inputs held between frames](execution-profile.md#inputs-held-between-frames), #1212 and #1213).
+The PID classes follow before 0.14.0 is tagged.
 
 ## Move from 0.12.0 to 0.13.0
 

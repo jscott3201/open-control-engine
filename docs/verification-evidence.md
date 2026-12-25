@@ -131,6 +131,10 @@ libm-dependent Real goldens through the inventory: exact on the two qualified Li
 cases compare exactly while its single `Sin` case is inventoried. Boolean outputs in the aligned
 suites still compare by bits even in that mode (`crates/oce-conformance/src/aligned.rs:214`), so
 all 296 CDL goldens are exact on qualified Linux targets, versus 275 exact and 21 aligned elsewhere.
+The ten signals of `Derivative`, `LimitSlewRate` and `Ramp` are among the 275 although their steps
+call the pinned `expm1` (issue #1213); a
+[table of their own](strict-bit-evidence.md#classes-that-hold-a-decay-in-their-state) observes such
+frames in the native Linux cells against exact answers.
 The 135 G36 signals are compared by 23 `*_funnel.rs` and four `*_oracle.rs` per-fixture suites in the same
 directory. Their recorded comparison regimes tally exactly: 104 `Value::bit_eq` f64, 19 exact
 encoded integer, 12 exact 0.0/1.0.

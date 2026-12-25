@@ -149,7 +149,8 @@ fn ramp_active_and_output_feedthrough_schedule_current_tick_inputs() {
     let mut clock = Clock::default();
     let mut ramp_trace = Vec::new();
     let mut add_trace = Vec::new();
-    for (t, u) in [(0.0, 0.0), (1.0, 10.0), (2.0, -10.0)] {
+    // The interval moves toward the input of the frame that starts it.
+    for (t, u) in [(0.0, 0.0), (1.0, 10.0), (2.0, -10.0), (3.0, 0.0)] {
         state.values[ramp_in[0].0 as usize] = Value::Real(u);
         state.values[add_in[1].0 as usize] = Value::Real(0.0);
         tick_once(&b.model, &sched, &b.blocks, &mut state, clock.frame(t));
@@ -157,8 +158,8 @@ fn ramp_active_and_output_feedthrough_schedule_current_tick_inputs() {
         add_trace.push(state.values[add_out[0].0 as usize].clone());
     }
 
-    assert_real_trace(&ramp_trace, &[0.0, 2.0, -1.0]);
-    assert_real_trace(&add_trace, &[0.0, 2.0, -1.0]);
+    assert_real_trace(&ramp_trace, &[0.0, 0.0, 2.0, -1.0]);
+    assert_real_trace(&add_trace, &[0.0, 0.0, 2.0, -1.0]);
 }
 
 #[test]

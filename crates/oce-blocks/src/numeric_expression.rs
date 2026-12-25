@@ -1,7 +1,8 @@
 //! Stable diagnostic identifiers for intermediate Real operations.
 
 /// Public identifier for an intermediate on the active equation path, interpreted with
-/// the class and engine version in the diagnostic. Existing numeric IDs do not move.
+/// the class and engine version in the diagnostic. Existing numeric IDs do not move, and a removed
+/// one leaves a gap: the IDs are not contiguous.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct NumericExpression(Expression);
@@ -21,7 +22,9 @@ impl From<Expression> for NumericExpression {
 macro_rules! expressions {
     ($(# $doc:tt $site:ident = $id:literal => $label:literal),+ $(,)?) => {
         /// Identifies an arithmetic site independently of its address or diagnostic spelling.
-        /// Values are explicit: adding an operation does not renumber an existing site.
+        /// Values are explicit: adding an operation does not renumber an existing site, and the
+        /// number of one that was removed is not used again. 25 (`falling-step`), 26
+        /// (`filter-increment`) and 74 (`rising-step`) went with the implicit slew step (#1213).
         ///
         /// ```compile_fail,E0004
         /// use oce_blocks::numeric::Expression;
@@ -49,7 +52,7 @@ macro_rules! expressions {
         }
 
         impl NumericExpression {
-            /// All identifiers in ID order.
+            /// All identifiers in ID order. An identifier's index here is not its ID.
             pub const ALL: &'static [Self] = &[$(Self(Expression::$site)),+];
             /// Stable diagnostic spelling.
             #[must_use]
@@ -114,10 +117,6 @@ expressions! {
     ElapsedWindows = 23 => "elapsed-windows",
     /// `end time`.
     EndTime = 24 => "end-time",
-    /// `falling step`.
-    FallingStep = 25 => "falling-step",
-    /// `filter increment`.
-    FilterIncrement = 26 => "filter-increment",
     /// `filter numerator`.
     FilterNumerator = 27 => "filter-numerator",
     /// `filter step ratio`.
@@ -212,8 +211,6 @@ expressions! {
     ResetIntegralTerm = 72 => "reset-integral-term",
     /// `rise`.
     Rise = 73 => "rise",
-    /// `rising step`.
-    RisingStep = 74 => "rising-step",
     /// `run`.
     Run = 75 => "run",
     /// `sample boundary`.

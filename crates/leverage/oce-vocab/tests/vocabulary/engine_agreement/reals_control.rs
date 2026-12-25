@@ -15,6 +15,16 @@ fn reject(path: &str, params: &[(&str, Value)]) {
 fn signal(engine: &mut Engine, t: f64, u: f64, y: f64) {
     assert_real(&frame(engine, t, &[("u", real(u))], "y"), y);
 }
+/// `want` is an exact answer that holds a decay, rounded; the engine rounds a few times on the way.
+fn assert_rounds_to(got: &Value, want: f64) {
+    let Value::Real(got) = got else {
+        panic!("{got:?} is not a Real");
+    };
+    assert!(
+        (got - want).abs() <= 4. * f64::EPSILON * want.abs(),
+        "got {got}, want {want}"
+    );
+}
 
 #[test]
 fn limits_clip_only_outside_and_refuse_inversion() {
@@ -200,14 +210,16 @@ fn integrator_resets_on_a_later_rise_and_skips_the_event_step() {
 fn live_derivative_inputs_seed_then_filter_and_warn_once() {
     let path = "CDL.Reals.Derivative";
     let mut engine = loaded(path, &[("y_start", real(0.))]);
-    // After the step, a one-second implicit update moves x halfway from 3 to 5.
+    // x starts at 3 and holds the frame before, so the step to 5 leaves it there at t = 11. Each
+    // second after that leaves 1/e of the distance of 2.
     for (t, k, u, y) in [
         (10., 2., 3., 0.),
         (11., 2., 5., 4.),
-        (12., 2., 5., 2.),
-        (13., -2., 5., -1.),
+        (12., 2., 5., 1.4715177646857693),
+        (13., -2., 5., -0.5413411329464508),
+        (60., 2., 5., 0.),
     ] {
-        assert_real(
+        assert_rounds_to(
             &frame(
                 &mut engine,
                 t,
@@ -244,30 +256,40 @@ fn rates() -> [(&'static str, Value); 3] {
 }
 
 #[test]
-fn slew_filters_before_limiting_each_elapsed_step() {
+fn slew_moves_toward_the_input_of_the_frame_before() {
     let path = "CDL.Reals.LimitSlewRate";
     let mut engine = loaded(path, &rates());
     for (t, u, y) in [
-        (15., 0., 0.),
-        (16., 2., 1.),
-        (16.5, 20., 2.),
-        (18.5, -20., 0.),
+        (15., 10., 10.),
+        // The rise to 20 shows from the next frame on: 2 per second until 2 below it.
+        (16., 20., 10.),
+        (17., 20., 12.),
+        (20., 20., 18.),
+        // Inside that band the rest decays with Td: 20 - 2/e.
+        (21., 0., 19.264241117657115),
+        (22., 0., 18.264241117657115),
+        (100., 0., 0.),
     ] {
-        signal(&mut engine, t, u, y);
+        assert_rounds_to(&frame(&mut engine, t, &[("u", real(u))], "y"), y);
     }
-    for (enabled, expected) in [(true, 2.), (false, 10.)] {
+    for (enabled, at_the_step, one_second_later) in [(true, 0., 2.), (false, 10., 10.)] {
         let mut params = rates().to_vec();
         params.push(("enable", boolean(enabled)));
         let mut step = loaded(path, &params);
         signal(&mut step, 0., 0., 0.);
-        signal(&mut step, 1., 10., expected);
+        signal(&mut step, 1., 10., at_the_step);
+        signal(&mut step, 2., 10., one_second_later);
     }
     // With room for a rise of 10 the rate cap cannot mask the filter.
-    // One effective time constant moves halfway to the target.
+    // One effective time constant leaves 1/e of the distance.
     for td in [1e-14, 1e-13] {
         let mut filter = loaded(path, &[("raisingSlewRate", real(1e14)), ("Td", real(td))]);
         signal(&mut filter, 0., 0., 0.);
-        signal(&mut filter, 1e-13, 1., 0.5);
+        signal(&mut filter, 1e-13, 1., 0.);
+        assert_rounds_to(
+            &frame(&mut filter, 2e-13, &[("u", real(1.))], "y"),
+            0.6321205588285577,
+        );
     }
     reject(path, &[("enable", boolean(false))]);
     reject(path, &[("raisingSlewRate", real(2.)), ("Td", real(0.))]);
@@ -281,9 +303,11 @@ fn activation_reseeds_from_the_current_input() {
         (10., 0., false, 0.),
         (11., -5., false, -5.),
         (12., 10., true, 10.),
-        (12.5, 20., true, 11.),
-        (13.5, -10., true, 10.),
-        (14., 0., false, 0.),
+        // From the rise on, y moves toward the u of the frame before.
+        (12.5, 20., true, 10.),
+        (13., -10., true, 11.),
+        (14., -10., true, 10.),
+        (14.5, 0., false, 0.),
         (15., -5., true, -5.),
     ] {
         assert_real(

@@ -3,7 +3,7 @@
   "scenario": "active_reinitialize",
   "signal": "y",
   "tier": "A",
-  "source": "closed-form discrete recurrence from Buildings CDL.Reals.Ramp.mo plus the project-wide implicit Reals dynamics convention; re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine",
+  "source": "closed-form solution of Buildings CDL.Reals.Ramp.mo for inputs held from each frame to the next (docs/design/block-wise-hold.md); re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine",
   "value_kind": "Real",
   "compare_regime": "Real banded/bit-exact (rtoly~1e-9; exact f64 ops -> bit-exact)",
   "n_samples": 4,
@@ -15,7 +15,8 @@
     { "name": "active", "value_kind": "Boolean", "values": [0.0, 1.0, 1.0, 1.0] }
   ],
   "input": "scenario=active_reinitialize; raisingSlewRate=0.5, fallingSlewRate=-0.5, Td=1; active rises at t=1",
-  "reference_rule": "active rising reinitializes y_internal to current u on that tick; held active ticks then slew-limit from the reset value",
+  "reference_rule": "active rising reinitializes y_internal to the frame's u=10, which is held until t=2, so y(2)=10; toward u=20 it then moves at 0.5 per second, so y(3)=10.5",
+  "math_library": "libm 0.2.16, default-features=false, pure Rust deterministic math",
   "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
   "generator": "golden-gen 0.0.0",
   "depends_on_oce_blocks": false

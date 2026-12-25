@@ -120,10 +120,11 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
             "CDL.Logical.TimerAccumulating" => &[0],
             // The integral and the held input.
             "CDL.Reals.IntegratorWithReset" => &[0, 2],
-            "CDL.Reals.Derivative"
-            | "CDL.Reals.LimitSlewRate"
-            | "CDL.Reals.PID"
-            | "CDL.Reals.PIDWithReset" => &[0],
+            // The filter state, the held input and the held time constant.
+            "CDL.Reals.Derivative" => &[0, 2, 3],
+            // The output and the held input.
+            "CDL.Reals.LimitSlewRate" => &[0, 1],
+            "CDL.Reals.PID" | "CDL.Reals.PIDWithReset" => &[0],
             "CDL.Logical.TrueFalseHold" | "CDL.Logical.TrueHoldWithReset" => {
                 words[0] = 1;
                 &[1]
@@ -132,10 +133,11 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
             // The integral, the start time and the held input, beside the occupied checkpoints.
             "CDL.Reals.MovingAverage" => &[0, 1, 5],
             "CDL.Reals.Ramp" => {
-                // The limited value is read only while the previous `active` is true.
+                // The limited value and the held input are read only while the previous `active`
+                // is true.
                 assert_fields(class, &params, &words, &[]);
                 words[1] = 1;
-                &[0]
+                &[0, 2]
             }
             "CDL.Utilities.SunRiseSet" => {
                 words.fill(0);
@@ -178,7 +180,8 @@ fn dormant_delay_and_slew_words_can_be_overwritten_without_becoming_live() {
     let disabled = ParamTable {
         values: vec![("enable".into(), Value::Boolean(false))],
     };
-    assert_fields("CDL.Reals.LimitSlewRate", &disabled, &[nan], &[]);
+    assert_fields("CDL.Reals.LimitSlewRate", &disabled, &[nan, nan], &[]);
+    assert_fields("CDL.Reals.Ramp", &params, &[nan, 0, nan], &[]);
 }
 
 #[test]

@@ -13,6 +13,7 @@
 mod csv;
 mod discrete_sources;
 mod dwell;
+mod held_lag;
 #[cfg(test)]
 mod integer_domain_tests;
 mod integers_conversions;
@@ -429,11 +430,11 @@ fn provenance_source(g: &Golden) -> &'static str {
     } else if matches!(g.class_path, "CDL.Reals.PID" | "CDL.Reals.PIDWithReset") {
         "closed-form from _spec/03 R-REALS-2 plus Buildings CDL.Reals.PID.mo/PIDWithReset.mo wiring; independent re-derivation"
     } else if g.class_path == "CDL.Reals.LimitSlewRate" {
-        "Buildings CDL.Reals.LimitSlewRate.mo plus the project-wide implicit Reals dynamics convention (implicit lag, then post-filter increment clamp); re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine"
+        "closed-form solution of Buildings CDL.Reals.LimitSlewRate.mo for an input held from each frame to the next (docs/design/block-wise-hold.md); re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine"
     } else if g.class_path == "CDL.Reals.MovingAverage" {
         "Buildings CDL.Reals.MovingAverage.mo window mean of an input held from each frame to the next (docs/design/block-wise-hold.md), integrated piece by piece over [t-delta, t] without accumulating or interpolating mu; independent re-derivation"
     } else if g.class_path == "CDL.Reals.Ramp" {
-        "closed-form discrete recurrence from Buildings CDL.Reals.Ramp.mo plus the project-wide implicit Reals dynamics convention; re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine"
+        "closed-form solution of Buildings CDL.Reals.Ramp.mo for inputs held from each frame to the next (docs/design/block-wise-hold.md); re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine"
     } else if g.class_path == "CDL.Reals.Sources.Sin" {
         "closed-form from Buildings CDL.Reals.Sources.Sin.mo source equation; re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine"
     } else if g.class_path == "CDL.Reals.Sources.CalendarTime" {
