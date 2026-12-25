@@ -98,3 +98,27 @@ pub(super) fn run(version: &str, subject: &str, mutant: &str, v: Value) -> (File
     record(&mut files, &mut r);
     (files, r)
 }
+/// The receipt of `files` as an engine that ran Reference execution alone wrote it, its id over
+/// its own bytes.
+pub(super) fn without_the_checked_run(files: &Files) -> Vec<u8> {
+    let mut old: Value = serde_json::from_slice(&files["receipt.json"]).unwrap();
+    let mut take = |pointer: &str, key: &str| {
+        let object = old.pointer_mut(pointer).unwrap().as_object_mut().unwrap();
+        assert!(object.remove(key).is_some(), "{pointer}/{key}");
+    };
+    take("", "execution_modes");
+    take("/body/scenarios/0", "checked");
+    take("/body/scenarios/0", "reference_status");
+    take("/body/totals", "checked_frames");
+    let mut hashed = old.clone();
+    for key in ["receipt_id", "timings"] {
+        hashed.as_object_mut().unwrap().remove(key);
+    }
+    let id = encode(&hashed)
+        .iter()
+        .fold(0x6c62_272e_07bb_0142_62b8_2175_6295_c58d_u128, |hash, b| {
+            (hash ^ u128::from(*b)).wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b)
+        });
+    old["receipt_id"] = json!(format!("receipt:fnv1a128:{id:032x}"));
+    encode(&old)
+}

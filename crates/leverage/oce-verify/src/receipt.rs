@@ -21,6 +21,7 @@ use oce_replay::EngineRefusal;
 use crate::clock::Clock;
 use crate::commissioning::CommissioningBody;
 use crate::envelope::Envelope;
+use crate::execution_modes::{CheckedRun, ExecutionModes};
 
 /// The format tag every receipt carries in its `schema` key, for every kind (decision 37).
 pub const RECEIPT_SCHEMA: &str = "oce/receipt/v1";
@@ -165,6 +166,11 @@ pub struct ReceiptHeader {
     pub spec_id: String,
     /// How outputs were compared.
     pub comparison: Comparison,
+    /// The execution modes the subject's frames ran in: `reference` and `checked` for a vector
+    /// set, where the expectations are compared in Reference and Checked must accept the same
+    /// frames; `reference` alone for a commissioning run. It says nothing of the mutants, which run
+    /// in Reference alone.
+    pub execution_modes: ExecutionModes,
     /// Whether the body's status is `pass`.
     pub passed: bool,
     /// `receipt:fnv1a128:<32 hex>` over the canonical receipt with `timings` and `receipt_id`
@@ -177,9 +183,11 @@ pub struct ReceiptHeader {
 /// A verdict: of one scenario, and of the set (decision 26).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScenarioStatus {
-    /// Every instant checked passed, at least one was checked, and no frame was refused.
+    /// Every instant checked passed, at least one was checked, and no frame was refused in either
+    /// execution mode.
     Pass,
-    /// A frame was refused or an instant failed; for the set, any scenario failed.
+    /// A frame was refused, in either execution mode, or an instant failed; for the set, any
+    /// scenario failed.
     Fail,
     /// Nothing was checked and nothing failed; for the set, it has no scenario or a scenario is
     /// `no_data` and none failed.
@@ -288,8 +296,11 @@ pub struct ScenarioCounts {
 pub struct Totals {
     /// Scenario counts by verdict.
     pub scenarios: ScenarioCounts,
-    /// Frame counts summed over scenarios.
+    /// Reference frame counts summed over scenarios.
     pub frames: FrameCounts,
+    /// Checked frame counts summed over scenarios; `refused` is the number of scenarios Checked
+    /// execution stopped.
+    pub checked_frames: FrameCounts,
     /// Instant counts summed over scenarios.
     pub instants: InstantCounts,
     /// The sum of every scenario's `failures_total`.
@@ -431,13 +442,20 @@ impl From<&oce_replay::DiagnosticRow> for UnmatchedWarning {
 pub struct ScenarioReceipt {
     /// The scenario's name, as written.
     pub name: String,
-    /// The scenario's verdict.
+    /// The scenario's verdict: [`Self::reference_status`], or `fail` when Checked execution
+    /// refused a frame.
     pub status: ScenarioStatus,
+    /// The verdict of the Reference run alone, which every field below but `checked` is about: a
+    /// `pass` here under a `status` of `fail` is a right result that a host never gets to, since
+    /// its engine refuses the frame.
+    pub reference_status: ScenarioStatus,
+    /// The same scenario in Checked execution, as a host runs it.
+    pub checked: CheckedRun,
     /// The effective parameter edits, sorted by canonical path bytes; empty when there are none.
     pub params: Vec<ParamEdit>,
     /// `Engine::content_id` after the edits, the id of what ran; `None` when `params` is empty.
     pub content_id: Option<String>,
-    /// The scenario's frames.
+    /// The Reference run's frames.
     pub frames: FrameCounts,
     /// The number of entries in the scenario's `expect` list.
     pub expectations: u64,
@@ -529,7 +547,8 @@ pub struct MutantEntry {
 }
 
 /// The body's `mutants` section, present when the set lists a mutant. The score is two integers,
-/// never a ratio (decision 29), and it never changes `passed` (decision 30).
+/// never a ratio (decision 29), and it never changes `passed` (decision 30). Mutants run in
+/// Reference execution alone, whatever [`ReceiptHeader::execution_modes`] says of the subject.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct MutantSection {

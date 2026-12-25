@@ -14,7 +14,7 @@ exit: 0
     "running_engine_version": "0.14.0",
     "snapshot": {
       "commit": "abcdef0123456789abcdef0123456789abcdef01",
-      "index_sha256": "106d30df9d6e723f990e3109d35bbb6da984cd3a899a35bad0acde7cbd20a333"
+      "index_sha256": "92b5a8d277b84819abbb4e730edfed9b4bbb8aaa29c4cc663786de1cbaf99d14"
     },
     "stamped_engine_version": "0.14.0"
   },

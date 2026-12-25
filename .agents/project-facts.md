@@ -445,11 +445,11 @@ show a refusal other than its version restamps it in memory after the bump
 (`support/blob_image.rs`, `restamped`), so the refusal it observes stays the one it is about. A bump also moves the "another version" literals so
 they stay different from the current one (`compatibility_tests.rs` names the next minor), and
 the version-field arithmetic in `state_old_layout.rs` and `docs/state-compatibility.md` (the body
-length whose low six bytes spell the version: 917,504 for 0.14.0). It also moves the five golden receipts under
+length whose low six bytes spell the version: 917,504 for 0.14.0). It also moves the golden receipts under
 `crates/leverage/oce-verify/tests/fixtures/receipts/`, whose `engine_version` is inside the hashed
 part of every `receipt_id` (vectors note decision 33):
 `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, then again without the switch. The same
-switch moves the four tolerance receipts beside them and the commissioning receipts under
+switch moves the commissioning receipts under
 `tests/fixtures/commissioning/`. Their ids are also pinned from outside the crate, and no switch
 writes those pins: after the bless, run `python3 -I commissioning/run/derive_run.py
 commissioning/run > commissioning/run/oracle.txt` and the same with `change-of-value` into

@@ -120,7 +120,8 @@ fn a_receipt_lists_sixteen_failures_and_warnings_whatever_limits_admit_its_run()
     // Owner ruling of 2026-11-28 (issue #563): the record caps are pinned, so a receipt's bytes
     // and `receipt_id` depend on the subject and the set alone. Every limit a caller can lower
     // either refuses the run or leaves the receipt as the defaults issue it: here each is
-    // lowered to what this set needs, 31 frames of one scenario and one expectation.
+    // lowered to what this set needs, 31 frames of one scenario in each execution mode and one
+    // expectation.
     let text = one(B_FALSE, &window("bOut", 0, 1800, "true"));
     let at_default = receipt(&text, &signals());
     let scenario = only_scenario(&at_default);
@@ -139,7 +140,7 @@ fn a_receipt_lists_sixteen_failures_and_warnings_whatever_limits_admit_its_run()
             max_expectations: 1,
             max_parameters: 0,
             max_mutants: 0,
-            max_total_frames: 31,
+            max_total_frames: 62,
             max_total_instants: 31,
             max_when_signals: 0,
             ..VerifyLimits::MAX

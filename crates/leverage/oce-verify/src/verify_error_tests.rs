@@ -100,7 +100,8 @@ fn the_replay_causes_and_the_parameter_tables_are_the_notes() {
             "output-set-changed",
             "grid-not-increasing",
             "engine-setup",
-            "source"
+            "source",
+            "execution-modes-differ"
         ]
     );
     assert_eq!(

@@ -1,0 +1,30 @@
+{
+  "@context": {"S231": "http://data.ashrae.org/S231#"},
+  "@graph": [
+    {"@id": "urn:verify:ratio#top", "@type": "S231:Block",
+     "S231:containsBlock": [{"@id": "urn:verify:ratio#top.ratio"}, {"@id": "urn:verify:ratio#top.above"}],
+     "S231:hasInput": [{"@id": "urn:verify:ratio#top.num"}, {"@id": "urn:verify:ratio#top.den"}],
+     "S231:hasOutput": [{"@id": "urn:verify:ratio#top.high"}]},
+    {"@id": "urn:verify:ratio#top.ratio", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Divide",
+     "S231:hasInput": [{"@id": "urn:verify:ratio#top.ratio.u1"}, {"@id": "urn:verify:ratio#top.ratio.u2"}],
+     "S231:hasOutput": {"@id": "urn:verify:ratio#top.ratio.y"}},
+    {"@id": "urn:verify:ratio#top.ratio.u1", "@type": "S231:RealInput", "S231:isOfDataType": {"@id": "S231:Real"}},
+    {"@id": "urn:verify:ratio#top.ratio.u2", "@type": "S231:RealInput", "S231:isOfDataType": {"@id": "S231:Real"}},
+    {"@id": "urn:verify:ratio#top.ratio.y", "@type": "S231:RealOutput", "S231:isOfDataType": {"@id": "S231:Real"},
+     "S231:isConnectedTo": {"@id": "urn:verify:ratio#top.above.u"}},
+    {"@id": "urn:verify:ratio#top.above", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.GreaterThreshold",
+     "S231:hasParameter": [{"@id": "urn:verify:ratio#top.above.t"}],
+     "S231:hasInput": [{"@id": "urn:verify:ratio#top.above.u"}],
+     "S231:hasOutput": {"@id": "urn:verify:ratio#top.above.y"}},
+    {"@id": "urn:verify:ratio#top.above.t",
+     "S231:value": {"@value": "2.0", "@type": "http://www.w3.org/2001/XMLSchema#double"}},
+    {"@id": "urn:verify:ratio#top.above.u", "@type": "S231:RealInput", "S231:isOfDataType": {"@id": "S231:Real"}},
+    {"@id": "urn:verify:ratio#top.above.y", "@type": "S231:BooleanOutput", "S231:isOfDataType": {"@id": "S231:Boolean"},
+     "S231:isConnectedTo": {"@id": "urn:verify:ratio#top.high"}},
+    {"@id": "urn:verify:ratio#top.num", "@type": "S231:RealInput", "S231:isOfDataType": {"@id": "S231:Real"},
+     "S231:isConnectedTo": {"@id": "urn:verify:ratio#top.ratio.u1"}},
+    {"@id": "urn:verify:ratio#top.den", "@type": "S231:RealInput", "S231:isOfDataType": {"@id": "S231:Real"},
+     "S231:isConnectedTo": {"@id": "urn:verify:ratio#top.ratio.u2"}},
+    {"@id": "urn:verify:ratio#top.high", "@type": "S231:BooleanOutput", "S231:isOfDataType": {"@id": "S231:Boolean"}}
+  ]
+}

@@ -117,10 +117,15 @@ as in the core census, but graph storage alone rules out retaining the set. Drop
 validation seed after its trials. Only if the subject passes, reload each scored mutant
 once to seed all its scenarios. No runtime heap estimate or input-dependent policy.
 
+*(Added 2026-12-25, issue #1279.)* The subject now has two seeds, one per execution mode, since a
+seed carries the mode of the engine it came from: `into_run_seed` copies it, so one loaded document
+cannot serve both. A completed run makes `2 + 2m` loads at most, and holds one more subject seed until
+scoring. Mutants keep one seed, in Reference.
+
 ## Work charged
 
-Keep `max_total_load_bytes` at **`D * (1 + e + s)`**. `D` is the subject's bytes plus every
-supplied mutant's bytes, `e` counts distinct non-empty edit lists and `s` counts scenarios
+Keep `max_total_load_bytes` at **`D * (1 + e + s)`**. `D` is the subject's bytes, twice since issue
+#1279, plus every supplied mutant's bytes, `e` counts distinct non-empty edit lists and `s` counts scenarios
 (`src/budget.rs:93–104,121–128,257–265`, `src/edit_lists.rs:88–98`). The refusal detail
 calls this equivalent fresh-load work. Charging only `D` admits
 previously refused sets and ignores repeated initialization. Keep overflow, refusal order and

@@ -411,13 +411,14 @@ const HIGH: &str = r#"{"name": "high", "inputs": {"u": 5.0},
 const LOW: &str = r#"{"name": "low", "inputs": {"u": 0.0},
     "expect": [{"output": "y", "from_s": 0, "to_s": 1800, "equals": false}]}"#;
 
-/// The smallest trace bound the subject passes `LOW` and `HIGH` under: the asserting mutant's
-/// warnings take its trace of `LOW` past it.
+/// The smallest trace bound the subject passes `LOW` and `HIGH` under: 31 rows of 10 bytes in each
+/// execution mode, since a scenario's two traces share the bound. The asserting mutant runs once,
+/// and its warnings take its trace of `LOW` past it.
 fn tight_trace() -> VerifyOptions {
     VerifyOptions {
         limits: VerifyLimits {
             replay: ReplayLimits {
-                max_trace_bytes: 310,
+                max_trace_bytes: 620,
                 ..ReplayLimits::MAX
             },
             ..VerifyLimits::MAX

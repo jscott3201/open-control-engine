@@ -99,6 +99,15 @@ in exact mode, zero load warnings, every mutant caught (at least one). At equal 
 require byte-identical receipt reproduction. At different versions require the same id and
 all those checks, not identical receipt bytes. Report both versions.
 
+**Added 2026-12-25 (issue #1279).** The replay runs every vector in Reference and in Checked
+execution ([vectors note](vectors.md#both-execution-modes)), so a rule that a host would refuse is
+`verification-failed` with the cause `checked-refused`. A stored receipt that does not record the
+Checked run, which is every receipt of engine 0.13.0 and earlier, is `receipt-mismatch` with the
+cause `no-checked-run`: its pass attests less than a pass does now, so the library stamps the bundle
+again. A file that is no receipt is `receipt-mismatch` with `malformed-receipt`, so damage is not
+taken for age. A run in which the two modes disagree is `verification-failed` with
+`execution-modes-differ`: the engine contradicts itself, and the bundle is not to blame.
+
 **Proposed — enforce the library bar.** Refuse any `params` key in `vectors.json` (T-3).
 Require a bijection between `vectors.mutants`, `mutants/*.oce` and `mutants/*.cxf.jsonld`
 (T-5). Only `value-mismatch` or `diagnostic-missing` counts as a catch, never `frame-refused` (M-6).

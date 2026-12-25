@@ -11,6 +11,13 @@
     "load_warnings_total": 1,
     "scenarios": [
       {
+        "checked": {
+          "frames": {
+            "executed": 31,
+            "refused": 0,
+            "substituted": 0
+          }
+        },
         "expectations": 2,
         "failures": [],
         "failures_total": 0,
@@ -27,6 +34,7 @@
         },
         "name": "tracks_the_setpoint",
         "params": [],
+        "reference_status": "pass",
         "status": "pass",
         "warnings": [],
         "warnings_total": 0
@@ -34,6 +42,11 @@
     ],
     "status": "pass",
     "totals": {
+      "checked_frames": {
+        "executed": 31,
+        "refused": 0,
+        "substituted": 0
+      },
       "failures": 0,
       "frames": {
         "executed": 31,
@@ -62,9 +75,13 @@
   },
   "content_id": "oce:canon1:ea029c03f02699c2d329a78db96c74e66062839fe1dad4f3267987c5088d476c",
   "engine_version": "0.14.0",
+  "execution_modes": [
+    "reference",
+    "checked"
+  ],
   "kind": "vectors",
   "passed": true,
-  "receipt_id": "receipt:fnv1a128:75c5e9f0ec9f6165f5c20ef9db22df8c",
+  "receipt_id": "receipt:fnv1a128:2308a04f9e8ee6d0d2672c62e7004a17",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:265b07f4880abea89199b84a8f1cb632",
   "timings": {

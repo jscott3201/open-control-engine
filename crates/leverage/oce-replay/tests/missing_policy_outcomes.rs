@@ -478,8 +478,9 @@ fn reference_csv_replay_treats_blank_na_and_nan_as_missing_and_applies_admission
     }
 }
 
-// Replay retains the typed refusal class and display text, not the original OcError. Compare
-// both to a slot submission of the same input and pattern-match the underlying facade fault.
+// Replay retains the refusal's class, its display text and a numeric fault's typed origin, not the
+// original OcError. Compare them to a slot submission of the same input and pattern-match the
+// underlying facade fault.
 fn check_boundary_refusal_and_retry(
     engine: Engine,
     map: InputMap,
@@ -526,7 +527,11 @@ fn check_boundary_refusal_and_retry(
             frame: 0,
             cause: RefusalCause::Engine {
                 refusal: oce_replay::EngineRefusal::Numeric,
-                message: error.to_string()
+                message: error.to_string(),
+                numeric: Some(oce_replay::NumericRefusal {
+                    subject: subject.clone(),
+                    fault: *fault,
+                }),
             }
         }]
     );

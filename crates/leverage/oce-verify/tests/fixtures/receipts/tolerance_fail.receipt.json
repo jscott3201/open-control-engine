@@ -11,6 +11,13 @@
     "load_warnings_total": 1,
     "scenarios": [
       {
+        "checked": {
+          "frames": {
+            "executed": 31,
+            "refused": 0,
+            "substituted": 0
+          }
+        },
         "expectations": 1,
         "failures": [
           {
@@ -37,11 +44,30 @@
         },
         "name": "one_tick_late",
         "params": [],
+        "reference_status": "fail",
         "status": "fail",
         "warnings": [],
         "warnings_total": 0
       },
       {
+        "checked": {
+          "frames": {
+            "executed": 20,
+            "refused": 1,
+            "substituted": 0
+          },
+          "refusal": {
+            "block": "CDL.Reals.Divide",
+            "block_index": 0,
+            "pass": "emit",
+            "refusal": "numeric",
+            "site": "output port 0",
+            "subject": "urn:verify:signals#top.div",
+            "t": 1200.0,
+            "tick": 20,
+            "value": "nan"
+          }
+        },
         "expectations": 1,
         "failures": [
           {
@@ -158,6 +184,7 @@
         },
         "name": "not_a_number",
         "params": [],
+        "reference_status": "fail",
         "status": "fail",
         "warnings": [],
         "warnings_total": 0
@@ -165,6 +192,11 @@
     ],
     "status": "fail",
     "totals": {
+      "checked_frames": {
+        "executed": 51,
+        "refused": 1,
+        "substituted": 0
+      },
       "failures": 12,
       "frames": {
         "executed": 62,
@@ -193,9 +225,13 @@
   },
   "content_id": "oce:canon1:ea029c03f02699c2d329a78db96c74e66062839fe1dad4f3267987c5088d476c",
   "engine_version": "0.14.0",
+  "execution_modes": [
+    "reference",
+    "checked"
+  ],
   "kind": "vectors",
   "passed": false,
-  "receipt_id": "receipt:fnv1a128:6fce3cd70468a75d07547c161dbfb9d3",
+  "receipt_id": "receipt:fnv1a128:3025a854e734d127eea179036f665323",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:37b5941d7223d93bbe57ebc653883e12",
   "timings": {

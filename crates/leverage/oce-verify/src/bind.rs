@@ -28,14 +28,17 @@
 //!    arithmetic on what steps 1 to 3 found, so they are checked before every load but the
 //!    subject's first (the work-budget note, ruling 6): an over-budget set is refused even when
 //!    its edits would be.
-//! 5. **The parameter edits.** Each distinct effective edit list (decision 14: a scenario's map
+//! 5. **The Checked load** ([`crate::checked_run`]): the subject's bytes a second time, in the
+//!    execution mode a host runs, for every scenario's Checked run. A subject that only Checked
+//!    refuses is `subject-load-failed` too, and the detail names the mode.
+//! 6. **The parameter edits.** Each distinct effective edit list (decision 14: a scenario's map
 //!    overrides the set's by resolved path; [`crate::edit_lists`]) is tried once, in the order of
-//!    the first scenario that has it, on a fresh engine by the passes of
+//!    the first scenario that has it, on a fresh engine of each execution mode by the passes of
 //!    [`crate::parameters`], so an edit no pass admits is `param-refused` here, at the first
 //!    scenario holding it, before any frame of any scenario runs (owner rulings of 2026-11-10,
 //!    and of 2026-11-11 for trying a list once). The run applies the same edits to its own fresh
 //!    engine again, by the same deterministic passes.
-//! 6. **The mutants** ([`crate::mutants`]): the bytes supplied against the set's listing and the
+//! 7. **The mutants** ([`crate::mutants`]): the bytes supplied against the set's listing and the
 //!    byte bound, then each listed mutant in file order loaded, held to the subject's boundary and
 //!    content id, and given every distinct edit list.
 //!
@@ -65,6 +68,8 @@ use crate::verify_error::{VerifyError, VerifyErrorKind as Kind};
 pub(crate) struct Bound<'a> {
     /// Pristine subject, shared only until subject replay completes.
     pub(crate) seed: Document,
+    /// The same subject loaded in Checked execution, shared as `seed` is.
+    pub(crate) checked: Document,
     /// The subject's content id as loaded, before any parameter edit.
     pub(crate) content_id: String,
     /// The engine version every blob and snapshot of this build records, as [`engine_version`]
@@ -124,20 +129,27 @@ pub(crate) struct BoundDiagnostic {
     pub(crate) message: Option<String>,
 }
 
-/// Load `subject` into a fresh engine.
+/// Load `subject` into a fresh engine that executes in `mode`.
 ///
 /// # Errors
 /// `subject-load-failed`, carrying the `DiagCode` spellings of every diagnostic the refusal has.
-pub(crate) fn load(subject: &[u8]) -> Result<(Engine, LoadReport), VerifyError> {
-    load_at(subject, "subject")
+pub(crate) fn load(
+    subject: &[u8],
+    mode: ExecutionMode,
+) -> Result<(Engine, LoadReport), VerifyError> {
+    load_at(subject, "subject", mode)
 }
 
 /// [`load`], with a refusal at `place` (`subject`, or a commissioning reference's `cxf`).
 ///
 /// # Errors
 /// `subject-load-failed`, as [`load`] gives it.
-pub(crate) fn load_at(subject: &[u8], place: &str) -> Result<(Engine, LoadReport), VerifyError> {
-    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
+pub(crate) fn load_at(
+    subject: &[u8],
+    place: &str,
+    mode: ExecutionMode,
+) -> Result<(Engine, LoadReport), VerifyError> {
+    let mut engine = Engine::with_execution_mode(mode);
     #[cfg(test)]
     crate::reuse_tests::loaded(subject);
     match engine.load_cxf(subject) {
@@ -161,7 +173,7 @@ pub(crate) fn setup_failed(subject: impl Into<String>, call: &str, error: &OcErr
     .with_cause("engine-setup")
 }
 
-/// Independent starts from a validated Reference load. Tests can substitute the
+/// Independent starts from one validated load, in the mode it was loaded in. Tests can substitute the
 /// pre-reuse path without exposing a strategy flag to callers.
 #[cfg_attr(
     test,
@@ -173,7 +185,7 @@ pub(crate) fn setup_failed(subject: impl Into<String>, call: &str, error: &OcErr
 pub(crate) enum Document {
     Seed(oce_api::RunSeed, #[cfg(test)] crate::reuse_tests::LiveSeed),
     #[cfg(test)]
-    Reload(Vec<u8>),
+    Reload(Vec<u8>, ExecutionMode),
 }
 
 impl Document {
@@ -184,7 +196,7 @@ impl Document {
     ) -> Result<Self, VerifyError> {
         #[cfg(test)]
         if crate::reuse_tests::reloading() {
-            return Ok(Self::Reload(bytes.to_vec()));
+            return Ok(Self::Reload(bytes.to_vec(), engine.execution_mode()));
         }
         let seed = engine
             .into_run_seed()
@@ -202,7 +214,7 @@ impl Document {
                 .fresh_engine()
                 .map_err(|error| setup_failed(place, "starting a fresh engine", &error)),
             #[cfg(test)]
-            Self::Reload(bytes) => load(bytes).map(|(engine, _)| engine),
+            Self::Reload(bytes, mode) => load(bytes, *mode).map(|(engine, _)| engine),
         }
     }
 }
@@ -217,7 +229,7 @@ pub(crate) fn bind<'a>(
     supplied: &[(&'a str, &'a [u8])],
     limits: &VerifyLimits,
 ) -> Result<Bound<'a>, VerifyError> {
-    let (engine, report) = load(subject)?;
+    let (engine, report) = load(subject, ExecutionMode::Reference)?;
     let content_id = engine
         .content_id()
         .map_err(|error| setup_failed("subject", "its content id", &error))?
@@ -273,8 +285,11 @@ pub(crate) fn bind<'a>(
         #[cfg(test)]
         subject,
     )?;
+    let checked = crate::checked_run::document(subject)?;
     for (first, list) in edit_lists.resolved() {
-        try_edits(&seed, &list, &format!("scenarios[{first}]"))?;
+        let place = format!("scenarios[{first}]");
+        try_edits(&seed, &list, &place)?;
+        try_edits(&checked, &list, &place).map_err(VerifyError::in_checked_execution)?;
     }
     let mutants = crate::mutants::validate(
         set.mutants().unwrap_or_default(),
@@ -291,6 +306,7 @@ pub(crate) fn bind<'a>(
     )?;
     Ok(Bound {
         seed,
+        checked,
         content_id,
         engine_version: engine_version(ENGINE_VERSION),
         load_warnings: report
@@ -322,7 +338,7 @@ pub(crate) fn engine_version(version: EngineVersion) -> String {
 }
 
 /// Try `edits` on a fresh engine by the passes the run applies them with, so a refusal
-/// is found at bind (step 5). Nothing is loaded for an empty list.
+/// is found at bind (step 6). Nothing is loaded for an empty list.
 ///
 /// # Errors
 /// `param-refused`, or `replay-failed` with the cause `engine-setup` for a facade refusal that is

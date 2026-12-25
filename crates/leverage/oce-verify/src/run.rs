@@ -28,18 +28,25 @@
 //! A scenario with a `when` that names an input runs with `TraceOptions::inputs` set, so its
 //! trace keeps the inputs the mask reads; no other scenario's trace changes.
 //!
+//! **Then the scenario runs again in Checked execution** ([`crate::checked_run`], issue #1279), as
+//! a host runs it. A frame Checked refuses fails the scenario; the comparison above stays the
+//! Reference run's, and so does everything a mutant is scored on.
+//!
 //! A replay that ends in an error is `replay-failed` with its cause. Chunk sizes never change a
 //! trace, so they never change a receipt byte.
 
 use oce_api::{Engine, InputDefinition, ValueType};
 use oce_replay::{
     ColumnKind, ColumnMap, ColumnSpec, EngineRefusal, FrameStatus, InputMap, MissingPolicy,
-    Progress, RefusalCause, Replay, ReplayError, ReplayOptions, StepSource, TimeBase, Trace,
+    Progress, RefusalCause, Replay, ReplayError, ReplayLimits, ReplayOptions, StepSource, TimeBase,
+    Trace,
 };
 
 use crate::bind::{self, BoundExpectation, BoundScenario};
+use crate::checked_run;
 use crate::compare::{self, Caps, Compared, Envelopes};
 use crate::edit_lists::Edits;
+use crate::execution_modes::{CheckedRun, ExecutionModes};
 use crate::limits::{MAX_RECORDED_FAILURES, MAX_RECORDED_WARNINGS, VerifyLimits};
 use crate::parameters;
 use crate::receipt::{
@@ -116,16 +123,17 @@ impl Default for VerifyOptions {
 pub struct VectorRun {
     /// The receipt.
     pub receipt: Receipt,
-    /// Each scenario's name and trace, in file order, when [`VerifyOptions::keep_traces`] is set;
-    /// otherwise empty.
+    /// Each scenario's name and its Reference trace, the one compared with the expectations, in
+    /// file order, when [`VerifyOptions::keep_traces`] is set; otherwise empty.
     pub traces: Vec<(String, Trace)>,
 }
 
-/// Bind `set` to the subject in `inputs`, run every scenario and issue the receipt. Blocks until
-/// the last scenario has run; opens no file and reads no clock.
+/// Bind `set` to the subject in `inputs`, run every scenario in Reference and in Checked
+/// execution and issue the receipt. Blocks until the last scenario has run; opens no file and
+/// reads no clock.
 ///
-/// A scenario that fails, or checks nothing, is a verdict inside the receipt (`passed` false),
-/// never an error.
+/// A scenario that fails, checks nothing, or has a frame that Checked execution refuses is a
+/// verdict inside the receipt (`passed` false), never an error.
 ///
 /// # Errors
 /// A [`VerifyError`] whose code is one of [`crate::VERIFY_ERROR_CODES`] for every bind and run
@@ -156,6 +164,7 @@ pub fn run_vectors(
     };
     let mut scenarios = Vec::with_capacity(bound.scenarios.len());
     let mut traces = Vec::new();
+    let mut modes: Option<ExecutionModes> = None;
     for (index, (scenario, bound_scenario)) in
         set.scenarios().iter().zip(&bound.scenarios).enumerate()
     {
@@ -169,11 +178,18 @@ pub fn run_vectors(
             caps,
             &subject,
         )?;
+        let (checked, ran_in) =
+            checked_run::run(&runs, &subject, &bound.checked, bound_scenario, &ran)?;
+        modes = Some(match modes {
+            Some(modes) => modes.common(&ran_in),
+            None => ran_in,
+        });
         scenarios.push(scenario_receipt(
             scenario.name(),
             &bound.edits.resolved(&bound_scenario.edits),
             &ran,
             compared,
+            checked,
             scenario.expectations().len(),
         ));
         if options.keep_traces {
@@ -181,7 +197,7 @@ pub fn run_vectors(
         }
     }
     let mut body = vector_body(set, &bound, scenarios);
-    drop(bound.seed);
+    drop((bound.seed, bound.checked));
     #[cfg(test)]
     crate::reuse_tests::scoring();
     if set.mutants().is_some_and(|listed| !listed.is_empty()) {
@@ -205,6 +221,7 @@ pub fn run_vectors(
             engine_version: bound.engine_version,
             spec_id: set.spec_id(),
             comparison,
+            execution_modes: modes.unwrap_or_default(),
             passed: body.status == ScenarioStatus::Pass,
             receipt_id: String::new(),
             timings: options.timings.unwrap_or_default(),
@@ -299,25 +316,13 @@ pub(crate) fn run_scenario(
     seed: &bind::Document,
     scenario: &BoundScenario,
 ) -> Result<Ran, VerifyError> {
-    let mut engine = seed.fresh(subject)?;
-    let edits = runs.edits.resolved(&scenario.edits);
-    parameters::apply(&mut engine, &edits, subject)?;
-    #[cfg(test)]
-    crate::reuse_tests::parameters(&engine, subject);
-    let content_id = if edits.is_empty() {
+    let engine = started(runs, subject, seed, scenario)?;
+    let content_id = if runs.edits.resolved(&scenario.edits).is_empty() {
         None
     } else {
         Some(edited_content_id(&engine, subject)?)
     };
-    let replay = replay_of(
-        engine,
-        runs.set,
-        subject,
-        runs.inputs,
-        scenario,
-        runs.limits,
-    )?;
-    let (trace, refused) = drive(replay, subject, &scenario.expectations, runs.chunk)?;
+    let (trace, refused) = replayed(runs, subject, engine, scenario, &runs.limits.replay)?;
     #[cfg(test)]
     crate::reuse_tests::frames(&trace, refused, &content_id);
     Ok(Ran {
@@ -327,6 +332,34 @@ pub(crate) fn run_scenario(
     })
 }
 
+/// A fresh child of `seed` with the scenario's parameter edits, ready for its first frame.
+pub(crate) fn started(
+    runs: &Runs<'_>,
+    subject: &str,
+    seed: &bind::Document,
+    scenario: &BoundScenario,
+) -> Result<Engine, VerifyError> {
+    let mut engine = seed.fresh(subject)?;
+    let edits = runs.edits.resolved(&scenario.edits);
+    parameters::apply(&mut engine, &edits, subject)?;
+    #[cfg(test)]
+    crate::reuse_tests::parameters(&engine, subject);
+    Ok(engine)
+}
+
+/// The scenario's frames on `engine` under `limits`: the trace, and the refused frame when one
+/// stopped the run.
+pub(crate) fn replayed(
+    runs: &Runs<'_>,
+    subject: &str,
+    engine: Engine,
+    scenario: &BoundScenario,
+    limits: &ReplayLimits,
+) -> Result<(Trace, Option<(u64, EngineRefusal)>), VerifyError> {
+    let replay = replay_of(engine, runs.set, subject, runs.inputs, scenario, limits)?;
+    drive(replay, subject, &scenario.expectations, runs.chunk)
+}
+
 /// Set up the scenario's replay on `engine`.
 fn replay_of(
     engine: Engine,
@@ -334,7 +367,7 @@ fn replay_of(
     subject: &str,
     bound_inputs: &[InputDefinition],
     scenario: &BoundScenario,
-    limits: &VerifyLimits,
+    limits: &ReplayLimits,
 ) -> Result<Replay<StepSource>, VerifyError> {
     let definitions = engine
         .input_definitions()
@@ -369,13 +402,13 @@ fn replay_of(
         .map(|(definition, steps)| (definition.path.clone(), steps.clone()))
         .collect();
     let clock = set.clock();
-    let source = StepSource::with_instants(&map, steps, vec![clock.horizon_s()], &limits.replay)
+    let source = StepSource::with_instants(&map, steps, vec![clock.horizon_s()], limits)
         .map_err(|error| replay_failed(subject, &ReplayError::Source(error)))?;
     let mut options = ReplayOptions::new(TimeBase::Grid {
         t0: 0.0,
         step: clock.step_s(),
     });
-    options.limits = limits.replay;
+    options.limits = *limits;
     // Decision 46: a scenario with a `when` that names an input keeps the inputs; no other
     // scenario's trace changes.
     options.trace.inputs = scenario.needs_inputs;
@@ -424,6 +457,7 @@ pub(crate) fn stop_outcome(
         RefusalCause::Engine {
             refusal: EngineRefusal::Run,
             message,
+            ..
         } => Err(VerifyError::new(
             VerifyErrorKind::RunRefused,
             subject,
@@ -504,9 +538,10 @@ fn scenario_receipt(
     edits: &[(&str, ReceiptValue)],
     ran: &Ran,
     compared: Compared,
+    checked: CheckedRun,
     expectations: usize,
 ) -> ScenarioReceipt {
-    let status = if ran.refused.is_some() || compared.instants.failed > 0 {
+    let reference_status = if ran.refused.is_some() || compared.instants.failed > 0 {
         ScenarioStatus::Fail
     } else if compared.instants.checked == 0 {
         ScenarioStatus::NoData
@@ -515,7 +550,14 @@ fn scenario_receipt(
     };
     ScenarioReceipt {
         name: name.to_owned(),
-        status,
+        // A host stops where Checked does, whatever the Reference run went on to show.
+        status: if checked.frames.refused > 0 {
+            ScenarioStatus::Fail
+        } else {
+            reference_status
+        },
+        reference_status,
+        checked,
         params: edits
             .iter()
             .map(|(path, value)| ParamEdit {
@@ -551,6 +593,9 @@ fn vector_body(
         totals.frames.executed += scenario.frames.executed;
         totals.frames.substituted += scenario.frames.substituted;
         totals.frames.refused += scenario.frames.refused;
+        totals.checked_frames.executed += scenario.checked.frames.executed;
+        totals.checked_frames.substituted += scenario.checked.frames.substituted;
+        totals.checked_frames.refused += scenario.checked.frames.refused;
         totals.instants.checked += scenario.instants.checked;
         totals.instants.passed += scenario.instants.passed;
         totals.instants.failed += scenario.instants.failed;

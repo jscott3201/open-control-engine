@@ -288,3 +288,137 @@ fn only_the_translation_version_may_change() {
         assert_eq!(verify(&index(&bad, &r), &bad).unwrap_err(), EmitMismatch);
     }
 }
+
+/// `ratio` compares `num / den` with 2, so an infinite quotient reaches no output.
+const RATIO: &str = "sequence sample
+derived_from none
+
+in num : Real
+in den : Real
+out result : Boolean
+
+block ratio = CDL.Reals.Divide
+block above = CDL.Reals.GreaterThreshold(t = 2.0)
+
+num -> ratio.u1
+den -> ratio.u2
+ratio.y -> above.u
+above.y -> result
+";
+fn ratio_vectors(den: f64) -> Value {
+    json!({"schema":"oce/vectors/v1","clock":{"step_s":1,"horizon_s":2},
+        "scenarios":[{"name":"high","inputs":{"num":5.0,"den":den},"expect":[{"output":"result","from_s":0,"to_s":2,"equals":true}]}],
+        "mutants":[{"path":PATH}]})
+}
+fn verify_detailed(
+    files: &Files,
+    r: &Receipt,
+) -> Result<Verified, oce_registry::VerificationError> {
+    let idx = Index::read(&encode(&index(files, r))).unwrap();
+    let selector = format!("A@{}", r.header.content_id);
+    idx.resolve(&Selector::parse(&selector).unwrap())
+        .unwrap()
+        .verify_detailed(files)
+}
+#[test]
+fn a_rule_that_only_checked_execution_refuses_fails_the_library_bar_with_its_cause() {
+    let mutant = RATIO.replace("2.0", "9.0");
+    let (files, r) = run(RUNNING, RATIO, &mutant, ratio_vectors(1.0));
+    verify(&index(&files, &r), &files).unwrap();
+    // The output is right on every tick, as it is above, and the quotient is an infinity.
+    let (files, mut r) = run(RUNNING, RATIO, &mutant, ratio_vectors(0.0));
+    let scenario = &body(&mut r).scenarios[0];
+    assert_eq!(scenario.reference_status, oce_verify::ScenarioStatus::Pass);
+    assert!(scenario.checked.refusal.is_some());
+    let error = verify_detailed(&files, &r).unwrap_err();
+    assert_eq!(
+        (error.refusal, error.at.as_str(), error.cause),
+        (VerificationFailed, "vectors.json", Some("checked-refused"))
+    );
+    assert!(error.to_string().contains("the mode a host runs"));
+    // A wrong output is a failed comparison: with a divisor of 1, where Checked accepts every
+    // frame, and with 0, where it refuses one as well.
+    for (den, refused) in [(1.0, false), (0.0, true)] {
+        let mut wrong = ratio_vectors(den);
+        wrong["scenarios"][0]["expect"][0]["equals"] = json!(false);
+        let (files, mut r) = run(RUNNING, RATIO, &mutant, wrong);
+        let scenario = &body(&mut r).scenarios[0];
+        assert_eq!(scenario.reference_status, oce_verify::ScenarioStatus::Fail);
+        assert_eq!(scenario.checked.refusal.is_some(), refused);
+        let error = verify_detailed(&files, &r).unwrap_err();
+        assert_eq!(
+            (error.refusal, error.cause),
+            (VerificationFailed, None),
+            "{den}"
+        );
+    }
+}
+#[test]
+fn a_receipt_that_does_not_record_the_checked_run_is_refused_from_any_engine() {
+    for version in [RUNNING, "0.1.2"] {
+        let (mut files, r) = run(version, REAL, &REAL.replace("2.0", "3.0"), real_vectors());
+        verify(&index(&files, &r), &files).unwrap();
+        files.insert("receipt.json".into(), without_the_checked_run(&files));
+        let error = verify_detailed(&files, &r).unwrap_err();
+        assert_eq!(
+            (error.refusal, error.at.as_str(), error.cause),
+            (ReceiptMismatch, "receipt.json", Some("no-checked-run"))
+        );
+        assert!(
+            error
+                .to_string()
+                .contains("has to be verified and stamped again with this engine"),
+            "{error}"
+        );
+        // Claiming the mode in the header alone is refused too, and is another mismatch.
+        let claimed = String::from_utf8(files["receipt.json"].clone())
+            .unwrap()
+            .replace(
+                "  \"kind\": \"vectors\"",
+                "  \"execution_modes\": [\n    \"reference\",\n    \"checked\"\n  ],\n  \"kind\": \"vectors\"",
+            );
+        files.insert("receipt.json".into(), claimed.into_bytes());
+        let error = verify_detailed(&files, &r).unwrap_err();
+        assert_eq!((error.refusal, error.cause), (ReceiptMismatch, None));
+    }
+}
+#[test]
+fn a_file_that_is_no_receipt_is_not_taken_for_an_older_one() {
+    for version in [RUNNING, "0.1.2"] {
+        let (mut files, r) = run(version, REAL, &REAL.replace("2.0", "3.0"), real_vectors());
+        let whole = files["receipt.json"].clone();
+        let old = without_the_checked_run(&files);
+        let edited = |from: &str, to: &str| {
+            let text = String::from_utf8(old.clone()).unwrap();
+            assert_eq!(text.matches(from).count(), 1, "{from}");
+            text.replace(from, to).into_bytes()
+        };
+        for (what, bytes) in [
+            ("an empty object", b"{}".to_vec()),
+            ("an empty file", Vec::new()),
+            ("no JSON", b"receipt".to_vec()),
+            ("another type", b"[]".to_vec()),
+            ("cut off", whole[..whole.len() / 2].to_vec()),
+            ("cut off, and older", old[..old.len() / 2].to_vec()),
+            ("another schema", edited("oce/receipt/v1", "oce/vectors/v1")),
+            ("another kind", edited("\"vectors\"", "\"commissioning\"")),
+            ("no id", edited("\"receipt_id\"", "\"id\"")),
+            (
+                "modes of another type",
+                edited(
+                    "{\n  \"body\"",
+                    "{\n  \"execution_modes\": \"checked\",\n  \"body\"",
+                ),
+            ),
+        ] {
+            files.insert("receipt.json".into(), bytes);
+            let error = verify_detailed(&files, &r).unwrap_err();
+            assert_eq!(
+                (error.refusal, error.at.as_str(), error.cause),
+                (ReceiptMismatch, "receipt.json", Some("malformed-receipt")),
+                "{what}"
+            );
+            assert!(!error.to_string().contains("0.13.0"), "{what}: {error}");
+        }
+    }
+}

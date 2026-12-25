@@ -3,6 +3,11 @@
 //! zero-order hold, out-of-range outputs, the self-enclosure refusal and its remedies, the point
 //! caps, a refused frame cutting a window, a hand-derived exceedance, and that no output ends a
 //! run in an error. The mask (`when`) is `tests/tolerance_masks.rs`.
+//!
+//! A comparison is made on the Reference run, so its verdict is `reference_status`. It is not
+//! always the scenario's `status`: an `ahu.T` of zero divides by zero on the way to the subject's
+//! output `ratio`, which no window here reads and Checked execution refuses
+//! (`tests/checked_execution.rs`).
 
 mod support;
 
@@ -44,8 +49,9 @@ fn ahu_window(envelope: &str, ahu_t: &str, span: (u32, u32), within: &str, of: &
 const FUNNEL: &str = "";
 const ALIGNED: &str = r#""envelope": "aligned-grid""#;
 
+/// The verdict of the comparison with the expectations.
 fn status(text: &str) -> ScenarioStatus {
-    only_scenario(&receipt(text, &subject("signals"))).status
+    only_scenario(&receipt(text, &subject("signals"))).reference_status
 }
 
 fn scenario_of(text: &str) -> ScenarioReceipt {
@@ -94,7 +100,7 @@ fn each_tolerance_kind_alone_passes_at_its_band_and_fails_below_it() {
             let fail = ahu_window(envelope, ahu_t, (0, 1200), failing, of);
             let scenario = scenario_of(&fail);
             assert_eq!(
-                scenario.status,
+                scenario.reference_status,
                 ScenarioStatus::Fail,
                 "{envelope} {failing}"
             );
@@ -131,7 +137,7 @@ fn a_one_tick_window_is_two_one_point_series() {
     for envelope in [FUNNEL, ALIGNED] {
         let pass = ahu_window(envelope, "10.4", (600, 600), r#"{"atoly": 0.5}"#, "10");
         let scenario = scenario_of(&pass);
-        assert_eq!(scenario.status, ScenarioStatus::Pass);
+        assert_eq!(scenario.reference_status, ScenarioStatus::Pass);
         assert_eq!(scenario.instants.checked, 1);
         // A window between two ticks' times that holds one tick.
         let pass = ahu_window(envelope, "10.4", (590, 610), r#"{"atolx": 1e6}"#, "10.4");
@@ -637,7 +643,7 @@ fn a_refused_frame_cuts_a_window_to_its_ticks_before_the_refusal() {
         ),
     );
     let scenario = scenario_of(&text);
-    assert_eq!(scenario.status, ScenarioStatus::Fail);
+    assert_eq!(scenario.reference_status, ScenarioStatus::Fail);
     assert_eq!(
         scenario.instants.checked, 10,
         "ticks 0 to 9 of the first window"

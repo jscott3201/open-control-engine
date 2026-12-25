@@ -3,17 +3,22 @@
 //!
 //! With `N + 1` the ticks, `s` the scenarios, `m` the listed mutants, `e` the distinct non-empty
 //! effective edit lists ([`crate::edit_lists`]), `I_j` the instants scenario `j` compares (the ticks
-//! inside each window, plus one per diagnostic expectation) and `D` the subject's bytes and every
-//! supplied mutant's together:
+//! inside each window, plus one per diagnostic expectation) and `D` the bytes the run executes:
+//! the subject's twice, since it runs in Reference and in Checked execution, and every supplied
+//! mutant's once:
 //!
 //! | Budget | Counts | Refusal |
 //! | --- | --- | --- |
-//! | [`VerifyLimits::max_total_frames`] | `(N + 1) * s * (1 + m)` | `too-many-frames` |
+//! | [`VerifyLimits::max_total_frames`] | `(N + 1) * s * (2 + m)` | `too-many-frames` |
 //! | [`VerifyLimits::max_total_instants`] | `(1 + m) * sum(I_j)` | `too-many-instants` |
 //! | [`VerifyLimits::compare`] | each tolerance window's ticks | `too-many-points` |
 //! | [`VerifyLimits::max_total_aligned_grid_work`] | `(1 + m) * sum(T_w^2)` over `aligned-grid` windows | `too-many-points` |
 //! | [`VerifyLimits::max_total_load_bytes`] | `D * (1 + e + s)` | `too-many-load-bytes` |
 //! | [`VerifyLimits::max_total_frame_bytes`] | `(N + 1) * s * D` | `too-many-frame-bytes` |
+//!
+//! The two modes of the subject are the `2` of the frame budget and the second copy in `D`
+//! ([`crate::checked_run`]). The instants count the Reference run alone, because the Checked run
+//! compares none; a mutant runs in Reference alone.
 //!
 //! Every count is an upper bound: each mutant is counted as if it ran every scenario, and each
 //! window as if no frame were refused, so a run inside its budgets does exactly the work it would
@@ -49,9 +54,12 @@ pub(crate) struct Work {
     pub(crate) instants: u128,
     /// `e`: the distinct non-empty effective edit lists.
     pub(crate) edit_lists: u128,
-    /// `D`: the subject's bytes and every supplied mutant's.
+    /// `D`: the subject's bytes once per execution mode and every supplied mutant's.
     pub(crate) document_bytes: u128,
 }
+
+/// The subject's runs of each scenario: Reference execution, then Checked.
+const SUBJECT_RUNS: u128 = 2;
 
 /// A `usize` count as `u128`, which holds every `usize`.
 fn wide(count: usize) -> u128 {
@@ -90,10 +98,10 @@ impl Work {
                 BoundExpectation::Diagnostic(_) => 1,
             })
             .fold(0_u128, u128::saturating_add);
-        let document_bytes = supplied
-            .iter()
-            .map(|(_, bytes)| wide(bytes.len()))
-            .fold(wide(subject.len()), u128::saturating_add);
+        let document_bytes = supplied.iter().map(|(_, bytes)| wide(bytes.len())).fold(
+            wide(subject.len()).saturating_mul(SUBJECT_RUNS),
+            u128::saturating_add,
+        );
         Self {
             ticks: set.clock().tick_count(),
             scenarios: wide(set.scenarios().len()),
@@ -104,12 +112,12 @@ impl Work {
         }
     }
 
-    /// `(N + 1) * s * (1 + m)`.
+    /// `(N + 1) * s * (2 + m)`.
     pub(crate) fn frames(&self) -> Option<u128> {
         product(&[
             u128::from(self.ticks),
             self.scenarios,
-            self.mutants.checked_add(1)?,
+            self.mutants.checked_add(SUBJECT_RUNS)?,
         ])
     }
 
@@ -235,7 +243,7 @@ pub(crate) fn check(
             Kind::TooManyFrames,
             "scenarios",
             format!(
-                "{scenarios} scenarios of {ticks} frames on the subject and {mutants} mutants are {} frames; at most {} are allowed",
+                "{scenarios} scenarios of {ticks} frames on the subject, in Reference and in Checked execution, and on {mutants} mutants are {} frames; at most {} are allowed",
                 shown(frames),
                 limits.max_total_frames
             ),
@@ -260,7 +268,7 @@ pub(crate) fn check(
             Kind::TooManyLoadBytes,
             "scenarios",
             format!(
-                "{document_bytes} bytes of subject and mutants, charged once at bind, once per distinct edit list ({edit_lists}) and once per scenario ({scenarios}), are {} bytes of equivalent fresh-load work; at most {} are allowed",
+                "{document_bytes} bytes of subject, counted in each of two execution modes, and mutants, charged once at bind, once per distinct edit list ({edit_lists}) and once per scenario ({scenarios}), are {} bytes of equivalent fresh-load work; at most {} are allowed",
                 shown(loaded),
                 limits.max_total_load_bytes
             ),
@@ -272,7 +280,7 @@ pub(crate) fn check(
             Kind::TooManyFrameBytes,
             "scenarios",
             format!(
-                "{scenarios} scenarios of {ticks} frames over {document_bytes} bytes of subject and mutants are {} byte-frames; at most {} are allowed",
+                "{scenarios} scenarios of {ticks} frames over {document_bytes} bytes of subject, counted in each of two execution modes, and mutants are {} byte-frames; at most {} are allowed",
                 shown(frame_bytes),
                 limits.max_total_frame_bytes
             ),
