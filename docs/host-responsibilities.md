@@ -111,8 +111,8 @@ qualifies a host's substitution policy.
 A NaN or infinite input sample is a hazard that no block masks reliably. One NaN can latch `PID`,
 `Derivative`, `LimitSlewRate` or `MovingAverage` state until reload, and `Line` can turn it into
 a finite, believable command. An infinite `u` moves `LimitSlewRate` or an active `Ramp` at its
-finite rate, which looks like any other ramp. Reference block maths deliberately propagates non-finite values, as CDL does,
-so the protection belongs at the boundary.
+finite rate, which looks like any other ramp. Reference block maths deliberately propagates
+non-finite values, as CDL does, so the protection belongs at the boundary.
 
 `Engine::set_non_finite_input_policy` selects what preparation does with a NaN (either sign, any
 payload) or infinite value on a Real boundary input:

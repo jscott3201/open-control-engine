@@ -326,7 +326,8 @@ gap as elapsed time: a satisfied `TrueDelay` counts the outage toward its delay,
 `MovingAverage` holds the last input before the snapshot over the whole gap (with that counter, one
 state change seen at the last frame before a one-hour gap reads as twelve, and one seen at the first
 frame after it counts once). `IntegratorWithReset`, `TimerAccumulating`, `Derivative`,
-`LimitSlewRate` and an active `Ramp` likewise respond to that last input over the whole gap. AHU-0004 watches its own sample instants: a gap that skips one clears
+`LimitSlewRate` and an active `Ramp` likewise respond to that last input over the whole gap.
+AHU-0004 watches its own sample instants: a gap that skips one clears
 `yWindowValid` and the alarm. The same frames would do the same in an
 engine that never restarted. Choosing the resume time, and whether an outage is a gap, a cold start
 or a host `NO_EVAL` window, is host frame policy.

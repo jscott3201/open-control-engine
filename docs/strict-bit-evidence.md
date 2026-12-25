@@ -128,8 +128,9 @@ carried unrounded over the whole scenario. The script names what each interval d
 requires each scenario to show its cases. `observed` is what the engine returned when the table was
 captured. The `held_inputs` module of the `strict_bits` binary requires every cell to return
 `observed` bit for bit, a NaN as any NaN, and `observed` to stay near `reference`: within four units
-in the last place, or 32 in `derivative-decay`, whose later frames emit what is left of a large state
-after several time constants (28 units of 0.001 there, from a start of 10).
+in the last place, or 32 in `derivative-decay`. Two of its frames emit what several time constants
+leave of a far larger state, and keep that state's rounding: 23 units of 0.07 from a start of 10, and
+28 units of 0.001 from a start of 0.07.
 `OCE_STRICT_HELD_INPUTS_OUT=<new file>` writes a capture and refuses an existing file. Like the
 corpus, this is an observation of 83 frames, not a claim about every input.
 

@@ -16,7 +16,8 @@
     { "name": "u", "value_kind": "Real", "values": [0.0, 1.0, 1.0, 1.0, 1.0, -1.0] }
   ],
   "input": "k steps 1 -> 2.5 -> 0 -> 1 and T steps 0.5 -> 0.25 mid-run while u steps 0 -> 1 -> -1; a same-tick k/T change scales y immediately (feedthrough) with no state re-initialization; k=0 row emits exactly 0",
-  "reference_rule": "Emit y=(k/T_nonZero)*(u-x) with LIVE k/T inputs per tick; state x advances by the implicit filter using the current T_nonZero; Buildings Reals/Derivative.mo (k, T are RealInputs, PIDWithAutotuning wiring)",
+  "reference_rule": "Buildings Reals/Derivative.mo (k, T are RealInputs, PIDWithAutotuning wiring) solved with its inputs held between frames: y=(k/T_nonZero)*(u-x) with the frame's own k, T and u; x moves by (u-x)*(1-exp(-h/T_nonZero)) over an interval, with the u and T of its start",
+  "math_library": "libm 0.2.16, default-features=false, pure Rust deterministic math",
   "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
   "generator": "golden-gen 0.0.0",
   "depends_on_oce_blocks": false

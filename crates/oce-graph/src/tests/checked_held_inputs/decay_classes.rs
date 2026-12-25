@@ -473,3 +473,42 @@ fn restored_words_no_frame_could_hold_are_refused_and_change_nothing() {
         assert!(output(&reference, block).is_nan(), "word {word}");
     }
 }
+
+/// A ramp that turned inactive with a NaN inside keeps it, frozen, and no frame reads it before
+/// `active` rises again and replaces it. So checked execution takes over from such a reference
+/// run: it accepts the words and refuses none of the frames that follow.
+#[test]
+fn a_nan_an_inactive_ramp_keeps_refuses_no_checked_frame() {
+    let bytes = blob(&[(RAMP, &LIMITS)]);
+    let mut reference = Executable::from_blob(&bytes).unwrap();
+    reference.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
+    let mut frame = |t: f64, u: f64, active: bool| {
+        reference
+            .execute_frame(t, &[Real(u), Boolean(active)], &NoopDiagnostics)
+            .unwrap();
+    };
+    frame(0.0, 1.0, true);
+    frame(1.0, f64::NAN, true);
+    frame(2.0, 5.0, false);
+    // The internal value, the previous `active` and the held `u`.
+    let words = reference.state_words().to_vec();
+    assert_eq!(words, [CANONICAL_NAN, 0, 5.0f64.to_bits()]);
+
+    let mut checked = CheckedExecutable::from_blob(&bytes).unwrap();
+    for t in [0.0, 1.0, 2.0] {
+        checked
+            .execute_frame(t, &[Real(0.0), Boolean(false)], &NoopDiagnostics)
+            .unwrap();
+    }
+    checked.restore_state_words(&words).unwrap();
+    for (t, u, active, y) in [
+        (3.0, 6.0, false, 6.0),
+        (4.0, 7.0, true, 7.0),
+        (5.0, 7.0, true, 7.0),
+    ] {
+        checked
+            .execute_frame(t, &[Real(u), Boolean(active)], &NoopDiagnostics)
+            .unwrap();
+        assert_eq!(output(&checked.live, 0), y, "{t}");
+    }
+}

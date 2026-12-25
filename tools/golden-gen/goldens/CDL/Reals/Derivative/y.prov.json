@@ -14,8 +14,9 @@
     { "name": "T", "value_kind": "Real", "values": [1.0, 1.0, 1.0, 1.0, 1.0] },
     { "name": "u", "value_kind": "Real", "values": [1.0, 2.0, 2.0, 0.5, 0.5] }
   ],
-  "input": "constant k=2, T=1 wired as inputs; y_start=0.25; dt=0.5 grid; initial x = u - T*y_start/k = 0.875, then the implicit filter tracks the step down to u=0.5",
-  "reference_rule": "Emit y=(k/T_nonZero)*(u-x) from prior x (first tick: x = u - T*y_start/k, raw T); then x advances by the implicit filter x'=(u-x)/T_nonZero; T_nonZero=max(T,100*eps); Buildings Reals/Derivative.mo (k, T are RealInputs)",
+  "input": "constant k=2, T=1 wired as inputs; y_start=0.25; dt=0.5 grid; initial x = u - T*y_start/k = 0.875, then x follows u up to 2 and down to 0.5",
+  "reference_rule": "Buildings Reals/Derivative.mo (k, T are RealInputs) solved with its inputs held between frames: x starts at u - T*y_start/k (raw T) and moves by (u-x)*(1-exp(-h/T_nonZero)) over an interval, with the u and T of its start; y=(k/T_nonZero)*(u-x) with the frame's own k, T and u; T_nonZero=max(T,100*eps)",
+  "math_library": "libm 0.2.16, default-features=false, pure Rust deterministic math",
   "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
   "generator": "golden-gen 0.0.0",
   "depends_on_oce_blocks": false
