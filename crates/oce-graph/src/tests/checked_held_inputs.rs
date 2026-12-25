@@ -290,13 +290,70 @@ fn an_overflowing_interval_is_left_by_words_from_before_the_large_input() {
     resumed.restore_state_words(&after).unwrap();
     overflows(&mut resumed);
 
-    // y = 0 + 3 * 1 * 2, then 6 + 3 * 1 * 2.
+    // y = 0 + 3 * 1 * 2, then 6 + 3 * 1 * 2; every block goes on as in a run without the failure.
+    let mut whole = Executable::from_blob(&bytes).unwrap();
+    whole.execute_frame(0.0, &good, &NoopDiagnostics).unwrap();
     let mut resumed = at(0.0);
     resumed.restore_state_words(&before).unwrap();
     for (t, y) in [(2.0, 6.0_f64), (4.0, 12.0)] {
+        whole.execute_frame(t, &good, &NoopDiagnostics).unwrap();
         resumed.execute_frame(t, &good, &NoopDiagnostics).unwrap();
         assert_eq!(output(&resumed.live, 0).to_bits(), y.to_bits());
+        same_frame(&resumed.live, &whole);
     }
+}
+
+/// The two hazards of raw words that `docs/host-responsibilities.md` names. Without a block that
+/// checks its own times, words put back at a later clock are accepted and the time between is lost.
+/// In a new executable at the words' own time, the outputs keep the start values until the next frame.
+#[test]
+fn older_words_lose_time_in_place_and_leave_start_values_in_a_new_executable() {
+    let bytes = blob(&[
+        (INTEGRATOR, &[("k", Real(3.0)), ("y_start", Real(7.0))]),
+        (TIMER, &[("t", Real(1000.0))]),
+    ]);
+    // The integrator's `u`, `y_reset_in` and `trigger`, then the timer's `u` and `reset`.
+    let on = [
+        Real(1.0),
+        Real(5.0),
+        Boolean(false),
+        Boolean(true),
+        Boolean(false),
+    ];
+    let outputs = |checked: &CheckedExecutable<'_>| [0, 1].map(|i| output(&checked.live, i));
+    let mut run = CheckedExecutable::from_blob(&bytes).unwrap();
+    run.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
+    for t in [0.0, 10.0] {
+        run.execute_frame(t, &on, &NoopDiagnostics).unwrap();
+    }
+    assert_eq!(outputs(&run), [37.0, 10.0], "7 + 3 * 10, and 10 s on");
+    let words = run.live.state_words().to_vec();
+    run.execute_frame(20.0, &on, &NoopDiagnostics).unwrap();
+
+    // In place: accepted, the clock stays at 20 s, and the 10 s before it count for nothing.
+    assert_eq!(run.restore_state_words(&words), Ok(()));
+    assert_eq!(run.time(), Some(20.0));
+    run.execute_frame(22.0, &on, &NoopDiagnostics).unwrap();
+    assert_eq!(outputs(&run), [43.0, 12.0], "37 + 3 * 2, and 10 + 2");
+
+    // Decoded again: the sequence and the policy start again too.
+    let mut resumed = CheckedExecutable::from_blob(&bytes).unwrap();
+    assert_eq!(resumed.sequence(), 0);
+    assert_eq!(
+        resumed.non_finite_input_policy(),
+        NonFiniteInputPolicy::Refuse
+    );
+    resumed.execute_frame(10.0, &on, &NoopDiagnostics).unwrap();
+    assert_eq!(outputs(&resumed), [7.0, 0.0], "the start values");
+    resumed.restore_state_words(&words).unwrap();
+    assert_eq!(
+        outputs(&resumed),
+        [7.0, 0.0],
+        "the restore changes no output"
+    );
+    // The input held at 10 s covers the whole gap.
+    resumed.execute_frame(22.0, &on, &NoopDiagnostics).unwrap();
+    assert_eq!(outputs(&resumed), [73.0, 22.0], "37 + 3 * 12, and 10 + 12");
 }
 
 /// A frame another block refuses keeps nothing: not the integral up to its time, not the inputs

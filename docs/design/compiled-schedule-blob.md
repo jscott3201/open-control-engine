@@ -644,9 +644,9 @@ of it IRI text.
 
 - **Flash:** the largest blob is 17,001 bytes, in `.rodata` if it is embedded with
   `include_bytes!`, on top of the executor code.
-- **RAM:** RAM is a separate term the blob does not carry. `relief_fan_group` decodes to 4,154
-  state words (33,232 bytes), 4,109 of them in one `Reals.MovingAverage` ring. Its 621 connector
-  values come on top of that.
+- **RAM:** RAM is a separate term the blob does not carry. `relief_fan_group` decodes to 4,155
+  state words (33,240 bytes), 4,110 of them in one `Reals.MovingAverage`, nearly all its ring. Its
+  621 connector values come on top of that.
 
 ## Test plan
 

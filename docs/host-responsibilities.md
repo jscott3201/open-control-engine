@@ -185,9 +185,19 @@ out, in order of cost:
 3. **Load the model again**, then restore a snapshot taken before the large value was held, or
    start without one. With inputs and parameters that do not overflow, this always works. A
    snapshot taken after the frame that brought the large value holds that value too, and the
-   refusal returns with it. Raw state words of the `no_std` entry carry no clock: decode the blob
-   again, run one frame at the model time of the older words, then restore them. In place, at the
-   later time, `MovingAverage` refuses them.
+   refusal returns with it.
+
+   This loses everything since the snapshot. Counts, edges and timers stand where they stood then,
+   and the input held then covers the whole gap to the next frame. An `Engine` that loads again
+   keeps its frame sequence and its input policy; one from `Engine::new()`, or a blob decoded
+   again, starts the sequence at zero and the policy at `Refuse`.
+
+   Raw state words of the `no_std` entry carry no clock. Decode the blob again, run one frame at
+   the model time of the older words, then restore them. Do not deliver the outputs of that frame:
+   blocks with state give their start values there, and the restore changes no output, so they stay
+   until the next frame. Do not restore in place at the later time. `MovingAverage` refuses the
+   words there (`InvalidRegion`), and a sampled class may; a model without such a block accepts them
+   and loses the time between, with no error.
 
 ### On a `no_std` target
 
