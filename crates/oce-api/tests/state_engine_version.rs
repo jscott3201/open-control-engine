@@ -8,22 +8,22 @@
 //!
 //! The foreign snapshots here are built from this build's own capture of
 //! `fixtures/frame_delay.jsonld` after two frames (`support/snapshot_bytes.rs` has the recipe) by
-//! rewriting the version field, the fingerprint that covers it and the trailer, with FNV-1a-128
-//! written independently of the codec. Such bytes are consistent in every respect, so the version
-//! check is the only thing that can refuse them. Snapshots earlier layouts really wrote are in
-//! `state_old_layout.rs`.
+//! rewriting the version field, the program identity that covers it and the trailer, with both
+//! digests computed independently of the codec. Such bytes are consistent in every respect, so the
+//! version check is the only thing that can refuse them. Snapshots earlier layouts really wrote are
+//! in `state_old_layout.rs`.
 
 #[path = "support/snapshot_bytes.rs"]
-mod snapshot_bytes;
+pub(crate) mod snapshot_bytes;
 
 use allocation_counter::measure;
 use oce_api::{EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::ENGINE_VERSION;
 use snapshot_bytes::{
-    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, SHORTEST_INSPECTED, TAIL,
-    TRAILER_BYTES, VERSION_FIELD, computed_trailer, delay_after_two_frames, delay_frame,
-    delay_payload, delay_recipe_values, delay_recipe_words, delay_target, fingerprint,
-    manifest_range, reseal, restamp, restore_from_bytes, stamped_version, trailer, version_field,
+    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, IDENTITY_FIELD, PERIOD_FIELD,
+    SHORTEST_INSPECTED, TRAILER_BYTES, VERSION_FIELD, computed_trailer, delay_after_two_frames,
+    delay_frame, delay_recipe_values, delay_recipe_words, delay_target, exported_manifest,
+    identity, reals_and_words, reseal, restore_from_bytes, stamped_version, trailer, version_field,
 };
 
 /// This build's populated snapshot: the delay model after the two recipe frames.
@@ -32,6 +32,18 @@ fn captured() -> Vec<u8> {
         .state_snapshot()
         .unwrap()
         .into_bytes()
+}
+
+/// The canonical manifest of the delay model, cut out of its export.
+fn delay_manifest() -> Vec<u8> {
+    let export = delay_target().program_manifest().unwrap();
+    let bytes = export.as_bytes();
+    bytes[exported_manifest(bytes)].to_vec()
+}
+
+/// A snapshot of the delay model as an engine of `version` would have written it.
+fn restamp(bytes: &[u8], version: EngineVersion) -> Vec<u8> {
+    snapshot_bytes::restamp(bytes, &delay_manifest(), version)
 }
 
 /// The versions of an `EngineVersionMismatch`, as `(found, expected)`; any other outcome fails.
@@ -85,12 +97,12 @@ fn header_names_this_build_between_the_revisions_and_the_body_length() {
         usize::try_from(body).unwrap(),
         bytes.len() - HEADER_BYTES - TRAILER_BYTES
     );
-    // The trailer covers the header, version field included, and so does the fingerprint.
+    // The trailer covers the header, version field included, and so does the identity.
     assert_eq!(trailer(&bytes), computed_trailer(&bytes));
-    let manifest = manifest_range(&bytes, HEADER_BYTES);
+    assert_eq!(bytes[PERIOD_FIELD], [0; 8]);
     assert_eq!(
-        u128::from_le_bytes(bytes[HEADER_BYTES..HEADER_BYTES + 16].try_into().unwrap()),
-        fingerprint(1, ENGINE_VERSION, &bytes[manifest])
+        bytes[IDENTITY_FIELD],
+        identity(1, ENGINE_VERSION, &delay_manifest())
     );
 }
 
@@ -149,9 +161,14 @@ fn capture_then_restore_on_the_same_version_is_byte_identical() {
 fn capture_recipe_on_this_build_holds_the_recorded_values_and_words() {
     // The recipe the old-layout fixtures were captured with, run on this build and read back by
     // hand: five connector values, five `UnitDelay` words, a zero skipped total.
-    // `state_old_layout.rs` holds the fixtures to the same expectation.
-    let (values, words) = delay_payload(&captured(), HEADER_BYTES, TAIL);
-    assert_eq!(values, delay_recipe_values());
+    // `state_old_layout.rs` holds the fixtures to the same expectation, with the key each value
+    // had there. This build's snapshot has the order alone.
+    let (values, words) = reals_and_words(&captured());
+    let recipe: Vec<u64> = delay_recipe_values()
+        .into_iter()
+        .map(|(_, _, _, bits)| bits)
+        .collect();
+    assert_eq!(values, recipe);
     assert_eq!(words, delay_recipe_words());
 }
 
@@ -220,7 +237,7 @@ fn version_refusal_names_both_versions_and_wraps_into_the_facade_error() {
     let found = patch_differs();
     let error = EngineStateSnapshot::from_bytes(&restamp(&captured(), found)).unwrap_err();
     let message = format!(
-        "state snapshot written by engine {}.{}.{}; this build is {}.{}.{}",
+        "state snapshot or program manifest written by engine {}.{}.{}; this build is {}.{}.{}",
         found.major,
         found.minor,
         found.patch,
@@ -290,30 +307,46 @@ fn version_field_patched_to_this_build_fails_the_trailer() {
 }
 
 #[test]
-fn version_field_patched_with_a_new_trailer_fails_the_fingerprint() {
-    // The same edit with the trailer recomputed: the fingerprint in the body was taken over the
-    // other version, so it no longer matches the header the bytes now carry.
+fn version_field_patched_with_a_new_trailer_is_another_program() {
+    // The same edit with the trailer recomputed: the identity in the body was taken over the other
+    // version, and no byte of a snapshot can show that, so the bytes decode. The restore compares
+    // the identity with the target's, which covers this build's version, and refuses.
+    let mut target = delay_target();
+    let loaded = target.state_snapshot().unwrap();
     for foreign in [patch_differs(), minor_differs(), major_differs()] {
         let mut patched = restamp(&captured(), foreign);
         patched[VERSION_FIELD].copy_from_slice(&version_field(ENGINE_VERSION));
         reseal(&mut patched);
+        let snapshot = EngineStateSnapshot::from_bytes(&patched).unwrap();
         assert_eq!(
-            malformed(&patched),
-            (
-                HEADER_BYTES as u64,
-                "execution fingerprint does not match its manifest".to_owned()
-            ),
-            "{foreign:?}"
+            snapshot.program_identity().digest(),
+            &identity(1, foreign, &delay_manifest())
+        );
+        match target.restore_state(&snapshot) {
+            Err(OcError::State(EngineStateError::ProgramMismatch {
+                snapshot: found,
+                target: held,
+            })) => {
+                assert_eq!(found.identity, snapshot.program_identity(), "{foreign:?}");
+                assert_eq!(held.identity, loaded.program_identity(), "{foreign:?}");
+                assert_eq!(found.model_id, held.model_id, "one model, two versions");
+            }
+            other => panic!("expected ProgramMismatch, got {other:?}"),
+        }
+        assert_eq!(
+            target.state_snapshot().unwrap().as_bytes(),
+            loaded.as_bytes()
         );
     }
+    restore_from_bytes(&mut target, &captured()).unwrap();
 }
 
 #[test]
 fn rewriting_every_check_reproduces_this_builds_bytes() {
-    // The fingerprint and the trailer are FNV-1a-128: corruption checks, not authentication. A
-    // host that rewrites the version field and both of them has produced this build's bytes
-    // exactly; binding bytes to a build is the host envelope's job. This is also the control for
-    // `restamp`: with this build's version it changes nothing.
+    // Neither the identity nor the trailer has a key: they are checks of a mistake, not
+    // authentication. A host that rewrites the version field and both of them has produced this
+    // build's bytes exactly; binding bytes to a build is the host envelope's job. This is also the
+    // control for `restamp`: with this build's version it changes nothing.
     let genuine = captured();
     let round_trip = restamp(&restamp(&genuine, minor_differs()), ENGINE_VERSION);
     assert_eq!(round_trip, genuine);
@@ -431,18 +464,14 @@ fn this_builds_header_still_meets_the_length_check_at_every_truncation() {
 #[test]
 fn refusing_another_version_allocates_nothing_that_grows_with_the_input() {
     // Eight mebibytes behind a header of another version: the refusal copies and decodes none of
-    // it. The decoder's only allocation before the version check is its fixed budget counter.
+    // it, and its error holds two versions and no text.
     let found = major_differs();
     let mut bytes = restamp(&captured(), found);
     bytes.resize(8 * 1024 * 1024, 0x5a);
     let mut outcome = None;
     let info = measure(|| outcome = Some(version_refusal(&bytes)));
     assert_eq!(outcome, Some((found, ENGINE_VERSION)));
-    assert!(
-        info.bytes_total <= 256,
-        "refusal allocated {} bytes",
-        info.bytes_total
-    );
+    assert_eq!(info.bytes_total, 0, "a refusal without a message");
 }
 
 /// The engine version a compiled-schedule blob header carries, at bytes 8..14.

@@ -1,16 +1,29 @@
-//! Independent byte and fingerprint vector for the current wire format. No numerical oracle
-//! applies to this codec.
+//! Independent byte and identity vectors for the current wire formats: a snapshot and a program
+//! manifest that hold every kind of value, key and optional field. No numerical oracle applies to
+//! these codecs.
 //!
-//! The header's engine-version field and the fingerprint's version bytes are derived here from
-//! this crate's version string, not from the codec's constant, so the pinned checksum below moves
+//! The header's engine-version field and the identity's version bytes are derived here from
+//! this crate's version string, not from the codec's constant, so the pinned checksums below move
 //! with every workspace version bump (see `.agents/project-facts.md`).
 
+use std::sync::Arc;
+
+use oce_blocks::BlockKind;
+use oce_model::resolved_model::DomainKey;
+use oce_model::{EnumClassId, Value, ValueType};
+use sha2::{Digest, Sha256};
+
+use super::state_images::{SnapshotImage, export_of, exported, fnv, reseal};
+use crate::program_identity::ProgramIdentity;
 use crate::state::{
     BlockKey, BlockManifestEntry, ConnectorKey, ConnectorManifestEntry, EnumManifestEntry,
-    ExecutionManifest, Portability, StateImage, WireDir, WireValue, WireValueType,
+    ExecutionManifest, Portability, WireDir, WireValue, WireValueType,
 };
-use crate::{EngineStateSnapshot, state_codec};
-use oce_blocks::BlockKind;
+use crate::state_codec::SnapshotValue;
+use crate::state_program::ProgramRecord;
+use crate::{
+    Engine, EngineCheckpoint, EngineStateError, EngineStateSnapshot, OcError, ProgramManifest,
+};
 
 struct ExpectedWriter(Vec<u8>);
 
@@ -24,10 +37,6 @@ impl ExpectedWriter {
     }
 
     fn u64(&mut self, value: u64) {
-        self.0.extend_from_slice(&value.to_le_bytes());
-    }
-
-    fn u128(&mut self, value: u128) {
         self.0.extend_from_slice(&value.to_le_bytes());
     }
 
@@ -57,7 +66,6 @@ impl ExpectedWriter {
                 self.string(input_path);
                 self.string(output_path);
             }
-            BlockKey::Dense(_) => panic!("dense key in durable vector"),
         }
     }
 
@@ -113,6 +121,8 @@ impl ExpectedWriter {
     }
 }
 
+const MODEL_ID: &str = "urn:test:model:Δ";
+
 fn key(direction: WireDir, port_index: u32) -> ConnectorKey {
     ConnectorKey {
         owner: BlockKey::Authored("urn:test:block".into()),
@@ -121,14 +131,14 @@ fn key(direction: WireDir, port_index: u32) -> ConnectorKey {
     }
 }
 
-fn vector_image() -> StateImage {
+fn vector_manifest() -> ExecutionManifest {
     let block_key = BlockKey::Authored("urn:test:block".into());
     let pass_through_key = BlockKey::PassThrough {
         input_path: "urn:test:pass:input".into(),
         output_path: "urn:test:pass:output".into(),
     };
     let input = key(WireDir::In, 0);
-    let outputs = (0..5)
+    let outputs = (0..4)
         .map(|index| key(WireDir::Out, index))
         .collect::<Vec<_>>();
     let enum_path = "CDL.Types.SimpleController".to_owned();
@@ -144,7 +154,6 @@ fn vector_image() -> StateImage {
         WireValueType::Real,
         WireValueType::Integer,
         WireValueType::Boolean,
-        WireValueType::String,
         WireValueType::Enum(enum_path.clone()),
     ]
     .into_iter()
@@ -162,88 +171,126 @@ fn vector_image() -> StateImage {
     let mut driver_of = vec![(input.clone(), outputs[0].clone())];
     driver_of.extend(outputs.iter().cloned().map(|key| (key.clone(), key)));
     driver_of.sort();
-    let mut values = vec![(input.clone(), WireValue::Real(0x7ff8_0000_0000_0042))];
-    values.extend([
-        (outputs[0].clone(), WireValue::Real((-0.0f64).to_bits())),
-        (outputs[1].clone(), WireValue::Integer(i64::MIN)),
-        (outputs[2].clone(), WireValue::Boolean(true)),
-        (outputs[3].clone(), WireValue::String("Grüße".into())),
-        (
-            outputs[4].clone(),
-            WireValue::Enum {
-                class_path: enum_path.clone(),
-                ordinal: 2,
-            },
-        ),
-    ]);
-    StateImage {
-        execution_revision: 1,
-        fingerprint: 0,
-        model_id: "urn:test:model:Δ".into(),
-        state_t: 3.5f64.to_bits(),
-        prev_t: Some(3.5f64.to_bits()),
-        manifest: ExecutionManifest {
-            portability: Portability::TargetBound {
-                arch: std::env::consts::ARCH.into(),
-                os: std::env::consts::OS.into(),
-            },
-            enums: vec![EnumManifestEntry {
-                class_path: enum_path.clone(),
-                members: vec!["P".into(), "PI".into(), "PD".into(), "PID".into()],
-            }],
-            blocks: vec![
-                BlockManifestEntry {
-                    key: block_key.clone(),
-                    class_path: "CDL.Reals.Sin".into(),
-                    kind: BlockKind::Stateful,
-                    state_revision: 1,
-                    state_len: 1,
-                    params: vec![
-                        ("bool".into(), WireValue::Boolean(false)),
-                        (
-                            "enum".into(),
-                            WireValue::Enum {
-                                class_path: enum_path,
-                                ordinal: 1,
-                            },
-                        ),
-                        ("int".into(), WireValue::Integer(i64::MAX)),
-                        ("real".into(), WireValue::Real(f64::INFINITY.to_bits())),
-                        ("string".into(), WireValue::String("λ".into())),
-                    ],
-                    inputs: vec![input.clone()],
-                    outputs: outputs.clone(),
-                },
-                BlockManifestEntry {
-                    key: pass_through_key.clone(),
-                    class_path: "urn:oce:lowering#PassThrough.Real".into(),
-                    kind: BlockKind::Algebraic,
-                    state_revision: 0,
-                    state_len: 0,
-                    params: Vec::new(),
-                    inputs: Vec::new(),
-                    outputs: Vec::new(),
-                },
-            ],
-            connectors: connectors.clone(),
-            connections: vec![(outputs[0].clone(), input.clone())],
-            schedule: vec![block_key.clone(), pass_through_key],
-            connector_order: connectors.iter().map(|entry| entry.key.clone()).collect(),
-            driver_of,
-            state_slots: vec![(block_key, 0, 1)],
-            external_inputs: vec![input],
-            boundary_outputs: vec![("urn:test:boundary".into(), outputs[0].clone())],
-            input_definitions: vec![crate::state_io::InputManifestEntry {
-                path: "urn:test:input".into(),
-                value_type: WireValueType::Real,
-                min: Some(WireValue::Real((-0.0f64).to_bits())),
-                max: None,
-            }],
+    ExecutionManifest {
+        portability: Portability::TargetBound {
+            arch: std::env::consts::ARCH.into(),
+            os: std::env::consts::OS.into(),
         },
-        values,
+        enums: vec![EnumManifestEntry {
+            class_path: enum_path.clone(),
+            members: vec!["P".into(), "PI".into(), "PD".into(), "PID".into()],
+        }],
+        blocks: vec![
+            BlockManifestEntry {
+                key: block_key.clone(),
+                class_path: "CDL.Reals.Sin".into(),
+                kind: BlockKind::Stateful,
+                state_revision: 1,
+                state_len: 1,
+                params: vec![
+                    ("bool".into(), WireValue::Boolean(false)),
+                    (
+                        "enum".into(),
+                        WireValue::Enum {
+                            class_path: enum_path,
+                            ordinal: 1,
+                        },
+                    ),
+                    ("int".into(), WireValue::Integer(i64::MAX)),
+                    ("real".into(), WireValue::Real(f64::INFINITY.to_bits())),
+                    ("string".into(), WireValue::String("λ".into())),
+                ],
+                inputs: vec![input.clone()],
+                outputs: outputs.clone(),
+            },
+            BlockManifestEntry {
+                key: pass_through_key.clone(),
+                class_path: "urn:oce:lowering#PassThrough.Real".into(),
+                kind: BlockKind::Algebraic,
+                state_revision: 0,
+                state_len: 0,
+                params: Vec::new(),
+                inputs: Vec::new(),
+                outputs: Vec::new(),
+            },
+        ],
+        connectors: connectors.clone(),
+        connections: vec![(outputs[0].clone(), input.clone())],
+        schedule: vec![block_key.clone(), pass_through_key],
+        connector_order: connectors.iter().map(|entry| entry.key.clone()).collect(),
+        driver_of,
+        state_slots: vec![(block_key, 0, 1)],
+        external_inputs: vec![input],
+        boundary_outputs: vec![("urn:test:boundary".into(), outputs[0].clone())],
+        input_definitions: vec![crate::state_io::InputManifestEntry {
+            path: "urn:test:input".into(),
+            value_type: WireValueType::Real,
+            min: Some(WireValue::Real((-0.0f64).to_bits())),
+            max: None,
+        }],
+    }
+}
+
+/// The values, words and times of the vector's state, the values in the manifest's order.
+fn vector_snapshot(manifest: &ExecutionManifest) -> SnapshotImage {
+    let mut image = SnapshotImage {
+        execution_revision: 1,
+        period: 0,
+        identity: [0; 32],
+        placement: manifest.portability.clone(),
+        model_id: MODEL_ID.into(),
+        state_t: 3.5f64.to_bits(),
+        prev_flag: 1,
+        prev_t: 3.5f64.to_bits(),
+        values: vec![
+            SnapshotValue::Real(0x7ff8_0000_0000_0042),
+            SnapshotValue::Real((-0.0f64).to_bits()),
+            SnapshotValue::Integer(i64::MIN),
+            SnapshotValue::Boolean(true),
+            SnapshotValue::Enum(2),
+        ],
         words: vec![0x0123_4567_89ab_cdef],
         // Finite, so the codec carries it; a restore refuses every total but `+0.0`.
         skipped: 0.75f64.to_bits(),
+        flags: 0,
+    };
+    image.identity = expected_identity(&expected_manifest(manifest));
+    image
+}
+
+/// The checkpoint that encodes to [`vector_snapshot`]. Its values are in a dense order that is
+/// neither the manifest's nor its reverse.
+fn vector_checkpoint(manifest: &ExecutionManifest) -> EngineCheckpoint {
+    let identity = expected_identity(&expected_manifest(manifest));
+    let program = ProgramRecord::forged(
+        ProgramIdentity::from_digest(identity),
+        manifest.portability.clone(),
+        DomainKey::new(MODEL_ID),
+        vec![
+            (3, ValueType::Real),
+            (0, ValueType::Real),
+            (4, ValueType::Integer),
+            (1, ValueType::Boolean),
+            (2, ValueType::Enum(EnumClassId::SIMPLE_CONTROLLER)),
+        ],
+        1,
+    );
+    EngineCheckpoint {
+        program: Arc::new(program),
+        values: vec![
+            Value::Real(-0.0),
+            Value::Boolean(true),
+            Value::Enum {
+                class: EnumClassId::SIMPLE_CONTROLLER,
+                ordinal: 2,
+            },
+            Value::Real(f64::from_bits(0x7ff8_0000_0000_0042)),
+            Value::Integer(i64::MIN),
+        ],
+        words: vec![0x0123_4567_89ab_cdef],
+        state_t: 3.5,
+        prev_t: Some(3.5),
+        skipped: 0.75,
     }
 }
 
@@ -345,14 +392,6 @@ fn expected_manifest(manifest: &ExecutionManifest) -> Vec<u8> {
     out.0
 }
 
-fn fnv(bytes: &[u8]) -> u128 {
-    bytes
-        .iter()
-        .fold(0x6c62_272e_07bb_0142_62b8_2175_6295_c58d, |hash, byte| {
-            (hash ^ u128::from(*byte)).wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b)
-        })
-}
-
 /// The six header bytes that name this build's engine version: major, minor and patch of the
 /// package version as little-endian `u16`, a pre-release or build suffix dropped.
 fn engine_version_field() -> [u8; 6] {
@@ -366,160 +405,161 @@ fn engine_version_field() -> [u8; 6] {
     field
 }
 
-/// The execution fingerprint of `manifest`: FNV-1a-128 over the ABI revision, the engine-version
-/// field and the canonical manifest bytes.
-fn expected_fingerprint(manifest: &[u8]) -> u128 {
+/// The identity of the program whose manifest is `manifest`: SHA-256 over the ABI revision, the
+/// engine-version field and the canonical manifest bytes.
+fn expected_identity(manifest: &[u8]) -> [u8; 32] {
     let mut preimage = 1u32.to_le_bytes().to_vec();
     preimage.extend_from_slice(&engine_version_field());
     preimage.extend_from_slice(manifest);
-    fnv(&preimage)
+    Sha256::digest(&preimage).into()
 }
 
-fn expected_snapshot(image: &StateImage, manifest: &[u8], fingerprint: u128) -> Vec<u8> {
+/// The export of the vector's program, written by hand.
+fn expected_export(manifest: &[u8]) -> Vec<u8> {
     let mut body = ExpectedWriter(Vec::new());
-    body.u128(fingerprint);
-    body.string(&image.model_id);
-    body.u64(image.state_t);
-    body.byte(1);
-    body.u64(image.prev_t.unwrap());
+    body.string(MODEL_ID);
     body.u64(manifest.len() as u64);
     body.0.extend_from_slice(manifest);
-    body.u32(image.values.len() as u32);
-    for (key, value) in &image.values {
-        body.connector_key(key);
-        body.value(value);
-    }
-    body.u64(image.words.len() as u64);
-    for word in &image.words {
-        body.u64(*word);
-    }
-    body.u64(image.skipped);
-    body.u32(0);
 
     let mut bytes = ExpectedWriter(Vec::new());
-    bytes.0.extend_from_slice(b"OCESTAT\0");
+    bytes.0.extend_from_slice(b"OCEPROG\0");
     bytes.u32(1);
     bytes.u32(1);
     bytes.0.extend_from_slice(&engine_version_field());
     bytes.u64(body.0.len() as u64);
     bytes.0.extend_from_slice(&body.0);
     let checksum = fnv(&bytes.0);
-    bytes.u128(checksum);
+    bytes.0.extend_from_slice(&checksum.to_le_bytes());
     bytes.0
 }
 
-#[test]
-fn production_codec_matches_the_independent_complete_vector() {
-    let mut image = vector_image();
-    let manifest = expected_manifest(&image.manifest);
-    image.fingerprint = expected_fingerprint(&manifest);
-    let expected = expected_snapshot(&image, &manifest, image.fingerprint);
-    let actual = state_codec::encode_snapshot(&image, false).unwrap();
-    assert_eq!(actual, expected);
-    let decoded = EngineStateSnapshot::from_bytes(&expected).unwrap();
-    assert_eq!(decoded.as_bytes(), expected);
-    assert_eq!(decoded.image.skipped, image.skipped);
+/// The production bytes of `manifest`'s export.
+fn actual_export(manifest: &ExecutionManifest) -> Vec<u8> {
+    let encoded = crate::state_manifest_codec::encode_manifest(manifest).unwrap();
+    let length = crate::program_manifest::export_len(MODEL_ID, encoded.len());
+    let bytes = crate::program_manifest::encode(1, MODEL_ID, manifest, length).unwrap();
+    assert_eq!(bytes.len(), length);
+    assert_eq!(bytes.capacity(), length, "the buffer never grows");
+    bytes
+}
+
+fn portable_manifest() -> ExecutionManifest {
+    let mut manifest = vector_manifest();
+    manifest.portability = Portability::Portable;
+    manifest.blocks[0].class_path = "CDL.Reals.Add".into();
+    manifest
 }
 
 #[test]
-fn populated_portable_vector_is_target_independent() {
-    let mut image = vector_image();
-    image.manifest.portability = Portability::Portable;
-    image.manifest.blocks[0].class_path = "CDL.Reals.Add".into();
-    let manifest = expected_manifest(&image.manifest);
-    image.fingerprint = expected_fingerprint(&manifest);
-    let expected = expected_snapshot(&image, &manifest, image.fingerprint);
-    let actual = state_codec::encode_snapshot(&image, false).unwrap();
-    assert_eq!(actual, expected);
+fn the_snapshot_codec_matches_the_independent_complete_vector() {
+    for manifest in [vector_manifest(), portable_manifest()] {
+        let image = vector_snapshot(&manifest);
+        let expected = image.encode();
+        let actual = vector_checkpoint(&manifest).to_snapshot().unwrap();
+        assert_eq!(actual.as_bytes(), expected);
+        let decoded = EngineStateSnapshot::from_bytes(&expected).unwrap();
+        assert_eq!(decoded.as_bytes(), expected);
+        assert_eq!(decoded.model_id(), MODEL_ID);
+        assert_eq!(decoded.portability(), &manifest.portability);
+        assert_eq!(decoded.program_identity().digest(), &image.identity);
+        assert_eq!(SnapshotImage::of(&decoded).values, image.values);
+        assert_eq!(decoded.parts.skipped.to_bits(), image.skipped);
+    }
+}
+
+#[test]
+fn the_manifest_codec_matches_the_independent_complete_vector() {
+    for manifest in [vector_manifest(), portable_manifest()] {
+        let expected = expected_manifest(&manifest);
+        let export = expected_export(&expected);
+        assert_eq!(actual_export(&manifest), export);
+        let decoded = ProgramManifest::from_bytes(&export).unwrap();
+        assert_eq!(decoded.as_bytes(), export);
+        assert_eq!(decoded.content(), &manifest);
+        assert_eq!(decoded.model_id(), MODEL_ID);
+        assert_eq!(decoded.identity().digest(), &expected_identity(&expected));
+    }
+}
+
+#[test]
+fn populated_portable_vectors_are_target_independent() {
+    let manifest = portable_manifest();
+    let snapshot = vector_checkpoint(&manifest).to_snapshot().unwrap();
+    let export = actual_export(&manifest);
     assert_eq!(
-        fnv(&actual),
-        253_995_190_295_934_219_368_660_389_271_718_316_019
+        [fnv(snapshot.as_bytes()), fnv(&export)],
+        [
+            208_929_041_188_881_105_573_216_995_219_445_240_387,
+            29_442_496_693_683_374_272_018_843_912_660_718_653
+        ]
     );
-    EngineStateSnapshot::from_bytes(&actual).unwrap();
-}
-
-fn encoded_vector(mut image: StateImage) -> Vec<u8> {
-    let manifest = expected_manifest(&image.manifest);
-    image.fingerprint = expected_fingerprint(&manifest);
-    expected_snapshot(&image, &manifest, image.fingerprint)
+    assert_eq!(
+        snapshot.program_identity().to_string(),
+        "5d06861ddb60573a664aec270f3cec4ee90d8c4cc26c5094e5b791b9e8791c88"
+    );
 }
 
 #[test]
-fn complete_vector_rejects_missing_duplicate_and_invalid_enum_values() {
-    let mut missing = vector_image();
-    missing.values.pop();
-    assert!(EngineStateSnapshot::from_bytes(&encoded_vector(missing)).is_err());
-
-    let mut duplicate = vector_image();
-    duplicate.values.push(duplicate.values[0].clone());
-    assert!(EngineStateSnapshot::from_bytes(&encoded_vector(duplicate)).is_err());
-
-    let mut invalid_enum = vector_image();
-    let (_, WireValue::Enum { ordinal, .. }) = invalid_enum.values.last_mut().unwrap() else {
-        panic!("last vector value is enum");
-    };
-    *ordinal = 5;
-    assert!(EngineStateSnapshot::from_bytes(&encoded_vector(invalid_enum)).is_err());
+fn a_manifest_with_another_catalogs_enum_members_decodes_and_is_another_program() {
+    let live = export_of(1, &vector_manifest()).unwrap();
+    let mut manifest = vector_manifest();
+    manifest.enums[0].members.swap(0, 1);
+    let edited = export_of(1, &manifest).unwrap();
+    assert_ne!(edited.identity(), live.identity());
+    assert!(matches!(
+        edited.compare(&live),
+        Err(EngineStateError::IncompatibleExecution { subject, .. })
+            if subject == "enum class CDL.Types.SimpleController"
+    ));
 }
 
+/// Bytes of an execution revision this build does not know still decode, so that the restore and
+/// the comparison name the revision.
 #[test]
-fn current_revision_enum_compatibility_is_deferred_until_restore() {
-    let mut wrong_members = vector_image();
-    wrong_members.manifest.enums[0].members.swap(0, 1);
-    EngineStateSnapshot::from_bytes(&encoded_vector(wrong_members)).unwrap();
-}
-
-#[test]
-fn unknown_execution_revision_retains_future_catalog_descriptors_for_restore() {
-    let mut image = vector_image();
+fn an_unknown_execution_revision_decodes_and_refuses_at_restore() {
+    let mut manifest = portable_manifest();
+    let live = export_of(1, &manifest).unwrap();
+    manifest.enums[0].members.swap(0, 1);
+    let future = export_of(3, &manifest).unwrap();
+    let mut image = vector_snapshot(&manifest);
     image.execution_revision = 3;
-    image.manifest.portability = Portability::Portable;
-    image.manifest.enums[0].members.swap(0, 1);
-    let manifest = crate::state_manifest_codec::encode_manifest(&image.manifest, false).unwrap();
-    image.fingerprint = crate::state_manifest::fingerprint(
-        image.execution_revision,
-        oce_graph::blob::ENGINE_VERSION,
-        &manifest,
-    );
-    let bytes = state_codec::encode_snapshot(&image, false).unwrap();
-    let snapshot = EngineStateSnapshot::from_bytes(&bytes).unwrap();
+    image.claim(&manifest);
+    let snapshot = image.decode().unwrap();
+    assert_eq!(snapshot.program_identity(), future.identity());
 
-    let mut target = crate::Engine::new();
+    let mut target = Engine::new();
     target
         .build_model_in_memory(
             oce_model::ModelGraph::new(),
             Some("urn:test:future-revision-target"),
         )
         .unwrap();
-    assert!(matches!(
-        target.restore_state(&snapshot),
-        Err(crate::OcError::State(
-            crate::EngineStateError::IncompatibleExecution { .. }
-        ))
-    ));
+    for refused in [
+        target.restore_state(&snapshot).unwrap_err(),
+        OcError::from(future.compare(&live).unwrap_err()),
+    ] {
+        assert!(matches!(
+            refused,
+            OcError::State(EngineStateError::IncompatibleExecution { subject, snapshot, target })
+                if subject == "execution-state ABI revision" && snapshot == "3" && target == "1"
+        ));
+    }
 }
 
 #[test]
 fn large_unique_future_enum_descriptor_decodes_without_quadratic_duplicate_scanning() {
-    let mut image = vector_image();
-    image.execution_revision = 3;
-    image.manifest.portability = Portability::Portable;
-    image.manifest.enums[0].members = (0..20_000)
-        .map(|ordinal| std::sync::Arc::from(format!("member-{ordinal:05}")))
+    let mut manifest = portable_manifest();
+    manifest.enums[0].members = (0..20_000)
+        .map(|ordinal| Arc::from(format!("member-{ordinal:05}")))
         .collect();
-    let manifest = crate::state_manifest_codec::encode_manifest(&image.manifest, false).unwrap();
-    image.fingerprint = crate::state_manifest::fingerprint(
-        image.execution_revision,
-        oce_graph::blob::ENGINE_VERSION,
-        &manifest,
-    );
-    let bytes = state_codec::encode_snapshot(&image, false).unwrap();
-    EngineStateSnapshot::from_bytes(&bytes).unwrap();
+    export_of(3, &manifest).unwrap();
 }
 
+/// Only 0 (authored) and 1 (pass-through) spell a block key. 2 was a block's index, in checkpoints
+/// that never left a process.
 #[test]
-fn durable_decoder_rejects_a_dense_block_key_tag() {
-    let mut bytes = encoded_vector(vector_image());
+fn the_manifest_decoder_rejects_every_other_block_key_tag() {
+    let bytes = exported(1, &vector_manifest());
     let mut needle = vec![0];
     needle.extend_from_slice(&("urn:test:block".len() as u32).to_le_bytes());
     needle.extend_from_slice(b"urn:test:block");
@@ -527,9 +567,15 @@ fn durable_decoder_rejects_a_dense_block_key_tag() {
         .windows(needle.len())
         .position(|window| window == needle)
         .unwrap();
-    bytes[offset] = 2;
-    let trailer = bytes.len() - 16;
-    let checksum = fnv(&bytes[..trailer]);
-    bytes[trailer..].copy_from_slice(&checksum.to_le_bytes());
-    assert!(EngineStateSnapshot::from_bytes(&bytes).is_err());
+    ProgramManifest::from_bytes(&bytes).unwrap();
+    for tag in 2..=u8::MAX {
+        let mut edited = bytes.clone();
+        edited[offset] = tag;
+        reseal(&mut edited);
+        assert!(matches!(
+            ProgramManifest::from_bytes(&edited),
+            Err(EngineStateError::MalformedSnapshot { detail, .. })
+                if detail == format!("invalid block-key tag {tag}")
+        ));
+    }
 }

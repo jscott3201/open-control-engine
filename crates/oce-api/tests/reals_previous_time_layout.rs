@@ -13,11 +13,12 @@
 //!   #1214). `Derivative` took two, so it is one longer than in the fixture. The other five took
 //!   one and have their old hashes again, so for those the version alone tells the layouts apart. The model's content id, which the header also carries, is the
 //!   same in both.
-//! - **The snapshot**: its body is eight bytes short of this build's, whatever the model, so
-//!   decoding stops at `MalformedSnapshot` where the skipped total belongs. The second snapshot
-//!   fixture, of a model with no class that ever stored a previous time, is refused the same
-//!   way; with the total put in it is this build's own snapshot of the same frames, byte for
-//!   byte. Behind the decoder stands the manifest, which records each block's state length.
+//! - **The snapshot**: it carries its program's manifest, as every snapshot did until 0.14.0 (issue
+//!   #1261), so under this build's version decoding stops at `MalformedSnapshot` at the start of
+//!   the body, whatever the model. The second snapshot fixture, of a model with no class that ever
+//!   stored a previous time, is refused the same way; its state, written in this build's layout,
+//!   is this build's own snapshot of the same frames, byte for byte. Behind the decoder stands the
+//!   program identity, which covers each block's state length.
 //!
 //! The fixtures are never re-blessed. `state_previous_time_layout.rs` has the Logical family's.
 //!
@@ -76,15 +77,16 @@
 use std::collections::BTreeMap;
 
 use oce_api::{BlobSummary, Engine, EngineStateSnapshot, Value};
-use oce_graph::blob::{ENGINE_VERSION, decode};
+use oce_graph::blob::decode;
 
 use crate::blob_image::restamped;
 use crate::state_old_layout::snapshot_bytes::{
-    delay_after_two_frames, delay_target, restamp, restore_from_bytes, unhex, with_skipped_total,
+    delay_after_two_frames, delay_target, restore_from_bytes, unhex,
 };
+use crate::state_old_layout::snapshot_with_manifest::in_this_layout;
 use crate::state_previous_time_layout::{
     assert_refused_by_a_state_length, assert_refused_by_the_version_then_by_class_zero,
-    assert_refused_for_want_of_the_skipped_total,
+    assert_refused_by_the_version_then_by_the_layout,
 };
 
 const MODEL: &[u8] = include_bytes!("fixtures/previous_time_layout/reals.jsonld");
@@ -167,7 +169,7 @@ fn a_snapshot_with_previous_time_words_is_refused_and_changes_nothing() {
     let bytes = unhex(SNAPSHOT);
     let mut target = reals();
     let loaded = target.state_snapshot().expect("a snapshot").into_bytes();
-    assert_refused_for_want_of_the_skipped_total(&mut target, &bytes);
+    assert_refused_by_the_version_then_by_the_layout(&mut target, &bytes);
     assert_refused_by_a_state_length(&mut target, &bytes, "http://example.org#m.der", ("3", "4"));
 
     // The control: the same frames captured by this build restore into the same target and
@@ -179,7 +181,7 @@ fn a_snapshot_with_previous_time_words_is_refused_and_changes_nothing() {
     assert_ne!(current, loaded);
     assert_eq!(
         current.len(),
-        with_skipped_total(&bytes).len() + 8,
+        in_this_layout(&bytes).len() + 8,
         "six previous times fewer, seven held inputs more"
     );
     restore_from_bytes(&mut target, &current).expect("this build's own snapshot");
@@ -190,14 +192,14 @@ fn a_snapshot_with_previous_time_words_is_refused_and_changes_nothing() {
 }
 
 #[test]
-fn a_snapshot_without_the_skipped_total_is_refused_for_a_model_that_lost_no_word() {
+fn a_snapshot_of_the_old_layout_is_refused_for_a_model_that_lost_no_word() {
     let bytes = unhex(DELAY_SNAPSHOT);
     let mut target = delay_target();
-    assert_refused_for_want_of_the_skipped_total(&mut target, &bytes);
+    assert_refused_by_the_version_then_by_the_layout(&mut target, &bytes);
 
-    // Nothing but the total is missing: with it, and this build's version, the bytes are what
-    // this build writes after the same two frames, and they restore.
-    let whole = restamp(&with_skipped_total(&bytes), ENGINE_VERSION);
+    // Nothing but the layout separates them: in this build's, the state is what this build writes
+    // after the same two frames, and it restores.
+    let whole = in_this_layout(&bytes);
     let current = delay_after_two_frames()
         .state_snapshot()
         .expect("a snapshot")

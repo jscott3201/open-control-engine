@@ -1,14 +1,15 @@
 //! The program record: built from the live program whenever it changes, shared while it does not,
-//! and held to every check the snapshot decoder makes of a manifest.
+//! held to every check the decoder of an exported manifest makes, and named by a digest that leaves
+//! nothing of the program out.
 
 use std::sync::Arc;
 
 use oce_model::Value;
 
 use super::*;
-use crate::state::{EnumManifestEntry, StateImage};
-use crate::state_codec::encode_snapshot;
-use crate::{EngineStateSnapshot, ExecutionMode, OcError, RunMode, RunSeed};
+use crate::state::{EnumManifestEntry, ExecutionManifest, WireValue};
+use crate::tests::state_images::{export_of, manifest_of};
+use crate::{ExecutionMode, OcError, RunMode, RunSeed};
 
 const LOOP: &[u8] = include_bytes!("../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
 const GAIN: &str = "http://example.org#MinLoop.con.k";
@@ -30,7 +31,8 @@ fn seed(mode: ExecutionMode, bytes: &[u8]) -> RunSeed {
 
 /// Hold the record `engine` has to one built from its graph, blocks, schedule and state now.
 fn assert_current(engine: &Engine, context: &str) {
-    let fresh = ProgramRecord::build(&engine.manifest_source(), &engine.model_id, true).unwrap();
+    let fresh =
+        ProgramRecord::build(&engine.manifest_source(), &engine.model_id, any_length).unwrap();
     assert!(**engine.program().unwrap() == fresh, "{context}: stale");
 }
 
@@ -192,23 +194,23 @@ fn disorders() -> Vec<Disorder> {
     ]
 }
 
-/// A controller, its snapshot's image, and the detail each side refuses an edited manifest with.
+/// A controller, its manifest, and the detail each side refuses an edited one with.
 struct Refusals {
     engine: Engine,
-    image: StateImage,
+    manifest: ExecutionManifest,
 }
 
 impl Refusals {
     fn new() -> Self {
         let engine = load(ExecutionMode::Reference, CONTROLLER);
-        let mut image = (*engine.state_snapshot().unwrap().image).clone();
+        let mut manifest = manifest_of(&engine);
         // The controller may name one enumeration only. A second one, after it in order, is not
         // referenced, which the checks after the strict orders refuse.
-        image.manifest.enums.push(EnumManifestEntry {
+        manifest.enums.push(EnumManifestEntry {
             class_path: "~last".into(),
             members: vec![Arc::from("one"), Arc::from("two")],
         });
-        Self { engine, image }
+        Self { engine, manifest }
     }
 
     fn at_the_record(&self, manifest: &ExecutionManifest) -> String {
@@ -217,19 +219,15 @@ impl Refusals {
             manifest: manifest.clone(),
             connector_order: program.connector_order.clone(),
         };
-        let built =
-            ProgramRecord::of_manifest(assembled, &self.engine.state, &program.model_id, false);
-        match built {
+        let source = self.engine.manifest_source();
+        match ProgramRecord::of_manifest(assembled, &source, &program.model_id, any_length) {
             Err(EngineStateError::MalformedSnapshot { offset: 0, detail }) => detail,
             other => panic!("expected MalformedSnapshot at 0, got {:?}", other.map(drop)),
         }
     }
 
     fn in_the_decoder(&self, manifest: &ExecutionManifest) -> String {
-        let mut image = self.image.clone();
-        image.manifest = manifest.clone();
-        let bytes = encode_snapshot(&image, false).unwrap();
-        match EngineStateSnapshot::from_bytes(&bytes) {
+        match export_of(EXECUTION_ABI_REVISION, manifest) {
             Err(EngineStateError::MalformedSnapshot { detail, .. }) => detail,
             other => panic!("expected MalformedSnapshot, got {:?}", other.map(drop)),
         }
@@ -241,7 +239,7 @@ fn every_strict_order_refuses_at_the_record_and_in_the_decoder_with_one_message(
     let refusals = Refusals::new();
     // The unedited manifest passes every strict order: the first refusal is a later check's.
     let unreferenced = "enum descriptor set does not exactly match referenced classes";
-    let unedited = &refusals.image.manifest;
+    let unedited = &refusals.manifest;
     assert_eq!(refusals.at_the_record(unedited), unreferenced);
     for (name, message, disorder) in disorders() {
         let mut manifest = unedited.clone();
@@ -254,7 +252,7 @@ fn every_strict_order_refuses_at_the_record_and_in_the_decoder_with_one_message(
 #[test]
 fn of_several_disorders_the_first_in_the_bytes_is_reported() {
     let refusals = Refusals::new();
-    let mut manifest = refusals.image.manifest.clone();
+    let mut manifest = refusals.manifest.clone();
     // Broken from the last list to the first: each break comes before all that are there.
     let mut reported = Vec::new();
     for (name, message, disorder) in disorders().into_iter().rev() {

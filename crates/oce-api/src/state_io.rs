@@ -4,8 +4,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::state::{EngineStateError, ExecutionManifest, WireValue, WireValueType};
-use crate::state_manifest_codec::{read_value, read_value_type, write_value, write_value_type};
-use crate::state_wire::{Reader, Writer};
+use crate::state_manifest_codec::{
+    read_value, read_value_type, write_count, write_value, write_value_type,
+};
+use crate::state_wire::{Reader, Sink, Writer};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct InputManifestEntry {
@@ -46,8 +48,8 @@ pub(crate) fn build_inputs(
         .collect()
 }
 
-pub(crate) fn write_optional_text(
-    writer: &mut Writer,
+pub(crate) fn write_optional_text<S: Sink>(
+    writer: &mut Writer<S>,
     value: Option<&str>,
 ) -> Result<(), EngineStateError> {
     match value {
@@ -70,16 +72,11 @@ pub(crate) fn read_optional_text(
     }
 }
 
-pub(crate) fn write_inputs(
-    writer: &mut Writer,
+pub(crate) fn write_inputs<S: Sink>(
+    writer: &mut Writer<S>,
     entries: &[InputManifestEntry],
 ) -> Result<(), EngineStateError> {
-    writer.u32(
-        u32::try_from(entries.len()).map_err(|_| EngineStateError::SnapshotTooLarge {
-            actual_bytes: u64::try_from(entries.len()).unwrap_or(u64::MAX),
-            max_bytes: crate::state::MAX_SNAPSHOT_BYTES,
-        })?,
-    );
+    write_count(writer, entries.len())?;
     for entry in entries {
         writer.string(&entry.path)?;
         write_value_type(writer, &entry.value_type)?;

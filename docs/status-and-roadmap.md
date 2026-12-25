@@ -387,7 +387,12 @@ with `EngineVersionMismatch`, so recompile blobs from source and start fresh sta
 differ from 0.13.0
 ([inputs held between frames](execution-profile.md#inputs-held-between-frames), #1212, #1213 and
 #1214). The integral of a PID is stable behind a limit at any frame period now
-([#1132](https://github.com/jscott3201/open-control-engine/issues/1132)).
+([#1132](https://github.com/jscott3201/open-control-engine/issues/1132)). A state snapshot holds the
+state and an identity of its program instead of the program's names, so its length follows the
+state and is known before a capture. A capture and its bytes can go into memory the host keeps, and
+the names are a separate export
+([#1261](https://github.com/jscott3201/open-control-engine/issues/1261),
+[#1278](https://github.com/jscott3201/open-control-engine/issues/1278)).
 
 ## Move from 0.12.0 to 0.13.0
 

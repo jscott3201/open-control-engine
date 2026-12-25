@@ -1,8 +1,8 @@
 //! The content id does not cover how the engine stores a class's state (issue #1234): it records
 //! each block's class identity hash (`oce_blocks::class_identity_hash`), which leaves out the
 //! state length, the state-contract revision and the target-bound flag. The blob keeps the class
-//! signature hash and the snapshot its state lengths, so an artefact of another layout is still
-//! refused with a typed error.
+//! signature hash, and the program identity in a snapshot covers the state lengths, so an artefact
+//! of another layout is still refused with a typed error.
 //!
 //! The pair of layouts here is a real one. Releases 0.5.0 and 0.6.0 stored one state word for
 //! `CDL.Logical.Sources.SampleTrigger` and this build stores two (issue #835), with the ports,
@@ -11,14 +11,12 @@
 //! today's identity hash. The registry is static, so the test cannot load one document under two
 //! layouts; it shows instead that the id's bytes take the class from the identity hash alone.
 
-use oce_api::{EngineStateError, OcError};
-use oce_graph::blob::{BlobError, ENGINE_VERSION, decode};
+use oce_graph::blob::{BlobError, decode};
 
 use crate::blob_image::rechecksum;
 use crate::settled_event_state::loaded;
-use crate::state_old_layout::snapshot_bytes::{
-    restamp, restore_from_bytes, unhex, with_skipped_total,
-};
+use crate::state_old_layout::snapshot_bytes::unhex;
+use crate::state_previous_time_layout::assert_refused_by_a_state_length;
 
 const SAMPLE_TRIGGER: &str = "CDL.Logical.Sources.SampleTrigger";
 
@@ -140,27 +138,17 @@ fn a_blob_with_the_other_layouts_signature_hash_is_refused_by_that_class() {
 
 #[test]
 fn a_snapshot_of_the_other_layout_is_refused_at_its_state_length_and_changes_nothing() {
-    // The released snapshot of the fixture's document, stamped with this version and given the
-    // skipped total by hand: one state word for the `SampleTrigger` where this build holds two.
+    // The released snapshot of the fixture's document, written by hand in this build's layout and
+    // under its version: one state word for the `SampleTrigger` where this build holds two. The
+    // content id is one and the same, and the program identity is not.
     let released = unhex(include_str!("fixtures/state_engine_0_6_0.hex"));
-    let other = with_skipped_total(&restamp(&released, ENGINE_VERSION));
     let mut target = loaded();
     let id = target.content_id().unwrap();
-    let at_load = target.state_snapshot().unwrap().into_bytes();
-    match restore_from_bytes(&mut target, &other) {
-        Err(OcError::State(EngineStateError::IncompatibleExecution {
-            subject,
-            snapshot,
-            target,
-        })) => {
-            assert_eq!(
-                subject,
-                "block http://example.org#pulse_snapshot.s1 state length"
-            );
-            assert_eq!((snapshot.as_str(), target.as_str()), ("1", "2"));
-        }
-        other => panic!("expected IncompatibleExecution, got {other:?}"),
-    }
-    assert_eq!(target.state_snapshot().unwrap().as_bytes(), at_load);
+    assert_refused_by_a_state_length(
+        &mut target,
+        &released,
+        "http://example.org#pulse_snapshot.s1",
+        ("1", "2"),
+    );
     assert_eq!(target.content_id().unwrap(), id);
 }

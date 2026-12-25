@@ -188,6 +188,7 @@ mod settled_rule_documents;
 mod settled_rule_graphs;
 #[path = "support/settled_rule_modelica.rs"]
 mod settled_rule_modelica;
+mod snapshot_length;
 mod stage_clock;
 #[path = "support/stage_settled_state.rs"]
 mod stage_frames;

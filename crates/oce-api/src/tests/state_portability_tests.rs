@@ -7,6 +7,7 @@ use oce_model::{
 };
 
 use super::common::advance;
+use super::state_images::{SnapshotImage, manifest_of};
 use crate::state::Portability;
 use crate::{Engine, EngineStateError, EngineStateSnapshot, OcError};
 
@@ -169,8 +170,8 @@ fn every_target_bound_class_round_trips_policy_and_refuses_each_foreign_target_c
             "{class}"
         );
         for foreign_arch in [false, true] {
-            let mut image = (*captured.image).clone();
-            let Portability::TargetBound { arch, os } = &mut image.manifest.portability else {
+            let mut image = SnapshotImage::of(&captured);
+            let Portability::TargetBound { arch, os } = &mut image.placement else {
                 unreachable!()
             };
             if foreign_arch {
@@ -180,16 +181,12 @@ fn every_target_bound_class_round_trips_policy_and_refuses_each_foreign_target_c
             }
             let expected_arch = arch.clone();
             let expected_os = os.clone();
-            let manifest =
-                crate::state_manifest_codec::encode_manifest(&image.manifest, false).unwrap();
-            image.fingerprint = crate::state_manifest::fingerprint(
-                image.execution_revision,
-                oce_graph::blob::ENGINE_VERSION,
-                &manifest,
-            );
-            let bytes = crate::state_codec::encode_snapshot(&image, false).unwrap();
-            let parsed = EngineStateSnapshot::from_bytes(&bytes).unwrap();
-            assert_eq!(parsed.portability(), &image.manifest.portability);
+            // The identity the foreign build would have written: its manifest holds its target.
+            let mut manifest = manifest_of(&engine);
+            manifest.portability = image.placement.clone();
+            image.claim(&manifest);
+            let parsed = image.decode().unwrap();
+            assert_eq!(parsed.portability(), &image.placement);
             assert!(
                 matches!(engine.restore_state(&parsed), Err(OcError::State(
                 EngineStateError::TargetDomainMismatch { snapshot_arch, snapshot_os, target_arch, target_os }
@@ -204,6 +201,39 @@ fn every_target_bound_class_round_trips_policy_and_refuses_each_foreign_target_c
             );
             assert!(engine.durable_restore_ready);
         }
+        engine.restore_state(&captured).unwrap();
+    }
+}
+
+/// No engine writes a placement its own identity contradicts. Bytes that do are refused after the
+/// identity matched, and a foreign target before it is looked at.
+#[test]
+fn a_placement_that_contradicts_the_identity_is_refused_and_changes_nothing() {
+    let here = Portability::TargetBound {
+        arch: std::env::consts::ARCH.into(),
+        os: std::env::consts::OS.into(),
+    };
+    for (model, forged) in [
+        (portable_model(), here),
+        (target_bound_model(), Portability::Portable),
+    ] {
+        let mut engine = Engine::new();
+        engine
+            .build_model_in_memory(model, Some("urn:test:placement"))
+            .unwrap();
+        let captured = engine.state_snapshot().unwrap();
+        let mut image = SnapshotImage::of(&captured);
+        image.placement = forged;
+        assert!(matches!(
+            engine.restore_state(&image.decode().unwrap()),
+            Err(OcError::State(EngineStateError::IncompatibleExecution { subject, .. }))
+                if subject == "arithmetic portability"
+        ));
+        assert_eq!(
+            engine.state_snapshot().unwrap().as_bytes(),
+            captured.as_bytes()
+        );
+        assert!(engine.durable_restore_ready);
         engine.restore_state(&captured).unwrap();
     }
 }
@@ -224,10 +254,12 @@ fn portable_engine_snapshot_continues_and_emits_matrix_artifact() {
     advance(&mut source, 0.25, &inputs).unwrap();
 
     let snapshot = source.state_snapshot().unwrap();
-    assert!(matches!(
-        snapshot.image.manifest.portability,
-        Portability::Portable
-    ));
+    assert!(matches!(snapshot.portability(), Portability::Portable));
+    assert_eq!(
+        manifest_of(&source).portability,
+        Portability::Portable,
+        "the identity covers the placement"
+    );
     let decoded = EngineStateSnapshot::from_bytes(snapshot.as_bytes()).unwrap();
     write_matrix_artifact("OCE_PORTABLE_STATE_OUT", snapshot.as_bytes());
 

@@ -50,6 +50,10 @@
 //! }
 //! ```
 //!
+//! All three carry their program's manifest, as every snapshot did until 0.14.0 (issue #1261), and
+//! `support/snapshot_with_manifest.rs` reads that layout. A later header does not help them: the
+//! body is refused where this build has eight reserved zero bytes and they have a fingerprint.
+//!
 //! `support/snapshot_bytes.rs` holds the same recipe for this build
 //! (`delay_after_two_frames`). The state it leaves is model time 1.0 with an equal prior time,
 //! five connector values (`add.u1` 0.5, `add.u2` 2.0, `add.y` 2.5, `delay.u` 0.0, `delay.y` 2.5)
@@ -59,14 +63,19 @@
 
 #[path = "support/snapshot_bytes.rs"]
 pub(crate) mod snapshot_bytes;
+#[path = "support/snapshot_with_manifest.rs"]
+pub(crate) mod snapshot_with_manifest;
 
 use oce_api::{EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::ENGINE_VERSION;
 use snapshot_bytes::{
-    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TAIL_WITHOUT_SKIPPED_TOTAL,
-    TRAILER_BYTES, UNSTAMPED_HEADER_BYTES, VERSION_FIELD, computed_trailer, delay_after_two_frames,
-    delay_payload, delay_recipe_values, delay_recipe_words, delay_target, manifest_range, reseal,
-    restore_from_bytes, trailer, unhex, unstamped_fingerprint, version_field,
+    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TRAILER_BYTES, VERSION_FIELD,
+    computed_trailer, delay_after_two_frames, delay_recipe_values, delay_recipe_words,
+    delay_target, reseal, restore_from_bytes, trailer, unhex, version_field,
+};
+use snapshot_with_manifest::{
+    REFUSED_BY_THE_LAYOUT, TAIL_WITHOUT_SKIPPED_TOTAL, UNSTAMPED_HEADER_BYTES, delay_payload,
+    manifest_range, unstamped_fingerprint,
 };
 
 /// What this build reads at the version field of the populated fixtures: their body length is
@@ -188,11 +197,10 @@ fn host_restore_path_stops_at_decode_for_the_unstamped_snapshot() {
 }
 
 #[test]
-fn unstamped_snapshot_given_a_version_field_fails_its_trailer_then_its_fingerprint() {
-    // The body after the header is laid out as this build lays it out, so a host could try to
-    // move an unstamped snapshot forward by inserting the version bytes. The trailer refuses the
-    // edit; with the trailer recomputed the fingerprint does, because it now covers the version
-    // and the one in the body was taken without it.
+fn unstamped_snapshot_given_a_version_field_fails_its_trailer_then_its_layout() {
+    // A host could try to move an unstamped snapshot forward by inserting the version bytes. The
+    // trailer refuses the edit; with the trailer recomputed the body does, which starts with a
+    // fingerprint where this build's starts with the reserved frame period.
     let mut edited = with_version_field_inserted(&unstamped_snapshot());
     assert_eq!(
         usize::try_from(u64::from_le_bytes(
@@ -214,13 +222,9 @@ fn unstamped_snapshot_given_a_version_field_fails_its_trailer_then_its_fingerpri
 
     reseal(&mut edited);
     match EngineStateSnapshot::from_bytes(&edited) {
-        Err(EngineStateError::MalformedSnapshot { offset, detail }) => assert_eq!(
-            (offset, detail.as_str()),
-            (
-                HEADER_BYTES as u64,
-                "execution fingerprint does not match its manifest"
-            )
-        ),
+        Err(EngineStateError::MalformedSnapshot { offset, detail }) => {
+            assert_eq!((offset, detail.as_str()), REFUSED_BY_THE_LAYOUT);
+        }
         Err(other) => panic!("expected MalformedSnapshot, got {other:?}"),
         Ok(_) => panic!("an edited and resealed unstamped snapshot was accepted"),
     }

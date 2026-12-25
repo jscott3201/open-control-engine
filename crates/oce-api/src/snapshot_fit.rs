@@ -1,40 +1,38 @@
-//! The load-time check that a model has a durable state snapshot (issue #817, owner ruling of
-//! 2026-11-28) and that it fits `MAX_SNAPSHOT_BYTES` (issue #815, owner ruling of 2026-11-23): a
-//! model that loads has the identities and space needed for a snapshot.
+//! The load-time check that a model's state can be captured (issue #817, owner ruling of
+//! 2026-11-28) and that its program manifest and its snapshots fit `MAX_SNAPSHOT_BYTES` (issue
+//! #815, owner ruling of 2026-11-23): a model that loads has the identities and the space both
+//! need.
 //!
 //! **Fail closed.** A model no durable snapshot can be taken of (a block or connector with no
-//! authored identity, a value no snapshot carries) is refused with the [`EngineStateError`]
-//! `Engine::state_snapshot` would return. No tracked or `open-control-library` CXF document
-//! reaches that refusal (measured, issue #817). The same count also refuses a stateful block
+//! authored identity, a connector of a type no snapshot carries) is refused with the
+//! [`EngineStateError`] that names the reason. No tracked or `open-control-library` CXF document
+//! reaches that refusal (measured, issue #817). The same check also refuses a stateful block
 //! with no registered state contract. No real load reaches that cause, since a load builds only
 //! registry blocks and `oce-blocks` holds every registered stateful class to a contract; it is
 //! tested through a test-only block that reports none (`load_identity_refusal_tests.rs`).
 //!
-//! A snapshot spells a block's IRI in every connector key that names the block (its ports, its
-//! wires, the schedule's connector order and drivers) and a boundary input's IRI in every input it
-//! drives, so a long identity a document writes once can make the snapshot far larger than the
-//! document, and the canonical encoding does not count all of these (an unwired port, a boundary
-//! input's targets). The load counts the snapshot the loaded model would write, with the codec's
-//! own counting writer, and refuses the load past the cap.
+//! **Two lengths, each against the cap.** The manifest spells a block's IRI in every connector key
+//! that names the block (its ports, its wires, the schedule's connector order and drivers) and a
+//! boundary input's IRI in every input it drives, so a long identity a document writes once can
+//! make the manifest far larger than the document, and the canonical encoding does not count all of
+//! these (an unwired port, a boundary input's targets). The load counts the export the loaded
+//! model would write and refuses it past the cap. A snapshot holds none of those names. Its length
+//! is compared too, although no program whose manifest fits can reach the cap with it: the state
+//! words are held to 32 MiB (`oce_graph::MAX_STATE_WORDS`), and a connector takes at most 9 bytes
+//! of a snapshot and at least 31 of a manifest.
 //!
-//! **What is counted, and what can grow after the load.** Of a snapshot's fields, the header, the
-//! model id, the run state's words (their number is fixed by the model), every connector's value
-//! (no connector carries text: no catalog port is a `String`) and the manifest's keys, connectors,
-//! schedule and input definitions are fixed when the model loads. Two things can grow:
-//! - the previous frame's time, absent before the first frame and 8 bytes after it, which the
-//!   check counts as present;
-//! - a `String` parameter's value, which the manifest carries, and which a host can lengthen with
-//!   `Engine::set_param` and `Engine::resume`: those are the host's own bytes, and a snapshot
-//!   after such an edit can still be refused (`SnapshotTooLarge`).
-//!
-//! The size bound holds unless a host lengthens a `String` parameter. Capture still validates
-//! the current state independently of frame admission (including Stage latches, #1051).
+//! **What can grow after the load.** The length of a snapshot is fixed until a `resume` with
+//! edits, which can size a block's state and is held to the same state words. The manifest also
+//! carries the value of a `String` parameter, which a host can lengthen with `Engine::set_param`
+//! and `Engine::resume`. Those are the host's own bytes: every capture still works, and only the
+//! export refuses (`SnapshotTooLarge`).
 //!
 //! **What the check costs.** It builds the program record the engine keeps
-//! ([`ProgramRecord::build`]): the manifest a snapshot encodes, whose keys share the model's
-//! allocations (a pointer each), sorted (two keys naming one block compare by pointer, never by
-//! reading the block's IRI) and checked. Its encoding is counted and hashed, never held. The run
-//! state's words are counted, not copied.
+//! ([`ProgramRecord::build`]): the manifest, whose keys share the model's allocations (a pointer
+//! each), sorted (two keys naming one block compare by pointer, never by reading the block's IRI),
+//! checked, counted, hashed and dropped. Its encoding is never held. The count adds lengths and
+//! reads no name, and a program past the cap is refused before the hash, so no load hashes more
+//! than the cap.
 
 use oce_diag::{DiagCode, Diagnostic};
 use oce_model::resolved_model::DomainKey;
@@ -45,49 +43,65 @@ use crate::state::{EngineStateError, MAX_SNAPSHOT_BYTES};
 use crate::state_manifest::ManifestSource;
 use crate::state_program::ProgramRecord;
 
-/// The record of the program a load is about to commit, once its durable state snapshot is known
-/// to be possible and to fit: refuse a model no durable snapshot can be taken of, and one whose
-/// snapshot, once a frame has run, would take more than `MAX_SNAPSHOT_BYTES`.
+/// The record of the program a load is about to commit, once its state is known to have a snapshot
+/// and both its manifest and its snapshots to fit `MAX_SNAPSHOT_BYTES`.
 ///
 /// # Errors
 /// [`OcError::State`] for a model no durable snapshot can be taken of: the load fails closed on it
 /// (issue #817, owner ruling of 2026-11-28) instead of loading a model whose state cannot be
 /// continued. It carries [`EngineStateError::IneligibleModel`] for a block or connector with no
-/// authored identity, a value no snapshot carries (an enumeration with no descriptor) or a
-/// stateful block with no registered state contract (no registry block is one, see the module
-/// documentation), and [`EngineStateError::MalformedSnapshot`] at offset 0 for a manifest that the
-/// decoder of its own snapshot would refuse. Validation refuses such a graph first, a repeated
-/// connection for example, so only a graph that skipped it gets here with one.
+/// authored identity, a connector or a value no snapshot carries (a String connector, an
+/// enumeration with no descriptor) or a stateful block with no registered state contract (no
+/// registry block is one, see the module documentation), and
+/// [`EngineStateError::MalformedSnapshot`] at offset 0 for a manifest that its own decoder would
+/// refuse. Validation refuses such a graph first, a repeated connection for example, so only a
+/// graph that skipped it gets here with one.
 /// [`OcError::Validate`] carrying one `resource-limit-exceeded` error naming the length, for a
-/// snapshot past the cap.
+/// manifest or a snapshot past the cap.
 pub(crate) fn durable_program(
     source: &ManifestSource<'_>,
     model_id: &DomainKey,
 ) -> Result<ProgramRecord, OcError> {
-    let program = match ProgramRecord::build(source, model_id, true) {
-        Ok(program) => program,
+    ProgramRecord::build(source, model_id, |export, snapshot| {
+        check_lengths(export, snapshot, MAX_SNAPSHOT_BYTES)
+    })
+    .map_err(|error| match error {
         // A count or a text past the format's 32-bit fields: there is no length to name.
-        Err(EngineStateError::SnapshotTooLarge { .. }) => {
-            return Err(past_the_cap("more than 4 GiB"));
+        OcError::State(EngineStateError::SnapshotTooLarge { .. }) => {
+            manifest_past("more than 4 GiB", MAX_SNAPSHOT_BYTES)
         }
-        Err(error) => return Err(error.into()),
-    };
-    let length = program.snapshot_len(true);
-    if u64::try_from(length).unwrap_or(u64::MAX) <= MAX_SNAPSHOT_BYTES {
-        return Ok(program);
-    }
-    Err(past_the_cap(&format!("{length} bytes")))
+        error => error,
+    })
 }
 
-fn past_the_cap(length: &str) -> OcError {
+/// Compare both lengths with `cap`, which is `MAX_SNAPSHOT_BYTES` but for a test: with the real
+/// cap the first comparison refuses every program the second would.
+fn check_lengths(export: usize, snapshot: usize, cap: u64) -> Result<(), OcError> {
+    let past = |length: usize| u64::try_from(length).unwrap_or(u64::MAX) > cap;
+    if past(export) {
+        return Err(manifest_past(&format!("{export} bytes"), cap));
+    }
+    if past(snapshot) {
+        return Err(refused(format!(
+            "a state snapshot of the model would take {snapshot} bytes, more than the {cap} bytes \
+             a snapshot may take"
+        )));
+    }
+    Ok(())
+}
+
+fn manifest_past(length: &str, cap: u64) -> OcError {
+    refused(format!(
+        "the model's program manifest would take {length}, more than the {cap} bytes it may take \
+         (it spells a block's IRI in every connector key and a boundary input's IRI in every input \
+         it drives)"
+    ))
+}
+
+fn refused(message: String) -> OcError {
     OcError::Validate(ValidationError::from_diagnostics(vec![Diagnostic::error(
         DiagCode::ResourceLimitExceeded,
-        format!(
-            "the model's durable state snapshot would take {length} once a frame has \
-             run, more than the {MAX_SNAPSHOT_BYTES} bytes a snapshot may take (it spells a \
-             block's IRI in every connector key and a boundary input's IRI in every input it \
-             drives)"
-        ),
+        message,
     )]))
 }
 

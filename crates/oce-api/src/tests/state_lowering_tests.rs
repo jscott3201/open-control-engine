@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use super::state_images::manifest_of;
 use crate::state::BlockKey;
 use crate::{Engine, EngineStateSnapshot};
 
@@ -38,7 +39,7 @@ fn duplicate_host_paths_and_lowered_block_keys_round_trip_without_slot_loss() {
         super::common::advance(&mut source, 0.0, &inputs).unwrap();
         let snapshot = source.state_snapshot().unwrap();
         assert_eq!(
-            snapshot.image.values.len(),
+            snapshot.parts.value_count,
             source.state.values.len(),
             "{name}"
         );
@@ -57,17 +58,16 @@ fn duplicate_host_paths_and_lowered_block_keys_round_trip_without_slot_loss() {
             "{name}"
         );
 
+        let manifest = manifest_of(&source);
         if name == "fanout" {
             let mut counts = BTreeMap::new();
-            for connector in &snapshot.image.manifest.connectors {
+            for connector in &manifest.connectors {
                 *counts.entry(&connector.path).or_insert(0usize) += 1;
             }
             assert!(counts.values().any(|count| *count > 1));
         } else {
             assert!(
-                snapshot
-                    .image
-                    .manifest
+                manifest
                     .blocks
                     .iter()
                     .any(|block| matches!(block.key, BlockKey::PassThrough { .. }))
