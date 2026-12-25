@@ -1,5 +1,6 @@
 //! G36 MultiZone VAV ReturnFanDirectPressure sequence oracle.
 
+use crate::held_pi::HeldPi;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 use crate::reals_moving_average::divisor;
 
@@ -108,8 +109,7 @@ fn return_fan_direct_pressure_trace(
     const Y_MAX: f64 = 1.0;
 
     let mut moving_average = MovingAverageState::default();
-    let mut integral = 0.0;
-    let mut previous_time: Option<f64> = None;
+    let mut controller = HeldPi::new(K, TI, NI, Y_MIN, Y_MAX, 0.0);
     let mut trace = ReturnFanDirectPressureTrace::default();
 
     for (((&t, &pressure), &min_oa), &fan_on) in time
@@ -121,9 +121,7 @@ fn return_fan_direct_pressure_trace(
         let average = moving_average.output(t);
         let normalized_pressure = average / DP_BUI_SET;
         let error = 1.0 - normalized_pressure;
-        let proportional = K * error;
-        let unlimited = proportional + integral;
-        let pid = unlimited.clamp(Y_MIN, Y_MAX);
+        let pid = controller.output(t, error);
 
         let relief_damper_line = buildings_line(0.0, 0.0, 0.5, 1.0, pid);
         let return_fan_pressure_setpoint = buildings_line(0.5, 2.4, 1.0, 40.0, pid);
@@ -146,11 +144,6 @@ fn return_fan_direct_pressure_trace(
             .push(if fan_on { return_fan_speed_line } else { 0.0 });
         trace.return_fan_status.push(fan_on);
 
-        let dt = previous_time.map_or(0.0, |previous| (t - previous).max(0.0));
-        let anti_windup_gain = (unlimited - pid) / (K * NI);
-        let corrected_error = error - anti_windup_gain;
-        integral += (K / TI) * corrected_error * dt;
-        previous_time = Some(t);
         moving_average.update(t, pressure);
     }
 

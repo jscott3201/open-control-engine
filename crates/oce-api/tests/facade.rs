@@ -29,6 +29,8 @@ mod blob_models;
 mod blob_summary_facts;
 #[path = "support/content_id_corpus.rs"]
 mod content_id_corpus;
+#[path = "../../oce-conformance/tests/g36_freeze_protection_heating_coil_continuous_time/continuous_pi.rs"]
+mod continuous_pi;
 #[path = "support/event_documents.rs"]
 mod event_documents;
 #[path = "../../oce-graph/tests/support/frame_schedule.rs"]

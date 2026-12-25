@@ -1,10 +1,12 @@
 //! Frames of the classes that hold an exponential decay in their state, observed bit for bit in
 //! every strict-bit cell.
 //!
-//! `CDL.Reals.Derivative`, `LimitSlewRate` and `Ramp` carry their state over an interval by the
-//! exact response to the input held over it, which puts `expm1` into a value that every later frame
-//! reads (issue #1213; decision D4 of `docs/design/block-wise-hold.md`). `functions.rs` observes the
-//! function; this table observes the classes, as a document the engine loads and drives.
+//! `CDL.Reals.Derivative`, `LimitSlewRate` and `Ramp` (issue #1213), and `PID` and `PIDWithReset`
+//! (issue #1214), carry their state over an interval by the exact response to the input held over
+//! it, which puts `expm1`, and in the PID classes `exp` and `log` too, into a value that every later
+//! frame reads (decision D4 of `docs/design/block-wise-hold.md`). `functions.rs` observes `expm1`;
+//! this table observes the classes, as a document the engine loads and drives. The PID scenarios
+//! include the cases that `docs/design/pid-held-input-step.md` §11 item 8 names.
 //!
 //! They are not signals of `corpus.json`. That file is one capture, taken at one Git revision,
 //! whose inventory the retained archives must match signal for signal; its oracle column is the
@@ -18,159 +20,12 @@
 //! `OCE_STRICT_HELD_INPUTS_OUT` writes a capture to a new file and refuses an existing one.
 
 use super::evidence;
-use crate::block_harness::{self, B, BlockCase, Param, ParamValue, Port, R, SignalKind, case};
+use crate::block_harness::{self, BlockCase, SignalKind};
 use oce_conformance::CombiTimeTable;
 
-/// One model of the table and what its rows must show.
-struct Scenario {
-    model: BlockCase,
-    /// What the state must be seen to do over some interval of the scenario, as the script names it.
-    required: &'static [&'static str],
-    frames: usize,
-    /// How far an observation may lie from its reference, in units in the last place of the
-    /// reference: the errors of the steps and of the arithmetic of the output, a few units over the
-    /// whole scenario. A decay is computed as the distance covered from its start, so what is left of
-    /// a large start after some time constants keeps the error of the start. `derivative-decay` emits
-    /// such a remainder.
-    units: u64,
-}
-
-const REAL_Y: &[Port] = &[Port { name: "y", kind: R }];
-const DERIVATIVE_INPUTS: &[Port] = &[
-    Port { name: "k", kind: R },
-    Port { name: "T", kind: R },
-    Port { name: "u", kind: R },
-];
-const LIMIT_SLEW_RATE_INPUTS: &[Port] = &[Port { name: "u", kind: R }];
-const RAMP_INPUTS: &[Port] = &[
-    Port { name: "u", kind: R },
-    Port {
-        name: "active",
-        kind: B,
-    },
-];
-
-const fn real(name: &'static str, value: &'static str) -> Param {
-    Param {
-        name,
-        value: ParamValue::Real(value),
-    }
-}
-
-const fn derivative(slug: &'static str, params: &'static [Param]) -> BlockCase {
-    case(
-        slug,
-        "CDL.Reals.Derivative",
-        "",
-        DERIVATIVE_INPUTS,
-        params,
-        REAL_Y,
-    )
-}
-
-const fn limit_slew_rate(slug: &'static str, params: &'static [Param]) -> BlockCase {
-    case(
-        slug,
-        "CDL.Reals.LimitSlewRate",
-        "",
-        LIMIT_SLEW_RATE_INPUTS,
-        params,
-        REAL_Y,
-    )
-}
-
-const fn ramp(slug: &'static str, params: &'static [Param]) -> BlockCase {
-    case(slug, "CDL.Reals.Ramp", "", RAMP_INPUTS, params, REAL_Y)
-}
-
-const SCENARIOS: &[Scenario] = &[
-    Scenario {
-        model: derivative("derivative-decay", &[real("y_start", "0.25")]),
-        required: &["start", "decay", "complete"],
-        frames: 11,
-        units: 32,
-    },
-    Scenario {
-        model: derivative(
-            "derivative-floored-time-constant",
-            &[real("y_start", "0.0")],
-        ),
-        required: &["start", "steady", "decay", "complete"],
-        frames: 7,
-        units: 4,
-    },
-    Scenario {
-        model: derivative("derivative-overflow", &[real("y_start", "0.0")]),
-        required: &["start", "decay", "infinite", "complete", "nan"],
-        frames: 11,
-        units: 4,
-    },
-    Scenario {
-        model: limit_slew_rate(
-            "limit-slew-rate-switch",
-            &[
-                real("raisingSlewRate", "0.7"),
-                real("fallingSlewRate", "-0.3"),
-                real("Td", "10.0"),
-            ],
-        ),
-        required: &["start", "limited", "switch", "switch-complete", "decay"],
-        frames: 12,
-        units: 4,
-    },
-    Scenario {
-        model: limit_slew_rate(
-            "limit-slew-rate-lag",
-            &[
-                real("raisingSlewRate", "1.0"),
-                real("fallingSlewRate", "-1.0"),
-                real("Td", "10.0"),
-            ],
-        ),
-        required: &["start", "decay", "complete"],
-        frames: 8,
-        units: 4,
-    },
-    Scenario {
-        model: limit_slew_rate(
-            "limit-slew-rate-extremes",
-            &[
-                real("raisingSlewRate", "1.0e307"),
-                real("fallingSlewRate", "-2.0e307"),
-                real("Td", "1.0"),
-            ],
-        ),
-        required: &["start", "limited", "switch", "nan"],
-        frames: 11,
-        units: 4,
-    },
-    Scenario {
-        model: ramp(
-            "ramp-active",
-            &[
-                real("raisingSlewRate", "0.5"),
-                real("fallingSlewRate", "-0.25"),
-                real("Td", "2.0"),
-            ],
-        ),
-        required: &["inactive", "reinitialised", "limited", "switch", "decay"],
-        frames: 11,
-        units: 4,
-    },
-    Scenario {
-        model: ramp(
-            "ramp-default-time-constant",
-            &[
-                real("raisingSlewRate", "1.0"),
-                real("fallingSlewRate", "-1.0"),
-                real("Td", "0.001"),
-            ],
-        ),
-        required: &["limited", "switch", "decay", "complete", "nan"],
-        frames: 12,
-        units: 4,
-    },
-];
+#[path = "held_inputs/scenarios.rs"]
+mod scenarios;
+use scenarios::SCENARIOS;
 
 /// One frame of one scenario.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -460,13 +315,14 @@ fn a_one_unit_change_to_any_pinned_frame_is_reported() {
 
 /// The state is carried by the input of the frame before: a changed input shows from the next frame
 /// on, in this table's own frames, and not in the output of its own frame. (`Derivative` reads its
-/// own `u` in the output as well, so the two limiters show it alone.)
+/// own `u` in the output as well, and the controllers their own error, so the two limiters show it
+/// alone.)
 #[test]
 fn a_limiter_frame_shows_a_changed_input_only_from_the_next_frame_on() {
     let table = read();
     for (scenario, rows) in SCENARIOS.iter().zip(by_scenario(&table).unwrap()) {
         let class = scenario.model.class_path;
-        if class == "CDL.Reals.Derivative" {
+        if !["CDL.Reals.LimitSlewRate", "CDL.Reals.Ramp"].contains(&class) {
             continue;
         }
         let original = drive(&scenario.model, rows);

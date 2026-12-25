@@ -1,48 +1,52 @@
 //! Limited `CDL.Reals` PID controllers.
 //!
-//! These blocks use the same tick timing convention as `IntegratorWithReset`: a tick emits from
-//! prior controller state (except on a reset frame, below), then `update_state` advances the
-//! integrator and derivative filter by the frame driver's step ([`Ctx::step`]): `dt = 0` at the
-//! initial frame and `dt = t(k) - t(k-1)` thereafter. The integrator uses
-//! forward-Euler accumulation; the first-order derivative filter uses implicit Euler for stable
-//! decay at large `dt/(Td/Nd)`. The limited PID recurrence is the Buildings parallel form:
+//! The classes follow the convention of `docs/design/block-wise-hold.md` §1. The normalised error
+//! is held between frames at its value of the last accepted frame, and the integrator and the
+//! derivative filter are carried over the interval by the exact response of the limited
+//! controller to that held error ([`pid_step`], `docs/design/pid-held-input-step.md`), `h` being
+//! the frame driver's step ([`Ctx::step`]). The equations are those of Buildings `PID.mo`, with
+//! `e = revAct * (u_s - u_m) / r`:
 //!
-//! `e = revAct * (u_s - u_m) / r`
+//! `P = k * e`, `D = k * Nd * (e - xD)`, `w = P + D + xI`, `y = min(max(w, yMin), yMax)`
 //!
-//! `yP = k * e`
+//! `der(xD) = (e - xD) * Nd / Td`
 //!
-//! `yD = (k*Td)/(Td/Nd) * (e - xD)` when D is enabled
+//! `der(xI) = k * e / Ti - (w - y) / (Ti * Ni)`
 //!
-//! `y_u = yP + yD + xI`, `y = clamp(y_u, yMin, yMax)`
+//! What the passes of a frame do:
 //!
-//! `antWinGai = (y_u - y) / (k*Ni)`, `errI2 = e - antWinGai`
+//! - The advance moves both states over the interval that ends at the frame. The output may leave
+//!   and reach a limit inside the interval, up to four times, each at its own instant. Skipped at
+//!   the first frame and at a repeated time.
+//! - The emit shows the states up to the frame's time beside the frame's own error.
+//! - The update applies a reset of `PIDWithReset` (upstream
+//!   `when trigger then reinit(I.y, y_reset - (P + D))`): at a frame `k > 0` where `trigger` is
+//!   true and was false at frame `k - 1`, the integrator is `xI = y_reset - (P + D)`, from the
+//!   frame's own error and the filter state as advanced to the frame. The frame emits through the
+//!   normal path, `P + D + xI`, which can differ from the limited `y_reset` by an ulp. The integral
+//!   of the interval that ends at the event is discarded, and the next interval starts from the
+//!   reset value; the filter state is not touched.
+//! - The commit stores the frame's error for the interval that starts there. No regime is stored:
+//!   the step classifies the limiter afresh from the states and the held error.
 //!
-//! `xI(k+1) = xI(k) + (k/Ti) * errI2 * dt`
-//!
-//! `xD(k+1) = (xD(k) + (dt/(Td/Nd))*e) / (1 + dt/(Td/Nd))`
-//!
-//! `PIDWithReset` resets at the event (upstream `when trigger then reinit(I.y, y_reset - (P + D))`):
-//! at a frame `k > 0` where `trigger` is true and was false at frame `k - 1`, the integrator is
-//! back-solved from frame `k`'s terms to `xI = y_reset - (yP + yD)`, and frame `k` emits through the
-//! normal path, `y = clamp(yP + yD + xI)`, which can differ from `clamp(y_reset)` by an ulp. The
-//! frame's update stores that `xI` without an Euler step (the step covers the interval before the
-//! event); the derivative filter advances as on any frame. Frame 0 is initialisation: a trigger
-//! already true there does not reset, and becomes `pre(trigger)` for frame 1. In the modes with an
-//! integrator `trigger` therefore feeds through to `y`, and feedback from `y` into `trigger` is an
-//! algebraic loop that a `CDL.Logical.Pre` on the trigger path breaks. This matches the canonical
-//! Buildings `PIDWithReset.mo` wiring: `trigger` is the only reset input, while `y_reset` is a
+//! Frame 0 is initialisation: a trigger already true there does not reset, and becomes
+//! `pre(trigger)` for frame 1. In the modes with an integrator `trigger` feeds through to `y`, and
+//! feedback from `y` into `trigger` is an algebraic loop that a `CDL.Logical.Pre` on the trigger
+//! path breaks. `trigger` is the only reset input, as in `PIDWithReset.mo`: `y_reset` is a
 //! parameter that defaults to the resolved `xi_start`.
 //!
-//! Non-finite input *signals* are deliberately not trapped here: NaN/Inf propagate through the
-//! documented recurrence, and runtime non-finite signal diagnostics remain deferred. Non-finite
+//! Non-finite input *signals* propagate in reference execution; the class docs say into which
+//! state, and what clears them. Checked execution refuses the frame that supplies one. Non-finite
 //! *parameters* are refused engine-wide at load and at `set_param` (issue #362), so the gains,
 //! time constants, limits and start values seen here are always finite.
 
-use crate::numeric::Expression;
+use crate::numeric::{Expression, Site};
 use alloc::string::String;
 use oce_model::{ParamTable, SimpleController, Value, determinism::canonicalize_real};
 
-use crate::dynamics::{first_order_filter_implicit, forward_euler_accumulate};
+use crate::held_input::{
+    PidStates, PidStepParameters, derivative_term, pid_step, proportional_term,
+};
 use crate::settled::{fire, settled_input};
 use crate::{Block, BlockKind, BlockSignature, Ctx, EventInputRole, PortKind, emit_real};
 
@@ -177,36 +181,50 @@ impl ControllerConfig {
     fn derivative_time(self) -> f64 {
         self.td_eff() / self.nd_eff()
     }
+
+    fn step_parameters(self) -> PidStepParameters {
+        PidStepParameters {
+            with_i: self.with_i(),
+            with_d: self.with_d(),
+            k: self.k_eff(),
+            ti: self.ti_eff(),
+            td: self.td_eff(),
+            ni: self.ni_eff(),
+            nd: self.nd_eff(),
+            y_min: self.y_min,
+            y_max: self.y_max,
+        }
+    }
 }
 
+/// Where a mode keeps its state words, in this order: the integrator, the derivative filter, the
+/// error held since the last accepted frame, the previous `trigger`. P mode has none.
 #[derive(Clone, Copy, Debug)]
 struct StateLayout {
     i: Option<usize>,
     d: Option<usize>,
+    held_e: Option<usize>,
     prev_trigger: Option<usize>,
     len: usize,
 }
 
 fn layout(config: ControllerConfig, with_reset: bool) -> StateLayout {
     let mut next = 0usize;
-    let i = config.with_i().then(|| {
-        let slot = next;
-        next += 1;
-        slot
-    });
-    let d = config.with_d().then(|| {
-        let slot = next;
-        next += 1;
-        slot
-    });
-    let prev_trigger = (with_reset && config.with_i()).then(|| {
-        let slot = next;
-        next += 1;
-        slot
-    });
+    let mut word = |present: bool| {
+        present.then(|| {
+            let slot = next;
+            next += 1;
+            slot
+        })
+    };
+    let i = word(config.with_i());
+    let d = word(config.with_d());
+    let held_e = word(config.with_i() || config.with_d());
+    let prev_trigger = word(with_reset && config.with_i());
     StateLayout {
         i,
         d,
+        held_e,
         prev_trigger,
         len: next,
     }
@@ -238,12 +256,10 @@ pub(crate) fn observe_history(
     let real = |i: usize| {
         probe.observe(crate::numeric::Site::State(i), f64::from_bits(words[i]));
     };
-    if let Some(i) = state.i {
-        real(i);
-    }
-    // The initial frame reseeds this word from the inputs; a seeded region holds `0.0` in it.
-    if let Some(d) = state.d {
-        real(d);
+    // The initial frame reseeds the filter state from the inputs and stores its own error; a
+    // seeded region holds `0.0` in both words.
+    for word in [state.i, state.d, state.held_e].into_iter().flatten() {
+        real(word);
     }
 }
 
@@ -278,63 +294,77 @@ fn derivative_x_for_start(ctx: &Ctx<'_>, e: f64, config: ControllerConfig) -> f6
     }
 }
 
-fn derivative_output(
+/// `P + D` of a frame with the error `e`. `region` holds the filter state as advanced to the
+/// frame; it is `None` in P mode, which has no state. The two terms are formed as the step forms
+/// them, so the regime the next step starts from is the one the output shows.
+fn proportional_plus_derivative(
     ctx: &Ctx<'_>,
     e: f64,
     config: ControllerConfig,
-    region: &[u64],
+    region: Option<&[u64]>,
     state: StateLayout,
 ) -> f64 {
-    let Some(d) = state.d else {
-        return 0.0;
+    let y_p = ctx.numeric.real(
+        Expression::ProportionalTerm,
+        proportional_term(config.k_eff(), e),
+    );
+    let y_d = match (state.d, region) {
+        (Some(_), Some(_)) if ctx.is_initial() => config.yd_start,
+        (Some(d), Some(region)) => {
+            let x_d = f64::from_bits(region[d]);
+            ctx.numeric.real(
+                Expression::DerivativeTerm,
+                derivative_term(config.k_eff(), config.nd_eff(), e, x_d),
+            )
+        }
+        _ => 0.0,
     };
-    if ctx.is_initial() {
-        config.yd_start
-    } else {
-        let x = f64::from_bits(region[d]);
-        let gain = ctx
-            .numeric
-            .real(Expression::DerivativeGain, config.derivative_gain());
-        let time = ctx
-            .numeric
-            .real(Expression::DerivativeTime, config.derivative_time());
-        let scale = ctx.numeric.real(Expression::DerivativeScale, gain / time);
-        let difference = ctx.numeric.real(Expression::DerivativeDifference, e - x);
+    ctx.numeric
+        .real(Expression::ProportionalPlusDerivative, y_p + y_d)
+}
+
+/// The integrator a reset gives the frame: `y_reset - (P + D)`, so that the output is `y_reset`
+/// within the limits (`addPID` in `PIDWithReset.mo`).
+fn reset_integral(ctx: &Ctx<'_>, config: ControllerConfig, y_pd: f64) -> f64 {
+    canonicalize_real(
         ctx.numeric
-            .real(Expression::DerivativeTerm, scale * difference)
+            .real(Expression::ResetIntegralTerm, config.y_reset - y_pd),
+    )
+}
+
+fn init_pid(config: ControllerConfig, with_reset: bool, region: &mut [u64]) {
+    let state = layout(config, with_reset);
+    if let Some(i) = state.i {
+        region[i] = config.xi_start.to_bits();
+    }
+    for word in [state.d, state.held_e].into_iter().flatten() {
+        region[word] = 0.0f64.to_bits();
+    }
+    if let Some(prev_trigger) = state.prev_trigger {
+        region[prev_trigger] = 0;
     }
 }
 
-fn current_terms(
-    ctx: &Ctx<'_>,
-    inputs: &[Value],
-    config: ControllerConfig,
-    region: Option<&[u64]>,
-    state: StateLayout,
-) -> (f64, f64, f64, f64) {
-    let e = config.error(ctx, inputs);
-    let y_p = ctx
-        .numeric
-        .real(Expression::ProportionalTerm, config.k_eff() * e);
-    let y_d = region
-        .filter(|_| config.with_d())
-        .map_or(0.0, |r| derivative_output(ctx, e, config, r, state));
-    let y_pd = ctx
-        .numeric
-        .real(Expression::ProportionalPlusDerivative, y_p + y_d);
-    let y_i = match (state.i, region) {
-        // The reset frame back-solves the integrator from this frame's `P + D` and emits through
-        // the normal path, `P + D + (y_reset - (P + D))` (`addPID` in `PIDWithReset.mo`).
-        (Some(_), Some(r)) if reset_event(ctx, inputs, r, state) => canonicalize_real(
-            ctx.numeric
-                .real(Expression::ResetIntegralTerm, config.y_reset - y_pd),
-        ),
-        (Some(i), Some(r)) => f64::from_bits(r[i]),
-        _ => 0.0,
-    };
-    let y_u = ctx.numeric.real(Expression::UnlimitedOutput, y_pd + y_i);
-    let y = config.limit(y_u);
-    (e, y_i, y_u, y)
+fn advance_pid(ctx: &Ctx<'_>, config: ControllerConfig, with_reset: bool, region: &mut [u64]) {
+    let state = layout(config, with_reset);
+    let word = |slot: Option<usize>| slot.map_or(0.0, |word| f64::from_bits(region[word]));
+    // The advance raises no fault: a reset at this frame may discard the integral, and otherwise
+    // the emit and the commit observe the result.
+    let next = pid_step(
+        &config.step_parameters(),
+        word(state.held_e),
+        PidStates {
+            x_i: word(state.i),
+            x_d: word(state.d),
+        },
+        ctx.step(),
+    );
+    if let Some(i) = state.i {
+        region[i] = canonicalize_real(next.x_i).to_bits();
+    }
+    if let Some(d) = state.d {
+        region[d] = canonicalize_real(next.x_d).to_bits();
+    }
 }
 
 fn emit_pid(
@@ -345,11 +375,20 @@ fn emit_pid(
     state: StateLayout,
     emit: &mut dyn FnMut(usize, Value),
 ) {
-    let (_, _, _, y) = current_terms(ctx, inputs, config, region, state);
-    emit_real(0, y, emit);
+    let e = config.error(ctx, inputs);
+    let y_pd = proportional_plus_derivative(ctx, e, config, region, state);
+    let y_i = match (state.i, region) {
+        (Some(_), Some(region)) if reset_event(ctx, inputs, region, state) => {
+            reset_integral(ctx, config, y_pd)
+        }
+        (Some(i), Some(region)) => f64::from_bits(region[i]),
+        _ => 0.0,
+    };
+    let y_u = ctx.numeric.real(Expression::UnlimitedOutput, y_pd + y_i);
+    emit_real(0, config.limit(y_u), emit);
 }
 
-fn update_pid_state(
+fn commit_pid(
     ctx: &Ctx<'_>,
     inputs: &[Value],
     config: ControllerConfig,
@@ -357,59 +396,48 @@ fn update_pid_state(
     region: &mut [u64],
 ) {
     let state = layout(config, with_reset);
-    let dt = ctx.step();
-    let (e, y_i, y_u, y) =
-        current_terms(&ctx.already_emitted(), inputs, config, Some(region), state);
-
+    let e = canonicalize_real(config.error(&ctx.already_emitted(), inputs));
     if let Some(i) = state.i {
-        // On the reset frame `current_terms` already holds the reset integrator in `y_i`; the
-        // frame's Euler step covers the interval before the event and is discarded.
-        let next_i = if reset_event(ctx, inputs, region, state) {
-            y_i
-        } else {
-            let numerator = ctx.numeric.real(Expression::AntiWindupNumerator, y_u - y);
-            let denominator = ctx.numeric.real(
-                Expression::AntiWindupDenominator,
-                config.k_eff() * config.ni_eff(),
-            );
-            let ant_win_gai = ctx
-                .numeric
-                .real(Expression::AntiWindupCorrection, numerator / denominator);
-            let err_i2 = ctx
-                .numeric
-                .real(Expression::CorrectedIntegralError, e - ant_win_gai);
-            let gain = ctx
-                .numeric
-                .real(Expression::IntegralGain, config.k_eff() / config.ti_eff());
-            forward_euler_accumulate(
-                ctx.numeric,
-                y_i,
-                ctx.numeric.real(Expression::IntegralSlope, gain * err_i2),
-                dt,
-            )
-        };
-        region[i] = ctx.numeric.state_bits(i, canonicalize_real(next_i));
+        ctx.numeric
+            .observe(Site::State(i), f64::from_bits(region[i]));
     }
-
     if let Some(d) = state.d {
-        let x = if ctx.is_initial() {
-            derivative_x_for_start(ctx, e, config)
+        let x_d = if ctx.is_initial() {
+            canonicalize_real(derivative_x_for_start(ctx, e, config))
         } else {
             f64::from_bits(region[d])
         };
-        let next_d = first_order_filter_implicit(ctx.numeric, x, e, config.derivative_time(), dt);
-        region[d] = ctx.numeric.state_bits(d, canonicalize_real(next_d));
+        region[d] = ctx.numeric.state_bits(d, x_d);
     }
-
-    if let Some(prev_trigger) = state.prev_trigger {
-        region[prev_trigger] =
-            u64::from(settled_input(inputs, TRIGGER_PORT, PID_WITH_RESET_INPUTS, 0).w);
+    if let Some(held_e) = state.held_e {
+        region[held_e] = ctx.numeric.state_bits(held_e, e);
     }
 }
 
-/// `CDL.Reals.PID` — limited P/PI/PD/PID controller with Buildings-style back-calculation
-/// anti-windup. Param-dependent `[A]`/`[S]`: P mode has no state; PI/PD/PID allocate only the
-/// active term state. Feedthrough is always `y <- {u_s, u_m}`; PID is never a loop cut.
+/// `CDL.Reals.PID` — limited P, PI, PD or PID controller with back-calculation anti-windup, its
+/// error held between frames.
+///
+/// - **Over an interval** the integrator and the filter state take the exact response to the error
+///   of the frame that starts it. At a limit the integrator relaxes toward the value that keeps the
+///   unlimited output `k*Ni*e` beyond the limit, with the time constant `Ti*Ni`, however long the
+///   interval is. The output of frame `k` is the response up to `t(k)`, with the frame's own error
+///   in `P` and `D`; that error acts on the states from there on.
+/// - **The first frame** emits `k*e + yd_start + xi_start` within the limits, and seeds the filter
+///   state from its own error so that the derivative term is `yd_start`. A frame at the previous
+///   frame's time keeps both states bit for bit and replaces the held error.
+/// - The mode decides the kind and the state: P mode has no state; PI, PD and PID keep the states of
+///   their active terms and the held error. Feedthrough is always `y <- {u_s, u_m}`; the class is
+///   never a loop cut.
+/// - **Non-finite signals in reference execution.** A NaN or infinite error held over an interval
+///   makes the integrator NaN, and the filter state the sum of the two (a NaN, or an infinity).
+///   So does a finite error whose `k*e` or `k*Nd*(e - xD)` is beyond the double range, for the
+///   integrator only; the frame that supplies it usually still emits a limit. The class has no
+///   reinitialisation: only a restored snapshot or a new run clears a NaN state. A repeated time
+///   that replaces such an error before an interval has passed keeps it out of both states, except
+///   that the first frame seeds the filter state from its own error at once. Checked execution
+///   refuses the frame that supplies the error.
+///
+/// State words, those of the mode only: the integrator, the filter state, the held error.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pid {
     pub(crate) config: ControllerConfig,
@@ -439,13 +467,7 @@ impl Block for Pid {
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
-        let state = layout(self.config, false);
-        if let Some(i) = state.i {
-            region[i] = self.config.xi_start.to_bits();
-        }
-        if let Some(d) = state.d {
-            region[d] = 0.0f64.to_bits();
-        }
+        init_pid(self.config, false, region);
     }
 
     fn validate_state(&self, region: &[u64], _state_t: f64, _prev_t: f64) -> Result<(), String> {
@@ -454,14 +476,12 @@ impl Block for Pid {
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
-        emit_pid(
-            ctx,
-            inputs,
-            self.config,
-            None,
-            layout(self.config, false),
-            emit,
-        );
+        let state = layout(self.config, false);
+        emit_pid(ctx, inputs, self.config, None, state, emit);
+    }
+
+    fn advance_state(&self, ctx: &Ctx<'_>, region: &mut [u64]) {
+        advance_pid(ctx, self.config, false, region);
     }
 
     fn emit_from_state(
@@ -471,38 +491,42 @@ impl Block for Pid {
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        emit_pid(
-            ctx,
-            inputs,
-            self.config,
-            Some(region),
-            layout(self.config, false),
-            emit,
-        );
+        let state = layout(self.config, false);
+        emit_pid(ctx, inputs, self.config, Some(region), state, emit);
     }
 
-    fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        update_pid_state(ctx, inputs, self.config, false, region);
+    fn commit_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        commit_pid(ctx, inputs, self.config, false, region);
     }
 }
 
-/// `CDL.Reals.PIDWithReset` — limited PID plus an integrator reset on `trigger` events. The data
-/// path feeds through on `u_s,u_m`. In the PI and PID modes `trigger` feeds through as well: the
-/// frame of a `trigger` event (after frame 0) emits the reset controller, with the integrator back-solved to
-/// `y_reset - (yP + yD)` from that frame's terms. The reset target is the build-time `y_reset`
-/// parameter, which follows `PIDWithReset.mo` and defaults to the resolved `xi_start`. In modes
-/// without integral action, reset is dormant, no trigger state is allocated, and `trigger` does not
-/// feed through (P mode still reads it when it fires, so feedback into it from `y` is a
-/// block-granularity loop).
-/// OpenModelica 1.25.1 agrees exactly at every frame of a PI with `Ti = 1e20` s (integral held),
-/// with the trigger true from frame 0 and with it rising at frame 1 (`oce-conformance`'s
-/// `open_modelica_event_triggers.rs`, issue #670), and to 1e-12 at each engine reset of the
-/// Building 33 valve sequence (`oce-verify`, issue #787). `trigger` takes the settled-value rule
-/// (issue #800, `docs/design/pulse-event-inputs.md`): fed by a pulse true on consecutive frames
-/// (`Change` of an enable that falls and rises on consecutive frames) it resets at each, as
-/// OpenModelica does; at the initial frame it resets on `i -> w -> s` (a sample instant at the
-/// start, a negated initialisation pulse; never a level). A tainted `u_s` or `u_m` keeps the
-/// rising edge.
+/// `CDL.Reals.PIDWithReset` — the controller of [`Pid`] with an integrator reset on `trigger`
+/// events.
+///
+/// - **At a reset** (after frame 0) the frame emits `y_reset` within the limits: the integrator is
+///   `y_reset - (P + D)` from that frame's own error and the filter state as advanced to it. The
+///   integral of the interval that ends there is discarded, the next interval starts from the
+///   reset value, and the filter state goes on. `y_reset` is a build-time parameter that defaults to
+///   the resolved `xi_start`, as in `PIDWithReset.mo`.
+/// - **`trigger`** takes the settled-value rule (issue #800, `docs/design/pulse-event-inputs.md`):
+///   fed by a pulse true on consecutive frames (`Change` of an enable that falls and rises on
+///   consecutive frames) it resets at each, as OpenModelica does; at the initial frame it resets on
+///   `i -> w -> s` (a sample instant at the start, a negated initialisation pulse; never a level).
+///   A tainted `u_s` or `u_m` keeps the rising edge.
+/// - **Feedthrough** `y <- {u_s, u_m}`, and `trigger` in the modes with an integrator. In P and PD
+///   mode a reset does nothing, no trigger state is kept, and `trigger` does not feed through (the
+///   block still reads it when it fires, so feedback into it from `y` is a block-granularity loop).
+/// - **A reset clears a NaN integrator, not a NaN filter state.** Upstream reinitialises only the
+///   integrator. After a NaN or infinite error in PID mode the filter state is not finite either:
+///   the reset frame then emits a NaN, and only a restored snapshot or a new run clears it. In PI
+///   mode, and after a finite error whose terms are beyond the double range, a reset at a frame with
+///   ordinary terms clears the integrator. Every other rule of [`Pid`] holds.
+/// - With the integral held (`Ti = 1e20` s) OpenModelica 1.25.1 agrees at every frame of a PI, with
+///   the trigger true from frame 0 and with it rising at frame 1 (`oce-conformance`'s
+///   `open_modelica_event_triggers.rs`, issue #670).
+///
+/// State words, those of the mode only: the integrator, the filter state, the held error, the
+/// previous `trigger`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PidWithReset {
     pub(crate) config: ControllerConfig,
@@ -544,16 +568,7 @@ impl Block for PidWithReset {
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
-        let state = layout(self.config, true);
-        if let Some(i) = state.i {
-            region[i] = self.config.xi_start.to_bits();
-        }
-        if let Some(d) = state.d {
-            region[d] = 0.0f64.to_bits();
-        }
-        if let Some(prev_trigger) = state.prev_trigger {
-            region[prev_trigger] = 0;
-        }
+        init_pid(self.config, true, region);
     }
 
     fn validate_state(&self, region: &[u64], _state_t: f64, _prev_t: f64) -> Result<(), String> {
@@ -562,14 +577,12 @@ impl Block for PidWithReset {
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
-        emit_pid(
-            ctx,
-            inputs,
-            self.config,
-            None,
-            layout(self.config, true),
-            emit,
-        );
+        let state = layout(self.config, true);
+        emit_pid(ctx, inputs, self.config, None, state, emit);
+    }
+
+    fn advance_state(&self, ctx: &Ctx<'_>, region: &mut [u64]) {
+        advance_pid(ctx, self.config, true, region);
     }
 
     fn emit_from_state(
@@ -579,17 +592,28 @@ impl Block for PidWithReset {
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        emit_pid(
-            ctx,
-            inputs,
-            self.config,
-            Some(region),
-            layout(self.config, true),
-            emit,
-        );
+        let state = layout(self.config, true);
+        emit_pid(ctx, inputs, self.config, Some(region), state, emit);
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        update_pid_state(ctx, inputs, self.config, true, region);
+        let state = layout(self.config, true);
+        if let Some(i) = state.i
+            && reset_event(ctx, inputs, region, state)
+        {
+            // Emission observed these terms: the frame's own error, the advanced filter state.
+            let ctx = &ctx.already_emitted();
+            let e = self.config.error(ctx, inputs);
+            let y_pd = proportional_plus_derivative(ctx, e, self.config, Some(region), state);
+            region[i] = reset_integral(ctx, self.config, y_pd).to_bits();
+        }
+        if let Some(prev_trigger) = state.prev_trigger {
+            let trigger = settled_input(inputs, TRIGGER_PORT, PID_WITH_RESET_INPUTS, 0);
+            region[prev_trigger] = u64::from(trigger.w);
+        }
+    }
+
+    fn commit_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        commit_pid(ctx, inputs, self.config, true, region);
     }
 }

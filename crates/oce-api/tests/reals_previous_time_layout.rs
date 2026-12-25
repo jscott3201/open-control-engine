@@ -9,10 +9,9 @@
 //! - **The blob**: its class table carries each class's signature hash, which covers the class's
 //!   state length. All six classes of the fixture lost a word, so decoding stops at
 //!   [`BlobError::ClassSignatureMismatch`] for class 0 (`Derivative`), before any state is
-//!   allocated. Four have since taken words for the inputs they hold (issues #1212 and #1213).
-//!   `Derivative` took two, so it is one longer than in the fixture. `IntegratorWithReset`,
-//!   `LimitSlewRate` and `Ramp` took one and have their old hashes again, so for those the version
-//!   alone tells the layouts apart. The model's content id, which the header also carries, is the
+//!   allocated. All six have since taken words for the inputs they hold (issues #1212, #1213 and
+//!   #1214). `Derivative` took two, so it is one longer than in the fixture. The other five took
+//!   one and have their old hashes again, so for those the version alone tells the layouts apart. The model's content id, which the header also carries, is the
 //!   same in both.
 //! - **The snapshot**: its body is eight bytes short of this build's, whatever the model, so
 //!   decoding stops at `MalformedSnapshot` where the skipped total belongs. The second snapshot
@@ -144,19 +143,19 @@ fn a_blob_with_previous_time_words_is_refused_by_its_class_signature() {
     // It is the same model: one content id, whatever the classes store.
     assert!(old.content_id.is_some());
     assert_eq!(old.content_id, new.content_id);
-    // Each class lost the word, and its hash moved with it. Four have since taken words for the
-    // inputs they hold (issues #1212 and #1213): where that is one word, the length and the hash
-    // are the old ones again with another meaning in the words, and only the engine version tells
-    // the two apart. `Derivative` holds two inputs.
+    // Each class lost the word, and its hash moved with it. All six have since taken words for
+    // the inputs they hold (issues #1212, #1213 and #1214): where that is one word, the length and
+    // the hash are the old ones again with another meaning in the words, and only the engine
+    // version tells the two apart. `Derivative` holds two inputs.
     let (old, new) = (classes(&old), classes(&new));
     assert_eq!(old.len(), 6);
     assert!(old.keys().eq(new.keys()));
     for (class, (hash, words)) in old {
         let (new_hash, new_words) = new[class];
-        let held_inputs = match class {
-            "CDL.Reals.Derivative" => 2,
-            "CDL.Reals.IntegratorWithReset" | "CDL.Reals.LimitSlewRate" | "CDL.Reals.Ramp" => 1,
-            _ => 0,
+        let held_inputs = if class == "CDL.Reals.Derivative" {
+            2
+        } else {
+            1
         };
         assert_eq!(hash == new_hash, held_inputs == 1, "{class}");
         assert_eq!(words - 1 + held_inputs, new_words, "{class}");
@@ -179,9 +178,9 @@ fn a_snapshot_with_previous_time_words_is_refused_and_changes_nothing() {
         .into_bytes();
     assert_ne!(current, loaded);
     assert_eq!(
-        current.len() + 8,
-        with_skipped_total(&bytes).len(),
-        "six previous times fewer, five held inputs more"
+        current.len(),
+        with_skipped_total(&bytes).len() + 8,
+        "six previous times fewer, seven held inputs more"
     );
     restore_from_bytes(&mut target, &current).expect("this build's own snapshot");
     assert_eq!(

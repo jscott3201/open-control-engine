@@ -180,7 +180,7 @@ pub(super) fn goldens() -> Vec<Golden> {
             ValueKind::Real,
             time.clone(),
             outputs.iter().map(|row| r(row.damper_command)).collect(),
-            "Dampers normalizes same-tick airflow setpoint and measurement by 1.5, advances its local PI-with-reset recurrence, then applies damper overrides",
+            "Dampers normalizes same-tick airflow setpoint and measurement by 1.5, drives its local PI-with-reset, then applies damper overrides",
             inputs.clone(),
         ),
         controller_golden(

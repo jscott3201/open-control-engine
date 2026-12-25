@@ -325,7 +325,7 @@ impl Block for MovingAverage {
         let mu = f64::from_bits(region[MU_WORD]);
         let held_u = f64::from_bits(region[HELD_U_WORD]);
         // The advance raises no fault: the emit and the commit observe its result.
-        let mu = forward_euler_accumulate(Probe::default(), mu, held_u, ctx.step());
+        let mu = forward_euler_accumulate(mu, held_u, ctx.step());
         let mu = canonicalize_real(mu);
         region[MU_WORD] = mu.to_bits();
         let geometry = self.geometry();

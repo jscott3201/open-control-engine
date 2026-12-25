@@ -1,12 +1,11 @@
 //! Fine-step FreezeProtection scenario that resolves the heating-coil PI controllers.
 //!
-//! FreezeProtection.mo drives both heating-coil PI controllers with `k = 1`, `Ti = 0.5 s`. At the
-//! 60 s frame of the staged scenario forward Euler has `k*dt/Ti = 120`, so that column follows the
-//! shared discretization rather than the continuous PI. This scenario runs the same source-default
-//! graph at `dt = 1/16 s` (`k*dt/Ti = 0.125`), where forward Euler tracks the continuous PI to
-//! within one frame of integral action. Every input breakpoint lies on the 1/16 s grid, so the
-//! inputs are exactly piecewise constant between frames and the continuous-time PI response has a
-//! closed form that `oce-conformance` checks this trace against.
+//! FreezeProtection.mo drives both heating-coil PI controllers with `k = 1`, `Ti = 0.5 s`. In the
+//! 60 s frame of the staged scenario such a loop passes 120 integral times, so that column shows
+//! limits and settled values. This scenario runs the same source-default graph at `dt = 1/16 s`
+//! (`k*dt/Ti = 0.125`), where the ramps and the relaxations behind a limit show. The inputs are
+//! constant from each frame to the next in both, so the continuous-time PI response has a closed
+//! form that `oce-conformance` checks both columns against.
 //!
 //! The window covers the 300 s stage-1/2/3 timers with the supply air at 0.5 C, steps the
 //! mixed-air temperature to drive the stage-3 PI through a ramp, saturation and an unsaturated
@@ -48,7 +47,7 @@ pub(super) fn goldens() -> Vec<Golden> {
                 time.clone(),
                 samples(signal, &trace),
                 "FreezeProtection source-default at a 1/16 s frame step (k*dt/Ti=0.125): supply air at 0.5 C latches stages 1, 2 and 3 at 300 s; mixed air steps to 299.75 K at 300 s, 300.5 K at 304 s and 300.15 K at 305 s; operator reset to stage 2 at 312 s; supply air steps to 280.0 K at 314 s, 278.85 K at 318 s, 279.35 K at 322 s and 279.15 K at 323.5 s",
-                "Pinned FreezeProtection.mo source-default graph at a frame step well below the heating-coil PI integral time (Ti=0.5 s), so forward Euler tracks the continuous PI with anti-windup; every input breakpoint lies on the frame grid",
+                "Pinned FreezeProtection.mo source-default graph at a frame step well below the heating-coil PI integral time (Ti=0.5 s), so the ramps and the anti-windup relaxations of the loop show between frames",
                 inputs.clone(),
             )
         })

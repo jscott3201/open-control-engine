@@ -6,7 +6,7 @@ use Value::{Boolean, Integer, Real};
 use oce_blocks::Ctx;
 
 /// The pass that observes `class`'s Real state writes. A class that holds an input over the
-/// interval (issues #1212 and #1213) has written its last word only at the commit, and observes
+/// interval (issues #1212 to #1214) has written its last word only at the commit, and observes
 /// them all there.
 fn write_pass(class: &str) -> Pass {
     match class {
@@ -15,6 +15,8 @@ fn write_pass(class: &str) -> Pass {
         | "CDL.Reals.Derivative"
         | "CDL.Reals.LimitSlewRate"
         | "CDL.Reals.Ramp"
+        | "CDL.Reals.PID"
+        | "CDL.Reals.PIDWithReset"
         | "CDL.Logical.TimerAccumulating" => Pass::Commit,
         _ => Pass::Update,
     }
@@ -336,61 +338,38 @@ fn controller_writes(writes: &mut Cases<'_>) {
             class,
             &[("controllerType", controller(4))],
             &[(0.0, inputs), (1.0, inputs)],
-            &[0, 1],
+            &[0, 1, 2],
             Some(Site::Expression(Expression::UnlimitedOutput)),
         );
     }
 }
 
+/// The output of a frame can be an ordinary limit while a state the frame writes is not finite. The
+/// emission of a later frame would show that; the commit of this one refuses it.
 #[test]
-fn clipped_controllers_emit_the_limit_before_an_update_equation_overflows() {
+fn clipped_controllers_emit_the_limit_before_the_seed_of_the_filter_state_overflows() {
     for class in ["CDL.Reals.PID", "CDL.Reals.PIDWithReset"] {
-        for (scale, extreme) in [(16.0, false), (f64::MAX, true)] {
-            for (params, error, time, seed_frame, expression) in [
-                (
-                    vec![("Ni", Real(0.5))],
-                    scale,
-                    0.0,
-                    false,
-                    Expression::AntiWindupCorrection,
-                ),
-                (
-                    vec![
-                        ("xi_start", Real(scale / 2.0)),
-                        ("Ni", Real(4.0)),
-                        ("Ti", Real(1.0)),
-                    ],
-                    scale / 4.0,
-                    12.0,
-                    true,
-                    Expression::IntegralSum,
-                ),
-                (
-                    vec![
-                        ("controllerType", controller(3)),
-                        ("Td", Real(1.0)),
-                        ("Nd", Real(1.0)),
-                    ],
-                    scale,
-                    1.0,
-                    true,
-                    Expression::FilterNumerator,
-                ),
+        for (yd_start, extreme) in [(16.0, false), (f64::MAX, true)] {
+            for (mode, td, nd, expression) in [
+                (3, 2.0, 1.0, Expression::DerivativeSeedProduct),
+                (4, 2.0, 1.0, Expression::DerivativeSeedProduct),
+                (3, 0.5, 0.5, Expression::DerivativeSeedOffset),
             ] {
-                let mut inputs = vec![Real(error), Real(0.0)];
+                let params = [
+                    ("controllerType", controller(mode)),
+                    ("Td", Real(td)),
+                    ("Nd", Real(nd)),
+                    ("yd_start", Real(yd_start)),
+                ];
+                let mut inputs = vec![Real(0.0), Real(0.0)];
                 if class.ends_with("WithReset") {
                     inputs.push(Boolean(false));
                 }
-                let mut frames = Vec::new();
-                if seed_frame {
-                    frames.push((0.0, inputs.as_slice()));
-                }
-                frames.push((time, inputs.as_slice()));
                 let y = trace_in_pass(
                     class,
                     &params,
-                    &frames,
-                    Pass::Update,
+                    &[(0.0, &inputs)],
+                    Pass::Commit,
                     extreme.then_some((Site::Expression(expression), NonFinite::PositiveInfinity)),
                 );
                 assert!(y[0].bit_eq(&Real(1.0)), "{class} {expression:?}: yMax");

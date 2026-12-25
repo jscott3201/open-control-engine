@@ -62,8 +62,8 @@ skipped cell and no stored result that stands in for a missing run.
 `expm1` and `log1p` joined `oce-blocks`' `math` module ahead of the continuous classes that need
 them (issue [#1209](https://github.com/jscott3201/open-control-engine/issues/1209), decision
 D3 of the block-wise hold note, `docs/design/block-wise-hold.md`). `Derivative`, `LimitSlewRate` and
-`Ramp` call `expm1` since issue #1213 ([below](#classes-that-hold-a-decay-in-their-state)); no
-class calls `log1p` yet. The functions themselves are observed in every strict-bit cell, through a
+`Ramp` call `expm1` since issue #1213, and `PID` and `PIDWithReset` since issue #1214
+([below](#classes-that-hold-a-decay-in-their-state)); no class calls `log1p`. The functions themselves are observed in every strict-bit cell, through a
 table of their own beside the corpus:
 [`functions.tsv`](../crates/oce-conformance/tests/fixtures/strict_bits/functions.tsv), 96 inputs
 of `expm1` and 82 of `log1p`. They are the IEEE special values, signed zeros and every class of
@@ -99,15 +99,17 @@ need no observation; `oce-blocks` tests them against an integer definition of th
 
 ## Classes that hold a decay in their state
 
-`CDL.Reals.Derivative`, `LimitSlewRate` and `Ramp` carry their state from frame to frame by the exact
-response to the input held between them (issue
-[#1213](https://github.com/jscott3201/open-control-engine/issues/1213)), so a result of `expm1` stays
-in the state and reaches every later frame. Decision D4 of the block-wise hold note asks for native
-evidence of such state before any golden of these classes is accepted. The corpus cannot take it: it
+`CDL.Reals.Derivative`, `LimitSlewRate` and `Ramp` (issue
+[#1213](https://github.com/jscott3201/open-control-engine/issues/1213)), and `PID` and `PIDWithReset`
+(issue [#1214](https://github.com/jscott3201/open-control-engine/issues/1214)), carry their state from
+frame to frame by the exact response to the input held between them. So a result of `expm1`, and in the
+PID classes of `exp` and `log`, stays in the state and reaches every later frame. Decision D4 of the
+block-wise hold note asks for native evidence of such state before any golden of these classes is
+accepted. The corpus cannot take it: it
 is one capture of 21 signals at one Git revision, whose inventory the retained archives must match,
 and its oracle column is the goldens themselves. The frames have a table of their own,
-[`held_inputs.tsv`](../crates/oce-conformance/tests/fixtures/strict_bits/held_inputs.tsv): 83 frames
-in eight scenarios, each a one-block document that the engine loads and drives in reference
+[`held_inputs.tsv`](../crates/oce-conformance/tests/fixtures/strict_bits/held_inputs.tsv): 137 frames
+in nineteen scenarios, each a one-block document that the engine loads and drives in reference
 execution.
 
 | Scenario | What its frames show |
@@ -120,6 +122,15 @@ execution.
 | `limit-slew-rate-extremes` | a distance that overflows, an infinite `u`, a NaN that stays |
 | `ramp-active` | `active` rising twice and falling, the rate, the switch, the lag |
 | `ramp-default-time-constant` | `Td = 0.001` s: complete decays, a NaN that a rising `active` ends |
+| `pid-pi-limits` | a PI held at a limit, leaving it inside a step and crossing to the other |
+| `pid-zero-error-leave` | a PID leaving its limit with no error, over a step of `4.5e5` s |
+| `pid-ratio-rounds-to-one`, `pid-ratio-near-one` | `Ti*Ni` near `Td/Nd`, with an error of `-1e-17` |
+| `pid-ratio-rounds-to-one-long-step` | the same over a step of `1e16` s |
+| `pid-equal-time-constants` | `Ti*Ni` equal to `Td/Nd`, over a step of `5e307` s |
+| `pid-quasi-steady` | `Ti*Ni` far shorter than `Td/Nd`: a leave that the extremum of the output decides |
+| `pid-scaled-amplitudes` | terms so large that the step scales them |
+| `pid-four-switches` | a step with four switches, the most there can be |
+| `pid-with-reset`, `pid-with-reset-pi` | resets behind a limit, a repeated time, an infinite error and a NaN |
 
 `reference` is the exact continuous-time answer rounded once, from
 [`derive_held_inputs.py`](../crates/oce-conformance/tests/fixtures/strict_bits/derive_held_inputs.py):
@@ -128,14 +139,17 @@ carried unrounded over the whole scenario. The script names what each interval d
 requires each scenario to show its cases. `observed` is what the engine returned when the table was
 captured. The `held_inputs` module of the `strict_bits` binary requires every cell to return
 `observed` bit for bit, a NaN as any NaN, and `observed` to stay near `reference`: within four units
-in the last place, or 32 in `derivative-decay`. Two of its frames emit what several time constants
+in the last place, 16 in `pid-quasi-steady`, and 32 in `derivative-decay` and
+`pid-ratio-rounds-to-one-long-step`. Two frames of `derivative-decay` emit what several time constants
 leave of a far larger state, and keep that state's rounding: 23 units of 0.07 from a start of 10, and
-28 units of 0.001 from a start of 0.07.
+28 units of 0.001 from a start of 0.07. In the two PID scenarios the output is a small sum of larger
+terms. The PID scenarios cover the cases that §11 of the PID step note,
+`docs/design/pid-held-input-step.md`, names.
 `OCE_STRICT_HELD_INPUTS_OUT=<new file>` writes a capture and refuses an existing file. Like the
-corpus, this is an observation of 83 frames, not a claim about every input.
+corpus, this is an observation of 137 frames, not a claim about every input.
 
 The goldens of these classes are compared bit for bit on every target, not at the band of the 21
-corpus signals: their exponential is the same pure-Rust `libm` everywhere. Only the four native Linux
+corpus signals: their maths functions are the same pure-Rust `libm` everywhere. Only the four native Linux
 cells are evidence for that. A difference on another target is a finding, not a reason for a band.
 
 ## Receipt log

@@ -1,8 +1,9 @@
 //! G36 MultiZone VAV ReturnFanAirflowTracking sequence oracle.
 
+use crate::held_pi::HeldPi;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 
-use super::{RETURN_FAN_AIRFLOW, clamp, input_b, input_r, r, sequence_golden, unit_ticks};
+use super::{RETURN_FAN_AIRFLOW, input_b, input_r, r, sequence_golden, unit_ticks};
 
 pub(super) fn goldens() -> Vec<Golden> {
     let time = unit_ticks(8);
@@ -53,8 +54,7 @@ fn return_fan_airflow_trace(
     const Y_MIN: f64 = 0.0;
     const Y_MAX: f64 = 1.0;
 
-    let mut integral = 0.0;
-    let mut previous_time: Option<f64> = None;
+    let mut controller = HeldPi::new(K, TI, NI, Y_MIN, Y_MAX, 0.0);
     let mut speed = Vec::with_capacity(time.len());
     let mut status = Vec::with_capacity(time.len());
 
@@ -65,17 +65,9 @@ fn return_fan_airflow_trace(
         .zip(supply_fan_status)
     {
         let error = (supply - DIF_FLOW_SET) - ret;
-        let proportional = K * error;
-        let unlimited = proportional + integral;
-        let pid = clamp(unlimited, Y_MIN, Y_MAX);
+        let pid = controller.output(t, error);
         speed.push(if fan_on { pid } else { 0.0 });
         status.push(fan_on);
-
-        let dt = previous_time.map_or(0.0, |previous| (t - previous).max(0.0));
-        let anti_windup_gain = (unlimited - pid) / (K * NI);
-        let corrected_error = error - anti_windup_gain;
-        integral += (K / TI) * corrected_error * dt;
-        previous_time = Some(t);
     }
 
     (speed, status)

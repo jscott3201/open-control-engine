@@ -47,7 +47,7 @@
         "type": "real",
         "uncovered": 0,
         "worst": {
-          "exceedance": 0.020864709745257892,
+          "exceedance": 0.020876090816691617,
           "t": 65965.0
         }
       }
@@ -147,7 +147,7 @@
   "engine_version": "0.14.0",
   "kind": "commissioning",
   "passed": false,
-  "receipt_id": "receipt:fnv1a128:e4a8b2e0a1f678cc286f15b2cef6247a",
+  "receipt_id": "receipt:fnv1a128:9141cae05c045628e40c9e172f2312ee",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:9b422287934f07ba1470d7adcbf423fb",
   "timings": {

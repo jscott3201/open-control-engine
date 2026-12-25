@@ -41,14 +41,17 @@ other bits fails, and the difference is adjudicated, not copied in. See
 
 ## `held_inputs.tsv`: frames of the classes that hold a decay
 
-`held_inputs.tsv` pins 83 frames of `CDL.Reals.Derivative`, `LimitSlewRate` and `Ramp`, whose state
-goes through `expm1` (issue #1213), driven through the engine in eight scenarios. Every strict-bit
-cell must reproduce the `observed` column bit for bit (`tests/strict_bits/held_inputs.rs`). The
-`reference` column is the exact continuous-time answer, rounded once, from `derive_held_inputs.py`
-here: rational arithmetic, Python's `decimal` for the exponential, and no code of the engine or of
-`libm`. The `observed` column was captured once, on macOS arm64 in debug codegen, before any golden
-of the three classes was regenerated. To rebuild the table after a deliberate change to its
-scenarios, from the repository root:
+`held_inputs.tsv` pins 137 frames of the classes whose state goes through `expm1`, driven through the
+engine in 19 scenarios: `CDL.Reals.Derivative`, `LimitSlewRate` and `Ramp` (83 frames, issue #1213),
+and `PID` and `PIDWithReset` (54 frames, issue #1214), whose step calls `exp` and `log` too and
+locates the instants at which the output leaves or reaches a limit. Every strict-bit cell must
+reproduce the `observed` column bit for bit (`tests/strict_bits/held_inputs.rs`). The `reference`
+column is the exact continuous-time answer, rounded once, from `derive_held_inputs.py` here: rational
+arithmetic, Python's `decimal` for the exponential, and no code of the engine or of `libm`. For the
+controllers it uses the oracle in `tools/pid-held-input-step/`. The `observed` column was captured
+once, on macOS arm64 in debug codegen, and the rows of a class before any golden of that class was
+regenerated. To rebuild the table after a deliberate change to its scenarios, from the repository
+root:
 
 ```bash
 table=crates/oce-conformance/tests/fixtures/strict_bits/held_inputs.tsv

@@ -78,6 +78,7 @@ mod g36_economizer_modulations_return_fan_determinism;
 mod g36_economizer_modulations_return_fan_funnel;
 mod g36_economizer_modulations_return_fan_relief_damper_determinism;
 mod g36_economizer_modulations_return_fan_relief_damper_funnel;
+mod g36_frame_period_independence;
 mod g36_freeze_protection_determinism;
 mod g36_freeze_protection_funnel;
 mod g36_freeze_protection_heating_coil_continuous_time;

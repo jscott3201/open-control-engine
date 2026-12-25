@@ -1,6 +1,6 @@
-# Frames of the classes that hold an exponential decay in their state (issue #1213), driven through
-# the engine and observed in every strict-bit cell. Times, inputs, cases and `reference` (the exact
-# continuous-time answer, rounded once) come from derive_held_inputs.py beside this file, which
+# Frames of the classes that hold an exponential decay in their state (issues #1213 and #1214), driven
+# through the engine and observed in every strict-bit cell. Times, inputs, cases and `reference` (the
+# exact continuous-time answer, rounded once) come from derive_held_inputs.py beside this file, which
 # shares no code with the engine or libm. `observed` is what the engine returned when the table was
 # captured (README.md here says how and where); every strict-bit cell must return it bit for bit, a
 # NaN as any NaN. The inputs of a row are separated by commas, in the class's connector order.
@@ -88,3 +88,57 @@ ramp-default-time-constant	nan	finite:4020000000000000	finite:4000000000000000,f
 ramp-default-time-constant	inactive	finite:4022000000000000	finite:4000000000000000,+zero:0000000000000000	finite:4000000000000000	finite:4000000000000000
 ramp-default-time-constant	reinitialised	finite:4024000000000000	finite:4004000000000000,finite:3ff0000000000000	finite:4004000000000000	finite:4004000000000000
 ramp-default-time-constant	steady	finite:4026000000000000	finite:4004000000000000,finite:3ff0000000000000	finite:4004000000000000	finite:4004000000000000
+pid-pi-limits	start	+zero:0000000000000000	finite:c000000000000000,+zero:0000000000000000	finite:3ff0000000000000	finite:3ff0000000000000
+pid-pi-limits	two-switches	finite:4008000000000000	finite:3fb999999999999a,+zero:0000000000000000	finite:3fd3bd4bd337b5b6	finite:3fd3bd4bd337b5b2
+pid-pi-limits	between	finite:400d99999999999a	finite:3fd999999999999a,finite:3fd3333333333333	finite:3fdcb30e6293dead	finite:3fdcb30e6293dea9
+pid-pi-limits	between	finite:4010000000000000	finite:4000000000000000,+zero:0000000000000000	finite:3ff0000000000000	finite:3ff0000000000000
+pid-pi-limits	upper	finite:4050000000000000	finite:3fa999999999999a,+zero:0000000000000000	finite:3feb333333333334	finite:3feb333333333334
+pid-pi-limits	between	finite:4050266666666666	finite:3fd3333333333333,+zero:0000000000000000	finite:3ff0000000000000	finite:3ff0000000000000
+pid-pi-limits	upper	finite:4050800000000000	finite:3f947ae147ae147b,+zero:0000000000000000	finite:3fef85ef0ebf6b83	finite:3fef85ef0ebf6b82
+pid-pi-limits	one-switch	finite:4051866666666666	finite:bff4cccccccccccd,+zero:0000000000000000	+zero:0000000000000000	+zero:0000000000000000
+pid-pi-limits	lower	finite:4051933333333333	finite:bfb999999999999a,+zero:0000000000000000	finite:3fe2c4f30447dbcf	finite:3fe2c4f30447dbd0
+pid-pi-limits	between	finite:4051c00000000000	finite:3fe3333333333333,+zero:0000000000000000	finite:3ff0000000000000	finite:3ff0000000000000
+pid-pi-limits	upper	finite:408f400000000000	finite:3f947ae147ae147b,+zero:0000000000000000	finite:3feeb851eb851eb8	finite:3feeb851eb851eb9
+pid-zero-error-leave	start	+zero:0000000000000000	+zero:0000000000000000,+zero:0000000000000000	finite:3ff0000000000000	finite:3ff0000000000000
+pid-zero-error-leave	one-switch	finite:411b774000000000	finite:3f847ae147ae147b,+zero:0000000000000000	finite:3fe3697b31ec4061	finite:3fe3697b31ec4061
+pid-zero-error-leave	between	finite:411b774400000000	+zero:0000000000000000,+zero:0000000000000000	finite:3fdaaa00a1492499	finite:3fdaaa00a149249a
+pid-ratio-rounds-to-one	start	+zero:0000000000000000	finite:bc670ef54646d497,+zero:0000000000000000	finite:3ff0000000000000	finite:3ff0000000000000
+pid-ratio-rounds-to-one	one-switch	finite:404e000000000000	finite:3f847ae147ae147b,+zero:0000000000000000	finite:3fd0fa21ff2aa271	finite:3fd0fa21ff2aa273
+pid-ratio-rounds-to-one	between	finite:404e800000000000	finite:3f947ae147ae147b,+zero:0000000000000000	finite:3fd5f2b8e28a9794	finite:3fd5f2b8e28a9795
+pid-ratio-rounds-to-one-long-step	start	+zero:0000000000000000	finite:bfe0000000000000,+zero:0000000000000000	finite:3ff0000000000000	finite:3ff0000000000000
+pid-ratio-rounds-to-one-long-step	two-switches	finite:4341c37937e08000	finite:bfdeb851eb851eb8,+zero:0000000000000000	finite:3fc5c28f5c28f5d0	finite:3fc5c28f5c28f5c8
+pid-ratio-rounds-to-one-long-step	one-switch	finite:4341c37937e08002	finite:bfdd70a3d70a3d71,+zero:0000000000000000	finite:3fc55b3d557b0b1a	finite:3fc55b3d557b0b14
+pid-ratio-rounds-to-one-long-step	one-switch	finite:4341c37937e08004	finite:bfdc28f5c28f5c29,+zero:0000000000000000	finite:3fc699a88557115e	finite:3fc699a88557114a
+pid-ratio-near-one	start	+zero:0000000000000000	finite:bc670ef54646d497,+zero:0000000000000000	finite:3ff0000000000000	finite:3ff0000000000000
+pid-ratio-near-one	one-switch	finite:404e000000000000	finite:3f847ae147ae147b,+zero:0000000000000000	finite:3fe01c6bbbd7e9e4	finite:3fe01c6bbbd7e9e5
+pid-ratio-near-one	between	finite:404e800000000000	+zero:0000000000000000,+zero:0000000000000000	finite:3fd4c16e8d0b604c	finite:3fd4c16e8d0b604e
+pid-equal-time-constants	start	finite:ffc1ccf385ebc8a0	finite:bfe0000000000000,+zero:0000000000000000	finite:3ff0000000000000	finite:3ff0000000000000
+pid-equal-time-constants	two-switches	finite:7fc1ccf385ebc8a0	finite:3fb999999999999a,+zero:0000000000000000	finite:3fe6666666666666	finite:3fe6666666666666
+pid-quasi-steady	start	+zero:0000000000000000	finite:3f50624dd2f1a9fc,+zero:0000000000000000	finite:3ff0000000000000	finite:3ff0000000000000
+pid-quasi-steady	three-switches	finite:40a3880000000000	finite:3fa999999999999a,+zero:0000000000000000	finite:3fe1d3a68749901d	finite:3fe1d3a687499028
+pid-quasi-steady	one-switch	finite:40b7700000000000	finite:3f9eb851eb851eb8,+zero:0000000000000000	finite:3fe8f5c28f5c2ab7	finite:3fe8f5c28f5c2ab7
+pid-scaled-amplitudes	start	+zero:0000000000000000	finite:3fe0000000000000,+zero:0000000000000000	finite:ffec7b1f3cac7433	finite:ffec7b1f3cac7433
+pid-scaled-amplitudes	upper	finite:3fd3333333333333	finite:ffb55c576d815726,+zero:0000000000000000	finite:ffed854791147907	finite:ffed854791147909
+pid-scaled-amplitudes	one-switch	finite:3fe3333333333333	finite:ffbf543bf5f0e638,+zero:0000000000000000	finite:ffedded6f5420e5c	finite:ffedded6f5420e5c
+pid-scaled-amplitudes	three-switches	finite:4059000000000000	finite:ffbc0dc154156319,+zero:0000000000000000	finite:ffed482f50c7b445	finite:ffed482f50c7b444
+pid-four-switches	start	+zero:0000000000000000	finite:3ff0000000000000,+zero:0000000000000000	finite:3ff0000000000000	finite:3ff0000000000000
+pid-four-switches	four-switches	finite:4050000000000000	finite:3fec28f5c28f5c29,+zero:0000000000000000	finite:3fd6a5019a1523fb	finite:3fd6a5019a1523fc
+pid-four-switches	one-switch	finite:4050400000000000	finite:3fea8f5c28f5c28f,+zero:0000000000000000	finite:3fe35df72aaf4222	finite:3fe35df72aaf4221
+pid-four-switches	one-switch	finite:4056800000000000	finite:3fe8000000000000,+zero:0000000000000000	finite:3fec36d8c1cce7d2	finite:3fec36d8c1cce7d0
+pid-with-reset	start	+zero:0000000000000000	finite:3ff0000000000000,finite:4010000000000000,+zero:0000000000000000	finite:3ff4147ae147ae14	finite:3ff4147ae147ae14
+pid-with-reset	between	finite:3ff0000000000000	finite:3ff8000000000000,finite:4012000000000000,+zero:0000000000000000	finite:3ff27616b9ab71a6	finite:3ff27616b9ab71a5
+pid-with-reset	reset	finite:4008000000000000	finite:4000000000000000,finite:4008000000000000,finite:3ff0000000000000	finite:3ff199999999999a	finite:3ff199999999999a
+pid-with-reset	between	finite:4012000000000000	finite:4000000000000000,finite:4003333333333333,finite:3ff0000000000000	finite:4000d293f980ed73	finite:4000d293f980ed73
+pid-with-reset	between	finite:4018000000000000	finite:4022000000000000,finite:4000000000000000,+zero:0000000000000000	finite:c000000000000000	finite:c000000000000000
+pid-with-reset	reset	finite:4034000000000000	finite:4004000000000000,finite:400c000000000000,finite:3ff0000000000000	finite:3ff199999999999a	finite:3ff199999999999c
+pid-with-reset	one-switch	finite:4035000000000000	finite:4004000000000000,finite:4021000000000000,finite:3ff0000000000000	finite:3fe3a7d467178025	finite:3fe3a7d467178028
+pid-with-reset	one-switch	finite:4036000000000000	nan:7ff8000000000000,+zero:0000000000000000,+zero:0000000000000000	nan:7ff8000000000000	nan:7ff8000000000000
+pid-with-reset	nan	finite:4037000000000000	finite:3ff0000000000000,finite:4000000000000000,+zero:0000000000000000	nan:7ff8000000000000	nan:7ff8000000000000
+pid-with-reset	nan	finite:4038000000000000	finite:3ff0000000000000,finite:4000000000000000,finite:3ff0000000000000	nan:7ff8000000000000	nan:7ff8000000000000
+pid-with-reset-pi	start	+zero:0000000000000000	finite:3fd3333333333333,+zero:0000000000000000,finite:3ff0000000000000	finite:3fd3333333333333	finite:3fd3333333333333
+pid-with-reset-pi	between	finite:3ff0000000000000	finite:3fc999999999999a,+zero:0000000000000000,finite:3ff0000000000000	finite:3fe999999999999a	finite:3fe999999999999a
+pid-with-reset-pi	one-switch	finite:4000000000000000	nan:7ff8000000000000,+zero:0000000000000000,+zero:0000000000000000	nan:7ff8000000000000	nan:7ff8000000000000
+pid-with-reset-pi	nan	finite:4008000000000000	finite:3fb999999999999a,+zero:0000000000000000,+zero:0000000000000000	nan:7ff8000000000000	nan:7ff8000000000000
+pid-with-reset-pi	reset	finite:4010000000000000	finite:3fb999999999999a,+zero:0000000000000000,finite:3ff0000000000000	finite:3fe3333333333333	finite:3fe3333333333333
+pid-with-reset-pi	between	finite:4014000000000000	finite:bfd3333333333333,+zero:0000000000000000,finite:3ff0000000000000	finite:3fd999999999999a	finite:3fd9999999999999
+pid-with-reset-pi	between	finite:4016000000000000	finite:3fb999999999999a,+zero:0000000000000000,finite:3ff0000000000000	finite:3fe0000000000000	finite:3fe0000000000000

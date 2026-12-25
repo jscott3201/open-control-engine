@@ -13,7 +13,7 @@
 //!
 //! The PID classes need more than these three: their integrator has an anti-windup term that acts
 //! only at a limit, and their derivative filter has rules of its own for an error or a state that is
-//! not finite. Their step is in the child module [`pid_step`], which states its own contract; what
+//! not finite. Their step is in the child module [`mod@pid_step`], which states its own contract; what
 //! follows here is about the three kernels above.
 //!
 //! **What every kernel is.** `no_std`, allocation-free and panic-free for every `f64` operand;
@@ -38,6 +38,10 @@
 use crate::math;
 
 mod pid_step;
+
+pub(crate) use pid_step::{
+    PidStates, PidStepParameters, derivative_term, pid_step, proportional_term,
+};
 
 /// The fraction of a first-order decay completed after `a` time constants: `g(a) = 1 - e^-a`,
 /// computed as `-expm1(-a)` so that it keeps every digit for a small `a` (`1 - exp(-a)` loses

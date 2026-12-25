@@ -120,6 +120,16 @@ fn a_non_finite_operand_is_refused_before_any_arithmetic() {
             assert_eq!(after.x_i.to_bits(), CANONICAL_NAN_BITS);
             assert_eq!((trace.maths_calls, trace.products), (0, 0));
         }
+        // H2 would show a NaN as an infinity in a product whose other factors are beyond the
+        // range, as `2 k Nd` is here. With F1 and I1 in front, no product of the step meets one.
+        let mut pid = DEFAULTS;
+        pid.nd = 1e308;
+        for (e, x_d) in [(bad, 0.5), (0.5, bad)] {
+            let (after, trace) = traced(|| step(&pid, e, 0.25, x_d, 1.0));
+            assert_eq!(after.x_i.to_bits(), CANONICAL_NAN_BITS);
+            assert!(!after.x_d.is_finite());
+            assert_eq!((trace.maths_calls, trace.products), (0, 0));
+        }
     }
 }
 

@@ -2,17 +2,18 @@
 //!
 //! This independent oracle follows pinned `Dampers.mo` without importing engine code. The airflow
 //! path applies the clamped `Line`, supply/zone `Greater` hysteresis, cooling-state gate, and exact
-//! override ladder before normalizing the post-override setpoint. The damper path carries a local
-//! forward-Euler PI-with-reset recurrence with limiter back-calculation (`Ni=0.9`). A rising
+//! override ladder before normalizing the post-override setpoint. The damper path carries the
+//! limited PI with reset of `held_pi` (`Ni=0.9`): each row's error acts until the next row. A rising
 //! `u1Fan` (after the first row, which is initialisation) resets `xI := y_reset - yP` from that
-//! row's error at the instant of the event, so the reset row emits the target and skips its Euler
-//! step (Modelica `when trigger then reinit`). A false fan signal neither holds nor zeroes the controller:
+//! row's error at the instant of the event, so the reset row emits the target and what the integral
+//! did since the row before is gone (Modelica `when trigger then reinit`). A false fan signal neither holds nor zeroes the controller:
 //! `Dampers.mo` wires `u1Fan` only to `conPID.trigger` and has no fan-gating output switch.
 
+use crate::held_pi::HeldPi;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 
 use super::{
-    COOLING_ONLY_DAMPERS, buildings_line, clamp, greater_hysteretic, input_b, input_i, input_r, r,
+    COOLING_ONLY_DAMPERS, buildings_line, greater_hysteretic, input_b, input_i, input_r, r,
     sequence_golden,
 };
 
@@ -69,7 +70,8 @@ const ROWS: [Row; 34] = [
     row(290.0, 0.0, 2, 0, false, 0.012, 0),
     // D3: first false -> true fan transition at t=60 resets the PI integrator and emits y_reset.
     row(290.0, 0.0, 2, 0, true, 0.012, 0),
-    // D3: held error emits y_reset=0.01 again; a held-high fan does not reset again.
+    // D3: the error of the reset row is zero, so y_reset=0.01 stays; a held-high fan does not reset
+    // again.
     row(290.0, 0.0, 2, 0, true, 0.012, 0),
     // D5 and exact uCoo=1 knot: deadband state forces active minimum despite full cooling loop.
     row(290.0, 1.0, 2, 0, true, 0.012, 0),
@@ -103,7 +105,7 @@ const ROWS: [Row; 34] = [
     row(290.0, 0.6, 3, 1, true, 0.060, 0),
     // D2: force damper open while the hidden PI integrates a large positive error underneath.
     row(290.0, 1.0, 3, 0, true, 0.000, 2),
-    // D2: force damper closed; the same hidden PI recurrence continues without being held.
+    // D2: force damper closed; the same hidden PI continues without being held.
     row(290.0, 1.0, 3, 0, true, 0.000, 1),
     // D2: release the damper override and expose the integrated, anti-windup-bounded PI state.
     row(290.0, 1.0, 3, 0, true, 0.000, 0),
@@ -113,7 +115,8 @@ const ROWS: [Row; 34] = [
     row(290.0, 0.0, 3, 0, false, 0.090, 0),
     // D3: second false -> true edge resets the integrator and emits y_reset=0.01 at this row.
     row(290.0, 0.0, 3, 0, true, 0.090, 0),
-    // D3: held error emits the second y_reset=0.01 again before integrating.
+    // D3: the trigger stays high and does not reset again: the negative error of the reset row has
+    // carried the output from 0.01 to the lower limit.
     row(290.0, 0.0, 3, 0, true, 0.090, 0),
     // PID saturation/anti-windup: sustained maximum setpoint and zero measurement begin clipping.
     row(290.0, 0.4, 3, 2, true, 0.000, 0),
@@ -136,8 +139,7 @@ const ROWS: [Row; 34] = [
 /// Time is seconds on a 60-second grid, temperatures are kelvin, airflow is cubic metres per
 /// second, and damper position is dimensionless in `[0,1]`. The schedule covers the D1-D6 source
 /// traps, exact Line knots, two rising-edge resets, live fan-false integration, saturation,
-/// anti-windup recovery, and override pass-through. The PI state starts at `xI=0`; state updates
-/// follow each emitted sample, matching the established sequence-oracle timing convention.
+/// anti-windup recovery, and override pass-through. The PI state starts at `xI=0`.
 pub(super) fn goldens() -> Vec<Golden> {
     let time: Vec<f64> = (0..ROWS.len())
         .map(|tick| tick as f64 * SAMPLE_STEP)
@@ -145,7 +147,8 @@ pub(super) fn goldens() -> Vec<Golden> {
     let airflow_setpoint = airflow_setpoints();
     let pid = pi_with_reset_outputs(&time, &airflow_setpoint);
     assert_eq!(pid[2].to_bits(), INI_DAM.to_bits());
-    assert!((pid[24] - INI_DAM).abs() <= f64::EPSILON);
+    assert!((pid[23] - INI_DAM).abs() <= f64::EPSILON);
+    assert_eq!(pid[24].to_bits(), Y_MIN.to_bits());
     assert!(pid.iter().any(|value| value.to_bits() == Y_MAX.to_bits()));
 
     let damper_command: Vec<f64> = ROWS
@@ -176,8 +179,8 @@ pub(super) fn goldens() -> Vec<Golden> {
             ValueKind::Real,
             time,
             damper_command.into_iter().map(r).collect(),
-            "Dampers damper: local PI-with-reset recurrence, two fan rising edges, live fan-false state, flow/damper override interactions, saturation, and recovery",
-            "Dampers.mo lines 258-267 and 303-332 plus PIDWithReset.mo: normalize by 0.09, emit limited PI, then update xI with reset or Ni=0.9 back-calculation; swi2 applies only damper overrides",
+            "Dampers damper: local limited PI with reset, two fan rising edges, live fan-false state, flow/damper override interactions, saturation, and recovery",
+            "Dampers.mo lines 258-267 and 303-332 plus PIDWithReset.mo: normalize by 0.09, exact response of the limited PI (Ni=0.9) to the error held from row to row, xI := 0.01 - yP where the fan rises; swi2 applies only damper overrides",
             inputs,
         ),
     ]
@@ -219,37 +222,17 @@ fn airflow_setpoints() -> Vec<f64> {
 }
 
 fn pi_with_reset_outputs(time: &[f64], airflow_setpoint: &[f64]) -> Vec<f64> {
-    let mut integrator = 0.0;
-    let mut previous_time: Option<f64> = None;
-    let mut previous_trigger = false;
-    let mut outputs = Vec::with_capacity(ROWS.len());
-
-    for ((&t, &setpoint), row) in time.iter().zip(airflow_setpoint).zip(ROWS.iter()) {
-        let normalized_setpoint = setpoint / V_COO_MAX_FLOW;
-        let normalized_measurement = row.discharge_airflow / V_COO_MAX_FLOW;
-        let error = normalized_setpoint - normalized_measurement;
-        let proportional = K_DAM * error;
-        // Reset at the event, never at the first row (initialisation).
-        let rising_reset = previous_time.is_some() && row.supply_fan_status && !previous_trigger;
-        if rising_reset {
-            integrator = INI_DAM - proportional;
-        }
-        let unlimited = proportional + integrator;
-        let limited = clamp(unlimited, Y_MIN, Y_MAX);
-        outputs.push(limited);
-
-        let dt = previous_time.map_or(0.0, |previous| (t - previous).max(0.0));
-        // The reset row's Euler step covers the interval before the event and is not taken.
-        if !rising_reset {
-            let anti_windup_gain = (unlimited - limited) / (K_DAM * NI);
-            let corrected_error = error - anti_windup_gain;
-            integrator += (K_DAM / TI_DAM) * corrected_error * dt;
-        }
-        previous_time = Some(t);
-        previous_trigger = row.supply_fan_status;
-    }
-
-    outputs
+    let mut controller = HeldPi::new(K_DAM, TI_DAM, NI, Y_MIN, Y_MAX, 0.0);
+    time.iter()
+        .zip(airflow_setpoint)
+        .zip(ROWS.iter())
+        .map(|((&t, &setpoint), row)| {
+            let normalized_setpoint = setpoint / V_COO_MAX_FLOW;
+            let normalized_measurement = row.discharge_airflow / V_COO_MAX_FLOW;
+            let error = normalized_setpoint - normalized_measurement;
+            controller.output_with_reset(t, error, row.supply_fan_status, INI_DAM)
+        })
+        .collect()
 }
 
 fn inputs() -> Vec<InputSeries> {

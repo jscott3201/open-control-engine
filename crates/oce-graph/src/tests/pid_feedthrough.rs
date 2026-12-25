@@ -75,11 +75,11 @@ fn pid_mode_state_words_are_allocated_from_resolved_controller_type() {
 
     let pid_block = b.blocks[pid_mode.0 as usize].as_ref();
     assert_eq!(pid_block.kind(), BlockKind::Stateful);
-    assert_eq!(pid_block.state_len(), 2);
+    assert_eq!(pid_block.state_len(), 3);
     let slot = state.slot_of[pid_mode.0 as usize];
     assert_ne!(slot, usize::MAX);
-    assert_eq!(state.slots[slot].len, 2);
-    assert_eq!(state.words.len(), 2);
+    assert_eq!(state.slots[slot].len, 3);
+    assert_eq!(state.words.len(), 3);
     assert_eq!(sched.order, vec![p_mode, pid_mode]);
 }
 
@@ -132,13 +132,13 @@ fn pid_with_reset_trigger_resets_at_its_frame_end_to_end() {
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
     let mut clock = Clock::default();
     // t = 0: trigger false, emits e = 1. t = 1: the trigger rises; that frame emits the reset
-    // controller, 1 + (5 - 1) = 5. t = 2: held, emits 5. t = 3: 1 + 5 = 6.
+    // controller, 1 + (5 - 1) = 5. Held from there, each second adds e = 1: 6, then 7.
     let mut trace = Vec::new();
     for t in [0.0, 1.0, 2.0, 3.0] {
         tick_once(&b.model, &sched, &b.blocks, &mut state, clock.frame(t));
         trace.push(state.values[y.0 as usize].clone());
     }
-    for (got, want) in trace.iter().zip([1.0, 5.0, 5.0, 6.0]) {
+    for (got, want) in trace.iter().zip([1.0, 5.0, 6.0, 7.0]) {
         assert!(got.bit_eq(&Value::Real(want)), "{trace:?}");
     }
 }
@@ -177,7 +177,7 @@ fn pid_with_reset_trigger_true_from_the_first_frame_never_resets() {
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
     let mut clock = Clock::default();
     // Frame 0 is initialisation: no reset, and the held trigger is no event afterwards.
-    for (t, want) in [(0.0, 1.0), (1.0, 1.0), (2.0, 2.0)] {
+    for (t, want) in [(0.0, 1.0), (1.0, 2.0), (2.0, 3.0)] {
         tick_once(&b.model, &sched, &b.blocks, &mut state, clock.frame(t));
         assert!(
             state.values[pid_out[0].0 as usize].bit_eq(&Value::Real(want)),

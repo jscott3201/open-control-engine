@@ -34,7 +34,7 @@ const OUTPUTS: &[PointSpec] = &[
     PointSpec::real(COOLING_LOOP_SOURCE),
     PointSpec::real(HEATING_LOOP_SOURCE),
 ];
-const SPEC: SequenceSpec = SequenceSpec {
+pub(crate) const SPEC: SequenceSpec = SequenceSpec {
     name: "thermal_zones_control_loops",
     cxf: CONTROL_LOOPS,
     t_stop: (ROWS - 1) as u32,

@@ -3,7 +3,7 @@
   "scenario": "vav_single_zone",
   "signal": "cooling_signal",
   "tier": "A",
-  "source": "fixture-local composition: hand-derived from Buildings CDL elementary-block semantics over the fixture topology; not derived from, and not a reference for, any G36 sequence .mo; independent of oce-blocks",
+  "source": "fixture-local composition: hand-derived from Buildings CDL elementary-block semantics over the fixture topology; not derived from, and not a reference for, any G36 sequence .mo; independent of oce-blocks; its PI loops follow the listing of docs/design/pid-held-input-step.md with the pinned libm kernel, which the engine shares",
   "value_kind": "Real",
   "compare_regime": "exact G36 Tier-A sequence f64 trace (Value::bit_eq)",
   "n_samples": 6,
@@ -16,7 +16,7 @@
     { "name": "heating_setpoint", "value_kind": "Real", "values": [20.0, 20.0, 20.0, 20.0, 20.0, 20.0] }
   ],
   "input": "VAV: coolingPid has k=0.25, Ti=20, Ni=0.9 default, yMin=0, yMax=1, xi_start=0, reverseActing=false",
-  "reference_rule": "cooling_signal aliases internal coolingPid.y. At each tick: e=zone_temp-cooling_setpoint; y=clamp(k*e+xI,0,1); then xI += (k/Ti)*(e-(yU-y)/(k*Ni))*dt with first dt=0.",
+  "reference_rule": "cooling_signal aliases internal coolingPid.y. At each tick: xI takes the exact response of the limited PI to e of the tick before, held over the interval (none at the first tick); then e=zone_temp-cooling_setpoint and y=clamp(k*e+xI,0,1).",
   "source_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
   "source_files": "Buildings/Controls/OBC/CDL/Reals/PID.mo; Buildings/Controls/OBC/CDL/Reals/Less.mo; Buildings/Controls/OBC/CDL/Reals/AddParameter.mo; Buildings/Controls/OBC/CDL/Reals/Max.mo; Buildings/Controls/OBC/CDL/Reals/Switch.mo; Buildings/Controls/OBC/CDL/Reals/Limiter.mo; Buildings/Controls/OBC/CDL/Reals/Sources/Constant.mo",
   "fixture_status": "supported-fixture-only fixture-local composition",

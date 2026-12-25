@@ -149,6 +149,15 @@ So the receipt of such a refusal will usually name emit, and only for the PID fa
 probe covers the stored words, not the intermediate products: a slew step whose `v − y`
 overflows still has a finite, correct result.
 
+**Erratum (2026-12-25, [#1214](https://github.com/jscott3201/open-control-engine/issues/1214)).** For the PID
+family the receipt names emit too. Its emit observes the terms it adds, and `P + D + x_I` before
+the limiter, each with an expression of its own, so a non-finite integral is refused there as
+`unlimited-output`, and an error whose `P` or `D` is not representable at the frame that supplies
+it, as `proportional-term`, `derivative-term` or `proportional-plus-derivative`. A non-finite
+error is refused earlier still, at the output of the block that makes it or as a host input. What
+commit alone catches is the start value of the filter state at the first frame
+(`derivative-seed-product` and `derivative-seed-offset`).
+
 **Erratum (2026-12-18, [#1211](https://github.com/jscott3201/open-control-engine/issues/1211)): how the slew step keeps that promise.** The forms of §2 as
 written do not: with `v − y` infinite the switch time is infinite, so the whole step stays at
 the rate, overshoots past the true switch, and is infinite once `rate·h` overflows
@@ -203,7 +212,13 @@ of the largest `f64`. The host's ways out, in order of cost:
   said above. `Ramp` is not in this list: it advances only while the held `active` is true, so
   a rising `active` follows an interval with no advance and has nothing to discard. Its way out
   is a frame with `active` false: the block then emits `u`, stores its words unprobed, and
-  advances nothing after it;
+  advances nothing after it. A reset of `PIDWithReset` clears the integral only, not the filter
+  state (added on 2026-12-25 with
+  [#1214](https://github.com/jscott3201/open-control-engine/issues/1214)). A large error moves the
+  filter state too, and where that alone makes `D` overflow for an ordinary error, every later
+  frame is refused, a reset frame included. What helps there is a restore, or the repeated time of
+  the first item, but the latter only if the large error did not come with the first frame and no
+  further frame was accepted after it;
 - restore a snapshot taken before the large value was held, or start again from the initial
   state. With inputs and parameters that do not overflow, this always works. (Corrected on
   2026-12-24 with [#1212](https://github.com/jscott3201/open-control-engine/issues/1212): the note
@@ -579,7 +594,7 @@ Slice 11 retires the previous-time words and lands first; slice 12 then adds the
 
 > Slice 11 is built (#1231, #1232). Every class stores the words of the column "After slice 11";
 > the file and line references in this section are to the sources before it.
-> The held words are built for every class of this table but `PID` and `PIDWithReset` (#1212, #1213).
+> The held words are built for every class of this table (#1212, #1213, #1214).
 
 | Class | Words today | After slice 11 | After slice 12 |
 | --- | --- | --- | --- |
@@ -718,6 +733,18 @@ costs stated for every option. The alternatives not chosen follow the table.
   as `expm1` and `log1p` have: exact answers from a script, and the engine's bits, which every native
   cell must return. The entries of the PID step can join it.
 
+**Errata (2026-12-25, [#1214](https://github.com/jscott3201/open-control-engine/issues/1214)).**
+
+- **D5, what went with the PID step.** Thirteen identifiers lost their last site, not six: 12
+  (`derivative-scale`), 27 (`filter-numerator`), 28 (`filter-step-ratio`), 29 (`filtered-value`),
+  44 (`integral-increment`), 45 (`integral-sum`), 110 (`weighted-filter-input`), 116
+  (`integral-slope`), 117 (`anti-windup-numerator`), 118 (`anti-windup-denominator`), 119
+  (`anti-windup-correction`), 120 (`corrected-integral-error`) and 121 (`integral-gain`). 117 and
+  118 did not stay: no site forms an excess over a limit or `k·Ni`. 12, 44, 45, 116 and 121, which
+  D5 does not name, were products of the explicit integral step and of the old derivative gain
+  (decision R5 of the [step note](pid-held-input-step.md)).
+- **D4.** The entries of the PID step joined `held_inputs.tsv`.
+
 **Considered and not chosen.**
 
 - **D1.** Keeping the audit's cap (halve the step to a fixed depth, then refuse) costs the
@@ -743,7 +770,7 @@ costs stated for every option. The alternatives not chosen follow the table.
 
 | Evidence | Re-bless |
 | --- | --- |
-| Per-class goldens under `tools/golden-gen/goldens/CDL/` | `Reals/IntegratorWithReset`, `PID`, `PIDWithReset`, `Derivative`, `MovingAverage`, `LimitSlewRate`, `Ramp` and `Logical/TimerAccumulating`. The generator derives each response in its own arithmetic form, not the engine's. (Corrected on 2026-12-24 with [#1213](https://github.com/jscott3201/open-control-engine/issues/1213): for the decays the goldens are bit-exact and another form differs in the last place, so the generator transcribes the forms of §2, with its own pinned `libm`. Its tests hold them against the textbook exponential, a fine-step integration and answers in exact arithmetic.) |
+| Per-class goldens under `tools/golden-gen/goldens/CDL/` | `Reals/IntegratorWithReset`, `PID`, `PIDWithReset`, `Derivative`, `MovingAverage`, `LimitSlewRate`, `Ramp` and `Logical/TimerAccumulating`. The generator derives each response in its own arithmetic form, not the engine's. (Corrected on 2026-12-24 with [#1213](https://github.com/jscott3201/open-control-engine/issues/1213): for the decays the goldens are bit-exact and another form differs in the last place, so the generator transcribes the forms of §2, with its own pinned `libm`. Its tests hold them against the textbook exponential, a fine-step integration and answers in exact arithmetic. The same holds for the PI of [#1214](https://github.com/jscott3201/open-control-engine/issues/1214), whose listing it transcribes for the case without a derivative term.) |
 | G36 fixture goldens | The 14 fixtures that hold a continuous class; the golden of every other fixture stays byte-identical. |
 | Library evidence | Its 13 routines that hold a continuous class, in `open-control-library`. |
 | Blobs and snapshots | Those that hold a converted class, by layout, at each of the switches B5, B6 and B7 (§11). All blobs and snapshots move once more, by version, in B5, which bumps the workspace to 0.14.0. |
@@ -796,7 +823,11 @@ class; a fuzz of each step against a fine-step reference, and of the PID step ag
 high-precision oracle on the cases #1207 requires; the edge rules of §1 one by one; the tests
 #1153 marked as pinning a defect, flipped to the continuous values their rustdoc states;
 `g36_freeze_protection_heating_coil_continuous_time.rs` tightened from an Euler bound to
-rounding, and the `frame_rate_dependence` labels removed where the dependence is gone.
+rounding, and the `frame_rate_dependence` labels removed where the dependence is gone. (It is not
+gone everywhere, 2026-12-25, [#1214](https://github.com/jscott3201/open-control-engine/issues/1214). The three
+labels of the return fan's direct-pressure sequence stay: its PI has an error that moves between
+frames, from a `MovingAverage`, and holds it over each frame. That is `CT-CHAIN`, not the PI's own
+step. The other five labels went.)
 
 **The Library's vectors do not all pass unchanged.** (Corrected on 2026-12-24 with
 [#1212](https://github.com/jscott3201/open-control-engine/issues/1212). The note predicted that
@@ -893,7 +924,8 @@ is consistent and tested, but it is a development state. This note's requirement
 is not tagged in it, from B5 until B7 is in, because the ruling is one input-hold change with the
 exact PID step in it.
 The price of not waiting is that a G36 fixture holding both a PID and another continuous class
-is re-blessed twice; the PID's own goldens move once, in B7.
+is re-blessed twice; the PID's own goldens move once, in B7. (B7 is in since 2026-12-25,
+[#1214](https://github.com/jscott3201/open-control-engine/issues/1214), and the interim is over.)
 
 **Not split further.** A class cannot be half converted: its advance, its held word, its
 layout and its golden move together. B5 and B6 could be cut per class at the price of

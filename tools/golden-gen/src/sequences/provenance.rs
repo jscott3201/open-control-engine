@@ -293,84 +293,75 @@ pub(super) fn g36_intent_divergence(sequence: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether a registered G36 scenario drives an integrating `CDL.Reals.PID` or `PIDWithReset`.
+///
+/// Its reference takes that loop from `held_pi.rs`, a transcription of the listing the engine's
+/// kernel is transcribed from too. The conformance suite `g36_reference_frame_rate_labels`
+/// compares this set with the fixtures.
+pub(crate) fn holds_an_integrating_pi(sequence: &str) -> bool {
+    matches!(
+        sequence,
+        COOLING_ONLY_CONTROLLER
+            | COOLING_ONLY_DAMPERS
+            | ECONOMIZER_CONTROLLER_SINGLE_DAMPER_RELIEF_DAMPER_FIXED_21
+            | ECONOMIZER_LIMITS_COMMON
+            | FREEZE_PROTECTION
+            | FREEZE_PROTECTION_FINE_STEP
+            | RETURN_FAN_AIRFLOW
+            | RETURN_FAN_DIRECT_PRESSURE
+            | SUPPLY_FAN
+            | SUPPLY_SIGNALS
+            | THERMAL_ZONES_CONTROL_LOOPS
+            | VAV
+    )
+}
+
 /// Return the note for a reference signal whose values depend on the frame step, or `None` when
 /// no such dependence is recorded.
 ///
-/// A frame-rate-dependent signal is still computed without `oce-blocks`, but it follows a
-/// fixed-step discretization the engine shares, so agreement checks the transcription of that
-/// discretization rather than continuous-time `.mo` behaviour.
+/// A frame-rate-dependent signal is still computed without `oce-blocks`, but it samples a moving
+/// value at frames as the engine does, so agreement checks that shared convention rather than
+/// continuous-time `.mo` behaviour.
 ///
 /// # Criterion
-/// Every PI/PID integrator in these references uses forward Euler at the golden's frame step:
-/// `xI += (k/Ti)*(e-(yU-y)/(k*Ni))*dt`. Applied to the integrator's own time constant `Ti/k`,
-/// forward Euler has amplification factor `1 - k*dt/Ti`, which reaches -1 at `k*dt/Ti = 2`: from
-/// there on the discrete recurrence no longer tracks the continuous PI (it overshoots by at least
-/// the full error each frame, typically saturating between its limits every frame), so the
-/// values depend on the frame step. A signal is labelled when an integrating PI with
-/// `k*dt/Ti >= 2` reaches it. The labelled cases are 120 (freeze protection heating coil, the
-/// single-damper economizer controller minimum-OA loop) and 2 (both return-fan scenarios).
-/// Sub-threshold PI references still use the same recurrence and are treated as
-/// frame-step-insensitive at their step: cooling_only_dampers 0.2, cooling_only_controller 0.1,
-/// vav_single_zone 0.0125, thermal_zones_control_loops ~0.0067, multizone_vav_supply_fan
-/// ~0.0017, multizone_vav_economizer_limits_common ~4.2e-4, multizone_vav_supply_signals
-/// ~8.3e-5, and multizone_vav_freeze_protection_fine_step 0.125 (the FreezeProtection heating-coil
-/// PI at a 1/16 s frame, the continuous-time counterpart of the labelled 60 s column, which
-/// `oce-conformance` checks against the closed-form PI response). No scenario lies in `[0.2, 2)`. The conformance suite
-/// `g36_reference_frame_rate_labels` recomputes these ratios from the fixtures and fails when the
-/// labels and the criterion disagree.
+/// Every PI in these references takes the exact response to the error a frame holds until the next
+/// one (`docs/design/pid-held-input-step.md`), so splitting a frame under unchanged inputs leaves
+/// its output where it was. What remains is the hold itself: an error that comes through a block
+/// whose output moves between frames is seen only at frames. If it moves by `d` over a frame of
+/// `dt`, the integral misses up to `(k/Ti)*d*dt/2`, which is the whole move or more from
+/// `k*dt/Ti = 2` on. A signal is labelled when an integrating PI with such an error and
+/// `k*dt/Ti >= 2` reaches it. That is the return fan's direct-pressure loop, whose error comes from
+/// a `MovingAverage`, at a ratio of 2.
+///
+/// Two more loops have an error that moves between frames, both far below the threshold: the
+/// damper loop of cooling_only_controller (0.1), whose setpoint follows the cooling loop, and
+/// multizone_vav_supply_fan (~0.0017), whose setpoint passes a `FirstOrderHold`. The errors of
+/// every other loop come from sequence inputs and constants, whatever its ratio:
+/// multizone_vav_freeze_protection and the economizer controller 120, return_fan_airflow_tracking
+/// 2, cooling_only_dampers 0.2, multizone_vav_freeze_protection_fine_step 0.125, vav_single_zone
+/// 0.0125, thermal_zones_control_loops ~0.0067, multizone_vav_economizer_limits_common ~4.2e-4 and
+/// multizone_vav_supply_signals ~8.3e-5. No loop with a moving error lies in `[0.2, 2)`. The
+/// conformance suite `g36_reference_frame_rate_labels` derives the ratios and the errors' sources
+/// from the fixtures and fails when the labels and the criterion disagree, and
+/// `g36_frame_period_independence` runs the engine at finer frames and finds the same signals.
 ///
 /// # Panics
 /// Panics when `sequence` is not one of the registered G36 scenarios.
 pub(super) fn frame_rate_dependence(sequence: &str, signal: &str) -> Option<&'static str> {
     match (sequence, signal) {
-        (FREEZE_PROTECTION, "heating_coil_command") => Some(
-            "frame-rate dependent: the FreezeProtection.mo heating-coil PI controllers (k=1, \
-             Ti=0.5 s) are integrated by forward Euler at the 60 s frame step, applied after \
-             each frame's output: xI += (k/Ti)*(e-(yU-y)/(k*Ni))*dt with dt=60 s. Because \
-             k*dt/Ti=120 the integrator saturates every frame and the stage-1 and stage-3 \
-             outputs alternate between yMax=1 and yMin=0. The engine uses the same forward-Euler \
-             recurrence, so this column checks that shared discretization, not an independent \
-             continuous-time derivation of FreezeProtection.mo. The \
-             multizone_vav_freeze_protection_fine_step scenario runs the same graph at a 1/16 s \
-             frame (k*dt/Ti=0.125), where oce-conformance checks this column against the \
-             closed-form continuous-time PI response",
-        ),
-        (
-            ECONOMIZER_CONTROLLER_SINGLE_DAMPER_RELIEF_DAMPER_FIXED_21,
-            "outdoor_damper_min_limit" | "outdoor_damper_command" | "return_damper_command",
-        ) => Some(
-            "frame-rate dependent: this signal is driven by the Controller.mo damLim minimum-OA \
-             PI loop (k=1, Ti=TiMinOA=0.5 s), integrated by forward Euler at the 60 s frame \
-             step, applied after each frame's output: xI += (k/Ti)*(e-(yU-y)/(k*Ni))*dt with \
-             dt=60 s, reset to y_reset-k*e (y_reset=0) at the frame where the supply-fan status \
-             rises after the first frame, which then emits from the reset integrator and skips \
-             its step. Because k*dt/Ti=120 \
-             the integrator saturates every frame and the loop output alternates between its \
-             limits, which outdoor_damper_min_limit carries into the outdoor and return damper \
-             commands. The engine uses the same forward-Euler recurrence, so this column checks \
-             that shared discretization, not an independent continuous-time derivation of \
-             Controller.mo",
-        ),
-        (RETURN_FAN_AIRFLOW, "return_fan_speed") => Some(
-            "frame-rate dependent: the ReturnFanAirflowTracking.mo conP PI loop (k=1, Ti=0.5 s) \
-             is integrated by forward Euler at the 1 s frame step, applied after each frame's \
-             output: xI += (k/Ti)*(e-(yU-y)/(k*Ni))*dt with dt=1 s, so k*dt/Ti=2 and each \
-             frame's integral step is twice the error. The values change with the frame step. \
-             The engine uses the same forward-Euler recurrence, so this column checks that \
-             shared discretization, not an independent continuous-time derivation of \
-             ReturnFanAirflowTracking.mo",
-        ),
         (
             RETURN_FAN_DIRECT_PRESSURE,
             "relief_damper_command" | "discharge_pressure_setpoint" | "return_fan_speed",
         ) => Some(
             "frame-rate dependent: this signal is a Line of the ReturnFanDirectPressure.mo conP \
-             PI loop (k=1, Ti=0.5 s), integrated by forward Euler at the 1 s frame step, \
-             applied after each frame's output: xI += (k/Ti)*(e-(yU-y)/(k*Ni))*dt with dt=1 s, \
-             so k*dt/Ti=2 and each frame's integral step is twice the error. The values change \
-             with the frame step. The engine uses the same forward-Euler recurrence, so this \
-             column checks that shared discretization, not an independent continuous-time \
-             derivation of ReturnFanDirectPressure.mo",
+             PI loop (k=1, Ti=0.5 s), whose error comes from the MovingAverage of the building \
+             pressure. The loop takes the exact response to the error each frame holds until the \
+             next one, but the average moves between frames and the loop sees it only at frames. \
+             With dt=1 s, k*dt/Ti=2, so holding an error that moves over a frame leaves out as \
+             much integral action as the whole move. The values change with the frame step. The \
+             engine holds the error in the same way, so this column checks that shared \
+             convention, not an independent continuous-time derivation of \
+             ReturnFanDirectPressure.mo",
         ),
         _ => {
             let _ = source_files(sequence);

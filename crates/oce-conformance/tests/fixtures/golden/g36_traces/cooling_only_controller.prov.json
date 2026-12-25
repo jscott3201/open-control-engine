@@ -2,7 +2,7 @@
   "tier": "2",
   "source": "engine self-output (determinism snapshot); NOT a correctness oracle",
   "depends_on_oce_blocks": true,
-  "content_sha256": "a1d2cfcdadaedf3837095dc79075c6a5fb38b162be33948332a7d53af2d335b7",
+  "content_sha256": "b0dda84bfd8211693ee0aea96fa39d930d87d1662109b2f3912fde9013a1d43a",
   "reference_columns": [
     "http://example.org#g36.source.cooling_only_controller.VSet_flow",
     "http://example.org#g36.source.cooling_only_controller.yDam",

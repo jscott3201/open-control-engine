@@ -3,7 +3,7 @@
   "scenario": "multizone_vav_supply_fan",
   "signal": "duct_static_pressure_setpoint",
   "tier": "A",
-  "source": "hand-derived G36 sequence reference from fixture topology plus CDL / Buildings .mo semantics; independent re-derivation",
+  "source": "hand-derived G36 sequence reference from fixture topology plus CDL / Buildings .mo semantics; independent re-derivation; its PI loops follow the listing of docs/design/pid-held-input-step.md with the pinned libm kernel, which the engine shares",
   "value_kind": "Real",
   "compare_regime": "exact G36 Tier-A sequence f64 trace (Value::bit_eq)",
   "n_samples": 3001,

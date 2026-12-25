@@ -355,7 +355,7 @@ mod tests {
         // PI, PD and PID as the enumeration values a qualified member grounds to: the reader
         // takes nothing else (issue #734, ruling R2), so an Integer here built PI three times.
         // Each variant really is built: its state words differ (PI, PD, PID).
-        for (ordinal, pid_words, reset_words) in [(2, 1, 2), (3, 1, 1), (4, 2, 3)] {
+        for (ordinal, pid_words, reset_words) in [(2, 2, 3), (3, 2, 2), (4, 3, 4)] {
             let params = ParamTable {
                 values: vec![(
                     Arc::from("controllerType"),
@@ -454,7 +454,7 @@ mod tests {
             ("CDL.Reals.MovingAverage", 3, 0),
             // The newest checkpoint, in the first slot, at another time than the previous frame.
             ("CDL.Reals.MovingAverage", RING, (-1.0f64).to_bits()),
-            ("CDL.Reals.PIDWithReset", 1, 2),
+            ("CDL.Reals.PIDWithReset", 2, 2),
             ("CDL.Reals.Ramp", 1, 2),
             ("CDL.Utilities.SunRiseSet", 3, 0),
         ];

@@ -34,9 +34,9 @@
 //! target gives it, so the caller stores each state through `canonicalize_real`, as it does for the
 //! other held-input kernels.
 //!
-//! No class calls it yet: `PID` and `PIDWithReset` switch in issue #1214. Until then [`pid_step`]
-//! alone carries a `dead_code` expectation outside the crate's tests, which its first caller
-//! removes.
+//! The classes call it from their advance. Their output is formed with [`proportional_term`] and
+//! [`derivative_term`], which are the products of I2: one form of each term in both places (decision
+//! R5 of the note).
 
 use oce_model::determinism::CANONICAL_NAN_BITS;
 
@@ -159,13 +159,6 @@ pub(crate) struct PidStates {
 ///   reference's `fuzz.py`, which include terms near the end of the double range, `2.9e-14`.
 ///
 /// Never panics.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "PID and PIDWithReset call it when they switch to the held-input step (issue #1214)"
-    )
-)]
 #[must_use]
 pub(crate) fn pid_step(
     parameters: &PidStepParameters,
@@ -198,6 +191,36 @@ pub(crate) fn pid_step(
         } else {
             x_i
         },
+    }
+}
+
+/// The proportional term `P = k e` of the output, formed as I2 forms it for the step.
+///
+/// `k` is finite and positive. The result is infinite only where the product rounds to it, and a NaN
+/// or infinite `e` passes through.
+#[must_use]
+pub(crate) fn proportional_term(k: f64, e: f64) -> f64 {
+    q(&[k, e], &[])
+}
+
+/// The derivative term `D = k Nd (e - x_D)` of the output, formed as I2 forms it for the step: a
+/// difference of finite operands that overflows is taken in halves.
+///
+/// `k` and `nd` are finite and positive. The result is infinite only where the exact term rounds to
+/// it, and a NaN or infinite `e` or `x_d` gives the difference's own NaN or infinity. That case
+/// returns before the product: H2 decides by the exponent, which a NaN does not have, so
+/// `2 k nd >= 2^1024` would show a NaN as an infinity. I1 keeps such operands from the step.
+#[must_use]
+pub(crate) fn derivative_term(k: f64, nd: f64, e: f64, x_d: f64) -> f64 {
+    let difference = e - x_d;
+    if difference.is_finite() {
+        return q(&[k, nd, difference], &[]);
+    }
+    let half = 0.5 * e - 0.5 * x_d;
+    if half.is_finite() {
+        q(&[2.0, k, nd, half], &[])
+    } else {
+        half
     }
 }
 

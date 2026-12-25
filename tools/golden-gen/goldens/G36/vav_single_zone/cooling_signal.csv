@@ -2,8 +2,8 @@
 # columns: time cooling_signal
 double G36_vav_single_zone_cooling_signal(6,2)
 0.0 0.0
-1.0 0.75
-2.0 0.9125
+1.0 0.7527020265546617
+2.0 0.9152020265546618
 3.0 0.0
 4.0 0.0
 5.0 0.0

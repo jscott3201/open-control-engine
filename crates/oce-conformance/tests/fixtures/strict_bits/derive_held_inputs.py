@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Writes held_inputs.tsv: frames of the classes that hold an exponential decay in their state
-(issue #1213, decision D4 of docs/design/block-wise-hold.md), with the exact answer to each.
+(issues #1213 and #1214, decision D4 of docs/design/block-wise-hold.md), with the exact answer to
+each.
 
     python3 -I crates/oce-conformance/tests/fixtures/strict_bits/derive_held_inputs.py
 
@@ -10,6 +11,10 @@ at 90 digits. The state is carried from frame to frame unrounded, and only the o
 once. No code or formula is shared with the engine or with libm. The case of a row is what the exact
 solution did over the interval that ends at the frame, so a label cannot claim what the row does
 not do. `observed` is written equal to `reference`; README.md here says how a capture replaces it.
+
+The two PID classes take their intervals from tools/pid-held-input-step/oracle.py, the reference of
+docs/design/pid-held-input-step.md: exact rationals and decimal exponentials too, one regime of the
+limiter after another. It locates an instant to 45 digits.
 """
 
 import math
@@ -17,6 +22,12 @@ import struct
 import sys
 from decimal import Decimal, localcontext
 from fractions import Fraction
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[5]
+sys.path.insert(0, str(ROOT / "tools" / "pid-held-input-step"))
+
+from oracle import Piecewise  # noqa: E402
 
 DIGITS = 90
 TWO_1024 = Fraction(2) ** 1024
@@ -54,15 +65,15 @@ def exp_neg(a):
         return Fraction((-(Decimal(a.numerator) / Decimal(a.denominator))).exp())
 
 
-def rounded(value):
-    """The double nearest `value`, which is exact or within 10^-DIGITS of itself of the exact
-    answer. Stops where a rounding boundary lies that close, so both round alike."""
+def rounded(value, slack=None):
+    """The double nearest `value`, which is exact or within `slack` of the exact answer, by default
+    10^-DIGITS of itself. Stops where a rounding boundary lies that close, so both round alike."""
     if not finite(value):
         return value
     if abs(value) >= OVERFLOW:
         return math.inf if value > 0 else -math.inf
     d = value.numerator / value.denominator
-    slack = abs(value) / 10 ** (DIGITS - 10)
+    slack = abs(value) / 10 ** (DIGITS - 10) if slack is None else slack
     for n in (math.nextafter(d, math.inf), math.nextafter(d, -math.inf)):
         far = (TWO_1024 if n > 0 else -TWO_1024) if math.isinf(n) else Fraction(n)
         mid = (Fraction(d) + far) / 2
@@ -171,10 +182,65 @@ def ramp(rising, falling, td, frames):
         held_u, held_active, before = exact(u), active, time
 
 
+def carried(state):
+    """A state of the oracle as a fraction. What is below 10^-400, far under the smallest double, is
+    dropped: a complete decay leaves a number whose denominator has millions of digits."""
+    with localcontext() as ctx:
+        ctx.prec = 1000
+        return Fraction(state.quantize(Decimal(1).scaleb(-400)))
+
+
+SWITCHES = ["", "one-switch", "two-switches", "three-switches", "four-switches"]
+
+
+def controller(mode, frames, k=1.0, ti=0.5, td=0.1, ni=0.9, nd=10.0, y_min=0.0, y_max=1.0,
+               xi_start=0.0, yd_start=0.0, r=1.0, direct=False, y_reset=None):
+    """Rows of `PID`, and with a `y_reset` of `PIDWithReset`, whose frames carry a trigger too.
+
+    The parameters default to the class's. `P = k*e`, `D = k*Nd*(e - x_D)` and
+    `y = min(max(P + D + x_I, yMin), yMax)`, with `e = (u_s - u_m)/r`, negated if direct acting.
+    """
+    with_d = mode == "PID"
+    k, nd, y_min, y_max = Fraction(k), Fraction(nd), Fraction(y_min), Fraction(y_max)
+    x_i, x_d, held_e, before, held_trigger = Fraction(xi_start), Fraction(0), None, None, False
+    for time, u_s, u_m, *trigger in frames:
+        rising = bool(trigger) and trigger[0] and not held_trigger and before is not None
+        numbers = math.isfinite(u_s) and math.isfinite(u_m)
+        e = (Fraction(u_s) - Fraction(u_m)) / Fraction(r) if numbers else math.nan
+        e = -e if direct else e
+        if before is None:
+            case = "start"
+            x_d = e - Fraction(yd_start) / (k * nd) if with_d else x_d
+        elif not finite(held_e, x_i):
+            # The integral is a NaN at once, and the filter state too: it starts from the error.
+            case, x_i, x_d = "nan", math.nan, math.nan if with_d else x_d
+        else:
+            solution = Piecewise(
+                True, with_d, k, ti, td, ni, nd, y_min, y_max, held_e, x_i, x_d,
+                Fraction(time - before),
+            )
+            x_i, state_d, events, regime, _ = solution.run()
+            case = SWITCHES[events] or {1: "upper", 0: "between", -1: "lower"}[regime]
+            x_i, x_d = carried(x_i), carried(state_d) if with_d else x_d
+        y = math.nan
+        if finite(e, x_d):
+            terms = [k * e, k * nd * (e - x_d) if with_d else Fraction(0)]
+            if rising:
+                case, x_i = "reset", Fraction(y_reset) - sum(terms)
+            if finite(x_i):
+                terms.append(x_i)
+                w = sum(terms)
+                limited = min(max(w, y_min), y_max)
+                # A limit is exact. Between them the error is that of the largest term.
+                y = rounded(limited, max(map(abs, terms)) / 10**40 if limited == w else 0)
+        yield case, time, (u_s, u_m, *map(float, trigger)), y
+        held_e, before, held_trigger = e, time, bool(trigger) and trigger[0]
+
+
 # ---- the scenarios -------------------------------------------------------------------------------
 #
-# strict_bits/held_inputs.rs holds the parameters of each scenario too, as the model it drives. A
-# difference between the two shows as an observation far from its reference.
+# strict_bits/held_inputs/scenarios.rs holds the parameters of each scenario too, as the model it
+# drives. A difference between the two shows as an observation far from its reference.
 
 NAN = math.nan
 INF = math.inf
@@ -351,12 +417,153 @@ SCENARIOS = [
             ],
         ),
     ),
+    # The PID classes from here on (issue #1214). A named case is one of
+    # tools/pid-held-input-step/fuzz.py, which docs/design/pid-held-input-step.md §11 item 8 asks
+    # for. `xi_start` and `yd_start` give the first frame the two states of the case, whose interval
+    # ends at the second. The error of that frame is chosen so that the output, `P + D + x_I`, lies
+    # between the limits and shows both states.
+    #
+    # "PI, leave and cross" is the first interval and "PI, held at a limit" the fourth.
+    (
+        "pid-pi-limits",
+        controller(
+            "PI",
+            [
+                (0.0, -2.0, 0.0),
+                (3.0, 0.1, 0.0),
+                (3.7, 0.4, 0.3),
+                (4.0, 2.0, 0.0),
+                (64.0, 0.05, 0.0),
+                (64.6, 0.3, 0.0),
+                (66.0, 0.02, 0.0),
+                (70.1, -1.3, 0.0),
+                (70.3, -0.1, 0.0),
+                (71.0, 0.6, 0.0),
+                (1000.0, 0.02, 0.0),
+            ],
+            xi_start=5.0,
+        ),
+    ),
+    # "zero error leave, h = 4.5e5": the steady excess is zero, and only the decay of the
+    # derivative term takes the output off its limit.
+    (
+        "pid-zero-error-leave",
+        controller(
+            "PID",
+            [(0.0, 0.0, 0.0), (4.5e5, 0.01, 0.0), (4.5e5 + 1.0, 0.0, 0.0)],
+            xi_start=0.5, yd_start=1.0,
+        ),
+    ),
+    # "ρ rounds to 1 with e = -1e-17, h = 60": the two time constants differ by a rounding.
+    (
+        "pid-ratio-rounds-to-one",
+        controller(
+            "PID",
+            [(0.0, -1e-17, 0.0), (60.0, 0.01, 0.0), (61.0, 0.02, 0.0)],
+            ti=1.7029928831400891, ni=0.5, td=17.02992883140089, nd=20.0, xi_start=0.5,
+            yd_start=2.0,
+        ),
+    ),
+    # "M2 ρ rounds to 1, h = 1e16", with the same time constants.
+    (
+        "pid-ratio-rounds-to-one-long-step",
+        controller(
+            "PID",
+            [(0.0, -0.5, 0.0), (1e16, -0.48, 0.0), (1e16 + 4.0, -0.46, 0.0), (1e16 + 8.0, -0.44, 0.0)],
+            ti=1.7029928831400891, ni=0.5, td=17.02992883140089, nd=20.0, xi_start=2.0,
+        ),
+    ),
+    # "T/τ = 1 - 1e-9 with e = -1e-17, h = 60".
+    (
+        "pid-ratio-near-one",
+        controller(
+            "PID",
+            [(0.0, -1e-17, 0.0), (60.0, 0.01, 0.0), (61.0, 0.0, 0.0)],
+            td=0.45 * (1 + 1e-9) * 10, xi_start=0.5, yd_start=1.0,
+        ),
+    ),
+    # "M2 exact resonance, h = 5e307, D0 < 0": the time constants are equal. No model time is that
+    # large, so the interval starts at a negative one.
+    (
+        "pid-equal-time-constants",
+        controller(
+            "PID",
+            [(-2.5e307, -0.5, 0.0), (2.5e307, 0.1, 0.0)],
+            ti=0.1, ni=1.0, td=0.1, nd=1.0, xi_start=2.0, yd_start=-0.1,
+        ),
+    ),
+    # "M1 quasi-steady leave, h = 2500": Ti*Ni is 1e-12 s beside a filter of 1000 s.
+    (
+        "pid-quasi-steady",
+        controller(
+            "PID",
+            [(0.0, 0.001, 0.0), (2500.0, 0.05, 0.0), (6000.0, 0.03, 0.0)],
+            ti=1.0, ni=1e-12, td=1e4, nd=10.0, yd_start=10.01,
+        ),
+    ),
+    # "M4 w - L overflows": the distance from the limit is above the largest double.
+    (
+        "pid-scaled-amplitudes",
+        controller(
+            "PID",
+            [(0.0, 0.5, 0.0), (0.3, -1.5e307, 0.0), (0.6, -2.2e307, 0.0), (100.0, -1.97e307, 0.0)],
+            y_min=-1.7e308, y_max=-1.6e308, xi_start=1.5e308,
+        ),
+    ),
+    # One interval from the lower limit through it, across the upper one and back between them.
+    (
+        "pid-four-switches",
+        controller(
+            "PID",
+            [(0.0, 1.0, 0.0), (64.0, 0.88, 0.0), (65.0, 0.83, 0.0), (90.0, 0.75, 0.0)],
+            ti=20.0, ni=1.0, td=10.0, nd=10.0, xi_start=-2.8, yd_start=3.0,
+        ),
+    ),
+    # Every parameter away from its default, resets between the limits and at one, and a NaN, which
+    # no reset takes out of the filter state.
+    (
+        "pid-with-reset",
+        controller(
+            "PID",
+            [
+                (0.0, 1.0, 4.0, False),
+                (1.0, 1.5, 4.5, False),
+                (3.0, 2.0, 3.0, True),
+                (4.5, 2.0, 2.4, True),
+                (6.0, 9.0, 2.0, False),
+                (20.0, 2.5, 3.5, True),
+                (21.0, 2.5, 8.5, True),
+                (22.0, NAN, 0.0, False),
+                (23.0, 1.0, 2.0, False),
+                (24.0, 1.0, 2.0, True),
+            ],
+            k=0.37, ti=3.0, td=1.3, ni=0.8, nd=4.0, y_min=-2.0, y_max=5.0, xi_start=0.4,
+            yd_start=0.3, r=2.0, direct=True, y_reset=1.1,
+        ),
+    ),
+    # Without a derivative term a reset does clear it.
+    (
+        "pid-with-reset-pi",
+        controller(
+            "PI",
+            [
+                (0.0, 0.3, 0.0, True),
+                (1.0, 0.2, 0.0, True),
+                (2.0, NAN, 0.0, False),
+                (3.0, 0.1, 0.0, False),
+                (4.0, 0.1, 0.0, True),
+                (5.0, -0.3, 0.0, True),
+                (5.5, 0.1, 0.0, True),
+            ],
+            y_reset=0.6,
+        ),
+    ),
 ]
 
 HEADER = """\
-# Frames of the classes that hold an exponential decay in their state (issue #1213), driven through
-# the engine and observed in every strict-bit cell. Times, inputs, cases and `reference` (the exact
-# continuous-time answer, rounded once) come from derive_held_inputs.py beside this file, which
+# Frames of the classes that hold an exponential decay in their state (issues #1213 and #1214), driven
+# through the engine and observed in every strict-bit cell. Times, inputs, cases and `reference` (the
+# exact continuous-time answer, rounded once) come from derive_held_inputs.py beside this file, which
 # shares no code with the engine or libm. `observed` is what the engine returned when the table was
 # captured (README.md here says how and where); every strict-bit cell must return it bit for bit, a
 # NaN as any NaN. The inputs of a row are separated by commas, in the class's connector order.

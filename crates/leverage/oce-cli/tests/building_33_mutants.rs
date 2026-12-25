@@ -5,7 +5,7 @@
 //! evidence:
 //!
 //! - **the derivation**: `derive_valve.py`'s valve signal over the synthetic frames that take
-//!   every branch the valve signal can show, compared bit for bit (`valve_oracle.txt`);
+//!   every branch the valve signal can show, compared to rounding, 1e-15 (`valve_oracle.txt`);
 //! - **the day**: the Building 33 day's receipt, whose body (the verdict, every figure and the
 //!   warnings) must equal the golden's. Its run-time warnings are part of that body, so a mutant
 //!   that trips a block's warning-level assert is caught there even where the outputs agree:

@@ -48,8 +48,8 @@ cbee5caeb696d373	CDL.Reals.Derivative
 cffcaeaf8cedc059	CDL.Reals.LimitSlewRate
 63a93f78876e8589	CDL.Reals.MovingAverage
 1940aabb0d9f6dfb	CDL.Reals.Ramp
-5e6252da9000b309	CDL.Reals.PID
-040df2bd72d1a72f	CDL.Reals.PIDWithReset
+b4b36229c49f1f48	CDL.Reals.PID
+ee6f0f9fd5282ed6	CDL.Reals.PIDWithReset
 85ca973ebf5348c6	CDL.Psychrometrics.DewPoint_TDryBulPhi
 dcc8170198208c18	CDL.Psychrometrics.SpecificEnthalpy_TDryBulPhi
 8da6d427c18e9871	CDL.Psychrometrics.WetBulb_TDryBulPhi

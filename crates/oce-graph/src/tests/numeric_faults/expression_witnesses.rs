@@ -3,7 +3,7 @@
 
 use super::{equations::trace_with_probe, *};
 use Expression::*;
-use Pass::{Emit, Update};
+use Pass::{Commit, Emit, Update};
 use Value::{Boolean, Integer, Real};
 use oce_blocks::numeric::NumericExpression;
 use std::collections::BTreeSet;
@@ -375,22 +375,6 @@ impl Witnesses {
                 UnlimitedOutput,
             ],
         );
-        self.run(
-            "CDL.Reals.PID",
-            &[],
-            &first,
-            Update,
-            &[
-                AntiWindupNumerator,
-                AntiWindupDenominator,
-                AntiWindupCorrection,
-                CorrectedIntegralError,
-                IntegralGain,
-                IntegralSlope,
-                IntegralIncrement,
-                IntegralSum,
-            ],
-        );
         let pid = [
             (
                 "controllerType",
@@ -407,7 +391,7 @@ impl Witnesses {
             "CDL.Reals.PID",
             &pid,
             &first,
-            Update,
+            Commit,
             &[
                 DerivativeGain,
                 DerivativeTime,
@@ -416,31 +400,12 @@ impl Witnesses {
                 DerivativeSeed,
             ],
         );
-        // The implicit filter step, which only the PID classes still take.
-        self.run(
-            "CDL.Reals.PID",
-            &pid,
-            &[(0., &[Real(0.), Real(0.)]), (1., &[Real(2.), Real(0.)])],
-            Update,
-            &[
-                FilterStepRatio,
-                WeightedFilterInput,
-                FilterNumerator,
-                FilteredValue,
-            ],
-        );
         self.run(
             "CDL.Reals.PID",
             &pid,
             &[(0., &[Real(0.), Real(0.)]), (1., &[Real(2.), Real(0.)])],
             Emit,
-            &[
-                DerivativeGain,
-                DerivativeTime,
-                DerivativeScale,
-                DerivativeDifference,
-                DerivativeTerm,
-            ],
+            &[DerivativeTerm],
         );
         self.run(
             "CDL.Reals.PIDWithReset",

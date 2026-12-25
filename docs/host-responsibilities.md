@@ -213,6 +213,30 @@ replaced nothing. The ways out, in order of cost:
    a host input, until `x` has decayed to that `u`.
 3. **Load the model again**, as above.
 
+`PID` and `PIDWithReset` hold the error, and with ordinary parameters refuse in four ways. The
+receipt names the block and the term. Extreme parameters or inputs also give
+`setpoint-minus-measurement`, `normalized-error`, `derivative-gain`, `derivative-time`,
+`derivative-seed-product`, `derivative-seed-offset`, `derivative-seed` or `reset-integral-term`, each
+at the frame that overflows it, of which nothing is kept.
+
+| The receipt names | What happened | Ways out, in order of cost |
+| --- | --- | --- |
+| `proportional-term`, `derivative-term` or `proportional-plus-derivative`, at the frame that brings a huge error | The error's own term overflows. Nothing of the frame is kept. | Submit the frame again, or a later one, with a corrected error. |
+| `derivative-term`, at a frame with an ordinary error | The filter state moved to a huge error held before it. Every later frame with an ordinary error is refused too, **and a reset does not help**: it needs the same term. | 1. Submit a frame at the last accepted time with a corrected error. There the filter state is what it was at that frame. This does not help if the huge error came with the **first** frame, or **a further frame was accepted after it**: the filter state is then already at the huge error. 2. Load the model again, as above. This is the sure way out. |
+| `unlimited-output`, at a frame with a huge error | The sum of `P`, `D` and what an earlier huge error left in the integral overflows. | Submit the frame again, or a later one, with a corrected error. |
+| `unlimited-output`, at a frame with an ordinary error | The integral overflowed over the interval. This needs `Ni` far above 1: behind a limit the output settles at `k*Ni` times the error past it. Or `D` is just inside the range, and overflows together with what the huge error left in the integral. Every later frame is refused too. | 1. Submit a frame at the last accepted time with a corrected error. 2. Submit a frame at which the `trigger` of `PIDWithReset` rises. `PID` has no reset. 3. Load the model again. |
+
+As above, a frame at the last accepted time needs an error that comes from host inputs alone. After a
+huge error the integral can still be far from an ordinary value, with the output at a limit. It
+returns with the time constant `Ti*Ni` while the output is limited, and at once with a reset.
+
+Reference execution refuses none of this. A NaN or infinite error, let in by `Admit` or computed by
+another block, reaches the integral and the filter state over the next interval, and stays there. A
+reset of `PIDWithReset` clears the integral, **not the filter state**: a controller without a
+derivative term works again, and one with it gives a NaN until the model is loaded again. A PD
+controller has no reset. After an infinite error it gives a limit instead of a NaN, which looks like
+an ordinary output.
+
 ### On a `no_std` target
 
 A target that runs a [compiled-schedule blob](compiled-schedule-blob.md#executing-a-blob) through

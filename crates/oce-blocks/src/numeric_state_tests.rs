@@ -124,7 +124,7 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
             "CDL.Reals.Derivative" => &[0, 2, 3],
             // The output and the held input.
             "CDL.Reals.LimitSlewRate" => &[0, 1],
-            "CDL.Reals.PID" | "CDL.Reals.PIDWithReset" => &[0],
+            "CDL.Reals.PID" | "CDL.Reals.PIDWithReset" => &[0, 1],
             "CDL.Logical.TrueFalseHold" | "CDL.Logical.TrueHoldWithReset" => {
                 words[0] = 1;
                 &[1]
@@ -199,15 +199,15 @@ fn only_occupied_cells_of_partial_wrapped_and_full_histories_are_live() {
 
 #[test]
 fn controller_mode_resolves_equal_width_layouts() {
-    // The integral, then the derivative filter; the PI and PID modes of the reset variant add a
-    // Boolean trigger word after them. A PI and a PD region of `PID` have one word each, and it
-    // is live in both.
+    // The integral, the derivative filter and the held error, as the mode has them; the PI and PID
+    // modes of the reset variant add a Boolean trigger word after them. A PI and a PD region of
+    // `PID` have two words each, both live.
     for (class, trigger) in [("CDL.Reals.PID", 0), ("CDL.Reals.PIDWithReset", 1)] {
         for (ordinal, width, active) in [
             (1, 0, &[][..]),
-            (2, 1 + trigger, &[0]),
-            (3, 1, &[0]),
-            (4, 2 + trigger, &[0, 1]),
+            (2, 2 + trigger, &[0, 1]),
+            (3, 2, &[0, 1]),
+            (4, 3 + trigger, &[0, 1, 2]),
         ] {
             let params = ParamTable {
                 values: vec![(

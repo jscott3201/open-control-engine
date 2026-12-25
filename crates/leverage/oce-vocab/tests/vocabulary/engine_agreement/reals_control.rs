@@ -399,15 +399,16 @@ fn pi_reset_targets_the_total_and_rearms_after_release() {
         "CDL.Reals.PIDWithReset",
         &[("k", real(1.)), ("Ti", real(2.)), ("y_reset", real(0.75))],
     );
-    // After reset a zero error exposes the stored I term. At error 0.25
-    // the next one-second step adds 0.125 despite the held trigger.
+    // A zero error exposes the I term, which holds the errors of the frames before: 0.5 adds
+    // 0.25 a second, also after the reset at 13 and despite the held trigger, and 0.25 adds
+    // 0.125.
     for (t, trigger, gap, y) in [
         (10., true, 0.5, 0.5),
-        (11., false, 0., 0.),
+        (11., false, 0., 0.25),
         (13., true, 0.5, 0.75),
-        (14., true, 0., 0.25),
-        (15., true, 0.25, 0.5),
-        (16., false, 0., 0.375),
+        (14., true, 0., 0.5),
+        (15., true, 0.25, 0.75),
+        (16., false, 0., 0.625),
         (17., true, 0., 0.75),
     ] {
         assert_real(

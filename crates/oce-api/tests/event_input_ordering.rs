@@ -104,7 +104,7 @@ fn integrator_reset_uses_the_late_declared_y_reset_in_of_its_own_frame() {
 #[test]
 fn reset_pid_resets_at_the_frame_its_late_declared_trigger_rises() {
     // PI k = Ti = 1, y_reset = 5, u_s = 1 and u_m = 0 from constants declared after, trigger
-    // t > 1.5 declared after: 1, 1, 5, 5, 6. A reader of last frame's trigger gives 1, 1, 2, 5, 6.
+    // t > 1.5 declared after: 1, 2, 5, 6, 7. A reader of last frame's trigger gives 1, 2, 3, 5, 6.
     let constant = |name: &'static str, k: &'static str| Blk {
         name,
         class: "Reals.Sources.Constant",
@@ -145,7 +145,7 @@ fn reset_pid_resets_at_the_frame_its_late_declared_trigger_rises() {
             ],
             ..Doc::default()
         };
-        assert_bits(&run(&doc, &frames(5)), &reals(&[1.0, 1.0, 5.0, 5.0, 6.0]));
+        assert_bits(&run(&doc, &frames(5)), &reals(&[1.0, 2.0, 5.0, 6.0, 7.0]));
     }
 }
 

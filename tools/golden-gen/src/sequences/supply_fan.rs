@@ -1,10 +1,11 @@
 //! G36 MultiZone VAV SupplyFan sequence oracle.
 
+use crate::held_pi::HeldPi;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 
 use super::trim_and_respond::{TrimAndRespondChain, TrimAndRespondParameters};
 use super::{
-    SUPPLY_FAN, b, clamp, initial_sample_time, input_i, input_r, r, sample_due, sample_index,
+    SUPPLY_FAN, b, initial_sample_time, input_i, input_r, r, sample_due, sample_index,
     sequence_golden, unit_ticks,
 };
 
@@ -129,6 +130,7 @@ fn supply_fan_trace(
     const MAX_RES: f64 = 32.0;
     const K: f64 = 0.1;
     const TI: f64 = 60.0;
+    const NI: f64 = 0.9;
     const MIN_SPE: f64 = 0.1;
     const MAX_SPE: f64 = 1.0;
     const INI_SPE: f64 = 0.1;
@@ -153,9 +155,7 @@ fn supply_fan_trace(
     let mut hold_pre_u_sample = 0.0;
     let mut hold_slope = 0.0;
 
-    let mut pid_i = 0.0;
-    let mut pid_prev_time: Option<f64> = None;
-    let mut pid_prev_trigger = false;
+    let mut controller = HeldPi::new(K, TI, NI, MIN_SPE, MAX_SPE, 0.0);
 
     let mut fan_status = Vec::with_capacity(time.len());
     let mut fan_speed = Vec::with_capacity(time.len());
@@ -190,22 +190,7 @@ fn supply_fan_trace(
         let normalized_setpoint = held_setpoint / MAX_SET;
         let normalized_measurement = pressure / MAX_SET;
         let error = normalized_setpoint - normalized_measurement;
-        let proportional = K * error;
-        // `when trigger then reinit(I.y, y_reset - P)` at the instant the fan status rises,
-        // never at the first row (initialisation); the reset row emits from the reinitialised
-        // integrator.
-        let rising_reset = pid_prev_time.is_some() && fan_on && !pid_prev_trigger;
-        if rising_reset {
-            pid_i = INI_SPE - proportional;
-        }
-        let pid_output = pid_with_reset_pi_output(
-            normalized_setpoint,
-            normalized_measurement,
-            K,
-            MIN_SPE,
-            MAX_SPE,
-            pid_i,
-        );
+        let pid_output = controller.output_with_reset(t, error, fan_on, INI_SPE);
         fan_speed.push(if fan_on { pid_output } else { 0.0 });
 
         let next_hold = first_order_hold_update(
@@ -229,18 +214,6 @@ fn supply_fan_trace(
         hold_u_sample = next_hold.u_sample;
         hold_pre_u_sample = next_hold.pre_u_sample;
         hold_slope = next_hold.slope;
-
-        let dt = pid_prev_time.map_or(0.0, |previous| (t - previous).max(0.0));
-        // The reset row's Euler step covers the interval before the event and is not taken.
-        if !rising_reset {
-            let unlimited = proportional + pid_i;
-            let limited = clamp(unlimited, MIN_SPE, MAX_SPE);
-            let anti_windup_gain = (unlimited - limited) / (K * 0.9);
-            let corrected_error = error - anti_windup_gain;
-            pid_i += (K / TI) * corrected_error * dt;
-        }
-        pid_prev_time = Some(t);
-        pid_prev_trigger = fan_on;
     }
 
     SupplyFanTrace {
@@ -308,18 +281,6 @@ fn first_order_hold_update(
             (input - state.u_sample) / period
         },
     }
-}
-
-fn pid_with_reset_pi_output(
-    setpoint: f64,
-    measurement: f64,
-    k: f64,
-    y_min: f64,
-    y_max: f64,
-    integrator: f64,
-) -> f64 {
-    let error = setpoint - measurement;
-    clamp(k * error + integrator, y_min, y_max)
 }
 
 fn supply_fan_inputs(

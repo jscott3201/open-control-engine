@@ -14,7 +14,7 @@
     {"class_path": "CDL.Reals.LessThreshold", "signature_hash": "ee896ae2191cc492"},
     {"class_path": "CDL.Reals.MovingAverage", "signature_hash": "63a93f78876e8589"},
     {"class_path": "CDL.Reals.Multiply", "signature_hash": "70d2724a506843ec"},
-    {"class_path": "CDL.Reals.PID", "signature_hash": "5e6252da9000b309"},
+    {"class_path": "CDL.Reals.PID", "signature_hash": "b4b36229c49f1f48"},
     {"class_path": "CDL.Reals.Sources.Constant", "signature_hash": "b9e8555971726cdf"}
   ],
   "instances": [

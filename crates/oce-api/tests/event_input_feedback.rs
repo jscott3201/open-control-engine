@@ -9,12 +9,10 @@
 //!
 //! - `OnCounter` with every event input delayed, none true at frame 0, matches the previous engine
 //!   count for count;
-//! - `PIDWithReset` matches it in the frame of each reset and, under steady inputs, in every
-//!   output up to and including that frame; afterwards it lags it by the integration step the
-//!   reset frame does not take, and with changing inputs the reset value itself differs, because
-//!   it is taken from the inputs of the frame the delayed event fires at;
-//! - `IntegratorWithReset` integrates the input each frame holds until the next one (issue
-//!   #1212), which the previous engine did not, so its two cases are derived from the rule alone;
+//! - `IntegratorWithReset` and `PIDWithReset` integrate the input each frame holds until the next
+//!   one (issues #1212 and #1214), which the previous engine did not, so their cases are derived
+//!   from the rule alone: the reset applies at the frame the delayed event fires at, takes its
+//!   value from the inputs of that frame, and discards the interval that ends there;
 //! - the documented exception: an event input true at frame 0, which the previous engine ignored,
 //!   becomes an event at frame 1 behind a `Pre` (`pre_u_start = false`).
 //!
@@ -192,39 +190,29 @@ fn reset_pid_feeding_its_own_trigger_is_an_algebraic_loop() {
 }
 
 #[test]
-fn reset_pid_behind_pre_resets_at_the_previous_frame_under_steady_inputs_then_lags_a_step() {
-    // e = 1 throughout. Previous engine, no Pre: y = 1, 1, 2, 3 (> 2.5: the trigger rises at 3,
-    // I := 0 - 1 in that frame's update), 0 at frame 4, then 1, 2, 3, 0, 1.
-    const PREVIOUS_ENGINE: [f64; 10] = [1.0, 1.0, 2.0, 3.0, 0.0, 1.0, 2.0, 3.0, 0.0, 1.0];
-    // Behind Pre the event fires at frame 4 (Pre rises): I := 0 - 1, y = 0, and that frame takes
-    // no Euler step, so frame 5 emits 0 again: 1, 1, 2, 3, 0, 0, 1, 2, 3, 0.
-    let rule = [1.0, 1.0, 2.0, 3.0, 0.0, 0.0, 1.0, 2.0, 3.0, 0.0];
+fn reset_pid_behind_pre_resets_the_frame_after_its_output_crosses_the_threshold() {
+    // e = 1 throughout: P = 1, and each second adds 1 to the integral. y(2) = 3 > 2.5 raises the
+    // threshold at frame 2, Pre shows it at frame 3, and the reset there emits y_reset = 0 and
+    // stores I = 0 - P = -1, in place of the 4 that interval would have given.
+    let rule = [1.0, 2.0, 3.0, 0.0, 1.0, 2.0, 3.0, 0.0, 1.0, 2.0];
     for mode in ["PI", "PID"] {
         let got = run(
             &self_resetting_pid(mode, true),
             &setpoint_frames(&[1.0; 10]),
         );
         assert_bits(&got, &reals(&rule));
-        // The first frame that shows the reset (4) and every output up to it are the previous
-        // engine's; the next frame lags it by the step the reset frame does not take.
-        assert_bits(&got[..5], &reals(&PREVIOUS_ENGINE[..5]));
-        assert_ne!(got[5].as_real().unwrap(), PREVIOUS_ENGINE[5], "{mode}");
     }
 }
 
 #[test]
 fn reset_pid_behind_pre_takes_the_reset_value_from_the_frame_the_event_fires_at() {
-    // u_s = 1, 1, 2, 1, 3, 1, 2, 1, 1, 1. Previous engine, no Pre: y(2) = 3 raises the trigger
-    // at frame 2 and its update stores I = 0 - P(2) = -2, so frame 3 emits 1 - 2 = -1.
-    const PREVIOUS_ENGINE: [f64; 10] = [1.0, 1.0, 3.0, -1.0, 2.0, 3.0, 1.0, 2.0, 3.0, 0.0];
-    // Behind Pre the event fires at frame 3 with that frame's P = 1: I = -1, y = 0. Same frame,
-    // different value: hand-derived 1, 1, 3, 0, 2, 3, 0, -1, 0, 1.
-    let rule = [1.0, 1.0, 3.0, 0.0, 2.0, 3.0, 0.0, -1.0, 0.0, 1.0];
+    // y(2) = I + P = 2 + 2 raises the threshold, and Pre shows it at frame 3, where P = 1: I = -1
+    // and y = 0. The P of frame 2 would give I = -2 and y(3) = -1. The later events fire at
+    // frames 5 and 8 the same way.
     let u_s = [1.0, 1.0, 2.0, 1.0, 3.0, 1.0, 2.0, 1.0, 1.0, 1.0];
+    let rule = [1.0, 2.0, 4.0, 0.0, 3.0, 0.0, 2.0, 3.0, 0.0, 1.0];
     let got = run(&self_resetting_pid("PI", true), &setpoint_frames(&u_s));
     assert_bits(&got, &reals(&rule));
-    assert_bits(&got[..3], &reals(&PREVIOUS_ENGINE[..3]));
-    assert_ne!(got[3].as_real().unwrap(), PREVIOUS_ENGINE[3]);
 }
 
 /// `IntegratorWithReset` (`u = 1`, `y_start = 0`). With `into_trigger`, its output reaches

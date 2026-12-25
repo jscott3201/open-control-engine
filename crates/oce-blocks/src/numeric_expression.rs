@@ -25,6 +25,12 @@ macro_rules! expressions {
         /// Values are explicit: adding an operation does not renumber an existing site, and the
         /// number of one that was removed is not used again. 25 (`falling-step`), 26
         /// (`filter-increment`) and 74 (`rising-step`) went with the implicit slew step (#1213).
+        /// 12 (`derivative-scale`), 27 (`filter-numerator`), 28 (`filter-step-ratio`), 29
+        /// (`filtered-value`), 44 (`integral-increment`), 45 (`integral-sum`), 110
+        /// (`weighted-filter-input`), 116 (`integral-slope`), 117 (`anti-windup-numerator`), 118
+        /// (`anti-windup-denominator`), 119 (`anti-windup-correction`), 120
+        /// (`corrected-integral-error`) and 121 (`integral-gain`) went with the explicit and
+        /// implicit steps of the PID classes (#1214).
         ///
         /// ```compile_fail,E0004
         /// use oce_blocks::numeric::Expression;
@@ -91,8 +97,6 @@ expressions! {
     DerivativeDifference = 10 => "derivative-difference",
     /// `derivative gain`.
     DerivativeGain = 11 => "derivative-gain",
-    /// `derivative scale`.
-    DerivativeScale = 12 => "derivative-scale",
     /// `derivative seed`.
     DerivativeSeed = 13 => "derivative-seed",
     /// `derivative seed offset`.
@@ -117,12 +121,6 @@ expressions! {
     ElapsedWindows = 23 => "elapsed-windows",
     /// `end time`.
     EndTime = 24 => "end-time",
-    /// `filter numerator`.
-    FilterNumerator = 27 => "filter-numerator",
-    /// `filter step ratio`.
-    FilterStepRatio = 28 => "filter-step-ratio",
-    /// `filtered value`.
-    FilteredValue = 29 => "filtered-value",
     /// `folded phase`.
     FoldedPhase = 30 => "folded-phase",
     /// `hold elapsed time`.
@@ -151,10 +149,6 @@ expressions! {
     IceSublimationPressure = 42 => "ice-sublimation-pressure",
     /// `integer table entry`.
     IntegerTableEntry = 43 => "integer-table-entry",
-    /// `integral increment`.
-    IntegralIncrement = 44 => "integral-increment",
-    /// `integral sum`.
-    IntegralSum = 45 => "integral-sum",
     /// `intercept`.
     Intercept = 46 => "intercept",
     /// `interpolated integral`.
@@ -281,8 +275,6 @@ expressions! {
     VaporEnthalpy = 108 => "vapor-enthalpy",
     /// `vapor pressure`.
     VaporPressure = 109 => "vapor-pressure",
-    /// `weighted filter input`.
-    WeightedFilterInput = 110 => "weighted-filter-input",
     /// `weighted sum`.
     WeightedSum = 111 => "weighted-sum",
     /// `weighted term`.
@@ -293,18 +285,6 @@ expressions! {
     WindowClockTolerance = 114 => "window-clock-tolerance",
     /// `window integral`.
     WindowIntegral = 115 => "window-integral",
-    /// `integral slope`.
-    IntegralSlope = 116 => "integral-slope",
-    /// `anti-windup numerator`.
-    AntiWindupNumerator = 117 => "anti-windup-numerator",
-    /// `anti-windup denominator`.
-    AntiWindupDenominator = 118 => "anti-windup-denominator",
-    /// `anti-windup correction`.
-    AntiWindupCorrection = 119 => "anti-windup-correction",
-    /// `corrected integral error`.
-    CorrectedIntegralError = 120 => "corrected-integral-error",
-    /// `integral gain`.
-    IntegralGain = 121 => "integral-gain",
     /// `sample difference`.
     SampleDifference = 122 => "sample-difference",
     /// `first sample cutoff`.

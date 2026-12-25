@@ -393,12 +393,14 @@ fn source_verified_g36_supply_signals_fixture_loads_through_frozen_facade() {
     );
 
     advance(&mut engine, 2.0, &inputs(295.0, 300.0, true));
+    let signal = engine
+        .get_output(u_t_sup)
+        .expect("SupplySignals signal output exists")
+        .as_real()
+        .expect("SupplySignals signal output is Real");
     assert!(
-        engine
-            .get_output(u_t_sup)
-            .expect("SupplySignals signal output exists")
-            .bit_eq(&Value::Real(0.0)),
-        "the reset frame skips its integration step, so the held trigger emits y_reset again"
+        (signal - 0.05 * 5.0 / 600.0).abs() <= 1e-15,
+        "the loop integrates the 5 K error of the reset frame for one second, got {signal}"
     );
 
     advance(&mut engine, 3.0, &inputs(320.0, 295.0, true));
