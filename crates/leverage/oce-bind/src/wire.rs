@@ -52,6 +52,7 @@ pub struct Host {
     pub feedback: Vec<(S, S, S, bool)>,
     pub methods: Vec<Method>,
     pub derivations: Vec<Recipe>,
+    pub provided: Vec<Provided>,
 }
 // The wire reader checks for arrays before decoding these fixed-position rows.
 #[derive(Deserialize)]
@@ -92,6 +93,14 @@ pub struct Recipe {
     pub method: S,
     pub population: Opt,
     pub groups: Vec<(Opt, S, S, List)>,
+    pub sources: List,
+}
+/// An input that the host computes and declares as its own. No building point stands behind it.
+#[derive(Deserialize)]
+pub struct Provided {
+    pub id: S,
+    pub input: S,
+    pub operation: (S, S),
     pub sources: List,
 }
 pub type Engineering = (Opt, Opt, Opt, Option<(S, Vec<(i64, S, S)>)>);
@@ -355,6 +364,18 @@ pub fn read(bytes: &[u8], subject: &[u8], index: &[u8]) -> Result<(Request, Inde
             }
         }
         c.citations(&d.sources, &sources);
+    }
+    let related: Set<_> = h.constraints.iter().flat_map(|q| &q.inputs).collect();
+    let mut provided = Set::new();
+    for p in &h.provided {
+        c.id(&p.id);
+        c.iri(&p.input);
+        c.dup |=
+            !provided.insert(&p.input) || proposals.contains(&p.input) || keyed.contains(&p.input);
+        c.dangling |= !inputs.contains(&p.input);
+        c.unknown |= &*p.operation.0 != "computation";
+        c.malformed |= p.operation.1.is_empty() || related.contains(&p.input);
+        c.citations(&p.sources, &sources);
     }
     for (bad, key) in [
         (c.long, "term-bytes"),

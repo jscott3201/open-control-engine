@@ -5,7 +5,7 @@
 runs frames on a schedule. #1190 asks for the nominal instant `t0 + k·period` of a frame; #1239
 asks for a Boolean that tells a rule whether an observation was lost since the previous frame.
 This note changes no code, golden or published claim. Its build is the eight steps of §7.2. §8 lists
-what the owner settled, what the lead decided, and the four questions still open.
+what the owner settled, what the lead decided, and the three questions still open.
 
 **What a host must do, in one sentence: poll within a quarter period of the declared instant.**
 §1.4 lists what else only the host can see.
@@ -36,7 +36,11 @@ what the owner settled, what the lead decided, and the four questions still open
   fixed phase and for change-of-value inputs (§1.7).
 - **Host-computed values get named `oco:` classes** (owner, 2026-12-19, recorded on
   [open-control-ontology#36](https://github.com/jscott3201/open-control-ontology/issues/36)), so
-  the table of §5 accepts the named subclasses of `oco:SoftwareSignal`.
+  the table of §5 accepts the named subclasses of `oco:SoftwareSignal`, except
+  `oco:DerivedSignal` and the classes below it.
+- **`oce-bind` takes a `provided` table** (owner, 2026-12-23 and 2026-12-25, on
+  [#1273](https://github.com/jscott3201/open-control-engine/issues/1273)): question 1 of §8,
+  option (a). A number that belongs to one unit keeps the recipe path.
 
 **What CDL says.** OBC §7.16 gives the model of computation: a variable keeps its value until it
 is changed, and computation at an instant takes no time. A sequence therefore cannot tell a fresh
@@ -840,7 +844,12 @@ Its `seconds_from_nanos` is the same formula as the one in `oce-cadence`. Whethe
 
 ## 5. `oce-bind` and a host-provided input
 
-**Today.** A Library input whose value the host computes carries a derivation claim,
+**Built** by [#1300](https://github.com/jscott3201/open-control-engine/issues/1300). The rules are
+in the Library's [exchange](https://github.com/jscott3201/open-control-library/blob/54af169592b7832ad8a3e0c49d8aee63e15fc2eb/docs/design/binding-exchange.md#inputs-that-the-host-provides),
+which this section follows, and the [`oce-bind` README](../../crates/leverage/oce-bind/README.md#an-input-with-no-building-point)
+is the guide for a host.
+
+**The gap it closes.** A Library input whose value the host computes carries a derivation claim,
 `Computation(text, input classes)`. It binds through the request's `methods` and `derivations`: a
 recipe whose scope node stands in for `owner hasPoint output`, with the selection `{"derivation":
 id}`. A computation with no inputs uses the same path with `points: []`, which is how `local_day`
@@ -853,17 +862,16 @@ point, supplies the value.
 pairs it with `sample_ok` for AHU-0023. A table that refuses any constraint naming a provided input
 cannot hold it.
 
-**The narrowed option** (recommended for question 1 of §8, which is open). A `provided` host table
-covers an input that meets all three conditions:
+**The table is narrow.** A `provided` row is for an input of a class that passes (below) that meets
+all three conditions:
 
 - its derivation claim is a computation with no input classes;
-- it carries no role claim;
+- no record of it names a role, confirmed or not;
 - no pair, role or distinct constraint names it.
 
 `local_day` fails the second condition and keeps the recipe path, and so does every input with a
-role. Rows are fixed-position like the other tables. Sources take the form `[id, path, digest]`
-that [#1237](https://github.com/jscott3201/open-control-engine/issues/1237) introduced; its pull
-request, #1254, has merged.
+role. So does a number that belongs to one unit, such as a design airflow, because the recipe's
+scope says which unit. Rows are fixed-position like the other tables.
 
 ```json
 "sources": [["g", "<repository path of the subject>", "<digest of the subject>"],
@@ -879,43 +887,48 @@ request, #1254, has merged.
 The `use` row stays, so the input's claims are read and cited as for any other input. The
 `provided` row replaces discovery for that input.
 
-A provided row must not report `determinate`: that would hide that it rests on the host's
-declaration alone. It gets a decision of its own, `provided`, which plan eligibility counts as
-resolved.
+A provided row does not report `determinate`: that would hide that it rests on the host's
+declaration alone. It has a decision of its own, `provided`, which plan eligibility counts as
+resolved. The binder decides in this order. It reports every reason of a step and stops at the first
+step that gives one.
 
-| Condition | Reason | Decision |
-| --- | --- | --- |
-| A claim gap: class absent, conflicting or provisional, or a required field missing | As today | `insufficient` |
-| The confirmed class is neither `oco:SoftwareSignal` nor a named subclass of it in the reviewed index | `wrong-class` | `incompatible` |
-| The derivation is a function, or a computation with input classes | `wrong-derivation` | `incompatible` |
-| The row's text differs from the claim's computation text | `wrong-derivation` | `incompatible` |
-| The input carries a role claim | `has-role` | `incompatible` |
-| Otherwise | `host-declared` | `provided`, selected `{"provided": "pc"}` |
+| Step | Condition | Reason | Decision |
+| --- | --- | --- | --- |
+| 1 | A claim gap: class absent, conflicting or provisional, or a required field missing. `derivation` is required, whether or not the use lists it. | As for any input | `insufficient` |
+| 2 | A Real without a cited quantity or scale, or contradictory requirements | As for any input | `insufficient` |
+| 3 | The confirmed class does not pass | `wrong-class` | `incompatible` |
+| 4 | The derivation is a function, has input classes, or has another text than the row | `wrong-derivation` | `incompatible` |
+| 4 | Any record of the input names a role, even a tentative one | `has-role` | `incompatible` |
+| 5 | Otherwise | `host-declared` | `provided`, selected `{"provided": "pc"}` |
 
-**Named subclasses.** The owner decided on 2026-12-19 that a value a host computes gets a named
-`oco:` class. The binder tells such a class from any other by the subclass facts of the reviewed
-index, whose digest the reader pins. That index holds only equipment classes today, and only
-equipment qualifiers use its edges, so step 8 also adds the subclass facts of `oco:SoftwareSignal`
-from the ontology release the Library pins. A class that is not in the index yet reads
-`wrong-class`, which fails safe. With a class of its own, such an input needs no role to say what
-it is, so it meets the second condition above.
+An equipment claim is cited in the report and not tested: continuity inputs carry one, and it is
+about a point or its owner.
+
+**Which classes pass.** The owner decided on 2026-12-19 that a value a host computes gets a named
+`oco:` class. `oco:SoftwareSignal` passes, and so does a class from which a chain of pairs in the
+reviewed index leads to it, unless the class is `oco:DerivedSignal` or stands below it. A derived
+signal applies a function to input values, so it keeps the recipe path. The reader pins the digest of
+the index. The index holds no pair below `oco:SoftwareSignal` today, because the pinned ontology
+release has no named subclass outside `oco:DerivedSignal`, so only `oco:SoftwareSignal` itself
+passes. A class that is not in the index reads `wrong-class`, which fails safe. With a class of its
+own, such an input needs no role to say what it is, so it meets the second condition above.
 
 The reader refuses these at read time, as `invalid-request`:
 
-- a `provided` row whose input has no `use` (`dangling`);
-- an input with both a `provided` row and a proposal, method or recipe (`duplicate`);
 - an empty operation text or an uncited row (`malformed`);
-- a constraint that names a provided input (`malformed`).
+- a constraint that names a provided input (`malformed`);
+- two `provided` rows for one input, or an input that also has a proposal, method or recipe
+  (`duplicate`);
+- an operation whose tag is not `computation` (`unknown`);
+- a `provided` row whose input has no `use` (`dangling`).
 
 `Plan::inputs()` yields `{"provided": "pc"}` for the slot, which tells the host to wire its
 tracker there. The binder still computes nothing and proves nothing about how the host computes
 the value.
 
-**What it changes.** The exchange is the Library's document, so the Library's exchange change
-lands first, as a hard prerequisite. Then `oce/bind/v1` changes in place (rule 9), and every
-request gains the table, possibly empty. A request without the table is refused with a typed
-error, which is rule 10's test when the change is the first one after a release tag. `oce bind`
-output gains a decision value, so the change carries a `**CLI:**` marker and migration steps.
+**What it changed.** `oce/bind/v1` changed in place (rule 9), after the Library's exchange. Every
+request has the table, possibly empty, and one without it is `malformed`. `oce bind` output has one
+more decision value.
 
 ## 6. The hold note
 
@@ -1063,8 +1076,8 @@ blocking defect. Everything above runs against the crate's tracker. Beyond it:
   bit for bit. The live column equals `continuity_column` of the same trace, and chunk sizes change
   nothing. The trace goldens follow question 3.
 - **`oce-bind`.** One control for each row and each read refusal of §5, a named subclass of
-  `oco:SoftwareSignal` accepted, and a role-bearing input refused. A positive plan's `inputs()`
-  yields `{"provided": …}`, and `local_day` binds as today.
+  `oco:SoftwareSignal` accepted over an index made for the test, and a role-bearing input refused. A
+  positive plan's `inputs()` yields `{"provided": …}`, and `local_day` binds as before.
 
 ### 7.2 Build steps, in order
 
@@ -1082,7 +1095,7 @@ that makes it true.
 | 5 | #1239 | `FrameContinuity`, `Schedule`, `MaxGap`, `EngineMarks`, `Break`, `Breaks`, `Reason`, `Verdict`, the token, `ContinuityError` and `flag`. The host contract for continuity in the host responsibilities: the rule, the unknowns, the causes, tolerance and the guarantee, maximum gap and what a sighting is, the host's duties, which clocks run through a suspend, the order of a frame, the marks on both entries, and the one silent failure. The reference model as the crate's test oracle (§7.1). A fragment (Added). Needs steps 2 and 3. | The committed-witness fixtures with their Library commit. The long search of the model, in release code, on the crate's tracker. | `leverage` |
 | 6 | #1239 | `oce-replay`'s after-run projection: `continuity_column`, the marks from the trace, the refusal under recorded time without a schedule, and the grid default. A fragment (Added). Needs question 2. | Dependent suites: `oce-verify`, `oce-cli`. Trace goldens byte-identical. | The engine row: the new dependency edge moves `Cargo.lock` |
 | 7 | #1239 | The live input `ReplayOptions::continuity`, with the trace encoding as question 3 decides. Fragments, with migration steps if bytes move. Needs question 3. | Dependent suites: `oce-verify`, `oce-cli`. Under 3(a): the four trace fixtures re-blessed in place (rule 9); the workspace version bumped if this is the first format change after a release tag (rule 10); a `**CLI:**` marker, since `oce replay` canonical output changes. | `leverage` |
-| 8 | #1239 | `oce-bind`'s `provided` table and decision, as question 1 decides, with the software-signal subclass facts in the reviewed index (§5), and the request schema and its fixtures (#1265). A format fragment with migration steps and a `**CLI:**` marker. Closes #1239. | Hard prerequisite: the Library's exchange change, merged (#1254 has merged). The dependent suite `oce-cli` (`tests/bind.rs`). `oce/bind/v1` in place (rule 9); the version bump and a test that a request of the previous layout is refused with a typed error (rule 10), if this is the first format change after a tag. | `leverage` |
+| 8 | #1239 | Built by #1300. `oce-bind`'s `provided` table and decision (§5), and the request schema and its fixtures (#1265). The reviewed index gains software-signal pairs when an ontology release has them. A format fragment with migration steps and a `**CLI:**` marker. | Hard prerequisite: the Library's exchange change, merged. The dependent suite `oce-cli` (`tests/bind.rs`). `oce/bind/v1` in place (rule 9); the version bump and a test that a request of the previous layout is refused with a typed error (rule 10), if this is the first format change after a tag. | `leverage` |
 
 Outside these steps, the pull request of #1167 that adds the re-anchor call does three more things:
 
@@ -1095,8 +1108,7 @@ Outside these steps, the pull request of #1167 that adds the re-anchor call does
 The refusal test of rule 10 applies to the binding request only (step 8), since nothing decodes a
 trace's canonical bytes (step 7).
 
-Steps 3 and 4 can share a pull request if review is light. Steps 6 and 7 wait for their questions,
-and step 8 waits for question 1 and the Library.
+Steps 3 and 4 can share a pull request if review is light. Steps 6 and 7 wait for their questions.
 
 ## 8. Decisions
 
@@ -1129,16 +1141,13 @@ fail-safe one was taken.
 | Host-contract text lands with the step that makes it true. | §7.2 |
 | Whether `oce-replay` re-exports `seconds_from_nanos`. | §4 |
 
-**Open.** Each is asked when its build step comes up.
+**Open,** apart from question 1, which is settled and keeps its number. Each is asked when its build
+step comes up.
 
-1. **How does `oce-bind` treat a host-provided input?** (step 8)
-   - (a) The narrowed `provided` table of §5, with its own decision, for `oco:SoftwareSignal` and
-     its named subclasses.
-   - (b) No format change: such inputs bind through a recipe with `points: []` and a site node, as
-     `local_day` does.
-
-   **Recommended: (a).** An input with no building point binds explicitly, the report says it
-   rests on the host's declaration alone, and every role-bearing input keeps its path.
+1. **How does `oce-bind` treat a host-provided input?** (step 8) Settled by the owner on 2026-12-23
+   and 2026-12-25 ([#1273](https://github.com/jscott3201/open-control-engine/issues/1273)): the
+   narrow `provided` table of §5, with its own decision. The other option was no format change, with
+   a recipe with `points: []` and a site node, as `local_day` has it.
 2. **What does a replay substitution do to the flag?** (step 6)
    - (a) Every `Substituted` row reports `MissedPoll`. Change-of-value and multi-rate traces
      then always read false.
@@ -1170,8 +1179,8 @@ fail-safe one was taken.
 ## 9. Not verified
 
 - Built so far: `oce-cadence` with §3.1, `Engine::last_frame_time` of §3.3 (#1269), and the tracker
-  of §3.2 with the clock check of §3.5 as `ClockCheck` (#1271). The replay and binder parts are
-  proposals. No Library harness has run the rules.
+  of §3.2 with the clock check of §3.5 as `ClockCheck` (#1271), and the binder's table of §5
+  (#1300). The replay part is a proposal. No Library harness has run the rules.
 - A search is evidence, not a proof. The bounds of §1.5 have the short argument given there; the
   rest of §1.3, §1.7 and §3.2 rests on the histories the generator can make. What it does not cover
   is listed in §7.1.
@@ -1195,7 +1204,5 @@ fail-safe one was taken.
 - One thing is still to come: the re-anchor call with its count (#1167). Step 4 (#1270) runs the
   bit golden on aarch64 as well as x86_64 and builds the crate for the three bare-metal targets,
   but does not run it on them (§2).
-- The binder option of §5 was read against `oce-bind`'s current reader, the source rows of #1254
-  (merged) and the Library's committed exchange. The Library's exchange document has not been
-  changed, and the named classes of the owner's decision of 2026-12-19 are in no ontology release
-  yet.
+- The named classes of the owner's decision of 2026-12-19 are in no ontology release yet. So no
+  reviewed index holds a chain that passes, and the tests of §5 use pairs made for them.

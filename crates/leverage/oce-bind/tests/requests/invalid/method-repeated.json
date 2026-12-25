@@ -34,6 +34,7 @@
       ["m", "urn:gain.u", ["computation", "lookup table"], false, [["lookup", "none", []]], ["c"]],
       ["m2", "urn:gain.u", ["computation", "lookup table"], false, [["lookup", "none", []]], ["c"]]
     ],
-    "derivations": []
+    "derivations": [],
+    "provided": []
   }
 }

@@ -60,6 +60,7 @@ pub struct Site<'a> {
     pub pairings: Map<S, Map<Vec<S>, Votes>>,
     pub roles: Set<S>,
     pub proposals: Map<S, Vec<S>>,
+    pub provided: Map<S, &'a Provided>,
     pub equipment: equipment::Equipment,
     service: Map<(S, S), Votes>,
     feeds: Map<(S, S), S>,
@@ -106,6 +107,9 @@ impl<'a> Site<'a> {
         }
         for d in &h.derivations {
             s.recipes.insert(d.output.clone(), d);
+        }
+        for p in &h.provided {
+            s.provided.insert(p.input.clone(), p);
         }
         for p in &h.populations {
             s.populations.insert(p.0.clone(), p);

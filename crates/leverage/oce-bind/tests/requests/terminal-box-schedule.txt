@@ -1,0 +1,4 @@
+Synthetic design schedule of air terminals.
+
+Box           Kind                 Design airflow
+urn:site:box  Variable air volume  0.35 m3/s

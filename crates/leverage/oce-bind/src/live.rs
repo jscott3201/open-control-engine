@@ -94,7 +94,9 @@ fn same_inventory(a: &Engine, b: &Engine) -> bool {
             }))
 }
 impl Plan {
-    /// Input and corresponding point or recipe selection, in submission order.
+    /// Input and corresponding selection, in submission order: `{"point": iri}`,
+    /// `{"derivation": id}`, or `{"provided": id}` for an input that the host fills from its
+    /// own computation.
     pub fn inputs(&self) -> impl Iterator<Item = (&InputDefinition, &Json)> {
         self.slots.inputs().iter().zip(&self.selected)
     }

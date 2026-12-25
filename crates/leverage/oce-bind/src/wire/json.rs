@@ -240,6 +240,7 @@ fn host(values: Vec<Json>, c: &mut Checks) -> Result<Host> {
         rows(&mut h, "feedback", &mut merged.feedback)?;
         rows(&mut h, "methods", &mut merged.methods)?;
         rows(&mut h, "derivations", &mut merged.derivations)?;
+        rows(&mut h, "provided", &mut merged.provided)?;
         for row in table(&mut h, "domains")? {
             let [id, point, d, eng]: [Json; 4] = array(row)?.try_into().map_err(|_| BAD)?;
             merged.domains.push((

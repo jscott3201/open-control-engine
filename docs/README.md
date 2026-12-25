@@ -198,6 +198,10 @@ bind_gain "$work/invalid.json" || echo "exit $?"
   for a digest mismatch, recover the exact subject bytes. Do not reuse an
   earlier selection.
 
+Some inputs have no point to choose: a number that belongs to one unit, or a
+signal that the host computes. The binder's guide shows
+[how to bind each](../crates/leverage/oce-bind/README.md#an-input-with-no-building-point).
+
 The fixture demonstrates decisions, not site qualification. Before preparing
 a [live plan](../crates/leverage/oce-bind/README.md#host-lifecycle), verify source
 provenance and refresh site facts independently. Suspend use on policy or

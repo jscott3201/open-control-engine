@@ -1318,6 +1318,10 @@ oce bind request.json --subject graph.cxf.jsonld --index equipment.json --json
 `oce/equipment/v1` index. JSON is the default. `input` is the request path.
 Exit 0 means `result.eligible` is true. Exit 1 retains the full result with
 one `binding-refused` finding per refused input, ordered by expanded IRI.
+A row's `decision` is `determinate`, `ambiguous`, `insufficient`,
+`incompatible` or `provided`. The last one is an input that the host declares
+as its own, with `selected` `{"provided": id}` and no point. It is not a
+finding, and a request can be eligible with it.
 Exit 2 has errors and no result (`invalid-request`, `binding-limit`,
 `report-too-large` or a read error); usage errors go only to stderr.
 See the [runnable example, host obligations and limits](../oce-bind/README.md).

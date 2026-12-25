@@ -1,0 +1,143 @@
+{
+  "@context": {
+    "S231": "http://data.ashrae.org/S231#"
+  },
+  "@graph": [
+    {
+      "@id": "urn:box",
+      "@type": "S231:Block",
+      "S231:hasInput": [
+        {
+          "@id": "urn:box.design_airflow"
+        },
+        {
+          "@id": "urn:box.frame_continuity"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:box.design_airflow_out"
+        },
+        {
+          "@id": "urn:box.frame_continuity_out"
+        }
+      ],
+      "S231:containsBlock": [
+        {
+          "@id": "urn:box.design_airflow_block"
+        },
+        {
+          "@id": "urn:box.frame_continuity_block"
+        }
+      ]
+    },
+    {
+      "@id": "urn:box.design_airflow_block",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Abs",
+      "S231:hasInput": [
+        {
+          "@id": "urn:box.design_airflow_block.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:box.design_airflow_block.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:box.design_airflow_block.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:box.design_airflow_block.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:box.design_airflow_out"
+        }
+      ]
+    },
+    {
+      "@id": "urn:box.design_airflow",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:quantity": "VolumeFlowRate",
+      "S231:unit": "m3/s",
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:box.design_airflow_block.u"
+        }
+      ],
+      "urn:oce:semantic-records": "[{\"language\": \"OCE-Point\", \"version\": \"1\", \"format\": \"application/json\", \"payload\": \"{\\\"class\\\": \\\"urn:example:Design_Airflow\\\", \\\"equipment\\\": \\\"https://brickschema.org/schema/Brick#Terminal_Unit\\\", \\\"sourceUnit\\\": \\\"m3/s\\\", \\\"derivation\\\": {\\\"computation\\\": \\\"Design airflow of this terminal box, as its design schedule states it\\\", \\\"inputs\\\": []}, \\\"provisional\\\": false}\"}]"
+    },
+    {
+      "@id": "urn:box.design_airflow_out",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:box.frame_continuity_block",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Not",
+      "S231:hasInput": [
+        {
+          "@id": "urn:box.frame_continuity_block.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:box.frame_continuity_block.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:box.frame_continuity_block.u",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:box.frame_continuity_block.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:box.frame_continuity_out"
+        }
+      ]
+    },
+    {
+      "@id": "urn:box.frame_continuity",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:box.frame_continuity_block.u"
+        }
+      ],
+      "urn:oce:semantic-records": "[{\"language\": \"OCE-Point\", \"version\": \"1\", \"format\": \"application/json\", \"payload\": \"{\\\"class\\\": \\\"https://w3id.org/open-control/brick#SoftwareSignal\\\", \\\"derivation\\\": {\\\"computation\\\": \\\"True when the host missed no scheduled frame since the previous one\\\", \\\"inputs\\\": []}, \\\"provisional\\\": false}\"}]"
+    },
+    {
+      "@id": "urn:box.frame_continuity_out",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    }
+  ]
+}
