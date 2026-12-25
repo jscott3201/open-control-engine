@@ -16,7 +16,7 @@ fn set(state: &mut RunState, conn: ConnectorId, value: Value) {
 /// it the loop runs through the integrator's state only and is refused as a continuous loop
 /// (issue #1208).
 #[test]
-fn integrator_with_reset_cuts_a_sampled_feedback_loop_and_accumulates_in_two_pass_tick() {
+fn integrator_with_reset_cuts_a_sampled_feedback_loop_and_integrates_what_it_held() {
     let mut b = ModelBuilder::default();
     let (integrator, integrator_in, integrator_out) = b.block_real(make(
         "CDL.Reals.IntegratorWithReset",
@@ -70,14 +70,15 @@ fn integrator_with_reset_cuts_a_sampled_feedback_loop_and_accumulates_in_two_pas
         add_trace.push(Value::Real(real_value(&state, add_out[0])));
     }
 
+    // Each second integrates the sum of the frame before: y(k) = y(k-1) + (y(k-1) + 1) * 1.
     for (idx, (got, want)) in integrator_trace
         .iter()
-        .zip([0.0, 0.0, 1.0, 3.0, 7.0])
+        .zip([0.0, 1.0, 3.0, 7.0, 15.0])
         .enumerate()
     {
         assert!(got.bit_eq(&Value::Real(want)), "integrator[{idx}]={got:?}");
     }
-    for (idx, (got, want)) in add_trace.iter().zip([1.0, 1.0, 2.0, 4.0, 8.0]).enumerate() {
+    for (idx, (got, want)) in add_trace.iter().zip([1.0, 2.0, 4.0, 8.0, 16.0]).enumerate() {
         assert!(got.bit_eq(&Value::Real(want)), "add[{idx}]={got:?}");
     }
 
@@ -135,9 +136,10 @@ fn integrator_emit_ignores_current_tick_input_until_next_tick() {
         small_now.bit_eq(&large_now),
         "current-tick output must ignore current u: {small_now:?} vs {large_now:?}"
     );
-    assert!(small_now.bit_eq(&Value::Real(5.0)));
-    assert!(small_next.bit_eq(&Value::Real(6.0)));
-    assert!(large_next.bit_eq(&Value::Real(1004.0)));
+    // 5 + 2*1 at the second tick, whatever `u` it brings; that `u` counts from there on.
+    assert!(small_now.bit_eq(&Value::Real(7.0)));
+    assert!(small_next.bit_eq(&Value::Real(8.0)));
+    assert!(large_next.bit_eq(&Value::Real(1006.0)));
 }
 
 /// An `IntegratorWithReset` (`u = 1`) whose output reaches its own `trigger` (through

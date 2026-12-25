@@ -12,7 +12,7 @@
 
 use core::ops::{Deref, DerefMut};
 
-use oce_model::ParamTable;
+use oce_model::{ParamTable, Value};
 
 use crate::{Block, Ctx, Diagnostics};
 
@@ -58,7 +58,53 @@ impl Region {
             .with_step(self.previous.map_or(0.0, |previous| t - previous))
     }
 
-    /// Record that the block accepted the frame at `t`: call after `update_state`.
+    /// Whether a frame at `t` ends an interval, so that the evaluator runs the advance pass:
+    /// not at the initial frame, and not at a step equal to zero.
+    pub(crate) fn advances_at(&self, t: f64) -> bool {
+        self.previous.is_some_and(|previous| t - previous != 0.0)
+    }
+
+    /// Run one frame of `block` at `t` and accept it: the four passes in the evaluator's order,
+    /// the advance skipped where the evaluator skips it. Returns the outputs in port order.
+    pub(crate) fn frame(
+        &mut self,
+        block: &dyn Block,
+        t: f64,
+        inputs: &[Value],
+        diag: &dyn Diagnostics,
+    ) -> Vec<Value> {
+        let cx = self.ctx(t, diag);
+        if self.advances_at(t) {
+            block.advance_state(&cx, &mut self.words);
+        }
+        let mut out = Vec::new();
+        block.emit_from_state(&cx, inputs, &self.words, &mut |port, value| {
+            assert_eq!(port, out.len(), "outputs must be emitted in port order");
+            out.push(value);
+        });
+        block.update_state(&cx, inputs, &mut self.words);
+        block.commit_state(&cx, inputs, &mut self.words);
+        self.accept(t);
+        out
+    }
+
+    /// What `block` would emit at `t`, on a copy of the words: the advance, where it runs, then
+    /// the emit. The region is unchanged.
+    pub(crate) fn emitted(&self, block: &dyn Block, t: f64, inputs: &[Value]) -> Vec<Value> {
+        let cx = self.ctx(t, &crate::NoopDiagnostics);
+        let mut words = self.words.clone();
+        if self.advances_at(t) {
+            block.advance_state(&cx, &mut words);
+        }
+        let mut out = Vec::new();
+        block.emit_from_state(&cx, inputs, &words, &mut |port, value| {
+            assert_eq!(port, out.len(), "outputs must be emitted in port order");
+            out.push(value);
+        });
+        out
+    }
+
+    /// Record that the block accepted the frame at `t`: call after the frame's last pass.
     pub(crate) fn accept(&mut self, t: f64) {
         self.previous = Some(t);
     }

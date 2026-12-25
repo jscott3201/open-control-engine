@@ -59,7 +59,7 @@ when changing references.
 ## Refresh the guide
 
 Update navigation in `src/guide.mjs`. Review `src/pins.mjs` against the
-changelog: the 0.13.0 candidate uses the explicit 0.12.0 upgrade baseline.
+changelog: the 0.14.0 candidate uses the explicit 0.13.0 upgrade baseline.
 Add a reviewed baseline for each new version. Independently verify its library pin, rule card and
 verification procedure against the engine README's bundle revision and content ID.
 These pins do not track the current engine version. `Quickstart.astro`

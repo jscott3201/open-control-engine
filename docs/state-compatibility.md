@@ -185,6 +185,8 @@ On 0.12.0, `tests/engine_0_11_0_artefacts.rs` checks a frozen release blob and s
 for `EngineVersionMismatch` before execution or state replacement.
 On 0.13.0, `tests/engine_0_12_0_artefacts.rs` repeats both checks with the capture from tag
 `v0.12.0` (`state_engine_0_12_0.hex`) and that tag's blob (`blob_engine_0_12_0.oceb`).
+On 0.14.0, `tests/engine_0_13_0_artefacts.rs` repeats them with the capture and the blob of tag
+`v0.13.0` (`state_engine_0_13_0.hex`, `blob_engine_0_13_0.oceb`).
 
 **Within 0.13.0 the layout changed twice on `development`**, and no release carries either earlier
 form. The Logical timing classes and `Stage` lost their previous-time word (issue #1231); then
@@ -205,14 +207,14 @@ under `tests/fixtures/previous_time_layout/` pin it (`tests/state_previous_time_
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (851,968 bytes for 0.13.0, and none under the byte cap once the patch is above
+this build's version (917,504 bytes for 0.14.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 
 The byte cap is 67,108,864 inclusive. It bounds the whole snapshot, so it also bounds the state
 words a capturable model may hold. Most classes hold a few words, but `CDL.Reals.MovingAverage`
-sizes its checkpoint ring from `delta`: 4109 words (about 33 KB) for `delta ≤ 1024 s`, about
-`4·delta` words up to 65536 s, and at most 262157 words (about 2.1 MB). A model with a few dozen
+sizes its checkpoint ring from `delta`: 4110 words (about 33 KB) for `delta ≤ 1024 s`, about
+`4·delta` words up to 65536 s, and at most 262158 words (about 2.1 MB). A model with a few dozen
 maximum-size windows loads and runs, but `state_snapshot` refuses it with `SnapshotTooLarge`.
 Nothing checks this total at load. Integers and Real/state words are little-endian; Real payloads
 preserve all bits, including signed zero and NaN payloads. Strings are length-prefixed UTF-8.
@@ -321,9 +323,10 @@ more, so the same restarts also run over an engine-owned counter that does
 Restore continues **model time**; it does not decide what a gap in that time means. If the first
 frame after a restart arrives later than one tick after the snapshot, the restored blocks treat the
 gap as elapsed time: a satisfied `TrueDelay` counts the outage toward its delay, and
-`MovingAverage` integrates the first post-restart input over the whole gap (with that counter, one
-state change seen across a one-hour gap reads as twelve). AHU-0004 watches its own sample instants:
-a gap that skips one clears `yWindowValid` and the alarm. The same frames would do the same in an
+`MovingAverage` holds the last input before the snapshot over the whole gap (with that counter, one
+state change seen at the last frame before a one-hour gap reads as twelve, and one seen at the first
+frame after it counts once). AHU-0004 watches its own sample instants: a gap that skips one clears
+`yWindowValid` and the alarm. The same frames would do the same in an
 engine that never restarted. Choosing the resume time, and whether an outage is a gap, a cold start
 or a host `NO_EVAL` window, is host frame policy.
 

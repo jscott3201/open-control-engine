@@ -8,7 +8,7 @@
 //! checked twice: the refused engine's portable snapshot bytes do not move, and a run that saw
 //! refusals is bit-identical, frame by frame, to a run that never saw them.
 
-use oce_api::{CompletedFrame, Engine, NonFiniteInputPolicy, OcError, Value};
+use oce_api::{CompletedFrame, Engine, EngineStateSnapshot, NonFiniteInputPolicy, OcError, Value};
 
 const MODEL: &[u8] = include_bytes!("fixtures/finite_frame.jsonld");
 const N: &str = "urn:fin:n";
@@ -186,6 +186,66 @@ fn finite_extremes_are_accepted_bit_exactly() {
     }
 }
 
+/// A finite input so large that its integral overflows is held, so the frames after it are refused
+/// whatever they bring. A snapshot from before that input leaves the refusal; one from after it
+/// holds the input too.
+#[test]
+fn an_overflowing_interval_is_left_by_a_snapshot_from_before_the_large_input() {
+    let y = |frame: &CompletedFrame| frame.outputs()[2].1.as_real().unwrap().to_bits();
+    let next = entries(1.0, 0.0, false, 2);
+    let refuse = |engine: &mut Engine, time: f64| {
+        let before = engine.state_snapshot().unwrap();
+        let plan = engine
+            .prepare_frame(time, &next)
+            .expect("admissible inputs");
+        let error = engine.execute_frame(plan).unwrap_err();
+        assert!(
+            matches!(error, OcError::Numeric { .. }),
+            "t = {time}: {error}"
+        );
+        assert_eq!(
+            engine.state_snapshot().unwrap().as_bytes(),
+            before.as_bytes()
+        );
+    };
+    let mut engine = loaded();
+    run(&mut engine, 0.0, &entries(3.0, 0.0, false, 2));
+    let from_before = engine.state_snapshot().unwrap().as_bytes().to_vec();
+    let large = run(&mut engine, 1.0, &entries(f64::MAX, 0.0, false, 2));
+    assert_eq!(y(&large), 3.0_f64.to_bits(), "y = 0 + 3 * 1");
+    let from_after = engine.state_snapshot().unwrap().as_bytes().to_vec();
+    // y = 3 + MAX * 2 overflows. A corrected input at the same time or later changes nothing.
+    for time in [3.0, 3.0, 4.0] {
+        refuse(&mut engine, time);
+    }
+
+    let restored = |bytes: &[u8]| {
+        let mut engine = loaded();
+        let snapshot = EngineStateSnapshot::from_bytes(bytes).expect("snapshot bytes");
+        engine
+            .restore_state(&snapshot)
+            .expect("restores on a new load");
+        engine
+    };
+    refuse(&mut restored(&from_after), 3.0);
+    // The older snapshot holds u = 3 from t = 0 up to the next frame, then the run goes on.
+    let mut engine = restored(&from_before);
+    assert_eq!(
+        y(&run(&mut engine, 3.0, &next)),
+        9.0_f64.to_bits(),
+        "0 + 3 * 3"
+    );
+    assert_eq!(
+        y(&run(&mut engine, 5.0, &next)),
+        11.0_f64.to_bits(),
+        "9 + 1 * 2"
+    );
+    // Starting without a snapshot works too: the first frame only holds its input.
+    let mut engine = loaded();
+    assert_eq!(y(&run(&mut engine, 3.0, &next)), 0.0_f64.to_bits());
+    assert_eq!(y(&run(&mut engine, 5.0, &next)), 2.0_f64.to_bits());
+}
+
 #[test]
 fn integer_and_boolean_inputs_are_unaffected() {
     for n in [i64::from(i32::MIN), -1, 0, 1, i64::from(i32::MAX)] {
@@ -203,14 +263,14 @@ fn integer_and_boolean_inputs_are_unaffected() {
 
 #[test]
 fn a_run_that_saw_refusals_is_bit_identical_to_one_that_never_did() {
-    // The integrator emits its prior accumulator, then advances it by u * dt (dt = 0 on the
-    // first tick); the frame where the trigger rises emits and stores y_reset_in instead.
-    // Hand-derived: x = 0 after t=0 (2 * 0), x = 0 + (-1) * 1 = -1 after t=1; the trigger rises
-    // at t=3, so that frame emits the reset value 0 (it would read -1 without the reset). A
-    // non-finite sample reaching it would latch NaN forever.
+    // Each input holds until the next frame; the frame where the trigger rises emits and stores
+    // y_reset_in instead of the integral. Hand-derived: y = 0 at t=0, y = 2 * 1 = 2 at t=1; the
+    // trigger rises at t=3, so that frame emits the reset value 0 (it would read 2 - 2 * 2 = -2
+    // without the reset). The second frame at t=3 replaces the input, so y = 4 * 4.5 = 18 at
+    // t=7.5. A non-finite sample reaching it would latch NaN forever.
     let script = [
         (0.0, entries(2.0, 0.0, false, 1)),
-        (1.0, entries(-1.0, 0.0, false, 1)),
+        (1.0, entries(-2.0, 0.0, false, 1)),
         (3.0, entries(0.5, 0.0, true, 1)),
         (3.0, entries(4.0, 5.0, false, 3)),
         (7.5, entries(0.25, 0.0, false, -2)),
@@ -221,8 +281,13 @@ fn a_run_that_saw_refusals_is_bit_identical_to_one_that_never_did() {
         .map(|(time, frame)| output_bits(&run(&mut clean, *time, frame)))
         .collect();
     let reference_state = clean.state_snapshot().unwrap();
-    assert_eq!(reference[1][2], ("urn:fin:y".to_owned(), 0.0_f64.to_bits()));
-    assert_eq!(reference[2][2], ("urn:fin:y".to_owned(), 0.0_f64.to_bits()));
+    for (frame, y) in [(0, 0.0_f64), (1, 2.0), (2, 0.0), (3, 0.0), (4, 18.0)] {
+        assert_eq!(
+            reference[frame][2],
+            ("urn:fin:y".to_owned(), y.to_bits()),
+            "frame {frame}"
+        );
+    }
     for bits in NON_FINITE {
         let bad = f64::from_bits(bits);
         let mut noisy = loaded();

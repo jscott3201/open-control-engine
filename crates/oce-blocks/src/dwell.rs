@@ -13,7 +13,11 @@
 //! value >= target   or   target - value <= min(1e-9 * d + 4 * ulp(max(|t|, |target|)), d / 4)
 //! ```
 //!
-//! with `t` the frame time and `ulp(x)` the distance from `|x|` to the next larger `f64`. The
+//! One class also asks whether a dwell had run *before* the frame: `TimerAccumulating` at the
+//! frame where its input falls. [`dwell_passed_before`] answers it with the same tolerance: a
+//! `value` within it of `target`, on either side, is taken as reached at the frame, not before.
+//!
+//! In both, `t` is the frame time and `ulp(x)` the distance from `|x|` to the next larger `f64`. The
 //! term in `d` covers a clock whose rate is slightly off and a summed timer's own rounding; the
 //! four units cover the rounding of the instants themselves, at any magnitude; the cap keeps a
 //! dwell that has just been armed from being inside its own tolerance. A duration that is not
@@ -66,10 +70,32 @@ pub(crate) fn dwell_reached_with_probe(
     if value >= target {
         return true;
     }
-    if duration.is_nan() || duration <= 0.0 || duration == f64::INFINITY {
+    if !takes_tolerance(duration) {
         return false;
     }
     let gap = probe.real(Expression::DwellGap, target - value);
+    within_tolerance(gap, target, duration, t)
+}
+
+/// Whether a dwell of authored duration `duration` (seconds) had expired before the frame at `t`
+/// (seconds), not only at it: `value` is past `target` by more than the tolerance.
+///
+/// The operands are those of [`dwell_reached_with_probe`]. A dwell whose expiry coincides with
+/// the frame answers false here and true there, so on a frame clock that cannot hold its instants
+/// the two agree on which frame the expiry belongs to. The answer is the exact `value > target`
+/// where that rule takes no tolerance, and false for a NaN operand. Never panics.
+pub(crate) fn dwell_passed_before(value: f64, target: f64, duration: f64, t: f64) -> bool {
+    value > target
+        && !(takes_tolerance(duration) && within_tolerance(value - target, target, duration, t))
+}
+
+/// Whether the rule has a tolerance for `duration`: only for a positive, finite one.
+fn takes_tolerance(duration: f64) -> bool {
+    duration > 0.0 && duration < f64::INFINITY
+}
+
+/// Whether a distance `gap >= 0` from `target` is within the tolerance at frame time `t`.
+fn within_tolerance(gap: f64, target: f64, duration: f64, t: f64) -> bool {
     let scale = if t.abs() > target.abs() {
         t.abs()
     } else {

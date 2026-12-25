@@ -26,7 +26,9 @@
 //! The recordings were made while each class still stored the time of its last frame, with those
 //! words left out of this column, so that a class that stopped storing them would write the same
 //! column: the other words kept their order. Every class has now stopped (issues #1231 and
-//! #1232), so nothing is left out any more, and no recording changed when the words went.
+//! #1232), so nothing is left out any more, and no recording changed when the words went. The
+//! held input that `IntegratorWithReset` and `MovingAverage` have stored since (issue #1212) is
+//! in the column like any other word.
 
 use super::*;
 

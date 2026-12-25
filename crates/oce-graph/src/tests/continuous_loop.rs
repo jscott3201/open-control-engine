@@ -161,14 +161,14 @@ fn class_cases() -> Vec<ClassCase> {
             Continuous,
             Continuous,
         ),
-        // Declares `u → y` feedthrough until its block-wise hold lands (`FT-EXTRA`), so the
-        // algebraic-loop check, which runs first, refuses a loop through it alone.
+        // Its window ends at the held input (issue #1212), so it feeds nothing through: a loop
+        // through it alone closes through its state, as one through the integrator does.
         case(
             "CDL.Reals.MovingAverage",
             vec![("delta", Value::Real(60.0))],
             "u",
             "y",
-            Algebraic,
+            Continuous,
             Continuous,
         ),
         case("CDL.Reals.PID", vec![], "u_m", "y", Algebraic, Continuous),
@@ -426,33 +426,13 @@ fn a_loop_through_a_moving_average_and_an_integrator_names_both_state_edges() {
     assert_eq!(state_edges, [block_name(&b, int), block_name(&b, ma)]);
 }
 
-/// A block of another class whose resolved signature and kind are `inner`'s, with no
-/// feedthrough: the class's state edge, read from its path, is then the only way through it.
-struct WithoutFeedthrough(Box<dyn Block>);
-
-impl Block for WithoutFeedthrough {
-    fn signature(&self) -> &'static BlockSignature {
-        self.0.signature()
-    }
-    fn resolved_signature(&self) -> oce_blocks::ResolvedBlockSignature<'_> {
-        self.0.resolved_signature()
-    }
-    fn kind(&self) -> BlockKind {
-        self.0.kind()
-    }
-    fn feeds_through(&self, _in_idx: usize, _out_idx: usize) -> bool {
-        false
-    }
-}
-
 #[test]
-fn a_moving_averages_state_edge_holds_once_its_feedthrough_is_gone() {
-    // Today `MovingAverage` feeds `u` through to `y`, so a loop through it alone is refused as an
-    // algebraic loop. Its state edge is read from the class path, not the feedthrough: without
-    // the feedthrough, the same loop is a continuous loop through its state.
+fn a_loop_through_a_moving_average_alone_closes_through_its_state() {
     let mut b = ModelBuilder::default();
-    let inner = make("CDL.Reals.MovingAverage", &[("delta", Value::Real(60.0))]);
-    let (ma, ma_in, ma_out) = b.block_real(Box::new(WithoutFeedthrough(inner)));
+    let (ma, ma_in, ma_out) = b.block_real(make(
+        "CDL.Reals.MovingAverage",
+        &[("delta", Value::Real(60.0))],
+    ));
     let (g_u, g_y) = gain(&mut b);
     b.connect(ma_out[0], g_u);
     b.connect(g_y, ma_in[0]);

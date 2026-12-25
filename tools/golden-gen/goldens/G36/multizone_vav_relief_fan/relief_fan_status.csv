@@ -15,7 +15,7 @@ double G36_multizone_vav_relief_fan_relief_fan_status(30,2)
 660.0 0.0
 720.0 0.0
 780.0 0.0
-840.0 1.0
+840.0 0.0
 900.0 1.0
 960.0 1.0
 1020.0 1.0
@@ -27,7 +27,7 @@ double G36_multizone_vav_relief_fan_relief_fan_status(30,2)
 1380.0 1.0
 1440.0 1.0
 1500.0 1.0
-1560.0 0.0
+1560.0 1.0
 1620.0 0.0
 1680.0 0.0
 1740.0 0.0

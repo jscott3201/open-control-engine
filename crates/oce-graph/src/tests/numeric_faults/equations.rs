@@ -16,6 +16,11 @@ fn trace(
     trace_in_pass(class, params, frames, Pass::Emit, last_fault)
 }
 
+/// Whether a fault of `pass` leaves every output of the frame stored.
+fn after_the_emit(pass: Pass) -> bool {
+    matches!(pass, Pass::Update | Pass::Commit)
+}
+
 pub(super) fn trace_in_pass(
     class: &str,
     params: &[(&str, Value)],
@@ -68,7 +73,7 @@ pub(super) fn trace_with_probe(
         if fault.is_none() {
             assert_eq!(state.words, reference.words, "{class} frame {index} state");
         }
-        if fault.is_none() || pass == Pass::Update {
+        if fault.is_none() || after_the_emit(pass) {
             for port in &outputs {
                 assert!(
                     state.values[port.0 as usize].bit_eq(&reference.values[port.0 as usize]),
@@ -77,7 +82,7 @@ pub(super) fn trace_with_probe(
             }
         }
     }
-    let emitted = if pass == Pass::Update {
+    let emitted = if after_the_emit(pass) {
         &state
     } else {
         &reference
@@ -402,8 +407,13 @@ fn elapsed_time_and_sample_arithmetic_follow_the_active_path() {
         trace(
             "CDL.Reals.MovingAverage",
             &[("delta", Real(1.0))],
-            &[(0.0, &[Real(0.0)]), (1.0, &[Real(x)]), (2.0, &[Real(x)])],
-            extreme.then_some((Site::Expression(Expression::IntegralSum), PositiveInfinity)),
+            // The held `x` integrates to `x` at 1 s and overflows at 2 s. The advance raises no
+            // fault, so the emission names it where it takes the window's integral.
+            &[(0.0, &[Real(x)]), (1.0, &[Real(x)]), (2.0, &[Real(x)])],
+            extreme.then_some((
+                Site::Expression(Expression::WindowIntegral),
+                PositiveInfinity,
+            )),
         );
     }
 }
@@ -506,7 +516,6 @@ fn active_stateful_input_ports_are_named_before_any_masking() {
         for (class, ports) in [
             ("CDL.Reals.Ramp", vec![Real(x), Boolean(true)]),
             ("CDL.Reals.LimitSlewRate", vec![Real(x)]),
-            ("CDL.Reals.MovingAverage", vec![Real(x)]),
             ("CDL.Logical.VariablePulse", vec![Real(x)]),
             ("CDL.Reals.Hysteresis", vec![Real(x)]),
         ] {

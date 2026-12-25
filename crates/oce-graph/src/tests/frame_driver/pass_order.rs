@@ -1,8 +1,8 @@
 //! The four passes of a frame: their order over the whole schedule, when the advance is skipped,
 //! and what each pass finds in a block's state and inputs.
 //!
-//! No registry class overrides the advance or the commit yet, so test blocks stand in for the
-//! continuous classes of `docs/design/block-wise-hold.md`. A refusal raised in each pass is
+//! A test block stands in for the continuous classes of `docs/design/block-wise-hold.md`, so that
+//! each firing can be recorded; `checked_held_inputs.rs` covers the registry's own. A refusal raised in each pass is
 //! covered in `checked_frames.rs`, and the context each pass receives in `driver_clock.rs`.
 
 use std::sync::Mutex;

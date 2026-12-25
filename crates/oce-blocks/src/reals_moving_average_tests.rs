@@ -2,11 +2,13 @@
 //! far more ticks per window than the former fixed ring held, the coalescing bound for ticks
 //! denser than the history resolution, ring sizing and the resolved state validator.
 //!
-//! Two references are used. `held_backward_mean` is an independent exact oracle: it integrates
-//! the documented reconstruction (each tick's `u` held back over its gap) piece by piece and
-//! never interpolates `mu`. `unbounded_history` replays the engine's documented recurrence with
-//! an unbounded `Vec` history, so whenever no tick coalesces the engine must match it bit for bit.
+//! Two references are used. `held_input_mean` is an independent exact oracle: it integrates the
+//! held input (each tick's `u` up to the next tick) piece by piece and never interpolates `mu`.
+//! `unbounded_history` replays the engine's documented recurrence with an unbounded `Vec` history,
+//! so whenever no tick coalesces the engine must match it bit for bit. The rules of the frame
+//! driver's passes are in `interval_rules`.
 
+mod interval_rules;
 mod startup;
 
 use crate::math;
@@ -36,7 +38,7 @@ const COALESCED_WARNING: &str = "MovingAverage: ticks arrived closer than the wi
 const HEAD_WORD: usize = 2;
 const LEN_WORD: usize = 3;
 const COALESCED_WORD: usize = 4;
-const META_WORDS: usize = 5;
+const META_WORDS: usize = 6;
 
 fn init_region(block: &dyn Block) -> Region {
     Region::seeded(block, &ParamTable::default())
@@ -49,15 +51,14 @@ fn real(value: &Value) -> f64 {
     }
 }
 
+/// What the block would emit at `t`, leaving the region as it is.
 fn emit_real(block: &dyn Block, region: &Region, t: f64, u: f64) -> Value {
-    let diag = NoopDiagnostics;
-    let cx = region.ctx(t, &diag);
-    let mut out = None;
-    block.emit_from_state(&cx, &[Value::Real(u)], region, &mut |idx, val| {
-        assert_eq!(idx, 0);
-        out = Some(val);
-    });
-    out.expect("MovingAverage must emit one output")
+    only_output(region.emitted(block, t, &[Value::Real(u)]))
+}
+
+fn only_output(mut out: Vec<Value>) -> Value {
+    assert_eq!(out.len(), 1, "MovingAverage has one output");
+    out.remove(0)
 }
 
 fn tick_with_diag(
@@ -67,15 +68,7 @@ fn tick_with_diag(
     u: f64,
     diag: &dyn Diagnostics,
 ) -> Value {
-    let cx = region.ctx(t, diag);
-    let mut out = None;
-    block.emit_from_state(&cx, &[Value::Real(u)], region, &mut |idx, val| {
-        assert_eq!(idx, 0);
-        out = Some(val);
-    });
-    block.update_state(&cx, &[Value::Real(u)], region);
-    region.accept(t);
-    out.expect("MovingAverage must emit one output")
+    only_output(region.frame(block, t, &[Value::Real(u)], diag))
 }
 
 fn tick(block: &dyn Block, region: &mut Region, t: f64, u: f64) -> Value {
@@ -111,10 +104,10 @@ fn reference_divisor(t: f64, start: f64, delta: f64) -> f64 {
     }
 }
 
-/// Independent exact oracle: the mean over `[t_k - delta, t_k]` of the input held backward over
-/// each tick gap (`u_j` on `(t_{j-1}, t_j]`), or the upstream warm-up quotient before the first
-/// full window. Integrates piece by piece; never interpolates an accumulated integral.
-fn held_backward_mean(delta: f64, steps: &[(f64, f64)], k: usize) -> f64 {
+/// Independent exact oracle: the mean over `[t_k - delta, t_k]` of the held input (`u_{j-1}` on
+/// `[t_{j-1}, t_j)`), or the upstream warm-up quotient before the first full window. Integrates
+/// piece by piece; never interpolates an accumulated integral.
+fn held_input_mean(delta: f64, steps: &[(f64, f64)], k: usize) -> f64 {
     let t0 = steps[0].0;
     let t = steps[k].0;
     let lo = t - delta;
@@ -123,7 +116,7 @@ fn held_backward_mean(delta: f64, steps: &[(f64, f64)], k: usize) -> f64 {
             let start = steps[j - 1].0.max(lo);
             let end = steps[j].0;
             if end > start {
-                steps[j].1 * (end - start)
+                steps[j - 1].1 * (end - start)
             } else {
                 0.0
             }
@@ -137,9 +130,11 @@ fn unbounded_history(delta: f64, steps: &[(f64, f64)]) -> Vec<f64> {
     let mut history: Vec<(f64, f64)> = Vec::new();
     let mut mu = 0.0f64;
     let mut out = Vec::with_capacity(steps.len());
-    for (k, &(t, u)) in steps.iter().enumerate() {
-        let dt = if k == 0 { 0.0 } else { t - steps[k - 1].0 };
-        let mu_now = mu + u * dt;
+    for (k, &(t, _)) in steps.iter().enumerate() {
+        let mu_now = match k.checked_sub(1).map(|before| steps[before]) {
+            None => 0.0,
+            Some((start, held_u)) => mu + held_u * (t - start),
+        };
         let target = t - delta;
         let first = history.first().copied().unwrap_or((t, mu_now));
         let mu_del = if target <= first.0 {
@@ -193,23 +188,23 @@ fn irregular_steps(seed: u64, n: usize, dt_lo: f64, dt_hi: f64) -> Vec<(f64, f64
 #[test]
 fn ring_is_sized_from_delta_and_bounded() {
     let words = |delta: f64| MovingAverage { delta }.state_len();
-    // clamp(2*ceil(delta), 2048, 131072) slots plus 4 slack, two words each, plus 5 meta words.
-    assert_eq!(MovingAverage::default().state_len(), 4109);
-    assert_eq!(words(1e-5), 5 + 2 * 2052);
-    assert_eq!(words(300.0), 5 + 2 * 2052);
-    assert_eq!(words(1024.0), 5 + 2 * 2052);
-    assert_eq!(words(1024.5), 5 + 2 * 2054);
-    assert_eq!(words(3600.0), 14_413);
-    assert_eq!(words(65_536.0), 5 + 2 * 131_076);
-    assert_eq!(words(65_535.5), 5 + 2 * 131_076);
-    assert_eq!(words(65_534.5), 5 + 2 * 131_074);
-    assert_eq!(words(131_072.0), 262_157);
+    // clamp(2*ceil(delta), 2048, 131072) slots plus 4 slack, two words each, plus 6 meta words.
+    assert_eq!(MovingAverage::default().state_len(), 4110);
+    assert_eq!(words(1e-5), 6 + 2 * 2052);
+    assert_eq!(words(300.0), 6 + 2 * 2052);
+    assert_eq!(words(1024.0), 6 + 2 * 2052);
+    assert_eq!(words(1024.5), 6 + 2 * 2054);
+    assert_eq!(words(3600.0), 14_414);
+    assert_eq!(words(65_536.0), 6 + 2 * 131_076);
+    assert_eq!(words(65_535.5), 6 + 2 * 131_076);
+    assert_eq!(words(65_534.5), 6 + 2 * 131_074);
+    assert_eq!(words(131_072.0), 262_158);
     // Unvalidated direct constructions stay bounded instead of panicking or overflowing.
     for hostile in [1e9, f64::INFINITY, f64::MAX] {
-        assert_eq!(words(hostile), 5 + 2 * 131_076, "delta={hostile}");
+        assert_eq!(words(hostile), 6 + 2 * 131_076, "delta={hostile}");
     }
     for floored in [f64::NAN, 0.0, -5.0, f64::NEG_INFINITY] {
-        assert_eq!(words(floored), 5 + 2 * 2052, "delta={floored}");
+        assert_eq!(words(floored), 6 + 2 * 2052, "delta={floored}");
     }
 
     let resolution = |delta: f64| MovingAverage { delta }.geometry().resolution;
@@ -234,16 +229,17 @@ fn startup_steady_and_variable_dt_window_are_pinned() {
         &[
             0x0000_0000_0000_0000,
             0x3fff_efa6_115f_8d8a,
+            0x4000_0000_0000_0000,
             0x4008_0000_0000_0000,
             0x4010_0000_0000_0000,
-            0x3ffc_0000_0000_0000,
         ],
     );
-    assert_eq!(region[0], 5.75f64.to_bits());
+    // mu = 0, 1, 2, 4, 7: the 1.0 given at the last tick is held for the interval after it.
+    assert_eq!(region[0], 7.0f64.to_bits());
 }
 
 #[test]
-fn non_dyadic_residue_feedthrough_and_determinism_are_pinned() {
+fn non_dyadic_residue_and_the_missing_feedthrough_are_pinned() {
     let block = MovingAverage { delta: 0.3 };
     let steps = [
         (0.0, 0.2),
@@ -272,9 +268,10 @@ fn non_dyadic_residue_feedthrough_and_determinism_are_pinned() {
     let low = emit_real(&block, &one_tick, 0.1, 1.0);
     let high = emit_real(&block, &one_tick, 0.1, 3.0);
     assert!(
-        !low.bit_eq(&high),
-        "MovingAverage output must depend on current u in the same tick"
+        low.bit_eq(&high),
+        "MovingAverage output must not read the `u` of its own tick"
     );
+    assert!(!block.feeds_through(0, 0));
 }
 
 #[test]
@@ -290,27 +287,26 @@ fn sub_millisecond_delta_uses_true_full_window_denominator() {
         (5.0 * dt, 5.0),
     ];
     let (trace, _region) = drive(&block, &steps);
-    // Full-window tick: numerator=(1+2+3+4+5)*0.0001=0.0015, denom=0.0005,
-    // so the legal sub-1e-3 horizon reports 3.0. A literal 1e-3 floor reports 1.5.
+    // Full-window tick: numerator=(0+1+2+3+4)*0.0001=0.001, denom=0.0005,
+    // so the legal sub-1e-3 horizon reports 2.0. A literal 1e-3 floor reports 1.0.
     assert_trace_bits(
         &trace,
         &[
             0x0000_0000_0000_0000,
-            0x3fb7_45d1_745d_1746,
-            0x3fd0_0000_0000_0000,
-            0x3fdd_89d8_9d89_d89f,
-            0x3fe6_db6d_b6db_6db7,
-            0x4008_0000_0000_0000,
+            0x0000_0000_0000_0000,
+            0x3fb5_5555_5555_5555,
+            0x3fcd_89d8_9d89_d89f,
+            0x3fdb_6db6_db6d_b6dc,
+            0x4000_0000_0000_0000,
         ],
     );
 }
 
 #[test]
 fn step_after_six_hundred_one_second_ticks_averages_over_the_full_window() {
-    // The reported reproduction: delta=600 s, 1 s ticks, u steps 0 -> 100 at t=640. The held-
-    // backward reconstruction carries u=100 over (639, 640], so at t=700 the window integral is
-    // 100*(700-639) = 6100 and y = 6100/600 = 10.1666... The former 64-checkpoint ring divided
-    // the same integral by its retained 64 s span and reported 95.3125.
+    // The reported reproduction: delta=600 s, 1 s ticks, u steps 0 -> 100 at t=640. The held
+    // input is 100 from t=640 on, so at t=700 the window integral is 100*(700-640) = 6000 and
+    // y = 6000/600 = 10. A 64-checkpoint ring divided the integral by its retained 64 s span.
     let block = MovingAverage { delta: 600.0 };
     let diag = CapturingDiagnostics::default();
     let mut region = init_region(&block);
@@ -321,11 +317,9 @@ fn step_after_six_hundred_one_second_ticks_averages_over_the_full_window() {
     for &(t, u) in &steps {
         trace.push(real(&tick_with_diag(&block, &mut region, t, u, &diag)));
     }
-    assert_eq!(trace[700].to_bits(), (6100.0f64 / 600.0).to_bits());
-    assert!((trace[700] - 10.166_666_666_666_666).abs() < 1e-12);
-    assert_ne!(trace[700].to_bits(), 95.3125f64.to_bits());
+    assert_eq!(trace[700].to_bits(), 10.0f64.to_bits());
     for k in 640..=700 {
-        let want = 100.0 * (f64::from(k) - 639.0) / 600.0;
+        let want = 100.0 * (f64::from(k) - 640.0) / 600.0;
         assert_eq!(trace[k as usize].to_bits(), want.to_bits(), "t={k}");
     }
     for (k, y) in trace.iter().enumerate().take(640).skip(600) {
@@ -351,7 +345,7 @@ fn long_irregular_run_matches_the_exact_window_mean() {
     for (k, &(t, u)) in steps.iter().enumerate() {
         let y = real(&tick_with_diag(&block, &mut region, t, u, &diag));
         assert_eq!(y.to_bits(), mirror[k].to_bits(), "k={k} t={t}");
-        let exact = held_backward_mean(delta, &steps, k);
+        let exact = held_input_mean(delta, &steps, k);
         assert!(
             (y - exact).abs() <= 1e-9 * (1.0 + exact.abs()),
             "k={k} t={t}: engine {y} vs exact {exact}"
@@ -367,7 +361,7 @@ fn long_irregular_run_matches_the_exact_window_mean() {
 
 #[test]
 fn hour_window_at_one_second_ticks_is_exact_and_never_coalesces() {
-    // AHU-0004 uses a 3600 s window; 3600 ticks per window is 56x the former fixed ring.
+    // An hour is a common counting window; 3600 ticks per window is 56x the former fixed ring.
     let delta = 3600.0;
     let mut stream = Stream(7);
     let steps: Vec<(f64, f64)> = (0..9000)
@@ -382,7 +376,7 @@ fn hour_window_at_one_second_ticks_is_exact_and_never_coalesces() {
         assert_eq!(y.to_bits(), mirror[k].to_bits(), "t={t}");
         if t >= delta {
             // Integer-valued inputs at 1 s ticks keep every partial sum exact.
-            let integral = steps[k + 1 - 3600..=k]
+            let integral = steps[k - 3600..k]
                 .iter()
                 .map(|s| s.1)
                 .fold(0.0, |acc, x| acc + x);
@@ -521,7 +515,7 @@ fn ticks_denser_than_the_resolution_coalesce_without_shrinking_the_window() {
             // A coalesced gap g < 2r holds piecewise-constant input spanning at most 100 units;
             // the chord of mu across it deviates by at most g*100/4 < r*100/2, and the divisor is
             // still delta.
-            let exact = held_backward_mean(delta, &steps, k);
+            let exact = held_input_mean(delta, &steps, k);
             assert!(
                 (y - exact).abs() <= r * 100.0 / (2.0 * delta) + 1e-9,
                 "t={t}: engine {y} vs exact {exact}"
@@ -604,8 +598,8 @@ fn window_longer_than_the_slot_cap_keeps_its_full_span_at_a_coarser_resolution()
         let u = if k <= 131_072 { 10.0 } else { 0.0 };
         y = real(&tick_with_diag(&block, &mut region, f64::from(k), u, &diag));
     }
-    // Window [7856, 270000]: u = 10 over (7856, 131072], zero afterwards.
-    let exact = 10.0 * (131_072.0 - 7856.0) / delta;
+    // Window [7856, 270000]: u = 10 over [7856, 131073), zero afterwards.
+    let exact = 10.0 * (131_073.0 - 7856.0) / delta;
     assert!(
         (y - exact).abs() <= 2.0 * 2.0 * 10.0 / delta,
         "engine {y} vs exact {exact}"

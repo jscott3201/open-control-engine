@@ -266,14 +266,14 @@ fn malformed_descriptor_fields_refuse_instead_of_becoming_ignored_extensions() {
         DESCRIPTOR.replace("HostTick-v1", "HostTick-V1"),
         DESCRIPTOR.replace("HostTick-v1", "HostTick-v+1"),
         DESCRIPTOR.replace("HostTick-v1", "HostTick-v-1"),
-        DESCRIPTOR.replace("0.13.0", "010.13.0"),
-        DESCRIPTOR.replace("0.13.0", "0.13.0-01"),
-        DESCRIPTOR.replace("0.13.0", "0.13.0+"),
+        DESCRIPTOR.replace("0.14.0", "010.14.0"),
+        DESCRIPTOR.replace("0.14.0", "0.14.0-01"),
+        DESCRIPTOR.replace("0.14.0", "0.14.0+"),
         DESCRIPTOR.replace("content:none", "content:"),
         // The descriptor release 0.4.0 wrote under this same revision number (its last three
         // lines differ): the `export` line is refused by the grammar, never read as content.
         DESCRIPTOR.replace(
-            "execution-profile-schema:1\noce-api-version:0.13.0\ncontent:none",
+            "execution-profile-schema:1\noce-api-version:0.14.0\ncontent:none",
             "execution-profile-schema:2\noce-api-version:0.4.0\nexport:none",
         ),
         DESCRIPTOR.replace("content:none", "export:none"),
@@ -361,8 +361,8 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
             CompatibilityMismatch::ExecutionProfile,
         ),
         (
-            "0.13.0",
-            "0.13.0-next.1+build.01",
+            "0.14.0",
+            "0.14.0-next.1+build.01",
             CompatibilityMismatch::Build,
         ),
         (

@@ -103,7 +103,7 @@ fn relief_fan_trace(
     for ((&t, &pressure), &supply_fan_on) in
         time.iter().zip(building_pressure).zip(supply_fan_status)
     {
-        let average = moving_average.output(t, pressure);
+        let average = moving_average.output(t);
         let controller = (average / DP_BUI_SET - 1.0).clamp(0.0, 1.0);
 
         let damper_open_request = gre_thr.output(controller);
@@ -145,24 +145,27 @@ fn relief_fan_trace(
     }
 }
 
+/// The window mean of the pressure held from each frame to the next.
 #[derive(Default)]
 struct MovingAverageState {
     t_start: f64,
     prev_t: Option<f64>,
     mu: f64,
+    /// The input of frame `prev_t`, which the interval since it integrates.
+    held: f64,
     points: Vec<(f64, f64)>,
 }
 
 impl MovingAverageState {
     const DELTA: f64 = 300.0;
 
-    fn mu_now(&self, t: f64, input: f64) -> f64 {
-        self.mu + input * self.prev_t.map_or(0.0, |prev| t - prev)
+    fn mu_now(&self, t: f64) -> f64 {
+        self.mu + self.held * self.prev_t.map_or(0.0, |prev| t - prev)
     }
 
-    fn output(&self, t: f64, input: f64) -> f64 {
+    fn output(&self, t: f64) -> f64 {
         let t_start = self.prev_t.map_or(t, |_| self.t_start);
-        let mu_now = self.mu_now(t, input);
+        let mu_now = self.mu_now(t);
         let mu_del = self.mu_at(t - Self::DELTA, t, mu_now);
         let denom = divisor(t, t_start, Self::DELTA);
         (mu_now - mu_del) / denom
@@ -170,13 +173,14 @@ impl MovingAverageState {
 
     fn update(&mut self, t: f64, input: f64) {
         let first = self.prev_t.is_none();
-        let mu_now = self.mu_now(t, input);
+        let mu_now = self.mu_now(t);
         if first {
             self.t_start = t;
         }
         self.prune(t - Self::DELTA);
         self.store(t, mu_now);
         self.mu = mu_now;
+        self.held = input;
         self.prev_t = Some(t);
     }
 
@@ -359,10 +363,7 @@ mod tests {
         let t = (start + 300.0).next_down();
         let mut average = MovingAverageState::default();
         average.update(start, 1.0);
-        assert_eq!(
-            average.output(t, 1.0).to_bits(),
-            ((t - start) / 300.0).to_bits()
-        );
+        assert_eq!(average.output(t).to_bits(), ((t - start) / 300.0).to_bits());
     }
 
     /// Issue #883: the timer passes at the frame its threshold names.

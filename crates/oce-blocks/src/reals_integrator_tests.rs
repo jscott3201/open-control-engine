@@ -1,11 +1,14 @@
-//! Tests for dynamic `CDL.Reals` integrator blocks. Expected integrator traces are hand-derived
-//! from the documented forward-Euler recurrence and the reset-at-the-event rule
-//! (`docs/design/reset-timing.md` §2), not recorded from the implementation.
+//! Tests for `CDL.Reals.IntegratorWithReset`. Expected traces are hand-derived from the response
+//! to a held input, `y(k) = y(k-1) + k*u(k-1)*(t(k) - t(k-1))` (`docs/design/block-wise-hold.md`
+//! §2), and the reset-at-the-event rule (`docs/design/reset-timing.md` §2), not recorded from the
+//! implementation. The rules of the frame driver's passes are in `interval_rules`.
 
 use oce_model::{ParamTable, Value};
 
 use super::{Block, BlockKind, EventInputRole, IntegratorWithReset, NoopDiagnostics};
 use crate::tests::clocked_region::Region;
+
+mod interval_rules;
 
 fn inputs(u: f64, y_reset_in: f64, trigger: bool) -> [Value; 3] {
     [
@@ -19,27 +22,12 @@ fn init_region(block: &dyn Block) -> Region {
     Region::seeded(block, &ParamTable::default())
 }
 
-fn emit_real(block: &dyn Block, region: &Region, t: f64, vals: &[Value]) -> f64 {
-    let diag = NoopDiagnostics;
-    let cx = region.ctx(t, &diag);
-    let mut out = None;
-    block.emit_from_state(&cx, vals, region, &mut |idx, val| {
-        assert_eq!(idx, 0, "IntegratorWithReset has one output");
-        out = Some(val);
-    });
-    match out.expect("IntegratorWithReset must emit one output") {
-        Value::Real(y) => y,
-        other => panic!("expected Real output, got {other:?}"),
-    }
-}
-
 fn step(block: &dyn Block, region: &mut Region, t: f64, vals: &[Value]) -> Value {
-    let y = Value::Real(emit_real(block, region, t, vals));
-    let diag = NoopDiagnostics;
-    let cx = region.ctx(t, &diag);
-    block.update_state(&cx, vals, region);
-    region.accept(t);
-    y
+    let out = region.frame(block, t, vals, &NoopDiagnostics);
+    let [y] = &out[..] else {
+        panic!("IntegratorWithReset has one output, got {out:?}");
+    };
+    y.clone()
 }
 
 fn drive(block: &dyn Block, steps: &[(f64, f64, f64, bool)]) -> (Vec<Value>, Region) {
@@ -79,8 +67,8 @@ fn integrator_with_reset_state_and_feedthrough_contract() {
     );
     assert_eq!(block.signature().inputs.len(), 3);
     assert_eq!(block.kind(), BlockKind::Stateful);
-    // The accumulator and the previous trigger; no previous time.
-    assert_eq!(block.state_len(), 2);
+    // The integral, the previous trigger and the held `u`; no previous time.
+    assert_eq!(block.state_len(), 3);
     // `u` stays a loop cut; the reset frame emits this frame's `y_reset_in`, so `y_reset_in` and
     // `trigger` feed through.
     assert!(!block.feeds_through(0, 0), "u must stay a loop-cut edge");
@@ -93,7 +81,7 @@ fn integrator_with_reset_state_and_feedthrough_contract() {
 }
 
 #[test]
-fn forward_euler_variable_dt_trace_is_hand_derived() {
+fn held_input_over_unequal_intervals_is_hand_derived() {
     let block = IntegratorWithReset {
         k: 1.0,
         y_start: 1.0,
@@ -107,15 +95,16 @@ fn forward_euler_variable_dt_trace_is_hand_derived() {
         (5.5, 10.0, 0.0, false),
     ];
     let (trace, region) = drive(&block, &steps);
-    // x0=1.0; first dt=0, then:
-    // x2=1+2*0.5=2; x3=2+(-1)*1.5=0.5; x4=0.5+4*1.25=5.5;
-    // x5=5.5+0.5*1.75=6.375; final x=6.375+10*0.5=11.375.
-    assert_trace(&trace, &[1.0, 1.0, 2.0, 0.5, 5.5, 6.375]);
-    assert_eq!(f64::from_bits(region[0]).to_bits(), 11.375f64.to_bits());
+    // Each interval takes the input of the frame that starts it:
+    // 1; 1+2*0.5=2; 2+2*1.5=5; 5+(-1)*1.25=3.75; 3.75+4*1.75=10.75; 10.75+0.5*0.5=11.
+    assert_trace(&trace, &[1.0, 2.0, 5.0, 3.75, 10.75, 11.0]);
+    // The state is what the last frame emitted, and its `u` is held for the next interval.
+    assert_eq!(f64::from_bits(region[0]).to_bits(), 11.0f64.to_bits());
+    assert_eq!(f64::from_bits(region[2]).to_bits(), 10.0f64.to_bits());
 }
 
 #[test]
-fn forward_euler_non_dyadic_residue_trace_is_hand_derived() {
+fn non_dyadic_residue_trace_is_hand_derived() {
     let block = IntegratorWithReset {
         k: 1.0,
         y_start: 0.0,
@@ -136,11 +125,11 @@ fn forward_euler_non_dyadic_residue_trace_is_hand_derived() {
         &trace,
         &[
             0x0000_0000_0000_0000,
-            0x0000_0000_0000_0000,
             0x3f94_7ae1_47ae_147c,
             0x3fa4_7ae1_47ae_147c,
             0x3fae_b851_eb85_1eb9,
             0x3fb4_7ae1_47ae_147c,
+            0x3fb9_9999_9999_999a,
         ],
     );
     assert_eq!(region[0], 0x3fb9_9999_9999_999a);
@@ -162,10 +151,10 @@ fn reset_applies_at_the_frame_where_the_trigger_rises() {
         (6.0, 0.0, 0.0, false),
     ];
     let (trace, region) = drive(&block, &steps);
-    // x = 1, 1 (dt = 0), 3 after t=1. The rising trigger at t=2 emits 7 and stores it with no
-    // Euler step. Held high at t=3: emits 7, integrates 99 for one second (106) instead of
-    // resetting to 11. t=4 emits 106. The trigger rises again at t=5: emits and stores -5.
-    assert_trace(&trace, &[1.0, 1.0, 7.0, 7.0, 106.0, -5.0, -5.0]);
+    // 1, then 1+2=3. The rising trigger at t=2 emits 7, not the integral 5 that reached t=2.
+    // Held high at t=3: 7+99=106, no reset to 11. t=4: 106+99=205. The trigger rises again at
+    // t=5: -5, and the held 0 of that frame leaves it there at t=6.
+    assert_trace(&trace, &[1.0, 3.0, 7.0, 106.0, 205.0, -5.0, -5.0]);
     assert_eq!(f64::from_bits(region[0]).to_bits(), (-5.0f64).to_bits());
 }
 
@@ -183,9 +172,9 @@ fn trigger_high_at_frame_zero_is_initialisation_not_a_reset() {
     ];
     let (trace, region) = drive(&block, &steps);
     // Frame 0 is initialisation: the `when` is inactive, so y = y_start = 2 and the high trigger
-    // only becomes pre(trigger). Held high at t=1 is no event either: emits 2, integrates 10 for
-    // one second (12). t=2 emits 12. The first false-to-true transition, at t=3, resets to 4.
-    assert_trace(&trace, &[2.0, 2.0, 12.0, 4.0]);
+    // only becomes pre(trigger). Held high at t=1 is no event either: 2+10=12, then 22 at t=2.
+    // The first false-to-true transition, at t=3, resets to 4.
+    assert_trace(&trace, &[2.0, 12.0, 22.0, 4.0]);
     assert_eq!(f64::from_bits(region[0]).to_bits(), 4.0f64.to_bits());
 }
 
@@ -246,7 +235,7 @@ fn reset_value_path_propagates_extreme_and_nan_bits() {
 }
 
 #[test]
-fn zero_dt_negative_u_and_nonzero_start_edges_are_pinned() {
+fn a_repeated_time_integrates_nothing_and_a_negative_u_subtracts() {
     let block = IntegratorWithReset {
         k: 1.0,
         y_start: 2.5,
@@ -257,12 +246,12 @@ fn zero_dt_negative_u_and_nonzero_start_edges_are_pinned() {
         (2.0, -4.0, 0.0, false),
     ];
     let (trace, region) = drive(&block, &steps);
-    assert_trace(&trace, &[2.5, 2.5, 2.5]);
+    assert_trace(&trace, &[2.5, 2.5, -1.5]);
     assert_eq!(f64::from_bits(region[0]).to_bits(), (-1.5f64).to_bits());
 }
 
 #[test]
-fn non_finite_integrand_accumulation_is_current_ieee_behavior() {
+fn a_non_finite_input_reaches_the_integral_an_interval_later() {
     let block = IntegratorWithReset {
         k: 1.0,
         y_start: 0.0,
@@ -297,8 +286,8 @@ fn non_finite_integrand_accumulation_is_current_ieee_behavior() {
 #[test]
 fn gain_scales_the_integrand_per_upstream_der_y_eq_k_times_u() {
     // Upstream Buildings `Reals/IntegratorWithReset.mo`: `der(y) = k*u`. Hand-derived with
-    // k = 2.5: x0 = 1; x(t=0.5 update) = 1 + 2.5*2.0*0.5 = 3.5; x(t=1.5 update) =
-    // 3.5 + 2.5*(-1.0)*1.0 = 1.0. Emits show the prior accumulator.
+    // k = 2.5: 1; 1 + 2.5*2*0.5 = 3.5; 3.5 + 2.5*2*1 = 8.5. The -1 of the last frame is held
+    // for the interval after it.
     let block = IntegratorWithReset {
         k: 2.5,
         y_start: 1.0,
@@ -309,15 +298,15 @@ fn gain_scales_the_integrand_per_upstream_der_y_eq_k_times_u() {
         (1.5, -1.0, 0.0, false),
     ];
     let (trace, region) = drive(&block, &steps);
-    assert_trace(&trace, &[1.0, 1.0, 3.5]);
-    assert_eq!(f64::from_bits(region[0]).to_bits(), 1.0f64.to_bits());
+    assert_trace(&trace, &[1.0, 3.5, 8.5]);
+    assert_eq!(f64::from_bits(region[2]).to_bits(), (-1.0f64).to_bits());
 }
 
 #[test]
 fn reset_value_is_not_scaled_by_gain() {
     // Upstream `reinit(y, y_reset_in)` assigns the state directly; the gain only scales the
     // integrand. With k = 3.0 the rising trigger at t=1 must emit and store exactly 7.0, not
-    // 21.0, and the frame's Euler step (3 * 1 * 1) is not added.
+    // 21.0, and without the interval before it (3 * 1 * 1). The interval after it adds its 3.
     let block = IntegratorWithReset {
         k: 3.0,
         y_start: 0.0,
@@ -328,8 +317,8 @@ fn reset_value_is_not_scaled_by_gain() {
         (2.0, 0.0, 0.0, false),
     ];
     let (trace, region) = drive(&block, &steps);
-    assert_trace(&trace, &[0.0, 7.0, 7.0]);
-    assert_eq!(f64::from_bits(region[0]).to_bits(), 7.0f64.to_bits());
+    assert_trace(&trace, &[0.0, 7.0, 10.0]);
+    assert_eq!(f64::from_bits(region[0]).to_bits(), 10.0f64.to_bits());
 }
 
 #[test]
@@ -380,45 +369,47 @@ fn nan_y_start_seed_emits_canonical_nan_and_rising_trigger_recovers() {
         (2.0, 0.0, 7.0, false),
     ];
     let (trace, region) = drive(&block, &steps);
-    // The t=1.0 rising trigger resets at its own frame: it emits 7.0, the held-high t=1.5 frame
-    // emits 7.0 and integrates 7 + 1*2*0.5 = 8, emitted at t=2.0.
+    // The seed is stored canonical, not only emitted so. The t=1.0 rising trigger resets at its
+    // own frame: 7, then 7 + 1*0.5 = 7.5, then 7.5 + 2*0.5 = 8.5.
+    assert_eq!(init_region(&block)[0], 0x7ff8_0000_0000_0000);
     assert_trace_bits(
         &trace,
         &[
             0x7ff8_0000_0000_0000,
             0x7ff8_0000_0000_0000,
             7.0f64.to_bits(),
-            7.0f64.to_bits(),
-            8.0f64.to_bits(),
+            7.5f64.to_bits(),
+            8.5f64.to_bits(),
         ],
     );
-    assert_eq!(region[0], 8.0f64.to_bits());
+    assert_eq!(region[0], 8.5f64.to_bits());
 }
 
 #[test]
-fn non_finite_gain_poisons_state_at_first_update_via_ieee() {
-    // k is unconstrained by policy (upstream k=1, no min/max). Emit-before-update means the
-    // first tick still emits y_start; the first update computes slope = k*u with dt = 0, so
-    // NaN*u (NaN) and inf*u*0 (inf*0 = NaN) both poison x at the very first update.
-    for poisoned_gain in [f64::NAN, f64::INFINITY] {
+fn non_finite_gain_poisons_the_first_interval_not_the_first_frame() {
+    // k is unconstrained by policy (upstream k=1, no min/max). The initial frame ends no interval,
+    // so it emits y_start and leaves it stored: an infinite gain is never multiplied by a zero
+    // step, which would have given a NaN. The first interval gives k*2*0.5 plus the start.
+    for (gain, poisoned) in [
+        (f64::NAN, 0x7ff8_0000_0000_0000),
+        (f64::INFINITY, f64::INFINITY.to_bits()),
+    ] {
         let block = IntegratorWithReset {
-            k: poisoned_gain,
+            k: gain,
             y_start: 0.5,
         };
         let steps = [(0.0, 2.0, 0.0, false), (0.5, 2.0, 0.0, false)];
         let (trace, region) = drive(&block, &steps);
-        assert_trace_bits(&trace, &[0.5f64.to_bits(), 0x7ff8_0000_0000_0000]);
-        assert!(
-            f64::from_bits(region[0]).is_nan(),
-            "gain {poisoned_gain} must poison the accumulator"
-        );
+        assert_trace_bits(&trace, &[0.5f64.to_bits(), poisoned]);
+        assert_eq!(region[0], poisoned, "gain {gain}");
     }
 }
 
 #[test]
 fn hand_derivation_of_the_design_note_is_reproduced() {
-    // `docs/design/reset-timing.md` §3: k = 1, y_start = 0, u = 1, y_reset_in = 10, frames 1 s
-    // apart. Rising at t = 2: 0, 0, 10, 10, 11. True from t = 0: 0, 0, 1, 2.
+    // The case of `docs/design/reset-timing.md` §3: k = 1, y_start = 0, u = 1, y_reset_in = 10,
+    // frames 1 s apart. Rising at t = 2: 0, 1, 10, 11, 12. True from t = 0: 0, 1, 2, 3. The
+    // note's own rows, written before the input was held, are these a frame later.
     let block = IntegratorWithReset {
         k: 1.0,
         y_start: 0.0,
@@ -430,11 +421,11 @@ fn hand_derivation_of_the_design_note_is_reproduced() {
         .map(|(i, &trigger)| (i as f64, 1.0, 10.0, trigger))
         .collect();
     let (trace, _) = drive(&block, &steps);
-    assert_trace(&trace, &[0.0, 0.0, 10.0, 10.0, 11.0]);
+    assert_trace(&trace, &[0.0, 1.0, 10.0, 11.0, 12.0]);
 
     let steps: Vec<_> = (0..4).map(|i| (f64::from(i), 1.0, 10.0, true)).collect();
     let (trace, _) = drive(&block, &steps);
-    assert_trace(&trace, &[0.0, 0.0, 1.0, 2.0]);
+    assert_trace(&trace, &[0.0, 1.0, 2.0, 3.0]);
 }
 
 #[test]
@@ -453,13 +444,13 @@ fn reset_takes_the_reset_value_of_its_own_frame() {
         (4.0, 1.0, 40.0, true),
     ];
     let (trace, _) = drive(&block, &steps);
-    assert_trace(&trace, &[0.0, 0.0, 20.0, 20.0, 21.0]);
+    assert_trace(&trace, &[0.0, 1.0, 20.0, 21.0, 22.0]);
 }
 
 #[test]
 fn rising_at_frame_one_and_alternating_triggers_reset_at_each_rise() {
     // Frame 1 is the first frame that can hold an event. F,T,F,T,F,T with u = 1 and reset 5:
-    // each rise emits 5 and stores it without a step; each falling frame emits 5 and steps to 6.
+    // each rise emits 5 and stores it; each falling frame ends the interval after it, at 6.
     let block = IntegratorWithReset {
         k: 1.0,
         y_start: 0.0,
@@ -470,14 +461,14 @@ fn rising_at_frame_one_and_alternating_triggers_reset_at_each_rise() {
         .map(|(i, &trigger)| (i as f64, 1.0, 5.0, trigger))
         .collect();
     let (trace, region) = drive(&block, &steps);
-    assert_trace(&trace, &[0.0, 5.0, 5.0, 5.0, 5.0, 5.0]);
+    assert_trace(&trace, &[0.0, 5.0, 6.0, 5.0, 6.0, 5.0]);
     assert_eq!(region[0], 5.0f64.to_bits());
 }
 
 #[test]
 fn reset_at_a_repeated_timestamp_emits_the_reset_value() {
-    // Equal timestamps give dt = 0; a trigger rising at the repeated time still resets at its own
-    // frame, and the held frame at the same time adds nothing.
+    // Equal timestamps end no interval; a trigger rising at the repeated time still resets at its
+    // own frame, and the held-high frame at the same time adds nothing.
     let block = IntegratorWithReset {
         k: 1.0,
         y_start: 0.0,
@@ -490,8 +481,6 @@ fn reset_at_a_repeated_timestamp_emits_the_reset_value() {
         (2.0, 1.0, 10.0, true),
     ];
     let (trace, region) = drive(&block, &steps);
-    // x: 0, 0 -> 1 after t=1; t=1 (rising) emits 10, stores 10; t=1 held: emits 10, dt = 0;
-    // t=2: emits 10, integrates to 11.
-    assert_trace(&trace, &[0.0, 0.0, 10.0, 10.0, 10.0]);
+    assert_trace(&trace, &[0.0, 1.0, 10.0, 10.0, 11.0]);
     assert_eq!(region[0], 11.0f64.to_bits());
 }

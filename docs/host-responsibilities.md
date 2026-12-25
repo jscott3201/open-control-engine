@@ -132,8 +132,9 @@ A checked frame inspects **every**
 submitted Real (even an unselected input under `Admit`) and checks active block equations and
 state writes. `OcError::Numeric` names the boundary path or authored instance and its site.
 A returned fault preserves the previous frame, including its time, sequence and capturable
-state. A corrected frame may retry at the same time. An unwind during warning delivery taints
-the engine, because delivery starts after commit.
+state. A corrected frame may retry at the same time, except
+[when a held input overflows](#when-a-held-input-overflows). An unwind during warning delivery
+taints the engine, because delivery starts after commit.
 
 The mode is fixed for the engine's lifetime. To change modes, restore a checkpoint or snapshot
 into an engine constructed for the target mode. Checked restore validates occupied numeric
@@ -165,6 +166,38 @@ Producing the replacement value is the host's obligation, and the engine does no
 
 Do not substitute a bound or a type seed merely to get a frame accepted; a plausible value that
 the sensor never reported is the masking this refusal exists to prevent.
+
+### When a held input overflows
+
+`IntegratorWithReset` and `MovingAverage` integrate the input of the last accepted frame
+([Inputs held between frames](execution-profile.md#inputs-held-between-frames)). If that input is
+finite but so large that the integral overflows, Checked execution refuses the frame that ends the
+interval. The frame's own inputs have no part in the overflow, so a corrected frame at that time,
+or at any later one, is refused again, whatever its inputs, unless it resets the block. The ways
+out, in order of cost:
+
+1. **Submit a frame at the last accepted time** with a corrected input. No interval ends there, so
+   the frame is accepted and its input replaces the held one. This helps only where the held value
+   comes from host inputs alone. A value that another block computes from its state comes out the
+   same, and the next frame is refused again.
+2. **Reset the block.** A frame at which the `trigger` of `IntegratorWithReset` rises discards the
+   interval. `MovingAverage` has no reset.
+3. **Load the model again**, then restore a snapshot taken before the large value was held, or
+   start without one. With inputs and parameters that do not overflow, this always works. A
+   snapshot taken after the frame that brought the large value holds that value too, and the
+   refusal returns with it.
+
+   This loses everything since the snapshot. Counts, edges and timers stand where they stood then,
+   and the input held then covers the whole gap to the next frame. An `Engine` that loads again
+   keeps its frame sequence and its input policy; one from `Engine::new()`, or a blob decoded
+   again, starts the sequence at zero and the policy at `Refuse`.
+
+   Raw state words of the `no_std` entry carry no clock. Decode the blob again, run one frame at
+   the model time of the older words, then restore them. Do not deliver the outputs of that frame:
+   blocks with state give their start values there, and the restore changes no output, so they stay
+   until the next frame. Do not restore in place at the later time. `MovingAverage` refuses the
+   words there (`InvalidRegion`), and a sampled class may; a model without such a block accepts them
+   and loses the time between, with no error.
 
 ### On a `no_std` target
 
@@ -533,7 +566,7 @@ readings to model time.
   then on.
 - After a restore, choose the origin so that the first frame follows the restored last frame time
   by one period. An origin taken from wall time makes the outage elapsed model time: a running
-  `TrueDelay` counts it, and `MovingAverage` spreads the first input over it
+  `TrueDelay` counts it, and `MovingAverage` holds the last input before the snapshot over it
   ([Restore continues model time](state-compatibility.md#continuation-of-published-library-rules)).
 - With model time kept contiguous, a rule that looks for a gap in model time does not see the
   outage. The frame-continuity flag is what tells it: the first frame after a restore reads false.

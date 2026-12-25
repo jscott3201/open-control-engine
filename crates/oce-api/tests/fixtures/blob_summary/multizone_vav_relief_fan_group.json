@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "engine_version": "0.13.0",
+  "engine_version": "0.14.0",
   "content_id": "oce:canon1:0be1961b4e53ae0812a6521127bf806175a35f5420b6f4d2b537c034480cc1e4",
   "target_bound": false,
   "classes": [
@@ -26,7 +26,7 @@
     {"class_path": "CDL.Reals.LessThreshold", "signature_hash": "ee896ae2191cc492"},
     {"class_path": "CDL.Reals.Limiter", "signature_hash": "d2c6b335d2a7176d"},
     {"class_path": "CDL.Reals.MatrixGain", "signature_hash": "861cf6b41e0d3e70"},
-    {"class_path": "CDL.Reals.MovingAverage", "signature_hash": "de6a74de3561ad34"},
+    {"class_path": "CDL.Reals.MovingAverage", "signature_hash": "63a93f78876e8589"},
     {"class_path": "CDL.Reals.MultiMin", "signature_hash": "ee9a1b8667e3b201"},
     {"class_path": "CDL.Reals.Multiply", "signature_hash": "70d2724a506843ec"},
     {"class_path": "CDL.Reals.MultiplyByParameter", "signature_hash": "52a68375673aa264"},
@@ -45,7 +45,7 @@
     {"block": 4, "class": 25, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 5, "class": 25, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 6, "class": 25, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
-    {"block": 7, "class": 22, "stateful": true, "state_words": 4109, "initial_state_crc": "d0236d6d"},
+    {"block": 7, "class": 22, "stateful": true, "state_words": 4110, "initial_state_crc": "1289744a"},
     {"block": 8, "class": 17, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 9, "class": 26, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 10, "class": 7, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},

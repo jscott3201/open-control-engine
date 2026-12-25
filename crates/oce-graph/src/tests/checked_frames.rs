@@ -67,7 +67,7 @@ fn a_full_word_arena_admits_the_candidate_on_top_of_the_live_state() {
 }
 
 /// Give every input its own boundary slot, in declaration order.
-fn blob(classes: &[(&str, &[(&str, Value)])]) -> Vec<u8> {
+pub(super) fn blob(classes: &[(&str, &[(&str, Value)])]) -> Vec<u8> {
     let mut builder = ModelBuilder::default();
     for &(class, params) in classes {
         let (id, _, _) = builder.block_real(make(class, params));
@@ -134,6 +134,8 @@ pub(super) fn same_run_state(actual: &RunState, expected: &RunState) {
 #[test]
 fn faults_in_either_pass_discard_writes_and_warnings_before_retry() {
     use Value::{Boolean, Real, String};
+    // The update of a sample instant divides the step of the input by the period.
+    let hold = &[("samplePeriod", Real(0.5))];
     let bytes = blob(&[
         (
             "CDL.Utilities.Assert",
@@ -144,8 +146,8 @@ fn faults_in_either_pass_discard_writes_and_warnings_before_retry() {
             &[("message", String("second".into()))],
         ),
         ("CDL.Reals.Divide", &[]),
-        ("CDL.Reals.IntegratorWithReset", &[]),
-        ("CDL.Reals.IntegratorWithReset", &[]),
+        ("CDL.Discrete.FirstOrderHold", hold),
+        ("CDL.Discrete.FirstOrderHold", hold),
     ]);
     let mut checked = CheckedExecutable::from_blob(&bytes).unwrap();
     let mut reference = Executable::from_blob(&bytes).unwrap();
@@ -157,15 +159,11 @@ fn faults_in_either_pass_discard_writes_and_warnings_before_retry() {
         Real(-0.0),
         Real(1.0),
         Real(2.0),
-        Real(0.0),
-        Boolean(false),
         Real(1.0),
-        Real(0.0),
-        Boolean(false),
     ];
     for (slot, extreme, pass) in [
         (3, Real(0.0), NumericPass::Emit),
-        (7, Real(f64::MAX), NumericPass::Update),
+        (5, Real(f64::MAX), NumericPass::Update),
     ] {
         // Before the first acceptance too, a refused emission must preserve the seed.
         if pass == NumericPass::Update {
@@ -413,8 +411,8 @@ fn restored_checkpoint_span_overflow_is_reported_in_the_same_emission() {
     let mut words = checked.live.state_words().to_vec();
     words[1] = (-f64::MAX).to_bits(); // finite t_start
     words[3] = 2;
-    words[5] = words[1];
-    words[6] = time.to_bits();
+    words[6] = words[1];
+    words[7] = time.to_bits();
     // target = time - delta = 0: numerator finite, denominator infinite.
     checked.restore_state_words(&words).unwrap();
     assert!(
@@ -428,9 +426,9 @@ fn restored_checkpoint_span_overflow_is_reported_in_the_same_emission() {
 /// The pass and the block that raise a fault, when one is to.
 type Armed = Arc<Mutex<Option<(NumericPass, usize)>>>;
 
-/// Two words, `[interval, held]`. Every pass that may write its state does so, warns with the
-/// pass's name, and then observes an infinity when it is the armed firing, so a refusal has
-/// something to discard.
+/// `[interval, held]` in the first two words of its region. Every pass that may write its state
+/// does so, warns with the pass's name, and then observes an infinity when it is the armed firing,
+/// so a refusal has something to discard.
 struct FaultingPass {
     signature: &'static BlockSignature,
     index: usize,
@@ -576,7 +574,7 @@ fn every_pass_fires_each_block_on_its_own_words_and_under_its_own_index() {
         let decoded = live.decoded();
         for (block, y, want) in [(0, 7.0, [8.0, 5.0]), (1, 61.0, [62.0, 50.0])] {
             let slot = decoded.state.slots[decoded.state.slot_of[block]];
-            let words = &decoded.state.words[slot.offset..slot.offset + slot.len];
+            let words = &decoded.state.words[slot.offset..slot.offset + 2];
             assert_eq!(words, want.map(f64::to_bits), "block {block}");
             let output = decoded.model.blocks[block].outputs[0];
             assert!(decoded.state.values[output.0 as usize].bit_eq(&Value::Real(y)));

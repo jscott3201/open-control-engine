@@ -204,7 +204,10 @@ of the largest `f64`. The host's ways out, in order of cost:
   a rising `active` follows an interval with no advance and has nothing to discard. Its way out
   is a frame with `active` false: the block then emits `u`, stores its words unprobed, and
   advances nothing after it;
-- restore a snapshot, or start again from the initial state. This always works.
+- restore a snapshot taken before the large value was held, or start again from the initial
+  state. With inputs and parameters that do not overflow, this always works. (Corrected on
+  2026-12-24 with [#1212](https://github.com/jscott3201/open-control-engine/issues/1212): the note
+  said "a snapshot". One taken after that frame holds the value too, and the refusal returns.)
 
 One overflow is removed in the form itself rather than left to recovery. A decay step tests
 saturation first (`g = 1` returns the target). Otherwise, when
@@ -383,6 +386,15 @@ Source: `y = if u then yAcc + time − entryTime else yAcc`, and on `not u`, `yA
   Its feedthrough stays as declared: `passed` reads `u(k)`, and the source's `y` depends on `u`
   structurally.
 
+**Erratum (2026-12-24, [#1212](https://github.com/jscott3201/open-control-engine/issues/1212)).** The rule for `passed` above is wrong at one point: a
+threshold reached exactly at the frame where `u` falls. The source keeps `passed` false there.
+Its documentation says so (`TimerAccumulating.mo:158`), and its equations agree: `not u` fires at
+that instant, and the `when` that sets `passed` needs `u`. So the falling frame sets `passed` only if
+`acc⁻` is past the threshold, not when it has just reached it. The comparison takes the dwell
+tolerance on both sides: an `acc⁻` within it, short or past, is a crossing at the frame. The next
+rising `u` then compares the accumulated time with the threshold and sets `passed`, as the source's
+`when u then passed = t <= yAcc` does.
+
 ## 3. A `FirstOrderHold` upstream
 
 `Discrete.FirstOrderHold` emits `pre_uSample + pre(c)·(time − tSample)` (`FirstOrderHold.mo:67`):
@@ -425,7 +437,7 @@ measured again:
 | --- | --- | --- |
 | G36 fixtures | 47 | 0. One, `multizone_vav_supply_fan`, under the conservative variant: a `SampleTrigger` reaches `PIDWithReset.u_s` through a `Latch` and a `FirstOrderHold`, which store a level. |
 | Vendored modelica-json | 46 | 0 |
-| Other tracked CXF documents | 173 | 3: `library_rules/AHU-0004` and its two mutants |
+| Other tracked CXF documents | 173 | 3: `library_rules/AHU-0004` and its two mutants, as they were before #1235 |
 | Library at `d660aa3` | 688 | 60: 11 routines (`AHU-0004`, `CHW-0009`, `FCU-0001`, `HP-0002`, `HW-0001`, `HW-0011`, `PMP-0004`, `RTU-0001`, `TOWER-0003`, `VAV-0005`, `VFD-0004`) and 49 of their mutants |
 
 Every hit is a `Change` or `Edge` pulse, converted to Real and averaged by `MovingAverage`. In
@@ -435,6 +447,20 @@ credited to the interval before `k` and shows at frame `k`; in the interim it is
 After slice 13 it has no weight, which is why those counters are replaced first
 ([open-control-library#260](https://github.com/jscott3201/open-control-library/issues/260)) and
 their goldens are not re-blessed by slice 13.
+
+`MovingAverage` is the only class those documents expose, not the only one a pulse reaches. (Added
+on 2026-12-24 with [#1212](https://github.com/jscott3201/open-control-engine/issues/1212). The
+audit's scan followed pulses to all three inputs below and found no document with the last two.)
+What a pulse one frame wide adds:
+
+| Input | Before B5 | From B5 until slice 13 | After slice 13 |
+| --- | --- | --- | --- |
+| `MovingAverage.u`, a converted pulse | the interval before the pulse | one frame period, one frame later | nothing |
+| `IntegratorWithReset.u`, a converted pulse | the interval before the pulse | one frame period, one frame later | nothing |
+| `TimerAccumulating.u` | nothing: an interval counted only with `u` true at both its ends | one frame period, one frame later, so `passed` can become true from pulses alone | nothing |
+
+With `Change(a)` into `TimerAccumulating(t = 120).u`, frames of 60 s and `a` changing at 120, 300
+and 480 s, `y` stayed 0 before B5. It now reaches 180 s, and `passed` turns true at 480 s.
 
 ## 5. The PID
 
@@ -566,7 +592,8 @@ Slice 11 retires the previous-time words and lands first; slice 12 then adds the
 
 Slice 12 removes no word. P-mode PIDs stay stateless. Slice 5's stored clock scale for
 `TimerAccumulating` is separate. Each class's `state_contract_revision` stays 1 (rule 9); the
-validators in `state_contract.rs` follow the layouts.
+validators in `state_contract.rs` follow the layouts. The engine version separates them: slice 11
+shipped in 0.13.0, and the first switch, B5, moves the workspace to 0.14.0 (§11).
 
 **For slice 11 (#1164): the previous-time words in the code.** Fifteen classes store nineteen
 of them (the issue says "about 12"):
@@ -706,7 +733,7 @@ costs stated for every option. The alternatives not chosen follow the table.
 | Per-class goldens under `tools/golden-gen/goldens/CDL/` | `Reals/IntegratorWithReset`, `PID`, `PIDWithReset`, `Derivative`, `MovingAverage`, `LimitSlewRate`, `Ramp` and `Logical/TimerAccumulating`. The generator derives each response in its own arithmetic form, not the engine's. |
 | G36 fixture goldens | The 14 fixtures that hold a continuous class; the golden of every other fixture stays byte-identical. |
 | Library evidence | Its 13 routines that hold a continuous class, in `open-control-library`. |
-| Blobs and snapshots | Those that hold a converted class, by layout, at each of the switches B5, B6 and B7 (§11). The workspace version is already 0.13.0 from slice 11. |
+| Blobs and snapshots | Those that hold a converted class, by layout, at each of the switches B5, B6 and B7 (§11). All blobs and snapshots move once more, by version, in B5, which bumps the workspace to 0.14.0. |
 
 **Against OpenModelica**, on the `tools/openmodelica-event-reference` harness, at the release
 the pin advances to under
@@ -758,13 +785,37 @@ high-precision oracle on the cases #1207 requires; the edge rules of §1 one by 
 `g36_freeze_protection_heating_coil_continuous_time.rs` tightened from an Euler bound to
 rounding, and the `frame_rate_dependence` labels removed where the dependence is gone.
 
-**The `AHU-0004` vectors and the Library routines pass unchanged.** The audit's model predicts
-they do, with each counted pulse one frame later. The proof is an engine run: the tests that
-drive `crates/oce-api/tests/fixtures/library_rules/AHU-0004/` (the document and its two
-mutants) pass with `vectors.json` byte-identical, and the Library's vectors for the other ten
-exposed routines pass on the engine at slice 12's head with no expectation edited. A failure
-stops the slice and goes to open-control-library#260; it is not re-blessed. Three scenario
-descriptions cite times that move, and updating them is the Library's.
+**The Library's vectors do not all pass unchanged.** (Corrected on 2026-12-24 with
+[#1212](https://github.com/jscott3201/open-control-engine/issues/1212). The note predicted that
+they would, from the audit's model, in which each counted pulse shows one frame later.) The
+prediction holds for the copy of `AHU-0004` that this repository then had: its scenarios kept their
+verdicts and both mutants were still caught, one of them a frame later and the other in an earlier
+scenario.
+Library `development` at `f2190f4` on B5 passes 1896 of 1922 scenarios. All 1922 pass on the engine
+before it. The 26 that change are in four rules: 9 in `HW-0011`, 6 in `VFD-0004`, 6 in `VAV-0005`
+and 5 in `SYS-0006`. The model looked at pulses only, and there are three causes:
+
+- **One frame later, and right.** In `SYS-0006` a step of 2.5 at 3600 s brings the mean over 3600 s
+  to its strict limit of 1.5 at 5760 s, so the first frame above it is the one at 5820 s. The old
+  convention counted the step one frame early, and the vectors hold those times.
+- **The first frame.** `MovingAverage` gives 0 at its start, as the source does. There the 0 lasts
+  about a millisecond; here the next block holds what it computed from it for a whole frame. In
+  `|u − mean(u)|` that is all of `u`: a constant speed of 50 % gives a mean deviation of 50 % after
+  the first 60 s.
+- **An average of the deviation from an average** (`CT-CHAIN`). Held at the start of each interval
+  it reads high, where the old convention read low by a similar amount. In
+  `speed_mad_just_below_threshold` of `VFD-0004` it is 5.23 at the frames from 1800 s on, against
+  4.83 to 4.92 before and 5.05 to 5.07 in continuous time (by script, exact arithmetic). The limit is
+  5, so the scenario expects "clear" for a signal above it.
+
+**Decision (planning project, 2026-12-24, on #1212): the engine stays as designed.** The first
+frame gets no rule of its own and stays with the source. The Library adapts before its engine pin
+moves
+([open-control-library#346](https://github.com/jscott3201/open-control-library/issues/346)).
+`HW-0011`, `VFD-0004` and `VAV-0005` get a start-up wait
+([open-control-library#268](https://github.com/jscott3201/open-control-library/issues/268)). An
+expectation of the four rules may be corrected, each worked out from the continuous signal and
+never copied from the engine. 0.14.0 is not tagged until every Library rule passes on it.
 
 **Since then (2026-12-24, [#1235](https://github.com/jscott3201/open-control-engine/issues/1235)).** This
 repository's copy of `AHU-0004` is the one of Library v0.3.1. It counts with a sampled counter and
@@ -795,13 +846,17 @@ change no frame result. B5, B6 and B7 are the switches, by class group.
 
 | Dependency | What it is | Which steps wait |
 | --- | --- | --- |
-| [#1164](https://github.com/jscott3201/open-control-engine/issues/1164) | Slice 11: the driver supplies the step and the previous-time words go (§7). It bumps the workspace to 0.13.0 | B3 and everything after it |
+| [#1164](https://github.com/jscott3201/open-control-engine/issues/1164) | Slice 11: the driver supplies the step and the previous-time words go (§7). Released in 0.13.0 | B3 and everything after it |
 | [#1207](https://github.com/jscott3201/open-control-engine/issues/1207) | The PID step as a normative algorithm, with its reference script (§5) | **B7 is blocked by it**, and through B7 so are B9 and B10 |
 | [#1187](https://github.com/jscott3201/open-control-engine/issues/1187) | The pinned OpenModelica image advances to a release in which a sample is true in the first event iteration only | B8 and B9: no table of this slice is taken with 1.25.1 |
 
-**Rules 9 and 10.** Every format stays at revision 1 and the workspace is at 0.13.0 from slice
-11. The switches change state layouts in place and re-bless, with no further bump: unreleased
-artefacts have no previous layout to refuse.
+**Rules 9 and 10.** Every format stays at revision 1. `v0.13.0` was tagged after slice 11 and
+before any switch, so B5, the first change of a layout after that tag, bumps the workspace to
+0.14.0 and tests that a 0.13.0 blob and a 0.13.0 snapshot are refused with
+`EngineVersionMismatch`. B6 and B7 change their layouts in place and re-bless, with no further
+bump: unreleased artefacts have no previous layout to refuse. (Corrected on 2026-12-24 with
+[#1212](https://github.com/jscott3201/open-control-engine/issues/1212). The note was written when
+the workspace was at an untagged 0.13.0, and said that no switch needed a bump.)
 
 ### Steps
 
@@ -811,18 +866,19 @@ artefacts have no previous layout to refuse.
 | B2 | **`expm1` and `log1p`** exported from `math.rs` with their lint and parity entries and their strict-bit observations (D3). The sub-issue says the strict-bit tests may change (rule 3) | The two functions are exported and observed; the PR's four native cells are green on the new observations; every golden is byte-identical | none |
 | B3 | **The advance and commit passes.** `Block` gains the two methods with empty defaults; the evaluator runs the advance first with the driver's step, skips it at the first frame and when `h == 0.0`, and runs the commit last; the fault receipt's pass gains two values | A test block shows the order advance, emit, update, commit; the two skips; and that a refused frame commits nothing. Every golden, blob and snapshot is byte-identical | #1164 |
 | B4 | **The decay and slew kernels.** `g`, the decay step with the saturation rule and the overflow fallback of §1, and the slew step with its one switch (§2). No class calls them yet, so the PR says how it satisfies the dead-code lint | Each kernel agrees with a fine-step reference over a fuzz; one step equals the same step in parts to a stated bound; saturation returns the target bit for bit; the fallback is finite at `x = −1e308`, `v = 1e308`, and a steady state `x = v` is held bit for bit; a zero step returns a state equal by value (§1); a NaN operand gives NaN through every branch; an infinite target slews at the finite rate. Every golden is byte-identical | B2 |
-| B5 | **The linear classes switch:** `IntegratorWithReset`, `MovingAverage`, `TimerAccumulating`. Their advance, held words and layouts (§7), the canonical store, `MovingAverage`'s edge (§6), the falling-frame rule for `passed`, the generator's independent forms, the flipped #1153 tests of these classes, and the execution profile, CDL coverage, verification evidence and divergence register for what moved (`FT-EXTRA`, and `INPUT-HOLD` for these classes) | The three per-class goldens equal the generator's forms; the G36 goldens that move are re-blessed and listed in the PR, and every other golden is byte-identical; the `AHU-0004` tests pass with `vectors.json` byte-identical (§10); `open_modelica_integrator_ramp` equals its committed table at every frame, with the documented lag gone; the rules of §1 are tested for each class (first frame, a zero step leaving every word bit-identical, a reset, a NaN and an infinite held value, where Checked refuses, a snapshot taken mid-interval) | B1, B3 |
+| B5 | **The linear classes switch:** `IntegratorWithReset`, `MovingAverage`, `TimerAccumulating`. Their advance, held words and layouts (§7), the canonical store, `MovingAverage`'s edge (§6), the falling-frame rule for `passed`, the generator's independent forms, the flipped #1153 tests of these classes, and the execution profile, CDL coverage, verification evidence and divergence register for what moved (`FT-EXTRA`, and `INPUT-HOLD` for these classes) | The three per-class goldens equal the generator's forms; the G36 goldens that move are re-blessed and listed in the PR, and every other golden is byte-identical; the `AHU-0004` tests pass with no expectation edited (§10); `open_modelica_integrator_ramp` equals its committed table at every frame, with the documented lag gone; the rules of §1 are tested for each class (first frame, a zero step leaving every word bit-identical, a reset, a NaN and an infinite held value, where Checked refuses, a snapshot taken mid-interval) | B1, B3 |
 | B6 | **The decay classes switch:** `Derivative`, `LimitSlewRate`, `Ramp`, on the kernels of B4. Their held words and layouts, the canonical store, the NaN rule of D7 with today's drop removed, the generator's forms, the strict-bit entries of D4 for these classes, the flipped #1153 tests, the `Expression` identifiers that lose their last site (D5, **Breaking (API)**), and the same published pages | The four native cells are green on the new strict-bit entries before the re-blessed goldens are accepted; the three per-class goldens equal the generator's forms and the moved G36 goldens are listed; in Reference execution one NaN sample into `LimitSlewRate` gives a NaN output from the next frame to the end of the run, and into an active `Ramp` until `active` next rises; in Checked execution that frame is refused and the state is bit-identical; a stored NaN has the canonical bits; the rules of §1 are tested for each class | B3, B4 |
 | B7 | **The PID step. Blocked by #1207.** `PID` and `PIDWithReset` move to the exact held-input step: the held error word, the kernel transcribed from #1207's note, its reference fixtures, the strict-bit entries of D4, the `Expression` removals of D5, the generator's forms, and the published passages of the PID note and the profile. `g36_freeze_protection_heating_coil_continuous_time.rs` is tightened from an Euler bound to rounding, and the `frame_rate_dependence` labels go where the dependence is gone | The kernel passes every test #1207 requires, as a transcription; the four native cells are green before the re-blessed goldens are accepted; the two per-class goldens and the G36 goldens that hold a PID are re-blessed and listed; `INPUT-HOLD` is closed in the divergence register for all eight classes | #1207, B2, B3 |
 | B8 | **OpenModelica pilots, the six classes** of B5 and B6 (§10): new models, their references recorded through the existing workflow at the release #1187 pins, the solver-tolerance sweep, and the conformance tests. The `SampleTrigger` run is recorded as a reference only; the test that compares the engine with it belongs to slice 13 | Each pilot's sweep is committed with its bound, the difference shrinks with the solver tolerance, and the conformance tests pass; the proof row is the one `proof-row.sh` names for the paths | #1187, B5, B6 |
 | B9 | **OpenModelica pilots, the PID** (§10): the PID note's runs at three frame periods, the zero-error leave, and a PID with a derivative term through four switches | As B8, with the expected values taken from #1207's reference | #1187, B7 |
-| B10 | **The Library**, in `open-control-library`: run the vectors of the eleven exposed routines unchanged, re-bless the evidence of the 13 routines that hold a continuous class, and update the three scenario descriptions | The vectors pass on the engine at B7's head with no expectation edited; the re-blessed evidence is listed. A failure goes to open-control-library#260 and is not re-blessed | B5, B6, B7 |
+| B10 | **The Library**, in `open-control-library`, before its engine pin moves: the start-up wait of `HW-0011`, `VFD-0004` and `VAV-0005`, the expectations of those three and `SYS-0006` that hold the old convention's times or readings (§10), and the evidence of every routine that holds a continuous class. (Corrected on 2026-12-24; the row said that the vectors pass with no expectation edited) | Every Library vector passes on the engine at B7's head; each corrected expectation is worked out from the continuous signal, not copied from the engine; the re-blessed evidence is listed. 0.14.0 is not tagged before this | B5, B6, B7 |
 
 **The interim between B5 and B7.** B5 and B6 do not wait for #1207. While they are in and B7
 is not, the converted classes hold their inputs and the PID family keeps today's step, with the
 driver's step from slice 11: a sequence that holds both runs under two conventions. That state
-is consistent and tested, but it is a development state. This note's requirement is that 0.13.0
-is not tagged in it, because the ruling is one input-hold change with the exact PID step in it.
+is consistent and tested, but it is a development state. This note's requirement is that 0.14.0
+is not tagged in it, from B5 until B7 is in, because the ruling is one input-hold change with the
+exact PID step in it.
 The price of not waiting is that a G36 fixture holding both a PID and another continuous class
 is re-blessed twice; the PID's own goldens move once, in B7.
 

@@ -6,34 +6,19 @@ use crate::tests::clocked_region::Region;
 use oce_model::{ParamTable, Value};
 use std::sync::Arc;
 
+mod interval_rules;
+
 fn init_region(block: &dyn Block) -> Region {
     Region::seeded(block, &ParamTable::default())
 }
 
 /// What `block` emits at `t` from hand-built `words`, as a frame at 0 s left them.
 fn emit_at(block: &dyn Block, words: &[u64], t: f64, inputs: &[Value]) -> Vec<Value> {
-    let diag = NoopDiagnostics;
-    let region = &Region::after(words.to_vec(), 0.0);
-    let cx = region.ctx(t, &diag);
-    let mut out = Vec::new();
-    block.emit_from_state(&cx, inputs, region, &mut |idx, val| {
-        assert_eq!(idx, out.len(), "outputs must be emitted in port order");
-        out.push(val);
-    });
-    out
+    Region::after(words.to_vec(), 0.0).emitted(block, t, inputs)
 }
 
 fn tick_at(block: &dyn Block, region: &mut Region, t: f64, inputs: Vec<Value>) -> Vec<Value> {
-    let diag = NoopDiagnostics;
-    let cx = region.ctx(t, &diag);
-    let mut out = Vec::new();
-    block.emit_from_state(&cx, &inputs, region, &mut |idx, val| {
-        assert_eq!(idx, out.len(), "outputs must be emitted in port order");
-        out.push(val);
-    });
-    block.update_state(&cx, &inputs, region);
-    region.accept(t);
-    out
+    region.frame(block, t, &inputs, &NoopDiagnostics)
 }
 
 fn run(block: &dyn Block, steps: &[(f64, Vec<Value>)]) -> (Vec<Vec<Value>>, Region) {
@@ -203,7 +188,8 @@ fn timer_goldens_pin_threshold_and_non_dyadic_dt() {
         (0x3fd3_3333_3333_3333, true),
         (0x3fe3_3333_3333_3333, true),
         (0x3fe3_3333_3333_3333, true),
-        (0x3fe3_3333_3333_3333, true),
+        // `u` was true over the interval that ends at its fall: 0.6 + (0.7 - 0.6).
+        (0x3fe6_6666_6666_6666, true),
         (0x0000_0000_0000_0000, false),
         // 0.9 - 0.8 rounds below decimal 0.1; this pins the rounding of the driver's step.
         (0x3fb9_9999_9999_9998, false),
@@ -304,8 +290,9 @@ fn timer_accumulating_passed_latch_holds_and_reset_sets_threshold_value() {
             (0.4, vec![Value::Boolean(false), Value::Boolean(false)]),
         ],
     );
-    for got in &trace {
-        assert_real_bits(&got[0], 0x0000_0000_0000_0000);
+    // The run from 0.1 s to 0.2 s is accumulated at the frame where `u` falls.
+    for (got, y) in trace.iter().zip([0, 0, 0x3fb9_9999_9999_999a, 0, 0]) {
+        assert_real_bits(&got[0], y);
         assert_bool(&got[1], true);
     }
 
@@ -326,8 +313,8 @@ fn timer_accumulating_passed_latch_holds_and_reset_sets_threshold_value() {
         (0x0000_0000_0000_0000, false),
         (0x0000_0000_0000_0000, false),
         (0x3fe0_0000_0000_0000, true),
-        (0x3fe0_0000_0000_0000, true),
-        (0x3fe0_0000_0000_0000, true),
+        (0x3fe8_0000_0000_0000, true),
+        (0x3fe8_0000_0000_0000, true),
         (0x0000_0000_0000_0000, false),
         (0x0000_0000_0000_0000, false),
     ];

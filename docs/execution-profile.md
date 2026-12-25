@@ -5,8 +5,8 @@ the review-only profile name and semantics; it does not define a new profile ide
 
 Open Control Engine has one execution profile, labelled **HostTick v1** (`HostTick-v1` in the
 compatibility descriptor). It is fixed, not selected through an API option. Every frame is
-evaluated as this page describes: one emit pass, one update of every stateful block, and no event
-iteration at an instant. The event-iteration build (issue #1166, design note
+evaluated as this page describes: a fixed sequence of four passes over the schedule (advance, emit,
+update, commit), and no event iteration at an instant. The event-iteration build (issue #1166, design note
 `docs/design/event-iteration.md`) will settle every event at the frame's instant before the frame
 returns. The step that switches the driver to it (issue #1200) also renames the profile
 **EventSettled-v1** in place, at revision 1, so no release carries that label with single-pass
@@ -81,13 +81,18 @@ Each successful `Engine::execute_frame(prepared)` call is one state transition:
 
 1. Preparation snapshots every required typed boundary input and finite nondecreasing model time
    in seconds. Execution rechecks readiness, incarnation, time and sequence capacity before staging.
-2. The engine evaluates the frozen schedule once. Algebraic blocks compute from current inputs;
-   stateful blocks compute from call-entry state and any feedthrough inputs their contracts use.
-3. After all emissions, every stateful block updates once from current-call inputs.
-4. The engine refreshes latest-state inspection and returns immutable `CompletedFrame` boundary
+2. If time has moved since the last accepted frame, every stateful block that holds its inputs
+   advances its state over the interval that ends at this frame, from the inputs it stored at the
+   last one. No input of this frame is read. The first frame and a repeated time skip this step.
+   See [Inputs held between frames](#inputs-held-between-frames).
+3. The engine evaluates the frozen schedule once. Algebraic blocks compute from current inputs;
+   stateful blocks compute from their state and any feedthrough inputs their contracts use.
+4. After all emissions, every stateful block updates once from current-call inputs. Then every
+   block that holds its inputs commits: it stores this frame's values for the next interval.
+5. The engine refreshes latest-state inspection and returns immutable `CompletedFrame` boundary
    outputs and warnings, correlated by an engine-lifetime accepted-frame sequence.
 
-Step 2 fires each block atomically, so one emission produces all of a block's outputs. The
+Step 3 fires each block atomically, so one emission produces all of a block's outputs. The
 schedule is therefore an order of whole blocks. A model whose feedback leaves one output of a block
 and comes back into an input that output does not depend on is CDL-legal, yet it has no such order.
 The engine refuses it at load with `block-algebraic-loop`. It never runs such a model in a wrong
@@ -95,7 +100,7 @@ order. See
 [Atomic block firing refuses some CDL-legal feedback](cdl-coverage.md#atomic-block-firing-refuses-some-cdl-legal-feedback)
 for which classes can trigger it and the remedies.
 
-Step 3 advances each stateful block on its own, from the inputs of the frame. A feedback loop
+Steps 2 and 4 step each stateful block on its own. A feedback loop
 closed through the state of a continuous block, an integrator fed back through a gain for example,
 is one continuous system, and stepping its blocks one at a time is an explicit step of that
 system: an integrator fed back through a gain `-a` becomes `x(k+1) = (1 - a·h)·x(k)`, which
@@ -116,6 +121,32 @@ it settles which value of an event input a block compares, not how often a block
 Ordinary refusal preserves the full execution image, including connector values, clocks, words,
 restore readiness and sequence. Previously retained completed diagnostics are unchanged. There
 is no sparse staging prefix, stored determinant or post-write error path.
+
+## Inputs held between frames
+
+A continuous class integrates its input over the time between frames, where the engine has no
+value of it. `Reals.IntegratorWithReset`, `Reals.MovingAverage` and `Logical.TimerAccumulating` take
+the input of a frame to hold until the next one, and solve their equations exactly for it (issue
+[#1212](https://github.com/jscott3201/open-control-engine/issues/1212); design note
+`docs/design/block-wise-hold.md`). Each stores the held input in a state word.
+
+| Boundary | HostTick v1 behavior |
+| --- | --- |
+| Interval | `(t(k-1), t(k)]` integrates `u(k-1)`, the input of the last accepted frame, and the result shows at frame `k`. Frame `k`'s own input shows nothing yet at `k`. One interval equals the same interval cut into parts by frames that repeat the input, up to rounding. |
+| First frame | No interval ends. The block emits its start value and stores the input. `MovingAverage` emits 0. |
+| Repeated time | No interval ends, so the integral, the accumulated time and the averaging window keep every bit. The new input replaces the held one: the last value given at an instant is the one that acts from it on. |
+| Reset | The interval up to the event is discarded for the reset value, and the next interval starts from it with the input of the event's frame. |
+| `MovingAverage` | `u` does not feed through to `y`, as in the source (`u = der(mu)`). A loop through it alone is a `continuous-loop`. |
+| `TimerAccumulating` | An interval counts when `u` was true at its start, so the interval that ends where `u` falls counts. At that frame `passed` becomes true only if the accumulated time crossed `t` before the frame, by more than the [dwell tolerance](#dwell-expiry). Where the crossing and the fall coincide it stays false, as the source documents, until `u` next rises. A pulse one frame wide adds one frame period, so `passed` can become true from pulses alone. |
+| NaN or infinite input, reference execution | The frame that supplies it shows nothing. The next interval of positive length makes the state NaN or infinite. Only a reset clears it; `MovingAverage` has none. |
+| NaN or infinite input, checked execution | The frame that supplies it is refused, and what was held stays held. |
+| Overflow, checked execution | A finite held input can overflow the state over a long interval. The frame that ends the interval is refused where the block emits. So is every later frame, whatever its inputs, because the refused one replaced nothing; only a reset at the frame discards the interval. A frame at the last accepted time replaces the held input, which helps only where that input comes from host inputs alone. The way out in every other case is in [When a held input overflows](host-responsibilities.md#when-a-held-input-overflows). |
+
+The other five continuous classes, `Reals.Derivative`, `LimitSlewRate`, `Ramp`, `PID` and
+`PIDWithReset`, do not hold yet: they still apply each frame's input to the interval before it, in
+their update ([#1213](https://github.com/jscott3201/open-control-engine/issues/1213),
+[#1214](https://github.com/jscott3201/open-control-engine/issues/1214)). Until they do, a model that
+holds both kinds runs under both conventions.
 
 ## `CDL.Logical.Pre`
 
@@ -146,7 +177,7 @@ event at the frame of the event (issue #768; design note
 | --- | --- |
 | Event instant | Frame `k > 0` is the event instant of every Boolean event condition true at frame `k` and false at frame `k - 1`. |
 | Event frame's outputs | The values after the event, computed from frame `k`'s inputs: the frame emits from the reinitialised or re-assigned state. |
-| Integrators | The reset frame's update stores the reset value with no Euler step (that step covers `[t(k-1), t(k)]`, before the event); from frame `k + 1` on, the state is what the engine stored before this rule. |
+| Integrators | The interval `[t(k-1), t(k)]` lies before the event, so the reset frame stores the reset value alone. `IntegratorWithReset` discards the advance over it and integrates frame `k`'s input from the reset value on ([above](#inputs-held-between-frames)); `PIDWithReset` takes no Euler step in that frame's update. |
 | Frame 0 | Initialisation: no `when` fires unless its condition holds `initial()`. An event input true at frame 0 becomes its `pre` value for frame 1, so the first event is its next false-to-true transition. This holds for every level, and for every input with no pulse or sample upstream; an input fed by a pulse or a sample follows the initial-frame rule of [Pulses on an event input](#pulses-on-an-event-input), under which a level still never fires at frame 0 (issue #800, decision 3 as revised). |
 | Feedthrough graph | An input the event reads at emission feeds through to the output, so the block waits for its producer, and feedback from the output into it is an `algebraic-loop`. |
 
@@ -168,12 +199,10 @@ initial instant and once with it rising at frame 1: at every frame of the ten sc
 equals the engine's, exactly (`crates/oce-conformance/tests/open_modelica_event_triggers.rs`; the
 integrators with their integral held, `u = 0` and `Ti = 1e20` s). It fires no `when` at the initial
 instant and shows each event at its own frame, and an event at frame 0 or an event shown one frame
-late differs from it in every class. With a nonzero input, at a uniform frame step with inputs held
-between frames, `IntegratorWithReset` trails OpenModelica by exactly one frame of the input held at
-the last reset or at the start (`open_modelica_integrator_ramp.rs`), and the reset frame's skipped
-Euler step is what keeps that lag the same after a reset as after the start. At uneven steps the
-difference after the reset (or start) at frame `r` is `k * [sum over j of u(j) * (dt(j) - dt(j+1)) -
-u(r) * dt(r+1)]`, the sum over the frames after `r`. Upstream's `CoolingCoilValve` on the 78
+late differs from it in every class. With a nonzero input held between frames,
+`IntegratorWithReset` equals OpenModelica at every frame, on 1 s frames and on finer ones: exactly
+at the start and at each reset, and elsewhere to 1e-8, the solver's own error
+(`open_modelica_integrator_ramp.rs`, issue #1212). Upstream's `CoolingCoilValve` on the 78
 synthetic Building 33 frames resets its integrator at all nine changes of the enable, the engine at
 eight; at each engine reset they agree to 1e-12
 (`crates/leverage/oce-verify/tests/commissioning/building_33_openmodelica_frames.rs`). The ninth is
@@ -191,7 +220,7 @@ event input of the block delayed and none true at frame 0, `OnCounter` matches t
 engine count for count; the two integrating blocks match it in the frame of each reset (and, under
 steady inputs, in every output up to that frame) but still differ in the reset value, which is
 taken from the inputs of the frame the delayed event fires at, and by the integration step across
-the event, which the reset frame does not take. An event input true at frame 0 is the exception:
+the event, which the reset frame does not keep. An event input true at frame 0 is the exception:
 the previous engine ignored it, and behind a `Pre` (`pre_u_start = false`) it is an event at
 frame 1.
 
@@ -397,7 +426,8 @@ where `ulp(x)` is the distance from `|x|` to the next larger `f64`.
 | Never late, on which clocks | A host that supplies each frame instant to within a unit in the last place (the nearest `f64` to the real instant, or `t0 + k * p`): in the same measurement under the rule, at 0.1, 0.2, 0.3 and 1/3 s frames from 0, 1e6 and 1.7e9 s, no expiry of 2.99 million was late but those of the next row, and none was early. `oce-blocks`' `dwell_frame_clock_tests.rs` holds each of the eight classes to the exact clock's trace on these clocks. |
 | What it does not cover | A host that adds the period (`t += p`) at a large start time runs a clock whose rate is off by more than 1e-9: at 1.7e9 s and 0.1 s frames a 600-frame dwell still ends a frame late (2,982 of the measured expiries, all of that kind). Use a clock of the kind in the row above. |
 | Early by | At most the tolerance: a duration authored to end up to the tolerance after a frame ends at that frame. For a 60 s dwell at UNIX epoch time that is 1e-6 s. |
-| A negative clock | The unit shrinks as a negative clock runs toward zero, so the answer for one dwell is not monotone across a power of two. `Stage` stores its condition and is unaffected. `Proof`'s inner timer is recomputed each frame and needs frame steps of at least four units in the last place of the frame time ([host responsibilities](host-responsibilities.md)). `TimerAccumulating` compares one accumulated time at two sites: if the clock passes a power of two toward zero between the frame that set `passed` and a later rising edge of `u`, the edge can clear `passed` until the threshold comparison sets it again (true, false, true), a documented limit accepted by the lead session on 2026-12-04, not an owner ruling. A clock at or above 0 cannot do any of this. |
+| A negative clock | The unit shrinks as a negative clock runs toward zero, so the answer for one dwell is not monotone across a power of two. `Stage` stores its condition and is unaffected. `Proof`'s inner timer is recomputed each frame and needs frame steps of at least four units in the last place of the frame time ([host responsibilities](host-responsibilities.md)). `TimerAccumulating` compares one accumulated time at two sites: if `passed` was set within the tolerance short of `t`, `u` fell before the accumulated time reached `t` itself, and the clock passed a power of two toward zero before `u` rose again, that edge can clear `passed` until the threshold comparison sets it again (true, false, true), a documented limit accepted by the lead session on 2026-12-04, not an owner ruling. A clock at or above 0 cannot do any of this. |
+| Reached before the frame | `TimerAccumulating` also asks, at the frame where `u` falls, whether the threshold was crossed before the frame. It was when `value > target` by more than the same tolerance; within it, on either side, the crossing belongs to the frame. |
 | Outputs that are times | `Timer.y` and `TimerAccumulating.y` are emitted as computed. A model that compares one with a constant through a `Greater` block compares exactly. |
 | Outside the dwell rule | Parameter tests such as `t <= 0` stay exact. `Reals.MovingAverage` uses its [first-window divisor](#first-window-divisor). `VariablePulse`'s cycle window and `Sources.Pulse` use the [pulse lattice](#pulse-lattice). |
 | State | No layout changes. `TrueHoldWithReset` keeps its strict `timer < duration` beside the rule, so a restored NaN timer word still releases the hold. |
@@ -628,11 +658,11 @@ engine table from before the change (`stage_tenth_frame.exact_expiry.engine.csv`
 on every run and clock.
 
 Not compared, and not matched by any event rule: a pulse read for its duration (`TrueDelay`,
-`Timer`, `TrueFalseHold`, `TrueHoldWithReset`, a `MovingAverage` of a converted pulse) lasts a
-frame here and no time in Modelica; and events at different times inside one frame are treated as
-simultaneous, so `And(Change(a), b)` with `b` rising after `a` changes inside the frame fires here
-and not in Modelica. No host cadence removes that, only frames short enough that no two sources
-change inside one.
+`Timer`, `TimerAccumulating`, `TrueFalseHold`, `TrueHoldWithReset`, a `MovingAverage` or an
+`IntegratorWithReset` of a converted pulse) lasts a frame here and no time in Modelica; and events
+at different times inside one frame are treated as simultaneous, so `And(Change(a), b)` with `b`
+rising after `a` changes inside the frame fires here and not in Modelica. No host cadence removes
+that, only frames short enough that no two sources change inside one.
 
 Open Control Engine supports the `CDL.Logical.Pre` interface and the HostTick v1 behavior above. It
 does **not** claim exact Modelica or OpenModelica same-time event-iteration equivalence for `Pre`, or

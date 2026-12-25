@@ -19,21 +19,22 @@ fn four_weeks_offline_count_once_for_timer_and_integral_unless_reset() {
             [gap, gap + 1.0],
             [start; 2],
         ),
-        // Unit slope: emit the old integral, then add the elapsed time once.
+        // Unit slope: the input of the last frame before the gap holds across it, and the first
+        // frame after it adds the whole gap once.
         (
             "CDL.Reals.IntegratorWithReset",
             false,
             false,
-            [0.0, gap],
+            [gap, gap + 1.0],
             [gap, gap + 1.0],
         ),
-        // A rising trigger replaces the integral with 1 instead of adding the gap.
+        // A rising trigger replaces the integral with 1 and discards the gap.
         // A held trigger is not another reset: the next second adds one.
         (
             "CDL.Reals.IntegratorWithReset",
             false,
             true,
-            [1.0, 1.0],
+            [1.0, 2.0],
             [1.0, 2.0],
         ),
     ] {
@@ -99,14 +100,15 @@ fn four_weeks_offline_count_once_for_timer_and_integral_unless_reset() {
             checked.execute_frame(t, &row, &NoopDiagnostics).unwrap();
 
             let mut outputs = vec![Value::Real(emitted[step])];
-            // The integrator stores its integral and the previous trigger, the timer its entry
-            // time, the previous input and `passed`; neither stores a previous time.
+            // The integrator stores its integral, the previous trigger and the held input, the
+            // timer its entry time, the previous input and `passed`; neither stores a previous
+            // time.
             let mut words = vec![stored[step].to_bits()];
             if class == "CDL.Logical.Timer" {
                 outputs.push(Value::Boolean(true));
                 words.extend([u64::from(resumed), 1]);
             } else {
-                words.push(u64::from(resumed));
+                words.extend([u64::from(resumed), 1.0_f64.to_bits()]);
             }
             assert_eq!(baseline.outputs().len(), outputs.len());
             for (i, expected) in outputs.iter().enumerate() {

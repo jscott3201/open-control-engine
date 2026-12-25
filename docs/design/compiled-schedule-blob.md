@@ -56,7 +56,7 @@ the boundary outputs.
 | 0 | 4 | bytes | Magic `OCEB` (`4f 43 45 42`) |
 | 4 | 2 | `u16` | Format version, `1` |
 | 6 | 2 | `u16` | Execution profile, `1` = HostTick v1 ([execution profile](../execution-profile.md)) |
-| 8 | 6 | `u16`×3 | Encoder engine version: major, minor, patch (`0, 13, 0` today) |
+| 8 | 6 | `u16`×3 | Encoder engine version: major, minor, patch (`0, 14, 0` today) |
 | 14 | 2 | `u16` | Reserved flags, must be 0 |
 | 16 | 4 | `u32` | Total blob length in bytes, header and trailer included |
 | 20 | 32 | bytes | Content id (decision 5) |
@@ -145,14 +145,14 @@ only the `u32` length prefix; the UTF-8 bytes follow. It was first printed by th
 prototype at engine 0.2.0 with a placeholder class hash; it is regenerated (2026-11-21, issue #683)
 from the checked-in golden
 (`crates/oce-api/tests/fixtures/blob/generic_air_economizer_high_limits_ashrae_differential.oceb`),
-and its engine-version row and CRC are those of engine 0.13.0 (issue #1197), so the
+and its engine-version row and CRC are those of engine 0.14.0 (issue #1212), so the
 class hash, the content id and the CRC are the real bytes.
 
 ```text
 0000  4f 43 45 42                      magic "OCEB"
 0004  01 00                            format 1
 0006  01 00                            profile 1 (HostTick v1)
-0008  00 00 0d 00 00 00                engine 0.13.0
+0008  00 00 0e 00 00 00                engine 0.14.0
 000e  00 00                            flags 0
 0010  a2 01 00 00                      total length 418
 0014  92 1d be c7 83 db d3 dd 3e 8d 9a 10 00 92 8c d7
@@ -185,7 +185,7 @@ class hash, the content id and the CRC are the real bytes.
 0135  01 00 00 00                      1 output
 0139  59 00 00 00                      path str "…TCut" (89 bytes)
 0196  01 00 00 00 00 00 00 00          source connector 1, empty payload
-019e  e1 98 d3 32                      CRC-32C
+019e  84 e9 b6 29                      CRC-32C
 ```
 
 ## Decisions
@@ -644,9 +644,9 @@ of it IRI text.
 
 - **Flash:** the largest blob is 17,001 bytes, in `.rodata` if it is embedded with
   `include_bytes!`, on top of the executor code.
-- **RAM:** RAM is a separate term the blob does not carry. `relief_fan_group` decodes to 4,154
-  state words (33,232 bytes), 4,109 of them in one `Reals.MovingAverage` ring. Its 621 connector
-  values come on top of that.
+- **RAM:** RAM is a separate term the blob does not carry. `relief_fan_group` decodes to 4,155
+  state words (33,240 bytes), 4,110 of them in one `Reals.MovingAverage`, nearly all its ring. Its
+  621 connector values come on top of that.
 
 ## Test plan
 

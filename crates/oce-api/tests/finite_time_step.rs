@@ -79,7 +79,7 @@ fn an_upward_drifting_accumulation_over_the_widest_span_stays_finite() {
     // rounded steps: hand-computed in binary64, x = 0 + 0 (first tick), then the four step sums
     // round up to 2^1023 exactly (0x7fe0_0000_0000_0000), one ulp above the exact span
     // 2L = 0x7fdf_ffff_ffff_ffff. At the former limit the same schedule doubled to `inf`; here
-    // the headroom keeps it finite. The value is emitted one frame after the last update.
+    // the headroom keeps it finite. The two frames that repeat the last time add nothing.
     let schedule = [
         0xffcf_ffff_ffff_ffff_u64,
         0xff9b_d156_12e7_bdd0,
@@ -181,9 +181,10 @@ fn the_magnitude_check_sits_between_non_finite_time_and_regression() {
 #[test]
 fn the_widest_accepted_span_is_exactly_half_of_max_for_a_single_difference() {
     // Timer and integrator both started at -L, then L reached in two exact steps of L each.
-    // The integrator (u = 1) emits its prior accumulator: 0 (reset at the first rising trigger),
-    // then L after the -L -> 0 step; after the final step it holds L + L = MAX / 2. The Timer's
-    // single difference reports L - (-L) = MAX / 2. Without a limit this span reached `inf`.
+    // The integrator (u = 1, held from each frame to the next) gives L at the end of the first
+    // step and L + L = MAX / 2 at the end of the second; a trigger true from the first frame
+    // resets nothing. The Timer's single difference reports L - (-L) = MAX / 2. Without a limit
+    // this span reached `inf`.
     let limit = MAX_FRAME_TIME_MAGNITUDE;
     let mut engine = loaded(MODEL);
     let first = run(&mut engine, -limit, true);
@@ -196,17 +197,15 @@ fn the_widest_accepted_span_is_exactly_half_of_max_for_a_single_difference() {
         (f64::MAX / 2.0).to_bits(),
         "timer span"
     );
-    assert_eq!(
-        real(&last, 2).to_bits(),
-        limit.to_bits(),
-        "integrator emits prior x"
-    );
-    let after = run(&mut engine, limit, true);
-    assert_eq!(
-        real(&after, 2).to_bits(),
-        (f64::MAX / 2.0).to_bits(),
-        "x = L + 1 * L"
-    );
+    assert_eq!(real(&middle, 2).to_bits(), limit.to_bits(), "x = 0 + 1 * L");
+    // A repeated time adds nothing.
+    for frame in [last, run(&mut engine, limit, true)] {
+        assert_eq!(
+            real(&frame, 2).to_bits(),
+            (f64::MAX / 2.0).to_bits(),
+            "x = L + 1 * L"
+        );
+    }
     // And straight from -L to L in one step: dt = MAX / 2.
     let mut engine = loaded(MODEL);
     run(&mut engine, -limit, false);
@@ -221,18 +220,16 @@ fn equal_and_large_finite_steps_are_accepted() {
         assert_eq!(run(&mut engine, time, false).sequence(), 2);
     }
     // A host clock jump from -1e9 to 1e18 is large but finite and is accepted: the integrator
-    // (u = 1, k = 1) takes one forward-Euler step of exactly 1e18 + 1e9.
+    // (u = 1, k = 1) covers the whole interval at the frame that ends it: 1e18 + 1e9 exactly.
     let mut engine = loaded(MODEL);
     assert_eq!(
         real(&run(&mut engine, -1.0e9, false), 2).to_bits(),
         0.0_f64.to_bits()
     );
-    assert_eq!(
-        real(&run(&mut engine, 1.0e18, false), 2).to_bits(),
-        0.0_f64.to_bits()
-    );
-    let after = run(&mut engine, 1.0e18, false);
-    assert_eq!(real(&after, 2).to_bits(), 1.000_000_001e18_f64.to_bits());
+    for _ in 0..2 {
+        let after = run(&mut engine, 1.0e18, false);
+        assert_eq!(real(&after, 2).to_bits(), 1.000_000_001e18_f64.to_bits());
+    }
     // UNIX epoch nanoseconds (2026 is ~1.8e18) are far inside the limit.
     let mut engine = loaded(MODEL);
     run(&mut engine, 1.8e18, false);

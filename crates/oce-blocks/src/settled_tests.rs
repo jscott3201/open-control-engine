@@ -82,8 +82,9 @@ fn make(class: &str, params: &[(&str, Value)]) -> Box<dyn Block> {
     (lookup(class).unwrap_or_else(|| panic!("{class}")).make)(&table)
 }
 
-/// One frame: emit then update, with `initial` marking the frame driver's first frame. Every
-/// trace here is on a 1 s clock, so a later frame's step is 1 s.
+/// One frame, the four passes in the evaluator's order, with `initial` marking the frame driver's
+/// first frame, which the advance skips. Every trace here is on a 1 s clock, so a later frame's
+/// step is 1 s.
 fn frame(
     block: &dyn Block,
     region: &mut [u64],
@@ -95,9 +96,13 @@ fn frame(
     let cx = Ctx::new(t, &diag)
         .with_initial(initial)
         .with_step(if initial { 0.0 } else { 1.0 });
+    if !initial {
+        block.advance_state(&cx, region);
+    }
     let mut out = Vec::new();
     block.emit_from_state(&cx, inputs, region, &mut |_, v| out.push(v));
     block.update_state(&cx, inputs, region);
+    block.commit_state(&cx, inputs, region);
     out
 }
 

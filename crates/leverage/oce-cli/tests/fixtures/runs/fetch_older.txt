@@ -11,7 +11,7 @@ exit: 0
       "id": "A"
     },
     "path": "installed",
-    "running_engine_version": "0.13.0",
+    "running_engine_version": "0.14.0",
     "snapshot": {
       "commit": "abcdef0123456789abcdef0123456789abcdef01",
       "index_sha256": "c5eaa4f01687477717d8e835c9d49dc31778b7c3328bfe891578873f81d7797d"

@@ -44,19 +44,21 @@ struct MovingAverageState {
     t_start: f64,
     prev_t: Option<f64>,
     mu: f64,
+    /// The input of frame `prev_t`, which the interval since it integrates (issue #1212).
+    held: f64,
     points: Vec<(f64, f64)>,
 }
 
 impl MovingAverageState {
     const DELTA: f64 = 300.0;
 
-    fn mu_now(&self, t: f64, input: f64) -> f64 {
-        self.mu + input * self.prev_t.map_or(0.0, |prev| t - prev)
+    fn mu_now(&self, t: f64) -> f64 {
+        self.mu + self.held * self.prev_t.map_or(0.0, |prev| t - prev)
     }
 
-    fn output(&self, t: f64, input: f64) -> f64 {
+    fn output(&self, t: f64) -> f64 {
         let t_start = self.prev_t.map_or(t, |_| self.t_start);
-        let mu_now = self.mu_now(t, input);
+        let mu_now = self.mu_now(t);
         let mu_del = self.mu_at(t - Self::DELTA, t, mu_now);
         let denom = crate::moving_average::divisor(t, t_start, Self::DELTA);
         (mu_now - mu_del) / denom
@@ -64,13 +66,14 @@ impl MovingAverageState {
 
     fn update(&mut self, t: f64, input: f64) {
         let first = self.prev_t.is_none();
-        let mu_now = self.mu_now(t, input);
+        let mu_now = self.mu_now(t);
         if first {
             self.t_start = t;
         }
         self.prune(t - Self::DELTA);
         self.store(t, mu_now);
         self.mu = mu_now;
+        self.held = input;
         self.prev_t = Some(t);
     }
 
@@ -130,12 +133,13 @@ fn pair(path: &str, value: Value) -> (String, Value) {
 
 fn input_row(t: f64) -> (f64, bool, bool) {
     match t as u32 {
-        0 => (12.0, true, false),
-        1 => (9.009, false, true),
-        2 => (21.006, true, true),
-        3 => (-21.012, true, true),
-        4 => (135.033, true, true),
-        _ => (-264.06, true, true),
+        // Each pressure acts from its frame to the next, so the average shows it a frame later.
+        0 => (9.009, true, false),
+        1 => (21.006, false, true),
+        2 => (-21.012, true, true),
+        3 => (135.033, true, true),
+        4 => (-264.06, true, true),
+        _ => (12.0, true, true),
     }
 }
 
@@ -166,7 +170,7 @@ fn expected_trace() -> ExpectedTrace {
 
     for &t in &EXPECTED_TIMES {
         let (pressure, min_outdoor_air_damper, supply_fan_on) = input_row(t);
-        let average = moving_average.output(t, pressure);
+        let average = moving_average.output(t);
         let normalized_pressure = average / DP_BUI_SET;
         let error = 1.0 - normalized_pressure;
         let proportional = K * error;

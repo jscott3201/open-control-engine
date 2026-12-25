@@ -2,6 +2,7 @@
 
 mod build_schedule;
 mod checked_frames;
+mod checked_held_inputs;
 mod common;
 mod constructed_budget;
 mod continuous_loop;

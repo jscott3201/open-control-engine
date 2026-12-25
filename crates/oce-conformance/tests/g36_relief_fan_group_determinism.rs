@@ -114,7 +114,7 @@ fn g36_relief_fan_group_outputs_match_determinism_golden() {
 }
 
 fn relief_fan_group_inputs(t: f64) -> Vec<(String, Value)> {
-    let supply_enabled = (300.0..2220.0).contains(&t);
+    let supply_enabled = (300.0..2235.0).contains(&t);
     let building_pressure = if (300.0..1620.0).contains(&t) {
         18.0
     } else {

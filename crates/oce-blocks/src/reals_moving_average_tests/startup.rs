@@ -228,14 +228,14 @@ fn warm_up_and_window_boundary_edges_follow_the_upstream_quotients() {
         .collect();
     for (k, &(t, u)) in steps.iter().enumerate() {
         let y = real(&tick(&block, &mut region, t, u));
-        let integral = steps[1..=k].iter().map(|s| s.1).fold(0.0, |acc, x| acc + x);
+        let integral = steps[..k].iter().map(|s| s.1).fold(0.0, |acc, x| acc + x);
         if t < delta {
             // Warm-up: mu over (t - tStart + 1e-3), including t=99, the last warm-up tick.
             assert_eq!(y.to_bits(), (integral / (t + 1e-3)).to_bits(), "t={t}");
         } else {
             // t=100 is the first full window: its target t-delta=0 is exactly the start
             // checkpoint, and every later target lands exactly on a retained checkpoint.
-            let window = steps[k + 1 - 100..=k]
+            let window = steps[k - 100..k]
                 .iter()
                 .map(|s| s.1)
                 .fold(0.0, |acc, x| acc + x);
@@ -247,7 +247,7 @@ fn warm_up_and_window_boundary_edges_follow_the_upstream_quotients() {
     let block = MovingAverage { delta: 2.5 };
     let steps = [(0.0, 0.0), (1.0, 4.0), (2.0, 8.0), (3.0, 2.0), (4.0, 6.0)];
     let (trace, _) = drive(&block, &steps);
-    // t=3: window [0.5, 3] -> 4*0.5 + 8 + 2 = 12; t=4: window [1.5, 4] -> 8*0.5 + 2 + 6 = 12.
+    // t=3: window [0.5, 3] -> 0*0.5 + 4 + 8 = 12; t=4: window [1.5, 4] -> 4*0.5 + 8 + 2 = 12.
     assert_eq!(real(&trace[3]).to_bits(), (12.0f64 / 2.5).to_bits());
     assert_eq!(real(&trace[4]).to_bits(), (12.0f64 / 2.5).to_bits());
 
@@ -255,7 +255,8 @@ fn warm_up_and_window_boundary_edges_follow_the_upstream_quotients() {
     let block = MovingAverage { delta: 2.0 };
     let steps = [(0.0, 1.0), (1.0, 1.0), (10.0, 5.0)];
     let (trace, region) = drive(&block, &steps);
-    // mu(8) interpolates (1, 1)..(10, 46) to 36, so y = (46 - 36)/2 = 5 up to rounding.
-    assert!((real(&trace[2]) - 5.0).abs() <= 1e-12);
+    // The 1 given at t=1 is held to t=10, whatever is given there: mu(8) interpolates
+    // (1, 1)..(10, 10) to 8, so y = (10 - 8)/2 = 1 up to rounding.
+    assert!((real(&trace[2]) - 1.0).abs() <= 1e-12);
     block.validate_state(&region, 10.0, 10.0).unwrap();
 }
