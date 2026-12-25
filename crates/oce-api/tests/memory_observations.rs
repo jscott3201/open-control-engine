@@ -1,7 +1,7 @@
 //! Report the heap a loaded engine keeps, the heap one `RunSeed::fresh_engine` child adds beside
 //! the program it shares with its seed, the heap of the graph a child gets when it is tuned, the
-//! length of a durable state snapshot and the allocations of one capture, for the frame harness's
-//! five fixtures in each execution mode.
+//! length of a durable state snapshot, the allocations of one capture and the heap of a
+//! checkpoint, for the frame harness's five fixtures in each execution mode.
 //!
 //! Every figure is a count of requested heap bytes or allocations on the measuring thread, from
 //! the counting allocator this binary already links. None is a time. The assertions hold
@@ -253,6 +253,29 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
         (0, 0),
         "{name} {mode:?}: a dropped snapshot leaves no allocation behind"
     );
+    // `state_snapshot` is the first two of these in one call. The third is a later capture.
+    let (mut kept, buffers) = retained(|| engine.checkpoint().unwrap());
+    let encoding = measure(|| {
+        black_box(kept.to_snapshot().unwrap());
+    });
+    assert_eq!(
+        (
+            buffers.count_total + encoding.count_total,
+            buffers.bytes_total + encoding.bytes_total
+        ),
+        (capture.count_total, capture.bytes_total),
+        "{name} {mode:?}: a snapshot costs one checkpoint and its encoding"
+    );
+    assert_eq!(
+        measure(|| engine.checkpoint_into(&mut kept).unwrap()),
+        AllocationInfo::default(),
+        "{name} {mode:?}: a capture into a kept checkpoint allocates nothing"
+    );
+    assert_eq!(
+        -measure(|| drop(kept)).bytes_current,
+        buffers.bytes_current,
+        "{name} {mode:?}: a checkpoint keeps its two buffers and nothing of the engine"
+    );
     let (after, held) = retained(|| engine.state_snapshot().unwrap());
     let snapshot_after = documented_length(name, after.as_bytes());
     assert_eq!(
@@ -275,7 +298,8 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
     println!(
         "memory {name} {mode:?} {}/{} debug_assertions={} handle={} empty={} loaded={}/{} \
          load_peak={} seed={} child={}/{} tuned_graph={graph} snapshot={snapshot_before}->{snapshot_after} \
-         target_bound={target_bound} capture={}/{}B capture_peak={} held={}/{}",
+         target_bound={target_bound} capture={}/{}B capture_peak={} held={}/{} \
+         checkpoint={}/{}",
         std::env::consts::ARCH,
         std::env::consts::OS,
         cfg!(debug_assertions),
@@ -292,6 +316,8 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
         capture.bytes_max,
         held.bytes_current,
         held.count_current,
+        buffers.bytes_current,
+        buffers.count_current,
     );
     Figures {
         loaded: loaded.bytes_current,

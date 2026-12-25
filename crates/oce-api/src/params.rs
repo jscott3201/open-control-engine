@@ -15,6 +15,8 @@ use oce_model::{BlockId, ModelGraph, Value, ValueType, enum_descriptor};
 
 use crate::engine::{Engine, instantiate_blocks};
 use crate::error::OcError;
+use crate::state_manifest::ManifestSource;
+use crate::state_program::ProgramRecord;
 
 mod class_rules;
 mod emit_order;
@@ -321,6 +323,10 @@ impl Engine {
     /// Re-seeding `[S]` block state resets the run clock (`prev_t = None`) — a halt/set/resume cycle
     /// restarts the run, the simulation-sweep idiom (R-PARAM-6).
     ///
+    /// A resume with edits also builds the program record its checkpoints refer to again, whose
+    /// cost follows the size of the whole program and not of the edit. Checkpoints taken before it
+    /// still encode, and restore only into an engine that has the parameters they were taken under.
+    ///
     /// The frozen schedule's block order is re-validated against the re-instantiated blocks (issue
     /// #791): every connection into an input its consumer reads when it fires must come from a
     /// block scheduled earlier, the emit-before check the blob decoder makes of a blob's schedule.
@@ -346,10 +352,13 @@ impl Engine {
     /// editable parameter sizes a block's buffers: the loaded model was within the budget).
     /// A Checked rebuild can return [`OcError::CheckedLoad`] for an empty extremum
     /// (`EmptyExtremum`), workspace reservation failure (`Reservation`) or non-finite
-    /// re-seeded value or source firing (`Numeric`). Any of these leaves the engine halted
-    /// with its edits pending and otherwise unchanged: its
-    /// model, blocks, run state and schedule are the ones it had before the call, so a host can
-    /// `set_param` the offending value back and resume. Never panics (R-ERR-1).
+    /// re-seeded value or source firing (`Numeric`). [`OcError::State`] if no durable snapshot
+    /// can be taken of the edited program, as at a load: `SnapshotTooLarge` for a text value past
+    /// 4 GiB, and `IneligibleModel` or `MalformedSnapshot` for a value `set_param` never accepts.
+    /// A shorter text that takes the snapshot past its 64 MiB resumes, and the captures refuse.
+    /// Any of these leaves the engine halted with its edits pending and otherwise unchanged: its
+    /// model, blocks, run state, schedule and program record are the ones it had before the call,
+    /// so a host can `set_param` the offending value back and resume. Never panics (R-ERR-1).
     pub fn resume(&mut self) -> Result<(), OcError> {
         if self.params_dirty {
             // Fence before effective model mutation; even a failed rebuild cannot reuse old plans.
@@ -394,9 +403,22 @@ impl Engine {
                 }
                 let mut state = allocate_state(model, &blocks)?;
                 let candidate = execution_mode.build(model, &blocks, &mut state)?;
-                Ok((blocks, state, candidate))
+                // Last, from the parts about to be committed: a refusal here must put the old
+                // values back too, because the engine then keeps the record of those.
+                let program = ProgramRecord::build(
+                    &ManifestSource {
+                        model,
+                        blocks: &blocks,
+                        schedule: &self.schedule,
+                        state: &state,
+                        frame_definitions: &self.io.frame_definitions,
+                    },
+                    &self.model_id,
+                    true,
+                )?;
+                Ok((blocks, state, candidate, program))
             })();
-            let (blocks, state, candidate) = match rebuilt {
+            let (blocks, state, candidate, program) = match rebuilt {
                 Ok(rebuilt) => rebuilt,
                 Err(error) => {
                     for (row, slot, old) in replaced.into_iter().rev() {
@@ -408,6 +430,7 @@ impl Engine {
             };
             self.blocks = blocks;
             self.state = state;
+            self.program = Some(std::sync::Arc::new(program));
             if let Some(workspace) = self.checked.as_mut() {
                 workspace.candidate = candidate;
             }

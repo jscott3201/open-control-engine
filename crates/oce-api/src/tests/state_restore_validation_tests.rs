@@ -164,23 +164,21 @@ fn a_latch_precedes_checked_numeric_validation_of_an_overflowing_deadline() {
         .execute_slots(&slots, 4e307, &[Value::Real(0.0)])
         .unwrap();
     let overflow = source.checkpoint().unwrap();
-    let mut image = (*overflow.image).clone();
+    let mut latched = overflow.clone();
     // An old negative deadline that the second hold cannot move. Each `Stage` holds seven
     // words, so the second block's `tNext`, upper check and condition are words 8, 11 and 13.
-    image.words[8] = f64::MIN.to_bits();
-    image.words[11] = 1;
-    image.words[13] = 1;
-    assert_eq!(image.words[1], f64::INFINITY.to_bits());
-    assert_eq!((image.words[6], image.words[13]), (0, 1));
+    latched.words[8] = f64::MIN.to_bits();
+    latched.words[11] = 1;
+    latched.words[13] = 1;
+    assert_eq!(latched.words[1], f64::INFINITY.to_bits());
+    assert_eq!((latched.words[6], latched.words[13]), (0, 1));
 
     let mut target = Engine::with_execution_mode(crate::ExecutionMode::Checked);
     target.load_cxf(doc.as_bytes()).unwrap();
     let clean = target.checkpoint().unwrap();
-    assert!(
-        matches!(target.restore_checkpoint(&EngineCheckpoint { image: Arc::new(image) }),
+    assert!(matches!(target.restore_checkpoint(&latched),
         Err(OcError::State(EngineStateError::InvalidBlockState { block, detail }))
-        if block.ends_with("offGrid") && detail.contains("positive hold"))
-    );
+        if block.ends_with("offGrid") && detail.contains("positive hold")));
     assert!(matches!(
         target.restore_checkpoint(&overflow),
         Err(OcError::State(EngineStateError::Numeric { .. }))
@@ -256,8 +254,8 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
             }
             assert_eq!(source.verification_words(), latched);
 
-            // A public checkpoint is opaque. Start with its valid manifest and
-            // substitute the old words, first both slots, then just the second.
+            // A public checkpoint is opaque. Start with a valid one and substitute the old
+            // words, first both slots, then just the second.
             let mut target = Engine::with_execution_mode(mode);
             target.load_cxf(doc).unwrap();
             let target_slots = target.frame_slots().unwrap();
@@ -266,12 +264,9 @@ fn a_latched_checkpoint_fails_at_the_first_bad_slot_without_rewinding() {
                 .unwrap();
             let before = target.state_snapshot().unwrap();
             for first in [0, 1] {
-                let mut image = (*quiet.image).clone();
+                let mut incoming = quiet.clone();
                 let offset = first * 7;
-                image.words[offset..].copy_from_slice(&latched[offset..]);
-                let incoming = EngineCheckpoint {
-                    image: Arc::new(image),
-                };
+                incoming.words[offset..].copy_from_slice(&latched[offset..]);
                 assert!(matches!(target.restore_checkpoint(&incoming),
                     Err(OcError::State(EngineStateError::InvalidBlockState { block, detail }))
                     if block == subject(first) && detail.contains("positive hold")));
@@ -305,14 +300,9 @@ fn removing_previous_time_from_an_advanced_image_refuses_atomically() {
         .build_model_in_memory(sampled_model("CDL.Discrete.UnitDelay", 1.0), None)
         .unwrap();
     advance(&mut engine, 0.0, &INPUTS).unwrap();
-    let mut image = (*engine.checkpoint().unwrap().image).clone();
-    image.prev_t = None;
-    assert_atomic_refusal(
-        &mut engine,
-        EngineCheckpoint {
-            image: Arc::new(image),
-        },
-    );
+    let mut checkpoint = engine.checkpoint().unwrap();
+    checkpoint.prev_t = None;
+    assert_atomic_refusal(&mut engine, checkpoint);
 }
 
 #[test]
@@ -322,13 +312,9 @@ fn invalid_state_errors_bound_hostile_block_identity() {
     let mut engine = Engine::new();
     engine.build_model_in_memory(graph, None).unwrap();
     advance(&mut engine, 0.0, &INPUTS).unwrap();
-    let mut image = (*engine.checkpoint().unwrap().image).clone();
-    image.words[4] = 2;
-    let error = engine
-        .restore_checkpoint(&EngineCheckpoint {
-            image: Arc::new(image),
-        })
-        .unwrap_err();
+    let mut checkpoint = engine.checkpoint().unwrap();
+    checkpoint.words[4] = 2;
+    let error = engine.restore_checkpoint(&checkpoint).unwrap_err();
     let OcError::State(EngineStateError::InvalidBlockState { block, .. }) = error else {
         panic!("invalid state returned the wrong error: {error:?}")
     };
@@ -361,13 +347,10 @@ fn a_latch_event_word_with_an_undefined_bit_refuses_atomically() {
         engine.build_model_in_memory(graph, None).unwrap();
         advance(&mut engine, 0.0, &entries).unwrap();
         assert_eq!(engine.state.words, [0, 3], "{class_path}");
-        let image = (*engine.checkpoint().unwrap().image).clone();
+        let captured = engine.checkpoint().unwrap();
         for hostile in [4u64, 5, 8, 1 << 32, 1 << 63, u64::MAX] {
-            let mut bad = image.clone();
-            bad.words[1] = hostile;
-            let checkpoint = EngineCheckpoint {
-                image: Arc::new(bad),
-            };
+            let mut checkpoint = captured.clone();
+            checkpoint.words[1] = hostile;
             let error = engine.restore_checkpoint(&checkpoint).unwrap_err();
             let OcError::State(EngineStateError::InvalidBlockState { block, detail }) = error
             else {
@@ -383,12 +366,10 @@ fn a_latch_event_word_with_an_undefined_bit_refuses_atomically() {
         }
         // Each defined word restores.
         for defined in 0..=3u64 {
-            let mut good = image.clone();
+            let mut good = captured.clone();
             good.words[1] = defined;
             engine
-                .restore_checkpoint(&EngineCheckpoint {
-                    image: Arc::new(good),
-                })
+                .restore_checkpoint(&good)
                 .unwrap_or_else(|error| panic!("{class_path} {defined}: {error:?}"));
             assert_eq!(engine.state.words[1], defined, "{class_path}");
         }
@@ -451,12 +432,12 @@ fn a_snapshot_from_before_clr_was_stored_clears_once_after_restore_then_follows_
         .unwrap();
     advance(&mut engine, 0.0, &[]).unwrap();
     assert!(latch(&engine), "set at the instant at t = 0");
-    let image = (*engine.checkpoint().unwrap().image).clone();
+    let captured = engine.checkpoint().unwrap();
     // The latch's two words: the output, then the event word with `clr`'s bit alone.
-    let at: Vec<usize> = (0..image.words.len() - 1)
-        .filter(|&i| image.words[i] == 1 && image.words[i + 1] == 2)
+    let at: Vec<usize> = (0..captured.words.len() - 1)
+        .filter(|&i| captured.words[i] == 1 && captured.words[i + 1] == 2)
         .collect();
-    assert_eq!(at.len(), 1, "{:?}", image.words);
+    assert_eq!(at.len(), 1, "{:?}", captured.words);
     let event_word = at[0] + 1;
 
     // This build's own state: `clr` was true before every later frame, so nothing clears.
@@ -468,12 +449,10 @@ fn a_snapshot_from_before_clr_was_stored_clears_once_after_restore_then_follows_
     assert_eq!(continued, [true; 6]);
 
     // The earlier build's word for the same state.
-    let mut earlier = image.clone();
+    let mut earlier = captured.clone();
     earlier.words[event_word] = 0;
     engine
-        .restore_checkpoint(&EngineCheckpoint {
-            image: Arc::new(earlier),
-        })
+        .restore_checkpoint(&earlier)
         .expect("a snapshot with clr's bit clear restores");
     assert!(latch(&engine), "the restored output is the snapshot's");
     let mut restored = Vec::new();
@@ -504,15 +483,10 @@ fn off_grid_sample_origin_refuses_atomically() {
         for time in [0.0, 1.0, 2.0] {
             advance(&mut engine, time, &INPUTS).unwrap();
         }
-        let mut image = (*engine.checkpoint().unwrap().image).clone();
-        image.words[origin] = 0.5f64.to_bits();
-        image.words[origin + 1] = 1i64.cast_unsigned();
-        assert_atomic_refusal(
-            &mut engine,
-            EngineCheckpoint {
-                image: Arc::new(image),
-            },
-        );
+        let mut checkpoint = engine.checkpoint().unwrap();
+        checkpoint.words[origin] = 0.5f64.to_bits();
+        checkpoint.words[origin + 1] = 1i64.cast_unsigned();
+        assert_atomic_refusal(&mut engine, checkpoint);
     }
 }
 

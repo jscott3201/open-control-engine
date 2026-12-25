@@ -282,7 +282,7 @@ fn every_manifest_field_refuses_deterministically_without_mutating_the_engine() 
     engine.halt().unwrap();
     let before = engine.state_snapshot().unwrap();
     let checkpoint = engine.checkpoint().unwrap();
-    let checkpoint_bytes = crate::state_codec::encode_snapshot(&checkpoint.image, true).unwrap();
+    let checkpoint_bytes = checkpoint.to_snapshot().unwrap().into_bytes();
     let frame_generation = Arc::clone(&engine.frame_generation);
     let model = Arc::clone(&engine.model);
     let inspection = format!(
@@ -332,12 +332,8 @@ fn every_manifest_field_refuses_deterministically_without_mutating_the_engine() 
                 before.as_bytes(),
                 "{name}"
             );
-            assert_eq!(
-                crate::state_codec::encode_snapshot(&engine.checkpoint().unwrap().image, true)
-                    .unwrap(),
-                checkpoint_bytes,
-                "{name}"
-            );
+            let captured = engine.checkpoint().unwrap().to_snapshot().unwrap();
+            assert_eq!(captured.as_bytes(), checkpoint_bytes, "{name}");
             assert!(engine.durable_restore_ready, "{name}");
             assert_eq!(engine.accepted_frame_sequence, 0);
             assert_eq!(engine.mode(), crate::RunMode::Halted);
@@ -364,8 +360,11 @@ fn capture_cannot_return_a_snapshot_rejected_by_the_canonical_decoder() {
     // canonical decoder does not. Public ingest need not be able to manufacture this defect.
     let model = Arc::make_mut(&mut engine.model);
     model.connections.push(model.connections[0]);
-    assert!(matches!(engine.state_snapshot(), Err(OcError::State(
-        EngineStateError::MalformedSnapshot { detail, .. }
-    )) if detail == "connections are duplicate or out of order"));
+    // The record makes the decoder's checks, so no engine holds a program to capture.
+    assert!(matches!(
+        super::common::record_edited_model(&mut engine, true),
+        Err(EngineStateError::MalformedSnapshot { offset: 0, detail })
+            if detail == "connections are duplicate or out of order"
+    ));
     assert!(engine.durable_restore_ready);
 }

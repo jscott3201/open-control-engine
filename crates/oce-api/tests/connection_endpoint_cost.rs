@@ -422,57 +422,47 @@ fn the_canonical_bytes_cost_what_they_spell() {
 #[test]
 fn a_state_manifest_names_each_block_once_however_many_keys_carry_it() {
     // A snapshot's bytes spell a block's IRI in every connector key that names the block; that
-    // is the format, and `MAX_SNAPSHOT_BYTES` caps the bytes. The manifest the snapshot and the
-    // checkpoint build shares the IRI instead, and its encoding is counted before it is written,
-    // so what is left for each reference is the bytes: a snapshot encodes the manifest twice (once
-    // for the fingerprint), writes the snapshot and reads it back, and a checkpoint encodes the
-    // manifest once. [measured, copies a reference (snapshot peak / bytes / checkpoint peak):
-    // fan-out 8 / 2 / 2, fan-in 22 / 6 / 5, both ends 30 / 8 / 7, boundary input 4 / 1 / 1,
-    // boundary outputs 4 / 1 / 1, passed through 60 / 16 / 14; before, measured between 1 KiB
-    // and 16 KiB identities, the snapshot peaked at 12.45, 22.65, 41, 6.23, 7 and 82 and the
-    // checkpoint at 6.45, 8.65, 21, 3.23, 4 and 44]
-    // Each shape's measured copies (snapshot peak, checkpoint peak), pinned to within half a
-    // copy: one copy of a key restored anywhere in the manifest moves one of them by a whole copy
-    // a reference, which the byte-relative ceilings below alone could absorb.
+    // is the format, and `MAX_SNAPSHOT_BYTES` caps the bytes. The manifest the load records shares
+    // the IRI instead (the engine's own figures are in the load test above), and its encoding is
+    // counted before it is written, so what is left for each reference is the bytes: a snapshot
+    // encodes the manifest, writes the snapshot and reads it back. A checkpoint counts a reference
+    // to the record and copies no name. [measured, copies a reference (snapshot peak / bytes):
+    // fan-out 8 / 2, fan-in 22 / 6, both ends 30 / 8, boundary input 4 / 1, boundary outputs
+    // 4 / 1, passed through 60 / 16; a checkpoint peak of 0 at every shape, where it was 2, 5, 7,
+    // 1, 1 and 14 while each checkpoint built and encoded a manifest of its own (issue #1278)]
+    // Each shape's measured copies of the snapshot peak, pinned to within half a copy: one copy of
+    // a key restored anywhere in the manifest moves it by a whole copy a reference, which the
+    // byte-relative ceiling below alone could absorb.
     let measured = |shape| match shape {
-        Shape::FanOut => (8.0, 2.0),
-        Shape::FanIn => (22.0, 5.0),
-        Shape::Between => (30.0, 7.0),
-        Shape::BoundaryFanOut | Shape::BoundaryOutputs => (4.0, 1.0),
-        Shape::PassThrough => (60.0, 14.0),
+        Shape::FanOut => 8.0,
+        Shape::FanIn => 22.0,
+        Shape::Between => 30.0,
+        Shape::BoundaryFanOut | Shape::BoundaryOutputs => 4.0,
+        Shape::PassThrough => 60.0,
     };
     for shape in SHAPES {
         let grid = grid(shape);
         let bytes = grid.copies(|c| c.snapshot_len as f64);
         let snapshot = grid.copies(|c| c.snapshot_peak as f64);
         let checkpoint = grid.copies(|c| c.checkpoint_peak as f64);
-        let (snapshot_measured, checkpoint_measured) = measured(shape);
+        let measured = measured(shape);
         for value in &snapshot {
             assert!(
-                (value - snapshot_measured).abs() < 0.5,
-                "{shape:?}: a snapshot peak of {value} copies a reference, {snapshot_measured} \
-                 measured"
+                (value - measured).abs() < 0.5,
+                "{shape:?}: a snapshot peak of {value} copies a reference, {measured} measured"
             );
         }
-        for value in &checkpoint {
-            assert!(
-                (value - checkpoint_measured).abs() < 0.5,
-                "{shape:?}: a checkpoint peak of {value} copies a reference, \
-                 {checkpoint_measured} measured"
-            );
-        }
-        for ((bytes, snapshot), checkpoint) in bytes.iter().zip(&snapshot).zip(&checkpoint) {
+        for (bytes, snapshot) in bytes.iter().zip(&snapshot) {
             assert!(
                 *snapshot <= 4.0 * bytes + NONE,
                 "{shape:?}: a snapshot peak of {snapshot} copies a reference for {bytes} in the \
                  bytes"
             );
-            assert!(
-                *checkpoint <= bytes + NONE,
-                "{shape:?}: a checkpoint peak of {checkpoint} copies a reference for {bytes} in the \
-                 snapshot's bytes"
-            );
         }
+        assert!(
+            checkpoint.iter().all(|copies| *copies <= NONE),
+            "{shape:?}: a checkpoint peak of {checkpoint:?} copies a reference"
+        );
     }
 }
 

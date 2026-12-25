@@ -176,18 +176,24 @@ fn only_local_checkpoints_can_key_an_unnamed_block_and_connector() {
     let connector = model.blocks[0].outputs[0];
     model.connectors[connector.0 as usize].iri = None;
     assert!(matches!(
-        engine.state_snapshot(),
-        Err(OcError::State(EngineStateError::IneligibleModel { detail, .. }))
+        record_edited_model(&mut engine, true),
+        Err(EngineStateError::IneligibleModel { detail, .. })
             if detail == "durable connector has no authored host-visible path"
     ));
     Arc::make_mut(&mut engine.model).blocks[0].instance_iri = None;
     assert!(matches!(
-        engine.state_snapshot(),
-        Err(OcError::State(EngineStateError::IneligibleModel { detail, .. }))
+        record_edited_model(&mut engine, true),
+        Err(EngineStateError::IneligibleModel { detail, .. })
             if detail == "durable block has no authored identity"
     ));
+    record_edited_model(&mut engine, false).unwrap();
     let checkpoint = engine.checkpoint().unwrap();
-    let manifest = &checkpoint.image.manifest;
+    assert!(matches!(
+        checkpoint.to_snapshot(),
+        Err(EngineStateError::IneligibleModel { detail, .. })
+            if detail == "dense block identity is checkpoint-only"
+    ));
+    let manifest = &checkpoint.program.manifest;
     let block = manifest
         .blocks
         .iter()
@@ -488,12 +494,8 @@ fn checkpoint_refusal_is_bit_atomic() {
         .unwrap();
     advance(&mut engine, 0.0, &[("conn#0", Value::Real(0.0))]).unwrap();
     engine.halt().unwrap();
-    let checkpoint = engine.checkpoint().unwrap();
-    let mut image = (*checkpoint.image).clone();
-    image.words[4] = 2;
-    let corrupted = crate::EngineCheckpoint {
-        image: Arc::new(image),
-    };
+    let mut corrupted = engine.checkpoint().unwrap();
+    corrupted.words[4] = 2;
     let words = engine.state.words.clone();
     let values = engine.state.values.clone();
     let state_t = engine.state.t.to_bits();
@@ -535,8 +537,11 @@ fn connection_vector_permutation_does_not_change_execution_identity() {
     right.build_model_in_memory(permuted, None).unwrap();
     let left = left.checkpoint().unwrap();
     let right = right.checkpoint().unwrap();
-    assert_eq!(left.image.fingerprint, right.image.fingerprint);
-    assert_eq!(left.image.manifest, right.image.manifest);
+    assert_eq!(
+        left.program.fingerprint().unwrap(),
+        right.program.fingerprint().unwrap()
+    );
+    assert_eq!(left.program.manifest, right.program.manifest);
 }
 
 #[test]
@@ -544,8 +549,15 @@ fn diagnostic_model_identity_is_not_an_execution_compatibility_key() {
     let snapshot = minimal_loop_snapshot();
     let mut target = Engine::new();
     target.load_cxf(MINIMAL_LOOP).unwrap();
+    let checkpoint = target.checkpoint().unwrap();
     target.model_id = DomainKey::new("urn:test:different-diagnostic-model-id");
+    record_edited_model(&mut target, true).unwrap();
+    assert_ne!(
+        target.program().unwrap().model_id,
+        checkpoint.program.model_id
+    );
     target.restore_state(&snapshot).unwrap();
+    target.restore_checkpoint(&checkpoint).unwrap();
 }
 
 #[test]

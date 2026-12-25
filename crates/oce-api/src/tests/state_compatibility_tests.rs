@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::common::*;
-use crate::state::{Portability, WireValueType};
+use crate::state::{ExecutionManifest, Portability, WireValueType};
 use crate::{EngineCheckpoint, EngineStateError, EngineStateSnapshot};
 
 fn checkpoint_and_target() -> (EngineCheckpoint, Engine) {
@@ -19,13 +19,17 @@ fn checkpoint_and_target() -> (EngineCheckpoint, Engine) {
     (checkpoint, target)
 }
 
-fn assert_incompatible(mutate: impl FnOnce(&mut crate::state::StateImage), expected_subject: &str) {
-    let (checkpoint, mut target) = checkpoint_and_target();
-    let mut image = (*checkpoint.image).clone();
-    mutate(&mut image);
-    let error = match target.restore_checkpoint(&EngineCheckpoint {
-        image: Arc::new(image),
-    }) {
+/// Restore a checkpoint whose program record holds an edited manifest, which no build has checked.
+fn assert_incompatible(mutate: impl FnOnce(&mut ExecutionManifest), expected_subject: &str) {
+    let (mut checkpoint, mut target) = checkpoint_and_target();
+    let mut program = (*checkpoint.program).clone();
+    mutate(&mut program.manifest);
+    checkpoint.program = Arc::new(program);
+    assert_refused_as_incompatible(target.restore_checkpoint(&checkpoint), expected_subject);
+}
+
+fn assert_refused_as_incompatible(result: Result<(), OcError>, expected_subject: &str) {
+    let error = match result {
         Err(error) => error,
         Ok(()) => panic!("accepted {expected_subject} mutation"),
     };
@@ -39,23 +43,16 @@ fn assert_incompatible(mutate: impl FnOnce(&mut crate::state::StateImage), expec
 #[test]
 fn executable_manifest_differences_report_the_first_named_subject() {
     assert_incompatible(
-        |image| image.execution_revision += 1,
-        "execution-state ABI revision",
-    );
-    assert_incompatible(
-        |image| image.manifest.blocks[0].class_path.push_str(".Changed"),
+        |manifest| manifest.blocks[0].class_path.push_str(".Changed"),
         "class",
     );
     assert_incompatible(
-        |image| {
-            image.manifest.blocks[0].params[0].1 = crate::state::WireValue::Real(2.0f64.to_bits())
-        },
+        |manifest| manifest.blocks[0].params[0].1 = crate::state::WireValue::Real(2.0f64.to_bits()),
         "parameter",
     );
     assert_incompatible(
-        |image| {
-            let block = image
-                .manifest
+        |manifest| {
+            let block = manifest
                 .blocks
                 .iter_mut()
                 .find(|block| block.state_revision != 0)
@@ -65,9 +62,8 @@ fn executable_manifest_differences_report_the_first_named_subject() {
         "state revision",
     );
     assert_incompatible(
-        |image| {
-            let block = image
-                .manifest
+        |manifest| {
+            let block = manifest
                 .blocks
                 .iter_mut()
                 .find(|block| block.state_len != 0)
@@ -77,51 +73,66 @@ fn executable_manifest_differences_report_the_first_named_subject() {
         "state length",
     );
     assert_incompatible(
-        |image| image.manifest.blocks[1].inputs.swap(0, 1),
+        |manifest| manifest.blocks[1].inputs.swap(0, 1),
         "input binding",
     );
     assert_incompatible(
-        |image| image.manifest.connectors[0].value_type = WireValueType::Boolean,
+        |manifest| manifest.connectors[0].value_type = WireValueType::Boolean,
         "connector",
     );
     assert_incompatible(
-        |image| {
-            image.manifest.connections.pop();
+        |manifest| {
+            manifest.connections.pop();
         },
         "connections",
     );
-    assert_incompatible(|image| image.manifest.schedule.swap(0, 1), "block schedule");
+    assert_incompatible(|manifest| manifest.schedule.swap(0, 1), "block schedule");
     assert_incompatible(
-        |image| {
-            let current = image.manifest.driver_of[0].1.clone();
-            let replacement = image
-                .manifest
+        |manifest| {
+            let current = manifest.driver_of[0].1.clone();
+            let replacement = manifest
                 .connectors
                 .iter()
                 .map(|entry| entry.key.clone())
                 .find(|key| key != &current)
                 .unwrap();
-            image.manifest.driver_of[0].1 = replacement;
+            manifest.driver_of[0].1 = replacement;
         },
         "driver map",
     );
     assert_incompatible(
-        |image| {
-            image
-                .manifest
+        |manifest| {
+            manifest
                 .external_inputs
-                .push(image.manifest.connectors[0].key.clone());
+                .push(manifest.connectors[0].key.clone());
         },
         "external inputs",
     );
     assert_incompatible(
-        |image| {
-            image.manifest.boundary_outputs.push((
+        |manifest| {
+            manifest.boundary_outputs.push((
                 "urn:test:changed-boundary".into(),
-                image.manifest.connectors[0].key.clone(),
+                manifest.connectors[0].key.clone(),
             ));
         },
         "boundary outputs",
+    );
+}
+
+/// Only durable bytes carry the revision: a checkpoint never leaves the build that captured it.
+#[test]
+fn another_execution_abi_revision_is_incompatible() {
+    let (checkpoint, mut target) = checkpoint_and_target();
+    let snapshot = checkpoint.to_snapshot().unwrap();
+    let mut image = (*snapshot.image).clone();
+    image.execution_revision += 1;
+    let edited = EngineStateSnapshot {
+        bytes: snapshot.bytes,
+        image: Arc::new(image),
+    };
+    assert_refused_as_incompatible(
+        target.restore_state(&edited),
+        "execution-state ABI revision",
     );
 }
 
@@ -173,7 +184,7 @@ fn enum_member_identity_change_is_incompatible() {
 }
 
 #[test]
-fn capture_rejects_an_enum_parameter_outside_its_canonical_descriptor() {
+fn a_program_record_rejects_an_enum_parameter_outside_its_canonical_descriptor() {
     let mut builder = Mb::new();
     let (_, inputs, _) = builder.block(
         "CDL.Reals.PID",
@@ -199,8 +210,8 @@ fn capture_rejects_an_enum_parameter_outside_its_canonical_descriptor() {
     *ordinal = 99;
 
     assert!(matches!(
-        engine.checkpoint(),
-        Err(OcError::State(EngineStateError::IneligibleModel { .. }))
+        record_edited_model(&mut engine, true),
+        Err(EngineStateError::IneligibleModel { .. })
     ));
 }
 

@@ -104,9 +104,6 @@ pub(crate) fn read_inputs(
     let mut entries = reader.bounded_vec::<InputManifestEntry>(count, 7, "input definitions")?;
     for _ in 0..count {
         let path = reader.string()?;
-        if entries.last().is_some_and(|entry| entry.path >= path) {
-            return reader.malformed("input definitions are duplicate or out of order");
-        }
         let value_type = read_value_type(reader)?;
         let mut bound = || match reader.u8()? {
             0 => Ok(None),
