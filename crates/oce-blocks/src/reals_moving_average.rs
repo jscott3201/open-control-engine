@@ -48,7 +48,7 @@ const SLOTS_PER_SECOND: f64 = 2.0;
 const MAX_SLOTS: usize = 131_072;
 
 /// Fewest history slots a window gets with a declared frame period. A window of fewer than eight
-/// real frames then stays exact, however much faster than declared they come.
+/// evenly spaced frames then stays exact, however much faster than declared they come.
 const MIN_DECLARED_SLOTS: usize = 8;
 
 /// Ring capacity beyond `slots`. The coalescing rule bounds the retained checkpoints by
@@ -265,21 +265,22 @@ fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64
 /// **Exactness and coalescing.** A new tick coalesces into the newest checkpoint only when it is
 /// less than `2r` after the checkpoint before that. The output is therefore bit-identical to an
 /// unbounded history exactly as long as every pair of consecutive tick gaps sums to at least `2r`
-/// (`t_k - t_{k-2} >= 2r`). For a nominal 1 s host with `delta <= 65536 s`, `2r <= 1 s`, so no
-/// tick ever coalesces while each tick time stays within ±0.5 s of its nominal slot. In a ring
-/// that a declared period `p` made smaller, `2r < p`: a tick coalesces only when two consecutive
-/// gaps together are shorter than one declared period. A host up to twice as fast as declared, one
-/// extra frame between two planned ones and a frame up to a whole period late all stay exact, as
-/// long as one unit in the last place of the clock is smaller than `p/(2*delta/p + 1)`. Denser
-/// ticks are coalesced so that any two retained checkpoints two apart are at least `2r` apart,
-/// which bounds the ring at `slots + 3` entries. The window still spans `delta`; only the
-/// interpolation inside a coalesced gap (shorter than `2r`) is coarser, which moves `y` by at most
-/// `r*range/(2*delta)` for an input spanning `range` over that gap. That is `range/(2*slots)`: at
-/// most 0.025 % of `range` with no declared period, and 6.25 % at 8 slots. The first coalesce
-/// warns once per instance through `Ctx::warn` during the advance pass, and every later one is
-/// silent. The warning names the declared period, without its value, when that period made the
-/// ring smaller, and otherwise the history resolution. Nothing is ever evicted from inside the
-/// window.
+/// (`t_k - t_{k-2} >= 2r`). With no declared period and `delta <= 65536 s`, `2r <= 1 s`, so on a
+/// nominal 1 s host no tick ever coalesces while each tick time stays within ±0.5 s of its nominal
+/// slot. In a ring that a declared period `p` made smaller, `2r < p`: a tick coalesces only when
+/// two consecutive gaps together are shorter than one declared period. A host up to twice as fast
+/// as declared, one extra frame between two planned ones and a frame up to a whole period late all
+/// stay exact, as long as one unit in the last place of the clock is smaller than
+/// `p/(2*delta/p + 1)`. A faster host can coalesce: 1 s ticks do with `delta = 1800 s` and
+/// `p = 60 s`. Denser ticks are coalesced so that any two retained checkpoints two apart are at
+/// least `2r` apart, which bounds the ring at `slots + 3` entries. The window still spans `delta`;
+/// only the interpolation inside a coalesced gap (shorter than `2r`) is coarser, which moves `y` by
+/// at most `r*range/(2*delta)` for an input spanning `range` over that gap. That is
+/// `range/(2*slots)`: at most 0.025 % of `range` with no declared period, and 6.25 % at 8 slots.
+/// The first coalesce warns once per instance through `Ctx::warn` during the advance pass, and
+/// every later one is silent. The warning names the declared period, without its value, when that
+/// period made the ring smaller, and otherwise the history resolution. Nothing is ever evicted
+/// from inside the window.
 ///
 /// `[S]`, no feedthrough. A loop closed through `u` and only Real connectors is a continuous loop,
 /// which the build refuses (`continuous-loop`). Never panics; the tick path never allocates.
