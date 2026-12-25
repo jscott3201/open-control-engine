@@ -17,8 +17,9 @@ use crate::{
 /// load metadata and host settings, but no state template. It has no stored form.
 /// Use a checkpoint or snapshot instead to continue an existing run.
 ///
-/// Its children share what it retains instead of copying it, and keep it alive when the
-/// seed is dropped first.
+/// Its children share what it retains instead of copying it. When the seed is dropped first,
+/// they keep alive what they still share: a child has a graph of its own after a parameter
+/// rebuild, and nothing of the seed's after a reload.
 ///
 /// `RunSeed` is `Send + Sync`. It deliberately does not implement `Clone`: any number of
 /// children can start from one seed. Share `&RunSeed` or `Arc<RunSeed>`.

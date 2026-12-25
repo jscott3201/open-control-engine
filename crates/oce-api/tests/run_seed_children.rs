@@ -5,7 +5,9 @@
 //! an engine that loaded the same document alone and was given the same calls.
 
 use crate::frame_schedule::{input_value, time_at};
-use oce_api::{CompletedFrame, Engine, ExecutionMode, RunMode, RunSeed, Value};
+use crate::parameter_documents::{Shape, document, value};
+use oce_api::{CompletedFrame, ContentId, Engine, ExecutionMode, OcError, RunMode, RunSeed, Value};
+use oce_graph::BuildError;
 
 const MODES: [ExecutionMode; 2] = [ExecutionMode::Reference, ExecutionMode::Checked];
 
@@ -46,16 +48,16 @@ const CASES: [Case; 3] = [
 /// Frames each unit runs between two events of its history.
 const STRETCH: u32 = 24;
 
-fn load(case: &Case, mode: ExecutionMode) -> Engine {
+fn load(bytes: &[u8], mode: ExecutionMode) -> Engine {
     let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(case.bytes).unwrap();
+    engine.load_cxf(bytes).unwrap();
     engine
 }
 
-fn seed(case: &Case, mode: ExecutionMode) -> RunSeed {
-    load(case, mode)
+fn seed(bytes: &[u8], mode: ExecutionMode) -> RunSeed {
+    load(bytes, mode)
         .into_run_seed()
-        .unwrap_or_else(|(_, error)| panic!("{}: {error}", case.name))
+        .unwrap_or_else(|(_, error)| panic!("{error}"))
 }
 
 fn snapshot(engine: &Engine) -> Vec<u8> {
@@ -199,11 +201,18 @@ fn children_with_their_own_parameters_inputs_and_history_match_separately_loaded
     for case in &CASES {
         for mode in MODES {
             let name = |unit: &str| format!("{} {mode:?} {unit}", case.name);
-            let seed = seed(case, mode);
-            let unit = |label, shift| Unit::new(name(label), &seed, load(case, mode), shift);
-            // The first two units run the same inputs, so only the parameter tells them apart.
-            let mut units = vec![unit("authored", 0), unit("edited", 0), unit("shifted", 5)];
-            units[1].both(|engine| edit(engine, case.parameter, case.edits[0]));
+            let seed = seed(case.bytes, mode);
+            let unit = |label, shift| Unit::new(name(label), &seed, load(case.bytes, mode), shift);
+            // All but the third unit run the same inputs, so only the parameter tells them apart.
+            let mut units = vec![
+                unit("authored", 0),
+                unit("edited", 0),
+                unit("shifted", 5),
+                unit("restarted", 0),
+            ];
+            for edited in [1, 3] {
+                units[edited].both(|engine| edit(engine, case.parameter, case.edits[0]));
+            }
             let outputs = interleave(&mut units);
             assert!(
                 differ(&outputs[0], &outputs[1]),
@@ -216,12 +225,15 @@ fn children_with_their_own_parameters_inputs_and_history_match_separately_loaded
                 name("inputs moved no output")
             );
 
-            // An edit in mid-run on one child, and a restart that keeps its parameters on another.
+            // An edit in mid-run on one child, and a restart that keeps its parameters on two
+            // others. The last unit has the second one's history but for the new value, so a
+            // difference between them comes from the edit and not from the restart.
             units[1].both(|engine| edit(engine, case.parameter, case.edits[1]));
             units[2].both(|engine| edit(engine, case.parameter, case.authored));
+            units[3].both(|engine| edit(engine, case.parameter, case.edits[0]));
             let outputs = interleave(&mut units);
             assert!(
-                differ(&outputs[0], &outputs[1]),
+                differ(&outputs[3], &outputs[1]),
                 "{}",
                 name("second edit moved no output")
             );
@@ -240,7 +252,7 @@ fn children_with_their_own_parameters_inputs_and_history_match_separately_loaded
             drop(seed);
             let first = interleave(&mut units);
             assert!(
-                !differ(&first[0], &first[3]),
+                !differ(&first[0], &first[4]),
                 "{}",
                 name("restored child left its source")
             );
@@ -262,60 +274,161 @@ fn children_with_their_own_parameters_inputs_and_history_match_separately_loaded
     }
 }
 
+/// The parameters, the identity, the executable's bytes and the run's state.
+fn seen(engine: &Engine) -> (String, ContentId, Vec<u8>, Vec<u8>) {
+    (
+        format!("{:?}", engine.params().to_vec()),
+        engine.content_id().unwrap(),
+        engine.compile_blob().unwrap().bytes,
+        snapshot(engine),
+    )
+}
+
+/// A seed and one of its children in mid-run, which nothing done to another child may reach.
+struct Bystanders {
+    context: String,
+    seed: RunSeed,
+    sibling: Unit,
+    running: (String, ContentId, Vec<u8>, Vec<u8>),
+    fresh: (String, ContentId, Vec<u8>, Vec<u8>),
+}
+
+impl Bystanders {
+    fn new(context: String, bytes: &[u8], mode: ExecutionMode) -> Self {
+        let seed = seed(bytes, mode);
+        let mut sibling = Unit::new(format!("{context} sibling"), &seed, load(bytes, mode), 0);
+        for _ in 0..STRETCH {
+            sibling.frame();
+        }
+        let running = seen(&sibling.child);
+        let fresh = seen(&load(bytes, mode));
+        let bystanders = Self {
+            context,
+            seed,
+            sibling,
+            running,
+            fresh,
+        };
+        bystanders.assert_untouched("at first");
+        bystanders
+    }
+
+    /// The sibling is as it was, and the seed still starts what a load alone gives.
+    fn assert_untouched(&self, stage: &str) {
+        let context = &self.context;
+        let sibling = &self.sibling.child;
+        assert!(seen(sibling) == self.running, "{context}, {stage}: sibling");
+        let later = self.seed.fresh_engine().unwrap();
+        assert!(seen(&later) == self.fresh, "{context}, {stage}: seed");
+        for engine in [sibling, &later] {
+            assert_eq!(engine.mode(), RunMode::Running, "{context}, {stage}");
+        }
+    }
+
+    /// The sibling goes on beside the engine that loaded alone.
+    fn assert_continues(mut self) {
+        for _ in 0..STRETCH {
+            self.sibling.frame();
+        }
+        self.sibling.assert_same_engine();
+    }
+}
+
 #[test]
 fn an_edit_on_one_child_reaches_neither_the_seed_nor_another_child() {
     for case in &CASES {
         for mode in MODES {
             let context = format!("{} {mode:?}", case.name);
-            let seed = seed(case, mode);
-            let mut edited = seed.fresh_engine().unwrap();
-            let mut sibling = seed.fresh_engine().unwrap();
-            for k in 0..STRETCH {
-                tick(&mut sibling, 0, k);
+            let others = Bystanders::new(context.clone(), case.bytes, mode);
+            let mut edited = others.seed.fresh_engine().unwrap();
+            for engine in [&edited, &others.sibling.child] {
+                let value = engine.get_param(case.parameter).unwrap();
+                assert!(value.bit_eq(&Value::Real(case.authored)), "{context}");
             }
-            // The parameters, the identity, the executable's bytes and the run's state.
-            let seen = |engine: &Engine| {
-                (
-                    format!("{:?}", engine.params().to_vec()),
-                    engine.content_id().unwrap(),
-                    engine.compile_blob().unwrap().bytes,
-                    snapshot(engine),
-                )
-            };
-            let running = seen(&sibling);
-            let fresh = seen(&seed.fresh_engine().unwrap());
-            assert_eq!(fresh, seen(&load(case, mode)), "{context}");
-            let authored = Value::Real(case.authored);
-            let unaffected = |stage: &str| {
-                assert_eq!(seen(&sibling), running, "{context}, {stage}: a sibling");
-                let later = seed.fresh_engine().unwrap();
-                assert_eq!(seen(&later), fresh, "{context}, {stage}: a later child");
-                for engine in [&sibling, &later] {
-                    assert_eq!(engine.mode(), RunMode::Running, "{context}, {stage}");
-                    let value = engine.get_param(case.parameter).unwrap();
-                    assert!(value.bit_eq(&authored), "{context}, {stage}: {value:?}");
-                }
-            };
 
             edited.halt().unwrap();
             let value = Value::Real(case.edits[0]);
             edited.set_param(case.parameter, value.clone()).unwrap();
-            unaffected("staged");
+            others.assert_untouched("staged");
             edited.resume().unwrap();
-            unaffected("resumed");
+            others.assert_untouched("resumed");
             for k in 0..STRETCH {
                 tick(&mut edited, 0, k);
             }
-            unaffected("run");
+            others.assert_untouched("run");
             // A second edit writes into the graph the first one detached.
             edit(&mut edited, case.parameter, case.edits[1]);
-            unaffected("edited again");
+            others.assert_untouched("edited again");
             // A reload gives the child a program of its own.
             edited.load_cxf(case.bytes).unwrap();
             edit(&mut edited, case.parameter, case.edits[0]);
-            unaffected("reloaded");
+            others.assert_untouched("reloaded");
             assert!(edited.get_param(case.parameter).unwrap().bit_eq(&value));
-            assert_ne!(edited.content_id().unwrap(), fresh.1, "{context}");
+            assert_ne!(edited.content_id().unwrap(), others.fresh.1, "{context}");
+            others.assert_continues();
         }
+    }
+}
+
+/// A moving mean over `window` samples, which sizes the block's state.
+fn moving_mean(window: &str) -> String {
+    document(
+        &Shape {
+            class: "CDL.Discrete.TriggeredMovingMean",
+            inputs: &[("u", "Real"), ("trigger", "Boolean")],
+            output: ("y", "Real"),
+        },
+        &[value("n", window)],
+        &[],
+    )
+}
+
+fn assert_state_too_large<T>(context: &str, result: Result<T, OcError>) {
+    match result {
+        Err(OcError::Build(BuildError::StateTooLarge { .. })) => (),
+        Err(error) => panic!("{context}: expected StateTooLarge, got {error}"),
+        Ok(_) => panic!("{context}: expected StateTooLarge"),
+    }
+}
+
+#[test]
+fn a_refused_load_or_resume_on_one_child_reaches_neither_the_seed_nor_another_child() {
+    const WINDOW: &str = "http://example.org#S.blk.n";
+    let bytes = moving_mean("4");
+    // Two to the power of 23 samples: twice the state budget, which a load checks after it has
+    // read the whole document and built its blocks and its schedule.
+    let too_large = moving_mean("8388608");
+    for mode in MODES {
+        let context = format!("moving mean {mode:?}");
+        let others = Bystanders::new(context.clone(), bytes.as_bytes(), mode);
+        let mut refused = others.seed.fresh_engine().unwrap();
+        for k in 0..STRETCH / 2 {
+            tick(&mut refused, 3, k);
+        }
+
+        // A refused load leaves the child in its run too.
+        let before = seen(&refused);
+        assert!(refused.load_cxf(b"{").is_err(), "{context}");
+        others.assert_untouched("an unreadable document");
+        assert_state_too_large(&context, refused.load_cxf(too_large.as_bytes()));
+        others.assert_untouched("a document past the state budget");
+        assert!(seen(&refused) == before, "{context}: the child itself");
+
+        // A refused resume has written its edit into the graph and taken it back.
+        let authored = refused.get_param(WINDOW).unwrap();
+        refused.halt().unwrap();
+        refused.set_param(WINDOW, Value::Integer(1 << 23)).unwrap();
+        assert_state_too_large(&context, refused.resume());
+        assert_eq!(refused.mode(), RunMode::Halted, "{context}");
+        others.assert_untouched("a refused resume");
+        assert_state_too_large(&context, refused.resume());
+        others.assert_untouched("a second refused resume");
+
+        // With the authored value back, the child starts where its seed does.
+        refused.set_param(WINDOW, authored).unwrap();
+        refused.resume().unwrap();
+        assert!(seen(&refused) == others.fresh, "{context}: corrected");
+        others.assert_untouched("corrected");
+        others.assert_continues();
     }
 }

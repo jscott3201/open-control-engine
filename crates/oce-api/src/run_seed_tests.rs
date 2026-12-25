@@ -325,6 +325,66 @@ fn children_share_one_program_until_an_edit_detaches_the_graph_or_a_reload_repla
     }
 }
 
+fn edit(engine: &mut Engine, value: f64) {
+    engine.halt().unwrap();
+    engine.set_param(PARAM, Value::Real(value)).unwrap();
+    engine.resume().unwrap();
+}
+
+#[test]
+fn the_only_holder_of_a_graph_is_edited_in_place_and_keeps_its_pointer() {
+    for mode in MODES {
+        let seed = seed(load(mode, LOOP));
+        let mut only = seed.fresh_engine().unwrap();
+        let sibling = seed.fresh_engine().unwrap();
+        drop((seed, sibling));
+        let (graph, id) = (Arc::as_ptr(&only.model), only.content_id().unwrap());
+        edit(&mut only, 3.0);
+        assert_eq!(Arc::as_ptr(&only.model), graph);
+        assert_ne!(only.content_id().unwrap(), id, "other parameters");
+
+        // So an address kept from earlier proves nothing. A counted reference does: while one is
+        // held, the edit goes to a new graph.
+        let kept = Arc::clone(&only.model);
+        edit(&mut only, 4.0);
+        assert!(!Arc::ptr_eq(&only.model, &kept));
+    }
+}
+
+#[test]
+fn graph_pointers_do_not_follow_staged_edits_and_detach_without_a_new_value() {
+    for mode in MODES {
+        let seed = seed(load(mode, LOOP));
+        let mut a = seed.fresh_engine().unwrap();
+        let b = seed.fresh_engine().unwrap();
+
+        // One graph, two answers: a staged edit is in the table alone until the resume.
+        a.halt().unwrap();
+        a.set_param(PARAM, Value::Real(3.0)).unwrap();
+        assert!(Arc::ptr_eq(&a.model, &b.model));
+        let authored = b.get_param(PARAM).unwrap();
+        assert!(!a.get_param(PARAM).unwrap().bit_eq(&authored));
+
+        // Two graphs, one set of parameters: the resume detaches for any staged edit.
+        a.set_param(PARAM, authored).unwrap();
+        a.resume().unwrap();
+        assert!(!Arc::ptr_eq(&a.model, &b.model));
+        assert_eq!(a.content_id().unwrap(), b.content_id().unwrap());
+    }
+
+    // A refused resume detaches too, and puts the old values back. Only Checked refuses this one.
+    let seed = seed(pristine());
+    let mut a = seed.fresh_engine().unwrap();
+    a.stage_unchecked(PARAM, Value::Real(f64::INFINITY));
+    assert!(matches!(a.resume(), Err(OcError::CheckedLoad { .. })));
+    assert!(!Arc::ptr_eq(&a.model, &seed.model));
+    let parameters = |graph: &ModelGraph| {
+        let blocks = graph.blocks.iter();
+        format!("{:?}", blocks.map(|b| &b.params).collect::<Vec<_>>())
+    };
+    assert_eq!(parameters(&a.model), parameters(&seed.model));
+}
+
 fn after_sibling_edit(mode: ExecutionMode) -> Engine {
     let seed = seed(load(mode, LOOP));
     let mut first = seed.fresh_engine().unwrap();
