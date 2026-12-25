@@ -7,9 +7,9 @@
 //! exactly linear between two frames, so `delay(mu, delta)` is the linear interpolation of `mu`
 //! between the two retained checkpoints that bracket `t - delta`.
 //!
-//! The ring that holds those checkpoints is sized from `delta` at build time (see
-//! [`MovingAverage`]), so the window always spans the full `delta`; the ring never evicts an
-//! in-window checkpoint.
+//! The ring that holds those checkpoints is sized at build time, from `delta` and from the frame
+//! period when the host declares one (see [`MovingAverage`]), so the window always spans the full
+//! `delta`; the ring never evicts an in-window checkpoint.
 
 use crate::numeric::Expression;
 use alloc::string::String;
@@ -20,7 +20,7 @@ use crate::dynamics::forward_euler_accumulate;
 use crate::math;
 use crate::numeric::{Probe, Site};
 use crate::sample_lattice::RELATIVE;
-use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
+use crate::{Block, BlockKind, BlockSignature, Ctx, FramePeriod, PortKind, emit_real, read_real};
 
 /// Upstream `delta(min=1E-5)`; also the internal positive floor for an unvalidated `delta`.
 const MIN_DELTA: f64 = 1e-5;
@@ -35,7 +35,8 @@ const HELD_U_WORD: usize = 5;
 /// Words before the ring: the checkpoint times start here, and their `mu` values one capacity on.
 pub(crate) const META_WORDS: usize = 6;
 
-/// Fewest history slots any window gets, so short windows keep a fine resolution.
+/// Fewest history slots a window gets without a declared frame period, so short windows keep a
+/// fine resolution.
 const MIN_SLOTS: usize = 2048;
 
 /// History slots per second of window: two, so the resolution stays at or below 0.5 s.
@@ -46,20 +47,73 @@ const SLOTS_PER_SECOND: f64 = 2.0;
 /// `delta/MAX_SLOTS`.
 const MAX_SLOTS: usize = 131_072;
 
+/// Fewest history slots a window gets with a declared frame period. A window of fewer than eight
+/// evenly spaced frames then stays exact, however much faster than declared they come.
+const MIN_DECLARED_SLOTS: usize = 8;
+
 /// Ring capacity beyond `slots`. The coalescing rule bounds the retained checkpoints by
-/// `slots + 3` (see [`MovingAverage`]); one more slot absorbs floating-point rounding.
+/// `slots + 3` (see [`MovingAverage`]); one more slot absorbs floating-point rounding. A ring
+/// sized for a declared period `p` needs the spare entries too: frames on the limit of the
+/// coalescing rule can keep `2*ceil(delta/p) + 1` checkpoints, which can be one more than `slots`.
 const SLACK_SLOTS: usize = 4;
 
+/// The warning of a ring that has the slot count of a host that declared no frame period.
 pub(crate) const COALESCED_WARNING: &str = "MovingAverage: ticks arrived closer than the window history resolution; \
      checkpoints coalesced (window still spans delta)";
 
-/// Resolved ring geometry for one `delta`.
+/// The warning of a ring that the declared frame period made smaller. It does not give the
+/// period: printing a real number here could link float formatting into a firmware image.
+pub(crate) const DECLARED_PERIOD_WARNING: &str = "MovingAverage: frames closer than the declared frame period allows; checkpoints coalesced \
+     (window still spans delta)";
+
+/// The longer of the two texts: what checked execution has to reserve for one block's warning.
+pub(crate) const LONGEST_COALESCED_WARNING: &str =
+    if DECLARED_PERIOD_WARNING.len() > COALESCED_WARNING.len() {
+        DECLARED_PERIOD_WARNING
+    } else {
+        COALESCED_WARNING
+    };
+
+/// Resolved ring geometry for one `delta` and one declared frame period, if there is one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RingGeometry {
     /// Number of checkpoint slots (`slots + SLACK_SLOTS`).
     pub(crate) capacity: usize,
     /// History resolution `r` in seconds: ticks at least `r` apart are all retained.
     pub(crate) resolution: f64,
+    /// The text of the coalesced warning: it names what limits the ring.
+    pub(crate) coalesced_warning: &'static str,
+}
+
+/// History slots of a window with no declared frame period:
+/// `clamp(2*ceil(delta), MIN_SLOTS, MAX_SLOTS)`.
+fn undeclared_slots(delta: f64) -> usize {
+    let whole = SLOTS_PER_SECOND * math::ceil(delta);
+    if whole >= MAX_SLOTS as f64 {
+        MAX_SLOTS
+    } else if whole <= MIN_SLOTS as f64 {
+        MIN_SLOTS
+    } else {
+        whole as usize
+    }
+}
+
+/// History slots for frames `period` apart:
+/// `min(undeclared, max(MIN_DECLARED_SLOTS, ceil(2*delta/period) + 1))`.
+///
+/// The `+ 1` keeps twice the resolution below one period. Without it the two are equal when the
+/// quotient is whole, and for a host exactly twice as fast as declared the rounding of a frame
+/// time would decide whether two checkpoints coalesce.
+fn declared_slots(delta: f64, period: FramePeriod, undeclared: usize) -> usize {
+    let quotient = 2.0 * delta / period.seconds();
+    // Also the way out for an infinite quotient, so the cast below is exact.
+    if quotient >= undeclared as f64 {
+        return undeclared;
+    }
+    // Not `clamp`: its panic message would link integer formatting into a firmware image.
+    (math::ceil(quotient) as usize + 1)
+        .max(MIN_DECLARED_SLOTS)
+        .min(undeclared)
 }
 
 fn checkpoint_indices(region: &[u64], logical: usize, capacity: usize) -> (usize, usize) {
@@ -120,7 +174,7 @@ impl RingGeometry {
                 ctx.warn(
                     "CDL.Reals.MovingAverage",
                     crate::RuntimeWarningCode::MovingAverageCoalesced,
-                    COALESCED_WARNING,
+                    self.coalesced_warning,
                 );
                 region[COALESCED_WORD] = 1;
             }
@@ -184,7 +238,8 @@ fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64
 /// start, both elapsed time and the clock magnitude used for `tol` are nondecreasing in forward
 /// time, so the switch is one-way without a stored mode.
 ///
-/// **Ring sizing.** The checkpoint ring is sized at build time from `delta`:
+/// **Ring sizing.** The checkpoint ring is sized at build time. With no declared frame period the
+/// size comes from `delta` alone:
 /// `slots = clamp(2*ceil(delta), 2048, 131072)`, history resolution `r = delta/slots`
 /// (so `r <= delta/2048`, and `r <= 0.5 s` for every `delta <= 65536 s`), and capacity
 /// `slots + 4`. The state region is `6 + 2*capacity` words: `mu`, `tStart`, ring head, ring
@@ -194,6 +249,14 @@ fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64
 /// `delta >= 65536 s`. A window longer than 65536 s keeps the full `delta` span at the coarser
 /// resolution `delta/131072`; it is not shortened.
 ///
+/// **Declared frame period.** When the block is built with a declared period `p`
+/// ([`RegistryEntry::build`](crate::RegistryEntry::build)), the count is
+/// `min(slots, max(8, ceil(2*delta/p) + 1))`, with `slots` the count above, the quotient computed
+/// as `2.0*delta/p`, and `slots` kept when the quotient is at least `slots` or infinite. The
+/// resolution, the capacity and the state region follow from that count as before: `delta = 1800 s`
+/// takes 7214 words with no period and 136 with `p = 60 s`. A period can only make the ring
+/// smaller, and a very short one changes nothing.
+///
 /// **Snapshot size.** These words are part of every engine state snapshot, and a snapshot is
 /// capped at 64 MiB (`oce-api`), so a model holding a few dozen maximum-size windows still runs
 /// but has `state_snapshot` refuse it with `SnapshotTooLarge`. Budget long windows accordingly;
@@ -202,49 +265,71 @@ fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64
 /// **Exactness and coalescing.** A new tick coalesces into the newest checkpoint only when it is
 /// less than `2r` after the checkpoint before that. The output is therefore bit-identical to an
 /// unbounded history exactly as long as every pair of consecutive tick gaps sums to at least `2r`
-/// (`t_k - t_{k-2} >= 2r`). For a nominal 1 s host with `delta <= 65536 s`, `2r <= 1 s`, so no
-/// tick ever coalesces while each tick time stays within ±0.5 s of its nominal slot. Denser
-/// ticks are coalesced so that any two retained checkpoints two apart are at least `2r` apart,
-/// which bounds the ring at `slots + 3` entries. The window still spans `delta`; only the
-/// interpolation inside a coalesced gap (shorter than `2r`) is coarser, which moves `y` by at most
-/// `r*range/(2*delta)` for an input spanning `range` over that gap. The first coalesce warns once
-/// per instance through `Ctx::warn` during the advance pass. Nothing is ever evicted from inside
-/// the window.
+/// (`t_k - t_{k-2} >= 2r`). With no declared period and `delta <= 65536 s`, `2r <= 1 s`, so on a
+/// nominal 1 s host no tick ever coalesces while each tick time stays within ±0.5 s of its nominal
+/// slot. In a ring that a declared period `p` made smaller, `2r < p`: a tick coalesces only when
+/// two consecutive gaps together are shorter than one declared period. A host up to twice as fast
+/// as declared, one extra frame between two planned ones and a frame up to a whole period late all
+/// stay exact, as long as one unit in the last place of the clock is smaller than
+/// `p/(2*delta/p + 1)`. A faster host can coalesce: 1 s ticks do with `delta = 1800 s` and
+/// `p = 60 s`. Denser ticks are coalesced so that any two retained checkpoints two apart are at
+/// least `2r` apart, which bounds the ring at `slots + 3` entries. The window still spans `delta`;
+/// only the interpolation inside a coalesced gap (shorter than `2r`) is coarser, which moves `y` by
+/// at most `r*range/(2*delta)` for an input spanning `range` over that gap. That is
+/// `range/(2*slots)`: at most 0.025 % of `range` with no declared period, and 6.25 % at 8 slots.
+/// The first coalesce warns once per instance through `Ctx::warn` during the advance pass, and
+/// every later one is silent. The warning names the declared period, without its value, when that
+/// period made the ring smaller, and otherwise the history resolution. Nothing is ever evicted
+/// from inside the window.
 ///
 /// `[S]`, no feedthrough. A loop closed through `u` and only Real connectors is a continuous loop,
 /// which the build refuses (`continuous-loop`). Never panics; the tick path never allocates.
 #[derive(Clone, Copy, Debug)]
 pub struct MovingAverage {
-    pub(crate) delta: f64,
+    delta: f64,
+    /// What [`Block::declare_frame_period`] was given; `None` when no period is declared.
+    frame_period: Option<FramePeriod>,
 }
 
 impl Default for MovingAverage {
     fn default() -> Self {
-        Self { delta: 1.0 }
+        Self::new(1.0)
     }
 }
 
 impl MovingAverage {
+    /// A window of `delta` seconds with no declared frame period.
+    pub(crate) const fn new(delta: f64) -> Self {
+        Self {
+            delta,
+            frame_period: None,
+        }
+    }
+
     fn delta_eff(self) -> f64 {
         // Internal positive floor for an unvalidated direct construction (validated loads carry
         // `delta > 0`). `f64::max` drops a NaN `delta` to the floor.
         self.delta.max(MIN_DELTA)
     }
 
-    /// Ring geometry resolved from `delta`.
+    /// Ring geometry resolved from `delta` and the declared frame period.
     pub(crate) fn geometry(self) -> RingGeometry {
         let delta = self.delta_eff();
-        let whole = SLOTS_PER_SECOND * math::ceil(delta);
-        let slots = if whole >= MAX_SLOTS as f64 {
-            MAX_SLOTS
-        } else if whole <= MIN_SLOTS as f64 {
-            MIN_SLOTS
-        } else {
-            whole as usize
+        let undeclared = undeclared_slots(delta);
+        let slots = match self.frame_period {
+            Some(period) => declared_slots(delta, period, undeclared),
+            None => undeclared,
         };
         RingGeometry {
             capacity: slots + SLACK_SLOTS,
             resolution: delta / slots as f64,
+            // A block that keeps the undeclared count keeps its text: the ring's own limit, not
+            // the declared period, is why its checkpoints coalesce.
+            coalesced_warning: if slots < undeclared {
+                DECLARED_PERIOD_WARNING
+            } else {
+                COALESCED_WARNING
+            },
         }
     }
 
@@ -299,6 +384,10 @@ impl Block for MovingAverage {
 
     fn feeds_through(&self, _in_idx: usize, _out_idx: usize) -> bool {
         false
+    }
+
+    fn declare_frame_period(&mut self, period: FramePeriod) {
+        self.frame_period = Some(period);
     }
 
     fn state_len(&self) -> usize {

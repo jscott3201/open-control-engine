@@ -15,8 +15,9 @@ slot arithmetic was checked with a small throwaway Python copy of the ring; its 
 it: the block has 6 words beside the ring (5 today); every checkpoint after the first is stored, and
 the warning raised, in the advance pass, which skips the first frame and a zero step; and a history
 that kept every frame gives the exact delayed value. They were checked on its branch at `fbcc2ab7`,
-not merged yet, where the sizing and the merge test are today's. If either changes, §2 has to be
-checked again.
+where the sizing and the merge test are today's, and again after it merged, when the blocks part of
+this note was built ([#1312](https://github.com/jscott3201/open-control-engine/issues/1312)). If
+either changes, §2 has to be checked again.
 
 ## 1. Where the period is declared
 
@@ -100,13 +101,18 @@ keeps at most `n + 3` entries.
 | One long gap | more than `p` | exact; older checkpoints are dropped |
 | Window shorter than the period (`δ = 45`, `p = 60`) | any above | `n = 8`; planned frames need 2 entries |
 
+The table holds while a block advances once in a frame. When time events between two frames get
+instants of their own ([#1167](https://github.com/jscott3201/open-control-engine/issues/1167)), the
+gaps are those between instants, and a host that keeps its period exactly can merge. That work has
+to size or feed the ring for it.
+
 **Where today's count applies** (`⌈2δ/p⌉ + 1 > T`), the declaration changes nothing for that block.
 A host at its declared period then merges when `p < δ/T`, as it does today. A week's window at
 `p = 60 s` gets 20,161 slots and is exact (322,688 B, against 2,097,264 B today). At `p = 1 s` it
 keeps today's 131,072 slots, `2r` is 9.2 s, and it merges.
 
 **A smaller ring makes a merge coarser.** The documented bound on the output's error,
-`r·range/(2δ)`, is `range/(2n)`: at most 0.02 % of the input's range today, 6 % at 8 slots. The
+`r·range/(2δ)`, is `range/(2n)`: at most 0.025 % of the input's range today, 6 % at 8 slots. The
 warning is early, about one window before the first output a merge can change, but each block gives
 it once (§6).
 
@@ -187,7 +193,7 @@ The code stays `moving-average-coalesced`. **The warning comes once in every run
 block, at that block's first merge.** A rule with four windows can warn four times. A block's later
 merges are silent, whether the run was restored or never stopped. The latch is a word of the block's
 own state, so a block restored with it set does not warn. A new child, a new load or a `resume` with
-edited parameters starts again. Today, silencing later merges hides an error of at most 0.02 % of
+edited parameters starts again. Today, silencing later merges hides an error of at most 0.025 % of
 the input's range; with a declared period it can be 6 %.
 
 Example: `δ = 1800`, `p = 60`. Two extra frames, at 245 and 250 s, merge once, warn and change no

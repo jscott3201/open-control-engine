@@ -53,12 +53,14 @@ mod constructed;
 mod declared_parameters;
 mod element_extents;
 mod feedthrough;
+mod frame_period;
 pub use catalog_rules::ParamRuleProjection;
 pub use class_signature::{
     ClassIdentityHash, class_identity_hash, class_is_target_bound, class_signature_hash,
 };
 pub use constructed::{ConstructedBudget, MAX_CONSTRUCTED_WORDS, MAX_CONSTRUCTION_PEAK_BYTES};
 pub use feedthrough::FeedthroughInputs;
+pub use frame_period::{FramePeriod, FramePeriodError};
 mod conversions;
 mod discrete;
 mod discrete_sampled;
@@ -580,8 +582,9 @@ impl Diagnostics for NoopDiagnostics {
 /// resolved at construction); all mutable per-instance `[S]` state lives in an engine-owned flat
 /// region (`RunState.words`), never in the block struct. This keeps the frozen schedule shareable
 /// and keeps per-instance state out of the allocator (`01` §7 req 4, §9 req 4), so every method
-/// takes `&self`. It does **not** make the tick zero-allocation: an implementation may allocate
-/// inside [`Block::step_algebraic`]; `CDL.Reals.Sort` uses stack buffers through width 64 and a
+/// takes `&self`, except [`Block::declare_frame_period`], which belongs to the construction. It
+/// does **not** make the tick zero-allocation: an implementation may allocate inside
+/// [`Block::step_algebraic`]; `CDL.Reals.Sort` uses stack buffers through width 64 and a
 /// heap-backed fallback above that width.
 ///
 /// `[A]` blocks override [`Block::step_algebraic`]. `[S]` blocks set [`Block::state_len`], seed via
@@ -670,6 +673,20 @@ pub trait Block: Send + Sync {
     fn event_signal(&self) -> EventSignal {
         EventSignal::Level
     }
+
+    /// Take the frame period the host declared, as the last step of the construction.
+    ///
+    /// [`RegistryEntry::build`] calls it once, right after the constructor and before anything
+    /// reads the instance, and only when a period is declared: a block that never gets the call is
+    /// a block with no declared period. Nothing calls it later, so a built block stays immutable.
+    ///
+    /// An implementation may size its state region ([`Block::state_len`]) for the period. It must
+    /// not change its ports, its [`Block::kind`], its feedthrough or its
+    /// [`Block::constructed_words`]: those are also read from instances built without the period.
+    ///
+    /// The default ignores the period. `CDL.Reals.MovingAverage` is the only registered class that
+    /// uses it. A block that delegates to another must forward it. Never panics.
+    fn declare_frame_period(&mut self, _period: FramePeriod) {}
 
     /// Word count of this block's `[S]` state region within `RunState.words` (0 for `[A]`). Fixed
     /// at BUILD; the tick never resizes it (`01` §7 req 1).
@@ -1087,7 +1104,8 @@ pub enum ParamRule {
 pub struct RegistryEntry {
     /// Canonical (or accepted-alias) class path.
     pub class_path: &'static str,
-    /// Constructor from a resolved parameter table.
+    /// Constructor from a resolved parameter table, with no declared frame period.
+    /// [`RegistryEntry::build`] runs it and then declares one, when there is one.
     pub make: fn(&ParamTable) -> Box<dyn Block>,
 }
 
