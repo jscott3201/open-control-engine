@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use oce_blocks::BlockKind;
+use oce_blocks::{BlockKind, FramePeriod};
 use oce_graph::blob::EngineVersion;
 use oce_model::{Dir, Value, enum_descriptor};
 
@@ -116,6 +116,22 @@ pub enum EngineStateError {
         /// Checksum carried in the trailer.
         found: u128,
     },
+    /// The state was captured with another declared frame period than the target engine has. Every
+    /// restore makes this check before it compares the programs, also for a program without a moving
+    /// window, so that one rule covers all of them.
+    ///
+    /// Start the target with the period the state was captured with
+    /// ([`crate::EngineOptions::frame_period`]), or start the program cold.
+    #[error(
+        "frame periods differ: the state's is {}, the target engine's is {}",
+        period_text(.snapshot), period_text(.target)
+    )]
+    FramePeriodMismatch {
+        /// The period of the snapshot or the checkpoint, `None` when none was declared.
+        snapshot: Option<FramePeriod>,
+        /// The period of the target engine, `None` when none was declared.
+        target: Option<FramePeriod>,
+    },
     /// The state belongs to another program than the target engine's: other blocks, parameters,
     /// wires, order or input domains, or the same under another engine version.
     ///
@@ -178,6 +194,14 @@ pub enum EngineStateError {
         /// Human-readable invariant failure.
         detail: String,
     },
+}
+
+/// A declared period in seconds, or that there is none, as [`oce_graph::blob::BlobError`] says it.
+fn period_text(period: &Option<FramePeriod>) -> String {
+    period.map_or_else(
+        || "not declared".to_owned(),
+        |period| format!("{:?} s", period.seconds()),
+    )
 }
 
 /// A block's identity in an execution manifest.
@@ -388,6 +412,8 @@ impl Engine {
     /// - [`EngineStateError::TargetDomainMismatch`] for a target-bound snapshot of another
     ///   architecture or operating system.
     /// - [`EngineStateError::IncompatibleExecution`] for another execution-state ABI revision.
+    /// - [`EngineStateError::FramePeriodMismatch`] for a snapshot captured with another declared
+    ///   frame period, or with one where the target has none.
     /// - [`EngineStateError::ProgramMismatch`] for a snapshot of another program.
     /// - [`EngineStateError::IncompatibleExecution`] and [`EngineStateError::InvalidBlockState`]
     ///   for a payload that is not of the program's shape, or that a block's own contract refuses.
@@ -418,7 +444,8 @@ impl Engine {
         Ok(())
     }
 
-    /// The state `snapshot` holds, checked against this engine. The program comes first: a snapshot
+    /// The state `snapshot` holds, checked against this engine. The declared period comes before the
+    /// program, so that a refusal names the cause, and the program before the payload: a snapshot
     /// of another one says nothing about this engine's connectors. The counts come before the first
     /// value, so nothing is reserved for a payload of another size.
     fn prepare_restore(
@@ -435,6 +462,7 @@ impl Engine {
             ));
         }
         let target = self.program()?;
+        target.check_frame_period(parts.frame_period)?;
         target.check_identity(parts.identity, snapshot.model_id())?;
         // The identity covers the placement, so only forged bytes disagree here.
         if snapshot.placement != target.placement {

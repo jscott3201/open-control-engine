@@ -269,8 +269,8 @@ fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64
 /// nominal 1 s host no tick ever coalesces while each tick time stays within ±0.5 s of its nominal
 /// slot. In a ring that a declared period `p` made smaller, `2r < p`: a tick coalesces only when
 /// two consecutive gaps together are shorter than one declared period. A host up to twice as fast
-/// as declared, one extra frame between two planned ones and a frame up to a whole period late all
-/// stay exact, as long as one unit in the last place of the clock is smaller than
+/// as declared, one extra frame between two planned ones that are a whole period apart, and a frame
+/// up to a whole period late all stay exact, as long as one unit in the last place of the clock is smaller than
 /// `p/(2*delta/p + 1)`. A faster host can coalesce: 1 s ticks do with `delta = 1800 s` and
 /// `p = 60 s`. Denser ticks are coalesced so that any two retained checkpoints two apart are at
 /// least `2r` apart, which bounds the ring at `slots + 3` entries. The window still spans `delta`;

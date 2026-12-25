@@ -8,9 +8,10 @@
 //!
 //! **It is never edited, and it holds no graph, no block and no authored name but the model id.**
 //! The execution manifest it is built from is assembled, checked, hashed and dropped. What stays is
-//! the hash ([`ProgramIdentity`]), the order the manifest lists the connectors in, the placement
-//! and three counts. A checkpoint therefore keeps no engine alive and encodes after its engine is
-//! gone. [`crate::Engine::program_manifest`] assembles the names again for a host that asks.
+//! the hash ([`ProgramIdentity`]), the order the manifest lists the connectors in, the placement,
+//! the declared frame period and three counts. A checkpoint therefore keeps no engine alive and
+//! encodes after its engine is gone. [`crate::Engine::program_manifest`] assembles the names again
+//! for a host that asks.
 //!
 //! **Building it makes every check of the manifest's content that decoding an exported manifest
 //! makes** ([`validate_manifest`]), so an engine holds no program whose own manifest the decoder
@@ -19,6 +20,7 @@
 
 use std::sync::Arc;
 
+use oce_blocks::FramePeriod;
 use oce_model::Value;
 use oce_model::resolved_model::DomainKey;
 
@@ -51,6 +53,10 @@ pub(crate) struct ProgramRecord {
     pub(crate) identity: ProgramIdentity,
     /// Where the program's state may be restored. The identity covers it too.
     pub(crate) placement: StatePortability,
+    /// The frame period the program's blocks were built for. The identity does not cover it, only
+    /// the state lengths it gave the moving windows, so it has a check of its own
+    /// ([`Self::check_frame_period`]).
+    pub(crate) frame_period: Option<FramePeriod>,
     /// The dense index of each connector, in the order the manifest lists them: a permutation of
     /// `0..connector_order.len()`.
     connector_order: Box<[u32]>,
@@ -120,6 +126,7 @@ impl ProgramRecord {
             model_id: model_id.clone(),
             identity: identify(EXECUTION_ABI_REVISION, &manifest)?,
             placement: manifest.portability,
+            frame_period: source.frame_period,
             connector_order,
             state_words,
             manifest_len,
@@ -145,6 +152,7 @@ impl ProgramRecord {
             model_id,
             identity,
             placement,
+            frame_period: None,
             connector_order: connectors.into_iter().map(|(dense, _)| dense).collect(),
             state_words,
             manifest_len: 0,
@@ -178,6 +186,27 @@ impl ProgramRecord {
         values: &'a [Value],
     ) -> impl Iterator<Item = (usize, Option<&'a Value>)> + 'a {
         self.dense_order().map(|dense| (dense, values.get(dense)))
+    }
+
+    /// Refuse state that was captured with another declared frame period, or with one where this
+    /// program has none. Both restores ask this before [`Self::check_identity`]: a period changes
+    /// the state lengths of moving windows, which the identity covers, so a refusal by the identity
+    /// would not name the cause. It holds for a program without a window too.
+    ///
+    /// # Errors
+    /// [`EngineStateError::FramePeriodMismatch`].
+    pub(crate) fn check_frame_period(
+        &self,
+        frame_period: Option<FramePeriod>,
+    ) -> Result<(), EngineStateError> {
+        // Equal periods have equal bits.
+        if frame_period == self.frame_period {
+            return Ok(());
+        }
+        Err(EngineStateError::FramePeriodMismatch {
+            snapshot: frame_period,
+            target: self.frame_period,
+        })
     }
 
     /// Refuse the state of another program, by its identity. The model ids are for the message.

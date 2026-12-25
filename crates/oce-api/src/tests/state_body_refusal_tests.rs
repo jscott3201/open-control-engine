@@ -74,17 +74,6 @@ fn every_bound_of_a_portable_body_refuses_at_its_own_offset() {
     EngineStateSnapshot::from_bytes(&bytes).unwrap();
     assert_eq!(bytes[at.first_value], 0, "the first value is a Real");
 
-    // The reserved period: every byte of it, and the periods a later version may write.
-    for byte in 0..8 {
-        assert_eq!(refusal(&bytes, BODY + byte, &[1]).0, BODY);
-    }
-    for period in [900.0, -0.0, f64::NAN] {
-        assert_eq!(
-            refusal(&bytes, BODY, &period.to_le_bytes()),
-            (BODY, "the reserved frame-period field is not zero".into())
-        );
-    }
-
     for tag in 2..=u8::MAX {
         assert_eq!(
             refusal(&bytes, PLACEMENT, &[tag]),
@@ -154,6 +143,57 @@ fn every_bound_of_a_portable_body_refuses_at_its_own_offset() {
             refusal(&bytes, at.flags, &flags.to_le_bytes()),
             (at.flags, format!("reserved flags are nonzero: {flags:#x}"))
         );
+    }
+}
+
+#[test]
+fn every_illegal_frame_period_refuses_at_its_bits_and_every_legal_one_is_read_back() {
+    let bytes = captured(MINIMAL_LOOP, true).encode();
+    // No period: eight zero bytes.
+    assert_eq!(bytes[BODY..BODY + 8], [0; 8]);
+    let decoded = EngineStateSnapshot::from_bytes(&bytes).unwrap();
+    assert_eq!(decoded.parts.frame_period, None);
+
+    let not_positive = "the frame period must be greater than zero seconds";
+    let not_finite = "the frame period must be a finite number of seconds";
+    for (bits, why) in [
+        // Not the zero that means "not declared".
+        ((-0.0f64).to_bits(), not_positive),
+        ((-900.0f64).to_bits(), not_positive),
+        ((-f64::from_bits(1)).to_bits(), not_positive),
+        (f64::MIN.to_bits(), not_positive),
+        (f64::INFINITY.to_bits(), not_finite),
+        (f64::NEG_INFINITY.to_bits(), not_finite),
+        // Quiet and signalling NaNs of both signs, with a payload.
+        (f64::NAN.to_bits(), not_finite),
+        (0x7ff8_0000_dead_beef, not_finite),
+        (0x7ff0_0000_0000_0001, not_finite),
+        (0xfff0_0000_dead_beef, not_finite),
+        (u64::MAX, not_finite),
+    ] {
+        assert_eq!(
+            refusal(&bytes, BODY, &bits.to_le_bytes()),
+            (BODY, why.into()),
+            "{bits:#018x}"
+        );
+    }
+
+    for seconds in [
+        f64::from_bits(1),
+        f64::MIN_POSITIVE,
+        0.1,
+        60.0,
+        900.0,
+        1e9,
+        f64::MAX,
+    ] {
+        let mut declared = bytes.clone();
+        declared[BODY..BODY + 8].copy_from_slice(&seconds.to_le_bytes());
+        reseal(&mut declared);
+        let decoded = EngineStateSnapshot::from_bytes(&declared).unwrap();
+        let period = decoded.parts.frame_period.expect("a period");
+        assert_eq!(period.seconds().to_bits(), seconds.to_bits());
+        assert_eq!(SnapshotImage::of(&decoded).encode(), declared);
     }
 }
 

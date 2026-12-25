@@ -109,7 +109,7 @@ impl Engine {
                 slot.1 = staged.clone();
             }
         }
-        let candidate = (entry.make)(&params);
+        let candidate = entry.build(&params, self.frame_period);
         ScheduleShape::of(current.as_ref()) != ScheduleShape::of(candidate.as_ref())
     }
 }

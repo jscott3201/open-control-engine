@@ -33,6 +33,7 @@ fn refused(engine: Engine) -> Engine {
     let settings = |e: &Engine| {
         (
             e.execution_mode(),
+            e.declared_frame_period(),
             e.cxf_byte_limit(),
             e.non_finite_input_policy(),
         )

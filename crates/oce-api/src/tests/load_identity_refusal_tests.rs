@@ -204,7 +204,7 @@ fn instantiation_itself_reports_the_unregistered_class() {
     let mut model = build_accumulator_model().0;
     model.blocks[0].class_iri = Arc::from("CDL.Not.A.Class");
     assert!(matches!(
-        crate::engine::instantiate_blocks(&model),
+        crate::engine::instantiate_blocks(&model, None),
         Err(OcError::Load { detail }) if detail == "unknown block class: CDL.Not.A.Class"
     ));
 }

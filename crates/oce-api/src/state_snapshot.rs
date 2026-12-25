@@ -35,7 +35,9 @@ pub enum StatePortability {
 ///
 /// The bytes hold the state and the identity of its program ([`Self::program_identity`]), not the
 /// program's authored names. Their length follows the program and never the run:
-/// [`crate::Engine::state_snapshot_len`] states it before any capture.
+/// [`crate::Engine::state_snapshot_len`] states it before any capture. They hold the frame period
+/// the engine was constructed for too ([`crate::Engine::declared_frame_period`]), and only an
+/// engine with the same one takes them.
 ///
 /// The header names the engine version that wrote the bytes, and [`Self::from_bytes`] accepts
 /// only this build's. A version is not a build: the host first authenticates an envelope binding

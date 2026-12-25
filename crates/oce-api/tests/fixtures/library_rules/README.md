@@ -4,8 +4,10 @@ These are byte-for-byte copies from [open-control-library](https://github.com/js
 The commit records provenance only. The engine does not pin the library or need a library checkout
 for any gate. Change a rule upstream, then copy the files again and update this table.
 
-- **Library commit:** `5fafc77c4fca5fb148edc37a3fcb79693fd873c2` (tag `v0.3.1`)
-- **Library `ENGINE_PIN`:** `00ee4dddc2a5a134dfdea72c27b4d3cee0a43239` (engine 0.13.0)
+- **Library commit:** `c3d6285ee89a54f1534907befcf9aef2511e8eb7` (tag `v0.4.0`). The files of AHU-0004
+  and AHU-0016 were copied at `5fafc77c4fca5fb148edc37a3fcb79693fd873c2` (tag `v0.3.1`) and are the
+  same bytes at both.
+- **Library `ENGINE_PIN`:** `00ee4dddc2a5a134dfdea72c27b4d3cee0a43239` (engine 0.13.0) at both
 - **License:** open-control-library is dual-licensed MIT OR Apache-2.0, the same terms as this
   repository. The copies keep those terms.
 
@@ -16,6 +18,19 @@ be read). `slot_output_types.rs` reads both graphs. `oce-verify` and `oce-cli` e
 emitted graphs, vectors and all seven mutants. The CLI also checks the authoring files, and holds
 the receipt it issues for each rule to the library's own, content ID included. Cards and diagrams
 stay upstream.
+
+`library_rule_frame_period.rs` runs five more rules, with 21 moving windows between them, with and
+without a declared frame period (`docs/design/declared-frame-period.md` §8). Only their graphs are
+copied: the test generates its inputs, and the library runs its own vectors. The test holds each
+graph to the content ID in the library's receipt of the rule:
+
+| Rule | Step of the library's vectors | Moving windows | Content ID |
+| --- | --- | --- | --- |
+| AHU-0022 | 30 s | 120 s and 3 × 900 s | `oce:canon1:697ac3c5abab738454054e797b0ccebba427d5533170fa6b6238c32713825e4c` |
+| VAV-0005 | 60 s | 3 × 1800 s | `oce:canon1:97aa83c254990e8eb0e3950679b75cccd88e2019b85edd2fe20926601db89581` |
+| HW-0011 | 60 s | 6 × 1800 s | `oce:canon1:12b67e2abf2793908c7eb654594ecae0a2a517769526235eb40d11867eaa806f` |
+| VFD-0004 | 60 s | 6 × 900 s | `oce:canon1:5f04f3ca5360d32fa8afb4bb231eaec0a41d4264e2423bba0425c63e02fc2b22` |
+| SYS-0006 | 60 s | 2 × 3600 s | `oce:canon1:754cc5fc3bb32f4d7a606d9f34edc70efb2ce28636da40414bcbd45d3a92b7a0` |
 
 | Fixture | Library source path | SHA-256 |
 | --- | --- | --- |
@@ -41,3 +56,8 @@ stay upstream.
 | `AHU-0016/mutants/no_persistence.oce` | `faults/ahu/AHU-0016/mutants/no_persistence.oce` | `d72bf3082e14a525990da5de63d3e6b7c3b4cf4255a67ef57cd671c18d960525` |
 | `AHU-0016/receipt.json` | `faults/ahu/AHU-0016/receipt.json` | `d63de5bb43c6766e4c2a4c0b297c0183bb4430f219e5067183534e85609393c5` |
 | `AHU-0016/vectors.json` | `faults/ahu/AHU-0016/vectors.json` | `31b183e5deefc76a68f79c8240927ad2c0200ca534f0f12dcc98855f208cd084` |
+| `AHU-0022/graph.cxf.jsonld` | `faults/ahu/AHU-0022/graph.cxf.jsonld` | `1a5268774cdf388192e46c053a465d510410dcc55c1e21fde565f1b0ad035dde` |
+| `HW-0011/graph.cxf.jsonld` | `faults/hw/HW-0011/graph.cxf.jsonld` | `c1f9b6c9502dd903867e85e8237584a084a22a33265d7178301aaee33c4cc462` |
+| `SYS-0006/graph.cxf.jsonld` | `faults/sys/SYS-0006/graph.cxf.jsonld` | `8c23be92d8bf54135f90f6063a55603f52c0685662253c44dd2910339ea8291a` |
+| `VAV-0005/graph.cxf.jsonld` | `faults/vav/VAV-0005/graph.cxf.jsonld` | `d85ecf76bb0aaffb18c13121316a2087bae9c360562d74aab212d26ad1e0734c` |
+| `VFD-0004/graph.cxf.jsonld` | `faults/vfd/VFD-0004/graph.cxf.jsonld` | `bf5e8cf5b1730899c030340425d91556889745538e75d69f14e0e08fd8ef7143` |

@@ -121,7 +121,8 @@ fn a_refused_snapshot_allocates_only_its_message() {
             edited(&bytes, BODY_LENGTH_FIELD.start, &u64::MAX.to_le_bytes()),
         ),
         ("trailer", edited(&bytes, end - 1, &[bytes[end - 1] ^ 1])),
-        ("period", edited(&bytes, 30, &[1])),
+        ("period", edited(&bytes, 30, &nan)),
+        ("negative period", edited(&bytes, 37, &[0x80])),
         ("placement tag", edited(&bytes, model_id - 1, &[2])),
         (
             "placement text",

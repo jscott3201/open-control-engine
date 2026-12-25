@@ -244,6 +244,7 @@ fn probe(
     table: &BlockParams,
     budget: Option<&mut ClassPortsBudget>,
 ) -> Result<oce_blocks::ResolvedPorts, ClassPortsError> {
+    // For no declared frame period: a period changes a block's state length and never its ports.
     let block = (entry.make)(table);
     let signature = block.resolved_signature();
     if let Some(budget) = budget {

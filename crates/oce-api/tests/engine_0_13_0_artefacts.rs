@@ -17,7 +17,7 @@ use crate::state_old_layout::snapshot_bytes::{
     computed_trailer, restore_from_bytes, trailer, unhex,
 };
 use crate::state_old_layout::snapshot_with_manifest::{
-    REFUSED_BY_THE_LAYOUT, restamp, with_skipped_total,
+    assert_refused_by_the_layout, restamp, with_skipped_total,
 };
 
 const RELEASE: EngineVersion = EngineVersion {
@@ -75,9 +75,7 @@ fn release_snapshot_under_this_builds_version_is_refused_by_its_layout() {
         let moved = restamp(&bytes, ENGINE_VERSION);
         assert_eq!(trailer(&moved), computed_trailer(&moved));
         match restore_from_bytes(&mut target, &moved) {
-            Err(OcError::State(EngineStateError::MalformedSnapshot { offset, detail })) => {
-                assert_eq!((offset, detail.as_str()), REFUSED_BY_THE_LAYOUT);
-            }
+            Err(OcError::State(error)) => assert_refused_by_the_layout(&moved, &error),
             other => panic!("expected MalformedSnapshot, got {other:?}"),
         }
         assert_eq!(

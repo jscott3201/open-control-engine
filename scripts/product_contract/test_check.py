@@ -22,7 +22,7 @@ import check
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = (
     "product contract: OK\n"
-    "Document revision: 44\n"
+    "Document revision: 45\n"
     "Grounding SHA: 85e9507045aa003e022ecd227c268345476510b2\n"
     "Requirements: 42\n"
     "CURRENT: 37\n"
@@ -203,9 +203,9 @@ class TraceabilityTests(unittest.TestCase):
 
     def test_revision_grounding_and_change_record_are_required(self):
         for old, new, message in (
-            ("Document revision: 44", "Document revision: 0", "metadata:"),
-            ("Document revision: 44", "Document revision: 45", "current revision change record"),
-            ("Document revision: 44", "Document revision: 44\nDocument revision: 44", "metadata:"),
+            ("Document revision: 45", "Document revision: 0", "metadata:"),
+            ("Document revision: 45", "Document revision: 46", "current revision change record"),
+            ("Document revision: 45", "Document revision: 45\nDocument revision: 45", "metadata:"),
             ("Grounding SHA: 85e9507045aa003e022ecd227c268345476510b2", "Grounding SHA: d2111be", "metadata:"),
             ("## Change record", "## History", "change record required"),
         ):
@@ -834,7 +834,7 @@ class TraceabilityTests(unittest.TestCase):
     def test_contraction_is_current_at_the_accepted_document_revision(self):
         self.change_cell("PC-035", 1, "HOST-OBLIGATION")
         self.rejects("frame-only: contraction is current")
-        self.write_document(self.document.replace("Document revision: 44", "Document revision: 43"))
+        self.write_document(self.document.replace("Document revision: 45", "Document revision: 44"))
         self.rejects("frame-only: document revision")
 
     def test_retired_current_claims_are_not_hidden_by_valid_evidence_links(self):

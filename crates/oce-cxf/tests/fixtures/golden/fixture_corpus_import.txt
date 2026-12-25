@@ -18,6 +18,11 @@ crates/oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld ok 8b50614
 crates/oce-api/tests/fixtures/library_rules/AHU-0016/mutants/cooling_threshold_high.cxf.jsonld ok 76eee462c1e6a7f9f78dbee56cd7aa9fcd9404ca89b2df36698d9af356cb4d0c
 crates/oce-api/tests/fixtures/library_rules/AHU-0016/mutants/heating_threshold_high.cxf.jsonld ok 2ea9595e762f671e846f14735ce7ba697b67acb0f7e400acf42086af32c550e8
 crates/oce-api/tests/fixtures/library_rules/AHU-0016/mutants/no_persistence.cxf.jsonld ok 3e7d0099d9da05f8a356e2a828ad037289cb618baf881fac1b3375c18a0a3459
+crates/oce-api/tests/fixtures/library_rules/AHU-0022/graph.cxf.jsonld ok 93190c593adb533d859838d8bec33c572dfe0660cd256c0e4bdc7b9625ec6086
+crates/oce-api/tests/fixtures/library_rules/HW-0011/graph.cxf.jsonld ok 9a44edeaa11df035dbc8345c0c6aaf93b990fb55744d3d0e187ca77c6ca12c02
+crates/oce-api/tests/fixtures/library_rules/SYS-0006/graph.cxf.jsonld ok 55638e867e1a240212540d9f597f7aab623662d39479d206a01f23b501f35adb
+crates/oce-api/tests/fixtures/library_rules/VAV-0005/graph.cxf.jsonld ok f5732b2880d69df2370b0de828b828bc64740aef541f956692b6ee90f037dc1e
+crates/oce-api/tests/fixtures/library_rules/VFD-0004/graph.cxf.jsonld ok a0917a772bb47a57c5f2a86db9882c7fe06a5b7225cd709ebe456f29cdcf665c
 crates/oce-api/tests/fixtures/moving_window_count.jsonld ok 1a396eb38f5d26d74ea209f84e062e1285fd18ff70190a97d19b3b6a1c1a6cf5
 crates/oce-api/tests/fixtures/previous_time_layout/proof.jsonld ok a8604d8210250c38a44880d67124a9e37848881b060976c708ab1e0ee06a0a50
 crates/oce-api/tests/fixtures/previous_time_layout/reals.jsonld ok b3a03fcac30d72c9d85ea92866c7755bc9617ea0322a638cdb9f93f77713e97d

@@ -21,7 +21,7 @@ impl Run {
         let cases = super::CASES.iter();
         cases
             .map(|&(name, bytes, _, _)| {
-                let (engine, inputs) = super::setup(bytes, mode);
+                let (engine, inputs) = super::setup(bytes, &super::options(mode, None));
                 Self {
                     name,
                     engine,

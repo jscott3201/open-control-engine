@@ -1,8 +1,9 @@
 //! Report the heap a loaded engine keeps, the heap one `RunSeed::fresh_engine` child adds beside
 //! the program it shares with its seed, the heap of the graph a child gets when it is tuned, the
 //! length of a durable state snapshot, the allocations of one capture, the heap of a checkpoint
-//! and the length and cost of an exported program manifest, for the frame harness's five fixtures
-//! and a program the size of an air handler, in each execution mode.
+//! and the length and cost of an exported program manifest, for the frame harness's five fixtures,
+//! a program the size of an air handler, and a fault rule with four moving windows, the last with
+//! and without a declared frame period, in each execution mode.
 //!
 //! Every figure is a count of requested heap bytes or allocations on the measuring thread, from
 //! the counting allocator this binary already links. None is a time. The assertions hold
@@ -11,7 +12,7 @@
 //! failing this test, and the printed lines are the observation `docs/benchmarks.md` records.
 
 use allocation_counter::{AllocationInfo, measure};
-use oce_api::{Engine, ExecutionMode, RunSeed, StatePortability};
+use oce_api::{Engine, EngineOptions, ExecutionMode, RunSeed, StatePortability};
 use std::hint::black_box;
 
 // The documented snapshot layout, written out from `docs/state-compatibility.md` rather than read
@@ -51,8 +52,8 @@ fn retained<T>(make: impl FnOnce() -> T) -> (T, AllocationInfo) {
     (slot.expect("the measured closure ran"), info)
 }
 
-fn load(bytes: &[u8], mode: ExecutionMode) -> Engine {
-    let mut engine = Engine::with_execution_mode(mode);
+fn load(bytes: &[u8], options: &EngineOptions) -> Engine {
+    let mut engine = Engine::with_options(options.clone());
     engine.load_cxf(bytes).unwrap();
     engine
 }
@@ -192,17 +193,18 @@ fn observe_tuning(
     Some(graph)
 }
 
-fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
+fn observe(name: &str, bytes: &[u8], options: &EngineOptions) -> Figures {
+    let mode = options.execution_mode;
     // Settle process-wide initialization on this fixture's load path before counting.
-    drop(load(bytes, mode));
+    drop(load(bytes, options));
 
-    let (mut engine, empty) = retained(|| Engine::with_execution_mode(mode));
+    let (mut engine, empty) = retained(|| Engine::with_options(options.clone()));
     let delta = measure(|| {
         engine.load_cxf(bytes).unwrap();
     });
     drop(engine);
-    let (engine, loaded) = retained(|| load(bytes, mode));
-    let (again, reload) = retained(|| load(bytes, mode));
+    let (engine, loaded) = retained(|| load(bytes, options));
+    let (again, reload) = retained(|| load(bytes, options));
     drop(again);
     assert_eq!(
         (reload.bytes_current, reload.count_current),
@@ -221,7 +223,7 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
 
     let context = format!("{name} {mode:?}");
     let new_seed = || {
-        load(bytes, mode)
+        load(bytes, options)
             .into_run_seed()
             .unwrap_or_else(|(_, error)| panic!("{context}: {error}"))
     };
@@ -230,7 +232,7 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
     let graph = observe_tuning(&context, new_seed(), &seeded, &child);
     let graph = graph.map_or("none".to_owned(), |graph| graph.bytes_current.to_string());
 
-    let (mut engine, observations) = super::setup(bytes, mode);
+    let (mut engine, observations) = super::setup(bytes, options);
     let before = engine.state_snapshot().unwrap();
     let snapshot_before = documented_length(name, SNAPSHOT_MAGIC, before.as_bytes());
     let pairs: Vec<_> = observations
@@ -369,16 +371,43 @@ fn engine_child_and_snapshot_bytes_keep_their_structural_relations() {
         .iter()
         .map(|&(name, bytes, _, _)| (name, bytes));
     for (name, bytes) in cases.chain([("air handler", air_handler.as_slice())]) {
-        let reference = observe(name, bytes, ExecutionMode::Reference);
-        let checked = observe(name, bytes, ExecutionMode::Checked);
-        assert_eq!(
-            (reference.snapshot, reference.export),
-            (checked.snapshot, checked.export),
-            "{name}: neither the snapshot nor the export carries the execution mode"
-        );
-        assert!(
-            checked.loaded > reference.loaded && checked.child > reference.child,
-            "{name}: Checked also keeps its candidate workspace"
-        );
+        observe_both_modes(name, bytes, None);
     }
+}
+
+#[test]
+fn a_declared_period_takes_memory_from_a_windowed_rule_and_nothing_else() {
+    let (bytes, step) = super::WINDOWED_RULE;
+    let undeclared = observe_both_modes("windowed rule", bytes, None);
+    let declared = observe_both_modes("windowed rule, declared", bytes, Some(step));
+    for (undeclared, declared) in undeclared.iter().zip(&declared) {
+        // The names, the wires and the orders are the same, and so is the export's length.
+        assert_eq!(undeclared.export, declared.export);
+        // The windows are state words, which a snapshot spells and an engine holds.
+        let less = undeclared.snapshot - declared.snapshot;
+        assert!(less > 0 && less.is_multiple_of(8), "{less}");
+        for (undeclared, declared) in [
+            (undeclared.loaded, declared.loaded),
+            (undeclared.child, declared.child),
+        ] {
+            let saved = undeclared - declared;
+            assert!(saved >= i64::try_from(less).unwrap(), "{saved} of {less}");
+        }
+    }
+}
+
+/// The figures of one document in Reference and in Checked execution.
+fn observe_both_modes(name: &str, bytes: &[u8], frame_period: Option<f64>) -> [Figures; 2] {
+    let [reference, checked] = [ExecutionMode::Reference, ExecutionMode::Checked]
+        .map(|mode| observe(name, bytes, &super::options(mode, frame_period)));
+    assert_eq!(
+        (reference.snapshot, reference.export),
+        (checked.snapshot, checked.export),
+        "{name}: neither the snapshot nor the export carries the execution mode"
+    );
+    assert!(
+        checked.loaded > reference.loaded && checked.child > reference.child,
+        "{name}: Checked also keeps its candidate workspace"
+    );
+    [reference, checked]
 }

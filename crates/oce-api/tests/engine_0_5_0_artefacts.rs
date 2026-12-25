@@ -33,8 +33,8 @@ use crate::state_old_layout::snapshot_bytes::{
     delay_target, reseal, restore_from_bytes, stamped_version, trailer, unhex, version_field,
 };
 use crate::state_old_layout::snapshot_with_manifest::{
-    REFUSED_BY_THE_LAYOUT, TAIL_WITHOUT_SKIPPED_TOTAL, as_export, delay_payload, fingerprint,
-    in_this_layout, manifest_range, restamp,
+    TAIL_WITHOUT_SKIPPED_TOTAL, as_export, assert_refused_by_the_layout, delay_payload,
+    fingerprint, in_this_layout, manifest_range, restamp,
 };
 
 /// The versions of an `EngineVersionMismatch`, as `(found, expected)`; any other outcome fails.
@@ -339,10 +339,7 @@ fn release_0_5_0_snapshot_with_only_its_version_bytes_edited_fails_its_trailer_t
     reseal(&mut edited);
     for bytes in [edited, restamp(&release_0_5_0_snapshot(), ENGINE_VERSION)] {
         match EngineStateSnapshot::from_bytes(&bytes) {
-            Err(EngineStateError::MalformedSnapshot { offset, detail }) => {
-                assert_eq!((offset, detail.as_str()), REFUSED_BY_THE_LAYOUT);
-            }
-            Err(other) => panic!("expected MalformedSnapshot, got {other:?}"),
+            Err(error) => assert_refused_by_the_layout(&bytes, &error),
             Ok(_) => panic!("an edited and resealed 0.5.0 snapshot was accepted"),
         }
     }
