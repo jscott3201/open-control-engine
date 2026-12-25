@@ -559,6 +559,27 @@ fn the_encoder_refuses_a_block_whose_state_length_is_not_the_recorded_period_s()
     assert!(with_window_of(299.0, ten).unwrap() == compiled_for(&bytes, ten));
 }
 
+/// The content id does not cover the period, so a host that caches blobs adds the recorded period,
+/// or that there is none, to its key.
+#[test]
+fn a_cache_keyed_by_content_id_and_period_keeps_the_blobs_of_one_program_apart() {
+    let mut cache = std::collections::HashMap::new();
+    let mut ids = std::collections::HashSet::new();
+    let periods = [None, Some(period(10.0)), Some(period(60.0))];
+    for name in [WINDOWLESS, WINDOWED[0]] {
+        for recorded in periods {
+            let blob = compiled_for(&golden(name), recorded);
+            let summary = inspect_blob(&blob).unwrap();
+            ids.insert(summary.content_id.clone());
+            let key = (summary.content_id, summary.frame_period);
+            assert!(cache.insert(key, blob).is_none(), "{name}, {recorded:?}");
+        }
+    }
+    assert_eq!((ids.len(), cache.len()), (2, 6));
+    let id = inspect_blob(&golden(WINDOWLESS)).unwrap().content_id;
+    assert!(cache[&(id, periods[1])] == compiled_for(&golden(WINDOWLESS), periods[1]));
+}
+
 #[test]
 fn a_refusal_names_both_periods_in_seconds() {
     let text = |recorded, requested| {

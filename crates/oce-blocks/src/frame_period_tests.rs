@@ -55,21 +55,6 @@ fn every_other_period_is_kept_bit_for_bit() {
     );
 }
 
-/// A content id does not cover the period, so a host that caches compiled programs adds the
-/// declared period, or that there is none, to its key.
-#[test]
-fn a_declared_period_is_part_of_a_cache_key() {
-    let period = |seconds| Some(FramePeriod::from_seconds(seconds).unwrap());
-    let mut programs = std::collections::HashMap::new();
-    for (program, declared) in [None, period(10.0), period(60.0)].into_iter().enumerate() {
-        assert_eq!(programs.insert(("content id", declared), program), None);
-    }
-    assert_eq!(programs[&("content id", None)], 0);
-    assert_eq!(programs[&("content id", period(10.0))], 1);
-    assert_eq!(programs[&("content id", period(60.0))], 2);
-    assert!(!programs.contains_key(&("content id", period(60.0f64.next_up()))));
-}
-
 /// Everything a loader reads from an instance, but the state.
 fn description(block: &dyn Block) -> String {
     let signature = block.resolved_signature();
