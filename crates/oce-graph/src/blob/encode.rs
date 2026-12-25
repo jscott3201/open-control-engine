@@ -27,19 +27,22 @@ use crate::MAX_STATE_WORDS;
 /// should [`decode()`](super::decode()) the result before trusting it, as
 /// `oce_api::Engine::compile_blob` does.
 ///
-/// A blob never records a frame period its blocks were not built for. The source gives the two
-/// apart, so the encoder builds each stateful block again, from its parameters and the period
+/// The source gives the blocks and their frame period apart. So the encoder builds each stateful
+/// block again, from its parameters and the period
 /// ([`RegistryEntry::build`](oce_blocks::RegistryEntry::build)), and refuses the source when the
-/// state lengths differ. `CDL.Reals.MovingAverage`, the one class that uses the period, depends
-/// on it only through that length. So two periods the encoder cannot tell apart give the same
-/// blocks, and it records the one the source names.
+/// two state lengths differ. It compares nothing else: blocks built for another period, or from
+/// other parameters, that have the same state length pass, and the blob records the period and the
+/// parameters that the source names. For a period that is enough, because a period may change a
+/// block only through its state length
+/// ([`Block::declare_frame_period`](oce_blocks::Block::declare_frame_period)): two periods the
+/// encoder cannot tell apart give the same blocks.
 ///
 /// # Errors
 /// [`BlobError::Unencodable`] for a non-dense id, a port outside the connector arena, a connector
 /// whose type differs from its port kind, an Enum without a canonical descriptor, a non-finite Real
-/// parameter, a stateful block that is not the one its parameters and the source's frame period
-/// build, a duplicate input path, a non-finite or crossed input bound, or a count beyond `u32`;
-/// [`BlobError::InvalidOutput`] with
+/// parameter, a stateful block whose state length differs from the one its parameters and the
+/// source's frame period give, a duplicate input path, a non-finite or crossed input bound, or a
+/// count beyond `u32`; [`BlobError::InvalidOutput`] with
 /// [`OutputFault::DuplicatePath`] for two outputs with one path; [`BlobError::UnknownClass`] for an
 /// unregistered class; [`BlobError::StateTooLarge`] for a state region beyond
 /// [`MAX_STATE_WORDS`]; [`BlobError::TooLarge`] for a result beyond [`MAX_BLOB_BYTES`].

@@ -25,7 +25,7 @@ use oce_api::Engine;
 use oce_diff::{BlobComparison, ClassChange, Equality};
 
 use support::blobs::{
-    compare, compiled, declared_period_blob, golden_blob, with_signature_flipped,
+    compare, compiled, declared_period_blob, golden_blob, with_frame_period, with_signature_flipped,
 };
 use support::{compare_or_bless, fixture, read};
 
@@ -88,6 +88,23 @@ fn a_declared_frame_period_shows_on_its_side_and_in_the_initial_state_only() {
     assert!(comparison.classes.is_empty());
     assert_eq!(comparison.initial_state, Equality::Different);
     assert!(!comparison.same_bytes);
+}
+
+#[test]
+fn two_periods_of_a_program_without_a_window_differ_only_in_bytes_and_on_the_sides() {
+    let undeclared = golden_blob("generic_air_economizer_high_limits_ashrae_differential");
+    let comparison = compare(
+        &with_frame_period(&undeclared, 10.0),
+        &with_frame_period(&undeclared, 60.0),
+    );
+    assert!(comparison.base.accepted() && comparison.head.accepted());
+    let seconds = [&comparison.base, &comparison.head]
+        .map(|side| side.frame_period.expect("the recorded period").seconds());
+    assert_eq!(seconds, [10.0, 60.0]);
+    assert!(!comparison.same_bytes);
+    assert_eq!(comparison.content_id, Equality::Same);
+    assert!(comparison.classes.is_empty());
+    assert_eq!(comparison.initial_state, Equality::Same);
 }
 
 #[test]

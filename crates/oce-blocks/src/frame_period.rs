@@ -38,19 +38,24 @@ mod tests;
 /// assert_eq!(FramePeriod::from_seconds(0.0), Err(FramePeriodError::NotPositive));
 /// # Ok::<(), FramePeriodError>(())
 /// ```
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FramePeriod(NonZeroU64);
 
-/// The seconds, as `FramePeriod(60.0)`. Without `std` it is their bits, as one integer: a firmware
-/// image that prints a blob error with `{:?}` would otherwise link the float formatting of
-/// `core::fmt`.
+/// The seconds, as `FramePeriod(60.0)`. Without `std` it is their IEEE-754 bits, as
+/// `FramePeriod { bits: 4633641066610819072 }`: a firmware image that prints a blob error with
+/// `{:?}` would otherwise link the float formatting of `core::fmt`.
 impl core::fmt::Debug for FramePeriod {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         #[cfg(feature = "std")]
-        let value = self.seconds();
+        {
+            f.debug_tuple("FramePeriod").field(&self.seconds()).finish()
+        }
         #[cfg(not(feature = "std"))]
-        let value = self.0;
-        f.debug_tuple("FramePeriod").field(&value).finish()
+        {
+            f.debug_struct("FramePeriod")
+                .field("bits", &self.0)
+                .finish()
+        }
     }
 }
 

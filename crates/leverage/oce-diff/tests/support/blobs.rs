@@ -91,6 +91,24 @@ pub fn reseal(blob: &mut [u8]) {
     blob[body..].copy_from_slice(&crc.to_le_bytes());
 }
 
+/// The blob with a frame period of `seconds` recorded, resealed. `blob` records none and its
+/// program has no moving window, so this is the blob of that program compiled for the period:
+/// section 6 (its id, its length, the bits of the seconds) before the trailer, and the total
+/// length, found as the one place that states it.
+pub fn with_frame_period(blob: &[u8], seconds: f64) -> Vec<u8> {
+    let length = |bytes: usize| u32::try_from(bytes).expect("a short blob").to_le_bytes();
+    let at = only_occurrence(blob, &length(blob.len()), "the total length");
+    let mut changed = blob[..blob.len() - 4].to_vec();
+    changed.extend_from_slice(&6u32.to_le_bytes());
+    changed.extend_from_slice(&8u32.to_le_bytes());
+    changed.extend_from_slice(&seconds.to_bits().to_le_bytes());
+    changed.extend_from_slice(&[0; 4]);
+    let total = length(changed.len());
+    changed[at..at + 4].copy_from_slice(&total);
+    reseal(&mut changed);
+    changed
+}
+
 /// The offsets at which `needle` starts in `haystack`.
 pub fn occurrences(haystack: &[u8], needle: &[u8]) -> Vec<usize> {
     haystack

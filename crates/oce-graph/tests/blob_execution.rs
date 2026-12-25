@@ -464,12 +464,12 @@ fn a_refused_period_is_printed_as_bits_without_std() {
         }
     );
     let shown = if cfg!(feature = "std") {
-        "10.0".to_owned()
+        "FramePeriod(10.0)".to_owned()
     } else {
-        DECLARED_SECONDS.to_bits().to_string()
+        format!("FramePeriod {{ bits: {} }}", DECLARED_SECONDS.to_bits())
     };
     assert_eq!(
         format!("{error:?}"),
-        format!("FramePeriodMismatch {{ recorded: Some(FramePeriod({shown})), requested: None }}")
+        format!("FramePeriodMismatch {{ recorded: Some({shown}), requested: None }}")
     );
 }

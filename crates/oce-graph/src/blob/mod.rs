@@ -20,9 +20,12 @@
 //! pass [`decode()`] runs, whose result is dropped.
 //!
 //! A program compiled for a declared frame period ([`oce_blocks::FramePeriod`]) records it in the
-//! blob's one optional section. [`decode()`] builds the blocks for that period and
-//! [`Decoded::source`] hands it on, so no copy of a program runs with windows of another size than
-//! its blob describes. [`Executable::from_blob_declared`] refuses a blob of another period.
+//! blob's one optional section. [`decode()`] builds the blocks for that period, so a program
+//! decoded from bytes has moving windows of the size its blob describes, and [`Decoded::source`]
+//! hands the period on to [`encode()`]. That holds for a [`Decoded`] as [`decode()`] returned it:
+//! its fields are public, and a caller that replaces the blocks or the period has to keep the two
+//! together. [`encode()`] compares their state lengths; neither executable's `from_decoded` does.
+//! [`Executable::from_blob_declared`] refuses a blob of another period.
 //!
 //! This one module owns the format in both directions (the tag tables, the section layout, the
 //! checks), so the encoder and decoder cannot drift. The user-facing contract is

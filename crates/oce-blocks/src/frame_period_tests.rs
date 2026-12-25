@@ -55,6 +55,21 @@ fn every_other_period_is_kept_bit_for_bit() {
     );
 }
 
+/// A content id does not cover the period, so a host that caches compiled programs adds the
+/// declared period, or that there is none, to its key.
+#[test]
+fn a_declared_period_is_part_of_a_cache_key() {
+    let period = |seconds| Some(FramePeriod::from_seconds(seconds).unwrap());
+    let mut programs = std::collections::HashMap::new();
+    for (program, declared) in [None, period(10.0), period(60.0)].into_iter().enumerate() {
+        assert_eq!(programs.insert(("content id", declared), program), None);
+    }
+    assert_eq!(programs[&("content id", None)], 0);
+    assert_eq!(programs[&("content id", period(10.0))], 1);
+    assert_eq!(programs[&("content id", period(60.0))], 2);
+    assert!(!programs.contains_key(&("content id", period(60.0f64.next_up()))));
+}
+
 /// Everything a loader reads from an instance, but the state.
 fn description(block: &dyn Block) -> String {
     let signature = block.resolved_signature();
@@ -76,6 +91,14 @@ fn seeded_state(block: &dyn Block, params: &ParamTable) -> Vec<u64> {
     words
 }
 
+/// Over the whole registry: a declared period leaves the ports, kind, feedthrough, constructed
+/// words, state contract revision and initial state of every class alone, but for the length of
+/// the window's region.
+///
+/// It holds [`Block::declare_frame_period`]'s rule only in part. It runs no frame, so it does not
+/// see outputs, coefficients or warnings that depend on the period, and it builds each class from
+/// its default parameters, for four periods. A class that starts to use the period needs a test of
+/// its own that two periods of one state length give the same block.
 #[test]
 fn a_declared_period_changes_only_the_state_length_of_the_window_class() {
     let params = ParamTable::default();

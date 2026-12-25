@@ -1,6 +1,6 @@
 //! Section 6 of a compiled-schedule blob, the declared frame period (issue #1313): what it
-//! changes in the bytes, that every copy of a program keeps it, every malformed form of it, and
-//! the two refusals that keep a program from running with windows its blob does not describe.
+//! changes in the bytes, that a decoded program keeps it, every malformed form of it, and the
+//! two refusals that keep a decoded program from running with windows its blob does not describe.
 //!
 //! The programs are G36 catalog blobs compiled again for a period (`support/blob_declared.rs`),
 //! because no host can declare one yet. `oce-graph`'s `blob_execution` test runs one of them.
@@ -110,7 +110,7 @@ fn a_blob_the_facade_writes_records_no_period() {
 }
 
 #[test]
-fn a_windowless_program_gains_section_6_and_no_other_byte_moves() {
+fn a_windowless_program_gains_section_6_and_a_new_total_length_and_trailer_alone() {
     let undeclared = golden(WINDOWLESS);
     for period in legal_periods() {
         let declared = compiled_for(&undeclared, Some(period));
@@ -494,7 +494,7 @@ fn a_blob_whose_windows_are_not_the_recorded_period_s_is_refused() {
 }
 
 #[test]
-fn the_encoder_refuses_blocks_built_for_another_period_than_it_records() {
+fn the_encoder_refuses_a_block_whose_state_length_is_not_the_recorded_period_s() {
     let bytes = golden(WINDOWED[0]);
     let decoded = decode(&bytes).unwrap();
     let window = decoded
@@ -531,25 +531,32 @@ fn the_encoder_refuses_blocks_built_for_another_period_than_it_records() {
     assert!(encoded(Some(period(10.0)), near).unwrap() == compiled_for(&bytes, near));
 
     // The same check refuses a block whose parameters give another length than the model's do.
-    let mut other = blocks_for(&decoded, None);
-    let mut params = decoded.model.blocks[window].params.clone();
-    for (name, value) in &mut params.values {
-        if &**name == "delta" {
-            *value = Value::Real(5_000.0);
+    let with_window_of = |delta: f64, declared: Option<FramePeriod>| {
+        let mut other = blocks_for(&decoded, declared);
+        let mut params = decoded.model.blocks[window].params.clone();
+        for (name, value) in &mut params.values {
+            if &**name == "delta" {
+                *value = Value::Real(delta);
+            }
         }
-    }
-    other[window] = oce_blocks::lookup(WINDOW).unwrap().build(&params, None);
-    assert_eq!(
+        other[window] = oce_blocks::lookup(WINDOW).unwrap().build(&params, declared);
         encode(&BlobSource {
             blocks: &other,
+            frame_period: declared,
             ..decoded.source()
         })
-        .err(),
+    };
+    assert_eq!(
+        with_window_of(5_000.0, None).err(),
         Some(BlobError::Unencodable {
             fault: EncodeFault::StateLengthMismatch,
             index: u32::try_from(window).unwrap(),
         })
     );
+    // The length is all it compares. A window of 299 s at 10 s also has 61 slots, so that block
+    // passes for the model's 300 s, and the blob has the model's parameters.
+    let ten = Some(period(10.0));
+    assert!(with_window_of(299.0, ten).unwrap() == compiled_for(&bytes, ten));
 }
 
 #[test]
