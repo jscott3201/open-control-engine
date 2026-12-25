@@ -3,9 +3,10 @@
 
 use alloc::vec;
 
-use oce_blocks::{BlockKind, Diagnostics};
+use oce_blocks::{BlockKind, Diagnostics, FramePeriod};
 use oce_model::Value;
 
+use super::frame_period::decode_declared;
 use super::{BlobError, BlobInput, BlobOutput, Decoded, RestoreFault, decode};
 use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteInputPolicy};
 
@@ -249,10 +250,29 @@ impl<'a> Executable<'a> {
     /// Decode `bytes` ([`decode()`]) into an executable at model time zero, before its first
     /// frame, with sequence zero and the default [`NonFiniteInputPolicy::Refuse`].
     ///
+    /// The executable runs for the frame period the blob records, if it records one:
+    /// [`Self::declared_frame_period`] reports it. Use [`Self::from_blob_declared`] to require one.
+    ///
     /// # Errors
     /// The decoder's [`BlobError`]; never a panic.
     pub fn from_blob(bytes: &'a [u8]) -> Result<Self, BlobError> {
         decode(bytes).map(Self::from_decoded)
+    }
+
+    /// [`Self::from_blob`] for a host whose frame period is fixed, such as a firmware timer: refuse
+    /// a blob compiled for another period than `requested`. `None` asks for a blob that records no
+    /// period, so a host that declares nothing is refused a blob that records one.
+    ///
+    /// # Errors
+    /// [`BlobError::FramePeriodMismatch`] with both periods when they differ, whether or not a
+    /// block of the program depends on the period; otherwise the decoder's [`BlobError`]. A
+    /// malformed blob is refused as malformed first, and a mismatch before any block is built.
+    /// Never a panic.
+    pub fn from_blob_declared(
+        bytes: &'a [u8],
+        requested: Option<FramePeriod>,
+    ) -> Result<Self, BlobError> {
+        decode_declared(bytes, requested).map(Self::from_decoded)
     }
 
     /// Wrap an already decoded executable, before its first frame.
@@ -413,6 +433,14 @@ impl<'a> Executable<'a> {
     #[must_use]
     pub fn content_id(&self) -> Option<[u8; 32]> {
         self.decoded.content_id
+    }
+
+    /// The declared frame period the program was compiled for, as the blob records it; `None` when
+    /// it records none. It sized the program's moving windows. Nothing compares it with the times
+    /// of the frames that come.
+    #[must_use]
+    pub fn declared_frame_period(&self) -> Option<FramePeriod> {
+        self.decoded.frame_period
     }
 
     /// The decoded executable: model arena, schedule, blocks and run state, read-only.

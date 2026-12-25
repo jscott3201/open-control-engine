@@ -19,7 +19,7 @@
 
 use alloc::vec::Vec;
 
-use oce_blocks::{BlockKind, lookup};
+use oce_blocks::{BlockKind, FramePeriod, lookup};
 
 use super::decode::{build, index_u32};
 use super::error::{BlobError, InstanceField};
@@ -68,6 +68,9 @@ pub struct Summary<'a> {
     /// The content-id field verbatim, or `None` when it is 32 zero bytes (no content id). The
     /// bytes are never interpreted here; see [`content_id_field`](super::content_id_field).
     pub content_id: Option<[u8; 32]>,
+    /// The declared frame period the blob records, or `None` when it records none. The content id
+    /// does not cover it.
+    pub frame_period: Option<FramePeriod>,
     /// The class table, in blob order.
     pub classes: Vec<SummaryClass<'a>>,
     /// One record per block instance, in block id order.
@@ -264,6 +267,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Summary<'_>, BlobError> {
         format_version: FORMAT_VERSION,
         engine_version: ENGINE_VERSION,
         content_id: recorded_content_id(layout.content_id),
+        frame_period: layout.frame_period,
         classes,
         instances,
         inputs,

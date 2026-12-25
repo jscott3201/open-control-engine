@@ -21,11 +21,11 @@
 
 use std::collections::BTreeMap;
 
-use oce_api::{BlobError, BlobSummary, ContentId, OcError, inspect_blob};
+use oce_api::{BlobError, BlobSummary, ContentId, FramePeriod, OcError, inspect_blob};
 use serde::{Serialize, Serializer};
 
 use crate::changes::{Entry, sort_section};
-use crate::data::Side;
+use crate::data::{Literal, Side};
 use crate::error::DiffError;
 use crate::work::{Counted, visited};
 
@@ -102,18 +102,24 @@ impl Entry for ClassChange {
     }
 }
 
-/// One side of a blob comparison: the content id its header records, and this build's verdict on
-/// it.
+/// One side of a blob comparison: the content id its header records, the frame period it records,
+/// and this build's verdict on it.
 ///
-/// Written as `{"accepted", "content_id"}`. The refusal itself is the facade's typed
-/// [`BlobError`], kept in memory only, so a change to the facade's wording of a refusal moves no
-/// golden.
+/// Written as `{"accepted", "content_id"}`, with `"frame_period"` beside them only when the blob
+/// records a period: a Real as the diff writes one ([`Literal::Real`]), in seconds. The refusal
+/// itself is the facade's typed [`BlobError`], kept in memory only, so a change to the facade's
+/// wording of a refusal moves no golden.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BlobSide {
     /// The canonical content id the blob's header records (`BlobSummary::content_id`), read and
     /// never recomputed; `None` when the header records none (32 zero bytes).
     pub content_id: Option<ContentId>,
+    /// The declared frame period the blob records (`BlobSummary::frame_period`); `None` when it
+    /// records none. It is shown, not compared: two blobs of one model that differ only here have
+    /// one content id and one class table, and `initial_state` differs where the period sized a
+    /// moving window.
+    pub frame_period: Option<FramePeriod>,
     /// This build's verdict on the blob (`BlobSummary::decode_refusal`): `None` when its full
     /// decoder accepts the bytes, or the decoder's own first refusal when it does not.
     pub decode_refusal: Option<BlobError>,
@@ -135,10 +141,15 @@ impl Serialize for BlobSide {
         struct Written<'a> {
             accepted: bool,
             content_id: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            frame_period: Option<Literal>,
         }
         Written {
             accepted: self.accepted(),
             content_id: self.content_id.as_ref().map(ContentId::as_str),
+            frame_period: self
+                .frame_period
+                .map(|period| Literal::real(period.seconds())),
         }
         .serialize(serializer)
     }
@@ -146,7 +157,7 @@ impl Serialize for BlobSide {
 
 /// Two compiled-schedule blobs compared as same or different (diff note, decision 15).
 ///
-/// Four facts about the pair and each side's own two: whether the bytes are equal; whether the
+/// Four facts about the pair and each side's own three: whether the bytes are equal; whether the
 /// recorded content ids are; the class-table entries that differ, by class path; and whether the
 /// per-instance initial-state CRCs are. Nothing else a blob holds is compared (no parameter,
 /// connection, schedule or I/O path), and only the initial state is compared block id by block
@@ -258,6 +269,7 @@ fn refused(side: Side, error: OcError) -> DiffError {
 fn side(summary: &BlobSummary) -> BlobSide {
     BlobSide {
         content_id: summary.content_id.clone(),
+        frame_period: summary.frame_period,
         decode_refusal: summary.decode_refusal,
     }
 }

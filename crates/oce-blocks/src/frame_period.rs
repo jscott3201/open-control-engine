@@ -5,10 +5,12 @@
 //! one-second host (`docs/design/declared-frame-period.md`). Without a declared period every
 //! block is exactly what its registry constructor makes.
 //!
-//! No loader calls [`RegistryEntry::build`] yet, so no loaded program differs. The
-//! compiled-schedule blob (issue #1313) and the facade (issue #1314) take it up next.
+//! The compiled-schedule blob records the period a program was built for, and its decoder calls
+//! [`RegistryEntry::build`] with it (issue #1313). The facade does not declare one yet, so no
+//! loaded program differs (issue #1314).
 
 use alloc::boxed::Box;
+use core::num::NonZeroU64;
 
 use oce_model::ParamTable;
 
@@ -25,7 +27,9 @@ mod tests;
 ///
 /// # Invariants
 /// The value is finite and greater than zero. It is never NaN, so equality is total and two equal
-/// periods have equal bits.
+/// periods have equal bits. The type holds those bits, which are never zero, so an
+/// `Option<FramePeriod>` is eight bytes: errors that carry two of them pass through every step of
+/// the blob decoder a firmware image embeds.
 ///
 /// ```
 /// use oce_blocks::{FramePeriod, FramePeriodError};
@@ -34,11 +38,26 @@ mod tests;
 /// assert_eq!(FramePeriod::from_seconds(0.0), Err(FramePeriodError::NotPositive));
 /// # Ok::<(), FramePeriodError>(())
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FramePeriod(f64);
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FramePeriod(NonZeroU64);
 
-// Sound because the constructor refuses NaN, the one value that is not equal to itself.
-impl Eq for FramePeriod {}
+/// The seconds, as `FramePeriod(60.0)`. Without `std` it is their IEEE-754 bits, as
+/// `FramePeriod { bits: 4633641066610819072 }`: a firmware image that prints a blob error with
+/// `{:?}` would otherwise link the float formatting of `core::fmt`.
+impl core::fmt::Debug for FramePeriod {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        #[cfg(feature = "std")]
+        {
+            f.debug_tuple("FramePeriod").field(&self.seconds()).finish()
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            f.debug_struct("FramePeriod")
+                .field("bits", &self.0)
+                .finish()
+        }
+    }
+}
 
 impl FramePeriod {
     /// Check `seconds` and declare it as the frame period.
@@ -49,18 +68,18 @@ impl FramePeriod {
     /// panics.
     pub const fn from_seconds(seconds: f64) -> Result<Self, FramePeriodError> {
         if !seconds.is_finite() {
-            Err(FramePeriodError::NotFinite)
-        } else if seconds <= 0.0 {
-            Err(FramePeriodError::NotPositive)
-        } else {
-            Ok(Self(seconds))
+            return Err(FramePeriodError::NotFinite);
+        }
+        match NonZeroU64::new(seconds.to_bits()) {
+            Some(bits) if seconds > 0.0 => Ok(Self(bits)),
+            _ => Err(FramePeriodError::NotPositive),
         }
     }
 
     /// The period in seconds: finite, greater than zero, and the bits that were declared.
     #[must_use]
     pub const fn seconds(self) -> f64 {
-        self.0
+        f64::from_bits(self.0.get())
     }
 }
 
@@ -99,7 +118,8 @@ impl RegistryEntry {
     /// signature hash ([`crate::class_signature_hash`]) is taken that way, from a default
     /// instance, and does not depend on any declared period.
     ///
-    /// No loader calls this yet, so a host cannot declare a period (issues #1313 and #1314).
+    /// The blob decoder calls this with the period its blob records. The facade does not call it
+    /// yet, so a host cannot declare a period (issue #1314).
     ///
     /// Never panics for a registered class.
     #[must_use]

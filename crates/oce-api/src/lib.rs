@@ -153,6 +153,10 @@ pub use io::{
 pub use loading::{LoadReport, LoadedModel};
 pub use observations::{AssertEvent, AssertLevel};
 pub use oce_blocks::RuntimeWarningCode;
+/// The checked frame period a host declares, in seconds, and why a value is not one. A
+/// compiled-schedule blob can record a period ([`BlobSummary::frame_period`]). No engine takes one
+/// yet.
+pub use oce_blocks::{FramePeriod, FramePeriodError};
 /// This build's engine version: the major, minor and patch of the workspace version that the core
 /// crates and `oce-api` share (`workspace.package.version`). A pre-release or build suffix is
 /// dropped, so `0.5.0-rc.1` and `0.5.0` are the same engine version.

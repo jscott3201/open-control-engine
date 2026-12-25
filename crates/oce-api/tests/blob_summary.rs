@@ -416,6 +416,7 @@ fn an_executable_with_no_blocks_summarises_to_empty_lists() {
                 ENGINE_VERSION.patch
             ],
             content_id: None,
+            frame_period: None,
             target_bound: false,
             classes: vec![],
             instances: vec![],

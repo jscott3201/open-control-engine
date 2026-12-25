@@ -1,0 +1,18 @@
+{
+  "base": {
+    "accepted": true,
+    "content_id": "oce:canon1:6d085d714a161a4772e0f2a3157292d71ea2641f08cf80641565443f64010ce7"
+  },
+  "classes": [],
+  "content_id": "same",
+  "head": {
+    "accepted": true,
+    "content_id": "oce:canon1:6d085d714a161a4772e0f2a3157292d71ea2641f08cf80641565443f64010ce7",
+    "frame_period": {
+      "bits": "0x4024000000000000",
+      "real": "10.0"
+    }
+  },
+  "initial_state": "different",
+  "same_bytes": false
+}

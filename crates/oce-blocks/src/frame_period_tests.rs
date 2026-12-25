@@ -76,6 +76,14 @@ fn seeded_state(block: &dyn Block, params: &ParamTable) -> Vec<u64> {
     words
 }
 
+/// Over the whole registry: a declared period leaves the ports, kind, feedthrough, constructed
+/// words, state contract revision and initial state of every class alone, but for the length of
+/// the window's region.
+///
+/// It holds [`Block::declare_frame_period`]'s rule only in part. It runs no frame, so it does not
+/// see outputs, coefficients or warnings that depend on the period, and it builds each class from
+/// its default parameters, for four periods. A class that starts to use the period needs a test of
+/// its own that two periods of one state length give the same block.
 #[test]
 fn a_declared_period_changes_only_the_state_length_of_the_window_class() {
     let params = ParamTable::default();

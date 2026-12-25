@@ -684,6 +684,15 @@ pub trait Block: Send + Sync {
     /// not change its ports, its [`Block::kind`], its feedthrough or its
     /// [`Block::constructed_words`]: those are also read from instances built without the period.
     ///
+    /// **The period may change a block only through its state length.** Two periods that give one
+    /// parameter table the same length must give the same block: the same outputs, coefficients,
+    /// initial state and warnings. The blob encoder (`oce_graph::blob::encode`) relies on it: the
+    /// state length is all it compares to tell that a blob would record another period than its
+    /// blocks were built for. A block that used the period in any other way would pass with a wrong
+    /// period recorded. The decoder would then refuse a different initial state, by its CRC, and
+    /// would run different outputs or coefficients without a word. So a class that needs more than
+    /// a length must first give the encoder another way to tell.
+    ///
     /// The default ignores the period. `CDL.Reals.MovingAverage` is the only registered class that
     /// uses it. A block that delegates to another must forward it. Never panics.
     fn declare_frame_period(&mut self, _period: FramePeriod) {}

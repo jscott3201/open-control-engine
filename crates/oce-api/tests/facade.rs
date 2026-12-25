@@ -21,6 +21,8 @@ use std::path::Path;
 // Helpers that several modules share, declared once for the whole binary.
 #[path = "support/blob_corpus.rs"]
 mod blob_corpus;
+#[path = "support/blob_declared.rs"]
+mod blob_declared;
 #[path = "support/blob_image.rs"]
 mod blob_image;
 #[path = "support/blob_models.rs"]
@@ -48,6 +50,7 @@ mod blob_constructed_budget;
 mod blob_continuous_loop;
 mod blob_element_shapes;
 mod blob_event_input_schedule;
+mod blob_frame_period;
 mod blob_fuzz;
 mod blob_hostile_bytes;
 mod blob_hostile_io_schedule;
