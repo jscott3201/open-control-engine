@@ -500,7 +500,7 @@ length, its trailer algorithm, its body) cannot be read until the version is kno
 | Engine version | `EngineVersionMismatch` | `EngineVersionMismatch` |
 | Total or body length | `Malformed`, `LengthMismatch` | `MalformedSnapshot` at offset 22 |
 | Integrity trailer | `IntegrityMismatch` (CRC-32C) | `IntegrityMismatch` (FNV-1a-128) |
-| Then | profile, flags, structure, classes, … | body, fingerprint, flags, … |
+| Then | profile, flags, structure, classes, … | the body's fields in their order |
 
 So an artefact another engine version wrote reports `EngineVersionMismatch` however else it is
 damaged, unless it is over the size limit, too short to hold a header, not of its kind or of

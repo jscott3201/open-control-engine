@@ -6,7 +6,7 @@
 //! any number of short nodes: a `Constant` whose output fans out to `n` blocks, a block with `n`
 //! wired ports, a boundary input that drives `n` blocks or `n` boundary outputs. The facade held
 //! a copy of the long IRI for each: every `ConnectionDto` copied its source point's key, every
-//! `PointDto` its owner block's, the content id's records their block names and the state
+//! `PointDto` its owner block's, the content id's records their block names and the program
 //! manifest every connector key's block IRI. A fanned-out `Constant` with a 64 KiB IRI and 256
 //! targets, a 161 KB document, was held at 17.4 MB and its id computed at a 33.7 MB peak. Each
 //! is now a shared handle, a borrow or an index, so what is held or requested for each reference
@@ -225,6 +225,9 @@ struct Costs {
     /// The peak of `state_snapshot`, and the snapshot's length.
     snapshot_peak: u64,
     snapshot_len: usize,
+    /// The peak of `program_manifest`, and the export's length.
+    export_peak: u64,
+    export_len: usize,
     /// The peak of `checkpoint`.
     checkpoint_peak: u64,
     /// The peak of `topology`, and every byte it requests, freed or not.
@@ -277,6 +280,10 @@ fn costs(shape: Shape, l: usize, n: usize) -> Costs {
     let snapshot = measure(|| {
         snapshot_len = engine.state_snapshot().expect("snapshot").as_bytes().len();
     });
+    let mut export_len = 0;
+    let export = measure(|| {
+        export_len = engine.program_manifest().expect("export").as_bytes().len();
+    });
     let checkpoint = measure(|| drop(engine.checkpoint().expect("checkpoint")));
     let topology = measure(|| drop(engine.topology()));
     Costs {
@@ -294,6 +301,8 @@ fn costs(shape: Shape, l: usize, n: usize) -> Costs {
         canonical_len,
         snapshot_peak: peak(snapshot),
         snapshot_len,
+        export_peak: peak(export),
+        export_len,
         checkpoint_peak: peak(checkpoint),
         topology_peak: peak(topology),
         topology_requested: topology.bytes_total,
@@ -337,7 +346,7 @@ impl Grid {
 }
 
 /// Every stage, by name, and the copies of the identity a reference may cost there beyond what
-/// the stage returns (the canonical and snapshot bytes are the format's and carry the names).
+/// the stage returns (the canonical and the exported bytes are the format's and carry the names).
 const SHAPES: [Shape; 6] = [
     Shape::FanOut,
     Shape::FanIn,
@@ -420,49 +429,54 @@ fn the_canonical_bytes_cost_what_they_spell() {
 }
 
 #[test]
-fn a_state_manifest_names_each_block_once_however_many_keys_carry_it() {
-    // A snapshot's bytes spell a block's IRI in every connector key that names the block; that
-    // is the format, and `MAX_SNAPSHOT_BYTES` caps the bytes. The manifest the load records shares
-    // the IRI instead (the engine's own figures are in the load test above), and its encoding is
-    // counted before it is written, so what is left for each reference is the bytes: a snapshot
-    // encodes the manifest, writes the snapshot and reads it back. A checkpoint counts a reference
-    // to the record and copies no name. [measured, copies a reference (snapshot peak / bytes):
-    // fan-out 8 / 2, fan-in 22 / 6, both ends 30 / 8, boundary input 4 / 1, boundary outputs
-    // 4 / 1, passed through 60 / 16; a checkpoint peak of 0 at every shape, where it was 2, 5, 7,
-    // 1, 1 and 14 while each checkpoint built and encoded a manifest of its own (issue #1278)]
-    // Each shape's measured copies of the snapshot peak, pinned to within half a copy: one copy of
-    // a key restored anywhere in the manifest moves it by a whole copy a reference, which the
-    // byte-relative ceiling below alone could absorb.
-    let measured = |shape| match shape {
-        Shape::FanOut => 8.0,
-        Shape::FanIn => 22.0,
-        Shape::Between => 30.0,
-        Shape::BoundaryFanOut | Shape::BoundaryOutputs => 4.0,
-        Shape::PassThrough => 60.0,
-    };
+fn a_program_manifest_names_each_block_once_however_many_keys_carry_it() {
+    // An export spells a block's IRI in every connector key that names the block; that is the
+    // format, and `MAX_SNAPSHOT_BYTES` caps the bytes. The manifest the load hashes shares the IRI
+    // instead (the engine's own figures are in the load test above), and its encoding is
+    // counted before it is written, so what is left for each reference is the bytes, the text the
+    // decoder owns and the second encoding it compares the bytes with. [measured, copies a
+    // reference: a peak of three times the bytes at every shape]
+    // Each peak and length is pinned to within half a copy: one copy of a key restored anywhere
+    // in the manifest moves the peak by a whole copy a reference, which the byte-relative ceiling
+    // below alone could absorb.
+    let measured = [(6, 2), (15, 5), (21, 7), (3, 1), (3, 1), (42, 14)];
+    let mut rounded = Vec::new();
     for shape in SHAPES {
         let grid = grid(shape);
-        let bytes = grid.copies(|c| c.snapshot_len as f64);
-        let snapshot = grid.copies(|c| c.snapshot_peak as f64);
-        let checkpoint = grid.copies(|c| c.checkpoint_peak as f64);
-        let measured = measured(shape);
-        for value in &snapshot {
+        let bytes = grid.copies(|c| c.export_len as f64);
+        let export = grid.copies(|c| c.export_peak as f64);
+        for (bytes, export) in bytes.iter().zip(&export) {
             assert!(
-                (value - measured).abs() < 0.5,
-                "{shape:?}: a snapshot peak of {value} copies a reference, {measured} measured"
+                *export <= 4.0 * bytes + NONE,
+                "{shape:?}: an export peak of {export} copies a reference for {bytes} in the bytes"
+            );
+            rounded.push((export.round() as i32, bytes.round() as i32));
+        }
+    }
+    // Every shape twice, at 16 and at 32 references.
+    let twice: Vec<_> = measured.iter().flat_map(|row| [*row; 2]).collect();
+    assert_eq!(rounded, twice, "peak and bytes, in the order of `SHAPES`");
+}
+
+#[test]
+fn a_snapshot_and_a_checkpoint_carry_no_name_for_a_reference() {
+    // A snapshot holds its program's identity and the values in the manifest's order, so a long
+    // name costs it nothing, neither in its bytes nor while it is built (issue #1261). [measured:
+    // 0.00 copies a reference at every shape; before, the bytes spelled 2, 6, 8, 1, 1 and 16 and
+    // the peak was 8, 22, 30, 4, 4 and 60, in the order of `SHAPES`. A checkpoint cost 2, 5, 7, 1,
+    // 1 and 14 while each built and encoded a manifest of its own (issue #1278)]
+    for shape in SHAPES {
+        let grid = grid(shape);
+        for (stage, copies) in [
+            ("snapshot peak", grid.copies(|c| c.snapshot_peak as f64)),
+            ("snapshot bytes", grid.copies(|c| c.snapshot_len as f64)),
+            ("checkpoint peak", grid.copies(|c| c.checkpoint_peak as f64)),
+        ] {
+            assert!(
+                copies.iter().all(|c| *c <= NONE),
+                "{shape:?} {stage}: {copies:?} copies a reference"
             );
         }
-        for (bytes, snapshot) in bytes.iter().zip(&snapshot) {
-            assert!(
-                *snapshot <= 4.0 * bytes + NONE,
-                "{shape:?}: a snapshot peak of {snapshot} copies a reference for {bytes} in the \
-                 bytes"
-            );
-        }
-        assert!(
-            checkpoint.iter().all(|copies| *copies <= NONE),
-            "{shape:?}: a checkpoint peak of {checkpoint:?} copies a reference"
-        );
     }
 }
 

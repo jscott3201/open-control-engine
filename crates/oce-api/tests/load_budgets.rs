@@ -403,7 +403,7 @@ fn the_label_budget_is_checked_before_the_canonical_budget() {
 }
 
 /// A root input `p:u`, whose path is `path_bytes` longer than written, driving `targets` `Abs`
-/// blocks: the snapshot spells the path once per input, the canonical encoding not at all.
+/// blocks: the program manifest spells the path once per input, the canonical encoding not at all.
 fn boundary_fanned_out(path_bytes: usize, targets: usize) -> Vec<u8> {
     let mut nodes = Vec::new();
     let mut blocks = Vec::new();
@@ -429,9 +429,9 @@ fn boundary_fanned_out(path_bytes: usize, targets: usize) -> Vec<u8> {
 }
 
 #[test]
-fn a_snapshot_past_the_cap_is_refused_at_load_at_the_cost_of_its_records() {
-    // 80 and then 160 inputs driven by a 1 MiB and by a 2 MiB path: snapshots of 80 to 320 MiB,
-    // all refused at load. Each further input would add the path to the snapshot; to the
+fn a_manifest_past_the_cap_is_refused_at_load_at_the_cost_of_its_records() {
+    // 80 and then 160 inputs driven by a 1 MiB and by a 2 MiB path: manifests of 80 to 320 MiB,
+    // all refused at load. Each further input would add the path to the manifest; to the
     // refusal it adds its records and its nodes, the same whatever the path's length.
     let requested = |path_bytes: usize, targets: usize| {
         let document = boundary_fanned_out(path_bytes, targets);
@@ -439,7 +439,7 @@ fn a_snapshot_past_the_cap_is_refused_at_load_at_the_cost_of_its_records() {
         let info = measure(|| outcome = Some(Engine::new().load_cxf(&document)));
         let error = outcome.expect("ran").map(drop).expect_err("past the cap");
         let message = budget_refusal(&error);
-        assert!(message.contains("durable state snapshot"), "{message}");
+        assert!(message.contains("program manifest"), "{message}");
         i128::from(info.bytes_total)
     };
     let further = |path_bytes| requested(path_bytes, 160) - requested(path_bytes, 80);
@@ -451,8 +451,8 @@ fn a_snapshot_past_the_cap_is_refused_at_load_at_the_cost_of_its_records() {
 }
 
 #[test]
-fn the_canonical_budget_is_checked_before_the_snapshot_is_counted() {
-    // 70 wires from a 512 KiB name: an encoding of about 35 MiB and a snapshot of about 70 MiB,
+fn the_canonical_budget_is_checked_before_the_manifest_is_counted() {
+    // 70 wires from a 512 KiB name: an encoding of about 35 MiB and a manifest of about 70 MiB,
     // past both. The canonical budget, which runs first, is the one refusal.
     let error = Engine::new()
         .load_cxf(&fanned_out(524_288, 70, 1))
@@ -463,11 +463,11 @@ fn the_canonical_budget_is_checked_before_the_snapshot_is_counted() {
 }
 
 #[test]
-fn a_long_block_with_many_unwired_ports_is_refused_for_its_snapshot() {
+fn a_long_block_with_many_unwired_ports_is_refused_for_its_manifest() {
     // A `RealScalarReplicator` whose 64 KiB IRI is written once, with 1,100 short-IRI outputs
-    // that drive nothing: the canonical encoding names the block once, and the snapshot names it
-    // in every key of every port, about 430 MB. The keys of the connectors' values pass the cap
-    // on their own, which the count measures rather than stopping at.
+    // that drive nothing: the canonical encoding names the block once, and the manifest names
+    // it in every key of every port, about 360 MB. The keys of the connectors alone pass the cap,
+    // which the count measures rather than stopping at.
     let outputs: Vec<String> = (1..=1_100).map(|i| format!("urn:r.y_{i}")).collect();
     let listed: Vec<String> = outputs
         .iter()
@@ -496,22 +496,22 @@ fn a_long_block_with_many_unwired_ports_is_refused_for_its_snapshot() {
         .map(drop)
         .expect_err("past the cap");
     let message = budget_refusal(&error);
-    assert!(message.contains("durable state snapshot"), "{message}");
-    // The count runs past the cap and names the whole length, about 430 MB.
+    assert!(message.contains("program manifest"), "{message}");
+    // The count runs past the cap and names the whole length, about 360 MB.
     let taken: usize = message
         .split("would take ")
         .nth(1)
         .and_then(|rest| rest.split(" bytes").next())
         .and_then(|digits| digits.parse().ok())
         .unwrap_or_else(|| panic!("a length in bytes: {message}"));
-    assert!(taken > 6 * 1_100 * 65_536, "{message}");
+    assert!(taken > 5 * 1_100 * 65_536, "{message}");
 }
 
 #[test]
 fn each_size_refusal_is_recorded_at_the_stage_the_load_is_in() {
     // No size refusal has a stage of its own (issue #817, owner ruling of 2026-11-28): a receipt
     // names the stage the load was in when the check ran. The labels and the canonical encoding
-    // are counted while the load is in `Validation`, after the validator's rules; the snapshot is
+    // are counted while the load is in `Validation`, after the validator's rules; the manifest is
     // counted last, while it is in `Projection`.
     let refused = |document: &[u8]| {
         Engine::new()
@@ -525,7 +525,7 @@ fn each_size_refusal_is_recorded_at_the_stage_the_load_is_in() {
     let canonical = refused(&fanned_out(524_288, 70, 1));
     assert!(budget_refusal(canonical.error()).contains("canonical encoding"));
     assert_eq!(canonical.stage(), DiagnosticStage::Validation);
-    let snapshot = refused(&boundary_fanned_out(1 << 20, 80));
-    assert!(budget_refusal(snapshot.error()).contains("durable state snapshot"));
-    assert_eq!(snapshot.stage(), DiagnosticStage::Projection);
+    let manifest = refused(&boundary_fanned_out(1 << 20, 80));
+    assert!(budget_refusal(manifest.error()).contains("program manifest"));
+    assert_eq!(manifest.stage(), DiagnosticStage::Projection);
 }

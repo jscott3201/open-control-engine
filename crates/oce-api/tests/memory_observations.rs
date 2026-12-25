@@ -1,7 +1,8 @@
 //! Report the heap a loaded engine keeps, the heap one `RunSeed::fresh_engine` child adds beside
 //! the program it shares with its seed, the heap of the graph a child gets when it is tuned, the
-//! length of a durable state snapshot, the allocations of one capture and the heap of a
-//! checkpoint, for the frame harness's five fixtures in each execution mode.
+//! length of a durable state snapshot, the allocations of one capture, the heap of a checkpoint
+//! and the length and cost of an exported program manifest, for the frame harness's five fixtures
+//! and a program the size of an air handler, in each execution mode.
 //!
 //! Every figure is a count of requested heap bytes or allocations on the measuring thread, from
 //! the counting allocator this binary already links. None is a time. The assertions hold
@@ -17,14 +18,20 @@ use std::hint::black_box;
 // from the codec; the facade's snapshot tests share it.
 #[path = "support/snapshot_bytes.rs"]
 mod snapshot_bytes;
-use snapshot_bytes::{BODY_LENGTH_FIELD, HEADER_BYTES, TRAILER_BYTES};
+use snapshot_bytes::{
+    BODY_LENGTH_FIELD, HEADER_BYTES, IDENTITY_FIELD, TRAILER_BYTES, exported_manifest, identity,
+    stamped_version,
+};
+
+#[path = "support/air_handler.rs"]
+mod air_handler;
 
 /// The magic every snapshot starts with (`docs/state-compatibility.md`).
 const SNAPSHOT_MAGIC: &[u8; 8] = b"OCESTAT\0";
-/// The snapshot byte cap, inclusive (`docs/state-compatibility.md`).
+/// The magic every exported manifest starts with.
+const EXPORT_MAGIC: &[u8; 8] = b"OCEPROG\0";
+/// The byte cap of both, inclusive (`docs/state-compatibility.md`).
 const MAX_SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
-/// The previous frame's time: absent before the first frame, eight bytes in every later snapshot.
-const PREVIOUS_TIME_BYTES: usize = 8;
 
 /// The figures of one fixture that the two execution modes are compared on.
 struct Figures {
@@ -32,8 +39,9 @@ struct Figures {
     loaded: i64,
     /// Heap one child of a run seed adds beside the shared program.
     child: i64,
-    /// Snapshot length before the first frame and after one accepted frame.
-    snapshot: (usize, usize),
+    /// Snapshot length, the same before and after a frame, and the length of the export.
+    snapshot: usize,
+    export: usize,
 }
 
 /// Run `make` under the counter and keep what it returns, so its heap stays live and counted.
@@ -50,21 +58,21 @@ fn load(bytes: &[u8], mode: ExecutionMode) -> Engine {
 }
 
 /// The body length the header carries, read as `EngineStateSnapshot::from_bytes` reads it.
-fn header_body_length(snapshot: &[u8]) -> usize {
-    let field: [u8; 8] = snapshot[BODY_LENGTH_FIELD].try_into().unwrap();
+fn header_body_length(bytes: &[u8]) -> usize {
+    let field: [u8; 8] = bytes[BODY_LENGTH_FIELD].try_into().unwrap();
     usize::try_from(u64::from_le_bytes(field)).unwrap()
 }
 
-/// Check one snapshot against the documented layout and return its length.
-fn documented_length(name: &str, snapshot: &[u8]) -> usize {
-    assert_eq!(&snapshot[..SNAPSHOT_MAGIC.len()], SNAPSHOT_MAGIC, "{name}");
+/// Check one snapshot or export against the documented frame and return its length.
+fn documented_length(name: &str, magic: &[u8; 8], bytes: &[u8]) -> usize {
+    assert_eq!(&bytes[..magic.len()], magic, "{name}");
     assert_eq!(
-        snapshot.len(),
-        HEADER_BYTES + header_body_length(snapshot) + TRAILER_BYTES,
-        "{name}: a snapshot is its 30-byte header, the body its header counts and a 16-byte trailer"
+        bytes.len(),
+        HEADER_BYTES + header_body_length(bytes) + TRAILER_BYTES,
+        "{name}: a 30-byte header, the body the header counts and a 16-byte trailer"
     );
-    assert!(snapshot.len() <= MAX_SNAPSHOT_BYTES, "{name}");
-    snapshot.len()
+    assert!(bytes.len() <= MAX_SNAPSHOT_BYTES, "{name}");
+    bytes.len()
 }
 
 /// Create and drop the children of `seed`, whose heap `seeded` counts, in several orders, and
@@ -224,7 +232,7 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
 
     let (mut engine, observations) = super::setup(bytes, mode);
     let before = engine.state_snapshot().unwrap();
-    let snapshot_before = documented_length(name, before.as_bytes());
+    let snapshot_before = documented_length(name, SNAPSHOT_MAGIC, before.as_bytes());
     let pairs: Vec<_> = observations
         .iter()
         .map(|(path, value)| (path.as_str(), value.clone()))
@@ -253,7 +261,8 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
         (0, 0),
         "{name} {mode:?}: a dropped snapshot leaves no allocation behind"
     );
-    // `state_snapshot` is the first two of these in one call. The third is a later capture.
+    // `state_snapshot` is the first two of these in one call. The others are what a host does that
+    // keeps its checkpoint and its buffer.
     let (mut kept, buffers) = retained(|| engine.checkpoint().unwrap());
     let encoding = measure(|| {
         black_box(kept.to_snapshot().unwrap());
@@ -271,22 +280,39 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
         AllocationInfo::default(),
         "{name} {mode:?}: a capture into a kept checkpoint allocates nothing"
     );
+    let mut buffer = vec![0; engine.state_snapshot_len().unwrap()];
+    assert_eq!(
+        measure(|| {
+            assert_eq!(kept.write_snapshot(&mut buffer).unwrap(), buffer.len());
+        }),
+        AllocationInfo::default(),
+        "{name} {mode:?}: writing it into a kept buffer allocates nothing"
+    );
     assert_eq!(
         -measure(|| drop(kept)).bytes_current,
         buffers.bytes_current,
         "{name} {mode:?}: a checkpoint keeps its two buffers and nothing of the engine"
     );
     let (after, held) = retained(|| engine.state_snapshot().unwrap());
-    let snapshot_after = documented_length(name, after.as_bytes());
+    let snapshot = documented_length(name, SNAPSHOT_MAGIC, after.as_bytes());
+    assert_eq!(after.as_bytes(), buffer, "{name} {mode:?}: one moment");
     assert_eq!(
-        snapshot_after,
-        snapshot_before + PREVIOUS_TIME_BYTES,
-        "{name} {mode:?}: the first frame adds only the previous frame's time; a block whose \
-         snapshot state grows on its first frame would also trip this"
+        snapshot, snapshot_before,
+        "{name} {mode:?}: the first frame leaves the length alone"
     );
     assert!(
-        usize::try_from(held.bytes_current).unwrap() >= snapshot_after,
+        usize::try_from(held.bytes_current).unwrap() >= snapshot,
         "{name} {mode:?}: a held snapshot owns a copy of its bytes"
+    );
+    let mut manifest = None;
+    let exporting = measure(|| manifest = Some(engine.program_manifest().unwrap()));
+    let manifest = manifest.unwrap();
+    let export = documented_length(name, EXPORT_MAGIC, manifest.as_bytes());
+    let canonical = &manifest.as_bytes()[exported_manifest(manifest.as_bytes())];
+    assert_eq!(
+        after.as_bytes()[IDENTITY_FIELD],
+        identity(1, stamped_version(after.as_bytes()), canonical),
+        "{name} {mode:?}: the snapshot names the program its engine exports"
     );
     let target_bound = matches!(after.portability(), StatePortability::TargetBound { .. });
     assert_eq!(
@@ -297,9 +323,9 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
 
     println!(
         "memory {name} {mode:?} {}/{} debug_assertions={} handle={} empty={} loaded={}/{} \
-         load_peak={} seed={} child={}/{} tuned_graph={graph} snapshot={snapshot_before}->{snapshot_after} \
+         load_peak={} seed={} child={}/{} tuned_program={graph} snapshot={snapshot} \
          target_bound={target_bound} capture={}/{}B capture_peak={} held={}/{} \
-         checkpoint={}/{}",
+         checkpoint={}/{} export={export} exporting={}/{}B exporting_peak={} export_held={}/{}",
         std::env::consts::ARCH,
         std::env::consts::OS,
         cfg!(debug_assertions),
@@ -318,11 +344,17 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
         held.count_current,
         buffers.bytes_current,
         buffers.count_current,
+        exporting.count_total,
+        exporting.bytes_total,
+        exporting.bytes_max,
+        exporting.bytes_current,
+        exporting.count_current,
     );
     Figures {
         loaded: loaded.bytes_current,
         child: child.bytes_current,
-        snapshot: (snapshot_before, snapshot_after),
+        snapshot,
+        export,
     }
 }
 
@@ -332,12 +364,17 @@ fn engine_child_and_snapshot_bytes_keep_their_structural_relations() {
         black_box(vec![0_u8; 1024]);
     });
     assert_eq!((positive.count_total, positive.bytes_total), (1, 1024));
-    for &(name, bytes, _, _) in super::CASES {
+    let air_handler = air_handler::document();
+    let cases = super::CASES
+        .iter()
+        .map(|&(name, bytes, _, _)| (name, bytes));
+    for (name, bytes) in cases.chain([("air handler", air_handler.as_slice())]) {
         let reference = observe(name, bytes, ExecutionMode::Reference);
         let checked = observe(name, bytes, ExecutionMode::Checked);
         assert_eq!(
-            reference.snapshot, checked.snapshot,
-            "{name}: the snapshot does not carry the execution mode"
+            (reference.snapshot, reference.export),
+            (checked.snapshot, checked.export),
+            "{name}: neither the snapshot nor the export carries the execution mode"
         );
         assert!(
             checked.loaded > reference.loaded && checked.child > reference.child,

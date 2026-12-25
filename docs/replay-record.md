@@ -15,7 +15,7 @@ buffers and later engine mutation. `CompletedFrame::replay_record()` encodes tho
 transition's outputs/warnings/time and its captured placement, without executing again. It records
 the public `CompatibilityDescriptor::current(None)` facts: **the content id is explicitly absent**
 (`content:none`), not silently claimed. The public descriptor is constant for that compiled process; it is not
-the loaded executable. No export, state capture, private fingerprint or storage operation is involved.
+the loaded executable. No export, state capture, program identity or storage operation is involved.
 
 The record contains no sequence number. `CompletedFrame::sequence()` remains Engine-lifetime
 correlation only, never durable replay position. Hosts own the authenticated order, gap detection,

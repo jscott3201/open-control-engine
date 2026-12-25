@@ -1,10 +1,12 @@
-//! Named execution-manifest compatibility matrix.
+//! Named compatibility matrix: what a restore refuses by identity, the manifests' comparison names.
 
 use std::sync::Arc;
 
 use super::common::*;
-use crate::state::{ExecutionManifest, Portability, WireValueType};
-use crate::{EngineCheckpoint, EngineStateError, EngineStateSnapshot};
+use super::state_images::{SnapshotImage, export_of, manifest_of};
+use crate::state::{EXECUTION_ABI_REVISION, ExecutionManifest, Portability, WireValueType};
+use crate::state_manifest::compare_manifests;
+use crate::{EngineCheckpoint, EngineStateError};
 
 fn checkpoint_and_target() -> (EngineCheckpoint, Engine) {
     let mut source = Engine::new();
@@ -19,13 +21,34 @@ fn checkpoint_and_target() -> (EngineCheckpoint, Engine) {
     (checkpoint, target)
 }
 
-/// Restore a checkpoint whose program record holds an edited manifest, which no build has checked.
+/// Edit the manifest of a checkpoint's program, which no build has checked. The restore refuses the
+/// identity the edited manifest has, and the comparison names `expected_subject`.
 fn assert_incompatible(mutate: impl FnOnce(&mut ExecutionManifest), expected_subject: &str) {
     let (mut checkpoint, mut target) = checkpoint_and_target();
+    let live = manifest_of(&target);
+    let mut edited = live.clone();
+    mutate(&mut edited);
+    let identity = crate::program_identity::identify(EXECUTION_ABI_REVISION, &edited).unwrap();
     let mut program = (*checkpoint.program).clone();
-    mutate(&mut program.manifest);
+    program.identity = identity;
     checkpoint.program = Arc::new(program);
-    assert_refused_as_incompatible(target.restore_checkpoint(&checkpoint), expected_subject);
+    let before = target.state_snapshot().unwrap();
+    assert!(
+        matches!(
+            target.restore_checkpoint(&checkpoint),
+            Err(OcError::State(EngineStateError::ProgramMismatch { snapshot, target: held }))
+                if snapshot.identity == identity && held.identity == before.program_identity()
+        ),
+        "accepted {expected_subject} mutation"
+    );
+    assert_eq!(
+        target.state_snapshot().unwrap().as_bytes(),
+        before.as_bytes()
+    );
+    assert_refused_as_incompatible(
+        compare_manifests(&edited, &live).map_err(OcError::from),
+        expected_subject,
+    );
 }
 
 fn assert_refused_as_incompatible(result: Result<(), OcError>, expected_subject: &str) {
@@ -123,15 +146,16 @@ fn executable_manifest_differences_report_the_first_named_subject() {
 #[test]
 fn another_execution_abi_revision_is_incompatible() {
     let (checkpoint, mut target) = checkpoint_and_target();
-    let snapshot = checkpoint.to_snapshot().unwrap();
-    let mut image = (*snapshot.image).clone();
+    let mut image = SnapshotImage::of(&checkpoint.to_snapshot().unwrap());
     image.execution_revision += 1;
-    let edited = EngineStateSnapshot {
-        bytes: snapshot.bytes,
-        image: Arc::new(image),
-    };
+    // With the identity this build gives the program, and with the one the other revision would.
     assert_refused_as_incompatible(
-        target.restore_state(&edited),
+        target.restore_state(&image.decode().unwrap()),
+        "execution-state ABI revision",
+    );
+    image.claim(&manifest_of(&target));
+    assert_refused_as_incompatible(
+        target.restore_state(&image.decode().unwrap()),
         "execution-state ABI revision",
     );
 }
@@ -161,24 +185,24 @@ fn enum_member_identity_change_is_incompatible() {
     source
         .build_model_in_memory(model.clone(), Some("urn:test:enum-model"))
         .unwrap();
-    let snapshot = source.state_snapshot().unwrap();
-    let mut image = (*snapshot.image).clone();
-    image.manifest.enums[0].members.swap(0, 1);
-    let manifest = crate::state_manifest_codec::encode_manifest(&image.manifest, false).unwrap();
-    image.fingerprint = crate::state_manifest::fingerprint(
-        image.execution_revision,
-        oce_graph::blob::ENGINE_VERSION,
-        &manifest,
-    );
-    let bytes = crate::state_codec::encode_snapshot(&image, false).unwrap();
-    let snapshot = EngineStateSnapshot::from_bytes(&bytes).unwrap();
+    let mut image = SnapshotImage::of(&source.state_snapshot().unwrap());
+    let mut manifest = manifest_of(&source);
+    manifest.enums[0].members.swap(0, 1);
+    image.claim(&manifest);
     let mut target = Engine::new();
     target
         .build_model_in_memory(model, Some("urn:test:enum-model"))
         .unwrap();
     assert!(matches!(
-        target.restore_state(&snapshot),
-        Err(OcError::State(EngineStateError::IncompatibleExecution { subject, .. }))
+        target.restore_state(&image.decode().unwrap()),
+        Err(OcError::State(EngineStateError::ProgramMismatch { snapshot, .. }))
+            if *snapshot.identity.digest() == image.identity
+    ));
+    let other = export_of(EXECUTION_ABI_REVISION, &manifest).unwrap();
+    assert_eq!(other.identity().digest(), &image.identity);
+    assert!(matches!(
+        other.compare(&target.program_manifest().unwrap()),
+        Err(EngineStateError::IncompatibleExecution { subject, .. })
             if subject.contains("enum class")
     ));
 }
@@ -210,7 +234,7 @@ fn a_program_record_rejects_an_enum_parameter_outside_its_canonical_descriptor()
     *ordinal = 99;
 
     assert!(matches!(
-        record_edited_model(&mut engine, true),
+        record_edited_model(&mut engine),
         Err(EngineStateError::IneligibleModel { .. })
     ));
 }
@@ -221,21 +245,18 @@ fn foreign_target_domain_refuses_before_commit() {
         include_bytes!("../../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
     let mut source = Engine::new();
     source.load_cxf(MINIMAL_LOOP).unwrap();
-    let snapshot = source.state_snapshot().unwrap();
-    let mut image = (*snapshot.image).clone();
+    let mut image = SnapshotImage::of(&source.state_snapshot().unwrap());
+    // The target is the first check: another revision and another program do not hide it.
     image.execution_revision += 1;
-    image.manifest.portability = Portability::TargetBound {
+    image.identity[0] ^= 1;
+    image.placement = Portability::TargetBound {
         arch: "foreign-arch".into(),
         os: "foreign-os".into(),
-    };
-    let foreign = EngineStateSnapshot {
-        bytes: snapshot.bytes,
-        image: Arc::new(image),
     };
     let mut target = Engine::new();
     target.load_cxf(MINIMAL_LOOP).unwrap();
     assert!(matches!(
-        target.restore_state(&foreign),
+        target.restore_state(&image.decode().unwrap()),
         Err(OcError::State(
             EngineStateError::TargetDomainMismatch { .. }
         ))

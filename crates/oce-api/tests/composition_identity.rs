@@ -1,8 +1,9 @@
 //! Public compatibility observations for OCE's executable ordering profile.
 //! The canonical content id (GitHub #470) names the loaded graph, not authored order and NOT
 //! executable compatibility: restore is the public executable-identity probe, and authored order
-//! still assigns dense ids, so a reordered document keeps its id but may refuse a snapshot. No
-//! private manifest fields or fingerprint byte offsets are used.
+//! still assigns dense ids, so a reordered document keeps its id but may refuse a snapshot. The
+//! exported program manifests say what moved. No private manifest fields or identity byte offsets
+//! are used.
 
 #[path = "../../oce-cxf/tests/resolve_ordering/documents.rs"]
 mod documents;
@@ -107,12 +108,22 @@ fn transpositions_keep_the_content_id_but_move_dense_execution_identity() {
         assert!(
             matches!(
                 target.restore_state(&snapshot),
-                Err(OcError::State(
-                    EngineStateError::IncompatibleExecution { .. }
-                ))
+                Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
             ),
             "{axis}"
         );
+        let exported = baseline.program_manifest().unwrap();
+        match exported.compare(&target.program_manifest().unwrap()) {
+            Err(EngineStateError::IncompatibleExecution { subject, .. }) => {
+                let expected = if axis == "@graph" {
+                    "connector urn:order:M.branch.aSum:In:0"
+                } else {
+                    "block schedule"
+                };
+                assert_eq!(subject, expected, "{axis}");
+            }
+            other => panic!("{axis}: {other:?}"),
+        }
         assert_eq!(
             target.state_snapshot().unwrap().as_bytes(),
             before.as_bytes()

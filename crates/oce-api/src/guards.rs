@@ -22,8 +22,8 @@ use crate::{
     AssertEvent, AssertLevel, ConnectorId, DeclaredInput, DeclaredOutput, Diagnostic, Engine,
     EngineCheckpoint, EngineStateError, EngineStateSnapshot, IoClass, IoInventory, IoSummary,
     LoadErrorContext, LoadReport, LoadedModel, OcError, ParamAttrs, ParamTable, PassThroughPair,
-    PointDirection, PointInfo, PointValueType, RunMode, RunSeed, Topology, TopologyBlock,
-    TopologyConnection, Value, ValueType,
+    PointDirection, PointInfo, PointValueType, ProgramIdentity, ProgramManifest, RunMode, RunSeed,
+    Topology, TopologyBlock, TopologyConnection, Value, ValueType,
 };
 
 /// `T: Send + Sync` (used for the concrete thread-safety guards).
@@ -37,6 +37,24 @@ fn _assert_state_portability_shape() {
     needs_clone::<crate::StatePortability>();
     needs_send_sync::<crate::StatePortability>();
     let _: fn(&EngineStateSnapshot) -> &crate::StatePortability = EngineStateSnapshot::portability;
+    let _: fn(&EngineStateSnapshot) -> ProgramIdentity = EngineStateSnapshot::program_identity;
+    let _: fn(&EngineStateSnapshot) -> &str = EngineStateSnapshot::model_id;
+}
+
+/// A host compares, stores and sends program identities and manifests without the engine.
+fn _assert_program_shapes() {
+    needs_clone::<ProgramIdentity>();
+    needs_send_sync::<ProgramIdentity>();
+    let _: fn(&ProgramIdentity) -> &[u8; 32] = ProgramIdentity::digest;
+    needs_clone::<ProgramManifest>();
+    needs_send_sync::<ProgramManifest>();
+    let _: fn(&Engine) -> Result<ProgramManifest, OcError> = Engine::program_manifest;
+    let _: fn(&[u8]) -> Result<ProgramManifest, EngineStateError> = ProgramManifest::from_bytes;
+    let _: fn(&ProgramManifest) -> &[u8] = ProgramManifest::as_bytes;
+    let _: fn(&ProgramManifest) -> ProgramIdentity = ProgramManifest::identity;
+    let _: fn(&ProgramManifest) -> &str = ProgramManifest::model_id;
+    let _: fn(&ProgramManifest, &ProgramManifest) -> Result<(), EngineStateError> =
+        ProgramManifest::compare;
 }
 
 /// Opaque preparations are moved, while completed results are independently owned and immutable.
@@ -173,6 +191,10 @@ fn _assert_frozen_signatures() {
     let _: fn(&Engine, &mut EngineCheckpoint) -> Result<(), OcError> = Engine::checkpoint_into;
     let _: fn(&EngineCheckpoint) -> Result<EngineStateSnapshot, EngineStateError> =
         EngineCheckpoint::to_snapshot;
+    let _: fn(&EngineCheckpoint) -> usize = EngineCheckpoint::snapshot_len;
+    let _: fn(&EngineCheckpoint, &mut [u8]) -> Result<usize, EngineStateError> =
+        EngineCheckpoint::write_snapshot;
+    let _: fn(&Engine) -> Result<usize, OcError> = Engine::state_snapshot_len;
     let _: fn(Engine) -> Result<RunSeed, (Box<Engine>, OcError)> = Engine::into_run_seed;
     let _: fn(&RunSeed) -> Result<Engine, OcError> = RunSeed::fresh_engine;
     let _: fn(&mut Engine, &EngineCheckpoint) -> Result<(), OcError> = Engine::restore_checkpoint;

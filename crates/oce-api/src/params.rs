@@ -16,7 +16,7 @@ use oce_model::{BlockId, ModelGraph, Value, ValueType, enum_descriptor};
 use crate::engine::{Engine, instantiate_blocks};
 use crate::error::OcError;
 use crate::state_manifest::ManifestSource;
-use crate::state_program::ProgramRecord;
+use crate::state_program::{ProgramRecord, any_length};
 
 mod class_rules;
 mod emit_order;
@@ -323,9 +323,11 @@ impl Engine {
     /// Re-seeding `[S]` block state resets the run clock (`prev_t = None`) — a halt/set/resume cycle
     /// restarts the run, the simulation-sweep idiom (R-PARAM-6).
     ///
-    /// A resume with edits also builds the program record its checkpoints refer to again, whose
-    /// cost follows the size of the whole program and not of the edit. Checkpoints taken before it
-    /// still encode, and restore only into an engine that has the parameters they were taken under.
+    /// A resume with edits also gives the program another identity, computed here from the whole
+    /// program, so its cost follows the size of the program and not of the edit. No frame, capture
+    /// or restore computes it. Checkpoints and snapshots taken before the call still encode, and
+    /// restore only into an engine that has the parameters they were taken under. The length of a
+    /// snapshot can change with the edit ([`Self::state_snapshot_len`]).
     ///
     /// The frozen schedule's block order is re-validated against the re-instantiated blocks (issue
     /// #791): every connection into an input its consumer reads when it fires must come from a
@@ -352,13 +354,14 @@ impl Engine {
     /// editable parameter sizes a block's buffers: the loaded model was within the budget).
     /// A Checked rebuild can return [`OcError::CheckedLoad`] for an empty extremum
     /// (`EmptyExtremum`), workspace reservation failure (`Reservation`) or non-finite
-    /// re-seeded value or source firing (`Numeric`). [`OcError::State`] if no durable snapshot
-    /// can be taken of the edited program, as at a load: `SnapshotTooLarge` for a text value past
-    /// 4 GiB, and `IneligibleModel` or `MalformedSnapshot` for a value `set_param` never accepts.
-    /// A shorter text that takes the snapshot past its 64 MiB resumes, and the captures refuse.
-    /// Any of these leaves the engine halted with its edits pending and otherwise unchanged: its
-    /// model, blocks, run state, schedule and program record are the ones it had before the call,
-    /// so a host can `set_param` the offending value back and resume. Never panics (R-ERR-1).
+    /// re-seeded value or source firing (`Numeric`). [`OcError::State`] if the edited program has
+    /// no identity, as at a load: `SnapshotTooLarge` for a text value past 4 GiB, and
+    /// `IneligibleModel` or `MalformedSnapshot` for a value `set_param` never accepts. A shorter
+    /// text that takes the program's manifest past its 64 MiB resumes, and every capture works;
+    /// only [`Self::program_manifest`] refuses then. Any of these leaves the engine halted with its
+    /// edits pending and otherwise unchanged: its model, blocks, run state, schedule and program
+    /// record are the ones it had before the call, so a host can `set_param` the offending value
+    /// back and resume. Never panics (R-ERR-1).
     pub fn resume(&mut self) -> Result<(), OcError> {
         if self.params_dirty {
             // Fence before effective model mutation; even a failed rebuild cannot reuse old plans.
@@ -414,7 +417,7 @@ impl Engine {
                         frame_definitions: &self.io.frame_definitions,
                     },
                     &self.model_id,
-                    true,
+                    any_length,
                 )?;
                 Ok((blocks, state, candidate, program))
             })();

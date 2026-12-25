@@ -8,12 +8,10 @@ use oce_model::Value;
 
 use crate::engine::Engine;
 use crate::error::OcError;
-use crate::state::{
-    EXECUTION_ABI_REVISION, EngineStateError, EngineStateSnapshot, PreparedRestore, enforce_size,
-    model_id_prefix, validate_payload,
-};
-use crate::state_codec::{SnapshotFields, encode_fields};
+use crate::state::{EngineStateError, PreparedRestore, enforce_size, validate_payload};
+use crate::state_codec::{cut_text, write_snapshot};
 use crate::state_program::ProgramRecord;
+use crate::state_snapshot::EngineStateSnapshot;
 
 /// A copy of a run's state, held in this process: to rewind an engine, to branch another one, or
 /// to encode a durable snapshot from later.
@@ -21,15 +19,18 @@ use crate::state_program::ProgramRecord;
 /// A checkpoint owns two buffers, the connector values and the state words, and counts a
 /// reference to a record of the program they belong to. It holds no engine, model graph or block:
 /// the engine can run on, be edited or be dropped, and the checkpoint still restores and encodes.
-/// It has no stored form of its own. [`Self::to_snapshot`] makes the bytes a host stores.
+/// It has no stored form of its own. [`Self::to_snapshot`] and [`Self::write_snapshot`] make the
+/// bytes a host stores.
 ///
 /// # Capturing without allocating
 /// [`Engine::checkpoint_into`] captures into a checkpoint the host already has. Its buffers grow
 /// when a program needs more room and never shrink, so one checkpoint can serve many engines.
+/// [`Self::write_snapshot`] then encodes into a buffer the host already has. So a whole capture
+/// takes these three buffers and nothing in between, and a host can bound all of it.
 ///
 /// # Threads
-/// A checkpoint is `Send + Sync`. A host can capture on the thread that runs the frames and call
-/// [`Self::to_snapshot`] on another. [`Engine::checkpoint_into`] needs the checkpoint for itself,
+/// A checkpoint is `Send + Sync`. A host can capture on the thread that runs the frames and encode
+/// on another. [`Engine::checkpoint_into`] needs the checkpoint for itself,
 /// so a host that is still encoding one captures into a second one.
 ///
 /// `Clone` copies both buffers and shares the program record.
@@ -42,6 +43,7 @@ use crate::state_program::ProgramRecord;
 ///
 /// // Once, before the run: this allocates the buffers.
 /// let mut checkpoint = engine.checkpoint()?;
+/// let mut buffer = vec![0; engine.state_snapshot_len()?];
 ///
 /// // Between two frames: this copies into them.
 /// engine.checkpoint_into(&mut checkpoint)?;
@@ -49,11 +51,15 @@ use crate::state_program::ProgramRecord;
 /// // Later, on any thread, without the engine.
 /// let expected = engine.state_snapshot()?;
 /// drop(engine);
-/// let snapshot = std::thread::spawn(move || checkpoint.to_snapshot())
-///     .join()
-///     .expect("the encoder does not panic")?;
-/// assert_eq!(snapshot.as_bytes(), expected.as_bytes());
-/// # EngineStateSnapshot::from_bytes(snapshot.as_bytes())?;
+/// let bytes = std::thread::spawn(move || {
+///     let written = checkpoint.write_snapshot(&mut buffer)?;
+///     buffer.truncate(written);
+///     Ok::<_, oce_api::EngineStateError>(buffer)
+/// })
+/// .join()
+/// .expect("the encoder does not panic")?;
+/// assert_eq!(bytes, expected.as_bytes());
+/// # EngineStateSnapshot::from_bytes(&bytes)?;
 /// # Ok(())
 /// # }
 /// ```
@@ -77,7 +83,7 @@ impl fmt::Debug for EngineCheckpoint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let model_id = self.program.model_id.as_str();
         f.debug_struct("EngineCheckpoint")
-            .field("model_id_prefix", &model_id_prefix(model_id))
+            .field("model_id_prefix", &cut_text(model_id, 64))
             .field("model_id_bytes", &model_id.len())
             .field("connectors", &self.values.len())
             .field("state_words", &self.words.len())
@@ -91,32 +97,81 @@ impl EngineCheckpoint {
     /// have returned when the checkpoint was taken.
     ///
     /// This reads the checkpoint alone. The engine it came from can have run on, been tainted by a
-    /// later frame or been dropped, and the call can run on any thread. The cost and the
-    /// allocations of encoding are here, not in the capture: the bytes, and a decoded image of
-    /// them, because every success has passed the bounded canonical decoder.
+    /// later frame or been dropped, and the call can run on any thread. It allocates the bytes, and
+    /// for a target-bound program its two short placement texts. Every success has passed the walk
+    /// that [`EngineStateSnapshot::from_bytes`] makes.
     ///
     /// # Errors
-    /// [`EngineStateError::MalformedSnapshot`] when that decoder refuses the bytes, which it does
-    /// for a program whose names need more than its allocation budget. A checkpoint an engine
-    /// captured holds nothing else to refuse: the capture has checked its state and its length.
+    /// As [`Self::write_snapshot`], for the same checkpoints, except that there is no buffer to be
+    /// too small.
     pub fn to_snapshot(&self) -> Result<EngineStateSnapshot, EngineStateError> {
-        let values = self.program.keyed_values(&self.values)?;
-        let bytes = encode_fields(
-            &SnapshotFields {
-                execution_revision: EXECUTION_ABI_REVISION,
-                fingerprint: self.program.fingerprint()?,
-                model_id: self.program.model_id.as_str(),
-                state_t: self.state_t.to_bits(),
-                prev_t: self.prev_t.map(f64::to_bits),
-                manifest: &self.program.manifest,
-                values: &values,
-                words: &self.words,
-                skipped: self.skipped.to_bits(),
-            },
-            false,
-        )?;
-        drop(values);
-        EngineStateSnapshot::from_bytes(&bytes)
+        enforce_size(self.snapshot_len())?;
+        // One allocation, shared as it is: a vector would be copied into the shared one.
+        let mut bytes: Arc<[u8]> = std::iter::repeat_n(0, self.snapshot_len()).collect();
+        let buffer = Arc::get_mut(&mut bytes).expect("a new allocation has one owner");
+        let parts = write_snapshot(self, buffer)?;
+        Ok(EngineStateSnapshot {
+            bytes,
+            placement: self.program.placement.clone(),
+            parts,
+        })
+    }
+
+    /// The length in bytes of this checkpoint's snapshot: what [`Self::write_snapshot`] writes.
+    ///
+    /// It follows the program and not the state, so it is the same for every checkpoint of one
+    /// program ([`Engine::state_snapshot_len`]). A checkpoint that a host captures engines of
+    /// several programs into changes its length with the program.
+    #[must_use]
+    pub fn snapshot_len(&self) -> usize {
+        self.program.snapshot_len()
+    }
+
+    /// Encode the captured state into a buffer the host already has, and return the length written:
+    /// the bytes [`Self::to_snapshot`] would hold, without allocating.
+    ///
+    /// The snapshot takes the first [`Self::snapshot_len`] bytes of `buffer`, and what lies behind
+    /// them stays as it was, so one buffer of the greatest length serves many programs. A buffer
+    /// that is too short is refused before anything is written into it. What was written is then
+    /// read again with the walk that [`EngineStateSnapshot::from_bytes`] makes.
+    ///
+    /// Like [`Self::to_snapshot`] this reads the checkpoint alone, on any thread.
+    ///
+    /// # Errors
+    /// [`EngineStateError::BufferTooSmall`] with both lengths, and `buffer` as it was. A checkpoint
+    /// an engine captured holds nothing else to refuse: the load has bounded its program and the
+    /// capture has checked its state.
+    ///
+    /// ```
+    /// use oce_api::{Engine, EngineStateError};
+    /// # fn main() -> Result<(), oce_api::OcError> {
+    /// let mut engine = Engine::new();
+    /// engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
+    /// let checkpoint = engine.checkpoint()?;
+    ///
+    /// let mut buffer = [0xaa; 4096];
+    /// let written = checkpoint.write_snapshot(&mut buffer)?;
+    /// assert_eq!(&buffer[..written], checkpoint.to_snapshot()?.as_bytes());
+    /// assert!(buffer[written..].iter().all(|byte| *byte == 0xaa));
+    ///
+    /// let refused = checkpoint.write_snapshot(&mut buffer[..written - 1]);
+    /// assert!(matches!(
+    ///     refused,
+    ///     Err(EngineStateError::BufferTooSmall { needed, given })
+    ///         if needed == written && given == written - 1
+    /// ));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn write_snapshot(&self, buffer: &mut [u8]) -> Result<usize, EngineStateError> {
+        let needed = self.snapshot_len();
+        let given = buffer.len();
+        let out = buffer
+            .get_mut(..needed)
+            .ok_or(EngineStateError::BufferTooSmall { needed, given })?;
+        enforce_size(needed)?;
+        write_snapshot(self, out)?;
+        Ok(needed)
     }
 
     /// Make this the copy of `engine`'s state under `program`, its record. The caller has admitted
@@ -179,7 +234,8 @@ impl Engine {
     /// buffers, which never shrink. Without a previous frame time (before the first frame, after a
     /// reload, after a resume with edits, or after restoring state from before a first frame) the
     /// check compares the state words with freshly initialized ones, and allocates those for the
-    /// length of the call. Encoding is a separate call, [`EngineCheckpoint::to_snapshot`].
+    /// length of the call. Encoding is a separate call, [`EngineCheckpoint::write_snapshot`] or
+    /// [`EngineCheckpoint::to_snapshot`].
     ///
     /// # Errors
     /// All inside [`OcError::State`]:
@@ -189,8 +245,9 @@ impl Engine {
     ///   between a `set_param` and the `resume` that folds it in.
     /// - [`EngineStateError::InvalidBlockState`] for state no restore would take, for example a
     ///   latched `Stage` transition.
-    /// - [`EngineStateError::SnapshotTooLarge`] when the snapshot would pass 64 MiB. Only a
-    ///   lengthened `String` parameter gets a loaded model there.
+    ///
+    /// The snapshot's size is not among them: a load refuses a program whose snapshot would pass
+    /// 64 MiB, and nothing a host edits afterwards can lengthen it that far.
     pub fn checkpoint_into(&self, into: &mut EngineCheckpoint) -> Result<(), OcError> {
         let program = self.admit_capture()?;
         into.overwrite(self, program);
@@ -205,11 +262,14 @@ impl Engine {
     /// The checkpoint can come from this engine, from another child of its [`crate::RunSeed`], or
     /// from an engine that loaded the same program on its own. Within one seed, while neither
     /// engine has resumed with edits, the program is known to be the same. Otherwise the two
-    /// programs are compared in full.
+    /// identities are compared ([`crate::ProgramIdentity`]).
     ///
     /// # Errors
-    /// Returns [`OcError::State`] if the target or checkpoint is incompatible. In Checked mode,
-    /// [`EngineStateError::Numeric`] identifies a non-finite value in the incoming image.
+    /// All inside [`OcError::State`]: [`EngineStateError::NoLoadedModel`] and
+    /// [`EngineStateError::PendingParameterEdits`] for the target,
+    /// [`EngineStateError::ProgramMismatch`] for a checkpoint of another program, and
+    /// [`EngineStateError::InvalidBlockState`] for state a block's own contract refuses. In Checked
+    /// mode, [`EngineStateError::Numeric`] identifies a non-finite value in the incoming state.
     pub fn restore_checkpoint(&mut self, checkpoint: &EngineCheckpoint) -> Result<(), OcError> {
         self.restore_preconditions(false)?;
         let prepared = self.prepare_checkpoint(checkpoint)?;
@@ -217,13 +277,12 @@ impl Engine {
         Ok(())
     }
 
-    /// Every refusal of a capture, in order, before anything is written: the lifecycle, the
-    /// program's own size, the live state, then the snapshot's length. Returns the record the
-    /// captured state belongs to.
+    /// Every refusal of a capture, in order, before anything is written: the lifecycle, then the
+    /// live state. Returns the record the captured state belongs to. The length of the snapshot is
+    /// not compared with the cap here: it is a constant of the program that the load has checked.
     fn admit_capture(&self) -> Result<&Arc<ProgramRecord>, EngineStateError> {
         self.frame_preconditions()?;
         let program = self.program()?;
-        program.fingerprint()?;
         validate_payload(
             self,
             &self.state.values,
@@ -232,7 +291,6 @@ impl Engine {
             self.prev_t,
             self.skipped,
         )?;
-        enforce_size(program.snapshot_len(self.prev_t.is_some()))?;
         Ok(program)
     }
 
@@ -246,12 +304,12 @@ impl Engine {
             target.check_value_count(checkpoint.values.len())?;
             checkpoint.values.clone()
         } else {
-            target.check_same_program(&source.manifest, source.fingerprint()?)?;
+            target.check_identity(source.identity, source.model_id.as_str())?;
             target.reordered(source, &checkpoint.values)?
         };
         self.prepare_payload(
             values,
-            &checkpoint.words,
+            checkpoint.words.clone(),
             checkpoint.state_t,
             checkpoint.prev_t,
             checkpoint.skipped,

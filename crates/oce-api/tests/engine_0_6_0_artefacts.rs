@@ -32,9 +32,9 @@
 //!   issue #874 the block stores the settled state of a firing frame, with
 //!   `state_contract_revision` unchanged, so the same words have another meaning: its version
 //!   refuses the 0.6.0 snapshot. Since issue #1231 the block stores seven words (the previous
-//!   time is the snapshot's own), so stamped with this version by hand the 0.6.0 snapshot is
-//!   refused at the block's state length, and its first seven words, written into this build's
-//!   capture, by the state contract's equality on the condition word.
+//!   time is the snapshot's own), so written by hand in this build's layout the 0.6.0 snapshot is
+//!   of another program, which differs at the block's state length, and its first seven words,
+//!   written into this build's capture, by the state contract's equality on the condition word.
 
 use oce_api::{Engine, EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, FORMAT_VERSION, decode};
@@ -45,9 +45,12 @@ use crate::stage_settled_state;
 // The snapshot byte helpers are declared once in this binary, by `state_old_layout`.
 use crate::state_old_layout::snapshot_bytes::{
     ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TRAILER_BYTES, VERSION_FIELD,
-    computed_trailer, fingerprint, manifest_range, reseal, restamp, restore_from_bytes,
-    stamped_version, trailer, unhex, version_field, with_skipped_total,
+    computed_trailer, reseal, restore_from_bytes, stamped_version, trailer, unhex, version_field,
 };
+use crate::state_old_layout::snapshot_with_manifest::{
+    REFUSED_BY_THE_LAYOUT, fingerprint, in_this_layout, manifest_range, restamp,
+};
+use crate::state_previous_time_layout::assert_refused_by_a_state_length;
 
 /// The `trim_and_respond_have_hol_false` blob as release 0.6.0 encoded it.
 const RELEASE_0_6_0: &[u8] = include_bytes!("fixtures/blob_engine_0_6_0.oceb");
@@ -271,35 +274,31 @@ fn host_restore_path_stops_at_decode_for_the_release_0_6_0_snapshot() {
 }
 
 #[test]
-fn release_0_6_0_snapshot_stamped_with_this_version_is_refused_by_its_state_length() {
-    // What the version stands in front of: stamped with this version by hand (version field,
-    // fingerprint, trailer; `restamp` shares no code with the codec) the 0.6.0 snapshot is a
-    // whole snapshot of another execution. It holds one state word for the `SampleTrigger`
-    // where this build holds two, so this build's capture of the same recipe is longer and the
-    // restore refuses the old one without touching the target. (The skipped total, which no
-    // release before 0.13.0 wrote, is put in first; without it the body does not decode.)
-    let moved = with_skipped_total(&restamp(&release_0_6_0_snapshot(), ENGINE_VERSION));
-    let captured = this_builds_capture();
-    assert_eq!(moved.len() + 8, captured.len(), "one more state word");
-    let mut target = loaded();
-    let at_load = target.state_snapshot().unwrap().into_bytes();
-    match restore_from_bytes(&mut target, &moved) {
-        Err(OcError::State(EngineStateError::IncompatibleExecution { subject, .. })) => {
-            assert_eq!(
-                subject,
-                "block http://example.org#pulse_snapshot.s1 state length"
-            );
-        }
-        other => panic!("expected IncompatibleExecution, got {other:?}"),
-    }
-    assert_eq!(target.state_snapshot().unwrap().as_bytes(), at_load);
+fn release_0_6_0_state_in_this_layout_is_refused_by_its_state_length() {
+    // What the version stands in front of: written by hand in this build's layout and under its
+    // version (`in_this_layout` shares no code with the codec) the 0.6.0 snapshot is a whole
+    // snapshot of another execution. It holds one state word for the `SampleTrigger` where this
+    // build holds two, so this build's capture of the same recipe is longer and the restore
+    // refuses the old one without touching the target.
+    let released = release_0_6_0_snapshot();
+    assert_eq!(
+        in_this_layout(&released).len() + 8,
+        this_builds_capture().len(),
+        "one more state word"
+    );
+    assert_refused_by_a_state_length(
+        &mut loaded(),
+        &released,
+        "http://example.org#pulse_snapshot.s1",
+        ("1", "2"),
+    );
 }
 
 #[test]
-fn release_0_6_0_snapshot_with_only_its_version_bytes_edited_fails_its_trailer_then_fingerprint() {
+fn release_0_6_0_snapshot_with_only_its_version_bytes_edited_fails_its_trailer_then_layout() {
     // A host cannot move the snapshot forward by rewriting the six version bytes: the trailer
-    // covers them, and with the trailer recomputed the fingerprint, which covers them too, does
-    // not match its manifest.
+    // covers them. With the trailer recomputed, and with the fingerprint that covers them
+    // recomputed too, the body is still not laid out as this build's.
     let mut edited = release_0_6_0_snapshot();
     edited[VERSION_FIELD].copy_from_slice(&version_field(ENGINE_VERSION));
     match EngineStateSnapshot::from_bytes(&edited) {
@@ -311,16 +310,14 @@ fn release_0_6_0_snapshot_with_only_its_version_bytes_edited_fails_its_trailer_t
         Ok(_) => panic!("an edited 0.6.0 snapshot was accepted"),
     }
     reseal(&mut edited);
-    match EngineStateSnapshot::from_bytes(&edited) {
-        Err(EngineStateError::MalformedSnapshot { offset, detail }) => assert_eq!(
-            (offset, detail.as_str()),
-            (
-                HEADER_BYTES as u64,
-                "execution fingerprint does not match its manifest"
-            )
-        ),
-        Err(other) => panic!("expected MalformedSnapshot, got {other:?}"),
-        Ok(_) => panic!("an edited and resealed 0.6.0 snapshot was accepted"),
+    for bytes in [edited, restamp(&release_0_6_0_snapshot(), ENGINE_VERSION)] {
+        match EngineStateSnapshot::from_bytes(&bytes) {
+            Err(EngineStateError::MalformedSnapshot { offset, detail }) => {
+                assert_eq!((offset, detail.as_str()), REFUSED_BY_THE_LAYOUT);
+            }
+            Err(other) => panic!("expected MalformedSnapshot, got {other:?}"),
+            Ok(_) => panic!("an edited and resealed 0.6.0 snapshot was accepted"),
+        }
     }
 }
 
@@ -351,33 +348,28 @@ fn release_0_6_0_stage_snapshot_is_sound_and_refused_by_its_engine_version() {
 
 #[test]
 fn release_0_6_0_stage_words_under_this_version_are_refused_by_length_then_by_the_condition_word() {
-    // What the version stands in front of. Stamped with this version and given a skipped total
-    // by hand, the 0.6.0 snapshot is one state word longer than this build's capture of the
-    // same recipe: the block stored its previous time, which is now the snapshot's own (issue
-    // #1231). The restore refuses it at the block's state length.
-    let moved = with_skipped_total(&restamp(&release_0_6_0_stage_snapshot(), ENGINE_VERSION));
+    // What the version stands in front of. Written by hand in this build's layout, the 0.6.0
+    // snapshot is one state word longer than this build's capture of the same recipe: the block
+    // stored its previous time, which is now the snapshot's own (issue #1231). The restore
+    // refuses the program, whose block has another state length.
+    let released = release_0_6_0_stage_snapshot();
     let captured = stage_after_the_recipe_frames()
         .state_snapshot()
         .expect("captures")
         .into_bytes();
-    assert_eq!(moved.len(), captured.len() + 8, "one state word fewer");
+    assert_eq!(
+        in_this_layout(&released).len(),
+        captured.len() + 8,
+        "one state word fewer"
+    );
     let mut target = stage_settled_state::loaded();
     let at_load = target.state_snapshot().unwrap().into_bytes();
-    match restore_from_bytes(&mut target, &moved) {
-        Err(OcError::State(EngineStateError::IncompatibleExecution {
-            subject,
-            snapshot,
-            target,
-        })) => {
-            assert!(
-                subject.ends_with("stage_settled.sta state length"),
-                "{subject}"
-            );
-            assert_eq!((snapshot.as_str(), target.as_str()), ("8", "7"));
-        }
-        other => panic!("expected IncompatibleExecution, got {other:?}"),
-    }
-    assert_eq!(target.state_snapshot().unwrap().as_bytes(), at_load);
+    assert_refused_by_a_state_length(
+        &mut target,
+        &released,
+        "http://example.org#stage_settled.sta",
+        ("8", "7"),
+    );
 
     // The seven words the two layouts share differ in two: the check against the upper
     // threshold (word 4) and the condition (word 6), which this build stores settled. The

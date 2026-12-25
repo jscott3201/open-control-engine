@@ -68,6 +68,7 @@ mod semantic_execution;
 mod slot_frame_refusals;
 mod slot_frames;
 mod slot_output_types;
+mod snapshot_buffer_allocations;
 mod state_engine_version;
 mod undeclared_parameter_cost;
 mod validate_sparse_table_cost;

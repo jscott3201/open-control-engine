@@ -1,8 +1,10 @@
-//! A state snapshot as bytes, for tests that read or edit one the way a host could.
+//! A state snapshot and an exported program manifest as bytes, for tests that read or edit one the
+//! way a host could.
 //!
-//! Nothing here calls the codec: the header offsets, FNV-1a-128 and the execution fingerprint are
+//! Nothing here calls the codec: the offsets, FNV-1a-128 and the program identity are
 //! written out from `docs/state-compatibility.md`, so a test built on them checks the decoder
-//! against the documented layout and not against itself.
+//! against the documented layout and not against itself. `snapshot_with_manifest.rs` reads the
+//! layout before this one.
 //!
 //! The capture recipe the fixtures share is here too ([`delay_after_two_frames`]).
 
@@ -11,6 +13,7 @@
 use std::ops::Range;
 
 use oce_api::{Engine, EngineStateSnapshot, EngineVersion, OcError, Value};
+use sha2::{Digest, Sha256};
 
 /// The format-revision field, a little-endian `u32`.
 pub(crate) const FORMAT_FIELD: Range<usize> = 8..12;
@@ -20,11 +23,12 @@ pub(crate) const ABI_FIELD: Range<usize> = 12..16;
 pub(crate) const VERSION_FIELD: Range<usize> = 16..22;
 /// The body-length field, a little-endian `u64`.
 pub(crate) const BODY_LENGTH_FIELD: Range<usize> = 22..30;
-/// Bytes in the fixed header; the body, which starts with the fingerprint, follows.
+/// Bytes in the fixed header, of a snapshot and of an exported manifest; the body follows.
 pub(crate) const HEADER_BYTES: usize = 30;
-/// Bytes in the header of a snapshot written before the engine version was stamped: magic, both
-/// revisions, then the body length at `16..24`.
-pub(crate) const UNSTAMPED_HEADER_BYTES: usize = 24;
+/// The reserved frame period, the first field of a snapshot's body: eight zero bytes.
+pub(crate) const PERIOD_FIELD: Range<usize> = 30..38;
+/// The identity of the snapshot's program, a SHA-256.
+pub(crate) const IDENTITY_FIELD: Range<usize> = 38..70;
 /// Bytes in the FNV-1a-128 trailer.
 pub(crate) const TRAILER_BYTES: usize = 16;
 /// The smallest input the decoder reads a header from: a header and a trailer with no body.
@@ -110,18 +114,22 @@ pub(crate) fn reseal(bytes: &mut [u8]) {
     bytes[start..].copy_from_slice(&checksum.to_le_bytes());
 }
 
-/// The same snapshot with a skipped total of `+0.0` put between its state words and its reserved
-/// flags, and the body length and the trailer recomputed: what the build that wrote `bytes`
-/// would have written had its snapshots carried the total.
-pub(crate) fn with_skipped_total(bytes: &[u8]) -> Vec<u8> {
-    let flags = bytes.len() - TRAILER_BYTES - 4;
-    let mut whole = bytes[..flags].to_vec();
-    whole.extend_from_slice(&[0; 8]);
-    whole.extend_from_slice(&bytes[flags..]);
-    let body = whole.len() - HEADER_BYTES - TRAILER_BYTES;
-    whole[BODY_LENGTH_FIELD].copy_from_slice(&u64::try_from(body).unwrap().to_le_bytes());
-    reseal(&mut whole);
-    whole
+/// A header with this build's revision numbers but for `abi_revision`, `body` and a trailer.
+pub(crate) fn framed(
+    magic: &[u8; 8],
+    abi_revision: u32,
+    version: EngineVersion,
+    body: &[u8],
+) -> Vec<u8> {
+    let mut bytes = magic.to_vec();
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(&abi_revision.to_le_bytes());
+    bytes.extend_from_slice(&version_field(version));
+    bytes.extend_from_slice(&u64::try_from(body.len()).unwrap().to_le_bytes());
+    bytes.extend_from_slice(body);
+    bytes.extend_from_slice(&[0; TRAILER_BYTES]);
+    reseal(&mut bytes);
+    bytes
 }
 
 /// The six bytes the header spells `version` with.
@@ -143,58 +151,91 @@ pub(crate) fn stamped_version(bytes: &[u8]) -> EngineVersion {
     }
 }
 
-/// Offset of the tag of the optional previous time in a snapshot whose fixed header is
-/// `header_bytes` long: the body is the fingerprint, the model id, the model time, then that tag.
-fn prior_time_tag(bytes: &[u8], header_bytes: usize) -> usize {
-    let model_id = header_bytes + 16;
-    let model_id_len = u32::from_le_bytes(bytes[model_id..model_id + 4].try_into().unwrap());
-    model_id + 4 + usize::try_from(model_id_len).unwrap() + 8
+/// Where the parts of a snapshot behind its placement lie.
+struct Fields {
+    /// Model time. The flag and the eight bytes of the previous time follow it.
+    state_t: usize,
+    value_count: usize,
 }
 
-/// The previous accepted time a stamped snapshot carries, `None` before the first frame.
+fn fields(bytes: &[u8]) -> Fields {
+    let text = |at: usize| at + 4 + u32_at(bytes, at);
+    let tag = IDENTITY_FIELD.end;
+    let model_id = match bytes[tag] {
+        0 => tag + 1,
+        1 => text(text(tag + 1)),
+        other => panic!("placement tag {other}"),
+    };
+    let state_t = text(model_id);
+    Fields {
+        state_t,
+        value_count: state_t + 8 + 1 + 8,
+    }
+}
+
+fn u32_at(bytes: &[u8], at: usize) -> usize {
+    usize::try_from(u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())).unwrap()
+}
+
+fn u64_at(bytes: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap())
+}
+
+/// The previous accepted time a snapshot carries, `None` before the first frame.
 pub(crate) fn previous_time(bytes: &[u8]) -> Option<f64> {
-    let tag = prior_time_tag(bytes, HEADER_BYTES);
-    (bytes[tag] == 1).then(|| f64::from_le_bytes(bytes[tag + 1..tag + 9].try_into().unwrap()))
+    let flag = fields(bytes).state_t + 8;
+    (bytes[flag] == 1).then(|| f64::from_bits(u64_at(bytes, flag + 1)))
 }
 
-/// Where the canonical manifest sits in a snapshot whose fixed header is `header_bytes` long: the
-/// length-prefixed manifest follows the optional previous time.
-pub(crate) fn manifest_range(bytes: &[u8], header_bytes: usize) -> Range<usize> {
-    let prior_time_tag = prior_time_tag(bytes, header_bytes);
-    let manifest_len = prior_time_tag + 1 + usize::from(bytes[prior_time_tag] == 1) * 8;
-    let start = manifest_len + 8;
-    let len = u64::from_le_bytes(bytes[manifest_len..start].try_into().unwrap());
-    start..start + usize::try_from(len).unwrap()
+/// The connector values, which must all be Reals, and the state words of a snapshot whose skipped
+/// total and reserved flags are zero, read by hand.
+pub(crate) fn reals_and_words(bytes: &[u8]) -> (Vec<u64>, Vec<u64>) {
+    let mut at = fields(bytes).value_count;
+    let count = u32_at(bytes, at);
+    at += 4;
+    let mut values = Vec::new();
+    for _ in 0..count {
+        assert_eq!(bytes[at], 0, "a Real value");
+        values.push(u64_at(bytes, at + 1));
+        at += 9;
+    }
+    let words = usize::try_from(u64_at(bytes, at)).unwrap();
+    at += 8;
+    let end = at + words * 8;
+    assert_eq!(
+        bytes[end..bytes.len() - TRAILER_BYTES],
+        [0; 12],
+        "the skipped total and the flags"
+    );
+    let words = (at..end).step_by(8).map(|at| u64_at(bytes, at)).collect();
+    (values, words)
 }
 
-/// The execution fingerprint a stamped snapshot carries for `manifest`: FNV-1a-128 over the ABI
-/// revision, the engine-version field and the canonical manifest bytes.
-pub(crate) fn fingerprint(abi_revision: u32, version: EngineVersion, manifest: &[u8]) -> u128 {
-    let mut preimage = abi_revision.to_le_bytes().to_vec();
-    preimage.extend_from_slice(&version_field(version));
-    preimage.extend_from_slice(manifest);
-    fnv(&preimage)
+/// Where the canonical manifest sits in an exported one: behind the model id and its own length.
+pub(crate) fn exported_manifest(export: &[u8]) -> Range<usize> {
+    let start = HEADER_BYTES + 4 + u32_at(export, HEADER_BYTES) + 8;
+    start..start + usize::try_from(u64_at(export, start - 8)).unwrap()
 }
 
-/// The fingerprint of a snapshot written before the engine version was stamped: FNV-1a-128 over
-/// the ABI revision and the canonical manifest bytes.
-pub(crate) fn unstamped_fingerprint(abi_revision: u32, manifest: &[u8]) -> u128 {
-    let mut preimage = abi_revision.to_le_bytes().to_vec();
-    preimage.extend_from_slice(manifest);
-    fnv(&preimage)
+/// The identity of the program with the canonical manifest `manifest`: SHA-256 over the ABI
+/// revision, the engine-version field and the manifest bytes.
+pub(crate) fn identity(abi_revision: u32, version: EngineVersion, manifest: &[u8]) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(abi_revision.to_le_bytes());
+    hash.update(version_field(version));
+    hash.update(manifest);
+    hash.finalize().into()
 }
 
 /// The same state as `bytes` holds, as an engine of `version` with this build's layout would have
-/// written it: the version field, the fingerprint that covers it and the trailer all say
-/// `version`, so the result is consistent in every respect and differs from `bytes` in nothing
-/// else.
-pub(crate) fn restamp(bytes: &[u8], version: EngineVersion) -> Vec<u8> {
+/// written it: the version field, the identity that covers it and the trailer all say `version`,
+/// so the result is consistent in every respect and differs from `bytes` in nothing else.
+/// `manifest` is the canonical manifest of the program.
+pub(crate) fn restamp(bytes: &[u8], manifest: &[u8], version: EngineVersion) -> Vec<u8> {
     let mut stamped = bytes.to_vec();
     stamped[VERSION_FIELD].copy_from_slice(&version_field(version));
     let abi_revision = u32::from_le_bytes(stamped[ABI_FIELD].try_into().unwrap());
-    let manifest = manifest_range(&stamped, HEADER_BYTES);
-    let fingerprint = fingerprint(abi_revision, version, &stamped[manifest]);
-    stamped[HEADER_BYTES..HEADER_BYTES + 16].copy_from_slice(&fingerprint.to_le_bytes());
+    stamped[IDENTITY_FIELD].copy_from_slice(&identity(abi_revision, version, manifest));
     reseal(&mut stamped);
     stamped
 }
@@ -206,59 +247,14 @@ pub(crate) fn restore_from_bytes(target: &mut Engine, bytes: &[u8]) -> Result<()
     target.restore_state(&snapshot)
 }
 
-/// One connector value of a snapshot of [`DELAY_MODEL`]: the owning block, the direction (0 in,
+/// One connector value of [`DELAY_MODEL`]: the owning block, the direction (0 in,
 /// 1 out), the port index and the Real value's bits.
 pub(crate) type ConnectorReal = (String, u8, u32, u64);
 
-/// What follows the state words of a snapshot this build writes: a skipped total of `+0.0` and
-/// the reserved flags.
-pub(crate) const TAIL: &[u8] = &[0; 12];
-/// What followed them before a snapshot carried the skipped total: the reserved flags alone.
-pub(crate) const TAIL_WITHOUT_SKIPPED_TOTAL: &[u8] = &[0; 4];
-
-/// The part of a [`DELAY_MODEL`] snapshot that follows the manifest, read by hand: the keyed
-/// connector values, then the state words, then `tail`. Every key of that model is an authored
-/// block key and every value a Real; anything else, or any other bytes between the words and the
-/// trailer, fails the test.
-pub(crate) fn delay_payload(
-    bytes: &[u8],
-    header_bytes: usize,
-    tail: &[u8],
-) -> (Vec<ConnectorReal>, Vec<u64>) {
-    let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
-    let u64_at = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
-    let mut at = manifest_range(bytes, header_bytes).end;
-    let value_count = u32_at(at);
-    at += 4;
-    let mut values = Vec::new();
-    for _ in 0..value_count {
-        assert_eq!(bytes[at], 0, "an authored block key");
-        let owner_len = usize::try_from(u32_at(at + 1)).unwrap();
-        let owner = std::str::from_utf8(&bytes[at + 5..at + 5 + owner_len]).unwrap();
-        at += 5 + owner_len;
-        let (direction, port) = (bytes[at], u32_at(at + 1));
-        assert_eq!(bytes[at + 5], 0, "a Real value");
-        values.push((owner.to_owned(), direction, port, u64_at(at + 6)));
-        at += 14;
-    }
-    let word_count = usize::try_from(u64_at(at)).unwrap();
-    at += 8;
-    let words = (0..word_count)
-        .map(|index| u64_at(at + index * 8))
-        .collect();
-    at += word_count * 8;
-    assert_eq!(
-        &bytes[at..bytes.len() - TRAILER_BYTES],
-        tail,
-        "after the words"
-    );
-    (values, words)
-}
-
-/// The connector values the capture recipe leaves, in the snapshot's key order: the second
-/// frame's inputs on the `Add` (0.5 and 2.0), its sum 2.5, the `UnitDelay` input connector (0.0
-/// in every capture, on every commit the recipe was run on) and the delayed output 2.5, the first
-/// frame's sum.
+/// The connector values the capture recipe leaves, in the order of the program's manifest: the
+/// second frame's inputs on the `Add` (0.5 and 2.0), its sum 2.5, the `UnitDelay` input connector
+/// (0.0 in every capture, on every commit the recipe was run on) and the delayed output 2.5, the
+/// first frame's sum.
 pub(crate) fn delay_recipe_values() -> Vec<ConnectorReal> {
     [
         ("urn:frame:add", 0, 0, 0.5f64),

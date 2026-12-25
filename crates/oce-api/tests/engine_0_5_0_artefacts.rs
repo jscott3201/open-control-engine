@@ -7,7 +7,8 @@
 //! to a Real parameter is held as a Real from 0.6.0 on, so the parameter table, the blob's
 //! parameter record and the canonical content id of such a document are no longer what 0.5.0
 //! wrote for it. Both fixtures were in the 0.6.0 layout byte for byte (the blob's sequence holds
-//! a `SampleTrigger`, whose state layout moved in 0.7.0) and are refused with
+//! a `SampleTrigger`, whose state layout moved in 0.7.0, and since 0.14.0 a snapshot no longer
+//! carries its program's manifest, issue #1261) and are refused with
 //! `EngineVersionMismatch`, on `BlobError` and on `EngineStateError`. Neither is ever
 //! re-blessed. `blob_old_layout.rs` and `state_old_layout.rs` hold the artefacts of the layouts
 //! before 0.5.0.
@@ -27,11 +28,13 @@ use oce_api::{EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, FORMAT_VERSION, decode};
 // The snapshot byte helpers are declared once in this binary, by `state_old_layout`.
 use crate::state_old_layout::snapshot_bytes::{
-    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TAIL_WITHOUT_SKIPPED_TOTAL,
-    TRAILER_BYTES, VERSION_FIELD, computed_trailer, delay_after_two_frames, delay_payload,
-    delay_recipe_values, delay_recipe_words, delay_target, fingerprint, manifest_range, reseal,
-    restamp, restore_from_bytes, stamped_version, trailer, unhex, version_field,
-    with_skipped_total,
+    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TRAILER_BYTES, VERSION_FIELD,
+    computed_trailer, delay_after_two_frames, delay_recipe_values, delay_recipe_words,
+    delay_target, reseal, restore_from_bytes, stamped_version, trailer, unhex, version_field,
+};
+use crate::state_old_layout::snapshot_with_manifest::{
+    REFUSED_BY_THE_LAYOUT, TAIL_WITHOUT_SKIPPED_TOTAL, as_export, delay_payload, fingerprint,
+    in_this_layout, manifest_range, restamp,
 };
 
 /// The versions of an `EngineVersionMismatch`, as `(found, expected)`; any other outcome fails.
@@ -245,7 +248,7 @@ fn release_0_5_0_snapshot() -> Vec<u8> {
 
 #[test]
 fn release_0_5_0_snapshot_is_sound_in_every_respect_but_its_engine_version() {
-    // A whole, uncorrupted snapshot in this build's layout: both revisions, a consistent length,
+    // A whole, uncorrupted snapshot of its own layout: both revisions, a consistent length,
     // a valid trailer and a fingerprint that matches the manifest under the version it carries.
     let bytes = release_0_5_0_snapshot();
     assert_eq!(&bytes[..8], b"OCESTAT\0");
@@ -301,39 +304,28 @@ fn host_restore_path_stops_at_decode_for_the_release_0_5_0_snapshot() {
 }
 
 #[test]
-fn release_0_5_0_snapshot_differs_from_this_builds_capture_only_where_the_version_reaches() {
+fn release_0_5_0_snapshot_holds_the_state_and_the_manifest_this_build_captures() {
     // The recipe's model binds no Integer to a Real parameter, so release 0.5.0 and this build
-    // capture the same state in the same bytes apart from the version field, the two digests
-    // that cover it, and the skipped total this build writes after the state words (issue
-    // #1232), which `with_skipped_total` puts into the fixture. Stamping this build's capture
-    // 0.5.0 by hand (version field, fingerprint, trailer; `restamp` shares no code with the
-    // codec) then gives the fixture byte for byte.
-    let fixture = with_skipped_total(&release_0_5_0_snapshot());
-    let captured = delay_after_two_frames()
-        .state_snapshot()
-        .unwrap()
-        .into_bytes();
-    assert_eq!(restamp(&captured, ENGINE_0_5_0), fixture);
-    assert_eq!(fixture.len(), captured.len());
-    let fingerprint_field = HEADER_BYTES..HEADER_BYTES + 16;
-    let trailer_start = fixture.len() - TRAILER_BYTES;
-    for index in 0..fixture.len() {
-        let may_differ = VERSION_FIELD.contains(&index)
-            || fingerprint_field.contains(&index)
-            || index >= trailer_start;
-        assert!(
-            may_differ || fixture[index] == captured[index],
-            "byte {index} differs outside the version, fingerprint and trailer"
-        );
-    }
-    assert_ne!(fixture[VERSION_FIELD], captured[VERSION_FIELD]);
+    // capture the same state of the same program, in two layouts. Written by hand in this build's
+    // layout and under its version (`in_this_layout` shares no code with the codec), the fixture
+    // is this build's capture byte for byte, and its manifest is this build's export.
+    let fixture = release_0_5_0_snapshot();
+    let captured = delay_after_two_frames();
+    assert_eq!(
+        in_this_layout(&fixture),
+        captured.state_snapshot().unwrap().as_bytes()
+    );
+    assert_eq!(
+        as_export(&fixture),
+        captured.program_manifest().unwrap().as_bytes()
+    );
 }
 
 #[test]
-fn release_0_5_0_snapshot_with_only_its_version_bytes_edited_fails_its_trailer_then_fingerprint() {
+fn release_0_5_0_snapshot_with_only_its_version_bytes_edited_fails_its_trailer_then_layout() {
     // A host cannot move the snapshot forward by rewriting the six version bytes: the trailer
-    // covers them, and with the trailer recomputed the fingerprint, which covers them too, does
-    // not match its manifest.
+    // covers them. With the trailer recomputed, and with the fingerprint that covers them
+    // recomputed too, the body is still not laid out as this build's.
     let mut edited = release_0_5_0_snapshot();
     edited[VERSION_FIELD].copy_from_slice(&version_field(ENGINE_VERSION));
     match EngineStateSnapshot::from_bytes(&edited) {
@@ -345,15 +337,13 @@ fn release_0_5_0_snapshot_with_only_its_version_bytes_edited_fails_its_trailer_t
         Ok(_) => panic!("an edited 0.5.0 snapshot was accepted"),
     }
     reseal(&mut edited);
-    match EngineStateSnapshot::from_bytes(&edited) {
-        Err(EngineStateError::MalformedSnapshot { offset, detail }) => assert_eq!(
-            (offset, detail.as_str()),
-            (
-                HEADER_BYTES as u64,
-                "execution fingerprint does not match its manifest"
-            )
-        ),
-        Err(other) => panic!("expected MalformedSnapshot, got {other:?}"),
-        Ok(_) => panic!("an edited and resealed 0.5.0 snapshot was accepted"),
+    for bytes in [edited, restamp(&release_0_5_0_snapshot(), ENGINE_VERSION)] {
+        match EngineStateSnapshot::from_bytes(&bytes) {
+            Err(EngineStateError::MalformedSnapshot { offset, detail }) => {
+                assert_eq!((offset, detail.as_str()), REFUSED_BY_THE_LAYOUT);
+            }
+            Err(other) => panic!("expected MalformedSnapshot, got {other:?}"),
+            Ok(_) => panic!("an edited and resealed 0.5.0 snapshot was accepted"),
+        }
     }
 }

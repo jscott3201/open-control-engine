@@ -1,4 +1,4 @@
-//! Resource-bound and bounded-debug tests for engine state images.
+//! Resource-bound and bounded-debug tests for state snapshots and program manifests.
 
 use std::sync::Arc;
 
@@ -6,8 +6,10 @@ use oce_model::{
     BlockId, BlockInstance, Connector, ConnectorId, Dir, ModelGraph, ParamTable, Value, ValueType,
 };
 
+use super::state_images::{SnapshotImage, exported, manifest_of};
 use super::state_portability_tests::target_bound_model;
-use crate::{Engine, EngineStateError, EngineStateSnapshot, OcError};
+use crate::state::EXECUTION_ABI_REVISION;
+use crate::{Engine, EngineStateError, EngineStateSnapshot, OcError, ProgramManifest};
 
 fn assert_model(message: Arc<str>) -> ModelGraph {
     let mut model = ModelGraph::new();
@@ -30,12 +32,11 @@ fn assert_model(message: Arc<str>) -> ModelGraph {
     model
 }
 
-/// A snapshot of the assert model whose message is `message`. The message is set by a parameter
-/// edit after the load: a model loaded with a message this long would be refused for its
-/// canonical encoding and for its snapshot (issue #815). A `String` edit is the host's own bytes
-/// and the one way a loaded model's snapshot can grow past what the load counted, so this is
-/// the one path on which `state_snapshot` itself still refuses for size.
-fn snapshot_with_message(message: Arc<str>) -> Result<crate::EngineStateSnapshot, OcError> {
+/// The assert model with the message `message`. The message is set by a parameter edit after the
+/// load: a model loaded with a message this long would be refused for its canonical encoding and
+/// for its manifest (issue #815). A `String` edit is the host's own bytes and the one way a loaded
+/// program's manifest can grow past what the load counted.
+fn engine_with_message(message: Arc<str>) -> Engine {
     let mut engine = Engine::new();
     engine
         .build_model_in_memory(assert_model(Arc::from("")), Some("urn:test:resource-model"))
@@ -45,30 +46,50 @@ fn snapshot_with_message(message: Arc<str>) -> Result<crate::EngineStateSnapshot
         .set_param("urn:test:assert.message", Value::String(message))
         .unwrap();
     engine.resume().unwrap();
-    engine.state_snapshot()
+    engine
 }
 
 #[test]
-fn exact_snapshot_cap_round_trips_and_one_byte_over_refuses_capture() {
-    let baseline = snapshot_with_message(Arc::from("")).unwrap();
-    let payload_bytes = crate::state::MAX_SNAPSHOT_BYTES as usize - baseline.as_bytes().len();
-    drop(baseline);
+fn an_export_at_the_cap_round_trips_and_one_byte_more_refuses_only_the_export() {
+    let cap = crate::state::MAX_SNAPSHOT_BYTES as usize;
+    let mut short = engine_with_message(Arc::from(""));
+    let baseline = short.program_manifest().unwrap().as_bytes().len();
+    let length = short.state_snapshot_len().unwrap();
+    super::common::advance_synthetic(&mut short, 0.0).unwrap();
+    let state = SnapshotImage::of(&short.state_snapshot().unwrap());
 
-    let exact = snapshot_with_message(Arc::from("x".repeat(payload_bytes))).unwrap();
-    assert_eq!(
-        exact.as_bytes().len(),
-        crate::state::MAX_SNAPSHOT_BYTES as usize
-    );
-    EngineStateSnapshot::from_bytes(exact.as_bytes()).unwrap();
-    drop(exact);
+    let exact = engine_with_message(Arc::from("x".repeat(cap - baseline)));
+    let manifest = exact.program_manifest().unwrap();
+    assert_eq!(manifest.as_bytes().len(), cap);
+    let decoded = ProgramManifest::from_bytes(manifest.as_bytes()).unwrap();
+    assert_eq!(decoded.identity(), manifest.identity());
+    drop((exact, manifest, decoded));
 
-    assert!(matches!(
-        snapshot_with_message(Arc::from("x".repeat(payload_bytes + 1))),
-        Err(OcError::State(EngineStateError::SnapshotTooLarge {
-            actual_bytes,
-            max_bytes
-        })) if actual_bytes == max_bytes + 1
-    ));
+    for past in [1, cap] {
+        let mut over = engine_with_message(Arc::from("x".repeat(cap - baseline + past)));
+        assert!(matches!(
+            over.program_manifest(),
+            Err(OcError::State(EngineStateError::SnapshotTooLarge { actual_bytes, max_bytes }))
+                if actual_bytes == max_bytes + past as u64
+        ));
+        // The snapshot holds an identity in place of the text, so every capture works, and what
+        // it holds differs from the short text's in the identity alone.
+        super::common::advance_synthetic(&mut over, 0.0).unwrap();
+        let snapshot = over.state_snapshot().unwrap();
+        assert_eq!(snapshot.as_bytes().len(), length);
+        assert_eq!(over.state_snapshot_len().unwrap(), length);
+        let mut image = SnapshotImage::of(&snapshot);
+        assert_ne!(image.identity, state.identity);
+        image.identity = state.identity;
+        assert_eq!(image.encode(), state.encode());
+        let mut kept = short.checkpoint().unwrap();
+        over.checkpoint_into(&mut kept).unwrap();
+        over.restore_checkpoint(&kept).unwrap();
+        assert!(matches!(
+            short.restore_checkpoint(&kept),
+            Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
+        ));
+    }
 }
 
 #[test]
@@ -79,32 +100,44 @@ fn opaque_image_debug_output_is_bounded() {
         .build_model_in_memory(ModelGraph::new(), Some(&model_id))
         .unwrap();
     let checkpoint = format!("{:?}", engine.checkpoint().unwrap());
-    let snapshot = format!("{:?}", engine.state_snapshot().unwrap());
+    let snapshot = engine.state_snapshot().unwrap();
+    let manifest = engine.program_manifest().unwrap();
+    assert_eq!(snapshot.model_id(), &model_id[..256]);
+    assert_eq!(manifest.model_id(), &model_id[..256]);
+    let snapshot = format!("{snapshot:?}");
+    let manifest = format!("{manifest:?}");
     assert!(checkpoint.len() < 256, "{checkpoint}");
     assert!(snapshot.len() < 256, "{snapshot}");
+    assert!(manifest.len() < 512, "{manifest}");
     assert!(!checkpoint.contains(&model_id));
     assert!(!snapshot.contains(&model_id));
+    assert!(!manifest.contains(&model_id));
 }
 
 #[test]
-fn checkpoint_size_counter_matches_the_wire_encoder() {
+fn the_record_states_the_length_the_encoder_writes_before_and_after_a_frame() {
     let mut engine = Engine::new();
     engine
         .build_model_in_memory(assert_model(Arc::from("sized")), None)
         .unwrap();
+    let mut lengths = Vec::new();
     for frame in [false, true] {
         if frame {
             super::common::advance_synthetic(&mut engine, 0.0).unwrap();
         }
         let checkpoint = engine.checkpoint().unwrap();
         assert_eq!(checkpoint.prev_t.is_some(), frame);
-        let counted = checkpoint.program.snapshot_len(frame);
-        assert_eq!(counted, checkpoint.to_snapshot().unwrap().as_bytes().len());
+        assert_eq!(
+            checkpoint.snapshot_len(),
+            checkpoint.to_snapshot().unwrap().as_bytes().len()
+        );
+        lengths.push(checkpoint.snapshot_len());
     }
+    assert_eq!(lengths[0], lengths[1]);
 }
 
 #[test]
-fn compact_many_block_snapshot_round_trips_within_the_decode_budget() {
+fn compact_many_block_manifest_round_trips_within_the_decode_budget() {
     let mut model = ModelGraph::new();
     for index in 0..1_000u32 {
         let block = BlockId(index);
@@ -129,26 +162,48 @@ fn compact_many_block_snapshot_round_trips_within_the_decode_budget() {
         .unwrap();
     let snapshot = engine.state_snapshot().unwrap();
     EngineStateSnapshot::from_bytes(snapshot.as_bytes()).unwrap();
+    let manifest = engine.program_manifest().unwrap();
+    ProgramManifest::from_bytes(manifest.as_bytes()).unwrap();
 }
 
 #[test]
-fn compatibility_diagnostics_bound_large_parameter_values() {
-    let mut source = Engine::new();
-    source
-        .build_model_in_memory(assert_model(Arc::from("x".repeat(1024 * 1024))), None)
-        .unwrap();
-    let checkpoint = source.checkpoint().unwrap();
+fn compatibility_diagnostics_bound_large_parameter_values_and_model_ids() {
+    let long_id = |text: &str| format!("urn:test:{}", text.repeat(1024 * 1024));
+    let load = |text: &str| {
+        let mut engine = Engine::new();
+        engine
+            .build_model_in_memory(
+                assert_model(Arc::from(text.repeat(1024 * 1024))),
+                Some(&long_id(text)),
+            )
+            .unwrap();
+        engine
+    };
+    let source = load("x");
+    let mut target = load("y");
+    let error = target
+        .restore_checkpoint(&source.checkpoint().unwrap())
+        .unwrap_err();
+    let OcError::State(EngineStateError::ProgramMismatch {
+        snapshot,
+        target: held,
+    }) = &error
+    else {
+        panic!("parameter mismatch returned the wrong error: {error:?}")
+    };
+    assert_eq!(snapshot.model_id, long_id("x")[..256]);
+    assert_eq!(held.model_id, long_id("y")[..256]);
+    assert!(error.to_string().len() < 1024, "{error}");
 
-    let mut target = Engine::new();
-    target
-        .build_model_in_memory(assert_model(Arc::from("y".repeat(1024 * 1024))), None)
-        .unwrap();
-    let error = target.restore_checkpoint(&checkpoint).unwrap_err();
-    let OcError::State(EngineStateError::IncompatibleExecution {
+    let was = source.program_manifest().unwrap();
+    let error = was
+        .compare(&target.program_manifest().unwrap())
+        .unwrap_err();
+    let EngineStateError::IncompatibleExecution {
         subject,
         snapshot,
         target,
-    }) = error
+    } = error
     else {
         panic!("parameter mismatch returned the wrong error: {error:?}")
     };
@@ -158,43 +213,44 @@ fn compatibility_diagnostics_bound_large_parameter_values() {
 }
 
 #[test]
-fn target_domain_diagnostics_bound_hostile_descriptor_strings() {
-    let mut source = Engine::new();
-    source
-        .build_model_in_memory(target_bound_model(), Some("urn:test:sun-model"))
-        .unwrap();
-    let mut image = (*source.state_snapshot().unwrap().image).clone();
-    let crate::state::Portability::TargetBound { arch, os } = &mut image.manifest.portability
-    else {
-        panic!("SunRiseSet snapshot is target-bound")
-    };
-    *arch = "x".repeat(1024 * 1024);
-    *os = "foreign-os".into();
-    let manifest = crate::state_manifest_codec::encode_manifest(&image.manifest, false).unwrap();
-    image.fingerprint = crate::state_manifest::fingerprint(
-        image.execution_revision,
-        oce_graph::blob::ENGINE_VERSION,
-        &manifest,
-    );
-    let bytes = crate::state_codec::encode_snapshot(&image, false).unwrap();
-    let snapshot = EngineStateSnapshot::from_bytes(&bytes).unwrap();
-
+fn hostile_placement_texts_are_bounded_before_they_are_read() {
     let mut target = Engine::new();
     target
         .build_model_in_memory(target_bound_model(), Some("urn:test:sun-model"))
         .unwrap();
+    let mut image = SnapshotImage::of(&target.state_snapshot().unwrap());
+    for length in [33, 1024 * 1024] {
+        image.placement = crate::StatePortability::TargetBound {
+            arch: "x".repeat(length),
+            os: "foreign-os".into(),
+        };
+        let EngineStateError::MalformedSnapshot { offset, detail } = image.decode().unwrap_err()
+        else {
+            panic!("a placement text past its bound returned the wrong error")
+        };
+        assert_eq!(offset as usize, super::state_images::PLACEMENT + 1);
+        assert_eq!(
+            detail,
+            format!("placement architecture is {length} bytes long, outside 1 to 32")
+        );
+    }
+    // The longest that decode leave a bounded refusal behind them.
+    image.placement = crate::StatePortability::TargetBound {
+        arch: "x".repeat(32),
+        os: "y".repeat(32),
+    };
     let OcError::State(EngineStateError::TargetDomainMismatch {
         snapshot_arch,
         snapshot_os,
         target_arch,
         target_os,
-    }) = target.restore_state(&snapshot).unwrap_err()
+    }) = target.restore_state(&image.decode().unwrap()).unwrap_err()
     else {
         panic!("foreign target returned the wrong error")
     };
-    for field in [snapshot_arch, snapshot_os, target_arch, target_os] {
-        assert!(field.len() <= 259);
-    }
+    assert_eq!((snapshot_arch.len(), snapshot_os.len()), (32, 32));
+    assert_eq!(target_arch, std::env::consts::ARCH);
+    assert_eq!(target_os, std::env::consts::OS);
 }
 
 #[test]
@@ -203,25 +259,19 @@ fn malformed_diagnostics_bound_hostile_enum_class_paths() {
     source
         .build_model_in_memory(target_bound_model(), Some("urn:test:sun-model"))
         .unwrap();
-    let mut image = (*source.state_snapshot().unwrap().image).clone();
-    let class_path = "x".repeat(1024 * 1024);
-    image.manifest.enums.push(crate::state::EnumManifestEntry {
-        class_path: class_path.clone(),
-        members: vec![Arc::from("member")],
-    });
-    image.manifest.connectors[0].value_type = crate::state::WireValueType::Enum(class_path);
-    let manifest = crate::state_manifest_codec::encode_manifest(&image.manifest, false).unwrap();
-    image.fingerprint = crate::state_manifest::fingerprint(
-        image.execution_revision,
-        oce_graph::blob::ENGINE_VERSION,
-        &manifest,
-    );
-    let bytes = crate::state_codec::encode_snapshot(&image, false).unwrap();
-
+    let mut manifest = manifest_of(&source);
+    manifest.blocks[0].params[0].1 = crate::state::WireValue::Enum {
+        class_path: "x".repeat(1024 * 1024),
+        ordinal: 1,
+    };
     let EngineStateError::MalformedSnapshot { detail, .. } =
-        EngineStateSnapshot::from_bytes(&bytes).unwrap_err()
+        ProgramManifest::from_bytes(&exported(EXECUTION_ABI_REVISION, &manifest)).unwrap_err()
     else {
         panic!("unknown enum descriptor returned the wrong error")
     };
+    assert!(
+        detail.starts_with("unknown enum value class 'xxx"),
+        "{detail}"
+    );
     assert!(detail.len() <= 320, "{}", detail.len());
 }

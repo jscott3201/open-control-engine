@@ -34,14 +34,11 @@ pub(super) fn output_image(engine: &Engine) -> Vec<(String, Value)> {
 }
 
 /// Build the record of the model `engine` holds now, after a test edited `engine.model` in place
-/// past every admission check, and give it to the engine. A load and a `resume` build theirs with
-/// `durable` keys; only a test that keys an unnamed block by its index asks for the others.
-pub(super) fn record_edited_model(
-    engine: &mut Engine,
-    durable: bool,
-) -> Result<(), crate::EngineStateError> {
+/// past every admission check, and give it to the engine.
+pub(super) fn record_edited_model(engine: &mut Engine) -> Result<(), crate::EngineStateError> {
     let source = engine.manifest_source();
-    let program = crate::state_program::ProgramRecord::build(&source, &engine.model_id, durable)?;
+    let any = crate::state_program::any_length;
+    let program = crate::state_program::ProgramRecord::build(&source, &engine.model_id, any)?;
     engine.program = Some(Arc::new(program));
     Ok(())
 }
@@ -156,12 +153,12 @@ impl Mb {
 ///
 /// The names are the synthetic ones the facade already shows for an unnamed block or connector,
 /// so these do not move: a block's parameter paths (`b<id>.<name>`) and topology name (`b<id>`),
-/// and a connector's point, input and output path (`conn#<id>`). Three things do move for a model
+/// and a connector's point, input and output path (`conn#<id>`). Two things do move for a model
 /// named here, and no test pins them: the resolved model's block keys in `LoadedModel.model`
-/// (`b<id>` where an unnamed block was `block#<id>`), the model id synthesized from that
-/// projection when the load names no model IRI, and a checkpoint's block keys (authored where
-/// they were dense). Reserved lowering blocks stay unnamed, as a CXF load leaves them: a
-/// pass-through is keyed by its two connectors' paths. An IRI a test set itself is kept.
+/// (`b<id>` where an unnamed block was `block#<id>`), and the model id synthesized from that
+/// projection when the load names no model IRI. Reserved lowering blocks stay unnamed, as a CXF
+/// load leaves them: a pass-through is keyed by its two connectors' paths. An IRI a test set itself
+/// is kept.
 pub(crate) fn identified(mut model: ModelGraph) -> ModelGraph {
     for block in &mut model.blocks {
         let reserved = oce_blocks::catalog()

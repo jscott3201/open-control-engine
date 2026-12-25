@@ -20,7 +20,6 @@ impl Ord for BlockKey {
                 },
             ) => wire_string_cmp(left_input, right_input)
                 .then_with(|| wire_string_cmp(left_output, right_output)),
-            (Self::Dense(left), Self::Dense(right)) => left.to_le_bytes().cmp(&right.to_le_bytes()),
             (left, right) => block_key_tag(left).cmp(&block_key_tag(right)),
         }
     }
@@ -55,7 +54,6 @@ fn block_key_tag(key: &BlockKey) -> u8 {
     match key {
         BlockKey::Authored(_) => 0,
         BlockKey::PassThrough { .. } => 1,
-        BlockKey::Dense(_) => 2,
     }
 }
 

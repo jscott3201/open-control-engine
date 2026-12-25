@@ -11,13 +11,14 @@
 //! - **The blob**: its class table carries each class's signature hash, which covers the class's
 //!   state length. `Logical.Proof` had 24 state words and has 19, so decoding stops at
 //!   [`BlobError::ClassSignatureMismatch`] for class 0, before any state is allocated.
-//! - **The snapshot**: no snapshot of 0.13.0 carried the skipped total until every class had
-//!   lost its word (issue #1232), so the fixture's body is eight bytes short of this build's and
-//!   decoding stops at [`EngineStateError::MalformedSnapshot`]. That holds for every model, with
-//!   or without such a class (`reals_previous_time_layout.rs`). Behind it stands the manifest,
-//!   which records each block's state length: the test also presents the fixture with the total
-//!   put in, which decodes, and a restore then refuses it as
-//!   [`EngineStateError::IncompatibleExecution`] naming the block's state length, 24 against 19.
+//! - **The snapshot**: it carries its program's manifest, as every snapshot did until 0.14.0 (issue
+//!   #1261), so under this build's version decoding stops at the start of the body with
+//!   [`EngineStateError::MalformedSnapshot`]. That holds for every model, with or without such a
+//!   class (`reals_previous_time_layout.rs`), and for the layout with the skipped total that
+//!   `development` wrote last (issue #1232). The program stands behind it: the test also writes
+//!   the fixture's state in this build's layout, which decodes, and a restore then refuses it as
+//!   [`EngineStateError::ProgramMismatch`]. The comparison of the two manifests names the reason,
+//!   the block's state length, 24 against 19.
 //!   Both leave the target unchanged.
 //!
 //! Every class that lost a word lost at least one, so no region of the old layout has the
@@ -61,13 +62,17 @@
 //! }
 //! ```
 
-use oce_api::{Engine, EngineStateError, EngineVersion, OcError, Value};
+use oce_api::{
+    Engine, EngineStateError, EngineStateSnapshot, EngineVersion, OcError, ProgramManifest, Value,
+};
 use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, crc32c, decode};
 
 use crate::blob_image::restamped;
 use crate::state_old_layout::snapshot_bytes::{
-    computed_trailer, restamp, restore_from_bytes, stamped_version, trailer, unhex,
-    with_skipped_total,
+    computed_trailer, restore_from_bytes, stamped_version, trailer, unhex,
+};
+use crate::state_old_layout::snapshot_with_manifest::{
+    REFUSED_BY_THE_LAYOUT, as_export, in_this_layout, restamp, with_skipped_total,
 };
 
 const MODEL: &[u8] = include_bytes!("fixtures/previous_time_layout/proof.jsonld");
@@ -142,52 +147,67 @@ pub(crate) fn assert_refused_by_the_version_then_by_class_zero(blob: &[u8]) {
     );
 }
 
-/// `bytes`, a whole snapshot a 0.13.0 development build wrote without the skipped total, are
-/// refused before any model is compared and leave `target` as it was: by their version, and, once
-/// restamped with this build's version, because the body is too short for its layout.
-pub(crate) fn assert_refused_for_want_of_the_skipped_total(target: &mut Engine, bytes: &[u8]) {
+/// `bytes`, a whole snapshot a 0.13.0 development build wrote, are refused before any program is
+/// compared and leave `target` as it was: by their version, and, once restamped with this build's
+/// version, because the body starts with a fingerprint. So is the same snapshot in the layout that
+/// `development` wrote after it, with the skipped total.
+pub(crate) fn assert_refused_by_the_version_then_by_the_layout(target: &mut Engine, bytes: &[u8]) {
     assert_eq!(trailer(bytes), computed_trailer(bytes), "a whole snapshot");
     assert_eq!(stamped_version(bytes), CAPTURED_BY);
     let before = target.state_snapshot().expect("a snapshot").into_bytes();
-    match restore_from_bytes(target, bytes) {
-        Err(OcError::State(EngineStateError::EngineVersionMismatch { found, expected })) => {
-            assert_eq!((found, expected), (CAPTURED_BY, ENGINE_VERSION));
+    for bytes in [bytes.to_vec(), with_skipped_total(bytes)] {
+        match restore_from_bytes(target, &bytes) {
+            Err(OcError::State(EngineStateError::EngineVersionMismatch { found, expected })) => {
+                assert_eq!((found, expected), (CAPTURED_BY, ENGINE_VERSION));
+            }
+            other => panic!("expected a refusal of the version, got {other:?}"),
         }
-        other => panic!("expected a refusal of the version, got {other:?}"),
-    }
-    assert_unchanged(target, &before);
-    match restore_from_bytes(target, &restamp(bytes, ENGINE_VERSION)) {
-        Err(OcError::State(EngineStateError::MalformedSnapshot { offset, detail })) => {
-            // The decoder is at the skipped total, where the old body has its four flag bytes.
-            assert_eq!(offset as usize, bytes.len() - 16 - 4, "{detail}");
+        assert_unchanged(target, &before);
+        match restore_from_bytes(target, &restamp(&bytes, ENGINE_VERSION)) {
+            Err(OcError::State(EngineStateError::MalformedSnapshot { offset, detail })) => {
+                assert_eq!((offset, detail.as_str()), REFUSED_BY_THE_LAYOUT);
+            }
+            other => panic!("expected a refusal of the layout, got {other:?}"),
         }
-        other => panic!("expected a refusal of the layout, got {other:?}"),
+        assert_unchanged(target, &before);
     }
-    assert_unchanged(target, &before);
 }
 
-/// `bytes` with the skipped total put in and this build's version decode, and a restore refuses
-/// them at the state length of the block named `block`, with `target` left as it was.
+/// The state and the manifest `bytes` hold, written in this build's layout, decode. A restore
+/// refuses the program, with `target` left as it was, and the comparison of the two manifests
+/// names the state length of the block named `block`.
 pub(crate) fn assert_refused_by_a_state_length(
     target: &mut Engine,
     bytes: &[u8],
     block: &str,
     lengths: (&str, &str),
 ) {
-    let before = target.state_snapshot().expect("a snapshot").into_bytes();
-    let whole = restamp(&with_skipped_total(bytes), ENGINE_VERSION);
-    match restore_from_bytes(target, &whole) {
-        Err(OcError::State(EngineStateError::IncompatibleExecution {
+    let before = target.state_snapshot().expect("a snapshot");
+    let snapshot = EngineStateSnapshot::from_bytes(&in_this_layout(bytes)).expect("decodes");
+    let manifest = ProgramManifest::from_bytes(&as_export(bytes)).expect("decodes");
+    assert_eq!(snapshot.program_identity(), manifest.identity());
+    match target.restore_state(&snapshot) {
+        Err(OcError::State(EngineStateError::ProgramMismatch {
+            snapshot: found,
+            target: held,
+        })) => {
+            assert_eq!(found.identity, snapshot.program_identity());
+            assert_eq!(held.identity, before.program_identity());
+        }
+        other => panic!("expected ProgramMismatch, got {other:?}"),
+    }
+    assert_unchanged(target, before.as_bytes());
+    match manifest.compare(&target.program_manifest().expect("an export")) {
+        Err(EngineStateError::IncompatibleExecution {
             subject,
             snapshot,
             target,
-        })) => {
+        }) => {
             assert_eq!(subject, format!("block {block} state length"));
             assert_eq!((snapshot.as_str(), target.as_str()), lengths);
         }
-        other => panic!("expected a state-length refusal, got {other:?}"),
+        other => panic!("expected a state-length difference, got {other:?}"),
     }
-    assert_unchanged(target, &before);
 }
 
 fn assert_unchanged(target: &Engine, before: &[u8]) {
@@ -200,7 +220,7 @@ fn a_snapshot_with_previous_time_words_is_refused_and_changes_nothing() {
     let bytes = unhex(SNAPSHOT);
     let mut target = proof();
     let loaded = target.state_snapshot().expect("a snapshot").into_bytes();
-    assert_refused_for_want_of_the_skipped_total(&mut target, &bytes);
+    assert_refused_by_the_version_then_by_the_layout(&mut target, &bytes);
     assert_refused_by_a_state_length(&mut target, &bytes, "http://example.org#m.b", ("24", "19"));
 
     // The control: the same frames captured by this build restore into the same target and
@@ -212,7 +232,7 @@ fn a_snapshot_with_previous_time_words_is_refused_and_changes_nothing() {
     assert_ne!(current, loaded);
     assert_eq!(
         current.len() + 5 * 8,
-        with_skipped_total(&bytes).len(),
+        in_this_layout(&bytes).len(),
         "five state words fewer"
     );
     restore_from_bytes(&mut target, &current).expect("this build's own snapshot");

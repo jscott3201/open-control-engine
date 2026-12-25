@@ -7,6 +7,7 @@ use oce_model::{
 };
 
 use super::common::{advance, output_image};
+use super::state_images::SnapshotImage;
 const INPUTS: [(&str, Value); 1] = [("urn:test:sampled.u", Value::Real(0.0))];
 use crate::{Engine, EngineCheckpoint, EngineStateError, EngineStateSnapshot, OcError, RunMode};
 
@@ -498,10 +499,9 @@ fn resigned_future_first_order_history_refuses_durable_restore_atomically() {
         .build_model_in_memory(graph.clone(), Some("urn:test:sampled-model"))
         .unwrap();
     advance(&mut source, 0.0, &INPUTS).unwrap();
-    let mut image = (*source.state_snapshot().unwrap().image).clone();
+    let mut image = SnapshotImage::of(&source.state_snapshot().unwrap());
     image.words[3] = f64::MAX.to_bits();
-    let bytes = crate::state_codec::encode_snapshot(&image, false).unwrap();
-    let corrupted = EngineStateSnapshot::from_bytes(&bytes).unwrap();
+    let corrupted = image.decode().unwrap();
 
     let mut target = Engine::new();
     target

@@ -84,7 +84,7 @@ fn a_refused_capture_leaves_the_checkpoint_it_was_given_bit_for_bit() {
             other => panic!("{other:?}"),
         }
     }
-    let cases: [(&str, &[u8], Spoil, Refusal); 6] = [
+    let cases: [(&str, &[u8], Spoil, Refusal); 4] = [
         (
             "a frame that unwound",
             CONTROLLER,
@@ -115,30 +115,6 @@ fn a_refused_capture_leaves_the_checkpoint_it_was_given_bit_for_bit() {
             |error| {
                 matches!(state(error), EngineStateError::InvalidBlockState { detail, .. }
                     if detail.contains("skipped total"))
-            },
-        ),
-        (
-            "a manifest past the cap for its text",
-            ASSERTION,
-            |engine| {
-                let text = "x".repeat(crate::state::MAX_SNAPSHOT_BYTES as usize + 1);
-                lengthen_message(engine, &text);
-            },
-            |error| matches!(state(error), EngineStateError::SnapshotTooLarge { .. }),
-        ),
-        (
-            "a snapshot one byte past the cap for its text",
-            ASSERTION,
-            |engine| {
-                lengthen_message(engine, "");
-                run(engine, 0..1);
-                let room = crate::state::MAX_SNAPSHOT_BYTES as usize - bytes(engine).len();
-                lengthen_message(engine, &"x".repeat(room + 1));
-                run(engine, 0..1);
-            },
-            |error| {
-                matches!(state(error), EngineStateError::SnapshotTooLarge { actual_bytes, max_bytes }
-                    if *actual_bytes == *max_bytes + 1)
             },
         ),
         (
@@ -183,8 +159,40 @@ fn a_refused_capture_leaves_the_checkpoint_it_was_given_bit_for_bit() {
     }
 }
 
+/// A text parameter no manifest can hold: the program keeps an identity and every capture works,
+/// into a kept checkpoint too. Before snapshots dropped the names, each of these calls refused.
+#[test]
+fn a_program_whose_manifest_passes_the_cap_captures_encodes_and_restores() {
+    let cap = crate::state::MAX_SNAPSHOT_BYTES as usize;
+    for mode in MODES {
+        let seed = seed(mode, ASSERTION);
+        let [mut source, mut same, mut other] = ["x", "x", "y"].map(|last| {
+            // Two texts of one length that differ in their last byte, past the cap.
+            let text = format!("{}{last}", "x".repeat(cap + 1));
+            let mut engine = seed.fresh_engine().unwrap();
+            lengthen_message(&mut engine, &text);
+            engine
+        });
+        run(&mut source, 0..2);
+        let (mut kept, _) = recovery_point(mode);
+        source.checkpoint_into(&mut kept).unwrap();
+        assert_eq!(kept.to_snapshot().unwrap().as_bytes(), bytes(&source));
+        assert_continues("the same text", &mut source, &mut same);
+        let before = bytes(&other);
+        assert!(matches!(
+            other.restore_checkpoint(&kept),
+            Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
+        ));
+        assert_eq!(bytes(&other), before);
+        assert!(matches!(
+            source.program_manifest(),
+            Err(OcError::State(EngineStateError::SnapshotTooLarge { .. }))
+        ));
+    }
+}
+
 /// Set the text parameter of the assertion document's block, the one way a loaded program's
-/// snapshot can pass the cap.
+/// manifest can pass the cap.
 fn lengthen_message(engine: &mut Engine, text: &str) {
     let parameters = engine.params().to_vec();
     let path = parameters
@@ -308,6 +316,15 @@ fn a_checkpoint_restores_into_every_engine_of_its_program_through_both_connector
     }
 }
 
+/// The subject the comparison of the two exports names.
+fn first_difference(from: &Engine, to: &Engine) -> String {
+    let [from, to] = [from, to].map(|engine| engine.program_manifest().unwrap());
+    match from.compare(&to) {
+        Err(EngineStateError::IncompatibleExecution { subject, .. }) => subject,
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn a_program_with_its_state_slots_elsewhere_refuses_the_checkpoint() {
     // The words are copied as they lie, so where each block's words lie is part of the identity.
@@ -318,10 +335,10 @@ fn a_program_with_its_state_slots_elsewhere_refuses_the_checkpoint() {
     let before = bytes(&target);
     assert!(matches!(
         target.restore_checkpoint(&checkpoint),
-        Err(OcError::State(EngineStateError::IncompatibleExecution { subject, .. }))
-            if subject == "state slots"
+        Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
     ));
     assert_eq!(bytes(&target), before);
+    assert_eq!(first_difference(&source, &target), "state slots");
 }
 
 #[test]
@@ -346,11 +363,18 @@ fn children_of_one_seed_with_different_parameters_refuse_each_others_checkpoints
                 if from == to {
                     restored.unwrap();
                 } else {
+                    let [snapshot, target] =
+                        [from, to].map(|index| engines[index].program().unwrap().identity);
                     assert!(
                         matches!(&restored,
-                            Err(OcError::State(EngineStateError::IncompatibleExecution { subject, .. }))
-                                if subject == "parameter http://example.org#MinLoop.con.k"),
+                            Err(OcError::State(EngineStateError::ProgramMismatch {
+                                snapshot: theirs, target: ours,
+                            })) if (theirs.identity, ours.identity) == (snapshot, target)),
                         "{from} into {to}: {restored:?}"
+                    );
+                    assert_eq!(
+                        first_difference(&engines[from], &engines[to]),
+                        "parameter http://example.org#MinLoop.con.k"
                     );
                 }
                 assert_eq!(bytes(&engines[to]), before, "{from} into {to}");
@@ -378,9 +402,7 @@ fn a_checkpoint_from_before_an_edited_resume_no_longer_restores_and_still_encode
         tune(&mut engine, GAIN, Value::Real(3.0));
         assert!(matches!(
             engine.restore_checkpoint(&kept),
-            Err(OcError::State(
-                EngineStateError::IncompatibleExecution { .. }
-            ))
+            Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
         ));
         assert_eq!(kept.to_snapshot().unwrap().as_bytes(), snapshot);
         // The next capture into it belongs to the edited program.
@@ -452,6 +474,7 @@ fn buffers_grow_to_a_larger_program_and_never_shrink() {
     assert_eq!(room(&kept), sizes(&large));
     assert_eq!((kept.values.len(), kept.words.len()), sizes(&small));
     assert_eq!(kept.to_snapshot().unwrap().as_bytes(), bytes(&small));
+    assert_eq!(kept.snapshot_len(), small.state_snapshot_len().unwrap());
 }
 
 /// The median time of `per` calls of `work`, over nine batches, in nanoseconds.
