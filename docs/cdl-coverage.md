@@ -728,8 +728,9 @@ which it equals at every frame (issues #670 and #1212); runs of
 upstream's `CoolingCoilValve` check `PIDWithReset`'s resets and its integral, through both limits,
 on the 78 synthetic Building 33 frames, to the solver's tolerance (issues #787 and #1214). Two of them showed the engine and OpenModelica apart where a pulse such as
 `Change` is true on two consecutive frames; the settled-value rule of issue #800 resolved both, and
-eight pilots against the pinned Buildings classes check it, with ten registered differences that
-are documented limits ([execution profile](execution-profile.md#pulses-on-an-event-input)).
+eight pilots against the pinned Buildings classes check it, with ten registered differences, nine
+of them limits of a frame-sampled engine and one, the fall of a sample, open until the engine
+iterates events (issue #1166) ([execution profile](execution-profile.md#pulses-on-an-event-input)).
 Three more runs, from negative start times, equal the tool at every frame: `SampleTrigger`
 fires its instants before `t = 0` as the pinned source does (issue #835, which resolved
 `DVG-000014`). Runs of the

@@ -14,8 +14,10 @@
 
 use std::collections::BTreeMap;
 
+use oce_conformance::CombiTimeTable;
+
 use crate::known_divergence;
-use crate::open_modelica_event_triggers::sha256;
+use crate::open_modelica_event_triggers::{columns, sha256};
 use crate::open_modelica_stage_hold_claim::{changes, longest_apart};
 use crate::open_modelica_stage_off_grid::{
     Clock, WINDOW, differing_frames, engine_column, expand, pilots,
@@ -28,6 +30,11 @@ const CLOCK_ARITHMETIC: &str = "DVG-000017";
 /// The engine table `DVG-000017` was registered with, kept byte for byte.
 const EXACT_EXPIRY: &str =
     include_str!("fixtures/open_modelica/integers_stage/stage_tenth_frame.exact_expiry.engine.csv");
+/// OpenModelica 1.25.1's table, which `DVG-000017` was registered with.
+const OMC_1_25_1: &str = include_str!(
+    "fixtures/open_modelica/integers_stage/stage_tenth_frame.omc-1.25.1.canonical.csv"
+);
+const OMC_1_25_1_PATH: &str = "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage/stage_tenth_frame.omc-1.25.1.canonical.csv";
 const EXACT_EXPIRY_PATH: &str = "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage/stage_tenth_frame.exact_expiry.engine.csv";
 
 /// The frames (inclusive ranges) where each run of the engine under the exact expiry comparison
@@ -51,7 +58,8 @@ pub(crate) fn recorded_under_the_exact_expiry() -> BTreeMap<String, Vec<f64>> {
 
 /// `DVG-000017` is resolved, as `DVG-000015` was: the entry keeps the engine table it was
 /// registered with (`stage_tenth_frame.exact_expiry.engine.csv`, byte for byte, bound by
-/// digest) and the canonical table. On the table's clock the kept table parts from OpenModelica
+/// digest) and OpenModelica 1.25.1's table (`stage_tenth_frame.omc-1.25.1.canonical.csv`), whose
+/// sample-driven columns, the ones compared, are 1.27.1's as well. On the table's clock the kept table parts from OpenModelica
 /// at exactly the frames the registration recorded, in exactly the six runs it named; this
 /// engine's table equals OpenModelica's in every run, and the two engine tables are the same
 /// wherever the kept one already equalled the tool.
@@ -63,16 +71,31 @@ fn the_resolved_entry_keeps_the_table_of_the_exact_expiry() {
     assert_eq!(
         evidence,
         [
-            (EXACT_EXPIRY_PATH.to_owned(), sha256(EXACT_EXPIRY.as_bytes())),
             (
-                "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage/stage_tenth_frame.canonical.csv"
-                    .to_owned(),
-                sha256(tenth.canonical.as_bytes())
+                EXACT_EXPIRY_PATH.to_owned(),
+                sha256(EXACT_EXPIRY.as_bytes())
             ),
+            (OMC_1_25_1_PATH.to_owned(), sha256(OMC_1_25_1.as_bytes())),
         ]
     );
     let kept = recorded_under_the_exact_expiry();
     let reference = tenth.reference();
+    // The kept table's sample-driven columns are the current table's, so what follows holds the
+    // entry to both.
+    let registered = CombiTimeTable::parse(OMC_1_25_1).expect("the kept table");
+    let (names, rows) = columns(&registered);
+    let mut compared = 0;
+    for (name, column) in &reference {
+        let at = names.iter().position(|n| n == name).expect(name);
+        let was: Vec<f64> = rows.iter().map(|row| row[at]).collect();
+        // A table-driven copy is `<trace>_t<hold>`.
+        if !name.contains("_t") {
+            assert_eq!(&was, column, "{name}");
+            compared += 1;
+        }
+    }
+    // time, three inputs and nine runs.
+    assert_eq!(compared, 13);
     let recorded = tenth.recorded_engine();
     assert_eq!(
         kept.keys().collect::<Vec<_>>(),

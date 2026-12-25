@@ -276,7 +276,8 @@ until the clear input `clr` rises from `false` to `true`", and `Toggle.mo` ends 
 `elsewhen clr then y = false`; a `when` fires when its condition becomes true, not while it is
 true. A `clr` that was already true before the frame therefore clears nothing: with
 `u = SampleTrigger(2 s)` and `clr = Not(SampleTrigger(2 s))` the latch set at an instant stays
-set while `clr` is true between instants, as OpenModelica keeps it (`DVG-000008`, resolved).
+set while `clr` is true between instants, as OpenModelica 1.25.1 keeps it (`DVG-000008`,
+resolved; 1.27.1 clears it when the sample falls, `DVG-000018`).
 Where `clr` is a level this is the clear-dominant latch as before, output for output: the
 output is false after any frame `clr` was true at, so reading a held `clr` as no rise changes
 nothing. An event word with bit 1 clear, as a 0.6.0 development build before this change
@@ -542,30 +543,40 @@ authorize actuation.
 ## Conformance boundary
 
 **Pulses on an event input follow the settled-value rule above**, checked against OpenModelica
-1.25.1 running the pinned Buildings classes
+1.27.1 running the pinned Buildings classes
 (`crates/oce-conformance/tests/open_modelica_pulse_events.rs`, thirteen pilot runs): every consumer class
 behind `Change` of a signal that changes on consecutive frames, `Not(Change)`, `Or(Change, level)`,
 `SampleTrigger` at 0.5, 1, 1.4 and 2 s from an instant at the start and from an off-grid start,
 `SampleTrigger` at four periods and four phases from starts before `t = 0`, on an instant and off
-the grid (issue #835),
-`Not(SampleTrigger)`, G36 `TrimAndRespond`'s hold latch (`Latch` with `u` a sample and `clr`
+the grid (issue #835), G36 `TrimAndRespond`'s hold latch (`Latch` with `u` a sample and `clr`
 `And(Not(hold), sample)`), `Latch` and `Toggle` whose `clr` is `Change` of the same or another
 signal or `Not(Edge)`, every consumer at frame 0 behind a negated initialisation pulse
-(`Not(Change(x))`, `Not(Edge(x))`) and behind `Not(SampleTrigger)` on and off the grid, mixed cones
+(`Not(Change(x))`, `Not(Edge(x))`) on and off the grid, mixed cones
 at frame 0 (`Or`, `And`, `Xor` of an initialisation pulse and a sample, a three-leaf mixture, a
 level), and `Latch` and `Toggle` reading the initialisation pulse, equal OpenModelica
 at every frame (bit for bit; a timer within 1e-6 s and a mean within 1e-12, OpenModelica's printed
-precision). Building 33's re-enable one frame after a disable resets as OpenModelica does
-(`building_33_openmodelica_reenable.rs`). The two divergences registered before the rule,
-`DVG-000001` and `DVG-000002`, are resolved, and so are `DVG-000008` (issue #810, below),
-`DVG-000014` (issue #835, below), `DVG-000015` (issue #874, below) and `DVG-000017` (issue #883,
-after the list). Eleven remain open, registered
+precision). A consumer that sees a sample *fall* (behind `Not(SampleTrigger)` or a mixed cone with
+one) does not, since the comparison moved to 1.27.1: `DVG-000018` below. Building 33's re-enable
+one frame after a disable resets as OpenModelica does (`building_33_openmodelica_reenable.rs`).
+The two divergences registered before the rule, `DVG-000001` and `DVG-000002`, are resolved, and
+so are `DVG-000008` (issue #810, below), `DVG-000014` (issue #835, below), `DVG-000015` (issue
+#874, below) and `DVG-000017` (issue #883, after the list). Eleven remain open, registered
 (`crates/oce-conformance/tests/fixtures/known_divergence/register.json`) and documented here, of
-two kinds. Accepted limits: nine of this rule, as the owner ruled (decision 2), and `DVG-000016`,
-`Integers.Stage`'s at a hold off the frame grid (after the list). Open and not accepted:
-`DVG-000013`. In each of the nine and `DVG-000013` the
-engine gives what it gave before this rule or differs from OpenModelica at fewer frames, but for
-`DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
+three kinds. Accepted limits: eight of this rule, as the owner ruled (decision 2), and
+`DVG-000016`, `Integers.Stage`'s at a hold off the frame grid (after the list). Open and not
+accepted: `DVG-000013`. Interim, until event iteration: `DVG-000018`, which supersedes
+`DVG-000010`. In each of the eight the engine gives what it gave before this rule or differs from
+OpenModelica at fewer frames, but for `DVG-000006`'s frame 1:
+
+- `DVG-000018`, **open**, interim until event iteration ([#1166](https://github.com/jscott3201/open-control-engine/issues/1166)): the fall of a sample. The
+  specification has a sample true in the first event iteration of its instant only (section 3.7.5),
+  and so has OpenModelica from 1.27.0 on, so a consumer behind `Not(SampleTrigger)` fires once per
+  instant. The engine keeps the sample true through the instant and lets it fall without an event,
+  as 1.25.1 did. 31 columns of seven runs: `OnCounter` counts 1 to 10 where the engine stays at 0,
+  `TriggeredSampler`, `TriggeredMax`, `TriggeredMovingMean`, the two reinitialised classes and
+  `TimerAccumulating.reset` act at every instant, and a `Latch` or `Toggle` with a negated sample in
+  `clr` is cleared there. Event iteration is expected to close 30 of them. The
+  `TimerAccumulating` off the sample grid has a second cause, frame snapping as in `DVG-000011`.
 
 - `DVG-000003`, `DVG-000006`: a cone with a `Pre` keeps the rising edge. `OnCounter` behind
   `Or(Change(u), Pre(b))` counts one event where OpenModelica counts three; behind
@@ -578,42 +589,40 @@ engine gives what it gave before this rule or differs from OpenModelica at fewer
 - `DVG-000007`: a fallback cone at frame 0 (`Or(Not(Change(x1)), Pre(false))`) never fires there;
   OpenModelica's initialisation pulse does.
 - `DVG-000008`, **resolved** (issue #810): `Latch` and `Toggle` whose `clr` holds a negated
-  sample. They stored no previous `clr` and cleared at the frame after each instant. Now
+  sample. They stored no previous `clr` and cleared at the frame after each instant. Since then
   `Latch`/`Toggle(u = SampleTrigger(2 s), clr = Not(SampleTrigger(2 s)))` and
   `Latch`/`Toggle(u = Not(SampleTrigger(2 s, shift 0.5)), clr = Xor(SampleTrigger(2 s, shift 0.5), a))`
-  with `a` = F,T,T,F,F,T,F,T,T,F changing inside the sample's event equal OpenModelica at every
-  frame (`LatchClearPilot`, `ClearRisePilot`); the second gave T,T,F,F,F,F,F,F before. The
-  register keeps the earlier engine tables.
-- `DVG-000013`, **open** (owner ruling, 2026-11-28: merged with this entry open; not accepted).
-  Two causes, both seen on a `Latch` or `Toggle` whose `clr` mixes a sample with something else:
-  - **The order at the instant.** Under the host tick, a host level read at frame `k` is in
-    effect in the same event iteration as frame `k`'s sample. `ClearRisePilot` drives the same
-    blocks a second time with `a` from a held table. OpenModelica's `CombiTimeTable` changes in
-    a time event of its own just after the sample's (3.5e-10 s after the frame at 2.5 s, growing
-    to 1.15e-9 s at 10.5 s: after the frame instant, not inside the frame interval), so its
-    sample sees the old level: at 2.5 s `clr = Xor(true, false)` rises and the latch is cleared
-    for good (1, 0, 0, ...). The engine holds 1. **No rule can match both drivings**: the
-    engine receives identical inputs for the two, and OpenModelica gives different outputs.
-    This is a convention, not frame snapping.
-  - **Frame snapping**, as `DVG-000005`: `MixedFallbackPilot`'s `Toggle(u =
-    SampleTrigger(1.5 s), clr = Nor(SampleTrigger(2 s), SampleTrigger(3 s)))` has an instant at
-    1.5 s, between frames, where OpenModelica finds `clr` true and blocks the toggle; the
-    engine shows that instant at 2 s with `clr` false.
+  with `a` = F,T,T,F,F,T,F,T,T,F changing inside the sample's event equal OpenModelica 1.25.1 at
+  every frame (`LatchClearPilot`, `ClearRisePilot`); the second gave T,T,F,F,F,F,F,F before. The
+  register keeps the earlier engine tables and that version's tables. In 1.27.1 the sample's fall
+  makes `clr` rise inside the instant, and the four columns are `DVG-000018`'s.
+- `DVG-000013`, **open** (owner ruling, 2026-11-28: merged with this entry open; not accepted), for
+  `MixedFallbackPilot`'s `Toggle(u = SampleTrigger(1.5 s), clr = Nor(SampleTrigger(2 s),
+  SampleTrigger(3 s)))`. Its instants at 1.5, 4.5 and 7.5 s are between frames, where OpenModelica
+  finds `clr` true and blocks the toggle; the engine shows them at the next frame, as in
+  `DVG-000005`. The fall of a sample acts here as well. OpenModelica 1.27.1 holds 0 throughout,
+  because `clr` rises when the samples fall, and the engine differs at frames 0, 1, 3, 4, 5 and 8.
+  With the fall inside the instant every snapped instant ends cleared too, so event iteration is
+  expected to make this column equal although the snapping stays.
 
-  **These columns differ from OpenModelica at more frames than before issue #810**: the toggle
-  at frames 2 to 7 (before at 1 and 7), the table-driven pair at frames 1 to 9 (before at 1).
-  The earlier engine reached OpenModelica's toggle column only because a spurious clear at
-  frame 1 (`DVG-000008`) offset the parity of the off-grid toggle at frame 2; on the
-  table-driven pair the same spurious clear, a frame late, gave OpenModelica's 0 from frame 2.
+  The entry's other cause was **the order at the instant**, and it no longer occurs from
+  OpenModelica 1.27.0 on. Under the host tick, a host level read at frame `k` is in effect in the
+  same event iteration as frame `k`'s sample. OpenModelica 1.25.1 changed a held table in a time
+  event of its own just after the sample's, so a sample read the old level (`ClearRisePilot`'s
+  table-driven pair). The tool now takes the change inside the sample's event. The specification
+  leaves the order open (section 8.5), and the tool's is the engine's convention. That pair still
+  differs by the sample's fall, in `DVG-000018`.
 - `DVG-000012`: a `Pre` on one event input of a two-input consumer: the block keeps the rising
   edge on both, and the `Pre` shows its value a frame after OpenModelica's `pre` settles.
 - `DVG-000009`: a data input carrying a converted pulse (`BooleanToReal(Change(a))` into
   `TriggeredSampler.u`, `IntegratorWithReset.y_reset_in` or `PIDWithReset.u_m`, the trigger
   `Not(Change(a))`) puts the block on the rising edge, a frame after OpenModelica's second
   iteration, which reads the pulse already false.
-- `DVG-000010`: OpenModelica reinitialises `IntegratorWithReset` and `PIDWithReset` when a negated
-  sample's `sample()` falls after its instant, in continuous time, though no when-only class
-  behind the same signal fires there; the engine fires none of them.
+- `DVG-000010`, **superseded** by `DVG-000018`: OpenModelica 1.25.1 reinitialised
+  `IntegratorWithReset` and `PIDWithReset` when a negated sample's `sample()` fell after its
+  instant, in continuous time, though no when-only class behind the same signal fired there; the
+  engine fires none of them. From 1.27.0 on all of them fire alike. The register keeps the 1.25.1
+  tables.
 - `DVG-000014`, **resolved** by issue #835: `SampleTrigger` fired no instant before `t = 0`.
   `SampleTriggerNegativeStartPilot` and `SampleTriggerNegativeStartShiftedPilot` start on an
   instant of every trigger, at -6 s and -5.5 s, and `SampleTriggerNegativeStartOffGridPilot` at
