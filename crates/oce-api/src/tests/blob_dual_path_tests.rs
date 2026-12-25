@@ -30,7 +30,10 @@ use oce_graph::blob::Executable;
 use oce_graph::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteInputPolicy};
 use oce_model::{ConnectorId, Value, ValueType};
 
-use crate::{Engine, FrameSlots, OcError};
+use crate::RuntimeWarningCode::MovingAverageCoalesced as COALESCED;
+use crate::{Engine, FramePeriod, FrameSlots, OcError};
+
+mod declared_period;
 
 fn fixture_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../oce-cxf/tests/fixtures/g36")
@@ -380,23 +383,31 @@ struct Exercised {
     refusals: usize,
     /// The facade's run digest over the accepted frames.
     digest: String,
+    /// How many warnings of a moving window the facade gave.
+    warned: usize,
 }
 
 /// Drive fixture `name` through `TICKS` frames on all three paths, trying the bad frames before
 /// every 40th frame from the seventh, and compare after load, after every refusal and after every
-/// frame. `perturb_at` changes the blob entry's first input at one frame, the negative control: the
-/// comparison must then fail.
-fn drive(name: &str, perturb_at: Option<u32>) -> Result<Exercised, String> {
+/// frame. Every engine declares `period`. `perturb_at` changes the blob entry's first input at one
+/// frame, the negative control: the comparison must then fail.
+fn drive(
+    name: &str,
+    period: Option<FramePeriod>,
+    perturb_at: Option<u32>,
+) -> Result<Exercised, String> {
     let cxf = std::fs::read(fixture_dir().join(format!("{name}.jsonld"))).unwrap();
-    let mut facade = Engine::with_execution_mode(crate::ExecutionMode::Reference);
-    facade.load_cxf(&cxf).unwrap();
-    let mut core = Engine::with_execution_mode(crate::ExecutionMode::Reference);
-    core.load_cxf(&cxf).unwrap();
-    let mut slotted = Engine::with_execution_mode(crate::ExecutionMode::Reference);
-    slotted.load_cxf(&cxf).unwrap();
+    let [facade, core, slotted] = [(); 3].map(|()| {
+        let mut engine = Engine::with_options(crate::EngineOptions {
+            execution_mode: crate::ExecutionMode::Reference,
+            frame_period: period,
+        });
+        engine.load_cxf(&cxf).unwrap();
+        engine
+    });
     let slots = slotted.frame_slots().unwrap();
     let blob = facade.compile_blob().unwrap();
-    let entry = Executable::from_blob(&blob.bytes).unwrap();
+    let entry = Executable::from_blob_declared(&blob.bytes, period).unwrap();
     let core_slots = core
         .io
         .frame_definitions
@@ -433,6 +444,7 @@ fn drive(name: &str, perturb_at: Option<u32>) -> Result<Exercised, String> {
     let mut varying = vec![false; facade.io.frame_outputs.len()];
     let mut refusals = 0;
     let mut digest = RunDigest::default();
+    let mut warned = 0;
     for k in 0..TICKS {
         let time = time_at(k);
         let values: Vec<Value> = paths
@@ -538,6 +550,8 @@ fn drive(name: &str, perturb_at: Option<u32>) -> Result<Exercised, String> {
             &state.words,
         );
         words_changed |= state.words != initial_words;
+        let warnings = completed.diagnostics().iter();
+        warned += warnings.filter(|w| w.code == COALESCED).count();
         let now: Vec<Value> = completed.outputs().iter().map(|(_, v)| v.clone()).collect();
         match &first_outputs {
             None => first_outputs = Some(now),
@@ -554,6 +568,7 @@ fn drive(name: &str, perturb_at: Option<u32>) -> Result<Exercised, String> {
         varying_outputs: varying.iter().filter(|v| **v).count(),
         refusals,
         digest: digest.hex(),
+        warned,
     })
 }
 
@@ -639,7 +654,7 @@ fn the_facade_and_the_decoded_blob_agree_bit_for_bit_after_every_tick() {
     let mut refusals = 0;
     for (name, (floor_name, floor)) in names.iter().zip(VARYING_OUTPUT_FLOORS) {
         assert_eq!(name, floor_name);
-        let exercised = drive(name, None).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let exercised = drive(name, None, None).unwrap_or_else(|error| panic!("{name}: {error}"));
         assert!(
             !exercised.has_state || exercised.words_changed,
             "{name}: the frames never changed a state word"
@@ -677,7 +692,7 @@ fn the_facade_and_the_decoded_blob_agree_bit_for_bit_after_every_tick() {
 
 #[test]
 fn a_perturbed_input_on_the_decoded_side_fails_the_comparison() {
-    let error = drive("ahu_economizer", Some(3))
+    let error = drive("ahu_economizer", None, Some(3))
         .err()
         .expect("the comparison must fail");
     assert!(error.starts_with("tick 3"), "{error}");

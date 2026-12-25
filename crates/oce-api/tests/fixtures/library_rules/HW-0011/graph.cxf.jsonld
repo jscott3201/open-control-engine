@@ -1,0 +1,1639 @@
+{
+  "@context": {
+    "S231": "http://data.ashrae.org/S231#"
+  },
+  "@graph": [
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011",
+      "@type": "S231:Block",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.Firing_Rate_Sensor"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.Leaving_Hot_Water_Temperature_Sensor"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.Leaving_Hot_Water_Temperature_Setpoint"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.yFault"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.yFiringRateHunting"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.yTemperatureUnstable"
+        }
+      ],
+      "S231:containsBlock": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.muFiring"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingAboveMean"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingMeanCross"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingPulseInt"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingPulseReal"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossRate"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossCount"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossHigh"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingDev"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.absFiringDev"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingMad"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingAmplitudeHigh"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingBoth"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureError"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.absTemperatureError"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureMae"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureBandHigh"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.muTemperatureError"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureAboveMean"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureMeanCross"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseInt"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseReal"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossRate"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossCount"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossHigh"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureBoth"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.always"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.windowsSettled"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingSettled"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureSettled"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.candidate"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.persist"
+        }
+      ],
+      "S231:translationSoftware": "open-control-engine",
+      "S231:translationSoftwareVersion": "0.13.0"
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.muFiring",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MovingAverage",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.muFiring.delta"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.muFiring.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.muFiring.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.muFiring.delta",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "1800.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.muFiring.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.muFiring.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingAboveMean.u2"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingDev.u2"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingAboveMean",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Greater",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingAboveMean.u1"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingAboveMean.u2"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingAboveMean.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingAboveMean.u1",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingAboveMean.u2",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingAboveMean.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingMeanCross.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingMeanCross",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Change",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingMeanCross.pre_u_start"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingMeanCross.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingMeanCross.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingMeanCross.pre_u_start",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:value": false
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingMeanCross.u",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingMeanCross.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingPulseInt.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingPulseInt",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Conversions.BooleanToInteger",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingPulseInt.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingPulseInt.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingPulseInt.u",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingPulseInt.y",
+      "@type": "S231:IntegerOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingPulseReal.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingPulseReal",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Conversions.IntegerToReal",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingPulseReal.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingPulseReal.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingPulseReal.u",
+      "@type": "S231:IntegerInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingPulseReal.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossRate.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingCrossRate",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MovingAverage",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossRate.delta"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossRate.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossRate.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingCrossRate.delta",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "1800.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingCrossRate.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingCrossRate.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossCount.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingCrossCount",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiplyByParameter",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossCount.k"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossCount.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossCount.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingCrossCount.k",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "30.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingCrossCount.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingCrossCount.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossHigh.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingCrossHigh",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.GreaterThreshold",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossHigh.t"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossHigh.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingCrossHigh.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingCrossHigh.t",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "6.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingCrossHigh.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingCrossHigh.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingBoth.u1"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingDev",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Subtract",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingDev.u1"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingDev.u2"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingDev.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingDev.u1",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingDev.u2",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingDev.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.absFiringDev.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.absFiringDev",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Abs",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.absFiringDev.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.absFiringDev.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.absFiringDev.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.absFiringDev.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingMad.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingMad",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MovingAverage",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingMad.delta"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingMad.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingMad.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingMad.delta",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "1800.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingMad.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingMad.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingAmplitudeHigh.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingAmplitudeHigh",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.GreaterThreshold",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingAmplitudeHigh.t"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingAmplitudeHigh.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingAmplitudeHigh.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingAmplitudeHigh.t",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "7.5",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingAmplitudeHigh.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingAmplitudeHigh.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingBoth.u2"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingBoth",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.And",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingBoth.u1"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingBoth.u2"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingBoth.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingBoth.u1",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingBoth.u2",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingBoth.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingSettled.u1"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureError",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Subtract",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureError.u1"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureError.u2"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureError.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureError.u1",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureError.u2",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureError.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.absTemperatureError.u"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.muTemperatureError.u"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureAboveMean.u1"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.absTemperatureError",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Abs",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.absTemperatureError.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.absTemperatureError.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.absTemperatureError.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.absTemperatureError.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureMae.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureMae",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MovingAverage",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureMae.delta"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureMae.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureMae.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureMae.delta",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "1800.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureMae.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureMae.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureBandHigh.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureBandHigh",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.GreaterThreshold",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureBandHigh.t"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureBandHigh.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureBandHigh.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureBandHigh.t",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "1.5",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureBandHigh.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureBandHigh.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureBoth.u2"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.muTemperatureError",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MovingAverage",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.muTemperatureError.delta"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.muTemperatureError.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.muTemperatureError.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.muTemperatureError.delta",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "1800.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.muTemperatureError.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.muTemperatureError.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureAboveMean.u2"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureAboveMean",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Greater",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureAboveMean.u1"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureAboveMean.u2"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureAboveMean.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureAboveMean.u1",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureAboveMean.u2",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureAboveMean.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureMeanCross.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureMeanCross",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Change",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureMeanCross.pre_u_start"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureMeanCross.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureMeanCross.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureMeanCross.pre_u_start",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:value": false
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureMeanCross.u",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureMeanCross.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseInt.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseInt",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Conversions.BooleanToInteger",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseInt.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseInt.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseInt.u",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseInt.y",
+      "@type": "S231:IntegerOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseReal.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseReal",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Conversions.IntegerToReal",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseReal.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseReal.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseReal.u",
+      "@type": "S231:IntegerInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperaturePulseReal.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossRate.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossRate",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MovingAverage",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossRate.delta"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossRate.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossRate.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossRate.delta",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "1800.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossRate.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossRate.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossCount.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossCount",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiplyByParameter",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossCount.k"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossCount.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossCount.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossCount.k",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "30.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossCount.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossCount.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossHigh.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossHigh",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.GreaterThreshold",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossHigh.t"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossHigh.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossHigh.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossHigh.t",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "6.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossHigh.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureCrossHigh.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureBoth.u1"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureBoth",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.And",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureBoth.u1"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureBoth.u2"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureBoth.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureBoth.u1",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureBoth.u2",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureBoth.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureSettled.u1"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.always",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Sources.Constant",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.always.k"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.always.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.always.k",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:value": true
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.always.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.windowsSettled.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.windowsSettled",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.TrueDelay",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.windowsSettled.delayTime"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.windowsSettled.delayOnInit"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.windowsSettled.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.windowsSettled.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.windowsSettled.delayTime",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "3600.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.windowsSettled.delayOnInit",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:value": true
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.windowsSettled.u",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.windowsSettled.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingSettled.u2"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureSettled.u2"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingSettled",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.And",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingSettled.u1"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingSettled.u2"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingSettled.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingSettled.u1",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingSettled.u2",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.firingSettled.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.candidate.u1"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.yFiringRateHunting"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureSettled",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.And",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureSettled.u1"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureSettled.u2"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureSettled.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureSettled.u1",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureSettled.u2",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.temperatureSettled.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.candidate.u2"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.yTemperatureUnstable"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.candidate",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.And",
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.candidate.u1"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.candidate.u2"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.candidate.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.candidate.u1",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.candidate.u2",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.candidate.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.persist.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.persist",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.TrueDelay",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.persist.delayTime"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.persist.delayOnInit"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.persist.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.persist.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.persist.delayTime",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "300.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.persist.delayOnInit",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:value": true
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.persist.u",
+      "@type": "S231:BooleanInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      }
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.persist.y",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.yFault"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.Firing_Rate_Sensor",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "urn:oce:semantic-records": "[{\"language\":\"OCE-Point\",\"version\":\"1\",\"format\":\"application/json\",\"payload\":\"{\\\"class\\\":\\\"https://w3id.org/open-control/brick#Firing_Rate_Sensor\\\",\\\"equipment\\\":\\\"https://brickschema.org/schema/Brick#Boiler\\\",\\\"label\\\":\\\"boiler_firing_rate\\\",\\\"name\\\":\\\"Firing_Rate_Sensor\\\",\\\"provisional\\\":true,\\\"s223\\\":{\\\"aspects\\\":[],\\\"medium\\\":null,\\\"pattern\\\":\\\"QuantifiableObservableProperty on the Boiler via hasProperty\\\",\\\"property_class\\\":\\\"QuantifiableObservableProperty\\\",\\\"quantitykind\\\":\\\"DimensionlessRatio\\\",\\\"unit\\\":\\\"PERCENT\\\"},\\\"sourceUnit\\\":\\\"%\\\",\\\"unit\\\":\\\"http://qudt.org/vocab/unit/PERCENT\\\"}\"}]",
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.muFiring.u"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingAboveMean.u1"
+        },
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.firingDev.u1"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.Leaving_Hot_Water_Temperature_Sensor",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "urn:oce:semantic-records": "[{\"language\":\"OCE-Point\",\"version\":\"1\",\"format\":\"application/json\",\"payload\":\"{\\\"class\\\":\\\"https://brickschema.org/schema/Brick#Leaving_Hot_Water_Temperature_Sensor\\\",\\\"equipment\\\":\\\"https://brickschema.org/schema/Brick#Boiler\\\",\\\"label\\\":\\\"hws_temp\\\",\\\"name\\\":\\\"Leaving_Hot_Water_Temperature_Sensor\\\",\\\"provisional\\\":false,\\\"s223\\\":{\\\"aspects\\\":[],\\\"medium\\\":\\\"Water-HotWater\\\",\\\"pattern\\\":\\\"TemperatureSensor observes a QuantifiableObservableProperty at the hot-water plant or boiler outlet ConnectionPoint\\\",\\\"property_class\\\":\\\"QuantifiableObservableProperty\\\",\\\"quantitykind\\\":\\\"Temperature\\\",\\\"unit\\\":\\\"DEG_C\\\"},\\\"sourceUnit\\\":\\\"degC\\\",\\\"unit\\\":\\\"http://qudt.org/vocab/unit/DEG_C\\\"}\"}]",
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureError.u1"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.Leaving_Hot_Water_Temperature_Setpoint",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "urn:oce:semantic-records": "[{\"language\":\"OCE-Point\",\"version\":\"1\",\"format\":\"application/json\",\"payload\":\"{\\\"class\\\":\\\"https://brickschema.org/schema/Brick#Leaving_Hot_Water_Temperature_Setpoint\\\",\\\"equipment\\\":\\\"https://brickschema.org/schema/Brick#Boiler\\\",\\\"label\\\":\\\"hws_temp_sp\\\",\\\"name\\\":\\\"Leaving_Hot_Water_Temperature_Setpoint\\\",\\\"provisional\\\":false,\\\"s223\\\":{\\\"aspects\\\":[\\\"Aspect-Setpoint\\\"],\\\"medium\\\":\\\"Water-HotWater\\\",\\\"pattern\\\":\\\"QuantifiableActuatableProperty with Aspect-Setpoint controlling the hot-water plant or boiler outlet ConnectionPoint\\\",\\\"property_class\\\":\\\"QuantifiableActuatableProperty\\\",\\\"quantitykind\\\":\\\"Temperature\\\",\\\"unit\\\":\\\"DEG_C\\\"},\\\"sourceUnit\\\":\\\"degC\\\",\\\"unit\\\":\\\"http://qudt.org/vocab/unit/DEG_C\\\"}\"}]",
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:open-control-library:bundle:hw_0011.temperatureError.u2"
+        }
+      ]
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.yFault",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "urn:oce:semantic-records": "[{\"language\":\"OCE-Point\",\"version\":\"1\",\"format\":\"application/json\",\"payload\":\"{\\\"name\\\":\\\"yFault\\\"}\"},{\"language\":\"OCL-Output\",\"version\":\"1\",\"format\":\"text/plain\",\"payload\":\"True after material firing-rate hunting and unstable temperature regulation overlap continuously for alarm_persistence\"}]"
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.yFiringRateHunting",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "urn:oce:semantic-records": "[{\"language\":\"OCE-Point\",\"version\":\"1\",\"format\":\"application/json\",\"payload\":\"{\\\"name\\\":\\\"yFiringRateHunting\\\"}\"},{\"language\":\"OCL-Output\",\"version\":\"1\",\"format\":\"text/plain\",\"payload\":\"Immediate diagnostic; true when rolling firing-rate mean crossings and rolling MAD both exceed their strict limits\"}]"
+    },
+    {
+      "@id": "urn:open-control-library:bundle:hw_0011.yTemperatureUnstable",
+      "@type": "S231:BooleanOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "urn:oce:semantic-records": "[{\"language\":\"OCE-Point\",\"version\":\"1\",\"format\":\"application/json\",\"payload\":\"{\\\"name\\\":\\\"yTemperatureUnstable\\\"}\"},{\"language\":\"OCL-Output\",\"version\":\"1\",\"format\":\"text/plain\",\"payload\":\"Immediate diagnostic; true when temperature-error mean crossings and rolling MAE from setpoint both exceed their strict limits\"}]"
+    }
+  ]
+}

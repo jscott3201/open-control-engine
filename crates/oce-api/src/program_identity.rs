@@ -16,6 +16,9 @@ use crate::state_wire::Writer;
 /// Two engines have equal identities when a state of one continues in the other: the same blocks,
 /// parameters, wires, schedule, boundary and input domains, under the same engine version. The
 /// model id, the execution mode and the name of the file a program came from do not count.
+/// Neither does the declared frame period ([`crate::Engine::declared_frame_period`]): a restore
+/// compares it on its own, before the identities. It is in the identity only through the state
+/// lengths it gives moving windows.
 ///
 /// A snapshot carries the identity of its program in place of the authored names
 /// ([`crate::EngineStateSnapshot::program_identity`]). A manifest that was exported once

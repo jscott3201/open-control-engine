@@ -48,7 +48,7 @@ use crate::state_old_layout::snapshot_bytes::{
     computed_trailer, reseal, restore_from_bytes, stamped_version, trailer, unhex, version_field,
 };
 use crate::state_old_layout::snapshot_with_manifest::{
-    REFUSED_BY_THE_LAYOUT, fingerprint, in_this_layout, manifest_range, restamp,
+    assert_refused_by_the_layout, fingerprint, in_this_layout, manifest_range, restamp,
 };
 use crate::state_previous_time_layout::assert_refused_by_a_state_length;
 
@@ -312,10 +312,7 @@ fn release_0_6_0_snapshot_with_only_its_version_bytes_edited_fails_its_trailer_t
     reseal(&mut edited);
     for bytes in [edited, restamp(&release_0_6_0_snapshot(), ENGINE_VERSION)] {
         match EngineStateSnapshot::from_bytes(&bytes) {
-            Err(EngineStateError::MalformedSnapshot { offset, detail }) => {
-                assert_eq!((offset, detail.as_str()), REFUSED_BY_THE_LAYOUT);
-            }
-            Err(other) => panic!("expected MalformedSnapshot, got {other:?}"),
+            Err(error) => assert_refused_by_the_layout(&bytes, &error),
             Ok(_) => panic!("an edited and resealed 0.6.0 snapshot was accepted"),
         }
     }

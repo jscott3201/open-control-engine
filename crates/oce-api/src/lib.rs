@@ -65,6 +65,7 @@ mod content_id;
 mod contracts;
 mod diagnostics;
 mod engine;
+mod engine_options;
 mod enumerations;
 mod error;
 mod execution_mode;
@@ -131,6 +132,7 @@ pub use diagnostics::{
     OperationFailure,
 };
 pub use engine::Engine;
+pub use engine_options::EngineOptions;
 pub use enumerations::{
     EnumClassId, EnumerationClass, EnumerationKind, MemberValue, enumeration, enumeration_by_id,
     enumeration_by_iri, enumeration_by_path, enumeration_class_path, enumeration_member_value,
@@ -156,9 +158,9 @@ pub use io::{
 pub use loading::{LoadReport, LoadedModel};
 pub use observations::{AssertEvent, AssertLevel};
 pub use oce_blocks::RuntimeWarningCode;
-/// The checked frame period a host declares, in seconds, and why a value is not one. A
-/// compiled-schedule blob can record a period ([`BlobSummary::frame_period`]). No engine takes one
-/// yet.
+/// The checked frame period a host declares, in seconds, and why a value is not one. An engine
+/// takes it at construction ([`EngineOptions::frame_period`]). Its snapshots and checkpoints carry
+/// it, and a compiled-schedule blob records it ([`BlobSummary::frame_period`]).
 pub use oce_blocks::{FramePeriod, FramePeriodError};
 /// This build's engine version: the major, minor and patch of the workspace version that the core
 /// crates and `oce-api` share (`workspace.package.version`). A pre-release or build suffix is

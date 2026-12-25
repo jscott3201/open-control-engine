@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use oce_blocks::{Block, BlockKind, lookup};
+use oce_blocks::{Block, BlockKind, FramePeriod, lookup};
 use oce_graph::{ConstructedBudget, RunState, Schedule, allocate_state, compile};
 use oce_model::ModelGraph;
 use oce_model::resolved_model::DomainKey;
@@ -57,6 +57,9 @@ impl FrameGeneration {
 pub struct Engine {
     /// Allocated only by the checked constructor. Loads replace its candidate at commit.
     pub(crate) checked: Option<Box<crate::execution_mode::CheckedWorkspace>>,
+    /// The declared frame period, fixed by the constructor. `blocks` are built for it, and
+    /// `program` records it.
+    pub(crate) frame_period: Option<FramePeriod>,
     /// Host admission policy, independent of the loaded model and continuation state.
     pub(crate) cxf_byte_limit: usize,
     /// Host frame-admission policy for non-finite Real inputs; outside run state and its codecs.
@@ -123,18 +126,29 @@ impl Default for Engine {
 impl Engine {
     /// The constructor: an empty engine with no model loaded and **no database** (D-OWNER-1).
     /// Loads and frames use [`crate::ExecutionMode::Checked`]. To run the reference equations,
-    /// use [`Self::with_execution_mode`]. Never panics.
+    /// use [`Self::with_execution_mode`]. To declare how often the host runs frames, use
+    /// [`Self::with_options`]: this constructor declares nothing. Never panics.
     #[must_use]
     pub fn new() -> Self {
-        Self::with_execution_mode(crate::ExecutionMode::default())
+        Self::with_options(crate::EngineOptions::default())
     }
 
     /// Construct an empty engine with a fixed execution mode. All loads and parameter rebuilds
     /// use this mode. To change it, restore a compatible continuation in a new target engine.
+    /// It declares no frame period; [`Self::with_options`] sets both.
     #[must_use]
     pub fn with_execution_mode(mode: crate::ExecutionMode) -> Self {
+        Self::with_options(crate::EngineOptions {
+            execution_mode: mode,
+            ..crate::EngineOptions::default()
+        })
+    }
+
+    /// An engine with no model and no declared period.
+    pub(crate) fn empty(mode: crate::ExecutionMode) -> Self {
         Self {
             checked: (mode == crate::ExecutionMode::Checked).then(Box::default),
+            frame_period: None,
             cxf_byte_limit: crate::MAX_CXF_BYTES,
             non_finite_input_policy: crate::NonFiniteInputPolicy::default(),
             model: Arc::new(ModelGraph::new()),
@@ -233,10 +247,11 @@ impl Engine {
             // Resolve every block instance to its native impl up front — an unknown class is a typed
             // load error, never a panic (R-IMPL-2 / R-ERR-1).
             capture.enter(DiagnosticStage::Instantiation);
-            let blocks = instantiate_blocks(&model).map_err(|err| match err {
-                OcError::Build(refusal) => capture.build_refusal(refusal),
-                other => other,
-            })?;
+            let blocks =
+                instantiate_blocks(&model, self.frame_period).map_err(|err| match err {
+                    OcError::Build(refusal) => capture.build_refusal(refusal),
+                    other => other,
+                })?;
             // BUILD (off the tick): schedule + state. `?` on `compile` maps `BuildError` → `OcError`.
             capture.enter(DiagnosticStage::Schedule);
             let schedule = compile(&model, &blocks).map_err(|err| capture.build_refusal(err))?;
@@ -262,6 +277,7 @@ impl Engine {
                     schedule: &schedule,
                     state: &state,
                     frame_definitions: &io.frame_definitions,
+                    frame_period: self.frame_period,
                 },
                 &resolved_model.model_id,
             )?;
@@ -461,9 +477,11 @@ impl Engine {
     }
 }
 
-/// Instantiate every block instance from the `oce-blocks` registry. This lookup + `make` loop is
-/// shared by the validated load tail and `Engine::resume`, so load and tune-at-rest refolds cannot
-/// drift. An unknown `class_iri` is a typed [`OcError::Load`], never a panic.
+/// Instantiate every block instance from the `oce-blocks` registry for the declared frame period.
+/// This loop of lookup and [`oce_blocks::RegistryEntry::build`] is shared by the validated load
+/// tail, `Engine::resume` and `RunSeed::fresh_engine`, and each passes the engine's own period, so
+/// they lay out one state for one program. An unknown `class_iri` is a typed [`OcError::Load`],
+/// never a panic.
 ///
 /// Each block is charged against the model-wide constructed budget
 /// ([`oce_graph::MAX_CONSTRUCTED_WORDS`]) as soon as it is constructed, with the accumulator the
@@ -475,14 +493,17 @@ impl Engine {
 /// `Engine::compile_blob` decodes the bytes it encoded (a second set, under the decoder's same
 /// budget) beside them, so for the length of either call up to twice the budget is held
 /// (issue #722).
-pub(crate) fn instantiate_blocks(model: &ModelGraph) -> Result<Vec<Box<dyn Block>>, OcError> {
+pub(crate) fn instantiate_blocks(
+    model: &ModelGraph,
+    frame_period: Option<FramePeriod>,
+) -> Result<Vec<Box<dyn Block>>, OcError> {
     let mut blocks: Vec<Box<dyn Block>> = Vec::with_capacity(model.blocks.len());
     let mut constructed = ConstructedBudget::new();
     for blk in &model.blocks {
         let entry = lookup(&blk.class_iri).ok_or_else(|| OcError::Load {
             detail: format!("unknown block class: {}", blk.class_iri),
         })?;
-        let block = (entry.make)(&blk.params);
+        let block = entry.build(&blk.params, frame_period);
         #[cfg(test)]
         let block = test_constructor::wrap(blk, block);
         oce_graph::charge_instance(&mut constructed, model, blk.id, block.as_ref())?;

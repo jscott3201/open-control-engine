@@ -72,7 +72,7 @@ use crate::state_old_layout::snapshot_bytes::{
     computed_trailer, restore_from_bytes, stamped_version, trailer, unhex,
 };
 use crate::state_old_layout::snapshot_with_manifest::{
-    REFUSED_BY_THE_LAYOUT, as_export, in_this_layout, restamp, with_skipped_total,
+    as_export, assert_refused_by_the_layout, in_this_layout, restamp, with_skipped_total,
 };
 
 const MODEL: &[u8] = include_bytes!("fixtures/previous_time_layout/proof.jsonld");
@@ -149,7 +149,7 @@ pub(crate) fn assert_refused_by_the_version_then_by_class_zero(blob: &[u8]) {
 
 /// `bytes`, a whole snapshot a 0.13.0 development build wrote, are refused before any program is
 /// compared and leave `target` as it was: by their version, and, once restamped with this build's
-/// version, because the body starts with a fingerprint. So is the same snapshot in the layout that
+/// version, because the body is laid out otherwise. So is the same snapshot in the layout that
 /// `development` wrote after it, with the skipped total.
 pub(crate) fn assert_refused_by_the_version_then_by_the_layout(target: &mut Engine, bytes: &[u8]) {
     assert_eq!(trailer(bytes), computed_trailer(bytes), "a whole snapshot");
@@ -163,10 +163,9 @@ pub(crate) fn assert_refused_by_the_version_then_by_the_layout(target: &mut Engi
             other => panic!("expected a refusal of the version, got {other:?}"),
         }
         assert_unchanged(target, &before);
-        match restore_from_bytes(target, &restamp(&bytes, ENGINE_VERSION)) {
-            Err(OcError::State(EngineStateError::MalformedSnapshot { offset, detail })) => {
-                assert_eq!((offset, detail.as_str()), REFUSED_BY_THE_LAYOUT);
-            }
+        let restamped = restamp(&bytes, ENGINE_VERSION);
+        match restore_from_bytes(target, &restamped) {
+            Err(OcError::State(error)) => assert_refused_by_the_layout(&restamped, &error),
             other => panic!("expected a refusal of the layout, got {other:?}"),
         }
         assert_unchanged(target, &before);

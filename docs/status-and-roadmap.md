@@ -392,7 +392,11 @@ state and an identity of its program instead of the program's names, so its leng
 state and is known before a capture. A capture and its bytes can go into memory the host keeps, and
 the names are a separate export
 ([#1261](https://github.com/jscott3201/open-control-engine/issues/1261),
-[#1278](https://github.com/jscott3201/open-control-engine/issues/1278)).
+[#1278](https://github.com/jscott3201/open-control-engine/issues/1278)). A host can declare how often
+it runs frames, and a moving window then keeps only the history that this period needs: 136 state
+words instead of 7,214 for half an hour at a frame a minute. Snapshots, checkpoints and blobs carry
+the period ([what to declare](host-responsibilities.md#time-is-host-supplied),
+[#1277](https://github.com/jscott3201/open-control-engine/issues/1277)).
 
 ## Move from 0.12.0 to 0.13.0
 

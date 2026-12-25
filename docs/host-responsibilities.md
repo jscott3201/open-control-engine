@@ -325,6 +325,51 @@ beyond the run, such as 100 years: no stamp depends on it.
   calling `seconds_from_nanos`. An origin near the start of the run keeps the clock fine: one unit
   in the last place is 3.7e-9 s a year into a run and 2.4e-7 s at UNIX epoch seconds.
 
+**Declare the period your frames really have.** A moving window (`CDL.Reals.MovingAverage`) must keep
+the history of its whole length. Without a declared period the engine makes room for about two frames
+a second, which a host with a frame a minute never fills. A host that knows its period says so when
+it constructs the engine:
+
+```rust,ignore
+let mut options = EngineOptions::default();
+options.frame_period = Some(FramePeriod::from_seconds(60.0)?);
+let mut engine = Engine::with_options(options);
+```
+
+Every load, resume and seed child of that engine then has windows of the size this period needs, so
+state, checkpoints and snapshots are smaller
+([measured](benchmarks.md#engine-child-and-snapshot-bytes)). Nothing else about a program changes.
+`Engine::declared_frame_period()` returns what was declared, also before a load.
+
+The declaration is a promise that the engine does not check: **every two consecutive gaps between
+frames together last at least one period.** A run that keeps it gives the outputs of an engine
+without a period, bit for bit. A late frame, a skipped one, and one extra frame between two planned
+ones all keep it.
+
+- **A period too short costs memory only.** Once two real gaps together are shorter than the declared
+  period, outputs can change: a window then joins history points, still spans its whole length, and
+  its output can be off by up to 6.25 % of the input's range when it has the fewest points there
+  are, 8, and by less with more.
+- **With uneven frames, declare the shortest normal gap.** The gap of a `MaxGap` schedule is the
+  longest one, so it is the wrong number here.
+- **With `oce-cadence`, give the same number to `Cadence::new` and to `FramePeriod`.** The engine
+  cannot read it from the helper, which sits above the facade.
+- **Do not run a backlog of frames with stamps close together.** After a pause, run one frame with
+  the actual observation.
+- **Act on the warning.** `RuntimeWarningCode::MovingAverageCoalesced` says that frames came closer
+  than the period allows. It does not give the declared number; `declared_frame_period()` does. It
+  comes once in every run for each window block, at that block's first join. From then on treat that
+  block's window as inexact until a fresh start; its later joins are not reported.
+- **Keep each warning with the run, beside its snapshots, and show it again after a restore.** The
+  restored window remembers that it has warned and does not warn a second time.
+- **Keep the period with what you store.** A snapshot, a checkpoint and a compiled blob carry it, and
+  a restore into an engine with another period, or with none, is refused with
+  `EngineStateError::FramePeriodMismatch`. Key stored blobs by content id and period, because the id
+  does not cover the period. Keep the period beside a replay capture, which does not record it.
+- **Plan a change of period as a cold start** of every program of that engine, also the first
+  declaration. An engine upgrade starts programs cold anyway, so declare the period in the upgrade
+  that first offers it.
+
 **A dwell can end up to its tolerance early, and needs a clock that is right to a unit.** The eight
 classes that wait a duration (`Stage`, `Timer`, `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`,
 `TrueHoldWithReset`, `Proof` and `VariablePulse`'s minimum hold) decide that it has run by the
@@ -643,7 +688,8 @@ slot maps for the current generation first. A clean halt/resume is fine. On refu
 pair contains the original boxed engine and `OcError::State(EngineStateError::NotPristine)`.
 
 Each `RunSeed::fresh_engine` starts at sequence zero with the original parameters, execution
-mode, CXF byte limit and non-finite input policy. Prepare frames and slots on that child.
+mode, declared frame period, CXF byte limit and non-finite input policy. Prepare frames and slots
+on that child.
 The seed holds no state template and has no stored form. Child construction can return `Load`,
 `Build` or `CheckedLoad`.
 
@@ -798,6 +844,11 @@ frames. A host that has no use for the reason needs no export: capture and resto
 It is readable by the engine version that wrote it, like a snapshot, and its bytes carry authored
 names, so protect them as you protect the model.
 
+A declared frame period is not part of the identity and not in the export. A snapshot of an engine
+with another period, or with none, is refused with `FramePeriodMismatch`, which holds both. The check
+comes before the identities are compared and holds for every program, also for one without a moving
+window ([what to declare](#time-is-host-supplied)).
+
 `Engine::state_snapshot` returns the engine-owned canonical bytes needed to continue a run. It does
 not write them anywhere. `Engine::checkpoint`, `checkpoint_into`, `state_snapshot`,
 `program_manifest`, `restore_checkpoint`, and `restore_state` call no storage port. The [state
@@ -855,6 +906,8 @@ Durable continuation has a narrow restore window:
    delivery boundary before resuming writes. Record snapshot/command acknowledgments externally;
    successful restore alone authorizes nothing.
 
+The target engine must have been constructed with the declared frame period of the engine that took
+the snapshot, or without one if that engine had none.
 The target model must have the same program identity, so the same executable manifest: block classes
 and parameters, port bindings, connector types, schedule, state-slot layout, enum descriptors,
 external inputs, and boundary outputs, computation units/quantities and effective complete-frame

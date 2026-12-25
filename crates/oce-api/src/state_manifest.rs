@@ -19,12 +19,17 @@ const PASS_THROUGH_PREFIX: &str = "urn:oce:lowering#PassThrough.";
 /// What a manifest reads of a loaded model: the model, its constructed blocks, its schedule, its
 /// run state's slots and its input definitions. A load and a `resume` lend the parts they are about
 /// to commit, so either can refuse while the engine still holds what it had.
+///
+/// The declared frame period comes along because the blocks were built for it. No manifest spells
+/// it: the program record keeps it beside the manifest's hash.
 pub(crate) struct ManifestSource<'e> {
     pub(crate) model: &'e oce_model::ModelGraph,
     pub(crate) blocks: &'e [Box<dyn oce_blocks::Block>],
     pub(crate) schedule: &'e oce_graph::Schedule,
     pub(crate) state: &'e oce_graph::RunState,
     pub(crate) frame_definitions: &'e [crate::InputDefinition],
+    /// The period `blocks` were built for.
+    pub(crate) frame_period: Option<oce_blocks::FramePeriod>,
 }
 
 impl Engine {
@@ -36,6 +41,7 @@ impl Engine {
             schedule: &self.schedule,
             state: &self.state,
             frame_definitions: &self.io.frame_definitions,
+            frame_period: self.frame_period,
         }
     }
 }

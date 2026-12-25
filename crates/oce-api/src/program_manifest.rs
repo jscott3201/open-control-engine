@@ -123,7 +123,9 @@ impl ProgramManifest {
     }
 
     /// Name the first difference between this program and `other`: `Ok` when a state of one
-    /// continues in the other.
+    /// continues in the other, provided that both engines declared the same frame period. A
+    /// manifest does not hold the period, and a restore refuses another one by itself
+    /// ([`EngineStateError::FramePeriodMismatch`]).
     ///
     /// The model ids are not compared. The refusal calls this manifest's side `snapshot` and
     /// `other`'s `target`, as a restore does.
