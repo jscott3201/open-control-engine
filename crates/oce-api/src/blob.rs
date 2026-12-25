@@ -80,6 +80,8 @@ impl Engine {
             content_id: Some(*content_id.digest()),
             inputs: &inputs,
             outputs: &outputs,
+            // No host can declare a frame period yet (issue #1314), so `blocks` were built for none.
+            frame_period: None,
         })?;
         blob::decode(&bytes)?;
         Ok(CompiledBlob { bytes, content_id })

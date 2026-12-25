@@ -2,6 +2,8 @@
 //! offsets and hashes, never formatted text; `Display` exists only under `std`, so a firmware
 //! decode path need not link `core::fmt` for its errors.
 
+use oce_blocks::FramePeriod;
+
 use super::EngineVersion;
 
 /// Why [`decode()`](super::decode()) refused a blob, or [`encode()`](super::encode()) refused a
@@ -75,6 +77,19 @@ pub enum BlobError {
     NonzeroFlags {
         /// The flags in the blob.
         flags: u16,
+    },
+    /// The blob records another declared frame period than the caller asked for. Only the entries
+    /// that take a period raise it ([`Executable::from_blob_declared`] and
+    /// [`CheckedExecutable::from_blob_declared`]): after the whole structural pass, before any
+    /// block is built. `None` is "not declared", on either side.
+    ///
+    /// [`Executable::from_blob_declared`]: super::Executable::from_blob_declared
+    /// [`CheckedExecutable::from_blob_declared`]: super::CheckedExecutable::from_blob_declared
+    FramePeriodMismatch {
+        /// The period in the blob.
+        recorded: Option<FramePeriod>,
+        /// The period the caller asked for.
+        requested: Option<FramePeriod>,
     },
     /// A class path is not registered in this build.
     UnknownClass {
@@ -264,10 +279,16 @@ pub enum MalformedFault {
     BadMagic,
     /// The header's total length differs from the input length.
     LengthMismatch,
-    /// A section id is not the next one in the fixed order 1 to 5.
+    /// A section id is not the next one in the fixed order 1 to 5. After section 5 only the
+    /// optional section 6 may follow, once; anything else there is
+    /// [`TrailingBytes`](Self::TrailingBytes).
     SectionId,
-    /// A section's declared payload length runs past the trailer.
+    /// A section's declared payload length runs past the trailer, or section 6's is not the eight
+    /// bytes of one period.
     SectionLength,
+    /// The frame period in section 6 is not a legal one: zero, negative, infinite or NaN
+    /// ([`oce_blocks::FramePeriod`]).
+    FramePeriod,
     /// A count is larger than the remaining bytes could hold at the minimum record size.
     CountExceedsInput,
     /// A port list is longer than any registered class can resolve
@@ -395,6 +416,10 @@ pub enum EncodeFault {
     ConnectorOutOfRange,
     /// A connector's value type differs from its block's port kind.
     ConnectorTypeMismatch,
+    /// A stateful block's state length differs from the one its class gives for the block's
+    /// parameters and the source's frame period: the block was built for another period, or from
+    /// other parameters.
+    StateLengthMismatch,
     /// An Enum value's class has no canonical descriptor.
     UnknownEnumClass,
     /// A Real parameter is NaN or infinite.
@@ -439,6 +464,15 @@ impl core::fmt::Display for BlobError {
             ),
             Self::NonzeroFlags { flags } => {
                 write!(f, "reserved blob flags {flags:#06x} are not zero")
+            }
+            Self::FramePeriodMismatch {
+                recorded,
+                requested,
+            } => {
+                f.write_str("the blob's frame period is ")?;
+                period(f, *recorded)?;
+                f.write_str("; the requested one is ")?;
+                period(f, *requested)
             }
             Self::UnknownClass { class } => write!(f, "class {class} is not registered"),
             Self::ClassSignatureMismatch {
@@ -523,6 +557,16 @@ impl core::fmt::Display for BlobError {
                 write!(f, "cannot encode (index {index}): {fault:?}")
             }
         }
+    }
+}
+
+/// A declared period in seconds, or that there is none. `{:?}` keeps an extreme period short
+/// (`1e300`), and prints the number that reads back to the same bits.
+#[cfg(feature = "std")]
+fn period(f: &mut core::fmt::Formatter<'_>, period: Option<FramePeriod>) -> core::fmt::Result {
+    match period {
+        Some(period) => write!(f, "{:?} s", period.seconds()),
+        None => f.write_str("not declared"),
     }
 }
 

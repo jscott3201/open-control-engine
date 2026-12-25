@@ -52,10 +52,39 @@ records about itself and reports whether this build accepts it, without running 
 | `SemanticPoint` payloads | One opaque, length-bounded payload per input and output, empty in v1 |
 | Content id | The 32 SHA-256 digest bytes of the loaded model's [canonical content id](design/content-id.md) (`Engine::content_id`, `oce:canon1:`) at encode time, for every loaded document, partial export or not; 32 zero bytes ("none") only for a model with no id, which no load admits (issue #817), so this build's encoder writes them for no loaded model. Carried verbatim, never interpreted by the decoder |
 | Engine version | The encoder's `major.minor.patch` |
+| Declared frame period | The seconds between two frames that the program was compiled for, when one was declared ([below](#the-declared-frame-period)). No host can declare one yet |
 
 Block and connector ids are the host's own, so the decoded `RunState` compares with the host's word
 for word. Every parameter is a ground value; Enum values travel by canonical class path and ordinal,
 never by the run-local class id. Reals travel as their IEEE-754 bits.
+
+### The declared frame period
+
+A `CDL.Reals.MovingAverage` keeps a history of its window. Its size can depend on the time between
+two frames (design note `docs/design/declared-frame-period.md`, issue #1277). A program compiled for
+a declared period therefore records it, in section 6 of the blob: the bits of the period in seconds,
+a finite number greater than zero. A blob without the section was compiled for no declared period.
+The section adds 16 bytes and changes no other byte of a program that has no window.
+
+- **The recorded period is the one that counts.** `Executable::from_blob` and
+  `CheckedExecutable::from_blob` build the blocks for it, and `declared_frame_period()` returns it.
+  `decode`, `Decoded::source` and `encode` keep it, also in a program that has no window.
+- **A target can require one.** `from_blob_declared(bytes, requested)`, on both executables, takes
+  an `Option<FramePeriod>` and refuses with `BlobError::FramePeriodMismatch { recorded, requested }`
+  unless the two are equal. `None` is "not declared" on either side. A firmware whose timer has a
+  fixed period uses it to check that its program was compiled for that period.
+- **It is a plan, not a measurement.** Nothing compares it with the times of the frames that come.
+  Frames that come much more often than declared make a window merge history, and the block warns
+  once.
+- **The encoder refuses a contradiction.** The period and the built blocks are separate fields of
+  `BlobSource`. A block whose state length is not the one its parameters and that period give is
+  `Unencodable` with `EncodeFault::StateLengthMismatch`.
+- **The content id does not cover it**, and neither does a class signature hash. Two blobs with one
+  content id can have different bytes, so a host that caches blobs by content id adds the period to
+  the key.
+
+`Engine::compile_blob` declares no period today, so every blob it writes is byte for byte what it
+was before the section existed. The facade's own option follows with issue #1314.
 
 ## What does not travel
 
@@ -158,6 +187,7 @@ for instance in &summary.instances {
 | `format_version` | The header's format version: 1 |
 | `engine_version` | The encoder's `major.minor.patch`: this build's, because any other is refused |
 | `content_id` | The header's 32 digest bytes read back as the canonical content id (`oce:canon1:`), `None` when they are all zero (a model with no id, which no load admits since issue #817; such bytes come from another writer). Read, never recomputed or checked against the body |
+| `frame_period` | The declared frame period the blob records, an `Option<FramePeriod>`: `None` when it records none, as every blob `Engine::compile_blob` writes today |
 | `classes` | The class table in blob order (strictly increasing by path bytes): `class_path` and the `signature_hash` the encoder recorded |
 | `instances` | One record per block, in block id order: `block`, `class` (an index into `classes`), `stateful`, `state_words` and `initial_state_crc` (CRC-32C of the initial state words, each as eight little-endian bytes), all three as recorded |
 | `inputs`, `outputs` | The boundary I/O paths in slot order |
@@ -266,7 +296,10 @@ A decoder accepts exactly one format version (1), one execution profile (HostTic
 engine version; anything else, older or newer, is a typed refusal. Between release tags every
 `development` build shares one version string, so a blob and the target that runs it must come
 from the same build — the same current/current rule as state snapshots. The reserved header flags
-must be zero. The format has no optional or skippable sections.
+must be zero. Section 6, the [declared frame period](#the-declared-frame-period), is the one
+optional section: it is there, after the I/O section, exactly when a period was declared. No
+section is skippable. A decoder refuses a section it does not know, a second section 6 and one out
+of order.
 
 The format version stays 1 until the engine's 1.0.0 (issue #509). A change to the layout, a tag
 table, the class signature record, the CRC or the content-id meaning is made in place and the
@@ -411,8 +444,11 @@ transfer or storage; it is not tamper evidence, because anyone can recompute it.
 The decoder checks, in order, and returns the first failure: the 64 MiB size limit; a header and
 trailer's worth of bytes and the magic; format version, then engine version; total length, then
 the CRC; profile and flags; structure
-(section order and lengths, bounded counts, port counts bounded by the maximum resolved class arity, UTF-8,
-tags, canonical list order, no trailing bytes);
+(section order and lengths, a legal frame period in eight bytes when section 6 is there, bounded
+counts, port counts bounded by the maximum resolved class arity, UTF-8, tags, canonical list order,
+no trailing bytes);
+for `from_blob_declared` alone, the recorded period against the requested one
+(`FramePeriodMismatch`), before any block is built;
 each class (registered, same hash), then each instance in turn (class index, unique parameter
 names, each name one its class declares (`UndeclaredParameter`: a scalar parameter of the class or
 an element of one of its arrays in the canonical spelling, the load gate's own predicate
@@ -598,6 +634,7 @@ without a panic, and a missing, foreign, swapped or oversized file.
 | A blob of the same layout and an earlier meaning is refused | `engine_0_5_0_artefacts.rs`: the release-0.5.0 encoding of `trim_and_respond_have_hol_false`, kept unblessed, holds an Integer where a Real parameter now holds a Real, with another content id, and is refused with `EngineVersionMismatch` by `decode`, `Executable::from_blob` and `inspect_blob`; restamped with this version it decoded under 0.6.0 and is refused since 0.7.0 with `ClassSignatureMismatch` (its sequence holds a `SampleTrigger`) |
 | A blob of an earlier state layout is refused | `engine_0_6_0_artefacts.rs`: the release-0.6.0 encoding of `trim_and_respond_have_hol_false`, kept unblessed, is refused with `EngineVersionMismatch` by `decode`, `Executable::from_blob` and `inspect_blob`; restamped with this version it is refused with `ClassSignatureMismatch`, at `SampleTrigger`, whose hash covers the state length (issue #835) |
 | Which refusal wins is one rule for the blob and the snapshot | `blob_refusal_precedence.rs` and `oce-api`'s `src/tests/state_codec_tests.rs`: every pair of defects in each artefact reports the earlier check, every truncation of another version's blob below a header is `Truncated` and above it `EngineVersionMismatch`, and every flipped version bit is a version refusal; `blob_old_layout.rs`: the release-0.4.0 blob stays a version refusal with its length, trailer, profile or body damaged |
+| A program runs only with the windows its blob describes | `blob_frame_period.rs`: every fixture, compiled for seven periods from the smallest to the largest `f64`, keeps its period and its bytes through `decode`, `Decoded::source` and `encode`; a program with no window differs from its undeclared blob by section 6, the total length and the trailer alone; the content id and every class hash stay; every wrong length, truncation, illegal period, second section and wrong order of section 6 has its own typed refusal; a mismatch is refused in both directions, "not declared" included, after every malformed fault and before any block is built; the encoder refuses blocks built for another period than it records. `blob_goldens.rs` pins one such blob, `crates/oce-api/tests/fixtures/blob_declared_period.oceb`, on every determinism cell. `oce-graph`'s `tests/blob_execution.rs`, also against the `no_std + alloc` build, compares both of its executables with the frame driver over blocks built by `RegistryEntry::build`, value by value and state word by state word after each of 160 frames on four clocks |
 | `SemanticPoint` payloads are non-computational | `blob_semantic_seam.rs` fills and mutates every payload byte and requires an identical executable and identical outputs |
 | A summary states what the blob holds, identically on every cell | `blob_goldens.rs`: the summary of each of the 46 blobs equals its checked-in JSON under `crates/oce-api/tests/fixtures/blob_summary/` byte for byte, in every determinism cell and both platform cells, and an independent JSON reader finds the same facts in it; `blob_summary.rs`: each summary equals what the test-side writer derives from the decoded executable (class per block, this build's hashes, the CRC of the words the decoder allocated) and the content id the engine minted and the content-id pin records; `oce-graph`'s `tests/blob_summary.rs` holds the core reader to the decoder over the same goldens |
 | A changed class hash or initial-state CRC shows in the summary, and nowhere else | `blob_summary.rs`: every bit of every class hash and of every instance's CRC of one golden, then state length, kind, content id and I/O paths. The decoder refuses a changed hash, CRC, state length or kind with its named error and accepts a changed content id or path, which it carries without checking; in every case the summary differs from the original in exactly that field |

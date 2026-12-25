@@ -102,6 +102,7 @@ pub(super) fn blob(classes: &[(&str, &[(&str, Value)])]) -> Vec<u8> {
         content_id: None,
         inputs: &inputs,
         outputs: &[],
+        frame_period: None,
     })
     .unwrap()
 }

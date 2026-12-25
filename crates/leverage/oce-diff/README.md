@@ -200,7 +200,7 @@ equal. It shares the crate's error type and JSON spelling and nothing of the mat
 | `content_id` | `same` or `different` when both headers record a content id; `unknown` when either records none (32 zero bytes, a hand-built model) |
 | `classes` | The class-table entries that differ, by class path: `added` and `removed` (a class in one table only, with its `hash`) and `signature-changed` (both tables, two hashes: `old`, `new`). Sorted by class path bytewise, one entry a class |
 | `initial_state` | `unknown` unless the block lists align by class (the same count, the same class path at each block id); then `same` when every position records the same state word count and initial-state CRC-32C, `different` otherwise |
-| `base`, `head` | Each side's `content_id` (`null` for none) and `accepted`: whether this build's decoder accepts the blob |
+| `base`, `head` | Each side's `content_id` (`null` for none) and `accepted`: whether this build's decoder accepts the blob. `frame_period`, only when the blob records one: the declared period in seconds, as the diff writes a Real (`{"real": "60.0", "bits": "0x404e000000000000"}`) |
 
 A hash is written as `0x` and 16 lowercase hex digits, never a JSON number. `to_json()` writes the
 `Diff`'s spelling (sorted keys, two-space indentation). The comparison is written, not read back.
@@ -208,9 +208,14 @@ A hash is written as `0x` and 16 lowercase hex digits, never a JSON number. `to_
 - **Each axis is the blobs' statement, compared on its own.** The content id is read from a
   header and never recomputed, and the CRC-32C trailer is not tamper evidence, so equal ids are
   never taken as proof: the class table and the instances are compared whatever the ids say.
-  Honest equal ids from one build do come with equal class tables and the same initial state per
-  block (decision 8), but not with the same block order, which the id leaves out. A changed bound
-  parameter moves the id; a changed initial parameter moves the id and `initial_state`.
+  Honest equal ids from one build do come with equal class tables and, for one declared frame
+  period, the same initial state per block (decision 8), but not with the same block order, which
+  the id leaves out. A changed bound parameter moves the id; a changed initial parameter moves the
+  id and `initial_state`.
+- **The frame period is shown, not compared.** The content id does not cover it (issue #1313). Two
+  blobs of one program for two periods have one id and one class table; `initial_state` is
+  `different` where the period sized a moving window, and only the two sides say why. No host can
+  declare a period yet, so `Engine::compile_blob` writes none.
 - **Compared is not runnable.** A blob this build would refuse to run still has a summary when
   its framing reads (a class signature hash or an initial-state CRC that is not this build's, a
   parameter, connector, connection or schedule fault), and it is compared. Its side carries the
@@ -413,8 +418,8 @@ authoring pair `tests/fixtures/blobs/initial_state.{base,head}.oce` (a changed `
 `initial_state` and the content id differ, nothing else). `tests/blob_refusals.rs` holds empty,
 truncated, corrupted, unregistered and another version's bytes to the facade's own refusal on
 each side, and sweeps every truncation and every bit flip, resealed and not, of one blob.
-`tests/blob_goldens.rs` pins the JSON of three pairs (`same`, `class_change`, `initial_state`,
-as `tests/fixtures/blobs/*.comparison.json`), the same bytes on every run, and the mirror:
+`tests/blob_goldens.rs` pins the JSON of four pairs (`same`, `class_change`, `initial_state`,
+`declared_period`, as `tests/fixtures/blobs/*.comparison.json`), the same bytes on every run, and the mirror:
 `compare_blobs(b, a)` swaps `added` and `removed`, the two hashes of a `signature-changed` class
 and the two sides, and nothing else. The goldens record content ids and class hashes, so they
 move with the content id's encoding, a class signature, or what the pair compiles to; the same

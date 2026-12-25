@@ -7,11 +7,11 @@
 
 use alloc::{vec, vec::Vec};
 
-use oce_blocks::{BlockKind, PortKind, class_signature_hash};
+use oce_blocks::{BlockKind, PortKind, class_signature_hash, lookup};
 use oce_model::{Dir, Value, ValueType};
 
 use super::error::{BlobError, EncodeFault, OutputFault};
-use super::sections::{CLASSES, CONNECTIONS, INSTANCES, IO, SCHEDULE};
+use super::sections::{CLASSES, CONNECTIONS, FRAME_PERIOD, INSTANCES, IO, SCHEDULE};
 use super::wire::{Writer, crc32c, state_crc, unencodable};
 use super::{
     BlobInput, BlobOutput, BlobSource, ENGINE_VERSION, EXECUTION_PROFILE, FORMAT_VERSION, MAGIC,
@@ -27,11 +27,19 @@ use crate::MAX_STATE_WORDS;
 /// should [`decode()`](super::decode()) the result before trusting it, as
 /// `oce_api::Engine::compile_blob` does.
 ///
+/// A blob never records a frame period its blocks were not built for. The source gives the two
+/// apart, so the encoder builds each stateful block again, from its parameters and the period
+/// ([`RegistryEntry::build`](oce_blocks::RegistryEntry::build)), and refuses the source when the
+/// state lengths differ. `CDL.Reals.MovingAverage`, the one class that uses the period, depends
+/// on it only through that length. So two periods the encoder cannot tell apart give the same
+/// blocks, and it records the one the source names.
+///
 /// # Errors
 /// [`BlobError::Unencodable`] for a non-dense id, a port outside the connector arena, a connector
 /// whose type differs from its port kind, an Enum without a canonical descriptor, a non-finite Real
-/// parameter, a duplicate input path, a non-finite or crossed input bound, or a count beyond
-/// `u32`; [`BlobError::InvalidOutput`] with
+/// parameter, a stateful block that is not the one its parameters and the source's frame period
+/// build, a duplicate input path, a non-finite or crossed input bound, or a count beyond `u32`;
+/// [`BlobError::InvalidOutput`] with
 /// [`OutputFault::DuplicatePath`] for two outputs with one path; [`BlobError::UnknownClass`] for an
 /// unregistered class; [`BlobError::StateTooLarge`] for a state region beyond
 /// [`MAX_STATE_WORDS`]; [`BlobError::TooLarge`] for a result beyond [`MAX_BLOB_BYTES`].
@@ -109,6 +117,12 @@ pub fn encode(source: &BlobSource<'_>) -> Result<Vec<u8>, BlobError> {
     outputs(&mut w, source.outputs)?;
     close_section(&mut w, start)?;
 
+    if let Some(period) = source.frame_period {
+        let start = open_section(&mut w, FRAME_PERIOD);
+        w.u64(period.seconds().to_bits());
+        close_section(&mut w, start)?;
+    }
+
     let total = w.len() + 4;
     if total > MAX_BLOB_BYTES {
         return Err(BlobError::TooLarge {
@@ -161,6 +175,11 @@ fn instances(w: &mut Writer, source: &BlobSource<'_>, classes: &[&str]) -> Resul
                         block: block_index,
                         requested: u64::try_from(len).unwrap_or(u64::MAX),
                     });
+                }
+                let built = lookup(&block.class_iri)
+                    .map(|entry| entry.build(&block.params, source.frame_period).state_len());
+                if built != Some(len) {
+                    return Err(unencodable(EncodeFault::StateLengthMismatch, block_index));
                 }
                 let mut region = vec![0u64; len];
                 instance.init_state(&mut region, &block.params);

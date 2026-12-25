@@ -41,6 +41,8 @@ pub(crate) struct Facts {
     /// Major, minor and patch.
     pub(crate) engine_version: [u16; 3],
     pub(crate) content_id: Option<[u8; 32]>,
+    /// The bits of the recorded frame period's seconds.
+    pub(crate) frame_period: Option<u64>,
     pub(crate) target_bound: bool,
     pub(crate) classes: Vec<ClassFact>,
     pub(crate) instances: Vec<InstanceFact>,
@@ -63,6 +65,7 @@ impl Facts {
                 assert_eq!(id.as_str(), format!("{CONTENT_ID_TAG}{}", hex(id.digest())));
                 *id.digest()
             }),
+            frame_period: summary.frame_period.map(|p| p.seconds().to_bits()),
             target_bound: summary.target_bound,
             classes: summary
                 .classes
@@ -97,6 +100,7 @@ impl Facts {
                 summary.engine_version.patch,
             ],
             content_id: summary.content_id,
+            frame_period: summary.frame_period.map(|p| p.seconds().to_bits()),
             target_bound: summary.target_bound,
             classes: summary
                 .classes
@@ -147,6 +151,7 @@ impl Facts {
             format_version: image.format,
             engine_version: image.version,
             content_id: (image.content_id != [0; 32]).then_some(image.content_id),
+            frame_period: image.frame_period,
             target_bound,
             classes,
             instances: image
@@ -172,8 +177,10 @@ impl Facts {
     /// The golden spelling: one JSON object, keys in this fixed order, one list entry per line,
     /// two-space indentation, LF line ends and a final newline. Hashes and CRCs are lowercase hex
     /// strings, so no reader has to carry a 64-bit integer through a float, and the content id is
-    /// its text form, `oce:canon1:` and 64 hex digits.
+    /// its text form, `oce:canon1:` and 64 hex digits. No blob with a summary golden records a
+    /// frame period and the spelling has no key for one, so facts that hold one are refused.
     pub(crate) fn to_json(&self) -> String {
+        assert_eq!(self.frame_period, None, "the golden spelling has no period");
         let mut out = String::from("{\n");
         writeln!(out, "  \"format_version\": {},", self.format_version).unwrap();
         let [major, minor, patch] = self.engine_version;
@@ -268,6 +275,7 @@ impl Facts {
                     Some(unhex(digits).try_into().expect("32 bytes"))
                 }
             },
+            frame_period: None,
             target_bound: object["target_bound"].as_bool().expect("a boolean"),
             classes: object["classes"]
                 .as_array()

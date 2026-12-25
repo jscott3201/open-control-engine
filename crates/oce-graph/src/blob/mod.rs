@@ -19,6 +19,11 @@
 //! decoder's verdict on the bytes ([`Summary::decode_refusal`]): the refusal of the same building
 //! pass [`decode()`] runs, whose result is dropped.
 //!
+//! A program compiled for a declared frame period ([`oce_blocks::FramePeriod`]) records it in the
+//! blob's one optional section. [`decode()`] builds the blocks for that period and
+//! [`Decoded::source`] hands it on, so no copy of a program runs with windows of another size than
+//! its blob describes. [`Executable::from_blob_declared`] refuses a blob of another period.
+//!
 //! This one module owns the format in both directions (the tag tables, the section layout, the
 //! checks), so the encoder and decoder cannot drift. The user-facing contract is
 //! `docs/compiled-schedule-blob.md`.
@@ -140,7 +145,7 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
-use oce_blocks::Block;
+use oce_blocks::{Block, FramePeriod};
 use oce_model::{ConnectorId, Model, Value, ValueType};
 
 use crate::{RunState, Schedule};
@@ -150,6 +155,7 @@ mod decode;
 mod encode;
 mod error;
 mod executable;
+mod frame_period;
 mod sections;
 mod summary;
 mod wire;
@@ -319,6 +325,10 @@ pub struct BlobSource<'a> {
     pub inputs: &'a [BlobInput<'a>],
     /// The boundary outputs, in any order (the encoder sorts them by path).
     pub outputs: &'a [BlobOutput<'a>],
+    /// The declared frame period [`Self::blocks`] were built for, `None` for "not declared". The
+    /// blob records it. The encoder refuses the source when a block's state length is not the one
+    /// this period gives ([`EncodeFault::StateLengthMismatch`]).
+    pub frame_period: Option<FramePeriod>,
 }
 
 /// A decoded, checked executable, ready for [`eval_tick`](crate::eval_tick).
@@ -354,6 +364,9 @@ pub struct Decoded<'a> {
     pub outputs: Vec<BlobOutput<'a>>,
     /// The content-id field verbatim, or `None` when it is 32 zero bytes (no content id).
     pub content_id: Option<[u8; 32]>,
+    /// The declared frame period the blob records and [`Self::blocks`] were built for; `None` when
+    /// it records none. The content id does not cover it.
+    pub frame_period: Option<FramePeriod>,
     /// Whether any instance's class is target-bound
     /// ([`oce_blocks::class_is_target_bound`]): the outputs may depend on the platform's
     /// transcendental math library.
@@ -361,7 +374,8 @@ pub struct Decoded<'a> {
 }
 
 impl Decoded<'_> {
-    /// Borrow this executable as an encoder source, for a byte-exact re-encode.
+    /// Borrow this executable as an encoder source, for a byte-exact re-encode: the declared frame
+    /// period included, also when no block of the program depends on it.
     #[must_use]
     pub fn source(&self) -> BlobSource<'_> {
         BlobSource {
@@ -371,6 +385,7 @@ impl Decoded<'_> {
             content_id: self.content_id,
             inputs: &self.inputs,
             outputs: &self.outputs,
+            frame_period: self.frame_period,
         }
     }
 }

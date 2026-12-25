@@ -40,6 +40,13 @@ pub fn golden_summary(name: &str) -> serde_json::Value {
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
+/// The facade's checked-in blob of a program compiled for a declared frame period of 10 s
+/// (`tests/fixtures/blob_declared_period.oceb`): the catalog fixture `multizone_vav_relief_fan`,
+/// whose golden records no period.
+pub fn declared_period_blob() -> Vec<u8> {
+    read_bytes(&facade_fixture("blob_declared_period.oceb"))
+}
+
 /// The release-0.4.0 blob the facade keeps unblessed to prove that another engine version's blob
 /// is refused (`tests/fixtures/blob_legacy.oceb`).
 pub fn legacy_blob() -> Vec<u8> {
