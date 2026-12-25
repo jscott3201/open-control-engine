@@ -530,7 +530,7 @@ wide a block is ([CDL coverage](cdl-coverage.md#loops-closed-through-a-continuou
 Executing frames allocates nothing: `crates/oce-graph/tests/blob_execution.rs` decodes every golden
 once and runs its 160 frames inside a counting-allocator region that must record zero
 allocations, against the `no_std + alloc` build of `oce-graph` in the `no-std-build` job. On the
-64-bit host the 46 decodes total 6,036 allocations and 1,045,879 bytes; the 7,360 frames allocate
+64-bit host the 46 decodes total 6,036 allocations and 1,045,439 bytes; the 7,360 frames allocate
 nothing, including the 172 warnings delivered to the counting sink. The
 [architecture's](architecture.md#determinism-and-the-two-allocation-carve-outs) two carve-outs
 still apply.
