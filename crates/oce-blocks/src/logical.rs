@@ -551,7 +551,7 @@ pub(crate) const SAMPLE_SPAN_WARNING: &str = "SampleTrigger: one frame spanned m
 /// The output is a *sample* to an event input's cone: it stays true through the whole instant and
 /// falls after it, where no `when` sees it. OpenModelica 1.25.1 did the same. In the Modelica
 /// specification and in OpenModelica 1.27.1 `sample()` is true in the first event iteration only,
-/// and its fall is an event; the engine follows with event iteration (issue #1166).
+/// and its fall is an event; the engine is to do the same once it iterates events (issue #1166).
 /// An event input fed by it (directly or through stateless logic) fires on every frame it is
 /// true, and `Not` of it never fires. A frame that advances several indices still fires once:
 /// the first time that happens the block warns. The `WARNED` flag lives in the state, so a

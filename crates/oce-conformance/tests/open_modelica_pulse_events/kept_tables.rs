@@ -145,7 +145,8 @@ fn the_resolved_clear_divergence_keeps_the_tables_of_the_engine_that_stored_no_c
 /// event, so nothing behind `Not(SampleTrigger(1 s))` fired but the reinitialisation of
 /// `IntegratorWithReset` and `PIDWithReset`. The entry keeps that version's tables. In them the
 /// two classes part from this engine and the `when`-only classes behind the same signal do not;
-/// in 1.27.1's tables all of them do, in the comparison above.
+/// in 1.27.1's tables all of them do, in the comparison above. `timS` is held to OpenModelica's
+/// printed precision, every other column bit for bit.
 #[test]
 fn the_superseded_reinitialisation_divergence_keeps_the_tables_where_only_the_two_classes_part() {
     let entry = entry("DVG-000010");
@@ -176,6 +177,7 @@ fn the_superseded_reinitialisation_divergence_keeps_the_tables_where_only_the_tw
             ("togS", &[]),
             ("samS", &[]),
             ("maxS", &[]),
+            ("meanS", &[]),
             ("integS", FROM_FRAME_1),
             ("pidS", &[1, 2, 3, 4, 5, 6, 8]),
         ] {
@@ -184,6 +186,11 @@ fn the_superseded_reinitialisation_divergence_keeps_the_tables_where_only_the_tw
                 .filter(|&k| engine[column][k].to_bits() != rows[k][om].to_bits())
                 .collect();
             assert_eq!(differ, frames, "{stem} {column}");
+        }
+        let om = names.iter().position(|n| n == "timS").expect("timS");
+        for (k, row) in rows.iter().enumerate() {
+            let apart = (engine["timS"][k] - row[om]).abs();
+            assert!(apart <= 1e-6, "{stem} timS frame {k}: {apart}");
         }
     }
 }

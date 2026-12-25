@@ -264,10 +264,11 @@ dwell's expiry within a rounding tolerance
 evidence compare exactly in the same file, and the entry keeps the engine's table from before
 the change. That leaves eleven entries open, six resolved and one superseded. The
 settled-value rule itself is also checked per PR by `oce-api`'s `settled_rule_differential.rs`
-(3,000 seeded random graphs against an independent model of the rule and a model of Modelica's
-event iteration, asserting the acceptance bar with no exempt column), `latch_clear_state.rs`
-(both shapes of issue #810 at OpenModelica 1.25.1's values, and the stored bit across snapshots
-and the blob entry), `settled_rule_census.rs` (the path every consumer in the crates takes) and
+(3,000 seeded random graphs against an independent model of the rule and a model of the event
+iteration as OpenModelica 1.25.1 runs it, with a sample true through its whole instant, asserting
+the acceptance bar with no exempt column), `latch_clear_state.rs` (both shapes of issue #810 at
+OpenModelica 1.25.1's values, and the stored bit across snapshots and the blob entry),
+`settled_rule_census.rs` (the path every consumer in the crates takes) and
 `settled_rule_classes.rs` (every cone class through the facade). A private test reader validates
 the closed schema and local evidence digests; the existing `oce-cxf` `fixture_structural_oracle`
 binary runs the bounded per-PR sentinel. The separate OpenModelica evidence profiles execute four

@@ -489,13 +489,13 @@ interval is shown at the frame with the frame's values, and, from the review of 
 data input carrying a converted pulse. Two entries are not such limits. `DVG-000013` is open and not
 accepted, by the owner's ruling of 2026-11-28. `DVG-000018`, the fall of a sample, is an interim
 difference: the tables moved from OpenModelica 1.25.1 to 1.27.1 with issue #1187, which has a sample
-true in the first event iteration only, as the specification does, and the engine follows with event
-iteration (issue #1166). Against 1.25.1's tables every pilot column was also run on the engine
-before the rule: none agreed there and not after it. A pass model of the
+true in the first event iteration only, as the specification does. The engine is to do the same and
+does not yet; issue #1166 builds it. Against 1.25.1's tables every pilot column was also run on
+the engine before the rule: none agreed there and not after it. A pass model of the
 event-iteration note (`docs/design/event-iteration.md`), independent of the engine and recorded on
-the pull request of issue #1187, gives the new tables of the eight runs with a sample in a negated or
-mixed cone at every frame of the 160 output columns it covers. With one instant per frame, which is
-what issue #1166 builds, five of the 160 stay apart, all by frame snapping: `DVG-000004`,
+the pull request of issue #1187, gives the new tables of the eight runs with a sample in a negated
+or mixed cone at every frame of the 160 output columns it covers. With one instant per frame,
+which is what issue #1166 builds, five of the 160 stay apart, all by frame snapping: `DVG-000004`,
 `DVG-000005`, `DVG-000011`'s two and the off-grid timer of `DVG-000018`. `DVG-000014` was no limit
 of the rule either, and issue #835 resolved it ([design
 note](design/sample-trigger-negative-start.md)): the three runs from before `t = 0` equal

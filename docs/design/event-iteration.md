@@ -185,9 +185,11 @@ receipt names the phase and the pass.
 `FirstOrderHold`, `Sources.Pulse` and `Integers.Sources.TimeTable` use `sample(...)` as a `when`
 condition.
 
-**Owner ruling (2026-12-17, recorded on #1161): the engine follows the specification.** A sample
-is true in the first event iteration of its instant only. From the second pass it is false, and
-that fall is an ordinary change inside the instant: a `when not u` fires, a `FallingEdge` pulses,
+**Owner ruling (2026-12-17, recorded on #1161): the engine is to follow the specification.** Slice
+13 ([#1166](https://github.com/jscott3201/open-control-engine/issues/1166)) builds that; until its
+switch (E8) the engine keeps a sample true through the instant. As ruled, a sample is true in the
+first event iteration of its instant only. From the second pass it is false, and that fall is an
+ordinary change inside the instant: a `when not u` fires, a `FallingEdge` pulses,
 a `Pre` behind the sample rises in pass 2 and falls in pass 3. There is no release phase and no
 silent mode; a sample source is a block of depth 1 (§3). The pinned OpenModelica image advances
 to a release that has the fix named below, and the event tables are taken again; that is
@@ -198,7 +200,7 @@ The basis of the ruling:
 | Source | What it says |
 | --- | --- |
 | Specification 3.5, 3.6 and 3.7, §3.7.5 | `sample` is true only during the first event iteration at its instants, and false at later iterations of the same event and during continuous integration. Version 3.4 said only that it is false during continuous integration; the specification's issue 2118 settled the first-iteration wording for 3.5. `pre(y)` is the left limit, and a new iteration follows while some `pre(v)` differs from `v`. In 3.7, §8.3.5.1 adds that the start value of `sample` as a `when` condition is false. |
-| OpenModelica | Version 1.25.1, which every committed table was taken with, keeps the sample true through the whole event iteration and lets it fall without an event. That is a defect: OpenModelica issue 14472, "The sample() operator is not implemented correctly by the OMC runtime", filed against 1.25.1 and closed; fixed by its pull request 15026, "Deactivate sample after first event iteration", merged 2026-02-13. The merge commit is an ancestor of the tags `v1.27.0` and `v1.27.2` and not of `v1.26.9` (checked through the GitHub compare API) |
+| OpenModelica | Version 1.25.1, which every committed table was taken with until #1187, keeps the sample true through the whole event iteration and lets it fall without an event. That is a defect: OpenModelica issue 14472, "The sample() operator is not implemented correctly by the OMC runtime", filed against 1.25.1 and closed; fixed by its pull request 15026, "Deactivate sample after first event iteration", merged 2026-02-13. The merge commit is an ancestor of the tags `v1.27.0` and `v1.27.2` and not of `v1.26.9` (checked through the GitHub compare API) |
 | Dymola, which produced the Buildings reference results | Issue 14472 gives a model with `when not clock`, `clock = sample(0, 0.1)`, and reports that Dymola fires it at 0.1, 0.2 and 0.3 s, at each sample after the start; the expected output there has no firing at the start time (see "The first frame"). OpenModelica issue 12742 is a Buildings validation model that failed against its Dymola reference for this reason. Read in those threads, not run |
 | Wolfram System Modeler | Specification issue 3847 reports its output for models of this kind. Read in that thread, not run |
 | The CDL class contracts | `Timer`'s documentation defines `passed` as true when `y` exceeds the threshold and false otherwise, and `y` is 0 whenever `u` is false; `TrueDelay` is documented as "Delay a rising edge of the input, but do not delay a falling edge". Fed a `SampleTrigger`, both hold only if the fall acts: under the 1.25.1 behaviour `Timer(t = 0).passed` and `TrueDelay(delayTime = 0).y` stay true for the rest of the run while `u` is false |
@@ -263,11 +265,12 @@ at 1 s on. So `DVG-000012` waits for the engine and not for a table, and on the 
 a cause of it beside the `Pre`. A pass model written from this note and the class sources gives the
 new tables at every frame, in 160 output columns of the eight runs of the list. With one
 instant per frame it differs in five, all by `EVT-SNAP`: `c05`, `t14`, and `timC1`, `timC0` and
-`timS` off the grid. So step E8 closes `DVG-000010`'s successor `DVG-000018` but for that `timS`, and
-`DVG-000013`'s `togD` as well. The three statements the published profile takes from the 1.25.1 tables
-([Pulses on an event input](../execution-profile.md#pulses-on-an-event-input): a sample is true
-through every iteration, `Not` of a sample never fires, the next instant's previous trigger has
-the sample false) are replaced by one: a sample is true in the first iteration.
+`timS` off the grid. So step E8 is expected to close `DVG-000010`'s successor `DVG-000018` but for
+that `timS`, and `DVG-000013`'s `togD` as well. The three statements the published profile takes
+from the 1.25.1 tables ([Pulses on an event
+input](../execution-profile.md#pulses-on-an-event-input): a sample is true through every
+iteration, `Not` of a sample never fires, the next instant's previous trigger has the sample
+false) are to be replaced by one with E8: a sample is true in the first iteration.
 
 **One difference between the tool versions is not a sample's fall.** In the composite pilot a
 `Sampler` of period 2 s reads `BooleanToReal(time >= 4)`. At 4 s OpenModelica 1.25.1 handles two

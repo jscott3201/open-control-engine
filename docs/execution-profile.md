@@ -575,9 +575,9 @@ OpenModelica at fewer frames, but for `DVG-000006`'s frame 1:
   as 1.25.1 did. 31 columns of seven runs: `OnCounter` counts 1 to 10 where the engine stays at 0,
   `TriggeredSampler`, `TriggeredMax`, `TriggeredMovingMean`, the two reinitialised classes and
   `TimerAccumulating.reset` act at every instant, and a `Latch` or `Toggle` with a negated sample in
-  `clr` is cleared there. Event iteration is expected to close 30 of them. The
+  `clr` is cleared there. By the owner's ruling the engine is to follow the specification; it does
+  not yet, and event iteration builds it. That is expected to close 30 of the 31. The
   `TimerAccumulating` off the sample grid has a second cause, frame snapping as in `DVG-000011`.
-
 - `DVG-000003`, `DVG-000006`: a cone with a `Pre` keeps the rising edge. `OnCounter` behind
   `Or(Change(u), Pre(b))` counts one event where OpenModelica counts three; behind
   `Pre(SampleTrigger)`, one where OpenModelica counts one per instant.

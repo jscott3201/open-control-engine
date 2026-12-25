@@ -43,7 +43,8 @@
 //! OpenModelica from 1.27.0 on a sample is true in the first event iteration of its instant only, so
 //! a `when` behind `Not(SampleTrigger)` fires once per instant. The engine keeps a sample true
 //! through its instant and lets it fall without an event, as OpenModelica 1.25.1 did, whose tables
-//! this file compared before the pin moved (issue #1187).
+//! this file compared before the pin moved (issue #1187). Until issue #1166 only the engine's own
+//! table and the pinned frames hold `tNot`, `cntNotNot`, `togNotNot`, `cntXorNot` and `togXorNot`.
 //!
 //! Three entries rest on the 1.25.1 tables, kept as `<stem>.omc-1.25.1.canonical.csv` and checked
 //! in `kept_tables.rs`: `DVG-000008` (a negated sample in `clr`, resolved by issue #810),
