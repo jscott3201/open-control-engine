@@ -1,10 +1,10 @@
 {
   "class": "CDL.Integers.Stage",
   "pilot": "tools/openmodelica-event-reference/events/StageTenthFramePilot.mo",
-  "pilot_sha256": "afc46ccc11c4052231035f694b6158138bad549596f7a1a89c07d3c8899841e9",
+  "pilot_sha256": "de2f2e7d1c90f2b7fcdd8281dd4def43452cf46227c1bbee900623defd6c54d4",
   "simulate_template_sha256": "f4249ada308032f84b561040684b7447f00d24ff9153730f8e71a49560fba7eb",
-  "image": "openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
-  "omc": "OpenModelica 1.25.1",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
   "architecture": "arm64",
   "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
   "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
@@ -17,7 +17,7 @@
   "firings": "every row of a sample-driven instance whose tNext differs from the row before",
   "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
   "raw": "stage_tenth_frame.raw.csv",
-  "canonical_sha256": "f2c00cd6b71ea62567f253a57485c71e26bd7892a929e95594865303d94744f7",
-  "firings_sha256": "d202a73d4519c0716262721545163db1dc0254e006e899cce76682eaf27c9ec0",
-  "raw_sha256": "7538801c00de593482f3a269cfff691a97021c96b11372104b5eaf1d5cc293b8"
+  "canonical_sha256": "2727ac22411be8b9dd4a51bf6c7a9cde81c4cbe5780158acebb340be2aba47c6",
+  "firings_sha256": "67842c1bd0d67eec2c3d811eb4102ec472b512134fc73a5a17418d37f42c5c2a",
+  "raw_sha256": "35bc59412bdaecca2de6206d1078b0c99f3e769f33fe06e239ed083c0034d751"
 }

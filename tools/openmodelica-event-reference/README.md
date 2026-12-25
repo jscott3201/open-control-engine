@@ -12,9 +12,32 @@ for how the engine handles events. Two folders:
 - `iteration/`: the pilots of the event-iteration design note
   ([`docs/design/event-iteration.md`](../../docs/design/event-iteration.md), section 13), added by
   issue #1193 (step E1 of the note's build plan). **No table from them is committed yet**, and no
-  test reads them. Step E2 (issue #1194) takes their tables in the image the pin advance of issue
-  #1187 chooses and commits them with provenance; a table taken in the pinned 1.25.1 image would
-  record the sample defect the note describes (its section 2, "When a sample falls").
+  test reads them. Step E2 (issue #1194) takes their tables in the image pinned here and commits
+  them with provenance.
+
+## The pinned image
+
+The pin is OpenModelica 1.27.1 since issue #1187; it was 1.25.1 before. Two changes between the two
+move tables:
+
+- **The fall of a sample** ([OpenModelica pull request
+  15026](https://github.com/OpenModelica/OpenModelica/pull/15026), in 1.27.0). `sample()` is true in
+  the first event iteration of its instant only, as the Modelica specification has it since 3.5, so
+  a `when` behind `Not(SampleTrigger)` fires. 1.25.1 kept the sample true through the whole event
+  iteration and let it fall without an event (section 2 of the note, "When a sample falls").
+- **The order at one instant** ([OpenModelica pull request
+  15610](https://github.com/OpenModelica/OpenModelica/pull/15610), in 1.27.0). A change of a held
+  table that is due at a sample's instant is taken inside the sample's event, so the sample reads
+  the new value. 1.25.1 took it in an event of its own, 1e-10 to 1e-8 s later. The specification
+  leaves the order open (section 8.5: there is no guarantee that two different events occur at the
+  same time instant). 1.27.1's order is now the engine's convention as well.
+
+Six 1.25.1 tables are kept beside the new ones as `<stem>.omc-1.25.1.canonical.csv`, for the
+entries of the known-divergence register that rest on them. No script writes them.
+
+On 2026-12-25, 1.27.2 and 1.28.0 were released but had no Docker image. 1.28.0 schedules relations
+on `time` as time events and computes sample instants without drift, so the advance to it will move
+tables again.
 
 ## The event-iteration pilots
 
@@ -85,8 +108,8 @@ python3 -I tools/openmodelica-event-reference/iteration/test_projection_refusals
 No gate runs it yet; step E2 (issue #1194) decides where it runs.
 
 To run the pilots in an image the repository does not pin, as the note's section 13 did with
-OpenModelica 1.27.1, name it by digest; it must be present already, since no run pulls, and the
-records say it is not the pin:
+OpenModelica 1.27.1 before that was the pin, name it by digest; it must be present already, since
+no run pulls, and the records say it is not the pin:
 
 ```sh
 sh tools/openmodelica-event-reference/iteration/run_pilots.sh \

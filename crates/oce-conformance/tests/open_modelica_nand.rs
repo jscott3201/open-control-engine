@@ -10,7 +10,7 @@ use oce_conformance::{AuditDiscrepancy, CombiTimeTable, ComparedParty};
 fn external_nand_matches_facade_exactly_at_every_observation() {
     let reference = scoped::read_reference("nand.canonical.csv").unwrap();
     let outcome = scoped::evaluate(&reference);
-    assert_eq!(outcome.producer, "OpenModelica 1.25.1");
+    assert_eq!(outcome.producer, "OpenModelica 1.27.1");
     assert_eq!(outcome.class, "CDL.Logical.Nand");
     assert_eq!(outcome.scenario, "all_boolean_input_pairs_evented");
     assert!(outcome.manifest.ends_with("logical_nand/manifest.json"));

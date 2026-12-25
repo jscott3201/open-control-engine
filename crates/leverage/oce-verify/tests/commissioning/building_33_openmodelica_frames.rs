@@ -6,7 +6,7 @@
 //! `openmodelica/yCooVal_frames.csv` is `Buildings.Utilities.Plotters.Examples.BaseClasses.
 //! CoolingCoilValve`, unmodified at the vendored pin, fed `valve_oracle.txt`'s inputs through one
 //! `CombiTimeTable` with constant segments (each frame's inputs held until the next frame, as the
-//! engine holds them; `CoolingCoilValveFrames.mo`), simulated by the pinned OpenModelica 1.25.1
+//! engine holds them; `CoolingCoilValveFrames.mo`), simulated by the pinned OpenModelica 1.27.1
 //! container under cvode at tolerance 1e-6 (`run_openmodelica_frames.sh`). At each frame instant
 //! it is the last row OpenModelica wrote within 1e-6 s of the instant, the value after any event
 //! there; its `reset` column is 1 where OpenModelica reinitialised the PI's integrator at the
@@ -176,9 +176,9 @@ fn the_run_saw_the_oracle_s_frames_held_and_its_record_binds_them() {
         (
             "image",
             "openmodelica/openmodelica@sha256:\
-             79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
+             ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
         ),
-        ("omc", "OpenModelica 1.25.1"),
+        ("omc", "OpenModelica 1.27.1"),
         ("architecture", "arm64"),
         (
             "buildings_commit",

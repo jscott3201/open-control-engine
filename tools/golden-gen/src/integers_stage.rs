@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn the_scenarios_on_pilot_traces_pin_openmodelica_outputs() {
-        // OpenModelica 1.25.1 on the pinned `Stage.mo`: `stage.canonical.csv` columns
+        // OpenModelica 1.27.1 on the pinned `Stage.mo`: `stage.canonical.csv` columns
         // `sampled_ramp_s0`, `alternate_s0`, `alternate_s1` and `band_two_s2`.
         let openmodelica: [&[i64]; 4] = [
             &[0, 2, 2, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4],

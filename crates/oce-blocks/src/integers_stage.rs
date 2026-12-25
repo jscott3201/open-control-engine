@@ -122,7 +122,7 @@ fn deadline_reached(probe: Probe<'_>, t: f64, deadline: f64, hold: f64) -> bool 
 /// fire), so there is no loop and no bound. The schedule is still evaluated once and `y` is
 /// emitted once, the first evaluation's; the execution profile (`docs/execution-profile.md`,
 /// HostTick v1) lists this class as one whose single update may store what its own equations
-/// settle to. OpenModelica 1.25.1 running the pinned `Stage.mo` gives the same output at every
+/// settle to. OpenModelica 1.27.1 running the pinned `Stage.mo` gives the same output at every
 /// frame of the 28 NaN-free runs of `oce-conformance`'s `open_modelica_stage.rs`, whose holds
 /// are whole numbers of frames.
 ///
@@ -136,7 +136,7 @@ fn deadline_reached(probe: Probe<'_>, t: f64, deadline: f64, hold: f64) -> bool 
 /// 0, and nothing fires at the first tick), and from the start when `u` begins below `-h`
 /// (`checkLower` starts false).
 /// From then on `y` never changes, whatever `u` does. That is upstream's behaviour, not this
-/// implementation's: OpenModelica 1.25.1 running the pinned `Stage.mo` gives the same outputs
+/// implementation's: OpenModelica 1.27.1 running the pinned `Stage.mo` gives the same outputs
 /// (issue #874; `oce-conformance`'s `open_modelica_stage.rs` and
 /// `open_modelica_stage_off_grid.rs`). A hold makes `time >= pre(tNext)` fall at each event and
 /// rise when the hold ends, so the block looks at `u` again. CDL admits the value, so a model

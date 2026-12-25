@@ -2,8 +2,8 @@
   "pilot": "tools/openmodelica-event-reference/events/SampleTriggerNegativeStartShiftedPilot.mo",
   "pilot_sha256": "28c70d18017107f8909a6e359f15af8f11b40bac994b195b9e155df1df32be8e",
   "simulate_template_sha256": "f58c4d91867f4d7af00c1c665acefe39a3fc002cb67935d0c74d2750c702ba0e",
-  "image": "openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
-  "omc": "OpenModelica 1.25.1",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
   "architecture": "arm64",
   "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
   "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
@@ -20,5 +20,5 @@
   "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
   "raw": "sample_trigger_negative_start_shifted.raw.csv",
   "canonical_sha256": "d9fed7ab8cac61d2a4aab549348c7f78ebf46256999f8e81f85bbc3044ffb30f",
-  "raw_sha256": "4ef0ea8058962e343d762121c3a2896fd6c600ee921cc266ea8d7bde705fc2c9"
+  "raw_sha256": "27fe1289ad2538fb05d26fb8b344bcd15cca77219621d14b78c6876282902e51"
 }

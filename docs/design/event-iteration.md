@@ -185,9 +185,11 @@ receipt names the phase and the pass.
 `FirstOrderHold`, `Sources.Pulse` and `Integers.Sources.TimeTable` use `sample(...)` as a `when`
 condition.
 
-**Owner ruling (2026-12-17, recorded on #1161): the engine follows the specification.** A sample
-is true in the first event iteration of its instant only. From the second pass it is false, and
-that fall is an ordinary change inside the instant: a `when not u` fires, a `FallingEdge` pulses,
+**Owner ruling (2026-12-17, recorded on #1161): the engine is to follow the specification.** Slice
+13 ([#1166](https://github.com/jscott3201/open-control-engine/issues/1166)) builds that; until its
+switch (E8) the engine keeps a sample true through the instant. As ruled, a sample is true in the
+first event iteration of its instant only. From the second pass it is false, and that fall is an
+ordinary change inside the instant: a `when not u` fires, a `FallingEdge` pulses,
 a `Pre` behind the sample rises in pass 2 and falls in pass 3. There is no release phase and no
 silent mode; a sample source is a block of depth 1 (§3). The pinned OpenModelica image advances
 to a release that has the fix named below, and the event tables are taken again; that is
@@ -198,7 +200,7 @@ The basis of the ruling:
 | Source | What it says |
 | --- | --- |
 | Specification 3.5, 3.6 and 3.7, §3.7.5 | `sample` is true only during the first event iteration at its instants, and false at later iterations of the same event and during continuous integration. Version 3.4 said only that it is false during continuous integration; the specification's issue 2118 settled the first-iteration wording for 3.5. `pre(y)` is the left limit, and a new iteration follows while some `pre(v)` differs from `v`. In 3.7, §8.3.5.1 adds that the start value of `sample` as a `when` condition is false. |
-| OpenModelica | Version 1.25.1, which every committed table was taken with, keeps the sample true through the whole event iteration and lets it fall without an event. That is a defect: OpenModelica issue 14472, "The sample() operator is not implemented correctly by the OMC runtime", filed against 1.25.1 and closed; fixed by its pull request 15026, "Deactivate sample after first event iteration", merged 2026-02-13. The merge commit is an ancestor of the tags `v1.27.0` and `v1.27.2` and not of `v1.26.9` (checked through the GitHub compare API) |
+| OpenModelica | Version 1.25.1, which every committed table was taken with until #1187, keeps the sample true through the whole event iteration and lets it fall without an event. That is a defect: OpenModelica issue 14472, "The sample() operator is not implemented correctly by the OMC runtime", filed against 1.25.1 and closed; fixed by its pull request 15026, "Deactivate sample after first event iteration", merged 2026-02-13. The merge commit is an ancestor of the tags `v1.27.0` and `v1.27.2` and not of `v1.26.9` (checked through the GitHub compare API) |
 | Dymola, which produced the Buildings reference results | Issue 14472 gives a model with `when not clock`, `clock = sample(0, 0.1)`, and reports that Dymola fires it at 0.1, 0.2 and 0.3 s, at each sample after the start; the expected output there has no firing at the start time (see "The first frame"). OpenModelica issue 12742 is a Buildings validation model that failed against its Dymola reference for this reason. Read in those threads, not run |
 | Wolfram System Modeler | Specification issue 3847 reports its output for models of this kind. Read in that thread, not run |
 | The CDL class contracts | `Timer`'s documentation defines `passed` as true when `y` exceeds the threshold and false otherwise, and `y` is 0 whenever `u` is false; `TrueDelay` is documented as "Delay a rising edge of the input, but do not delay a falling edge". Fed a `SampleTrigger`, both hold only if the fall acts: under the 1.25.1 behaviour `Timer(t = 0).passed` and `TrueDelay(delayTime = 0).y` stay true for the rest of the run while `u` is false |
@@ -253,11 +255,22 @@ them again, and the engine is compared with the new tables, not the present ones
 The list comes from an independent reading of the committed pilots, recorded on the pull
 request, and was not re-derived column by column for this note. `DVG-000010` and
 `DVG-000012` are expected to resolve: the first because the tool no longer treats a
-reinitialisation and a `when`-only class differently at a sample's fall, the second with its
-table. The three statements the published profile takes from the 1.25.1 tables
-([Pulses on an event input](../execution-profile.md#pulses-on-an-event-input): a sample is true
-through every iteration, `Not` of a sample never fires, the next instant's previous trigger has
-the sample false) are replaced by one: a sample is true in the first iteration.
+reinitialisation and a `when`-only class differently at a sample's fall, the second when the
+engine iterates.
+
+*Added 2026-12-25, from #1187's tables:* every column the list names moved but one,
+`MixedFallbackPilot`'s `togC`. It did change between two frames: the sample's fall at 0.5 s now turns
+the toggle off, where 1.25.1 left it on until `Pre(b)` cleared it at 1 s. Both give 0 from the frame
+at 1 s on. So `DVG-000012` waits for the engine and not for a table, and on the new table the fall is
+a cause of it beside the `Pre`. A pass model written from this note and the class sources gives the
+new tables at every frame, in 160 output columns of the eight runs of the list. With one
+instant per frame it differs in five, all by `EVT-SNAP`: `c05`, `t14`, and `timC1`, `timC0` and
+`timS` off the grid. So step E8 is expected to close `DVG-000010`'s successor `DVG-000018` but for
+that `timS`, and `DVG-000013`'s `togD` as well. The three statements the published profile takes
+from the 1.25.1 tables ([Pulses on an event
+input](../execution-profile.md#pulses-on-an-event-input): a sample is true through every
+iteration, `Not` of a sample never fires, the next instant's previous trigger has the sample
+false) are to be replaced by one with E8: a sample is true in the first iteration.
 
 **One difference between the tool versions is not a sample's fall.** In the composite pilot a
 `Sampler` of period 2 s reads `BooleanToReal(time >= 4)`. At 4 s OpenModelica 1.25.1 handles two
@@ -963,8 +976,9 @@ of the stored words. The list is a starting point for slice 13, not a census.
 | The same, rows with a `SampleTrigger` | Committed, from OpenModelica 1.25.1 | Taken again by #1187 in an image with the fix. The engine must equal the new tables. The pilots expected to change are listed in §2; the rest are expected to come out as they are |
 | `DVG-000003`, `006`, `007`, `009`, `012` | Their OpenModelica tables are already committed with the register | The engine must now equal them, `012` against its new table; the entries resolve and keep the earlier engine tables. `DVG-000006` (`Pre(SampleTrigger)` into a counter) counts once per instant in both tool versions |
 | `DVG-000004`, `005`, `011`, `016` | Committed | Unchanged: they are `EVT-SNAP`, slice 14 |
-| `DVG-000013` | Committed | Unchanged: a convention |
-| `DVG-000010` | Committed, from OpenModelica 1.25.1 | Expected to resolve: with the fix the tool fires a `when`-only class and a reinitialisation alike when a negated sample falls, and so does the engine. Confirmed or reopened on #1187's tables |
+| `DVG-000013` | Committed | Its convention at the instant is the tool's own since 1.27.0, and those two columns are in `DVG-000018` (#1187). Open for `togD` alone, which is expected to come out equal: every instant ends cleared, a snapped one too |
+| `DVG-000018` | Committed by #1187, from OpenModelica 1.27.1 | The engine must now equal 30 of its 31 columns. The last, `timS` of `InitNegatedOffGridPilot`, has `EVT-SNAP` as a second cause and waits for slice 14 |
+| `DVG-000010` | Committed, from OpenModelica 1.25.1 | Expected to resolve: with the fix the tool fires a `when`-only class and a reinitialisation alike when a negated sample falls, and so does the engine. Confirmed or reopened on #1187's tables. The tool part is confirmed there and the entry is superseded by `DVG-000018` |
 | The three G36 fixtures above | Tier-A goldens labelled HostTick v1 profile checks | Each is checked against a new OpenModelica run of the pinned `Generic.TimeSuppression`, `CoolingOnly.Controller` and `ReliefFanGroup` with the fixture's inputs held at the frame instants. No such run exists today. After it, the 22 signals (with the two of `Pre`) are source-semantics checks |
 | `member_list_interface` | No golden | Loads and runs; nothing to re-bless |
 | The other 43 G36 fixtures | Goldens | Expected to stay byte-identical, by the script of §7 and not by a run: none holds a `Pre` or a `ZeroOrderHold`, and none lets a pulse or sample reach an input that reads it for its duration, a consumer's data input or another edge detector. Two to watch: `multizone_vav_supply_fan`, where a `SampleTrigger` reaches `PIDWithReset.u_s` through a `Latch` and a `FirstOrderHold`; and frame 0 of `multizone_vav_freeze_protection`, whose edge detectors would report differently under question 5 if one starts off its `pre_u_start`. Any difference is checked against an OpenModelica run before a golden moves |
@@ -1038,7 +1052,8 @@ equal the 1.25.1 tables (`DVG-000008` was resolved that way). Once #1187 retakes
 columns that depend on a sample's fall (§2) disagree with the engine until E8 lands. #1187
 therefore either registers those columns as interim differences, each naming E8 as its
 resolution, or lands together with E8. Which one is decided on #1187 when the number of columns
-is known; the tables are not retaken silently.
+is known; the tables are not retaken silently. Decided on 2026-12-25: #1187 registers them as
+`DVG-000018`, which names #1166.
 
 **Rules 9 and 10.** Every format stays at revision 1. The first PR after the `v0.12.0` tag that
 changed a format's bytes or meaning bumped the workspace to 0.13.0, re-blessed, and added a test
@@ -1225,7 +1240,7 @@ it has risen and fallen inside the instant; its counter shows that it rose.
 - That a host level and a sample at one frame are one instant (§2) agrees with 1.27.1 for the
   one pilot column that shows it. The specification text read does not require it, and the
   committed tables that show the 1.25.1 order (`DVG-000013`) were not examined for what #1187
-  will find.
+  will find. (It found that every one of them now shows the change inside the sample's event.)
 - The specification was read for five operators and three sections of the chapter on equations,
   in versions 3.4 to 3.7 for `sample` and 3.6 for the rest. A 3.7 rewording of `when`
   conditions as implicit variables wrapped in `pre` is reported on the pull request; it was not

@@ -64,7 +64,7 @@ fn reset_event(ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> bool {
 /// - Frame 0 is initialisation: the `when` is inactive there (Modelica 3.6 §8.6), so a `trigger`
 ///   already true at frame 0 does not reset; it becomes `pre(trigger)` for frame 1, and the first
 ///   reset is its next false-to-true transition.
-/// - With inputs held between frames, OpenModelica 1.25.1 agrees at every frame
+/// - With inputs held between frames, OpenModelica 1.27.1 agrees at every frame
 ///   (`oce-conformance`'s `open_modelica_event_triggers.rs` and `open_modelica_integrator_ramp.rs`,
 ///   issues #670 and #1212).
 ///

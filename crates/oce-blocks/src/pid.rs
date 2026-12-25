@@ -521,7 +521,7 @@ impl Block for Pid {
 ///   the reset frame then emits a NaN, and only a restored snapshot or a new run clears it. In PI
 ///   mode, and after a finite error whose terms are beyond the double range, a reset at a frame with
 ///   ordinary terms clears the integrator. Every other rule of [`Pid`] holds.
-/// - With the integral held (`Ti = 1e20` s) OpenModelica 1.25.1 agrees at every frame of a PI, with
+/// - With the integral held (`Ti = 1e20` s) OpenModelica 1.27.1 agrees at every frame of a PI, with
 ///   the trigger true from frame 0 and with it rising at frame 1 (`oce-conformance`'s
 ///   `open_modelica_event_triggers.rs`, issue #670).
 ///

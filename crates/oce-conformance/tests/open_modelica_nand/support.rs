@@ -78,7 +78,7 @@ pub(crate) fn evaluate(reference: &CombiTimeTable) -> ScopedNandOutcome {
         .find(|column| column.name.ends_with(".block.y"))
         .expect("captured Nand output");
     ScopedNandOutcome {
-        producer: "OpenModelica 1.25.1",
+        producer: "OpenModelica 1.27.1",
         class: "CDL.Logical.Nand",
         scenario: SCENARIO,
         manifest: MANIFEST,

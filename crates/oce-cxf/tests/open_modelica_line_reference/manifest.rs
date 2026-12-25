@@ -95,23 +95,23 @@ fn validate_image(value: &Manifest) -> Result<(), String> {
         "openmodelica/openmodelica",
         "image.repository",
     )?;
-    exact(&image.tag, "v1.25.1-minimal", "image.tag")?;
+    exact(&image.tag, "v1.27.1-minimal", "image.tag")?;
     exact(
         &image.index_digest,
-        "sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
+        "sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
         "image.index_digest",
     )?;
     require(image.platforms.len() == 2, "image platform count")?;
     let expected = [
         (
             "linux/arm64",
-            "sha256:39e8b9658bb24910b4ffd7b88604a6d3a0bb9bcd08b7dfa7cd4e9910537729e4",
-            "sha256:9ad21ddf90a42a39a4c3d784c84fdb6a097721d1a1b8ca2188739ac50de52666",
+            "sha256:a7f9f5f747a6a2ee98bbace787a6946e03d61282fee8ac1058ee71adce05b89d",
+            "sha256:815ce9b5874b37051d84ac30ad193b0bac9f045255c3e58f7c108fe8bcaa1892",
         ),
         (
             "linux/amd64",
-            "sha256:92d0779a01e7d43ed4d5ecb4cfd9754cb259b30673ddb454b5a32e3eb8665f11",
-            "sha256:0c81120bb392de44cab0e9ff6818d0a44afad657d5b401f25e148fa6c26e5347",
+            "sha256:1fa776fd2f03cdcfc03db6f6ac69888dd48c8eca442034495b178dc73b96dc40",
+            "sha256:b258212dc7d7af95baf9f6224f6eadc52432e819a400de39b9aaa206817ae59c",
         ),
     ];
     for (platform, expected) in image.platforms.iter().zip(expected) {
@@ -351,8 +351,8 @@ fn validate_architectures(value: &Manifest) -> Result<(), String> {
             "arm64",
             "aarch64",
             "aarch64",
-            "sha256:39e8b9658bb24910b4ffd7b88604a6d3a0bb9bcd08b7dfa7cd4e9910537729e4",
-            "sha256:9ad21ddf90a42a39a4c3d784c84fdb6a097721d1a1b8ca2188739ac50de52666",
+            "sha256:a7f9f5f747a6a2ee98bbace787a6946e03d61282fee8ac1058ee71adce05b89d",
+            "sha256:815ce9b5874b37051d84ac30ad193b0bac9f045255c3e58f7c108fe8bcaa1892",
         ),
     )?;
     validate_architecture(
@@ -363,8 +363,8 @@ fn validate_architectures(value: &Manifest) -> Result<(), String> {
             "amd64",
             "x86_64",
             "x86_64",
-            "sha256:92d0779a01e7d43ed4d5ecb4cfd9754cb259b30673ddb454b5a32e3eb8665f11",
-            "sha256:0c81120bb392de44cab0e9ff6818d0a44afad657d5b401f25e148fa6c26e5347",
+            "sha256:1fa776fd2f03cdcfc03db6f6ac69888dd48c8eca442034495b178dc73b96dc40",
+            "sha256:b258212dc7d7af95baf9f6224f6eadc52432e819a400de39b9aaa206817ae59c",
         ),
     )?;
     require(
@@ -415,7 +415,7 @@ fn validate_architecture(
         (&value.config_digest, expected.6, "architecture.config"),
         (
             &value.omc_version,
-            "OpenModelica 1.25.1",
+            "OpenModelica 1.27.1",
             "architecture.omc",
         ),
         (&value.gcc_version, "11.4.0", "architecture.gcc"),

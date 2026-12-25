@@ -25,7 +25,7 @@ jobs:
         include:
           - architecture: amd64
             platform: linux/amd64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
           - architecture: arm64
             platform: linux/arm64
             runner: ubuntu-24.04-arm
@@ -48,7 +48,7 @@ jobs:
           test "$(git -C "$MODELICA" rev-parse 'HEAD^{tree}')" = 43d7d8fc1a991358e9e5e91976e27cdc4280173f
       - name: Materialize the immutable platform image
         env:
-          IMAGE: openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864
+          IMAGE: openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824
           PLATFORM: ${{ matrix.platform }}
         run: >-
           docker pull --platform "$PLATFORM" "$IMAGE" &&
@@ -82,7 +82,7 @@ jobs:
   assemble-candidate:
     name: assemble native candidates
     needs: native-evidence
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       PYTHONDONTWRITEBYTECODE: '1'

@@ -4,12 +4,17 @@
 //! HostTick v1 shows every event of the frame interval `(t(k-1), t(k)]` at frame `k`. A Boolean
 //! built by stateless logic from levels, primitive pulses (`Change`, `Integers.Change`, `Edge`,
 //! `FallingEdge` of a net with no pulse, sample or `Pre` behind it) and samples
-//! (`SampleTrigger`) takes three values across Modelica's event iteration at that instant:
-//! *before* (pulses and samples false, levels old), *during* (the frame value `v`) and *settled*
-//! (pulses false, samples still true, levels new). `oce-graph` computes, for each event input a
-//! block declares through [`crate::Block::settled_event_inputs`], the cone with pulses and samples
-//! false at this frame's levels (`w`) and the cone with pulses false (`s`), and appends them after
-//! the block's declared inputs: `w` then `s` for each declared event input, in declaration order.
+//! (`SampleTrigger`) takes three values across the event iteration at that instant, as the rule
+//! reads it: *before* (pulses and samples false, levels old), *during* (the frame value `v`) and
+//! *settled* (pulses false, samples still true, levels new). The rule keeps a sample true through
+//! its whole instant, as OpenModelica 1.25.1 did. In the Modelica specification and in OpenModelica
+//! 1.27.1 a sample is true in the first event iteration only, and its fall is an event; the engine
+//! is to do the same once it iterates events (issue #1166).
+//!
+//! `oce-graph` computes, for each event input a block declares through
+//! [`crate::Block::settled_event_inputs`], the cone with pulses and samples false at this frame's
+//! levels (`w`) and the cone with pulses false (`s`), and appends them after the block's declared
+//! inputs: `w` then `s` for each declared event input, in declaration order.
 //! The block stores `w` where it stored the previous trigger and fires on
 //! `(not w(k-1) and v(k)) or (not v(k) and s(k))`. At the initial frame the graph also evaluates
 //! the cone at initialisation `i` (pulses at their frame value, samples false) and passes it in
@@ -40,8 +45,9 @@ pub enum EventSignal {
     /// Every output is an instantaneous pulse of the input in Modelica: `Logical.Change`,
     /// `Integers.Change`, `Logical.Edge`, `Logical.FallingEdge`.
     Pulse,
-    /// A `sample()` output, true through every event iteration of its instant:
-    /// `Logical.Sources.SampleTrigger`.
+    /// A `sample()` output: `Logical.Sources.SampleTrigger`. The settled-value rule keeps it true
+    /// through its whole instant, as OpenModelica 1.25.1 did. In the Modelica specification and in
+    /// OpenModelica 1.27.1 it is true in the first event iteration only (issue #1166).
     Sample,
     /// Modelica's `pre()`: an event-iteration delay that HostTick v1 shows a frame late
     /// (`Logical.Pre`). A cone that reads one falls back to the rising edge.

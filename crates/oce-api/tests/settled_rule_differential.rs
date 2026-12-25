@@ -15,12 +15,14 @@
 //!   run their initial equations on `i`, then their `.mo`'s `when` per step, `clr`'s value before
 //!   a later frame being its stored `w(k-1)` as `u`'s is (issue #810). The engine must equal it at
 //!   every frame.
-//! - **Modelica** (`support/settled_rule_modelica.rs`): the snapped event iteration of the
-//!   language, independent of the rule. The acceptance bar of the reviews of GitHub #805 is
-//!   asserted per column, with no exemption: wherever the plain rising edge (the engine before
-//!   the rule) gives Modelica's whole column, the engine does too. Until issue #810 a predicate
-//!   exempted `DVG-000008`'s family (a negated sample in `clr`); `Latch` and `Toggle` now store
-//!   `clr`'s previous `w`, and those columns are counted and held to the bar like any other.
+//! - **Modelica** (`support/settled_rule_modelica.rs`): the snapped event iteration as OpenModelica
+//!   1.25.1 runs it, with a sample true through its whole instant, independent of the rule. (In the
+//!   specification and in 1.27.1 a sample is true in the first iteration only: issue #1166.) The
+//!   acceptance bar of the reviews of GitHub #805 is asserted per column, with no exemption:
+//!   wherever the plain rising edge (the engine before the rule) gives Modelica's whole column, the
+//!   engine does too. Until issue #810 a predicate exempted `DVG-000008`'s family (a negated
+//!   sample in `clr`); `Latch` and `Toggle` now store `clr`'s previous `w`, and those columns are
+//!   counted and held to the bar like any other.
 //!
 //! No new dependency: a xorshift generator, a JSON-LD writer of its own.
 

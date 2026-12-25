@@ -79,7 +79,7 @@ model StageOffGridPilot
       29.0, 0.6, 0.5, 0.2, 0.2, 0.2, 0.5006, 0.8, 0.0, 0.2],
     smoothness=Modelica.Blocks.Types.Smoothness.ConstantSegments,
     extrapolation=Modelica.Blocks.Types.Extrapolation.HoldLastPoint)
-    "The same traces from a held table, constant between two rows: each change is a time event of the table, which OpenModelica takes a little after the frame's instant";
+    "The same traces from a held table, constant between two rows: each change is a time event of the table, which OpenModelica takes at the frame's instant or a little after it";
   Buildings.Controls.OBC.CDL.Integers.Stage crossS03(n=2, holdDuration=0.3);
   Buildings.Controls.OBC.CDL.Integers.Stage crossT03(n=2, holdDuration=0.3);
   Buildings.Controls.OBC.CDL.Integers.Stage crossS05(n=2, holdDuration=0.5);

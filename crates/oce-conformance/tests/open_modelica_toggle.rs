@@ -11,7 +11,7 @@ fn external_toggle_matches_facade_and_independent_recurrence() {
     let reference = scoped::read_reference("toggle.canonical.csv").unwrap();
     let outcome = scoped::evaluate(&reference);
     let repeated = scoped::evaluate(&reference);
-    assert_eq!(outcome.producer, "OpenModelica 1.25.1");
+    assert_eq!(outcome.producer, "OpenModelica 1.27.1");
     assert_eq!(outcome.class, "CDL.Logical.Toggle");
     assert_eq!(outcome.scenario, scoped::SCENARIO);
     assert!(outcome.manifest.ends_with("logical_toggle/manifest.json"));

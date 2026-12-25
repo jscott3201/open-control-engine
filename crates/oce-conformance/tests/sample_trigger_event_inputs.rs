@@ -3,10 +3,10 @@
 //! against OpenModelica).
 //!
 //! Under the settled-value rule (design note `docs/design/pulse-event-inputs.md`, option (g)) a
-//! `SampleTrigger` output is a *sample* to an event input: in Modelica `sample()` stays true
-//! through every event iteration of its instant and falls in continuous time, where no `when` sees
-//! it fall, so an input it feeds fires on every frame it is true. At a period at or below the
-//! frame step that is every frame; at frame 0 the start (t = 0) is an instant, so the sampler
+//! `SampleTrigger` output is a *sample* to an event input: it stays true through its whole instant
+//! and falls after it, where no `when` sees it fall (as in OpenModelica 1.25.1; in 1.27.1 the fall
+//! is an event, issue #1166), so an input it feeds fires on every frame it is true. At a period at
+//! or below the frame step that is every frame; at frame 0 the start (t = 0) is an instant, so the sampler
 //! samples there too (decision 3). Below the frame step a frame holds several instants and still
 //! fires once: the block warns once, the first time. The `conformance` binary runs in no per-PR
 //! job (nightly and `gate.sh full` only).

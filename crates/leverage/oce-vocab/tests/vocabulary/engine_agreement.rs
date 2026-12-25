@@ -601,7 +601,7 @@ fn stage_with_a_zero_hold_stops_following_its_input_and_a_whole_frame_hold_follo
     );
     // "A hold that is a multiple of the frame period is the documented way to follow a Modelica
     // tool": u crosses the stage 2 threshold at most frames. The outputs are OpenModelica
-    // 1.25.1's on the pinned `Stage.mo` for the same samples (oce-conformance,
+    // 1.27.1's on the pinned `Stage.mo` for the same samples (oce-conformance,
     // `stage.canonical.csv`, the first 12 frames of `alternate_s0` and `alternate_s1`): the
     // zero hold stops at the top stage, the one-frame hold follows u.
     let crossing = [0.0, 0.2, 0.6, 0.2, 0.6, 0.2, 0.6, 0.6, 0.2, 0.2, 0.0, 0.6];

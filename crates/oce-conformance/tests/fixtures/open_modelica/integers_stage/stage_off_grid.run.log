@@ -151,18 +151,18 @@ LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Intege
 |                 | |       | The following assertion has been violated at time 0.000000
 |                 | |       | ((eightS25.y >= 1 and eightS25.y <= 8)) --> \"Variable violating min/max constraint: 1 <= eightS25.y <= 8, has value: 0\"
 LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
-LOG_ASSERT        | info    | [/scripts/StageOffGridPilot.mo:46:3-47:100:readonly]
-|                 | |       | The following assertion has been violated at time 11.000000
-|                 | |       | ((uS[6] >= 0.0 and uS[6] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= uS[6] <= 1.0, has value: -0.0004\"
 LOG_ASSERT        | info    | [/libs/msl/Modelica/Blocks/Interfaces.mo:314:5-315:56:readonly]
 |                 | |       | The following assertion has been violated at time 11.000000
 |                 | |       | ((tab.y[6] >= 0.0 and tab.y[6] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= tab.y[6] <= 1.0, has value: -0.0004\"
 LOG_ASSERT        | info    | [/scripts/StageOffGridPilot.mo:46:3-47:100:readonly]
-|                 | |       | The following assertion has been violated at time 15.000000
-|                 | |       | ((uS[7] >= 0.0 and uS[7] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= uS[7] <= 1.0, has value: -0.2\"
+|                 | |       | The following assertion has been violated at time 11.000000
+|                 | |       | ((uS[6] >= 0.0 and uS[6] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= uS[6] <= 1.0, has value: -0.0004\"
 LOG_ASSERT        | info    | [/libs/msl/Modelica/Blocks/Interfaces.mo:314:5-315:56:readonly]
 |                 | |       | The following assertion has been violated at time 15.000000
 |                 | |       | ((tab.y[7] >= 0.0 and tab.y[7] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= tab.y[7] <= 1.0, has value: -0.2\"
+LOG_ASSERT        | info    | [/scripts/StageOffGridPilot.mo:46:3-47:100:readonly]
+|                 | |       | The following assertion has been violated at time 15.000000
+|                 | |       | ((uS[7] >= 0.0 and uS[7] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= uS[7] <= 1.0, has value: -0.2\"
 LOG_SUCCESS       | info    | The simulation finished successfully.
 ",
 end SimulationResult;

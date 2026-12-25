@@ -341,7 +341,7 @@ pub(crate) fn outputs_at_one_second_frames(stage: &IntegerStage, inputs: &[f64])
 
 // The four tests below pin behaviour of the source's own equations that a reader would not
 // expect: with `holdDuration = 0` the `when` condition `checkUpper or not checkLower` can become
-// true for good, and the output then stops following `u`. OpenModelica 1.25.1 running the pinned
+// true for good, and the output then stops following `u`. OpenModelica 1.27.1 running the pinned
 // `Stage.mo` gives these outputs frame for frame (issue #874; `oce-conformance`'s
 // `open_modelica_stage.rs`, traces `top_latch`, `start_high_*`, `negative`, `zero_entry` and
 // `one_stage`).

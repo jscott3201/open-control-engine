@@ -1,10 +1,10 @@
 {
   "class": "CDL.Integers.Stage",
   "pilot": "tools/openmodelica-event-reference/events/StagePilot.mo",
-  "pilot_sha256": "adb0a0486f11db77f123ba15acd8d497f89b71605636005e95b468c17678435e",
+  "pilot_sha256": "646a38a0bf5cba3953e06d637e24abffdfbf5c4978c6c22b2cb725e3624d3ac6",
   "simulate_template_sha256": "bcc815587014fc9ae6aafc234ae053db9e445819f3942fb13ff68d0472b8f910",
-  "image": "openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
-  "omc": "OpenModelica 1.25.1",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
   "architecture": "arm64",
   "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
   "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
@@ -17,5 +17,5 @@
   "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
   "raw": "stage.raw.csv",
   "canonical_sha256": "91dd8d622d0a50f3f75bc65a72600025b5f3e13383ac54af0ffab47f77b37fc8",
-  "raw_sha256": "7d57f8043709717bc462d9509e7ef9f1d0e08d756b93d068d8a2a043d180eab8"
+  "raw_sha256": "09816764d9ebbadbf033f8a87e41855d9bd3f94b6e9931fafce3dd87084dbf52"
 }

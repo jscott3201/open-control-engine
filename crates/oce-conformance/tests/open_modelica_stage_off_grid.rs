@@ -1,5 +1,5 @@
 //! `CDL.Integers.Stage` with a `holdDuration` that is not a whole number of frames against
-//! OpenModelica 1.25.1 running the pinned `Stage.mo` (issues #874 and #883).
+//! OpenModelica 1.27.1 running the pinned `Stage.mo` (issues #874 and #883).
 //!
 //! Two pilots (`tools/openmodelica-event-reference/events/`, `regenerate.sh ... stage-off-grid`):
 //!
@@ -16,12 +16,14 @@
 //!
 //! **How the input is held.** `u` changes at a frame instant and is constant until the next. As
 //! in `open_modelica_stage.rs` each trace drives every `Stage` twice, from a variable set inside
-//! the frame's own sample event (`<trace>_s<hold>`) and from a held table (`<trace>_t<hold>`),
-//! and the two copies agree at every frame of every run, so neither drive makes an event of its
-//! own. Between two frames OpenModelica goes on evaluating `time >= pre(tNext)` on the held
-//! value: it fires the `when` at the hold's end wherever that falls. `<stem>.firings.csv` lists
-//! every firing of each sample-driven copy with its instant, read off the protected `tNext`
-//! (`canonicalize.py`). The frame comparison keeps the last row within 1e-6 s of the frame.
+//! the frame's own sample event (`<trace>_s<hold>`) and from a held table (`<trace>_t<hold>`).
+//! The two copies agree at every frame of every run but at five cells of the 0.1 s pilot
+//! ([`TABLE_DRIVE_PARTS`]), where a rounding puts the end of a hold just before the table's
+//! change. The engine is compared with the sample-driven copy. Between two frames OpenModelica goes
+//! on evaluating `time >= pre(tNext)` on the held value: it fires the `when` at the hold's end
+//! wherever that falls. `<stem>.firings.csv` lists every firing of each sample-driven copy with its
+//! instant, read off the protected `tNext` (`canonicalize.py`). The frame comparison keeps the last
+//! row within 1e-6 s of the frame.
 //!
 //! **The engine** runs the same block with the same parameters through the facade, one
 //! evaluation at each frame. `<stem>.engine.csv` is its output over every run, written by this
@@ -536,8 +538,28 @@ pub(crate) fn expand(ranges: &[(usize, usize)]) -> Vec<usize> {
         .collect()
 }
 
+/// The cells where the two copies of a run differ in OpenModelica 1.27.1: the table-driven
+/// column, the frame, and the output of the sample-driven and of the table-driven copy.
+///
+/// All five are at a hold of one 0.1 s frame, and the cause is `f64` rounding. The holds end at
+/// a running sum of 0.1, which is 0.7999999999999999 at frame 8 (frames 8 to 11 of `alternate`)
+/// and 7.799999999999988 at frame 78 (`top_stage`), while the table changes at `k / 10`. The two
+/// are different instants, so the hold ends on the value from before the change, and the hold it
+/// starts carries that output past the frame. OpenModelica 1.27.1 takes the two events as the
+/// numbers say; 1.25.1 found the end of a hold up to 2.2e-7 s late, after the change, and its
+/// copies agreed (`stage_tenth_frame.omc-1.25.1.canonical.csv`). The sample-driven copy sets `u`
+/// inside the event that ends the hold, so no rounding separates them.
+const TABLE_DRIVE_PARTS: [(&str, usize, f64, f64); 5] = [
+    ("alternate_t01", 8, 1.0, 2.0),
+    ("alternate_t01", 9, 2.0, 1.0),
+    ("alternate_t01", 10, 1.0, 2.0),
+    ("alternate_t01", 11, 2.0, 1.0),
+    ("top_stage_t01", 78, 1.0, 2.0),
+];
+
 #[test]
-fn openmodelica_gives_one_output_whichever_way_the_input_is_driven() {
+fn openmodelica_gives_one_output_whichever_way_the_input_is_driven_but_at_five_rounded_holds() {
+    let mut parted = Vec::new();
     for pilot in pilots() {
         let reference = pilot.reference();
         let mut runs = 0;
@@ -552,7 +574,10 @@ fn openmodelica_gives_one_output_whichever_way_the_input_is_driven() {
                         .all(|y| y.fract() == 0.0 && (0.0..=trace.n as f64).contains(y)),
                     "{label}: {sample:?}"
                 );
-                assert_eq!(sample, table, "{label}");
+                parted.extend(differing_frames(sample, table).into_iter().map(|k| {
+                    let column = format!("{}_t{}", trace.stem, run.tag());
+                    (pilot.stem, column, k, sample[k], table[k])
+                }));
                 runs += 1;
             }
             let u = &reference[&format!("{}_u", trace.stem)];
@@ -562,6 +587,9 @@ fn openmodelica_gives_one_output_whichever_way_the_input_is_driven() {
         assert_eq!(reference.len(), 1 + pilot.traces.len() + 2 * runs);
         assert_eq!(runs, if pilot.rate == 1 { 25 } else { 9 });
     }
+    let pinned = TABLE_DRIVE_PARTS
+        .map(|(column, k, s, t)| ("stage_tenth_frame", column.to_owned(), k, s, t));
+    assert_eq!(parted, pinned);
 }
 
 #[test]
@@ -758,7 +786,7 @@ fn each_run_s_provenance_binds_the_pilot_the_tables_and_the_vendored_class() {
         let field = |key: &str| record[key].as_str().expect(key).to_owned();
         for (key, value) in [
             ("class", "CDL.Integers.Stage"),
-            ("omc", "OpenModelica 1.25.1"),
+            ("omc", "OpenModelica 1.27.1"),
             ("image", IMAGE),
             ("architecture", "arm64"),
             (

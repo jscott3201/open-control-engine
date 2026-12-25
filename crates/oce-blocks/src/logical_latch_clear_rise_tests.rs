@@ -1,7 +1,7 @@
 //! `Latch` and `Toggle` clear on `clr`'s rise from its value before the frame, and that value
 //! is `clr`'s `w` at the last frame: the cone with every pulse and sample false (issue #810).
-//! It is not the cone's settled value `s`, nor `w or s`. A sample is true through the event
-//! iteration of its instant and false straight after it, so a `clr` that a sample held true at
+//! It is not the cone's settled value `s`, nor `w or s`. To this rule a sample is true through
+//! its instant and false straight after it, so a `clr` that a sample held true at
 //! the last frame while its `w` had fallen is false before this frame, and rises again here.
 
 use oce_model::{ParamTable, Value};

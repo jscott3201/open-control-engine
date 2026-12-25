@@ -63,9 +63,9 @@ TIME_BITS = [
 GROUPS = [1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 2, 1, 2, 1, 2, 2, 1, 2, 1, 2]
 TOGGLE_DIGEST = "cf9333debedf335ae28103b6bcc70229ac78afba4d99701a51d1771d9a3e6641"
 LATCH_DIGEST = "2d760f33964d0f6e7de4abc5d236d2dafef9608727b00175c2871a565ef575d2"
-INDEX = "sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864"
-PLATFORM = "sha256:39e8b9658bb24910b4ffd7b88604a6d3a0bb9bcd08b7dfa7cd4e9910537729e4"
-CONFIG = "sha256:9ad21ddf90a42a39a4c3d784c84fdb6a097721d1a1b8ca2188739ac50de52666"
+INDEX = "sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824"
+PLATFORM = "sha256:a7f9f5f747a6a2ee98bbace787a6946e03d61282fee8ac1058ee71adce05b89d"
+CONFIG = "sha256:815ce9b5874b37051d84ac30ad193b0bac9f045255c3e58f7c108fe8bcaa1892"
 SIMULATION = "simulationOptions = \"startTime = 0.0, stopTime = 600.0, numberOfIntervals = 10, tolerance = 1e-9, method = 'dassl', fileNamePrefix = 'TogglePilot', options = '', outputFormat = 'csv', variableFilter = '^(u|clr|y)$', cflags = '', simflags = ''\","
 DOCKER = "docker run --pull=never --platform linux/arm64 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user <host-uid>:<host-gid> --cpus 4 --memory 2g --memory-swap 2g --pids-limit 256 --tmpfs /tmp:rw,noexec,nosuid,size=256m --tmpfs /out:rw,exec,nosuid,nodev,size=256m --ulimit fsize=67108864:67108864 --mount sources:ro --mount reference:ro"
 SOURCE_FILES = [
@@ -299,7 +299,7 @@ def validate_manifest(manifest):
     if manifest["format"] != "oce-openmodelica-toggle-external-run-v1": fail("unsupported manifest format")
     scope = {"class": "CDL.Logical.Toggle", "scenario": "repeated_rises_initial_true_and_clear_priority", "inputs": ["u", "clr"], "output": "y", "comparison": "exact_boolean", "global_tier3_status": "skipped"}
     if manifest["scope"] != scope: fail("unsupported scope")
-    image = {"repository": "openmodelica/openmodelica", "tag": "v1.25.1-minimal", "index_digest": INDEX, "platform_manifest_digest": PLATFORM, "config_digest": CONFIG, "platform": "linux/arm64", "host_architecture": "arm64", "docker_server_architecture": "aarch64", "omc_version": "OpenModelica 1.25.1", "gcc_version": "11.4.0", "binutils_version": "2.38", "glibc_version": "2.35"}
+    image = {"repository": "openmodelica/openmodelica", "tag": "v1.27.1-minimal", "index_digest": INDEX, "platform_manifest_digest": PLATFORM, "config_digest": CONFIG, "platform": "linux/arm64", "host_architecture": "arm64", "docker_server_architecture": "aarch64", "omc_version": "OpenModelica 1.27.1", "gcc_version": "11.4.0", "binutils_version": "2.38", "glibc_version": "2.35"}
     if manifest["image"] != image: fail("unsupported image literals")
     expected_sources = [
         {"name": "buildings", "repository": "https://github.com/lbl-srg/modelica-buildings.git", "commit": "a131864e4c4df22ebcd52bb8da439de0087ac365", "tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09", "package": "Buildings", "version": "14.0.0", "files": [{"path": p, "sha256": d} for p, d in SOURCE_FILES[:3]]},
@@ -351,7 +351,7 @@ def log_contract(path, manifest, token, model, raw_digest):
         "cgroup_memory_max": "2147483648", "cgroup_pids_max": "256", "cgroup_cpu_max": "400000 100000",
         "per_file_limit_bytes": "67108864", "output_directory_limit_bytes": "268435456",
         "gcc_version": "11.4.0", "binutils_version": "2.38", "glibc_version": "2.35",
-        "omc_version": "OpenModelica 1.25.1", "toggle_source": "/sources/buildings/Buildings/Controls/OBC/CDL/Logical/Toggle.mo",
+        "omc_version": "OpenModelica 1.27.1", "toggle_source": "/sources/buildings/Buildings/Controls/OBC/CDL/Logical/Toggle.mo",
         "latch_source": "/sources/buildings/Buildings/Controls/OBC/CDL/Logical/Latch.mo", "boolean_table_source": "/sources/modelica/Modelica/Blocks/Sources.mo",
         "Modelica": "4.1.0", "Buildings": "14.0.0", "raw_sha256": raw_digest, "runner_complete": "1",
     }
