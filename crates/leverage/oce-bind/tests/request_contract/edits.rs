@@ -1,5 +1,6 @@
-//! Edit the fuller request everywhere, one place at a time, and compare the schema with the
-//! reader. They disagree here when one of them drops a rule that both hold, or adds a rule that
+//! Edit two requests everywhere, one place at a time, and compare the schema with the reader. The
+//! fuller one has rows in every table but `provided`, and the terminal box has a row there.
+//! They disagree here when one of them drops a rule that both hold, or adds a rule that
 //! the request or one of its edits breaks. A rule that only the reader holds can go unseen here,
 //! so the fixtures in `requests/invalid` state those, and `large.rs` looks for a limit that the
 //! schema should not have.
@@ -111,12 +112,37 @@ fn repeats_a_string(v: &J) -> bool {
 #[test]
 fn the_schema_and_the_reader_agree_on_every_edit() {
     let schema = schema();
-    let bench = Bench::new("cooling.cxf.json");
-    let request = parse("cooling.json");
+    let ends = compare(&schema, "cooling");
+    let reached: Vec<_> = ends.keys().copied().collect();
+    assert_eq!(
+        reached,
+        [
+            (false, "dangling"),
+            (false, "duplicate"),
+            (false, "malformed"),
+            (false, "unknown"),
+            (true, "dangling"),
+            (true, "duplicate"),
+            (true, "malformed"),
+            (true, "mismatch"),
+            (true, "read"),
+        ],
+        "{ends:?}"
+    );
+    // The terminal box has no bounds, no pairings and no triples to spell wrong in ways that a
+    // schema cannot see, so it reaches one end less.
+    let ends = compare(&schema, "terminal-box");
+    assert!(!ends.contains_key(&(true, "malformed")), "{ends:?}");
+    assert!(ends[&(true, "read")] > 0 && ends[&(false, "malformed")] > 0);
+}
+
+/// (schema accepts, reader's detail) -> how many edits of this fixture ended there.
+fn compare(schema: &Schema, fixture: &str) -> BTreeMap<(bool, &'static str), usize> {
+    let bench = Bench::new(&format!("{fixture}.cxf.json"));
+    let request = parse(&format!("{fixture}.json"));
     let mut at = vec![];
     places(&request, String::new(), &mut at);
-    // (schema accepts, reader's detail) -> how many edits ended there.
-    let mut ends: BTreeMap<(bool, &str), usize> = BTreeMap::new();
+    let mut ends = BTreeMap::new();
     for at in at {
         let here = request.pointer(&at).unwrap();
         for edit in edits(here) {
@@ -148,22 +174,7 @@ fn the_schema_and_the_reader_agree_on_every_edit() {
             *ends.entry((accepted, detail)).or_default() += 1;
         }
     }
-    let reached: Vec<_> = ends.keys().copied().collect();
-    assert_eq!(
-        reached,
-        [
-            (false, "dangling"),
-            (false, "duplicate"),
-            (false, "malformed"),
-            (false, "unknown"),
-            (true, "dangling"),
-            (true, "duplicate"),
-            (true, "malformed"),
-            (true, "mismatch"),
-            (true, "read"),
-        ],
-        "{ends:?}"
-    );
+    ends
 }
 
 #[test]

@@ -11,13 +11,15 @@ use std::{
 };
 #[path = "request_contract/edits.rs"]
 mod edits;
+#[path = "request_contract/guide.rs"]
+mod guide;
 #[path = "request_contract/json_schema.rs"]
 mod json_schema;
 #[path = "request_contract/large.rs"]
 mod large;
 use json_schema::Schema;
 
-const TABLES: [&str; 10] = [
+const TABLES: [&str; 11] = [
     "scope",
     "uses",
     "domains",
@@ -28,6 +30,7 @@ const TABLES: [&str; 10] = [
     "feedback",
     "methods",
     "derivations",
+    "provided",
 ];
 
 fn requests() -> PathBuf {
@@ -75,7 +78,17 @@ fn every_valid_fixture_conforms_and_is_read() {
         let file = text(&case["file"]);
         assert!(schema.accepts(&parse(file)), "{file}");
         let report = Bench::new(text(&case["subject"])).report(&read(file));
-        assert_eq!(report.unwrap().eligible(), case["eligible"], "{file}");
+        let report = report.unwrap();
+        assert_eq!(report.eligible(), case["eligible"], "{file}");
+        // A request that is not eligible lists each refused input, with its reasons.
+        let rows = json!(report)["rows"].as_array().unwrap().clone();
+        let refused = rows.iter().filter(|row| row["selected"].is_null());
+        let refused = refused.map(|row| {
+            let codes = row["reasons"].as_array().unwrap().iter().map(|r| &r[0]);
+            json!([row["input"], row["decision"], codes.collect::<Vec<_>>()])
+        });
+        let listed = case.get("refused").cloned().unwrap_or(json!([]));
+        assert_eq!(json!(refused.collect::<Vec<_>>()), listed, "{file}");
     }
 }
 
@@ -321,7 +334,9 @@ fn row_order_never_matters_and_order_inside_a_row_can() {
     assert!(answer.eligible());
     let answer = encode(&answer).unwrap();
     let top = ["sources", "triples", "proposals"].map(|t| format!("/{t}"));
-    for at in top.into_iter().chain(TABLES.map(|t| format!("/host/{t}"))) {
+    // This request has no provided row. `host_provided.rs` reverses a table of many.
+    let host = TABLES.into_iter().filter(|table| *table != "provided");
+    for at in top.into_iter().chain(host.map(|t| format!("/host/{t}"))) {
         let mut r = r.clone();
         let rows = r.pointer_mut(&at).unwrap().as_array_mut().unwrap();
         assert!(rows.len() > 1, "{at}");

@@ -84,6 +84,7 @@
     "derivations": [
       ["calendar", "urn:site:day", "Site", "calendar-method", null, [[null, "calendar", "none", []]], ["commissioning"]],
       ["maximum", "urn:site:valve-max", "Loop", "maximum-method", "valves", [["urn:site:valve-1", "position", "none", ["urn:site:valve-1-position"]], ["urn:site:valve-2", "command", "feedback-absent", ["urn:site:valve-2-command"]]], ["commissioning"]]
-    ]
+    ],
+    "provided": []
   }
 }

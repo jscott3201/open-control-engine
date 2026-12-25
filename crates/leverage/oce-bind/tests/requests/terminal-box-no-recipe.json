@@ -1,0 +1,41 @@
+{
+  "schema": "oce/bind/v1",
+  "scenario": "commissioned",
+  "bundle": "terminal-box",
+  "root": "urn:box",
+  "cxf_sha256": "0095a10f364819195f47280aa0591b9ade8dc6e9c559efb58827d54fd529cff0",
+  "index_sha256": "4c862d90558179af2cd6eb06cd6d9bb59ea7885bc4aab7301ca918e74c1ab7b4",
+  "sources": [
+    ["cxf", "terminal-box.cxf.json", "0095a10f364819195f47280aa0591b9ade8dc6e9c559efb58827d54fd529cff0"],
+    ["commissioning", "commissioning.txt", "6655097894d7ffd38ad0768358218dc0d927864098811b917ad02046c21b4e1c"]
+  ],
+  "triples": [
+    ["box-type", "urn:site:box", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "https://brickschema.org/schema/Brick#Variable_Air_Volume_Box"],
+    ["airflow-type", "urn:site:box-design-airflow", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "urn:example:Design_Airflow"]
+  ],
+  "proposals": [],
+  "host": {
+    "scope": [
+      ["Box", "unit", "urn:site:box"]
+    ],
+    "uses": [
+      ["use-airflow", "urn:box.design_airflow", "Box", "Box", null, ["class", "equipment", "sourceUnit", "derivation"], ["VolumeFlowRate", "m3/s", null, null], ["cxf", "commissioning"], ["cxf"], ["cxf"]],
+      ["use-continuity", "urn:box.frame_continuity", null, null, null, ["class", "derivation"], [null, null, null, null], ["cxf"], [], []]
+    ],
+    "domains": [
+      ["airflow-domain", "urn:site:box-design-airflow", {"kind": "Real", "min": null, "max": null}, ["VolumeFlowRate", "m3/s", null, null]]
+    ],
+    "constraints": [],
+    "pairings": [],
+    "service": [],
+    "populations": [],
+    "feedback": [],
+    "methods": [
+      ["airflow-method", "urn:box.design_airflow", ["computation", "Design airflow of this terminal box, as its design schedule states it"], false, [["schedule", "none", []]], ["commissioning"]]
+    ],
+    "derivations": [],
+    "provided": [
+      ["continuity", "urn:box.frame_continuity", ["computation", "True when the host missed no scheduled frame since the previous one"], ["commissioning"]]
+    ]
+  }
+}

@@ -1,10 +1,23 @@
 //! FIFO proofs. A predecessor tree, not all paths, per asserted start.
 use super::*;
 use std::collections::VecDeque;
+const SOFTWARE: &str = "https://w3id.org/open-control/brick#SoftwareSignal";
+const DERIVED: &str = "https://w3id.org/open-control/brick#DerivedSignal";
 #[derive(Default)]
 struct Tree {
     via: Map<S, (S, S)>,
     edges: Set<S>,
+}
+impl Tree {
+    /// Cite the shortest chain from the start to `top`, if there is one.
+    fn cite(&self, top: &str, facts: &mut Set<S>) -> bool {
+        let mut n = top;
+        while let Some((child, id)) = self.via.get(n) {
+            facts.insert(id.clone());
+            n = child;
+        }
+        self.via.contains_key(top)
+    }
 }
 #[derive(Default)]
 pub struct Equipment {
@@ -25,6 +38,11 @@ impl Equipment {
             v.sort()
         }
         e
+    }
+    /// Leave this much less of the budget, to reach its end in a test.
+    #[cfg(test)]
+    pub fn spend(&mut self, edges: usize) {
+        self.charged += edges;
     }
     fn walk(&mut self, start: &S) -> Result<&Tree> {
         if !self.cache.contains_key(start) {
@@ -59,13 +77,7 @@ impl Equipment {
                 hit = true;
                 continue;
             }
-            let tree = self.walk(t)?;
-            let mut n = want;
-            while let Some((parent, id)) = tree.via.get(n) {
-                facts.insert(id.clone());
-                hit = true;
-                n = parent;
-            }
+            hit |= self.walk(t)?.cite(want, facts);
         }
         if !hit {
             for (t, _) in types {
@@ -73,6 +85,22 @@ impl Equipment {
             }
         }
         Ok((!types.is_empty()).then_some(hit))
+    }
+    /// Whether a host may declare an input of this class as its own: a software signal, or a
+    /// class below it, and no derived signal. A chain through `DERIVED` bars the class even
+    /// where another chain leads around it, as the reviewed index bars it by holding no pair
+    /// for such a class. Walks share the budget and the cache of the equipment tests.
+    pub fn declarable(&mut self, class: &S, facts: &mut Set<S>) -> Result<bool> {
+        if &**class == SOFTWARE {
+            return Ok(true);
+        }
+        let tree = self.walk(class)?;
+        let derived = &**class == DERIVED || tree.via.contains_key(DERIVED);
+        if !derived && tree.cite(SOFTWARE, facts) {
+            return Ok(true);
+        }
+        facts.extend(tree.edges.iter().cloned());
+        Ok(false)
     }
 }
 

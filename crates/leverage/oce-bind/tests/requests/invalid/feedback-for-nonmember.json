@@ -35,6 +35,7 @@
       ["f", "p", "urn:x", true]
     ],
     "methods": [],
-    "derivations": []
+    "derivations": [],
+    "provided": []
   }
 }

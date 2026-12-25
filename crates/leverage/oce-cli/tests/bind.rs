@@ -72,6 +72,58 @@ fn payload_matches_embedded_for_all_four_decisions() {
     }
 }
 #[test]
+fn an_input_that_the_host_provides_is_no_finding_and_its_payload_matches_embedded() {
+    const SUBJECT: &str = "../oce-bind/tests/requests/terminal-box.cxf.json";
+    let subject = include_bytes!("../../oce-bind/tests/requests/terminal-box.cxf.json");
+    let index = include_bytes!("../../oce-bind/tests/equipment.json");
+    let args = [
+        "bind",
+        "-",
+        "--subject",
+        SUBJECT,
+        "--index",
+        INDEX,
+        "--json",
+    ];
+    let flag = json!({"provided": "continuity"});
+    let refusal = |code: &str, input: &str| json!([{"code":"binding-refused","detail":code,"origin":"engine","severity":"error","span":null,"subject":input}]);
+    let whole = include_bytes!("../../oce-bind/tests/requests/terminal-box.json");
+    let no_recipe = include_bytes!("../../oce-bind/tests/requests/terminal-box-no-recipe.json");
+    let mut undeclared: Value = serde_json::from_slice(whole).unwrap();
+    undeclared["host"]["provided"] = json!([]);
+    let undeclared = serde_json::to_vec(&undeclared).unwrap();
+    for (request, findings, decision, selected) in [
+        (&whole[..], json!([]), "provided", &flag),
+        (
+            &no_recipe[..],
+            refusal("insufficient", "urn:box.design_airflow"),
+            "provided",
+            &flag,
+        ),
+        // Without its row the same input has no place, and it is a finding.
+        (
+            &undeclared[..],
+            refusal("insufficient", "urn:box.frame_continuity"),
+            "insufficient",
+            &Value::Null,
+        ),
+    ] {
+        let result = oce_bind::bind(request, subject, index).unwrap();
+        let run = oce(&args, request);
+        let report = run.report();
+        assert_eq!(run.code, i32::from(!result.eligible()));
+        assert_eq!(report["findings"], findings);
+        assert_eq!(report["result"], json!(result));
+        assert_eq!(run.stdout, oce_bind::encode(&report).unwrap());
+        let row = &report["result"]["rows"][1];
+        assert_eq!(row["input"], "urn:box.frame_continuity");
+        assert_eq!(
+            (&row["decision"], &row["selected"]),
+            (&json!(decision), selected)
+        );
+    }
+}
+#[test]
 fn invalid_and_oversize_have_no_result() {
     let duplicate =
         String::from_utf8_lossy(REQUEST).replacen('{', "{\"schema\":\"oce/bind/v1\",", 1);
@@ -82,9 +134,14 @@ fn invalid_and_oversize_have_no_result() {
         row.insert(1, json!("0123456789abcdef0123456789abcdef01234567"));
     }
     let earlier = serde_json::to_vec(&earlier).unwrap();
+    // So is the request of 0.13.0, which has no table of provided inputs.
+    let mut tables: Value = serde_json::from_slice(REQUEST).unwrap();
+    tables["host"].as_object_mut().unwrap().remove("provided");
+    let tables = serde_json::to_vec(&tables).unwrap();
     for (b, code, d) in [
         (duplicate.as_bytes(), "invalid-request", "duplicate"),
         (&earlier[..], "invalid-request", "malformed"),
+        (&tables[..], "invalid-request", "malformed"),
         (
             &vec![b' '; oce_bind::MAX_BYTES + 1][..],
             "binding-limit",

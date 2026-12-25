@@ -22,7 +22,8 @@ fn input(i: usize) -> String {
     format!("{}.i{i}_u", root())
 }
 
-/// The gain subject under a long root, with its one block, input and output repeated.
+/// The gain subject under a long root, with its one block, input and output repeated: once for
+/// each row that binds an input, and once more for each that the host provides.
 fn subject() -> Vec<u8> {
     let gain = parse("../gain.cxf.json").to_string();
     let gain: J = serde_json::from_str(&gain.replace("urn:gain", &root())).unwrap();
@@ -31,7 +32,8 @@ fn subject() -> Vec<u8> {
         let text = v.to_string();
         let part = format!("{}.", root());
         let copy = |i| text.replace(&part, &format!("{part}i{i}_"));
-        let copies: Vec<Vec<J>> = many(|i| serde_json::from_str(&copy(i)).unwrap());
+        let copies = (0..2 * MANY).map(|i| serde_json::from_str(&copy(i)).unwrap());
+        let copies: Vec<Vec<J>> = copies.collect();
         json!(copies.concat())
     };
     let mut top = top.clone();
@@ -92,15 +94,18 @@ fn every_table_list_and_name_can_be_long() {
     r["proposals"] = json!(many(|i| json!([input(i), wide(i, nodes())])));
     let host = json!({
         "scope": many(|i| json!([name("scope", i), "unit", iri("node", i)])),
-        "uses": many(|i| {
-            let scope = name("scope", i);
+        "uses": Vec::from_iter((0..2 * MANY).map(|i| {
+            let scope = name("scope", i % MANY);
             let fields = ["class", "equipment", "selector", "sourceUnit", "unit", "derivation"];
             let sources = cited(i);
             json!([
                 name("use", i), input(i), scope, scope, scope, fields, stated(i),
                 sources, sources, sources
             ])
-        }),
+        })),
+        "provided": many(|i| json!([
+            name("provided", i), input(MANY + i), ["computation", name("computation", i)], cited(i)
+        ])),
         "domains": many(|i| {
             let domain = json!({"kind": "Enum", "class": name("Mode", i), "min": 0, "max": i});
             json!([name("domain", i), iri("node", i), domain, stated(i)])

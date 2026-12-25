@@ -28,7 +28,7 @@ fn projection(pairs: Vec<(&'static str, Claim)>) -> Projection {
 }
 fn detached() -> Json {
     let path = format!("{ROOT}.x");
-    json!({"schema":"oce/bind/v1","scenario":"enum-equal","bundle":"SYN-NATIVE","root":ROOT,"sources":[],"cxf_sha256":"","index_sha256":"","triples":[["tx",X,TYPE,STATUS],["nx",N,POINT,X],["tn",N,TYPE,AHU]],"proposals":[],"host":{"scope":[["A","unit",N]],"uses":[["ux",path,"A","A",null,["class","equipment"],[null,null,null,null],["fixture","g"],[],[]]],"domains":[["dx",X,{"kind":"Enum","class":"Mode","min":1,"max":6},[null,null,null,null]]],"constraints":[],"pairings":[],"service":[],"populations":[],"feedback":[],"methods":[],"derivations":[]}})
+    json!({"schema":"oce/bind/v1","scenario":"enum-equal","bundle":"SYN-NATIVE","root":ROOT,"sources":[],"cxf_sha256":"","index_sha256":"","triples":[["tx",X,TYPE,STATUS],["nx",N,POINT,X],["tn",N,TYPE,AHU]],"proposals":[],"host":{"scope":[["A","unit",N]],"uses":[["ux",path,"A","A",null,["class","equipment"],[null,null,null,null],["fixture","g"],[],[]]],"domains":[["dx",X,{"kind":"Enum","class":"Mode","min":1,"max":6},[null,null,null,null]]],"constraints":[],"pairings":[],"service":[],"populations":[],"feedback":[],"methods":[],"derivations":[],"provided":[]}})
 }
 fn run(request: Json, proj: &Projection, domain: impl Fn() -> Domain) -> Report {
     let r: Request = serde_json::from_value(request).unwrap();
@@ -258,6 +258,7 @@ fn inclusive_extension_budget_counts_rejected_attempts() {
 
 mod derivations;
 mod exhaustive;
+mod host_provided;
 mod projections;
 #[test]
 fn role_scope_and_service_are_independent_of_context() {

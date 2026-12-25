@@ -36,6 +36,7 @@
     "derivations": [
       ["r", "urn:out", "D", "m", null, [[null, "lookup", "none", []]], ["c"]],
       ["r2", "urn:out", "D", "m", null, [[null, "lookup", "none", []]], ["c"]]
-    ]
+    ],
+    "provided": []
   }
 }

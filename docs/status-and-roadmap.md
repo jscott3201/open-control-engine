@@ -392,7 +392,11 @@ state and an identity of its program instead of the program's names, so its leng
 state and is known before a capture. A capture and its bytes can go into memory the host keeps, and
 the names are a separate export
 ([#1261](https://github.com/jscott3201/open-control-engine/issues/1261),
-[#1278](https://github.com/jscott3201/open-control-engine/issues/1278)).
+[#1278](https://github.com/jscott3201/open-control-engine/issues/1278)). A bind request has one more
+table, `host.provided`, for an input that the host computes, so a request of 0.13.0 needs
+`"provided": []`
+([inputs with no building point](../crates/leverage/oce-bind/README.md#an-input-with-no-building-point),
+[#1300](https://github.com/jscott3201/open-control-engine/issues/1300)).
 
 ## Move from 0.12.0 to 0.13.0
 
