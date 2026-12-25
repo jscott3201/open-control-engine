@@ -9,7 +9,8 @@
 //!
 //! **A refusal is a verdict**: the scenario fails and its receipt names the tick, the block and
 //! the site ([`crate::CheckedRefusal`]). **A difference is not.** The frames Checked accepts must
-//! have the times, the output bits and the warnings of the Reference frames. The engine's own
+//! have the times, the output bits and the warnings of the Reference frames, and a Checked run that
+//! refuses none must have as many frames as the Reference run. The engine's own
 //! tests hold it to that; this is a second look at the subject in hand, and it costs one pass over
 //! the two traces. A difference is a fault of the engine, never of the rule, so it is the error
 //! `replay-failed` with the cause `execution-modes-differ`, and there is no receipt.
@@ -29,6 +30,9 @@ use crate::verify_error::{VerifyError, VerifyErrorKind};
 /// The cause of the `replay-failed` that reports an engine whose two modes disagree on a frame
 /// both accept.
 pub(crate) const EXECUTION_MODES_DIFFER: &str = "execution-modes-differ";
+
+/// The cause of the `replay-failed` that reports a trace past its byte cap.
+const TRACE_TOO_LARGE: &str = "trace-too-large";
 
 /// Load `subject` in Checked execution, for every scenario's Checked run to start from.
 ///
@@ -63,15 +67,27 @@ pub(crate) fn run(
     limits.max_trace_bytes = limits
         .max_trace_bytes
         .saturating_sub(reference.trace.byte_size());
-    let trace = run::started(runs, subject, checked, scenario)
-        .and_then(|engine| run::replayed(runs, subject, engine, scenario, &limits))
-        .map(|(trace, _)| trace)
-        .map_err(VerifyError::in_checked_execution)?;
-    #[cfg(test)]
-    crate::reuse_tests::frames(&trace, None, &None);
     let failed = |detail: String, cause| {
         VerifyError::new(VerifyErrorKind::ReplayFailed, subject, detail).with_cause(cause)
     };
+    let trace = run::started(runs, subject, checked, scenario)
+        .and_then(|engine| run::replayed(runs, subject, engine, scenario, &limits))
+        .map(|(trace, _)| trace)
+        .map_err(|error| match error.cause() {
+            // The replay names the limit it ran under, which is what the Reference trace left. The
+            // caller set the whole one.
+            Some(TRACE_TOO_LARGE) => failed(
+                format!(
+                    "the replay failed: the scenario's two traces, one for each execution mode, would exceed {} bytes together",
+                    runs.limits.replay.max_trace_bytes
+                ),
+                TRACE_TOO_LARGE,
+            ),
+            _ => error,
+        })
+        .map_err(VerifyError::in_checked_execution)?;
+    #[cfg(test)]
+    crate::reuse_tests::frames(&trace, None, &None);
     let Some(record) = CheckedRun::of(&trace) else {
         return Err(failed(
             "the Checked run's engine was not in Checked execution".to_owned(),
@@ -81,7 +97,7 @@ pub(crate) fn run(
     if let Some(difference) = difference(&reference.trace, &trace) {
         return Err(failed(
             format!(
-                "Checked and Reference execution disagree on a frame both accept, a fault of the engine and not of the subject: {difference}"
+                "Checked and Reference execution disagree, a fault of the engine and not of the subject: {difference}"
             ),
             EXECUTION_MODES_DIFFER,
         ));
@@ -101,13 +117,22 @@ fn accepted(trace: &Trace) -> usize {
 }
 
 /// How the frames `checked` accepted differ from the same frames of `reference`; `None` when each
-/// has the same time, output bits and warnings.
+/// has the same time, output bits and warnings, and `checked` either refused a frame or has every
+/// frame that `reference` has.
 fn difference(reference: &Trace, checked: &Trace) -> Option<String> {
     let rows = accepted(checked);
     let kept = accepted(reference);
     if kept < rows {
         return Some(format!(
             "Checked accepted frame {kept}, which Reference refused"
+        ));
+    }
+    // Only a refusal ends the Checked run early. Without one, a missing frame was never tried, and
+    // nothing here may pass for accepted.
+    let (all, tried) = (reference.rows(), checked.rows());
+    if checked.refusals().is_empty() && tried != all {
+        return Some(format!(
+            "Checked ended after {tried} of {all} frames and refused none"
         ));
     }
     let time = |trace: &Trace, row: usize| trace.times().get(row).map(|t| t.to_bits());

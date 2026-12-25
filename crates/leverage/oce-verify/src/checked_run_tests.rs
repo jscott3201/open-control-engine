@@ -15,10 +15,14 @@ const TWIN_ASSERTS: &[u8] = include_bytes!("../tests/fixtures/subjects/twin_asse
 
 /// A set of one scenario of five ticks, `step_s` apart, with these `inputs`.
 fn set(step_s: u32, inputs: &str) -> VectorSet {
+    set_to(4 * step_s, step_s, inputs)
+}
+
+/// A set of one scenario with these `inputs`, its last tick at `horizon_s`.
+fn set_to(horizon_s: u32, step_s: u32, inputs: &str) -> VectorSet {
     let text = format!(
-        r#"{{"schema": "oce/vectors/v1", "clock": {{"step_s": {step_s}, "horizon_s": {}}},
-        "scenarios": [{{"name": "s", "inputs": {{{inputs}}}, "expect": []}}]}}"#,
-        4 * step_s
+        r#"{{"schema": "oce/vectors/v1", "clock": {{"step_s": {step_s}, "horizon_s": {horizon_s}}},
+        "scenarios": [{{"name": "s", "inputs": {{{inputs}}}, "expect": []}}]}}"#
     );
     VectorSet::from_json_bytes(text.as_bytes(), &VerifyLimits::MAX).expect("the set loads")
 }
@@ -46,7 +50,12 @@ fn with_runs<T>(
 
 /// The Reference and the Checked trace of `inputs` on `subject`, as a run makes them.
 pub(crate) fn traces(step_s: u32, inputs: &str, subject: &[u8]) -> [Trace; 2] {
-    with_runs(&set(step_s, inputs), subject, |runs, bound| {
+    traces_of(&set(step_s, inputs), subject)
+}
+
+/// The Reference and the Checked trace of the one scenario of `set` on `subject`.
+fn traces_of(set: &VectorSet, subject: &[u8]) -> [Trace; 2] {
+    with_runs(set, subject, |runs, bound| {
         [&bound.seed, &bound.checked].map(|document| {
             let scenario = &bound.scenarios[0];
             let engine = started(runs, "scenarios[0]", document, scenario).expect("starts");
@@ -75,7 +84,12 @@ fn signals(name: &str, value: &str) -> String {
 
 /// `from` until 180 s, tick 3, then `to`.
 fn at_tick_three(from: &str, to: &str) -> String {
-    format!(r#"[{{"t": 0, "value": {from}}}, {{"t": 180, "value": {to}}}]"#)
+    changed_at(180, from, to)
+}
+
+/// `from` until `t`, then `to`.
+fn changed_at(t: u32, from: &str, to: &str) -> String {
+    format!(r#"[{{"t": 0, "value": {from}}}, {{"t": {t}, "value": {to}}}]"#)
 }
 
 #[test]
@@ -119,6 +133,51 @@ fn another_value_of_each_kind_is_named_by_its_output_and_frame() {
     let zero = |sign: &str| traces(60, &signals("lim", &format!("{sign}0.0")), SIGNALS);
     let ([positive, _], [_, negative]) = (zero(""), zero("-"));
     assert!(difference(&positive, &negative).is_some());
+}
+
+#[test]
+fn a_difference_on_the_last_frame_both_accept_is_found() {
+    // The last frame of the run, tick 4.
+    let [plain, _] = traces(60, &signals("", ""), SIGNALS);
+    let last = signals("n", &changed_at(240, "3", "4"));
+    let [_, other] = traces(60, &last, SIGNALS);
+    assert_eq!(
+        difference(&plain, &other).as_deref(),
+        Some("urn:verify:signals#top.nOut has another value at frame 4")
+    );
+    // The last frame before a refusal: Checked refuses tick 3, and 5 / 5 at tick 2 is not above 2.
+    let [reference, _] = traces(60, r#""num": 5.0, "den": 1.0"#, RATIO);
+    let den = r#"[{"t": 0, "value": 1.0}, {"t": 120, "value": 5.0}, {"t": 180, "value": 0.0}]"#;
+    let [_, refusing] = traces(60, &format!(r#""num": 5.0, "den": {den}"#), RATIO);
+    assert_eq!(refusing.refusals()[0].frame, 3);
+    assert_eq!(
+        difference(&reference, &refusing).as_deref(),
+        Some("urn:verify:ratio#top.high has another value at frame 2")
+    );
+}
+
+#[test]
+fn a_checked_run_that_ends_early_without_a_refusal_is_a_difference() {
+    // No engine does this; the shorter trace here is of a shorter clock.
+    let short = |inputs: &str| {
+        let [_, checked] = traces_of(&set_to(120, 60, inputs), SIGNALS);
+        assert!(checked.refusals().is_empty());
+        checked
+    };
+    let plain = signals("", "");
+    let [reference, _] = traces(60, &plain, SIGNALS);
+    assert_eq!(
+        difference(&reference, &short(&plain)).as_deref(),
+        Some("Checked ended after 3 of 5 frames and refused none")
+    );
+    // Nor when Reference refused the frame that Checked never tried.
+    let refusing = signals("lim", &at_tick_three("5.0", "11.0"));
+    let [reference, _] = traces(60, &refusing, SIGNALS);
+    assert_eq!(reference.refusals()[0].frame, 3);
+    assert_eq!(
+        difference(&reference, &short(&plain)).as_deref(),
+        Some("Checked ended after 3 of 4 frames and refused none")
+    );
 }
 
 #[test]

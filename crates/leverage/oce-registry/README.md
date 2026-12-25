@@ -47,7 +47,11 @@ all bytes. Each catch must reference a scenario and expectation at a valid tick:
 a missing diagnostic at its instant, or a mismatch in its window with the declared
 output, typed expectation and a same-type actual with different bits.
 A receipt stamped before receipts recorded the Checked run (engine 0.13.0 and earlier) is
-`receipt-mismatch` with the cause `no-checked-run`: the library stamps the bundle again.
+`receipt-mismatch` with the cause `no-checked-run`: the library verifies and stamps the bundle
+again. A file that is no receipt of a vector set is `malformed-receipt`. A run in which the two
+execution modes disagree is `verification-failed` with the cause `execution-modes-differ`, a fault of
+the running engine and not of the bundle. `VerificationError::explanation` and its `Display` say each
+of these in a sentence.
 `Verified::differing_catches` lists mutant CXF paths in vector order where the
 stored first catch differs from fresh replay. An unlisted mutant's catch is confirmed
 by replay. A difference is informational: we cannot prove what an older engine produced.

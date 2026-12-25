@@ -166,9 +166,10 @@ pub struct ReceiptHeader {
     pub spec_id: String,
     /// How outputs were compared.
     pub comparison: Comparison,
-    /// The execution modes the frames ran in: `reference` and `checked` for a vector set, where
-    /// the expectations are compared in Reference and Checked must accept the same frames;
-    /// `reference` alone for a commissioning run.
+    /// The execution modes the subject's frames ran in: `reference` and `checked` for a vector
+    /// set, where the expectations are compared in Reference and Checked must accept the same
+    /// frames; `reference` alone for a commissioning run. It says nothing of the mutants, which run
+    /// in Reference alone.
     pub execution_modes: ExecutionModes,
     /// Whether the body's status is `pass`.
     pub passed: bool,
@@ -546,7 +547,8 @@ pub struct MutantEntry {
 }
 
 /// The body's `mutants` section, present when the set lists a mutant. The score is two integers,
-/// never a ratio (decision 29), and it never changes `passed` (decision 30).
+/// never a ratio (decision 29), and it never changes `passed` (decision 30). Mutants run in
+/// Reference execution alone, whatever [`ReceiptHeader::execution_modes`] says of the subject.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct MutantSection {

@@ -4,8 +4,9 @@
 //!
 //! The `ratio_alarm` subject divides `num` by `den` and compares the quotient with 2, so an
 //! infinity or a NaN never reaches its one output, `high`: the comparison with the expectations
-//! cannot see it. `latched_threshold` holds an equation that overflows on one of its two
-//! branches only.
+//! cannot see it. `switched_ratio` puts the quotient on a Switch that does not select it while
+//! `den` is zero. `latched_threshold` holds an equation that overflows, inside a block that uses it
+//! on one of its two branches only.
 
 mod support;
 
@@ -236,7 +237,48 @@ fn a_set_that_runs_nothing_claims_no_mode() {
 }
 
 #[test]
-fn an_overflow_on_an_inactive_branch_is_accepted_until_the_branch_is_used() {
+fn a_switch_after_a_divide_guards_nothing_and_one_before_it_does() {
+    let vectors = |equals: &str| {
+        set_of(&named(
+            "guarded",
+            &ratio("5.0", "0.0"),
+            &format!(r#"{{"output": "y", "from_s": 0, "to_s": 1800, "equals": {equals}}}"#),
+        ))
+    };
+    let after = subject("switched_ratio");
+    let late = receipt(&vectors("5.0"), &after);
+    let scenario = only_scenario(&late);
+    // The Switch gives `num` on every tick, so the comparison sees nothing wrong.
+    assert_eq!(scenario.reference_status, ScenarioStatus::Pass);
+    assert_eq!(scenario.status, ScenarioStatus::Fail);
+    assert_eq!(frames(scenario), [(31, 0), (0, 1)]);
+    let refusal = refusal(scenario);
+    assert_eq!(
+        (refusal.tick, refusal.value()),
+        (0, Some("positive-infinity"))
+    );
+    assert_eq!(refusal.subject(), Some("urn:verify:switched#top.ratio"));
+    assert_eq!(refusal.site().as_deref(), Some("output port 0"));
+    // The same three blocks with the Switch before the Divide: it chooses the divisor, `num` while
+    // `den` is zero, and `num` over itself is 1.
+    let node = |path: &str| format!(r##"{{"@id": "urn:verify:switched#top.{path}"}}"##);
+    let to = |path: &str| format!(r#""S231:isConnectedTo": {}}}"#, node(path));
+    let den = |path: &str| format!("[{}, {}]", node(path), node("pos.u"));
+    let before = edited(
+        &after,
+        &[
+            (&to("y"), &to("ratio.u2")),
+            (&to("pick.u1"), &to("y")),
+            (&den("ratio.u2"), &den("pick.u1")),
+        ],
+    );
+    let early = receipt(&vectors("1.0"), &before);
+    assert!(early.header.passed);
+    assert_eq!(frames(only_scenario(&early)), [(31, 0), (31, 0)]);
+}
+
+#[test]
+fn an_overflow_that_stays_inside_a_block_is_accepted_until_the_block_uses_it() {
     // `t + h` is the largest Real twice over, an infinity, and only a latched `low` reads it. A
     // `u` at the largest Real is not below `t`, so `low` stays false and nothing reads it.
     let largest = "1.7976931348623157e308";
@@ -419,13 +461,19 @@ fn both_traces_of_a_scenario_share_one_replays_trace_bytes() {
         .byte_size();
     // The subject warns nothing and refuses nothing, so the two traces are the same size.
     assert!(run_with(&text, &signals, &under(2 * one)).is_ok());
-    let error = run_with(&text, &signals, &under(2 * one - 1)).expect_err("one byte short");
+    let cap = 2 * one - 1;
+    let error = run_with(&text, &signals, &under(cap)).expect_err("one byte short");
     assert_eq!(
         (error.code(), error.cause(), error.subject()),
         ("replay-failed", Some("trace-too-large"), "scenarios[0]")
     );
     assert!(
         error.detail().starts_with("in Checked execution"),
+        "{error}"
+    );
+    // It names the limit the caller set, not what the Reference trace left of it.
+    assert!(
+        error.detail().contains(&format!(" {cap} bytes together")),
         "{error}"
     );
 }

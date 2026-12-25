@@ -145,3 +145,60 @@ fn a_subject_only_checked_refuses_to_load_is_an_error_that_names_the_mode() {
         "{error}"
     );
 }
+
+#[test]
+fn a_switch_after_a_divide_does_not_keep_a_rule_from_being_refused() {
+    // The Switch does not select the quotient while `den` is zero, so the output is right.
+    let dir = scratch("verify_checked_switch_after_divide");
+    fs::copy(
+        crate_dir()
+            .join(VERIFY_FIXTURES)
+            .join("subjects/switched_ratio.cxf.json"),
+        dir.join("switched.cxf.json"),
+    )
+    .expect("copy");
+    fs::write(
+        dir.join("vectors.json"),
+        r#"{"schema": "oce/vectors/v1", "clock": {"step_s": 60, "horizon_s": 120},
+            "scenarios": [{"name": "guarded", "inputs": {"num": 5.0, "den": 0.0},
+                "expect": [{"output": "y", "from_s": 0, "to_s": 120, "equals": 5.0}]}]}"#,
+    )
+    .expect("write");
+    let args = [
+        "--render",
+        "always",
+        "verify",
+        "vectors.json",
+        "--subject",
+        "switched.cxf.json",
+    ];
+    case_in(&dir, "verify_checked_switch_after_divide", 1, &args);
+    let run = support::oce_in(&dir, &args, b"");
+    let receipt: Value = serde_json::from_slice(&run.stdout).expect("a receipt");
+    let scenario = &receipt["body"]["scenarios"][0];
+    assert_eq!(scenario["reference_status"], "pass");
+    assert_eq!(scenario["status"], "fail");
+    let refusal = &scenario["checked"]["refusal"];
+    assert_eq!(refusal["tick"], 0);
+    assert_eq!(refusal["subject"], "urn:verify:switched#top.ratio");
+}
+
+#[test]
+fn a_receipt_that_cannot_be_written_leaves_the_refusals_in_the_report() {
+    let (vectors, ratio) = (refused_set(), subject("ratio_alarm"));
+    let missing = scratch("verify_checked_write_failed").join("missing");
+    let args = [
+        "verify",
+        vectors.as_str(),
+        "--subject",
+        ratio.as_str(),
+        "--out",
+        missing.to_str().expect("UTF-8"),
+    ];
+    let run = oce(&args, b"");
+    assert_eq!(run.code, 2);
+    let report: Value = serde_json::from_slice(&run.stdout).expect("a report");
+    assert_eq!(report["errors"][0]["code"], "write-failed", "{report}");
+    assert_eq!(report["checked_refusals"].as_array().map(Vec::len), Some(2));
+    assert!(report.get("passed").is_none(), "no receipt, no verdict");
+}

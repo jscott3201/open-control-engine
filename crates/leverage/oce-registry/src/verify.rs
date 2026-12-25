@@ -37,8 +37,11 @@ pub struct VerificationError {
     pub at: String,
     /// Underlying parser or verifier code, when available. `verification-failed` also has
     /// `checked-refused`: a scenario whose comparison did not fail holds a frame that Checked
-    /// execution, the mode a host runs, refuses. `receipt-mismatch` has `no-checked-run`: the
-    /// stored receipt does not say that every scenario ran in Checked execution.
+    /// execution, the mode a host runs, refuses; and `execution-modes-differ`: the running engine
+    /// contradicts itself, which says nothing about the bundle. `receipt-mismatch` has
+    /// `no-checked-run`: the stored receipt does not say that every scenario ran in Checked
+    /// execution; and `malformed-receipt`: the file is no receipt at all.
+    /// [`Self::explanation`] says each of the four in a sentence.
     pub cause: Option<&'static str>,
     /// Engine diagnostics in load order.
     pub diagnostic_codes: Vec<&'static str>,
@@ -49,6 +52,9 @@ impl std::fmt::Display for VerificationError {
         write!(f, "{}: {}", self.at, self.refusal)?;
         if let Some(cause) = self.cause {
             write!(f, " ({cause})")?;
+        }
+        if let Some(explanation) = self.explanation() {
+            write!(f, " {explanation}")?;
         }
         Ok(())
     }
@@ -61,6 +67,27 @@ impl std::error::Error for VerificationError {
 }
 
 impl VerificationError {
+    /// What the cause means for a person and what to do about it, for the causes that this crate
+    /// defines or that blame something else than the bundle; `None` for every other cause.
+    #[must_use]
+    pub fn explanation(&self) -> Option<&'static str> {
+        Some(match self.cause? {
+            NO_CHECKED_RUN => {
+                "The receipt records no run in Checked execution, as every receipt of engine 0.13.0 and earlier: the bundle has to be verified and stamped again with this engine. Until then, use the engine that stamped it."
+            }
+            MALFORMED_RECEIPT => {
+                "The file is not an oce/receipt/v1 receipt of a vector set: the bundle has to be verified and stamped again."
+            }
+            CHECKED_REFUSED => {
+                "No expectation failed, but Checked execution, the mode a host runs, refuses a frame: the rule has to guard the value before the block that refuses it."
+            }
+            EXECUTION_MODES_DIFFER => {
+                "Reference and Checked execution disagree on this bundle: a fault of the engine, not of the bundle."
+            }
+            _ => return None,
+        })
+    }
+
     fn at(refusal: Refusal, at: &str) -> Self {
         Self {
             refusal,
@@ -72,6 +99,21 @@ impl VerificationError {
     fn caused(mut self, code: &'static str) -> Self {
         self.cause = Some(code);
         self
+    }
+}
+
+const NO_CHECKED_RUN: &str = "no-checked-run";
+const MALFORMED_RECEIPT: &str = "malformed-receipt";
+const CHECKED_REFUSED: &str = "checked-refused";
+/// `oce-verify`'s cause of a `replay-failed` that is the engine's own fault.
+const EXECUTION_MODES_DIFFER: &str = "execution-modes-differ";
+
+/// The cause reported for a run that gave no receipt: the verifier's code, except where that code
+/// covers a fault of the engine beside faults of the bundle.
+fn run_cause(code: &'static str, cause: Option<&'static str>) -> &'static str {
+    match cause {
+        Some(EXECUTION_MODES_DIFFER) => EXECUTION_MODES_DIFFER,
+        _ => code,
     }
 }
 
@@ -207,13 +249,14 @@ impl Resolved<'_> {
         let receipt = run_vectors(&set, &inputs, &opts)
             .map_err(|e| Error {
                 diagnostic_codes: e.diagnostic_codes().to_vec(),
-                ..Error::at(VerificationFailed, e.path().unwrap_or("vectors.json")).caused(e.code())
+                ..Error::at(VerificationFailed, e.path().unwrap_or("vectors.json"))
+                    .caused(run_cause(e.code(), e.cause()))
             })?
             .receipt;
         check_run(&receipt, listed.len()).map_err(|e| {
             let error = vectors(e);
             if only_checked_refused(&receipt) {
-                error.caused("checked-refused")
+                error.caused(CHECKED_REFUSED)
             } else {
                 error
             }
@@ -222,10 +265,10 @@ impl Resolved<'_> {
         let differing_catches =
             stored::check(recorded, receipt, stamped, &set, &outputs).map_err(|e| {
                 let error = Error::at(e, "receipt.json");
-                if stored::says_checked_ran(recorded) {
-                    error
-                } else {
-                    error.caused("no-checked-run")
+                match stored::record(recorded) {
+                    stored::Record::BothModes => error,
+                    stored::Record::NoCheckedRun => error.caused(NO_CHECKED_RUN),
+                    stored::Record::Malformed => error.caused(MALFORMED_RECEIPT),
                 }
             })?;
         Ok(Verified {
@@ -259,7 +302,8 @@ fn check_run(receipt: &oce_verify::Receipt, listed: usize) -> Result<(), Refusal
     Ok(())
 }
 
-/// Whether a scenario failed for a frame that only Checked execution refuses.
+/// Whether a scenario failed for its Checked run alone. One whose comparison failed too is a wrong
+/// rule, and stays without a cause.
 fn only_checked_refused(receipt: &oce_verify::Receipt) -> bool {
     let ReceiptBody::Vectors(body) = &receipt.body else {
         return false;
@@ -288,6 +332,33 @@ fn same_emission(emitted: &[u8], file: &[u8], running: &str, stamped: &str) -> b
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_engine_that_contradicts_itself_is_not_blamed_on_the_bundle() {
+        // No bundle can make an engine do this, so the mapping is held on its own, to the cause
+        // that `oce-verify` publishes.
+        assert!(oce_verify::REPLAY_FAILURE_CAUSES.contains(&EXECUTION_MODES_DIFFER));
+        for cause in oce_verify::REPLAY_FAILURE_CAUSES {
+            let error = VerificationError::at(VerificationFailed, "vectors.json")
+                .caused(run_cause("replay-failed", Some(cause)));
+            if *cause == EXECUTION_MODES_DIFFER {
+                assert_eq!(error.cause, Some(EXECUTION_MODES_DIFFER));
+                assert!(
+                    error
+                        .to_string()
+                        .ends_with("a fault of the engine, not of the bundle."),
+                    "{error}"
+                );
+            } else {
+                assert_eq!(error.cause, Some("replay-failed"), "{cause}");
+                assert_eq!(error.explanation(), None, "{cause}");
+            }
+        }
+        assert_eq!(
+            run_cause("subject-load-failed", None),
+            "subject-load-failed"
+        );
+    }
 
     #[test]
     fn fresh_receipt_must_independently_attest_clean_load_and_full_score() {

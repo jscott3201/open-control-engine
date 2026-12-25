@@ -89,10 +89,19 @@ impl Error {
 }
 impl From<VerificationError> for Error {
     fn from(e: VerificationError) -> Self {
+        // The rendering for a person shows the detail alone, so it repeats the cause and says what
+        // to do about it.
+        let mut error = Self::registry(e.refusal, &e.at);
+        if let Some(cause) = e.cause {
+            error.detail.push_str(&format!(" Cause: {cause}."));
+        }
+        if let Some(explanation) = e.explanation() {
+            error.detail.push_str(&format!(" {explanation}"));
+        }
         Self {
             cause: e.cause,
             diagnostics: e.diagnostic_codes,
-            ..Self::registry(e.refusal, &e.at)
+            ..error
         }
     }
 }

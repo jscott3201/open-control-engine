@@ -335,36 +335,23 @@ fn a_rule_that_only_checked_execution_refuses_fails_the_library_bar_with_its_cau
         (error.refusal, error.at.as_str(), error.cause),
         (VerificationFailed, "vectors.json", Some("checked-refused"))
     );
-    // A wrong output is a failed comparison, whatever Checked execution said.
-    let mut wrong = ratio_vectors(1.0);
-    wrong["scenarios"][0]["expect"][0]["equals"] = json!(false);
-    let (files, r) = run(RUNNING, RATIO, &mutant, wrong);
-    let error = verify_detailed(&files, &r).unwrap_err();
-    assert_eq!((error.refusal, error.cause), (VerificationFailed, None));
-}
-/// The receipt of `files` as an engine that ran Reference execution alone wrote it, its id over
-/// its own bytes.
-fn without_the_checked_run(files: &Files) -> Vec<u8> {
-    let mut old: Value = serde_json::from_slice(&files["receipt.json"]).unwrap();
-    let mut take = |pointer: &str, key: &str| {
-        let object = old.pointer_mut(pointer).unwrap().as_object_mut().unwrap();
-        assert!(object.remove(key).is_some(), "{pointer}/{key}");
-    };
-    take("", "execution_modes");
-    take("/body/scenarios/0", "checked");
-    take("/body/scenarios/0", "reference_status");
-    take("/body/totals", "checked_frames");
-    let mut hashed = old.clone();
-    for key in ["receipt_id", "timings"] {
-        hashed.as_object_mut().unwrap().remove(key);
+    assert!(error.to_string().contains("the mode a host runs"));
+    // A wrong output is a failed comparison: with a divisor of 1, where Checked accepts every
+    // frame, and with 0, where it refuses one as well.
+    for (den, refused) in [(1.0, false), (0.0, true)] {
+        let mut wrong = ratio_vectors(den);
+        wrong["scenarios"][0]["expect"][0]["equals"] = json!(false);
+        let (files, mut r) = run(RUNNING, RATIO, &mutant, wrong);
+        let scenario = &body(&mut r).scenarios[0];
+        assert_eq!(scenario.reference_status, oce_verify::ScenarioStatus::Fail);
+        assert_eq!(scenario.checked.refusal.is_some(), refused);
+        let error = verify_detailed(&files, &r).unwrap_err();
+        assert_eq!(
+            (error.refusal, error.cause),
+            (VerificationFailed, None),
+            "{den}"
+        );
     }
-    let id = encode(&hashed)
-        .iter()
-        .fold(0x6c62_272e_07bb_0142_62b8_2175_6295_c58d_u128, |hash, b| {
-            (hash ^ u128::from(*b)).wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b)
-        });
-    old["receipt_id"] = json!(format!("receipt:fnv1a128:{id:032x}"));
-    encode(&old)
 }
 #[test]
 fn a_receipt_that_does_not_record_the_checked_run_is_refused_from_any_engine() {
@@ -377,6 +364,12 @@ fn a_receipt_that_does_not_record_the_checked_run_is_refused_from_any_engine() {
             (error.refusal, error.at.as_str(), error.cause),
             (ReceiptMismatch, "receipt.json", Some("no-checked-run"))
         );
+        assert!(
+            error
+                .to_string()
+                .contains("has to be verified and stamped again with this engine"),
+            "{error}"
+        );
         // Claiming the mode in the header alone is refused too, and is another mismatch.
         let claimed = String::from_utf8(files["receipt.json"].clone())
             .unwrap()
@@ -387,5 +380,45 @@ fn a_receipt_that_does_not_record_the_checked_run_is_refused_from_any_engine() {
         files.insert("receipt.json".into(), claimed.into_bytes());
         let error = verify_detailed(&files, &r).unwrap_err();
         assert_eq!((error.refusal, error.cause), (ReceiptMismatch, None));
+    }
+}
+#[test]
+fn a_file_that_is_no_receipt_is_not_taken_for_an_older_one() {
+    for version in [RUNNING, "0.1.2"] {
+        let (mut files, r) = run(version, REAL, &REAL.replace("2.0", "3.0"), real_vectors());
+        let whole = files["receipt.json"].clone();
+        let old = without_the_checked_run(&files);
+        let edited = |from: &str, to: &str| {
+            let text = String::from_utf8(old.clone()).unwrap();
+            assert_eq!(text.matches(from).count(), 1, "{from}");
+            text.replace(from, to).into_bytes()
+        };
+        for (what, bytes) in [
+            ("an empty object", b"{}".to_vec()),
+            ("an empty file", Vec::new()),
+            ("no JSON", b"receipt".to_vec()),
+            ("another type", b"[]".to_vec()),
+            ("cut off", whole[..whole.len() / 2].to_vec()),
+            ("cut off, and older", old[..old.len() / 2].to_vec()),
+            ("another schema", edited("oce/receipt/v1", "oce/vectors/v1")),
+            ("another kind", edited("\"vectors\"", "\"commissioning\"")),
+            ("no id", edited("\"receipt_id\"", "\"id\"")),
+            (
+                "modes of another type",
+                edited(
+                    "{\n  \"body\"",
+                    "{\n  \"execution_modes\": \"checked\",\n  \"body\"",
+                ),
+            ),
+        ] {
+            files.insert("receipt.json".into(), bytes);
+            let error = verify_detailed(&files, &r).unwrap_err();
+            assert_eq!(
+                (error.refusal, error.at.as_str(), error.cause),
+                (ReceiptMismatch, "receipt.json", Some("malformed-receipt")),
+                "{what}"
+            );
+            assert!(!error.to_string().contains("0.13.0"), "{what}: {error}");
+        }
     }
 }

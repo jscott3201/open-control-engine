@@ -41,6 +41,12 @@ kind in its v0.3.1, counted both ways:
 
 A scenario's two traces share one replay's `max_trace_bytes`, so a run holds in memory what it did.
 
+**The worst case below no longer holds.** It says about one minute in `release`, counted from frames
+and bytes. The state that a frame touches is in no budget: a 1.7 KB subject with one
+`TriggeredMovingMean(n = 4000000)` took 2.2 s for 4,000 ticks with the Checked run, which copies the
+state on each frame, and 2.4 s for 1,000 ticks in Reference alone with a trigger that toggles. Issue
+[#1329](https://github.com/jscott3201/open-control-engine/issues/1329) is to bound it.
+
 ## What is bounded today, and what is not
 
 `VerifyLimits` bounds each dimension of a set on its own: 4,096 scenarios, 4,096 expectations a

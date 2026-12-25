@@ -32,7 +32,8 @@ pub const fn execution_mode_name(mode: ExecutionMode) -> &'static str {
     }
 }
 
-/// The execution modes a receipt's frames ran in: the header's `execution_modes`.
+/// The execution modes the subject's frames ran in: the header's `execution_modes`. Mutants run in
+/// Reference execution alone and are not counted here.
 ///
 /// For a vector set, the modes that **every** scenario was replayed in, Reference first; empty for
 /// a set with no scenario, which ran nothing. For a commissioning receipt, `reference` alone.

@@ -1,0 +1,103 @@
+exit: 1
+--- stdout
+{
+  "body": {
+    "clock": {
+      "horizon_s": 120,
+      "step_s": 60
+    },
+    "load_warnings": [],
+    "load_warnings_total": 0,
+    "scenarios": [
+      {
+        "checked": {
+          "frames": {
+            "executed": 0,
+            "refused": 1,
+            "substituted": 0
+          },
+          "refusal": {
+            "block": "CDL.Reals.Divide",
+            "block_index": 0,
+            "pass": "emit",
+            "refusal": "numeric",
+            "site": "output port 0",
+            "subject": "urn:verify:switched#top.ratio",
+            "t": 0.0,
+            "tick": 0,
+            "value": "positive-infinity"
+          }
+        },
+        "expectations": 1,
+        "failures": [],
+        "failures_total": 0,
+        "frames": {
+          "executed": 3,
+          "refused": 0,
+          "substituted": 0
+        },
+        "instants": {
+          "checked": 3,
+          "failed": 0,
+          "masked": 0,
+          "passed": 3
+        },
+        "name": "guarded",
+        "params": [],
+        "reference_status": "pass",
+        "status": "fail",
+        "warnings": [],
+        "warnings_total": 0
+      }
+    ],
+    "status": "fail",
+    "totals": {
+      "checked_frames": {
+        "executed": 0,
+        "refused": 1,
+        "substituted": 0
+      },
+      "failures": 0,
+      "frames": {
+        "executed": 3,
+        "refused": 0,
+        "substituted": 0
+      },
+      "instants": {
+        "checked": 3,
+        "failed": 0,
+        "masked": 0,
+        "passed": 3
+      },
+      "scenarios": {
+        "fail": 1,
+        "no_data": 0,
+        "pass": 0,
+        "total": 1
+      },
+      "warnings": 0
+    }
+  },
+  "comparison": {
+    "mode": "exact"
+  },
+  "content_id": "oce:canon1:1aea01095caa09e41b07079ca6905647ba8c635f37613ab7a395b677beeb05b0",
+  "engine_version": "0.14.0",
+  "execution_modes": [
+    "reference",
+    "checked"
+  ],
+  "kind": "vectors",
+  "passed": false,
+  "receipt_id": "receipt:fnv1a128:2684fd4d821f283ae9f5941e23034066",
+  "schema": "oce/receipt/v1",
+  "spec_id": "spec:fnv1a128:1854ca32fc1247e7105ab24a7be8933a",
+  "timings": {
+    "compare_ms": 0,
+    "load_ms": 0,
+    "run_ms": 0
+  }
+}
+--- stderr
+vectors.json: scenario `guarded` is refused in Checked execution, as a host runs it: t = 0 s (tick 0), numeric: positive-infinity at urn:verify:switched#top.ratio, CDL.Reals.Divide (block 0), emit, output port 0; its comparison in Reference execution: pass
+oce verify vectors.json: fail; the receipt is on stdout

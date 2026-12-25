@@ -28,6 +28,7 @@ same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/plant.cxf.json
 same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/pulse.cxf.json
 same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/ratio_alarm.cxf.json
 refused	invalid-name	-	-	crates/leverage/oce-verify/tests/fixtures/subjects/signals.cxf.json
+same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/switched_ratio.cxf.json
 same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/threshold.cxf.json
 same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/threshold_integer.cxf.json
 author-refused	invalid-name	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/twin_asserts.cxf.json

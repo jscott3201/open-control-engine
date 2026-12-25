@@ -207,9 +207,15 @@ weighted by the bytes of the document that runs them, with the instants it compa
 loads it makes: one at bind, one per distinct edit list to try it, one per scenario to run it, on
 the subject, once per execution mode, and on each mutant. The four budgets bound each of these as an upper bound, checked in
 one step at bind before any load but the subject's first (the
-[work-budget note](../../../docs/design/vector-work-budget.md)). At the defaults the worst a set
-can ask for is about a minute in `release` on an Apple M5, against hours before #561; the
-sets of library v0.3.1 sit 59x or more under every default. Its memory is bounded: a run holds one
+[work-budget note](../../../docs/design/vector-work-budget.md)), and the sets of library v0.3.1 sit
+59x or more under every default. **The budgets do not bound the time**, because none counts the
+state that a frame touches, and Checked copies the state of every block on each frame. A 1.7 KB
+subject with one `TriggeredMovingMean(n = 4000000)` took 2.2 s for 4,000 ticks in `release` on arm64
+(0.01 s before the Checked run), and with a trigger that toggles, 2.4 s for 1,000 ticks in Reference
+alone. A set of one scenario with 8,388,608 ticks of it is admitted: over an
+hour at that rate, which is extrapolated and was not run. Issue
+[#1329](https://github.com/jscott3201/open-control-engine/issues/1329) is to bound it. A run's
+memory is bounded: it holds one
 scenario's two traces at a time (unless `keep_traces` asks for all of them), and each expectation keeps
 at most the cap of its own earliest failure records, so the receipt's size is bounded by the caps,
 not by the number of ticks checked.
@@ -370,8 +376,8 @@ A replay that ends in an error is `replay-failed` with a cause from a closed tab
 ### Both execution modes
 
 Reference execution keeps a NaN or an infinity and goes on. Checked execution, the default of
-`Engine::new()`, refuses the frame at the first non-finite value an active equation makes. A rule
-that divides by zero and compares the quotient can give the right output in Reference and stop a
+`Engine::new()`, refuses the frame at the first non-finite value that a block takes in, emits or
+uses. A rule that divides by zero and compares the quotient can give the right output in Reference and stop a
 host. So after its Reference run each scenario runs once more in Checked, on the same inputs, edits
 and grid (issue #1279):
 
@@ -389,8 +395,12 @@ and grid (issue #1279):
 - **Mutants run in Reference alone**: a score is about what the expectations notice. A mutant that
   only Checked would refuse is `survived` when its outputs pass.
 
-A value on a branch that is not active, such as the unselected input of a `CDL.Reals.Switch`,
-stops neither mode.
+**A `CDL.Reals.Switch` after a `Divide` guards nothing.** Checked tests every value that a block
+emits, whether or not a later block uses it. So `num / den` on the input that the Switch does not
+select is refused when `den` is 0, although the output is right. Guard the divisor before the
+`Divide`: let the Switch choose a divisor that is not zero, and divide by its output. Only a value
+that stays inside one block, and that the block does not use, is spared: the release threshold of a
+`LessThreshold` whose output is false, for example.
 
 | Code | Refuses |
 | --- | --- |
@@ -472,8 +482,9 @@ the vector file's canonical rules. The header is the one the commissioning verif
 `engine_version` (`oce_api::ENGINE_VERSION` as `major.minor.patch`, the version every blob and
 state snapshot of the same build records, without the Cargo version's pre-release suffix; issue
 #593), the set's `spec_id`, `comparison`, `execution_modes`, `passed`, `receipt_id` and `timings`.
-`execution_modes` is the modes that every scenario ran in, read off the traces: `["reference",
-"checked"]`, `[]` for a set with no scenario, and `["reference"]` on a commissioning receipt.
+`execution_modes` is the modes that the subject ran every scenario in, read off the traces:
+`["reference", "checked"]`, `[]` for a set with no scenario, and `["reference"]` on a commissioning
+receipt. The mutants run in Reference alone.
 `comparison` is
 `{ "mode": "exact" }` when no window of the set is a tolerance window, else `{ "mode":
 "tolerance", "envelope", "envelope_version" }` with `funnel` and `funnel@a12fa96` or

@@ -397,7 +397,7 @@ both modes, and a Checked refusal fails the vector unless the vector says that i
 
 Reference execution keeps a NaN or an infinity and goes on, as CDL's equations do. Checked
 execution, the default of `Engine::new()` and so what a host runs, refuses a frame at the first
-non-finite value an active equation makes
+non-finite value that a block takes in, emits or uses
 ([what each mode does](../host-responsibilities.md#refuse-non-finite-real-inputs)). A rule that divides by zero
 and then compares the quotient gives a right output in Reference and stops a host. So each scenario
 runs twice on the same inputs, parameter edits and grid. The first run, in Reference, is compared
@@ -412,6 +412,12 @@ the block and the site, and the exit is 1. `reference_status` beside it is the v
 comparison alone, so a wrong result and a frame that a host refuses are never confused. Checked
 stops at its first refusal, as Reference does under `OnRefusal::Stop`, so a scenario reports one:
 what a later frame would do depends on what the host does with the refused one.
+
+**A Switch after a Divide guards nothing.** Every value that a block emits counts, even on the input
+that a later `CDL.Reals.Switch` does not select
+([what counts as live](internal-nonfinite.md#options-and-recommendation)). A rule that divides by
+zero and selects another value still stops a host, so the divisor has to be guarded before the
+`Divide`. Only a value that stays inside one block, and that the block does not use, is spared.
 
 **A mask hides nothing from Checked.** A `when` excludes a tick from the comparison. The frame
 still runs, so a NaN at a masked tick fails no window and still fails the scenario.
@@ -461,7 +467,7 @@ vector file's rules. Arrays keep the order each row states.
 | `content_id` | string | the `oce:canon1:` id of the subject, or of a commissioning reference's CXF, as loaded, before any parameter edit |
 | `engine_version` | string | the engine version, `major.minor.patch`, as every blob and state snapshot of the same build records it (decision 33) *(amended 2026-11-12, owner ruling with issue #593; it was the facade's Cargo version)* |
 | `spec_id` | string | `spec:fnv1a128:<32 hex>` of the vector set, or of the commissioning spec |
-| `execution_modes` | array of string | the execution modes that every scenario ran in, `reference` first: `["reference", "checked"]` for a set with a scenario, `[]` for a set with none, `["reference"]` for a commissioning receipt, whose run is Reference alone *(added 2026-12-25, issue #1279)* |
+| `execution_modes` | array of string | the execution modes that the subject ran every scenario in, `reference` first (the mutants run in Reference alone): `["reference", "checked"]` for a set with a scenario, `[]` for a set with none, `["reference"]` for a commissioning receipt, whose run is Reference alone *(added 2026-12-25, issue #1279)* |
 | `comparison` | object | `{ "mode": "exact" }`, the envelope fields absent, when no window of the set uses `within`; else `{ "mode": "tolerance", "envelope", "envelope_version" }`, with `funnel` and `funnel@a12fa96` or `aligned-grid` and `aligned-grid@1`. A commissioning receipt always has the `tolerance` form *(amended 2026-11-20, decision 42)* |
 | `passed` | boolean | `body.status == "pass"` |
 | `receipt_id` | string | `receipt:fnv1a128:<32 hex>` over the canonical receipt with `timings` and `receipt_id` removed |
@@ -553,7 +559,7 @@ and the count is zero in a set with no `when` *(amended 2026-11-20, decision 46)
 
 | Field | Type | Present | Content, order and bound |
 | --- | --- | --- | --- |
-| `status` | string | always | `scored`, or `not_run` when the subject did not pass, a frame that only Checked refuses included |
+| `status` | string | always | `scored`, or `not_run` when the subject did not pass, a frame that only Checked refuses included. Mutants run in Reference alone, whatever the header's `execution_modes` says of the subject |
 | `total`, `caught`, `survived` | integer | always | `total` is the number listed; the other two are zero under `not_run` |
 | `entries` | array | always | one object per listed mutant, in file order, at most 256 |
 | `entries[].path` | string | always | as the set writes it |

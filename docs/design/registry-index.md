@@ -104,7 +104,9 @@ execution ([vectors note](vectors.md#both-execution-modes)), so a rule that a ho
 `verification-failed` with the cause `checked-refused`. A stored receipt that does not record the
 Checked run, which is every receipt of engine 0.13.0 and earlier, is `receipt-mismatch` with the
 cause `no-checked-run`: its pass attests less than a pass does now, so the library stamps the bundle
-again.
+again. A file that is no receipt is `receipt-mismatch` with `malformed-receipt`, so damage is not
+taken for age. A run in which the two modes disagree is `verification-failed` with
+`execution-modes-differ`: the engine contradicts itself, and the bundle is not to blame.
 
 **Proposed — enforce the library bar.** Refuse any `params` key in `vectors.json` (T-3).
 Require a bijection between `vectors.mutants`, `mutants/*.oce` and `mutants/*.cxf.jsonld`
