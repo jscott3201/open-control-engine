@@ -121,7 +121,7 @@ fn opted_in_receipt_and_export_break_at_expiry_are_deterministic() {
     let json = run.receipt.to_canonical_json();
     assert_eq!(
         run.receipt.header.receipt_id,
-        "receipt:fnv1a128:628c6b59fe94b173bfb2f5c8420e38fe"
+        "receipt:fnv1a128:5cde596692662b3ce386439fa7c97786"
     );
     support::compare_or_bless(
         &support::fixture("commissioning/run/freshness.receipt.json"),

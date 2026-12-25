@@ -6,7 +6,9 @@ use crate::{
 };
 use oce_api::{ENGINE_VERSION, Engine, ExecutionMode};
 use oce_author::{EmitOptions, TRANSLATION_SOFTWARE_VERSION, emit, parse_text};
-use oce_verify::{Failure, ReceiptBody, VectorInputs, VectorSet, VerifyOptions, run_vectors};
+use oce_verify::{
+    Failure, ReceiptBody, ScenarioStatus, VectorInputs, VectorSet, VerifyOptions, run_vectors,
+};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,7 +35,10 @@ pub struct VerificationError {
     pub refusal: Refusal,
     /// Bundle-relative file or manifest field.
     pub at: String,
-    /// Underlying parser or verifier code, when available.
+    /// Underlying parser or verifier code, when available. `verification-failed` also has
+    /// `checked-refused`: a scenario whose comparison did not fail holds a frame that Checked
+    /// execution, the mode a host runs, refuses. `receipt-mismatch` has `no-checked-run`: the
+    /// stored receipt does not say that every scenario ran in Checked execution.
     pub cause: Option<&'static str>,
     /// Engine diagnostics in load order.
     pub diagnostic_codes: Vec<&'static str>,
@@ -205,10 +210,24 @@ impl Resolved<'_> {
                 ..Error::at(VerificationFailed, e.path().unwrap_or("vectors.json")).caused(e.code())
             })?
             .receipt;
-        check_run(&receipt, listed.len()).map_err(vectors)?;
+        check_run(&receipt, listed.len()).map_err(|e| {
+            let error = vectors(e);
+            if only_checked_refused(&receipt) {
+                error.caused("checked-refused")
+            } else {
+                error
+            }
+        })?;
+        let recorded = get("receipt.json")?;
         let differing_catches =
-            stored::check(get("receipt.json")?, receipt, stamped, &set, &outputs)
-                .map_err(|e| Error::at(e, "receipt.json"))?;
+            stored::check(recorded, receipt, stamped, &set, &outputs).map_err(|e| {
+                let error = Error::at(e, "receipt.json");
+                if stored::says_checked_ran(recorded) {
+                    error
+                } else {
+                    error.caused("no-checked-run")
+                }
+            })?;
         Ok(Verified {
             differing_catches,
             stamped_engine_version: stamped.clone(),
@@ -238,6 +257,16 @@ fn check_run(receipt: &oce_verify::Receipt, listed: usize) -> Result<(), Refusal
         return Err(VerificationFailed);
     }
     Ok(())
+}
+
+/// Whether a scenario failed for a frame that only Checked execution refuses.
+fn only_checked_refused(receipt: &oce_verify::Receipt) -> bool {
+    let ReceiptBody::Vectors(body) = &receipt.body else {
+        return false;
+    };
+    body.scenarios.iter().any(|scenario| {
+        scenario.checked.refusal.is_some() && scenario.reference_status != ScenarioStatus::Fail
+    })
 }
 
 fn same_emission(emitted: &[u8], file: &[u8], running: &str, stamped: &str) -> bool {

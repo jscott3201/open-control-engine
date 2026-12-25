@@ -23,7 +23,10 @@ same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/commissioning/building33
 no-id	unknown-parameter	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/gate.cxf.json
 same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/gate_multiand.cxf.json
 same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/hysteresis.cxf.json
+same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/latched_threshold.cxf.json
 same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/plant.cxf.json
+same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/pulse.cxf.json
+same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/ratio_alarm.cxf.json
 refused	invalid-name	-	-	crates/leverage/oce-verify/tests/fixtures/subjects/signals.cxf.json
 same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/threshold.cxf.json
 same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/subjects/threshold_integer.cxf.json

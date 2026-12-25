@@ -1,0 +1,20 @@
+{
+  "@context": {"S231": "http://data.ashrae.org/S231#"},
+  "@graph": [
+    {"@id": "urn:verify:pulse#top", "@type": "S231:Block",
+     "S231:containsBlock": [{"@id": "urn:verify:pulse#top.wave"}],
+     "S231:hasOutput": [{"@id": "urn:verify:pulse#top.y"}]},
+    {"@id": "urn:verify:pulse#top.wave", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Pulse",
+     "S231:hasParameter": [{"@id": "urn:verify:pulse#top.wave.amplitude"}, {"@id": "urn:verify:pulse#top.wave.period"}, {"@id": "urn:verify:pulse#top.wave.offset"}],
+     "S231:hasOutput": {"@id": "urn:verify:pulse#top.wave.y"}},
+    {"@id": "urn:verify:pulse#top.wave.amplitude",
+     "S231:value": {"@value": "1.7976931348623157e308", "@type": "http://www.w3.org/2001/XMLSchema#double"}},
+    {"@id": "urn:verify:pulse#top.wave.period",
+     "S231:value": {"@value": "100.0", "@type": "http://www.w3.org/2001/XMLSchema#double"}},
+    {"@id": "urn:verify:pulse#top.wave.offset",
+     "S231:value": {"@value": "1.7976931348623157e308", "@type": "http://www.w3.org/2001/XMLSchema#double"}},
+    {"@id": "urn:verify:pulse#top.wave.y", "@type": "S231:RealOutput", "S231:isOfDataType": {"@id": "S231:Real"},
+     "S231:isConnectedTo": {"@id": "urn:verify:pulse#top.y"}},
+    {"@id": "urn:verify:pulse#top.y", "@type": "S231:RealOutput", "S231:isOfDataType": {"@id": "S231:Real"}}
+  ]
+}

@@ -138,7 +138,8 @@ The trace is **columnar and typed, with raw bits** (decision 3). One row per att
 | one per input | as outputs | as outputs | opt-in (`TraceOptions::inputs`) |
 
 Beside the rows: **sparse tables** for diagnostics (`frame`, `block`, `message`, time bits, level;
-the engine emits Warning only) and refusals (`frame`, `RefusalCause`); **state snapshots**, opt-in,
+the engine emits Warning only) and refusals (`frame`, `RefusalCause`, which since issue #1279 keeps
+a Checked refusal's authored subject and `NumericFault` in `numeric`); **state snapshots**, opt-in,
 every N frames or at named frame indices, each an `EngineStateSnapshot` taken after that frame;
 and **metadata**: input and output paths and types in slot order, enum class paths per Enum column,
 the options and limits of the run, the non-finite policy in force, and the ignored source columns.

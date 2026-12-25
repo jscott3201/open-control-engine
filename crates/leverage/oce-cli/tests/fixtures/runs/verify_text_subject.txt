@@ -10,6 +10,13 @@ exit: 0
     "load_warnings_total": 0,
     "scenarios": [
       {
+        "checked": {
+          "frames": {
+            "executed": 11,
+            "refused": 0,
+            "substituted": 0
+          }
+        },
         "expectations": 1,
         "failures": [],
         "failures_total": 0,
@@ -26,11 +33,19 @@ exit: 0
         },
         "name": "warm_outside_air",
         "params": [],
+        "reference_status": "pass",
         "status": "pass",
         "warnings": [],
         "warnings_total": 0
       },
       {
+        "checked": {
+          "frames": {
+            "executed": 11,
+            "refused": 0,
+            "substituted": 0
+          }
+        },
         "expectations": 1,
         "failures": [],
         "failures_total": 0,
@@ -47,6 +62,7 @@ exit: 0
         },
         "name": "cool_outside_air",
         "params": [],
+        "reference_status": "pass",
         "status": "pass",
         "warnings": [],
         "warnings_total": 0
@@ -54,6 +70,11 @@ exit: 0
     ],
     "status": "pass",
     "totals": {
+      "checked_frames": {
+        "executed": 22,
+        "refused": 0,
+        "substituted": 0
+      },
       "failures": 0,
       "frames": {
         "executed": 22,
@@ -80,9 +101,13 @@ exit: 0
   },
   "content_id": "oce:canon1:55d162528eaccb8cbb0d1538d69c2fd68297466f18c3a4cc734fbf1d95fdc82f",
   "engine_version": "0.14.0",
+  "execution_modes": [
+    "reference",
+    "checked"
+  ],
   "kind": "vectors",
   "passed": true,
-  "receipt_id": "receipt:fnv1a128:7da6cbf62cf5cb75eaa9984a6a8a474d",
+  "receipt_id": "receipt:fnv1a128:d58b7f50c50706bf73dcd321b657ea73",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:2e893438fe4be2c7939561974a5070dd",
   "timings": {

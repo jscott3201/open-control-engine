@@ -13,13 +13,15 @@
 //! 4. `oce_verify::run_vectors`, which binds, runs and compares.
 //!
 //! A run that reaches a verdict prints the receipt on stdout (`Receipt::to_canonical_json`): exit
-//! `0` when every scenario passed, `1` when one failed or the set checked nothing. Every refusal
+//! `0` when every scenario passed, `1` when one failed or the set checked nothing. A frame that
+//! Checked execution refuses fails its scenario (issue #1279), and the human-readable rendering
+//! has a line for each such scenario ([`super::verify_refusals`]). Every refusal
 //! is exit `2` with the `oce-report/1` report and no receipt. With `--out DIR` the receipt is
 //! written atomically to `DIR/receipt.json` (`atomic_write`: a fresh temporary file beside it,
 //! synced, then renamed over its directory entry, so no reader ever sees part of a receipt and no
-//! link there is written through) and stdout is the report, with `passed`, `status`, `receipt_id`
-//! and `output`; on exit `2` nothing is written. `DIR` must exist: it is never created. Two
-//! guards hold the output (issue #758, ruled by the owner on 2026-11-22):
+//! link there is written through) and stdout is the report, with `passed`, `status`, `receipt_id`,
+//! `checked_refusals` and `output`; on exit `2` nothing is written. `DIR` must exist: it is never
+//! created. Two guards hold the output (issue #758, ruled by the owner on 2026-11-22):
 //!
 //! - before anything is read, a `DIR/receipt.json` that is a symbolic link, dangling or not, a
 //!   directory or another non-file is `output-not-a-file` (`atomic_write::target_accepted`); a
@@ -45,15 +47,17 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use oce_verify::{
-    Receipt, ReceiptBody, ScenarioStatus, Timings, VectorInputs, VectorSet, VerifyLimits,
-    VerifyOptions, run_vectors,
+    Receipt, ReceiptBody, Timings, VectorInputs, VectorSet, VerifyLimits, VerifyOptions,
+    run_vectors,
 };
 use serde_json::Value;
 
 use super::commission_out::{self, RECEIPT};
 use super::contained::{Document, Root};
 use super::file_identity::{Identity, identity_of};
-use super::{Named, Outcome, input_at, target_accepted, verify_mutants, verify_subject};
+use super::{
+    Named, Outcome, input_at, target_accepted, verify_mutants, verify_refusals, verify_subject,
+};
 use crate::report::{Facts, Report};
 use crate::{Exit, VectorArgs, codes, input};
 
@@ -171,6 +175,14 @@ pub(crate) fn run(args: &VectorArgs) -> Outcome {
 /// The exit status and stdout of a run that reached a verdict.
 fn answer(args: &VectorArgs, receipt: &Receipt, mut report: Report) -> Outcome {
     let (status, exit) = verdict(args, receipt);
+    if let ReceiptBody::Vectors(body) = &receipt.body {
+        for line in verify_refusals::lines(body) {
+            report.note(line);
+        }
+        if args.out.is_some() {
+            report.set("checked_refusals", verify_refusals::json(body));
+        }
+    }
     let document = receipt.to_canonical_json().into_bytes();
     let Some(dir) = &args.out else {
         report.verdict(format!("{status}; the receipt is on stdout"));
@@ -209,11 +221,7 @@ fn verdict(args: &VectorArgs, receipt: &Receipt) -> (&'static str, Exit) {
     let ReceiptBody::Vectors(body) = &receipt.body else {
         return ("unknown", Exit::Error);
     };
-    let status = match body.status {
-        ScenarioStatus::Pass => "pass",
-        ScenarioStatus::Fail => "fail",
-        ScenarioStatus::NoData => "no_data",
-    };
+    let status = body.status.as_str();
     let warned = body.load_warnings_total > 0 || body.totals.warnings > 0;
     // Owner ruling of 2026-11-11: a set that lists no mutant cannot show its mutants caught.
     let uncaught = body

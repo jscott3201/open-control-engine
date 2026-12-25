@@ -17,6 +17,7 @@ fn a_run_class_refusal_is_the_error_run_refused() {
         &RefusalCause::Engine {
             refusal: EngineRefusal::Run,
             message: "accepted frame sequence is exhausted".to_owned(),
+            numeric: None,
         },
     )
     .expect_err("a refusal about the run is an error, not a verdict");
@@ -43,6 +44,7 @@ fn every_frame_class_refusal_fails_the_scenario_at_its_row() {
             &RefusalCause::Engine {
                 refusal,
                 message: String::new(),
+                numeric: None,
             },
         );
         assert_eq!(stopped.ok(), Some((2, refusal)), "{refusal:?}");

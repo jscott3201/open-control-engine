@@ -45,6 +45,11 @@
 //!   Real by its bits); a tolerance window under the set's envelope, built around its expected
 //!   signal after that signal is checked to lie inside its own envelope; a `when` masks the ticks
 //!   where one of its Boolean signals is false.
+//! - **Both execution modes** ([`ExecutionModes`]): that run is in Reference execution, which keeps
+//!   a NaN or an infinity. The scenario then runs once more in Checked, the mode a host runs by
+//!   default. A frame that only Checked refuses fails the scenario ([`CheckedRun`],
+//!   [`CheckedRefusal`]), whatever the comparison said; a frame both modes accept must have the
+//!   same bits in both, and a difference is an error about the engine.
 //! - **The receipt** ([`Receipt`]): the header shared with the commissioning verifier and the
 //!   vector body, written canonically ([`Receipt::to_canonical_json`]) and named by `receipt_id`.
 //! - **Mutant mode**: the deliberately broken copies of the subject a set lists ([`Mutant`]),
@@ -247,6 +252,7 @@ mod bind;
 mod bind_window;
 mod budget;
 mod canonical;
+mod checked_run;
 mod clock;
 mod commissioning;
 mod compare;
@@ -258,6 +264,7 @@ mod edit_lists;
 mod eligible;
 mod envelope;
 mod error;
+mod execution_modes;
 mod fnv;
 mod funnel;
 mod g16;
@@ -308,6 +315,7 @@ pub use compare_error::{Axis, COMPARE_ERROR_CODES, CompareError, SeriesEnd, Seri
 pub use compare_limits::CompareLimits;
 pub use envelope::{Curve, Envelope, FunnelResult, HalfSize, Series, Tolerances};
 pub use error::{Location, VECTOR_ERROR_CODES, VectorError, VectorErrorKind};
+pub use execution_modes::{CheckedRefusal, CheckedRun, ExecutionModes, execution_mode_name};
 pub use funnel::{FUNNEL_VERSION, funnel};
 pub use g16::format_g16;
 pub use limits::{

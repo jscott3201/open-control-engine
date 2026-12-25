@@ -17,6 +17,11 @@
 | `receipts/tolerance_pass.vectors.json`, `receipts/tolerance_fail.vectors.json`, `receipts/tolerance_masked.vectors.json`, `receipts/tolerance_no_data.vectors.json` | Four sets of tolerance windows against `subjects/signals.cxf.json`: a pass (a step inside a quarter degree and one tick, beside an exact window), a failure (an output one tick late with no time tolerance, and a NaN from `0 / 0`), a masked window under `aligned-grid` (an exact window masked too), and an all-masked `no_data` scenario. | nobody: edit it by hand |
 | `receipts/tolerance_*.receipt.json` | Their receipts, the `tolerance` header's goldens. Each `receipt_id` is also pinned in `tests/receipt_goldens.rs` as `derive_canonical.py --receipt` derives it. | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
 | `subjects/signals.cxf.json` | A subject for the run's tests: Real, Integer and Boolean inputs, two inputs ending in `T` and two outputs ending in `y` (ambiguous suffixes), an input bounded to `[0, 10]`, an unused input (one load warning), a `CDL.Utilities.Assert`, a `CDL.Reals.Divide` (a NaN from `0 / 0`) and pass-through outputs (a `-0.0` reaches an output with its sign). Named `.cxf.json` so the workspace's `.jsonld` census does not move. | nobody: edit it by hand |
+| `receipts/checked_refused.vectors.json` | Three scenarios against `subjects/ratio_alarm.cxf.json` (issue #1279): one both execution modes accept, one whose outputs are right in Reference and whose division by zero Checked refuses, and one that is refused and also wrong. | nobody: edit it by hand |
+| `receipts/checked_refused.receipt.json` | Its receipt: the golden of a Checked refusal beside each verdict of the comparison. | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
+| `subjects/ratio_alarm.cxf.json` | `num / den` through a `CDL.Reals.Divide` into a `CDL.Reals.GreaterThreshold` (`t` 2) whose Boolean is the only output: an infinite or NaN quotient reaches no output, so Reference gives an answer and Checked refuses the frame. | nobody: edit it by hand |
+| `subjects/latched_threshold.cxf.json` | A `CDL.Reals.LessThreshold` whose `t` and `h` are the largest Real, so `t + h` is an infinity inside the block: a refusal whose site is an expression, not a port. | nobody: edit it by hand |
+| `subjects/pulse.cxf.json` | A `CDL.Reals.Sources.Pulse` whose amplitude and offset are the largest Real, so its first value is an infinity: Reference loads it and Checked refuses the load. | nobody: edit it by hand |
 | `subjects/hysteresis.cxf.json` | One `CDL.Reals.Hysteresis` (`uLow` 1, `uHigh` 2), for the parameter passes. | nobody: edit it by hand |
 | `subjects/plant.cxf.json` | The commissioning run's sequence (issues #662 and #663): `TSet = T + dT` through a `CDL.Reals.Add`, with `T` declared `K`/`ThermodynamicTemperature` and `dT` `K`/`TemperatureDifference`, and Boolean, Integer and bounded Real (`[0, 10]`, unit `1`) pass-throughs. | nobody: edit it by hand |
 | `receipts/AHU-0016.mutants.receipt.json` | The receipt of `AHU-0016/vectors.json` against AHU-0016 with its three mutants: two caught, one survivor. | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
@@ -50,10 +55,10 @@ substituting each platform's behaviour for the copy's rule leaves all of them un
 
 ## The golden receipts are blessed
 
-Unlike the canonical goldens, a receipt can only be produced by running the engine, so the nine
-`*.receipt.json` goldens are written by the crate's bless switch and reviewed. Each embeds the
+Unlike the canonical goldens, a receipt can only be produced by running the engine, so the
+`receipts/*.receipt.json` goldens are written by the crate's bless switch and reviewed. Each embeds the
 engine version (inside its `receipt_id`) and its subject's content id, so a workspace version
-bump re-blesses all nine (and the four tolerance ids pinned beside them are derived again).
+bump re-blesses them all (and the ids pinned beside them are derived again).
 Refreshing a library rule also moves its receipts. Their `receipt_id` is not
 taken on trust: `tests/receipt_goldens.rs` cuts the `receipt_id` line and the `timings` block out
 of each golden's text and hashes the rest with a second FNV-1a-128, which must give the id the

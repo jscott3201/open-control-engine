@@ -1944,7 +1944,7 @@ exit: 0
   "verify_codes": [
     {
       "code": "subject-load-failed",
-      "meaning": "the engine refused the subject, or a text or wire subject has an error finding"
+      "meaning": "the engine refused the subject, in Reference or in Checked execution, or a text or wire subject has an error finding"
     },
     {
       "code": "unknown-input",
@@ -2004,7 +2004,7 @@ exit: 0
     },
     {
       "code": "too-many-frames",
-      "meaning": "the run would execute more than 16,777,216 frames, or one scenario more than replay allows"
+      "meaning": "the run would execute more than 16,777,216 frames, counting the subject in both execution modes, or one scenario more than replay allows"
     },
     {
       "code": "when-unknown",
@@ -2032,7 +2032,7 @@ exit: 0
     },
     {
       "code": "too-many-load-bytes",
-      "meaning": "the run would load more than 1 GiB of subject and mutant bytes"
+      "meaning": "the run would load more than 1 GiB of subject bytes, counted in both execution modes, and mutant bytes"
     },
     {
       "code": "too-many-frame-bytes",
@@ -2080,7 +2080,7 @@ exit: 0
     },
     {
       "code": "replay-failed",
-      "meaning": "the replay stopped with an error (cause: trace-too-large, engine-setup, ...)"
+      "meaning": "the replay stopped with an error (cause: trace-too-large, engine-setup, execution-modes-differ, ...)"
     },
     {
       "code": "window-uncovered",

@@ -1,7 +1,9 @@
 //! Strict decoding by reconstruction. For an exact pass the vector set, CXF
 //! bytes and stamp determine the receipt except timings and the first catches.
 //! Decode those degrees of freedom, then require the *entire* canonical record,
-//! including its independently recomputed id. No ignored or duplicate key can
+//! including its independently recomputed id. A receipt from an engine that ran
+//! Reference execution alone has no record of a Checked run and is refused with
+//! the rest: what it attests is less than what a pass means now. No ignored or duplicate key can
 //! survive this comparison. Never hash re-formatted JSON floating-point values.
 //! Same-version replay must match every byte. Across versions a catch must
 //! identify a real scenario, expectation and in-window tick, with the declared
@@ -17,6 +19,13 @@ use serde::Deserialize;
 struct Stored {
     timings: Measurements,
     body: Body,
+}
+/// The one header member that tells a receipt of both execution modes from an older one, which
+/// says nothing of the mode its frames ran in.
+#[derive(Deserialize)]
+struct Modes {
+    #[serde(default)]
+    execution_modes: Vec<String>,
 }
 #[derive(Deserialize)]
 struct Measurements {
@@ -149,6 +158,13 @@ fn same_failure(a: &Failure, b: &Failure) -> bool {
         ) => i == j && x.to_bits() == y.to_bits() && p == q && v.bit_eq(w) && e.bit_eq(f),
         _ => false,
     }
+}
+
+/// Whether the stored receipt says that every scenario ran in Checked execution. It decides only
+/// what a refusal is attributed to: [`check`] holds the whole record.
+pub(super) fn says_checked_ran(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<Modes>(bytes)
+        .is_ok_and(|header| header.execution_modes.iter().any(|mode| mode == "checked"))
 }
 
 pub(super) fn check(

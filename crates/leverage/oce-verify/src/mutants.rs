@@ -389,7 +389,10 @@ fn first_catch(
 fn scoring_seed(bytes: &[u8], place: &str) -> Result<bind::Document, VerifyError> {
     #[cfg(test)]
     if crate::reuse_tests::reloading() {
-        return Ok(bind::Document::Reload(bytes.to_vec()));
+        return Ok(bind::Document::Reload(
+            bytes.to_vec(),
+            ExecutionMode::Reference,
+        ));
     }
     let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     #[cfg(test)]

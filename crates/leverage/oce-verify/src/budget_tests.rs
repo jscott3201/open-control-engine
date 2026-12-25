@@ -7,7 +7,8 @@ use crate::envelope::Envelope;
 use crate::limits::VerifyLimits;
 
 /// A run of one scenario of one tick on a one-byte subject with no mutant, no edit list and no
-/// expectation: one frame, no instant, two loads of one byte, one byte-frame.
+/// expectation: one frame in each execution mode, no instant, two loads of one byte, one
+/// byte-frame. (`document_bytes` counts a real subject once per mode, so there it is even.)
 fn least() -> Work {
     Work {
         ticks: 1,
@@ -38,7 +39,7 @@ fn each_product_counts_what_the_note_says() {
         edit_lists: 2,
         document_bytes: 25_618,
     };
-    assert_eq!(work.frames(), Some(31 * 7 * 4));
+    assert_eq!(work.frames(), Some(31 * 7 * 5), "both modes, three mutants");
     assert_eq!(work.compared_instants(), Some(4 * 216));
     assert_eq!(work.load_bytes(), Some(25_618 * (1 + 2 + 7)));
     assert_eq!(work.frame_bytes(), Some(31 * 7 * 25_618));
@@ -55,7 +56,7 @@ fn each_budget_admits_its_limit_and_refuses_one_past_it() {
         document_bytes: 25_618,
     };
     let exact = VerifyLimits {
-        max_total_frames: 868,
+        max_total_frames: 1_085,
         max_total_instants: 864,
         max_total_load_bytes: 204_944,
         max_total_frame_bytes: 5_559_106,
@@ -65,7 +66,7 @@ fn each_budget_admits_its_limit_and_refuses_one_past_it() {
     for (lowered, expected) in [
         (
             VerifyLimits {
-                max_total_frames: 867,
+                max_total_frames: 1_084,
                 ..exact
             },
             "too-many-frames",
@@ -111,7 +112,7 @@ fn the_first_budget_exceeded_in_table_order_wins() {
     };
     assert_eq!(code(&work, &nothing), Some("too-many-frames"));
     let frames = VerifyLimits {
-        max_total_frames: 1,
+        max_total_frames: 2,
         ..nothing
     };
     assert_eq!(code(&work, &frames), Some("too-many-instants"));
@@ -205,7 +206,8 @@ fn hostile_counts_at_the_extremes_refuse_and_never_panic() {
     };
     assert_eq!(huge.frames(), None, "three u64 factors pass u128");
     assert_eq!(code(&huge, &wide_open), Some("too-many-frames"));
-    // Counts that saturated at u128::MAX: `1 + m` and `1 + e + s` do not fit, and refuse.
+    // Counts that saturated at u128::MAX: `2 + m`, `1 + m` and `1 + e + s` do not fit, and
+    // refuse.
     let saturated = Work {
         ticks: 1,
         scenarios: u128::MAX,
@@ -237,8 +239,8 @@ fn hostile_counts_at_the_extremes_refuse_and_never_panic() {
         ),
         (
             Work {
-                ticks: u64::MAX,
-                document_bytes: 2,
+                ticks: u64::MAX / 2,
+                document_bytes: 3,
                 ..least()
             },
             "too-many-frame-bytes",
@@ -268,7 +270,7 @@ fn the_defaults_are_the_ruled_budgets() {
     assert_eq!(max.max_total_frame_bytes, 1 << 40);
     // Each default admits its own value and refuses one more.
     let work = Work {
-        ticks: 1 << 23,
+        ticks: 1 << 22,
         scenarios: 2,
         mutants: 0,
         instants: 1 << 28,
@@ -279,7 +281,7 @@ fn the_defaults_are_the_ruled_budgets() {
     for (past, expected) in [
         (
             Work {
-                ticks: (1 << 23) + 1,
+                ticks: (1 << 22) + 1,
                 ..work
             },
             "too-many-frames",

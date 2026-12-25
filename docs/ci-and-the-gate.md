@@ -90,7 +90,8 @@ The lane's `oce-cli` suite holds the M3 **"In-repo rules replay"** evidence (vec
 19; GitHub #573). `crates/leverage/oce-cli/tests/replay_gate.rs` runs the built `oce verify` over
 both in-repo library rules, read in place under `crates/oce-api/tests/fixtures/library_rules/`. It
 requires exit 0 and stdout byte-equal to `oce-verify`'s golden receipts, and the same content id,
-spec id, pass result and body as the receipt the library committed for the rule. Every leverage and
+spec id, pass result and body as the receipt the library committed for the rule (while that receipt
+is one of engine 0.13.0 or earlier, without the Checked run's members, issue #1279). Every leverage and
 engine PR runs it.
 One determinism-lane job has a filter of its own. The [bare-metal cell](#the-bare-metal-cell)
 also runs for a change under `crates/leverage/oce-cadence/` (issue #1270), the one leverage crate

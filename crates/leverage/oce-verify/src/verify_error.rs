@@ -25,7 +25,8 @@ use std::fmt;
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VerifyErrorKind {
-    /// The engine refused to load the subject. [`VerifyError::diagnostic_codes`] lists the
+    /// The engine refused to load the subject, in Reference execution or in Checked, which the
+    /// detail then names. [`VerifyError::diagnostic_codes`] lists the
     /// `DiagCode` spellings of every diagnostic the refusal carries, in the engine's stage order.
     SubjectLoadFailed,
     /// An input name matches no boundary input, by exact path or by suffix.
@@ -352,13 +353,17 @@ pub const VERIFY_ERROR_CODES: &[&str] = &[
 ///   the parameter halt or resume, the slot map, the content id, `Replay::new`), and any other
 ///   replay error the table does not name;
 /// - `source`: the step source refused its lists (a lowered replay limit on rows, steps or
-///   columns).
+///   columns);
+/// - `execution-modes-differ`: Checked execution accepted a frame of the subject with another
+///   output, warning or time than Reference execution gave it: a fault of the engine, never of
+///   the subject.
 pub const REPLAY_FAILURE_CAUSES: &[&str] = &[
     "trace-too-large",
     "output-set-changed",
     "grid-not-increasing",
     "engine-setup",
     "source",
+    "execution-modes-differ",
 ];
 
 /// The classes a `param-refused` refusal carries ([`VerifyError::cause`]): the facade's refusal
@@ -525,6 +530,13 @@ impl VerifyError {
     pub(crate) fn with_frame(mut self, frame: u64, time: f64, message: String) -> Self {
         self.details.frame = Some((frame, time.to_bits()));
         self.details.engine_message = Some(message);
+        self
+    }
+
+    /// The same refusal met in Checked execution: its sentence says so, since the same step in
+    /// Reference execution passed.
+    pub(crate) fn in_checked_execution(mut self) -> Self {
+        self.detail = format!("in Checked execution, as a host runs it: {}", self.detail);
         self
     }
 

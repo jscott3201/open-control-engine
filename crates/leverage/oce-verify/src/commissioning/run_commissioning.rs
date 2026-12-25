@@ -34,7 +34,7 @@
 //! at bind (`parameters` 256, `sources` 256, `outputs` 4,096) or capped by constants (decision
 //! 42). The design note's "As landed" states the measured peak.
 
-use oce_api::{ENGINE_VERSION, Topology, ValueType};
+use oce_api::{ENGINE_VERSION, ExecutionMode, Topology, ValueType};
 use oce_replay::{FrameStatus, TraceColumn};
 
 use super::bind_ports::Boundary;
@@ -60,6 +60,7 @@ use super::spec::CommissioningSpec;
 use super::trend_types::{SeriesValues, SpecInputs, TrendSeries, TrendSources};
 use super::window_time::WindowTime;
 use crate::envelope::Envelope;
+use crate::execution_modes::ExecutionModes;
 use crate::limits::{MAX_LOAD_WARNINGS, lowered};
 use crate::receipt::{
     Comparison, RECEIPT_SCHEMA, Receipt, ReceiptBody, ReceiptHeader, ReceiptKind, ReceiptValue,
@@ -154,7 +155,11 @@ pub fn run_commissioning(
     };
     let sampling = written.sampling.or(spec.sampling);
     let envelope = written.envelope().unwrap_or(Envelope::Funnel);
-    let (mut engine, load) = crate::bind::load_at(&inputs.cxf, &format!("{place}.cxf"))?;
+    let (mut engine, load) = crate::bind::load_at(
+        &inputs.cxf,
+        &format!("{place}.cxf"),
+        ExecutionMode::Reference,
+    )?;
     let setup = |call: &str, error: &oce_api::OcError| {
         crate::bind::setup_failed(place.as_str(), call, error)
     };
@@ -456,6 +461,7 @@ pub fn run_commissioning(
             engine_version: crate::bind::engine_version(ENGINE_VERSION),
             spec_id: spec.spec_id(),
             comparison: Comparison::tolerance(envelope),
+            execution_modes: ExecutionModes::of(&[&trace]),
             passed: status == OutputStatus::Pass,
             receipt_id: String::new(),
             timings: options.timings.unwrap_or_default(),

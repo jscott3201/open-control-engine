@@ -297,7 +297,7 @@ fn cases() -> Vec<(
                 &support::ahu_scenarios(),
                 &ahu,
                 &with_limits(VerifyLimits {
-                    max_total_frames: 216,
+                    max_total_frames: 433,
                     ..VerifyLimits::MAX
                 }),
             ),
@@ -361,7 +361,7 @@ fn cases() -> Vec<(
                 &support::ahu_scenarios(),
                 &ahu,
                 &with_limits(VerifyLimits {
-                    max_total_load_bytes: 77_191,
+                    max_total_load_bytes: 154_383,
                     ..VerifyLimits::MAX
                 }),
             ),
@@ -373,7 +373,7 @@ fn cases() -> Vec<(
                 &support::ahu_scenarios(),
                 &ahu,
                 &with_limits(VerifyLimits {
-                    max_total_frame_bytes: 2_093_832,
+                    max_total_frame_bytes: 4_187_665,
                     ..VerifyLimits::MAX
                 }),
             ),
@@ -610,7 +610,7 @@ fn a_subject_the_engine_refuses_carries_the_engines_diagnostic_codes() {
 
 #[test]
 fn the_total_frame_budget_is_accepted_at_the_limit_and_refused_one_past() {
-    // AHU-0016: seven scenarios of 31 ticks, 217 frames.
+    // AHU-0016: seven scenarios of 31 ticks in each of two execution modes, 434 frames.
     let set = support::ahu_scenarios();
     let ahu = library_subject("AHU-0016");
     let at = |max_total_frames| {
@@ -623,8 +623,8 @@ fn the_total_frame_budget_is_accepted_at_the_limit_and_refused_one_past() {
             }),
         )
     };
-    assert!(at(217).is_ok());
-    assert_eq!(at(216).expect_err("one past").code(), "too-many-frames");
+    assert!(at(434).is_ok());
+    assert_eq!(at(433).expect_err("one past").code(), "too-many-frames");
     // A set with no scenario runs no frame, so even a budget of zero admits it.
     let empty = set_of("");
     let error = run_with(

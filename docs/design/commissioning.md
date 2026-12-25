@@ -774,7 +774,10 @@ the same id (decision 20).
 **Header.** The header's fields are defined once, in the table of the
 [vectors note](vectors.md#the-receipt), for both kinds; this note adds no field to it. A
 commissioning receipt has `kind` `commissioning`, the CXF's `content_id` as loaded (decision
-30), the commissioning spec's `spec_id`, and a `comparison` whose mode is always `tolerance`.
+30), the commissioning spec's `spec_id`, and a `comparison` whose mode is always `tolerance`. Its
+`execution_modes` is `["reference"]`: a run replays the trends in Reference execution alone, so a
+commissioning pass does not say that a host's Checked engine accepts them *(added 2026-12-25, issue
+#1279)*.
 This table says only what each `envelope_version` names (decision 32):
 
 | `mode` | `envelope` | `envelope_version` | What the version names |
@@ -886,6 +889,7 @@ canonical bytes sort them):
   "engine_version": "0.6.0",
   "spec_id": "spec:fnv1a128:9e4d…",
   "comparison": { "mode": "tolerance", "envelope": "funnel", "envelope_version": "funnel@a12fa96" },
+  "execution_modes": ["reference"],
   "passed": false,
   "receipt_id": "receipt:fnv1a128:0f1e…",
   "timings": { "load_ms": 0, "run_ms": 0, "compare_ms": 0 },

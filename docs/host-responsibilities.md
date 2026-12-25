@@ -141,6 +141,10 @@ taints the engine, because delivery starts after commit.
 The mode is fixed for the engine's lifetime. To change modes, restore a checkpoint or snapshot
 into an engine constructed for the target mode. Checked restore validates occupied numeric
 state before installing it; a reference continuation containing a live non-finite value refuses.
+`oce verify` runs every vector of a rule in both modes, so a passing
+[receipt](design/vectors.md#both-execution-modes) says that Checked accepted every frame of those
+vectors, and a frame it refuses fails the vector. That is evidence for the vectors' inputs, not for
+yours: another divisor can still be zero. A commissioning receipt says `reference` alone.
 The blob counterparts are `Executable` (reference) and `CheckedExecutable` (checked).
 
 Under `Refuse`, `InputNonFinite` names the canonical input. Per input it is checked after

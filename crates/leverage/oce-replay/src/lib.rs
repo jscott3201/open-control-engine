@@ -90,6 +90,6 @@ pub use source::{FrameSource, Row};
 pub use step::StepSource;
 pub use time::{TimeColumn, TimeOrigin};
 pub use trace::{
-    DiagnosticRow, EngineRefusal, RefusalCause, RefusalRow, Trace, TraceColumn, TraceInput,
-    TraceKind, TraceMeta, TraceOutput,
+    DiagnosticRow, EngineRefusal, NumericRefusal, RefusalCause, RefusalRow, Trace, TraceColumn,
+    TraceInput, TraceKind, TraceMeta, TraceOutput,
 };

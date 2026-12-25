@@ -5,7 +5,10 @@ over one clock, and expectations over windows of it) to check against one loaded
 the **subject**. Design note: [`docs/design/vectors.md`](../../../docs/design/vectors.md), which is
 the specification of everything here.
 
-Vector and commissioning runs explicitly select Reference: a `pass` does not establish that a default Checked host can load or run the subject. Checked-load reporting is tracked in [#971](https://github.com/jscott3201/open-control-engine/issues/971).
+A vector run replays every scenario in both execution modes: a `pass` says that Reference gave the
+expected outputs and that Checked, the mode a host runs by default, accepted every frame
+([Both execution modes](#both-execution-modes)). A commissioning run is Reference alone, and its
+receipt says so.
 
 Three of four parts are in. **The format** (issue #519): the crate reads a vector set, checks
 every rule that needs no engine, writes its canonical form and names it with a `spec_id`. **The
@@ -169,15 +172,15 @@ measured against.
 | `VerifyLimits::max_parameters` | 256 per map | `too-many-parameters` | it bounds the passes that order parameter edits (note decision 14) |
 | `VerifyLimits::max_mutants` | 256 | `too-many-mutants` | the bound on the receipt's mutant entries |
 | `VerifyLimits::max_mutant_bytes` | 64 MiB, all mutants together | `too-many-mutant-bytes`, at bind, before any mutant loads | 256 mutants are never 2 GiB in memory; each one is also held to the engine's own `MAX_CXF_BYTES` |
-| `VerifyLimits::max_total_frames` | 2^24 = 16,777,216 | `too-many-frames` | `(N + 1) * scenarios * (1 + mutants)` for the whole run, at bind's budget step; the library's largest set runs 23,337 |
+| `VerifyLimits::max_total_frames` | 2^24 = 16,777,216 | `too-many-frames` | `(N + 1) * scenarios * (2 + mutants)` for the whole run, the subject once per execution mode, at bind's budget step; library v0.3.1's largest, `CHW-0002` with 7 mutants, counts 280,044 |
 | `VerifyLimits::max_total_instants` | 2^28 = 268,435,456 | `too-many-instants` | `(1 + mutants)` times every window's ticks and every diagnostic, at the budget step; the library's largest set compares 41,488 (the work-budget note) |
 | `VerifyLimits::max_total_pairing_work` | 2^25 = 33,554,432 | `compare-refused` with `work-limit-exceeded` | across the subject and all scored mutants: one unit per candidate examined, expectation enqueued, matched expectation visited to freeze its ordinal, and assignment; retries count in full |
-| `VerifyLimits::max_total_load_bytes` | 2^30 = 1,073,741,824 | `too-many-load-bytes` | the subject's and the supplied mutants' bytes times `1 + e + s` (`e` distinct edit lists, `s` scenarios), at the budget step; the library's largest is 847,757 |
-| `VerifyLimits::max_total_frame_bytes` | 2^40 = 1,099,511,627,776 | `too-many-frame-bytes` | `(N + 1) * s` times the same bytes, a frame weighted by the document that runs it, at the budget step; the library's largest is 426,133,620 |
+| `VerifyLimits::max_total_load_bytes` | 2^30 = 1,073,741,824 | `too-many-load-bytes` | twice the subject's bytes, once per execution mode, and the supplied mutants', times `1 + e + s` (`e` distinct edit lists, `s` scenarios), at the budget step; library v0.3.1's largest, `HW-0011` with 12 mutants, counts 15,216,578 |
+| `VerifyLimits::max_total_frame_bytes` | 2^40 = 1,099,511,627,776 | `too-many-frame-bytes` | `(N + 1) * s` times the same bytes, a frame weighted by the document that runs it, at the budget step; library v0.3.1's largest, `AHU-0023` with 9 mutants, counts 6,336,646,368 |
 | `VerifyLimits::max_when_signals` | 16 names per `when` | `too-many-when-signals`, at load | a mask costs its names times its window's ticks; the note's work bound |
 | `VerifyLimits::max_total_aligned_grid_work` | 2^32 = 4,294,967,296 | `too-many-points`, at the budget step | `(1 + mutants)` times every `aligned-grid` tolerance window's ticks squared: that envelope is quadratic in a window's ticks. Four windows at the 32,768-point cap fit. Worst case, measured in a release build on arm64 at exactly 2^32 units: an `x` tolerance triples the grid, about 2.25 ns per unit, and the largest admitted run took about 10 s (4,096 windows of 1,024 ticks with `atolx` 0.3: 9.7 s; four of 32,768: 7.2 s), where funnel at its 1,048,576-point cap takes 0.16 s, linearly (owner ruling of 2026-11-21) |
 | `VerifyLimits::compare` | `CompareLimits::MAX` | `too-many-points` (a tolerance window past the cap of the set's envelope, at the budget step), else `compare-refused` with `work-limit-exceeded` | the limits each envelope comparison runs under: 1,048,576 points for `funnel`, 32,768 for `aligned-grid`, 2^28 units of loop-removal work |
-| `VerifyLimits::replay` | `ReplayLimits::MAX` | `too-many-frames` (its `max_frames` against one scenario's `N + 1`, at bind), else `replay-failed` | the limits each scenario's replay runs under |
+| `VerifyLimits::replay` | `ReplayLimits::MAX` | `too-many-frames` (its `max_frames` against one scenario's `N + 1`, at bind), else `replay-failed` | the limits each scenario's replay runs under; the scenario's two traces share `max_trace_bytes`, and Checked gets what the Reference trace left |
 | `MAX_RECORDED_FAILURES` | 16 per scenario | none: the list stops, `failures_total` keeps the count | the note's failure-record cap, pinned (owner ruling of 2026-11-28, issue #563) |
 | `MAX_RECORDED_WARNINGS` | 16 per scenario | none: the list stops, `warnings_total` keeps the count | the note's warning-row cap, pinned (issue #563) |
 | `MAX_LOAD_WARNINGS` | 64 | none: the list stops, `load_warnings_total` keeps the count | the note's load-warning cap |
@@ -202,12 +205,12 @@ step lists and windows.
 **Running** a set is not linear in the document. Its work grows with the frames it executes,
 weighted by the bytes of the document that runs them, with the instants it compares and with the
 loads it makes: one at bind, one per distinct edit list to try it, one per scenario to run it, on
-the subject and on each mutant. The four budgets bound each of these as an upper bound, checked in
+the subject, once per execution mode, and on each mutant. The four budgets bound each of these as an upper bound, checked in
 one step at bind before any load but the subject's first (the
 [work-budget note](../../../docs/design/vector-work-budget.md)). At the defaults the worst a set
 can ask for is about a minute in `release` on an Apple M5, against hours before #561; the
-library's sets sit 700x to 6,500x under every default. Its memory is bounded: a run holds one
-scenario's trace at a time (unless `keep_traces` asks for all of them), and each expectation keeps
+sets of library v0.3.1 sit 59x or more under every default. Its memory is bounded: a run holds one
+scenario's two traces at a time (unless `keep_traces` asks for all of them), and each expectation keeps
 at most the cap of its own earliest failure records, so the receipt's size is bounded by the caps,
 not by the number of ticks checked.
 
@@ -301,24 +304,28 @@ In order, the first refusal winning:
    set's `params` are held once; each scenario keeps only its own map.
 4. **The work budgets** (the [work-budget note](../../../docs/design/vector-work-budget.md)), in
    this order, the first exceeded winning; each counts every mutant as if it ran every scenario:
-   - frames, `(N + 1) * scenarios * (1 + mutants)`, against `max_total_frames`, after one
+   - frames, `(N + 1) * scenarios * (2 + mutants)`, against `max_total_frames`, after one
      scenario's `N + 1` against the replay limits' `max_frames`;
    - compared instants, `(1 + mutants)` times every window's ticks and every diagnostic, against
      `max_total_instants`;
-   - equivalent fresh-load bytes, `D * (1 + e + s)`, against `max_total_load_bytes`, with `D` the subject's and
-     every supplied mutant's bytes, `e` the distinct non-empty edit lists and `s` the scenarios;
+   - equivalent fresh-load bytes, `D * (1 + e + s)`, against `max_total_load_bytes`, with `D` twice the subject's
+     bytes and every supplied mutant's, `e` the distinct non-empty edit lists and `s` the scenarios;
    - byte-frames, `(N + 1) * s * D`, against `max_total_frame_bytes`.
 
    Each product is taken in `u128` with checked multiplication, so a hostile count refuses and
    never wraps. The step is arithmetic on steps 1 to 3, so it runs before every other load: an
    over-budget set is refused even when the subject would refuse its edits, and it loads no
    mutant.
-5. **The parameter edits**: each distinct effective edit list is tried once, in the order of the
-   first scenario that has it, on a fresh child of the bind seed by the passes the run uses (below), so
+5. **The Checked load**: the subject again, in Checked execution. A subject that only Checked
+   refuses is `subject-load-failed`, and the detail names the mode.
+6. **The parameter edits**: each distinct effective edit list is tried once in each execution mode, in
+   the order of the
+   first scenario that has it, on a fresh child of that mode's seed by the passes the run uses (below), so
    an edit no pass admits is `param-refused` here, at the first scenario holding it, before any
    frame of any scenario runs. No class chains more than two parameters through its rules, so a
-   list takes at most two passes (`tests/parameter_trials.rs` pins it against the catalog).
-6. **The mutants** ([below](#mutant-mode)): each one supplied, within the byte bound, loaded,
+   list takes at most two passes (`tests/parameter_trials.rs` pins it against the catalog). An edit
+   that Reference admits and Checked cannot resume with is `replay-failed` with `engine-setup`.
+7. **The mutants** ([below](#mutant-mode)): each one supplied, within the byte bound, loaded,
    held to the subject's boundary and content id, and given every edit list.
 
 ## The run
@@ -358,11 +365,36 @@ never change a receipt byte. After the run, in order:
 
 A replay that ends in an error is `replay-failed` with a cause from a closed table
 (`REPLAY_FAILURE_CAUSES`: `trace-too-large`, `output-set-changed`, `grid-not-increasing`,
-`engine-setup`, `source`), never a Rust variant name.
+`engine-setup`, `source`, `execution-modes-differ`), never a Rust variant name.
+
+### Both execution modes
+
+Reference execution keeps a NaN or an infinity and goes on. Checked execution, the default of
+`Engine::new()`, refuses the frame at the first non-finite value an active equation makes. A rule
+that divides by zero and compares the quotient can give the right output in Reference and stop a
+host. So after its Reference run each scenario runs once more in Checked, on the same inputs, edits
+and grid (issue #1279):
+
+- **A frame that Checked refuses fails the scenario**, whatever the comparison said. The receipt
+  names the tick, the block's authored IRI and class, and the site of the value. The comparison's
+  own verdict stays beside it as `reference_status`. Checked stops at its first refusal, and the
+  run goes on with the next scenario.
+- **On the frames both modes accept, every time, output bit and warning must agree.** The engine's
+  own suites prove that over its catalog and corpora; the run looks again at the subject in hand.
+  A difference is a fault of the engine, not of the rule: `replay-failed` with
+  `execution-modes-differ`, and no receipt.
+- **No vector can expect a refusal.** The format has no key for it, and no rule needs one. A `when`
+  mask excludes a tick from the comparison, not from the run, so a NaN at a masked tick still fails
+  the scenario.
+- **Mutants run in Reference alone**: a score is about what the expectations notice. A mutant that
+  only Checked would refuse is `survived` when its outputs pass.
+
+A value on a branch that is not active, such as the unselected input of a `CDL.Reals.Switch`,
+stops neither mode.
 
 | Code | Refuses |
 | --- | --- |
-| `subject-load-failed` | a subject the engine refuses to load |
+| `subject-load-failed` | a subject the engine refuses to load, in Reference execution or in Checked, which the detail then names |
 | `unknown-input`, `ambiguous-input`, `duplicate-input`, `input-not-supplied` | input names (`VerifyError::candidates` lists an ambiguous name's matches) |
 | `unknown-output`, `ambiguous-output` | output names |
 | `param-path-unknown`, `param-path-ambiguous`, `param-path-duplicate` | parameter keys |
@@ -421,7 +453,8 @@ order:
 - a frame refused on a mutant fails the scenario as it would for the subject, so a mutant that
   narrows an input bound is caught, not an error;
 - a mutant no scenario fails on `survived`;
-- against a subject that failed or checked nothing, the section is `not_run`.
+- against a subject that failed, was refused by Checked or checked nothing, the section is
+  `not_run`.
 
 The score is `caught` and `total`, with `survived`, never a ratio, and it never changes `passed`.
 
@@ -438,14 +471,20 @@ the vector file's canonical rules. The header is the one the commissioning verif
 `schema` (`oce/receipt/v1`), `kind` (`vectors`), the subject's `content_id` as loaded, the
 `engine_version` (`oce_api::ENGINE_VERSION` as `major.minor.patch`, the version every blob and
 state snapshot of the same build records, without the Cargo version's pre-release suffix; issue
-#593), the set's `spec_id`, `comparison`, `passed`, `receipt_id` and `timings`. `comparison` is
+#593), the set's `spec_id`, `comparison`, `execution_modes`, `passed`, `receipt_id` and `timings`.
+`execution_modes` is the modes that every scenario ran in, read off the traces: `["reference",
+"checked"]`, `[]` for a set with no scenario, and `["reference"]` on a commissioning receipt.
+`comparison` is
 `{ "mode": "exact" }` when no window of the set is a tolerance window, else `{ "mode":
 "tolerance", "envelope", "envelope_version" }` with `funnel` and `funnel@a12fa96` or
 `aligned-grid` and `aligned-grid@1`. The body holds the set's `status` (`pass`, `fail` or
 `no_data`), its `clock` as written, the load-warning codes (at most 64, `load_warnings_total`
 beside them), `funnel_reference` (always `expectation`, read off the header's mode by
 `Receipt::funnel_reference`) under the tolerance mode, the totals, and
-one object per scenario: its verdict, its effective parameter edits by canonical path with the
+one object per scenario: its verdict, the comparison's own as `reference_status`, its Checked run
+(`checked`: its frame counts and, when a frame was refused, the `refusal` with `t`, `tick`, its
+class, the `value`, the `subject`, the `block` with its `block_index`, the `pass` and the `site`),
+its effective parameter edits by canonical path with the
 `content_id` of what ran when it has any, frame and instant counts (`masked` counts the ticks a
 `when` excluded), failure records (`value-mismatch`, `tolerance-exceeded` with its `expected`,
 `actual` and `exceedance`, `diagnostic-missing`, `frame-refused`, each shaped by its code, by tick
@@ -476,6 +515,10 @@ A commissioning run issues the same `Receipt` with `kind: "commissioning"`,
 `comparison: { "mode": "tolerance", "envelope", "envelope_version" }` and
 `ReceiptBody::Commissioning` (see [Running a reference](#running-a-reference)); under `exact` the
 `comparison` object is still `{ "mode": "exact" }` alone, so no vector receipt byte changed.
+
+**Older receipts.** A receipt written by engine 0.13.0 or earlier has no `execution_modes`,
+`checked`, `reference_status` or `checked_frames`: it says nothing about Checked execution, and its
+`status` is what `reference_status` is now. Every `receipt_id` differs from its older one.
 
 ## The schema
 

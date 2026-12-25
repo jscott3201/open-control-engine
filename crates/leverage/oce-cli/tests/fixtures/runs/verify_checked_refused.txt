@@ -1,0 +1,187 @@
+exit: 1
+--- stdout
+{
+  "body": {
+    "clock": {
+      "horizon_s": 600,
+      "step_s": 60
+    },
+    "load_warnings": [],
+    "load_warnings_total": 0,
+    "scenarios": [
+      {
+        "checked": {
+          "frames": {
+            "executed": 11,
+            "refused": 0,
+            "substituted": 0
+          }
+        },
+        "expectations": 1,
+        "failures": [],
+        "failures_total": 0,
+        "frames": {
+          "executed": 11,
+          "refused": 0,
+          "substituted": 0
+        },
+        "instants": {
+          "checked": 11,
+          "failed": 0,
+          "masked": 0,
+          "passed": 11
+        },
+        "name": "both_modes_accept",
+        "params": [],
+        "reference_status": "pass",
+        "status": "pass",
+        "warnings": [],
+        "warnings_total": 0
+      },
+      {
+        "checked": {
+          "frames": {
+            "executed": 3,
+            "refused": 1,
+            "substituted": 0
+          },
+          "refusal": {
+            "block": "CDL.Reals.Divide",
+            "block_index": 0,
+            "pass": "emit",
+            "refusal": "numeric",
+            "site": "output port 0",
+            "subject": "urn:verify:ratio#top.ratio",
+            "t": 180.0,
+            "tick": 3,
+            "value": "positive-infinity"
+          }
+        },
+        "expectations": 1,
+        "failures": [],
+        "failures_total": 0,
+        "frames": {
+          "executed": 11,
+          "refused": 0,
+          "substituted": 0
+        },
+        "instants": {
+          "checked": 11,
+          "failed": 0,
+          "masked": 0,
+          "passed": 11
+        },
+        "name": "refused_while_the_output_is_right",
+        "params": [],
+        "reference_status": "pass",
+        "status": "fail",
+        "warnings": [],
+        "warnings_total": 0
+      },
+      {
+        "checked": {
+          "frames": {
+            "executed": 0,
+            "refused": 1,
+            "substituted": 0
+          },
+          "refusal": {
+            "block": "CDL.Reals.Divide",
+            "block_index": 0,
+            "pass": "emit",
+            "refusal": "numeric",
+            "site": "output port 0",
+            "subject": "urn:verify:ratio#top.ratio",
+            "t": 0.0,
+            "tick": 0,
+            "value": "nan"
+          }
+        },
+        "expectations": 1,
+        "failures": [
+          {
+            "actual": false,
+            "code": "value-mismatch",
+            "expectation": 0,
+            "expected": true,
+            "output": "urn:verify:ratio#top.high",
+            "t": 540.0
+          },
+          {
+            "actual": false,
+            "code": "value-mismatch",
+            "expectation": 0,
+            "expected": true,
+            "output": "urn:verify:ratio#top.high",
+            "t": 600.0
+          }
+        ],
+        "failures_total": 2,
+        "frames": {
+          "executed": 11,
+          "refused": 0,
+          "substituted": 0
+        },
+        "instants": {
+          "checked": 2,
+          "failed": 2,
+          "masked": 0,
+          "passed": 0
+        },
+        "name": "refused_and_wrong",
+        "params": [],
+        "reference_status": "fail",
+        "status": "fail",
+        "warnings": [],
+        "warnings_total": 0
+      }
+    ],
+    "status": "fail",
+    "totals": {
+      "checked_frames": {
+        "executed": 14,
+        "refused": 2,
+        "substituted": 0
+      },
+      "failures": 2,
+      "frames": {
+        "executed": 33,
+        "refused": 0,
+        "substituted": 0
+      },
+      "instants": {
+        "checked": 24,
+        "failed": 2,
+        "masked": 0,
+        "passed": 22
+      },
+      "scenarios": {
+        "fail": 2,
+        "no_data": 0,
+        "pass": 1,
+        "total": 3
+      },
+      "warnings": 0
+    }
+  },
+  "comparison": {
+    "mode": "exact"
+  },
+  "content_id": "oce:canon1:9a1b7f3831e9cf4f4d44bb0391427845d158ea62ae818f5ff06ced68d38277b7",
+  "engine_version": "0.14.0",
+  "execution_modes": [
+    "reference",
+    "checked"
+  ],
+  "kind": "vectors",
+  "passed": false,
+  "receipt_id": "receipt:fnv1a128:07bf259990dd783e2ed1ebdf330c1c1c",
+  "schema": "oce/receipt/v1",
+  "spec_id": "spec:fnv1a128:95b82ddc6b1040d28cf20a286b33ac76",
+  "timings": {
+    "compare_ms": 0,
+    "load_ms": 0,
+    "run_ms": 0
+  }
+}
+--- stderr

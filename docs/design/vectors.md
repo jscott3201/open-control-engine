@@ -16,7 +16,9 @@ the work budgets of the [work-budget note](vector-work-budget.md) (#561) in GitH
 `within`, `of` and `when` keys of a window, the set-level `envelope` and the tolerance receipt.
 The owner ruled on four of them, 38, 41, 49 and 50; the other nine stand as written; see
 [Tolerance windows](#tolerance-windows). The build is #684. 2026-11-21: it landed in
-GitHub #741; see [The tolerance build's readings](#the-tolerance-builds-readings).)*
+GitHub #741; see [The tolerance build's readings](#the-tolerance-builds-readings). 2026-12-25,
+issue #1279: every scenario also runs in Checked execution, the mode a host runs; see
+[Both execution modes](#both-execution-modes).)*
 
 **The version rule, in one sentence.** The format is `oce/vectors/v1` and stays `v1` until 1.0.0: a
 change is made in place, in the PR that rewrites every in-repo fixture and golden, and nothing
@@ -341,18 +343,23 @@ scenario runs. Any failure is an error (exit 2, no receipt), never a failed scen
    each `when` name must resolve to one Boolean input or output.
 4. **Budgets.** *(Amended 2026-11-11, the [work-budget note](vector-work-budget.md), GitHub
    #570.)* Four products must fit their `VerifyLimits` fields, checked in this order: frames
-   `(N + 1) * scenarios * (1 + mutants)` (`max_total_frames`), compared instants
+   `(N + 1) * scenarios * (2 + mutants)` (`max_total_frames`; *amended 2026-12-25, issue #1279:*
+   the subject counts once per execution mode, here and in the two byte budgets), compared instants
    (`max_total_instants`), equivalent fresh-load bytes (`max_total_load_bytes`) and byte-frames
    (`max_total_frame_bytes`). They are arithmetic on steps 1 to 3, so they come before every load
    but the subject's first, and before the parameter trial. *(Added 2026-11-20, decision 48:)*
    straight after the instant budget, a `within` window with more ticks than `CompareLimits`
-   allows for the set's envelope is `too-many-points`.
+   allows for the set's envelope is `too-many-points`. *(Added 2026-12-25, issue #1279:)* then the
+   subject is loaded a second time, in Checked execution; a subject that only Checked refuses is
+   `subject-load-failed`, and its detail names the mode.
 5. **Parameters.** Each scenario's effective edits are resolved and ordered (decision 14).
    *(Amended 2026-11-10, owner ruling with GitHub #558:)* and tried, on a fresh engine,
    by the passes of decision 14, so `param-refused` is found here, before any frame of any
    scenario runs (reading 8). *(Amended 2026-11-11, work-budget ruling 7:)* each distinct effective
    edit list is tried once, in the order of the first scenario that has it, and a refusal names
-   that scenario.
+   that scenario. *(Amended 2026-12-25, issue #1279:)* once in each execution mode. An edit that
+   Reference admits and Checked cannot resume with is `replay-failed` with the cause
+   `engine-setup`.
 6. **Mutants.** Every listed mutant is loaded and validated ([Mutant mode](#mutant-mode)).
 
 Each scenario then runs on a **fresh engine**: start from the pristine
@@ -381,6 +388,61 @@ also sets `TraceOptions::inputs`, so its trace retains the inputs.
    and its reference is checked against its own bounds; a reference outside them, or a
    `CompareError`, is the error `compare-refused` (decision 48).
 
+Then the scenario runs once more, in Checked execution.
+
+## Both execution modes
+
+*(Added 2026-12-25, issue #1279. Decision (owner, 2026-12-20): verification replays every vector in
+both modes, and a Checked refusal fails the vector unless the vector says that it expects one.)*
+
+Reference execution keeps a NaN or an infinity and goes on, as CDL's equations do. Checked
+execution, the default of `Engine::new()` and so what a host runs, refuses a frame at the first
+non-finite value an active equation makes
+([what each mode does](../host-responsibilities.md#refuse-non-finite-real-inputs)). A rule that divides by zero
+and then compares the quotient gives a right output in Reference and stops a host. So each scenario
+runs twice on the same inputs, parameter edits and grid. The first run, in Reference, is compared
+with the expectations. The second, in Checked, says whether a host accepts the frames. The run goes
+on to the next scenario whatever either one said.
+
+**What a pass means.** Both modes accepted every frame of every scenario, and every instant
+checked in the Reference run passed.
+
+**A refusal is a verdict.** The scenario is `fail`, the receipt's `checked.refusal` names the tick,
+the block and the site, and the exit is 1. `reference_status` beside it is the verdict of the
+comparison alone, so a wrong result and a frame that a host refuses are never confused. Checked
+stops at its first refusal, as Reference does under `OnRefusal::Stop`, so a scenario reports one:
+what a later frame would do depends on what the host does with the refused one.
+
+**A mask hides nothing from Checked.** A `when` excludes a tick from the comparison. The frame
+still runs, so a NaN at a masked tick fails no window and still fails the scenario.
+
+**No vector can expect a refusal.** The format has no way to say that a frame is refused, and gains
+none here: no rule in this repository or in the library needs one, and a rule that a host refuses is
+a rule to mend. The exception the decision allows is therefore empty today. A vector that must
+expect one is a change to `oce/vectors/v1`.
+
+**A difference is a fault of the engine.** On every frame both modes accept they must agree on the
+time, on every output bit and on every warning. The engine's own suites hold it to that over its
+catalog and corpora
+(`crates/oce-api/tests/support/catalog_modes.rs`, `crates/oce-graph/src/tests/numeric_corpus.rs`).
+A run looks again at the subject in hand, since both traces are there and the pass costs little. A
+difference is `replay-failed` with the cause `execution-modes-differ`: exit 2 and no receipt,
+because a verdict on the rule would rest on an engine that contradicts itself.
+
+**Mutants run in Reference alone.** A score says whether the expectations notice a defect, and that
+is a comparison. A mutant that Checked would refuse, and whose outputs pass every expectation, is
+`survived`, as before: counting the refusal would turn a gap in the vectors into a catch. A subject
+that Checked refuses does not pass, so its mutants are `not_run`.
+
+**What a run keeps in memory** is one more engine seed for the subject, and both traces of the
+scenario at hand. The two share one replay's `max_trace_bytes`: Checked gets what the Reference
+trace left.
+
+**The receipt cannot claim a mode that did not run.** `execution_modes` is read off the traces, each
+of which records the mode of the engine that made it, and holds the modes that every scenario ran
+in. A Checked record is made only from a trace of that mode. A run whose second engine is not in
+Checked execution is `replay-failed` with `engine-setup`.
+
 ## The receipt
 
 The header is shared by both kinds of receipt, and the table below is its one definition: the
@@ -399,6 +461,7 @@ vector file's rules. Arrays keep the order each row states.
 | `content_id` | string | the `oce:canon1:` id of the subject, or of a commissioning reference's CXF, as loaded, before any parameter edit |
 | `engine_version` | string | the engine version, `major.minor.patch`, as every blob and state snapshot of the same build records it (decision 33) *(amended 2026-11-12, owner ruling with issue #593; it was the facade's Cargo version)* |
 | `spec_id` | string | `spec:fnv1a128:<32 hex>` of the vector set, or of the commissioning spec |
+| `execution_modes` | array of string | the execution modes that every scenario ran in, `reference` first: `["reference", "checked"]` for a set with a scenario, `[]` for a set with none, `["reference"]` for a commissioning receipt, whose run is Reference alone *(added 2026-12-25, issue #1279)* |
 | `comparison` | object | `{ "mode": "exact" }`, the envelope fields absent, when no window of the set uses `within`; else `{ "mode": "tolerance", "envelope", "envelope_version" }`, with `funnel` and `funnel@a12fa96` or `aligned-grid` and `aligned-grid@1`. A commissioning receipt always has the `tolerance` form *(amended 2026-11-20, decision 42)* |
 | `passed` | boolean | `body.status == "pass"` |
 | `receipt_id` | string | `receipt:fnv1a128:<32 hex>` over the canonical receipt with `timings` and `receipt_id` removed |
@@ -420,7 +483,8 @@ byte moved.
 | `load_warnings_total` | integer | always | the count before the cap |
 | `funnel_reference` | string | when `comparison.mode` is `tolerance` | always `expectation`: the envelope of a `within` window is built around `of`. A commissioning receipt records the role per output instead, as `engine` or `trend`, because there the spec chooses it *(added 2026-11-20, decision 38)* |
 | `totals.scenarios` | object | always | `total`, `pass`, `fail`, `no_data` |
-| `totals.frames` | object | always | `executed`, `substituted`, `refused`, summed over scenarios |
+| `totals.frames` | object | always | `executed`, `substituted`, `refused` of the Reference runs, summed over scenarios |
+| `totals.checked_frames` | object | always | the same three of the Checked runs *(added 2026-12-25, issue #1279)* |
 | `totals.instants` | object | always | `checked`, `passed`, `failed`, `masked`, summed over scenarios |
 | `totals.failures`, `totals.warnings` | integer | always | the sums of `failures_total` and `warnings_total` |
 | `scenarios` | array | always | one object per scenario, in file order, at most 4,096 |
@@ -431,16 +495,34 @@ byte moved.
 | Field | Type | Present | Content, order and bound |
 | --- | --- | --- | --- |
 | `name` | string | always | as written |
-| `status` | string | always | `fail` when a frame was refused or `instants.failed > 0`; else `no_data` when `instants.checked == 0`; else `pass` |
+| `status` | string | always | `fail` when `checked.refusal` is present, else `reference_status` *(amended 2026-12-25, issue #1279)* |
+| `reference_status` | string | always | the verdict of the Reference run and its comparison: `fail` when a frame was refused or `instants.failed > 0`; else `no_data` when `instants.checked == 0`; else `pass` *(this was `status` before 2026-12-25)* |
+| `checked` | object | always | the Checked run, below |
 | `params` | array | always | the effective edits as `{ "path", "value" }`, `path` the canonical parameter path, sorted by path bytes; `[]` when there are none; at most 256 |
 | `content_id` | string | when `params` is not empty | `Engine::content_id` after the edits: the id of what ran |
-| `frames` | object | always | `executed`, `substituted`, `refused` |
+| `frames` | object | always | `executed`, `substituted`, `refused` of the Reference run |
 | `expectations` | integer | always | the number of `expect` entries |
 | `instants` | object | always | `checked`, `passed`, `failed`, `masked`; `checked == passed + failed` |
 | `failures` | array | always | by tick, then by expectation index; at most 16 (`MAX_RECORDED_FAILURES`, pinned: *amended 2026-12-01, owner ruling of 2026-11-28, issue #563*); when a frame was refused, the last slot is kept for its `frame-refused` record *(amended 2026-11-10, owner ruling with GitHub #558)* |
 | `failures_total` | integer | always | the count before the cap |
 | `warnings` | array | always | unmatched run-time warnings with `t`, `block`, `code`, `block_index`, optional `instance_path` and `message`, in row then emission order; at most 16 (`MAX_RECORDED_WARNINGS`, pinned, issue #563) |
 | `warnings_total` | integer | always | the count before the cap |
+
+**The Checked run**, `checked` *(added 2026-12-25, issue #1279)*. The last seven rows describe a
+non-finite value and are present when `refusal` is `numeric`; for another class the engine names no
+block. `index` and port numbers count from zero.
+
+| Field | Type | Present | Content |
+| --- | --- | --- | --- |
+| `frames` | object | always | `executed`, `substituted`, `refused` of the Checked run; the ticks after a refused one are not tried and not counted |
+| `refusal` | object | when a frame was refused | the rows below; also present for a frame that both modes refuse |
+| `refusal.t`, `refusal.tick` | number, integer | always | the refused tick, as a time and as its number on the clock |
+| `refusal.refusal` | string | always | the kebab-case `EngineRefusal` class (decision 25), `numeric` for a non-finite value |
+| `refusal.value` | string | `numeric` | `nan`, `positive-infinity` or `negative-infinity` |
+| `refusal.subject` | string | when the engine has one | the authored IRI of the block, or the path of a boundary input |
+| `refusal.block`, `refusal.block_index` | string, integer | for a block | its class path, and its index in the executable |
+| `refusal.pass` | string | for a block | `seed`, `state-entry`, `advance`, `emit`, `update` or `commit` |
+| `refusal.site` | string | `numeric` | `input port N`, `output port N`, `expression <name>` or `internal word N` of the block, or `boundary input N` |
 
 **The two record caps are pinned** *(owner ruling of 2026-11-28, issue #563; amended
 2026-12-01)*. A vector receipt is always issued at 16 recorded failures and 16 recorded
@@ -471,7 +553,7 @@ and the count is zero in a set with no `when` *(amended 2026-11-20, decision 46)
 
 | Field | Type | Present | Content, order and bound |
 | --- | --- | --- | --- |
-| `status` | string | always | `scored`, or `not_run` when the subject did not pass |
+| `status` | string | always | `scored`, or `not_run` when the subject did not pass, a frame that only Checked refuses included |
 | `total`, `caught`, `survived` | integer | always | `total` is the number listed; the other two are zero under `not_run` |
 | `entries` | array | always | one object per listed mutant, in file order, at most 256 |
 | `entries[].path` | string | always | as the set writes it |
@@ -501,6 +583,7 @@ A pass over a one-scenario set:
   "engine_version": "0.5.0",
   "spec_id": "spec:fnv1a128:7b1e…",
   "comparison": { "mode": "exact" },
+  "execution_modes": ["reference", "checked"],
   "passed": true,
   "receipt_id": "receipt:fnv1a128:c4a9…",
   "timings": { "load_ms": 0, "run_ms": 0, "compare_ms": 0 },
@@ -511,12 +594,14 @@ A pass over a one-scenario set:
     "totals": {
       "scenarios": { "total": 1, "pass": 1, "fail": 0, "no_data": 0 },
       "frames": { "executed": 31, "substituted": 0, "refused": 0 },
+      "checked_frames": { "executed": 31, "substituted": 0, "refused": 0 },
       "instants": { "checked": 31, "passed": 31, "failed": 0, "masked": 0 },
       "failures": 0, "warnings": 0
     },
     "scenarios": [ {
-      "name": "transient_overlap", "status": "pass", "params": [],
+      "name": "transient_overlap", "status": "pass", "reference_status": "pass", "params": [],
       "frames": { "executed": 31, "substituted": 0, "refused": 0 },
+      "checked": { "frames": { "executed": 31, "substituted": 0, "refused": 0 } },
       "expectations": 1,
       "instants": { "checked": 31, "passed": 31, "failed": 0, "masked": 0 },
       "failures": [], "failures_total": 0, "warnings": [], "warnings_total": 0
@@ -530,8 +615,9 @@ the in-repo test asserts the delay fires):
 
 ```json
 {
-  "name": "both_open", "status": "fail", "params": [],
+  "name": "both_open", "status": "fail", "reference_status": "fail", "params": [],
   "frames": { "executed": 31, "substituted": 0, "refused": 0 },
+  "checked": { "frames": { "executed": 31, "substituted": 0, "refused": 0 } },
   "expectations": 2,
   "instants": { "checked": 31, "passed": 30, "failed": 1, "masked": 0 },
   "failures": [ {
@@ -539,6 +625,28 @@ the in-repo test asserts the delay fires):
     "t": 900.0, "expected": false, "actual": true, "code": "value-mismatch"
   } ],
   "failures_total": 1, "warnings": [], "warnings_total": 0
+}
+```
+
+A scenario whose outputs are right and whose fourth frame a host refuses (from
+`tests/fixtures/receipts/checked_refused.receipt.json`):
+
+```json
+{
+  "name": "refused_while_the_output_is_right", "status": "fail", "reference_status": "pass",
+  "params": [],
+  "frames": { "executed": 11, "substituted": 0, "refused": 0 },
+  "checked": {
+    "frames": { "executed": 3, "substituted": 0, "refused": 1 },
+    "refusal": {
+      "t": 180.0, "tick": 3, "refusal": "numeric", "value": "positive-infinity",
+      "subject": "urn:verify:ratio#top.ratio", "block": "CDL.Reals.Divide", "block_index": 0,
+      "pass": "emit", "site": "output port 0"
+    }
+  },
+  "expectations": 1,
+  "instants": { "checked": 11, "passed": 11, "failed": 0, "masked": 0 },
+  "failures": [], "failures_total": 0, "warnings": [], "warnings_total": 0
 }
 ```
 
@@ -589,6 +697,8 @@ The set names its mutants; the caller supplies each one's bytes.
 - **Caught** when at least one scenario fails on it; a mutant's run stops at its first failing
   scenario, which the receipt names with its first failure. **Survived** otherwise. A frame-class
   refusal fails the scenario for a mutant as for the subject; a run-class refusal is an error.
+  *(Added 2026-12-25, issue #1279:)* a mutant runs in Reference execution alone, so a frame that
+  only Checked would refuse is no catch ([Both execution modes](#both-execution-modes)).
 - The score is the integer pair `caught` and `total`, with `survived` beside them. There is no
   ratio and no float.
 
@@ -620,7 +730,7 @@ receipt.
 | `unknown-warning-code` | load | an unrecognized runtime warning code |
 | `instant-off-cadence` | load | a diagnostic `at_s` that is not a tick of the clock |
 | `mutant-path-invalid`, `duplicate-mutant` | load | a mutant path that is absolute, has a `..`, `.` or empty segment or a backslash, or repeats |
-| `subject-load-failed` | bind | a subject the engine refuses to load |
+| `subject-load-failed` | bind | a subject the engine refuses to load, in Reference execution or *(added 2026-12-25)* in Checked, which the detail then names |
 | `unknown-input`, `ambiguous-input`, `duplicate-input`, `input-not-supplied` | bind | input names |
 | `unknown-output`, `ambiguous-output` | bind | output names |
 | `param-path-unknown`, `param-path-ambiguous`, `param-path-duplicate` | bind | a parameter key that matches nothing, matches several, or resolves to the parameter another key of the same map names |
@@ -637,7 +747,7 @@ receipt.
 | `mutant-param-refused` | bind | a mutant that refuses a parameter edit the subject admits, with the cause `param-range`, `param-type`, `param-structural` or `param-path-unknown` *(added 2026-11-11, owner ruling with part 3; amended 2026-11-22, issue #748: `param-structural` is unreachable here, since a block carries only the parameters its class declares and no parameter name is settable on one class and structural on another, so an edit the subject admits is never structural on a mutant)* |
 | `run-refused` | run | an `EngineRefusal::Run` refusal: about the run, not a frame |
 | `compare-refused` | run | exhausted diagnostic pairing work (`work-limit-exceeded`), or a window the envelope gave no result for, with a `cause` from a closed table `oce-verify` owns: the funnel port's ten `CompareError` codes (`invalid-tolerance`, `length-mismatch`, `empty-series`, `too-many-points`, `non-finite-sample`, `x-not-non-decreasing`, `mismatched-endpoints`, `work-limit-exceeded`, `loop-removal-undefined`, `non-finite-envelope`) and `reference-outside-envelope`. A loaded set can reach four of them: `work-limit-exceeded`, `loop-removal-undefined`, `non-finite-envelope` and `reference-outside-envelope`; load and bind refuse the others first *(added 2026-11-20)* |
-| `replay-failed` | run | any other `ReplayError`, with `cause` from a closed kebab-case table `oce-verify` owns and pins (`trace-too-large`, `output-set-changed`, `grid-not-increasing`, `engine-setup`, `source`), never a Rust variant name; `engine-setup` also covers every replay error the table does not name *(amended 2026-11-10, reading 1)* |
+| `replay-failed` | run | any other `ReplayError`, with `cause` from a closed kebab-case table `oce-verify` owns and pins (`trace-too-large`, `output-set-changed`, `grid-not-increasing`, `engine-setup`, `source`, `execution-modes-differ`), never a Rust variant name; `engine-setup` also covers every replay error the table does not name *(amended 2026-11-10, reading 1; `execution-modes-differ` added 2026-12-25, issue #1279)* |
 
 The first four rows reuse the spellings `oce-cli` already prints for the wire form, so `oce vocab`
 has one word per refusal. The parameter codes are spelled `param-path-…` because

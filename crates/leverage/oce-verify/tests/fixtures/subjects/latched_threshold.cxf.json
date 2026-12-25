@@ -1,0 +1,23 @@
+{
+  "@context": {"S231": "http://data.ashrae.org/S231#"},
+  "@graph": [
+    {"@id": "urn:verify:latched#top", "@type": "S231:Block",
+     "S231:containsBlock": [{"@id": "urn:verify:latched#top.below"}],
+     "S231:hasInput": [{"@id": "urn:verify:latched#top.u"}],
+     "S231:hasOutput": [{"@id": "urn:verify:latched#top.low"}]},
+    {"@id": "urn:verify:latched#top.below", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.LessThreshold",
+     "S231:hasParameter": [{"@id": "urn:verify:latched#top.below.t"}, {"@id": "urn:verify:latched#top.below.h"}],
+     "S231:hasInput": [{"@id": "urn:verify:latched#top.below.u"}],
+     "S231:hasOutput": {"@id": "urn:verify:latched#top.below.y"}},
+    {"@id": "urn:verify:latched#top.below.t",
+     "S231:value": {"@value": "1.7976931348623157e308", "@type": "http://www.w3.org/2001/XMLSchema#double"}},
+    {"@id": "urn:verify:latched#top.below.h",
+     "S231:value": {"@value": "1.7976931348623157e308", "@type": "http://www.w3.org/2001/XMLSchema#double"}},
+    {"@id": "urn:verify:latched#top.below.u", "@type": "S231:RealInput", "S231:isOfDataType": {"@id": "S231:Real"}},
+    {"@id": "urn:verify:latched#top.below.y", "@type": "S231:BooleanOutput", "S231:isOfDataType": {"@id": "S231:Boolean"},
+     "S231:isConnectedTo": {"@id": "urn:verify:latched#top.low"}},
+    {"@id": "urn:verify:latched#top.u", "@type": "S231:RealInput", "S231:isOfDataType": {"@id": "S231:Real"},
+     "S231:isConnectedTo": {"@id": "urn:verify:latched#top.below.u"}},
+    {"@id": "urn:verify:latched#top.low", "@type": "S231:BooleanOutput", "S231:isOfDataType": {"@id": "S231:Boolean"}}
+  ]
+}

@@ -621,7 +621,8 @@ From the 0.9.0 API pass:
 
 - **Execution and diagnostics:** remove the numeric-probe cost from Reference execution (#964);
   give blob hosts a block-index-to-instance-IRI map (#967); report Checked-load refusals with
-  a code in load receipts and `oce check` (#971); and harden diagnostic list closure, validator
+  a code in load receipts and `oce check` (#971; `oce verify` runs every vector in Checked
+  execution too since #1279); and harden diagnostic list closure, validator
   identity copies and the reader's source map (#970).
 - **Authoring and verification:** decide which parameter expressions to preserve, including
   trim's delay sum (#942); share the OBC §8.6 element-name formatter and parser (#962); and

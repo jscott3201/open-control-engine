@@ -4,7 +4,8 @@
 //! whose `expect` is empty), and AHU-0016's set with its three mutants (`tests/fixtures/AHU-0016/`:
 //! two caught, one survivor), and four receipts of tolerance windows against the `signals` subject
 //! (a pass, a failure, a masked window under `aligned-grid` and an all-masked `no_data`
-//! scenario), each compared byte for byte. They regenerate only through the crate's
+//! scenario), and a set of which Checked execution refuses two scenarios, each compared byte for
+//! byte. They regenerate only through the crate's
 //! bless switch (`OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`); every receipt embeds the
 //! engine version, so a bump of the workspace version's major, minor or patch re-blesses them (a
 //! change of its pre-release suffix alone does not). Re-copying a rule can move its receipts too.
@@ -445,19 +446,19 @@ fn each_tolerance_receipt_id_is_the_one_derived_outside_the_crate() {
     for (name, id) in [
         (
             "tolerance_pass",
-            "receipt:fnv1a128:75c5e9f0ec9f6165f5c20ef9db22df8c",
+            "receipt:fnv1a128:2308a04f9e8ee6d0d2672c62e7004a17",
         ),
         (
             "tolerance_fail",
-            "receipt:fnv1a128:6fce3cd70468a75d07547c161dbfb9d3",
+            "receipt:fnv1a128:3025a854e734d127eea179036f665323",
         ),
         (
             "tolerance_masked",
-            "receipt:fnv1a128:15266aa7be529faf7ae0adb9ceb799a7",
+            "receipt:fnv1a128:0b9046929f25036f84c8c0f46b5ca080",
         ),
         (
             "tolerance_no_data",
-            "receipt:fnv1a128:703d2193567f180b02c4bab6553e2b5b",
+            "receipt:fnv1a128:08b9b944cde2ad9ec5b60cb33ed9cca1",
         ),
     ] {
         let receipt = run(&tolerance(name), &VerifyOptions::default());

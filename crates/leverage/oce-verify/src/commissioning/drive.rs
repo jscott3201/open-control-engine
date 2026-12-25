@@ -120,7 +120,10 @@ pub(crate) fn drive(
             .map_err(|error| replay_failed(subject, &error))?;
         let trace = replay.trace();
         for row in &trace.refusals()[read..] {
-            if let RefusalCause::Engine { refusal, message } = &row.cause {
+            if let RefusalCause::Engine {
+                refusal, message, ..
+            } = &row.cause
+            {
                 let time = usize::try_from(row.frame)
                     .ok()
                     .and_then(|frame| trace.times().get(frame))
