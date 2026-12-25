@@ -200,11 +200,18 @@ The ways out, in order of cost:
    words there (`InvalidRegion`), and a sampled class may; a model without such a block accepts them
    and loses the time between, with no error.
 
-`Derivative`, `LimitSlewRate` and `Ramp` hold their inputs too, but their state stays between its
-last value and the held input, so it does not overflow. The output of `Derivative`,
-`(k/T)*(u - x)`, can overflow while the state `x` is still near a huge earlier `u`. Such a frame is
-refused whatever its `u` is, at the last accepted time too. Submit frames with `k = 0`, if `k` is a
-host input, until `x` has decayed to the corrected `u`. Otherwise load the model again, as above.
+`Derivative`, `LimitSlewRate` and `Ramp` hold their inputs too. After the first frame their state
+stays between its last value and the held input, so it does not overflow. The output of
+`Derivative`, `(k/T)*(u - x)`, can: its state `x` moves toward a huge held `u`, and a frame with an
+ordinary `u` is then refused. So is the same frame at any later time, because the refused one
+replaced nothing. The ways out, in order of cost:
+
+1. **Submit a frame at the last accepted time** with a corrected `u`. There `x` is what it was at
+   that frame, so the frame is accepted unless `x` was already huge then, for example after a huge
+   first `u`. As above, this needs a `u` that comes from host inputs alone.
+2. **If that frame is refused too, submit frames with `k = 0`** and the corrected `u`, where `k` is
+   a host input, until `x` has decayed to that `u`.
+3. **Load the model again**, as above.
 
 ### On a `no_std` target
 

@@ -275,33 +275,68 @@ fn the_largest_finite_inputs_overflow_no_step() {
     assert_eq!(output(&checked.live, 0).to_bits(), 0);
 }
 
-/// The output of `Derivative` can overflow while its state is still near a huge earlier `u`. The
-/// state itself never does, so frames that keep the gain down are accepted, and the state leaves.
+/// A frame that gives the derivative `k`, `T = 1` and `u`, and the bits of its output.
+fn derivative_frame(
+    checked: &mut CheckedExecutable<'_>,
+    (t, k, u): (f64, f64, f64),
+) -> Result<u64, CheckedFrameError> {
+    let values = frame_of(k, 1.0, [u, 0.0, 0.0], true);
+    checked.execute_frame(t, &values, &NoopDiagnostics)?;
+    Ok(output(&checked.live, 0).to_bits())
+}
+
+/// Whether the derivative's output overflowed downward, from a state far above `u`.
+fn overflows_downward(frame: &Result<u64, CheckedFrameError>) -> bool {
+    matches!(
+        frame,
+        Err(CheckedFrameError::Numeric(NumericFault {
+            kind: NumericKind::NegativeInfinity,
+            origin: NumericOrigin::Block {
+                index: 0,
+                pass: NumericPass::Emit,
+                ..
+            },
+        }))
+    )
+}
+
+/// The output of `Derivative` can overflow because the interval took its state toward a huge held
+/// `u`. The refused frame keeps the state from before that interval, so a frame at the last
+/// accepted time with a corrected `u` is accepted, and the interval then follows that `u`.
+#[test]
+fn a_corrected_input_at_the_last_accepted_time_frees_a_derivative_from_a_huge_one() {
+    let bytes = one_of_each_decay();
+    let mut checked = CheckedExecutable::from_blob(&bytes).unwrap();
+    let mut frame = |t, k, u| derivative_frame(&mut checked, (t, k, u));
+    assert_eq!(frame(0.0, 1.0, 0.0).unwrap(), 0);
+    // The huge `u` is accepted: the state is still 0, and the gain is 1.
+    assert_eq!(frame(1.0, 1.0, 1.7e308).unwrap(), 1.7e308f64.to_bits());
+    // Each interval from there ends with the state near it.
+    for t in [2.0, 50.0, 1e6] {
+        let refused = frame(t, 10.0, 5.0);
+        assert!(overflows_downward(&refused), "at {t}: {refused:?}");
+    }
+    assert_eq!(frame(1.0, 10.0, 5.0).unwrap(), 50.0f64.to_bits());
+    assert_eq!(frame(50.0, 10.0, 5.0).unwrap(), 0);
+}
+
+/// Where the state was huge at the last accepted frame already, a corrected `u` at that time does
+/// not help. After the first frame the state itself does not overflow, so frames that keep the
+/// gain down are accepted, and the state leaves.
 #[test]
 fn a_derivative_with_a_huge_state_is_refused_until_a_small_gain_lets_it_decay() {
     let bytes = one_of_each_decay();
     let mut checked = CheckedExecutable::from_blob(&bytes).unwrap();
-    let mut frame = |t: f64, k: f64, u: f64| {
-        let values = frame_of(k, 1.0, [u, 0.0, 0.0], true);
-        checked.execute_frame(t, &values, &NoopDiagnostics)?;
-        Ok::<u64, CheckedFrameError>(output(&checked.live, 0).to_bits())
-    };
+    let mut frame = |t, k, u| derivative_frame(&mut checked, (t, k, u));
     // `x` starts at `u`, so the first output is zero.
     assert_eq!(frame(0.0, 10.0, 1e308).unwrap(), 0);
     // `10 * (20 - x)` overflows at every time, the last accepted one included.
     for t in [0.0, 1.0, 2.0] {
-        assert!(matches!(
-            frame(t, 10.0, 20.0),
-            Err(CheckedFrameError::Numeric(NumericFault {
-                kind: NumericKind::NegativeInfinity,
-                origin: NumericOrigin::Block {
-                    index: 0,
-                    pass: NumericPass::Emit,
-                    ..
-                },
-            }))
-        ));
+        let refused = frame(t, 10.0, 20.0);
+        assert!(overflows_downward(&refused), "at {t}: {refused:?}");
     }
+    // A `u` near the state is accepted at the same gain: the difference is what overflows.
+    assert_eq!(frame(1.0, 10.0, 1e308).unwrap(), 0);
     // With `k = 0` the frame passes and holds the corrected input, and `x` becomes that input.
     assert_eq!(frame(2.0, 0.0, 20.0).unwrap(), (-0.0f64).to_bits());
     assert!(

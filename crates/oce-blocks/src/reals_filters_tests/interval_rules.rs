@@ -99,12 +99,30 @@ fn a_nan_input_makes_the_output_nan_from_the_next_frame_to_the_end_of_the_run() 
 }
 
 #[test]
-fn a_nan_input_that_a_repeated_time_replaces_never_enters_the_output() {
+fn a_repeated_time_keeps_a_nan_input_out_of_the_output_except_at_the_first_frame() {
     let block = limiter(2.0, -3.0, 0.5);
     let steps = [(0.0, 1.0), (1.0, f64::NAN), (1.0, 9.0), (2.0, 9.0)];
     let (trace, region) = drive(&block, &steps);
     assert_trace_bits(&trace, &[1.0, 1.0, 1.0, 3.0].map(f64::to_bits));
     assert_eq!(region[..], [3.0f64.to_bits(), 9.0f64.to_bits()]);
+
+    // The first frame's `u` is the output at once, and a repeated time keeps the output.
+    let steps = [(0.0, f64::NAN), (0.0, 5.0), (1.0, 5.0), (100.0, 5.0)];
+    let (trace, region) = drive(&block, &steps);
+    assert_trace_bits(&trace, &[CANONICAL_NAN; 4]);
+    assert_eq!(region[..], [CANONICAL_NAN, 5.0f64.to_bits()]);
+}
+
+#[test]
+fn an_infinite_output_held_against_the_same_infinity_stores_the_canonical_nan() {
+    // The advance computes `inf - inf`. x86_64 gives that new NaN a set sign bit and aarch64 does
+    // not, so only on x86_64 does this test see an advance that stores the NaN as computed.
+    let block = limiter(2.0, -3.0, 0.5);
+    for u in [f64::INFINITY, f64::NEG_INFINITY] {
+        let (trace, region) = drive(&block, &[(0.0, u), (1.0, u)]);
+        assert_trace_bits(&trace, &[u.to_bits(), CANONICAL_NAN]);
+        assert_eq!(region[..], [CANONICAL_NAN, u.to_bits()]);
+    }
 }
 
 #[test]

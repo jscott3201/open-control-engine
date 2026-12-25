@@ -96,11 +96,11 @@ pub(crate) const DERIVATIVE_STATE_WORDS: usize = 4;
 ///   the interval after it (`h/inf = 0`).
 /// - **Taint vs. poison:** the state never reads `k` after the first frame, so a non-finite `k`
 ///   taints only that frame's `y` (NaN emits leave canonicalized). A non-finite `u` shows in its
-///   own frame's `y` and enters `x` over the interval after it, so a repeated time that replaces it
-///   leaves `x` untouched. `x` is poisoned by that, or by a first-frame seed
-///   `x = u - T*y_start/k` that goes non-finite when the `|k| < eps` guard does not short-circuit
-///   it (the guard seeds `x = u` without reading `T`, so even a NaN `T` leaves the state
-///   recoverable there). A NaN `x` stays NaN. An infinite `x` becomes the held `u` again after an
+///   own frame's `y`. After the first frame it enters `x` over the interval that follows, so a
+///   repeated time that replaces it leaves `x` untouched. `x` is poisoned by that, or by a
+///   first-frame seed `x = u - T*y_start/k` that goes non-finite, which a repeated time keeps. The
+///   `|k| < eps` guard seeds `x = u` without reading `T`, so even a NaN `T` leaves the state
+///   recoverable there. A NaN `x` stays NaN. An infinite `x` becomes the held `u` again after an
 ///   interval long enough for the decay to round to complete (`h/T_nonZero` above about 37.4),
 ///   and NaN after a shorter one. Poisoning itself carries no diagnostic; a warn accompanies it only
 ///   when the same tick's `T` independently crossed the floor. Checked execution refuses the
@@ -233,8 +233,9 @@ const LIMIT_SLEW_RATE_STATE_WORDS: usize = 2;
 /// - `[S]`, feedthrough `y <- {u}` whatever `enable` is, not a loop cut.
 /// - **NaN sticks** (decision D7 of the design note). In reference execution one NaN `u` makes `y`
 ///   NaN from the next frame to the end of the run, because the source has no reinitialisation;
-///   only a restored snapshot or a new run clears it. A NaN `u` that a repeated time replaces never
-///   enters `y`. An infinite `u` moves `y` at the finite limiting rate.
+///   only a restored snapshot or a new run clears it. A repeated time that replaces the NaN keeps
+///   it out of `y`, except at the first frame: `y` is that NaN at once, and stays. An infinite `u`
+///   moves `y` at the finite limiting rate, or is `y` at the first frame.
 ///   Checked execution refuses the frame that supplies either.
 ///
 /// State words: `y`, the held `u`. A disabled block stores `u` in both and reads neither.

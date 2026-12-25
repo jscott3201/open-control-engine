@@ -58,7 +58,9 @@ fn active_rises(ctx: &Ctx<'_>, active: bool, region: &[u64]) -> bool {
 /// - A frame at the previous frame's time keeps the internal value and replaces the held inputs.
 /// - **NaN sticks until `active` next rises** (decision D7 of the design note). In reference
 ///   execution a NaN `u` while `active` makes the internal value NaN from the next frame on; the
-///   source reinitialises it only on a rising `active`. An infinite `u` moves it at the finite rate.
+///   source reinitialises it only on a rising `active`. A repeated time that replaces the NaN keeps
+///   it out, except where the internal value starts from it: at the first frame, or where `active`
+///   rises. An infinite `u` moves the value at the finite rate, or is its start there.
 ///   Checked execution refuses the frame that supplies either.
 ///
 /// State words: the internal value, the previous `active`, the held `u`.

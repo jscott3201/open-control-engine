@@ -172,6 +172,47 @@ fn a_nan_input_that_never_starts_an_active_interval_leaves_no_trace() {
 }
 
 #[test]
+fn a_nan_input_that_starts_the_internal_value_outlasts_a_repeated_time() {
+    // At the first frame, and where `active` rises: the internal value is that frame's `u`.
+    let five = [(1.0, 5.0, true), (2.0, 5.0, true), (100.0, 5.0, true)];
+    for start in [
+        vec![(1.0, f64::NAN, true)],
+        vec![(0.0, 1.0, false), (1.0, f64::NAN, true)],
+    ] {
+        let steps = [&start[..], &five].concat();
+        let (trace, region) = drive(&RAMP, &steps);
+        assert_trace_bits(&trace[start.len() - 1..], &[CANONICAL_NAN; 4]);
+        assert_eq!(region[..], [CANONICAL_NAN, 1, 5.0f64.to_bits()]);
+    }
+}
+
+#[test]
+fn an_infinite_value_held_against_the_same_infinity_stores_the_canonical_nan() {
+    // The advance computes `inf - inf`. x86_64 gives that new NaN a set sign bit and aarch64 does
+    // not, so only on x86_64 does this test see an advance that stores the NaN as computed.
+    for u in [f64::INFINITY, f64::NEG_INFINITY] {
+        let (trace, region) = drive(&RAMP, &[(0.0, u, true), (1.0, u, true)]);
+        assert_trace_bits(&trace, &[u.to_bits(), CANONICAL_NAN]);
+        assert_eq!(region[..], [CANONICAL_NAN, 1, u.to_bits()]);
+    }
+}
+
+#[test]
+fn a_time_constant_down_to_the_source_bound_is_used_as_given() {
+    // `Td = 1e-14` lies between this block's floor of 1e-15 and the 1e-13 of the two filters. The
+    // band is `Td` times the rate, 10, so a step of 1 is all lag: 1 - e^-1 after one `Td`.
+    let ramp = Ramp {
+        raising_slew_rate: 1e15,
+        falling_slew_rate: -1e15,
+        td: 1e-14,
+    };
+    let steps = [(0.0, 0.0, true), (0.0, 1.0, true), (1e-14, 1.0, true)];
+    let (trace, _) = drive(&ramp, &steps);
+    let units = units_of(1.0, real(&trace[2]), 0.632_120_558_828_557_7);
+    assert!(units <= 13.0, "{trace:?}: {units}");
+}
+
+#[test]
 fn one_interval_equals_the_same_interval_in_parts_with_the_inputs_held() {
     let last = |cuts: &[f64], end: f64| {
         let mut steps = vec![(0.0, 0.0, true), (0.0, 4.0, true)];
