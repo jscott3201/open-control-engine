@@ -56,7 +56,8 @@ use crate::state_program::ProgramRecord;
 /// authored identity, a value no snapshot carries (an enumeration with no descriptor) or a
 /// stateful block with no registered state contract (no registry block is one, see the module
 /// documentation), and [`EngineStateError::MalformedSnapshot`] at offset 0 for a manifest that the
-/// decoder of its own snapshot would refuse, for example one with a repeated connection.
+/// decoder of its own snapshot would refuse. Validation refuses such a graph first, a repeated
+/// connection for example, so only a graph that skipped it gets here with one.
 /// [`OcError::Validate`] carrying one `resource-limit-exceeded` error naming the length, for a
 /// snapshot past the cap.
 pub(crate) fn durable_program(

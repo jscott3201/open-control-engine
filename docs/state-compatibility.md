@@ -241,9 +241,9 @@ refuses it there (`MalformedSnapshot` at offset 22).
 The byte cap is 67,108,864 inclusive. It bounds the whole snapshot, so it also bounds the state
 words a capturable model may hold. Most classes hold a few words, but `CDL.Reals.MovingAverage`
 sizes its checkpoint ring from `delta`: 4110 words (about 33 KB) for `delta ≤ 1024 s`, about
-`4·delta` words up to 65536 s, and at most 262158 words (about 2.1 MB). A model with a few dozen
-maximum-size windows loads and runs, but `state_snapshot` refuses it with `SnapshotTooLarge`.
-Nothing checks this total at load. Integers and Real/state words are little-endian; Real payloads
+`4·delta` words up to 65536 s, and at most 262158 words (about 2.1 MB). A model can hold 15
+maximum-size windows: a load refuses more than 4,194,304 state words (`StateTooLarge`), and it
+counts the whole snapshot against the byte cap. Integers and Real/state words are little-endian; Real payloads
 preserve all bits, including signed zero and NaN payloads. Strings are length-prefixed UTF-8.
 Compound keys sort by complete encoded key bytes (including little-endian lengths/indices), not
 Rust numeric or natural string ordering. Named parameter and input-definition paths use UTF-8

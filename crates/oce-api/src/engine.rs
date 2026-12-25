@@ -188,8 +188,7 @@ impl Engine {
     /// constructed blocks exceed [`oce_graph::MAX_CONSTRUCTED_WORDS`], the graph has an algebraic
     /// loop or its state exceeds [`oce_graph::MAX_STATE_WORDS`], in that order; [`OcError::Load`]
     /// if semantic resolution or the projection fails; [`OcError::State`] if no durable snapshot
-    /// can be taken of it (a connector with no IRI, two blocks under one IRI, a repeated
-    /// connection), last. A test gives a hand-built graph the identities a load requires with `tests::common::identified` (issue
+    /// can be taken of it (a connector with no IRI, two blocks under one IRI), last. A test gives a hand-built graph the identities a load requires with `tests::common::identified` (issue
     /// #817). Never panics on host input covered by the validation seam (R-ERR-1).
     #[cfg(test)]
     pub(crate) fn build_model_in_memory(

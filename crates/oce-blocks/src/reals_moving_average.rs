@@ -258,9 +258,9 @@ fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64
 /// smaller, and a very short one changes nothing.
 ///
 /// **Snapshot size.** These words are part of every engine state snapshot, and a snapshot is
-/// capped at 64 MiB (`oce-api`), so a model holding a few dozen maximum-size windows still runs
-/// but has `state_snapshot` refuse it with `SnapshotTooLarge`. Budget long windows accordingly;
-/// nothing at load checks the total.
+/// capped at 64 MiB (`oce-api`). A model can hold 15 maximum-size windows: a load refuses more
+/// than 4,194,304 state words in all, and a model whose snapshot would pass the cap. Budget long
+/// windows accordingly.
 ///
 /// **Exactness and coalescing.** A new tick coalesces into the newest checkpoint only when it is
 /// less than `2r` after the checkpoint before that. The output is therefore bit-identical to an

@@ -753,7 +753,9 @@ capture that succeeded.
 A checkpoint costs its buffers. The record it shares with the engine is part of what a loaded
 program keeps, and is as large as the program's manifest
 ([measured figures](benchmarks.md#engine-child-and-snapshot-bytes)). A checkpoint of a program that
-nothing else holds any more keeps that record until its next capture or its end.
+nothing else holds any more keeps that record until its next capture or its end. That capture then
+frees the whole record, which takes longer than the copy. If it matters on the thread that runs the
+frames, drop such a checkpoint on another thread.
 
 `Engine::state_snapshot` returns the engine-owned canonical bytes needed to continue a run. It does
 not write them anywhere. `Engine::checkpoint`, `checkpoint_into`, `state_snapshot`,

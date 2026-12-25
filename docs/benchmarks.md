@@ -47,9 +47,10 @@ settled process-wide initialization. It measures no time. Print the figures with
   of the block paths) and, in Checked, candidate workspace.
 - **Tuned program:** heap a child adds when the host first tunes it, with `halt`, `set_param` and
   `resume`: a graph of its own, which it keeps and which later edits write into, and a program
-  record of its own, which each later edit replaces. Both share the names and other text of the
-  graph they are made from, so the figure leaves those out. A dash marks a document with no
-  parameter that a host can set.
+  record of its own, which each later edit replaces. Both share the names of blocks and connectors
+  with the graph they are made from, so the figure leaves those out. The record has its own copies
+  of class paths, parameter names, `String` parameter values and boundary output names, and those
+  count. A dash marks a document with no parameter that a host can set.
 - **Snapshot:** the length of `Engine::state_snapshot` after one accepted frame at model time zero
   with the harness's constant inputs. Before the first frame each snapshot is 8 B shorter: it has
   no previous frame time.
