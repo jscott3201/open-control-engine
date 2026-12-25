@@ -131,10 +131,10 @@ libm-dependent Real goldens through the inventory: exact on the two qualified Li
 cases compare exactly while its single `Sin` case is inventoried. Boolean outputs in the aligned
 suites still compare by bits even in that mode (`crates/oce-conformance/src/aligned.rs:214`), so
 all 296 CDL goldens are exact on qualified Linux targets, versus 275 exact and 21 aligned elsewhere.
-The ten signals of `Derivative`, `LimitSlewRate` and `Ramp` are among the 275 although their steps
-call the pinned `expm1` (issue #1213); a
-[table of their own](strict-bit-evidence.md#classes-that-hold-a-decay-in-their-state) observes such
-frames in the native Linux cells against exact answers.
+The ten signals of `Derivative`, `LimitSlewRate` and `Ramp` (issue #1213) and the two of `PID` and
+`PIDWithReset` (issue #1214) are among the 275 although the classes call the pinned `expm1`, `exp` and
+`log`; a [table of their own](strict-bit-evidence.md#classes-that-hold-a-decay-in-their-state)
+observes such frames in the native Linux cells against exact answers.
 The 135 G36 signals are compared by 23 `*_funnel.rs` and four `*_oracle.rs` per-fixture suites in the same
 directory. Their recorded comparison regimes tally exactly: 104 `Value::bit_eq` f64, 19 exact
 encoded integer, 12 exact 0.0/1.0.
@@ -176,58 +176,47 @@ from every G36 record:
     that boundary (GitHub issue #354).
 
   The economizer goldens agree with the pinned `.mo`, not with Guideline 36.
-- **`frame_rate_dependence`.** Eight signals are driven by a `Ti = 0.5 s` PI loop. The generator
-  integrates that loop with the forward-Euler recurrence the engine also uses, so their values
-  change with the frame step:
-  - at a 60 s frame (`k·dt/Ti = 120`, saturating every frame):
-    `multizone_vav_freeze_protection/heating_coil_command`, plus `outdoor_damper_min_limit`,
-    `outdoor_damper_command` and `return_damper_command` of the single-damper economizer
-    controller reference;
-  - at a 1 s frame (`k·dt/Ti = 2`): `return_fan_speed` of
-    `multizone_vav_return_fan_airflow_tracking`, and `relief_damper_command`,
-    `discharge_pressure_setpoint` and `return_fan_speed` of
-    `multizone_vav_return_fan_direct_pressure`.
+- **`frame_rate_dependence`.** Three signals change with the frame step: `relief_damper_command`,
+  `discharge_pressure_setpoint` and `return_fan_speed` of
+  `multizone_vav_return_fan_direct_pressure`, at its 1 s frames. The generator, like the engine,
+  takes the exact response of a PI to the error each frame holds until the next one
+  ([inputs held between frames](execution-profile.md#inputs-held-between-frames)), so the PI itself
+  adds no dependence at any frame period. What remains is the hold. In this sequence the error
+  comes from a `MovingAverage`, whose output moves between frames, and the loop sees it only at
+  frames. The golden checks that convention, not continuous-time `.mo` behaviour.
 
-  They check that shared discretization, not continuous-time `.mo` behaviour.
+  The criterion is `k·dt/Ti ≥ 2` for a PI whose error comes through a block with a moving output,
+  such as a `MovingAverage`, a `FirstOrderHold` or another PI. An error that moves by `d` over a
+  frame is integrated as if it had stayed, which misses up to `(k/Ti)·d·dt/2`: at that ratio, the
+  whole move or more. Two loops with a moving error lie below it: the damper loop of
+  `cooling_only_controller` (0.1) and `multizone_vav_supply_fan` (≈0.0017). No such loop lies in
+  `[0.2, 2)`.
 
-  The criterion is `k·dt/Ti ≥ 2`. At that ratio forward Euler applied to the integrator's own
-  time constant has an amplification factor of −1 or below, so the discrete recurrence fails to
-  track the continuous PI.
+  The labels are measured as well.
+  `crates/oce-conformance/tests/g36_frame_period_independence.rs` runs every sequence with an
+  integrating PI once at its golden's frames and once with each frame split, with the inputs of the
+  golden's frame in every part, and compares the outputs at the golden's instants. The outputs that
+  differ by more than rounding are exactly the three labelled ones, and `supply_fan_speed` of
+  `multizone_vav_supply_fan`, by 3.2e-5.
 
-  PI references below the threshold use the same recurrence, but at their golden's step they are
-  treated as frame-step-insensitive:
+  Five more signals carried the label until issue #1214: `heating_coil_command` of
+  `multizone_vav_freeze_protection` and three outputs of the single-damper economizer controller
+  at 60 s frames, and `return_fan_speed` of `multizone_vav_return_fan_airflow_tracking` at 1 s.
+  The PI took a forward-Euler step then, which overshoots behind a limit once a frame is longer than
+  `Ti·Ni`, and at 60 s two of these outputs alternated between their limits.
 
-  | Reference | `k·dt/Ti` |
-  | --- | --- |
-  | `cooling_only_dampers` | 0.2 |
-  | `multizone_vav_freeze_protection_fine_step` | 0.125 |
-  | `cooling_only_controller` | 0.1 |
-  | `vav_single_zone` | 0.0125 |
-  | `thermal_zones_control_loops` | ≈0.0067 |
-  | `multizone_vav_supply_fan` | ≈0.0017 |
-  | `multizone_vav_economizer_limits_common` | ≈4.2e-4 |
-  | `multizone_vav_supply_signals` | ≈8.3e-5 |
-
-  No scenario falls in `[0.2, 2)`.
-
-  `multizone_vav_freeze_protection_fine_step` is the continuous-time counterpart of the labelled
-  FreezeProtection heating-coil column. It runs the same fixture at a 1/16 s frame over 330 s
-  (5,281 rows), long enough for the 300 s stage timers, and steps the mixed-air and supply-air
-  temperatures so both heating-coil PI controllers ramp, saturate, leave saturation and hold.
-  The engine matches it bit-exactly
-  (`crates/oce-conformance/tests/g36_freeze_protection_funnel.rs`). Separately,
+  `multizone_vav_freeze_protection` and `multizone_vav_freeze_protection_fine_step` run one
+  fixture at 60 s frames and at 1/16 s over 330 s (5,281 rows), long enough for the 300 s stage
+  timers. The fine-step scenario steps the mixed-air and supply-air temperatures so that both
+  heating-coil PI controllers ramp, saturate, leave saturation and hold. The engine matches both
+  bit-exactly (`crates/oce-conformance/tests/g36_freeze_protection_funnel.rs`). Separately,
   `crates/oce-conformance/tests/g36_freeze_protection_heating_coil_continuous_time.rs` solves the
   `CDL/Reals/PID.mo` PI with anti-windup in closed form. That solution is piecewise linear and
-  exponential, and it is exact here because every input breakpoint lies on the frame grid. The
-  suite requires every row of the golden to stay within a per-row forward-Euler bound. The
-  bound adds up one-frame truncation errors taken from the closed form, carried through the
-  Euler map's Lipschitz constant: 1 when unsaturated, `1 − dt/(Ti·Ni)` when saturated. The
-  largest bound is ≈ 0.0099 and the largest observed error is ≈ 0.0049. The bound is sharp: right
-  after a mode corner the error reaches it to within rounding. Solving the closed form with `Ti`
-  off by 1% puts some rows about 10⁶ times past their bound, and `Ni` off by 5% or `yMax = 0.95`
-  is also rejected. The same oracle departs from the 60 s column by a full 1.0, which is why that
-  column keeps its label. A third check shows forward Euler converging to the closed form at
-  first order as the step shrinks, at `k = 1` and at `k = 0.37`.
+  exponential, and it is exact here because every input breakpoint lies on the frame grid. Every
+  row of both goldens equals it to rounding: within 1e-14, and 1.1e-16 at most. A closed form with
+  `Ti` off by 1%, `Ni` off by 5% or `yMax = 0.95` is more than 5e-3 off somewhere. A stepped
+  integration converges to the closed form at first order as its step shrinks, at `k = 1` and at
+  `k = 0.37`.
 
   The fine-step stage column must match a stage schedule derived from FreezeProtection.mo, and
   that schedule, not the golden, picks which PI each row is checked against.
@@ -238,14 +227,24 @@ from every G36 record:
   The engine matches them exactly in `crates/oce-conformance/tests/per_block_reals_dynamics.rs`
   (`reals_dynamics_blocks_match_exact_oracle`, cases `reals_pid_pi_recurrence` and
   `reals_pid_with_reset_pi_recurrence`). In `oce-blocks`, the unit test
-  `saturated_step_factor_crosses_minus_one_at_twice_ti_times_ni_for_any_gain`
+  `saturated_step_factor_is_the_exponential_decay_for_any_gain_and_frame_period`
   (`pid_anti_windup_tests.rs`) runs the limited step at `k` = 0.1, 1 and 10 and requires the
-  same factor `1 − dt/(Ti·Ni)` at each, which the other two forms do not give.
+  same factor `exp(−dt/(Ti·Ni))` at each, which the other two forms do not give.
+
+  **What the PI goldens share with the engine.** They are compared bit for bit, so the generator
+  evaluates the PI by the same published listing (`docs/design/pid-held-input-step.md`, §3, without
+  a derivative term) and the same pinned `libm`, written a second time in its own workspace. A
+  mistake in that listing would be in both. It is held off by the generator's own tests, which
+  compare its PI with a closed form, a fine-step integration and exact answers; by the kernel's
+  2,239 cases against an oracle in high-precision arithmetic
+  (`tools/pid-held-input-step/`); and by OpenModelica's run of a PI through both of its limits
+  ([the Building 33 day](#commissioning-on-recorded-data-the-building-33-day)). Every such golden's
+  provenance says so.
 
   `crates/oce-conformance/tests/g36_reference_frame_rate_labels.rs` recomputes each ratio from the
-  fixture's resolved PI parameters and the golden's time grid. It traces which outputs each
-  at-threshold PI reaches and requires the labels to match exactly. A new integrating PI
-  scenario fails that suite until someone reviews it.
+  fixture's resolved PI parameters and the golden's time grid. It traces where each PI's error comes
+  from and which outputs each at-threshold PI with a moving error reaches, and requires the labels
+  to match exactly. A new integrating PI scenario fails that suite until someone reviews it.
 
 `crates/oce-conformance/tests/g36_reference_provenance_labels.rs` pins the derivation and
 divergence labels. It also checks each note against the vendored source or fixture it describes.
@@ -922,7 +921,7 @@ comparison grid are the design note's choices, 5 s being the trend interval.
 
 | Output | Status | Compared | Masked | Uncovered | Worst exceedance | First exceedance | Time outside the band |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `yCooVal` | **fail** | 17,281 | 0 | 0 | 0.020864709745257892 at 65,965 s | 61,770 s | 4,085 s (817 instants, 61,770 to 67,755 s) |
+| `yCooVal` | **fail** | 17,281 | 0 | 0 | 0.020876090816691617 at 65,965 s | 61,770 s | 4,085 s (817 instants, 61,770 to 67,755 s) |
 
 The band is 1 s wide and 0.01 high everywhere (`half_width` 1.0, `half_height` 0.01): 1 % of the
 engine series' range, which spans 0 to 1 on this day. Outside 61,770 to 67,755 s, about 17:09 to
@@ -943,7 +942,8 @@ the spec writes it; only its `content_id` identifies the transcription that ran.
   anti-windup acting, the line clamped below, the outdoor-air and fan-feedback hysteresis, the
   fan status, each reset, and a one-frame disable whose re-enable, on the next frame, is a second
   `Change` event and a second reset), the engine's valve signal equals a derivation written from the `.mo`
-  and the vendored CDL block sources, bit for bit, under the engine's discrete-time convention.
+  and the vendored CDL block sources: bit for bit where no integral reaches the valve, and elsewhere
+  within 2.3e-16 of the integral's exact answer to the held error, worked out in 60-digit arithmetic.
   One modifier cannot show in the valve signal for any input, the line's upper clamp
   (`limitAbove`), because the PI's output never exceeds `yMax = 1`, the line's `f2`; only the
   structural check sees it. Eleven mutants of the transcription (a swapped connection, a wrong
@@ -963,22 +963,18 @@ the spec writes it; only its `content_id` identifies the transcription that ran.
   equals it to 1e-12, as it does wherever the enable is off or the line cuts the PI (32 frames).
   The engine before issue #768 was 0.09, 0.045, 0.018 and 0.018 away at the four re-enables. The
   ninth, 382 s, is a re-enable one frame after a disable: `Change` is true at both frames, and
-  under the settled-value rule of issue #800 each is an event. Rerun with the supply air at 290 K
-  from 382 s, the engine reads 0, 0 and 0.015 at 382, 387 and 392 s against OpenModelica's 0,
-  0.015 and 0.030: the reset, then the one frame of integral action every engine reset trails by.
-  Before the rule it read 0.036, 0.051 and 0.066 (`DVG-000001`, resolved). After each
-  re-enable OpenModelica leads by one frame of integral action, 0.009, as after the start: the
-  reset frame's skipped Euler step. At the frames that carry the integral the difference reaches
-  0.0277 (187 s), above the day's 0.01 band; that figure is a pin, not a bound, and at those
-  uneven 2 to 13 s steps the engine integrates each frame's error over the interval before it,
-  error beyond forward Euler's that refining a uniform grid cannot separate. On a uniform grid of
-  1/16, 1/32 and 1/64 s the largest difference halves with each halving of the step, to 7.2e-5,
-  always at 187 s, and every reset is exact (the 382 s reset included, the two frames being apart
-  there). The stated bound #787 asked for holds only on those grids, and it is a sanity bound;
-  the halving and its location are the tests.
-- *The envelope*: the day's five funnel curves, `errors.csv` included, print byte for byte as
-  the pinned `pyfunnel==2.1.1` printed them for the same two series on x86_64 Linux, the
-  Building 33 day of the funnel differential (decision 13).
+  under the settled-value rule of issue #800 each is an event (`DVG-000001`, resolved). At the
+  other frames the valve carries the PI's integral, and **the engine equals OpenModelica to the
+  solver's tolerance**, 2.1e-6 at most (187 s, where the PI leaves its upper limit inside a step).
+  Until issue #1214 the engine credited each frame's error to the interval before it and took one
+  explicit step: it was one frame of integral action behind, 0.009, after each re-enable, and
+  0.0277 away at 187 s. Run on the same held inputs at 1, 1/16 and 1/64 s frames, the engine now
+  gives the same signal to 1e-12: the number of frames the inputs are held over does not matter.
+- *The envelope*: the run's curves, `errors.csv` included, are the funnel port's on the run's two
+  series, bit for bit. The port prints byte for byte what the pinned `pyfunnel==2.1.1` printed on
+  x86_64 Linux for the Building 33 day of the funnel differential (decision 13). That recorded
+  case is this day as the engine ran it before issue #1214: the same trend, and an engine series
+  at most 7.4e-5 from today's (69,830 s).
 
 **What OBC shows for the same example.** OBC §12.6's text says only that the computed and the trended signals
 "show good agreement, which is also demonstrated by verifying the time series with the funnel
@@ -1002,9 +998,9 @@ funnel's reference instead, the day fails too (worst 0.0210 at 65,965 s).
 
 - the transcribed `CoolingCoilValve`, run by this engine, reproduces upstream's model as
   OpenModelica runs it within 0.0034 over this day, and takes every branch its valve signal can
-  show as the `.mo` and the CDL sources say, under the engine's discrete-time convention: each
-  engine reset shows at the frame of its event, where OpenModelica's run of upstream's model on
-  the same frames agrees to 1e-12, a re-enable one frame after a disable included (issue #800);
+  show as the `.mo` and the CDL sources say, with each frame's inputs held until the next one: on
+  the 78 frames OpenModelica's run of upstream's model agrees to its own solver's tolerance, and at
+  each reset to 1e-12, a re-enable one frame after a disable included (issue #800);
 - under OBC §12.6's own tolerances, LBNL Building 33's recorded valve signal on 2018-06-07 leaves
   the funnel for about 68 minutes of the late afternoon, by at most 0.021, and is inside it the
   rest of the day, which is what OBC's Fig. 12.12 shows as we read the published SVG.

@@ -382,10 +382,12 @@ print the same version. For a release build, use the matching tag. The
 `development` carries **0.14.0**. It refuses blobs and state snapshots written by 0.13.0
 with `EngineVersionMismatch`, so recompile blobs from source and start fresh state
 ([state compatibility](state-compatibility.md)). On `development`, `IntegratorWithReset`,
-`MovingAverage`, `TimerAccumulating`, `Derivative`, `LimitSlewRate` and `Ramp` respond exactly to
-the input each frame holds until the next one, so their outputs differ from 0.13.0
-([inputs held between frames](execution-profile.md#inputs-held-between-frames), #1212 and #1213).
-The PID classes follow before 0.14.0 is tagged.
+`MovingAverage`, `TimerAccumulating`, `Derivative`, `LimitSlewRate`, `Ramp`, `PID` and
+`PIDWithReset` respond exactly to the input each frame holds until the next one, so their outputs
+differ from 0.13.0
+([inputs held between frames](execution-profile.md#inputs-held-between-frames), #1212, #1213 and
+#1214). The integral of a PID is stable behind a limit at any frame period now
+([#1132](https://github.com/jscott3201/open-control-engine/issues/1132)).
 
 ## Move from 0.12.0 to 0.13.0
 

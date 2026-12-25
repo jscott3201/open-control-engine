@@ -13,7 +13,7 @@
 //!
 //! The PID classes need more than these three: their integrator has an anti-windup term that acts
 //! only at a limit, and their derivative filter has rules of its own for an error or a state that is
-//! not finite. Their step is in the child module [`pid_step`], which states its own contract; what
+//! not finite. Their step is in the child module [`mod@pid_step`], which states its own contract; what
 //! follows here is about the three kernels above.
 //!
 //! **What every kernel is.** `no_std`, allocation-free and panic-free for every `f64` operand;

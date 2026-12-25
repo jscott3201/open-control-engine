@@ -8,14 +8,18 @@
 //! - **Golden**: the receipt, byte for byte, blessed only with `OCE_BLESS_VERIFY=1`; and its
 //!   verdict figures as literals, so a reader of `docs/verification-evidence.md` can find them.
 //! - **Determinism**: one receipt for replay chunks of 1, 7 and the whole run.
-//! - **Oracle link**: the run's five funnel curves print, under `%.16g`, as the pinned pyfunnel
-//!   printed them for the Building 33 day of the funnel differential
-//!   (`tests/fixtures/funnel/recorded/building_33_day/`); the case's two inputs are this run's
-//!   series, written so that they read back to the same bits.
+//! - **Oracle link**: the run's curves are the funnel port's on the two series the run compared, bit
+//!   for bit. The port prints as the pinned pyfunnel does on the Building 33 day of the funnel
+//!   differential (`tests/fixtures/funnel/recorded/building_33_day/`), which is this day as the
+//!   engine ran it before the PI held its error (issue #1214): the same trend, and an engine
+//!   series this file bounds.
 //! - **The rulings, held**: `uFanFee` mapped with a unit on one side is refused; a corrected
 //!   `TOutDelta` changes no figure of the day.
 
-use oce_verify::{CommissionOptions, CommissionRun, Curve, OutputStatus, SpecInputs, TrendData};
+use oce_verify::{
+    CommissionOptions, CommissionRun, CompareLimits, Curve, OutputStatus, Series, SpecInputs,
+    Tolerances, TrendData, funnel,
+};
 
 use super::support;
 use super::{body_of, loaded};
@@ -87,7 +91,7 @@ fn run_day_of(spec: &oce_verify::CommissioningSpec, options: &CommissionOptions)
 const EXAMPLE_SPEC_ID: &str = "spec:fnv1a128:9b422287934f07ba1470d7adcbf423fb";
 
 /// The day's `receipt_id`, derived by `derive_run.py`'s rule from the golden's text.
-const DAY_RECEIPT_ID: &str = "receipt:fnv1a128:e4a8b2e0a1f678cc286f15b2cef6247a";
+const DAY_RECEIPT_ID: &str = "receipt:fnv1a128:9141cae05c045628e40c9e172f2312ee";
 
 /// The receipt golden's path.
 const GOLDEN: &str = "commissioning/building33/receipts/day.receipt.json";
@@ -128,7 +132,7 @@ fn the_day_fails_with_the_worst_exceedance_of_0_0209_at_65_965_s_exactly_as_reco
     assert_eq!(worst.t, 65_965.0);
     assert_eq!(
         worst.exceedance.to_bits(),
-        0.020_864_709_745_257_892_f64.to_bits()
+        0.020_876_090_816_691_617_f64.to_bits()
     );
     assert_eq!(output.first_exceedance_t, Some(61_770.0));
     assert_eq!(output.exceedance_time_s, 4_085.0);
@@ -180,7 +184,11 @@ fn exact_csv(curve: &Curve) -> String {
 }
 
 #[test]
-fn the_day_run_prints_the_five_curves_pyfunnel_printed_for_the_building_33_day() {
+fn the_day_run_s_curves_are_the_funnel_s_on_the_two_series_it_compared() {
+    // The recorded case holds pyfunnel's five files for this day as the engine ran it when the case
+    // was captured, before the PI held its error (issue #1214), and is regenerated only by an
+    // issue that says so (decision 13). `funnel_differential.rs` holds the port to pyfunnel on it.
+    // Here the run is held to the port, on the run's own series.
     let mut options = CommissionOptions::default();
     options.bounds = true;
     let run = run_day(&options);
@@ -188,27 +196,47 @@ fn the_day_run_prints_the_five_curves_pyfunnel_printed_for_the_building_33_day()
         .bounds
         .as_ref()
         .expect("an envelope was built");
-    let case = support::fixture("funnel/recorded/building_33_day");
-    // The case's inputs are this run's two series: the engine's around which the envelope is
-    // built (`funnelReference: "engine"`), and the trend's. Blessed with the receipt.
-    support::compare_or_bless(&case.join("reference.csv"), &exact_csv(&bounds.reference));
-    support::compare_or_bless(&case.join("test.csv"), &exact_csv(&bounds.test));
-    // What pyfunnel made of them, captured once and never blessed.
-    let expected = support::fixture("funnel/expected/building_33_day");
-    for (file, curve) in [
-        ("reference.csv", &bounds.reference),
-        ("test.csv", &bounds.test),
-        ("lowerBound.csv", &bounds.lower),
-        ("upperBound.csv", &bounds.upper),
-        ("errors.csv", &run.curves[0].errors),
+    let tolerances = Tolerances {
+        atolx: 1.0,
+        atoly: 0.0,
+        rtolx: 0.0,
+        rtoly: 0.01,
+        ltolx: 0.0,
+        ltoly: 0.0,
+    };
+    let port = funnel(
+        Series::new(bounds.reference.x(), bounds.reference.y()),
+        Series::new(bounds.test.x(), bounds.test.y()),
+        &tolerances,
+        &CompareLimits::default(),
+    )
+    .expect("the funnel compares");
+    for (what, ours, theirs) in [
+        ("lower bound", &bounds.lower, &port.lower_bound),
+        ("upper bound", &bounds.upper, &port.upper_bound),
+        ("errors", &run.curves[0].errors, &port.errors),
     ] {
-        let theirs = std::fs::read_to_string(expected.join(file))
-            .unwrap_or_else(|error| panic!("read expected/building_33_day/{file}: {error}"));
-        assert!(
-            curve.to_csv() == theirs,
-            "{file}: the run's curve does not print as pyfunnel's"
-        );
+        assert!(exact_csv(ours) == exact_csv(theirs), "{what}");
     }
+    // The recorded case is this day: the same trend, and an engine series that differs by what the
+    // explicit step added.
+    let case = support::fixture("funnel/recorded/building_33_day");
+    let recorded = |file: &str| {
+        std::fs::read_to_string(case.join(file)).unwrap_or_else(|error| panic!("{file}: {error}"))
+    };
+    assert!(recorded("test.csv") == exact_csv(&bounds.test));
+    let mut largest = (0.0_f64, 0.0_f64);
+    let before = recorded("reference.csv");
+    for (line, (t, y)) in before.lines().skip(1).zip(bounds.reference.points()) {
+        let (x, old) = line.split_once(',').expect("two fields");
+        assert_eq!(x.parse::<f64>().expect("a time"), t);
+        let difference = (old.parse::<f64>().expect("a value") - y).abs();
+        if difference > largest.0 {
+            largest = (difference, t);
+        }
+    }
+    assert_eq!(largest.1, 69_830.0, "where the largest difference is");
+    assert!((7.3e-5..7.4e-5).contains(&largest.0), "{}", largest.0);
 }
 
 #[test]

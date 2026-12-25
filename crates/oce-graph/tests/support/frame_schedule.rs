@@ -152,7 +152,9 @@ pub const DIGEST_TABLE: &str = "tests/fixtures/blob_frame_digests.tsv";
 /// (`multizone_vav_supply_fan`, `multizone_vav_supply_temperature`,
 /// `trim_and_respond_have_hol_false`), every move is in stored words, not outputs. A change that
 /// moves it changes what a host sees and must say so. Issue #1212 moved three rows, the
-/// sequences that hold a `MovingAverage`: the average shows an input from the next frame on.
+/// sequences that hold a `MovingAverage`: the average shows an input from the next frame on. Issue
+/// #1214 moved eleven, every sequence that holds an integrating PI: the integral shows an error
+/// from the next frame on, and settles behind a limit where it grew before.
 pub const OUTPUT_DIGEST_TABLE: &str = "tests/fixtures/blob_frame_output_digests.tsv";
 
 /// Parse the digest table text into `(name, digest)` pairs.

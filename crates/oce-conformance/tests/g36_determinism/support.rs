@@ -140,19 +140,27 @@ pub(crate) fn driver_reference_from_output_golden(
 }
 
 fn seed_reference(spec: &SequenceSpec) -> CombiTimeTable {
+    let instants = (0..=spec.t_stop).map(|tick| f64::from(tick) * spec.sample_step);
+    seed_reference_at(spec, instants.map(|t| (t, t)))
+}
+
+/// A driver reference with zeros for the outputs: one row at each first time, carrying the inputs
+/// the schedule has at the second.
+pub(crate) fn seed_reference_at(
+    spec: &SequenceSpec,
+    rows: impl Iterator<Item = (f64, f64)>,
+) -> CombiTimeTable {
     let names = reference_column_names(spec);
-    let n_rows = spec.t_stop as usize + 1;
     let n_cols = names.len();
-    let mut data = Vec::with_capacity(n_rows * n_cols);
-    for tick in 0..=spec.t_stop {
-        let t = f64::from(tick) * spec.sample_step;
+    let mut data = Vec::new();
+    for (t, named) in rows {
         data.push(t);
-        push_input_cells(spec, t, &mut data);
+        push_input_cells(spec, named, &mut data);
         data.extend(spec.outputs.iter().map(|_| 0.0));
     }
     CombiTimeTable {
         name: spec.name.to_string(),
-        n_rows,
+        n_rows: data.len() / n_cols,
         n_cols,
         data,
         col_names: Some(names),

@@ -620,7 +620,7 @@
           "evidence": "Pinned Reals/PIDWithReset.mo and crates/oce-blocks/src/pid.rs; engine_agreement::reals_control::pi_reset_targets_the_total_and_rearms_after_release",
           "kind": "pitfall",
           "subject": "y_reset",
-          "text": "In PI mode a later rising trigger targets the total output, not the integral alone. With proportional term 0.5 and y_reset = 0.75, the engine stores 0.25 as the integral. A held level does not keep resetting it. A high initial level is not a rise."
+          "text": "In PI mode a later rising trigger targets the total output, not the integral alone. With proportional term 0.5 and y_reset = 0.75, the engine stores 0.25 as the integral. A held level does not keep resetting it. A high initial level is not a rise. The integral takes the error of a frame from the next frame on, also after a reset."
         }
       ]
     },

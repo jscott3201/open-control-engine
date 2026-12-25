@@ -724,8 +724,9 @@ finite `CDL.Reals.Line` matrix with exact binary64 operations, and one seven-sta
 for the composed G36 `Reliefs` leaf. Beside them, one OpenModelica run per pilot checks the event
 timing of `OnCounter`, `TriggeredSampler`, `TriggeredMax`, `IntegratorWithReset` and `PIDWithReset`
 (PI) exactly over two ten-frame scenarios each, and `IntegratorWithReset`'s integration on a ramp,
-which it equals at every frame (issues #670 and #1212); runs of upstream's `CoolingCoilValve` check its resets on the 78 synthetic Building 33
-frames (issue #787). Two of them showed the engine and OpenModelica apart where a pulse such as
+which it equals at every frame (issues #670 and #1212); runs of
+upstream's `CoolingCoilValve` check `PIDWithReset`'s resets and its integral, through both limits,
+on the 78 synthetic Building 33 frames, to the solver's tolerance (issues #787 and #1214). Two of them showed the engine and OpenModelica apart where a pulse such as
 `Change` is true on two consecutive frames; the settled-value rule of issue #800 resolved both, and
 eight pilots against the pinned Buildings classes check it, with ten registered differences that
 are documented limits ([execution profile](execution-profile.md#pulses-on-an-event-input)).

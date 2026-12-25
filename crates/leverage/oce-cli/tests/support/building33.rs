@@ -101,7 +101,8 @@ pub fn oracle_rows() -> Vec<OracleRow> {
         .collect()
 }
 
-/// Whether the engine, loaded with `cxf`, gives every oracle frame's valve signal bit for bit.
+/// Whether the engine, loaded with `cxf`, gives every oracle frame's valve signal to rounding: the
+/// bound `oce-verify`'s `building_33_transcription.rs` holds the frames with an integral to.
 pub fn matches_oracle(cxf: &[u8]) -> bool {
     let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     engine.load_cxf(cxf).expect("the CXF loads");
@@ -119,7 +120,7 @@ pub fn matches_oracle(cxf: &[u8]) -> bool {
         let done = engine.execute_frame(frame).expect("executes");
         matches!(
             done.outputs().iter().find(|(path, _)| *path == names[5]),
-            Some((_, Value::Real(y))) if y.to_bits() == row.valve.to_bits()
+            Some((_, Value::Real(y))) if (y - row.valve).abs() <= 1e-15
         )
     })
 }

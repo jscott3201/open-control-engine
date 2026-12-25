@@ -14,6 +14,7 @@ mod csv;
 mod discrete_sources;
 mod dwell;
 mod held_lag;
+mod held_pi;
 #[cfg(test)]
 mod integer_domain_tests;
 mod integers_conversions;
@@ -412,7 +413,7 @@ fn provenance_source(g: &Golden) -> &'static str {
     const SHARED_KERNEL: &str = "closed-form from Buildings CDL sources; re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine";
     // Frame-rate dependence is checked first so no later branch can drop its disclaimer.
     if g.class_path == "G36" && provenance_field(g, "frame_rate_dependence").is_some() {
-        "hand-derived G36 sequence reference from fixture topology plus CDL / Buildings .mo semantics, independent of oce-blocks; this signal follows a fixed-step discretization shared with the engine and is frame-rate dependent (see frame_rate_dependence), not an independent continuous-time re-derivation"
+        "hand-derived G36 sequence reference from fixture topology plus CDL / Buildings .mo semantics, independent of oce-blocks; this signal follows an error that moves between frames and is held from each to the next, as in the engine, and is frame-rate dependent (see frame_rate_dependence), not an independent continuous-time re-derivation"
     } else if uses_one_frame_pre(g) {
         "HostTick v1 profile recurrence derived from fixture topology and pinned Buildings sources except CDL.Logical.Pre, which uses the documented one-transition projection; independent of oce-blocks, not a Modelica event-iteration oracle"
     } else if g.class_path == "CDL.Logical.Pre" {
@@ -428,7 +429,7 @@ fn provenance_source(g: &Golden) -> &'static str {
     } else if g.class_path == "G36" {
         "hand-derived G36 sequence reference from fixture topology plus CDL / Buildings .mo semantics; independent re-derivation"
     } else if matches!(g.class_path, "CDL.Reals.PID" | "CDL.Reals.PIDWithReset") {
-        "closed-form from _spec/03 R-REALS-2 plus Buildings CDL.Reals.PID.mo/PIDWithReset.mo wiring; independent re-derivation"
+        "closed-form solution of Buildings CDL.Reals.PID.mo/PIDWithReset.mo for an error held from each frame to the next, by the listing of docs/design/pid-held-input-step.md with the pinned libm kernel, which the engine shares; independent of oce-blocks"
     } else if g.class_path == "CDL.Reals.LimitSlewRate" {
         "closed-form solution of Buildings CDL.Reals.LimitSlewRate.mo for an input held from each frame to the next (docs/design/block-wise-hold.md); re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine"
     } else if g.class_path == "CDL.Reals.MovingAverage" {
@@ -481,6 +482,16 @@ fn provenance_field<'a>(g: &'a Golden, key: &str) -> Option<&'a str> {
         .iter()
         .find(|(name, _)| *name == key)
         .and_then(|(_, value)| value.as_deref())
+}
+
+/// What a sequence reference with an integrating PI shares with the engine. Closed forms, a fine
+/// integration and exact answers check the transcription (`held_pi.rs`).
+fn shared_pi_listing(g: &Golden) -> &'static str {
+    if g.class_path == "G36" && g.scenario.is_some_and(sequences::holds_an_integrating_pi) {
+        "; its PI loops follow the listing of docs/design/pid-held-input-step.md with the pinned libm kernel, which the engine shares"
+    } else {
+        ""
+    }
 }
 
 fn uses_one_frame_pre(g: &Golden) -> bool {
@@ -630,7 +641,7 @@ fn prov_json(g: &Golden, group: &[&Golden]) -> String {
         class_path = json_escape(g.class_path),
         scenario_line = scenario_line,
         signal = json_escape(g.signal),
-        source = json_escape(provenance_source(g)),
+        source = json_escape(&format!("{}{}", provenance_source(g), shared_pi_listing(g))),
         value_kind = g.kind.as_str(),
         compare = json_escape(compare),
         n_samples = g.samples.len(),

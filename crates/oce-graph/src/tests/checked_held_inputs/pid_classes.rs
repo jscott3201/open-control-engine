@@ -261,7 +261,7 @@ fn the_largest_errors_behind_a_limit_refuse_no_frame_with_the_default_tuning() {
         [1.0, 0.5, 1.0, 1.0]
     );
     // Without a derivative term an error of half the largest double passes, whatever its sign
-    // before. (At the whole of it, P and what the last error left in the integral overflow.)
+    // before.
     let mut checked = reset_controller(&[pi()]);
     for (t, e) in [
         (0.0, f64::MAX / 2.0),
@@ -271,6 +271,36 @@ fn the_largest_errors_behind_a_limit_refuse_no_frame_with_the_default_tuning() {
     ] {
         let y = controller_frame(&mut checked, t, e, false).unwrap();
         assert!((0.0..=1.0).contains(&y), "{y} at {t}");
+    }
+}
+
+/// Behind a limit an error near the largest double leaves a tenth of itself in the integral, with
+/// the other sign. The same error of the other sign then overflows their sum. The frame that brings
+/// it is refused and keeps nothing, so a corrected one passes at the same time or later.
+#[test]
+fn the_largest_error_and_its_opposite_overflow_the_sum_until_the_frame_is_corrected() {
+    for retry in [60.0, 90.0] {
+        let mut checked = reset_controller(&[pi()]);
+        assert_eq!(
+            controller_frame(&mut checked, 0.0, f64::MAX, false),
+            Ok(1.0)
+        );
+        let words = checked.live.state_words().to_vec();
+        assert_eq!(
+            controller_frame(&mut checked, 60.0, -f64::MAX, false),
+            refused(Expression::UnlimitedOutput, NumericKind::NegativeInfinity)
+        );
+        assert_eq!(checked.live.state_words(), words);
+        assert_eq!(controller_frame(&mut checked, retry, 0.5, false), Ok(0.0));
+        // What is left returns with Ti*Ni = 0.45 s, or at once with a reset.
+        assert_eq!(
+            controller_frame(&mut checked, retry + 9.0, 0.5, false),
+            Ok(0.0)
+        );
+        assert_eq!(
+            controller_frame(&mut checked, retry + 600.0, 0.5, false),
+            Ok(1.0)
+        );
     }
 }
 

@@ -30,7 +30,7 @@
     {"class_path": "CDL.Reals.MultiMin", "signature_hash": "ee9a1b8667e3b201"},
     {"class_path": "CDL.Reals.Multiply", "signature_hash": "70d2724a506843ec"},
     {"class_path": "CDL.Reals.MultiplyByParameter", "signature_hash": "52a68375673aa264"},
-    {"class_path": "CDL.Reals.PID", "signature_hash": "5e6252da9000b309"},
+    {"class_path": "CDL.Reals.PID", "signature_hash": "b4b36229c49f1f48"},
     {"class_path": "CDL.Reals.Sources.Constant", "signature_hash": "b9e8555971726cdf"},
     {"class_path": "CDL.Reals.Subtract", "signature_hash": "6978225f22e68ba8"},
     {"class_path": "CDL.Reals.Switch", "signature_hash": "7c9e0945494c71ac"},

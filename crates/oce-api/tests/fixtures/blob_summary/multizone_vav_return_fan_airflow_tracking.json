@@ -4,14 +4,14 @@
   "content_id": "oce:canon1:0af466c6651a904fdc16e033727753a0f4965687005ecd1d88209e7044156e6a",
   "target_bound": false,
   "classes": [
-    {"class_path": "CDL.Reals.PID", "signature_hash": "5e6252da9000b309"},
+    {"class_path": "CDL.Reals.PID", "signature_hash": "b4b36229c49f1f48"},
     {"class_path": "CDL.Reals.Sources.Constant", "signature_hash": "b9e8555971726cdf"},
     {"class_path": "CDL.Reals.Subtract", "signature_hash": "6978225f22e68ba8"},
     {"class_path": "CDL.Reals.Switch", "signature_hash": "7c9e0945494c71ac"},
     {"class_path": "urn:oce:lowering#PassThrough.Boolean", "signature_hash": "08af7fe1126e3eb8"}
   ],
   "instances": [
-    {"block": 0, "class": 0, "stateful": true, "state_words": 1, "initial_state_crc": "8c28b28a"},
+    {"block": 0, "class": 0, "stateful": true, "state_words": 2, "initial_state_crc": "42709aea"},
     {"block": 1, "class": 3, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 2, "class": 2, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 3, "class": 1, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},

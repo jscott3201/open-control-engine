@@ -3,7 +3,7 @@
 double G36_multizone_vav_economizer_limits_common_outdoor_damper_min_limit(8,2)
 0.0 0.0
 1.0 0.0
-2.0 0.0
+2.0 0.0008333333333333387
 3.0 1.0
 4.0 1.0
 5.0 0.0

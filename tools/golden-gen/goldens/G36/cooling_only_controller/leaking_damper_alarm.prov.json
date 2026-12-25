@@ -3,7 +3,7 @@
   "scenario": "cooling_only_controller",
   "signal": "leaking_damper_alarm",
   "tier": "A",
-  "source": "HostTick v1 profile recurrence derived from fixture topology and pinned Buildings sources except CDL.Logical.Pre, which uses the documented one-transition projection; independent of oce-blocks, not a Modelica event-iteration oracle",
+  "source": "HostTick v1 profile recurrence derived from fixture topology and pinned Buildings sources except CDL.Logical.Pre, which uses the documented one-transition projection; independent of oce-blocks, not a Modelica event-iteration oracle; its PI loops follow the listing of docs/design/pid-held-input-step.md with the pinned libm kernel, which the engine shares",
   "value_kind": "Integer",
   "compare_regime": "exact G36 HostTick v1 profile encoded integer",
   "n_samples": 1441,

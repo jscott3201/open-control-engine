@@ -87,7 +87,7 @@ const OUTPUTS: &[PointSpec] = &[
     PointSpec::integer(HOT_WATER_PLANT_REQUEST_SOURCE),
     PointSpec::integer(ALARM_LEVEL_SOURCE),
 ];
-const SPEC: SequenceSpec = SequenceSpec {
+pub(crate) const SPEC: SequenceSpec = SequenceSpec {
     name: "multizone_vav_freeze_protection",
     cxf: FREEZE_PROTECTION,
     t_stop: 110,

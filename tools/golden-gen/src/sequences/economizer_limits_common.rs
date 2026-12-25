@@ -1,10 +1,11 @@
 //! G36 MultiZone VAV Economizers.Subsequences.Limits.Common sequence oracle.
 
+use crate::held_pi::HeldPi;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 
 use super::{
-    ECONOMIZER_LIMITS_COMMON, b, buildings_line, clamp, input_b, input_i, input_r, r,
-    sequence_golden, unit_ticks,
+    ECONOMIZER_LIMITS_COMMON, b, buildings_line, input_b, input_i, input_r, r, sequence_golden,
+    unit_ticks,
 };
 
 pub(super) fn goldens() -> Vec<Golden> {
@@ -152,9 +153,7 @@ fn economizer_limits_common_trace(
     const OUT_DAM_PHY_MIN: f64 = 0.0;
     const OCCUPIED: i64 = 1;
 
-    let mut integral = 0.0;
-    let mut previous_time: Option<f64> = None;
-    let mut previous_trigger = false;
+    let mut controller = HeldPi::new(K, TI, NI, Y_MIN, Y_MAX, 0.0);
     let mut trace = EconomizerLimitsCommonTrace::default();
 
     for ((((&t, &measured), &setpoint), &mode), &fan_on) in time
@@ -165,16 +164,7 @@ fn economizer_limits_common_trace(
         .zip(supply_fan_status)
     {
         let error = setpoint - measured;
-        let proportional = K * error;
-        // `when trigger then reinit(I.y, y_reset - P)` at the instant the fan status rises,
-        // never at the first row (initialisation); the reset row emits from the reinitialised
-        // integrator.
-        let reset = previous_time.is_some() && fan_on && !previous_trigger;
-        if reset {
-            integral = RESET - proportional;
-        }
-        let unlimited = proportional + integral;
-        let loop_signal = clamp(unlimited, Y_MIN, Y_MAX);
+        let loop_signal = controller.output_with_reset(t, error, fan_on, RESET);
 
         let enabled = fan_on && mode == OCCUPIED;
         let disabled = !enabled;
@@ -207,16 +197,6 @@ fn economizer_limits_common_trace(
         ));
         trace.return_damper_physical_max_limit.push(RET_DAM_PHY_MAX);
         trace.minimum_outdoor_air_loop_enabled.push(enabled);
-
-        let dt = previous_time.map_or(0.0, |previous| (t - previous).max(0.0));
-        // The reset row's Euler step covers the interval before the event and is not taken.
-        if !reset {
-            let anti_windup_gain = (unlimited - loop_signal) / (K * NI);
-            let corrected_error = error - anti_windup_gain;
-            integral += (K / TI) * corrected_error * dt;
-        }
-        previous_time = Some(t);
-        previous_trigger = fan_on;
     }
 
     trace

@@ -19,7 +19,7 @@ pyfunnel refuses a case, the port refuses it for the same reason.
 | `upstream/<case>/` | funnel's own 17 test directories at the pinned commit: the two input series, `param.json` and, where upstream has one, `readme.txt`, verbatim. Upstream's `results/` directories are not copied (see "Upstream's cases"). | nobody: copied from the pinned commit |
 | `upstream/LICENSE.txt`, `upstream/COPYRIGHT.txt` | funnel's licence (BSD 3-clause with LBNL's enhancements clause) and copyright notice, beside the files copied from it. The same two texts cover the port itself, `src/funnel/`, which is a derived work of funnel's C: they are reproduced verbatim in `LICENSE-funnel` at the crate root. | nobody: copied |
 | `hostile/<case>/` | 49 cases written for this repository: `reference.csv`, `test.csv`, `param.json`, in upstream's layout. | `capture/make_hostile.py` |
-| `recorded/<case>/` | Recorded days: `building_33_day`, the Building 33 worked example's day (issue #755), the engine series of the transcribed `CoolingCoilValve` as `reference.csv` and the trended valve as `test.csv`, 17,281 points each at 5 s, written so that they read back to the run's bits, with `atolx` 1 and `rtoly` 0.01. | `tests/commissioning/building_33_day.rs`, blessed with the day's receipt (`OCE_BLESS_VERIFY=1`) |
+| `recorded/<case>/` | Recorded days: `building_33_day`, the Building 33 worked example's day (issue #755), the engine series of the transcribed `CoolingCoilValve` as `reference.csv` and the trended valve as `test.csv`, 17,281 points each at 5 s, written so that they read back to the run's bits, with `atolx` 1 and `rtoly` 0.01. | `tests/commissioning/building_33_day.rs` at issue #755; no switch writes them now |
 | `expected/<case>/` | What pyfunnel made of each of the 67 cases: its five CSV files (`reference.csv`, `test.csv`, `lowerBound.csv`, `upperBound.csv`, `errors.csv`), or `refused.txt` with the one line its log gave. | `capture/capture.sh`, on x86_64 Linux |
 | `printf/glibc.tsv` | glibc's `snprintf("%.16g")` of 4,792 doubles (bits, a tab, the text): the reference for the crate's `%.16g` writer. | `capture/capture.sh` |
 | `capture/` | The capture: `capture.sh`, `capture.py`, `requirements.txt` (the wheel's hash pin), `make_hostile.py`, and `provenance.json`, the record of the run that wrote `expected/`. | by hand; `provenance.json` by `capture.sh` |
@@ -55,12 +55,16 @@ says so (decision 13); no switch rewrites them.
   (`"output": "/results*|"`). The capture writes elsewhere, so its numbers, which are
   `success5`'s, are compared like any other case.
 - **The Building 33 day is a set of its own, `recorded/`** (decision 13; issue #755). Its two
-  inputs are the day's run of the worked example (`../commissioning/building33/`), the engine
+  inputs are a day's run of the worked example (`../commissioning/building33/`), the engine
   series as the reference and the trend as the test; the capture ran pyfunnel on them like any
-  other case. Two tests compare it: `tests/funnel_differential.rs` runs the port on the two files,
-  and `tests/commissioning/building_33_day.rs` holds the run's own five curves, `errors.csv`
-  included, to pyfunnel's files, so the claim reaches the commissioning run itself. pyfunnel
-  finds 817 of the 17,281 instants outside the band, as the run does. It is kept out of the
+  other case. `tests/funnel_differential.rs` runs the port on the two files and compares with
+  pyfunnel's; `tests/commissioning/building_33_day.rs` holds the run's own curves, `errors.csv`
+  included, to the port's on the run's series, so the claim reaches the commissioning run in two
+  steps. pyfunnel
+  finds 817 of the 17,281 instants outside the band, as the run does. **Its engine series is the
+  day as the engine ran it when it was captured, before the PI held its error (issue #1214)**:
+  today's differs by at most 7.4e-5. The case is not blessed with the receipt any more, because
+  its `expected/` files need a capture, which only an issue that says so runs. It is kept out of the
   case list the other envelope tests count and golden (`tests/support/funnel_cases.rs`,
   `RECORDED_CASES`). The capture for #755 rewrote the other 66 cases' files byte for byte as they
   were, and `provenance.json` gained the one case.

@@ -3,7 +3,7 @@
   "scenario": "multizone_vav_freeze_protection",
   "signal": "chilled_water_pump_enable",
   "tier": "A",
-  "source": "hand-derived G36 sequence reference from fixture topology plus CDL / Buildings .mo semantics; independent re-derivation",
+  "source": "hand-derived G36 sequence reference from fixture topology plus CDL / Buildings .mo semantics; independent re-derivation; its PI loops follow the listing of docs/design/pid-held-input-step.md with the pinned libm kernel, which the engine shares",
   "value_kind": "Boolean",
   "compare_regime": "exact 0.0/1.0",
   "n_samples": 111,

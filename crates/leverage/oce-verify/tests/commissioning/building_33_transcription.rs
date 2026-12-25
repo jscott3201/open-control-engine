@@ -12,13 +12,15 @@
 //! - `valve_oracle.txt` (`derive_valve.py`, from the `.mo` and the CDL block sources): the valve
 //!   signal frame by frame over synthetic inputs that take every branch the valve signal can
 //!   show (the line's upper clamp cannot show; only the structural check sees it).
-//!   Checked against the engine bit for bit.
+//!   Checked against the engine bit for bit where no integral reaches the valve, and within
+//!   [`INTEGRAL_ROUNDING`] elsewhere: the script solves the integral in 60-digit arithmetic.
 
 use std::collections::BTreeSet;
 
 use oce_api::{Engine, SignalDomain, Value, ValueType};
 
 use super::building_33_day::example_file;
+use super::building_33_openmodelica_frames::{algebraic, resets};
 use super::support;
 
 /// The emitted document's root, the prefix of every path in it.
@@ -312,6 +314,10 @@ fn the_connections_are_the_model_s_twenty_one_connect_statements_and_no_other() 
     assert_eq!(pairs, expected);
 }
 
+/// The bound on the frames whose valve carries the integral: the script rounds it once, where the
+/// frame reads it, and the engine at every frame. The largest difference is 2.3e-16.
+const INTEGRAL_ROUNDING: f64 = 1e-15;
+
 /// One frame of `valve_oracle.txt`: the inputs and the derived valve signal.
 pub(super) struct OracleRow {
     pub t: f64,
@@ -368,18 +374,26 @@ pub(super) fn valve_series(cxf: &[u8]) -> Vec<f64> {
 }
 
 #[test]
-fn the_valve_signal_matches_the_independent_derivation_bit_for_bit_on_every_branch_it_can_show() {
+fn the_valve_signal_matches_the_independent_derivation_on_every_branch_it_can_show() {
     let rows = oracle_rows();
     let engine = valve_series(&example_file("cooling_coil_valve.cxf.json"));
+    let (_, resets) = resets(&rows);
+    let mut largest = 0.0_f64;
     for (row, y) in rows.iter().zip(&engine) {
+        let difference = (y - row.valve).abs();
+        largest = largest.max(difference);
+        let equal = if algebraic(row, &resets) {
+            y.to_bits() == row.valve.to_bits()
+        } else {
+            difference <= INTEGRAL_ROUNDING
+        };
         assert!(
-            y.to_bits() == row.valve.to_bits(),
+            equal,
             "t {} ({}): engine {y:?}, derivation {:?}",
-            row.t,
-            row.branch,
-            row.valve
+            row.t, row.branch, row.valve
         );
     }
+    assert!(largest <= 2.3e-16, "largest difference {largest:e}");
     // Every branch the README lists is taken, and the comparison is not vacuous.
     let branches: BTreeSet<&str> = rows.iter().map(|row| row.branch.as_str()).collect();
     assert_eq!(branches.len(), 19, "{branches:?}");

@@ -297,7 +297,7 @@ const RETURN_FAN_DIRECT_PRESSURE_OUTPUTS: &[PointSpec] = &[
     PointSpec::boolean(RETURN_FAN_DIRECT_PRESSURE_STATUS),
 ];
 
-const SEQUENCES: &[SequenceSpec] = &[
+pub(crate) const SEQUENCES: &[SequenceSpec] = &[
     SequenceSpec {
         name: "ahu_supply_air_temp_reset",
         cxf: AHU_SAT_RESET,

@@ -1,5 +1,6 @@
 //! G36 MultiZone VAV SupplySignals sequence oracle.
 
+use crate::held_pi::HeldPi;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 
 use super::{SUPPLY_SIGNALS, clamp, input_b, input_r, r, sequence_golden, unit_ticks};
@@ -75,9 +76,7 @@ fn supply_signals_trace(
     const U_HEA_MAX: f64 = -0.25;
     const U_COO_MIN: f64 = 0.25;
 
-    let mut integral = 0.0;
-    let mut previous_time: Option<f64> = None;
-    let mut previous_trigger = false;
+    let mut controller = HeldPi::new(K, TI, NI, Y_MIN, Y_MAX, 0.0);
 
     let mut supply_temperature_signal = Vec::with_capacity(time.len());
     let mut heating_coil_command = Vec::with_capacity(time.len());
@@ -90,16 +89,7 @@ fn supply_signals_trace(
         .zip(supply_fan_status)
     {
         let error = measurement - setpoint;
-        let proportional = K * error;
-        // `when trigger then reinit(I.y, y_reset - P)` at the instant the fan status rises,
-        // never at the first row (initialisation); the reset row emits from the reinitialised
-        // integrator.
-        let reset = previous_time.is_some() && fan_on && !previous_trigger;
-        if reset {
-            integral = RESET - proportional;
-        }
-        let unlimited = proportional + integral;
-        let pid = clamp(unlimited, Y_MIN, Y_MAX);
+        let pid = controller.output_with_reset(t, error, fan_on, RESET);
         let signal = if fan_on { pid } else { 0.0 };
 
         supply_temperature_signal.push(signal);
@@ -109,16 +99,6 @@ fn supply_signals_trace(
         cooling_coil_command.push(buildings_line(
             U_COO_MIN, 0.0, 1.0, 1.0, signal, true, false,
         ));
-
-        let dt = previous_time.map_or(0.0, |previous| (t - previous).max(0.0));
-        // The reset row's Euler step covers the interval before the event and is not taken.
-        if !reset {
-            let anti_windup_gain = (unlimited - pid) / (K * NI);
-            let corrected_error = error - anti_windup_gain;
-            integral += (K / TI) * corrected_error * dt;
-        }
-        previous_time = Some(t);
-        previous_trigger = fan_on;
     }
 
     (

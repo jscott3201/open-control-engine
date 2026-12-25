@@ -197,7 +197,8 @@ window starts with the first frame. The divisor can switch to `delta` just
 before the window fills; the history lookup still uses time minus the
 effective window. `MovingAverage` and `IntegratorWithReset` hold the input of
 each frame until the next one, so a frame's own input does not show in its
-output. The pin declares a minimum `delta` of `1e-5` s. The engine
+output. The integral of `PID` and `PIDWithReset` holds the error in the same
+way; the proportional and derivative terms show the frame's own error. The pin declares a minimum `delta` of `1e-5` s. The engine
 accepts smaller positive values but uses `1e-5` s. For `LimitSlewRate` the pin
 declares `Constants.eps` as the minimum `Td`; the engine floors positive
 `Td` at `1e-13` s. While enabled, the output of `LimitSlewRate` moves toward the

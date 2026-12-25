@@ -1,8 +1,10 @@
 //! Conditioning, ventilation, and zone-state behavior for CoolingOnly.Controller.
 
+use crate::held_pi::HeldPi;
+
 use super::cooling_only_controller_timing::SamplerState;
 use super::cooling_only_controller_timing::{TimerState, TrueDelayState, UnitDelayState};
-use super::{buildings_line, clamp, greater_hysteretic, hysteresis, less_hysteretic};
+use super::{buildings_line, greater_hysteretic, hysteresis, less_hysteretic};
 
 const SAMPLE_PERIOD: f64 = 120.0;
 const TEMPERATURE_HYSTERESIS: f64 = 0.25;
@@ -99,35 +101,25 @@ impl TimeSuppressionState {
     }
 }
 
-#[derive(Default)]
-struct LoopPiState {
-    integrator: f64,
-    previous_time: Option<f64>,
-    previous_trigger: bool,
+/// One loop's PI with reset: `y_reset = 0` where its enable signal rises.
+struct LoopPiState(HeldPi);
+
+impl Default for LoopPiState {
+    fn default() -> Self {
+        Self(HeldPi::new(
+            CONTROL_GAIN,
+            CONTROL_INTEGRAL_TIME,
+            ANTI_WINDUP_NI,
+            0.0,
+            1.0,
+            0.0,
+        ))
+    }
 }
 
 impl LoopPiState {
     fn output(&mut self, t: f64, error: f64, trigger: bool) -> f64 {
-        let proportional = CONTROL_GAIN * error;
-        // `when trigger then reinit(I.y, y_reset - P)` with y_reset = 0, at the instant the
-        // trigger rises and never at the first row (initialisation); the reset row emits from the
-        // reinitialised integrator and skips its Euler step (it covers the interval before).
-        let reset = self.previous_time.is_some() && trigger && !self.previous_trigger;
-        if reset {
-            self.integrator = -proportional;
-        }
-        let unlimited = proportional + self.integrator;
-        let limited = clamp(unlimited, 0.0, 1.0);
-        let dt = self
-            .previous_time
-            .map_or(0.0, |previous| (t - previous).max(0.0));
-        if !reset {
-            let anti_windup = (unlimited - limited) / (CONTROL_GAIN * ANTI_WINDUP_NI);
-            self.integrator += (CONTROL_GAIN / CONTROL_INTEGRAL_TIME) * (error - anti_windup) * dt;
-        }
-        self.previous_time = Some(t);
-        self.previous_trigger = trigger;
-        limited
+        self.0.output_with_reset(t, error, trigger, 0.0)
     }
 }
 
@@ -139,7 +131,7 @@ pub(super) struct ControlLoopOutput {
     pub(super) heating: f64,
 }
 
-/// ControlLoops state including both PI recurrences and both delayed zero gates.
+/// ControlLoops state including both PI loops and both delayed zero gates.
 #[derive(Default)]
 pub(super) struct ControlLoopsState {
     cooling_enable: bool,

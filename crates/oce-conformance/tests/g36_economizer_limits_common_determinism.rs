@@ -59,7 +59,7 @@ const OUTPUTS: &[PointSpec] = &[
     PointSpec::real(RETURN_DAMPER_PHYSICAL_MAX_LIMIT_SOURCE),
     PointSpec::boolean(MINIMUM_OUTDOOR_AIR_LOOP_ENABLED_SOURCE),
 ];
-const SPEC: SequenceSpec = SequenceSpec {
+pub(crate) const SPEC: SequenceSpec = SequenceSpec {
     name: "multizone_vav_economizer_limits_common",
     cxf: ECONOMIZER_LIMITS_COMMON,
     t_stop: 7,

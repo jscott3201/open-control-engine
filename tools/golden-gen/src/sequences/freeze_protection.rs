@@ -1,11 +1,13 @@
 //! G36 MultiZone VAV FreezeProtection source-default sequence oracle.
 //!
 //! Two scenarios share one sequence model: the 60 s staged scenario that walks every stage, and
-//! the fine-step scenario in [`fine_step`] that resolves the heating-coil PI controllers.
+//! the scenario of [`fine_step`] at 1/16 s frames that takes the heating-coil PI controllers through
+//! their limits.
 
 mod fine_step;
 
 use crate::dwell::dwell_reached;
+use crate::held_pi::HeldPi;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 
 use super::{FREEZE_PROTECTION, b, i, input_b, input_r, r, sequence_golden};
@@ -185,7 +187,7 @@ fn freeze_protection_inputs(rows: &[Inputs]) -> Vec<InputSeries> {
 fn freeze_protection_trace(time: &[f64], input_row: fn(f64) -> Inputs) -> Trace {
     let mut les_thr = ThresholdState::less(277.55, 0.25);
     let mut tim = TimerState::new(300.0);
-    let mut hea_coil_stage_1 = PidState::default();
+    let mut hea_coil_stage_1 = heating_coil_controller();
     let mut gre_thr = ThresholdState::greater(280.15, 0.25);
     let mut lat = LatchState::default();
     let mut tim1 = TimerState::new(300.0);
@@ -197,7 +199,7 @@ fn freeze_protection_trace(time: &[f64], input_row: fn(f64) -> Inputs) -> Trace 
     let mut les_thr2 = ThresholdState::less(274.15, 0.25);
     let mut tim4 = TimerState::new(300.0);
     let mut lat1 = LatchState::default();
-    let mut hea_coil_stage_3 = PidState::default();
+    let mut hea_coil_stage_3 = heating_coil_controller();
     let mut tim5 = TimerState::new(3600.0);
     let mut lat2 = LatchState::default();
     let mut end_sta_two = EdgeState::default();
@@ -230,9 +232,9 @@ fn freeze_protection_trace(time: &[f64], input_row: fn(f64) -> Inputs) -> Trace 
         let or2_y = tim_passed || end_sta_two_y;
         let lat_y = lat.output(or2_y, end_sta_one_y);
 
-        let stage_1_heat = hea_coil_stage_1.output(279.15, row.supply_air_temperature);
+        let stage_1_heat = hea_coil_stage_1.output(t, 279.15 - row.supply_air_temperature);
         let stage_3_measurement = row.supply_air_temperature.max(row.mixed_air_temperature);
-        let stage_3_heat = hea_coil_stage_3.output(300.15, stage_3_measurement);
+        let stage_3_heat = hea_coil_stage_3.output(t, 300.15 - stage_3_measurement);
 
         let hot_water_stage_1 = if lat_y { 2 } else { 0 };
         let minimum_ventilation = if lat_y {
@@ -292,7 +294,6 @@ fn freeze_protection_trace(time: &[f64], input_row: fn(f64) -> Inputs) -> Trace 
 
         les_thr.update(row.supply_air_temperature);
         tim.update(t, les_thr_y);
-        hea_coil_stage_1.update(t, 279.15, row.supply_air_temperature);
         gre_thr.update(row.supply_air_temperature);
         lat.update(or2_y, end_sta_one_y);
         tim1.update(t, gre_thr_y);
@@ -304,7 +305,6 @@ fn freeze_protection_trace(time: &[f64], input_row: fn(f64) -> Inputs) -> Trace 
         les_thr2.update(row.supply_air_temperature);
         tim4.update(t, les_thr2_y);
         lat1.update(or8_y, row.software_reset);
-        hea_coil_stage_3.update(t, 300.15, stage_3_measurement);
         tim5.update(t, hol_sta2_y);
         lat2.update(hol_sta2_y, end_sta_two_y);
         end_sta_two.update(tim5_passed);
@@ -542,35 +542,9 @@ impl TrueFalseHoldState {
     }
 }
 
-#[derive(Default)]
-struct PidState {
-    integral: f64,
-    prev_t: Option<f64>,
-}
-
-impl PidState {
-    const K: f64 = 1.0;
-    const TI: f64 = 0.5;
-    const NI: f64 = 0.9;
-    const Y_MIN: f64 = 0.0;
-    const Y_MAX: f64 = 1.0;
-
-    fn output(&self, setpoint: f64, measurement: f64) -> f64 {
-        let error = setpoint - measurement;
-        let unlimited = Self::K * error + self.integral;
-        unlimited.clamp(Self::Y_MIN, Self::Y_MAX)
-    }
-
-    fn update(&mut self, t: f64, setpoint: f64, measurement: f64) {
-        let error = setpoint - measurement;
-        let unlimited = Self::K * error + self.integral;
-        let limited = unlimited.clamp(Self::Y_MIN, Self::Y_MAX);
-        let dt = self.prev_t.map_or(0.0, |previous| (t - previous).max(0.0));
-        let anti_windup_gain = (unlimited - limited) / (Self::K * Self::NI);
-        let corrected_error = error - anti_windup_gain;
-        self.integral += (Self::K / Self::TI) * corrected_error * dt;
-        self.prev_t = Some(t);
-    }
+/// Either heating-coil controller of FreezeProtection.mo, with the class's default limits.
+fn heating_coil_controller() -> HeldPi {
+    HeldPi::new(1.0, 0.5, 0.9, 0.0, 1.0, 0.0)
 }
 
 #[cfg(test)]

@@ -213,6 +213,20 @@ replaced nothing. The ways out, in order of cost:
    a host input, until `x` has decayed to that `u`.
 3. **Load the model again**, as above.
 
+`PID` and `PIDWithReset` hold the error, and refuse in four ways. The receipt names the block and
+the term.
+
+| The receipt names | What happened | Ways out, in order of cost |
+| --- | --- | --- |
+| `proportional-term`, `derivative-term` or `proportional-plus-derivative`, at the frame that brings a huge error | The error's own term overflows. Nothing of the frame is kept. | Submit the frame again, or a later one, with a corrected error. |
+| `derivative-term`, at a frame with an ordinary error | The filter state moved to a huge error held before it. Every later frame with an ordinary error is refused too, **and a reset does not help**: it needs the same term. | 1. Submit a frame at the last accepted time with a corrected error. There the filter state is what it was at that frame. If the huge error came with the **first** frame, the filter state started from it and this does not help. 2. Load the model again. |
+| `unlimited-output`, at a frame with a huge error | The sum of `P`, `D` and what an earlier huge error left in the integral overflows. | Submit the frame again, or a later one, with a corrected error. |
+| `unlimited-output`, at a frame with an ordinary error | The integral overflowed over the interval, and every later frame is refused too. This needs `Ni` far above 1: behind a limit the output settles at `k*Ni` times the error past it. | 1. Submit a frame at the last accepted time with a corrected error. 2. Submit a frame at which the `trigger` of `PIDWithReset` rises. `PID` has no reset. 3. Load the model again. |
+
+As above, a frame at the last accepted time needs an error that comes from host inputs alone. After a
+huge error the integral can still be far from an ordinary value, with the output at a limit. It
+returns with the time constant `Ti*Ni` while the output is limited, and at once with a reset.
+
 ### On a `no_std` target
 
 A target that runs a [compiled-schedule blob](compiled-schedule-blob.md#executing-a-blob) through

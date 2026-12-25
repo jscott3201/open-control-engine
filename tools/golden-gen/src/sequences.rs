@@ -54,7 +54,7 @@ use provenance::{
     sequence_derivation, source_files,
 };
 
-pub(crate) use provenance::DERIVATION_FIXTURE_LOCAL;
+pub(crate) use provenance::{DERIVATION_FIXTURE_LOCAL, holds_an_integrating_pi};
 
 const SAT: &str = "ahu_supply_air_temp_reset";
 const ECON: &str = "ahu_economizer";
