@@ -27,7 +27,7 @@ under the spec's `data/` paths, and the CLI test copies them into a scratch dire
 | `derive_declarations.py` | Reads the `.mo` with its own parser and a closed expression evaluator; never reads the `.oce`. | nobody: it is the reference |
 | `valve_oracle.txt` | The valve signal over 78 synthetic frames, with their inputs: every branch the valve signal can show (below; the line's upper clamp cannot show). | `python3 -I derive_valve.py > valve_oracle.txt`, by hand; never blessed |
 | `derive_valve.py` | The sequence written out from the `.mo` and the vendored CDL block sources, each frame's inputs held until the next, the integral solved exactly in 60-digit arithmetic. | nobody: it is the reference |
-| `openmodelica/run_openmodelica.sh`, `simulate.mos`, `extract_day.py` | Simulate upstream's own `ControlsVerification_CoolingCoilValve`, unmodified, in the pinned OpenModelica 1.25.1 container, offline, and take its `yCooVal` at the day's 5 s instants. | by hand |
+| `openmodelica/run_openmodelica.sh`, `simulate.mos`, `extract_day.py` | Simulate upstream's own `ControlsVerification_CoolingCoilValve`, unmodified, in the pinned OpenModelica 1.27.1 container, offline, and take its `yCooVal` at the day's 5 s instants. | by hand |
 | `openmodelica/yCooVal_day.csv`, `provenance.json` | That signal (17,281 rows, as OpenModelica printed it) and the record of the run (image digest, `omc` version, architecture, the two library commits and trees). | `sh openmodelica/run_openmodelica.sh <buildings checkout> <msl checkout>`, by hand |
 | `openmodelica/frames_wrapper.py`, `CoolingCoilValveFrames.mo`, `CoolingCoilValveReenableProbe.mo`, `simulate_frames.mos`, `extract_frames.py`, `run_openmodelica_frames.sh` | Run upstream's `CoolingCoilValve`, unmodified, on the 78 synthetic frames of `valve_oracle.txt` (its input columns only, each frame's inputs held until the next frame) in the same container, and take its `yCooVal` at the frame instants, with where it reinitialised the PI's integrator (issue #787); then again with the supply air at 290 K from 382 s, the probe of issue #800. | by hand; the two wrappers by `python3 -I frames_wrapper.py ../valve_oracle.txt [probe]`, which the run script repeats and compares |
 | `openmodelica/CoolingCoilValveFrames.raw.csv`, `CoolingCoilValveReenableProbe.raw.csv`, `yCooVal_frames.csv`, `yCooVal_reenable_probe.csv`, `provenance_frames.json` | Each run's result as OpenModelica wrote it (about 43 KB each), the two at the 78 frames, `x,y,reset`, and the record of both runs (as for the day, plus the wrappers', the oracle's, the script's and each signal's digests and the command line). | `sh openmodelica/run_openmodelica_frames.sh <buildings checkout> <msl checkout>`, by hand |
@@ -75,7 +75,7 @@ Four checks, each from outside the authored file:
    Check 3 is the comparison with the continuous model.
 3. **Upstream's model in OpenModelica** (`building_33_openmodelica.rs`): over the day, the
    engine's signal stays within **0.0034** of OpenModelica's at every 5 s instant (largest at
-   67,375 s, the valve near 0.71; mean absolute difference under 1.5e-4). OpenModelica's run is
+   67,335 s, the valve near 0.66; mean absolute difference under 1.5e-4). OpenModelica's run is
    the continuous model with its trends interpolated linearly (CombiTimeTable, linear segments)
    and upstream's own `CoolingCoilValve`, under cvode at tolerance 1e-6; the engine runs the
    transcription at the trends' frames with each sample held. The two differ by those choices,

@@ -1,6 +1,6 @@
 {
-  "image": "openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
-  "omc": "OpenModelica 1.25.1",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
   "architecture": "arm64",
   "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
   "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",

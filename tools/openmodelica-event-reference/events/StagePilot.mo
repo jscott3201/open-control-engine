@@ -67,7 +67,7 @@ model StagePilot
       19.0, 0.0, 0.8, 0.8, 0.8, 0.3, 0.0, 0.7, 0.5, 0.0, 1.0, 0.0, 0.6, 0.2, 0.9],
     smoothness=Modelica.Blocks.Types.Smoothness.ConstantSegments,
     extrapolation=Modelica.Blocks.Types.Extrapolation.HoldLastPoint)
-    "The same traces but the last, from a held table: each change is a time event of the table, which OpenModelica takes a little after the frame's instant";
+    "The same traces but the last, from a held table: each change is a time event of the table, which OpenModelica takes at the frame's instant or a little after it";
   Buildings.Controls.OBC.CDL.Integers.Stage topLatchS0(n=2, holdDuration=0);
   Buildings.Controls.OBC.CDL.Integers.Stage topLatchT0(n=2, holdDuration=0);
   Buildings.Controls.OBC.CDL.Integers.Stage topLatchS5(n=2, holdDuration=5);

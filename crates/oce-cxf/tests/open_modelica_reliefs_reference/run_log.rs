@@ -6,7 +6,7 @@ use std::path::Path;
 use super::expectations::SOURCE_FILES;
 use super::schema::{Architecture, GeneratorInputs};
 
-const IMAGE_INDEX: &str = "sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864";
+const IMAGE_INDEX: &str = "sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824";
 
 const SIMULATION_OPTIONS: &str = "    simulationOptions = \"startTime = 0.0, stopTime = 420.0, numberOfIntervals = 7, tolerance = 1e-9, method = 'dassl', fileNamePrefix = 'ReliefsPilot', options = '', outputFormat = 'csv', variableFilter = '^(uTSup|uOutDam_min|uOutDam_max|uRetDam_min|uRetDam_max|yOutDam|yRetDam)$', cflags = '', simflags = ''\",";
 const INITIALIZATION_MESSAGE: &str = "    messages = \"LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.";
@@ -274,7 +274,7 @@ fn expected_metadata(
         ("gcc_version", "11.4.0"),
         ("binutils_version", "2.38"),
         ("glibc_version", "2.35"),
-        ("omc_version", "OpenModelica 1.25.1"),
+        ("omc_version", "OpenModelica 1.27.1"),
         (
             "reliefs_source",
             "/sources/buildings/Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/Economizers/Subsequences/Modulations/Reliefs.mo",

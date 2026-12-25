@@ -12,7 +12,7 @@ it is not running? This page answers them in that order, and every count on it c
 from a clone with `find` and `grep`.
 
 The short version first, because it is the part that matters most: four named cases have been
-executed through OpenModelica 1.25.1 against pinned Buildings and MSL sources. Nand covers all four
+executed through OpenModelica 1.27.1 against pinned Buildings and MSL sources. Nand covers all four
 two-input Boolean states; Toggle covers one exact stateful event schedule with initially true input,
 repeated rises, and clear priority; Line covers four limit modes across five finite input regions.
 Reliefs covers one seven-state exact-bit case for a composed G36 leaf. The global Tier-3 report
@@ -402,7 +402,7 @@ instances at 1 s frames from tables with constant segments, so each input is hel
 holds it: the trigger true from the initial instant, falling and rising again, and the control,
 the trigger false at the initial instant and rising at frame 1. Inputs change at the trigger's
 rising frames too (the sampled value, the reset value, the PI's error), so the comparison sees
-which frame's inputs an event takes. OpenModelica 1.25.1 ran each pilot once, in the
+which frame's inputs an event takes. OpenModelica 1.27.1 ran each pilot once, in the
 digest-pinned container the other cases use, against the same Buildings and MSL commits, under
 cvode at tolerance 1e-6; `canonicalize.py` keeps, at each frame instant, the last row written
 within 1e-6 s of it, the values after any event there. `regenerate.sh` repeats the run; a
@@ -642,15 +642,21 @@ by clock arithmetic alone, were `DVG-000017`, resolved by issue #883's build (be
 
 **How the input is held.** `u` changes at a frame instant and is constant until the next. As
 above, each trace drives every `Stage` twice, from a variable set inside the frame's own sample
-event and from a held table, and the two agree at every frame of all 34 runs. Between frames
+event and from a held table. The two agree at every frame of all 34 runs but at five cells of the
+0.1 s pilot: `alternate` at frames 8 to 11 and `top_stage` at frame 78, at a hold of one frame.
+There the holds end at a running sum of 0.1, which rounds to just before `k / 10`
+(0.7999999999999999 s against 0.8 s), so the table-driven copy ends its hold on the value from
+before the table's change. OpenModelica 1.27.1 takes the two instants as written; 1.25.1 found the
+end of the hold after the change. The test pins the five cells with both values, and the engine is
+compared with the sample-driven copy. Between frames
 OpenModelica goes on evaluating `time >= pre(tNext)` on the held value and fires the `when`
 wherever the hold ends. The runs keep the protected `tNext` of each sample-driven instance, which
 changes exactly when the `when` fires, and `canonicalize.py` writes every firing with its instant
 to `<stem>.firings.csv` (666 and 790 firings) beside the frame projection. OpenModelica finds
-each hold's end a little late (under 5e-8 s at 1 s frames and up to 2.2e-7 s at 0.1 s frames,
-where the lateness adds up over 199 consecutive firings), always inside the 1e-6 s window the
-projection takes as the frame; a hold that ends on a frame instant fires just after the frame's
-own event, on the frame's new `u`.
+the end of a hold between frames a little late (under 4e-8 s at 1 s frames and up to 7.3e-8 s at
+0.1 s frames, where the lateness adds up over 66 consecutive firings), always inside the 1e-6 s window the
+projection takes as the frame; a hold that ends on a frame instant fires inside the frame's own
+event or just after it, on the frame's new `u`.
 
 `crates/oce-conformance/tests/open_modelica_stage_off_grid.rs` drives the engine through the
 facade with the same parameters and inputs and compares at frames. The
@@ -879,7 +885,7 @@ the owner's rulings of 2026-12-04 decided it: the exact comparison is retired fo
 classes, and the entry is resolved. On `cycle` the first hold to end past its frame starts at
 frame 2 at a one-frame hold (`0.2 + 0.1 = 0.30000000000000004`, one ulp past 0.3) and at frame 84
 at a three-frame hold (`8.4 + 0.3 = 8.700000000000001`, one ulp past 8.7), where OpenModelica
-fires 1.6e-8 s after the frame; every hold of the kept table that ends past its frame on the six
+fires 1.6e-8 s after the frame (in 1.27.1 as in 1.25.1); every hold of the kept table that ends past its frame on the six
 runs does so by one ulp, far inside the tolerance. The entry binds the kept engine table and
 OpenModelica's 0.1 s table by digest. `the_resolved_entry_keeps_the_table_of_the_exact_expiry`
 holds the kept table to the frames where it parted from the tool (25, 81, 20, 56, 1 and 1 of
@@ -895,9 +901,9 @@ gave), a varying frame period, an input that moves between frames, a frame clock
 block, with no tool beside it, from 1e6 s and UNIX epoch time), another tool or tool version, or
 another architecture: two pilots, each run on
 `linux/arm64`; two regenerations wrote byte-identical files. OpenModelica finds a hold's end
-later with every firing in a row, and faster than linearly (1.8e-8 s late at the 50th of
-`cycle`'s 199 firings, 6.1e-8 s at the 100th, 1.3e-7 s at the 150th, 2.19e-7 s at the last);
-all of it is inside the projection's 1e-6 s window, and how many more firings in a row would
+later with every firing in a row, and faster than linearly (8.0e-9 s late at the 20th of the 66
+firings of `cycle` at a hold of three 0.1 s frames, 2.8e-8 s at the 40th, 7.3e-8 s at the last);
+at a hold of one frame it takes all 199 inside the frames' own events. All of it is inside the projection's 1e-6 s window, and how many more firings in a row would
 leave the window was not measured. The tests are in
 `oce-conformance`'s `conformance` binary, which runs nightly, not per PR.
 
@@ -950,10 +956,10 @@ the spec writes it; only its `content_id` identifies the transcription that ran.
   gain, a dropped limit, a lower PI limit below zero, reverse acting, …) are each caught by the
   derivation; the day's receipt alone catches five, because on this day the high limit never
   cuts the signal and the enable is on throughout.
-- *The continuous model*: OpenModelica 1.25.1, in the digest-pinned container the other
+- *The continuous model*: OpenModelica 1.27.1, in the digest-pinned container the other
   OpenModelica cases use, simulated upstream's own `ControlsVerification_CoolingCoilValve`,
   unmodified at the pin, over the same day (cvode, tolerance 1e-6, trends interpolated linearly).
-  The engine's signal stays within **0.0034** of it at every 5 s instant (largest at 67,375 s),
+  The engine's signal stays within **0.0034** of it at every 5 s instant (largest at 67,335 s),
   well inside the band. This is one run on one architecture (`linux/arm64`), compared within a
   bound, and none of the exact-bit, repeat-identical or two-architecture properties of the four
   cases above is claimed for it.

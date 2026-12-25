@@ -213,9 +213,11 @@ impl Block for UnitDelay {
 /// revised): a sample instant at the start samples, and so does a negated initialisation pulse;
 /// a level never does. A tainted data input `u` (a pulse, sample or `Pre` upstream) keeps the
 /// rising edge.
-/// OpenModelica 1.25.1 agrees exactly at every frame, with the trigger true from frame 0 and with
+/// OpenModelica 1.27.1 agrees exactly at every frame, with the trigger true from frame 0 and with
 /// it rising at frame 1 (`oce-conformance`'s `open_modelica_event_triggers.rs`, issue #670), and
-/// behind `Change` and `SampleTrigger` pulses (`open_modelica_pulse_events.rs`, issue #800).
+/// behind `Change` and `SampleTrigger` pulses (`open_modelica_pulse_events.rs`, issue #800). Behind
+/// `Not(SampleTrigger)` 1.27.1 samples when the sample falls and this block does not, until event
+/// iteration (issue #1166).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TriggeredSampler {
     pub(crate) y_start: f64,
@@ -303,9 +305,11 @@ impl Block for TriggeredSampler {
 /// but that test reads. At the initial frame
 /// an event (`i -> w -> s`: a sample instant at the start, a negated initialisation pulse)
 /// applies `max(u, abs(u))` to the initial `y = u`, as OpenModelica does.
-/// OpenModelica 1.25.1 agrees exactly at every frame, with the trigger true from frame 0 and with
+/// OpenModelica 1.27.1 agrees exactly at every frame, with the trigger true from frame 0 and with
 /// it rising at frame 1 (`oce-conformance`'s `open_modelica_event_triggers.rs`, issue #670), and
-/// behind `Change` and `SampleTrigger` pulses (`open_modelica_pulse_events.rs`, issue #800).
+/// behind `Change` and `SampleTrigger` pulses (`open_modelica_pulse_events.rs`, issue #800). Behind
+/// `Not(SampleTrigger)` 1.27.1 samples when the sample falls and this block does not, until event
+/// iteration (issue #1166).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TriggeredMax;
 
@@ -389,7 +393,7 @@ impl Block for TriggeredMax {
 /// registry's direct-construction fallback uses `n = 1`. The source samples on
 /// `when {initial(), trigger}`: the first tick samples once for `initial()` and once more when
 /// `trigger` fires in the start's event iteration (`i -> w -> s`, decision 3 as revised; a
-/// sample instant at the start, as OpenModelica 1.25.1 shows), then later ticks sample on `trigger` events by the
+/// sample instant at the start, as OpenModelica 1.27.1 shows), then later ticks sample on `trigger` events by the
 /// settled-value rule of issue #800 (`docs/design/pulse-event-inputs.md`). The block owns `4 + n` `[S]` words: held output, previous
 /// trigger bit, populated-sample counter, next zero-based ring slot, and the `n` sampled `Real`
 /// words. `n` is input-derived and has no class-level upper bound; the window is bounded by

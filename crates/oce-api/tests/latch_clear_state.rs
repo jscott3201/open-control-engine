@@ -3,9 +3,11 @@
 //! sample holds true between instants does not clear what was set at an instant.
 //!
 //! The two shapes of the issue run through the facade here, per PR, against the values
-//! OpenModelica 1.25.1 gives on the pinned Buildings classes (`oce-conformance`'s
-//! `open_modelica_pulse_events.rs` compares the committed runs, nightly; the numbers below are
-//! those runs' `latD`, `togD` of `LatchClearPilot` and `latS`, `togS` of `ClearRisePilot`).
+//! OpenModelica 1.25.1 gave on the pinned Buildings classes: `latD`, `togD` of `LatchClearPilot`
+//! and `latS`, `togS` of `ClearRisePilot`, in the tables `oce-conformance` keeps as
+//! `<stem>.omc-1.25.1.canonical.csv` and compares nightly. In that version a sample falls after its
+//! instant without an event, which is the engine's rule. In 1.27.1 it falls inside the instant and
+//! these columns differ until the engine iterates events (issue #1166).
 //! The stored bit is then followed across capture and restore at every frame and through the
 //! blob entry.
 
@@ -23,8 +25,8 @@ fn columns(graph: &Graph, start: f64) -> (Vec<bool>, Vec<bool>) {
 
 #[test]
 fn a_latch_set_at_an_instant_stays_set_under_a_negated_sample_on_clr_as_in_openmodelica() {
-    // `LatchClearPilot`: OpenModelica's `latD` is 1 at every frame and `togD` 1 1 0 0 1 1 0 0
-    // 1 1. The engine that stored no `clr` gave 1 0 1 0 ... for both.
+    // `LatchClearPilot`: OpenModelica 1.25.1's `latD` is 1 at every frame and `togD` 1 1 0 0 1 1
+    // 0 0 1 1. The engine that stored no `clr` gave 1 0 1 0 ... for both.
     let (latch, toggle) = columns(&negated_sample_clear(), 0.0);
     assert_eq!(latch, [true; 10]);
     assert_eq!(
@@ -38,7 +40,7 @@ fn a_latch_set_at_an_instant_stays_set_under_a_negated_sample_on_clr_as_in_openm
 #[test]
 fn a_clr_already_true_before_a_frame_does_not_clear_when_a_level_holds_it_true() {
     // `ClearRisePilot`, frames at 1.5 + k s (the instants 2.5, 4.5, ... s are frames 1, 3,
-    // ...): OpenModelica's `latS` and `togS` are 1 at every frame. The engine that stored no
+    // ...): OpenModelica 1.25.1's `latS` and `togS` are 1 at every frame. The engine that stored no
     // `clr` gave 1 1 0 0 0 0 0 0 0 0. The same frames from t = 0 show the instants at the same
     // frames (0.5 s at frame 1) and give the same columns.
     for start in [1.5, 0.0] {

@@ -413,7 +413,7 @@ model StageTenthFramePilot
       19.9, 0.3125, 0.6, 0.8],
     smoothness=Modelica.Blocks.Types.Smoothness.ConstantSegments,
     extrapolation=Modelica.Blocks.Types.Extrapolation.HoldLastPoint)
-    "The same traces from a held table, constant between two rows: each change is a time event of the table, which OpenModelica takes a little after the frame's instant";
+    "The same traces from a held table, constant between two rows: each change is a time event of the table, which OpenModelica takes at the frame's instant or a little after it";
   Buildings.Controls.OBC.CDL.Integers.Stage cycleS01(n=8, holdDuration=0.1);
   Buildings.Controls.OBC.CDL.Integers.Stage cycleT01(n=8, holdDuration=0.1);
   Buildings.Controls.OBC.CDL.Integers.Stage cycleS03(n=8, holdDuration=0.3);

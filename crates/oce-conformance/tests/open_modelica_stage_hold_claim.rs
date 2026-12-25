@@ -268,10 +268,10 @@ fn the_pinned_equations_are_openmodelica_in_continuous_time_and_the_engine_settl
         let fired: Vec<usize> = (0..grid.len()).filter(|tick| continuous[*tick].1).collect();
         assert_eq!(fired.len(), case.firings.len(), "{label}");
         for (tick, firing) in fired.iter().zip(&case.firings) {
-            // OpenModelica finds each hold's end a little late and inside the window the frame
-            // projection keeps; a firing inside a frame's own event carries the tool's sample
-            // instant, which can sit a few 1e-14 s before the decimal. Its tNext is the
-            // firing's instant plus the hold.
+            // OpenModelica either finds a hold's end a little late, inside the window the frame
+            // projection keeps, or takes it inside a frame's own event. Such a firing carries
+            // the tool's sample instant, which can sit a few 1e-14 s before the decimal. Its
+            // tNext is the firing's instant plus the hold.
             let late = firing.time - *tick as f64 / 10.0;
             assert!((-1e-12..WINDOW).contains(&late), "{label}: {firing:?}");
             latest = latest.max(late);
@@ -315,10 +315,12 @@ fn the_pinned_equations_are_openmodelica_in_continuous_time_and_the_engine_settl
         runs += 1;
     });
     assert_eq!(runs, 34);
-    // The latest OpenModelica finds a hold's end in the committed runs: 2.19e-7 s, at the last
-    // of the 199 firings in a row of `cycle` at a hold of one 0.1 s frame. The lateness grows
-    // faster than linearly with the firings in a row; no projection past 199 is made here.
-    assert!((2.1e-7..2.3e-7).contains(&latest), "{latest}");
+    // The latest OpenModelica finds a hold's end in the committed runs: 7.27e-8 s, at 19.8 s,
+    // the last of the 66 firings in a row of `cycle` and `alternate` at a hold of three 0.1 s
+    // frames. At a hold of one frame it takes every firing inside the frame's own event, within
+    // 5e-14 s; 1.25.1 found those late too, the last of 199 in a row by 2.19e-7 s. The lateness
+    // grows with the firings in a row; no projection past 66 is made here.
+    assert!((7.2e-8..7.3e-8).contains(&latest), "{latest}");
     // The single evaluation of the engine before issue #874's build gave another output on 15
     // runs: the 14 whose hold is above 0 and at most the frame period, and `h_low` at 1.5 s (a
     // sample in a band right after an event).
@@ -812,9 +814,11 @@ fn openmodelica_confirms_the_counterexample_the_late_expiry_and_the_start_below_
     let near = |list: &[Firing], instants: &[f64]| {
         assert!(list.len() >= instants.len());
         for (firing, instant) in list.iter().zip(instants) {
-            // OpenModelica finds the hold's end a little late: under 1e-8 s on these.
+            // The firing at 1 s is inside the frame's own event, at the instant itself. Every
+            // other is the end of a hold between frames, which OpenModelica finds after the
+            // instant: by 2.3e-10 s to 2.2e-9 s on these, and none before it.
             assert!(
-                (0.0..1e-8).contains(&(firing.time - instant)),
+                (0.0..=2.2e-9).contains(&(firing.time - instant)),
                 "{firing:?} near {instant}"
             );
         }

@@ -31,7 +31,7 @@ model SampleTriggerPilot
   Buildings.Controls.OBC.CDL.Discrete.TriggeredSampler t1(y_start=7);
   Buildings.Controls.OBC.CDL.Discrete.TriggeredSampler t2(y_start=7);
   Buildings.Controls.OBC.CDL.Discrete.TriggeredSampler t14(y_start=7);
-  Buildings.Controls.OBC.CDL.Discrete.TriggeredSampler tNot(y_start=7) "Not(SampleTrigger(1 s)): never samples in Modelica";
+  Buildings.Controls.OBC.CDL.Discrete.TriggeredSampler tNot(y_start=7) "Not(SampleTrigger(1 s)): rises when the sample falls, in the second iteration of its instant; OpenModelica 1.25.1 never fired it";
   Buildings.Controls.OBC.CDL.Logical.Not not1;
   Buildings.Controls.OBC.CDL.Logical.Latch lat "u = SampleTrigger(1 s), clr true at 3 and 4 s";
   Buildings.Controls.OBC.CDL.Discrete.TriggeredMovingMean mean(n=3) "behind SampleTrigger(1 s), from its instant at t = 0";

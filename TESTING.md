@@ -269,7 +269,7 @@ consumer in the crates takes) and
 `settled_rule_classes.rs` (every cone class through the facade). A
 private test reader validates the closed schema and local evidence
 digests; the existing `oce-cxf` `fixture_structural_oracle` binary runs the bounded per-PR sentinel.
-The separate OpenModelica evidence profiles execute four cases against OMC 1.25.1 and the pinned
+The separate OpenModelica evidence profiles execute four cases against OMC 1.27.1 and the pinned
 Buildings and MSL sources: exhaustive `CDL.Logical.Nand/all_boolean_input_pairs_evented`, the
 stateful `CDL.Logical.Toggle/repeated_rises_initial_true_and_clear_priority` schedule, and
 `CDL.Reals.Line/four_limit_modes_five_dyadic_regions`, plus the composed G36

@@ -7,7 +7,10 @@
 //! limit (the hosts at the previous frame, samples, `change` and `edge` false, `pre(x)` at `x`'s
 //! left limit) and repeats with the hosts at this frame and each sample due in the interval true,
 //! `pre(v) := v` between iterations, until nothing changes (MLS 3.6 operator 3.24). A sample
-//! falls without an event after its instant, so no `when` sees that fall. At the initial time:
+//! falls without an event after its instant, so no `when` sees that fall: this models OpenModelica
+//! 1.25.1. The specification has a sample true in the first iteration only, and so does
+//! OpenModelica 1.27.1; this model and the rule it judges change together with event iteration
+//! (issue #1166). At the initial time:
 //! initialisation (hosts at frame 0, `pre_u_start = false`, samples false: "The start value of
 //! the special functions initial, terminal, and sample is false", section 8.3.5.1), the event
 //! iteration that must follow it with samples false (section 8.6), then the time event of each

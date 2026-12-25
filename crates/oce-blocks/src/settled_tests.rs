@@ -553,8 +553,8 @@ fn a_latch_set_at_a_sample_instant_stays_set_while_a_negated_sample_holds_clr_tr
     // `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` at 1 s frames: at an instant
     // `u` is `(v, w, s) = (T, F, T)` and `clr` `(F, T, F)`; between instants `u` is all false
     // and `clr` all true. `clr` never rises (its `w` is true throughout), so `when clr` never
-    // fires: OpenModelica holds the latch at 1 (`LatchClearPilot`'s `latD`) and toggles it at
-    // every instant after the first, where the initial equation and the sample cancel
+    // fires: OpenModelica 1.25.1 holds the latch at 1 (`LatchClearPilot`'s `latD`) and toggles it
+    // at every instant after the first, where the initial equation and the sample cancel
     // (`togD`: 1 1 0 0 1 1 0 0 1 1).
     let instant = ((true, false, true), (false, true, false));
     let between = ((false, false, false), (true, true, true));

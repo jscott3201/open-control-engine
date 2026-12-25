@@ -123,7 +123,7 @@ pub(crate) fn evaluate(reference: &CombiTimeTable) -> ScopedToggleOutcome {
     assert_eq!(run.trace.times.len(), reference.n_rows);
     assert_eq!(output.values.len(), run.trace.times.len());
     ScopedToggleOutcome {
-        producer: "OpenModelica 1.25.1",
+        producer: "OpenModelica 1.27.1",
         class: "CDL.Logical.Toggle",
         scenario: SCENARIO,
         manifest: MANIFEST,

@@ -236,7 +236,7 @@ fn validate_run_log(
         ("docker_server_architecture", container),
         (
             "image_index_digest",
-            "sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
+            "sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
         ),
         (
             "image_platform_manifest_digest",
@@ -403,7 +403,7 @@ fn validate_run_log(
         ("gcc_version", "11.4.0"),
         ("binutils_version", "2.38"),
         ("glibc_version", "2.35"),
-        ("omc_version", "OpenModelica 1.25.1"),
+        ("omc_version", "OpenModelica 1.27.1"),
         (
             "line_source",
             "/sources/buildings/Buildings/Controls/OBC/CDL/Reals/Line.mo",

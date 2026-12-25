@@ -1,9 +1,9 @@
 {
   "pilot": "tools/openmodelica-event-reference/events/ClearRisePilot.mo",
-  "pilot_sha256": "b662aab94935cb3216178cf156b9db9e8930d96dd7d2a73cae7d43d54cb1e503",
+  "pilot_sha256": "84ae174f07a7757c23202657a9dcd7e16490b43b2df0c6270bee24cab4cf7808",
   "simulate_template_sha256": "f58c4d91867f4d7af00c1c665acefe39a3fc002cb67935d0c74d2750c702ba0e",
-  "image": "openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
-  "omc": "OpenModelica 1.25.1",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
   "architecture": "arm64",
   "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
   "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
@@ -20,6 +20,6 @@
   "projection": "at each frame instant 1.5 + k s (k = 0 to 9), the last row within 1e-6 s of it",
   "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
   "raw": "clear_rise.raw.csv",
-  "canonical_sha256": "b20b87b6193d3b2a1baf928e5d2fe7016651bb72ac701bd7fd7c0f5b5156ae7f",
-  "raw_sha256": "046b88583b1217697f92beb2f1351bcbc3276b6d8aaa6e5eb77288ba134e672e"
+  "canonical_sha256": "64968ea5154c838c41a251bd61cf3e6acdfe73d2a6dd121077a1dd3fcfb9ef8f",
+  "raw_sha256": "e4cae692bc468514d17c5e692f1d4f5c329dce183406ea707898ae8503327435"
 }

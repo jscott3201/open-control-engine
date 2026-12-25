@@ -1,7 +1,7 @@
 //! The Building 33 day against OpenModelica's simulation of upstream's own verification model
 //! (issue #755). `tests/fixtures/commissioning/building33/openmodelica/yCooVal_day.csv` is
 //! `ControlsVerification_CoolingCoilValve`, unmodified at the vendored pin, simulated by the
-//! pinned OpenModelica 1.25.1 container (`run_openmodelica.sh`; cvode, tolerance 1e-6): the
+//! pinned OpenModelica 1.27.1 container (`run_openmodelica.sh`; cvode, tolerance 1e-6): the
 //! continuous-time model, its trends interpolated linearly, its `CoolingCoilValve` upstream's
 //! and not the transcription. The test reads the checked-in file; no container runs here.
 //!
@@ -76,7 +76,9 @@ fn the_engine_stays_within_0_0034_of_openmodelica_at_every_instant_of_the_day() 
         .sum::<f64>()
         / engine_y.len() as f64;
     assert!(worst < 0.0034, "largest difference {worst} at {at} s");
-    assert_eq!(at, 67_375.0, "where the largest difference is");
+    // The difference is flat here: the five largest of the day are within 2e-14 of each other, so
+    // noise in the table's last digits picks the instant. It was 67,375 s with OpenModelica 1.25.1.
+    assert_eq!(at, 67_335.0, "where the largest difference is");
     assert!(mean < 1.5e-4, "mean absolute difference {mean}");
 }
 
@@ -122,6 +124,6 @@ fn openmodelica_s_signal_also_leaves_the_band_around_the_trend_in_the_same_after
     );
     assert_eq!(
         (worst.to_bits(), at),
-        (0.023_447_070_857_326_002_f64.to_bits(), 67_335.0)
+        (0.023_447_070_871_645_215_f64.to_bits(), 67_335.0)
     );
 }

@@ -1,8 +1,8 @@
 host_architecture=arm64
 docker_server_architecture=aarch64
-image_index_digest=sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864
-image_platform_manifest_digest=sha256:39e8b9658bb24910b4ffd7b88604a6d3a0bb9bcd08b7dfa7cd4e9910537729e4
-image_config_digest=sha256:9ad21ddf90a42a39a4c3d784c84fdb6a097721d1a1b8ca2188739ac50de52666
+image_index_digest=sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824
+image_platform_manifest_digest=sha256:a7f9f5f747a6a2ee98bbace787a6946e03d61282fee8ac1058ee71adce05b89d
+image_config_digest=sha256:815ce9b5874b37051d84ac30ad193b0bac9f045255c3e58f7c108fe8bcaa1892
 oci_metadata_validation=raw_digest_and_pinned_graph
 pull_policy=never
 host_timeout_seconds=120
@@ -37,7 +37,7 @@ output_directory_limit_bytes=268435456
 gcc_version=11.4.0
 binutils_version=2.38
 glibc_version=2.35
-omc_version=OpenModelica 1.25.1
+omc_version=OpenModelica 1.27.1
 
 
 
@@ -60,16 +60,16 @@ record SimulationResult
     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
 LOG_SUCCESS       | info    | The simulation finished successfully.
 ",
-    timeFrontend = 0.168155833,
-    timeBackend = 0.010883,
-    timeSimCode = 0.011994333000000001,
-    timeTemplates = 0.00612475,
-    timeCompile = 0.45359520900000005,
-    timeSimulation = 0.009911459000000001,
-    timeTotal = 0.660808542
+    timeFrontend = 0.006197917000000001,
+    timeBackend = 0.004392500000000001,
+    timeSimCode = 0.004545584,
+    timeTemplates = 0.007192833,
+    timeCompile = 0.368581251,
+    timeSimulation = 0.007191,
+    timeTotal = 0.398180625
 end SimulationResult;
 
 
-output_directory_kib=1100
+output_directory_kib=1116
 raw_sha256=2d760f33964d0f6e7de4abc5d236d2dafef9608727b00175c2871a565ef575d2
 runner_complete=1

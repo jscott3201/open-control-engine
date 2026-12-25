@@ -13,14 +13,14 @@
   },
   "image": {
     "repository": "openmodelica/openmodelica",
-    "tag": "v1.25.1-minimal",
-    "index_digest": "sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
-    "platform_manifest_digest": "sha256:39e8b9658bb24910b4ffd7b88604a6d3a0bb9bcd08b7dfa7cd4e9910537729e4",
-    "config_digest": "sha256:9ad21ddf90a42a39a4c3d784c84fdb6a097721d1a1b8ca2188739ac50de52666",
+    "tag": "v1.27.1-minimal",
+    "index_digest": "sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+    "platform_manifest_digest": "sha256:a7f9f5f747a6a2ee98bbace787a6946e03d61282fee8ac1058ee71adce05b89d",
+    "config_digest": "sha256:815ce9b5874b37051d84ac30ad193b0bac9f045255c3e58f7c108fe8bcaa1892",
     "platform": "linux/arm64",
     "host_architecture": "arm64",
     "docker_server_architecture": "aarch64",
-    "omc_version": "OpenModelica 1.25.1",
+    "omc_version": "OpenModelica 1.27.1",
     "gcc_version": "11.4.0",
     "binutils_version": "2.38",
     "glibc_version": "2.35"
@@ -154,7 +154,7 @@
       "output_directory_token": "fresh-run-a",
       "log_path": "crates/oce-conformance/tests/fixtures/open_modelica/logical_toggle/run-a.log",
       "raw_path": "crates/oce-conformance/tests/fixtures/open_modelica/logical_toggle/toggle-run-a.raw.csv",
-      "log_sha256": "a742e7db43c95b8100a31c53f49ccdd8e0315acdb94888be67c204b89948e0e3",
+      "log_sha256": "62e04b6b2fa8d2cb9afd35102a00527736043e8a31dbfd65a3c5c876c794a017",
       "raw_sha256": "cf9333debedf335ae28103b6bcc70229ac78afba4d99701a51d1771d9a3e6641"
     },
     {
@@ -162,7 +162,7 @@
       "output_directory_token": "fresh-run-b",
       "log_path": "crates/oce-conformance/tests/fixtures/open_modelica/logical_toggle/run-b.log",
       "raw_path": "crates/oce-conformance/tests/fixtures/open_modelica/logical_toggle/toggle-run-b.raw.csv",
-      "log_sha256": "e1b8f5e8468cf3c34a96e2b30b8337dea36295a9ada85f572790095e7af75e64",
+      "log_sha256": "845ac8c68ac0e0b54af4e6e80da1fa92fb5d4b899ca73e75b632f29483e5d82d",
       "raw_sha256": "cf9333debedf335ae28103b6bcc70229ac78afba4d99701a51d1771d9a3e6641"
     }
   ],
@@ -188,12 +188,12 @@
     {
       "role": "image_index_json",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/logical_toggle/image-index.json",
-      "sha256": "79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864"
+      "sha256": "ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824"
     },
     {
       "role": "image_manifest_json",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/logical_toggle/image-manifest.json",
-      "sha256": "39e8b9658bb24910b4ffd7b88604a6d3a0bb9bcd08b7dfa7cd4e9910537729e4"
+      "sha256": "a7f9f5f747a6a2ee98bbace787a6946e03d61282fee8ac1058ee71adce05b89d"
     },
     {
       "role": "projection_mutation_log",
@@ -213,17 +213,17 @@
     {
       "role": "regeneration_script",
       "path": "tools/openmodelica-toggle-reference/toggle/regenerate.sh",
-      "sha256": "a2ac4957ee9dd7536a3f6715be5c82fb75721b92af38f302d76426a42df4237f"
+      "sha256": "676392583012c574fb62879b2687a960ee75e85ba6656a2bc2afa1421a11526e"
     },
     {
       "role": "run_a_log",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/logical_toggle/run-a.log",
-      "sha256": "a742e7db43c95b8100a31c53f49ccdd8e0315acdb94888be67c204b89948e0e3"
+      "sha256": "62e04b6b2fa8d2cb9afd35102a00527736043e8a31dbfd65a3c5c876c794a017"
     },
     {
       "role": "run_b_log",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/logical_toggle/run-b.log",
-      "sha256": "e1b8f5e8468cf3c34a96e2b30b8337dea36295a9ada85f572790095e7af75e64"
+      "sha256": "845ac8c68ac0e0b54af4e6e80da1fa92fb5d4b899ca73e75b632f29483e5d82d"
     },
     {
       "role": "runner_script",
@@ -238,7 +238,7 @@
     {
       "role": "semantic_control_log",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/logical_toggle/latch.log",
-      "sha256": "4096d21f54f939aadcd16197c289b5d70aa56aec5a1bf774ab3bfc281fb13753"
+      "sha256": "b7cc64101aad1ed9ff3a239db4da5f6b88a625ec962677cdf85a85fe2dc627cc"
     },
     {
       "role": "semantic_control_raw_csv",
@@ -268,12 +268,12 @@
     {
       "role": "evidence_validator_script",
       "path": "tools/openmodelica-toggle-reference/toggle/verify_evidence.py",
-      "sha256": "d7836a023e0557b5a3104af500e9ee8b890d79ea5bbd75f19655d4ee3ccd88d2"
+      "sha256": "db6f95685f39ffaa53efada183e9c275720c0bfa275d61fcdfff24700463fbaa"
     },
     {
       "role": "manifest_generator_script",
       "path": "tools/openmodelica-toggle-reference/toggle/generate_manifest.py",
-      "sha256": "9108a7c1bd854aab76eacbba6a03f8eac41314e0f8f1cbc7bbd5cecd77775a36"
+      "sha256": "20bbfaf59922a7ef4e394caf88f31ffee7030853cae61efb2483ea821347fbc9"
     },
     {
       "role": "deadline_script",

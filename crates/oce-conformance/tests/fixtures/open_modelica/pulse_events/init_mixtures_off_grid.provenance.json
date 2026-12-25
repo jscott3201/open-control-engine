@@ -2,8 +2,8 @@
   "pilot": "tools/openmodelica-event-reference/events/InitMixturesOffGridPilot.mo",
   "pilot_sha256": "95236e263d5a0b530c7dfb43216555d00a09c47c896d0753d985317f33258ca7",
   "simulate_template_sha256": "f58c4d91867f4d7af00c1c665acefe39a3fc002cb67935d0c74d2750c702ba0e",
-  "image": "openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
-  "omc": "OpenModelica 1.25.1",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
   "architecture": "arm64",
   "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
   "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
@@ -25,6 +25,6 @@
   "projection": "at each frame instant 0.25 + k s (k = 0 to 9), the last row within 1e-6 s of it",
   "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
   "raw": "init_mixtures_off_grid.raw.csv",
-  "canonical_sha256": "e4c03d64b3831697e5227f41bf087e239332e4ade6736e63efa1666dfc9562b8",
-  "raw_sha256": "d86cef23d01c95741c7d16dd2e87d4e8b635b3baf5971470d4fa44dd89eb43aa"
+  "canonical_sha256": "ff674a15be4415d21e5ebe445be83ca0cff46073a4baf1554dbff2d1d1c6be13",
+  "raw_sha256": "d78c62cda62a9a79c9d77222bea7e83f4f5d0c44f4ff42f9c4e0b27c88041a81"
 }

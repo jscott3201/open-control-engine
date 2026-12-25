@@ -1,7 +1,7 @@
 //! Trigger timing of the five event-triggered CDL classes against OpenModelica (issue #670).
 //!
 //! `OnCounter`, `TriggeredSampler`, `TriggeredMax`, `IntegratorWithReset` and `PIDWithReset`
-//! (PI) each ran in the pinned OpenModelica 1.25.1 container from a pilot model under
+//! (PI) each ran in the pinned OpenModelica 1.27.1 container from a pilot model under
 //! `tools/openmodelica-event-reference/events/`, in two scenarios at 1 s frames with every input
 //! held: the trigger true from the initial instant, falling and rising again
 //! (`initially_true`), and the control, the trigger false at the initial instant and rising at
@@ -40,7 +40,7 @@ use crate::block_harness::{
 };
 
 pub(crate) const IMAGE: &str = "openmodelica/openmodelica@sha256:\
-79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864";
+ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824";
 const FRAMES: usize = 10;
 
 const fn port(name: &'static str, kind: crate::block_harness::SignalKind) -> Port {
@@ -552,7 +552,7 @@ pub(crate) fn assert_run_record(
 ) {
     let field = |key: &str| record[key].as_str().expect(key).to_owned();
     for (key, value) in [
-        ("omc", "OpenModelica 1.25.1"),
+        ("omc", "OpenModelica 1.27.1"),
         ("image", IMAGE),
         ("architecture", "arm64"),
         (

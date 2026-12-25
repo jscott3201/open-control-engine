@@ -40,16 +40,16 @@ facts = {
         "host": "arm64",
         "server": "aarch64",
         "container": "aarch64",
-        "manifest": "sha256:39e8b9658bb24910b4ffd7b88604a6d3a0bb9bcd08b7dfa7cd4e9910537729e4",
-        "config": "sha256:9ad21ddf90a42a39a4c3d784c84fdb6a097721d1a1b8ca2188739ac50de52666",
+        "manifest": "sha256:a7f9f5f747a6a2ee98bbace787a6946e03d61282fee8ac1058ee71adce05b89d",
+        "config": "sha256:815ce9b5874b37051d84ac30ad193b0bac9f045255c3e58f7c108fe8bcaa1892",
     },
     "amd64": {
         "platform": "linux/amd64",
         "host": "amd64",
         "server": "x86_64",
         "container": "x86_64",
-        "manifest": "sha256:92d0779a01e7d43ed4d5ecb4cfd9754cb259b30673ddb454b5a32e3eb8665f11",
-        "config": "sha256:0c81120bb392de44cab0e9ff6818d0a44afad657d5b401f25e148fa6c26e5347",
+        "manifest": "sha256:1fa776fd2f03cdcfc03db6f6ac69888dd48c8eca442034495b178dc73b96dc40",
+        "config": "sha256:b258212dc7d7af95baf9f6224f6eadc52432e819a400de39b9aaa206817ae59c",
     },
 }[architecture]
 logs = [output / name for name in ["run-a.log", "run-b.log", "flag-control.log"]]
@@ -144,7 +144,7 @@ expected_materialization = {
 if source_materialization != expected_materialization:
     raise ValueError("native source materialization record is unsupported")
 container_toolchain = {
-    "omc_version": "OpenModelica 1.25.1",
+    "omc_version": "OpenModelica 1.27.1",
     "gcc_version": "11.4.0",
     "binutils_version": "2.38",
     "glibc_version": "2.35",
