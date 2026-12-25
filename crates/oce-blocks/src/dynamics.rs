@@ -1,31 +1,13 @@
-//! Shared discrete-time helpers for dynamic `CDL.Reals` blocks.
+//! The shared step of the `CDL.Reals` classes whose state is a plain integral.
 //!
-//! State layout stays owned by each block module; this module centralizes the forward-Euler
-//! accumulation, which the integrator, the moving average and the PID classes share, and the
-//! implicit one-pole filter step, which only the PID classes still use: `Derivative`,
-//! `LimitSlewRate` and `Ramp` take the exact steps of `held_input` (issue #1213). Each step's
-//! length `dt` is the frame driver's ([`crate::Ctx::step`]): no block stores a previous time
-//! (issue #1164).
+//! `IntegratorWithReset` and `MovingAverage` hold their input over an interval, so the integral over
+//! it is one product and one sum. The other continuous classes take the exact steps of `held_input`.
+//! State layout stays owned by each block module, and the step's length `dt` is the frame driver's
+//! ([`crate::Ctx::step`]): no block stores a previous time (issue #1164).
 
-use crate::numeric::Expression;
-use crate::numeric::Probe;
-
+/// `x + slope * dt`: the integral after `dt` seconds of a `slope` that does not change over them.
+/// The advance pass calls it, which observes nothing: the emit and the commit see the result.
 #[must_use]
-pub(crate) fn forward_euler_accumulate(probe: Probe<'_>, x: f64, slope: f64, dt: f64) -> f64 {
-    let increment = probe.real(Expression::IntegralIncrement, slope * dt);
-    probe.real(Expression::IntegralSum, x + increment)
-}
-
-#[must_use]
-pub(crate) fn first_order_filter_implicit(
-    probe: Probe<'_>,
-    x: f64,
-    input: f64,
-    time_const: f64,
-    dt: f64,
-) -> f64 {
-    let alpha = probe.real(Expression::FilterStepRatio, dt / time_const);
-    let contribution = probe.real(Expression::WeightedFilterInput, alpha * input);
-    let numerator = probe.real(Expression::FilterNumerator, x + contribution);
-    probe.real(Expression::FilteredValue, numerator / (1.0 + alpha))
+pub(crate) fn forward_euler_accumulate(x: f64, slope: f64, dt: f64) -> f64 {
+    x + slope * dt
 }

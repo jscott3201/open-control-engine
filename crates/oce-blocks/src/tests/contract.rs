@@ -408,7 +408,7 @@ fn registry_make_resolves_parameters() {
         ],
     });
     assert_eq!(pid.kind(), BlockKind::Stateful);
-    assert_eq!(pid.state_len(), 2);
+    assert_eq!(pid.state_len(), 3);
 
     let p_reset = (lookup("CDL.Reals.PIDWithReset").unwrap().make)(&ParamTable {
         values: vec![(

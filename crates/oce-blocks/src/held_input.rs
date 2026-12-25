@@ -39,6 +39,10 @@ use crate::math;
 
 mod pid_step;
 
+pub(crate) use pid_step::{
+    PidStates, PidStepParameters, derivative_term, pid_step, proportional_term,
+};
+
 /// The fraction of a first-order decay completed after `a` time constants: `g(a) = 1 - e^-a`,
 /// computed as `-expm1(-a)` so that it keeps every digit for a small `a` (`1 - exp(-a)` loses
 /// half of them near `a = 1e-8`).

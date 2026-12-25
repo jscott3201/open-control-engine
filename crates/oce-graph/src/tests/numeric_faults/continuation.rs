@@ -127,7 +127,7 @@ fn an_overflowing_interval_is_refused_where_it_is_emitted_and_is_live_on_entry()
 }
 
 #[test]
-fn recorded_pid_reset_back_solves_i_and_advances_existing_derivative_history() {
+fn recorded_pid_reset_back_solves_i_from_the_advanced_derivative_history() {
     let params = ParamTable {
         values: vec![
             (
@@ -153,24 +153,35 @@ fn recorded_pid_reset_back_solves_i_and_advances_existing_derivative_history() {
     let schedule = compile(&b.model, &b.blocks).unwrap();
     let mut state = allocate_state(&b.model, &b.blocks).unwrap();
     let mut clock = Clock::default();
+    // xD starts at the first error, 1, and is still 1 at the reset: D = 2 - 1 and xI = 5 - 2 - 1.
+    // A second later D = e^-1 and the held error of 2 has added 2.
     for (t, setpoint, trigger, y) in [
         (0.0, 1.0, false, 1.0),
         (1.0, 2.0, true, 5.0),
-        (2.0, 2.0, true, 4.5),
+        (2.0, 2.0, true, 6.367_879_441_171_443),
     ] {
         state.values[inputs[0].0 as usize] = Real(setpoint);
         state.values[inputs[2].0 as usize] = Boolean(trigger);
         observed_tick(&b, &schedule, &mut state, clock.frame(t)).unwrap();
         assert!(state.values[outputs[0].0 as usize].bit_eq(&Real(y)));
         if t == 1.0 {
-            assert_eq!(state.words[0], 2.0f64.to_bits());
-            assert_eq!(state.words[1], 1.5f64.to_bits());
+            assert_eq!(
+                state.words,
+                [2.0, 1.0, 2.0]
+                    .map(f64::to_bits)
+                    .into_iter()
+                    .chain([1])
+                    .collect::<Vec<_>>()
+            );
         }
     }
-    // The integral, the derivative filter, then the previous trigger.
-    state.words[1] = f64::NAN.to_bits();
-    assert_eq!(
-        entry(&b, &state),
-        Err(expected(id, Pass::StateEntry, Site::State(1), Nan))
-    );
+    // The integral, the derivative filter and the held error are Real words; the trigger is not.
+    for word in 0..3 {
+        let mut state = state.clone();
+        state.words[word] = f64::NAN.to_bits();
+        assert_eq!(
+            entry(&b, &state),
+            Err(expected(id, Pass::StateEntry, Site::State(word), Nan))
+        );
+    }
 }

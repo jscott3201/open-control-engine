@@ -15,7 +15,7 @@
 use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
 use crate::dynamics::forward_euler_accumulate;
-use crate::numeric::{Probe, Site};
+use crate::numeric::Site;
 use crate::settled::{fire, settled_input};
 use crate::{
     Block, BlockKind, BlockSignature, Ctx, EventInputRole, PortKind, emit_real, read_real,
@@ -129,7 +129,7 @@ impl Block for IntegratorWithReset {
         let x = f64::from_bits(region[X_WORD]);
         let held_u = f64::from_bits(region[HELD_U_WORD]);
         // The advance raises no fault: a reset at this frame may discard its result.
-        let next = forward_euler_accumulate(Probe::default(), x, self.k * held_u, ctx.step());
+        let next = forward_euler_accumulate(x, self.k * held_u, ctx.step());
         region[X_WORD] = canonicalize_real(next).to_bits();
     }
 

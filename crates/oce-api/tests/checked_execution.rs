@@ -15,34 +15,33 @@ fn public_expression_ids_and_spellings_are_unique_and_a_removed_id_stays_unused(
     // The position of each spelling is its public ID. Keep this witness independent of the
     // declaration and check the whole table, including its length. A dash holds the place of an
     // identifier that lost its last arithmetic site: 25 `falling-step`, 26 `filter-increment` and
-    // 74 `rising-step` with the implicit slew step (issue #1213). A new one goes at the end.
+    // 74 `rising-step` with the implicit slew step (issue #1213), and the thirteen of the explicit
+    // and implicit PID steps (issue #1214). A new one goes at the end.
     let pinned = "\
         angular-frequency checkpoint-difference checkpoint-fraction checkpoint-increment
         clock-tolerance cycle-index decimal-factor delay-elapsed-time delay-threshold delayed-time
-        derivative-difference derivative-gain derivative-scale derivative-seed derivative-seed-offset
+        derivative-difference derivative-gain - derivative-seed derivative-seed-offset
         derivative-seed-product derivative-term derivative-time dry-air-enthalpy dry-bulb-term
-        duty-change dwell-gap elapsed-time elapsed-windows end-time - -
-        filter-numerator filter-step-ratio filtered-value folded-phase hold-elapsed-time
-        hold-increment hold-timer humidity-ratio humidity-square-root humidity-to-power-15
-        ice-pressure-exponent ice-pressure-power-negative-125 ice-pressure-power-negative-15
-        ice-pressure-term-negative-125 ice-pressure-term-negative-15 ice-sublimation-pressure
-        integer-table-entry integral-increment integral-sum intercept interpolated-integral
+        duty-change dwell-gap elapsed-time elapsed-windows end-time - - - - - folded-phase
+        hold-elapsed-time hold-increment hold-timer humidity-ratio humidity-square-root
+        humidity-to-power-15 ice-pressure-exponent ice-pressure-power-negative-125
+        ice-pressure-power-negative-15 ice-pressure-term-negative-125 ice-pressure-term-negative-15
+        ice-sublimation-pressure integer-table-entry - - intercept interpolated-integral
         interpolated-value interpolation-fraction liquid-pressure-exponent-term
-        liquid-saturation-pressure log-vapor-pressure lower-hysteresis-threshold minimum-cycle-period
-        moisture-contribution multiple normalized-error offset-time percent-humidity periodic-range
-        periodic-table-time phase phase-advance pressure-difference previous-maximum
-        proof-timer-elapsed-time proportional-plus-derivative proportional-term quotient
-        ramp-increment ramp-product reset-integral-term rise - run sample-boundary
+        liquid-saturation-pressure log-vapor-pressure lower-hysteresis-threshold
+        minimum-cycle-period moisture-contribution multiple normalized-error offset-time
+        percent-humidity periodic-range periodic-table-time phase phase-advance pressure-difference
+        previous-maximum proof-timer-elapsed-time proportional-plus-derivative proportional-term
+        quotient ramp-increment ramp-product reset-integral-term rise - run sample-boundary
         sample-boundary-offset sample-clock-tolerance sample-elapsed-time sample-index sample-phase
         sample-phase-multiple sample-phase-quotient sample-sum scaled-input scaled-phase
         scaled-table-time segment-duration segment-elapsed-time setpoint-minus-measurement
         shift-in-periods slope slope-times-limited-input slope-times-x2 solar-event-seconds
         solar-event-time stage-deadline sum table-difference table-elapsed-time table-increment
         temperature-plus-humidity time-since-anchor timer-threshold unix-time unlimited-output
-        upper-hysteresis-threshold vapor-enthalpy vapor-pressure weighted-filter-input weighted-sum
-        weighted-term whole-periods window-clock-tolerance window-integral integral-slope
-        anti-windup-numerator anti-windup-denominator anti-windup-correction corrected-integral-error
-        integral-gain sample-difference first-sample-cutoff";
+        upper-hysteresis-threshold vapor-enthalpy vapor-pressure - weighted-sum weighted-term
+        whole-periods window-clock-tolerance window-integral - - - - - - sample-difference
+        first-sample-cutoff";
     let actual = NumericExpression::ALL
         .iter()
         .map(|site| (usize::from(site.id()), site.as_str()));
@@ -55,9 +54,22 @@ fn public_expression_ids_and_spellings_are_unique_and_a_removed_id_stays_unused(
     assert!(actual.eq(live()));
     let spellings: BTreeSet<_> = live().map(|(_, spelling)| spelling).collect();
     assert_eq!(spellings.len(), NumericExpression::ALL.len());
-    for removed in ["falling-step", "filter-increment", "rising-step"] {
+    let removed = "\
+        falling-step filter-increment rising-step
+        derivative-scale filter-numerator filter-step-ratio filtered-value weighted-filter-input
+        integral-increment integral-sum integral-slope integral-gain corrected-integral-error
+        anti-windup-numerator anti-windup-denominator anti-windup-correction";
+    for removed in removed.split_ascii_whitespace() {
         assert!(!spellings.contains(removed), "{removed}");
     }
+    assert_eq!(removed.split_ascii_whitespace().count(), 16);
+    assert_eq!(
+        pinned
+            .split_ascii_whitespace()
+            .filter(|s| *s == "-")
+            .count(),
+        16
+    );
 }
 
 use crate::divide_stage;
