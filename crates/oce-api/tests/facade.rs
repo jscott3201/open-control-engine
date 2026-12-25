@@ -172,6 +172,7 @@ mod real_parameter_literals;
 mod reals_previous_time_layout;
 mod release_fallback;
 mod replay_matrix;
+mod run_seed_children;
 mod sample_trigger_negative_start;
 mod semantic_dictionary;
 mod settled_event_state;

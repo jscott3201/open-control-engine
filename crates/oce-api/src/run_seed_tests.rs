@@ -124,10 +124,10 @@ fn slot_map_holds_the_generation_until_dropped() {
 #[test]
 fn halted_engine_can_resume_cleanly_after_dropping_a_plan() {
     let mut engine = pristine();
-    engine.semantic_warnings.push(oce_diag::Diagnostic::warning(
+    engine.semantic_warnings = Arc::new([oce_diag::Diagnostic::warning(
         oce_diag::DiagCode::UnitQuantityMismatch,
         "retained load warning",
-    ));
+    )]);
     drop(engine.prepare_frame(0.0, &INPUT).unwrap());
     engine.halt().unwrap();
     let mut engine = refused(engine);
@@ -279,6 +279,52 @@ fn dirty_resume_detaches_only_the_edited_child() {
     }
 }
 
+/// Which allocations of `right`'s program `left` holds: the graph, then the schedule, the I/O
+/// inventory, the semantic warnings and the model id.
+fn shared(left: &Engine, right: &Engine) -> (bool, [bool; 4]) {
+    (
+        Arc::ptr_eq(&left.model, &right.model),
+        [
+            Arc::ptr_eq(&left.schedule, &right.schedule),
+            Arc::ptr_eq(&left.io, &right.io),
+            Arc::ptr_eq(&left.semantic_warnings, &right.semantic_warnings),
+            std::ptr::eq(left.model_id.as_str(), right.model_id.as_str()),
+        ],
+    )
+}
+
+#[test]
+fn children_share_one_program_until_an_edit_detaches_the_graph_or_a_reload_replaces_it_all() {
+    const SHARED: [bool; 4] = [true; 4];
+    for mode in MODES {
+        let seed = seed(load(mode, LOOP));
+        let mut a = seed.fresh_engine().unwrap();
+        let mut b = seed.fresh_engine().unwrap();
+        assert_eq!(shared(&a, &b), (true, SHARED));
+
+        // Neither frames nor either restore touches the program.
+        tick(&mut a, 1.0);
+        let checkpoint = a.checkpoint().unwrap();
+        b.restore_state(&a.state_snapshot().unwrap()).unwrap();
+        tick(&mut a, 2.0);
+        a.restore_checkpoint(&checkpoint).unwrap();
+        assert_eq!(shared(&a, &b), (true, SHARED));
+
+        // An edited graph is a child's own. The rest stays shared, so one schedule under two
+        // children does not mean equal parameters: only one graph does.
+        a.halt().unwrap();
+        a.set_param(PARAM, Value::Real(3.0)).unwrap();
+        a.resume().unwrap();
+        let later = seed.fresh_engine().unwrap();
+        assert_eq!(shared(&a, &b), (false, SHARED));
+        assert_eq!(shared(&later, &b), (true, SHARED));
+
+        a.load_cxf(LOOP).unwrap();
+        assert_eq!(shared(&a, &b), (false, [false; 4]));
+        assert_eq!(shared(&seed.fresh_engine().unwrap(), &b), (true, SHARED));
+    }
+}
+
 fn after_sibling_edit(mode: ExecutionMode) -> Engine {
     let seed = seed(load(mode, LOOP));
     let mut first = seed.fresh_engine().unwrap();
@@ -339,13 +385,13 @@ fn later_children_match_fresh_frame_and_state_bits() {
 fn semantic_diagnostics_survive_conversion_and_child_creation() {
     let warning =
         oce_diag::Diagnostic::warning(oce_diag::DiagCode::UnitQuantityMismatch, "unit mismatch");
+    let warnings = [warning.clone(), warning.with_subject("sensor")];
     let mut source = pristine();
-    source.semantic_warnings.push(warning.clone());
-    let mut seed = seed(source);
-    assert_eq!(seed.semantic_warnings, std::slice::from_ref(&warning));
-    seed.semantic_warnings.push(warning.with_subject("sensor"));
+    source.semantic_warnings = warnings.to_vec().into();
+    let seed = seed(source);
+    assert_eq!(*seed.semantic_warnings, warnings);
     let child = seed.fresh_engine().unwrap();
-    assert_eq!(child.semantic_warnings, seed.semantic_warnings);
+    assert_eq!(*child.semantic_warnings, warnings);
 }
 
 #[test]

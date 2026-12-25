@@ -1,5 +1,5 @@
 //! Report the heap a loaded engine keeps, the heap one `RunSeed::fresh_engine` child adds beside
-//! the shared graph, the length of a durable state snapshot and the allocations of one capture,
+//! the program it shares with its seed, the length of a durable state snapshot and the allocations of one capture,
 //! for the frame harness's five fixtures in each execution mode.
 //!
 //! Every figure is a count of requested heap bytes or allocations on the measuring thread, from
@@ -9,7 +9,7 @@
 //! failing this test, and the printed lines are the observation `docs/benchmarks.md` records.
 
 use allocation_counter::{AllocationInfo, measure};
-use oce_api::{Engine, ExecutionMode, StatePortability};
+use oce_api::{Engine, ExecutionMode, RunSeed, StatePortability};
 use std::hint::black_box;
 
 // The documented snapshot layout, written out from `docs/state-compatibility.md` rather than read
@@ -29,7 +29,7 @@ const PREVIOUS_TIME_BYTES: usize = 8;
 struct Figures {
     /// Heap a constructed and loaded engine keeps, the returned report and model dropped.
     loaded: i64,
-    /// Heap one child of a run seed adds beside the shared graph.
+    /// Heap one child of a run seed adds beside the shared program.
     child: i64,
     /// Snapshot length before the first frame and after one accepted frame.
     snapshot: (usize, usize),
@@ -66,6 +66,72 @@ fn documented_length(name: &str, snapshot: &[u8]) -> usize {
     snapshot.len()
 }
 
+/// Create and drop the children of `seed`, whose heap `seeded` counts, in several orders, and
+/// return what one child adds. `loaded` counts an engine that loaded the same document alone.
+fn observe_children(
+    context: &str,
+    seed: RunSeed,
+    seeded: &AllocationInfo,
+    loaded: &AllocationInfo,
+) -> AllocationInfo {
+    let kept = |info: &AllocationInfo| (info.bytes_current, info.count_current);
+    let frees = |info: &AllocationInfo| (-info.bytes_current, -info.count_current);
+    let new_child = || retained(|| seed.fresh_engine().unwrap());
+
+    let (first, child) = new_child();
+    // A child shares all that the seed holds, so it adds what a load keeps beyond a seed: a copy
+    // of any part of the program would add that part again.
+    assert_eq!(
+        kept(&child),
+        (
+            loaded.bytes_current - seeded.bytes_current,
+            loaded.count_current - seeded.count_current
+        ),
+        "{context}: a child adds its own run and nothing of the program"
+    );
+    let [second, third, fourth] = std::array::from_fn(|_| {
+        let (engine, sibling) = new_child();
+        assert_eq!(
+            kept(&sibling),
+            kept(&child),
+            "{context}: every child of one seed adds the same heap"
+        );
+        engine
+    });
+    assert_eq!(
+        frees(&measure(|| drop(second))),
+        kept(&child),
+        "{context}: dropping a child frees its heap and leaves its seed's and its siblings'"
+    );
+    let (fifth, sibling) = new_child();
+    assert_eq!(
+        kept(&sibling),
+        kept(&child),
+        "{context}: a child adds the same heap after a sibling is gone"
+    );
+    assert_eq!(
+        frees(&measure(|| drop(seed))),
+        (0, 0),
+        "{context}: the children keep all that their seed held"
+    );
+    for engine in [first, fifth, third] {
+        assert_eq!(
+            frees(&measure(|| drop(engine))),
+            kept(&child),
+            "{context}: dropping a child frees the same heap in any order, its seed gone"
+        );
+    }
+    assert_eq!(
+        frees(&measure(|| drop(fourth))),
+        (
+            child.bytes_current + seeded.bytes_current,
+            child.count_current + seeded.count_current
+        ),
+        "{context}: the last child frees the program with its own heap"
+    );
+    child
+}
+
 fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
     // Settle process-wide initialization on this fixture's load path before counting.
     drop(load(bytes, mode));
@@ -98,29 +164,7 @@ fn observe(name: &str, bytes: &[u8], mode: ExecutionMode) -> Figures {
             .into_run_seed()
             .unwrap_or_else(|(_, error)| panic!("{name} {mode:?}: {error}"))
     });
-    let (first, child) = retained(|| seed.fresh_engine().unwrap());
-    let (second, sibling) = retained(|| seed.fresh_engine().unwrap());
-    assert_eq!(
-        (sibling.bytes_current, sibling.count_current),
-        (child.bytes_current, child.count_current),
-        "{name} {mode:?}: every child of one seed adds the same heap"
-    );
-    assert!(
-        child.bytes_current < loaded.bytes_current,
-        "{name} {mode:?}: a child, which shares the graph, adds less than a load keeps"
-    );
-    assert!(
-        seeded.bytes_current < loaded.bytes_current,
-        "{name} {mode:?}: a seed keeps no blocks, state or parameter table"
-    );
-    let released = measure(|| drop(second));
-    assert_eq!(
-        (released.bytes_current, released.count_current),
-        (-child.bytes_current, -child.count_current),
-        "{name} {mode:?}: dropping a child frees its heap and leaves the seed's"
-    );
-    drop(first);
-    drop(seed);
+    let child = observe_children(&format!("{name} {mode:?}"), seed, &seeded, &loaded);
 
     let (mut engine, observations) = super::setup(bytes, mode);
     let before = engine.state_snapshot().unwrap();

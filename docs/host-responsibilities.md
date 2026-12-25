@@ -639,9 +639,18 @@ pair contains the original boxed engine and `OcError::State(EngineStateError::No
 
 Each `RunSeed::fresh_engine` starts at sequence zero with the original parameters, execution
 mode, CXF byte limit and non-finite input policy. Prepare frames and slots on that child.
-Children share the validated graph until an edit rebuilds it on resume; budget for a private
-graph and overlapping old and new state during that rebuild. The seed holds no state template
-and has no stored form. Child construction can return `Load`, `Build` or `CheckedLoad`.
+The seed holds no state template and has no stored form. Child construction can return `Load`,
+`Build` or `CheckedLoad`.
+
+Children share the program the seed loaded: the validated graph, the schedule, the I/O inventory
+and the load metadata. A host that runs one program on many units therefore pays for the program
+once. Each unit adds its own blocks, state, parameter table and, in Checked, candidate workspace
+([measured figures](benchmarks.md#engine-child-and-snapshot-bytes)). Dropping the seed while a
+child lives frees nothing: the children keep the program, and the last one frees it.
+
+A resume with parameter edits gives that child a private graph, which it keeps; the rest of the
+program stays shared. Budget for that graph, and for old and new state side by side during the
+rebuild.
 
 ## Durability is the host's
 

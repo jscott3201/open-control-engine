@@ -17,8 +17,11 @@ use crate::{
 /// load metadata and host settings, but no state template. It has no stored form.
 /// Use a checkpoint or snapshot instead to continue an existing run.
 ///
-/// `RunSeed` is `Send + Sync`. It deliberately does not implement `Clone`: copying
-/// schedules and I/O inventories can be expensive. Share `&RunSeed` or `Arc<RunSeed>`.
+/// Its children share what it retains instead of copying it, and keep it alive when the
+/// seed is dropped first.
+///
+/// `RunSeed` is `Send + Sync`. It deliberately does not implement `Clone`: any number of
+/// children can start from one seed. Share `&RunSeed` or `Arc<RunSeed>`.
 ///
 /// ```
 /// use oce_api::{Engine, OcError};
@@ -34,10 +37,10 @@ use crate::{
 /// ```
 pub struct RunSeed {
     model: Arc<ModelGraph>,
-    schedule: Schedule,
-    io: IoInventory,
+    schedule: Arc<Schedule>,
+    io: Arc<IoInventory>,
     model_id: DomainKey,
-    semantic_warnings: Vec<oce_diag::Diagnostic>,
+    semantic_warnings: Arc<[oce_diag::Diagnostic]>,
     execution_mode: ExecutionMode,
     cxf_byte_limit: usize,
     non_finite_input_policy: NonFiniteInputPolicy,
@@ -129,8 +132,10 @@ impl RunSeed {
     /// Start an independent running engine at the original load's initial state.
     ///
     /// Each child inherits the execution mode, CXF byte limit and non-finite input
-    /// policy. It shares the graph until a parameter rebuild detaches it, but has
-    /// its own blocks, state, frame generation and sequence starting at zero.
+    /// policy. It shares the seed's schedule, I/O inventory and load metadata, and the
+    /// graph until a parameter rebuild detaches it. It has its own blocks, state,
+    /// parameter table, frame generation and sequence starting at zero, so no child
+    /// observes another's run or edits.
     ///
     /// # Errors
     /// In either mode, failure to reserve the state words returns
@@ -150,7 +155,7 @@ impl RunSeed {
     /// State-word reservation is fallible: on
     /// `OcError::Build(BuildError::StateTooLarge { .. })`, the host can retry
     /// with the same seed. Outside this and the checked workspace reservation,
-    /// allocations such as blocks, state slots and cloned metadata use the
+    /// allocations such as blocks, state slots and the parameter table use the
     /// standard allocation failure handler, which may abort the process.
     pub fn fresh_engine(&self) -> Result<Engine, OcError> {
         let blocks = instantiate_blocks(&self.model)?;
@@ -168,10 +173,10 @@ impl RunSeed {
             blocks,
             state,
             params: ParamTable::build_at_load(&self.model),
-            schedule: self.schedule.clone(),
-            io: self.io.clone(),
+            schedule: Arc::clone(&self.schedule),
+            io: Arc::clone(&self.io),
             model_id: self.model_id.clone(),
-            semantic_warnings: self.semantic_warnings.clone(),
+            semantic_warnings: Arc::clone(&self.semantic_warnings),
             cxf_byte_limit: self.cxf_byte_limit,
             non_finite_input_policy: self.non_finite_input_policy,
             frame_generation: FrameGeneration::for_model(&self.model),
