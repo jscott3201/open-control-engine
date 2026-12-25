@@ -505,6 +505,11 @@ where Checked execution refuses, and what a reset clears.**
   output then stays NaN until a restore or a rebuild. After a finite error that rule R turned into
   a NaN integral, the filter state is finite, and a reset works as soon as `D` is representable
   again. The PD mode has no reset.
+- The emit forms `D` as I2 does (R5), but no rule stands before it as I1 stands before I2, so in
+  Reference execution it meets an `e` or `x_D` that is not finite. It returns such a halved
+  difference itself and does not call `Q`: H2.2 tests the exponent before anything looks at the
+  mantissa, and with `2·k·Nd ≥ 2^1024` a NaN would come out as an infinity, which the limiter shows
+  as an ordinary output. The step is unchanged.
 
 **What rule R gives up.**
 

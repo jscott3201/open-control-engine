@@ -216,8 +216,9 @@ of the largest `f64`. The host's ways out, in order of cost:
   state (added on 2026-12-25 with
   [#1214](https://github.com/jscott3201/open-control-engine/issues/1214)). A large error moves the
   filter state too, and where that alone makes `D` overflow for an ordinary error, every later
-  frame is refused, a reset frame included. What helps there is the repeated time of the first
-  item, as long as no frame was accepted after the large error, or a restore;
+  frame is refused, a reset frame included. What helps there is a restore, or the repeated time of
+  the first item, but the latter only if the large error did not come with the first frame and no
+  further frame was accepted after it;
 - restore a snapshot taken before the large value was held, or start again from the initial
   state. With inputs and parameters that do not overflow, this always works. (Corrected on
   2026-12-24 with [#1212](https://github.com/jscott3201/open-control-engine/issues/1212): the note

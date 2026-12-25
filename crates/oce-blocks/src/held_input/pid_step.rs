@@ -207,14 +207,20 @@ pub(crate) fn proportional_term(k: f64, e: f64) -> f64 {
 /// difference of finite operands that overflows is taken in halves.
 ///
 /// `k` and `nd` are finite and positive. The result is infinite only where the exact term rounds to
-/// it, and a NaN or infinite `e` or `x_d` gives the difference's own NaN or infinity.
+/// it, and a NaN or infinite `e` or `x_d` gives the difference's own NaN or infinity. That case
+/// returns before the product: H2 decides by the exponent, which a NaN does not have, so
+/// `2 k nd >= 2^1024` would show a NaN as an infinity. I1 keeps such operands from the step.
 #[must_use]
 pub(crate) fn derivative_term(k: f64, nd: f64, e: f64, x_d: f64) -> f64 {
     let difference = e - x_d;
     if difference.is_finite() {
-        q(&[k, nd, difference], &[])
+        return q(&[k, nd, difference], &[]);
+    }
+    let half = 0.5 * e - 0.5 * x_d;
+    if half.is_finite() {
+        q(&[2.0, k, nd, half], &[])
     } else {
-        q(&[2.0, k, nd, 0.5 * e - 0.5 * x_d], &[])
+        half
     }
 }
 

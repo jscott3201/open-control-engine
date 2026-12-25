@@ -9,7 +9,7 @@ use oce_model::SimpleController;
 use super::{assert_near, assert_trace_bits, drive_pid, init_region, pid_inputs, pid_reset_inputs};
 use super::{real, state, tick};
 use crate::held_input::{derivative_term, proportional_term};
-use crate::pid::ControllerConfig;
+use crate::pid::{ControllerConfig, MIN_PARAM};
 use crate::{Pid, PidWithReset};
 
 const CANONICAL_NAN: u64 = 0x7ff8_0000_0000_0000;
@@ -46,6 +46,60 @@ fn the_output_forms_its_terms_as_the_step_does() {
             derivative_term(k, nd, e, x_d).to_bits(),
             (k * nd * (e - x_d)).to_bits()
         );
+    }
+}
+
+#[test]
+fn a_term_of_a_nan_is_a_nan_at_every_gain_and_one_of_an_infinity_is_infinite() {
+    let (nan, inf) = (f64::NAN, f64::INFINITY);
+    // From the least gain a load admits to products of the parameters beyond the range.
+    for k in [MIN_PARAM, 1.0, 1e200, f64::MAX] {
+        assert!(proportional_term(k, nan).is_nan(), "{k:e}");
+        assert_eq!(proportional_term(k, -inf), -inf, "{k:e}");
+        for nd in [MIN_PARAM, 10.0, 4e307, 1e308, f64::MAX] {
+            for (e, x_d) in [
+                (nan, 0.5),
+                (0.5, nan),
+                (-nan, inf),
+                (inf, inf),
+                (-inf, -inf),
+            ] {
+                let y_d = derivative_term(k, nd, e, x_d);
+                assert!(y_d.is_nan(), "{k:e} {nd:e} {e:e} {x_d:e}: {y_d:e}");
+            }
+            for (e, x_d, y_d) in [(inf, 0.5, inf), (0.5, inf, -inf), (-inf, inf, -inf)] {
+                assert_eq!(derivative_term(k, nd, e, x_d), y_d, "{k:e} {nd:e}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_nan_filter_state_shows_as_a_nan_where_the_gain_is_beyond_the_range() {
+    // 2*k*Nd = 2e308. In PD mode the derivative term alone carries the NaN of the filter state: no
+    // integral stands beside it, and an infinite term would show as a limit, an ordinary value.
+    for nd in [10.0, 1e308] {
+        let block = Pid {
+            config: ControllerConfig {
+                nd,
+                ..config(SimpleController::Pd)
+            },
+        };
+        let steps = [
+            (0.0, 0.5, 0.0),
+            (1.0, f64::NAN, 0.0),
+            (2.0, 0.5, 0.0),
+            (3.0, 0.5, 0.0),
+        ];
+        let (trace, region) = drive_pid(&block, &steps);
+        let want = [
+            0.5f64.to_bits(),
+            CANONICAL_NAN,
+            CANONICAL_NAN,
+            CANONICAL_NAN,
+        ];
+        assert_trace_bits(&trace, &want);
+        assert_eq!(region[0], CANONICAL_NAN);
     }
 }
 

@@ -201,8 +201,8 @@ pub enum CheckedFrameError {
     /// overflow over the interval that ends at this one. The frame's own inputs have no part in
     /// that, so this time and every later one are refused, whatever the inputs, unless the frame
     /// resets the block. A frame at the last accepted time replaces a held input that comes from
-    /// host inputs alone. Otherwise go back to a state from before the block held that input, or
-    /// start fresh.
+    /// host inputs alone. Where that does not help, go back to a state from before the block held
+    /// that input, or start fresh.
     Numeric(NumericFault),
     /// A custom emitter exceeded the registry-derived reservation.
     #[non_exhaustive]

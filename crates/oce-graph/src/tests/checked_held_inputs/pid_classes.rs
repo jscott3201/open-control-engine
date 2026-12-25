@@ -413,6 +413,60 @@ fn a_huge_error_refuses_ordinary_ones_after_it_until_a_repeated_time_replaces_it
     assert_eq!(region(&checked.live, 0)[..3], words);
 }
 
+/// One more frame accepted after the huge error, and the filter state is at that error when the
+/// interval of the last accepted frame begins. A repeated time then keeps the huge state, as after
+/// a huge first error, and only a new load leaves it: fresh, or with words from before the error.
+#[test]
+fn a_further_frame_after_a_huge_error_leaves_a_new_load_as_the_way_out() {
+    let overflow = refused(Expression::DerivativeTerm, NumericKind::NegativeInfinity);
+    let mut checked = reset_controller(&[pid()]);
+    assert_eq!(controller_frame(&mut checked, 0.0, 0.0, false), Ok(0.0));
+    let before = checked.live.state_words().to_vec();
+    for (t, e) in [(1.0, 1.6e307), (2.0, 3.0e307), (3.0, 3.0e307)] {
+        assert_eq!(controller_frame(&mut checked, t, e, false), Ok(1.0));
+    }
+    let words = checked.live.state_words().to_vec();
+    assert_eq!(f64::from_bits(region(&checked.live, 0)[1]), 3.0e307);
+    for (t, e) in [(4.0, 0.5), (3.0, 0.5), (3.0, 0.0), (3.0, -0.5), (1e6, 0.5)] {
+        for trigger in [false, true] {
+            assert_eq!(controller_frame(&mut checked, t, e, trigger), overflow);
+            assert_eq!(checked.live.state_words(), words);
+        }
+    }
+    let mut fresh = reset_controller(&[pid()]);
+    assert_eq!(controller_frame(&mut fresh, 4.0, 0.5, false), Ok(0.5));
+    let mut resumed = reset_controller(&[pid()]);
+    controller_frame(&mut resumed, 0.0, 0.0, false).unwrap();
+    resumed.restore_state_words(&before).unwrap();
+    assert!(controller_frame(&mut resumed, 4.0, 0.5, false).is_ok());
+}
+
+/// Just inside the range of the derivative term, that term and what the error left in the integral
+/// overflow together, and the receipt names the sum. The term itself is finite, so a reset helps.
+#[test]
+fn an_error_just_inside_the_derivative_range_refuses_ordinary_ones_by_the_sum() {
+    let overflow = refused(Expression::UnlimitedOutput, NumericKind::NegativeInfinity);
+    let start = || {
+        let mut checked = reset_controller(&[pid(), ("y_reset", Real(0.25))]);
+        for (t, e, y) in [(0.0, 0.0, 0.0), (1.0, 1.6e307, 1.0), (2.0, 1.79e307, 1.0)] {
+            assert_eq!(controller_frame(&mut checked, t, e, false), Ok(y));
+        }
+        checked
+    };
+    let mut checked = start();
+    for t in [12.0, 60.0, 1e6] {
+        assert_eq!(controller_frame(&mut checked, t, 0.5, false), overflow);
+    }
+    assert_eq!(controller_frame(&mut checked, 2.0, 0.5, false), Ok(0.0));
+    assert!(controller_frame(&mut checked, 12.0, 0.5, false).is_ok());
+    // `y_reset` is lost in the rounding beside a term of 1.79e308, so its first frame gives 0. The
+    // filter is back at the error by the next one.
+    let mut checked = start();
+    assert_eq!(controller_frame(&mut checked, 12.0, 0.5, true), Ok(0.0));
+    assert!(controller_frame(&mut checked, 13.0, 0.5, false).is_ok());
+    assert_eq!(controller_frame(&mut checked, 14.0, 0.5, true), Ok(0.25));
+}
+
 /// The first frame seeds the filter state from its own error, whatever its size, and shows
 /// `yd_start`. A repeated time keeps that state, so nothing but a new load leaves it.
 #[test]
