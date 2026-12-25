@@ -17,8 +17,9 @@ use crate::state_codec::{SnapshotParts, cut_text, read_snapshot};
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StatePortability {
-    /// No architecture/OS restriction in this execution ABI's class policy. Restore still checks
-    /// the entire executable manifest and state; this is not universal mathematical equivalence.
+    /// No architecture/OS restriction in this execution ABI's class policy. A restore still
+    /// compares the program identity, which covers the whole execution manifest, and then checks
+    /// the values, words and clock. This is not universal mathematical equivalence.
     Portable,
     /// At least one class requires the capture architecture and operating system. These are
     /// Rust's `std::env::consts` labels, not a compiler, ABI triple or build identity.

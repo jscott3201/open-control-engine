@@ -4,11 +4,11 @@
 use std::hint::black_box;
 use std::time::Instant;
 
-use oce_model::{ConnectorId, ModelGraph};
+use oce_model::{ConnectorId, ModelGraph, ValueType};
 
 use super::*;
 use crate::state::WireValue;
-use crate::tests::common::advance_synthetic;
+use crate::tests::common::{Mb, advance_synthetic, rp};
 use crate::{ExecutionMode, RunSeed};
 
 const LOOP: &[u8] = include_bytes!("../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
@@ -205,11 +205,15 @@ fn lengthen_message(engine: &mut Engine, text: &str) {
 
 /// The same program with its connectors in another dense order, and its blocks too when `blocks`.
 /// The order of declarations, which the schedule breaks its ties by, stays.
+///
+/// The connectors rotate by one. A reversal is its own inverse, so it would not tell a map between
+/// the two orders from the same map applied the wrong way round.
 fn renumbered(model: &ModelGraph, blocks: bool) -> ModelGraph {
     let mut model = model.clone();
-    let last = u32::try_from(model.connectors.len()).unwrap() - 1;
-    let moved = |id: &mut ConnectorId| id.0 = last - id.0;
-    model.connectors.reverse();
+    let count = u32::try_from(model.connectors.len()).unwrap();
+    assert!(count > 2, "a rotation of two is its own inverse");
+    let moved = |id: &mut ConnectorId| id.0 = (id.0 + 1) % count;
+    model.connectors.rotate_right(1);
     for connector in &mut model.connectors {
         moved(&mut connector.id);
     }
@@ -312,6 +316,63 @@ fn a_checkpoint_restores_into_every_engine_of_its_program_through_both_connector
                 assert_continues(&context, &mut source, target);
                 assert_continues(&format!("{context}, back"), target, &mut source);
             }
+        }
+    }
+}
+
+/// A constant added up through a unit delay: six connectors, and every one is a Real.
+fn sum_of_reals() -> ModelGraph {
+    const REAL: ValueType = ValueType::Real;
+    let mut model = Mb::new();
+    let (_, _, constant) = model.block(
+        "CDL.Reals.Sources.Constant",
+        &[],
+        &[REAL],
+        vec![rp("k", 1.0)],
+    );
+    let (_, terms, sum) = model.block("CDL.Reals.Add", &[REAL, REAL], &[REAL], vec![]);
+    let (_, now, before) = model.block(
+        "CDL.Discrete.UnitDelay",
+        &[REAL],
+        &[REAL],
+        vec![rp("samplePeriod", 1.0)],
+    );
+    model.connect(constant[0], terms[0]);
+    model.connect(before[0], terms[1]);
+    model.connect(sum[0], now[0]);
+    model.finish()
+}
+
+#[test]
+fn every_value_follows_its_connector_into_another_dense_order() {
+    // Every connector is a Real and holds a number of its own, so that a value in a wrong place is
+    // a wrong number and nothing refuses it for its type.
+    for mode in MODES {
+        let mut source = Engine::with_execution_mode(mode);
+        source
+            .build_model_in_memory(sum_of_reals(), Some("urn:test:sum"))
+            .unwrap();
+        run(&mut source, 0..2);
+        let mut checkpoint = source.checkpoint().unwrap();
+        for (dense, value) in checkpoint.values.iter_mut().enumerate() {
+            assert!(matches!(value, Value::Real(_)), "{dense}: {value:?}");
+            *value = Value::Real(dense as f64 + 0.5);
+        }
+        let mut target = load_renumbered(mode, &source, false);
+        target.restore_checkpoint(&checkpoint).unwrap();
+        for (dense, connector) in source.model.connectors.iter().enumerate() {
+            let there = target.model.connectors.iter();
+            let there = there
+                .enumerate()
+                .find_map(|(there, other)| (other.iri == connector.iri).then_some(there))
+                .unwrap();
+            assert_ne!(there, dense);
+            let held = &target.state.values[there];
+            assert!(
+                held.bit_eq(&checkpoint.values[dense]),
+                "{:?}: {held:?}",
+                connector.iri
+            );
         }
     }
 }

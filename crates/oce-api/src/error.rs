@@ -253,10 +253,14 @@ pub enum OcError {
     /// ([`crate::EngineStateError::NotPristine`] for a non-pristine source).
     ///
     /// Also a load's refusal of a model no durable snapshot can be taken of (issue #817, owner
-    /// ruling of 2026-11-28), carrying the [`crate::EngineStateError::IneligibleModel`]
-    /// [`crate::Engine::state_snapshot`] would return: the last refusal before the engine commits,
-    /// recorded by a receipt at stage `Projection`. The engine keeps its prior model. Only a
-    /// hand-built model reaches it; no public load path builds one.
+    /// ruling of 2026-11-28): the last refusal before the engine commits, recorded by a receipt at
+    /// stage `Projection`. The engine keeps its prior model. It carries
+    /// [`crate::EngineStateError::IneligibleModel`] for a block or connector with no authored
+    /// identity, a connector or a value no snapshot carries, or a stateful block with no registered
+    /// state contract, and [`crate::EngineStateError::MalformedSnapshot`] at offset 0 for a program
+    /// whose manifest breaks a rule of its format. Only a hand-built model reaches either; no
+    /// public load path builds one. [`crate::Engine::state_snapshot`] does not look for them again,
+    /// except for the state contract.
     #[error(transparent)]
     State(#[from] crate::state::EngineStateError),
     /// The loaded executable cannot be compiled to a compiled-schedule blob, or the blob it

@@ -115,6 +115,27 @@ fn opaque_image_debug_output_is_bounded() {
 }
 
 #[test]
+fn a_model_id_is_cut_in_front_of_a_character_that_crosses_the_limit() {
+    // The two bytes of the last letter are bytes 256 and 257. A document can name its model so.
+    let model_id = format!("urn:{}\u{394}tail", "x".repeat(251));
+    assert_eq!(model_id.char_indices().nth(255), Some((255, '\u{394}')));
+    let mut engine = Engine::new();
+    engine
+        .build_model_in_memory(ModelGraph::new(), Some(&model_id))
+        .unwrap();
+    let snapshot = engine.state_snapshot().unwrap();
+    let manifest = engine.program_manifest().unwrap();
+    assert_eq!(snapshot.model_id(), &model_id[..255]);
+    assert_eq!(manifest.model_id(), &model_id[..255]);
+    assert_eq!(
+        engine.state_snapshot_len().unwrap(),
+        snapshot.as_bytes().len()
+    );
+    let read = EngineStateSnapshot::from_bytes(snapshot.as_bytes()).unwrap();
+    assert_eq!(read.model_id(), snapshot.model_id());
+}
+
+#[test]
 fn the_record_states_the_length_the_encoder_writes_before_and_after_a_frame() {
     let mut engine = Engine::new();
     engine

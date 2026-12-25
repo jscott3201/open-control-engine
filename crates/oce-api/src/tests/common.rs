@@ -85,12 +85,12 @@ pub(crate) fn advance_synthetic(
 /// Tiny hand-builder for a flattened [`ModelGraph`]: dense block/connector ids are assigned in
 /// declaration order (so `decl_order == id`), which is exactly what the deterministic scheduler
 /// tie-breaks on. Keeps the exit-criteria graphs readable without a parser.
-pub(super) struct Mb {
+pub(crate) struct Mb {
     m: ModelGraph,
 }
 
 impl Mb {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             m: ModelGraph::new(),
         }
@@ -98,7 +98,7 @@ impl Mb {
 
     /// Append a block with `ins` input connectors and `outs` output connectors (typed), plus its
     /// ground params; returns `(block, input connector ids, output connector ids)`.
-    pub(super) fn block(
+    pub(crate) fn block(
         &mut self,
         class: &str,
         ins: &[ValueType],
@@ -131,12 +131,12 @@ impl Mb {
         (bid, in_ids, out_ids)
     }
 
-    pub(super) fn connect(&mut self, from: ConnectorId, to: ConnectorId) {
+    pub(crate) fn connect(&mut self, from: ConnectorId, to: ConnectorId) {
         self.m.connections.push(Connection { from, to });
     }
 
     /// The model, given the identities every load requires through [`identified`].
-    pub(super) fn finish(self) -> ModelGraph {
+    pub(crate) fn finish(self) -> ModelGraph {
         identified(self.m)
     }
 }
