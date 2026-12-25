@@ -48,9 +48,9 @@ impl FrameGeneration {
 /// (no database, D-OWNER-1). Durability is the host's, outside the engine.
 /// Not `Clone` (it owns mutable run state); intended to be shared across threads as `Arc<Engine>`.
 /// `Engine` **is** `Send + Sync` (`08` R-ENG-1 / R-API-PY-2): what a load freezes and the children
-/// of a run seed share behind `Arc` (the graph, the schedule, the IO inventory, the model id and the
-/// semantic warnings) is `Send + Sync`, `blocks: Vec<Box<dyn Block>>` is `Send + Sync` now that
-/// `oce-blocks` declares `Block: Send + Sync`, and every other field is plain owned data — no
+/// of a run seed share behind `Arc` (the graph, the schedule, the IO inventory, the model id, the
+/// semantic warnings and the program record) is `Send + Sync`, `blocks: Vec<Box<dyn Block>>` is
+/// `Send + Sync` now that `oce-blocks` declares `Block: Send + Sync`, and every other field is plain owned data — no
 /// `unsafe`, no raw pointers (R-API-3). CI-asserted by `guards::_assert_engine_send_sync`.
 /// Fields are `pub(crate)`: the split-out method modules (`params`/`frame`/`io`) and the
 /// in-crate test harness read engine state directly, but nothing escapes the crate.
@@ -85,6 +85,11 @@ pub struct Engine {
     /// Should-level semantic diagnostics from the load-time resolver. Assigned and shared as the
     /// schedule is.
     pub(crate) semantic_warnings: Arc<[oce_diag::Diagnostic]>,
+    /// The record of the loaded program that a checkpoint counts a reference to, absent before the
+    /// first load. A load builds it, a `resume` with edits builds another and nothing edits one,
+    /// so it describes `model` as the last of them left it. Edits that are only staged
+    /// (`params_dirty`) are not in it, and no state is captured or restored while there are any.
+    pub(crate) program: Option<Arc<crate::state_program::ProgramRecord>>,
     /// The live parameter table (`08` §4): a dotted-path mirror of the model's block params.
     pub(crate) params: ParamTable,
     /// The tune-at-rest lifecycle gate (`08` §4); `Running` post-load.
@@ -141,6 +146,7 @@ impl Engine {
             frame_tainted: false,
             model_id: DomainKey::default(),
             semantic_warnings: Arc::default(),
+            program: None,
             params: ParamTable::default(),
             mode: RunMode::Running,
             params_dirty: false,
@@ -182,8 +188,7 @@ impl Engine {
     /// constructed blocks exceed [`oce_graph::MAX_CONSTRUCTED_WORDS`], the graph has an algebraic
     /// loop or its state exceeds [`oce_graph::MAX_STATE_WORDS`], in that order; [`OcError::Load`]
     /// if semantic resolution or the projection fails; [`OcError::State`] if no durable snapshot
-    /// can be taken of it (a connector with no IRI, two blocks under one IRI), last. A test gives a
-    /// hand-built graph the identities a load requires with `tests::common::identified` (issue
+    /// can be taken of it (a connector with no IRI, two blocks under one IRI), last. A test gives a hand-built graph the identities a load requires with `tests::common::identified` (issue
     /// #817). Never panics on host input covered by the validation seam (R-ERR-1).
     #[cfg(test)]
     pub(crate) fn build_model_in_memory(
@@ -250,7 +255,7 @@ impl Engine {
             // The last refusal before the commit: the model must have a durable snapshot (issue
             // #817), and the one it would write, counted and not built, must fit
             // `MAX_SNAPSHOT_BYTES` (issue #815). Capture separately validates live state.
-            crate::snapshot_fit::check_durable_snapshot(
+            let program = crate::snapshot_fit::durable_program(
                 &crate::state_manifest::ManifestSource {
                     model: &model,
                     blocks: &blocks,
@@ -258,7 +263,7 @@ impl Engine {
                     state: &state,
                     frame_definitions: &io.frame_definitions,
                 },
-                resolved_model.model_id.as_str(),
+                &resolved_model.model_id,
             )?;
             let semantic_warnings = semantics.diagnostics;
             // Commit boundary: every ordinary fallible stage is complete and nothing outside this
@@ -286,6 +291,7 @@ impl Engine {
             self.skipped = 0.0;
             self.model_id = loaded.model_id.clone();
             self.semantic_warnings = semantic_warnings.into();
+            self.program = Some(Arc::new(program));
             self.loaded = true;
             self.frame_generation = FrameGeneration::for_model(&self.model);
             self.durable_restore_ready = true;

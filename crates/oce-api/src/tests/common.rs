@@ -33,6 +33,19 @@ pub(super) fn output_image(engine: &Engine) -> Vec<(String, Value)> {
         .collect()
 }
 
+/// Build the record of the model `engine` holds now, after a test edited `engine.model` in place
+/// past every admission check, and give it to the engine. A load and a `resume` build theirs with
+/// `durable` keys; only a test that keys an unnamed block by its index asks for the others.
+pub(super) fn record_edited_model(
+    engine: &mut Engine,
+    durable: bool,
+) -> Result<(), crate::EngineStateError> {
+    let source = engine.manifest_source();
+    let program = crate::state_program::ProgramRecord::build(&source, &engine.model_id, durable)?;
+    engine.program = Some(Arc::new(program));
+    Ok(())
+}
+
 /// Submit explicitly supplied complete observations through the sole execution boundary.
 pub(super) fn advance(
     engine: &mut Engine,
@@ -45,7 +58,7 @@ pub(super) fn advance(
 
 /// Synthetic complete observations for inventory/snapshot tests, not numeric oracles or host policy.
 /// Choose zero when in-domain, otherwise a declared bound. Never read prior connector values.
-pub(super) fn advance_synthetic(
+pub(crate) fn advance_synthetic(
     engine: &mut Engine,
     time: f64,
 ) -> Result<crate::CompletedFrame, OcError> {

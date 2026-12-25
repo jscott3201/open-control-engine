@@ -91,6 +91,7 @@ pub mod semantic;
 mod snapshot_fit;
 mod stable_hash;
 mod state;
+mod state_checkpoint;
 mod state_codec;
 mod state_diagnostics;
 mod state_io;
@@ -98,6 +99,7 @@ mod state_key_order;
 mod state_manifest;
 mod state_manifest_codec;
 mod state_manifest_validation;
+mod state_program;
 mod state_snapshot;
 mod state_wire;
 mod topology;
@@ -184,7 +186,8 @@ pub use oce_graph::blob::{
 pub use oce_graph::frame::{MAX_FRAME_TIME_MAGNITUDE, NonFiniteInputPolicy};
 pub use params::{ParamAttrs, ParamTable, RunMode};
 pub use replay::{MAX_REPLAY_BYTES, ReplayContentId, ReplayError, ReplayExactness, ReplayRecord};
-pub use state::{EngineCheckpoint, EngineStateError, EngineStateSnapshot};
+pub use state::{EngineStateError, EngineStateSnapshot};
+pub use state_checkpoint::EngineCheckpoint;
 pub use state_snapshot::StatePortability;
 pub use topology::{
     DeclaredInput, DeclaredOutput, PassThroughPair, Topology, TopologyBlock, TopologyConnection,

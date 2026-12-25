@@ -26,7 +26,7 @@ mod resume_schedule_check_tests;
 mod state_codec_tests;
 mod state_compatibility_tests;
 mod state_continuation_tests;
-mod state_family_tests;
+pub(crate) mod state_family_tests;
 mod state_format_golden_tests;
 mod state_lifecycle_tests;
 mod state_lowering_tests;

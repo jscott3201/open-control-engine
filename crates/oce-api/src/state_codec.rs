@@ -19,7 +19,8 @@ use oce_graph::blob::{ENGINE_VERSION, EngineVersion};
 
 use crate::stable_hash::StableHash;
 use crate::state::{
-    ConnectorKey, EngineStateError, FORMAT_REVISION, MAX_SNAPSHOT_BYTES, StateImage, WireValue,
+    ConnectorKey, EngineStateError, ExecutionManifest, FORMAT_REVISION, MAX_SNAPSHOT_BYTES,
+    StateImage, WireValue,
 };
 use crate::state_manifest_codec::{
     decode_manifest, encode_manifest, read_connector_key, read_value, write_connector_key,
@@ -35,48 +36,83 @@ const BODY_LENGTH_OFFSET: usize = 8 + 4 + 4 + ENGINE_VERSION_BYTES;
 const HEADER_BYTES: usize = BODY_LENGTH_OFFSET + 8;
 const TRAILER_BYTES: usize = 16;
 
+/// What a snapshot's bytes hold, borrowed from a checkpoint or from a decoded image.
+pub(crate) struct SnapshotFields<'a> {
+    pub(crate) execution_revision: u32,
+    pub(crate) fingerprint: u128,
+    pub(crate) model_id: &'a str,
+    /// The bits of model time.
+    pub(crate) state_t: u64,
+    /// The bits of the previous accepted time, absent before the first frame.
+    pub(crate) prev_t: Option<u64>,
+    pub(crate) manifest: &'a ExecutionManifest,
+    /// Every connector value, in the order of `manifest.connectors`.
+    pub(crate) values: &'a [(ConnectorKey, WireValue)],
+    pub(crate) words: &'a [u64],
+    /// The bits of the skipped total.
+    pub(crate) skipped: u64,
+}
+
+/// The bytes of `image`, whatever it holds. The tests edit decoded images and encode them again;
+/// the engine encodes a checkpoint.
+#[cfg(test)]
 pub(crate) fn encode_snapshot(
     image: &StateImage,
     allow_dense: bool,
 ) -> Result<Vec<u8>, EngineStateError> {
-    let manifest = encode_manifest(&image.manifest, allow_dense)?;
+    encode_fields(
+        &SnapshotFields {
+            execution_revision: image.execution_revision,
+            fingerprint: image.fingerprint,
+            model_id: &image.model_id,
+            state_t: image.state_t,
+            prev_t: image.prev_t,
+            manifest: &image.manifest,
+            values: &image.values,
+            words: &image.words,
+            skipped: image.skipped,
+        },
+        allow_dense,
+    )
+}
+
+/// The canonical bytes of a snapshot.
+///
+/// # Errors
+/// [`EngineStateError::SnapshotTooLarge`] past `MAX_SNAPSHOT_BYTES`;
+/// [`EngineStateError::IneligibleModel`] for an index key, unless `allow_dense`.
+pub(crate) fn encode_fields(
+    fields: &SnapshotFields<'_>,
+    allow_dense: bool,
+) -> Result<Vec<u8>, EngineStateError> {
+    let manifest = encode_manifest(fields.manifest, allow_dense)?;
     let mut writer = Writer::with_capacity(
         HEADER_BYTES
             .saturating_add(manifest.len())
-            .saturating_add(image.words.len().saturating_mul(8))
+            .saturating_add(fields.words.len().saturating_mul(8))
             .saturating_add(TRAILER_BYTES),
     );
-    write_snapshot(&mut writer, image, allow_dense, &manifest)?;
+    write_snapshot(&mut writer, fields, allow_dense, &manifest)?;
     let mut bytes = writer.finish()?;
     let checksum = fnv(&bytes);
     bytes.extend_from_slice(&checksum.to_le_bytes());
     Ok(bytes)
 }
 
-pub(crate) fn encoded_snapshot_len(
-    image: &StateImage,
-    allow_dense: bool,
-) -> Result<usize, EngineStateError> {
-    let manifest = encode_manifest(&image.manifest, allow_dense)?;
-    let mut writer = Writer::counting();
-    write_snapshot(&mut writer, image, allow_dense, &manifest)?;
-    Ok(writer.position().saturating_add(TRAILER_BYTES))
-}
-
-/// The length of the snapshot of `image`, counted and never written, when its manifest encodes to
-/// `manifest_len` bytes and it carries `words` state words: `image` itself carries neither (its
-/// `words` empty), so nothing the count does not need is built. The same writer as
-/// [`encode_snapshot`] counts every other field, so the two agree byte for byte.
+/// The length of the snapshot of `fields`, counted and never written, when its manifest encodes to
+/// `manifest_len` bytes and it carries `words` state words: `fields` lends no words and its
+/// manifest is not read, so nothing the count does not need is built. The same writer as
+/// [`encode_fields`] counts every other field, so the two agree byte for byte.
 pub(crate) fn counted_snapshot_len(
-    image: &StateImage,
+    fields: &SnapshotFields<'_>,
     allow_dense: bool,
     manifest_len: usize,
     words: usize,
 ) -> Result<usize, EngineStateError> {
-    debug_assert!(image.words.is_empty(), "the words are counted, not carried");
+    debug_assert!(fields.words.is_empty(), "the words are counted, not lent");
     let mut writer = Writer::counting();
     // Not size-checked: the length is what is asked for, past the cap too.
-    write_snapshot_fields(&mut writer, image, allow_dense, &[])?;
+    write_snapshot_fields(&mut writer, fields, allow_dense, &[])?;
     Ok(writer
         .position()
         .saturating_add(manifest_len)
@@ -86,34 +122,34 @@ pub(crate) fn counted_snapshot_len(
 
 fn write_snapshot(
     writer: &mut Writer,
-    image: &StateImage,
+    fields: &SnapshotFields<'_>,
     allow_dense: bool,
     manifest: &[u8],
 ) -> Result<(), EngineStateError> {
-    write_snapshot_fields(writer, image, allow_dense, manifest)?;
+    write_snapshot_fields(writer, fields, allow_dense, manifest)?;
     crate::state::enforce_size(writer.position().saturating_add(TRAILER_BYTES))
 }
 
 /// Every field of a snapshot but its trailer, in order, with no check of the total's size.
 fn write_snapshot_fields(
     writer: &mut Writer,
-    image: &StateImage,
+    fields: &SnapshotFields<'_>,
     allow_dense: bool,
     manifest: &[u8],
 ) -> Result<(), EngineStateError> {
     writer.bytes(MAGIC);
     writer.u32(FORMAT_REVISION);
-    writer.u32(image.execution_revision);
+    writer.u32(fields.execution_revision);
     writer.u16(ENGINE_VERSION.major);
     writer.u16(ENGINE_VERSION.minor);
     writer.u16(ENGINE_VERSION.patch);
     let body_length_offset = writer.position();
     writer.u64(0);
     let body_start = writer.position();
-    writer.u128(image.fingerprint);
-    writer.string(&image.model_id)?;
-    writer.u64(image.state_t);
-    match image.prev_t {
+    writer.u128(fields.fingerprint);
+    writer.string(fields.model_id)?;
+    writer.u64(fields.state_t);
+    match fields.prev_t {
         None => writer.u8(0),
         Some(bits) => {
             writer.u8(1);
@@ -122,10 +158,10 @@ fn write_snapshot_fields(
     }
     writer.u64(u64::try_from(manifest.len()).map_err(|_| too_large(manifest.len()))?);
     writer.bytes(manifest);
-    writer.u32(u32::try_from(image.values.len()).map_err(|_| too_large(image.values.len()))?);
-    let mut previous = None;
-    for (key, value) in &image.values {
-        if previous.as_ref().is_some_and(|prior| prior >= key) {
+    writer.u32(u32::try_from(fields.values.len()).map_err(|_| too_large(fields.values.len()))?);
+    let mut previous: Option<&ConnectorKey> = None;
+    for (key, value) in fields.values {
+        if previous.is_some_and(|prior| prior >= key) {
             return Err(EngineStateError::MalformedSnapshot {
                 offset: u64::try_from(writer.position()).unwrap_or(u64::MAX),
                 detail: "connector values are duplicate or out of order".into(),
@@ -133,13 +169,13 @@ fn write_snapshot_fields(
         }
         write_connector_key(writer, key, allow_dense)?;
         write_value(writer, value)?;
-        previous = Some(key.clone());
+        previous = Some(key);
     }
-    writer.u64(u64::try_from(image.words.len()).map_err(|_| too_large(image.words.len()))?);
-    for word in &image.words {
+    writer.u64(u64::try_from(fields.words.len()).map_err(|_| too_large(fields.words.len()))?);
+    for word in fields.words {
         writer.u64(*word);
     }
-    writer.u64(image.skipped);
+    writer.u64(fields.skipped);
     writer.u32(0);
     let body_length = writer
         .position()

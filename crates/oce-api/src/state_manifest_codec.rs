@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::stable_hash::StableHash;
 use crate::state::{
     BlockKey, BlockManifestEntry, ConnectorKey, ConnectorManifestEntry, EngineStateError,
     EnumManifestEntry, ExecutionManifest, Portability, WireDir, WireValue, WireValueType,
@@ -25,15 +26,17 @@ pub(crate) fn encode_manifest(
     writer.finish()
 }
 
-/// The length of `manifest`'s canonical encoding, counted and never written, whatever it is: past
-/// `MAX_SNAPSHOT_BYTES` too, so a caller can say by how much.
-pub(crate) fn manifest_len(
+/// The length of `manifest`'s canonical encoding, and `hash` continued over its bytes, in one pass
+/// that holds none of them. Past `MAX_SNAPSHOT_BYTES` the length still counts, so a caller can say
+/// by how much, and there is no hash.
+pub(crate) fn hash_manifest(
     manifest: &ExecutionManifest,
     allow_dense: bool,
-) -> Result<usize, EngineStateError> {
-    let mut counted = Writer::counting();
-    write_manifest(&mut counted, manifest, allow_dense)?;
-    Ok(counted.position())
+    hash: StableHash,
+) -> Result<(usize, Option<u128>), EngineStateError> {
+    let mut writer = Writer::hashing(hash);
+    write_manifest(&mut writer, manifest, allow_dense)?;
+    Ok((writer.position(), writer.finish_hash()))
 }
 
 fn write_manifest(
@@ -145,29 +148,13 @@ pub(crate) fn decode_manifest(
             let member = Arc::<str>::from(member);
             reader.push(&mut members, member, "enum members")?;
         }
+        // The search for a repeated name, in `validate_manifest`, sorts an index of this size.
         reader.claim_allocation(index_storage, "enum member index allocation")?;
-        let mut member_names = Vec::new();
-        member_names.try_reserve_exact(member_count).map_err(|_| {
-            EngineStateError::MalformedSnapshot {
-                offset: reader.offset(),
-                detail: "enum member index allocation failed".into(),
-            }
-        })?;
-        member_names.extend(members.iter().map(AsRef::as_ref));
-        member_names.sort_unstable();
-        if member_names.windows(2).any(|pair| pair[0] == pair[1]) {
-            return reader.malformed("duplicate enum member name");
-        }
-        push_strict(
-            &mut enums,
-            EnumManifestEntry {
-                class_path,
-                members,
-            },
-            |entry| &entry.class_path,
-            &reader,
-            "enum classes",
-        )?;
+        let entry = EnumManifestEntry {
+            class_path,
+            members,
+        };
+        reader.push(&mut enums, entry, "enum classes")?;
     }
     let block_count = read_count(&mut reader, "block count")?;
     let mut blocks = reader.bounded_vec(block_count, 34, "blocks")?;
@@ -186,32 +173,21 @@ pub(crate) fn decode_manifest(
         for _ in 0..param_count {
             let name = reader.string()?;
             let value = read_value(&mut reader)?;
-            push_strict(
-                &mut params,
-                (name, value),
-                |entry| &entry.0,
-                &reader,
-                "parameter names",
-            )?;
+            reader.push(&mut params, (name, value), "parameter names")?;
         }
         let inputs = read_connector_keys(&mut reader, "input connector count")?;
         let outputs = read_connector_keys(&mut reader, "output connector count")?;
-        push_strict(
-            &mut blocks,
-            BlockManifestEntry {
-                key,
-                class_path,
-                kind,
-                state_revision,
-                state_len,
-                params,
-                inputs,
-                outputs,
-            },
-            |entry| &entry.key,
-            &reader,
-            "block keys",
-        )?;
+        let entry = BlockManifestEntry {
+            key,
+            class_path,
+            kind,
+            state_revision,
+            state_len,
+            params,
+            inputs,
+            outputs,
+        };
+        reader.push(&mut blocks, entry, "block keys")?;
     }
     let connector_count = read_count(&mut reader, "connector count")?;
     let mut connectors = reader.bounded_vec(connector_count, 19, "connectors")?;
@@ -222,20 +198,15 @@ pub(crate) fn decode_manifest(
         let value_type = read_value_type(&mut reader)?;
         let unit = crate::state_io::read_optional_text(&mut reader)?;
         let quantity = crate::state_io::read_optional_text(&mut reader)?;
-        push_strict(
-            &mut connectors,
-            ConnectorManifestEntry {
-                key,
-                path,
-                declaration_order,
-                value_type,
-                unit,
-                quantity,
-            },
-            |entry| &entry.key,
-            &reader,
-            "connector keys",
-        )?;
+        let entry = ConnectorManifestEntry {
+            key,
+            path,
+            declaration_order,
+            value_type,
+            unit,
+            quantity,
+        };
+        reader.push(&mut connectors, entry, "connector keys")?;
     }
     let connection_count = read_count(&mut reader, "connection count")?;
     let mut connections = reader.bounded_vec(connection_count, 20, "connections")?;
@@ -244,13 +215,7 @@ pub(crate) fn decode_manifest(
             read_connector_key(&mut reader)?,
             read_connector_key(&mut reader)?,
         );
-        push_strict(
-            &mut connections,
-            pair,
-            |entry| entry,
-            &reader,
-            "connections",
-        )?;
+        reader.push(&mut connections, pair, "connections")?;
     }
     let schedule = read_block_keys(&mut reader, "block schedule count")?;
     let connector_order = read_connector_keys(&mut reader, "connector schedule count")?;
@@ -261,25 +226,13 @@ pub(crate) fn decode_manifest(
             read_connector_key(&mut reader)?,
             read_connector_key(&mut reader)?,
         );
-        push_strict(
-            &mut driver_of,
-            pair,
-            |entry| &entry.0,
-            &reader,
-            "driver keys",
-        )?;
+        reader.push(&mut driver_of, pair, "driver keys")?;
     }
     let slot_count = read_count(&mut reader, "state slot count")?;
     let mut state_slots = reader.bounded_vec(slot_count, 21, "state slots")?;
     for _ in 0..slot_count {
         let slot = (read_block_key(&mut reader)?, reader.u64()?, reader.u64()?);
-        push_strict(
-            &mut state_slots,
-            slot,
-            |entry| &entry.0,
-            &reader,
-            "state-slot block keys",
-        )?;
+        reader.push(&mut state_slots, slot, "state-slot block keys")?;
     }
     let external_inputs = read_connector_keys(&mut reader, "external input count")?;
     let boundary_count = read_count(&mut reader, "boundary output count")?;
@@ -574,17 +527,4 @@ fn read_block_keys(
         reader.push(&mut keys, key, detail)?;
     }
     Ok(keys)
-}
-
-fn push_strict<T, K: Ord + ?Sized>(
-    values: &mut Vec<T>,
-    value: T,
-    key: impl Fn(&T) -> &K,
-    reader: &Reader<'_>,
-    detail: &str,
-) -> Result<(), EngineStateError> {
-    if values.last().is_some_and(|prior| key(prior) >= key(&value)) {
-        return reader.malformed(format!("{detail} are duplicate or out of order"));
-    }
-    reader.push(values, value, detail)
 }

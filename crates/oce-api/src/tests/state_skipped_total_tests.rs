@@ -5,11 +5,7 @@
 //! other bits instead of installing a total this engine cannot honour. These images cannot come
 //! from a run: the tests write the total into one.
 
-use std::sync::Arc;
-
-use crate::{
-    Engine, EngineCheckpoint, EngineStateError, EngineStateSnapshot, ExecutionMode, OcError, Value,
-};
+use crate::{Engine, EngineStateError, EngineStateSnapshot, ExecutionMode, OcError, Value};
 
 const DELAY: &[u8] = include_bytes!("../../tests/fixtures/frame_delay.jsonld");
 
@@ -55,7 +51,7 @@ fn a_restore_refuses_every_skipped_total_but_positive_zero_and_changes_nothing()
         let snapshot = source.state_snapshot().unwrap();
         let checkpoint = source.checkpoint().unwrap();
         assert_eq!(snapshot.image.skipped, 0.0f64.to_bits());
-        assert_eq!(checkpoint.image.skipped, 0.0f64.to_bits());
+        assert_eq!(checkpoint.skipped.to_bits(), 0.0f64.to_bits());
 
         // A running engine, two frames past the checkpoint, and one fresh from its load.
         let mut running = loaded(mode);
@@ -75,9 +71,8 @@ fn a_restore_refuses_every_skipped_total_but_positive_zero_and_changes_nothing()
                 "{total}: the window stays open"
             );
 
-            let edited = EngineCheckpoint {
-                image: Arc::new(image),
-            };
+            let mut edited = checkpoint.clone();
+            edited.skipped = total;
             assert_refused(running.restore_checkpoint(&edited), total);
             assert_refused(fresh.restore_checkpoint(&edited), total);
             for engine in [&running, &fresh] {
@@ -106,11 +101,8 @@ fn a_checkpoint_with_a_non_finite_skipped_total_is_refused() {
     run(&mut engine, &[0.0]);
     let before = bytes(&engine);
     for total in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let mut image = (*engine.checkpoint().unwrap().image).clone();
-        image.skipped = total.to_bits();
-        let edited = EngineCheckpoint {
-            image: Arc::new(image),
-        };
+        let mut edited = engine.checkpoint().unwrap();
+        edited.skipped = total;
         assert_refused(engine.restore_checkpoint(&edited), total);
         assert_eq!(bytes(&engine), before, "{total}");
     }

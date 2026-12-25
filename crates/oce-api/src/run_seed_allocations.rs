@@ -45,6 +45,7 @@ fn census(mode: ExecutionMode, windows: &[i64]) -> (i64, u64) {
             engine.io,
             engine.model_id,
             engine.semantic_warnings,
+            engine.program,
         ));
     });
     drop(parts);

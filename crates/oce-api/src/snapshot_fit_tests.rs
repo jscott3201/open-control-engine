@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use oce_diag::DiagCode;
 
-use super::counted_snapshot_bytes;
 use crate::state::MAX_SNAPSHOT_BYTES;
 use crate::{Engine, OcError};
 
@@ -36,8 +35,10 @@ fn fixtures() -> Vec<PathBuf> {
 
 /// The snapshot `engine`'s load counted.
 fn counted(engine: &Engine) -> usize {
-    counted_snapshot_bytes(&engine.manifest_source(), engine.model_id.as_str())
-        .expect("a durable snapshot can be taken")
+    engine
+        .program()
+        .expect("a loaded program")
+        .snapshot_len(false)
 }
 
 const T: &str = "http://example.org#Buildings.Controls.OBC.CDL.";
