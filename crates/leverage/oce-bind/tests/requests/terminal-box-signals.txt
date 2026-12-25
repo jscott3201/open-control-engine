@@ -1,0 +1,3 @@
+Synthetic list of the signals that the host computes.
+
+urn:box.frame_continuity: true when the host missed no scheduled frame since the previous one.

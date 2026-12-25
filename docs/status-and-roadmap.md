@@ -396,9 +396,9 @@ the names are a separate export
 it runs frames, and a moving window then keeps only the history that this period needs: 136 state
 words instead of 7,214 for half an hour at a frame a minute. Snapshots, checkpoints and blobs carry
 the period ([what to declare](host-responsibilities.md#time-is-host-supplied),
-[#1277](https://github.com/jscott3201/open-control-engine/issues/1277)). A bind
-request has one more table, `host.provided`, for an input that the host computes, so a request of
-0.13.0 needs `"provided": []`
+[#1277](https://github.com/jscott3201/open-control-engine/issues/1277)). A bind request has one more
+table, `host.provided`, for an input that the host computes, so a request of 0.13.0 needs
+`"provided": []`
 ([inputs with no building point](../crates/leverage/oce-bind/README.md#an-input-with-no-building-point),
 [#1300](https://github.com/jscott3201/open-control-engine/issues/1300)).
 

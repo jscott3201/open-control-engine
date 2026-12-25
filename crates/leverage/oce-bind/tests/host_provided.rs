@@ -31,6 +31,10 @@ struct Case {
     subject: Vec<u8>,
     request: J,
 }
+/// The input that `Case::repeated` names for this copy.
+fn copy(i: usize) -> String {
+    format!("urn:flag.i{i}_x")
+}
 /// The claims of a frame continuity flag, with `changes` merged into them. A null removes one.
 fn flag(changes: J) -> J {
     let mut claims = json!({
@@ -114,6 +118,42 @@ impl Case {
             }
         });
         Self { subject, request }
+    }
+    /// The same case over another subject, cited by its digest.
+    fn over(&self, subject: &J) -> Self {
+        let mut case = self.clone();
+        case.subject = bytes(subject);
+        case.request["cxf_sha256"] = json!(digest(&case.subject));
+        case.request["sources"][0][2] = json!(digest(&case.subject));
+        case
+    }
+    /// The same input `n` times, as `copy(0)` and so on, with a use and a row for each.
+    fn repeated(&self, n: usize) -> Self {
+        let subject: J = serde_json::from_slice(&self.subject).unwrap();
+        let (top, parts) = subject["@graph"].as_array().unwrap().split_first().unwrap();
+        let copies = |v: &J| -> Vec<J> {
+            let text = v.to_string();
+            let copy = |i| text.replace("urn:flag.", &format!("urn:flag.i{i}_"));
+            let copies = (0..n).map(|i| serde_json::from_str::<Vec<J>>(&copy(i)).unwrap());
+            copies.flatten().collect()
+        };
+        let mut top = top.clone();
+        for list in ["S231:hasInput", "S231:hasOutput", "S231:containsBlock"] {
+            top[list] = json!(copies(&top[list]));
+        }
+        let graph = [vec![top], copies(&json!(parts))].concat();
+        let mut case = self.over(&json!({"@context": subject["@context"], "@graph": graph}));
+        for (table, id) in [("uses", "u"), ("provided", "p")] {
+            let row = case.request["host"][table][0].clone();
+            let rows = (0..n).map(|i| {
+                let mut row = row.clone();
+                row[0] = json!(format!("{id}{i}"));
+                row[1] = json!(copy(i));
+                row
+            });
+            case.request["host"][table] = rows.collect();
+        }
+        case
     }
     /// The same case with one place in the request replaced.
     fn with(&self, at: &str, value: J) -> Self {
@@ -434,6 +474,12 @@ fn tentative_dissent_stands_beside_every_answer_and_changes_none() {
         }));
         let case = Case::boolean(&[confirmed.clone(), other]);
         case.decides("provided", &["host-declared", "tentative-dissent"]);
+        // The confirmed record is where the second entry of the claims row says.
+        let claim = &case.row()["claims"][5];
+        assert_eq!(
+            (&claim[1], &claim[3][0][3]["computation"]),
+            (&json!(0), &json!(TEXT))
+        );
         // The row states the confirmed text, not the tentative one.
         case.other_text()
             .decides("incompatible", &["tentative-dissent", "wrong-derivation"]);
@@ -531,34 +577,7 @@ fn a_plan_names_the_row_for_the_host_to_fill() {
 #[test]
 fn many_inputs_are_each_decided_by_their_own_row() {
     const MANY: usize = 400;
-    let mut case = Case::boolean(&[flag(json!({}))]);
-    let subject: J = serde_json::from_slice(&case.subject).unwrap();
-    let (top, parts) = subject["@graph"].as_array().unwrap().split_first().unwrap();
-    let copies = |v: &J| -> Vec<J> {
-        let text = v.to_string();
-        let copy = |i| text.replace("urn:flag.", &format!("urn:flag.i{i}_"));
-        let copies = (0..MANY).map(|i| serde_json::from_str::<Vec<J>>(&copy(i)).unwrap());
-        copies.flatten().collect()
-    };
-    let mut top = top.clone();
-    for list in ["S231:hasInput", "S231:hasOutput", "S231:containsBlock"] {
-        top[list] = json!(copies(&top[list]));
-    }
-    let graph = [vec![top], copies(&json!(parts))].concat();
-    case.subject = bytes(&json!({"@context": subject["@context"], "@graph": graph}));
-    case.request["cxf_sha256"] = json!(digest(&case.subject));
-    case.request["sources"][0][2] = json!(digest(&case.subject));
-    let input = |i: usize| format!("urn:flag.i{i}_x");
-    for (table, id) in [("uses", "u"), ("provided", "p")] {
-        let row = case.request["host"][table][0].clone();
-        let rows = (0..MANY).map(|i| {
-            let mut row = row.clone();
-            row[0] = json!(format!("{id}{i}"));
-            row[1] = json!(input(i));
-            row
-        });
-        case.request["host"][table] = rows.collect();
-    }
+    let mut case = Case::boolean(&[flag(json!({}))]).repeated(MANY);
     // One row in four states another text, and one in four binds its input in another way.
     for i in (0..MANY).step_by(4) {
         case.request["host"]["provided"][i][2][1] = json!("Another computation");
@@ -570,7 +589,7 @@ fn many_inputs_are_each_decided_by_their_own_row() {
     let report = json!(answer);
     assert_eq!(report["rows"].as_array().unwrap().len(), MANY);
     for row in report["rows"].as_array().unwrap() {
-        let i = (0..MANY).find(|i| row["input"] == input(*i)).unwrap();
+        let i = (0..MANY).find(|i| row["input"] == copy(*i)).unwrap();
         let (own, using) = (format!("p{i}"), format!("u{i}"));
         let (decision, selected, facts) = match i % 4 {
             0 => ("incompatible", J::Null, json!([own, using])),

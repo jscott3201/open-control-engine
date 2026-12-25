@@ -62,6 +62,27 @@ of each kind, and of its report.
 cargo run --locked -p oce-cli --bin oce -- bind tests/requests/terminal-box.json --subject tests/requests/terminal-box.cxf.json --index tests/equipment.json --json
 ```
 
+### Copy the text of the claim
+
+A recipe's method and a `provided` row both repeat the text of the input's
+derivation claim, and the binder compares the two exactly. One different
+character, or a space at the end, gives `wrong-derivation`. So do not type the
+text. Bind once without the row, and copy it from the `claims` of the report:
+
+```sh
+work=$(mktemp -d)
+jq '.host.provided = []' tests/requests/terminal-box.json > "$work/unbound.json"
+cargo run --locked -p oce-cli --bin oce -- bind "$work/unbound.json" --subject tests/requests/terminal-box.cxf.json --index tests/equipment.json --json |
+  jq '.result.rows[] | select(.input == "urn:box.frame_continuity") | .claims[] | select(.[0] == "derivation") | .[3][.[1]][3].computation'
+```
+
+It prints `"True when the host missed no scheduled frame since the previous one"`,
+a JSON string that you can paste into the row. The request without the row is not
+eligible, but it is valid, so the report is whole. The second entry of a `claims`
+row is the position of the confirmed record in the list that ends it, and `null`
+if no record is confirmed. To find the text for a method, leave out the method
+and its recipe instead.
+
 ### A number that belongs to one unit
 
 A design airflow in `m3/s` comes from the design schedule of one terminal box.
@@ -78,23 +99,25 @@ own, typed with the input's class, and let a recipe tie that node to the box:
     ["Box", "unit", "urn:site:box"]
   ],
   "uses": [
-    ["use-airflow", "urn:box.design_airflow", "Box", "Box", null, ["class", "equipment", "sourceUnit", "derivation"], ["VolumeFlowRate", "m3/s", null, null], ["cxf", "commissioning"], ["cxf"], ["cxf"]]
+    ["use-airflow", "urn:box.design_airflow", "Box", "Box", null, ["class", "equipment", "sourceUnit", "derivation"], ["VolumeFlowRate", "m3/s", null, null], ["cxf", "design-schedule"], ["cxf"], ["cxf"]]
   ],
   "domains": [
     ["airflow-domain", "urn:site:box-design-airflow", {"kind": "Real", "min": null, "max": null}, ["VolumeFlowRate", "m3/s", null, null]]
   ],
   "methods": [
-    ["airflow-method", "urn:box.design_airflow", ["computation", "Design airflow of this terminal box, as its design schedule states it"], false, [["schedule", "none", []]], ["commissioning"]]
+    ["airflow-method", "urn:box.design_airflow", ["computation", "Design airflow of this terminal box, as its design schedule states it"], false, [["schedule", "none", []]], ["design-schedule"]]
   ],
   "derivations": [
-    ["airflow", "urn:site:box-design-airflow", "Box", "airflow-method", null, [[null, "schedule", "none", []]], ["commissioning"]]
+    ["airflow", "urn:site:box-design-airflow", "Box", "airflow-method", null, [[null, "schedule", "none", []]], ["design-schedule"]]
   ]
 }
 ```
 
 The recipe's scope is the use's anchor, so the number belongs to that box and no
-other. A recipe for another box is `wrong-scope`. The method repeats the claim's
-text exactly, and its one branch takes no points. The report's row is:
+other. A recipe for another box is `wrong-scope`. The method repeats
+[the claim's text](#copy-the-text-of-the-claim) exactly, and its one branch takes
+no points. The method and the recipe cite the design schedule, because that is
+where it says so. The report's row is:
 
 ```json
 {
@@ -113,7 +136,7 @@ text exactly, and its one branch takes no points. The report's row is:
     ["derivation", 0, 0, [[0, 0, false, {"computation": "Design airflow of this terminal box, as its design schedule states it", "inputs": [], "kind": "computation"}]]]
   ],
   "facts": ["Box", "airflow", "airflow-domain", "airflow-method", "airflow-type", "box-type", "index:391", "use-airflow"],
-  "sources": ["commissioning", "cxf"]
+  "sources": ["cxf", "design-schedule"]
 }
 ```
 
@@ -122,8 +145,9 @@ text exactly, and its one branch takes no points. The report's row is:
 * `facts` cites the recipe, its method, and the box and its type.
 * **The number itself is not in the report, and not in the request.** A report
   proves which box the input belongs to and that the units agree. It says
-  nothing about the value. Keep the number where you keep the design schedule,
-  and record it with the frames.
+  nothing about the value. In this example the number is only in the design
+  schedule, [`terminal-box-schedule.txt`](tests/requests/terminal-box-schedule.txt),
+  which the request cites by path and digest. Record the value with the frames.
 
 Leave the `derivations` row out and the input is `insufficient` with
 `missing-derivation`:
@@ -134,7 +158,9 @@ it belongs to, and the class of a design value does not pass there.
 ### A signal that the host computes
 
 Whether the last frame followed without a gap is known only to the host. Keep
-the input's `uses` row, and declare the input in `provided`:
+the input's `uses` row, and declare the input in `provided` with
+[the claim's text](#copy-the-text-of-the-claim). Cite what says that the host
+computes it, here a [list of the host's signals](tests/requests/terminal-box-signals.txt):
 
 ```json
 {
@@ -142,7 +168,7 @@ the input's `uses` row, and declare the input in `provided`:
     ["use-continuity", "urn:box.frame_continuity", null, null, null, ["class", "derivation"], [null, null, null, null], ["cxf"], [], []]
   ],
   "provided": [
-    ["continuity", "urn:box.frame_continuity", ["computation", "True when the host missed no scheduled frame since the previous one"], ["commissioning"]]
+    ["continuity", "urn:box.frame_continuity", ["computation", "True when the host missed no scheduled frame since the previous one"], ["host-signals"]]
   ]
 }
 ```
@@ -164,7 +190,7 @@ the input's `uses` row, and declare the input in `provided`:
     ["derivation", 0, 0, [[0, 0, false, {"computation": "True when the host missed no scheduled frame since the previous one", "inputs": [], "kind": "computation"}]]]
   ],
   "facts": ["continuity", "use-continuity"],
-  "sources": ["commissioning", "cxf"]
+  "sources": ["cxf", "host-signals"]
 }
 ```
 
@@ -198,6 +224,18 @@ Nothing of the site is searched or tested for such an input: `candidates` and
 `leads` are empty even where a point of the class exists. An equipment claim is
 cited in `claims` and not tested. Tests:
 [`tests/host_provided.rs`](tests/host_provided.rs).
+
+### When `tentative-dissent` stands beside the reason
+
+An accepted row can have a second reason, `tentative-dissent`, beside
+`host-declared` or `unique`. Another record of the same input, one marked
+provisional or not marked at all, says something else about a field than the
+confirmed record does. The decision rests on the confirmed record alone, so the
+row is as good as without the remark, and the host may use it. Look in `claims`
+for the field with more than one record, and ask the author of the input's
+annotations to confirm, correct or remove the open one. That changes the bytes
+of the subject, so bind again afterwards. One such record does stop a `provided`
+row: a role gives `has-role`, whether it is confirmed or not.
 
 ## Write a request
 

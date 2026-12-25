@@ -69,6 +69,69 @@ fn an_empty_text_an_uncited_row_and_a_constrained_input_are_malformed() {
 }
 
 #[test]
+fn a_constraint_names_a_provided_input_at_no_place() {
+    // The host provides the first of two inputs, and the site has a point for the second.
+    let mut case = plain().repeated(2);
+    let (x, y) = (copy(0), copy(1));
+    let mut subject: J = serde_json::from_slice(&case.subject).unwrap();
+    let nodes = subject["@graph"].as_array_mut().unwrap();
+    let node = nodes.iter_mut().find(|node| node["@id"] == y).unwrap();
+    let status = json!({"class": STATUS, "provisional": false}).to_string();
+    let record = json!({
+        "language": "OCE-Point", "version": "1", "format": "application/json", "payload": status
+    });
+    node["urn:oce:semantic-records"] = json!(json!([record]).to_string());
+    case = case.over(&subject).with(
+        "/triples",
+        json!([
+            ["ty", "urn:site:y", TYPE, STATUS],
+            ["ny", "urn:site:n", HAS_POINT, "urn:site:y"]
+        ]),
+    );
+    let host = &mut case.request["host"];
+    host["scope"] = json!([["S", "site", "urn:site:n"]]);
+    host["domains"] = json!([["dy", "urn:site:y", {"kind": "Boolean"}, [null, null, null, null]]]);
+    (host["uses"][1][2], host["uses"][1][3]) = (json!("S"), json!("S"));
+    host["provided"].as_array_mut().unwrap().pop();
+    let rows = |case: &Case| {
+        let report = json!(bind(&bytes(&case.request), &case.subject, INDEX).unwrap());
+        [0, 1].map(|i| report["rows"][i]["decision"].clone())
+    };
+    assert_eq!(rows(&case), ["provided", "determinate"]);
+    let over = |relation: &str, inputs: &[&String]| {
+        let row = json!(["r", relation, "S", inputs, ["c"]]);
+        case.with("/host/constraints", json!([row]))
+    };
+    for relation in ["pair", "role", "distinct"] {
+        // The constraint is sound over the other input alone.
+        assert_eq!(rows(&over(relation, &[&y]))[0], "provided", "{relation}");
+        for inputs in [[&x, &y], [&y, &x]] {
+            let refusal = over(relation, &inputs).refusal();
+            assert_eq!(refusal, MALFORMED, "{relation} {inputs:?}");
+        }
+    }
+}
+
+#[test]
+fn a_second_row_is_found_wherever_it_stands() {
+    let case = plain().repeated(3);
+    let rows = case.request["host"]["provided"].as_array().unwrap().clone();
+    assert!(
+        bind(&bytes(&case.request), &case.subject, INDEX)
+            .unwrap()
+            .eligible()
+    );
+    let mut again = rows[0].clone();
+    again[0] = json!("again");
+    for at in 0..=rows.len() {
+        let mut rows = rows.clone();
+        rows.insert(at, again.clone());
+        let refusal = case.with("/host/provided", json!(rows)).refusal();
+        assert_eq!(refusal, DUPLICATE, "{at}");
+    }
+}
+
+#[test]
 fn an_input_is_bound_once() {
     for rows in [
         vec![second("py", X)],
