@@ -18,8 +18,8 @@ Nothing was built, run or measured. Figures come from the issues and from
 `Engine::state_snapshot` and `Engine::checkpoint` both assemble the whole execution manifest, clone
 a key for every connector value, and sort. `state_snapshot` then encodes, and decodes its own output
 into a second image, which the snapshot keeps beside the bytes. For the 213-block controller,
-[benchmarks](../benchmarks.md#engine-child-and-snapshot-bytes) records a 381,055-byte snapshot, a
-capture of 12,236 allocations and 4,388,176 bytes, and 1,091,407 bytes held. #1278 gives one-off
+[benchmarks](../benchmarks.md#engine-child-and-snapshot-bytes) records a 381,079-byte snapshot, a
+capture of 12,236 allocations and 4,388,320 bytes, and 1,091,455 bytes held. #1278 gives one-off
 prototype times: about 3.2 to 4.3 ms for `state_snapshot`, about 0.8 ms for `checkpoint`, and about
 1 to 3 µs for a copy of only what changes, for the longest of 296 engines.
 

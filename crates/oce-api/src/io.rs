@@ -56,8 +56,9 @@ mod frame_alias_tests {
             .load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))
             .unwrap();
         let canonical = "urn:legacy-frame:a";
-        let binding = engine.io.input_by_path[canonical].clone();
-        engine.io.input_by_path.insert("alias".to_owned(), binding);
+        let io = Arc::make_mut(&mut engine.io);
+        let binding = io.input_by_path[canonical].clone();
+        io.input_by_path.insert("alias".to_owned(), binding);
         let before = engine.state_snapshot().unwrap();
         for entries in [
             [
@@ -165,7 +166,8 @@ pub struct IoSummary {
 }
 
 /// The typed IO surface, built at load from the model connectors. Dense arena keyed by point path;
-/// storage-free, owned by `Engine` (a [`crate::LoadedModel`] carries an owned copy). Private bindings resolve frames and latest-state reads by
+/// storage-free, held by `Engine` and shared between the children of one run seed (a
+/// [`crate::LoadedModel`] carries an owned copy). Private bindings resolve frames and latest-state reads by
 /// [`ConnectorId`] without leaking the mutable arena. Composite boundary inputs
 /// may fan out to multiple internal input connectors; the host still sees one logical point path,
 /// while `input_by_path` preserves every staging target at load time.

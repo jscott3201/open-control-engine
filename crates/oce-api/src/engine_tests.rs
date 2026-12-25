@@ -42,7 +42,10 @@ fn loaded_model_agrees_with_its_report_and_engine_across_the_corpus() {
             loaded.diagnostics.ends_with(&loaded.semantic_warnings),
             "{name}"
         );
-        assert_eq!(loaded.semantic_warnings, engine.semantic_warnings, "{name}");
+        assert_eq!(
+            loaded.semantic_warnings, *engine.semantic_warnings,
+            "{name}"
+        );
         assert_eq!(loaded.io.to_vec(), engine.io().to_vec(), "{name}");
         assert_eq!(loaded.io.len(), report.io.total, "{name}");
         assert_eq!(loaded.model.blocks.len(), report.block_count, "{name}");

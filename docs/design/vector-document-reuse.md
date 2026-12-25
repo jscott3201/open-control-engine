@@ -48,8 +48,9 @@ Return `Result<RunSeed, (Box<Engine>, OcError)>`: on refusal return the original
 
 The immutable, process-local seed retains the validated `Arc<ModelGraph>`, schedule, I/O,
 model id, semantic warnings, execution mode, CXF byte limit and non-finite input policy.
-`RunSeed::fresh_engine(&self) -> Result<Engine, OcError>` shares the graph, clones schedule,
-I/O and metadata, and copies **both policies and the source mode**. The verifier loads in
+`RunSeed::fresh_engine(&self) -> Result<Engine, OcError>` shares the graph, schedule, I/O and
+metadata (until [#1262](https://github.com/jscott3201/open-control-engine/issues/1262) it cloned
+all but the graph), and copies **both policies and the source mode**. The verifier loads in
 `Reference` (`crates/leverage/oce-verify/src/bind.rs:138`, `mutants.rs:156,170`); `Engine::new()`
 would select `Checked` (`engine.rs:46–129`).
 
