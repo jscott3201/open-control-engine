@@ -185,7 +185,9 @@ out, in order of cost:
 3. **Load the model again**, then restore a snapshot taken before the large value was held, or
    start without one. With inputs and parameters that do not overflow, this always works. A
    snapshot taken after the frame that brought the large value holds that value too, and the
-   refusal returns with it.
+   refusal returns with it. Raw state words of the `no_std` entry carry no clock: decode the blob
+   again, run one frame at the model time of the older words, then restore them. In place, at the
+   later time, `MovingAverage` refuses them.
 
 ### On a `no_std` target
 

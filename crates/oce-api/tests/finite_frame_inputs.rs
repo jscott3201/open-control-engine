@@ -8,7 +8,7 @@
 //! checked twice: the refused engine's portable snapshot bytes do not move, and a run that saw
 //! refusals is bit-identical, frame by frame, to a run that never saw them.
 
-use oce_api::{CompletedFrame, Engine, NonFiniteInputPolicy, OcError, Value};
+use oce_api::{CompletedFrame, Engine, EngineStateSnapshot, NonFiniteInputPolicy, OcError, Value};
 
 const MODEL: &[u8] = include_bytes!("fixtures/finite_frame.jsonld");
 const N: &str = "urn:fin:n";
@@ -184,6 +184,66 @@ fn finite_extremes_are_accepted_bit_exactly() {
         let sum = frame.outputs()[1].1.as_real().unwrap();
         assert_eq!(sum.to_bits(), (u + 0.0).to_bits());
     }
+}
+
+/// A finite input so large that its integral overflows is held, so the frames after it are refused
+/// whatever they bring. A snapshot from before that input leaves the refusal; one from after it
+/// holds the input too.
+#[test]
+fn an_overflowing_interval_is_left_by_a_snapshot_from_before_the_large_input() {
+    let y = |frame: &CompletedFrame| frame.outputs()[2].1.as_real().unwrap().to_bits();
+    let next = entries(1.0, 0.0, false, 2);
+    let refuse = |engine: &mut Engine, time: f64| {
+        let before = engine.state_snapshot().unwrap();
+        let plan = engine
+            .prepare_frame(time, &next)
+            .expect("admissible inputs");
+        let error = engine.execute_frame(plan).unwrap_err();
+        assert!(
+            matches!(error, OcError::Numeric { .. }),
+            "t = {time}: {error}"
+        );
+        assert_eq!(
+            engine.state_snapshot().unwrap().as_bytes(),
+            before.as_bytes()
+        );
+    };
+    let mut engine = loaded();
+    run(&mut engine, 0.0, &entries(3.0, 0.0, false, 2));
+    let from_before = engine.state_snapshot().unwrap().as_bytes().to_vec();
+    let large = run(&mut engine, 1.0, &entries(f64::MAX, 0.0, false, 2));
+    assert_eq!(y(&large), 3.0_f64.to_bits(), "y = 0 + 3 * 1");
+    let from_after = engine.state_snapshot().unwrap().as_bytes().to_vec();
+    // y = 3 + MAX * 2 overflows. A corrected input at the same time or later changes nothing.
+    for time in [3.0, 3.0, 4.0] {
+        refuse(&mut engine, time);
+    }
+
+    let restored = |bytes: &[u8]| {
+        let mut engine = loaded();
+        let snapshot = EngineStateSnapshot::from_bytes(bytes).expect("snapshot bytes");
+        engine
+            .restore_state(&snapshot)
+            .expect("restores on a new load");
+        engine
+    };
+    refuse(&mut restored(&from_after), 3.0);
+    // The older snapshot holds u = 3 from t = 0 up to the next frame, then the run goes on.
+    let mut engine = restored(&from_before);
+    assert_eq!(
+        y(&run(&mut engine, 3.0, &next)),
+        9.0_f64.to_bits(),
+        "0 + 3 * 3"
+    );
+    assert_eq!(
+        y(&run(&mut engine, 5.0, &next)),
+        11.0_f64.to_bits(),
+        "9 + 1 * 2"
+    );
+    // Starting without a snapshot works too: the first frame only holds its input.
+    let mut engine = loaded();
+    assert_eq!(y(&run(&mut engine, 3.0, &next)), 0.0_f64.to_bits());
+    assert_eq!(y(&run(&mut engine, 5.0, &next)), 2.0_f64.to_bits());
 }
 
 #[test]

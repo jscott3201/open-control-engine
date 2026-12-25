@@ -479,6 +479,11 @@ other 10 routines, on the engine. A failure stops the slice and goes to #260; it
 Three scenario descriptions cite times that move (the two above, and `startup_pulse_is_inert`, whose
 frame-0 pulse now counts 12 for one frame, below the delay); updating them is the Library's.
 (Since Library v0.3.1 the rule holds no `MovingAverage`, so its vectors no longer test slice 12.)
+**Since then (2026-12-24, [#1212](https://github.com/jscott3201/open-control-engine/issues/1212)):**
+the older copy of `AHU-0004` passed unchanged, but the Library's vectors do not all pass. 26 of 1922
+scenarios change, in `HW-0011`, `VFD-0004`, `VAV-0005` and `SYS-0006`. The engine stays as designed
+and the Library adapts before its pin moves; the causes are in
+[§10 of the block-wise hold note](block-wise-hold.md#10-validation).
 
 **How the exposure was scanned.** A second throwaway script, not committed, read each document's
 connections directed as in §3b:

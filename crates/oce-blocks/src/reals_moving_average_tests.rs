@@ -361,7 +361,7 @@ fn long_irregular_run_matches_the_exact_window_mean() {
 
 #[test]
 fn hour_window_at_one_second_ticks_is_exact_and_never_coalesces() {
-    // AHU-0004 uses a 3600 s window; 3600 ticks per window is 56x the former fixed ring.
+    // An hour is a common counting window; 3600 ticks per window is 56x the former fixed ring.
     let delta = 3600.0;
     let mut stream = Stream(7);
     let steps: Vec<(f64, f64)> = (0..9000)

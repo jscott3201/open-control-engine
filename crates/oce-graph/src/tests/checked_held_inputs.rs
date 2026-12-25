@@ -11,7 +11,7 @@ use oce_blocks::numeric::{Fault, NonFinite, Probe, Site};
 
 use super::checked_frames::{blob, same_frame};
 use super::*;
-use crate::blob::{CheckedExecutable, Executable};
+use crate::blob::{CheckedExecutable, CheckedStateWordsError, Executable, StateWordsRefusal};
 use crate::frame::{
     CheckedFrameError, FrameRefusal, NonFiniteInputPolicy, NumericFault, NumericKind,
     NumericOrigin, NumericPass, NumericSite,
@@ -248,6 +248,55 @@ fn an_overflowing_interval_is_refused_until_a_repeated_time_or_a_reset_replaces_
     assert_eq!(output(&checked.live, 0).to_bits(), 5.0f64.to_bits());
     checked.execute_frame(3.0, &good, &NoopDiagnostics).unwrap();
     assert_eq!(output(&checked.live, 0).to_bits(), 8.0f64.to_bits());
+}
+
+/// Words from before the large input was held leave the refusal; words from after it hold it too.
+/// Raw words carry no clock, so they go into an executable that stands at the time they were taken.
+#[test]
+fn an_overflowing_interval_is_left_by_words_from_before_the_large_input() {
+    let bytes = one_of_each();
+    let good = inputs(1.0, 1.0, true, false);
+    let at = |t: f64| {
+        let mut checked = CheckedExecutable::from_blob(&bytes).unwrap();
+        let other = inputs(40.0, 50.0, false, false);
+        checked.execute_frame(t, &other, &NoopDiagnostics).unwrap();
+        checked
+    };
+    let overflows = |checked: &mut CheckedExecutable<'_>| {
+        let refusal = checked.execute_frame(2.0, &good, &NoopDiagnostics);
+        assert!(
+            matches!(refusal, Err(CheckedFrameError::Numeric(fault))
+                if fault.kind == NumericKind::PositiveInfinity),
+            "{refusal:?}"
+        );
+    };
+    let mut failed = CheckedExecutable::from_blob(&bytes).unwrap();
+    failed.execute_frame(0.0, &good, &NoopDiagnostics).unwrap();
+    let before = failed.live.state_words().to_vec();
+    let large = inputs(f64::MAX, 1.0, true, false);
+    failed.execute_frame(1.0, &large, &NoopDiagnostics).unwrap();
+    let after = failed.live.state_words().to_vec();
+    overflows(&mut failed);
+
+    // In place the clock stands at 1 s, and the average refuses a history that ends at 0 s.
+    assert_eq!(
+        failed.restore_state_words(&before),
+        Err(CheckedStateWordsError::Structural(
+            StateWordsRefusal::InvalidRegion { block: 1 }
+        ))
+    );
+    overflows(&mut failed);
+    let mut resumed = at(1.0);
+    resumed.restore_state_words(&after).unwrap();
+    overflows(&mut resumed);
+
+    // y = 0 + 3 * 1 * 2, then 6 + 3 * 1 * 2.
+    let mut resumed = at(0.0);
+    resumed.restore_state_words(&before).unwrap();
+    for (t, y) in [(2.0, 6.0_f64), (4.0, 12.0)] {
+        resumed.execute_frame(t, &good, &NoopDiagnostics).unwrap();
+        assert_eq!(output(&resumed.live, 0).to_bits(), y.to_bits());
+    }
 }
 
 /// A frame another block refuses keeps nothing: not the integral up to its time, not the inputs
