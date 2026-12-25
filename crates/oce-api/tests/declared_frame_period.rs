@@ -37,17 +37,22 @@ fn engine(execution_mode: ExecutionMode, frame_period: Option<FramePeriod>) -> E
 
 /// One window of half an hour, from the boundary input `u` to the boundary output `y`.
 fn window() -> Vec<u8> {
+    one_block("Reals.MovingAverage", ("delta", "1800.0"))
+}
+
+/// A block with one Real input, output and parameter, between a boundary input and output.
+fn one_block(class: &'static str, (parameter, value): (&'static str, &'static str)) -> Vec<u8> {
     let mut document = Doc::default();
     document.blocks.push(Blk {
-        name: "window",
-        class: "Reals.MovingAverage",
-        params: vec![("delta", "Real", "1800.0")],
+        name: "block",
+        class,
+        params: vec![(parameter, "Real", value)],
         ins: vec![("u", "Real")],
         outs: vec![("y", "Real")],
     });
-    document.inputs.push(("u", "Real", vec!["window.u"]));
+    document.inputs.push(("u", "Real", vec!["block.u"]));
     document.outputs.push(("y", "Real"));
-    document.wires.push(("window.y", "y"));
+    document.wires.push(("block.y", "y"));
     document.bytes()
 }
 
@@ -309,6 +314,111 @@ fn frames_that_break_the_promise_warn_once_and_keep_the_outputs_near() {
     }
 }
 
+/// What a host's clock may do (`docs/host-responsibilities.md`, "Time is host-supplied"), on the
+/// longest common window. A day at a frame a minute has 2,881 slots, so its history points may not
+/// come closer than 59.98 s in two gaps: a stamp that is off by a few hundredths of a second is
+/// enough, once a frame lies between two planned ones.
+#[test]
+fn stamps_may_be_off_while_two_gaps_still_last_a_period() {
+    let day = one_block("Reals.MovingAverage", ("delta", "86400.0"));
+    // Two days and a bit. Each stamp is off its due time by its own share of `most`.
+    let due = |k: u32| 1.8e9 + planned(k);
+    let off = |k: u32, most: f64| due(k) + most * input(f64::from(k)) / (RANGE / 2.0);
+    let frames = 0..3_200u32;
+    let planned_only = |most: f64| -> Vec<f64> { frames.clone().map(|k| off(k, most)).collect() };
+    // An extra frame `after` seconds behind the due time of one planned frame in `every`.
+    let with_extra = |most: f64, every: u32, after: f64| -> Vec<f64> {
+        let one = |k: u32| {
+            let extra = (k % every == every / 2).then_some(due(k) + after);
+            [Some(off(k, most)), extra].into_iter().flatten()
+        };
+        frames.clone().flat_map(one).collect()
+    };
+    // One extra frame just before a planned one and the next just after it, once in the run.
+    let around_a_planned_one = |before: f64, after: f64| -> Vec<f64> {
+        let one = |k: u32| {
+            let early = (k == 1_600).then_some(due(k) - before);
+            let late = (k == 1_600).then_some(due(k) + after);
+            [early, Some(due(k)), late].into_iter().flatten()
+        };
+        frames.clone().flat_map(one).collect()
+    };
+    let minute = PERIOD;
+    let histories: [(&str, f64, Vec<f64>, bool); 9] = [
+        (
+            "planned frames, off by 0.05 s",
+            minute,
+            planned_only(0.05),
+            true,
+        ),
+        (
+            "planned frames, off by 29.9 s",
+            minute,
+            planned_only(29.9),
+            true,
+        ),
+        (
+            "due stamps, an extra frame in every gap",
+            minute,
+            with_extra(0.0, 1, 25.0),
+            true,
+        ),
+        (
+            "due stamps, extra frames close to them",
+            minute,
+            with_extra(0.0, 1, 0.001),
+            true,
+        ),
+        (
+            "off by 0.05 s, with extra frames",
+            minute,
+            with_extra(0.05, 40, 25.0),
+            false,
+        ),
+        (
+            "the same, declared 0.1 s shorter",
+            minute - 0.1,
+            with_extra(0.05, 40, 25.0),
+            true,
+        ),
+        (
+            "the same in every gap",
+            minute - 0.1,
+            with_extra(0.05, 1, 25.0),
+            true,
+        ),
+        (
+            "two extra frames a period apart",
+            minute,
+            around_a_planned_one(20.0, 40.0),
+            true,
+        ),
+        (
+            "two extra frames 40 s apart",
+            minute,
+            around_a_planned_one(20.0, 20.0),
+            false,
+        ),
+    ];
+    let mode = ExecutionMode::Reference;
+    for (name, declared, times, kept) in histories {
+        assert!(times.windows(2).all(|pair| pair[0] <= pair[1]), "{name}");
+        let shortest = times.windows(3).map(|three| three[2] - three[0]);
+        let shortest = shortest.fold(f64::INFINITY, f64::min);
+        assert_eq!(shortest >= declared, kept, "{name}: {shortest}");
+        let mut engines = [None, Some(period(declared))].map(|p| loaded(mode, p, &day));
+        let (mut differ, mut warned) = (0, [0, 0]);
+        for &t in &times {
+            let [undeclared, declared] = engines.each_mut().map(|engine| frame(engine, t));
+            differ += usize::from(undeclared.0.to_bits() != declared.0.to_bits());
+            warned[0] += undeclared.1.len();
+            warned[1] += declared.1.len();
+        }
+        assert_eq!(warned, [0, usize::from(!kept)], "{name}");
+        assert_eq!(differ == 0, kept, "{name}: {differ}");
+    }
+}
+
 /// The warning comes once in a run and again in the next one, because a fresh start is exact.
 #[test]
 fn a_fresh_start_warns_again() {
@@ -377,6 +487,45 @@ fn the_facade_writes_the_checked_in_blob_of_a_declared_period() {
         );
         let written = engine.compile_blob().unwrap().bytes;
         assert!(written == std::fs::read(golden_path()).unwrap(), "{mode:?}");
+    }
+}
+
+/// A tuned engine compiles for its own period too: the blob is that of an engine which loaded the
+/// edited program. With one block there is nothing else to notice a lost period by, and without a
+/// window the encoder cannot.
+#[test]
+fn an_engine_tuned_by_a_resume_compiles_for_its_period() {
+    let programs = [
+        ("Reals.MovingAverage", "delta", ["1800.0", "900.0"], 900.0),
+        (
+            "Discrete.UnitDelay",
+            "samplePeriod",
+            ["60.0", "120.0"],
+            120.0,
+        ),
+        ("Reals.MultiplyByParameter", "k", ["2.0", "3.0"], 3.0),
+    ];
+    for mode in MODES {
+        for frame_period in [None, Some(period(PERIOD))] {
+            for (class, parameter, [loaded_with, tuned_to], value) in programs {
+                let context = format!("{mode:?} {frame_period:?} {class}");
+                let first = one_block(class, (parameter, loaded_with));
+                let mut engine = loaded(mode, frame_period, &first);
+                frame(&mut engine, 0.0);
+                engine.halt().unwrap();
+                engine
+                    .set_param(&iri(&format!("block.{parameter}")), Value::Real(value))
+                    .unwrap();
+                engine.resume().unwrap();
+                let tuned = engine.compile_blob().unwrap();
+                let recorded = inspect_blob(&tuned.bytes).unwrap().frame_period;
+                assert_eq!(recorded, frame_period, "{context}");
+                let edited = one_block(class, (parameter, tuned_to));
+                let edited = loaded(mode, frame_period, &edited).compile_blob().unwrap();
+                assert!(tuned.bytes == edited.bytes, "{context}");
+                assert!(Executable::from_blob_declared(&tuned.bytes, frame_period).is_ok());
+            }
+        }
     }
 }
 

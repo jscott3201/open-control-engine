@@ -1,9 +1,9 @@
 //! Report the heap a loaded engine keeps, the heap one `RunSeed::fresh_engine` child adds beside
 //! the program it shares with its seed, the heap of the graph a child gets when it is tuned, the
 //! length of a durable state snapshot, the allocations of one capture, the heap of a checkpoint
-//! and the length and cost of an exported program manifest, for the frame harness's five fixtures
-//! a program the size of an air handler and a fault rule with four moving windows, the last with and
-//! without a declared frame period, in each execution mode.
+//! and the length and cost of an exported program manifest, for the frame harness's five fixtures,
+//! a program the size of an air handler, and a fault rule with four moving windows, the last with
+//! and without a declared frame period, in each execution mode.
 //!
 //! Every figure is a count of requested heap bytes or allocations on the measuring thread, from
 //! the counting allocator this binary already links. None is a time. The assertions hold

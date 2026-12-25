@@ -342,9 +342,25 @@ state, checkpoints and snapshots are smaller
 `Engine::declared_frame_period()` returns what was declared, also before a load.
 
 The declaration is a promise that the engine does not check: **every two consecutive gaps between
-frames together last at least one period.** A run that keeps it gives the outputs of an engine
-without a period, bit for bit. A late frame, a skipped one, and one extra frame between two planned
-ones all keep it.
+frames together last at least one period.** In other words, a frame and the second one after it are
+stamped at least one period apart. A run that keeps it gives the outputs of an engine without a
+period, bit for bit. What a host may do depends on whether it runs frames beside its planned ones:
+
+- **Planned frames only.** Every stamp may be off its due time by less than half a period, early or
+  late. A frame may also be skipped.
+- **Extra frames too, with the planned ones stamped at their due time.** This is what
+  `Cadence::locate` gives a frame that is on time. An extra frame may then lie anywhere between two
+  planned ones, as close to either as you like. Any two extra frames must be at least one period
+  apart, so one just before a planned frame and one just after it break the promise. A late frame
+  that runs at its own reading counts as an extra one.
+- **Extra frames too, with stamps read from a clock.** The two planned frames around an extra one can
+  then be a little less than a period `p` apart, and a long window forgives very little of that:
+  about `p² / (2d + p)` seconds for a window of `d` seconds, which is 0.02 s for a day at a frame a
+  minute. Declare less than your period, by the most that one stamp can be early plus the most that
+  another can be late: 59.9 s for a frame a minute whose stamps are up to 0.05 s off. Keep any two
+  extra frames at least that far apart. That costs a one-day window five more history points.
+
+What follows from the promise:
 
 - **A period too short costs memory only.** Once two real gaps together are shorter than the declared
   period, outputs can change: a window then joins history points, still spans its whole length, and
@@ -362,10 +378,12 @@ ones all keep it.
   block's window as inexact until a fresh start; its later joins are not reported.
 - **Keep each warning with the run, beside its snapshots, and show it again after a restore.** The
   restored window remembers that it has warned and does not warn a second time.
-- **Keep the period with what you store.** A snapshot, a checkpoint and a compiled blob carry it, and
-  a restore into an engine with another period, or with none, is refused with
-  `EngineStateError::FramePeriodMismatch`. Key stored blobs by content id and period, because the id
-  does not cover the period. Keep the period beside a replay capture, which does not record it.
+- **Keep the period with what you store.** A snapshot and a checkpoint carry it, and a restore into
+  an engine with another period, or with none, is refused with
+  `EngineStateError::FramePeriodMismatch`. A compiled blob records it, and `from_blob` runs the
+  program with the recorded period, whatever it is: a target that needs a certain one asks for it with
+  `from_blob_declared`, which refuses any other. Key stored blobs by content id and period, because
+  the id does not cover the period. Keep the period beside a replay capture, which does not record it.
 - **Plan a change of period as a cold start** of every program of that engine, also the first
   declaration. An engine upgrade starts programs cold anyway, so declare the period in the upgrade
   that first offers it.

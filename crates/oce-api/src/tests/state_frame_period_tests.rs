@@ -40,6 +40,12 @@ fn windowless(_: f64) -> ModelGraph {
     model("CDL.Discrete.UnitDelay", ParamTable { values })
 }
 
+/// A program without a state word: its snapshot and its checkpoint hold the connector values and
+/// the clock, and still belong to one period.
+fn stateless(_: f64) -> ModelGraph {
+    model("CDL.Reals.Abs", ParamTable { values: vec![] })
+}
+
 fn load(mode: ExecutionMode, frame_period: Option<FramePeriod>, model: ModelGraph) -> Engine {
     let mut engine = Engine::with_options(EngineOptions {
         execution_mode: mode,
@@ -100,6 +106,7 @@ fn both_restores_refuse_another_period_in_every_direction_and_leave_the_engine_a
         for (name, program) in [
             ("a window", window as fn(f64) -> ModelGraph),
             ("no window", windowless),
+            ("no state word", stateless),
         ] {
             for source_period in periods {
                 let mut source = load(mode, source_period, program(DELTA));
@@ -108,6 +115,7 @@ fn both_restores_refuse_another_period_in_every_direction_and_leave_the_engine_a
                 });
                 let snapshot = source.state_snapshot().unwrap();
                 let checkpoint = source.checkpoint().unwrap();
+                assert_eq!(checkpoint.words.is_empty(), name == "no state word");
                 for target_period in periods {
                     let context = format!("{name}: {source_period:?} into {target_period:?}");
                     // A target of the snapshot may not have run a frame, one of a checkpoint may.
@@ -409,6 +417,55 @@ fn many_long_windows_load_for_a_declared_period_and_pass_the_state_budget_withou
         assert!(exceeded(&error), "{error:?}");
         assert_eq!(declared.mode(), crate::RunMode::Halted);
         assert_eq!(declared.declared_frame_period(), period(60.0));
+    }
+}
+
+/// A host reuses one checkpoint for engines of one program that declare different periods. Their
+/// identities are equal and so are the lengths of their states, so nothing but the period tells
+/// the captures apart: each has to replace the record of the one before it.
+#[test]
+fn a_reused_checkpoint_takes_the_period_of_the_engine_captured_last() {
+    // A window of 3 s has the fewest slots there are at both periods.
+    let programs = [
+        ("a window", window(3.0)),
+        ("no window", windowless(DELTA)),
+        ("no state word", stateless(DELTA)),
+    ];
+    let periods = [period(1.0), period(2.0), None];
+    for mode in MODES {
+        for (name, program) in &programs {
+            for (first, second) in [(0, 1), (1, 0), (0, 2), (2, 0)] {
+                // Without a period a window has another size, and then another identity.
+                if *name == "a window" && (first == 2 || second == 2) {
+                    continue;
+                }
+                let [first, second] = [periods[first], periods[second]];
+                let context = format!("{mode:?} {name}: {first:?}, then {second:?}");
+                let mut one = load(mode, first, program.clone());
+                let mut other = load(mode, second, program.clone());
+                frame(&mut one, 2.0);
+                frame(&mut other, 4.0);
+                let snapshots = [&one, &other].map(|engine| engine.state_snapshot().unwrap());
+                assert_eq!(
+                    snapshots[0].program_identity(),
+                    snapshots[1].program_identity(),
+                    "{context}"
+                );
+
+                let mut checkpoint = one.checkpoint().unwrap();
+                other.checkpoint_into(&mut checkpoint).unwrap();
+                let captured = checkpoint.to_snapshot().unwrap();
+                assert!(captured.as_bytes() == snapshots[1].as_bytes(), "{context}");
+                let refused = mismatch(one.restore_checkpoint(&checkpoint));
+                assert_eq!(refused, (second, first), "{context}");
+                assert!(bytes(&one) == snapshots[0].as_bytes(), "{context}");
+                let mut fresh = load(mode, second, program.clone());
+                for target in [&mut other, &mut fresh] {
+                    target.restore_checkpoint(&checkpoint).unwrap();
+                    assert!(bytes(target) == snapshots[1].as_bytes(), "{context}");
+                }
+            }
+        }
     }
 }
 

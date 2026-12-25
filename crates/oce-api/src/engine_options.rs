@@ -35,17 +35,24 @@ pub struct EngineOptions {
     /// of what a host with a frame every second would need. A window of 30 minutes at one frame a
     /// minute takes 136 state words instead of 7,214. Nothing else about a program changes.
     ///
-    /// It is a promise by the host that nothing checks. While every two consecutive gaps between
-    /// frames together last at least one period, every output is bit for bit that of an engine
-    /// without one. So a late frame, a skipped one and a single early one change nothing. When the
-    /// frames come closer than that, a window joins its two latest history points: it still spans
-    /// its whole length, its output can be off by a small part of the input's range, and it reports
-    /// [`crate::RuntimeWarningCode::MovingAverageCoalesced`] once in a run, at the first join. A
-    /// period shorter than the real one costs memory only.
+    /// It is a promise by the host that nothing checks: every two consecutive gaps between frames
+    /// together last at least one period. While a run keeps it, every output is bit for bit that of
+    /// an engine without a period. Planned frames alone keep it when each stamp is off its due time
+    /// by less than half a period, and a skipped frame breaks nothing. A host that also runs extra
+    /// frames stamps the planned ones with the time they were due, and keeps at least a period
+    /// between any two extra ones; or it declares a little less than its period. "Time is
+    /// host-supplied" in `docs/host-responsibilities.md` says how much less.
     ///
-    /// A snapshot, a checkpoint and a compiled-schedule blob each carry the period, and each is
-    /// taken only for the same one, bit for bit. A host that declares its period later, or changes
-    /// it, starts every program cold once.
+    /// When frames come closer than that, a window joins its two latest history points: it still
+    /// spans its whole length, its output can be off by a small part of the input's range, and it
+    /// reports [`crate::RuntimeWarningCode::MovingAverageCoalesced`] once in a run, at the first
+    /// join. A period shorter than the real one costs memory only.
+    ///
+    /// A snapshot and a checkpoint carry the period, and an engine with another one, or with none,
+    /// refuses them. A compiled-schedule blob records it, and a target runs the program with the
+    /// recorded period; a target that has to have one certain period asks for it with
+    /// `oce_graph::blob::Executable::from_blob_declared`. A host that declares its period later, or
+    /// changes it, starts every program cold once and compiles its blobs again.
     pub frame_period: Option<FramePeriod>,
 }
 
