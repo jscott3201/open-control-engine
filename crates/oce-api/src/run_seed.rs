@@ -7,6 +7,7 @@ use oce_model::{ModelGraph, resolved_model::DomainKey};
 
 use crate::engine::{FrameGeneration, instantiate_blocks};
 use crate::io::IoInventory;
+use crate::state_program::ProgramRecord;
 use crate::{
     Engine, EngineStateError, ExecutionMode, NonFiniteInputPolicy, OcError, ParamTable, RunMode,
 };
@@ -14,7 +15,8 @@ use crate::{
 /// An immutable, process-local validated load for starting independent runs.
 ///
 /// Created by [`Engine::into_run_seed`]. The seed retains the graph, schedule, I/O,
-/// load metadata and host settings, but no state template. It has no stored form.
+/// load metadata, the program record that its children's checkpoints refer to and host settings,
+/// but no state template. It has no stored form.
 /// Use a checkpoint or snapshot instead to continue an existing run.
 ///
 /// Its children share what it retains instead of copying it. When the seed is dropped first,
@@ -42,6 +44,7 @@ pub struct RunSeed {
     io: Arc<IoInventory>,
     model_id: DomainKey,
     semantic_warnings: Arc<[oce_diag::Diagnostic]>,
+    program: Arc<ProgramRecord>,
     execution_mode: ExecutionMode,
     cxf_byte_limit: usize,
     non_finite_input_policy: NonFiniteInputPolicy,
@@ -76,21 +79,24 @@ impl Engine {
     /// Success moves existing allocations. Boxing a refused engine uses the
     /// standard allocation failure handler, which may abort the process.
     pub fn into_run_seed(self) -> Result<RunSeed, (Box<Engine>, OcError)> {
-        if !self.loaded
-            || self.mode != RunMode::Running
-            || self.params_dirty
-            || self.frame_tainted
-            || self.prev_t.is_some()
-            || self.accepted_frame_sequence != 0
-            || !self.durable_restore_ready
+        let pristine = self.loaded
+            && self.mode == RunMode::Running
+            && !self.params_dirty
+            && !self.frame_tainted
+            && self.prev_t.is_none()
+            && self.accepted_frame_sequence == 0
+            && self.durable_restore_ready
             // Prepared frames and slot maps both retain this incarnation.
-            || Arc::strong_count(&self.frame_generation) != 1
-        {
-            return Err((
-                Box::new(self),
-                OcError::State(EngineStateError::NotPristine),
-            ));
-        }
+            && Arc::strong_count(&self.frame_generation) == 1;
+        let program = match &self.program {
+            Some(program) if pristine => Arc::clone(program),
+            _ => {
+                return Err((
+                    Box::new(self),
+                    OcError::State(EngineStateError::NotPristine),
+                ));
+            }
+        };
         let execution_mode = self.execution_mode();
         // Decide explicitly which fields travel whenever Engine grows.
         let Engine {
@@ -101,6 +107,7 @@ impl Engine {
             semantic_warnings,
             cxf_byte_limit,
             non_finite_input_policy,
+            program: _,
             checked: _,
             blocks: _,
             state: _,
@@ -123,6 +130,7 @@ impl Engine {
             io,
             model_id,
             semantic_warnings,
+            program,
             cxf_byte_limit,
             non_finite_input_policy,
         })
@@ -178,6 +186,7 @@ impl RunSeed {
             io: Arc::clone(&self.io),
             model_id: self.model_id.clone(),
             semantic_warnings: Arc::clone(&self.semantic_warnings),
+            program: Some(Arc::clone(&self.program)),
             cxf_byte_limit: self.cxf_byte_limit,
             non_finite_input_policy: self.non_finite_input_policy,
             frame_generation: FrameGeneration::for_model(&self.model),

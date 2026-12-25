@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::stable_hash::StableHash;
 use crate::state::EngineStateError;
 
 const MAX_DECODE_ALLOCATION_BYTES: usize =
@@ -38,10 +39,20 @@ impl DecodeBudget {
     }
 }
 
+/// Where a [`Writer`] sends what it writes. Its length is counted in every case, past
+/// `MAX_SNAPSHOT_BYTES` too; the bytes past the cap go nowhere.
+enum Sink {
+    /// Held, for [`Writer::finish`].
+    Bytes(Vec<u8>),
+    /// Counted only.
+    Count,
+    /// Hashed and not held, for [`Writer::finish_hash`].
+    Hash(StableHash),
+}
+
 pub(crate) struct Writer {
-    bytes: Vec<u8>,
+    sink: Sink,
     logical_len: usize,
-    materialize: bool,
 }
 
 impl Writer {
@@ -50,25 +61,32 @@ impl Writer {
     #[cfg(test)]
     pub(crate) fn new() -> Self {
         Self {
-            bytes: Vec::new(),
+            sink: Sink::Bytes(Vec::new()),
             logical_len: 0,
-            materialize: true,
         }
     }
 
     pub(crate) fn with_capacity(capacity: usize) -> Self {
         Self {
-            bytes: Vec::with_capacity(capacity.min(crate::state::MAX_SNAPSHOT_BYTES as usize)),
+            sink: Sink::Bytes(Vec::with_capacity(
+                capacity.min(crate::state::MAX_SNAPSHOT_BYTES as usize),
+            )),
             logical_len: 0,
-            materialize: true,
         }
     }
 
     pub(crate) fn counting() -> Self {
         Self {
-            bytes: Vec::new(),
+            sink: Sink::Count,
             logical_len: 0,
-            materialize: false,
+        }
+    }
+
+    /// A writer that continues `hash` over the bytes, and holds none of them.
+    pub(crate) fn hashing(hash: StableHash) -> Self {
+        Self {
+            sink: Sink::Hash(hash),
+            logical_len: 0,
         }
     }
 
@@ -116,32 +134,43 @@ impl Writer {
     }
 
     pub(crate) fn patch_u64(&mut self, offset: usize, value: u64) {
-        if self.materialize
-            && let Some(target) = self.bytes.get_mut(offset..offset.saturating_add(8))
+        if let Sink::Bytes(bytes) = &mut self.sink
+            && let Some(target) = bytes.get_mut(offset..offset.saturating_add(8))
         {
             target.copy_from_slice(&value.to_le_bytes());
         }
     }
 
+    /// The bytes written: none from a writer that only counted or hashed them.
     pub(crate) fn finish(self) -> Result<Vec<u8>, EngineStateError> {
-        if self.logical_len > crate::state::MAX_SNAPSHOT_BYTES as usize {
-            Err(EngineStateError::SnapshotTooLarge {
-                actual_bytes: u64::try_from(self.logical_len).unwrap_or(u64::MAX),
-                max_bytes: crate::state::MAX_SNAPSHOT_BYTES,
-            })
-        } else {
-            Ok(self.bytes)
+        crate::state::enforce_size(self.logical_len)?;
+        Ok(match self.sink {
+            Sink::Bytes(bytes) => bytes,
+            Sink::Count | Sink::Hash(_) => Vec::new(),
+        })
+    }
+
+    /// The hash of every byte written, or `None` past `MAX_SNAPSHOT_BYTES`, where the writer
+    /// stopped hashing, and from a writer that does not hash.
+    pub(crate) fn finish_hash(self) -> Option<u128> {
+        match self.sink {
+            Sink::Hash(hash) if self.logical_len <= crate::state::MAX_SNAPSHOT_BYTES as usize => {
+                Some(hash.finish())
+            }
+            _ => None,
         }
     }
 
     fn extend(&mut self, value: &[u8]) {
-        let start = self.logical_len;
         self.logical_len = self.logical_len.saturating_add(value.len());
-        if self.materialize
-            && self.logical_len <= crate::state::MAX_SNAPSHOT_BYTES as usize
-            && self.bytes.len() == start
-        {
-            self.bytes.extend_from_slice(value);
+        if self.logical_len > crate::state::MAX_SNAPSHOT_BYTES as usize {
+            return;
+        }
+        // The count only grows, so everything before this write was taken too.
+        match &mut self.sink {
+            Sink::Bytes(bytes) => bytes.extend_from_slice(value),
+            Sink::Count => {}
+            Sink::Hash(hash) => hash.write_bytes(value),
         }
     }
 }

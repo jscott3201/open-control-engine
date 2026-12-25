@@ -92,10 +92,15 @@ fn checkpoint_size_counter_matches_the_wire_encoder() {
     engine
         .build_model_in_memory(assert_model(Arc::from("sized")), None)
         .unwrap();
-    let checkpoint = engine.checkpoint().unwrap();
-    let counted = crate::state_codec::encoded_snapshot_len(&checkpoint.image, true).unwrap();
-    let encoded = crate::state_codec::encode_snapshot(&checkpoint.image, true).unwrap();
-    assert_eq!(counted, encoded.len());
+    for frame in [false, true] {
+        if frame {
+            super::common::advance_synthetic(&mut engine, 0.0).unwrap();
+        }
+        let checkpoint = engine.checkpoint().unwrap();
+        assert_eq!(checkpoint.prev_t.is_some(), frame);
+        let counted = checkpoint.program.snapshot_len(frame);
+        assert_eq!(counted, checkpoint.to_snapshot().unwrap().as_bytes().len());
+    }
 }
 
 #[test]

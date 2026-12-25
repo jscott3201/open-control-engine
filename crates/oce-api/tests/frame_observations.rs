@@ -8,6 +8,7 @@ use oce_api::{AssertEvent, ConnectorId, Engine, ExecutionMode, Value};
 use std::hint::black_box;
 use std::time::Instant;
 
+mod checkpoint_observations;
 mod memory_observations;
 mod slot_cost_observations;
 

@@ -9,9 +9,9 @@ use oce_model::{
     Value, ValueType,
 };
 
-use crate::{Engine, EngineCheckpoint, EngineStateSnapshot};
+use crate::{Engine, EngineStateSnapshot};
 
-pub(super) fn model(class_path: &str, params: ParamTable) -> ModelGraph {
+pub(crate) fn model(class_path: &str, params: ParamTable) -> ModelGraph {
     let block = (oce_blocks::lookup(class_path).unwrap().make)(&params);
     let signature = block.resolved_signature();
     let mut graph = ModelGraph::new();
@@ -129,6 +129,15 @@ fn assert_family_round_trip(class_path: &str, parameters: ParamTable, capture_ti
         assert!(f64::from_bits(uninterrupted.state.words[1]) > uninterrupted.state.t);
     }
     let snapshot = uninterrupted.state_snapshot().unwrap();
+    // The check of the block's own words, which every capture makes, allocates nothing.
+    let mut kept = uninterrupted.checkpoint().unwrap();
+    let census = allocation_counter::measure(|| uninterrupted.checkpoint_into(&mut kept).unwrap());
+    assert_eq!(census.count_total, 0, "{class_path}");
+    assert_eq!(
+        kept.to_snapshot().unwrap().as_bytes(),
+        snapshot.as_bytes(),
+        "{class_path}"
+    );
     let decoded = EngineStateSnapshot::from_bytes(snapshot.as_bytes()).unwrap();
     let mut restored = Engine::new();
     restored
@@ -392,15 +401,11 @@ fn moving_average_warn_once_state_survives_restore() {
         .build_model_in_memory(graph.clone(), None)
         .unwrap();
     preserved.restore_checkpoint(&checkpoint).unwrap();
-    let mut cleared_image = (*checkpoint.image).clone();
-    cleared_image.words[4] = 0;
+    let mut cleared_checkpoint = checkpoint.clone();
+    cleared_checkpoint.words[4] = 0;
     let mut cleared = Engine::new();
     cleared.build_model_in_memory(graph.clone(), None).unwrap();
-    cleared
-        .restore_checkpoint(&EngineCheckpoint {
-            image: Arc::new(cleared_image),
-        })
-        .unwrap();
+    cleared.restore_checkpoint(&cleared_checkpoint).unwrap();
 
     let preserved_frame = advance(&mut preserved, 7.1, &inputs(&graph, false)).unwrap();
     let cleared_frame = advance(&mut cleared, 7.1, &inputs(&graph, false)).unwrap();
