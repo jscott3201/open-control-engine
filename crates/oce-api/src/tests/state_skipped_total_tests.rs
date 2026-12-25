@@ -5,7 +5,8 @@
 //! other bits instead of installing a total this engine cannot honour. These images cannot come
 //! from a run: the tests write the total into one.
 
-use crate::{Engine, EngineStateError, EngineStateSnapshot, ExecutionMode, OcError, Value};
+use super::state_images::SnapshotImage;
+use crate::{Engine, EngineStateError, ExecutionMode, OcError, Value};
 
 const DELAY: &[u8] = include_bytes!("../../tests/fixtures/frame_delay.jsonld");
 
@@ -50,7 +51,7 @@ fn a_restore_refuses_every_skipped_total_but_positive_zero_and_changes_nothing()
         run(&mut source, &[0.0, 1.0]);
         let snapshot = source.state_snapshot().unwrap();
         let checkpoint = source.checkpoint().unwrap();
-        assert_eq!(snapshot.image.skipped, 0.0f64.to_bits());
+        assert_eq!(SnapshotImage::of(&snapshot).skipped, 0.0f64.to_bits());
         assert_eq!(checkpoint.skipped.to_bits(), 0.0f64.to_bits());
 
         // A running engine, two frames past the checkpoint, and one fresh from its load.
@@ -59,12 +60,11 @@ fn a_restore_refuses_every_skipped_total_but_positive_zero_and_changes_nothing()
         let mut fresh = loaded(mode);
         let (before_running, before_fresh) = (bytes(&running), bytes(&fresh));
         for total in OTHER_TOTALS {
-            let mut image = (*snapshot.image).clone();
+            let mut image = SnapshotImage::of(&snapshot);
             image.skipped = total.to_bits();
-            let encoded = crate::state_codec::encode_snapshot(&image, false).unwrap();
             // The bytes decode: they are whole, and no model is involved yet.
-            let decoded = EngineStateSnapshot::from_bytes(&encoded).unwrap();
-            assert_eq!(decoded.image.skipped, total.to_bits());
+            let decoded = image.decode().unwrap();
+            assert_eq!(decoded.parts.skipped.to_bits(), total.to_bits());
             assert_refused(fresh.restore_state(&decoded), total);
             assert!(
                 fresh.durable_restore_ready,

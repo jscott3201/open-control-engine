@@ -179,8 +179,15 @@ fn supported(bytes: &[u8]) -> Result<(), oce_api::OcError> {
     let _ = (frame.time(), frame.sequence(), frame.outputs().count(), frame.diagnostics());
     let _ = engine.get_output("y")?;
     let _ = engine.watch(&["y"])?;
-    let _ = engine.checkpoint()?;
-    let _ = engine.state_snapshot()?;
+    let mut checkpoint: oce_api::EngineCheckpoint = engine.checkpoint()?;
+    engine.checkpoint_into(&mut checkpoint)?;
+    let mut buffer = vec![0; engine.state_snapshot_len()?];
+    let _: usize = checkpoint.write_snapshot(&mut buffer)?;
+    let snapshot: oce_api::EngineStateSnapshot = engine.state_snapshot()?;
+    let manifest: oce_api::ProgramManifest = engine.program_manifest()?;
+    let _: oce_api::ProgramIdentity = snapshot.program_identity();
+    let _: bool = snapshot.program_identity() == manifest.identity();
+    oce_api::ProgramManifest::from_bytes(manifest.as_bytes())?.compare(&manifest)?;
     let version: oce_api::EngineVersion = oce_api::ENGINE_VERSION;
     let _: (u16, u16, u16) = (version.major, version.minor, version.patch);
     let summary: oce_api::BlobSummary = oce_api::inspect_blob(bytes)?;

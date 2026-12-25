@@ -1,48 +1,45 @@
-//! Canonical encoding and bounded decoding for execution manifests.
+//! Canonical encoding and bounded decoding for execution manifests: the bytes a program identity
+//! covers and an exported program manifest holds.
 
 use std::sync::Arc;
 
-use crate::stable_hash::StableHash;
 use crate::state::{
     BlockKey, BlockManifestEntry, ConnectorKey, ConnectorManifestEntry, EngineStateError,
     EnumManifestEntry, ExecutionManifest, Portability, WireDir, WireValue, WireValueType,
 };
-use crate::state_wire::{DecodeBudget, Reader, Writer};
+use crate::state_wire::{Count, DecodeBudget, Reader, Sink, Writer};
 use oce_blocks::BlockKind;
 
 /// The canonical bytes of `manifest`, counted first and then written into a buffer of exactly
 /// that length, so the buffer never grows past them; a manifest past `MAX_SNAPSHOT_BYTES` is
 /// refused by the count, before any byte is held.
-pub(crate) fn encode_manifest(
-    manifest: &ExecutionManifest,
-    allow_dense: bool,
-) -> Result<Vec<u8>, EngineStateError> {
-    let mut counted = Writer::counting();
-    write_manifest(&mut counted, manifest, allow_dense)?;
-    let length = counted.position();
-    counted.finish()?;
+pub(crate) fn encode_manifest(manifest: &ExecutionManifest) -> Result<Vec<u8>, EngineStateError> {
+    let length = manifest_len(manifest)?;
+    crate::state::enforce_size(length)?;
     let mut writer = Writer::with_capacity(length);
-    write_manifest(&mut writer, manifest, allow_dense)?;
+    write_manifest(&mut writer, manifest)?;
     writer.finish()
 }
 
-/// The length of `manifest`'s canonical encoding, and `hash` continued over its bytes, in one pass
-/// that holds none of them. Past `MAX_SNAPSHOT_BYTES` the length still counts, so a caller can say
-/// by how much, and there is no hash.
-pub(crate) fn hash_manifest(
-    manifest: &ExecutionManifest,
-    allow_dense: bool,
-    hash: StableHash,
-) -> Result<(usize, Option<u128>), EngineStateError> {
-    let mut writer = Writer::hashing(hash);
-    write_manifest(&mut writer, manifest, allow_dense)?;
-    Ok((writer.position(), writer.finish_hash()))
+/// The length of the canonical bytes of `manifest`. It adds up the lengths of the texts and reads
+/// none of them, so it costs the manifest's records however long the names in them are.
+///
+/// # Errors
+/// As [`write_manifest`].
+pub(crate) fn manifest_len(manifest: &ExecutionManifest) -> Result<usize, EngineStateError> {
+    let mut counted = Writer::over(Count);
+    write_manifest(&mut counted, manifest)?;
+    Ok(counted.position())
 }
 
-fn write_manifest(
-    writer: &mut Writer,
+/// Write the canonical bytes of `manifest`: every field, every list behind its count, every text
+/// behind its length and every choice behind its tag, so two manifests never give the same bytes.
+///
+/// # Errors
+/// [`EngineStateError::SnapshotTooLarge`] for a count or a text past the format's 32-bit fields.
+pub(crate) fn write_manifest<S: Sink>(
+    writer: &mut Writer<S>,
     manifest: &ExecutionManifest,
-    allow_dense: bool,
 ) -> Result<(), EngineStateError> {
     match &manifest.portability {
         Portability::Portable => writer.u8(0),
@@ -62,7 +59,7 @@ fn write_manifest(
     }
     write_count(writer, manifest.blocks.len())?;
     for entry in &manifest.blocks {
-        write_block_key(writer, &entry.key, allow_dense)?;
+        write_block_key(writer, &entry.key)?;
         writer.string(&entry.class_path)?;
         writer.u8(match entry.kind {
             BlockKind::Algebraic => 0,
@@ -75,12 +72,12 @@ fn write_manifest(
             writer.string(name)?;
             write_value(writer, value)?;
         }
-        write_connector_keys(writer, &entry.inputs, allow_dense)?;
-        write_connector_keys(writer, &entry.outputs, allow_dense)?;
+        write_connector_keys(writer, &entry.inputs)?;
+        write_connector_keys(writer, &entry.outputs)?;
     }
     write_count(writer, manifest.connectors.len())?;
     for entry in &manifest.connectors {
-        write_connector_key(writer, &entry.key, allow_dense)?;
+        write_connector_key(writer, &entry.key)?;
         writer.string(&entry.path)?;
         writer.u32(entry.declaration_order);
         write_value_type(writer, &entry.value_type)?;
@@ -89,27 +86,27 @@ fn write_manifest(
     }
     write_count(writer, manifest.connections.len())?;
     for (from, to) in &manifest.connections {
-        write_connector_key(writer, from, allow_dense)?;
-        write_connector_key(writer, to, allow_dense)?;
+        write_connector_key(writer, from)?;
+        write_connector_key(writer, to)?;
     }
-    write_block_keys(writer, &manifest.schedule, allow_dense)?;
-    write_connector_keys(writer, &manifest.connector_order, allow_dense)?;
+    write_block_keys(writer, &manifest.schedule)?;
+    write_connector_keys(writer, &manifest.connector_order)?;
     write_count(writer, manifest.driver_of.len())?;
     for (connector, driver) in &manifest.driver_of {
-        write_connector_key(writer, connector, allow_dense)?;
-        write_connector_key(writer, driver, allow_dense)?;
+        write_connector_key(writer, connector)?;
+        write_connector_key(writer, driver)?;
     }
     write_count(writer, manifest.state_slots.len())?;
     for (block, offset, length) in &manifest.state_slots {
-        write_block_key(writer, block, allow_dense)?;
+        write_block_key(writer, block)?;
         writer.u64(*offset);
         writer.u64(*length);
     }
-    write_connector_keys(writer, &manifest.external_inputs, allow_dense)?;
+    write_connector_keys(writer, &manifest.external_inputs)?;
     write_count(writer, manifest.boundary_outputs.len())?;
     for (iri, source) in &manifest.boundary_outputs {
         writer.string(iri)?;
-        write_connector_key(writer, source, allow_dense)?;
+        write_connector_key(writer, source)?;
     }
     crate::state_io::write_inputs(writer, &manifest.input_definitions)?;
     Ok(())
@@ -299,7 +296,7 @@ pub(crate) fn decode_manifest(
         execution_revision == crate::state::EXECUTION_ABI_REVISION,
     )?;
     reader.claim_allocation(bytes.len(), "canonical manifest encoding")?;
-    let canonical = encode_manifest(&manifest, false)?;
+    let canonical = encode_manifest(&manifest)?;
     if canonical != bytes {
         let first = canonical
             .iter()
@@ -314,10 +311,9 @@ pub(crate) fn decode_manifest(
     Ok(manifest)
 }
 
-pub(crate) fn write_block_key(
-    writer: &mut Writer,
+pub(crate) fn write_block_key<S: Sink>(
+    writer: &mut Writer<S>,
     key: &BlockKey,
-    allow_dense: bool,
 ) -> Result<(), EngineStateError> {
     match key {
         BlockKey::Authored(iri) => {
@@ -332,26 +328,15 @@ pub(crate) fn write_block_key(
             writer.string(input_path)?;
             writer.string(output_path)?;
         }
-        BlockKey::Dense(id) if allow_dense => {
-            writer.u8(2);
-            writer.u32(*id);
-        }
-        BlockKey::Dense(_) => {
-            return Err(EngineStateError::IneligibleModel {
-                subject: key.subject(),
-                detail: "dense block identity is checkpoint-only".into(),
-            });
-        }
     }
     Ok(())
 }
 
-pub(crate) fn write_connector_key(
-    writer: &mut Writer,
+pub(crate) fn write_connector_key<S: Sink>(
+    writer: &mut Writer<S>,
     key: &ConnectorKey,
-    allow_dense: bool,
 ) -> Result<(), EngineStateError> {
-    write_block_key(writer, &key.owner, allow_dense)?;
+    write_block_key(writer, &key.owner)?;
     writer.u8(match key.direction {
         WireDir::In => 0,
         WireDir::Out => 1,
@@ -376,7 +361,10 @@ pub(crate) fn read_connector_key(
     })
 }
 
-pub(crate) fn write_value(writer: &mut Writer, value: &WireValue) -> Result<(), EngineStateError> {
+pub(crate) fn write_value<S: Sink>(
+    writer: &mut Writer<S>,
+    value: &WireValue,
+) -> Result<(), EngineStateError> {
     match value {
         WireValue::Real(bits) => {
             writer.u8(0);
@@ -424,8 +412,8 @@ pub(crate) fn read_value(reader: &mut Reader<'_>) -> Result<WireValue, EngineSta
     })
 }
 
-pub(crate) fn write_value_type(
-    writer: &mut Writer,
+pub(crate) fn write_value_type<S: Sink>(
+    writer: &mut Writer<S>,
     value_type: &WireValueType,
 ) -> Result<(), EngineStateError> {
     match value_type {
@@ -459,18 +447,15 @@ fn read_block_key(reader: &mut Reader<'_>) -> Result<BlockKey, EngineStateError>
             input_path: Arc::from(reader.string()?),
             output_path: Arc::from(reader.string()?),
         },
-        2 => return reader.malformed("dense block key is not valid in durable bytes"),
         tag => return reader.malformed(format!("invalid block-key tag {tag}")),
     })
 }
 
-fn write_count(writer: &mut Writer, count: usize) -> Result<(), EngineStateError> {
-    writer.u32(
-        u32::try_from(count).map_err(|_| EngineStateError::SnapshotTooLarge {
-            actual_bytes: u64::try_from(count).unwrap_or(u64::MAX),
-            max_bytes: crate::state::MAX_SNAPSHOT_BYTES,
-        })?,
-    );
+pub(crate) fn write_count<S: Sink>(
+    writer: &mut Writer<S>,
+    count: usize,
+) -> Result<(), EngineStateError> {
+    writer.u32(u32::try_from(count).map_err(|_| crate::state::too_large(count))?);
     Ok(())
 }
 
@@ -479,14 +464,13 @@ fn read_count(reader: &mut Reader<'_>, detail: &str) -> Result<usize, EngineStat
     reader.bounded_count(u64::from(count), 1, detail)
 }
 
-fn write_connector_keys(
-    writer: &mut Writer,
+fn write_connector_keys<S: Sink>(
+    writer: &mut Writer<S>,
     keys: &[ConnectorKey],
-    allow_dense: bool,
 ) -> Result<(), EngineStateError> {
     write_count(writer, keys.len())?;
     for key in keys {
-        write_connector_key(writer, key, allow_dense)?;
+        write_connector_key(writer, key)?;
     }
     Ok(())
 }
@@ -504,14 +488,13 @@ fn read_connector_keys(
     Ok(keys)
 }
 
-fn write_block_keys(
-    writer: &mut Writer,
+fn write_block_keys<S: Sink>(
+    writer: &mut Writer<S>,
     keys: &[BlockKey],
-    allow_dense: bool,
 ) -> Result<(), EngineStateError> {
     write_count(writer, keys.len())?;
     for key in keys {
-        write_block_key(writer, key, allow_dense)?;
+        write_block_key(writer, key)?;
     }
     Ok(())
 }

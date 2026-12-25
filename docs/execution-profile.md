@@ -533,7 +533,7 @@ event-iteration driver switch (issue #1200) changes the profile's semantics and 
 EventSettled-v1 in place, the version keeps a snapshot of one meaning from being restored as the
 other.
 
-The state manifest holds the exact executable IO acceptance domain. The format and ABI revisions
+The program identity in a snapshot covers the exact executable IO acceptance domain. The format and ABI revisions
 both stay 1 until 1.0.0; see the [state compatibility contract](state-compatibility.md).
 Build/deployment authentication is a mandatory host-envelope precondition before byte decoding;
 OCE carries no build token. A snapshot names the engine version that wrote it and restores only on

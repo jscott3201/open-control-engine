@@ -45,7 +45,6 @@ pub(crate) fn bounded_block_subject(key: &BlockKey) -> String {
             input_path,
             output_path,
         } => bounded_format(format_args!("{input_path} -> {output_path}")),
-        BlockKey::Dense(id) => format!("block#{id}"),
     }
 }
 

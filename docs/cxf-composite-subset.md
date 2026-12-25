@@ -899,8 +899,8 @@ the same files and drivers.
   checks the canonical content id and public state-restore compatibility. Normalized permutations,
   containment and `@graph` transpositions and direct fanout permutations keep the
   content id; the transpositions still move dense ids and so refuse a snapshot, while the fanout
-  permutation preserves executable compatibility. It neither exposes
-  private fingerprints nor changes format revisions.
+  permutation preserves executable compatibility. It neither reads
+  identity bytes nor changes format revisions.
 - Complementary contract evidence: `resolve_external_input_order`, `resolve_declaration_scope`,
   `resolve_param_precedence`, and `resolve_composite_orientation` retain boundary, leaf-scope and
   orientation cases. `fixture_structural_oracle` independently checks the vendored corpus's

@@ -385,7 +385,7 @@ snapshot its execution-state ABI revision, on the way without checking it) and c
 further in another version's bytes, so a foreign artefact reports its version before any length
 or integrity fault (issue #535;
 [which refusal wins](../docs/compiled-schedule-blob.md#which-refusal-wins)). The snapshot's
-fingerprint and trailer both cover the field, as the blob's CRC does. `state_contract_revision`
+program identity and trailer both cover the field, as the blob's CRC does. `state_contract_revision`
 and the `oce:canon1:` tag stay at 1 like every other revision, so the engine version separates
 their meanings too. So the first PR after a
 release tag that changes a format's bytes or meaning does three things: it bumps
@@ -403,7 +403,9 @@ release 0.9.0 for library integration, issue #984; `tests/engine_0_10_0_artefact
 covers release 0.10.0 for the bare `-0` change of meaning, issue #719;
 `tests/engine_0_11_0_artefacts.rs` covers release 0.11.0 for connector agreement, issue #829;
 `tests/engine_0_12_0_artefacts.rs` covers release 0.12.0 for the 0.13.0 bump, issue #1197;
-`tests/engine_0_13_0_artefacts.rs` covers release 0.13.0 for the held inputs, issue #1212).
+`tests/engine_0_13_0_artefacts.rs` covers release 0.13.0 for the held inputs, issue #1212, and for
+the snapshot without names, issue #1261, whose layout alone refuses the old one when both carry this
+version).
 A version bump is not a release: it cuts no tag
 and leaves the unreleased fragments in `changelog.d/`. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
@@ -422,10 +424,10 @@ version examples in `docs/state-compatibility.md` and `docs/design/vectors.md`),
 gains a digit, or the execution-profile label changes length, update the hand-counted descriptor
 and record lengths in `tests/replay.rs`.
 It also moves the
-three inline state pins in `crates/oce-api/src/tests/`, because a snapshot's header, fingerprint
-and trailer carry the version: the empty-model bytes and fingerprint in `state_tests.rs` and the
-portable-vector checksum in `state_format_golden_tests.rs`. Each failing assertion prints the new
-value; the vectors beside the checksum are built there without the codec, so copy the values in
+inline state pins in `crates/oce-api/src/tests/`, because a snapshot's header, program identity
+and trailer carry the version: the empty-model bytes and identity in `state_tests.rs` and the
+portable-vector checksums and identity in `state_format_golden_tests.rs`. Each failing assertion prints the new
+value; the vectors beside the checksums are built there without the codec, so copy the values in
 and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtures/`
 (`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`,
 `state_engine_0_6_0.hex`, `state_engine_0_6_0_stage.hex`, `state_engine_0_7_0.hex`,

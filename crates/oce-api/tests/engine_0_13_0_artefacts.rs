@@ -16,6 +16,9 @@ use crate::settled_event_state::loaded;
 use crate::state_old_layout::snapshot_bytes::{
     computed_trailer, restore_from_bytes, trailer, unhex,
 };
+use crate::state_old_layout::snapshot_with_manifest::{
+    REFUSED_BY_THE_LAYOUT, restamp, with_skipped_total,
+};
 
 const RELEASE: EngineVersion = EngineVersion {
     major: 0,
@@ -57,4 +60,29 @@ fn release_snapshot_is_refused_before_restore_changes_the_target() {
         target.state_snapshot().unwrap().as_bytes(),
         before.as_bytes()
     );
+}
+
+/// Release 0.13.0 wrote the program's manifest and a key with every value into a snapshot. This
+/// build does not (issue #1261), so when the version no longer tells the two apart the layout
+/// does: the bytes are whole, consistent and under this build's version, and the decoder refuses
+/// them. So it does the last layout `development` had between the two, which no release wrote.
+#[test]
+fn release_snapshot_under_this_builds_version_is_refused_by_its_layout() {
+    let released = unhex(include_str!("fixtures/state_engine_0_13_0.hex"));
+    let mut target = loaded();
+    let before = target.state_snapshot().unwrap();
+    for bytes in [released.clone(), with_skipped_total(&released)] {
+        let moved = restamp(&bytes, ENGINE_VERSION);
+        assert_eq!(trailer(&moved), computed_trailer(&moved));
+        match restore_from_bytes(&mut target, &moved) {
+            Err(OcError::State(EngineStateError::MalformedSnapshot { offset, detail })) => {
+                assert_eq!((offset, detail.as_str()), REFUSED_BY_THE_LAYOUT);
+            }
+            other => panic!("expected MalformedSnapshot, got {other:?}"),
+        }
+        assert_eq!(
+            target.state_snapshot().unwrap().as_bytes(),
+            before.as_bytes()
+        );
+    }
 }

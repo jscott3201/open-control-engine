@@ -24,6 +24,7 @@ use oce_model::{
 use crate::diagnostics::{DiagnosticCapture, DiagnosticStage, OperationFailure};
 use crate::engine::test_constructor;
 use crate::tests::common::{build_accumulator_model, build_algebraic_loop_model, identified, rp};
+use crate::tests::state_family_tests;
 use crate::{ContentIdError, Engine, EngineStateError, OcError};
 
 thread_local! {
@@ -322,10 +323,23 @@ fn a_model_with_no_durable_snapshot_is_refused_with_the_state_error_as_the_last_
         detached(&mut model, 0, Dir::Out, "urn:probe:spare");
         model
     };
+    // A type no snapshot carries. No registry class has such a port, and the builder refuses one
+    // that is wired, so a boundary input stands in for it.
+    let string_connector = {
+        let parameters = ParamTable {
+            values: vec![rp("samplePeriod", 1.0)],
+        };
+        let mut model = state_family_tests::model("CDL.Discrete.UnitDelay", parameters);
+        let input = model.external_inputs[0];
+        let connector = &mut model.connectors[input.0 as usize];
+        connector.value_type = ValueType::String;
+        connector.attrs = Attrs::default_for(connector.value_type);
+        model
+    };
     // Every identity named, but the delay reports no registered state contract. No registry
     // class does, so no real load reaches this cause; the wrapper stands in for one that would.
     let uncontracted_delay = build_accumulator_model().0;
-    let cases: [(&str, ModelGraph, test_constructor::Wrap, &str); 4] = [
+    let cases: [(&str, ModelGraph, test_constructor::Wrap, &str); 5] = [
         (
             "unnamed connector",
             unnamed_connector,
@@ -343,6 +357,12 @@ fn a_model_with_no_durable_snapshot_is_refused_with_the_state_error_as_the_last_
             unlisted_connector,
             count,
             "connector is absent from its owner's ordered ports",
+        ),
+        (
+            "String connector",
+            string_connector,
+            count,
+            "connector is a String, which no state snapshot carries",
         ),
         (
             "stateful block with no registered state contract",

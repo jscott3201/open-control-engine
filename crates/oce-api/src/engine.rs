@@ -212,7 +212,7 @@ impl Engine {
     /// later registry, schedule, semantic or projection stage fails. On success the engine is
     /// committed and the plain-data [`LoadedModel`] is handed back; its `diagnostics` are every
     /// load diagnostic, in report order.
-    fn build_validated_model_in_memory(
+    pub(crate) fn build_validated_model_in_memory(
         &mut self,
         model: ModelGraph,
         model_iri: Option<&str>,
@@ -253,7 +253,7 @@ impl Engine {
             capture.enter(DiagnosticStage::Projection);
             let resolved_model = project_resolved_model(&model, &semantics, model_iri, &io)?;
             // The last refusal before the commit: the model must have a durable snapshot (issue
-            // #817), and the one it would write, counted and not built, must fit
+            // #817), and its manifest and its snapshot, counted and not built, must each fit
             // `MAX_SNAPSHOT_BYTES` (issue #815). Capture separately validates live state.
             let program = crate::snapshot_fit::durable_program(
                 &crate::state_manifest::ManifestSource {

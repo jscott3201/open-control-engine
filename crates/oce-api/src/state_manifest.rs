@@ -5,14 +5,13 @@ use std::fmt;
 use std::sync::Arc;
 
 use oce_blocks::BlockKind;
-use oce_graph::blob::{ENGINE_VERSION, EngineVersion};
 use oce_model::{ConnectorId, ValueType, enum_descriptor};
 
 use crate::engine::Engine;
-use crate::stable_hash::StableHash;
 use crate::state::{
     BlockKey, BlockManifestEntry, ConnectorKey, ConnectorManifestEntry, EngineStateError,
     EnumManifestEntry, ExecutionManifest, Portability, WireDir, WireValue, WireValueType,
+    too_large,
 };
 
 const PASS_THROUGH_PREFIX: &str = "urn:oce:lowering#PassThrough.";
@@ -28,10 +27,8 @@ pub(crate) struct ManifestSource<'e> {
     pub(crate) frame_definitions: &'e [crate::InputDefinition],
 }
 
-#[cfg(test)]
 impl Engine {
-    /// The parts of this engine a manifest reads, for the tests that assemble one from a live
-    /// engine and compare it with the record the engine holds.
+    /// The parts of this engine a manifest reads: the program it holds now.
     pub(crate) fn manifest_source(&self) -> ManifestSource<'_> {
         ManifestSource {
             model: &self.model,
@@ -50,16 +47,20 @@ pub(crate) struct AssembledManifest {
     pub(crate) connector_order: Box<[u32]>,
 }
 
-/// The manifest of `source`, keyed durably when `durable`, not yet encoded: every key shares the
-/// model's allocations, so it costs its records, whatever the names they carry.
+/// The manifest of `source`, not yet encoded: every key shares the model's allocations, so it costs
+/// its records, whatever the names they carry.
+///
+/// # Errors
+/// [`EngineStateError::IneligibleModel`] for a block or a connector with no authored identity, a
+/// value of an enumeration with no descriptor and a stateful block with no registered state
+/// contract; [`EngineStateError::SnapshotTooLarge`] for a count past the format's 32-bit fields.
 pub(crate) fn assemble_manifest(
     source: &ManifestSource<'_>,
-    durable: bool,
 ) -> Result<AssembledManifest, EngineStateError> {
     let mut block_keys = Vec::with_capacity(source.model.blocks.len());
     let mut block_key_set = BTreeSet::new();
     for (index, block) in source.model.blocks.iter().enumerate() {
-        let key = block_key(source, index, durable)?;
+        let key = block_key(source, index)?;
         if !block_key_set.insert(key.clone()) {
             return Err(EngineStateError::IneligibleModel {
                 subject: key.subject(),
@@ -182,15 +183,11 @@ pub(crate) fn assemble_manifest(
             });
         }
         let value_type = wire_value_type(connector.value_type, &mut enum_classes)?;
-        let path = match &connector.iri {
-            Some(path) => Arc::clone(path),
-            None if durable => {
-                return Err(EngineStateError::IneligibleModel {
-                    subject: connector_keys_by_dense[dense].owner.subject(),
-                    detail: "durable connector has no authored host-visible path".into(),
-                });
-            }
-            None => Arc::from(crate::io::connector_path(None, connector.id)),
+        let Some(path) = connector.iri.clone() else {
+            return Err(EngineStateError::IneligibleModel {
+                subject: connector_keys_by_dense[dense].owner.subject(),
+                detail: "durable connector has no authored host-visible path".into(),
+            });
         };
         let (unit, quantity) = match &connector.attrs {
             oce_model::Attrs::Real(attrs) => (attrs.unit.clone(), attrs.quantity.clone()),
@@ -484,6 +481,14 @@ pub(crate) fn block_subject(engine: &Engine, block_index: usize) -> String {
     block_subject_of(&engine.model, block_index)
 }
 
+/// The name of a connector in a refusal: its authored path, cut.
+pub(crate) fn connector_subject(model: &oce_model::ModelGraph, dense: usize) -> String {
+    model.connectors[dense].iri.as_deref().map_or_else(
+        || format!("connector#{dense}"),
+        crate::state_diagnostics::bounded_text,
+    )
+}
+
 /// [`block_subject`] of a model not yet held by an engine.
 fn block_subject_of(model: &oce_model::ModelGraph, block_index: usize) -> String {
     model.blocks[block_index]
@@ -496,44 +501,6 @@ fn block_subject_of(model: &oce_model::ModelGraph, block_index: usize) -> String
                 model.blocks[block_index].class_iri
             ))
         })
-}
-
-/// The execution fingerprint: FNV-1a-128 over the little-endian execution-state ABI revision, the
-/// engine version as the snapshot header writes it (major, minor, patch, each a little-endian
-/// `u16`) and the canonical manifest bytes. Covering the version means a header edited to claim
-/// another engine version no longer matches the fingerprint its body carries.
-pub(crate) fn fingerprint(
-    execution_revision: u32,
-    engine_version: EngineVersion,
-    manifest_bytes: &[u8],
-) -> u128 {
-    let mut hash = fingerprint_prefix(execution_revision, engine_version);
-    hash.write_bytes(manifest_bytes);
-    hash.finish()
-}
-
-/// The length of `manifest`'s canonical bytes and its [`fingerprint`] under this build's revision
-/// and version, without holding those bytes. There is no fingerprint of a manifest past
-/// `MAX_SNAPSHOT_BYTES`: no snapshot can carry it.
-///
-/// # Errors
-/// [`EngineStateError::SnapshotTooLarge`] when a count or a text passes the format's 32-bit
-/// fields; [`EngineStateError::IneligibleModel`] for an index key, unless `allow_dense`.
-pub(crate) fn manifest_identity(
-    manifest: &ExecutionManifest,
-    allow_dense: bool,
-) -> Result<(usize, Option<u128>), EngineStateError> {
-    let prefix = fingerprint_prefix(crate::state::EXECUTION_ABI_REVISION, ENGINE_VERSION);
-    crate::state_manifest_codec::hash_manifest(manifest, allow_dense, prefix)
-}
-
-fn fingerprint_prefix(execution_revision: u32, engine_version: EngineVersion) -> StableHash {
-    let mut hash = StableHash::new();
-    hash.write_u32(execution_revision);
-    hash.write_u16(engine_version.major);
-    hash.write_u16(engine_version.minor);
-    hash.write_u16(engine_version.patch);
-    hash
 }
 
 /// Whether a block class restricts state placement to the capturing target. The one list lives in
@@ -556,11 +523,7 @@ pub(crate) fn target_bound_classes() -> Vec<&'static str> {
     classes
 }
 
-fn block_key(
-    source: &ManifestSource<'_>,
-    index: usize,
-    durable: bool,
-) -> Result<BlockKey, EngineStateError> {
+fn block_key(source: &ManifestSource<'_>, index: usize) -> Result<BlockKey, EngineStateError> {
     let block = &source.model.blocks[index];
     if let Some(instance_iri) = &block.instance_iri {
         return Ok(BlockKey::Authored(Arc::clone(instance_iri)));
@@ -578,14 +541,10 @@ fn block_key(
             });
         }
     }
-    if durable {
-        Err(EngineStateError::IneligibleModel {
-            subject: block_subject_of(source.model, index),
-            detail: "durable block has no authored identity".into(),
-        })
-    } else {
-        Ok(BlockKey::Dense(block.id.0))
-    }
+    Err(EngineStateError::IneligibleModel {
+        subject: block_subject_of(source.model, index),
+        detail: "durable block has no authored identity".into(),
+    })
 }
 
 fn assign_connector_key(
@@ -701,11 +660,4 @@ fn incompatible<T: fmt::Debug, U: fmt::Debug>(
     Err(crate::state_diagnostics::incompatible(
         subject, snapshot, target,
     ))
-}
-
-fn too_large(actual: usize) -> EngineStateError {
-    EngineStateError::SnapshotTooLarge {
-        actual_bytes: u64::try_from(actual).unwrap_or(u64::MAX),
-        max_bytes: crate::state::MAX_SNAPSHOT_BYTES,
-    }
 }

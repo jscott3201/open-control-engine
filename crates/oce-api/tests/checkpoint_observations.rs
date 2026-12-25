@@ -53,8 +53,15 @@ impl Run {
     }
 }
 
+/// The bytes of `checkpoint`, which its two encoders agree on.
 fn encoded(checkpoint: &EngineCheckpoint) -> Vec<u8> {
-    checkpoint.to_snapshot().unwrap().into_bytes()
+    let mut buffer = vec![0; checkpoint.snapshot_len()];
+    assert_eq!(
+        checkpoint.write_snapshot(&mut buffer).unwrap(),
+        buffer.len()
+    );
+    assert_eq!(checkpoint.to_snapshot().unwrap().as_bytes(), buffer);
+    buffer
 }
 
 #[test]

@@ -532,15 +532,20 @@ fn restore_guards_refuse_advanced_and_foreign_targets_without_mutation() {
     ));
     assert_eq!(advanced.state_snapshot().unwrap().as_bytes(), before);
 
-    // The other rule's executable refuses the bytes on manifest comparison.
+    // The other rule's executable refuses the bytes: they are of another program.
     let mut foreign = load(&AHU_0004);
     let before = foreign.state_snapshot().unwrap().into_bytes();
     assert!(matches!(
         foreign.restore_state(&snapshot),
-        Err(OcError::State(
-            EngineStateError::IncompatibleExecution { .. }
-        ))
+        Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
     ));
+    let exported = advanced.program_manifest().unwrap();
+    match exported.compare(&foreign.program_manifest().unwrap()) {
+        Err(EngineStateError::IncompatibleExecution { subject, .. }) => {
+            assert_eq!(subject, "block key");
+        }
+        other => panic!("expected a difference, got {other:?}"),
+    }
     assert_eq!(foreign.state_snapshot().unwrap().as_bytes(), before);
     // A refusal leaves the window open: the matching capture still restores afterwards.
     let own = foreign.state_snapshot().unwrap();
