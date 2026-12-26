@@ -36,12 +36,14 @@ pub struct EngineOptions {
     /// minute takes 136 state words instead of 7,214. Nothing else about a program changes.
     ///
     /// It is a promise by the host that nothing checks: every two consecutive gaps between frames
-    /// together last at least one period. While a run keeps it, every output is bit for bit that of
-    /// an engine without a period. Planned frames alone keep it when each stamp is off its due time
+    /// together last at least one period. While a run keeps it on a clock that is fine enough, every
+    /// output is bit for bit that of an engine without a period. UNIX epoch seconds are fine enough
+    /// for a period of 1 ms or more. Planned frames alone keep it when each stamp is off its due time
     /// by less than half a period, and a skipped frame breaks nothing. A host that also runs extra
     /// frames stamps the planned ones with the time they were due, and keeps at least a period
     /// between any two extra ones; or it declares a little less than its period. "Time is
-    /// host-supplied" in `docs/host-responsibilities.md` says how much less.
+    /// host-supplied" in `docs/host-responsibilities.md` says how much less, and which clocks are
+    /// too coarse.
     ///
     /// When frames come closer than that, a window joins its two latest history points: it still
     /// spans its whole length, its output can be off by a small part of the input's range, and it

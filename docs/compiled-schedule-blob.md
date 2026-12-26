@@ -7,9 +7,12 @@ without the CXF importer, the expression evaluator or the validator. It is the s
 [state continuation and portability](state-compatibility.md): a snapshot carries *state* for an
 executable both sides already loaded; a blob carries the *executable* and no state.
 
-The byte layout, the reasoning behind each choice and the rejected alternatives are in the
-[design note](design/compiled-schedule-blob.md) (GitHub #396). This page is the contract a host
-relies on (GitHub #400).
+This page is the contract a host relies on. **The bytes are opaque**: store them, pass them on and
+compare them for equality, but do not read or build them. Before 1.0 the layout can change with any
+version, and only the engine version that wrote a blob reads it
+([the rule for all stored bytes](host-responsibilities.md#stored-bytes-are-opaque)). To see what a
+blob holds, [inspect it](#inspecting-a-blob). The reasoning behind the format is in the
+[design note](design/compiled-schedule-blob.md).
 
 ## Producing and decoding a blob
 

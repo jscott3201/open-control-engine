@@ -31,23 +31,22 @@ contexts, nested subjects, arrays, duplicate keys and malformed known records fa
 an annotated subject or one of its targets to deferral fails the export before bytes return.
 Other languages and versions stay opaque, including apparent remote references.
 
-The [projection table](#what-a-projection-means) defines the closed claims. `Engine::semantic_interface()` borrows the loaded edition; `LoadedModel.interface`
+The keys of a payload, their values, the limits and the refusals are in
+[the `OCE-Point` payload](../cxf-round-trip.md#the-oce-point-payload);
+[below](#what-a-projection-means) is what each claim means.
+
+`Engine::semantic_interface()` borrows the loaded edition; `LoadedModel.interface`
 retains it across reloads. For persistence use edition, expanded root, direction, expanded
 declaration IRI and zero-based record ordinal. A declaration's `links` are local connector
 indices; `endpoints` names original child ports, not synthetic pass-through wires. Fan-out
 shares one list; output aliases have separate lists. Empty links add no execution slot.
 
 For each claim, `effective` indexes `sources`, whose `ordinal` indexes `records` including
-opaque entries. Only explicit `provisional:false` confirms a value. Conflicting confirmed
-values leave no effective value; tentative disagreement never overrides confirmation.
-No claim establishes a site binding, changes a calculation unit or enters an execution ID,
-blob or snapshot. Store evidence separately even for equal content IDs.
+opaque entries. No claim establishes a site binding, changes a calculation unit or enters an
+execution ID, blob or snapshot. Store evidence separately even for equal content IDs.
 
-Use one `oce_api::semantic::RecordBudget` per document and conversion. Limits are inclusive:
-16 records per subject, 4,096 per document, 128 bytes per header, 4,096 per payload, 1 MiB
-decoded tuples total, 512 KiB per written array. Typed JSON allows depth 8, 256 values,
-16 list entries and 256 bytes per projected string (1,024 for `binds` and `computation`).
-Annotated CXF output must fit 8 MiB. For `write_document` the compact DTO source spelling
+Use one `oce_api::semantic::RecordBudget` per document and conversion. Annotated CXF output must
+fit 8 MiB. For `write_document` the compact DTO source spelling
 before record normalization must also fit 8 MiB, even if canonicalization shrinks it.
 A failed conversion consumes no codec budget.
 
@@ -173,11 +172,7 @@ CRLF, TAB, NUL, DEL, C1 and surrogate pairs, plus the same controls outside the 
 For both bidi ranges, round-trip escaped payloads (including `\u202a` and `\u2069`),
 reject raw bidi in author text and reject those escapes in non-payload strings.
 
-Proposed ceilings pending measured resource validation: 16 records per subject, 4,096 per
-document, 128 bytes per header,
-4 KiB decoded per payload, 1 MiB total decoded tuple bytes. Also bound the embedded array
-to 512 KiB as written per subject, typed JSON to depth 8 and 256 values per record, each
-projected string to 256 bytes (1,024 for `binds` and `computation`) and each list to 16 items.
+The ceilings are in [the `OCE-Point` payload](../cxf-round-trip.md#the-oce-point-payload).
 Enforce existing source, depth and output limits too. Check counts and sums before allocating
 or unescaping, stream duplicate
 checks before map construction, charge repeated records and cap diagnostics. Report typed

@@ -90,12 +90,12 @@ impl Engine {
         Ok(ContentId::from_digest(encode::digest(&graph)?))
     }
 
-    /// The `OCECANON` v1 canonical bytes [`Self::content_id`] hashes, intended for recomputing the
-    /// SHA-256 independently or for diagnostics (seeing what the id covers). The layout is the
-    /// design note's encoding table (`docs/design/content-id.md`, "Canonical bytes"). The id text
-    /// stays `oce:canon1:` before 1.0.0: a layout change re-stamps ids in place, and the engine
-    /// version tells the layouts apart. No decoder is provided
-    /// or promised; the bytes are hashed, never parsed. Allocates one
+    /// The canonical bytes [`Self::content_id`] hashes, intended for recomputing the SHA-256
+    /// independently or for diagnostics (seeing what the id covers). They are opaque: hash them or
+    /// compare them for equality, and do not parse or build them. No decoder is provided or
+    /// promised, and before 1.0.0 the layout can change with any engine version. The id text stays
+    /// `oce:canon1:` when it does, so compare ids and bytes only between engines of one version
+    /// (`docs/host-responsibilities.md`, "Stored bytes are opaque"). Allocates one
     /// `Vec<u8>` for the bytes (plus the sorted records it writes them from), and the bytes spell a
     /// block's name in every record that names it: about one copy of a long name per reference to
     /// it, which the load holds to 4 MiB (`MAX_CANONICAL_ENCODING_BYTES`, issue #815); no
