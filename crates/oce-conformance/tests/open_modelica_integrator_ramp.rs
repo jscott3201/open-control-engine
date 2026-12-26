@@ -57,8 +57,9 @@ const RAMP: BlockCase = case(
     &[Port { name: "y", kind: R }],
 );
 
-/// OpenModelica's own error at the frames: each table event lands about `t * 2e-10` s after its
-/// frame, so the held input is integrated that much longer (4e-10 at most here), plus cvode's.
+/// OpenModelica's own error at the frames: each table event lands `1e-10 * (t + 1)` s after its
+/// frame at this run's tolerance of 1e-6, so the held input is integrated that much longer
+/// (4e-10 at most here), plus cvode's.
 const SOLVER: f64 = 1e-8;
 
 /// The reference's frames: `(t, u, y_reset_in, trigger, y)`.

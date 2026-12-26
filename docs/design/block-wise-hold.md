@@ -806,10 +806,12 @@ single tolerance:
    first sweep and recorded with it.
    **Done for the six classes (2026-12-25, [#1215](https://github.com/jscott3201/open-control-engine/issues/1215)).**
    The largest difference falls from about `1e-5` at `1e-6` to `7.3e-11` at `1e-12` for the classes
-   with an exponential response, and from `4.8e-10` to `9.1e-13` for the three linear ones, with no
-   floor reached. The raw results show no event at a switch, as said above. The tool does take each
-   step of the input table late, but by `1e-4 * tolerance * (t + 1)` s, so a tighter tolerance lowers
-   that part too ([evidence](../verification-evidence.md#inputs-held-between-frames-against-openmodelica)).
+   with an exponential response, and from `4.8e-10` to `9.1e-13` for the three linear ones. The first
+   go on falling at tighter tolerances; the linear ones have reached a floor. The tool sees each step
+   of the input table late, by the hysteresis of its relations, `1e-4 * tolerance * (t + 1)` s, and by up
+   to about `1e-12` s more that no tolerance lowers, inferred to be the width to which it locates an
+   event. The raw results show no event at a switch, as said above
+   ([evidence](../verification-evidence.md#inputs-held-between-frames-against-openmodelica)).
 2. **A high-precision oracle.** For the closed forms and the switch instants the reference is
    not a solver at all. For the PID step it is #1207's committed reference script; for the decay
    and slew kernels it is written with B4. In each case it is an event-driven solution of the vendored equations in at least 50-digit

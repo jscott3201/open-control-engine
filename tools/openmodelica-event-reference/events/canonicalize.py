@@ -5,7 +5,7 @@
 
 The pilots (issue #670) drive each class at frames 0, 1, ..., 9 s through a held table.
 OpenModelica writes a row at every output instant and two rows at every event (before and
-after), and the table's event for frame k lands a little after k s (about k * 2e-10 s on these
+after), and the table's event for frame k lands a little after k s (1e-10 * (k + 1) s on these
 runs). The rows of frame k are those within 1e-6 s of k; the row kept is the last of them, the
 values after any event at the frame, as the Building 33 extraction keeps them. If OpenModelica
 writes more than one row at t = 0, they must agree on every kept column, or the script stops:

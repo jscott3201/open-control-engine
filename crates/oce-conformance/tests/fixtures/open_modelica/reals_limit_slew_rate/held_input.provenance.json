@@ -2,7 +2,7 @@
   "class": "CDL.Reals.LimitSlewRate",
   "use": "compared with the engine at every frame",
   "pilot": "tools/openmodelica-event-reference/events/LimitSlewRatePilot.mo",
-  "pilot_sha256": "38a0bb2ceb3a1dd4836a9816ba6f8b8487be44619cabca9728a976fdb445f604",
+  "pilot_sha256": "b5ebc869706528161d2792bbeb41def82fa1958b00196b98e0854dd9e3c304b0",
   "simulate_template_sha256": "8e13b5223d1d27b98e79c91d125c7cc3d939bde16efce7cabaad9dd786f5238a",
   "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
   "omc": "OpenModelica 1.27.1",
@@ -18,10 +18,10 @@
   "projection": "at each frame instant 0 to 9 s, the last row within 1e-6 s of it",
   "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
   "canonical_sha256": {
-    "1e-6": "0f3dd019ebba7f83b14b729b19abb248a1d0dd7fd7bbd949dcad5922ca0e04e6",
-    "1e-8": "8b7cb3dcd9bce00a5839268206982cf0bcda38aef7955ec864887e16f1712f9d",
-    "1e-10": "20c0c7c0813b52f3dd2f4d132b51a959c34e535a658ea62b365491c78f789ead",
-    "1e-12": "f967008978fec934a529a23137942dc0088442832872201165e796e9a7dfa342"
+    "1e-6": "ddbf9b84957e07b566f709e3f6ac9ddeab031f38af8bc9844da25710b184c017",
+    "1e-8": "4c0236f9dae76aa2ace96d5753d767941a3747737070987666e6fbeb31839ece",
+    "1e-10": "c7de8501d3bea3c0f71b62b2fae6d35c17d24f6eef41f7b5a4cb875db6052284",
+    "1e-12": "c76eef9381dd3c87e7f15ff8c890e0545bb464b951530ea4b35c62ae32373319"
   },
   "run_log_sha256": {
     "1e-6": "45c3da463411ee687ea87cd8eca05bf1ff86ec2b73c602f4ada0e1611acc4c7a",
@@ -31,9 +31,9 @@
   },
   "raw": "held_input.tol-1e-12.raw.csv",
   "raw_sha256": {
-    "1e-6": "4256649d9ee132014b7ab43e5a3d66d6fd975525505f8ebf03825a332580bbf4",
-    "1e-8": "3374283a1db4f6158c1359d077385eac82b81cb29ec05e7367b58e47353db56b",
-    "1e-10": "0e363eb77efbe641f0a3aae0aaa2901faaa0b7208034a09fe23cb5db15042c64",
-    "1e-12": "1dd1495e35a4a4635944f6a483fce31d831acf709c92cd3058ff696a974ceaab"
+    "1e-6": "8b5e976db21b278736c5c00d74848e346ced88fec639d4eeb78b79c0e01b5756",
+    "1e-8": "b9a04d70e3d2c375dd625927647d6a99e713da7724a77f0a507870d0899be570",
+    "1e-10": "3caf62f4433f9661b5e09a68c75878a7927d8279573fef145371d4b3859210ce",
+    "1e-12": "2dda9b8ca2f81158fb707245aa0898562bf47c39007d8b105e14a6da9634e3b9"
   }
 }

@@ -42,9 +42,10 @@ tables again.
 
 ## The held-input pilots
 
-Added by issue #1215. Six classes hold each frame's inputs until the next frame and answer them
-exactly ([`docs/design/block-wise-hold.md`](../../docs/design/block-wise-hold.md)). One pilot per
-class runs the pinned Buildings class on the same held inputs over ten 1 s frames:
+Added by issue #1215. Eight classes hold each frame's inputs until the next frame and answer them
+exactly ([`docs/design/block-wise-hold.md`](../../docs/design/block-wise-hold.md)). For six of the
+eight, all but `PID` and `PIDWithReset`, one pilot per class runs the pinned Buildings class on
+the same held inputs over ten 1 s frames:
 
 ```sh
 sh tools/openmodelica-event-reference/events/regenerate.sh \
@@ -54,7 +55,7 @@ sh tools/openmodelica-event-reference/events/regenerate.sh \
 | Model in `events/` | Covers | Solver tolerances |
 | --- | --- | --- |
 | `DerivativePilot` | the decay after a step, a second step before it has settled, then `T` and `k` changing | 1e-6, 1e-8, 1e-10, 1e-12 |
-| `LimitSlewRatePilot` | the rising and the falling limit, each left for the decay inside a frame | the same four |
+| `LimitSlewRatePilot` | a start at `u = 1`, then the rising and the falling limit, each left for the decay inside a frame | the same four |
 | `RampPilot` | `active` rising, falling while the output still moves, and rising with a new `u`; both limits left inside a frame | the same four |
 | `MovingAveragePilot` | the warm-up, and full windows of 3 s and 2.5 s with steps entering and leaving | 1e-6, 1e-12 |
 | `TimerAccumulatingPilot` | `u` falling after the threshold was crossed, and a reset; thresholds of 2.5 s and 1.5 s | 1e-6, 1e-12 |
@@ -64,10 +65,10 @@ sh tools/openmodelica-event-reference/events/regenerate.sh \
 Each writes `held_input.*` into the folder of its class (the last one `sampled_integrand.*`): a
 canonical table and a log per tolerance, the raw result of the tightest, and one record that binds
 all of them and the digests of the raw results it does not keep. The tables carry the time of the row
-they took, `row_time`, beside the frame's. A relation on `time` turns true in this tool only
-`1e-4 * tolerance * (t + 1)` s after its instant (`setZCtol` and `LessZC` in the image's
-`model_help.c`), so every step of a table is seen that late: up to 1e-9 s at tolerance 1e-6, and less
-than 1e-12 s at 1e-12.
+they took, `row_time`, beside the frame's. This tool sees every step of a table late, by two
+parts. A relation on `time` turns true only `1e-4 * tolerance * (t + 1)` s after its instant (`setZCtol`
+and `LessZC` in the image's `model_help.c`): up to 1e-9 s at tolerance 1e-6. Up to about 1e-12 s more
+stays at every tolerance, inferred to be the width to which the tool locates the event.
 
 `held_input.sweep.csv` holds the largest difference from the engine per tolerance. The script does not
 write it, because it needs the engine: `oce-conformance`'s `open_modelica_held_inputs.rs` works it

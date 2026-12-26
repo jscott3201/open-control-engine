@@ -30,8 +30,8 @@ const CURVED: Bound = Bound {
 /// The bound of the classes whose response is linear between two frames, at tolerance 1e-12.
 ///
 /// The solver integrates a constant without an error of its own. The first sweep left at most
-/// 9.1e-13 (`TimerAccumulating`), which is the lateness of the table's events and the rounding of
-/// their times.
+/// 9.1e-13 (`TimerAccumulating`), and a tighter tolerance leaves the same: it is the part of the
+/// table's lateness that no tolerance lowers.
 const LINEAR: Bound = Bound {
     delay: 2e-12,
     solver: 2e-12,

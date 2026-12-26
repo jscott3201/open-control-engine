@@ -1,5 +1,5 @@
-//! The six classes that hold their input between frames against OpenModelica, over a sweep of
-//! solver tolerances (issue #1215).
+//! Six of the eight classes that hold their input between frames against OpenModelica, over a sweep
+//! of solver tolerances (issue #1215). `PID` and `PIDWithReset` are not among them.
 //!
 //! `Derivative`, `LimitSlewRate`, `Ramp`, `MovingAverage`, `TimerAccumulating` and
 //! `IntegratorWithReset` hold each frame's inputs until the next frame and answer them exactly
@@ -10,11 +10,12 @@
 //! through the facade on the same inputs.
 //!
 //! **What a difference is made of.** One run at one tolerance cannot say whose error a difference
-//! is. The solver sees every step of the table late: OpenModelica's runtime turns a relation
-//! `time >= t` true only `1e-4 * tolerance * (t + 1)` s after `t` (`GreaterEqZC` in the pinned image's
-//! `model_help.c`), and the row read at the frame is the one after that event (`row_time` in the
-//! tables). At `1e-6` that is up to 1e-9 s at 9 s. At `1e-12` it is below the clock's rounding, and the
-//! rows are less than 1e-12 s late.
+//! is. The solver sees every step of the table late, and the row read at the frame is the one after
+//! that event (`row_time` in the tables). The lateness has two parts. OpenModelica's runtime turns a
+//! relation `time >= t` true only `1e-4 * tolerance * (t + 1)` s after `t` (`GreaterEqZC` in the pinned
+//! image's `model_help.c`): up to 1e-9 s at `1e-6`, and nothing that shows at `1e-12`. Up to about
+//! 1e-12 s more stays at every tolerance. Its size suggests the width to which the tool locates an
+//! event; that is inferred, not read in its source.
 //! So `held_input.sweep.csv` has three columns per tolerance, each the largest over all frames
 //! and Real outputs:
 //!
@@ -24,8 +25,10 @@
 //! | `delay` | the engine at the frames, and the engine run at the `row_time`s: the table's lateness |
 //! | `solver` | the engine run at the `row_time`s, and OpenModelica: the solver's own error |
 //!
-//! Both parts fall with the tolerance, so `difference` does. This file works the table out again from
-//! the canonical tables and the engine; `OCE_BLESS_HELD_INPUTS=1` rewrites it.
+//! For `Derivative`, `LimitSlewRate` and `Ramp`, `difference` is the error of the solver's steps, and
+//! falls with the tolerance. The other three are linear between frames, so theirs is the lateness:
+//! it falls from `1e-6` to `1e-12`, where the part that no tolerance lowers is left. This file works
+//! the table out again from the canonical tables and the engine; `OCE_BLESS_HELD_INPUTS=1` rewrites it.
 //!
 //! **The pilots can fail.** `readings` writes each class in textbook form under the hold and under
 //! the mistakes a hold can make (the formula of 0.13.0, a hold one frame late, the frame's own
