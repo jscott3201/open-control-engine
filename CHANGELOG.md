@@ -416,7 +416,7 @@ your site enters.
 
 - The README walkthrough, the book and the guide fetch AHU-0016 from Library v0.4.1, stamped by
   Engine 0.14.0, and link the library's host duties. `oce fetch` refused the bundle of Library
-  v0.3.1 with `no-checked-run`, because it records no Checked run (#1350). ([3f37733](https://github.com/jscott3201/open-control-engine/commit/3f377331e7b5d26b7c4b6128974286376714a64a))
+  v0.3.1 with `no-checked-run`, because it records no Checked run (#1350). ([e1151d8](https://github.com/jscott3201/open-control-engine/commit/e1151d8a37a338e8d2d83334c25b73a425511f50))
 
 ### Removed
 
