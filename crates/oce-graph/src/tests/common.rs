@@ -311,6 +311,25 @@ pub(super) fn tick_with_diag(
 
 // ---- reference oracle (D6 (c), in-tree, no external graph crate) ---------------------------
 
+/// The feedthrough graph asked pair by pair: every edge from [`Block::feeds_through`], none from a
+/// block's description of its inputs ([`Block::feedthrough_inputs`]), which is what BUILD reads.
+pub(super) fn pairwise_dag(model: &Model, blocks: &[Box<dyn Block>]) -> FeedthroughDag {
+    let mut dag = FeedthroughDag::with_capacity(model.connectors.len());
+    for c in &model.connections {
+        dag.add_edge(c.from, c.to);
+    }
+    for blk in &model.blocks {
+        for (i, &u) in blk.inputs.iter().enumerate() {
+            for (j, &y) in blk.outputs.iter().enumerate() {
+                if blocks[blk.id.0 as usize].feeds_through(i, j) {
+                    dag.add_edge(u, y);
+                }
+            }
+        }
+    }
+    dag
+}
+
 /// An independent, deliberately naïve reference topo sort: each step scans **all** vertices and
 /// emits the in-degree-0 vertex with the smallest declaration key. Same *semantics* as
 /// [`crate::topo_sort`]'s binary heap, a completely different *implementation* (O(V²) linear scan
