@@ -54,10 +54,10 @@ don’t execute again to retrieve it. For a refusal, handle the typed
 * **Startup:** <a href={`${engine}compile_blob`}>`compile_blob`</a> captures a compiled
   schedule. Keep the original model so you can rebuild it after an upgrade.
 * **Continuation:** pair <a href={`${engine}state_snapshot`}>`state_snapshot`</a> and <a href={`${engine}restore_state`}>`restore_state`</a>
-  for compatible state. A compiled schedule alone won’t resume the last frame. A snapshot names its
-  program by an identity. Save
-  <a href={`${engine}program_manifest`}>`program_manifest`</a> once for each program if you want to
-  know what changed when a restore is refused.
+  for compatible state. A compiled schedule alone won’t resume the last frame.
+  {!promotion && <span>A snapshot names its program by an identity. Save{' '}
+  <a href={`${engine}program_manifest`}><code>program_manifest</code></a> once for each program if
+  you want to know what changed when a restore is refused.</span>}
 
 See the engineering book’s <a href={`${book}facade-contracts.html`}>versioned facade contracts</a>
 for guarantees and the <a href={`${base}explore/design/`}>host boundary</a> for recovery decisions.
