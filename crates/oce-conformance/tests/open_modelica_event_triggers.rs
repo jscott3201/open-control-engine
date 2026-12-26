@@ -579,19 +579,28 @@ pub(crate) fn assert_run_record(
 /// modules: this module is the one place the `conformance` binary's event evidence reads the
 /// vendored tree.
 pub(crate) fn vendored_source(class: &str) -> &'static [u8] {
-    if class == "CDL.Logical.Change" {
-        return include_bytes!(
-            "../../../third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/Logical/Change.mo"
-        );
+    macro_rules! source {
+        ($path:literal) => {
+            include_bytes!(concat!(
+                "../../../third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/",
+                $path
+            ))
+        };
     }
-    if class == "CDL.Integers.Stage" {
-        return include_bytes!(
-            "../../../third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/Integers/Stage.mo"
-        );
+    match class {
+        "CDL.Conversions.BooleanToReal" => source!("Conversions/BooleanToReal.mo"),
+        "CDL.Integers.Stage" => source!("Integers/Stage.mo"),
+        "CDL.Logical.Change" => source!("Logical/Change.mo"),
+        "CDL.Logical.Sources.SampleTrigger" => source!("Logical/Sources/SampleTrigger.mo"),
+        "CDL.Logical.TimerAccumulating" => source!("Logical/TimerAccumulating.mo"),
+        "CDL.Reals.Derivative" => source!("Reals/Derivative.mo"),
+        "CDL.Reals.LimitSlewRate" => source!("Reals/LimitSlewRate.mo"),
+        "CDL.Reals.MovingAverage" => source!("Reals/MovingAverage.mo"),
+        "CDL.Reals.Ramp" => source!("Reals/Ramp.mo"),
+        _ => classes()
+            .into_iter()
+            .find(|evidence| evidence.case.class_path == class)
+            .map(|evidence| evidence.vendored)
+            .unwrap_or_else(|| panic!("no vendored source for {class}")),
     }
-    classes()
-        .into_iter()
-        .find(|evidence| evidence.case.class_path == class)
-        .map(|evidence| evidence.vendored)
-        .unwrap_or_else(|| panic!("no vendored source for {class}"))
 }

@@ -22,7 +22,9 @@ verification model over one day, is a within-a-bound comparison for one commissi
 none of these ([below](#commissioning-on-recorded-data-the-building-33-day)). Single runs, not
 repeated, check the event timing of five event-triggered classes exactly
 ([below](#event-timing-against-openmodelica)) and upstream's Building 33 valve sequence on its 78
-synthetic frames, exact at every engine reset. Two of those runs found the engine and OpenModelica
+synthetic frames, exact at every engine reset. Six pilots over a sweep of solver tolerances check the
+classes that hold their inputs between frames, the PID classes aside
+([below](#inputs-held-between-frames-against-openmodelica)). Two of those runs found the engine and OpenModelica
 apart where a pulse is true on two consecutive frames; the settled-value rule of issue #800
 resolved both, and eight more pilots in ten runs, against the pinned Buildings classes, check that
 rule ([below](#pulses-on-event-inputs-against-openmodelica)), with ten registered differences
@@ -57,6 +59,7 @@ visible of them proves nothing about correctness at all.
 | Tier-1 per-block oracle comparisons | `crates/oce-conformance/tests/per_block_*.rs` | 16 suites; 296 CDL signal goldens: 275 existing exact plus 21 exact on qualified Linux, unchanged 1e-12 aligned band on unqualified targets; [bounded receipt](strict-bit-evidence.md) | Yes — Tier-A generator is outside the engine workspace |
 | Scoped Tier-3 cross-implementation differentials | `crates/oce-conformance/tests/fixtures/open_modelica/` | 4 named cases: 2 Boolean, 1 finite Real matrix, and 1 composed G36 leaf; global report skipped | Yes — pinned OpenModelica and Buildings execution |
 | Event timing against OpenModelica | `crates/oce-conformance/tests/fixtures/open_modelica/{integers_on_counter,discrete_triggered_*,reals_*_with_reset}/` | 5 classes, 2 ten-frame scenarios each, exact; an integrating ramp; 1 registered divergence (consecutive pulses); one run per pilot | Yes — pinned OpenModelica and Buildings execution, one run |
+| Inputs held between frames against OpenModelica | `crates/oce-conformance/tests/fixtures/open_modelica/*/held_input.*` | 6 classes, ten frames each, at 2 or 4 solver tolerances (18 runs): within 2.01e-10 or 4e-12 at the tightest; nightly | Yes — pinned OpenModelica and Buildings execution |
 | Dymola reference results, closed loop | `crates/oce-conformance/tests/fixtures/lbnl/` | 1 composite (`Utilities.OptimalStart`), 3 validation traces of 101 instants: `optOn` exact, `tOpt` within 3 s, the plant's `TZon` within 5 mK; nightly | Yes for the reference — Dymola output the Buildings repository stores, not run here; the plant is this repository's transcription |
 
 ### Tier-2 determinism goldens — they catch drift, not wrongness
@@ -368,8 +371,8 @@ committed and materialized file hashes are also recorded separately.
 All four regeneration paths disable container networking. The retained Line and Reliefs workflows
 are manual only after evidence capture; normal CI validates committed evidence and does not run
 Docker. These four are the only scoped Tier-3 cases. The other OpenModelica runs on this page (the
-event timing of five classes, `Integers.OnCounter` among them, the pulse pilots and the Building 33
-runs) are outside that tier and are not repeated, and no Spawn or FMI external case exists. One
+event timing of five classes, `Integers.OnCounter` among them, the held-input pilots, the pulse pilots
+and the Building 33 runs) are outside that tier and are not repeated, and no Spawn or FMI external case exists. One
 whole composite is compared with Dymola output, `Utilities.OptimalStart` against the Buildings
 library's stored reference results, and no Dymola runs for it
 ([below](#optimalstart-against-the-buildings-dymola-reference-results)). These four cases cannot
@@ -435,6 +438,48 @@ reaches 9); so does the engine since the settled-value rule of issue #800. Befor
 counted one per run of consecutive changes (to 6): `DVG-000002`, now resolved, keeps that count as
 its evidence. **The test runs nightly, not per PR:** it is in `oce-conformance`'s `conformance`
 binary, which no per-PR job runs.
+
+### Inputs held between frames against OpenModelica
+
+Six classes take the input of a frame to hold until the next one and answer it exactly
+([Inputs held between frames](execution-profile.md#inputs-held-between-frames)). One pilot per class
+runs the pinned Buildings class in the pinned OpenModelica 1.27.1 image on the same held inputs, over
+ten 1 s frames, and the engine is compared with it at every frame
+(`open_modelica_held_inputs.rs`, issue #1215).
+
+One run at one solver tolerance cannot say whose error a difference is, so each pilot runs at several.
+The table gives the largest difference at any frame, in the output's own unit:
+
+| Class | 1e-6 | 1e-8 | 1e-10 | 1e-12 | Bound at 1e-12 |
+| --- | --- | --- | --- | --- | --- |
+| `Derivative` | 8.6e-6 | 1.7e-7 | 2.1e-9 | 7.3e-11 | 2.01e-10 |
+| `LimitSlewRate` | 1.1e-5 | 9.6e-8 | 1.7e-9 | 4.4e-11 | 2.01e-10 |
+| `Ramp` | 4.6e-6 | 1.3e-7 | 2.2e-9 | 2.1e-11 | 2.01e-10 |
+| `MovingAverage` | 4.8e-10 | | | 3.1e-13 | 4e-12 |
+| `TimerAccumulating` | 3.0e-10 | | | 9.1e-13 | 4e-12 |
+| `IntegratorWithReset` | 4.0e-10 | | | 4.8e-14 | 4e-12 |
+
+The difference falls with the tolerance and has reached no floor at 1e-12, so it is the tool's error
+and not the engine's. For the first three classes it is the error of the solver's own steps, 5
+to 73 times the tolerance, and the bound allows 200 times. The other three are linear between two
+frames, which the solver integrates without an error of its own; what is left at 1e-6 is that
+OpenModelica takes each step of a table up to 1e-9 s late, a lateness that shrinks with the
+tolerance too. `passed` of `TimerAccumulating` is equal at every frame. The engine gives these
+answers on 1, 1/16 and 1/64 s frames alike.
+
+Where `LimitSlewRate` and `Ramp` change from the limiting rate to the decay, inside a frame,
+OpenModelica has no event: the source writes the choice as `smooth(1, noEvent(..))`, and the raw results
+have no row there. The solver steps over the change, and only its tolerance bounds the error it makes.
+
+**What the comparison can see.** The same test writes each class in textbook form under the hold and
+under the mistakes a hold can make: the formula of 0.13.0, the hold one frame late, the frame's own
+input over the interval before it, and a missed change of the two limiters. Each is wrong by 0.14 or
+more at some frame, and by more than 0.01 at every frame the test pins for it. Moving any one
+engine value by ten times the bound fails the comparison.
+
+A seventh run is recorded as a reference only. `BooleanToReal(SampleTrigger)` into
+`IntegratorWithReset` integrates to 0 in OpenModelica, because a sample has no width. The engine
+integrates it for one frame until it iterates events (issue #1166), and no test compares the two.
 
 ### Pulses on event inputs against OpenModelica
 

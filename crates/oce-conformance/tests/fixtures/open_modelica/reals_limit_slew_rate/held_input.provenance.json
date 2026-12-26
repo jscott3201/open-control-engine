@@ -1,0 +1,39 @@
+{
+  "class": "CDL.Reals.LimitSlewRate",
+  "use": "compared with the engine at every frame",
+  "pilot": "tools/openmodelica-event-reference/events/LimitSlewRatePilot.mo",
+  "pilot_sha256": "38a0bb2ceb3a1dd4836a9816ba6f8b8487be44619cabca9728a976fdb445f604",
+  "simulate_template_sha256": "8e13b5223d1d27b98e79c91d125c7cc3d939bde16efce7cabaad9dd786f5238a",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
+  "architecture": "arm64",
+  "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
+  "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
+  "msl_commit": "7a4bf7de77a3986e8eb1e88cbb515d646f78f834",
+  "msl_tree": "43d7d8fc1a991358e9e5e91976e27cdc4280173f",
+  "class_sources": {
+    "Buildings/Controls/OBC/CDL/Reals/LimitSlewRate.mo": "a2868593c5013a33545aba8d266e909083d3af373b77fc31f0f2b5067f1736ec"
+  },
+  "settings": "cvode, one run per tolerance (1e-6 1e-8 1e-10 1e-12), 0 to 10 s, output every 1 s",
+  "projection": "at each frame instant 0 to 9 s, the last row within 1e-6 s of it",
+  "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
+  "canonical_sha256": {
+    "1e-6": "0f3dd019ebba7f83b14b729b19abb248a1d0dd7fd7bbd949dcad5922ca0e04e6",
+    "1e-8": "8b7cb3dcd9bce00a5839268206982cf0bcda38aef7955ec864887e16f1712f9d",
+    "1e-10": "20c0c7c0813b52f3dd2f4d132b51a959c34e535a658ea62b365491c78f789ead",
+    "1e-12": "f967008978fec934a529a23137942dc0088442832872201165e796e9a7dfa342"
+  },
+  "run_log_sha256": {
+    "1e-6": "45c3da463411ee687ea87cd8eca05bf1ff86ec2b73c602f4ada0e1611acc4c7a",
+    "1e-8": "77826e2f833628f185a9ef495947dfd8ea69a66bc639b40f585c7d075fb343fc",
+    "1e-10": "e512f7c14981cc56017011878e83ef9a6d7adf49939abde4cfebd6d4e1ff2a25",
+    "1e-12": "4e51913252c5641be69f44b2c9de15cb5f0ff9a4bf408853ce55638aab63cdf6"
+  },
+  "raw": "held_input.tol-1e-12.raw.csv",
+  "raw_sha256": {
+    "1e-6": "4256649d9ee132014b7ab43e5a3d66d6fd975525505f8ebf03825a332580bbf4",
+    "1e-8": "3374283a1db4f6158c1359d077385eac82b81cb29ec05e7367b58e47353db56b",
+    "1e-10": "0e363eb77efbe641f0a3aae0aaa2901faaa0b7208034a09fe23cb5db15042c64",
+    "1e-12": "1dd1495e35a4a4635944f6a483fce31d831acf709c92cd3058ff696a974ceaab"
+  }
+}

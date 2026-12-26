@@ -115,6 +115,7 @@ mod known_divergence;
 mod mask;
 mod open_modelica_event_pulses;
 mod open_modelica_event_triggers;
+mod open_modelica_held_inputs;
 mod open_modelica_integrator_ramp;
 mod open_modelica_line;
 mod open_modelica_pulse_events;

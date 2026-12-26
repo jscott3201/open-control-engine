@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Project one pilot's OpenModelica result onto its frames, one canonical table per scenario.
 
-    python3 -I canonicalize.py <PilotName> <result.csv> <output directory>
+    python3 -I canonicalize.py <PilotName> <result.csv> <output directory> [<tolerance>]
 
 The pilots (issue #670) drive each class at frames 0, 1, ..., 9 s through a held table.
 OpenModelica writes a row at every output instant and two rows at every event (before and
@@ -28,9 +28,16 @@ frame instants `k / rate`. `<stem>.firings.csv` lists every firing of the `when`
 sample-driven instance, at whatever instant OpenModelica took it: a row of the result where the
 instance's `tNext` differs from the row before is a firing, and the line holds the column name,
 the row's time, and `u`, `y` and `tNext` in that row. It is read off the result alone.
+
+The held-input pilots (`HELD_INPUT_PILOTS`, issue #1215) are the only ones that take the fourth
+argument, the solver tolerance of the run as it was written: it names the table,
+`<stem>.tol-<tolerance>.canonical.csv`, and is not read otherwise. A frame's row is chosen as for
+the pulse-event pilots. The column after `time` is `row_time`, the time OpenModelica gave that row:
+the frame's own time, or that of the table's event a little after it.
 """
 
 import csv
+import math
 import os
 import sys
 
@@ -332,6 +339,63 @@ def stage_frames_main(pilot, result, output):
         handle.write("\n".join(firings) + "\n")
 
 
+# The held-input pilots of issue #1215: pilot -> (table-name stem, file stem, [(column,
+# OpenModelica result column)]). Columns are the engine model's inputs in port order, then its
+# outputs, an instance's own where a pilot has two. `IntegratorWithResetRampPilot` is the ramp
+# pilot above, simulated again at each tolerance of the sweep. `SampledIntegrandPilot` is
+# recorded as a reference only: no test compares the engine with it yet.
+HELD_INPUT_PILOTS = {
+    "MovingAveragePilot": ("reals_moving_average", "held_input", [
+        ("u", "meanWhole.u"), ("y_whole", "meanWhole.y"), ("y_split", "meanSplit.y"),
+    ]),
+    "DerivativePilot": ("reals_derivative", "held_input", [
+        (port, "filter." + port) for port in ("k", "T", "u", "y")
+    ]),
+    "LimitSlewRatePilot": ("reals_limit_slew_rate", "held_input", [
+        ("u", "limiter.u"), ("y", "limiter.y"),
+    ]),
+    "RampPilot": ("reals_ramp", "held_input", [
+        (port, "limiter." + port) for port in ("u", "active", "y")
+    ]),
+    "TimerAccumulatingPilot": ("logical_timer_accumulating", "held_input", [
+        ("u", "timerLong.u"), ("reset", "timerLong.reset"),
+        ("y_long", "timerLong.y"), ("passed_long", "timerLong.passed"),
+        ("y_short", "timerShort.y"), ("passed_short", "timerShort.passed"),
+    ]),
+    "IntegratorWithResetRampPilot": ("reals_integrator_with_reset", "held_input", [
+        (port, "ramp." + port) for port in ("u", "y_reset_in", "trigger", "y")
+    ]),
+    "SampledIntegrandPilot": ("reals_integrator_with_reset", "sampled_integrand", [
+        ("sample", "sampler.y"), ("samples", "samples.y"), ("u", "integral.u"),
+        ("y", "integral.y"),
+    ]),
+}
+
+
+def held_input_main(pilot, result, output, tolerance):
+    with open(result, newline="") as handle:
+        rows = list(csv.reader(handle))
+    header = rows[0]
+    data = [(float(row[0]), row) for row in rows[1:]]
+    slug, stem, columns = HELD_INPUT_PILOTS[pilot]
+    index = [0] + [header.index(source) for _, source in columns]
+    lines = []
+    for k in range(FRAMES):
+        near = [row for time, row in data if abs(time - k) <= WINDOW]
+        if not near:
+            raise SystemExit("{}: no row within {} s of t = {}".format(pilot, WINDOW, k))
+        values = [float(near[-1][i]) for i in index]
+        if not all(math.isfinite(value) for value in values):
+            raise SystemExit("{}: a value that is not finite at t = {}".format(pilot, k))
+        lines.append(" ".join(repr(value) for value in [float(k)] + values))
+    text = "#1\n# columns: time row_time {}\ndouble openmodelica_{}_{}({},{})\n{}\n".format(
+        " ".join(column for column, _ in columns), slug, stem, FRAMES, len(columns) + 2,
+        "\n".join(lines))
+    path = os.path.join(output, "{}.tol-{}.canonical.csv".format(stem, tolerance))
+    with open(path, "w", newline="\n") as handle:
+        handle.write(text)
+
+
 def main(pilot, result, output):
     if pilot in STAGE_FRAME_PILOTS:
         stage_frames_main(pilot, result, output)
@@ -368,4 +432,7 @@ def main(pilot, result, output):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], sys.argv[3])
+    if len(sys.argv) == 5:
+        held_input_main(*sys.argv[1:])
+    else:
+        main(sys.argv[1], sys.argv[2], sys.argv[3])

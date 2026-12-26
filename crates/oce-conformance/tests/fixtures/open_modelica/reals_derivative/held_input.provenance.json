@@ -1,0 +1,39 @@
+{
+  "class": "CDL.Reals.Derivative",
+  "use": "compared with the engine at every frame",
+  "pilot": "tools/openmodelica-event-reference/events/DerivativePilot.mo",
+  "pilot_sha256": "c77ca6a4b921f2bccda9b683d095b884f09355d4a31197a7a9d667f58f17adc6",
+  "simulate_template_sha256": "8e13b5223d1d27b98e79c91d125c7cc3d939bde16efce7cabaad9dd786f5238a",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
+  "architecture": "arm64",
+  "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
+  "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
+  "msl_commit": "7a4bf7de77a3986e8eb1e88cbb515d646f78f834",
+  "msl_tree": "43d7d8fc1a991358e9e5e91976e27cdc4280173f",
+  "class_sources": {
+    "Buildings/Controls/OBC/CDL/Reals/Derivative.mo": "ebe3b1b2f3f8d1a0e86ef251876418a2e197eba8f652fb14dad6bc0a621a261a"
+  },
+  "settings": "cvode, one run per tolerance (1e-6 1e-8 1e-10 1e-12), 0 to 10 s, output every 1 s",
+  "projection": "at each frame instant 0 to 9 s, the last row within 1e-6 s of it",
+  "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
+  "canonical_sha256": {
+    "1e-6": "b164313214bd6cc7d1f50caf0c133e15f83d45968774d3b916f28d45922e6999",
+    "1e-8": "32620ebd267cb172b675e332ecc3c2aa0c97a6788f26a304e1ba8b028984b865",
+    "1e-10": "da11788a10597cf1c4de91fd34a3b7d0c479a4fec62dec22ffd7815d311b9c24",
+    "1e-12": "1eb40d60972fb8707756a540084b12ec6c0e3dbd101bf58d87ce72f6590b6c6d"
+  },
+  "run_log_sha256": {
+    "1e-6": "466e7d423d89bd09509a941a33f75bbe3522866890dd6c90db496aee420b2dde",
+    "1e-8": "ce96376f9ff6ba9e4a7d596f270f3dd261bd9290f6dc0aa7ea85f063341edbdc",
+    "1e-10": "ebf1a36fef67d600ed2abd9227a06f69a5620f193bc3a5496e18554989a9bb5a",
+    "1e-12": "0a56651e734ea455199fc594b8017ab9790c9d0157336d0bffcd418b054e1944"
+  },
+  "raw": "held_input.tol-1e-12.raw.csv",
+  "raw_sha256": {
+    "1e-6": "6180521aca079ac843a95c8297830ac157a6ab1178745dc9b8b413e2b266737e",
+    "1e-8": "a66ab78d5ad0dfabe7b286500dfa52f2f4339470270381b0c1ac7fa2bdd54052",
+    "1e-10": "f7e5d09a663fdb5c50c2c241160f074cf6f87b0806822dbc31db017791223aa4",
+    "1e-12": "d7585a2d05d782d92d1f510e9178b0a67a89f0f0fd017ae42cbc85a8aefd7e5e"
+  }
+}

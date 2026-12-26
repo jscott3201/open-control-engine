@@ -304,7 +304,10 @@ ten frames, the integrators with their integral held (`open_modelica_event_trigg
 pilots and `regenerate.sh` under `tools/openmodelica-event-reference/`, provenance per pilot).
 `open_modelica_integrator_ramp.rs` compares `IntegratorWithReset` on a nonzero input held between
 frames: equal at every frame, on 1 s frames and on finer ones, exactly at the start and at each
-reset and to the solver's error between them (issue #1212). `open_modelica_event_pulses.rs` and `open_modelica_pulse_events.rs`
+reset and to the solver's error between them (issue #1212). `open_modelica_held_inputs.rs` compares
+the six classes that hold their inputs between frames, `PID` and `PIDWithReset` aside, over a sweep
+of solver tolerances: the difference has to shrink with the tolerance and end within a bound at
+1e-12 (issue #1215). `open_modelica_event_pulses.rs` and `open_modelica_pulse_events.rs`
 check the settled-value rule (issue #800), the second against the pinned Buildings classes, and
 the second also runs `SampleTrigger` from negative start times (issue #835; exact since that
 issue resolved `DVG-000014`).

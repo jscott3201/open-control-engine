@@ -1,0 +1,33 @@
+{
+  "class": "CDL.Reals.MovingAverage",
+  "use": "compared with the engine at every frame",
+  "pilot": "tools/openmodelica-event-reference/events/MovingAveragePilot.mo",
+  "pilot_sha256": "b4b74dacb565f001ee9b8bd927e2b55b78cc3b83d2391fc3da04bac9b689e7ed",
+  "simulate_template_sha256": "8e13b5223d1d27b98e79c91d125c7cc3d939bde16efce7cabaad9dd786f5238a",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
+  "architecture": "arm64",
+  "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
+  "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
+  "msl_commit": "7a4bf7de77a3986e8eb1e88cbb515d646f78f834",
+  "msl_tree": "43d7d8fc1a991358e9e5e91976e27cdc4280173f",
+  "class_sources": {
+    "Buildings/Controls/OBC/CDL/Reals/MovingAverage.mo": "c1efb76d7833c74a55177e71bfe4c3496b38eb8e24bdcf4670aa2290fe7e3915"
+  },
+  "settings": "cvode, one run per tolerance (1e-6 1e-12), 0 to 10 s, output every 1 s",
+  "projection": "at each frame instant 0 to 9 s, the last row within 1e-6 s of it",
+  "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
+  "canonical_sha256": {
+    "1e-6": "8b0d3e476e3ed08d5cc567370c02d0d4cf95fa03a6acd4c20845d94271be9f00",
+    "1e-12": "e71789eb4f176cf36b990e882ce9e2f926090de3357e1abf141efbfbf912505e"
+  },
+  "run_log_sha256": {
+    "1e-6": "81704ee27fc9589e55eb6361c0cc82c8b698984574e9589ffd7333362dcc902f",
+    "1e-12": "2f50e08b45c679ee016011cfe324341c597960845496b6d44c74c5eca60d1bf6"
+  },
+  "raw": "held_input.tol-1e-12.raw.csv",
+  "raw_sha256": {
+    "1e-6": "3812b35eb8c8cbfbd4a2850eba756249fe255248a491807d136913d77a16ce79",
+    "1e-12": "a4dc78b30657012b6b2dc73ab75f95947f66b92bdfd5c9efc10687627db0322c"
+  }
+}
