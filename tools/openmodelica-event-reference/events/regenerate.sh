@@ -31,7 +31,15 @@
 # simulate_stage.mos. With `stage-off-grid` it runs only StageOffGridPilot (issue #874: holds of
 # 0.3, 0.5, 1.5 and 2.5 s at thirty 1 s frames) and StageTenthFramePilot (issue #883: holds of one,
 # three and ten frames at two hundred 0.1 s frames) into integers_stage/, with
-# simulate_stage_off_grid.mos, each with a table of every firing of the block's `when`.
+# simulate_stage_off_grid.mos, each with a table of every firing of the block's `when`. With
+# `held-inputs` it runs only the pilots of the six classes that hold their input between frames
+# (issue #1215), with simulate_held_inputs.mos: DerivativePilot, LimitSlewRatePilot and RampPilot
+# at solver tolerances 1e-6, 1e-8, 1e-10 and 1e-12, MovingAveragePilot, TimerAccumulatingPilot
+# and IntegratorWithResetRampPilot at 1e-6 and 1e-12, each into its class's directory as
+# held_input.*: a canonical table and a log per tolerance, the raw result of the tightest, and one
+# record that also binds the raw results it does not keep. The table of the largest differences,
+# held_input.sweep.csv, is not written here: open_modelica_held_inputs.rs writes it, because it
+# needs the engine. SampledIntegrandPilot runs with them at 1e-12, as a reference only.
 # No test runs this script; the tests read those files.
 # Docker images and libraries are left as they are.
 set -eu
@@ -46,8 +54,8 @@ PROJECTION='at each frame instant 0 to 9 s, the last row within 1e-6 s of it'
 COMMAND='docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos'
 
 if [ "$#" -ne 2 ] && { [ "$#" -ne 3 ] || { [ "$3" != pulses ] && [ "$3" != stage ] \
-  && [ "$3" != stage-off-grid ]; }; }; then
-  echo 'usage: sh regenerate.sh BUILDINGS_CHECKOUT MSL_CHECKOUT [pulses|stage|stage-off-grid]' >&2
+  && [ "$3" != stage-off-grid ] && [ "$3" != held-inputs ]; }; }; then
+  echo 'usage: sh regenerate.sh BUILDINGS_CHECKOUT MSL_CHECKOUT [pulses|stage|stage-off-grid|held-inputs]' >&2
   exit 2
 fi
 ONLY="${3:-}"
@@ -274,6 +282,78 @@ JSON
   echo "wrote integers_stage/$stem.provenance.json"
 }
 
+# run_held_input_pilot PILOT SLUG CLASS STEM USE TOLERANCES SOURCE...: run one held-input pilot
+# (issue #1215) from 0 to 10 s with simulate_held_inputs.mos, once per tolerance of the
+# space-separated TOLERANCES, loosest first, and write under SLUG, as STEM.*, each run's canonical
+# table and log, the raw result of the last, and one record. USE says what the tables are for.
+run_held_input_pilot() {
+  pilot=$1; slug=$2; class=$3; stem=$4; use=$5; tolerances=$6
+  shift 6
+  tightest=${tolerances##* }
+  out="$FIXTURES/$slug"
+  mkdir -p "$out"
+  canonical=''
+  raws=''
+  logs=''
+  for tolerance in $tolerances; do
+    work=$(mktemp -d)
+    sed -e "s/@PILOT@/$pilot/g" -e "s/@TOLERANCE@/$tolerance/g" \
+      "$HERE/simulate_held_inputs.mos" > "$work/run.mos"
+    docker run --rm --pull=never --network none --memory 4g --cpus 4 \
+      --user "$(id -u):$(id -g)" -e HOME=/work \
+      -v "$BUILDINGS":/libs/buildings:ro -v "$MODELICA":/libs/msl:ro -v "$HERE":/scripts:ro \
+      -v "$work":/work -w /work "$IMAGE" omc /work/run.mos > "$work/omc.log" 2>&1
+    log="$out/$stem.tol-$tolerance.run.log"
+    grep -v '^    time[A-Za-z]* = ' "$work/omc.log" > "$log"
+    grep -q 'The simulation finished successfully' "$log" || { cat "$log" >&2; exit 1; }
+    python3 -I "$HERE/canonicalize.py" "$pilot" "$work/${pilot}_res.csv" "$out" "$tolerance"
+    canonical="$canonical
+    \"$tolerance\": \"$(sha "$out/$stem.tol-$tolerance.canonical.csv")\","
+    logs="$logs
+    \"$tolerance\": \"$(sha "$log")\","
+    raws="$raws
+    \"$tolerance\": \"$(sha "$work/${pilot}_res.csv")\","
+    if [ "$tolerance" = "$tightest" ]; then
+      cp "$work/${pilot}_res.csv" "$out/$stem.tol-$tolerance.raw.csv"
+    fi
+    rm -rf "$work"
+  done
+  sources=''
+  for source in "$@"; do
+    sources="$sources
+    \"$source\": \"$(sha "$BUILDINGS/$source")\","
+  done
+  cat > "$out/$stem.provenance.json" <<JSON
+{
+  "class": "$class",
+  "use": "$use",
+  "pilot": "tools/openmodelica-event-reference/events/$pilot.mo",
+  "pilot_sha256": "$(sha "$HERE/$pilot.mo")",
+  "simulate_template_sha256": "$(sha "$HERE/simulate_held_inputs.mos")",
+  "image": "$IMAGE",
+  "omc": "$OMC_VERSION",
+  "architecture": "$ARCHITECTURE",
+  "buildings_commit": "$BUILDINGS_COMMIT",
+  "buildings_tree": "$BUILDINGS_TREE",
+  "msl_commit": "$MODELICA_COMMIT",
+  "msl_tree": "$MODELICA_TREE",
+  "class_sources": {${sources%,}
+  },
+  "settings": "cvode, one run per tolerance ($tolerances), 0 to 10 s, output every 1 s",
+  "projection": "$PROJECTION",
+  "command": "$COMMAND",
+  "canonical_sha256": {${canonical%,}
+  },
+  "run_log_sha256": {${logs%,}
+  },
+  "raw": "$stem.tol-$tightest.raw.csv",
+  "raw_sha256": {${raws%,}
+  }
+}
+JSON
+  echo "wrote $slug/$stem.provenance.json"
+}
+
 CDL='Buildings/Controls/OBC/CDL'
 L="$CDL/Logical"
 CONSUMERS="$L/Change.mo $CDL/Discrete/TriggeredSampler.mo $CDL/Discrete/TriggeredMax.mo \
@@ -305,6 +385,30 @@ fi
 if [ "$ONLY" = stage-off-grid ]; then
   run_stage_frames_pilot StageOffGridPilot stage_off_grid 30 30 1
   run_stage_frames_pilot StageTenthFramePilot stage_tenth_frame 20 200 0.1
+  exit 0
+fi
+if [ "$ONLY" = held-inputs ]; then
+  SWEEP='compared with the engine at every frame'
+  LINEAR='1e-6 1e-12'
+  CURVED='1e-6 1e-8 1e-10 1e-12'
+  R="$CDL/Reals"
+  run_held_input_pilot DerivativePilot reals_derivative CDL.Reals.Derivative held_input \
+    "$SWEEP" "$CURVED" "$R/Derivative.mo"
+  run_held_input_pilot LimitSlewRatePilot reals_limit_slew_rate CDL.Reals.LimitSlewRate \
+    held_input "$SWEEP" "$CURVED" "$R/LimitSlewRate.mo"
+  run_held_input_pilot RampPilot reals_ramp CDL.Reals.Ramp held_input \
+    "$SWEEP" "$CURVED" "$R/Ramp.mo"
+  run_held_input_pilot MovingAveragePilot reals_moving_average CDL.Reals.MovingAverage \
+    held_input "$SWEEP" "$LINEAR" "$R/MovingAverage.mo"
+  run_held_input_pilot TimerAccumulatingPilot logical_timer_accumulating \
+    CDL.Logical.TimerAccumulating held_input "$SWEEP" "$LINEAR" "$L/TimerAccumulating.mo"
+  run_held_input_pilot IntegratorWithResetRampPilot reals_integrator_with_reset \
+    CDL.Reals.IntegratorWithReset held_input "$SWEEP" "$LINEAR" "$R/IntegratorWithReset.mo"
+  run_held_input_pilot SampledIntegrandPilot reals_integrator_with_reset \
+    CDL.Reals.IntegratorWithReset sampled_integrand \
+    'reference only: no test compares the engine with it until event iteration (issue #1166)' \
+    1e-12 "$R/IntegratorWithReset.mo" "$L/Sources/SampleTrigger.mo" \
+    "$CDL/Conversions/BooleanToReal.mo" "$CDL/Integers/OnCounter.mo"
   exit 0
 fi
 if [ "$ONLY" = pulses ]; then

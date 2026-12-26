@@ -155,6 +155,11 @@ the result depends on the frame period by about what that output moves in one fr
 hold still between frames, and no such chain, the output at a given time does not depend on the
 frame period, up to rounding.
 
+**Checked against OpenModelica** (issue #1215). With inputs held between frames, the first six
+classes equal OpenModelica 1.27.1 at every frame of a pilot each. The difference shrinks with the
+tolerance of the tool's solver: at 1e-12 it is below 1e-10
+([evidence](verification-evidence.md#inputs-held-between-frames-against-openmodelica)).
+
 ## `CDL.Logical.Pre`
 
 The upstream Buildings [`Pre` block](../third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/Logical/Pre.mo)

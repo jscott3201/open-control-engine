@@ -4,7 +4,8 @@ OpenModelica runs of small pilot models over the pinned Buildings CDL classes, u
 for how the engine handles events. Two folders:
 
 - `events/`: the pilots behind the committed event tables under
-  `crates/oce-conformance/tests/fixtures/open_modelica/` (event triggers, pulse events, `Stage`).
+  `crates/oce-conformance/tests/fixtures/open_modelica/` (event triggers, pulse events, `Stage`,
+  and the [held inputs](#the-held-input-pilots)).
   `events/regenerate.sh` runs them in the pinned image and writes those tables with a provenance
   record each; its header says how, and the `oce-conformance` tests that read the tables name the
   pilots they rest on. It also holds the pins every run here uses: the OpenModelica image and the
@@ -38,6 +39,41 @@ entries of the known-divergence register that rest on them. No script writes the
 On 2026-12-25, 1.27.2 and 1.28.0 were released but had no Docker image. 1.28.0 schedules relations
 on `time` as time events and computes sample instants without drift, so the advance to it will move
 tables again.
+
+## The held-input pilots
+
+Added by issue #1215. Eight classes hold each frame's inputs until the next frame and answer them
+exactly ([`docs/design/block-wise-hold.md`](../../docs/design/block-wise-hold.md)). For six of the
+eight, all but `PID` and `PIDWithReset`, one pilot per class runs the pinned Buildings class on
+the same held inputs over ten 1 s frames:
+
+```sh
+sh tools/openmodelica-event-reference/events/regenerate.sh \
+  <buildings checkout> <msl checkout> held-inputs
+```
+
+| Model in `events/` | Covers | Solver tolerances |
+| --- | --- | --- |
+| `DerivativePilot` | the decay after a step, a second step before it has settled, then `T` and `k` changing | 1e-6, 1e-8, 1e-10, 1e-12 |
+| `LimitSlewRatePilot` | a start at `u = 1`, then the rising and the falling limit, each left for the decay inside a frame | the same four |
+| `RampPilot` | `active` rising, falling while the output still moves, and rising with a new `u`; both limits left inside a frame | the same four |
+| `MovingAveragePilot` | the warm-up, and full windows of 3 s and 2.5 s with steps entering and leaving | 1e-6, 1e-12 |
+| `TimerAccumulatingPilot` | `u` falling after the threshold was crossed, and a reset; thresholds of 2.5 s and 1.5 s | 1e-6, 1e-12 |
+| `IntegratorWithResetRampPilot` | the ramp pilot of issue #670, run again; its own table is not touched | 1e-6, 1e-12 |
+| `SampledIntegrandPilot` | **reference only:** a converted `SampleTrigger` into `IntegratorWithReset` integrates to 0. No test compares the engine with it: until event iteration (issue #1166) the engine integrates the sample for one frame | 1e-12 |
+
+Each writes `held_input.*` into the folder of its class (the last one `sampled_integrand.*`): a
+canonical table and a log per tolerance, the raw result of the tightest, and one record that binds
+all of them and the digests of the raw results it does not keep. The tables carry the time of the row
+they took, `row_time`, beside the frame's. This tool sees every step of a table late, by two
+parts. A relation on `time` turns true only `1e-4 * tolerance * (t + 1)` s after its instant (`setZCtol`
+and `LessZC` in the image's `model_help.c`): up to 1e-9 s at tolerance 1e-6. Up to about 1e-12 s more
+stays at every tolerance, inferred to be the width to which the tool locates the event.
+
+`held_input.sweep.csv` holds the largest difference from the engine per tolerance. The script does not
+write it, because it needs the engine: `oce-conformance`'s `open_modelica_held_inputs.rs` works it
+out again in every run, and rewrites it with
+`OCE_BLESS_HELD_INPUTS=1 cargo nextest run -p oce-conformance --test conformance -E 'test(held_inputs)'`.
 
 ## The event-iteration pilots
 
