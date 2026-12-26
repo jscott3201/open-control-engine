@@ -1055,30 +1055,27 @@ next change may settle it. Read it in one of two places:
 
 Ask after a change, not at each frame: each call checks every parameter of the model.
 
-**Several changes of one block.** Each change is judged by itself, so where a rule compares
-parameters the order counts. In most cases it is enough to try the refused changes again after the
-others. `CDL.Integers.Stage` with both `n` and `h` changed may need a value in between, because
+**Several changes of one block.** Each change is checked against the values that hold at that moment,
+so where a rule compares parameters the order counts:
+
+1. Make the changes, and make the refused ones again after the others, until none is left.
+2. If a full pass accepts nothing more, load the model again with the new values. This starts from a
+   fresh state.
+
+`CDL.Integers.Stage` with both `n` and `h` changed may need a value in between, because
 `0.001 <= h * n <= 0.5` must hold at every step.
 
-**A new table for a `TimeTable`.** Its times must not fall, and in a Logical or Integer table they
-must end before `period`, at every step (issue #1345).
+**A new table for a `TimeTable`.** Four rules hold at every step (issue #1345):
 
-- **Retry the refused changes until none is left.** Between two tables whose times, as they are
-  written, never fall, there is always an order that works. To choose a good one yourself: for a
-  longer table `period` first, then the times from the last row to the first; for a shorter table
-  the times from the first row to the last, then `period`.
-- **If a round accepts none of them, go through 0.** That happens only where a time, as it is
-  written, is smaller than the one before it. Such a table can load, because the times are compared
-  after `timeScale` has multiplied them and two of them can round to the same number. A mix of old
-  and new times that differ in the last digit can be such a table too. This way is always open:
-  1. Real table only: set `extrapolation` to `HoldLastPoint`.
-  2. Set the times to 0, from the first row to the last.
-  3. Set `timeScale`, and `period` where the table has one.
-  4. Set the new times, from the last row to the first.
-  5. Real table only: set `extrapolation` to the value you want.
+- The times do not fall from one row to the next.
+- A Logical or Integer table starts at time 0.
+- A Logical or Integer table ends before `period`.
+- A Real table with `Extrapolation.Periodic`, which is the default, spans some time.
 
-  A Real table may have times below 0. In step 2 set those first, from the last of them to the
-  first, and in step 4 set them last, from the first to the last.
+Retrying the refused changes is enough for ordinary tables, but there are tables that no order of
+changes reaches. The times are compared after `timeScale` has multiplied them, so times that fall as
+they are written can load where two of them round to the same number. A mix of old and new times can
+be such a table too. Then load the model again.
 
 The values on the way are only for a stopped engine, and nothing runs with them: while a change is
 pending the engine refuses every frame (`PendingParameterEdits`), and `resume` takes the last value

@@ -268,24 +268,17 @@ impl Engine {
     /// report of [`Engine::resume`].
     ///
     /// **The order of several edits** matters where a rule compares parameters, because each edit is
-    /// judged with those made before it. `Stage` with both `n` and `h` changed may need a value in
-    /// between, since `0.001 <= h * n <= 0.5` holds at every step. A `TimeTable` holds two rules at
-    /// every step: its times must not fall, and in a Logical or Integer table they must end before
-    /// `period` (issue #1345).
+    /// checked against the values that hold at that moment, with the edits made before it. `Stage`
+    /// with both `n` and `h` changed may need a value in between, since `0.001 <= h * n <= 0.5`
+    /// holds at every step. So do the four rules of a `TimeTable` (issue #1345): its times do not
+    /// fall; a Logical or Integer table starts at 0, and ends before `period`; a Real table with
+    /// `Extrapolation.Periodic`, its default, spans some time.
     ///
-    /// - **Times that never fall, as they are written:** between two such tables that a load
-    ///   accepts an order always exists. Make the edits, and make the refused ones again, until
-    ///   none is left. An order without a refusal: for a longer table `period` first, then the
-    ///   times from the last row to the first; for a shorter one the times from the first row to
-    ///   the last, then `period`.
-    /// - **A round of retries that accepts nothing:** a time, as it is written, is smaller than the
-    ///   one before it, in the old table, in the new one or in the mix of both on the way. Such a
-    ///   table can load, because the times are compared after `timeScale` has multiplied them and
-    ///   the two can round to one number. Then go through 0, which is never refused: the times to 0
-    ///   from the first row down, then `timeScale` and `period`, then the new times from the last
-    ///   row up. A Real table leaves `Extrapolation.Periodic` before that and takes its own
-    ///   `extrapolation` after it. Its times below 0, if it has any, go to 0 before the others,
-    ///   from the last of them up, and come back after the others, from the first down.
+    /// Make the refused edits again after the others, until none is left. If a full pass accepts
+    /// nothing more, load the model again with the new values, which starts from a fresh state.
+    /// A `TimeTable` can need that: its times are compared after `timeScale` has multiplied them,
+    /// so times that fall as they are written can load where two of them round to one number, and
+    /// no order of edits may lead from such a table or to it.
     ///
     /// The values on the way are only for a stopped engine: no frame is accepted while an edit is
     /// pending, and [`Engine::resume`] takes the last value of each parameter.

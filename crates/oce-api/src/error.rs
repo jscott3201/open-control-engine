@@ -4,11 +4,19 @@
 //! engine reaches no storage backend, so no storage failure can surface here (R-ERR-3). A host's
 //! persistence errors stay in the host's own error type.
 
-use oce_diag::Diagnostic;
+use oce_diag::{Diagnostic, identifier_excerpt, quoted_identifier};
 
 /// Render an optional authored subject only at the display boundary.
 pub(crate) fn display_subject(subject: Option<&str>) -> String {
-    subject.map_or_else(|| "<unknown>".into(), oce_diag::quoted_identifier)
+    subject.map_or_else(|| "<unknown>".into(), quoted_identifier)
+}
+
+/// What the message of a refused parameter change says after the parameter: the text of the first
+/// finding, already escaped by the check that wrote it, cut to a fixed length.
+fn first_finding(findings: &[Diagnostic]) -> String {
+    findings.first().map_or_else(String::new, |finding| {
+        format!(": {}", identifier_excerpt(&finding.message))
+    })
 }
 
 /// Opaque diagnostics retained before a load's terminal errors.
@@ -113,9 +121,13 @@ pub enum OcError {
     /// (CDL §7.4.1), or one that breaks a parameter rule of the class together with the block's
     /// other values.
     ///
-    /// The message names the parameter only. `findings`, which [`OcError::diagnostics`] returns
-    /// too, says which rule refuses and why, and can name another parameter of the block.
-    #[error("parameter '{path}' value out of declared [min,max] (CDL §7.4.1)")]
+    /// The message names the parameter and gives the text of the first finding, each cut at 512
+    /// bytes. `findings`, which [`OcError::diagnostics`] returns too, holds them all in full.
+    #[error(
+        "a load would refuse this value of '{}'{}",
+        quoted_identifier(path),
+        first_finding(findings)
+    )]
     ParamRange {
         /// The dotted instance path of the parameter.
         path: String,

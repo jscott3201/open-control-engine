@@ -23,6 +23,7 @@ mod pre_execution_profile_tests;
 mod projection_tests;
 mod reset_pid_block_loop;
 mod resume_constructed_budget_tests;
+mod resume_findings_budget_tests;
 mod resume_schedule_check_tests;
 mod state_body_refusal_tests;
 mod state_codec_tests;

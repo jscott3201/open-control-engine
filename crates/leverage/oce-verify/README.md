@@ -329,8 +329,9 @@ In order, the first refusal winning:
    an edit no pass admits is `param-refused` here, at the first scenario holding it, before any
    frame of any scenario runs. No class but a `TimeTable` chains more than two parameters through
    its rules, so a list takes at most two passes (`tests/parameter_trials.rs` pins it against the
-   catalog). A list that changes the times of a `TimeTable` can take one pass for each of them. An edit
-   that Reference admits and Checked cannot resume with is `replay-failed` with `engine-setup`.
+   catalog). A list that changes the times of a `TimeTable` can take almost as many passes as the
+   table has rows. An edit that Reference admits and Checked cannot resume with is `replay-failed`
+   with `engine-setup`.
 7. **The mutants** ([below](#mutant-mode)): each one supplied, within the byte bound, loaded,
    held to the subject's boundary and content id, and given every edit list.
 
@@ -342,8 +343,8 @@ the next pass, and a pass that applies nothing is `param-refused` with the facad
 (`param-range`, `param-type`, `param-structural`). Binding has already tried the same edits by the
 same passes, so a run never meets that refusal. So lowering both `Reals.Hysteresis` thresholds
 takes two passes and raising them one. A table that only another order of edits reaches is refused
-too: that limitation is the note's, kept on purpose. A `TimeTable` whose times, as written, fall by a
-rounding step can be such a table: no order of edits may lead from it or to it.
+too: that limitation is the note's, kept on purpose. For a `TimeTable` whose times, as written, fall
+by a rounding step, every order can be refused, although the subject loads with either table.
 
 Then one replay: a `StepSource` with the horizon as an instant, on `TimeBase::Grid { t0: 0, step:
 step_s }`, with replay's defaults (refuse a missing sample, stop at a refused frame, refuse a

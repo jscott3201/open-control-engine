@@ -14,7 +14,7 @@
 //! would drop below the old `uLow`, so it waits for `uLow`), and raising both in one.
 //!
 //! A `TimeTable` holds each time to the ones beside it, so a list that raises all its times can take
-//! one pass for each of them.
+//! almost as many passes as the table has rows.
 //!
 //! **The documented limitation.** The passes can refuse a table that only another order of edits
 //! reaches: an edit applied in an early pass can make a later one invalid where the reverse order
