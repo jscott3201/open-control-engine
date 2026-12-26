@@ -62,10 +62,11 @@ impl FeedthroughInputs {
     /// `first` once, however large `count` is, and the list ends at the first input at or past
     /// `inputs`, which is never yielded.
     ///
-    /// A reference reading for tests and audits: a search that wants the description's cost bound
-    /// reads the variants itself. Bounded whatever the description: it yields at most `inputs`
-    /// items and takes at most `inputs + 1` steps, so a hostile `count` costs nothing. Never
-    /// panics.
+    /// BUILD draws the edges of an output through this, and tests and audits read a description
+    /// through it. Bounded whatever the description: it yields at most `inputs` items and takes at
+    /// most `inputs + 1` steps, so a hostile `count` costs nothing. For
+    /// [`FeedthroughInputs::All`] that is every input for each output that answers it, so a search
+    /// that wants the description's cost bound reads that variant itself. Never panics.
     pub fn listed<'a>(
         self,
         block: &'a dyn Block,

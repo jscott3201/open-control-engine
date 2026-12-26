@@ -15,16 +15,23 @@ fn reference_schedule(
     model: &Model,
     blocks: &[Box<dyn Block>],
 ) -> Result<OracleSchedule, OracleError> {
-    let dag = build_feedthrough_dag(model, blocks);
+    let dag = pairwise_dag(model, blocks);
     let connector_order = reference_order(&dag, model).ok_or(OracleError::ConnectorCycle)?;
-    let order = reference_block_order(model, blocks).ok_or(OracleError::BlockCycle)?;
+    let order = reference_block_order(model, blocks).map_err(|_| OracleError::BlockCycle)?;
     Ok(OracleSchedule {
         order,
         connector_order,
     })
 }
 
-fn reference_block_order(model: &Model, blocks: &[Box<dyn Block>]) -> Option<Vec<BlockId>> {
+/// An emit-before graph with a cycle: each block's successors, and whether it was left unordered.
+type Unordered = (Vec<Vec<u32>>, Vec<bool>);
+
+/// The block order, or the graph that has none.
+pub(super) fn reference_block_order(
+    model: &Model,
+    blocks: &[Box<dyn Block>],
+) -> Result<Vec<BlockId>, Unordered> {
     let n = model.blocks.len();
     let mut succ = vec![Vec::<u32>::new(); n];
     let mut indeg = vec![0u32; n];
@@ -64,7 +71,10 @@ fn reference_block_order(model: &Model, blocks: &[Box<dyn Block>]) -> Option<Vec
         }
     }
 
-    (order.len() == n).then_some(order)
+    if order.len() < n {
+        return Err((succ, emitted.iter().map(|&done| !done).collect()));
+    }
+    Ok(order)
 }
 
 fn reference_emit_consumes(model: &Model, blocks: &[Box<dyn Block>], input: ConnectorId) -> bool {

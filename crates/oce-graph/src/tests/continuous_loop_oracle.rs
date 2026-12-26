@@ -17,7 +17,7 @@ use crate::build_driver_of;
 use crate::continuous;
 
 /// splitmix64: a fixed, seeded sequence, so every run draws the same models.
-struct Draw(u64);
+pub(super) struct Draw(pub(super) u64);
 
 impl Draw {
     fn next(&mut self) -> u64 {
@@ -28,7 +28,7 @@ impl Draw {
         z ^ (z >> 31)
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub(super) fn below(&mut self, n: usize) -> usize {
         (self.next() % n as u64) as usize
     }
 }
@@ -101,7 +101,7 @@ fn wide_params(class: &str, draw: &mut Draw) -> Vec<(String, Value)> {
 /// Between 3 and 16 blocks, each input driven by a random output of its type or (one in five)
 /// left undriven. With `wide`, a third of the blocks are drawn from [`WIDE`]; without it the
 /// draw is the one this test has always made.
-fn random_model(draw: &mut Draw, wide: bool) -> ModelBuilder {
+pub(super) fn random_model(draw: &mut Draw, wide: bool) -> ModelBuilder {
     let mut b = ModelBuilder::default();
     let blocks = 3 + draw.below(14);
     for _ in 0..blocks {

@@ -527,6 +527,12 @@ fn build_outputs<'a>(
 /// Step 9: the carried order is a permutation of the blocks and respects emit-before: for every
 /// connection into an input its consumer reads at emit time, the producer is scheduled strictly
 /// earlier. Any such order gives the host's outputs; the host's tie-break need not be reproduced.
+///
+/// One pass over the blocks and one over the connections. An `[A]` block reads every input and is
+/// asked nothing. An `[S]` block is asked once per output for each connection into it, and every
+/// stateful registry class, the only ones a blob can name, has a fixed port count, so the pass is
+/// linear in the model (issue #1222; `oce-blocks`' `tests/feedthrough_inputs.rs` holds the class
+/// property and this crate's `tests/schedule_work.rs` the count).
 fn build_order(
     layout: &Layout<'_>,
     model: &Model,
@@ -567,11 +573,15 @@ fn build_order(
         else {
             continue;
         };
+        crate::work::steps(1);
         let (producer, consumer) = (from.block as usize, to.block as usize);
         let instance = blocks[consumer].as_ref();
         let reads_at_emit = instance.kind() == BlockKind::Algebraic || {
             let port = to.port as usize;
-            (0..model.blocks[consumer].outputs.len()).any(|out| instance.feeds_through(port, out))
+            (0..model.blocks[consumer].outputs.len()).any(|out| {
+                crate::work::queries(1);
+                instance.feeds_through(port, out)
+            })
         };
         if reads_at_emit && position_of[producer] >= position_of[consumer] {
             return Err(BlobError::InvalidSchedule {
