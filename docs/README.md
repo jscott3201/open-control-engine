@@ -150,13 +150,15 @@ covers specific signals and platforms, not every environment.
 ## Choose a site point
 
 First [fetch and verify AHU-0016](../README.md#verify-a-library-bundle) with
-network access. Library v0.3.1 supplies the graph, card and vectors. Expect
-seven scenarios passing and three mutants caught. Compare the stamped 0.13.0
+network access. Library v0.4.1 supplies the graph, card and vectors. Expect
+seven scenarios passing and three mutants caught. Compare the stamped 0.14.0
 receipt with the new run by outcome, not receipt ID. A passing command-overlap
 test cannot establish that a particular valve moved. Open the separate
-[AHU point dictionary](https://github.com/jscott3201/open-control-library/blob/v0.3.1/points/ahu.points.json)
+[AHU point dictionary](https://github.com/jscott3201/open-control-library/blob/v0.4.1/points/ahu.points.json)
 from the same tag; `fetch` does not include it in the bundle. Check equipment
-ownership, command versus feedback, units and site evidence.
+ownership, command versus feedback, units and site evidence. The library's
+[host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md)
+say when a host may show a rule's verdict and which values the site has to enter first.
 
 For a separate **offline** exercise use the synthetic gain fixture. From the
 checkout root with the CLI built, use the following function in a POSIX shell.
@@ -210,7 +212,7 @@ supplies converted values and decides whether outputs may drive equipment.
 
 For a larger independent check, see the [Library binding qualification](status-and-roadmap.md#library-binding-qualification).
 It uses frozen development commits and synthetic sites, separate from the
-Library v0.3.1 walkthrough above.
+Library v0.4.1 walkthrough above.
 
 ## Start here
 

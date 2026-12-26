@@ -50,23 +50,23 @@ content ID. It hasn't run a time series. To evaluate readings, use
 
 The [Open Control Library](https://github.com/jscott3201/open-control-library)
 provides rules, scenarios and point dictionaries. For example,
-[AHU-0016](https://github.com/jscott3201/open-control-library/blob/v0.3.1/faults/ahu/AHU-0016/card.md)
+[AHU-0016](https://github.com/jscott3201/open-control-library/blob/v0.4.1/faults/ahu/AHU-0016/card.md)
 asks whether heating and cooling valve **commands** overlap. From the engine
 root, with network access and no existing `AHU-0016` directory, run:
 
 ```sh
 cargo run --locked -p oce-cli -- fetch \
   AHU-0016@oce:canon1:6178acd87dbc5ff9e5df103dc8b20f95f96630020c857c31c65a3ae3713fd9dc \
-  --rev 5fafc77c4fca5fb148edc37a3fcb79693fd873c2
+  --rev 73c955e0d97e0356cc7c1797f11ff3068599fbd5
 ```
 
-The revision selects [library v0.3.1](https://github.com/jscott3201/open-control-library/tree/v0.3.1);
+The revision selects [library v0.4.1](https://github.com/jscott3201/open-control-library/tree/v0.4.1);
 the content ID selects the graph. [`oce fetch`](crates/leverage/oce-cli/README.md#oce-fetch)
 checks the files and runs the scenarios and deliberately broken variants
 (mutants) **on the engine you run**. Look for `"ok": true` and, under `fetch`,
 `"differing_catches": []`: the two runs agree on the first expectation
 that caught each mutant. The downloaded `AHU-0016/receipt.json` records the library's
-stamped engine (0.13.0). The commands here run Engine 0.13.0.
+stamped engine (0.14.0). The commands here run Engine 0.14.0.
 
 To see the current run's totals, verify the downloaded files locally:
 
@@ -77,12 +77,16 @@ cargo run --locked -p oce-cli -- verify AHU-0016/vectors.json \
 
 In the printed receipt, `body.totals.scenarios.pass` is 7 and
 `body.mutants.caught` is 3. To reproduce the original receipt, follow the library's
-[verification procedure](https://github.com/jscott3201/open-control-library/blob/v0.3.1/SCHEMA.md#verification)
-with its own `ENGINE_PIN`: Engine 0.13.0, commit `00ee4ddd`, for Library v0.3.1.
+[verification procedure](https://github.com/jscott3201/open-control-library/blob/v0.4.1/SCHEMA.md#verification)
+with its own `ENGINE_PIN`: Engine 0.14.0, commit `e0f3815f`, for Library v0.4.1.
 
-For a building, match each command to the correct valve on the same air handler,
-convert to percent and check the card's occupancy or fan condition. Test inputs
-cannot establish site eligibility or prove a valve moved. The
+For a building, match each command to the correct valve on the same air handler
+and convert to percent. The card asks for more before you may show a verdict: a
+supply fan proven on, and what the site knows of freeze protection, reheat and
+valve exercise. Until then the result is "not judged", never "healthy". The
+library's [host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md)
+say this for every rule. Test inputs cannot establish site eligibility or prove
+a valve moved. The
 [Open Control Ontology](https://github.com/jscott3201/open-control-ontology)
 explains extensions to Brick used in the dictionaries. The host resolves
 bindings; the engine needs values, not a running ontology service.
