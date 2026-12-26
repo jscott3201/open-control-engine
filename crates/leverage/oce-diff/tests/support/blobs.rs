@@ -40,6 +40,13 @@ pub fn golden_summary(name: &str) -> serde_json::Value {
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
+/// The facade's checked-in blob of a program compiled for a declared frame period of 10 s
+/// (`tests/fixtures/blob_declared_period.oceb`): the catalog fixture `multizone_vav_relief_fan`,
+/// whose golden records no period.
+pub fn declared_period_blob() -> Vec<u8> {
+    read_bytes(&facade_fixture("blob_declared_period.oceb"))
+}
+
 /// The release-0.4.0 blob the facade keeps unblessed to prove that another engine version's blob
 /// is refused (`tests/fixtures/blob_legacy.oceb`).
 pub fn legacy_blob() -> Vec<u8> {
@@ -82,6 +89,24 @@ pub fn reseal(blob: &mut [u8]) {
     let body = blob.len() - 4;
     let crc = crc32c(&blob[..body]);
     blob[body..].copy_from_slice(&crc.to_le_bytes());
+}
+
+/// The blob with a frame period of `seconds` recorded, resealed. `blob` records none and its
+/// program has no moving window, so this is the blob of that program compiled for the period:
+/// section 6 (its id, its length, the bits of the seconds) before the trailer, and the total
+/// length, found as the one place that states it.
+pub fn with_frame_period(blob: &[u8], seconds: f64) -> Vec<u8> {
+    let length = |bytes: usize| u32::try_from(bytes).expect("a short blob").to_le_bytes();
+    let at = only_occurrence(blob, &length(blob.len()), "the total length");
+    let mut changed = blob[..blob.len() - 4].to_vec();
+    changed.extend_from_slice(&6u32.to_le_bytes());
+    changed.extend_from_slice(&8u32.to_le_bytes());
+    changed.extend_from_slice(&seconds.to_bits().to_le_bytes());
+    changed.extend_from_slice(&[0; 4]);
+    let total = length(changed.len());
+    changed[at..at + 4].copy_from_slice(&total);
+    reseal(&mut changed);
+    changed
 }
 
 /// The offsets at which `needle` starts in `haystack`.

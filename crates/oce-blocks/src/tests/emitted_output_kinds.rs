@@ -154,8 +154,13 @@ fn drive(
         match block.kind() {
             BlockKind::Algebraic => block.step_algebraic(&cx, &values, &mut emit),
             BlockKind::Stateful => {
+                // The evaluator's order, and its two reasons to skip the advance.
+                if !cx.is_initial() && cx.step() != 0.0 {
+                    block.advance_state(&cx, &mut region);
+                }
                 block.emit_from_state(&cx, &values, &region, &mut emit);
                 block.update_state(&cx, &values, &mut region);
+                block.commit_state(&cx, &values, &mut region);
             }
         }
         for (port, kind) in outputs.iter().enumerate() {

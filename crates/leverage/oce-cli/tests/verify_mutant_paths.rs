@@ -101,7 +101,7 @@ fn write_set(set: &Path, paths: &[&str]) {
         "mutants": listed,
         "scenarios": [{
             "name": "both_closed",
-            "inputs": { "htg_vlv_cmd": 0.0, "clg_vlv_cmd": 0.0 },
+            "inputs": { "Valve_Position_Command__Heating_Valve": 0.0, "Valve_Position_Command__Cooling_Valve": 0.0 },
             "expect": [{ "output": "yFault", "from_s": 0, "to_s": 60, "equals": false }]
         }]
     });

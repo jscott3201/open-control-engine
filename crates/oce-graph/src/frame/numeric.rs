@@ -30,10 +30,14 @@ pub enum NumericPass {
     Seed,
     /// Occupied continuation during restore.
     StateEntry,
+    /// Interval state carried over the step, before output evaluation.
+    Advance,
     /// Output evaluation.
     Emit,
     /// State update.
     Update,
+    /// Held inputs and interval state stored for the next frame, after every update.
+    Commit,
 }
 
 /// Location within one block; expression names are interpreted with the block class.
@@ -112,8 +116,10 @@ impl fmt::Display for NumericFault {
                 let pass = match pass {
                     NumericPass::Seed => "seed",
                     NumericPass::StateEntry => "state entry",
+                    NumericPass::Advance => "advance",
                     NumericPass::Emit => "emit",
                     NumericPass::Update => "update",
+                    NumericPass::Commit => "commit",
                 };
                 write!(f, "{kind} in {class} (block {index}), {pass}, {site}")
             }
@@ -127,8 +133,10 @@ impl NumericFault {
         let pass = match fault.pass {
             Pass::Seed => NumericPass::Seed,
             Pass::StateEntry => NumericPass::StateEntry,
+            Pass::Advance => NumericPass::Advance,
             Pass::Emit => NumericPass::Emit,
             Pass::Update => NumericPass::Update,
+            Pass::Commit => NumericPass::Commit,
         };
         let site = match fault.fault.site {
             Site::Input(port) => NumericSite::Input(port),
@@ -188,7 +196,13 @@ impl fmt::Display for CheckedLoadError {
 pub enum CheckedFrameError {
     /// Ordinary frame admission failed before numeric observation.
     Admission(FrameRefusal),
-    /// First live non-finite value. A corrected frame can retry at the same time.
+    /// First live non-finite value. A corrected frame can retry at the same time, with one
+    /// exception. A block that integrates the input held since the last accepted frame can
+    /// overflow over the interval that ends at this one. The frame's own inputs have no part in
+    /// that, so this time and every later one are refused, whatever the inputs, unless the frame
+    /// resets the block. A frame at the last accepted time replaces a held input that comes from
+    /// host inputs alone. Where that does not help, go back to a state from before the block held
+    /// that input, or start fresh.
     Numeric(NumericFault),
     /// A custom emitter exceeded the registry-derived reservation.
     #[non_exhaustive]

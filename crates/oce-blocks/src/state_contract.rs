@@ -77,18 +77,35 @@ pub(crate) fn validate(class_path: &str, region: &[u64], state_t: f64) -> Result
             bool_word(region, 0)
         }
         // Each has a Real word first (the integral, the filter state, the limited value), then
-        // a Boolean one: the previous trigger, the warning latch, the previous `active`.
-        Validator::Integrator | Validator::Derivative | Validator::Ramp => {
-            expect_len(region, 2)?;
+        // a Boolean one: the previous trigger, the warning latch, the previous `active`. Their
+        // third word is the held `u`, which may be any Real, as both words of `LimitSlewRate` may.
+        Validator::Integrator | Validator::Ramp => {
+            expect_len(region, 3)?;
             bool_word(region, 1)
         }
-        Validator::LimitSlewRate => expect_len(region, 1),
+        Validator::Derivative => {
+            expect_len(region, 4)?;
+            bool_word(region, 1)?;
+            held_time_constant(region, 3)
+        }
+        Validator::LimitSlewRate => expect_len(region, 2),
         Validator::SunRiseSet => validate_sun_rise_set(region),
         Validator::Sampled
         | Validator::SampleTrigger
         | Validator::IntegerStage
         | Validator::Pid
         | Validator::MovingAverage => Err("state validator requires resolved block data".into()),
+    }
+}
+
+/// A held time constant: what every frame stores is floored, so a word that is NaN or below the
+/// floor was not written by the block. A step divided by it would leave the domain of the decay.
+fn held_time_constant(region: &[u64], index: usize) -> Result<(), String> {
+    let held = f64::from_bits(region[index]);
+    if held >= crate::reals_filters::MIN_PARAM {
+        Ok(())
+    } else {
+        Err("held time constant is not at or above its floor".into())
     }
 }
 
@@ -170,8 +187,9 @@ fn validate_proof(region: &[u64], state_t: f64) -> Result<(), String> {
 /// Validate a `CDL.Reals.MovingAverage` region against its resolved ring `capacity` and
 /// effective window `delta` (both derived from the block's `delta` parameter).
 ///
-/// The block stores the checkpoint of every accepted frame, so the newest checkpoint's time is
-/// the engine's previous accepted time `prev_t`, bit for bit.
+/// The block stores a checkpoint at every accepted frame that ends an interval, so the newest
+/// checkpoint's time equals the engine's previous accepted time `prev_t`. It equals it by value: a
+/// frame at `-0.0` after one at `+0.0` ends no interval, and the checkpoint keeps the first.
 pub(crate) fn validate_moving_average(
     region: &[u64],
     state_t: f64,
@@ -207,7 +225,7 @@ pub(crate) fn validate_moving_average(
         return Err("history no longer covers the window start".into());
     }
     let last = (head + len - 1) % capacity;
-    if region[RING + last] != prev_t.to_bits() {
+    if f64::from_bits(region[RING + last]) != prev_t {
         return Err("last history time differs from previous tick time".into());
     }
     Ok(())
@@ -337,7 +355,7 @@ mod tests {
         // PI, PD and PID as the enumeration values a qualified member grounds to: the reader
         // takes nothing else (issue #734, ruling R2), so an Integer here built PI three times.
         // Each variant really is built: its state words differ (PI, PD, PID).
-        for (ordinal, pid_words, reset_words) in [(2, 1, 2), (3, 1, 1), (4, 2, 3)] {
+        for (ordinal, pid_words, reset_words) in [(2, 2, 3), (3, 2, 2), (4, 3, 4)] {
             let params = ParamTable {
                 values: vec![(
                     Arc::from("controllerType"),
@@ -382,8 +400,10 @@ mod tests {
             let context = Ctx::new(0.0, &NoopDiagnostics)
                 .with_initial(true)
                 .with_step(0.0);
+            // The initial frame: the evaluator skips the advance.
             block.emit_from_state(&context, &inputs, &region, &mut |_, _| {});
             block.update_state(&context, &inputs, &mut region);
+            block.commit_state(&context, &inputs, &mut region);
             block
                 .validate_state(&region, 0.0, 0.0)
                 .unwrap_or_else(|error| panic!("{}: {error}", entry.class_path));
@@ -427,10 +447,14 @@ mod tests {
             ("CDL.Reals.Greater", 0, 2),
             ("CDL.Reals.IntegratorWithReset", 1, 2),
             ("CDL.Reals.Derivative", 1, 2),
+            // The held time constant: below the floor, negative, and NaN.
+            ("CDL.Reals.Derivative", 3, 0.99e-13f64.to_bits()),
+            ("CDL.Reals.Derivative", 3, (-1.0f64).to_bits()),
+            ("CDL.Reals.Derivative", 3, CANONICAL_NAN_BITS),
             ("CDL.Reals.MovingAverage", 3, 0),
             // The newest checkpoint, in the first slot, at another time than the previous frame.
-            ("CDL.Reals.MovingAverage", 5, (-1.0f64).to_bits()),
-            ("CDL.Reals.PIDWithReset", 1, 2),
+            ("CDL.Reals.MovingAverage", RING, (-1.0f64).to_bits()),
+            ("CDL.Reals.PIDWithReset", 2, 2),
             ("CDL.Reals.Ramp", 1, 2),
             ("CDL.Utilities.SunRiseSet", 3, 0),
         ];
@@ -460,6 +484,7 @@ mod tests {
                 .with_initial(true)
                 .with_step(0.0);
             block.update_state(&initial, &inputs, &mut region);
+            block.commit_state(&initial, &inputs, &mut region);
             block.validate_state(&region, 0.0, 0.0).unwrap();
             region[word] = bad_value;
             assert!(
@@ -492,26 +517,36 @@ mod tests {
         assert!(validate_proof(&[0; 24], state_t).is_err());
 
         // A capacity-8 ring with a 1 s window: checkpoints at the start (0) and at `prev_t`.
-        let mut moving = [0; 5 + 2 * 8];
+        let mut moving = [0; RING + 2 * 8];
         moving[1] = 0.0f64.to_bits();
         moving[3] = 2;
-        moving[5] = 0.0f64.to_bits();
-        moving[6] = prev_t.to_bits();
+        moving[RING] = 0.0f64.to_bits();
+        moving[RING + 1] = prev_t.to_bits();
         assert!(validate_moving_average(&moving, state_t, prev_t, 8, 1.0).is_ok());
-        // The newest checkpoint is judged against the engine's previous time, bit for bit.
+        // The newest checkpoint is judged against the engine's previous time.
         let mut early = moving;
-        early[6] = 1.5f64.to_bits();
+        early[RING + 1] = 1.5f64.to_bits();
         assert!(validate_moving_average(&early, state_t, prev_t, 8, 1.0).is_err());
         assert!(validate_moving_average(&early, state_t, 1.5, 8, 1.0).is_ok());
         let mut bad_order = moving;
-        bad_order[5] = prev_t.to_bits();
-        bad_order[6] = 1.0f64.to_bits();
+        bad_order[RING] = prev_t.to_bits();
+        bad_order[RING + 1] = 1.0f64.to_bits();
         assert!(validate_moving_average(&bad_order, state_t, 1.0, 8, 1.0).is_err());
         let mut bad_length = moving;
         bad_length[3] = 0;
         assert!(validate_moving_average(&bad_length, state_t, prev_t, 8, 1.0).is_err());
-        // The region of the layout that stored a previous time is one word too long.
-        assert!(validate_moving_average(&[0; 6 + 2 * 8], state_t, prev_t, 8, 1.0).is_err());
+        // The region of the layout without a held word is one word short, and one word more than
+        // the layout is refused too.
+        let short = [&moving[..RING - 1], &moving[RING..]].concat();
+        assert!(validate_moving_average(&short, state_t, prev_t, 8, 1.0).is_err());
+        let long = [&moving[..], &[0]].concat();
+        assert!(validate_moving_average(&long, state_t, prev_t, 8, 1.0).is_err());
+        // The newest checkpoint is at the previous time by value: a frame at `-0.0` after one at
+        // `+0.0` is a zero step, which stores no checkpoint.
+        let mut at_zero = [0; RING + 2 * 8];
+        at_zero[3] = 1;
+        assert!(validate_moving_average(&at_zero, 0.0, -0.0, 8, 1.0).is_ok());
+        assert!(validate_moving_average(&at_zero, 0.0, 0.0, 8, 1.0).is_ok());
 
         let variable_pulse = [0, 1.0f64.to_bits(), 0, 0];
         assert!(validate("CDL.Logical.VariablePulse", &variable_pulse, state_t).is_ok());

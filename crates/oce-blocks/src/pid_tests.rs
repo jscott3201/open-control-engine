@@ -1,12 +1,27 @@
-//! Tests for limited `CDL.Reals.PID` blocks. Expected traces are hand-derived from
-//! the documented PID recurrence and Buildings limited-PID wiring, not recorded from the
+//! Tests for limited `CDL.Reals.PID` blocks. Expected traces are hand-derived from the solution of
+//! the Buildings limited-PID equations with the error held between frames, not recorded from the
 //! implementation.
+//!
+//! `continuous_solution` compares whole traces with a separate oracle at several frame periods,
+//! `interval_rules` holds the rules of the hold (`docs/design/block-wise-hold.md` §1),
+//! `reset_values` what a reset of `PIDWithReset` stores, and `term_range` what terms and states
+//! beyond the double range do.
 
 use oce_model::Value;
 
 use super::{Block, BlockKind, NoopDiagnostics, Pid, PidWithReset};
+use crate::held_input_test_support::units_of;
 use crate::pid::ControllerConfig;
 use crate::tests::clocked_region::Region;
+
+#[path = "pid_tests/continuous_solution.rs"]
+mod continuous_solution;
+#[path = "pid_tests/interval_rules.rs"]
+mod interval_rules;
+#[path = "pid_tests/reset_values.rs"]
+mod reset_values;
+#[path = "pid_tests/term_range.rs"]
+mod term_range;
 
 fn cfg(controller_type: oce_model::SimpleController) -> ControllerConfig {
     ControllerConfig {
@@ -29,22 +44,17 @@ fn init_region(block: &dyn Block) -> Region {
     Region::seeded(block, &oce_model::ParamTable::default())
 }
 
+/// What `block` emits at `t`, its region unchanged.
 fn emit_real(block: &dyn Block, inputs: &[Value], region: &Region, t: f64) -> Value {
-    let diag = NoopDiagnostics;
-    let cx = region.ctx(t, &diag);
-    let mut out = None;
+    let mut out = Vec::new();
     if block.kind() == BlockKind::Algebraic {
-        block.step_algebraic(&cx, inputs, &mut |idx, val| {
-            assert_eq!(idx, 0, "PID has one output");
-            out = Some(val);
-        });
+        let cx = region.ctx(t, &NoopDiagnostics);
+        block.step_algebraic(&cx, inputs, &mut |_, value| out.push(value));
     } else {
-        block.emit_from_state(&cx, inputs, region, &mut |idx, val| {
-            assert_eq!(idx, 0, "PID has one output");
-            out = Some(val);
-        });
+        out = region.emitted(block, t, inputs);
     }
-    out.expect("PID must emit one output")
+    assert_eq!(out.len(), 1, "PID has one output");
+    out.remove(0)
 }
 
 /// What a freshly seeded `block` emits at its initial frame.
@@ -52,15 +62,26 @@ fn first_output(block: &dyn Block, inputs: &[Value]) -> Value {
     emit_real(block, inputs, &init_region(block), 0.0)
 }
 
+/// One whole frame of a stateful `block` at `t`.
 fn tick(block: &dyn Block, inputs: &[Value], region: &mut Region, t: f64) -> Value {
-    let y = emit_real(block, inputs, region, t);
-    if block.kind() == BlockKind::Stateful {
-        let diag = NoopDiagnostics;
-        let cx = region.ctx(t, &diag);
-        block.update_state(&cx, inputs, region);
+    region.frame(block, t, inputs, &NoopDiagnostics).remove(0)
+}
+
+fn real(value: &Value) -> f64 {
+    match value {
+        Value::Real(y) => *y,
+        other => panic!("expected a Real, got {other:?}"),
     }
-    region.accept(t);
-    y
+}
+
+fn state(region: &Region, word: usize) -> f64 {
+    f64::from_bits(region[word])
+}
+
+/// Within four units in the last place of `scale`, the largest term behind the value.
+fn assert_near(got: f64, want: f64, scale: f64) {
+    let units = units_of(scale, got, want);
+    assert!(units <= 4.0, "got {got:e}, want {want:e}: {units} units");
 }
 
 fn assert_real_bits(got: &Value, want: u64) {
@@ -114,15 +135,16 @@ fn pid_contract_feedthrough_and_state_layout_are_param_dependent() {
     assert!(p.feeds_through(0, 0));
     assert!(p.feeds_through(1, 0));
 
-    // One word for each of the integral, the derivative filter and the previous trigger.
-    assert_eq!(Pid { config: cfg(Pi) }.state_len(), 1);
-    assert_eq!(Pid { config: cfg(Pd) }.state_len(), 1);
+    // One word for each of the integral, the derivative filter, the held error and the previous
+    // trigger.
+    assert_eq!(Pid { config: cfg(Pi) }.state_len(), 2);
+    assert_eq!(Pid { config: cfg(Pd) }.state_len(), 2);
     assert_eq!(
         Pid {
             config: cfg(PidMode)
         }
         .state_len(),
-        2
+        3
     );
     assert_eq!(
         Pid {
@@ -159,14 +181,14 @@ fn pid_contract_feedthrough_and_state_layout_are_param_dependent() {
         assert_eq!(plain.event_input_role(1), None);
     }
 
-    assert_eq!(PidWithReset { config: cfg(Pi) }.state_len(), 2);
-    assert_eq!(PidWithReset { config: cfg(Pd) }.state_len(), 1);
+    assert_eq!(PidWithReset { config: cfg(Pi) }.state_len(), 3);
+    assert_eq!(PidWithReset { config: cfg(Pd) }.state_len(), 2);
     assert_eq!(
         PidWithReset {
             config: cfg(PidMode)
         }
         .state_len(),
-        3
+        4
     );
 }
 
@@ -289,7 +311,7 @@ fn pid_inactive_divisors_do_not_leak_nan_or_inf() {
         drive_pid(&pi, &[(0.0, 1.0, 0.0), (1.0, 1.0, 0.0), (2.0, 1.0, 0.0)]);
     assert_trace_bits(
         &pi_trace,
-        &[1.0f64.to_bits(), 1.0f64.to_bits(), 2.0f64.to_bits()],
+        &[1.0f64.to_bits(), 2.0f64.to_bits(), 3.0f64.to_bits()],
     );
 }
 
@@ -405,8 +427,9 @@ fn pid_anti_windup_leaves_saturation_promptly() {
         (5.0, -1.0, 0.0),
     ];
     let (trace, region) = drive_pid(&block, &steps);
-    // With y saturated at 1, antWinGai=(y_u-y)/(k*Ni) keeps xI at 1 instead of winding to 30.
-    // When the setpoint reverses at t=4, y immediately leaves the upper limit.
+    // With an error of 10 held from 0 s the integral rises from 0 toward 1 - 10 + 10 = 1 with the
+    // time constant Ti*Ni = 1 s: 1 - e^-4 at 4 s. The error of that frame puts the output at the
+    // lower limit at once, and the integral then relaxes toward 0 + 1 - 1 = 0.
     assert_trace_bits(
         &trace,
         &[
@@ -418,27 +441,20 @@ fn pid_anti_windup_leaves_saturation_promptly() {
             0.0f64.to_bits(),
         ],
     );
-    assert_eq!(region[0], 0.0f64.to_bits());
+    // (1 - e^-4) e^-1 at 5 s.
+    assert_near(state(&region, 0), 0.361_141_494_172_356_86, 1.0);
 
-    let mut no_aw_x = 0.0;
-    let mut no_aw_prev_t = None;
-    let mut no_aw_trace = Vec::new();
-    for &(t, u_s, u_m) in &steps {
-        let e = u_s - u_m;
-        no_aw_trace.push((e + no_aw_x).clamp(0.0, 1.0));
-        let dt = no_aw_prev_t.map_or(0.0, |prev| t - prev);
-        no_aw_x += e * dt;
-        no_aw_prev_t = Some(t);
-    }
-    assert_eq!(
-        no_aw_trace,
-        vec![1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
-        "without back-calculation the reversal remains saturated"
-    );
+    // Without back-calculation the integral reaches 40 and the output stays at the upper limit.
+    let without: f64 = steps
+        .windows(2)
+        .take(4)
+        .map(|pair| pair[0].1 * (pair[1].0 - pair[0].0))
+        .sum();
+    assert_eq!((without - 1.0).clamp(0.0, 1.0), 1.0);
 }
 
 #[test]
-fn pid_forward_euler_non_dyadic_residue_trace_is_hand_derived() {
+fn pid_integral_of_a_held_error_shows_the_residue_of_a_non_dyadic_grid() {
     use oce_model::SimpleController::Pi;
     let block = Pid {
         config: ControllerConfig {
@@ -460,25 +476,25 @@ fn pid_forward_euler_non_dyadic_residue_trace_is_hand_derived() {
         (0.5, 0.3, 0.0),
     ];
     let (trace, region) = drive_pid(&block, &steps);
-    // Hand-derived from xI0=0.1 and xI += 0.3*dt. The first nonzero increment is the rounded
-    // 0.3*0.1 = 0x3f9eb851eb851eb8; later dt values use the adjacent 0.1 encodings from decimal
-    // timestamps, so the add-rounding residue is visible in both y and xI bits.
+    // Hand-derived from xI = 0.1 and an increment of 0.3*h a frame, y = 0.3 + xI. The first
+    // increment is the rounded 0.3*0.1 = 0x3f9eb851eb851eb8; later steps use the adjacent 0.1
+    // encodings from decimal timestamps, so the rounding of the sum is visible in y and xI.
     assert_trace_bits(
         &trace,
         &[
-            0x3fd9_9999_9999_999a,
             0x3fd9_9999_9999_999a,
             0x3fdb_851e_b851_eb85,
             0x3fdd_70a3_d70a_3d70,
             0x3fdf_5c28_f5c2_8f5c,
             0x3fe0_a3d7_0a3d_70a4,
+            0x3fe1_9999_9999_999a,
         ],
     );
     assert_eq!(region[0], 0x3fd0_0000_0000_0000);
 }
 
 #[test]
-fn pid_derivative_filter_uses_yd_start_and_implicit_euler_update() {
+fn pid_derivative_filter_starts_from_yd_start_and_decays_exponentially() {
     use oce_model::SimpleController::Pd;
     let block = Pid {
         config: ControllerConfig {
@@ -494,22 +510,17 @@ fn pid_derivative_filter_uses_yd_start_and_implicit_euler_update() {
     };
     let steps = [(0.0, 1.0, 0.0), (0.5, 2.0, 0.0), (1.0, 2.0, 0.0)];
     let (trace, region) = drive_pid(&block, &steps);
-    // T=1, kDer=1. First emit uses yd_start=0.25 and first update initializes xD=1-0.25=0.75.
-    // With alpha=dt/T=0.5, xD=(0.75+0.5*2)/1.5=7/6 and yD=2-7/6=5/6 on
-    // the next emit; the final stored xD is (7/6+0.5*2)/1.5=13/9.
-    assert_trace_bits(
-        &trace,
-        &[
-            0x3ff4_0000_0000_0000,
-            0x400a_0000_0000_0000,
-            0x4006_aaaa_aaaa_aaaa,
-        ],
-    );
-    assert_eq!(region[0], 0x3ff7_1c71_c71c_71c8);
+    // Td/Nd = 1 and k*Nd = 1. Frame 0 emits yd_start = 0.25 and seeds xD = 1 - 0.25 = 0.75. The
+    // error of 1 acts until 0.5 s: xD = 1 - 0.25 e^-0.5 there, and y = 2 + (2 - xD). The error of 2
+    // acts from there: at 1 s, 2 - xD = (1 + 0.25 e^-0.5) e^-0.5.
+    assert_eq!(real(&trace[0]), 1.25);
+    assert_near(real(&trace[1]), 3.151_632_664_928_158_5, 2.0);
+    assert_near(real(&trace[2]), 2.698_500_520_005_494, 2.0);
+    assert_near(state(&region, 0), 1.301_499_479_994_506, 2.0);
 }
 
 #[test]
-fn pid_derivative_filter_is_bounded_in_formerly_divergent_regime() {
+fn pid_derivative_kick_is_gone_after_a_frame_of_many_filter_time_constants() {
     use oce_model::SimpleController::Pd;
     let block = Pid {
         config: ControllerConfig {
@@ -530,188 +541,10 @@ fn pid_derivative_filter_is_bounded_in_formerly_divergent_regime() {
         (4.0, 1.0, 0.0),
     ];
     let (trace, region) = drive_pid(&block, &steps);
-    // T=Td/Nd=0.01 and alpha=dt/T=100. Explicit Euler would make xD'=-99*xD+100e.
-    // Implicit Euler instead leaves a residual divided by 101 per tick:
-    // y=[0, 11, 1+10/101, 1+10/10201, 1+10/1030301].
-    assert_trace_bits(
-        &trace,
-        &[
-            0x0000_0000_0000_0000,
-            0x4026_0000_0000_0000,
-            0x3ff1_958b_67eb_b908,
-            0x3ff0_0403_ea37_8fc9,
-            0x3ff0_000a_2d68_788d,
-        ],
-    );
-    assert_eq!(region[0], 0x3fef_ffff_fad7_3d19);
-}
-
-#[test]
-fn pid_with_reset_emits_the_reset_at_the_rising_frame_and_held_high_does_not_re_reset() {
-    use oce_model::SimpleController::Pi;
-    let block = PidWithReset {
-        config: ControllerConfig {
-            controller_type: Pi,
-            k: 1.0,
-            ti: 1.0,
-            y_reset: 7.0,
-            y_min: -100.0,
-            y_max: 100.0,
-            ..ControllerConfig::default()
-        },
-    };
-    let steps = [
-        (0.0, 2.0, 0.0, false),
-        (1.0, 2.0, 0.0, true),
-        (2.0, 2.0, 0.0, true),
-        (3.0, 2.0, 0.0, false),
-    ];
-    let (trace, region) = drive_pid_with_reset(&block, &steps);
-    // The rising trigger at t=1 back-solves xI = 7 - yP = 5 from that frame's yP = 2 and emits
-    // 2 + 5 = 7; its update stores 5 with no Euler step. Held high at t=2: emits 7 and integrates
-    // (5 + 2 = 7) instead of re-resetting. t=3 emits 2 + 7 = 9 and integrates to 9.
-    assert_trace_bits(
-        &trace,
-        &[
-            2.0f64.to_bits(),
-            7.0f64.to_bits(),
-            7.0f64.to_bits(),
-            9.0f64.to_bits(),
-        ],
-    );
-    assert_eq!(region[0], 9.0f64.to_bits());
-    assert_eq!(region[1], 0, "trigger low is stored after the final tick");
-}
-
-#[test]
-fn pid_with_reset_pid_mode_pins_derivative_ordering_across_reset() {
-    use oce_model::SimpleController::Pid as PidMode;
-    let block = PidWithReset {
-        config: ControllerConfig {
-            controller_type: PidMode,
-            k: 1.0,
-            ti: 1.0,
-            td: 1.0,
-            nd: 1.0,
-            y_reset: 5.0,
-            y_min: -100.0,
-            y_max: 100.0,
-            ..ControllerConfig::default()
-        },
-    };
-    let steps = [
-        (0.0, 1.0, 0.0, false),
-        (1.0, 2.0, 0.0, true),
-        (2.0, 2.0, 0.0, true),
-        (3.0, 2.0, 0.0, false),
-    ];
-    let (trace, region) = drive_pid_with_reset(&block, &steps);
-    // At t=1 the reset back-solve uses that frame's yD = 2 - xD = 1 (xD is still 1), so
-    // xI = 5 - (yP + yD) = 2 and the frame emits 3 + 2 = 5. The update stores xI = 2 and advances
-    // xD from 1 to 1.5, so t=2 emits 2 + 0.5 + 2 = 4.5, pinning the discrete I/D ordering across
-    // the reset frame; t=3 emits 2 + 0.25 + 4 = 6.25.
-    assert_trace_bits(
-        &trace,
-        &[
-            0x3ff0_0000_0000_0000,
-            0x4014_0000_0000_0000,
-            0x4012_0000_0000_0000,
-            0x4019_0000_0000_0000,
-        ],
-    );
-    assert_eq!(region[0], 0x4018_0000_0000_0000);
-    assert_eq!(region[1], 0x3ffe_0000_0000_0000);
-    assert_eq!(region[2], 0, "trigger low is stored after the final tick");
-}
-
-#[test]
-fn pid_with_reset_extreme_reset_value_is_bit_pinned() {
-    use oce_model::SimpleController::Pi;
-    let block = PidWithReset {
-        config: ControllerConfig {
-            controller_type: Pi,
-            k: 1.0,
-            ti: 1.0,
-            y_reset: f64::MAX,
-            y_min: f64::NEG_INFINITY,
-            y_max: f64::INFINITY,
-            ..ControllerConfig::default()
-        },
-    };
-    let steps = [
-        (0.0, 1.0, 0.0, false),
-        (1.0, 1.0, 0.0, true),
-        (2.0, 1.0, 0.0, false),
-    ];
-    let (trace, region) = drive_pid_with_reset(&block, &steps);
-    // The rising frame back-solves xI = MAX - 1 = MAX and emits 1 + MAX = MAX.
-    assert_trace_bits(
-        &trace,
-        &[1.0f64.to_bits(), f64::MAX.to_bits(), f64::MAX.to_bits()],
-    );
-    assert_eq!(region[0], f64::MAX.to_bits());
-}
-
-#[test]
-fn pid_with_reset_non_finite_reset_parameter_path_is_pinned() {
-    use oce_model::SimpleController::Pi;
-
-    fn block(y_reset: f64) -> PidWithReset {
-        PidWithReset {
-            config: ControllerConfig {
-                controller_type: Pi,
-                k: 1.0,
-                ti: 1.0,
-                y_reset,
-                y_min: f64::NEG_INFINITY,
-                y_max: f64::INFINITY,
-                ..ControllerConfig::default()
-            },
-        }
-    }
-
-    let quiet_nan = f64::from_bits(0x7ff8_0000_0000_0000);
-    let negative_nan = f64::from_bits(0xfff8_0000_0000_0000);
-
-    let nan_block = block(quiet_nan);
-    let (nan_trace, nan_region) =
-        drive_pid_with_reset(&nan_block, &[(0.0, 1.0, 0.0, false), (1.0, 1.0, 0.0, true)]);
-    // The reset frame emits the NaN reset canonically and stores it canonically.
-    assert_trace_bits(&nan_trace, &[1.0f64.to_bits(), 0x7ff8_0000_0000_0000]);
-    assert_eq!(nan_region[0], 0x7ff8_0000_0000_0000);
-
-    let negative_nan_block = block(negative_nan);
-    let (negative_nan_trace, negative_nan_region) = drive_pid_with_reset(
-        &negative_nan_block,
-        &[(0.0, 1.0, 0.0, false), (1.0, 1.0, 0.0, true)],
-    );
-    assert_trace_bits(
-        &negative_nan_trace,
-        &[1.0f64.to_bits(), 0x7ff8_0000_0000_0000],
-    );
-    assert_eq!(negative_nan_region[0], 0x7ff8_0000_0000_0000);
-
-    let inf_block = block(f64::INFINITY);
-    let (inf_trace, inf_region) = drive_pid_with_reset(
-        &inf_block,
-        &[
-            (0.0, 1.0, 0.0, false),
-            (1.0, 1.0, 0.0, true),
-            (2.0, 1.0, 0.0, false),
-        ],
-    );
-    assert_trace_bits(
-        &inf_trace,
-        &[
-            1.0f64.to_bits(),
-            f64::INFINITY.to_bits(),
-            f64::INFINITY.to_bits(),
-        ],
-    );
-    // The reset frame emits and stores +Inf, and the next emit propagates it. That frame's
-    // update then evaluates the deferred non-finite anti-windup seam (`Inf - Inf`) and stores
-    // canonical NaN.
-    assert_eq!(inf_region[0], 0x7ff8_0000_0000_0000);
+    // Td/Nd = 0.01 s: a frame of 1 s is 100 time constants, and e^-100 of the kick of k*Nd = 10 is
+    // below the rounding of the error, so the filter state is the held error itself.
+    assert_trace_bits(&trace, &[0.0, 11.0, 1.0, 1.0, 1.0].map(f64::to_bits));
+    assert_eq!(region[0], 1.0f64.to_bits());
 }
 
 #[test]

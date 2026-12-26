@@ -1,9 +1,12 @@
 //! The in-repo replay gate (vectors note decision 19, owner ruling 10; M3 gate row "In-repo rules
 //! replay"; GitHub issue #522): the built `oce` binary verifies both in-repo library rules, read
 //! in place under `crates/oce-api/tests/fixtures/library_rules/`, and each run must exit 0 with
-//! stdout equal, byte for byte, to `oce-verify`'s golden receipt of that rule. It runs in the
-//! leverage lane, so every leverage and engine PR executes it. A change to a rule, its vectors or
-//! the engine that moves a receipt fails here until the receipts are re-blessed in `oce-verify`.
+//! stdout equal, byte for byte, to `oce-verify`'s golden receipt of that rule, and agree with the
+//! receipt the library issued for it, content ids included (what a receipt says of the Checked run
+//! aside, while the library's copies are older than issue #1279). It runs in the leverage lane, so
+//! every leverage and engine PR executes it. A change to the engine that moves a content id, a result or
+//! a frame count of either rule fails here, and re-blessing the golden receipts in `oce-verify`
+//! does not mend it: the library's receipts are copied, never re-issued in this repository.
 
 mod support;
 
@@ -60,100 +63,67 @@ fn library_sources_emit_the_copied_graphs_and_mutants() {
             }
         }
     }
-    assert_eq!(checked, 7, "two graphs and five mutants");
+    assert_eq!(checked, 9, "two graphs and seven mutants");
 }
 
-/// What stands in for a content id while two receipts are compared (issue #1235).
-const CONTENT_ID_PLACEHOLDER: &str = "<content id>";
-
-/// `value` with the value of every `content_id` member replaced by
-/// [`CONTENT_ID_PLACEHOLDER`], and the ids replaced, in document order. The member stays where
-/// it was, so two values that hold ids in different places still differ.
-fn with_content_ids_replaced(
-    value: &serde_json::Value,
-    ids: &mut Vec<String>,
-) -> serde_json::Value {
-    match value {
-        serde_json::Value::Object(members) => serde_json::Value::Object(
-            members
-                .iter()
-                .map(|(key, member)| {
-                    if key == "content_id" {
-                        ids.push(member.as_str().expect("an id is a string").to_owned());
-                        (key.clone(), CONTENT_ID_PLACEHOLDER.into())
-                    } else {
-                        (key.clone(), with_content_ids_replaced(member, ids))
-                    }
-                })
-                .collect(),
-        ),
-        serde_json::Value::Array(items) => serde_json::Value::Array(
-            items
-                .iter()
-                .map(|item| with_content_ids_replaced(item, ids))
-                .collect(),
-        ),
-        other => other.clone(),
-    }
-}
-
-/// Whether the receipt this build issued agrees with the receipt the library issued for the same
-/// rule: the spec id, the pass result and the whole body.
+/// Compare the receipt this build issued for a rule with the receipt the library issued for it:
+/// the content id, the spec id, the pass result and the whole body, which holds each mutant's
+/// content id. The library's receipt records the engine version that stamped it, and its receipt
+/// id covers that version, so those two are pinned by the golden receipt alone.
 ///
-/// **Interim, issue #1235.** The copied receipts were issued by the library on engine 0.9.0. Since
-/// issue #1234 a content id no longer covers the engine's state layout, so every id was
-/// re-stamped once and the ids those receipts record (the subject's, and each mutant's inside
-/// the body) are of the earlier stamping. The copies are byte-for-byte upstream files and are not
-/// edited here, so until the library re-issues on an engine with that change and the engine
-/// copies the files again, the comparison leaves out the value of each `content_id` member and
-/// nothing else: the member is replaced by a placeholder where it stands, so each side must hold
-/// the same number of them in the same places, and each value must be a well-formed id. The check
-/// that every recorded id is of the earlier stamping is what ends the interim: it fails as soon as
-/// re-issued copies arrive, and the comparison then goes back to the ids themselves.
-fn agrees_apart_from_content_ids(
+/// A receipt issued before every scenario ran in Checked execution too (issue #1279) says nothing
+/// of that run, so against such a copy this build's three members about it are held to what they
+/// must say of a rule that a host accepts, then left out of the comparison ([`before_checked`]).
+fn compare_with_library(
     issued: &serde_json::Value,
     library: &serde_json::Value,
 ) -> Result<(), String> {
-    for key in ["spec_id", "passed"] {
-        if issued[key] != library[key] || issued[key].is_null() {
+    for key in ["content_id", "spec_id", "passed"] {
+        if issued[key].is_null() || issued[key] != library[key] {
             return Err(format!("{key}: {} against {}", issued[key], library[key]));
         }
     }
-    let (mut issued_ids, mut library_ids) = (Vec::new(), Vec::new());
-    for key in ["content_id", "body"] {
-        if issued[key].is_null() || library[key].is_null() {
-            return Err(format!("{key} is missing"));
-        }
+    let mut body = issued["body"].clone();
+    if library["body"]["totals"]["checked_frames"].is_null() {
+        before_checked(&mut body)?;
     }
-    issued_ids.push(issued["content_id"].as_str().unwrap_or("").to_owned());
-    library_ids.push(library["content_id"].as_str().unwrap_or("").to_owned());
-    let issued_body = with_content_ids_replaced(&issued["body"], &mut issued_ids);
-    let library_body = with_content_ids_replaced(&library["body"], &mut library_ids);
-    if issued_body != library_body {
-        return Err("body: differs outside the values of its content ids".to_owned());
-    }
-    if issued_ids.len() != library_ids.len() {
-        return Err(format!(
-            "{} content ids against {}",
-            issued_ids.len(),
-            library_ids.len()
-        ));
-    }
-    for (issued, library) in issued_ids.iter().zip(&library_ids) {
-        for id in [issued, library] {
-            let digest = id.strip_prefix("oce:canon1:").unwrap_or("");
-            if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(format!("`{id}` is not a content id"));
-            }
-        }
-        if issued == library {
-            return Err(format!(
-                "{issued} is recorded by the library's receipt: the copies were re-issued, so \
-                 compare the content ids again and close issue #1235"
-            ));
-        }
+    if body.is_null() || body != library["body"] {
+        return Err(format!("body: {body:#}\nagainst {:#}", library["body"]));
     }
     Ok(())
+}
+
+/// Take what `body` says of the Checked run out of it: each scenario's `checked` and
+/// `reference_status`, and the totals' `checked_frames`. Each must say that Checked execution
+/// accepted every frame Reference execution did, and that the verdict is the comparison's.
+fn before_checked(body: &mut serde_json::Value) -> Result<(), String> {
+    fn take(object: &mut serde_json::Value, key: &str) -> serde_json::Value {
+        object
+            .as_object_mut()
+            .and_then(|object| object.remove(key))
+            .unwrap_or_default()
+    }
+    let same = |what: &str, found: serde_json::Value, wanted: &serde_json::Value| {
+        if found.is_null() || found != *wanted {
+            return Err(format!("body: {what} is {found}, not {wanted}"));
+        }
+        Ok(())
+    };
+    for scenario in body["scenarios"].as_array_mut().into_iter().flatten() {
+        let reference_status = take(scenario, "reference_status");
+        same("reference_status", reference_status, &scenario["status"])?;
+        let checked = take(scenario, "checked");
+        let accepted = serde_json::json!({ "frames": scenario["frames"] });
+        same("checked", checked, &accepted)?;
+    }
+    let checked_frames = take(&mut body["totals"], "checked_frames");
+    same("checked_frames", checked_frames, &body["totals"]["frames"])
+}
+
+/// The receipt the library issued for `rule`, as copied.
+fn library_receipt(rule: &str) -> serde_json::Value {
+    let path = crate_dir().join(LIBRARY).join(rule).join("receipt.json");
+    serde_json::from_slice(&fs::read(path).expect("the library's receipt")).unwrap()
 }
 
 #[test]
@@ -164,12 +134,8 @@ fn both_in_repo_rules_verify_to_their_golden_receipts() {
         let run = oce(&["verify", &vectors, "--subject", &subject], b"");
         assert_eq!(run.code, 0, "{rule}\n{}", run.transcript());
         assert!(run.stderr.is_empty(), "{rule}: {}", run.transcript());
-        let original = fs::read(crate_dir().join(LIBRARY).join(rule).join("receipt.json")).unwrap();
-        // The engine version is part of the receipt id. The local golden below pins both, and
-        // the content ids the comparison with the library's receipt leaves out (issue #1235).
-        let library: serde_json::Value = serde_json::from_slice(&original).unwrap();
         let issued: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
-        agrees_apart_from_content_ids(&issued, &library)
+        compare_with_library(&issued, &library_receipt(rule))
             .unwrap_or_else(|why| panic!("{rule}: {why}"));
         assert!(
             run.stdout == golden(rule),
@@ -180,113 +146,54 @@ fn both_in_repo_rules_verify_to_their_golden_receipts() {
 }
 
 #[test]
-fn the_comparison_with_a_library_receipt_ignores_content_id_values_and_nothing_else() {
+fn the_comparison_with_a_library_receipt_sees_every_content_id() {
+    let mut mutants = 0;
     for rule in ["AHU-0016", "AHU-0004"] {
-        let library: serde_json::Value = serde_json::from_slice(
-            &fs::read(crate_dir().join(LIBRARY).join(rule).join("receipt.json")).unwrap(),
-        )
-        .unwrap();
+        let library = library_receipt(rule);
         let issued: serde_json::Value = serde_json::from_slice(&golden(rule)).unwrap();
-        assert_eq!(agrees_apart_from_content_ids(&issued, &library), Ok(()));
-        // The receipts do hold ids to leave out, and a body to compare.
-        let mut ids = Vec::new();
-        let body = with_content_ids_replaced(&library["body"], &mut ids);
-        assert!(body["scenarios"].as_array().is_some_and(|s| !s.is_empty()));
-        assert_eq!(body["status"], "pass");
-
-        let refused = |edit: &dyn Fn(&mut serde_json::Value)| {
+        assert_eq!(compare_with_library(&issued, &library), Ok(()));
+        // `differs` is the member that a receipt edited at `pointer` is refused for.
+        let differs = |pointer: &str, value: serde_json::Value| {
             let mut edited = issued.clone();
-            edit(&mut edited);
-            assert_ne!(edited, issued, "{rule}: the edit changed nothing");
-            agrees_apart_from_content_ids(&edited, &library)
-                .expect_err("an edited receipt must not agree")
+            let member = edited.pointer_mut(pointer).expect("the member");
+            assert_ne!(
+                *member, value,
+                "{rule}: {pointer}: the edit changes nothing"
+            );
+            *member = value;
+            let why = compare_with_library(&edited, &library).expect_err("an edited receipt");
+            why.split(':').next().unwrap().to_owned()
         };
-        // A failed run.
-        assert!(refused(&|r| r["passed"] = false.into()).starts_with("passed"));
-        // Another set of vectors.
-        assert!(refused(&|r| r["spec_id"] = "oce:vectors:other".into()).starts_with("spec_id"));
-        // A wrong body: its status, one scenario's status, a total, the clock.
-        assert!(refused(&|r| r["body"]["status"] = "fail".into()).starts_with("body"));
-        assert!(
-            refused(&|r| r["body"]["scenarios"][0]["status"] = "fail".into()).starts_with("body")
+        // The id of another well-formed subject, then no id at all.
+        let other = format!("oce:canon1:{}", "0".repeat(64));
+        assert_eq!(differs("/content_id", other.clone().into()), "content_id");
+        assert_eq!(
+            differs("/content_id", serde_json::Value::Null),
+            "content_id"
         );
-        assert!(refused(&|r| r["body"]["clock"]["step_s"] = 61.into()).starts_with("body"));
-        assert!(
-            refused(&|r| {
-                let scenarios = r["body"]["scenarios"].as_array_mut().unwrap();
-                scenarios.pop();
-            })
-            .starts_with("body")
+        let entries = issued["body"]["mutants"]["entries"].as_array().unwrap();
+        for index in 0..entries.len() {
+            let id = format!("/body/mutants/entries/{index}/content_id");
+            assert_eq!(differs(&id, other.clone().into()), "body");
+            mutants += 1;
+        }
+        assert_eq!(differs("/spec_id", "spec:other".into()), "spec_id");
+        assert_eq!(differs("/passed", false.into()), "passed");
+        assert_eq!(differs("/body/scenarios/0/status", "fail".into()), "body");
+        assert_eq!(
+            differs("/body/scenarios/0/reference_status", "fail".into()),
+            "body"
         );
-        // A content id that is missing, malformed, or an id of the library's stamping.
-        assert!(
-            refused(&|r| {
-                r.as_object_mut().unwrap().remove("content_id");
-            })
-            .starts_with("content_id")
+        assert_eq!(
+            differs("/body/scenarios/0/checked/frames/refused", 1.into()),
+            "body"
         );
-        assert!(
-            refused(&|r| r["content_id"] = "oce:canon1:00".into()).contains("is not a content id")
-        );
-        let recorded = library["content_id"].clone();
-        assert!(refused(&|r| r["content_id"] = recorded.clone()).contains("issue #1235"));
-        // An id named anything else is compared like every other member.
-        assert!(
-            refused(&|r| r["body"]["clock"]["content_id_of_clock"] = "x".into())
-                .starts_with("body")
+        assert_eq!(
+            differs("/body/totals/checked_frames/executed", 1.into()),
+            "body"
         );
     }
-    // A mutant's id inside the body is left out like the subject's; a mutant's verdict is not.
-    let library: serde_json::Value = serde_json::from_slice(
-        &fs::read(crate_dir().join(LIBRARY).join("AHU-0016/receipt.json")).unwrap(),
-    )
-    .unwrap();
-    let issued: serde_json::Value = serde_json::from_slice(&golden("AHU-0016")).unwrap();
-    let mut ids = Vec::new();
-    with_content_ids_replaced(&library["body"], &mut ids);
-    assert_eq!(ids.len(), 3, "three mutants in the library's receipt");
-    let mut survived = issued.clone();
-    survived["body"]["mutants"]["entries"][0]["status"] = "survived".into();
-    assert!(
-        agrees_apart_from_content_ids(&survived, &library)
-            .unwrap_err()
-            .starts_with("body")
-    );
-    let mut fewer = issued.clone();
-    fewer["body"]["mutants"]["entries"]
-        .as_array_mut()
-        .unwrap()
-        .pop();
-    assert!(
-        agrees_apart_from_content_ids(&fewer, &library)
-            .unwrap_err()
-            .starts_with("body")
-    );
-    // An id that moved to another member, or went missing where the library holds one, is a
-    // difference of position: the placeholder stands only where an id stood.
-    let mut misplaced = issued.clone();
-    let entry = misplaced["body"]["mutants"]["entries"][0]
-        .as_object_mut()
-        .unwrap();
-    let id = entry.remove("content_id").expect("the mutant's id");
-    assert!(
-        agrees_apart_from_content_ids(&misplaced, &library)
-            .unwrap_err()
-            .starts_with("body")
-    );
-    misplaced["body"]["clock"]["content_id"] = id;
-    assert!(
-        agrees_apart_from_content_ids(&misplaced, &library)
-            .unwrap_err()
-            .starts_with("body")
-    );
-    let mut recorded = issued;
-    recorded["body"]["mutants"]["entries"][1]["content_id"] = ids[1].clone().into();
-    assert!(
-        agrees_apart_from_content_ids(&recorded, &library)
-            .unwrap_err()
-            .contains("issue #1235")
-    );
+    assert_eq!(mutants, 7, "every mutant of both rules has an id");
 }
 
 #[test]

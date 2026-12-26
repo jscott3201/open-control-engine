@@ -205,10 +205,13 @@ exit: 1
     "mode": "tolerance"
   },
   "content_id": "oce:canon1:ada7496b36be92db7dee44ff328533b6764bd3561652645241c0341522c91612",
-  "engine_version": "0.13.0",
+  "engine_version": "0.14.0",
+  "execution_modes": [
+    "reference"
+  ],
   "kind": "commissioning",
   "passed": false,
-  "receipt_id": "receipt:fnv1a128:019b12949f95bc4e95f5078bfe31de9d",
+  "receipt_id": "receipt:fnv1a128:cbde4f454c2e830f28f230b615745cb2",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:268d862461b0b585c0bcfa9e9ef5d847",
   "timings": {

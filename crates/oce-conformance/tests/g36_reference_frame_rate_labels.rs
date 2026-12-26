@@ -1,13 +1,15 @@
 //! Frame-rate-dependence labels on the G36 Tier-A sequence references, derived from the fixtures.
 //!
-//! golden-gen integrates every CDL `PID`/`PIDWithReset` integrator with the forward-Euler
-//! recurrence the engine also uses: `xI += (k/Ti)*(e - (yU - y)/(k*Ni))*dt`, with `dt` the golden's
-//! frame step. Applied to the integrator's own time constant `Ti/k`, forward Euler has the
-//! amplification factor `1 - k*dt/Ti`; at `k*dt/Ti >= 2` that factor reaches `-1` or below, so
-//! the discrete recurrence no longer tracks the continuous PI and the values (typically a
-//! saturate-every-frame alternation) depend on the frame step. Such signals must carry a
-//! `frame_rate_dependence` note. Below the threshold the same recurrence is used but is treated
-//! as frame-step-insensitive at the golden's step; no current fixture lies in `[0.2, 2)`.
+//! golden-gen takes the exact response of every CDL `PID`/`PIDWithReset` integrator to the error
+//! each frame holds until the next one, as the engine does (`docs/design/pid-held-input-step.md`).
+//! Splitting a frame under unchanged inputs therefore leaves the output where it was, whatever
+//! `k*dt/Ti`. What remains is the hold: where the error comes through a block whose output moves
+//! between frames, such as a `MovingAverage`, the loop sees that error only at frames. An error
+//! that moves by `d` over a frame of length `dt` is integrated as if it had stayed, which misses
+//! up to `(k/Ti)*d*dt/2`. At `k*dt/Ti >= 2` that is the whole move or more, and the signals the PI
+//! reaches must carry a `frame_rate_dependence` note. No current loop with a moving error lies in
+//! `[0.2, 2)`. `g36_frame_period_independence` runs the engine at finer frames and finds the same
+//! set.
 //!
 //! A golden scenario is surveyed against the fixture of the same name, or, for an additional
 //! scenario of an existing fixture (such as a finer frame step), against the fixture named in
@@ -16,21 +18,24 @@
 //! This suite reads each fixture's PI blocks, resolves `controllerType`, `k` and `Ti` through the
 //! fixture's parameter bindings (falling back to the vendored CDL defaults only where the fixture
 //! leaves a parameter unset), takes the largest step of the golden's time grid, and follows the
-//! fixture's connections to find the root outputs each PI reaches. A PI scenario that is not in
-//! the documented ratio table, an unresolvable parameter, or a reached output without a known
-//! golden signal fails the suite rather than passing silently.
+//! fixture's connections back to the blocks each error comes from and on to the root outputs each
+//! PI reaches. A PI scenario that is not in the documented table, an unresolvable parameter, or a
+//! reached output without a known golden signal fails the suite rather than passing silently.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-/// `k*dt/Ti` at or above which forward Euler leaves its stability region for the integrator.
+mod fixture;
+use fixture::{Fixture, IntegratingPi};
+
+/// `k*dt/Ti` at or above which an error that moves between frames, held over one, misses the whole
+/// move or more.
 const FRAME_RATE_THRESHOLD: f64 = 2.0;
 const FIXTURE_DIR: &str = "crates/oce-cxf/tests/fixtures/g36";
 const GOLDEN_DIR: &str = "tools/golden-gen/goldens/G36";
 const CDL_REALS: &str = "third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/Reals";
-const SIMPLE_CONTROLLER: &str = "Buildings.Controls.OBC.CDL.Types.SimpleController.";
 
 /// Golden scenarios that reuse another scenario's fixture: `(golden scenario, fixture name)`.
 const SCENARIO_FIXTURES: [(&str, &str); 1] = [(
@@ -38,53 +43,34 @@ const SCENARIO_FIXTURES: [(&str, &str); 1] = [(
     "multizone_vav_freeze_protection",
 )];
 
-/// The largest `k*dt/Ti` of every G36 golden scenario with an integrating PI, as documented in
+/// The largest `k*dt/Ti` of every G36 golden scenario with an integrating PI, and the classes in
+/// it that move the error of such a PI between frames, as documented in
 /// `docs/verification-evidence.md` and the `frame_rate_dependence` field docs.
-const DOCUMENTED_RATIOS: [(&str, f64); 12] = [
-    ("cooling_only_controller", 0.1),
-    ("cooling_only_dampers", 0.2),
+const DOCUMENTED_LOOPS: [(&str, f64, &[&str]); 12] = [
+    ("cooling_only_controller", 0.1, &["PIDWithReset"]),
+    ("cooling_only_dampers", 0.2, &[]),
     (
         "multizone_vav_economizer_controller_single_damper_relief_damper_fixed_21",
         120.0,
+        &[],
     ),
-    ("multizone_vav_economizer_limits_common", 0.05 / 120.0),
-    ("multizone_vav_freeze_protection", 120.0),
-    ("multizone_vav_freeze_protection_fine_step", 0.125),
-    ("multizone_vav_return_fan_airflow_tracking", 2.0),
-    ("multizone_vav_return_fan_direct_pressure", 2.0),
-    ("multizone_vav_supply_fan", 0.1 / 60.0),
-    ("multizone_vav_supply_signals", 0.05 / 600.0),
-    ("thermal_zones_control_loops", 0.1 * 60.0 / 900.0),
-    ("vav_single_zone", 0.25 / 20.0),
+    ("multizone_vav_economizer_limits_common", 0.05 / 120.0, &[]),
+    ("multizone_vav_freeze_protection", 120.0, &[]),
+    ("multizone_vav_freeze_protection_fine_step", 0.125, &[]),
+    ("multizone_vav_return_fan_airflow_tracking", 2.0, &[]),
+    (
+        "multizone_vav_return_fan_direct_pressure",
+        2.0,
+        &["MovingAverage"],
+    ),
+    ("multizone_vav_supply_fan", 0.1 / 60.0, &["FirstOrderHold"]),
+    ("multizone_vav_supply_signals", 0.05 / 600.0, &[]),
+    ("thermal_zones_control_loops", 0.1 * 60.0 / 900.0, &[]),
+    ("vav_single_zone", 0.25 / 20.0, &[]),
 ];
 
-/// `(scenario, fixture root output, golden signal)` for outputs reached by an at-threshold PI.
-const OUTPUT_SIGNALS: [(&str, &str, &str); 8] = [
-    (
-        "multizone_vav_economizer_controller_single_damper_relief_damper_fixed_21",
-        "yOutDam_min",
-        "outdoor_damper_min_limit",
-    ),
-    (
-        "multizone_vav_economizer_controller_single_damper_relief_damper_fixed_21",
-        "yOutDam",
-        "outdoor_damper_command",
-    ),
-    (
-        "multizone_vav_economizer_controller_single_damper_relief_damper_fixed_21",
-        "yRetDam",
-        "return_damper_command",
-    ),
-    (
-        "multizone_vav_freeze_protection",
-        "yHeaCoi",
-        "heating_coil_command",
-    ),
-    (
-        "multizone_vav_return_fan_airflow_tracking",
-        "yRetFan",
-        "return_fan_speed",
-    ),
+/// `(scenario, fixture root output, golden signal)` for outputs that need a note.
+const OUTPUT_SIGNALS: [(&str, &str, &str); 3] = [
     (
         "multizone_vav_return_fan_direct_pressure",
         "dpDisSet",
@@ -102,35 +88,19 @@ const OUTPUT_SIGNALS: [(&str, &str, &str); 8] = [
     ),
 ];
 
-/// Vendored source declarations behind each labelled scenario's `Ti = 0.5 s`.
-const LABELLED_SOURCE_DECLARATIONS: [(&str, &str, &[&str]); 4] = [
-    (
-        "multizone_vav_freeze_protection",
-        "AHUs/MultiZone/VAV/SetPoints/FreezeProtection.mo",
-        &["parameter Real Ti(unit=\"s\")=0.5"],
-    ),
-    (
-        "multizone_vav_economizer_controller_single_damper_relief_damper_fixed_21",
-        "AHUs/MultiZone/VAV/Economizers/Controller.mo",
-        &["parameter Real TiMinOA(unit=\"s\")=0.5", "final Ti=TiMinOA"],
-    ),
-    (
-        "multizone_vav_return_fan_airflow_tracking",
-        "AHUs/MultiZone/VAV/SetPoints/ReturnFanAirflowTracking.mo",
-        &["parameter Real Ti( final unit=\"s\", final quantity=\"Time\")=0.5"],
-    ),
-    (
-        "multizone_vav_return_fan_direct_pressure",
-        "AHUs/MultiZone/VAV/SetPoints/ReturnFanDirectPressure.mo",
-        &["parameter Real Ti( final unit=\"s\", final quantity=\"Time\")=0.5"],
-    ),
-];
+/// The note golden-gen gives the source of every signal of a scenario with an integrating PI.
+const SHARED_LISTING: &str = "docs/design/pid-held-input-step.md";
 
-/// One integrating PI block in a fixture.
-struct IntegratingPi {
-    block: String,
-    ratio: f64,
-    reached_outputs: BTreeSet<String>,
+/// Vendored source declarations behind each labelled scenario's `Ti = 0.5 s`.
+const LABELLED_SOURCE_DECLARATIONS: [(&str, &str, &[&str]); 1] = [(
+    "multizone_vav_return_fan_direct_pressure",
+    "AHUs/MultiZone/VAV/SetPoints/ReturnFanDirectPressure.mo",
+    &["parameter Real Ti( final unit=\"s\", final quantity=\"Time\")=0.5"],
+)];
+
+/// Whether a PI needs a note on the signals it reaches.
+fn depends_on_the_frame_period(pi: &IntegratingPi) -> bool {
+    !pi.moving_error.is_empty() && pi.ratio >= FRAME_RATE_THRESHOLD
 }
 
 fn repository_root() -> PathBuf {
@@ -154,192 +124,6 @@ fn normalized(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn as_list(value: &Value) -> Vec<&Value> {
-    match value {
-        Value::Null => Vec::new(),
-        Value::Array(items) => items.iter().collect(),
-        item => vec![item],
-    }
-}
-
-fn parent(id: &str) -> Option<&str> {
-    let (scope, _) = id.rsplit_once('.')?;
-    scope.contains('#').then_some(scope)
-}
-
-fn type_name(node: &Value) -> &str {
-    node["@type"].as_str().unwrap_or("")
-}
-
-/// A parameter value: a number, or a `SimpleController` literal.
-#[derive(Debug, PartialEq)]
-enum Resolved {
-    Number(f64),
-    Controller(String),
-}
-
-struct Fixture {
-    scenario: String,
-    root: String,
-    nodes: BTreeMap<String, Value>,
-    edges: BTreeMap<String, Vec<String>>,
-}
-
-impl Fixture {
-    fn load(path: &Path) -> Self {
-        let document = read_json(path);
-        let graph = document["@graph"].as_array().expect("fixture graph");
-        let scenario = path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .expect("fixture name")
-            .to_string();
-        let root = graph[0]["@id"].as_str().expect("root id").to_string();
-        assert_eq!(
-            graph[0]["S231:label"],
-            scenario,
-            "{} must start with its root block",
-            path.display()
-        );
-        let mut nodes = BTreeMap::new();
-        let mut edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for node in graph {
-            let Some(id) = node["@id"].as_str() else {
-                continue;
-            };
-            for target in as_list(&node["S231:isConnectedTo"]) {
-                let target = target["@id"].as_str().expect("connection target id");
-                edges
-                    .entry(id.to_string())
-                    .or_default()
-                    .push(target.to_string());
-            }
-            nodes.insert(id.to_string(), node.clone());
-        }
-        Self {
-            scenario,
-            root,
-            nodes,
-            edges,
-        }
-    }
-
-    /// Resolve `block.name`, following name references outward through enclosing scopes.
-    fn parameter(&self, block: &str, name: &str) -> Option<Resolved> {
-        let mut node = self.nodes.get(&format!("{block}.{name}"))?;
-        for _ in 0..16 {
-            let value = &node["S231:value"];
-            let text = value
-                .as_str()
-                .or_else(|| value["@value"].as_str())
-                .unwrap_or_else(|| panic!("{}.{name} has no value", block));
-            if let Ok(number) = text.parse::<f64>() {
-                return Some(Resolved::Number(number));
-            }
-            if let Some(literal) = text.strip_prefix(SIMPLE_CONTROLLER) {
-                return Some(Resolved::Controller(literal.to_string()));
-            }
-            // Search the parameter's own scope (its siblings) and then each enclosing scope,
-            // never matching the parameter itself (a block's `k` bound to an outer `k`).
-            let id = node["@id"].as_str().expect("parameter id");
-            let mut scope = parent(id);
-            let mut found = None;
-            while let Some(candidate) = scope {
-                let target_id = format!("{candidate}.{text}");
-                if target_id != id
-                    && let Some(target) = self.nodes.get(&target_id)
-                {
-                    found = Some(target);
-                    break;
-                }
-                scope = parent(candidate);
-            }
-            node = found.unwrap_or_else(|| {
-                panic!(
-                    "{}: unresolvable parameter reference `{text}` for {block}.{name}",
-                    self.scenario
-                )
-            });
-        }
-        panic!(
-            "{}: parameter chain for {block}.{name} is too deep",
-            self.scenario
-        )
-    }
-
-    fn outputs_of(&self, block: &str) -> Vec<String> {
-        let prefix = format!("{block}.");
-        self.nodes
-            .iter()
-            .filter(|(id, node)| {
-                id.strip_prefix(&prefix)
-                    .is_some_and(|rest| !rest.contains('.'))
-                    && type_name(node).ends_with("Output")
-            })
-            .map(|(id, _)| id.clone())
-            .collect()
-    }
-
-    /// Root output names reachable from `block`'s outputs through connections and blocks.
-    fn reached_root_outputs(&self, block: &str) -> BTreeSet<String> {
-        let mut stack = self.outputs_of(block);
-        let mut seen = BTreeSet::new();
-        let mut reached = BTreeSet::new();
-        while let Some(connector) = stack.pop() {
-            if !seen.insert(connector.clone()) {
-                continue;
-            }
-            let node = self.nodes.get(&connector);
-            let kind = node.map_or("", type_name);
-            let owner = parent(&connector).unwrap_or("");
-            if owner == self.root && kind.ends_with("Output") {
-                reached.insert(connector[self.root.len() + 1..].to_string());
-            }
-            if owner != self.root && kind.ends_with("Input") {
-                stack.extend(self.outputs_of(owner));
-            }
-            stack.extend(self.edges.get(&connector).into_iter().flatten().cloned());
-        }
-        reached
-    }
-
-    fn integrating_pis(&self, frame_step: f64) -> Vec<IntegratingPi> {
-        let mut out = Vec::new();
-        for (id, node) in &self.nodes {
-            let kind = type_name(node);
-            if !(kind.ends_with("CDL.Reals.PID") || kind.ends_with("CDL.Reals.PIDWithReset")) {
-                continue;
-            }
-            let controller = match self.parameter(id, "controllerType") {
-                None => "PI".to_string(),
-                Some(Resolved::Controller(literal)) => literal,
-                Some(other) => panic!("{id} controllerType resolved to {other:?}"),
-            };
-            if !matches!(controller.as_str(), "PI" | "PID") {
-                assert!(
-                    matches!(controller.as_str(), "P" | "PD"),
-                    "{id}: unrecognised controllerType {controller}"
-                );
-                continue;
-            }
-            let number = |name: &str, default: f64| match self.parameter(id, name) {
-                None => default,
-                Some(Resolved::Number(value)) => value,
-                Some(other) => panic!("{id}.{name} resolved to {other:?}"),
-            };
-            let k = number("k", 1.0);
-            let ti = number("Ti", 0.5);
-            assert!(k > 0.0 && ti > 0.0, "{id}: non-positive k={k} or Ti={ti}");
-            out.push(IntegratingPi {
-                block: id.clone(),
-                ratio: k * frame_step / ti,
-                reached_outputs: self.reached_root_outputs(id),
-            });
-        }
-        out
-    }
-}
-
 /// Largest step of a golden's time grid; zero for a single-row golden.
 fn frame_step(scenario_dir: &Path) -> f64 {
     let csv = read_text(&scenario_dir.join("reference.csv"));
@@ -359,8 +143,15 @@ fn frame_step(scenario_dir: &Path) -> f64 {
         .fold(0.0, f64::max)
 }
 
+/// Largest `k*dt/Ti` of a scenario and the classes that move an error of its PIs between frames.
+#[derive(Debug, PartialEq)]
+struct Loops {
+    ratio: f64,
+    moving_error: BTreeSet<String>,
+}
+
 struct Survey {
-    ratios: BTreeMap<String, f64>,
+    loops: BTreeMap<String, Loops>,
     required_labels: BTreeSet<(String, String)>,
 }
 
@@ -372,7 +163,7 @@ fn survey() -> Survey {
         .filter(|path| path.is_dir())
         .collect::<Vec<_>>();
     goldens.sort();
-    let mut ratios = BTreeMap::new();
+    let mut loops = BTreeMap::new();
     let mut required_labels = BTreeSet::new();
     let mut surveyed = 0;
     for golden in goldens {
@@ -398,9 +189,16 @@ fn survey() -> Survey {
         surveyed += 1;
         let pis = fixture.integrating_pis(frame_step(&golden));
         if let Some(max) = pis.iter().map(|pi| pi.ratio).reduce(f64::max) {
-            ratios.insert(fixture.scenario.clone(), max);
+            let moving_error = pis.iter().flat_map(|pi| pi.moving_error.clone()).collect();
+            loops.insert(
+                fixture.scenario.clone(),
+                Loops {
+                    ratio: max,
+                    moving_error,
+                },
+            );
         }
-        for pi in pis.iter().filter(|pi| pi.ratio >= FRAME_RATE_THRESHOLD) {
+        for pi in pis.iter().filter(|pi| depends_on_the_frame_period(pi)) {
             assert!(
                 !pi.reached_outputs.is_empty(),
                 "{} reaches no root output",
@@ -427,7 +225,7 @@ fn survey() -> Survey {
         "expected the full G36 fixture set, surveyed {surveyed}"
     );
     Survey {
-        ratios,
+        loops,
         required_labels,
     }
 }
@@ -468,29 +266,57 @@ fn stated_ratio(ratio: f64) -> String {
     format!("k*dt/Ti={ratio:.0}")
 }
 
-#[test]
-fn every_integrating_pi_ratio_is_documented() {
-    let ratios = survey().ratios;
-    let documented = DOCUMENTED_RATIOS
+/// The fixtures that hold a PID class with an integral.
+pub(crate) fn fixtures_with_an_integrating_pi() -> BTreeSet<String> {
+    let mut scenarios = survey().loops.into_keys().collect::<BTreeSet<_>>();
+    for (scenario, _) in SCENARIO_FIXTURES {
+        assert!(scenarios.remove(scenario), "{scenario} holds a PI");
+    }
+    scenarios
+}
+
+/// `(scenario, fixture root output)` of every signal that must carry a note.
+pub(crate) fn frame_rate_dependent_outputs() -> BTreeSet<(&'static str, &'static str)> {
+    OUTPUT_SIGNALS
         .iter()
-        .map(|(scenario, ratio)| (scenario.to_string(), *ratio))
+        .map(|(scenario, output, _)| (*scenario, *output))
+        .collect()
+}
+
+#[test]
+fn every_integrating_pi_loop_is_documented() {
+    let loops = survey().loops;
+    let documented = DOCUMENTED_LOOPS
+        .iter()
+        .map(|(scenario, ratio, moving)| (scenario.to_string(), (*ratio, *moving)))
         .collect::<BTreeMap<_, _>>();
     assert_eq!(
-        ratios.keys().collect::<Vec<_>>(),
+        loops.keys().collect::<Vec<_>>(),
         documented.keys().collect::<Vec<_>>(),
         "a G36 fixture gained or lost an integrating PI; review its frame-rate dependence and \
-         update DOCUMENTED_RATIOS and the docs"
+         update DOCUMENTED_LOOPS and the docs"
     );
-    for (scenario, ratio) in &ratios {
-        let expected = documented[scenario];
+    for (
+        scenario,
+        Loops {
+            ratio,
+            moving_error,
+        },
+    ) in &loops
+    {
+        let (expected, moving) = documented[scenario];
         assert!(
             (ratio - expected).abs() <= expected * 1e-12,
             "{scenario}: k*dt/Ti is {ratio}, documented {expected}"
         );
         assert!(
-            *ratio >= FRAME_RATE_THRESHOLD || *ratio <= 0.2,
-            "{scenario}: k*dt/Ti={ratio} lies between 0.2 and the threshold; decide whether it \
-             is frame-step sensitive before relying on the threshold"
+            moving_error.iter().eq(moving),
+            "{scenario}: {moving_error:?} move the error between frames, documented {moving:?}"
+        );
+        assert!(
+            moving.is_empty() || *ratio >= FRAME_RATE_THRESHOLD || *ratio <= 0.2,
+            "{scenario}: k*dt/Ti={ratio} with a moving error lies between 0.2 and the threshold; \
+             decide whether it is frame-step sensitive before relying on the threshold"
         );
     }
 }
@@ -515,31 +341,76 @@ fn every_scenario_fixture_mapping_names_a_golden_and_a_distinct_fixture() {
 }
 
 #[test]
-fn signals_reached_by_an_at_threshold_pi_are_exactly_the_labelled_signals() {
+fn signals_reached_by_a_pi_with_a_moving_error_at_the_threshold_are_exactly_the_labelled_signals() {
     let required = survey().required_labels;
     let labelled = frame_rate_notes().into_keys().collect::<BTreeSet<_>>();
     assert_eq!(
         labelled, required,
-        "frame_rate_dependence labels must be exactly the signals an integrating PI with \
-         k*dt/Ti >= {FRAME_RATE_THRESHOLD} reaches"
+        "frame_rate_dependence labels must be exactly the signals that an integrating PI with \
+         an error that moves between frames and k*dt/Ti >= {FRAME_RATE_THRESHOLD} reaches"
     );
+    let listed = OUTPUT_SIGNALS
+        .iter()
+        .map(|(scenario, _, signal)| (scenario.to_string(), signal.to_string()))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(required, listed, "OUTPUT_SIGNALS lists no other signal");
 }
 
 #[test]
 fn frame_rate_notes_state_their_ratio_and_disclaim_independence() {
-    let ratios = survey().ratios;
+    let loops = survey().loops;
     for ((scenario, signal), (note, source)) in frame_rate_notes() {
-        let ratio = stated_ratio(ratios[&scenario]);
+        let ratio = stated_ratio(loops[&scenario].ratio);
         assert!(
             note.contains(&ratio),
             "{scenario}/{signal} note must state {ratio}: {note}"
         );
+        for class in &loops[&scenario].moving_error {
+            assert!(
+                note.contains(class.as_str()),
+                "{scenario}/{signal} note must name {class}: {note}"
+            );
+        }
         assert!(
             source.contains("frame-rate dependent")
                 && !source.contains("independent re-derivation"),
             "{scenario}/{signal} source must not claim an independent derivation: {source}"
         );
     }
+}
+
+#[test]
+fn every_scenario_with_an_integrating_pi_says_that_the_engine_shares_its_listing() {
+    let holding_a_pi = survey().loops.into_keys().collect::<BTreeSet<_>>();
+    let root = repository_root().join(GOLDEN_DIR);
+    let mut saying_so = BTreeSet::new();
+    for entry in std::fs::read_dir(&root).expect("enumerate G36 goldens") {
+        let dir = entry.expect("golden entry").path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let scenario = dir.file_name().and_then(|name| name.to_str());
+        let scenario = scenario.expect("scenario name").to_string();
+        for entry in std::fs::read_dir(&dir).expect("enumerate golden dir") {
+            let path = entry.expect("golden file").path();
+            if !path.to_string_lossy().ends_with(".prov.json") {
+                continue;
+            }
+            let record = read_json(&path);
+            let source = record["source"].as_str().expect("source");
+            assert_eq!(
+                source.contains(SHARED_LISTING),
+                holding_a_pi.contains(&scenario),
+                "{}: {source}",
+                path.display()
+            );
+            if source.contains(SHARED_LISTING) {
+                assert!(source.contains("which the engine shares"), "{source}");
+                saying_so.insert(scenario.clone());
+            }
+        }
+    }
+    assert_eq!(saying_so, holding_a_pi);
 }
 
 #[test]

@@ -6,10 +6,10 @@ For implementation contracts and contributor material, skip to the [reference ma
 
 ## Run a sequence
 
-This walkthrough uses **Engine 0.13.0**. Use the [tagged checkout](../README.md#try-the-oce-cli)
+This walkthrough uses **Engine 0.14.0**. Use the [tagged checkout](../README.md#try-the-oce-cli)
 for a release build or the exact commit shown in your preview. Coming from
-0.12.0? [Check the migration steps](status-and-roadmap.md#move-from-0120-to-0130)
-before loading existing models. Releases before 0.12.0 lack `points`, `doc` and `bind`.
+0.13.0? [Check the migration steps](status-and-roadmap.md#move-from-0130-to-0140)
+before you run existing models. Releases before 0.12.0 lack `points`, `doc` and `bind`.
 
 With Git, rustup and a native linker, start a POSIX shell at the checkout root.
 Use the default Cargo target directory:
@@ -23,7 +23,7 @@ sequence=crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce
 "$oce" check "$sequence"
 ```
 
-Expect `oce 0.13.0`, successful validation and a load report with `ok: true`
+Expect `oce 0.14.0`, successful validation and a load report with `ok: true`
 and `block_count: 2`. The first build may download dependencies. Keep this shell
 open for the remaining commands. If you see `not-found`, check the working
 directory and the report's `input` path. If a command is unrecognized, rebuild
@@ -150,13 +150,15 @@ covers specific signals and platforms, not every environment.
 ## Choose a site point
 
 First [fetch and verify AHU-0016](../README.md#verify-a-library-bundle) with
-network access. Library v0.3.1 supplies the graph, card and vectors. Expect
-seven scenarios passing and three mutants caught. Compare the stamped 0.13.0
+network access. Library v0.4.1 supplies the graph, card and vectors. Expect
+seven scenarios passing and three mutants caught. Compare the stamped 0.14.0
 receipt with the new run by outcome, not receipt ID. A passing command-overlap
 test cannot establish that a particular valve moved. Open the separate
-[AHU point dictionary](https://github.com/jscott3201/open-control-library/blob/v0.3.1/points/ahu.points.json)
+[AHU point dictionary](https://github.com/jscott3201/open-control-library/blob/v0.4.1/points/ahu.points.json)
 from the same tag; `fetch` does not include it in the bundle. Check equipment
-ownership, command versus feedback, units and site evidence.
+ownership, command versus feedback, units and site evidence. The library's
+[host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md)
+say when a host may show a rule's verdict and which values the site has to enter first.
 
 For a separate **offline** exercise use the synthetic gain fixture. From the
 checkout root with the CLI built, use the following function in a POSIX shell.
@@ -198,6 +200,10 @@ bind_gain "$work/invalid.json" || echo "exit $?"
   for a digest mismatch, recover the exact subject bytes. Do not reuse an
   earlier selection.
 
+Some inputs have no point to choose: a number that belongs to one unit, or a
+signal that the host computes. The binder's guide shows
+[how to bind each](../crates/leverage/oce-bind/README.md#an-input-with-no-building-point).
+
 The fixture demonstrates decisions, not site qualification. Before preparing
 a [live plan](../crates/leverage/oce-bind/README.md#host-lifecycle), verify source
 provenance and refresh site facts independently. Suspend use on policy or
@@ -206,7 +212,7 @@ supplies converted values and decides whether outputs may drive equipment.
 
 For a larger independent check, see the [Library binding qualification](status-and-roadmap.md#library-binding-qualification).
 It uses frozen development commits and synthetic sites, separate from the
-Library v0.3.1 walkthrough above.
+Library v0.4.1 walkthrough above.
 
 ## Start here
 
@@ -253,7 +259,7 @@ questions its reviewer ruled on; the contracts above remain the authority for sh
 | [Canonical content id](design/content-id.md) | What one canonical content id covers: the loaded flat graph with names inside and namespaces stripped, its `OCECANON` byte encoding, SHA-256 and the `oce:canon1:` format, the blob header and compatibility descriptor that carry it, and the two-column pin of current corpus ids, with a worked byte dump |
 | [Importer (`oce-author`)](design/importer.md) | How library CXF and frozen v0 graph JSON enter the authoring model, which constructs return a typed `ImportError`, and how preserving local root qualifiers keeps the original content IDs for 40 of 46 G36 fixtures |
 | [Authoring conditional instances and block-port bounds](design/conditional-instances.md) | Issues #486 and #487: representing guards and port bounds in both forms, preserving the source through specialization, and proving G36 identity |
-| [Vectors, the verify replayer and receipts](design/vectors.md) | The one vector format (`oce/vectors/v1`, changed in place until 1.0.0): the set clock, constant and step inputs, exact `equals` windows, tolerance windows (`within`, `of`, `when` and the set-level `envelope`, ruled on 2026-11-20 for issue #656 and built by #684) and diagnostics at an instant; how `oce-verify` binds a set to a loaded sequence and replays it on `oce-replay`; the vector receipt under the shared header; mutant mode and its score; the error-code table; the `oce verify` verb; and the in-repo fixtures that are rewritten, with the owner's rulings recorded |
+| [Vectors, the verify replayer and receipts](design/vectors.md) | The one vector format (`oce/vectors/v1`, changed in place until 1.0.0): the set clock, constant and step inputs, exact `equals` windows, tolerance windows (`within`, `of`, `when` and the set-level `envelope`, ruled on 2026-11-20 for issue #656 and built by #684) and diagnostics at an instant; how `oce-verify` binds a set to a loaded sequence and replays it on `oce-replay`, in Reference and in Checked execution; the vector receipt under the shared header; mutant mode and its score; the error-code table; the `oce verify` verb; and the in-repo fixtures that are rewritten, with the owner's rulings recorded |
 | [Conformance kit for external CXF emitters](design/conformance-kit.md) | Issue #669, ruled on 2026-11-28 (two owner rulings, the rest accepted as recommended): what `oce verify --conformance <DIR>` reads (a manifest and an emitter's CXF documents for a kit compiled into `oce`), what it checks (a warning-free load and each case's vectors), what it prints (the `oce-report/1` report with a `conformance` object and a receipt per case) and what a green run may claim, grounded in OBC §7 and §8; ten rulings, the last moving the build out of M3, to land before #369's first build PR |
 | [Bounding a vector run's work](design/vector-work-budget.md) | Issue #561, ruled by the owner on 2026-11-11: four budgets on one `run_vectors` call (frames, compared instants, bytes loaded, and frames weighted by document bytes), each checked at bind before any load but the subject's first, with the measured costs, the worst cases today and at the defaults, the corpus arithmetic behind the defaults, the rejected alternatives and the ten rulings |
 | [Load each vector document once](design/vector-document-reuse.md) | Issue #569, ruled 2026-12-12: fresh runs from a validated document, parameter isolation, the load-byte charge and the receipt comparison |
@@ -281,7 +287,7 @@ questions its reviewer ruled on; the contracts above remain the authority for sh
 | [`SECURITY.md`](../SECURITY.md) | Reporting, threat model, and the known hardening limit |
 | [`oce` CLI](../crates/leverage/oce-cli/README.md) | The `oce` command-line tool: its commands, the exit codes and the JSON report contract an agent can branch on |
 | [`oce-vocab`](../crates/leverage/oce-vocab/README.md) | The block vocabulary: the generated and curated data files, the note kinds, the joined view and how to regenerate and curate |
-| [`oce-verify`](../crates/leverage/oce-verify/README.md) | The vector format `oce/vectors/v1` and the run as built: what a load checks and in what order, the bounds, the canonical form and `spec_id`, how a set is bound to a subject and each scenario replayed and compared, mutant mode and its score, the receipt and its `receipt_id`, the error codes and the pinned JSON Schema |
+| [`oce-verify`](../crates/leverage/oce-verify/README.md) | The vector format `oce/vectors/v1` and the run as built: what a load checks and in what order, the bounds, the canonical form and `spec_id`, how a set is bound to a subject and each scenario replayed in both execution modes and compared, mutant mode and its score, the receipt and its `receipt_id`, the error codes and the pinned JSON Schema |
 | [`oce-diff`](../crates/leverage/oce-diff/README.md) | The structural diff as built: block identity and the bounded rename pass, the `oce-diff/1` data with its four sections and their kinds, what an invalid model means to it, the two renderers, how its cost is pinned and how the goldens regenerate |
 | [`oce-registry`](../crates/leverage/oce-registry/README.md) | Registry schema, path grammar and offline bundle verification |
 | [`oce-bind`](../crates/leverage/oce-bind/README.md) | Offline site binding for required inputs, decision evidence and revalidated live frame plans; the JSON Schema and fixtures for an `oce/bind/v1` request |

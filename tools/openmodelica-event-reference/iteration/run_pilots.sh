@@ -13,7 +13,7 @@
 # checked by their git tree hash, and clean; that script's header says how to fetch them. The
 # image is the one it pins too. The image and both library pins are read from that script, so the
 # pin advance of issue #1187 moves these runs with the committed event evidence. --image names
-# another image for a run outside the pin (as the note's 1.27.1 runs were): it must be given by
+# another image for a run outside the pin (as the note's 1.27.1 runs were at the time): it must be given by
 # digest, <repository>@sha256:<64 hex digits>, and be present already, since no run pulls, and
 # every record of the run says the image is not the pin. OUTPUT is created if absent, once every
 # check on the arguments, the libraries and the image has passed; a failed check says which and

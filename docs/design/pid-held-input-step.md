@@ -3,10 +3,13 @@
 **Design note for [#1207](https://github.com/jscott3201/open-control-engine/issues/1207).** It
 states, as a normative algorithm, the step that the [hold note](block-wise-hold.md) (§5) left
 out: how `Reals.PID` and `Reals.PIDWithReset` move their integrator and filter states across one
-interval in which the error is held. The build step that transcribes it is B7 of the hold note,
-[#1214](https://github.com/jscott3201/open-control-engine/issues/1214). This note changes no
-engine code, golden or published claim. It adds a reference under `tools/pid-held-input-step/`:
-the listing transcribed line for line, an independent oracle, and a fuzz driver.
+interval in which the error is held. The build step is B7 of the hold note, in two parts:
+[#1229](https://github.com/jscott3201/open-control-engine/issues/1229) transcribes the listing
+into `crates/oce-blocks/src/held_input/pid_step.rs`, and
+[#1214](https://github.com/jscott3201/open-control-engine/issues/1214) makes the two classes call
+it. Both are built. This note itself changed no engine code, golden or published claim. It adds a reference under
+`tools/pid-held-input-step/`: the listing transcribed line for line, an independent oracle, and a
+fuzz driver.
 
 **The listing in §3 governs.** The prose around it explains and argues; where prose and listing
 disagree, the listing is right and the prose has a defect. A kernel is a transcription of the
@@ -489,6 +492,25 @@ at commit refuses the frame and names the stored word. In Reference execution th
 and the output is NaN until a reset of `PIDWithReset` reloads the integral, a snapshot restore,
 or a rebuild.
 
+**Erratum (2026-12-25, [#1214](https://github.com/jscott3201/open-control-engine/issues/1214)):
+where Checked execution refuses, and what a reset clears.**
+
+- Checked execution refuses such a frame at emit, not at commit, and one frame earlier than the
+  text above has it: the emit of the frame that *supplies* the error forms the same `P` and `D`
+  and observes each (`proportional-term`, `derivative-term`, `proportional-plus-derivative`).
+  Nothing of the frame is stored, so in Checked execution rule R meets no held error.
+- A reset loads `y_reset − (P + D)`, so it clears a NaN integral only where `P` and `D` of its own
+  frame are finite. In the PI mode that is any frame with an ordinary error. In the PID mode a NaN
+  or infinite error also reaches the filter state (F1), which a reset does not write, and the
+  output then stays NaN until a restore or a rebuild. After a finite error that rule R turned into
+  a NaN integral, the filter state is finite, and a reset works as soon as `D` is representable
+  again. The PD mode has no reset.
+- The emit forms `D` as I2 does (R5), but no rule stands before it as I1 stands before I2, so in
+  Reference execution it meets an `e` or `x_D` that is not finite. It returns such a halved
+  difference itself and does not call `Q`: H2.2 tests the exponent before anything looks at the
+  mantissa, and with `2·k·Nd ≥ 2^1024` a NaN would come out as an infinity, which the limiter shows
+  as an ordinary output. The step is unchanged.
+
 **What rule R gives up.**
 
 - *Answers that exist.* The exact integrator state is an ordinary double in a good part of the
@@ -768,10 +790,10 @@ owner's; the others are the lead's.
 
 | # | Decision | By | Reason, and what it costs |
 | --- | --- | --- | --- |
-| R1 | **Rule R: when the block's own `P` or `D₀` is not representable, the integrator state becomes NaN** (I3). In Reference execution it sticks until a reset of `PIDWithReset`, a snapshot restore or a rebuild; Checked execution refuses the frame. | Owner | As the vendored source does: its own equations form the same infinite term in binary64. And it is visible. Holding `x_I` for the frame would be silently wrong once the error returns to range; a bound on `k` and `Nd` at load would refuse ordinary tunings. Cost: a representable state is discarded in roughly a quarter of the frames the rule applies to (§5). |
+| R1 | **Rule R: when the block's own `P` or `D₀` is not representable, the integrator state becomes NaN** (I3). In Reference execution it sticks until a reset of `PIDWithReset`, a snapshot restore or a rebuild (§5 has an erratum on the reset); Checked execution refuses the frame. | Owner | As the vendored source does: its own equations form the same infinite term in binary64. And it is visible. Holding `x_I` for the frame would be silently wrong once the error returns to range; a bound on `k` and `Nd` at load would refuse ordinary tunings. Cost: a representable state is discarded in roughly a quarter of the frames the rule applies to (§5). |
 | R2 | **A non-finite held error or state gives a NaN integrator state** (I1), **and the filter state follows `e + x_D`** (F1). | Lead | At a limit `x_I = L + ε − P − D` is an `∞ − ∞`; an infinite integrator state of the error's sign is no more use to a host. This answers what the hold note left open about an infinite held error. |
 | R3 | **The reference stays under `tools/pid-held-input-step/`.** | Lead | It is a tool, not a page. Cost accepted: the path is outside the documentation paths of `scripts/ci/classify-changes.sh`, so a change to it runs the determinism lane and `scripts/ci/proof-row.sh` names the engine row, though no crate changes. |
-| R4 | **`frexp` and `scalbn` are exported from the maths module for the PID step.** | Lead | The listing needs the two exact operations of C3; the pinned `libm` has both and `math.rs` exports neither today. #1214 exports them with a test against the bit-level definition; #1209 may carry them instead. They are exact, so they add no strict-bit observation. |
+| R4 | **`frexp` and `scalbn` are exported from the maths module for the PID step.** | Lead | The listing needs the two exact operations of C3; the pinned `libm` has both. #1209 exported them from `math.rs` with a test against the bit-level definition, and the kernel of #1229 is their first caller. They are exact, so they add no strict-bit observation. |
 | R5 | **The emit forms `P` and `D` as I2 does,** moved in #1214. | Lead | The regime is re-derived at each advance from `(P + D) + x_I` with `P = Q[k, e]` and `D = Q[k, Nd, e − x_D]`, which equal the plain products wherever no partial product overflows or is subnormal. Today's emit forms the derivative gain as `(k·Td)/(Td/Nd)`. A difference is a tie in the sense of §6 and harmless, but one form in both places is simpler to reason about. |
 
 **Rejected, with the reason:** for R1, holding `x_I` and a load bound, as above, and the
@@ -781,8 +803,10 @@ other script lives.
 
 ## 11. The test plan the build step owes
 
-[#1214](https://github.com/jscott3201/open-control-engine/issues/1214) transcribes §3 and
-proves the transcription with:
+[#1229](https://github.com/jscott3201/open-control-engine/issues/1229) transcribes §3 and
+proves the transcription with items 1 to 7. Items 8 and 9 are
+[#1214](https://github.com/jscott3201/open-control-engine/issues/1214)'s, which makes the classes
+call the kernel:
 
 1. **The helpers, exactly.** `XPROD`, `Q` and `LNQ` against exact rational arithmetic on
    factor lists that overflow, underflow and pass through subnormals in their partial products;
@@ -807,9 +831,9 @@ proves the transcription with:
    | `u₀ = 0` | V2 | `equality: u₀ = 0 in V2` (a quasi-steady case whose second phase starts with an excess of exactly zero) | yes |
 
    The last two reach their equality with this platform's `log` and `exp`. With the pinned
-   module #1214 sets `h` to its own kernel's `t_σ` for the fourth, and finds its own input for
-   the fifth: in the search made for this note roughly one quasi-steady case in ten reached
-   `u₀ = 0`.
+   module the test of #1229 sets `h` to its own kernel's `t_σ` for the fourth. The fifth needed
+   no input of its own: the named case reaches `u₀ = 0` with the pinned module too. (In the
+   search made for this note roughly one quasi-steady case in ten reached it.)
 4. **The strata,** from a fixture file written by `fuzz.py --fixtures`: each input as the
    sixteen hex digits of its bit pattern (`to_bits`), which no parser can round, and the
    oracle's states as decimal strings. The kernel's states meet the same tolerance in every
@@ -839,13 +863,22 @@ proves the transcription with:
    | exact resonance | `M2 exact resonance, h = 5e307, D0 < 0` |
    | a prescaled frame | `M4 w − L overflows` |
 
+   (Done in [#1214](https://github.com/jscott3201/open-control-engine/issues/1214), in the table
+   beside the corpus, `held_inputs.tsv`, as the hold note's erratum to D4 says. The entries drive
+   the classes, not the kernel, so each named case is two or three frames: the start state is
+   loaded with `xi_start` and `yd_start`, which holds it to what a first frame can show.)
+
 9. **The characterisation tests of the anti-windup defect (#1132) flip,** and the PID goldens
-   that move are listed in that pull request.
+   that move are listed in that pull request. (Done in #1214.)
 
 ## 12. Not verified
 
-- The listing has not been run against the pinned `libm`. Every number in §8 is from the
-  platform's maths library on one machine (macOS, arm64).
+- Every number in §8 is from the platform's maths library on one machine (macOS, arm64). #1229
+  repeated the run on the same machine with `exp`, `expm1` and `log` of the pinned `libm` 0.2.16
+  in `listing.py`: the 39 named and 110,000 random cases, nothing failed, worst error `2.9e-14`.
+  The kernel returned that listing's bits on 1,860,234 steps. The scripts for both are not in
+  the tree. On other machines the evidence is the fixture alone: the kernel's tests hold its
+  2,239 rows to the listing's bits, as digests, in every cell that runs them.
 - The oracle is the only source of exact values. It was written for this note by the same
   author as the listing; its independence is of code and formulation, not of person. It agrees
   with the round-4 review's quoted values on the inputs that review named.

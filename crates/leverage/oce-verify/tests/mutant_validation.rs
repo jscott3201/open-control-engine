@@ -55,8 +55,8 @@ fn a_mutant_whose_boundary_differs_by_one_port_is_an_error_naming_it() {
     for (bytes, path) in [
         // One input path renamed.
         (
-            edited(&ahu, &[("ahu_0016.htg_vlv_cmd", "ahu_0016.htg_valve")]),
-            format!("{AHU_0016}htg_valve"),
+            edited(&ahu, &[("Valve_Position_Command__Heating", "Heating")]),
+            format!("{AHU_0016}Heating_Valve"),
         ),
         // One output path renamed.
         (
@@ -173,8 +173,9 @@ fn the_mutants_bytes_are_bounded_together_at_their_limit() {
 }
 
 #[test]
-fn the_frame_budget_counts_every_mutant_once_per_scenario() {
-    // Seven scenarios of 31 ticks on the subject and on each of three mutants: 868 frames.
+fn the_frame_budget_counts_the_subject_twice_and_every_mutant_once_per_scenario() {
+    // Seven scenarios of 31 ticks on the subject in both modes and on each of three mutants in
+    // Reference execution: 217 * (2 + 3) frames.
     let under = |max_total_frames| VerifyOptions {
         limits: VerifyLimits {
             max_total_frames,
@@ -183,8 +184,8 @@ fn the_frame_budget_counts_every_mutant_once_per_scenario() {
         ..VerifyOptions::default()
     };
     let subject = library_subject("AHU-0016");
-    assert!(run_mutants_with(&mutant_set(), &subject, &ahu_mutants(), &under(868)).is_ok());
-    let error = run_mutants_with(&mutant_set(), &subject, &ahu_mutants(), &under(867))
+    assert!(run_mutants_with(&mutant_set(), &subject, &ahu_mutants(), &under(1_085)).is_ok());
+    let error = run_mutants_with(&mutant_set(), &subject, &ahu_mutants(), &under(1_084))
         .expect_err("one frame past");
     assert_eq!(error.code(), "too-many-frames");
 }
@@ -412,7 +413,7 @@ fn the_frame_budget_is_checked_before_any_mutant_is_judged() {
     // Owner ruling of 2026-11-11: the budget is arithmetic on the listed count, so a set over
     // it is `too-many-frames` whatever its mutants hold.
     let over = options(VerifyLimits {
-        max_total_frames: 867,
+        max_total_frames: 1_084,
         ..VerifyLimits::MAX
     });
     let mut missing = ahu_mutants();
@@ -445,7 +446,7 @@ fn the_frame_budget_is_checked_before_any_mutant_is_judged() {
     }
     // Over the byte bound too: the budget still wins.
     let both = options(VerifyLimits {
-        max_total_frames: 867,
+        max_total_frames: 1_084,
         max_mutant_bytes: 0,
         ..VerifyLimits::MAX
     });

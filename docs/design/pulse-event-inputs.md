@@ -45,11 +45,10 @@ Engine line numbers are at `development` 128f7a8d.
 - **OpenModelica.** Four probe models in `pulse-event-inputs/om/`, with their results. They are
   scratch quality and **transcriptions**: each block transcribes the vendored CDL equations it
   names, or uses Modelica built-ins, and no library is loaded. They are not conformance fixtures.
-  They ran in the pinned OpenModelica 1.25.1 image (the digest in `om/run.sh`, the one every other
-  OpenModelica case of the repository pins), one container at a time, no network, cvode at
-  tolerance 1e-6, output every 1 s; `om/fires.py` prints `om/results.txt` from them. The last row
-  of a run, at its stop time, is not an event instant and is ignored (`notSample` shows one fire
-  there).
+  They ran in the OpenModelica 1.25.1 image pinned at the time (the digest in `om/run.sh`), one
+  container at a time, no network, cvode at tolerance 1e-6, output every 1 s; `om/fires.py` prints
+  `om/results.txt` from them. The last row of a run, at its stop time, is not an event instant and
+  is ignored (`notSample` shows one fire there).
 - **Simulator.** `pulse-event-inputs/simulate.py` (standard library, `python3 -I`,
   deterministic; output in `pulse-event-inputs/results.txt`) models the snapped Modelica event
   iteration and each rule, and runs both over every Boolean function of a set of leaves (all

@@ -83,16 +83,18 @@ fn a_stage_seeded_from_a_non_finite_hold_is_refused_at_the_seed() {
 }
 
 #[test]
-fn update_only_overflow_stops_before_the_second_integrator_and_is_live_on_entry() {
+fn an_overflowing_interval_is_refused_where_it_is_emitted_and_is_live_on_entry() {
     let mut b = ModelBuilder::default();
     let (first, input, out) = b.block_real(make("CDL.Reals.IntegratorWithReset", &[]));
     let (_, later, _) = b.block_real(make("CDL.Reals.IntegratorWithReset", &[]));
     let schedule = compile(&b.model, &b.blocks).unwrap();
     let mut state = allocate_state(&b.model, &b.blocks).unwrap();
     let mut clock = Clock::default();
-    observed_tick(&b, &schedule, &mut state, clock.frame(0.0)).unwrap();
+    // The first frame holds both inputs; 2 s of `f64::MAX` overflow in the advance, which raises
+    // no fault: the emission of the first integrator does.
     state.values[input[0].0 as usize] = Real(f64::MAX);
     state.values[later[0].0 as usize] = Real(1.0);
+    observed_tick(&b, &schedule, &mut state, clock.frame(0.0)).unwrap();
     let mut reference = state.clone();
     let frame = clock.frame(2.0);
     tick_once(&b.model, &schedule, &b.blocks, &mut reference, frame);
@@ -100,24 +102,23 @@ fn update_only_overflow_stops_before_the_second_integrator_and_is_live_on_entry(
         observed_tick(&b, &schedule, &mut state, frame),
         Err(expected(
             first,
-            Pass::Update,
-            Site::Expression(Expression::IntegralIncrement),
+            Pass::Emit,
+            Site::Output(0),
             PositiveInfinity
         ))
     );
-    assert!(state.values[out[0].0 as usize].bit_eq(&Real(0.0)));
+    // The advance ran over both blocks before the emission stopped at the first.
     assert_eq!(state.words[0], f64::INFINITY.to_bits());
-    assert_eq!(state.words[state.slots[1].offset], 0);
+    assert_eq!(state.words[state.slots[1].offset], 2.0f64.to_bits());
     assert_eq!(reference.words[state.slots[1].offset], 2.0f64.to_bits());
-    assert_eq!(
-        entry(&b, &reference),
-        Err(expected(
-            first,
-            Pass::StateEntry,
-            Site::State(0),
-            PositiveInfinity
-        ))
-    );
+    // The stored output comes first, then the state word behind it.
+    for (stored, site) in [(f64::INFINITY, Site::Output(0)), (0.0, Site::State(0))] {
+        reference.values[out[0].0 as usize] = Real(stored);
+        assert_eq!(
+            entry(&b, &reference),
+            Err(expected(first, Pass::StateEntry, site, PositiveInfinity))
+        );
+    }
     reference.values[out[0].0 as usize] = Real(f64::NAN);
     assert_eq!(
         entry(&b, &reference),
@@ -126,7 +127,7 @@ fn update_only_overflow_stops_before_the_second_integrator_and_is_live_on_entry(
 }
 
 #[test]
-fn recorded_pid_reset_back_solves_i_and_advances_existing_derivative_history() {
+fn recorded_pid_reset_back_solves_i_from_the_advanced_derivative_history() {
     let params = ParamTable {
         values: vec![
             (
@@ -152,24 +153,35 @@ fn recorded_pid_reset_back_solves_i_and_advances_existing_derivative_history() {
     let schedule = compile(&b.model, &b.blocks).unwrap();
     let mut state = allocate_state(&b.model, &b.blocks).unwrap();
     let mut clock = Clock::default();
+    // xD starts at the first error, 1, and is still 1 at the reset: D = 2 - 1 and xI = 5 - 2 - 1.
+    // A second later D = e^-1 and the held error of 2 has added 2.
     for (t, setpoint, trigger, y) in [
         (0.0, 1.0, false, 1.0),
         (1.0, 2.0, true, 5.0),
-        (2.0, 2.0, true, 4.5),
+        (2.0, 2.0, true, 6.367_879_441_171_443),
     ] {
         state.values[inputs[0].0 as usize] = Real(setpoint);
         state.values[inputs[2].0 as usize] = Boolean(trigger);
         observed_tick(&b, &schedule, &mut state, clock.frame(t)).unwrap();
         assert!(state.values[outputs[0].0 as usize].bit_eq(&Real(y)));
         if t == 1.0 {
-            assert_eq!(state.words[0], 2.0f64.to_bits());
-            assert_eq!(state.words[1], 1.5f64.to_bits());
+            assert_eq!(
+                state.words,
+                [2.0, 1.0, 2.0]
+                    .map(f64::to_bits)
+                    .into_iter()
+                    .chain([1])
+                    .collect::<Vec<_>>()
+            );
         }
     }
-    // The integral, the derivative filter, then the previous trigger.
-    state.words[1] = f64::NAN.to_bits();
-    assert_eq!(
-        entry(&b, &state),
-        Err(expected(id, Pass::StateEntry, Site::State(1), Nan))
-    );
+    // The integral, the derivative filter and the held error are Real words; the trigger is not.
+    for word in 0..3 {
+        let mut state = state.clone();
+        state.words[word] = f64::NAN.to_bits();
+        assert_eq!(
+            entry(&b, &state),
+            Err(expected(id, Pass::StateEntry, Site::State(word), Nan))
+        );
+    }
 }

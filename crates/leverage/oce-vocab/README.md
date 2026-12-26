@@ -195,10 +195,15 @@ The [Real control traces](tests/vocabulary/engine_agreement/reals_control.rs)
 use nonzero start times and uneven frame gaps. The first `MovingAverage`
 window starts with the first frame. The divisor can switch to `delta` just
 before the window fills; the history lookup still uses time minus the
-effective window. The pin declares a minimum `delta` of `1e-5` s. The engine
+effective window. `MovingAverage` and `IntegratorWithReset` hold the input of
+each frame until the next one, so a frame's own input does not show in its
+output. The integral of `PID` and `PIDWithReset` holds the error in the same
+way; the proportional and derivative terms show the frame's own error. The pin declares a minimum `delta` of `1e-5` s. The engine
 accepts smaller positive values but uses `1e-5` s. For `LimitSlewRate` the pin
 declares `Constants.eps` as the minimum `Td`; the engine floors positive
-`Td` at `1e-13` s. Disabling the limiter bypasses both filtering and limiting.
+`Td` at `1e-13` s. While enabled, the output of `LimitSlewRate` moves toward the
+input held since the frame before, so a change shows from the next frame on.
+Disabling the limiter bypasses both filtering and limiting.
 
 For a boundary level, an initially high
 `trigger` does not reset either integrator. A later rise sets the state of

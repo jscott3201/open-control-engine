@@ -119,7 +119,7 @@ const OUTPUTS: &[PointSpec] = &[
     PointSpec::real(AIRFLOW_SETPOINT_SOURCE),
     PointSpec::real(DAMPER_COMMAND_SOURCE),
 ];
-const SPEC: SequenceSpec = SequenceSpec {
+pub(crate) const SPEC: SequenceSpec = SequenceSpec {
     name: "cooling_only_dampers",
     cxf: COOLING_ONLY_DAMPERS,
     t_stop: 33,

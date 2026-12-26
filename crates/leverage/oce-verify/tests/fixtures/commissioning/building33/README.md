@@ -26,15 +26,15 @@ under the spec's `data/` paths, and the CLI test copies them into a scratch dire
 | `declarations.txt` | What `CoolingCoilValve.mo` declares: parameters with their bindings evaluated, connectors, blocks with their modifiers, connections; headed by the `.mo`'s digest. | `python3 -I derive_declarations.py <the .mo> > declarations.txt`, by hand; never blessed |
 | `derive_declarations.py` | Reads the `.mo` with its own parser and a closed expression evaluator; never reads the `.oce`. | nobody: it is the reference |
 | `valve_oracle.txt` | The valve signal over 78 synthetic frames, with their inputs: every branch the valve signal can show (below; the line's upper clamp cannot show). | `python3 -I derive_valve.py > valve_oracle.txt`, by hand; never blessed |
-| `derive_valve.py` | The sequence written out from the `.mo` and the vendored CDL block sources, under the engine's documented discrete time. | nobody: it is the reference |
-| `openmodelica/run_openmodelica.sh`, `simulate.mos`, `extract_day.py` | Simulate upstream's own `ControlsVerification_CoolingCoilValve`, unmodified, in the pinned OpenModelica 1.25.1 container, offline, and take its `yCooVal` at the day's 5 s instants. | by hand |
+| `derive_valve.py` | The sequence written out from the `.mo` and the vendored CDL block sources, each frame's inputs held until the next, the integral solved exactly in 60-digit arithmetic. | nobody: it is the reference |
+| `openmodelica/run_openmodelica.sh`, `simulate.mos`, `extract_day.py` | Simulate upstream's own `ControlsVerification_CoolingCoilValve`, unmodified, in the pinned OpenModelica 1.27.1 container, offline, and take its `yCooVal` at the day's 5 s instants. | by hand |
 | `openmodelica/yCooVal_day.csv`, `provenance.json` | That signal (17,281 rows, as OpenModelica printed it) and the record of the run (image digest, `omc` version, architecture, the two library commits and trees). | `sh openmodelica/run_openmodelica.sh <buildings checkout> <msl checkout>`, by hand |
 | `openmodelica/frames_wrapper.py`, `CoolingCoilValveFrames.mo`, `CoolingCoilValveReenableProbe.mo`, `simulate_frames.mos`, `extract_frames.py`, `run_openmodelica_frames.sh` | Run upstream's `CoolingCoilValve`, unmodified, on the 78 synthetic frames of `valve_oracle.txt` (its input columns only, each frame's inputs held until the next frame) in the same container, and take its `yCooVal` at the frame instants, with where it reinitialised the PI's integrator (issue #787); then again with the supply air at 290 K from 382 s, the probe of issue #800. | by hand; the two wrappers by `python3 -I frames_wrapper.py ../valve_oracle.txt [probe]`, which the run script repeats and compares |
 | `openmodelica/CoolingCoilValveFrames.raw.csv`, `CoolingCoilValveReenableProbe.raw.csv`, `yCooVal_frames.csv`, `yCooVal_reenable_probe.csv`, `provenance_frames.json` | Each run's result as OpenModelica wrote it (about 43 KB each), the two at the 78 frames, `x,y,reset`, and the record of both runs (as for the day, plus the wrappers', the oracle's, the script's and each signal's digests and the command line). | `sh openmodelica/run_openmodelica_frames.sh <buildings checkout> <msl checkout>`, by hand |
-| `openmodelica/yCooVal_reenable_probe.engine.csv` | The engine's valve signal over the probe frames before the settled-value rule of issue #800, as bits: the evidence of the resolved known divergence `DVG-000001`. | never regenerated; `building_33_openmodelica_reenable.rs` checks it is the engine before 377 s and 0.036 above OpenModelica at 382 s |
+| `openmodelica/yCooVal_reenable_probe.engine.csv` | The engine's valve signal over the probe frames before the settled-value rule of issue #800, as bits: the evidence of the resolved known divergence `DVG-000001`. | never regenerated; `building_33_openmodelica_reenable.rs` checks that before 377 s it is the engine where no integral reaches the valve and within 0.0277 of it elsewhere (the explicit step of that time), and 0.036 above OpenModelica at 382 s |
 
 The Building 33 day of the funnel differential is in `../../funnel/recorded/building_33_day/`
-(its inputs are this run's two series) and `../../funnel/expected/building_33_day/` (what the
+(its inputs are this day's two series, the engine's as it was before issue #1214) and `../../funnel/expected/building_33_day/` (what the
 pinned pyfunnel wrote); see the funnel fixture's README.
 
 ## How the transcription is checked
@@ -49,7 +49,9 @@ Four checks, each from outside the authored file:
    statements as unordered pairs, no more and no fewer. `declarations.txt` carries the digest of
    the `.mo` it was read from, and a test checks it against the vendored bytes.
 2. **Behaviour on every branch the valve signal can show** (same file): the engine's valve
-   signal equals `derive_valve.py`'s bit for bit at all 78 frames, 19 labelled stretches. The
+   signal equals `derive_valve.py`'s at all 78 frames, 19 labelled stretches: bit for bit where no
+   integral reaches the valve, and within 1e-15 elsewhere (2.3e-16 at most), since the script
+   rounds the exact integral once and the engine rounds it at each frame. The
    frames take, in turn: off before the outdoor air first passes the cut-off; the PI controller
    active, at 5 s, 2 s and 13 s steps and with a negative error; the outdoor-air hysteresis
    holding below the cut-off; the supply-air high limit cutting the PI's signal (the PI saturated
@@ -64,17 +66,16 @@ Four checks, each from outside the authored file:
    modifier no input can show: the line's upper clamp (`higLim.limitAbove`) acts only above the
    line's upper support point, where the line would pass `f2 = 1`, and the valve is the minimum
    of the line and a PI signal that never exceeds `yMax = 1`. Only check 1 sees it, and a test
-   says so. The derivation is in the engine's discrete time, with each reset applied at the
-   frame of its event, as Modelica's `when trigger then reinit(...)` applies it: at the four
-   re-enables (25, 237, 272 and 307 s) the valve is 0 in that frame, as the continuous model
-   gives at the event, and that frame takes no integration step (issue #768; before it, a reset
-   showed one frame late and those frames read 0.09, 0.045, 0.018 and 0.018). Of the original
-   74 rows of `valve_oracle.txt` those four moved, to 0, and 70 are byte-identical; the four
-   appended rows are new. Issue #800 moved the last two (387 s to 0, 392 s to 0.009): the reset
-   at the re-enable. Check 3 is the comparison with the continuous model.
+   says so. The derivation holds each frame's inputs until the next frame, as the engine does, with each
+   reset applied at the frame of its event, as Modelica's `when trigger then reinit(...)` applies
+   it: at each re-enable the valve is 0 in that frame, as the continuous model gives at the event
+   (issue #768), and the frame's error acts from there on. The rows have moved three times: with
+   issue #768 (the resets), issue #800 (the reset at 382 s) and issue #1214, which replaced the
+   explicit step of the PI and moved 40 of the 78, none of them off or limited by the line.
+   Check 3 is the comparison with the continuous model.
 3. **Upstream's model in OpenModelica** (`building_33_openmodelica.rs`): over the day, the
    engine's signal stays within **0.0034** of OpenModelica's at every 5 s instant (largest at
-   67,375 s, the valve near 0.71; mean absolute difference under 1.5e-4). OpenModelica's run is
+   67,335 s, the valve near 0.66; mean absolute difference under 1.5e-4). OpenModelica's run is
    the continuous model with its trends interpolated linearly (CombiTimeTable, linear segments)
    and upstream's own `CoolingCoilValve`, under cvode at tolerance 1e-6; the engine runs the
    transcription at the trends' frames with each sample held. The two differ by those choices,
@@ -90,32 +91,28 @@ Four checks, each from outside the authored file:
    difference that rule made (their inputs at 377 s and 382 s are the same, so both give 0);
    `building_33_openmodelica_reenable.rs` reruns them with the supply air at 290 K from 382 s
    (`CoolingCoilValveReenableProbe.mo`): OpenModelica gives 0, 0.015 and 0.030 at 382, 387 and
-   392 s, the engine 0, 0 and 0.015, the reset and then the one frame of integral action every
-   engine reset trails by. Before the rule the engine gave 0.036, 0.051 and 0.066, a constant
-   `k * (5 K - 3 K)` above: `DVG-000001`, now resolved.
+   392 s, and so does the engine. Before that rule the engine gave 0.036, 0.051 and 0.066, a
+   constant `k * (5 K - 3 K)` above: `DVG-000001`, now resolved.
 
    At the engine's nine resets, and wherever the enable is off or the line cuts the PI (32 of the
    78 frames; the line's two evaluations differ by 1.6e-15), the engine equals OpenModelica to
    1e-12; the engine before issue #768 is 0.09, 0.045, 0.018 and 0.018 away at the four re-enables
-   (25, 237, 272 and 307 s), more than 1e10 times that bound. After each re-enable OpenModelica
-   leads by `k/Ti * e * dt` = 0.009 at every frame of the uniform 5 s stretch that follows (21
-   frames), as after the start: that is the reset frame taking no Euler step, and a reset frame that
-   took its step would close the lag and fails the test. At the other frames the valve carries the
-   integral, and the difference reaches **0.0277 at 187 s** (after the PI's saturation under the
-   high limit; the anti-windup's time constant is 27 s): above the 0.01 band the day is judged by.
-   That figure is a recorded pin, not a bound; no bound is claimed at these frames. At their uneven
-   2 to 13 s steps the engine integrates each frame's error over the interval before that frame,
-   which adds error beyond forward Euler's, so "integration, not timing" is a loose statement there.
-   On a uniform grid it is a tested one: run on the same inputs at 1/16, 1/32 and 1/64 s frames, the
-   largest difference halves with each halving of the step (2.8e-4, 1.4e-4 and 7.2e-5, always at 187
-   s) and every reset stays exact (on those grids 377 s and 382 s are frames apart, so the engine
-   resets at both). A sanity bound of three steps at twice the largest error's rate is also checked
-   there, but it is not derived (with `Ni = 0.9` the anti-windup term can pass the largest error);
-   the halving and the location are the tests. **What the record binds:** the whole Buildings and
+   (25, 237, 272 and 307 s), more than 1e10 times that bound. After each re-enable the two integrate
+   the same error over the same intervals: over the 21 frames that follow they agree within 2e-11,
+   which is how late OpenModelica's table events land. At every other frame the difference is the
+   solver's, 2.1e-6 at most (187 s, where the PI has left its upper limit inside a 5 s step; the
+   anti-windup's time constant is 27 s), and 3.5e-7 after the lower limit. Until issue #1214 the
+   engine credited each frame's error to the interval before that frame and took one explicit step.
+   It was 0.009 behind at every one of those 21 frames and 0.0277 away at 187 s; a test holds three
+   frames of that signal to be far outside the bound. Run on the same inputs at 1, 1/16 and 1/64 s
+   frames, the engine gives the same signal to 1e-12, and every reset stays exact.
+   **What the record binds:** the whole Buildings and
    MSL checkouts by their git commit and tree hash (the run script refuses any other, so every CDL
    class `CoolingCoilValve` instantiates is bound through the tree), the top class's own digest,
-   which a test compares with the vendored copy, and the wrappers, the oracle, the script, both raw
-   results and both signals by digest. The CDL classes it instantiates are not compared one by one
+   which a test compares with the vendored copy, and the wrappers, the script, both raw results and
+   both signals by digest. Its `oracle_sha256` is the oracle file as it was at the run. The run
+   takes only that file's input columns, which a test compares with the wrapper's table; the
+   derived column has moved since (issue #1214), so the digest is not today's file's. The CDL classes it instantiates are not compared one by one
    with the vendored copies: the vendored tree is the same commit, and its own pin guards hold it
    there. Two runs of the script wrote byte-identical raw results, signals and record. What this
    does not show: another scenario, another tool or tool version, interpolated inputs, or the

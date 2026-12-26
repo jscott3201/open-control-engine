@@ -3,7 +3,7 @@
   "scenario": "vav_single_zone",
   "signal": "damper_command",
   "tier": "A",
-  "source": "fixture-local composition: hand-derived from Buildings CDL elementary-block semantics over the fixture topology; not derived from, and not a reference for, any G36 sequence .mo; independent of oce-blocks",
+  "source": "fixture-local composition: hand-derived from Buildings CDL elementary-block semantics over the fixture topology; not derived from, and not a reference for, any G36 sequence .mo; independent of oce-blocks; its PI loops follow the listing of docs/design/pid-held-input-step.md with the pinned libm kernel, which the engine shares",
   "value_kind": "Real",
   "compare_regime": "exact G36 Tier-A sequence f64 trace (Value::bit_eq)",
   "n_samples": 6,

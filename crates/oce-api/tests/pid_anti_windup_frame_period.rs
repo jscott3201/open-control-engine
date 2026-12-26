@@ -1,14 +1,14 @@
 //! A limited PI against the host's frame period, through facade frames (issue #1132,
 //! `docs/design/pid-anti-windup-discretisation.md`).
 //!
-//! `CDL.Reals.PID` advances its integral state by a forward-Euler step that holds the anti-windup
-//! term, which is stable only for a frame period below `2*Ti*Ni`: 0.9 s at the class defaults
-//! (`Ti = 0.5 s`, `Ni = 0.9`). `oce-blocks`' `pid_anti_windup_tests.rs` measures the state; a host
-//! sees only the output, and that is what these tests record: a constant error that holds the
-//! continuous model at `yMax` gives a steady output inside the bound, and one that dips, then flips
-//! between the limits, past it. No load warning or frame diagnostic says so, and in checked
-//! execution the first refusal comes when the state overflows. A test whose rustdoc says it **pins a
-//! defect** is flipped by the change that makes the step stable at any frame period.
+//! `CDL.Reals.PID` takes the exact response of its equations to the error held between two frames
+//! (issue #1214, `docs/design/pid-held-input-step.md`). A constant error that holds the continuous
+//! model at `yMax` therefore gives a steady output at any frame period. The forward-Euler step
+//! before it was stable only for a period below `2*Ti*Ni`, which is 0.9 s at the class defaults
+//! (`Ti = 0.5 s`, `Ni = 0.9`): at 1 s the output dipped, at 2 s it flipped between the limits every
+//! frame until the state overflowed after 19 minutes, and no diagnostic said so. The tests here run
+//! those periods and much longer ones. A host sees only the output; `oce-blocks`'
+//! `pid_anti_windup_tests.rs` measures the state.
 
 use oce_api::{Engine, ExecutionMode, OcError, Value};
 
@@ -45,12 +45,12 @@ fn loaded(mode: ExecutionMode) -> Engine {
     engine
 }
 
-/// One frame at `t` with `u_s = 2`, `u_m = 0`: the output, having checked the frame raised no
+/// One frame at `t` with `u_s = error`, `u_m = 0`: the output, having checked the frame raised no
 /// diagnostic.
-fn frame(engine: &mut Engine, t: f64) -> Result<f64, OcError> {
+fn frame(engine: &mut Engine, t: f64, error: f64) -> Result<f64, OcError> {
     let (us, um) = (iri("us"), iri("um"));
     let entries = [
-        (us.as_str(), Value::Real(2.0)),
+        (us.as_str(), Value::Real(error)),
         (um.as_str(), Value::Real(0.0)),
     ];
     let prepared = engine.prepare_frame(t, &entries)?;
@@ -59,104 +59,63 @@ fn frame(engine: &mut Engine, t: f64) -> Result<f64, OcError> {
     Ok(done.outputs()[0].1.as_real().expect("a Real output"))
 }
 
-/// `frames` outputs at frame period `dt` from `t = 0`.
-fn outputs(mode: ExecutionMode, dt: f64, frames: u32) -> Vec<f64> {
-    let mut engine = loaded(mode);
+/// `frames` outputs at frame period `dt` from `t = 0`, under a constant error of 2.
+fn outputs(engine: &mut Engine, dt: f64, frames: u32) -> Vec<f64> {
     (0..frames)
-        .map(|index| frame(&mut engine, f64::from(index) * dt).expect("the frame runs"))
+        .map(|index| frame(engine, f64::from(index) * dt, 2.0).expect("the frame runs"))
         .collect()
 }
 
 const MODES: [ExecutionMode; 2] = [ExecutionMode::Reference, ExecutionMode::Checked];
 
+/// From inside the explicit step's bound of 0.9 s to a day, which is 192,000 times `Ti*Ni`.
+const PERIODS: [f64; 10] = [0.25, 0.5, 0.875, 0.9, 1.0, 2.0, 5.0, 60.0, 3600.0, 86_400.0];
+
+/// A run of 2000 frames: at 2 s the explicit step overflowed after about 574, and reference
+/// execution emitted NaN from there while checked execution refused every frame.
 #[test]
-fn default_pi_holds_its_limit_at_frame_periods_inside_the_bound() {
+fn default_pi_holds_its_limit_at_any_frame_period() {
     for mode in MODES {
-        for dt in [0.25, 0.5, 0.875] {
-            let y = outputs(mode, dt, 400);
+        for dt in PERIODS {
+            let y = outputs(&mut loaded(mode), dt, 2000);
             assert!(y.iter().all(|y| *y == 1.0), "{mode:?}, {dt} s frames");
         }
     }
 }
 
-/// **Pins a defect (issue #1132).** At a 1 s frame the output leaves `yMax` on frame 7
-/// (`2 + xI` with the state swung to about -1.87) and keeps dipping, under a constant error. The
-/// continuous model holds `y = 1`.
+/// When the error goes, the output is the integral alone. It settled behind the limit at
+/// `1 - 2 + 0.9*2 = 0.8`, so that is where the output goes, at its own frame and whatever the
+/// period. With the explicit step it went wherever the swing of the state had left it.
 #[test]
-fn default_pi_dips_below_its_limit_at_one_second_frames() {
+fn default_pi_leaves_its_limit_for_the_same_output_at_any_frame_period() {
     for mode in MODES {
-        let y = outputs(mode, 1.0, 2000);
-        assert!(y[..7].iter().all(|y| *y == 1.0), "{mode:?}");
-        assert!(y[7] > 0.13 && y[7] < 0.14, "{mode:?}: got {}", y[7]);
-        let dips = y[1000..].iter().filter(|y| **y < 1.0).count();
-        assert!(dips > 100, "{mode:?}: {dips} dips in the last 1000 frames");
-        assert!(y.iter().all(|y| (0.0..=1.0).contains(y)));
-    }
-}
-
-/// **Pins a defect (issue #1132).** At a 2 s frame the output flips between `yMax` and `yMin`
-/// every frame from frame 3, under a constant error. The continuous model holds `y = 1`.
-#[test]
-fn default_pi_flips_between_its_limits_at_two_second_frames() {
-    for mode in MODES {
-        let y = outputs(mode, 2.0, 200);
-        assert_eq!(y[..3], [1.0, 1.0, 1.0], "{mode:?}");
-        for (index, y) in y.iter().enumerate().skip(3) {
-            let want = if index.is_multiple_of(2) { 1.0 } else { 0.0 };
-            assert_eq!(*y, want, "{mode:?}, frame {index}");
-        }
-    }
-}
-
-/// **Pins a defect (issue #1132).** The state grows by about 3.44 a frame, so it passes `f64::MAX`
-/// after about 574 frames (19 minutes at a 2 s frame). Reference execution then emits NaN. The
-/// continuous model holds `y = 1` with the state at 0.8.
-#[test]
-fn reference_execution_emits_nan_once_the_integral_overflows() {
-    let y = outputs(ExecutionMode::Reference, 2.0, 600);
-    let first_nan = y.iter().position(|y| y.is_nan()).expect("NaN by frame 600");
-    assert!((570..=582).contains(&first_nan), "got frame {first_nan}");
-    assert!(y[first_nan..].iter().all(|y| y.is_nan()));
-}
-
-/// **Pins a defect (issue #1132).** Checked execution, the host default, flips the output for the
-/// same frames and then refuses every frame with a numeric fault in the controller's update: its
-/// first and only signal that the frame period was past the bound. The continuous model holds
-/// `y = 1` and has nothing to refuse.
-#[test]
-fn checked_execution_flips_the_output_until_it_refuses_the_overflowing_frame() {
-    let mut engine = loaded(ExecutionMode::Checked);
-    let mut accepted = 0u32;
-    let refusal = loop {
-        match frame(&mut engine, f64::from(accepted) * 2.0) {
-            Ok(y) => {
-                let want = if accepted < 3 || accepted.is_multiple_of(2) {
-                    1.0
-                } else {
-                    0.0
-                };
-                assert_eq!(y, want, "frame {accepted}");
-                accepted += 1;
-                assert!(accepted < 600, "no refusal by frame 600");
+        for dt in PERIODS {
+            let mut engine = loaded(mode);
+            outputs(&mut engine, dt, 80);
+            for index in 80..90 {
+                let y = frame(&mut engine, f64::from(index) * dt, 0.0).expect("the frame runs");
+                assert!((y - 0.8).abs() < 1e-14, "{mode:?}, {dt} s frames: {y}");
             }
-            Err(refusal) => break refusal,
         }
-    };
-    assert!((570..=582).contains(&accepted), "refused frame {accepted}");
-    let OcError::Numeric { subject, fault } = &refusal else {
-        panic!("expected a numeric fault, got {refusal:?}");
-    };
-    assert_eq!(subject.as_deref(), Some(iri("pid").as_str()));
-    let text = fault.to_string();
-    assert!(
-        text.contains("CDL.Reals.PID") && text.contains("update"),
-        "got {text}"
-    );
-    // The refused frame commits nothing, so the same frame is refused again.
-    assert!(matches!(
-        frame(&mut engine, f64::from(accepted) * 2.0),
-        Err(OcError::Numeric { .. })
-    ));
+    }
+}
+
+/// Between the limits the output is that of the continuous model at each frame's own time. With
+/// `k*e/Ti = 0.2` a second it is `0.1 + 0.2 t` until it reaches 1 at 4.5 s, whatever frames the
+/// host runs on the way.
+#[test]
+fn default_pi_rises_to_its_limit_along_one_line_at_any_frame_period() {
+    for mode in MODES {
+        for dt in [0.125, 0.25, 0.5, 1.0, 2.0, 3.0, 7.0, 60.0] {
+            let mut engine = loaded(mode);
+            for index in 0..100 {
+                let t = f64::from(index) * dt;
+                let y = frame(&mut engine, t, 0.1).expect("the frame runs");
+                let want = (0.1 + 0.2 * t).min(1.0);
+                assert!((y - want).abs() < 1e-14, "{mode:?}, {t} s: {y}, not {want}");
+            }
+        }
+    }
 }
 
 /// A `CDL.Reals.PIDWithReset` at its class defaults (`y_reset = 0`), with its `trigger` on the
@@ -180,42 +139,32 @@ fn default_pi_with_reset() -> Doc {
     }
 }
 
-/// **Pins a defect (issue #1132).** `PIDWithReset` at a 2 s frame flips its output like `PID`. A
-/// reset at frame 10 emits `lim(y_reset) = 0` there, where the flip pattern had 1, and re-seats the
-/// state at `0 - 2`. Frame 11 reads that state (`2 - 2 = 0`), which is also what the pattern has
-/// there, so frame 10 is the only output the reset changes; the flipping carries on from frame
-/// 12. The trigger stays true and does not reset again. The continuous model emits 0 at the reset and is back at `y = 1`
-/// a quarter of a second later (`der(xI) = k*e/Ti = 4` per second), for good.
+/// A reset at frame 10 emits `lim(y_reset) = 0` there and starts the integral at `0 - 2`. From
+/// there the output rises by `k*e/Ti = 4` a second and is back at its limit after a quarter of a
+/// second, so every later frame shows 1. The trigger stays true and does not reset again.
 #[test]
-fn reset_controller_flips_its_output_and_a_reset_changes_only_its_own_frame() {
+fn a_reset_changes_only_its_own_frame_at_any_frame_period_past_the_way_back() {
     for mode in MODES {
-        let mut engine = Engine::with_execution_mode(mode);
-        engine
-            .load_cxf(&default_pi_with_reset().bytes())
-            .expect("loads");
-        let (us, um, reset) = (iri("us"), iri("um"), iri("reset"));
-        let y: Vec<f64> = (0..40u32)
-            .map(|index| {
+        for dt in PERIODS {
+            let mut engine = Engine::with_execution_mode(mode);
+            engine
+                .load_cxf(&default_pi_with_reset().bytes())
+                .expect("loads");
+            let (us, um, reset) = (iri("us"), iri("um"), iri("reset"));
+            for index in 0..40u32 {
                 let entries = [
                     (us.as_str(), Value::Real(2.0)),
                     (um.as_str(), Value::Real(0.0)),
                     (reset.as_str(), Value::Boolean(index >= 10)),
                 ];
                 let prepared = engine
-                    .prepare_frame(f64::from(index) * 2.0, &entries)
+                    .prepare_frame(f64::from(index) * dt, &entries)
                     .unwrap();
                 let done = engine.execute_frame(prepared).unwrap();
-                done.outputs()[0].1.as_real().expect("a Real output")
-            })
-            .collect();
-        assert_eq!(y[..3], [1.0, 1.0, 1.0], "{mode:?}");
-        for (index, y) in y.iter().enumerate().skip(3) {
-            let want = match index {
-                10 => 0.0,
-                _ if index.is_multiple_of(2) => 1.0,
-                _ => 0.0,
-            };
-            assert_eq!(*y, want, "{mode:?}, frame {index}");
+                let y = done.outputs()[0].1.as_real().expect("a Real output");
+                let want = if index == 10 { 0.0 } else { 1.0 };
+                assert_eq!(y, want, "{mode:?}, {dt} s frames, frame {index}");
+            }
         }
     }
 }

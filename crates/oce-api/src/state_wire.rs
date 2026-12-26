@@ -1,7 +1,10 @@
-//! Checked little-endian primitives for the state-snapshot codec.
+//! Checked little-endian primitives for the bytes of a state snapshot and of a program manifest.
 
 use std::cell::Cell;
+use std::ops::RangeInclusive;
 use std::rc::Rc;
+
+use sha2::{Digest, Sha256};
 
 use crate::state::EngineStateError;
 
@@ -38,66 +41,109 @@ impl DecodeBudget {
     }
 }
 
-pub(crate) struct Writer {
-    bytes: Vec<u8>,
-    logical_len: usize,
-    materialize: bool,
+/// Where a [`Writer`] sends what it writes. The writer counts every byte, whatever the sink does
+/// with it.
+pub(crate) trait Sink {
+    /// Take `bytes`, which follow the `position` bytes written before them.
+    fn take(&mut self, position: usize, bytes: &[u8]);
 }
 
-impl Writer {
-    /// A writer that grows as it writes; the codec sizes its buffers instead, and the tests use
-    /// this one.
-    #[cfg(test)]
-    pub(crate) fn new() -> Self {
-        Self {
-            bytes: Vec::new(),
-            logical_len: 0,
-            materialize: true,
+/// Counted, and nothing else.
+pub(crate) struct Count;
+
+impl Sink for Count {
+    fn take(&mut self, _position: usize, _bytes: &[u8]) {}
+}
+
+/// Held up to `MAX_SNAPSHOT_BYTES`. What lies past the cap goes nowhere, and
+/// [`Writer::finish`] refuses the total.
+impl Sink for Vec<u8> {
+    fn take(&mut self, position: usize, bytes: &[u8]) {
+        // The position only grows, so once one write is dropped every later one is.
+        if position.saturating_add(bytes.len()) <= crate::state::MAX_SNAPSHOT_BYTES as usize {
+            self.extend_from_slice(bytes);
         }
     }
+}
 
+/// Hashed and not held. **Every byte counts, however many there are**: a cap here would give one
+/// digest to two texts that differ past it.
+impl Sink for Sha256 {
+    fn take(&mut self, _position: usize, bytes: &[u8]) {
+        self.update(bytes);
+    }
+}
+
+/// Copied into a buffer the caller lends. What does not fit goes nowhere, and the caller compares
+/// [`Writer::position`] with the length it lent.
+impl Sink for &mut [u8] {
+    fn take(&mut self, position: usize, bytes: &[u8]) {
+        let end = position.saturating_add(bytes.len());
+        if let Some(target) = self.get_mut(position..end) {
+            target.copy_from_slice(bytes);
+        }
+    }
+}
+
+pub(crate) struct Writer<S> {
+    sink: S,
+    logical_len: usize,
+}
+
+impl Writer<Vec<u8>> {
     pub(crate) fn with_capacity(capacity: usize) -> Self {
+        Self::over(Vec::with_capacity(
+            capacity.min(crate::state::MAX_SNAPSHOT_BYTES as usize),
+        ))
+    }
+
+    /// The bytes written.
+    ///
+    /// # Errors
+    /// [`EngineStateError::SnapshotTooLarge`] with the whole length past `MAX_SNAPSHOT_BYTES`.
+    pub(crate) fn finish(self) -> Result<Vec<u8>, EngineStateError> {
+        crate::state::enforce_size(self.logical_len)?;
+        Ok(self.sink)
+    }
+}
+
+impl<S: Sink> Writer<S> {
+    /// A writer into `sink`, which holds nothing yet.
+    pub(crate) fn over(sink: S) -> Self {
         Self {
-            bytes: Vec::with_capacity(capacity.min(crate::state::MAX_SNAPSHOT_BYTES as usize)),
+            sink,
             logical_len: 0,
-            materialize: true,
         }
     }
 
-    pub(crate) fn counting() -> Self {
-        Self {
-            bytes: Vec::new(),
-            logical_len: 0,
-            materialize: false,
-        }
-    }
-
+    /// The bytes written so far, those a sink dropped included.
     pub(crate) fn position(&self) -> usize {
         self.logical_len
     }
 
+    /// The sink, with everything it took.
+    pub(crate) fn into_sink(self) -> S {
+        self.sink
+    }
+
     pub(crate) fn u8(&mut self, value: u8) {
-        self.extend(&[value]);
+        self.bytes(&[value]);
     }
 
     pub(crate) fn u16(&mut self, value: u16) {
-        self.extend(&value.to_le_bytes());
+        self.bytes(&value.to_le_bytes());
     }
 
     pub(crate) fn u32(&mut self, value: u32) {
-        self.extend(&value.to_le_bytes());
+        self.bytes(&value.to_le_bytes());
     }
 
     pub(crate) fn i64(&mut self, value: i64) {
-        self.extend(&value.to_le_bytes());
+        self.bytes(&value.to_le_bytes());
     }
 
     pub(crate) fn u64(&mut self, value: u64) {
-        self.extend(&value.to_le_bytes());
-    }
-
-    pub(crate) fn u128(&mut self, value: u128) {
-        self.extend(&value.to_le_bytes());
+        self.bytes(&value.to_le_bytes());
     }
 
     pub(crate) fn string(&mut self, value: &str) -> Result<(), EngineStateError> {
@@ -107,54 +153,39 @@ impl Writer {
                 max_bytes: crate::state::MAX_SNAPSHOT_BYTES,
             })?;
         self.u32(length);
-        self.extend(value.as_bytes());
+        self.bytes(value.as_bytes());
         Ok(())
     }
 
     pub(crate) fn bytes(&mut self, value: &[u8]) {
-        self.extend(value);
-    }
-
-    pub(crate) fn patch_u64(&mut self, offset: usize, value: u64) {
-        if self.materialize
-            && let Some(target) = self.bytes.get_mut(offset..offset.saturating_add(8))
-        {
-            target.copy_from_slice(&value.to_le_bytes());
-        }
-    }
-
-    pub(crate) fn finish(self) -> Result<Vec<u8>, EngineStateError> {
-        if self.logical_len > crate::state::MAX_SNAPSHOT_BYTES as usize {
-            Err(EngineStateError::SnapshotTooLarge {
-                actual_bytes: u64::try_from(self.logical_len).unwrap_or(u64::MAX),
-                max_bytes: crate::state::MAX_SNAPSHOT_BYTES,
-            })
-        } else {
-            Ok(self.bytes)
-        }
-    }
-
-    fn extend(&mut self, value: &[u8]) {
-        let start = self.logical_len;
+        self.sink.take(self.logical_len, value);
         self.logical_len = self.logical_len.saturating_add(value.len());
-        if self.materialize
-            && self.logical_len <= crate::state::MAX_SNAPSHOT_BYTES as usize
-            && self.bytes.len() == start
-        {
-            self.bytes.extend_from_slice(value);
-        }
     }
 }
 
-pub(crate) struct Reader<'a> {
+/// The budget of a reader that may not allocate. It has no `claim`, and the methods of [`Reader`]
+/// that allocate exist only with a [`DecodeBudget`], so a walk that only borrows cannot start to
+/// allocate without changing its type.
+pub(crate) struct NoAllocation;
+
+/// Checked reads of one byte range. Every length is compared with what is left before anything is
+/// read, and an offset in a refusal counts from the start of the whole input.
+pub(crate) struct Reader<'a, B = DecodeBudget> {
     bytes: &'a [u8],
     position: usize,
     base_offset: u64,
-    budget: DecodeBudget,
+    budget: B,
 }
 
-impl<'a> Reader<'a> {
-    pub(crate) fn new(bytes: &'a [u8], base_offset: u64, budget: DecodeBudget) -> Self {
+impl<'a> Reader<'a, NoAllocation> {
+    /// A reader that borrows from `bytes` and allocates nothing but the text of a refusal.
+    pub(crate) fn borrowing(bytes: &'a [u8], base_offset: u64) -> Self {
+        Self::new(bytes, base_offset, NoAllocation)
+    }
+}
+
+impl<'a, B> Reader<'a, B> {
+    pub(crate) fn new(bytes: &'a [u8], base_offset: u64, budget: B) -> Self {
         Self {
             bytes,
             position: 0,
@@ -205,43 +236,32 @@ impl<'a> Reader<'a> {
         Ok(u128::from_le_bytes(bytes))
     }
 
-    pub(crate) fn string(&mut self) -> Result<String, EngineStateError> {
-        self.string_bounded(crate::state::MAX_SNAPSHOT_BYTES as usize)
-    }
-
-    pub(crate) fn string_bounded(
+    /// A text, borrowed. Its length is compared with `bounds`, and with what is left, before any
+    /// of it is read.
+    pub(crate) fn text(
         &mut self,
-        allocation_limit: usize,
-    ) -> Result<String, EngineStateError> {
+        bounds: RangeInclusive<usize>,
+        what: &str,
+    ) -> Result<&'a str, EngineStateError> {
         let length_offset = self.offset();
-        let length =
-            usize::try_from(self.u32()?).map_err(|_| EngineStateError::MalformedSnapshot {
-                offset: length_offset,
-                detail: "string length does not fit usize".into(),
-            })?;
-        if length > allocation_limit {
+        let length = usize::try_from(self.u32()?).unwrap_or(usize::MAX);
+        if !bounds.contains(&length) {
             return Err(EngineStateError::MalformedSnapshot {
                 offset: length_offset,
-                detail: "string allocation exceeds its bounded input budget".into(),
+                detail: format!(
+                    "{what} is {length} bytes long, outside {} to {}",
+                    bounds.start(),
+                    bounds.end()
+                ),
             });
         }
-        let string_offset = self.offset();
-        let bytes = self.take(length)?;
-        let value =
-            std::str::from_utf8(bytes).map_err(|error| EngineStateError::MalformedSnapshot {
-                offset: string_offset.saturating_add(error.valid_up_to() as u64),
+        let text_offset = self.offset();
+        std::str::from_utf8(self.take(length)?).map_err(|error| {
+            EngineStateError::MalformedSnapshot {
+                offset: text_offset.saturating_add(error.valid_up_to() as u64),
                 detail: "string is not valid UTF-8".into(),
-            })?;
-        self.claim_allocation(length, "string allocation")?;
-        let mut owned = String::new();
-        owned
-            .try_reserve_exact(length)
-            .map_err(|_| EngineStateError::MalformedSnapshot {
-                offset: length_offset,
-                detail: "string allocation exceeds available resources".into(),
-            })?;
-        owned.push_str(value);
-        Ok(owned)
+            }
+        })
     }
 
     pub(crate) fn slice(&mut self, length: usize) -> Result<&'a [u8], EngineStateError> {
@@ -271,6 +291,48 @@ impl<'a> Reader<'a> {
             });
         }
         Ok(count)
+    }
+
+    pub(crate) fn malformed<T>(&self, detail: impl Into<String>) -> Result<T, EngineStateError> {
+        Err(EngineStateError::MalformedSnapshot {
+            offset: self.offset(),
+            detail: detail.into(),
+        })
+    }
+
+    fn take(&mut self, length: usize) -> Result<&'a [u8], EngineStateError> {
+        let end = self.position.checked_add(length).ok_or_else(|| {
+            EngineStateError::MalformedSnapshot {
+                offset: self.offset(),
+                detail: "byte range overflows".into(),
+            }
+        })?;
+        let value = self.bytes.get(self.position..end).ok_or_else(|| {
+            EngineStateError::MalformedSnapshot {
+                offset: self.offset(),
+                detail: "unexpected end of snapshot".into(),
+            }
+        })?;
+        self.position = end;
+        Ok(value)
+    }
+}
+
+/// What only a reader with a budget may do: allocate.
+impl Reader<'_, DecodeBudget> {
+    pub(crate) fn string(&mut self) -> Result<String, EngineStateError> {
+        let length_offset = self.offset();
+        let value = self.text(0..=crate::state::MAX_SNAPSHOT_BYTES as usize, "string")?;
+        self.claim_allocation(value.len(), "string allocation")?;
+        let mut owned = String::new();
+        owned
+            .try_reserve_exact(value.len())
+            .map_err(|_| EngineStateError::MalformedSnapshot {
+                offset: length_offset,
+                detail: "string allocation exceeds available resources".into(),
+            })?;
+        owned.push_str(value);
+        Ok(owned)
     }
 
     pub(crate) fn bounded_vec<T>(
@@ -343,30 +405,6 @@ impl<'a> Reader<'a> {
         }
         values.push(value);
         Ok(())
-    }
-
-    pub(crate) fn malformed<T>(&self, detail: impl Into<String>) -> Result<T, EngineStateError> {
-        Err(EngineStateError::MalformedSnapshot {
-            offset: self.offset(),
-            detail: detail.into(),
-        })
-    }
-
-    fn take(&mut self, length: usize) -> Result<&'a [u8], EngineStateError> {
-        let end = self.position.checked_add(length).ok_or_else(|| {
-            EngineStateError::MalformedSnapshot {
-                offset: self.offset(),
-                detail: "byte range overflows".into(),
-            }
-        })?;
-        let value = self.bytes.get(self.position..end).ok_or_else(|| {
-            EngineStateError::MalformedSnapshot {
-                offset: self.offset(),
-                detail: "unexpected end of snapshot".into(),
-            }
-        })?;
-        self.position = end;
-        Ok(value)
     }
 }
 

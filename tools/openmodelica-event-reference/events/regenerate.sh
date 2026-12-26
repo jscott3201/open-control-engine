@@ -31,12 +31,31 @@
 # simulate_stage.mos. With `stage-off-grid` it runs only StageOffGridPilot (issue #874: holds of
 # 0.3, 0.5, 1.5 and 2.5 s at thirty 1 s frames) and StageTenthFramePilot (issue #883: holds of one,
 # three and ten frames at two hundred 0.1 s frames) into integers_stage/, with
-# simulate_stage_off_grid.mos, each with a table of every firing of the block's `when`.
+# simulate_stage_off_grid.mos, each with a table of every firing of the block's `when`. With
+# `held-inputs` it runs only the pilots of issue #1215, for the classes that hold their input between
+# frames other than the two PID classes, with simulate_held_inputs.mos: DerivativePilot,
+# LimitSlewRatePilot and RampPilot at solver tolerances 1e-6, 1e-8, 1e-10 and 1e-12,
+# MovingAveragePilot, TimerAccumulatingPilot and IntegratorWithResetRampPilot at 1e-6 and 1e-12, each
+# into its class's directory as held_input.*: a canonical table and a log per tolerance, the raw
+# result of the tightest, and one record that also binds the raw results it does not keep. The table
+# of the largest differences, held_input.sweep.csv, is not written here: open_modelica_held_inputs.rs
+# writes it, because it needs the engine. SampledIntegrandPilot runs with them at 1e-12, as a
+# reference only. With `pid-step` it runs only the pilots of the two PID classes on held inputs
+# (issue #1216), with simulate_pid_step.mos, into reals_pid/, each at the four tolerances:
+# PIDReleasedPilot and PIDCrossingPilot with a row every 0.25 s, PIDFourSwitchesPilot with one every
+# 0.5 s, and PIDZeroErrorPilot at frame periods of 0.25, 5, 20, 60 and 900 s. The files are those of
+# `held-inputs`, and the logs hold the solver's step count. The expected values, *.reference.csv,
+# are written first, by tools/pid-held-input-step/pilots.py and without the container. The two
+# pid_step.*.csv come from the test.
+# In these two modes every line of a log is checked against the text of a whole one, the template's
+# .log, with the solver's counts left out. In every mode a log that is not whole, or that differs
+# from the committed one although the result is the same, stops the script: it is copied beside the
+# expected one into a new folder that the message names, and the committed file stays.
 # No test runs this script; the tests read those files.
 # Docker images and libraries are left as they are.
 set -eu
 
-IMAGE='openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864'
+IMAGE='openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824'
 BUILDINGS_COMMIT='a131864e4c4df22ebcd52bb8da439de0087ac365'
 BUILDINGS_TREE='a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09'
 MODELICA_COMMIT='7a4bf7de77a3986e8eb1e88cbb515d646f78f834'
@@ -46,8 +65,8 @@ PROJECTION='at each frame instant 0 to 9 s, the last row within 1e-6 s of it'
 COMMAND='docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos'
 
 if [ "$#" -ne 2 ] && { [ "$#" -ne 3 ] || { [ "$3" != pulses ] && [ "$3" != stage ] \
-  && [ "$3" != stage-off-grid ]; }; }; then
-  echo 'usage: sh regenerate.sh BUILDINGS_CHECKOUT MSL_CHECKOUT [pulses|stage|stage-off-grid]' >&2
+  && [ "$3" != stage-off-grid ] && [ "$3" != held-inputs ] && [ "$3" != pid-step ]; }; }; then
+  echo 'usage: sh regenerate.sh BUILDINGS_CHECKOUT MSL_CHECKOUT [pulses|stage|stage-off-grid|held-inputs|pid-step]' >&2
   exit 2
 fi
 ONLY="${3:-}"
@@ -68,6 +87,31 @@ ARCHITECTURE=$(docker image inspect "$IMAGE" --format '{{.Architecture}}')
 
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
+# odd_log LOG WHY EXPECTED...: stop at a log that is not the expected one. Copy it, and beside it each
+# EXPECTED file there is, into a new folder, and name the folder. No file of the repository is changed.
+odd_log() {
+  odd=$1; why=$2
+  shift 2
+  kept=$(mktemp -d "${TMPDIR:-/tmp}/odd-run-log.XXXXXX")
+  cp "$odd" "$kept/odd.run.log"
+  for expected in "$@"; do
+    if [ -f "$expected" ]; then
+      cp "$expected" "$kept/expected.$(basename "$expected")"
+    fi
+  done
+  echo "$pilot: $why. Nothing was written over. Keep both logs, in $kept" >&2
+  exit 1
+}
+
+# take_log LOG COMMITTED RESULT COMMITTED_RESULT: put LOG in the place of COMMITTED, unless the run
+# has the committed result with another log. If the change is meant, remove COMMITTED first.
+take_log() {
+  if [ -f "$2" ] && cmp -s "$3" "$4" && ! cmp -s "$1" "$2"; then
+    odd_log "$1" 'the same result as the committed one, with another log' "$2"
+  fi
+  cp "$1" "$2"
+}
+
 # run_pilot PILOT DIRECTORY RAW CLASS SOURCE PREFIX STEM...: run PILOT, write its result as
 # <RAW>.raw.csv, its log as <PREFIX>run.log and its record as <PREFIX>provenance.json under
 # DIRECTORY, beside the canonical tables <STEM>.canonical.csv that canonicalize.py writes.
@@ -81,12 +125,14 @@ run_pilot() {
   docker run --rm --pull=never --network none --memory 4g --cpus 4 \
     --user "$(id -u):$(id -g)" -e HOME=/work \
     -v "$BUILDINGS":/libs/buildings:ro -v "$MODELICA":/libs/msl:ro -v "$HERE":/scripts:ro \
-    -v "$work":/work -w /work "$IMAGE" omc /work/run.mos > "$work/omc.log" 2>&1
+    -v "$work":/work -w /work "$IMAGE" omc /work/run.mos > "$work/omc.log" 2>&1 \
+    || odd_log "$work/omc.log" "omc ended with status $?" "$out/${prefix}run.log"
   # omc reports its compile and simulation times; they vary run to run, so the committed log
   # drops them and a regenerated log is byte-identical.
-  grep -v '^    time[A-Za-z]* = ' "$work/omc.log" > "$out/${prefix}run.log"
-  grep -q 'The simulation finished successfully' "$out/${prefix}run.log" \
-    || { cat "$out/${prefix}run.log" >&2; exit 1; }
+  grep -v '^    time[A-Za-z]* = ' "$work/omc.log" > "$work/run.log"
+  grep -q 'The simulation finished successfully' "$work/run.log" \
+    || odd_log "$work/run.log" 'the simulation did not finish' "$out/${prefix}run.log"
+  take_log "$work/run.log" "$out/${prefix}run.log" "$work/${pilot}_res.csv" "$out/$raw.raw.csv"
   cp "$work/${pilot}_res.csv" "$out/$raw.raw.csv"
   rm -rf "$work"
   python3 -I "$HERE/canonicalize.py" "$pilot" "$out/$raw.raw.csv" "$out"
@@ -141,10 +187,12 @@ run_pulse_pilot() {
   docker run --rm --pull=never --network none --memory 4g --cpus 4 \
     --user "$(id -u):$(id -g)" -e HOME=/work \
     -v "$BUILDINGS":/libs/buildings:ro -v "$MODELICA":/libs/msl:ro -v "$HERE":/scripts:ro \
-    -v "$work":/work -w /work "$IMAGE" omc /work/run.mos > "$work/omc.log" 2>&1
-  grep -v '^    time[A-Za-z]* = ' "$work/omc.log" > "$out/$stem.run.log"
-  grep -q 'The simulation finished successfully' "$out/$stem.run.log" \
-    || { cat "$out/$stem.run.log" >&2; exit 1; }
+    -v "$work":/work -w /work "$IMAGE" omc /work/run.mos > "$work/omc.log" 2>&1 \
+    || odd_log "$work/omc.log" "omc ended with status $?" "$out/$stem.run.log"
+  grep -v '^    time[A-Za-z]* = ' "$work/omc.log" > "$work/run.log"
+  grep -q 'The simulation finished successfully' "$work/run.log" \
+    || odd_log "$work/run.log" 'the simulation did not finish' "$out/$stem.run.log"
+  take_log "$work/run.log" "$out/$stem.run.log" "$work/${pilot}_res.csv" "$out/$stem.raw.csv"
   cp "$work/${pilot}_res.csv" "$out/$stem.raw.csv"
   rm -rf "$work"
   python3 -I "$HERE/canonicalize.py" "$pilot" "$out/$stem.raw.csv" "$out"
@@ -191,10 +239,12 @@ run_stage_pilot() {
   docker run --rm --pull=never --network none --memory 4g --cpus 4 \
     --user "$(id -u):$(id -g)" -e HOME=/work \
     -v "$BUILDINGS":/libs/buildings:ro -v "$MODELICA":/libs/msl:ro -v "$HERE":/scripts:ro \
-    -v "$work":/work -w /work "$IMAGE" omc /work/run.mos > "$work/omc.log" 2>&1
-  grep -v '^    time[A-Za-z]* = ' "$work/omc.log" > "$out/stage.run.log"
-  grep -q 'The simulation finished successfully' "$out/stage.run.log" \
-    || { cat "$out/stage.run.log" >&2; exit 1; }
+    -v "$work":/work -w /work "$IMAGE" omc /work/run.mos > "$work/omc.log" 2>&1 \
+    || odd_log "$work/omc.log" "omc ended with status $?" "$out/stage.run.log"
+  grep -v '^    time[A-Za-z]* = ' "$work/omc.log" > "$work/run.log"
+  grep -q 'The simulation finished successfully' "$work/run.log" \
+    || odd_log "$work/run.log" 'the simulation did not finish' "$out/stage.run.log"
+  take_log "$work/run.log" "$out/stage.run.log" "$work/${pilot}_res.csv" "$out/stage.raw.csv"
   cp "$work/${pilot}_res.csv" "$out/stage.raw.csv"
   rm -rf "$work"
   python3 -I "$HERE/canonicalize.py" "$pilot" "$out/stage.raw.csv" "$out"
@@ -239,10 +289,12 @@ run_stage_frames_pilot() {
   docker run --rm --pull=never --network none --memory 4g --cpus 4 \
     --user "$(id -u):$(id -g)" -e HOME=/work \
     -v "$BUILDINGS":/libs/buildings:ro -v "$MODELICA":/libs/msl:ro -v "$HERE":/scripts:ro \
-    -v "$work":/work -w /work "$IMAGE" omc /work/run.mos > "$work/omc.log" 2>&1
-  grep -v '^    time[A-Za-z]* = ' "$work/omc.log" > "$out/$stem.run.log"
-  grep -q 'The simulation finished successfully' "$out/$stem.run.log" \
-    || { cat "$out/$stem.run.log" >&2; exit 1; }
+    -v "$work":/work -w /work "$IMAGE" omc /work/run.mos > "$work/omc.log" 2>&1 \
+    || odd_log "$work/omc.log" "omc ended with status $?" "$out/$stem.run.log"
+  grep -v '^    time[A-Za-z]* = ' "$work/omc.log" > "$work/run.log"
+  grep -q 'The simulation finished successfully' "$work/run.log" \
+    || odd_log "$work/run.log" 'the simulation did not finish' "$out/$stem.run.log"
+  take_log "$work/run.log" "$out/$stem.run.log" "$work/${pilot}_res.csv" "$out/$stem.raw.csv"
   cp "$work/${pilot}_res.csv" "$out/$stem.raw.csv"
   rm -rf "$work"
   python3 -I "$HERE/canonicalize.py" "$pilot" "$out/$stem.raw.csv" "$out"
@@ -272,6 +324,107 @@ run_stage_frames_pilot() {
 }
 JSON
   echo "wrote integers_stage/$stem.provenance.json"
+}
+
+# run_held_input_pilot PILOT SLUG CLASS STEM USE TOLERANCES SOURCE...: run one held-input pilot
+# (issue #1215) from START s for FRAMES frames PERIOD s apart with TEMPLATE, once per tolerance of the
+# space-separated TOLERANCES, loosest first, and write under SLUG, as STEM.*, each run's canonical
+# table and log, the raw result of the last, and one record. USE says what the tables are for.
+# MODEL is what the template of the PID pilots (issue #1216) simulates: PILOT, with its parameters.
+real() { python3 -I -c 'import sys; print(float(sys.argv[1]))' "$1"; }
+TEMPLATE=simulate_held_inputs.mos
+START=0
+FRAMES=10
+PERIOD=1
+MODEL=''
+run_held_input_pilot() {
+  pilot=$1; slug=$2; class=$3; stem=$4; use=$5; tolerances=$6
+  shift 6
+  tightest=${tolerances##* }
+  stop=$(python3 -I -c 'import sys; print("%g" % (float(sys.argv[1]) + int(sys.argv[2]) * float(sys.argv[3])))' \
+    "$START" "$FRAMES" "$PERIOD")
+  out="$FIXTURES/$slug"
+  mkdir -p "$out"
+  canonical=''
+  raws=''
+  logs=''
+  for tolerance in $tolerances; do
+    work=$(mktemp -d)
+    sed -e "s/@PILOT@/$pilot/g" -e "s/@TOLERANCE@/$tolerance/g" -e "s/@MODEL@/$MODEL/g" \
+      -e "s/@FRAMES@/$FRAMES/g" -e "s/@START@/$START/g" -e "s/@STOP@/$stop/g" \
+      "$HERE/$TEMPLATE" > "$work/run.mos"
+    docker run --rm --pull=never --network none --memory 4g --cpus 4 \
+      --user "$(id -u):$(id -g)" -e HOME=/work \
+      -v "$BUILDINGS":/libs/buildings:ro -v "$MODELICA":/libs/msl:ro -v "$HERE":/scripts:ro \
+      -v "$work":/work -w /work "$IMAGE" omc /work/run.mos > "$work/omc.log" 2>&1 \
+      || odd_log "$work/omc.log" "omc ended with status $?" "$out/$stem.tol-$tolerance.run.log"
+    log="$stem.tol-$tolerance.run.log"
+    table="$stem.tol-$tolerance.canonical.csv"
+    # The last two patterns are the timer lines of LOG_STATS, which the PID pilots write.
+    grep -v -e '^    time[A-Za-z]* = ' -e '^|[| ]* [0-9.e+-]*s ' -e '^|[| ]* timer$' \
+      "$work/omc.log" > "$work/$log"
+    # Every line of a whole log is in the template's .log. The solver's counts are left out of both; the
+    # settings are not, nor is the tolerance that the simulation read (1e-06 for 1e-6).
+    sed -e "s/@PILOT@/$pilot/g" -e "s/@TOLERANCE@/$tolerance/g" -e "s/@FRAMES@/$FRAMES/g" \
+      -e "s/@START@/$(real "$START")/g" -e "s/@STOP@/$(real "$stop")/g" \
+      -e "s/@READ@/$(real "$tolerance")/g" "$HERE/${TEMPLATE%.mos}.log" > "$work/whole.log"
+    sed 's/^\(|[| ]*|\) *[0-9][0-9]* /\1 # /' "$work/$log" > "$work/counts-left-out.log"
+    cmp -s "$work/counts-left-out.log" "$work/whole.log" \
+      || odd_log "$work/$log" "a log at tolerance $tolerance that is not whole" "$work/whole.log" "$out/$log"
+    python3 -I "$HERE/canonicalize.py" "$pilot" "$work/${pilot}_res.csv" "$work" "$tolerance" \
+      "$PERIOD"
+    take_log "$work/$log" "$out/$log" "$work/$table" "$out/$table"
+    cp "$work/$table" "$out/$table"
+    canonical="$canonical
+    \"$tolerance\": \"$(sha "$out/$table")\","
+    logs="$logs
+    \"$tolerance\": \"$(sha "$out/$log")\","
+    raws="$raws
+    \"$tolerance\": \"$(sha "$work/${pilot}_res.csv")\","
+    if [ "$tolerance" = "$tightest" ]; then
+      cp "$work/${pilot}_res.csv" "$out/$stem.tol-$tolerance.raw.csv"
+    fi
+    rm -rf "$work"
+  done
+  sources=''
+  for source in "$@"; do
+    sources="$sources
+    \"$source\": \"$(sha "$BUILDINGS/$source")\","
+  done
+  simulated=''
+  if [ -n "$MODEL" ]; then
+    simulated="
+  \"simulated\": \"$MODEL\","
+  fi
+  cat > "$out/$stem.provenance.json" <<JSON
+{
+  "class": "$class",
+  "use": "$use",
+  "pilot": "tools/openmodelica-event-reference/events/$pilot.mo",$simulated
+  "pilot_sha256": "$(sha "$HERE/$pilot.mo")",
+  "simulate_template_sha256": "$(sha "$HERE/$TEMPLATE")",
+  "image": "$IMAGE",
+  "omc": "$OMC_VERSION",
+  "architecture": "$ARCHITECTURE",
+  "buildings_commit": "$BUILDINGS_COMMIT",
+  "buildings_tree": "$BUILDINGS_TREE",
+  "msl_commit": "$MODELICA_COMMIT",
+  "msl_tree": "$MODELICA_TREE",
+  "class_sources": {${sources%,}
+  },
+  "settings": "cvode, one run per tolerance ($tolerances), $START to $stop s, output every $PERIOD s",
+  "projection": "$PROJECTION",
+  "command": "$COMMAND",
+  "canonical_sha256": {${canonical%,}
+  },
+  "run_log_sha256": {${logs%,}
+  },
+  "raw": "$stem.tol-$tightest.raw.csv",
+  "raw_sha256": {${raws%,}
+  }
+}
+JSON
+  echo "wrote $slug/$stem.provenance.json"
 }
 
 CDL='Buildings/Controls/OBC/CDL'
@@ -305,6 +458,57 @@ fi
 if [ "$ONLY" = stage-off-grid ]; then
   run_stage_frames_pilot StageOffGridPilot stage_off_grid 30 30 1
   run_stage_frames_pilot StageTenthFramePilot stage_tenth_frame 20 200 0.1
+  exit 0
+fi
+if [ "$ONLY" = held-inputs ]; then
+  SWEEP='compared with the engine at every frame'
+  LINEAR='1e-6 1e-12'
+  CURVED='1e-6 1e-8 1e-10 1e-12'
+  R="$CDL/Reals"
+  run_held_input_pilot DerivativePilot reals_derivative CDL.Reals.Derivative held_input \
+    "$SWEEP" "$CURVED" "$R/Derivative.mo"
+  run_held_input_pilot LimitSlewRatePilot reals_limit_slew_rate CDL.Reals.LimitSlewRate \
+    held_input "$SWEEP" "$CURVED" "$R/LimitSlewRate.mo"
+  run_held_input_pilot RampPilot reals_ramp CDL.Reals.Ramp held_input \
+    "$SWEEP" "$CURVED" "$R/Ramp.mo"
+  run_held_input_pilot MovingAveragePilot reals_moving_average CDL.Reals.MovingAverage \
+    held_input "$SWEEP" "$LINEAR" "$R/MovingAverage.mo"
+  run_held_input_pilot TimerAccumulatingPilot logical_timer_accumulating \
+    CDL.Logical.TimerAccumulating held_input "$SWEEP" "$LINEAR" "$L/TimerAccumulating.mo"
+  run_held_input_pilot IntegratorWithResetRampPilot reals_integrator_with_reset \
+    CDL.Reals.IntegratorWithReset held_input "$SWEEP" "$LINEAR" "$R/IntegratorWithReset.mo"
+  run_held_input_pilot SampledIntegrandPilot reals_integrator_with_reset \
+    CDL.Reals.IntegratorWithReset sampled_integrand \
+    'reference only: no test compares the engine with it until event iteration (issue #1166)' \
+    1e-12 "$R/IntegratorWithReset.mo" "$L/Sources/SampleTrigger.mo" \
+    "$CDL/Conversions/BooleanToReal.mo" "$CDL/Integers/OnCounter.mo"
+  exit 0
+fi
+if [ "$ONLY" = pid-step ]; then
+  # run_pid_pilot PILOT STEM START FRAMES PERIOD: one pilot of the two PID classes at every
+  # tolerance. Past its last frame each runs one more period.
+  run_pid_pilot() {
+    TEMPLATE=simulate_pid_step.mos
+    MODEL=${MODEL:-$1}
+    START=$3
+    FRAMES=$4
+    PERIOD=$5
+    PROJECTION="at each frame instant $3 + k * $5 s (k = 0 to $(($4 - 1))), the last row within 1e-6 s of it"
+    run_held_input_pilot "$1" reals_pid 'CDL.Reals.PID and CDL.Reals.PIDWithReset' "$2" \
+      'compared with the engine and with the reference of tools/pid-held-input-step at every frame' \
+      '1e-6 1e-8 1e-10 1e-12' "$CDL/Reals/PID.mo" "$CDL/Reals/PIDWithReset.mo" \
+      "$CDL/Reals/Limiter.mo" "$CDL/Reals/IntegratorWithReset.mo" "$CDL/Reals/Derivative.mo"
+    MODEL=''
+  }
+  mkdir -p "$FIXTURES/reals_pid"
+  python3 -B "$HERE/../../pid-held-input-step/pilots.py" "$FIXTURES/reals_pid"
+  run_pid_pilot PIDReleasedPilot released 0 49 0.25
+  run_pid_pilot PIDCrossingPilot crossing 8 49 0.25
+  run_pid_pilot PIDFourSwitchesPilot four_switches 0 97 0.5
+  for period in 0.25 5 20 60 900; do
+    MODEL="PIDZeroErrorPilot(framePeriod=$period)"
+    run_pid_pilot PIDZeroErrorPilot "zero_error.period-$period" 0 11 "$period"
+  done
   exit 0
 fi
 if [ "$ONLY" = pulses ]; then

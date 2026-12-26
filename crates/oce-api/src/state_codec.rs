@@ -1,387 +1,420 @@
-//! Canonical state-snapshot encoder and bounded decoder (format revision 1).
+//! The bytes of a state snapshot (format revision 1): how a checkpoint is written into them, and
+//! the walk that admits them again.
 //!
-//! The fixed header is the magic, the format revision, the execution-state ABI revision, the
-//! engine version that wrote the snapshot and the body length. The engine version is the same
-//! constant a compiled-schedule blob records ([`oce_graph::blob::ENGINE_VERSION`]: major, minor
-//! and patch of the workspace version, a pre-release suffix not recorded), and the decoder
-//! accepts only its own. It is checked straight after the two revision fields, before the body
-//! length, the trailer or any body byte is read: both revisions stay 1 until 1.0.0, so the
-//! version is the only field that tells this build's layout from another's.
+//! The frame is `state_framing.rs`'s. The body is, in order: the declared frame period (its bits,
+//! or eight zero bytes for none), the program identity, the placement, the model id, model time, a
+//! flag and the previous time, the connector values under a count, the state words under a count,
+//! the skipped total and four reserved zero bytes. No authored name is in it except the model id,
+//! which is cut and which only messages use. The values follow the connector order of the
+//! program's manifest and the words its state slots, so an equal identity fixes which is which.
 //!
-//! The body's last fields are the state words, the frame driver's skipped total (eight bytes, a
-//! finite `f64`) and four reserved zero bytes. A development build of this same version wrote no
-//! skipped total (issue #1232): its body is eight bytes short of this layout, so the decoder
-//! refuses it as truncated whatever its words hold.
+//! **The length follows the program, never the run.** Every value takes the bytes its connector's
+//! type fixes, and the previous time takes its place before the first frame too. So a program
+//! record can state the length ([`snapshot_len`]) before anything is captured.
+//!
+//! **The walk ([`read_snapshot`]) only borrows.** It bounds every length before it uses it, checks
+//! every sum, and allocates nothing but the text of a refusal, so hostile bytes cost their own
+//! length and no more. It knows no program: whether the counts, the types and the ordinals belong
+//! to the engine that restores is that engine's question.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::ops::{Range, RangeInclusive};
 
-use oce_graph::blob::{ENGINE_VERSION, EngineVersion};
+use oce_blocks::FramePeriod;
+use oce_model::{Value, ValueType};
 
-use crate::stable_hash::StableHash;
-use crate::state::{
-    ConnectorKey, EngineStateError, FORMAT_REVISION, MAX_SNAPSHOT_BYTES, StateImage, WireValue,
-};
-use crate::state_manifest_codec::{
-    decode_manifest, encode_manifest, read_connector_key, read_value, write_connector_key,
-    write_value,
-};
-use crate::state_wire::{DecodeBudget, Reader, Writer};
+use crate::program_identity::ProgramIdentity;
+use crate::state::{EXECUTION_ABI_REVISION, EngineStateError};
+use crate::state_checkpoint::EngineCheckpoint;
+use crate::state_framing::{HEADER_BYTES, STATE_SNAPSHOT, TRAILER_BYTES};
+use crate::state_snapshot::StatePortability;
+use crate::state_wire::{NoAllocation, Reader, Sink, Writer};
 
-const MAGIC: &[u8; 8] = b"OCESTAT\0";
-/// Bytes in the engine-version field: major, minor and patch, each a little-endian `u16`.
-const ENGINE_VERSION_BYTES: usize = 6;
-/// Offset of the body-length field: after the magic, both revisions and the engine version.
-const BODY_LENGTH_OFFSET: usize = 8 + 4 + 4 + ENGINE_VERSION_BYTES;
-const HEADER_BYTES: usize = BODY_LENGTH_OFFSET + 8;
-const TRAILER_BYTES: usize = 16;
+/// The bytes every snapshot has: all but the texts of a target-bound placement with their lengths,
+/// the model id's text, the values and the words.
+const FIXED_BYTES: usize = 132;
+/// The bytes of a length in front of a text.
+const TEXT_LENGTH_BYTES: usize = 4;
+/// The most a snapshot holds of the model id.
+pub(crate) const MODEL_ID_BYTES: usize = 256;
+/// The bytes the name of an architecture or of an operating system may take.
+const PLACEMENT_TEXT_BYTES: RangeInclusive<usize> = 1..=32;
+/// The shortest connector value: a tag and a Boolean.
+const SHORTEST_VALUE_BYTES: usize = 2;
+/// What follows the state words: the skipped total and the reserved flags.
+const TAIL_BYTES: u64 = 8 + 4;
 
-pub(crate) fn encode_snapshot(
-    image: &StateImage,
-    allow_dense: bool,
-) -> Result<Vec<u8>, EngineStateError> {
-    let manifest = encode_manifest(&image.manifest, allow_dense)?;
-    let mut writer = Writer::with_capacity(
-        HEADER_BYTES
-            .saturating_add(manifest.len())
-            .saturating_add(image.words.len().saturating_mul(8))
-            .saturating_add(TRAILER_BYTES),
-    );
-    write_snapshot(&mut writer, image, allow_dense, &manifest)?;
-    let mut bytes = writer.finish()?;
-    let checksum = fnv(&bytes);
-    bytes.extend_from_slice(&checksum.to_le_bytes());
-    Ok(bytes)
+const REAL: u8 = 0;
+const INTEGER: u8 = 1;
+const BOOLEAN: u8 = 2;
+/// 3 is the tag of a String in a manifest. No connector value has it.
+const ENUM: u8 = 4;
+
+/// The start of `text` that takes at most `most` bytes and ends between two characters.
+pub(crate) fn cut_text(text: &str, most: usize) -> &str {
+    let mut end = text.len().min(most);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
-pub(crate) fn encoded_snapshot_len(
-    image: &StateImage,
-    allow_dense: bool,
-) -> Result<usize, EngineStateError> {
-    let manifest = encode_manifest(&image.manifest, allow_dense)?;
-    let mut writer = Writer::counting();
-    write_snapshot(&mut writer, image, allow_dense, &manifest)?;
-    Ok(writer.position().saturating_add(TRAILER_BYTES))
+/// The bytes a connector of type `value_type` takes in every snapshot, or `None` for a String,
+/// which no snapshot carries.
+pub(crate) fn value_len(value_type: ValueType) -> Option<usize> {
+    match value_type {
+        ValueType::Real | ValueType::Integer => Some(1 + 8),
+        ValueType::Boolean => Some(SHORTEST_VALUE_BYTES),
+        ValueType::Enum(_) => Some(1 + 4),
+        ValueType::String => None,
+    }
 }
 
-/// The length of the snapshot of `image`, counted and never written, when its manifest encodes to
-/// `manifest_len` bytes and it carries `words` state words: `image` itself carries neither (its
-/// `words` empty), so nothing the count does not need is built. The same writer as
-/// [`encode_snapshot`] counts every other field, so the two agree byte for byte.
-pub(crate) fn counted_snapshot_len(
-    image: &StateImage,
-    allow_dense: bool,
-    manifest_len: usize,
+/// The length of every snapshot of a program with this placement and model id, whose connector
+/// values take `values` bytes and whose state is `words` words.
+pub(crate) fn snapshot_len(
+    placement: &StatePortability,
+    model_id: &str,
+    values: usize,
     words: usize,
-) -> Result<usize, EngineStateError> {
-    debug_assert!(image.words.is_empty(), "the words are counted, not carried");
-    let mut writer = Writer::counting();
-    // Not size-checked: the length is what is asked for, past the cap too.
-    write_snapshot_fields(&mut writer, image, allow_dense, &[])?;
-    Ok(writer
-        .position()
-        .saturating_add(manifest_len)
+) -> usize {
+    let placement = match placement {
+        StatePortability::Portable => 0,
+        StatePortability::TargetBound { arch, os } => 2 * TEXT_LENGTH_BYTES + arch.len() + os.len(),
+    };
+    (FIXED_BYTES + placement + cut_text(model_id, MODEL_ID_BYTES).len())
+        .saturating_add(values)
         .saturating_add(words.saturating_mul(8))
-        .saturating_add(TRAILER_BYTES))
 }
 
-fn write_snapshot(
-    writer: &mut Writer,
-    image: &StateImage,
-    allow_dense: bool,
-    manifest: &[u8],
-) -> Result<(), EngineStateError> {
-    write_snapshot_fields(writer, image, allow_dense, manifest)?;
-    crate::state::enforce_size(writer.position().saturating_add(TRAILER_BYTES))
+/// Write the snapshot of `checkpoint` into `out`, which has exactly the length its program fixes,
+/// and walk what was written. It allocates nothing.
+///
+/// # Errors
+/// [`EngineStateError::MalformedSnapshot`] and [`EngineStateError::IneligibleModel`] for state that
+/// is not of the program's shape, or that the walk refuses. An engine captures neither.
+pub(crate) fn write_snapshot(
+    checkpoint: &EngineCheckpoint,
+    out: &mut [u8],
+) -> Result<SnapshotParts, EngineStateError> {
+    let body_end = out.len().saturating_sub(TRAILER_BYTES);
+    let (framed, trailer) = out.split_at_mut(body_end);
+    let mut writer = Writer::over(&mut *framed);
+    crate::state_framing::write_header(
+        &mut writer,
+        &STATE_SNAPSHOT,
+        EXECUTION_ABI_REVISION,
+        body_end.saturating_sub(HEADER_BYTES),
+    );
+    write_body(&mut writer, checkpoint)?;
+    let written = writer.position();
+    if written != body_end {
+        return malformed(
+            written as u64,
+            "the state does not take the length its program fixes",
+        );
+    }
+    trailer.copy_from_slice(&crate::state_framing::trailer(framed));
+    read_snapshot(out)
 }
 
-/// Every field of a snapshot but its trailer, in order, with no check of the total's size.
-fn write_snapshot_fields(
-    writer: &mut Writer,
-    image: &StateImage,
-    allow_dense: bool,
-    manifest: &[u8],
+fn write_body<S: Sink>(
+    writer: &mut Writer<S>,
+    checkpoint: &EngineCheckpoint,
 ) -> Result<(), EngineStateError> {
-    writer.bytes(MAGIC);
-    writer.u32(FORMAT_REVISION);
-    writer.u32(image.execution_revision);
-    writer.u16(ENGINE_VERSION.major);
-    writer.u16(ENGINE_VERSION.minor);
-    writer.u16(ENGINE_VERSION.patch);
-    let body_length_offset = writer.position();
-    writer.u64(0);
-    let body_start = writer.position();
-    writer.u128(image.fingerprint);
-    writer.string(&image.model_id)?;
-    writer.u64(image.state_t);
-    match image.prev_t {
-        None => writer.u8(0),
-        Some(bits) => {
+    let program = &checkpoint.program;
+    // Zero is not a period, so all zero bits are free to mean that none was declared.
+    writer.u64(
+        program
+            .frame_period
+            .map_or(0, |period| period.seconds().to_bits()),
+    );
+    writer.bytes(program.identity.digest());
+    match &program.placement {
+        StatePortability::Portable => writer.u8(0),
+        StatePortability::TargetBound { arch, os } => {
             writer.u8(1);
-            writer.u64(bits);
+            writer.string(arch)?;
+            writer.string(os)?;
         }
     }
-    writer.u64(u64::try_from(manifest.len()).map_err(|_| too_large(manifest.len()))?);
-    writer.bytes(manifest);
-    writer.u32(u32::try_from(image.values.len()).map_err(|_| too_large(image.values.len()))?);
-    let mut previous = None;
-    for (key, value) in &image.values {
-        if previous.as_ref().is_some_and(|prior| prior >= key) {
-            return Err(EngineStateError::MalformedSnapshot {
-                offset: u64::try_from(writer.position()).unwrap_or(u64::MAX),
-                detail: "connector values are duplicate or out of order".into(),
-            });
+    writer.string(cut_text(program.model_id.as_str(), MODEL_ID_BYTES))?;
+    writer.u64(checkpoint.state_t.to_bits());
+    writer.u8(u8::from(checkpoint.prev_t.is_some()));
+    writer.u64(checkpoint.prev_t.map_or(0, f64::to_bits));
+    let count = program.connector_count();
+    writer.u32(u32::try_from(count).map_err(|_| crate::state::too_large(count))?);
+    for (dense, value) in program.in_manifest_order(&checkpoint.values) {
+        match value {
+            Some(Value::Real(value)) => {
+                writer.u8(REAL);
+                writer.u64(value.to_bits());
+            }
+            Some(Value::Integer(value)) => {
+                writer.u8(INTEGER);
+                writer.i64(*value);
+            }
+            Some(Value::Boolean(value)) => {
+                writer.u8(BOOLEAN);
+                writer.u8(u8::from(*value));
+            }
+            Some(Value::Enum { ordinal, .. }) => {
+                writer.u8(ENUM);
+                writer.u32(*ordinal);
+            }
+            Some(Value::String(_)) | None => {
+                return Err(EngineStateError::IneligibleModel {
+                    subject: format!("connector#{dense}"),
+                    detail: "connector has no value a snapshot carries".into(),
+                });
+            }
         }
-        write_connector_key(writer, key, allow_dense)?;
-        write_value(writer, value)?;
-        previous = Some(key.clone());
     }
-    writer.u64(u64::try_from(image.words.len()).map_err(|_| too_large(image.words.len()))?);
-    for word in &image.words {
+    writer.u64(checkpoint.words.len() as u64);
+    for word in &checkpoint.words {
         writer.u64(*word);
     }
-    writer.u64(image.skipped);
+    writer.u64(checkpoint.skipped.to_bits());
     writer.u32(0);
-    let body_length = writer
-        .position()
-        .checked_sub(body_start)
-        .ok_or_else(|| too_large(writer.position()))?;
-    writer.patch_u64(
-        body_length_offset,
-        u64::try_from(body_length).map_err(|_| too_large(body_length))?,
-    );
     Ok(())
 }
 
-pub(crate) fn decode_snapshot(bytes: &[u8]) -> Result<StateImage, EngineStateError> {
-    crate::state::enforce_size(bytes.len())?;
-    let budget = DecodeBudget::for_input(bytes.len());
-    if bytes.len() < HEADER_BYTES + TRAILER_BYTES {
-        return malformed(0, "snapshot is shorter than the fixed header and trailer");
+/// What the walk of a snapshot found: its numbers, and where its texts, values and words lie in
+/// the bytes it walked.
+#[derive(Clone, Debug)]
+pub(crate) struct SnapshotParts {
+    pub(crate) execution_revision: u32,
+    /// The frame period declared for the program, `None` for none.
+    pub(crate) frame_period: Option<FramePeriod>,
+    pub(crate) identity: ProgramIdentity,
+    /// The architecture and the operating system of a target-bound snapshot.
+    pub(crate) placement: Option<(Range<usize>, Range<usize>)>,
+    pub(crate) model_id: Range<usize>,
+    pub(crate) state_t: f64,
+    pub(crate) prev_t: Option<f64>,
+    pub(crate) value_count: usize,
+    pub(crate) values: Range<usize>,
+    pub(crate) words: Range<usize>,
+    pub(crate) skipped: f64,
+}
+
+impl SnapshotParts {
+    /// The connector values in `bytes`, the ones that were walked.
+    pub(crate) fn values<'a>(&self, bytes: &'a [u8]) -> SnapshotValues<'a> {
+        SnapshotValues(Reader::borrowing(
+            &bytes[self.values.clone()],
+            self.values.start as u64,
+        ))
     }
-    if bytes.get(..MAGIC.len()) != Some(MAGIC) {
-        return malformed(0, "invalid state-snapshot magic");
+
+    pub(crate) fn word_count(&self) -> usize {
+        self.words.len() / 8
     }
-    let mut header = Reader::new(&bytes[8..HEADER_BYTES], 8, budget.clone());
-    let format_revision = header.u32()?;
-    if format_revision != FORMAT_REVISION {
-        return Err(EngineStateError::UnsupportedFormat {
-            revision: format_revision,
-        });
+
+    /// The state words in `bytes`, the ones that were walked.
+    pub(crate) fn words<'a>(&self, bytes: &'a [u8]) -> impl ExactSizeIterator<Item = u64> + 'a {
+        bytes[self.words.clone()]
+            .chunks_exact(8)
+            .map(|word| u64::from_le_bytes(word.try_into().expect("eight bytes")))
     }
-    let execution_revision = header.u32()?;
-    let engine_version = EngineVersion {
-        major: header.u16()?,
-        minor: header.u16()?,
-        patch: header.u16()?,
-    };
-    // Nothing after this field is read from a snapshot another engine version wrote: its length
-    // field, trailer and body may all be laid out differently under the same revision numbers.
-    if engine_version != ENGINE_VERSION {
-        return Err(EngineStateError::EngineVersionMismatch {
-            found: engine_version,
-            expected: ENGINE_VERSION,
-        });
-    }
-    let body_length = header.u64()?;
-    let body_length_usize =
-        usize::try_from(body_length).map_err(|_| EngineStateError::MalformedSnapshot {
-            offset: BODY_LENGTH_OFFSET as u64,
-            detail: "body length does not fit usize".into(),
-        })?;
-    let expected_length = HEADER_BYTES
-        .checked_add(body_length_usize)
-        .and_then(|length| length.checked_add(TRAILER_BYTES))
-        .ok_or_else(|| EngineStateError::MalformedSnapshot {
-            offset: BODY_LENGTH_OFFSET as u64,
-            detail: "total snapshot length overflows".into(),
-        })?;
-    if expected_length != bytes.len() {
-        return malformed(
-            BODY_LENGTH_OFFSET as u64,
-            format!(
-                "body length names {expected_length} total bytes, found {}",
-                bytes.len()
-            ),
-        );
-    }
-    let trailer_offset = bytes.len() - TRAILER_BYTES;
-    let found = u128::from_le_bytes(
-        bytes[trailer_offset..]
-            .try_into()
-            .expect("fixed-size trailer"),
-    );
-    let expected = fnv(&bytes[..trailer_offset]);
-    if expected != found {
-        return Err(EngineStateError::IntegrityMismatch { expected, found });
-    }
-    let body = &bytes[HEADER_BYTES..trailer_offset];
-    let mut reader = Reader::new(body, HEADER_BYTES as u64, budget.clone());
-    let fingerprint = reader.u128()?;
-    let model_id = reader.string()?;
-    let state_t_offset = reader.offset();
-    let state_t = reader.u64()?;
-    if !f64::from_bits(state_t).is_finite() {
-        return malformed(state_t_offset, "model time is not finite");
-    }
-    let prev_t = match reader.u8()? {
-        0 => None,
-        1 => {
-            let offset = reader.offset();
-            let bits = reader.u64()?;
-            if !f64::from_bits(bits).is_finite() || bits != state_t {
-                return malformed(
-                    offset,
-                    "previous tick time must be finite and bit-equal to model time",
-                );
-            }
-            Some(bits)
+}
+
+/// A connector value as a snapshot spells it. An enumeration's class is in the program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SnapshotValue {
+    Real(u64),
+    Integer(i64),
+    Boolean(bool),
+    Enum(u32),
+}
+
+impl SnapshotValue {
+    /// The value for a connector of type `target`, or `None` when that is another type. An ordinal
+    /// is not compared with the members of its class here.
+    pub(crate) fn of_type(self, target: ValueType) -> Option<Value> {
+        match (self, target) {
+            (Self::Real(bits), ValueType::Real) => Some(Value::Real(f64::from_bits(bits))),
+            (Self::Integer(value), ValueType::Integer) => Some(Value::Integer(value)),
+            (Self::Boolean(value), ValueType::Boolean) => Some(Value::Boolean(value)),
+            (Self::Enum(ordinal), ValueType::Enum(class)) => Some(Value::Enum { class, ordinal }),
+            _ => None,
         }
-        tag => return reader.malformed(format!("invalid previous-time tag {tag}")),
-    };
-    let manifest_length_offset = reader.offset();
-    let manifest_length =
-        usize::try_from(reader.u64()?).map_err(|_| EngineStateError::MalformedSnapshot {
-            offset: manifest_length_offset,
-            detail: "manifest length does not fit usize".into(),
-        })?;
-    let manifest_offset = reader.offset();
-    let manifest_bytes = reader.slice(manifest_length)?;
-    let manifest = decode_manifest(manifest_bytes, manifest_offset, execution_revision, budget)?;
-    let expected_fingerprint =
-        crate::state_manifest::fingerprint(execution_revision, engine_version, manifest_bytes);
-    if fingerprint != expected_fingerprint {
-        return malformed(
-            HEADER_BYTES as u64,
-            "execution fingerprint does not match its manifest",
-        );
     }
-    let value_count = reader.u32()?;
-    let value_count = reader.bounded_count(u64::from(value_count), 2, "connector value count")?;
-    let mut values = reader.bounded_vec(value_count, 12, "connector values")?;
-    for _ in 0..value_count {
-        let key = read_connector_key(&mut reader)?;
-        let value = read_value(&mut reader)?;
-        if values
-            .last()
-            .is_some_and(|(prior, _): &(ConnectorKey, WireValue)| prior >= &key)
-        {
-            return reader.malformed("connector values are duplicate or out of order");
+
+    /// The name of the value's type, for a refusal.
+    pub(crate) fn type_name(self) -> &'static str {
+        match self {
+            Self::Real(_) => "Real",
+            Self::Integer(_) => "Integer",
+            Self::Boolean(_) => "Boolean",
+            Self::Enum(_) => "Enum",
         }
-        reader.push(&mut values, (key, value), "connector values")?;
     }
-    validate_values(&manifest, &values, reader.offset())?;
-    let word_count_offset = reader.offset();
-    let word_count = reader.u64()?;
-    let word_count = reader.bounded_count(word_count, 8, "state word count")?;
-    let mut words = reader.bounded_vec(word_count, 8, "state words")?;
-    for _ in 0..word_count {
-        let word = reader.u64()?;
-        reader.push(&mut words, word, "state words")?;
-    }
-    let expected_words = manifest
-        .state_slots
-        .iter()
-        .try_fold(0u64, |maximum, (_, offset, length)| {
-            offset.checked_add(*length).map(|end| maximum.max(end))
+}
+
+/// The connector values of a snapshot, read one at a time.
+pub(crate) struct SnapshotValues<'a>(Reader<'a, NoAllocation>);
+
+impl SnapshotValues<'_> {
+    /// The next value.
+    ///
+    /// # Errors
+    /// [`EngineStateError::MalformedSnapshot`] at the end, and for what no value spells. Neither
+    /// is left in bytes that were walked, for as many values as they count.
+    pub(crate) fn read(&mut self) -> Result<SnapshotValue, EngineStateError> {
+        let reader = &mut self.0;
+        let tag_offset = reader.offset();
+        let tag = reader.u8()?;
+        let payload_offset = reader.offset();
+        Ok(match tag {
+            REAL => SnapshotValue::Real(reader.u64()?),
+            INTEGER => SnapshotValue::Integer(reader.i64()?),
+            BOOLEAN => SnapshotValue::Boolean(match reader.u8()? {
+                0 => false,
+                1 => true,
+                value => {
+                    return malformed(payload_offset, format!("invalid Boolean value {value}"));
+                }
+            }),
+            ENUM => match reader.u32()? {
+                0 => return malformed(payload_offset, "connector enum ordinal is zero"),
+                ordinal => SnapshotValue::Enum(ordinal),
+            },
+            tag => return malformed(tag_offset, format!("invalid value tag {tag}")),
         })
-        .ok_or_else(|| EngineStateError::MalformedSnapshot {
-            offset: word_count_offset,
-            detail: "state-slot range overflows".into(),
-        })?;
-    if expected_words != u64::try_from(words.len()).unwrap_or(u64::MAX) {
+    }
+}
+
+/// Walk `bytes` from end to end and say where everything is. The refusals come in the order of the
+/// bytes, after those of the frame.
+///
+/// # Errors
+/// As [`crate::state_framing::open`], then [`EngineStateError::MalformedSnapshot`] at the first
+/// body field that breaks its bound.
+pub(crate) fn read_snapshot(bytes: &[u8]) -> Result<SnapshotParts, EngineStateError> {
+    let framed = crate::state_framing::open(bytes, &STATE_SNAPSHOT)?;
+    let mut reader = Reader::borrowing(framed.body, HEADER_BYTES as u64);
+
+    let offset = reader.offset();
+    let frame_period = match reader.u64()? {
+        0 => None,
+        bits => match FramePeriod::from_seconds(f64::from_bits(bits)) {
+            Ok(period) => Some(period),
+            Err(error) => return malformed(offset, error.to_string()),
+        },
+    };
+    let digest = reader.slice(ProgramIdentity::BYTES)?;
+    let identity = ProgramIdentity::from_digest(digest.try_into().expect("fixed-size slice"));
+
+    let offset = reader.offset();
+    let placement = match reader.u8()? {
+        0 => None,
+        1 => Some((
+            text_range(&mut reader, PLACEMENT_TEXT_BYTES, "placement architecture")?,
+            text_range(
+                &mut reader,
+                PLACEMENT_TEXT_BYTES,
+                "placement operating system",
+            )?,
+        )),
+        tag => return malformed(offset, format!("invalid placement tag {tag}")),
+    };
+    let model_id = text_range(&mut reader, 0..=MODEL_ID_BYTES, "model id")?;
+
+    let offset = reader.offset();
+    let state_t = f64::from_bits(reader.u64()?);
+    if !state_t.is_finite() {
+        return malformed(offset, "model time is not finite");
+    }
+    let offset = reader.offset();
+    let flag = reader.u8()?;
+    let bits_offset = reader.offset();
+    let bits = reader.u64()?;
+    let prev_t = match flag {
+        0 if bits == 0 => None,
+        0 => return malformed(bits_offset, "an absent previous tick time is not zero"),
+        1 if bits == state_t.to_bits() => Some(state_t),
+        1 => {
+            return malformed(
+                bits_offset,
+                "previous tick time must be finite and bit-equal to model time",
+            );
+        }
+        flag => return malformed(offset, format!("invalid previous-time flag {flag}")),
+    };
+
+    let count = reader.u32()?;
+    let value_count = reader.bounded_count(
+        u64::from(count),
+        SHORTEST_VALUE_BYTES,
+        "connector value count",
+    )?;
+    let start = position(&reader);
+    let mut values = SnapshotValues(reader);
+    for _ in 0..value_count {
+        values.read()?;
+    }
+    let SnapshotValues(mut reader) = values;
+    let values = start..position(&reader);
+
+    // Everything behind the count is known, so the count is right or it is refused here, before
+    // one word is read.
+    let offset = reader.offset();
+    let count = reader.u64()?;
+    let rest = count
+        .checked_mul(8)
+        .and_then(|words| words.checked_add(TAIL_BYTES))
+        .and_then(|rest| usize::try_from(rest).ok());
+    if rest != Some(reader.remaining()) {
         return malformed(
-            word_count_offset,
-            "state word count differs from the manifest slots",
+            offset,
+            format!("state word count {count} does not fill the rest of the body"),
         );
     }
-    let skipped_offset = reader.offset();
-    let skipped = reader.u64()?;
-    if !f64::from_bits(skipped).is_finite() {
-        return malformed(skipped_offset, "skipped total is not finite");
+    let start = position(&reader);
+    reader.slice(reader.remaining() - TAIL_BYTES as usize)?;
+    let words = start..position(&reader);
+
+    let offset = reader.offset();
+    let skipped = f64::from_bits(reader.u64()?);
+    if !skipped.is_finite() {
+        return malformed(offset, "skipped total is not finite");
     }
-    let flags_offset = reader.offset();
+    let offset = reader.offset();
     let flags = reader.u32()?;
     if flags != 0 {
-        return malformed(
-            flags_offset,
-            format!("reserved flags are nonzero: {flags:#x}"),
-        );
+        return malformed(offset, format!("reserved flags are nonzero: {flags:#x}"));
     }
-    if !reader.is_empty() {
-        return reader.malformed("trailing bytes in snapshot body");
-    }
-    Ok(StateImage {
-        execution_revision,
-        fingerprint,
+    debug_assert!(reader.is_empty(), "the word count accounts for every byte");
+    Ok(SnapshotParts {
+        execution_revision: framed.execution_revision,
+        frame_period,
+        identity,
+        placement,
         model_id,
         state_t,
         prev_t,
-        manifest,
+        value_count,
         values,
         words,
         skipped,
     })
 }
 
-fn validate_values(
-    manifest: &crate::state::ExecutionManifest,
-    values: &[(ConnectorKey, WireValue)],
-    offset: u64,
-) -> Result<(), EngineStateError> {
-    let connectors = manifest
-        .connectors
-        .iter()
-        .map(|entry| (&entry.key, &entry.value_type))
-        .collect::<BTreeMap<_, _>>();
-    let enums = manifest
-        .enums
-        .iter()
-        .map(|entry| (entry.class_path.as_str(), entry.members.len()))
-        .collect::<BTreeMap<_, _>>();
-    if values.len() != connectors.len() {
-        return malformed(offset, "connector value count differs from the manifest");
-    }
-    let mut seen = BTreeSet::new();
-    for (key, value) in values {
-        let expected = connectors
-            .get(key)
-            .ok_or_else(|| EngineStateError::MalformedSnapshot {
-                offset,
-                detail: "connector value references a key absent from the manifest".into(),
-            })?;
-        if &value.value_type() != *expected {
-            return malformed(offset, "connector value tag differs from its manifest type");
-        }
-        if let WireValue::Enum {
-            class_path,
-            ordinal,
-        } = value
-        {
-            let member_count = enums.get(class_path.as_str()).ok_or_else(|| {
-                EngineStateError::MalformedSnapshot {
-                    offset,
-                    detail: format!(
-                        "enum class '{}' is absent from the manifest",
-                        crate::state_diagnostics::bounded_text(class_path)
-                    ),
-                }
-            })?;
-            if *ordinal == 0 || *ordinal as usize > *member_count {
-                return malformed(offset, "connector enum ordinal is outside its class");
-            }
-        }
-        seen.insert(key);
-    }
-    if seen.len() != connectors.len() {
-        return malformed(offset, "connector value key set differs from the manifest");
-    }
-    Ok(())
+/// Read one text and say where it lies.
+fn text_range(
+    reader: &mut Reader<'_, NoAllocation>,
+    bounds: RangeInclusive<usize>,
+    what: &str,
+) -> Result<Range<usize>, EngineStateError> {
+    let length = reader.text(bounds, what)?.len();
+    let end = position(reader);
+    Ok(end - length..end)
 }
 
-fn fnv(bytes: &[u8]) -> u128 {
-    let mut hash = StableHash::new();
-    hash.write_bytes(bytes);
-    hash.finish()
+/// Where `reader` is, counted from the start of the snapshot. A snapshot is at most 64 MiB, so an
+/// offset in one is always an index.
+fn position(reader: &Reader<'_, NoAllocation>) -> usize {
+    reader.offset() as usize
 }
 
 fn malformed<T>(offset: u64, detail: impl Into<String>) -> Result<T, EngineStateError> {
@@ -389,11 +422,4 @@ fn malformed<T>(offset: u64, detail: impl Into<String>) -> Result<T, EngineState
         offset,
         detail: detail.into(),
     })
-}
-
-fn too_large(actual: usize) -> EngineStateError {
-    EngineStateError::SnapshotTooLarge {
-        actual_bytes: u64::try_from(actual).unwrap_or(u64::MAX),
-        max_bytes: MAX_SNAPSHOT_BYTES,
-    }
 }

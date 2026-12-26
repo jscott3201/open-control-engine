@@ -82,8 +82,9 @@ fn make(class: &str, params: &[(&str, Value)]) -> Box<dyn Block> {
     (lookup(class).unwrap_or_else(|| panic!("{class}")).make)(&table)
 }
 
-/// One frame: emit then update, with `initial` marking the frame driver's first frame. Every
-/// trace here is on a 1 s clock, so a later frame's step is 1 s.
+/// One frame, the four passes in the evaluator's order, with `initial` marking the frame driver's
+/// first frame, which the advance skips. Every trace here is on a 1 s clock, so a later frame's
+/// step is 1 s.
 fn frame(
     block: &dyn Block,
     region: &mut [u64],
@@ -95,9 +96,13 @@ fn frame(
     let cx = Ctx::new(t, &diag)
         .with_initial(initial)
         .with_step(if initial { 0.0 } else { 1.0 });
+    if !initial {
+        block.advance_state(&cx, region);
+    }
     let mut out = Vec::new();
     block.emit_from_state(&cx, inputs, region, &mut |_, v| out.push(v));
     block.update_state(&cx, inputs, region);
+    block.commit_state(&cx, inputs, region);
     out
 }
 
@@ -548,8 +553,8 @@ fn a_latch_set_at_a_sample_instant_stays_set_while_a_negated_sample_holds_clr_tr
     // `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` at 1 s frames: at an instant
     // `u` is `(v, w, s) = (T, F, T)` and `clr` `(F, T, F)`; between instants `u` is all false
     // and `clr` all true. `clr` never rises (its `w` is true throughout), so `when clr` never
-    // fires: OpenModelica holds the latch at 1 (`LatchClearPilot`'s `latD`) and toggles it at
-    // every instant after the first, where the initial equation and the sample cancel
+    // fires: OpenModelica 1.25.1 holds the latch at 1 (`LatchClearPilot`'s `latD`) and toggles it
+    // at every instant after the first, where the initial equation and the sample cancel
     // (`togD`: 1 1 0 0 1 1 0 0 1 1).
     let instant = ((true, false, true), (false, true, false));
     let between = ((false, false, false), (true, true, true));

@@ -60,10 +60,9 @@ use oce_blocks::{Block, FeedthroughInputs};
 use oce_model::{BlockId, ConnectorId, Dir, Model, ValueType};
 
 /// The classes with a state edge, each from input port 0 (`u`) to output port 0 (`y`): the
-/// continuous classes without feedthrough on that path (audit §3b). `MovingAverage` declares the
-/// pair as feedthrough too until its block-wise hold lands (`FT-EXTRA`), so a loop through it is
-/// still refused first as an algebraic loop. The edge is read from the class, never from
-/// [`Block::feeds_through`], so it stays when that feedthrough goes.
+/// continuous classes without feedthrough on that path (audit §3b), so no loop through one is an
+/// algebraic loop on its account. The edge is read from the class, never from
+/// [`Block::feeds_through`].
 const STATE_EDGE_CLASSES: [&str; 2] = ["CDL.Reals.IntegratorWithReset", "CDL.Reals.MovingAverage"];
 
 /// The `(input, output)` port pair of every state edge: `u` and `y`.

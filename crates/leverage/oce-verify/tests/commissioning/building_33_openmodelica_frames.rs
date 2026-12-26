@@ -1,17 +1,18 @@
 //! The 78 synthetic Building 33 frames against OpenModelica's run of upstream's own
-//! `CoolingCoilValve` (issue #787): the reset timing rule (issue #768) against the continuous-time
-//! model, which shares nothing with the engine's discretisation.
+//! `CoolingCoilValve` (issue #787): the reset timing rule (issue #768) and the PI's exact response to
+//! a held error (issue #1214) against the continuous-time model, which shares nothing with the
+//! engine's solution.
 //!
 //! `openmodelica/yCooVal_frames.csv` is `Buildings.Utilities.Plotters.Examples.BaseClasses.
 //! CoolingCoilValve`, unmodified at the vendored pin, fed `valve_oracle.txt`'s inputs through one
 //! `CombiTimeTable` with constant segments (each frame's inputs held until the next frame, as the
-//! engine holds them; `CoolingCoilValveFrames.mo`), simulated by the pinned OpenModelica 1.25.1
+//! engine holds them; `CoolingCoilValveFrames.mo`), simulated by the pinned OpenModelica 1.27.1
 //! container under cvode at tolerance 1e-6 (`run_openmodelica_frames.sh`). At each frame instant
 //! it is the last row OpenModelica wrote within 1e-6 s of the instant, the value after any event
 //! there; its `reset` column is 1 where OpenModelica reinitialised the PI's integrator at the
 //! instant. No container runs here.
 //!
-//! What the comparison can and cannot see:
+//! What the comparison sees:
 //!
 //! - **OpenModelica and the engine reset at all nine changes of the enable.** `Change` is true
 //!   only at each change's instant in Modelica, so each fires the PI's `when trigger`. Under
@@ -26,19 +27,16 @@
 //!   `y_reset - (P + D)` makes the controller's output `lim(y_reset)` at the instant, and so does
 //!   the engine's rule. The engine before issue #768 showed the four re-enables (25, 237, 272 and
 //!   307 s) one frame late, 0.09, 0.045, 0.018 and 0.018 away: at least 1.8e10 times this bound.
-//! - **After each re-enable the engine trails OpenModelica by one frame of integral action**:
-//!   over the uniform 5 s steps with a constant error that follow 25, 237, 272 and 307 s,
-//!   OpenModelica leads by `k/Ti * e * dt` = 0.009 at every frame, as after the start. That is the
-//!   reset frame taking no Euler step (decision 4 of the reset timing note): a reset frame that
-//!   took its step would close the lag after a reset, to 0, and fails here.
-//! - **Elsewhere the difference is the integration, recorded, not bounded.** At these frames'
-//!   uneven 2 to 13 s steps, against the anti-windup's 27 s time constant, it reaches 0.0277 (187 s,
-//!   after the PI's saturation under the high limit), above the 0.01 band the Building 33 day is
-//!   judged by. The value is pinned, so a change shows, but no bound is claimed: at uneven steps
-//!   the engine integrates each frame's error over the interval before that frame, which adds
-//!   error beyond forward Euler's, and refining a uniform grid cannot separate the two. The last
-//!   test refines the frames: on a uniform grid the difference falls in proportion to the step,
-//!   located at 187 s, while the engine's resets stay exact.
+//! - **After each re-enable the two integrate the same error over the same intervals.** Over the 21
+//!   frames that follow 25, 237, 272 and 307 s they agree within 2e-11, which is OpenModelica's own:
+//!   its table events land about t * 1e-10 s late. The engine before issue #1214 credited an
+//!   error to the interval before its frame, and was one frame of integral action, 0.009, behind.
+//! - **At every other frame they agree to the solver's tolerance**, 2.1e-6 at most (187 s, after
+//!   the PI's saturation under the high limit). These frames hold what the exact step is for: a
+//!   leave from the upper limit and one from the lower inside a step, at uneven steps of 2 to 13 s
+//!   against the anti-windup's time constant of 27 s. The explicit step was 0.0277 off there.
+//! - **On finer frames the engine gives the same signal.** The held inputs decide the answer, not
+//!   the number of frames they are held over.
 
 use sha2::{Digest, Sha256};
 
@@ -51,6 +49,13 @@ use oce_api::{Engine, Value};
 /// The bound where no integral reaches the valve: rounding only (the two tools evaluate the
 /// line's expression in a different order, 1.6e-15 apart on these frames).
 pub(super) const EXACT: f64 = 1e-12;
+
+/// The bound where the valve carries the integral: cvode ran at a tolerance of 1e-6.
+pub(super) const SOLVER: f64 = 3e-6;
+
+/// The bound over a stretch with a constant error inside the limits, where the solver's error is
+/// how late its table events land (about t * 1e-10 s).
+pub(super) const EVENT_TIME: f64 = 2e-11;
 
 /// The vendored copy of the model OpenModelica simulated.
 const MODEL: &str = "../../../third_party/modelica-buildings-cdl/Buildings/Utilities/Plotters/\
@@ -120,7 +125,7 @@ pub(super) fn resets(rows: &[OracleRow]) -> (Vec<f64>, Vec<f64>) {
 
 /// Whether no integral reaches the engine's valve at this frame: the engine resets there, the
 /// enable is off, or the high limit's line is below the PI (the oracle's branch label).
-fn algebraic(row: &OracleRow, engine_resets: &[f64]) -> bool {
+pub(super) fn algebraic(row: &OracleRow, engine_resets: &[f64]) -> bool {
     engine_resets.contains(&row.t)
         || row.branch.starts_with("off:")
         || row.branch.starts_with("limited:")
@@ -171,9 +176,9 @@ fn the_run_saw_the_oracle_s_frames_held_and_its_record_binds_them() {
         (
             "image",
             "openmodelica/openmodelica@sha256:\
-             79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
+             ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
         ),
-        ("omc", "OpenModelica 1.25.1"),
+        ("omc", "OpenModelica 1.27.1"),
         ("architecture", "arm64"),
         (
             "buildings_commit",
@@ -187,10 +192,10 @@ fn the_run_saw_the_oracle_s_frames_held_and_its_record_binds_them() {
     }
     let vendored = std::fs::read(support::crate_dir().join(MODEL)).expect("the vendored model");
     assert_eq!(field("model_source_sha256"), sha256(&vendored));
-    assert_eq!(
-        field("oracle_sha256"),
-        sha256(&example_file("valve_oracle.txt"))
-    );
+    // `oracle_sha256` is the oracle file as it was at the run. Its derived valve column has changed
+    // since (issue #1214), and the run never read that column: it takes the input columns, which
+    // the wrapper's table above binds row for row. So the digest is not compared with today's file.
+    assert_eq!(field("oracle_sha256").len(), 64);
     assert_eq!(field("wrapper_sha256"), sha256(&wrapper));
     assert_eq!(
         field("simulate_template_sha256"),
@@ -266,7 +271,7 @@ fn the_engine_equals_openmodelica_at_its_resets_and_wherever_no_integral_reaches
             "the re-enable at {t} s"
         );
     }
-    // Where the integral reaches the valve: the integration difference, pinned, not bounded.
+    // Where the integral reaches the valve, the difference is the solver's.
     let (worst, at) = largest(
         frames
             .iter()
@@ -276,30 +281,57 @@ fn the_engine_equals_openmodelica_at_its_resets_and_wherever_no_integral_reaches
             .map(|((frame, _), y)| (frame.t, *y, frame.y)),
     );
     assert_eq!(at, 187.0, "where the largest difference is");
-    assert!((worst - 0.027_691_742_615_876_147).abs() < EXACT, "{worst}");
+    assert!(worst < SOLVER, "{worst}");
 }
 
 #[test]
-fn after_each_re_enable_the_engine_trails_openmodelica_by_one_frame_of_integral_action() {
-    // `k/Ti * e * dt` with `k = 0.018`, `Ti = 30 s`, `e = 3 K` and 5 s steps; OpenModelica's own
-    // error over these frames is below 1e-9 (cvode, and table events landing about t * 1e-10 s late).
-    let lead = 0.018 / 30.0 * 3.0 * 5.0;
+fn after_each_re_enable_the_engine_and_openmodelica_integrate_the_same_error() {
+    // `k/Ti * e * dt` a frame with `k = 0.018`, `Ti = 30 s`, `e = 3 K` and 5 s steps.
+    let gain = 0.018 / 30.0 * 3.0 * 5.0;
     let engine = valve_series(&example_file("cooling_coil_valve.cxf.json"));
     let frames = openmodelica();
-    let stretches: [(f64, f64); 4] = [(30.0, 85.0), (242.0, 252.0), (277.0, 287.0), (312.0, 322.0)];
+    let stretches: [(f64, f64); 4] = [(25.0, 85.0), (237.0, 252.0), (272.0, 287.0), (307.0, 322.0)];
     let mut checked = 0;
     for (frame, y) in frames.iter().zip(&engine) {
-        if stretches.iter().any(|(a, b)| (*a..=*b).contains(&frame.t)) {
-            assert!(
-                (frame.y - y - lead).abs() < 1e-9,
-                "t {} s: OpenModelica {}, engine {y}",
-                frame.t,
-                frame.y
-            );
-            checked += 1;
-        }
+        let Some((reset, _)) = stretches
+            .iter()
+            .find(|(a, b)| frame.t > *a && frame.t <= *b)
+        else {
+            continue;
+        };
+        // At 85 s the supply air has just changed, so the error of that frame is 2 K.
+        let own = if frame.t == 85.0 { -0.018 } else { 0.0 };
+        let expected = gain * (frame.t - reset) / 5.0 + own;
+        assert!(
+            (y - expected).abs() < 1e-15,
+            "t {} s: engine {y}, by hand {expected}",
+            frame.t
+        );
+        assert!(
+            (frame.y - y).abs() < EVENT_TIME,
+            "t {} s: OpenModelica {}, engine {y}",
+            frame.t,
+            frame.y
+        );
+        checked += 1;
     }
     assert_eq!(checked, 21);
+}
+
+#[test]
+fn the_explicit_step_before_issue_1214_fails_by_far_more_than_the_bound() {
+    // Three frames of the signal the engine gave until then: the first after the re-enable, the
+    // first after the upper limit and the first after the lower one.
+    let openmodelica = openmodelica();
+    for (t, before) in [
+        (30.0, 0.0),
+        (187.0, 0.838_533_961_125_622_6),
+        (357.0, 0.058_830_599_245_875_2),
+    ] {
+        let frame = openmodelica.iter().find(|f| f.t == t).expect("a frame");
+        let difference: f64 = (before - frame.y).abs();
+        assert!(difference > 400.0 * SOLVER, "t {t} s: {difference}");
+    }
 }
 
 #[test]
@@ -368,41 +400,19 @@ pub(super) fn refined(rows: &[OracleRow], step: f64) -> Vec<f64> {
     out
 }
 
-/// A sanity bound on finer frames of `step` seconds, not a derived one: three steps at a rate
-/// of `k/Ti` times twice the largest error, plus 1e-5 for the solver. It is not shown that the
-/// anti-windup term stays below the largest error (with `Ni = 0.9` a step in the error can take it
-/// past by about `1/Ni`), so the bound only rules out gross failures; the tests that carry the
-/// claim are that the largest difference halves with the step and stays at 187 s.
-fn sanity_bound(step: f64) -> f64 {
-    let largest_error = oracle_rows()
-        .iter()
-        .map(|row| (row.inputs[0] - row.inputs[1]).abs())
-        .fold(0.0, f64::max);
-    assert_eq!(largest_error, 51.0, "TSup 281 K against TSupSet 230 K");
-    3.0 * (0.018_000_000_000_000_002 / 30.0) * 2.0 * largest_error * step + 1e-5
-}
-
 #[test]
-fn on_finer_frames_the_difference_halves_with_the_step_and_the_engine_s_resets_stay_exact() {
+fn on_finer_frames_the_engine_gives_the_same_signal_and_its_resets_stay_exact() {
     let frames = openmodelica();
     let rows = oracle_rows();
-    let mut previous: Option<f64> = None;
-    for step in [1.0 / 16.0, 1.0 / 32.0, 1.0 / 64.0] {
+    let coarse = valve_series(&example_file("cooling_coil_valve.cxf.json"));
+    for step in [1.0, 1.0 / 16.0, 1.0 / 64.0] {
         let engine = refined(&rows, step);
-        let (worst, at) = largest(
-            frames
-                .iter()
-                .zip(&engine)
-                .map(|(frame, y)| (frame.t, *y, frame.y)),
-        );
-        assert!(
-            worst <= sanity_bound(step),
-            "step {step}: {worst} at {at} s"
-        );
-        assert_eq!(at, 187.0, "step {step}");
-        // On a finer grid 377 s and 382 s are many frames apart, so the engine resets at both, as
-        // OpenModelica does, and every OpenModelica reset is an engine reset.
-        for (frame, y) in frames.iter().zip(&engine) {
+        for ((frame, y), coarse) in frames.iter().zip(&engine).zip(&coarse) {
+            assert!(
+                (y - coarse).abs() <= EXACT,
+                "step {step}, t {} s: {y} against {coarse} on the oracle's frames",
+                frame.t
+            );
             if frame.reset {
                 assert!(
                     (y - frame.y).abs() <= EXACT,
@@ -411,13 +421,5 @@ fn on_finer_frames_the_difference_halves_with_the_step_and_the_engine_s_resets_s
                 );
             }
         }
-        if let Some(before) = previous {
-            let ratio = before / worst;
-            assert!((1.9..=2.1).contains(&ratio), "step {step}: ratio {ratio}");
-        }
-        previous = Some(worst);
     }
-    // At 1/64 s the largest difference is 7.2e-5, against 0.0277 at the oracle's own frames.
-    let finest = previous.expect("three steps");
-    assert!(finest < 1e-4, "{finest}");
 }

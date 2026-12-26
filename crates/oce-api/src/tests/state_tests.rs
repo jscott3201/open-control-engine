@@ -166,40 +166,24 @@ fn anonymous_hand_built_model_is_refused_at_load() {
 }
 
 #[test]
-fn only_local_checkpoints_can_key_an_unnamed_block_and_connector() {
-    use crate::state::BlockKey;
-
+fn an_unnamed_block_or_connector_has_no_program_record() {
     let mut engine = Engine::new();
     engine.load_cxf(MINIMAL_LOOP).unwrap();
-    // Bypass admission one identity at a time, so neither durable refusal masks the other.
+    // Bypass admission one identity at a time, so neither refusal masks the other.
     let model = Arc::make_mut(&mut engine.model);
     let connector = model.blocks[0].outputs[0];
     model.connectors[connector.0 as usize].iri = None;
     assert!(matches!(
-        engine.state_snapshot(),
-        Err(OcError::State(EngineStateError::IneligibleModel { detail, .. }))
+        record_edited_model(&mut engine),
+        Err(EngineStateError::IneligibleModel { detail, .. })
             if detail == "durable connector has no authored host-visible path"
     ));
     Arc::make_mut(&mut engine.model).blocks[0].instance_iri = None;
     assert!(matches!(
-        engine.state_snapshot(),
-        Err(OcError::State(EngineStateError::IneligibleModel { detail, .. }))
+        record_edited_model(&mut engine),
+        Err(EngineStateError::IneligibleModel { detail, .. })
             if detail == "durable block has no authored identity"
     ));
-    let checkpoint = engine.checkpoint().unwrap();
-    let manifest = &checkpoint.image.manifest;
-    let block = manifest
-        .blocks
-        .iter()
-        .find(|b| b.key == BlockKey::Dense(0))
-        .unwrap();
-    let row = manifest
-        .connectors
-        .iter()
-        .find(|c| c.key == block.outputs[0])
-        .unwrap();
-    assert_eq!(row.path.as_ref(), format!("conn#{}", connector.0));
-    engine.restore_checkpoint(&checkpoint).unwrap();
 }
 
 #[test]
@@ -265,6 +249,12 @@ fn every_g36_fixture_captures_before_and_after_its_first_tick() {
             .unwrap_or_else(|error| panic!("{} advanced: {error}", fixture.display()));
         EngineStateSnapshot::from_bytes(advanced.as_bytes())
             .unwrap_or_else(|error| panic!("{} advanced decode: {error}", fixture.display()));
+        assert_eq!(
+            [initial.as_bytes().len(), advanced.as_bytes().len()],
+            [engine.state_snapshot_len().unwrap(); 2],
+            "{}",
+            fixture.display()
+        );
     }
 }
 
@@ -488,12 +478,8 @@ fn checkpoint_refusal_is_bit_atomic() {
         .unwrap();
     advance(&mut engine, 0.0, &[("conn#0", Value::Real(0.0))]).unwrap();
     engine.halt().unwrap();
-    let checkpoint = engine.checkpoint().unwrap();
-    let mut image = (*checkpoint.image).clone();
-    image.words[4] = 2;
-    let corrupted = crate::EngineCheckpoint {
-        image: Arc::new(image),
-    };
+    let mut corrupted = engine.checkpoint().unwrap();
+    corrupted.words[4] = 2;
     let words = engine.state.words.clone();
     let values = engine.state.values.clone();
     let state_t = engine.state.t.to_bits();
@@ -533,10 +519,13 @@ fn connection_vector_permutation_does_not_change_execution_identity() {
     left.build_model_in_memory(model, None).unwrap();
     let mut right = Engine::new();
     right.build_model_in_memory(permuted, None).unwrap();
-    let left = left.checkpoint().unwrap();
-    let right = right.checkpoint().unwrap();
-    assert_eq!(left.image.fingerprint, right.image.fingerprint);
-    assert_eq!(left.image.manifest, right.image.manifest);
+    assert_eq!(
+        left.program().unwrap().identity,
+        right.program().unwrap().identity
+    );
+    let [left, right] = [left, right].map(|engine| engine.program_manifest().unwrap());
+    left.compare(&right).unwrap();
+    assert_eq!(left.content(), right.content());
 }
 
 #[test]
@@ -544,8 +533,14 @@ fn diagnostic_model_identity_is_not_an_execution_compatibility_key() {
     let snapshot = minimal_loop_snapshot();
     let mut target = Engine::new();
     target.load_cxf(MINIMAL_LOOP).unwrap();
+    let checkpoint = target.checkpoint().unwrap();
     target.model_id = DomainKey::new("urn:test:different-diagnostic-model-id");
+    record_edited_model(&mut target).unwrap();
+    let program = target.program().unwrap();
+    assert_ne!(program.model_id, checkpoint.program.model_id);
+    assert_eq!(program.identity, checkpoint.program.identity);
     target.restore_state(&snapshot).unwrap();
+    target.restore_checkpoint(&checkpoint).unwrap();
 }
 
 #[test]
@@ -562,9 +557,15 @@ fn changed_parameter_refuses_checkpoint_restore() {
     target.build_model_in_memory(changed, None).unwrap();
     assert!(matches!(
         target.restore_checkpoint(&checkpoint),
-        Err(OcError::State(
-            EngineStateError::IncompatibleExecution { .. }
-        ))
+        Err(OcError::State(EngineStateError::ProgramMismatch { snapshot, target: held }))
+            if snapshot.identity == source.program().unwrap().identity
+                && held.identity == target.program().unwrap().identity
+    ));
+    let was = source.program_manifest().unwrap();
+    assert!(matches!(
+        was.compare(&target.program_manifest().unwrap()),
+        Err(EngineStateError::IncompatibleExecution { subject, snapshot, target })
+            if subject == "parameter b0.k" && snapshot != target
     ));
 }
 
@@ -613,22 +614,24 @@ fn decoder_size_cap_precedes_the_engine_version_check() {
 }
 
 #[test]
-fn empty_authored_model_has_pinned_durable_bytes_and_fingerprint() {
+fn empty_authored_model_has_pinned_durable_bytes_and_identity() {
     let snapshot = authored_empty_snapshot();
-    let bytes = snapshot.into_bytes();
-    let fingerprint = u128::from_le_bytes(bytes[30..46].try_into().unwrap());
-    let actual = bytes
+    let identity = snapshot.program_identity().to_string();
+    let actual = snapshot
+        .as_bytes()
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
-    // Both pins carry the engine version (the header field, and the fingerprint and trailer that
-    // cover it), so they move with every workspace version bump: these are for 0.13.0.
+    // Both pins carry the engine version (the header field, and the identity and trailer that
+    // cover it), so they move with every workspace version bump: these are for 0.14.0. They were
+    // computed with Python's hashlib from the documented layout: the empty manifest is a portable
+    // tag and eleven empty lists, 45 zero bytes.
     assert_eq!(
-        fingerprint,
-        189_055_480_015_109_202_752_210_386_984_563_234_203
+        identity,
+        "4dc5524c4163d57785f2c4e5bd9fd17bcf71b9a201aebfba0cbfb75f25c1e96e"
     );
     assert_eq!(
         actual,
-        "4f43455354415400010000000100000000000d0000007e000000000000009bd5418da31909184db69ca0d1c23a8e1400000075726e3a746573743a656d7074792d6d6f64656c0000000000000000002d00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e72190fed8ebba36198450ecd1ff6dff"
+        "4f43455354415400010000000100000000000e0000006a0000000000000000000000000000004dc5524c4163d57785f2c4e5bd9fd17bcf71b9a201aebfba0cbfb75f25c1e96e001400000075726e3a746573743a656d7074792d6d6f64656c0000000000000000000000000000000000000000000000000000000000000000000000000000000000ffe7c39f40d5e3754e8ed263c49846fb"
     );
 }

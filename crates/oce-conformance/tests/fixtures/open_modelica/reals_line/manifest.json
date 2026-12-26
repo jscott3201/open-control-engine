@@ -21,18 +21,18 @@
   },
   "image": {
     "repository": "openmodelica/openmodelica",
-    "tag": "v1.25.1-minimal",
-    "index_digest": "sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
+    "tag": "v1.27.1-minimal",
+    "index_digest": "sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
     "platforms": [
       {
         "platform": "linux/arm64",
-        "manifest_digest": "sha256:39e8b9658bb24910b4ffd7b88604a6d3a0bb9bcd08b7dfa7cd4e9910537729e4",
-        "config_digest": "sha256:9ad21ddf90a42a39a4c3d784c84fdb6a097721d1a1b8ca2188739ac50de52666"
+        "manifest_digest": "sha256:a7f9f5f747a6a2ee98bbace787a6946e03d61282fee8ac1058ee71adce05b89d",
+        "config_digest": "sha256:815ce9b5874b37051d84ac30ad193b0bac9f045255c3e58f7c108fe8bcaa1892"
       },
       {
         "platform": "linux/amd64",
-        "manifest_digest": "sha256:92d0779a01e7d43ed4d5ecb4cfd9754cb259b30673ddb454b5a32e3eb8665f11",
-        "config_digest": "sha256:0c81120bb392de44cab0e9ff6818d0a44afad657d5b401f25e148fa6c26e5347"
+        "manifest_digest": "sha256:1fa776fd2f03cdcfc03db6f6ac69888dd48c8eca442034495b178dc73b96dc40",
+        "config_digest": "sha256:b258212dc7d7af95baf9f6224f6eadc52432e819a400de39b9aaa206817ae59c"
       }
     ]
   },
@@ -271,24 +271,24 @@
       "host_architecture": "arm64",
       "docker_server_architecture": "aarch64",
       "container_architecture": "aarch64",
-      "platform_manifest_digest": "sha256:39e8b9658bb24910b4ffd7b88604a6d3a0bb9bcd08b7dfa7cd4e9910537729e4",
-      "config_digest": "sha256:9ad21ddf90a42a39a4c3d784c84fdb6a097721d1a1b8ca2188739ac50de52666",
-      "repository_revision": "f072485120bce69277965682fd708d18929a44e7",
+      "platform_manifest_digest": "sha256:a7f9f5f747a6a2ee98bbace787a6946e03d61282fee8ac1058ee71adce05b89d",
+      "config_digest": "sha256:815ce9b5874b37051d84ac30ad193b0bac9f045255c3e58f7c108fe8bcaa1892",
+      "repository_revision": "bb713623fb8ff1393d985a50f5e9cf7437564d22",
       "generator_provenance_scope": "native_generation_and_publication",
       "generator_inputs": {
         "line_pilot_sha256": "db76edd2a374a3a3c91900b00c848c7a833b2d2835449b493bf471312c2a621e",
         "line_flag_pilot_sha256": "cb091f72c0fd36db67e333d44c6dac773782d301ab4ded27f0776e9f5c0b07d6",
         "runner_sha256": "cba528491e19008f0f3b8d9590c20363cccb56487cbe3129aa58ddc35e8ef2aa",
-        "regenerate_sha256": "5e08edc6a15846eded8ecfb95787b9495759eb73b1a48ebeca44fa89e67b6a24",
+        "regenerate_sha256": "b1b8f14b2fbeb5e5b3568de52f02617eddf1631a205606a4a9437d056731dff3",
         "canonicalizer_sha256": "66e62c1ce4ade5358f9b3c29056c25006052107e46129a791623cf0b1c862b5b",
         "tool_main_sha256": "25347930953ec2c59ad74618bafadbef1d67fde936a384f01ba72cea9afa2b98",
         "tool_cargo_toml_sha256": "2f64ca9486cd70ef7d42cdc71704208d6c497fdc7bd32dff13e85e1af07c7267",
         "tool_cargo_lock_sha256": "0f59a1b1ad640b0241f04c101ddc5a88a19afeb4617dcfe78963b61337e0f853",
-        "architecture_generator_sha256": "2882628cdf87b6af37a32f481e96703c86a2b4d9db9376aa88c2fa6ec00b1049",
-        "architecture_verifier_sha256": "bb7a14d0863fa6403456a6d5dac00f5aeaa14a30addddb49b5d83647c68d1f67",
+        "architecture_generator_sha256": "1b521458902dcc213b9539070d62f4e9593f1e87dd24cc91e3a861c82fb30061",
+        "architecture_verifier_sha256": "41d1038cfd799da27f014c7db9ae8d42c44581d2bbe04729fb6ecd68835cfcd1",
         "projection_verifier_sha256": "2767b6236733aa005f2afb646fdd81b269aaa53338f379ad1090eaa1f5349228",
         "safe_file_helper_sha256": "4ae5436ad45bfe4a42468161e61c8f4bec7b8c26f042b758af029ead84d7f5d4",
-        "evidence_workflow_sha256": "f09a45d61d28bb96412445d4fc12f61cf1e1e65a050274835174ea1000992035",
+        "evidence_workflow_sha256": "9a9a1f1ab773758c5e780ba7c36fdd5e10a766e4e4a43b5e413bd20cba58e612",
         "oci_materializer_sha256": "5277d9955928cf11f46060c8f4771b38f390e6f900a689a855ad323d71aadd1d",
         "deadline_sha256": "ccedf17f714ab54b6589a20f0a463c8a04760bae026e21e769f551437f89c800",
         "deadline_test_sha256": "a2c7b440f11216815d1b99c4041cacaf1dea16ad283ea8b745d24f6955d2e54d",
@@ -296,9 +296,9 @@
         "container_cleanup_test_sha256": "8e1216d771c042158102796adb913e1f7f33fc2b114339f42c0a529c5a917346",
         "output_publish_sha256": "feb0b998155260da8b89038dd8eb9466353ae019f13b58dc8f554d2404e73811",
         "output_publish_test_sha256": "ec457bba0555fde468b3aad47ef737f71847c6537ce196780a2da7637b64f3d6",
-        "oci_index_source_sha256": "37ddcdcc0ac248ecc8abc81e31fda079ea85992112d5c28496606159b4904678",
-        "arm64_manifest_source_sha256": "cc7135cee4138377c0403dc9c8c400d85bb576ac783f3ac667f65dcdfe1f7d4e",
-        "amd64_manifest_source_sha256": "e42cbf56db455eae63a38b960fb25914dfb1b9a221575118c527a145cc134848"
+        "oci_index_source_sha256": "65bcbb76328dae3740f9f79427df746cafbd0fbe6e6bcf3e51e7c67e846ec541",
+        "arm64_manifest_source_sha256": "3c8f4ff99bbbacf677a69296c995cf81fbbd11feea7ad5de667c7ad42170be4e",
+        "amd64_manifest_source_sha256": "e4aa28e3a53239f44f759781bd0efa690beff98e281b3ca6f5e2af7e320c38fe"
       },
       "artifact_toolchain": {
         "rustc_release": "1.97.1",
@@ -324,7 +324,7 @@
         "modelica_package_committed_sha256": "c3a060fc29842aaf3b7a565b93dbe80fe29d6a769848e3b077f5101117a65191",
         "modelica_package_materialized_sha256": "c3a060fc29842aaf3b7a565b93dbe80fe29d6a769848e3b077f5101117a65191"
       },
-      "omc_version": "OpenModelica 1.25.1",
+      "omc_version": "OpenModelica 1.27.1",
       "gcc_version": "11.4.0",
       "binutils_version": "2.38",
       "glibc_version": "2.35",
@@ -354,13 +354,13 @@
         {
           "id": "run-a",
           "output_directory_token": "fresh-run-a",
-          "log_sha256": "6d1ac556a86d32070454ec27e46b21caf114081370384c15374a19bd8314f391",
+          "log_sha256": "9810971af426366d88fd5cca3d83ef244cff733f67daf654ab3e69bfa196a8f8",
           "raw_sha256": "52691be2b8ed547f2f4d5c0b3efefb71d7d273bb9e48c43636bddb82b8247984"
         },
         {
           "id": "run-b",
           "output_directory_token": "fresh-run-b",
-          "log_sha256": "58c5bebba04ef9c5d5bc83b113479437bedc8d21254ae6edd0c6b2f14eda0aeb",
+          "log_sha256": "4047f6ecef672fc263d75ff273ea187539f5a292c7820521410f8f82e7043654",
           "raw_sha256": "52691be2b8ed547f2f4d5c0b3efefb71d7d273bb9e48c43636bddb82b8247984"
         }
       ]
@@ -371,24 +371,24 @@
       "host_architecture": "amd64",
       "docker_server_architecture": "x86_64",
       "container_architecture": "x86_64",
-      "platform_manifest_digest": "sha256:92d0779a01e7d43ed4d5ecb4cfd9754cb259b30673ddb454b5a32e3eb8665f11",
-      "config_digest": "sha256:0c81120bb392de44cab0e9ff6818d0a44afad657d5b401f25e148fa6c26e5347",
-      "repository_revision": "f072485120bce69277965682fd708d18929a44e7",
+      "platform_manifest_digest": "sha256:1fa776fd2f03cdcfc03db6f6ac69888dd48c8eca442034495b178dc73b96dc40",
+      "config_digest": "sha256:b258212dc7d7af95baf9f6224f6eadc52432e819a400de39b9aaa206817ae59c",
+      "repository_revision": "bb713623fb8ff1393d985a50f5e9cf7437564d22",
       "generator_provenance_scope": "native_generation_and_publication",
       "generator_inputs": {
         "line_pilot_sha256": "db76edd2a374a3a3c91900b00c848c7a833b2d2835449b493bf471312c2a621e",
         "line_flag_pilot_sha256": "cb091f72c0fd36db67e333d44c6dac773782d301ab4ded27f0776e9f5c0b07d6",
         "runner_sha256": "cba528491e19008f0f3b8d9590c20363cccb56487cbe3129aa58ddc35e8ef2aa",
-        "regenerate_sha256": "5e08edc6a15846eded8ecfb95787b9495759eb73b1a48ebeca44fa89e67b6a24",
+        "regenerate_sha256": "b1b8f14b2fbeb5e5b3568de52f02617eddf1631a205606a4a9437d056731dff3",
         "canonicalizer_sha256": "66e62c1ce4ade5358f9b3c29056c25006052107e46129a791623cf0b1c862b5b",
         "tool_main_sha256": "25347930953ec2c59ad74618bafadbef1d67fde936a384f01ba72cea9afa2b98",
         "tool_cargo_toml_sha256": "2f64ca9486cd70ef7d42cdc71704208d6c497fdc7bd32dff13e85e1af07c7267",
         "tool_cargo_lock_sha256": "0f59a1b1ad640b0241f04c101ddc5a88a19afeb4617dcfe78963b61337e0f853",
-        "architecture_generator_sha256": "2882628cdf87b6af37a32f481e96703c86a2b4d9db9376aa88c2fa6ec00b1049",
-        "architecture_verifier_sha256": "bb7a14d0863fa6403456a6d5dac00f5aeaa14a30addddb49b5d83647c68d1f67",
+        "architecture_generator_sha256": "1b521458902dcc213b9539070d62f4e9593f1e87dd24cc91e3a861c82fb30061",
+        "architecture_verifier_sha256": "41d1038cfd799da27f014c7db9ae8d42c44581d2bbe04729fb6ecd68835cfcd1",
         "projection_verifier_sha256": "2767b6236733aa005f2afb646fdd81b269aaa53338f379ad1090eaa1f5349228",
         "safe_file_helper_sha256": "4ae5436ad45bfe4a42468161e61c8f4bec7b8c26f042b758af029ead84d7f5d4",
-        "evidence_workflow_sha256": "f09a45d61d28bb96412445d4fc12f61cf1e1e65a050274835174ea1000992035",
+        "evidence_workflow_sha256": "9a9a1f1ab773758c5e780ba7c36fdd5e10a766e4e4a43b5e413bd20cba58e612",
         "oci_materializer_sha256": "5277d9955928cf11f46060c8f4771b38f390e6f900a689a855ad323d71aadd1d",
         "deadline_sha256": "ccedf17f714ab54b6589a20f0a463c8a04760bae026e21e769f551437f89c800",
         "deadline_test_sha256": "a2c7b440f11216815d1b99c4041cacaf1dea16ad283ea8b745d24f6955d2e54d",
@@ -396,9 +396,9 @@
         "container_cleanup_test_sha256": "8e1216d771c042158102796adb913e1f7f33fc2b114339f42c0a529c5a917346",
         "output_publish_sha256": "feb0b998155260da8b89038dd8eb9466353ae019f13b58dc8f554d2404e73811",
         "output_publish_test_sha256": "ec457bba0555fde468b3aad47ef737f71847c6537ce196780a2da7637b64f3d6",
-        "oci_index_source_sha256": "37ddcdcc0ac248ecc8abc81e31fda079ea85992112d5c28496606159b4904678",
-        "arm64_manifest_source_sha256": "cc7135cee4138377c0403dc9c8c400d85bb576ac783f3ac667f65dcdfe1f7d4e",
-        "amd64_manifest_source_sha256": "e42cbf56db455eae63a38b960fb25914dfb1b9a221575118c527a145cc134848"
+        "oci_index_source_sha256": "65bcbb76328dae3740f9f79427df746cafbd0fbe6e6bcf3e51e7c67e846ec541",
+        "arm64_manifest_source_sha256": "3c8f4ff99bbbacf677a69296c995cf81fbbd11feea7ad5de667c7ad42170be4e",
+        "amd64_manifest_source_sha256": "e4aa28e3a53239f44f759781bd0efa690beff98e281b3ca6f5e2af7e320c38fe"
       },
       "artifact_toolchain": {
         "rustc_release": "1.97.1",
@@ -424,7 +424,7 @@
         "modelica_package_committed_sha256": "c3a060fc29842aaf3b7a565b93dbe80fe29d6a769848e3b077f5101117a65191",
         "modelica_package_materialized_sha256": "c3a060fc29842aaf3b7a565b93dbe80fe29d6a769848e3b077f5101117a65191"
       },
-      "omc_version": "OpenModelica 1.25.1",
+      "omc_version": "OpenModelica 1.27.1",
       "gcc_version": "11.4.0",
       "binutils_version": "2.38",
       "glibc_version": "2.35",
@@ -454,13 +454,13 @@
         {
           "id": "run-a",
           "output_directory_token": "fresh-run-a",
-          "log_sha256": "4f953c063aa521e382804a278a97fe87ebe295b1a5037231310bb085f8dd23df",
+          "log_sha256": "7dfaca64838aa95a8979c9b11cf50bc78eb2966216e41af398a5ac7fa953f88f",
           "raw_sha256": "52691be2b8ed547f2f4d5c0b3efefb71d7d273bb9e48c43636bddb82b8247984"
         },
         {
           "id": "run-b",
           "output_directory_token": "fresh-run-b",
-          "log_sha256": "deea3173807327815322658290a359631166b783283c0ff9267e06be9d26c3d2",
+          "log_sha256": "f573961171b68e9450d3c4ee5da8579864edecdfc7eaab6502d0b2e63af044be",
           "raw_sha256": "52691be2b8ed547f2f4d5c0b3efefb71d7d273bb9e48c43636bddb82b8247984"
         }
       ]
@@ -486,7 +486,7 @@
     {
       "role": "image_index_json",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/image-index.json",
-      "sha256": "79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864"
+      "sha256": "ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824"
     },
     {
       "role": "cross_architecture_log",
@@ -496,7 +496,7 @@
     {
       "role": "arm64_architecture_record",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/arm64/architecture.json",
-      "sha256": "f5f9b8fd3e002a774ed13e20ab6171cafa8483a69fc1c5a6db925d44353a0535"
+      "sha256": "882c1dd490295d062cf9a97bc6b1d8a3a04a9791d75cc95f1113ff5ef4b4a806"
     },
     {
       "role": "arm64_canonical_csv",
@@ -516,12 +516,12 @@
     {
       "role": "arm64_run_a_log",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/arm64/run-a.log",
-      "sha256": "6d1ac556a86d32070454ec27e46b21caf114081370384c15374a19bd8314f391"
+      "sha256": "9810971af426366d88fd5cca3d83ef244cff733f67daf654ab3e69bfa196a8f8"
     },
     {
       "role": "arm64_run_b_log",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/arm64/run-b.log",
-      "sha256": "58c5bebba04ef9c5d5bc83b113479437bedc8d21254ae6edd0c6b2f14eda0aeb"
+      "sha256": "4047f6ecef672fc263d75ff273ea187539f5a292c7820521410f8f82e7043654"
     },
     {
       "role": "arm64_flag_control_canonical_csv",
@@ -536,7 +536,7 @@
     {
       "role": "arm64_flag_control_log",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/arm64/flag-control.log",
-      "sha256": "1d93dd03ce73e11eec8e22cf7e7b76ddd73a2a2839003d9bb670e60856e88296"
+      "sha256": "37100c15de0022767dd3897e55a0b075a6e18fa51fd39202e17216bef5d42ef8"
     },
     {
       "role": "arm64_projection_mutation_log",
@@ -556,17 +556,17 @@
     {
       "role": "arm64_architecture_image_index_json",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/arm64/image-index.json",
-      "sha256": "79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864"
+      "sha256": "ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824"
     },
     {
       "role": "arm64_platform_image_manifest_json",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/arm64/image-manifest.json",
-      "sha256": "39e8b9658bb24910b4ffd7b88604a6d3a0bb9bcd08b7dfa7cd4e9910537729e4"
+      "sha256": "a7f9f5f747a6a2ee98bbace787a6946e03d61282fee8ac1058ee71adce05b89d"
     },
     {
       "role": "amd64_architecture_record",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/amd64/architecture.json",
-      "sha256": "962e782e63e418d7de2f78a36d931eea0ca45be082c2574134c70ddc55bd17da"
+      "sha256": "43b597c9aaffdfa063349f4a3a9ccd5c09eefefe58a174652158a74b2cba2759"
     },
     {
       "role": "amd64_canonical_csv",
@@ -586,12 +586,12 @@
     {
       "role": "amd64_run_a_log",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/amd64/run-a.log",
-      "sha256": "4f953c063aa521e382804a278a97fe87ebe295b1a5037231310bb085f8dd23df"
+      "sha256": "7dfaca64838aa95a8979c9b11cf50bc78eb2966216e41af398a5ac7fa953f88f"
     },
     {
       "role": "amd64_run_b_log",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/amd64/run-b.log",
-      "sha256": "deea3173807327815322658290a359631166b783283c0ff9267e06be9d26c3d2"
+      "sha256": "f573961171b68e9450d3c4ee5da8579864edecdfc7eaab6502d0b2e63af044be"
     },
     {
       "role": "amd64_flag_control_canonical_csv",
@@ -606,7 +606,7 @@
     {
       "role": "amd64_flag_control_log",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/amd64/flag-control.log",
-      "sha256": "edfed686663bf64dc9c0900566e5076e7d4a9aff8824d01be377eb5083b3586e"
+      "sha256": "5c2f03982766b52d60fa478c9d4e7e22225c59c764ffd0fc012c3c30d5da3b6e"
     },
     {
       "role": "amd64_projection_mutation_log",
@@ -626,12 +626,12 @@
     {
       "role": "amd64_architecture_image_index_json",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/amd64/image-index.json",
-      "sha256": "79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864"
+      "sha256": "ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824"
     },
     {
       "role": "amd64_platform_image_manifest_json",
       "path": "crates/oce-conformance/tests/fixtures/open_modelica/reals_line/amd64/image-manifest.json",
-      "sha256": "92d0779a01e7d43ed4d5ecb4cfd9754cb259b30673ddb454b5a32e3eb8665f11"
+      "sha256": "1fa776fd2f03cdcfc03db6f6ac69888dd48c8eca442034495b178dc73b96dc40"
     },
     {
       "role": "canonicalizer_source",
@@ -671,7 +671,7 @@
     {
       "role": "regeneration_script",
       "path": "tools/openmodelica-line-reference/line/regenerate.sh",
-      "sha256": "5e08edc6a15846eded8ecfb95787b9495759eb73b1a48ebeca44fa89e67b6a24"
+      "sha256": "b1b8f14b2fbeb5e5b3568de52f02617eddf1631a205606a4a9437d056731dff3"
     },
     {
       "role": "assembly_script",
@@ -681,17 +681,17 @@
     {
       "role": "manifest_generator_script",
       "path": "tools/openmodelica-line-reference/line/generate_manifest.py",
-      "sha256": "fa6373a45882088bbda7e430ece7a9e7de5a3709d71e360e52530f4603b030c6"
+      "sha256": "5bb1d3fff359ae67de779e63a055c9a424135db205e5457f6fef7c868880b431"
     },
     {
       "role": "architecture_generator_script",
       "path": "tools/openmodelica-line-reference/line/generate_architecture.py",
-      "sha256": "2882628cdf87b6af37a32f481e96703c86a2b4d9db9376aa88c2fa6ec00b1049"
+      "sha256": "1b521458902dcc213b9539070d62f4e9593f1e87dd24cc91e3a861c82fb30061"
     },
     {
       "role": "evidence_validator_script",
       "path": "tools/openmodelica-line-reference/line/verify_evidence.py",
-      "sha256": "bb7a14d0863fa6403456a6d5dac00f5aeaa14a30addddb49b5d83647c68d1f67"
+      "sha256": "41d1038cfd799da27f014c7db9ae8d42c44581d2bbe04729fb6ecd68835cfcd1"
     },
     {
       "role": "projection_validator_script",
@@ -741,22 +741,22 @@
     {
       "role": "oci_index_source",
       "path": "tools/openmodelica-line-reference/line/image-index.json",
-      "sha256": "37ddcdcc0ac248ecc8abc81e31fda079ea85992112d5c28496606159b4904678"
+      "sha256": "65bcbb76328dae3740f9f79427df746cafbd0fbe6e6bcf3e51e7c67e846ec541"
     },
     {
       "role": "arm64_manifest_source",
       "path": "tools/openmodelica-line-reference/line/image-manifest-arm64.json",
-      "sha256": "cc7135cee4138377c0403dc9c8c400d85bb576ac783f3ac667f65dcdfe1f7d4e"
+      "sha256": "3c8f4ff99bbbacf677a69296c995cf81fbbd11feea7ad5de667c7ad42170be4e"
     },
     {
       "role": "amd64_manifest_source",
       "path": "tools/openmodelica-line-reference/line/image-manifest-amd64.json",
-      "sha256": "e42cbf56db455eae63a38b960fb25914dfb1b9a221575118c527a145cc134848"
+      "sha256": "e4aa28e3a53239f44f759781bd0efa690beff98e281b3ca6f5e2af7e320c38fe"
     },
     {
       "role": "evidence_workflow",
       "path": ".github/workflows/openmodelica-line-evidence.yml",
-      "sha256": "f09a45d61d28bb96412445d4fc12f61cf1e1e65a050274835174ea1000992035"
+      "sha256": "9a9a1f1ab773758c5e780ba7c36fdd5e10a766e4e4a43b5e413bd20cba58e612"
     }
   ],
   "regeneration": {

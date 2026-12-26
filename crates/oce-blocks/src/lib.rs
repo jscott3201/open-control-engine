@@ -12,7 +12,7 @@
 //! model** (`01` §7/§9) a block object is an *immutable* description (class + resolved
 //! parameters); all mutable `[S]` state lives in an engine-owned `RunState.words` region, never in
 //! the block struct. The split between [`Block::emit_from_state`] (emit from **prior** state) and
-//! [`Block::update_state`] (advance state after) is what lets `oce-graph` evaluate a tick in
+//! [`Block::update_state`] (store state after) is what lets `oce-graph` evaluate a tick in
 //! topological order and cut algebraic loops at non-feedthrough stateful blocks. This crate is
 //! **Group A**: no store, no database (D-OWNER-1); a block carries behavior only — never per-tick
 //! state in the struct, never non-computational metadata (OBC §7.17). The host-facing metadata the
@@ -38,7 +38,7 @@ compile_error!(
 
 use alloc::{borrow::Cow, boxed::Box, string::String, vec::Vec};
 
-use oce_model::{ParamTable, Value, ValueType, determinism::canonicalize_real};
+use oce_model::{ParamTable, Value, ValueType};
 
 mod catalog;
 mod catalog_rules;
@@ -53,12 +53,14 @@ mod constructed;
 mod declared_parameters;
 mod element_extents;
 mod feedthrough;
+mod frame_period;
 pub use catalog_rules::ParamRuleProjection;
 pub use class_signature::{
     ClassIdentityHash, class_identity_hash, class_is_target_bound, class_signature_hash,
 };
 pub use constructed::{ConstructedBudget, MAX_CONSTRUCTED_WORDS, MAX_CONSTRUCTION_PEAK_BYTES};
 pub use feedthrough::FeedthroughInputs;
+pub use frame_period::{FramePeriod, FramePeriodError};
 mod conversions;
 mod discrete;
 mod discrete_sampled;
@@ -81,6 +83,7 @@ mod param_kinds;
 mod param_templates;
 mod pid;
 pub mod port_names;
+mod port_values;
 mod psychrometrics;
 mod pulse_lattice;
 mod reals_arithmetic;
@@ -160,6 +163,7 @@ pub use logical_timing::{Timer, TimerAccumulating, TrueDelay, TrueFalseHold, Tru
 pub use logical_variable_pulse::LogicalVariablePulse;
 pub use lowering::{BooleanPassThrough, IntegerPassThrough, RealPassThrough};
 pub use pid::{Pid, PidWithReset};
+pub(crate) use port_values::{emit_real, read_bool, read_int, read_real};
 pub use psychrometrics::{DewPointTDryBulPhi, SpecificEnthalpyTDryBulPhi, WetBulbTDryBulPhi};
 pub use reals_arithmetic::{
     Abs, Add, AddParameter, Average, Constant, Divide, Limiter, Line, Max, Min, Modulo, Multiply,
@@ -578,12 +582,16 @@ impl Diagnostics for NoopDiagnostics {
 /// resolved at construction); all mutable per-instance `[S]` state lives in an engine-owned flat
 /// region (`RunState.words`), never in the block struct. This keeps the frozen schedule shareable
 /// and keeps per-instance state out of the allocator (`01` §7 req 4, §9 req 4), so every method
-/// takes `&self`. It does **not** make the tick zero-allocation: an implementation may allocate
-/// inside [`Block::step_algebraic`]; `CDL.Reals.Sort` uses stack buffers through width 64 and a
+/// takes `&self`, except [`Block::declare_frame_period`], which belongs to the construction. It
+/// does **not** make the tick zero-allocation: an implementation may allocate inside
+/// [`Block::step_algebraic`]; `CDL.Reals.Sort` uses stack buffers through width 64 and a
 /// heap-backed fallback above that width.
 ///
 /// `[A]` blocks override [`Block::step_algebraic`]. `[S]` blocks set [`Block::state_len`], seed via
-/// [`Block::init_state`], and override [`Block::emit_from_state`] + [`Block::update_state`].
+/// [`Block::init_state`], and override [`Block::emit_from_state`] + [`Block::update_state`]. One
+/// that integrates an input over the time between frames also overrides [`Block::advance_state`]
+/// and [`Block::commit_state`]. The evaluator runs the four in the order advance, emit, update,
+/// commit, each over the whole schedule before the next.
 ///
 /// The trait is **`Send + Sync`** (R-API-PY-2 / `08` R-ENG-1): a block holds only resolved
 /// parameters — plain owned `f64`/`bool` data, no `Rc`/`RefCell`/raw pointers (per-instance mutable
@@ -626,19 +634,27 @@ pub trait Block: Send + Sync {
     ///
     /// # What a wrong answer costs
     ///
-    /// `oce-graph`'s continuous-loop check (BUILD and the compiled-schedule decoder) reads only
-    /// this answer for a block's feedthrough, so an answer that disagrees with
-    /// [`Block::feeds_through`] is a safety defect, not a slow path:
+    /// `oce-graph`'s search for continuous loops, in BUILD and in the compiled-schedule decoder,
+    /// reads only this answer for a block's feedthrough, whatever its [`Block::kind`]. There an
+    /// answer that disagrees with [`Block::feeds_through`] is a safety defect, not a slow path:
     ///
     /// - **An input too few** hides that edge: a feedback loop closed through it and the state of
     ///   a continuous block loads, and runs with a frame-dependent trajectory instead of being
     ///   refused.
     /// - **An input too many** adds an edge the block does not have: a legal model is refused as
     ///   a continuous loop.
-    /// - **[`FeedthroughInputs::Scan`]** is always exact but costs one
-    ///   [`Block::feeds_through`] query per input for each output the search reaches: inputs ×
-    ///   outputs for the block, quadratic in its ports when a parameter sets their count. Only a
-    ///   class with a fixed port count may answer it.
+    ///
+    /// BUILD's schedule reads this answer for an algebraic block only, and asks a stateful one
+    /// [`Block::feeds_through`] for every pair. A wrong answer changes neither the order the blocks
+    /// fire in nor whether a model is refused for an algebraic loop, because an algebraic block
+    /// waits for all its inputs whatever it describes. It can change which loop that refusal names,
+    /// and the connector order the schedule records. The decoder's check of the schedule it was
+    /// given never reads this answer.
+    ///
+    /// **[`FeedthroughInputs::Scan`]** is always exact but costs one [`Block::feeds_through`] query
+    /// per input for each output that is read: inputs × outputs for the block, quadratic in its
+    /// ports when a parameter sets their count. Only a class with a fixed port count may answer it,
+    /// and a stateful class with inputs pays it in BUILD whatever it answers.
     fn feedthrough_inputs(&self, _out_idx: usize) -> FeedthroughInputs {
         FeedthroughInputs::Scan
     }
@@ -665,6 +681,29 @@ pub trait Block: Send + Sync {
     fn event_signal(&self) -> EventSignal {
         EventSignal::Level
     }
+
+    /// Take the frame period the host declared, as the last step of the construction.
+    ///
+    /// [`RegistryEntry::build`] calls it once, right after the constructor and before anything
+    /// reads the instance, and only when a period is declared: a block that never gets the call is
+    /// a block with no declared period. Nothing calls it later, so a built block stays immutable.
+    ///
+    /// An implementation may size its state region ([`Block::state_len`]) for the period. It must
+    /// not change its ports, its [`Block::kind`], its feedthrough or its
+    /// [`Block::constructed_words`]: those are also read from instances built without the period.
+    ///
+    /// **The period may change a block only through its state length.** Two periods that give one
+    /// parameter table the same length must give the same block: the same outputs, coefficients,
+    /// initial state and warnings. The blob encoder (`oce_graph::blob::encode`) relies on it: the
+    /// state length is all it compares to tell that a blob would record another period than its
+    /// blocks were built for. A block that used the period in any other way would pass with a wrong
+    /// period recorded. The decoder would then refuse a different initial state, by its CRC, and
+    /// would run different outputs or coefficients without a word. So a class that needs more than
+    /// a length must first give the encoder another way to tell.
+    ///
+    /// The default ignores the period. `CDL.Reals.MovingAverage` is the only registered class that
+    /// uses it. A block that delegates to another must forward it. Never panics.
+    fn declare_frame_period(&mut self, _period: FramePeriod) {}
 
     /// Word count of this block's `[S]` state region within `RunState.words` (0 for `[A]`). Fixed
     /// at BUILD; the tick never resizes it (`01` §7 req 1).
@@ -740,6 +779,26 @@ pub trait Block: Send + Sync {
     ) {
     }
 
+    /// `[S]` advance pass: carry the interval state in `region` across the step that ends at this
+    /// frame, as the block's exact response over [`Ctx::step`] to the values it held since the
+    /// previous frame. Runs once per frame, before any block emits.
+    ///
+    /// The evaluator skips it at the initial frame and at a step equal to zero (`-0.0` included):
+    /// no interval ends there, so every word keeps its bits, and an implementation is never called
+    /// with a zero step. It takes no inputs because this frame's are not yet computed.
+    ///
+    /// The evaluator does not inspect `region`, here or after any later pass, so a non-finite
+    /// result refuses nothing by itself, checked execution included. An implementation should not
+    /// report one here through the context's numeric probe either: it cannot know whether a reset
+    /// at this frame will discard it. If it does, checked execution refuses the frame and the
+    /// receipt names this pass. A non-finite advance is seen later: at emit, where the evaluator
+    /// observes every `Real` output, if an output shows it, and otherwise only if the
+    /// implementation observes the word it stores, normally in [`Block::commit_state`].
+    ///
+    /// The default is a no-op, for an `[A]` block and for an `[S]` block with no interval state. A
+    /// block that delegates to another must forward it, as it does every state method.
+    fn advance_state(&self, _ctx: &Ctx<'_>, _region: &mut [u64]) {}
+
     /// `[S]` output pass: emit outputs from **prior** state — `region` is read-only here — before
     /// any state update this tick (`01` §9 req 2, R-TRAIT-1). `[A]` blocks: default no-op.
     fn emit_from_state(
@@ -751,9 +810,28 @@ pub trait Block: Send + Sync {
     ) {
     }
 
-    /// `[S]` state pass: advance `x(t) → x'(t)` into the mutable `region`, exactly once per tick,
-    /// after [`Block::emit_from_state`] (`01` §9 req 2, R-TRAIT-2). `[A]` blocks: default no-op.
+    /// `[S]` update pass: store what this frame's inputs and events change in the mutable `region`,
+    /// exactly once per tick, after every block has emitted ([`Block::emit_from_state`]; `01` §9
+    /// req 2, R-TRAIT-2). `[A]` blocks: default no-op.
     fn update_state(&self, _ctx: &Ctx<'_>, _inputs: &[Value], _region: &mut [u64]) {}
+
+    /// `[S]` commit pass: store the held words, the value of each input this block integrates over
+    /// the interval that starts at this frame. Runs once per frame, last: after every block has run
+    /// [`Block::update_state`], so `region` holds this frame's update.
+    ///
+    /// `inputs` is what [`Block::update_state`] received at this frame, the values
+    /// [`Block::settled_event_inputs`] appends included.
+    ///
+    /// **A non-finite word stored here is not refused automatically.** The evaluator does not
+    /// inspect `region`. Checked execution refuses the frame only for a value the implementation
+    /// itself observes through the context's numeric probe, as this crate's classes do for the live
+    /// `Real` words they store; the refused frame then keeps none of its state. The probe is
+    /// internal to this crate, so a block implemented elsewhere has no such check: a non-finite
+    /// word it stores is kept, and the accepted frame's next advance starts from it.
+    ///
+    /// The default is a no-op, for an `[A]` block and for an `[S]` block that holds no input. A
+    /// block that delegates to another must forward it, as it does every state method.
+    fn commit_state(&self, _ctx: &Ctx<'_>, _inputs: &[Value], _region: &mut [u64]) {}
 }
 
 /// Output-column kind expected for a flattened `CDL.*.Sources.TimeTable` matrix.
@@ -1043,7 +1121,8 @@ pub enum ParamRule {
 pub struct RegistryEntry {
     /// Canonical (or accepted-alias) class path.
     pub class_path: &'static str,
-    /// Constructor from a resolved parameter table.
+    /// Constructor from a resolved parameter table, with no declared frame period.
+    /// [`RegistryEntry::build`] runs it and then declares one, when there is one.
     pub make: fn(&ParamTable) -> Box<dyn Block>,
 }
 
@@ -1052,54 +1131,6 @@ impl RegistryEntry {
     #[must_use]
     pub fn param_rules(&self) -> &'static [ParamRule] {
         registry::param_rules(self.class_path)
-    }
-}
-
-// ---- shared hot-path value readers (used by block impls) ------------------------------------
-//
-// Inputs are gathered from typed connector values that `oce-validate` has already type-checked
-// (CDL forbids implicit coercion, §7.10/A.9), so a wrong variant here is a build/validation bug,
-// not a runtime condition. The readers never panic on the tick: they `debug_assert` the type and
-// fall back to the type's zero in release so a mis-wired model degrades rather than aborting.
-
-/// Read input `i` as a `Real`, defaulting to `0.0` on a (validation-prevented) type mismatch.
-#[must_use]
-pub(crate) fn read_real(inputs: &[Value], i: usize) -> f64 {
-    match inputs.get(i) {
-        Some(Value::Real(x)) => *x,
-        other => {
-            debug_assert!(false, "expected Real input at {i}, found {other:?}");
-            0.0
-        }
-    }
-}
-
-/// Emit a `Real` output after canonicalizing target-dependent NaN encodings.
-pub(crate) fn emit_real(port: usize, y: f64, emit: &mut dyn FnMut(usize, Value)) {
-    emit(port, Value::Real(canonicalize_real(y)));
-}
-
-/// Read input `i` as a `Boolean`, defaulting to `false` on a (validation-prevented) type mismatch.
-#[must_use]
-pub(crate) fn read_bool(inputs: &[Value], i: usize) -> bool {
-    match inputs.get(i) {
-        Some(Value::Boolean(b)) => *b,
-        other => {
-            debug_assert!(false, "expected Boolean input at {i}, found {other:?}");
-            false
-        }
-    }
-}
-
-/// Read input `i` as an `Integer`, defaulting to `0` on a (validation-prevented) type mismatch.
-#[must_use]
-pub(crate) fn read_int(inputs: &[Value], i: usize) -> i64 {
-    match inputs.get(i) {
-        Some(Value::Integer(n)) => *n,
-        other => {
-            debug_assert!(false, "expected Integer input at {i}, found {other:?}");
-            0
-        }
     }
 }
 

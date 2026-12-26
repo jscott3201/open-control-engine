@@ -35,6 +35,10 @@ impl Engine {
     /// initial state and checks it against per-block CRCs. Frames already executed do not change
     /// the bytes; parameter edits applied by a resume do.
     ///
+    /// A blob of an engine with a declared frame period records it
+    /// ([`Engine::declared_frame_period`]), whether the program has a moving window or not. The
+    /// content id does not cover the period, so a host that stores blobs keys them by both.
+    ///
     /// Before returning, the bytes are decoded with `oce_graph::blob::decode`, so every success is
     /// a blob this build accepts. No engine state changes and no storage is touched.
     ///
@@ -80,6 +84,9 @@ impl Engine {
             content_id: Some(*content_id.digest()),
             inputs: &inputs,
             outputs: &outputs,
+            // The one `blocks` were built for. The encoder can tell a wrong one only by the length
+            // of a moving window's state, so nothing else notices it for a program without one.
+            frame_period: self.frame_period,
         })?;
         blob::decode(&bytes)?;
         Ok(CompiledBlob { bytes, content_id })

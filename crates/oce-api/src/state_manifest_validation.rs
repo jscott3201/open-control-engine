@@ -1,4 +1,7 @@
-//! Shared enum-reference and permutation checks for decoded execution manifests.
+//! Every check of an execution manifest's content: its orders, its references and its permutations.
+//!
+//! The build of a program record and the decoder of a snapshot both make them, so a manifest one
+//! accepts the other accepts, and both refuse with the same words.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -51,6 +54,80 @@ pub(crate) fn require_exact_set<'a, T: Ord + Clone + 'a>(
     }
 }
 
+/// Refuse a repeated or disordered entry of one list, by its key.
+fn require_strict_order<'a, T, K: Ord + ?Sized + 'a>(
+    entries: &'a [T],
+    key: impl Fn(&'a T) -> &'a K,
+    detail: &str,
+    malformed: &impl Fn(String) -> EngineStateError,
+) -> Result<(), EngineStateError> {
+    if entries
+        .windows(2)
+        .any(|pair| key(&pair[0]) >= key(&pair[1]))
+    {
+        return Err(malformed(format!("{detail} are duplicate or out of order")));
+    }
+    Ok(())
+}
+
+/// Every list that the canonical encoding sorts must be sorted, and none may repeat a key: the
+/// lists are read as maps from here on. The checks follow the order of the bytes, except that a
+/// list of records is checked after what is inside each of them.
+fn validate_orders(
+    manifest: &ExecutionManifest,
+    malformed: &impl Fn(String) -> EngineStateError,
+) -> Result<(), EngineStateError> {
+    for (index, entry) in manifest.enums.iter().enumerate() {
+        let mut members: Vec<&str> = entry.members.iter().map(AsRef::as_ref).collect();
+        members.sort_unstable();
+        if members.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(malformed("duplicate enum member name".into()));
+        }
+        let through = &manifest.enums[index.saturating_sub(1)..=index];
+        require_strict_order(
+            through,
+            |entry| &entry.class_path,
+            "enum classes",
+            malformed,
+        )?;
+    }
+    for (index, entry) in manifest.blocks.iter().enumerate() {
+        require_strict_order(
+            &entry.params,
+            |entry| &entry.0,
+            "parameter names",
+            malformed,
+        )?;
+        let through = &manifest.blocks[index.saturating_sub(1)..=index];
+        require_strict_order(through, |entry| &entry.key, "block keys", malformed)?;
+    }
+    let connectors = &manifest.connectors;
+    require_strict_order(connectors, |entry| &entry.key, "connector keys", malformed)?;
+    require_strict_order(
+        &manifest.connections,
+        |entry| entry,
+        "connections",
+        malformed,
+    )?;
+    require_strict_order(
+        &manifest.driver_of,
+        |entry| &entry.0,
+        "driver keys",
+        malformed,
+    )?;
+    let slots = &manifest.state_slots;
+    require_strict_order(slots, |entry| &entry.0, "state-slot block keys", malformed)?;
+    let inputs = &manifest.input_definitions;
+    require_strict_order(inputs, |entry| &entry.path, "input definitions", malformed)
+}
+
+/// Check the content of `manifest`, naming `validation_offset` in every refusal: the end of the
+/// manifest's bytes when it was decoded, 0 when it was assembled and has none.
+///
+/// The orders come first ([`validate_orders`]), then the references.
+///
+/// # Errors
+/// [`EngineStateError::MalformedSnapshot`] with the first defect.
 pub(crate) fn validate_manifest(
     manifest: &ExecutionManifest,
     validation_offset: u64,
@@ -60,6 +137,7 @@ pub(crate) fn validate_manifest(
         offset: validation_offset,
         detail,
     };
+    validate_orders(manifest, &malformed)?;
     let mut enum_paths = BTreeMap::new();
     for entry in &manifest.enums {
         if entry.members.is_empty() {

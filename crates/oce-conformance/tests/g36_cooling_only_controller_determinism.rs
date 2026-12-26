@@ -52,7 +52,7 @@ const OUTPUTS: &[PointSpec] = &[
     PointSpec::integer("http://example.org#g36.source.cooling_only_controller.yFloSenAla"),
     PointSpec::integer("http://example.org#g36.source.cooling_only_controller.yLeaDamAla"),
 ];
-const SPEC: SequenceSpec = SequenceSpec {
+pub(crate) const SPEC: SequenceSpec = SequenceSpec {
     name: "cooling_only_controller",
     cxf: FIXTURE,
     t_stop: 1_440,

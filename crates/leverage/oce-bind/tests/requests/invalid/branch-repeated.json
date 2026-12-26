@@ -33,6 +33,7 @@
     "methods": [
       ["m", "urn:gain.u", ["computation", "lookup table"], false, [["lookup", "none", []], ["lookup", "none", ["urn:example:Other"]]], ["c"]]
     ],
-    "derivations": []
+    "derivations": [],
+    "provided": []
   }
 }

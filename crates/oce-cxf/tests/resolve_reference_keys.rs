@@ -551,8 +551,10 @@ fn in_every_loading_fixture_the_first_reference_of_each_property_is_refused_with
         });
         assert_eq!(refusal(&doc), expected, "{}", path.display());
     }
-    // Includes three nested-boundary controls, five conditional fixtures, five library mutants
-    // and the two models of `oce-api`'s previous-time-layout tests (issues #1231 and #1232).
-    assert_eq!(loading, 147, "loading fixtures");
+    // Includes three nested-boundary controls, five conditional fixtures, seven library mutants,
+    // the moving-average counter of `oce-api`'s restart tests (issue #1235), the two models of
+    // its previous-time-layout tests (issues #1231 and #1232) and the five library rules of its
+    // frame-period tests (issue #1314).
+    assert_eq!(loading, 155, "loading fixtures");
     assert_eq!(covered.len(), REFERENCE_SLOTS.len(), "{covered:?}");
 }

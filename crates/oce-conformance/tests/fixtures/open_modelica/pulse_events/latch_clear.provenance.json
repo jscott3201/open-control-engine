@@ -2,8 +2,8 @@
   "pilot": "tools/openmodelica-event-reference/events/LatchClearPilot.mo",
   "pilot_sha256": "80fc6e056dfb345b6c3611b49bb209cd574729a39c50aca3863ce13c16da4b64",
   "simulate_template_sha256": "f58c4d91867f4d7af00c1c665acefe39a3fc002cb67935d0c74d2750c702ba0e",
-  "image": "openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
-  "omc": "OpenModelica 1.25.1",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
   "architecture": "arm64",
   "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
   "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
@@ -27,6 +27,6 @@
   "projection": "at each frame instant 0.0 + k s (k = 0 to 9), the last row within 1e-6 s of it",
   "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
   "raw": "latch_clear.raw.csv",
-  "canonical_sha256": "dc8b5e366626cc1b27eb74fd1e93609eca247d40a20c115c39b01817e1b8156e",
-  "raw_sha256": "5b66d56c75c828d85405e00b740d69748b40a9c51c4ea54f3da3a37b5464bb9c"
+  "canonical_sha256": "e62bf61be8aa47d7a40a1d644707e4fec164a22d2b390c7142d59f0ca04cb713",
+  "raw_sha256": "193fc7d4dc8933929d5cc6446956ccbcefa44e64c9ae2db3735f7f133d46ae0c"
 }

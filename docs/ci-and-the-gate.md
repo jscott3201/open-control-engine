@@ -89,7 +89,9 @@ members are `oce-replay`, `oce-author`, `oce-cli` (the `oce` binary), `oce-vocab
 The lane's `oce-cli` suite holds the M3 **"In-repo rules replay"** evidence (vectors note decision
 19; GitHub #573). `crates/leverage/oce-cli/tests/replay_gate.rs` runs the built `oce verify` over
 both in-repo library rules, read in place under `crates/oce-api/tests/fixtures/library_rules/`. It
-requires exit 0 and stdout byte-equal to `oce-verify`'s golden receipts, so every leverage and
+requires exit 0 and stdout byte-equal to `oce-verify`'s golden receipts, and the same content id,
+spec id, pass result and body as the receipt the library committed for the rule (while that receipt
+is one of engine 0.13.0 or earlier, without the Checked run's members, issue #1279). Every leverage and
 engine PR runs it.
 One determinism-lane job has a filter of its own. The [bare-metal cell](#the-bare-metal-cell)
 also runs for a change under `crates/leverage/oce-cadence/` (issue #1270), the one leverage crate
@@ -555,11 +557,11 @@ on 2026-11-10 (comment on #545), with the dispatch rule below, after the review 
 proposed it, and ruled on again on 2026-11-10 and 2026-11-11 (issue #555). It exists because
 the script's `full`-only steps run in no lighter mode, which is also why the two files only those
 steps exercise are in it, and because a pin advance has tests that no per-PR job runs:
-`oce-conformance`'s `conformance` binary, nine of whose modules read vendored files
+`oce-conformance`'s `conformance` binary, ten of whose modules read vendored files
 (`g36_freeze_protection_heating_coil_continuous_time`, `g36_reference_frame_rate_labels` and
 `g36_reference_provenance_labels`, which also reads the reference catalog;
 `open_modelica_event_triggers`, `open_modelica_pulse_events`, and `open_modelica_event_pulses`,
-`open_modelica_integrator_ramp`, `open_modelica_stage` and `open_modelica_stage_off_grid` through
+`open_modelica_held_inputs`, `open_modelica_integrator_ramp`, `open_modelica_stage` and `open_modelica_stage_off_grid` through
 `open_modelica_event_triggers`'s `vendored_source`); that crate's `clean_room` unit tests and `open_modelica_nand`
 binary, which do not read the vendored files but pin the vendored `Nand.mo` by path, line and
 equation; and the
@@ -819,9 +821,9 @@ per-PR matrix **is** the native evidence for exact comparison of the 21 pinned R
 ([strict-bit evidence](strict-bit-evidence.md#per-pr-native-matrix)); no stored receipt admits
 anything, and the fan-in uploads `matrix.json` and a candidate receipt-log record as the
 `strict-bit-matrix` artifact. Each cell's `strict_bits` run also reproduces, bit for bit, the
-pinned table of `expm1` and `log1p`, which no block calls yet
-([strict-bit evidence](strict-bit-evidence.md#maths-functions-no-block-calls-yet)). Unqualified
-targets retain the unchanged 1e-12 aligned band. This is not the whole conformance suite or a libm
+pinned tables of [`expm1` and `log1p`](strict-bit-evidence.md#the-functions-behind-the-held-input-steps)
+and of [the classes that hold a decay](strict-bit-evidence.md#classes-that-hold-a-decay-in-their-state).
+Unqualified targets retain the unchanged 1e-12 aligned band for the 21 cases. This is not the whole conformance suite or a libm
 accuracy claim.
 
 **A runner type that is unavailable fails the check closed.** A cell that cannot get an

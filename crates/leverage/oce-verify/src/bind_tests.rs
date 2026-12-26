@@ -12,7 +12,7 @@ use super::{boundary, engine_version};
 #[test]
 fn a_non_pristine_bind_engine_is_setup_failure_at_the_document() {
     let bytes = include_bytes!("../tests/fixtures/subjects/signals.cxf.json");
-    let (engine, _) = super::load(bytes).unwrap();
+    let (engine, _) = super::load(bytes, oce_api::ExecutionMode::Reference).unwrap();
     let _live_slots = engine.frame_slots().unwrap();
     let Err(error) = super::Document::new(engine, "subject", bytes) else {
         panic!("outstanding slots must prevent seed creation");

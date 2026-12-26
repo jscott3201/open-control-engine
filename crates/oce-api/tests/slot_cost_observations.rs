@@ -2,7 +2,7 @@
 //! Run each mode in a separate process; no assertion depends on elapsed time.
 
 use allocation_counter::measure;
-use oce_api::{Engine, ExecutionMode, Value};
+use oce_api::{Engine, EngineOptions, ExecutionMode, Value};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -34,7 +34,18 @@ fn history(class: &str, inputs: &[(&str, &str)], param: &str, value: &str) -> Ve
 }
 
 fn observe(mode: ExecutionMode, name: &str, bytes: &[u8], batch: usize, warnings: Option<bool>) {
-    let mut engine = Engine::with_execution_mode(mode);
+    observe_with(&super::options(mode, None), name, bytes, batch, warnings);
+}
+
+fn observe_with(
+    options: &EngineOptions,
+    name: &str,
+    bytes: &[u8],
+    batch: usize,
+    warnings: Option<bool>,
+) {
+    let mode = options.execution_mode;
+    let mut engine = Engine::with_options(options.clone());
     let load = measure(|| {
         engine.load_cxf(bytes).unwrap();
     });
@@ -113,6 +124,20 @@ fn stress(mode: ExecutionMode) {
     observe(mode, "four_warnings", &warnings, 2048, Some(true));
 }
 
+/// One fault rule without a declared frame period and with the step it runs at.
+fn windowed_rule(mode: ExecutionMode) {
+    let (bytes, step) = super::WINDOWED_RULE;
+    // Settle process-wide initialization, so that the retained bytes of the two compare.
+    drop(super::setup(bytes, &super::options(mode, None)));
+    for (name, frame_period) in [
+        ("windowed_rule", None),
+        ("windowed_rule_declared", Some(step)),
+    ] {
+        let options = super::options(mode, frame_period);
+        observe_with(&options, name, bytes, 2048, None);
+    }
+}
+
 #[test]
 #[ignore = "release latency and peak allocation observation"]
 fn reference_corpus() {
@@ -135,6 +160,18 @@ fn reference_stress() {
 #[ignore = "release latency and peak allocation observation"]
 fn checked_stress() {
     stress(ExecutionMode::Checked);
+}
+
+#[test]
+#[ignore = "release latency and peak allocation observation"]
+fn reference_windowed_rule() {
+    windowed_rule(ExecutionMode::Reference);
+}
+
+#[test]
+#[ignore = "release latency and peak allocation observation"]
+fn checked_windowed_rule() {
+    windowed_rule(ExecutionMode::Checked);
 }
 
 // Isolate the two groups copied by Candidate::execute, using the actual decoded

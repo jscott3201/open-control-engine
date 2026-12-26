@@ -23,6 +23,7 @@ fn bits(value: &Value) -> String {
 // numeric images are compared. This does not inspect trait-object implementation layouts.
 fn image(engine: &Engine) -> Vec<String> {
     let Engine {
+        frame_period,
         cxf_byte_limit,
         non_finite_input_policy,
         checked,
@@ -35,6 +36,7 @@ fn image(engine: &Engine) -> Vec<String> {
         frame_tainted,
         model_id,
         semantic_warnings,
+        program,
         params,
         mode,
         params_dirty,
@@ -48,7 +50,7 @@ fn image(engine: &Engine) -> Vec<String> {
     } = engine;
     vec![
         format!(
-            "{cxf_byte_limit} {non_finite_input_policy:?} {:?}",
+            "{frame_period:?} {cxf_byte_limit} {non_finite_input_policy:?} {:?}",
             engine.execution_mode()
         ),
         format!(
@@ -76,6 +78,7 @@ fn image(engine: &Engine) -> Vec<String> {
             skipped.to_bits()
         ),
         format!("{semantic_warnings:?}"),
+        format!("{:?} {program:?}", program.as_ref().map(Arc::as_ptr)),
         format!("{params:?} {mode:?} {params_dirty}"),
         format!(
             "{:?}",

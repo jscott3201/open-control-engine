@@ -19,19 +19,24 @@ is written out here from the vendored Modelica sources, read directly:
   `Reals/Min.mo`, `Reals/Multiply.mo`, `Conversions/BooleanToReal.mo` and
   `Reals/Sources/Constant.mo`.
 
-Time is discrete, as the engine's is: each row of the input table is one frame. The integrator
-is the engine's declared discretisation, its documented tick convention for a PI controller
-(forward Euler; a frame emits from the state before it, then the state advances by the gain
-times the frame's integrand times the time since the previous frame, zero at the first frame).
-A reset is applied at the event, as Modelica's `when trigger then reinit(...)` is: at a frame
-after the first where the trigger is an event, the integrator is set to `y_reset - yP` from that
-frame's error before the PI emits, and that frame's update takes no Euler step (the step covers
-the interval before the event). The trigger is `Change(enable)`, a pulse that is true only at the
-instant of each change, so every frame where the enable changes is an event, also a frame right
-after another change (the settled-value rule, issue #800). The first frame is initialisation,
-where no `when` fires. That convention is the engine's choice, and this derivation checks the
-transcription (the wiring, the parameters, every branch), not the choice: the OpenModelica
-comparison in the README is where the continuous model is compared.
+Time is discrete, as the engine's is: each row of the input table is one frame. The integral is
+the exact answer of the source's equation for the error of a frame held until the next one, which
+is how the engine runs a continuous block (`docs/design/block-wise-hold.md`). It is worked out here
+from the equation, in 60-digit decimal arithmetic. With `T = Ti*Ni`, `w` the distance of `yUnl`
+past the limit in force and `c = k*Ni*e`:
+
+- between the limits `der(I) = k/Ti*e`, a straight line, until `yUnl` meets a limit;
+- at a limit `der(w) = (c - w)/T`, so `w` is `c + (w0 - c)*exp(-t/T)`, until `w` comes back to
+  zero, which it does after `T*ln((w0 - c)/(-c))` where `c` points back into the range.
+
+A frame emits from the integral at its own time, which is the answer over the interval behind it;
+its own error acts from there on. A reset is applied at the event, as Modelica's
+`when trigger then reinit(...)` is: at a frame after the first where the trigger is an event, the
+integral is `y_reset - yP` from that frame's error, whatever the interval gave. The trigger is
+`Change(enable)`, a pulse that is true only at the instant of each change, so every frame where the
+enable changes is an event, also a frame right after another change (the settled-value rule, issue
+#800). The first frame is initialisation, where no `when` fires. OpenModelica runs the same model on
+the same held inputs, and the README has that comparison.
 
 The inputs are synthetic and in CDL units (K, the fan feedback as a fraction, as the port
 takes it), chosen so that the valve signal goes through every branch the README lists: off
@@ -49,15 +54,18 @@ show in the valve signal, because the PI's output never exceeds `yMax = 1 = f2`,
 structural check sees that modifier.
 
 Each output row is the frame's time, its five inputs, the valve signal as 16 hex digits of
-bits and as `repr`, and the branch label. The test compares the engine with it bit for bit.
-The arithmetic here is written as the CDL sources write it (`1/(k*Ni)` times the anti-windup
-error, `a + b*xLim` for the line); on these inputs the engine gives the same bits, which a
-different grouping of the same arithmetic could break by an ulp without being wrong. If that
-happens, the README says what to do: compare within a stated bound and record the largest
-difference, never re-derive from the engine.
+bits and as `repr`, and the branch label. Outside the integral the arithmetic is f64, written as
+the CDL sources write it, and the integral is rounded once, where the frame reads it. So the test
+compares the engine bit for bit wherever no integral reaches the valve, and within 1e-15 elsewhere:
+the engine rounds its integral at each frame. If an engine with a different grouping of the same
+arithmetic leaves the bits, compare that frame within a stated bound too and record the largest
+difference; never re-derive from the engine.
 """
 
 import struct
+from decimal import Decimal, getcontext
+
+getcontext().prec = 60
 
 # CoolingCoilValve.mo's parameters, its bindings in its order.
 ALC_PROP_K = 1 / 100
@@ -86,6 +94,42 @@ REV_ACT = 1.0 if REVERSE_ACTING else -1.0
 
 def bits(value):
     return "{:016x}".format(struct.unpack("<Q", struct.pack("<d", value))[0])
+
+
+def advance(integral, error, h):
+    """The integral after `h` seconds with `error` held: the exact answer, one regime at a time."""
+    y_p, rate = Decimal(K) * Decimal(error), Decimal(K) / Decimal(TI) * Decimal(error)
+    time_constant = Decimal(TI) * Decimal(NI)
+    beyond = Decimal(K) * Decimal(NI) * Decimal(error)
+    left = Decimal(h)
+    y = y_p + integral
+    while left > 0:
+        high, low = Decimal(Y_MAX), Decimal(Y_MIN)
+        if y > high or (y == high and error > 0):
+            limit, side = high, 1
+        elif y < low or (y == low and error < 0):
+            limit, side = low, -1
+        else:
+            limit = None
+        if limit is None:
+            if error == 0:
+                break
+            target = high if error > 0 else low
+            until = (target - y) / rate
+            if until >= left:
+                y += rate * left
+                break
+            y = target
+        else:
+            w = y - limit
+            back = beyond * side < 0
+            until = time_constant * ((w - beyond) / -beyond).ln() if back else left
+            if until >= left:
+                y = limit + beyond + (w - beyond) * (-left / time_constant).exp()
+                break
+            y = limit
+        left -= until
+    return y - y_p
 
 
 def scenario():
@@ -134,8 +178,8 @@ def main():
     intercept = f2 - slope * x2
     t_out_thr = fan_thr = False  # Hysteresis pre(y) at the start
     enable_before = False  # Change pre(u) at the start
-    integral = 0.0  # IntegratorWithReset y_start = xi_start = 0
-    t_before = None
+    integral = Decimal(0)  # IntegratorWithReset y_start = xi_start = 0
+    before = None  # the last frame's time and error
     out = ["# derived by derive_valve.py from the vendored Modelica sources; never edited by hand",
            "# row: t, TSup, TSupSet, TOut, uFanFee, uFanSta, yCooVal bits, yCooVal, branch"]
     for t, t_sup, t_sup_set, t_out, fan_fee, fan_sta, branch in scenario():
@@ -145,16 +189,17 @@ def main():
         enable = (t_out_thr and fan_thr) and fan_sta
         change = enable != enable_before
         enable_before = enable
-        # PI. A `Change` event after the first frame resets the integrator at this frame, before
-        # the PI emits; otherwise it emits from the integrator state before this frame. `Change`
-        # is a pulse: every frame it is true is an event (issue #800).
+        # PI. The interval behind the frame, with the last frame's error; then a `Change` event
+        # after the first frame resets the integral, before the PI emits. `Change` is a pulse:
+        # every frame it is true is an event (issue #800).
         e = REV_ACT / R * t_sup_set - REV_ACT / R * t_sup
         y_p = K * e
-        reset = t_before is not None and change
-        if reset:
-            integral = Y_RESET - y_p
-        y_unl = y_p + integral
-        y_pi = min(Y_MAX, max(Y_MIN, y_unl))
+        if before is not None:
+            integral = advance(integral, before[1], t - before[0])
+            if change:
+                integral = Decimal(Y_RESET) - Decimal(y_p)
+        before = (t, e)
+        y_pi = min(Y_MAX, max(Y_MIN, y_p + float(integral)))
         # Downstream: BooleanToReal, Multiply, Line, Min.
         product = y_pi * (1.0 if enable else 0.0)
         limit = intercept + slope * min(x2, max(x1, t_sup))
@@ -162,13 +207,6 @@ def main():
         out.append("row\t{!r}\t{!r}\t{!r}\t{!r}\t{!r}\t{}\t{}\t{!r}\t{}".format(
             t, t_sup, t_sup_set, t_out, fan_fee, "true" if fan_sta else "false",
             bits(valve), valve, branch))
-        # Advance the integrator: forward Euler over the time since the previous frame, except on
-        # the reset frame, whose step covers the interval before the event.
-        dt = 0.0 if t_before is None else t - t_before
-        if not reset:
-            integrand = e - (1 / (K * NI)) * (y_unl - y_pi)
-            integral = integral + K / TI * integrand * dt
-        t_before = t
     print("\n".join(out))
 
 

@@ -5,8 +5,8 @@
 #
 #   sh run.sh OUT
 #
-# The image is the OpenModelica 1.25.1 digest every other OpenModelica case of the repository
-# pins; pull it once by digest. One container at a time, no network, 4 CPUs, 4 GB.
+# The image is OpenModelica 1.25.1, by the digest pinned at the time; pull it once by digest.
+# One container at a time, no network, 4 CPUs, 4 GB.
 set -eu
 IMAGE='openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864'
 [ "$#" -eq 1 ] || { echo 'usage: sh run.sh OUT' >&2; exit 2; }

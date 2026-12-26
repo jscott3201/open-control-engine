@@ -9,8 +9,10 @@ use std::collections::BTreeMap;
 
 use oce_conformance::CombiTimeTable;
 
-use super::{EVERY_FRAME, NEGATIVE_START, REGISTER, pilots};
+use super::{EVERY_FRAME, FROM_FRAME_1, NEGATIVE_START, REGISTER, SAMPLE_FALL, pilots};
 use crate::open_modelica_event_triggers::{columns, sha256};
+
+const FROM_FRAME_2: &[usize] = &[2, 3, 4, 5, 6, 7, 8, 9];
 
 /// A kept table's text: the pulse-event fixture `<stem><ext>`, read relative to this file.
 macro_rules! kept {
@@ -46,50 +48,74 @@ type KeptTable = (
     &'static [(&'static str, &'static [usize])],
 );
 
+/// OpenModelica 1.25.1's canonical table of a pilot, for the entries that rest on it. Since the
+/// pin moved to 1.27.1 (issue #1187) the pilot's own table is that version's.
+macro_rules! omc_1_25_1 {
+    ($stem:literal) => {
+        kept!($stem, ".omc-1.25.1.canonical.csv")
+    };
+}
+
+/// The text of one register entry.
+fn entry(id: &str) -> &'static str {
+    let at = REGISTER.find(&format!(r#""id": "{id}""#)).expect(id);
+    let entry = &REGISTER[at..];
+    let next = entry[1..]
+        .find(r#""id": "DVG-"#)
+        .map_or(entry.len(), |n| n + 1);
+    &entry[..next]
+}
+
 /// `DVG-000008` (a negated sample in `clr`), resolved by issue #810: the register keeps the
 /// tables of the engine that did not store `clr`'s previous value, and they differ from this
 /// engine's in exactly the `Latch` and `Toggle` columns whose `clr` is true between instants.
-/// The frames listed are where the kept table parts from OpenModelica; this engine's `latD`,
-/// `togD`, `latS` and `togS` are `Exact` in the comparison above.
+/// The tool's side is OpenModelica 1.25.1's, which the entry was registered and resolved with.
+/// Per column: the frames where the kept engine table parts from it, and those where this
+/// engine's does. This engine's `latD`, `togD`, `latS` and `togS` equal it at every frame.
 #[test]
 fn the_resolved_clear_divergence_keeps_the_tables_of_the_engine_that_stored_no_clr() {
-    let entry = &REGISTER[REGISTER
-        .find(r#""id": "DVG-000008""#)
-        .expect("DVG-000008 is registered")..];
-    let entry = &entry[..entry.find(r#""id": "DVG-000009""#).expect("the next entry")];
+    type Moved = &'static [(&'static str, &'static [usize], &'static [usize])];
+    let entry = entry("DVG-000008");
     assert!(
         entry.contains(r#""state": "resolved""#),
         "DVG-000008 is resolved"
     );
-    let kept: [KeptTable; 3] = [
+    let kept: [(&str, &str, &str, Moved); 3] = [
         (
             "latch_clear",
+            omc_1_25_1!("latch_clear"),
             kept!("latch_clear", ".unstored_clear.engine.csv"),
-            &[("latD", &[1, 3, 5, 7, 9]), ("togD", &[1, 2, 5, 6, 9])],
+            &[
+                ("latD", &[1, 3, 5, 7, 9], &[]),
+                ("togD", &[1, 2, 5, 6, 9], &[]),
+            ],
         ),
         (
             "mixed_fallback",
+            omc_1_25_1!("mixed_fallback"),
             kept!("mixed_fallback", ".unstored_clear.engine.csv"),
-            &[("togD", &[1, 7])],
+            &[("togD", &[1, 7], &[2, 3, 4, 5, 6, 7])],
         ),
         (
             "clear_rise",
+            omc_1_25_1!("clear_rise"),
             kept!("clear_rise", ".unstored_clear.engine.csv"),
             &[
-                ("latS", &[2, 3, 4, 5, 6, 7, 8, 9]),
-                ("togS", &[2, 3, 4, 5, 6, 7, 8, 9]),
-                ("latT", &[1]),
-                ("togT", &[1]),
+                ("latS", FROM_FRAME_2, &[]),
+                ("togS", FROM_FRAME_2, &[]),
+                ("latT", &[1], FROM_FRAME_1),
+                ("togT", &[1], FROM_FRAME_1),
             ],
         ),
     ];
-    for (stem, before, moved) in kept {
+    for (stem, openmodelica, before, moved) in kept {
         assert!(entry.contains(&sha256(before.as_bytes())), "{stem}");
+        assert!(entry.contains(&sha256(openmodelica.as_bytes())), "{stem}");
         let pilot = pilots()
             .into_iter()
             .find(|p| p.stem == stem)
             .expect("a pilot");
-        let reference = CombiTimeTable::parse(pilot.canonical).expect("canonical table");
+        let reference = CombiTimeTable::parse(openmodelica).expect("the kept table");
         let (names, rows) = columns(&reference);
         let (before, now) = (engine_columns(before), engine_columns(pilot.engine));
         assert_eq!(
@@ -97,17 +123,74 @@ fn the_resolved_clear_divergence_keeps_the_tables_of_the_engine_that_stored_no_c
             now.keys().collect::<Vec<_>>()
         );
         for (column, was) in &before {
-            match moved.iter().find(|(n, _)| n == column) {
+            match moved.iter().find(|(n, ..)| n == column) {
                 None => assert_eq!(was, &now[column], "{stem} {column} did not move"),
-                Some((_, frames)) => {
+                Some((_, frames, frames_now)) => {
                     assert_ne!(was, &now[column], "{stem} {column} moved");
                     let om = names.iter().position(|n| n == column).expect(column);
-                    let differ: Vec<usize> = (0..rows.len())
-                        .filter(|&k| was[k].to_bits() != rows[k][om].to_bits())
-                        .collect();
-                    assert_eq!(&differ, frames, "{stem} {column} before the change");
+                    let differ = |engine: &[f64]| -> Vec<usize> {
+                        (0..rows.len())
+                            .filter(|&k| engine[k].to_bits() != rows[k][om].to_bits())
+                            .collect()
+                    };
+                    assert_eq!(&differ(was), frames, "{stem} {column} before the change");
+                    assert_eq!(&differ(&now[column]), frames_now, "{stem} {column} now");
                 }
             }
+        }
+    }
+}
+
+/// `DVG-000010`, superseded by `DVG-000018`: OpenModelica 1.25.1 let a sample fall without an
+/// event, so nothing behind `Not(SampleTrigger(1 s))` fired but the reinitialisation of
+/// `IntegratorWithReset` and `PIDWithReset`. The entry keeps that version's tables. In them the
+/// two classes part from this engine and the `when`-only classes behind the same signal do not;
+/// in 1.27.1's tables all of them do, in the comparison above. `timS` is held to OpenModelica's
+/// printed precision, every other column bit for bit.
+#[test]
+fn the_superseded_reinitialisation_divergence_keeps_the_tables_where_only_the_two_classes_part() {
+    let entry = entry("DVG-000010");
+    assert!(
+        entry.contains(r#""state": "superseded""#),
+        "DVG-000010 is superseded"
+    );
+    assert!(entry.contains(&format!(r#""superseded_by": "{SAMPLE_FALL}""#)));
+    for (stem, openmodelica) in [
+        ("init_negated", omc_1_25_1!("init_negated")),
+        (
+            "init_negated_off_grid",
+            omc_1_25_1!("init_negated_off_grid"),
+        ),
+    ] {
+        assert!(entry.contains(&sha256(openmodelica.as_bytes())), "{stem}");
+        let pilot = pilots()
+            .into_iter()
+            .find(|p| p.stem == stem)
+            .expect("a pilot");
+        assert!(entry.contains(&sha256(pilot.engine.as_bytes())), "{stem}");
+        let reference = CombiTimeTable::parse(openmodelica).expect("the kept table");
+        let (names, rows) = columns(&reference);
+        let engine = engine_columns(pilot.engine);
+        for (column, frames) in [
+            ("cntS", &[][..]),
+            ("latS", &[]),
+            ("togS", &[]),
+            ("samS", &[]),
+            ("maxS", &[]),
+            ("meanS", &[]),
+            ("integS", FROM_FRAME_1),
+            ("pidS", &[1, 2, 3, 4, 5, 6, 8]),
+        ] {
+            let om = names.iter().position(|n| n == column).expect(column);
+            let differ: Vec<usize> = (0..rows.len())
+                .filter(|&k| engine[column][k].to_bits() != rows[k][om].to_bits())
+                .collect();
+            assert_eq!(differ, frames, "{stem} {column}");
+        }
+        let om = names.iter().position(|n| n == "timS").expect("timS");
+        for (k, row) in rows.iter().enumerate() {
+            let apart = (engine["timS"][k] - row[om]).abs();
+            assert!(apart <= 1e-6, "{stem} timS frame {k}: {apart}");
         }
     }
 }
@@ -120,20 +203,12 @@ fn the_resolved_clear_divergence_keeps_the_tables_of_the_engine_that_stored_no_c
 /// pilots are `Exact` in the comparison above, with no row left.
 #[test]
 fn the_resolved_negative_start_divergence_keeps_the_tables_of_the_engine_that_clamped_its_index() {
-    let entry = &REGISTER[REGISTER
-        .find(&format!(r#""id": "{NEGATIVE_START}""#))
-        .expect("DVG-000014 is registered")..];
-    let entry = &entry[..entry
-        .get(1..)
-        .and_then(|rest| rest.find(r#""id": "DVG-"#))
-        .map_or(entry.len(), |next| next + 1)];
+    let entry = entry(NEGATIVE_START);
     assert!(
         entry.contains(r#""state": "resolved""#),
         "DVG-000014 is resolved"
     );
     const TO_FRAME_5: &[usize] = &[0, 1, 2, 3, 4, 5];
-    const FROM_FRAME_1: &[usize] = &[1, 2, 3, 4, 5, 6, 7, 8, 9];
-    const FROM_FRAME_2: &[usize] = &[2, 3, 4, 5, 6, 7, 8, 9];
     let kept: [KeptTable; 3] = [
         (
             "sample_trigger_negative_start",

@@ -18,10 +18,15 @@
 //! crate's tests assert for every corpus fixture. Sparse rows count as follows toward
 //! `max_trace_bytes` ([`Trace::byte_size`]): a diagnostic row costs 24 bytes plus class and
 //! message bytes, 8 plus code bytes, 4 for its block index, 1 for path presence, and 8 plus
-//! path bytes when present. A refusal costs 16 bytes plus its message (or input path);
-//! a snapshot costs 16 bytes plus its encoding.
+//! path bytes when present. A refusal costs 16 bytes plus its message or input path (the subject
+//! of a [`NumericRefusal`] is shared with the engine and not counted again). A snapshot costs 16
+//! bytes plus its encoding.
 
-use oce_api::{AssertLevel, EngineStateSnapshot, NonFiniteInputPolicy, OcError, Value};
+use std::sync::Arc;
+
+use oce_api::{
+    AssertLevel, EngineStateSnapshot, NonFiniteInputPolicy, NumericFault, OcError, Value,
+};
 
 use crate::{
     DuplicateTime, FrameStatus, MissingPolicy, OnRefusal, ReplayError, ReplayLimits, TimeBase,
@@ -254,7 +259,35 @@ pub enum RefusalCause {
         refusal: EngineRefusal,
         /// `OcError`'s display text (in memory only, never in the canonical bytes).
         message: String,
+        /// What a checked frame observed, for [`EngineRefusal::Numeric`]; `None` for every other
+        /// class. In memory only, never in the canonical bytes.
+        numeric: Option<NumericRefusal>,
     },
+}
+
+/// The first live non-finite value of a refused checked frame: the facade's `OcError::Numeric`,
+/// kept typed so a caller reads the block and the site without parsing a message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NumericRefusal {
+    /// The canonical boundary path or the authored block IRI, when the engine has one. Shared
+    /// with the engine's own table, so a refusal row holds no copy of it.
+    pub subject: Option<Arc<str>>,
+    /// The kind of value and where it was first observed.
+    pub fault: NumericFault,
+}
+
+impl NumericRefusal {
+    /// The numeric part of a facade error from `execute_slots`; `None` for any other error.
+    #[must_use]
+    pub fn of(error: &OcError) -> Option<Self> {
+        match error {
+            OcError::Numeric { subject, fault } => Some(Self {
+                subject: subject.clone(),
+                fault: *fault,
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// One refused frame.

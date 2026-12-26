@@ -32,6 +32,7 @@ pub(crate) mod validate;
 pub(crate) mod verify;
 pub(crate) mod verify_commission;
 mod verify_mutants;
+mod verify_refusals;
 mod verify_subject;
 pub(crate) mod vocab;
 

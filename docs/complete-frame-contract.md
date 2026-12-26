@@ -483,9 +483,9 @@ of the engine allocates.
   sources with 2,052- and 4,100-byte authored IRIs costs no allocations after the first frame,
   including the path lookup.
 - [Output types](../crates/oce-api/tests/slot_output_types.rs): for the 46 fixtures and the two
-  library rules, each of the 134 output slots is typed before any frame as its document node
+  library rules, each of the 135 output slots is typed before any frame as its document node
   declares it (a `serde_json` walk that shares no engine helper, with a transposition control on the
-  ten mixed-type boundaries), and all 21,440 output values of the 160-frame schedule, and the named
+  ten mixed-type boundaries), and all 21,600 output values of the 160-frame schedule, and the named
   path's first frame, have their slot's type. An empty boundary, pass-through outputs of each
   CXF-reachable type, a reload of identical bytes, a dirty parameter resume, a failed load and an
   allocation-free read are covered there. An Enum or String output cannot be declared at all: no

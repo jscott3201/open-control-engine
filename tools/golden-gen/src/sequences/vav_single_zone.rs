@@ -1,5 +1,6 @@
 //! G36 single-zone VAV fixture oracle.
 
+use crate::held_pi::HeldPi;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 
 use super::{VAV, b, clamp, input_r, less_hysteretic, r, sequence_golden, unit_ticks};
@@ -41,7 +42,7 @@ pub(super) fn goldens() -> Vec<Golden> {
             time.clone(),
             trace.cooling_signal.iter().copied().map(r).collect(),
             "VAV: coolingPid has k=0.25, Ti=20, Ni=0.9 default, yMin=0, yMax=1, xi_start=0, reverseActing=false",
-            "cooling_signal aliases internal coolingPid.y. At each tick: e=zone_temp-cooling_setpoint; y=clamp(k*e+xI,0,1); then xI += (k/Ti)*(e-(yU-y)/(k*Ni))*dt with first dt=0.",
+            "cooling_signal aliases internal coolingPid.y. At each tick: xI takes the exact response of the limited PI to e of the tick before, held over the interval (none at the first tick); then e=zone_temp-cooling_setpoint and y=clamp(k*e+xI,0,1).",
             inputs.clone(),
         ),
         sequence_golden(
@@ -82,8 +83,7 @@ fn vav_trace(
     let mut cooling_signal = Vec::with_capacity(time.len());
     let mut airflow_setpoint = Vec::with_capacity(time.len());
     let mut damper_command = Vec::with_capacity(time.len());
-    let mut x_i = 0.0;
-    let mut prev_t: Option<f64> = None;
+    let mut controller = HeldPi::new(K, TI, NI, 0.0, 1.0, 0.0);
 
     for (((&t, &zone), &cooling), &heating) in time
         .iter()
@@ -91,22 +91,13 @@ fn vav_trace(
         .zip(cooling_setpoint)
         .zip(&heating_enabled)
     {
-        let error = zone - cooling;
-        let y_p = K * error;
-        let y_u = y_p + x_i;
-        let y = clamp(y_u, 0.0, 1.0);
+        let y = controller.output(t, zone - cooling);
         cooling_signal.push(y);
 
         let cooling_flow = y.max(MINIMUM_FLOW);
         let airflow = if heating { HEATING_FLOW } else { cooling_flow };
         airflow_setpoint.push(airflow);
         damper_command.push(clamp(airflow, DAMPER_MIN, DAMPER_MAX));
-
-        let dt = prev_t.map_or(0.0, |previous| t - previous);
-        let anti_windup = (y_u - y) / (K * NI);
-        let corrected_error = error - anti_windup;
-        x_i += (K / TI) * corrected_error * dt;
-        prev_t = Some(t);
     }
 
     VavTrace {

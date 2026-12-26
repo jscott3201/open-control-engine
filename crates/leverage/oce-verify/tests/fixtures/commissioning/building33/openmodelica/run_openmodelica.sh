@@ -24,7 +24,7 @@
 # this.
 set -eu
 
-IMAGE='openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864'
+IMAGE='openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824'
 BUILDINGS_COMMIT='a131864e4c4df22ebcd52bb8da439de0087ac365'
 BUILDINGS_TREE='a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09'
 MODELICA_COMMIT='7a4bf7de77a3986e8eb1e88cbb515d646f78f834'

@@ -127,7 +127,7 @@ fn the_work_grows_in_proportion_to_the_ring() {
 }
 
 /// Add `class` with `params`, recorded on the instance too so the model encodes as a blob.
-fn add(
+pub(super) fn add(
     b: &mut ModelBuilder,
     class: &str,
     params: &[(&str, Value)],
@@ -402,6 +402,7 @@ fn wide_blob(class: &str, params: &[(&str, Value)], looped: bool) -> (Vec<u8>, u
         content_id: None,
         inputs: &inputs,
         outputs: &[],
+        frame_period: None,
     })
     .unwrap();
     (bytes, bound(&b))

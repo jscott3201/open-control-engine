@@ -3,7 +3,7 @@
   "$id": "urn:oce:bind:request:1",
   "title": "oce/bind/v1",
   "description": "The request `oce-bind` reads. Every member and every table is required; an unused table is []. Rows are arrays of fixed length, named here by title.",
-  "$comment": "The reader alone checks repeated object members, names unique across tables, rows unique by key, references, digests against the subject and index, one use for each required input, bits against value, min against max, pairing arity, UTF-8 byte lengths, 4 MiB for the document, 65,536 distinct IRIs with the index, and the search and report limits.",
+  "$comment": "The reader alone checks repeated object members, names unique across tables, rows unique by key, an input that is both provided and constrained, references, digests against the subject and index, one use for each required input, bits against value, min against max, pairing arity, UTF-8 byte lengths, 4 MiB for the document, 65,536 distinct IRIs with the index, and the search and report limits.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -60,7 +60,8 @@
         "populations",
         "feedback",
         "methods",
-        "derivations"
+        "derivations",
+        "provided"
       ],
       "properties": {
         "scope": {
@@ -112,6 +113,11 @@
           "description": "Commissioned recipes.",
           "type": "array",
           "items": {"$ref": "#/$defs/derivation"}
+        },
+        "provided": {
+          "description": "Inputs that the host computes, with no building point behind them.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/provided"}
         }
       }
     }
@@ -540,6 +546,28 @@
         {"title": "branch", "$ref": "#/$defs/text"},
         {"title": "fallback", "$ref": "#/$defs/fallback"},
         {"title": "points", "type": "array", "items": {"$ref": "#/$defs/iri"}}
+      ]
+    },
+    "provided": {
+      "description": "The host declares one input as its own. One row at most for each input, which then has no proposal and no method, and which no constraint names.",
+      "type": "array",
+      "minItems": 4,
+      "items": false,
+      "prefixItems": [
+        {"title": "id", "$ref": "#/$defs/id"},
+        {"title": "input", "$ref": "#/$defs/iri"},
+        {
+          "title": "operation",
+          "description": "`computation` with the exact text of the input's derivation claim. Never a function.",
+          "type": "array",
+          "minItems": 2,
+          "items": false,
+          "prefixItems": [
+            {"const": "computation"},
+            {"$ref": "#/$defs/text"}
+          ]
+        },
+        {"title": "sources", "$ref": "#/$defs/citations"}
       ]
     }
   }

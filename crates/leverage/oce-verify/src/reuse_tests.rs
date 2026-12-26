@@ -200,8 +200,8 @@ fn short_clocks_measure_the_cost_of_repeated_starts() {
         .map(|(p, b)| (p.as_str(), b.as_slice()))
         .collect();
     for (doc, count, horizon, supplied, expected) in [
-        (&bank, 256, 0, &mutants[..0], [257, 1]),
-        (&small, 16, 30, &mutants[..], [153, 17]),
+        (&bank, 256, 0, &mutants[..0], [514, 2]),
+        (&small, 16, 30, &mutants[..], [170, 18]),
     ] {
         let rows = (0..count)
             .map(|i| {
@@ -284,7 +284,7 @@ pub(crate) fn frames(trace: &Trace, refused: Option<(u64, EngineRefusal)>, id: &
 #[test]
 fn reload_and_seed_match_every_checked_in_receipt_at_every_chunk_size() {
     let cases = receipt_cases::goldens();
-    assert_eq!(cases.len(), 10);
+    assert_eq!(cases.len(), 11);
     for case in cases {
         let expected = support::fixture_bytes(case.receipt);
         let set = VectorSet::from_json_bytes(&case.set, &VerifyLimits::default()).unwrap();
@@ -333,10 +333,16 @@ fn compare(
             assert!(capture.evidence.runs.is_empty());
         } else {
             // In the reload oracle every load beyond initial validation is
-            // exactly one trial or scenario, each with one observed table.
-            let starts: usize = counts.iter().map(|(before, _)| before - 1).sum();
+            // exactly one trial or scenario, each with one observed table. The
+            // subject is validated once in each execution mode, a mutant once.
+            let validated = std::iter::once(2).chain(std::iter::repeat(1));
+            let starts: usize = counts
+                .iter()
+                .zip(validated)
+                .map(|((before, _), validated)| before - validated)
+                .sum();
             assert_eq!(capture.evidence.tables.len(), starts);
-            assert!(capture.evidence.runs.len() >= set.scenarios().len());
+            assert!(capture.evidence.runs.len() >= 2 * set.scenarios().len());
             assert_eq!(
                 capture.id_reads,
                 capture
@@ -374,10 +380,10 @@ fn ahu_run(fail_subject: bool, capture: Capture) -> (Result<crate::Receipt, Veri
 }
 
 #[test]
-fn validation_holds_only_subject_and_one_mutant_and_scoring_only_one_mutant() {
+fn validation_holds_the_subject_in_both_modes_and_one_mutant_and_scoring_only_one_mutant() {
     let (result, c) = ahu_run(false, Capture::default());
     assert!(result.unwrap().header.passed);
-    assert_eq!(c.validation_peak, 2, "validation peak");
+    assert_eq!(c.validation_peak, 3, "validation peak");
     assert_eq!(c.scoring_peak, 1, "scoring peak");
     assert_eq!(c.live, 0);
 }
@@ -386,9 +392,10 @@ fn assert_ahu_loads(c: &Capture, per_mutant: usize) {
     let mutants = support::ahu_mutants();
     assert_eq!(
         c.loads.values().sum::<usize>(),
-        1 + per_mutant * mutants.len()
+        2 + per_mutant * mutants.len()
     );
-    assert_eq!(c.loads[&support::library_subject("AHU-0016")], 1);
+    // One load for each execution mode.
+    assert_eq!(c.loads[&support::library_subject("AHU-0016")], 2);
     for (_, bytes) in mutants {
         assert_eq!(c.loads[&bytes], per_mutant);
     }
@@ -457,7 +464,7 @@ fn two_pass_edits_and_clock_restart_are_isolated_through_first_catch_and_surviva
          "expect":[{"output":"y","from_s":0,"to_s":8,"equals":false}]},
         {"name":"repeat","params":{"uLow":-2,"uHigh":-1},"inputs":{"u":0},
          "expect":[{"output":"y","from_s":0,"to_s":8,"equals":true}]}]}"#;
-    let receipt = compare(&load(text).unwrap(), &inputs, &[(7, 1), (5, 2), (7, 2)]).unwrap();
+    let receipt = compare(&load(text).unwrap(), &inputs, &[(14, 2), (5, 2), (7, 2)]).unwrap();
     let result = body(&receipt);
     let ids: Vec<_> = result.scenarios.iter().map(|s| &s.content_id).collect();
     assert!(ids[0].is_some() && ids[1].is_none() && ids[2].is_some());
@@ -467,7 +474,7 @@ fn two_pass_edits_and_clock_restart_are_isolated_through_first_catch_and_surviva
     assert_eq!(entries[0].caught_by.as_ref().unwrap().scenario, "original");
     assert_eq!(entries[1].status, MutantStatus::Survived);
     let failed = load(&text.replacen("\"equals\":true", "\"equals\":false", 1)).unwrap();
-    let receipt = compare(&failed, &inputs, &[(7, 1), (3, 1), (3, 1)]).unwrap();
+    let receipt = compare(&failed, &inputs, &[(14, 2), (3, 1), (3, 1)]).unwrap();
     assert!(
         body(&receipt)
             .mutants
@@ -491,7 +498,7 @@ fn delay_restarts_at_zero_with_the_current_scenarios_period() {
             let at = delay.unwrap_or(900);
             let before = at - 60;
             format!(
-                r#"{{"name":"s{i}",{params}"inputs":{{"htg_vlv_cmd":20,"clg_vlv_cmd":30}},
+                r#"{{"name":"s{i}",{params}"inputs":{{"Valve_Position_Command__Heating_Valve":20,"Valve_Position_Command__Cooling_Valve":30}},
                 "expect":[{{"output":"yFault","from_s":0,"to_s":{before},"equals":false}},
                 {{"output":"yFault","from_s":{at},"to_s":1200,"equals":true}}]}}"#
             )
@@ -501,7 +508,7 @@ fn delay_restarts_at_zero_with_the_current_scenarios_period() {
     let set = load(&support::set_on("60", "1200", &rows)).unwrap();
     let doc = support::library_subject("AHU-0016");
     assert!(
-        compare(&set, &VectorInputs::new(&doc), &[(7, 1)])
+        compare(&set, &VectorInputs::new(&doc), &[(14, 2)])
             .unwrap()
             .header
             .passed
@@ -525,7 +532,7 @@ fn untruncated_warnings_and_a_refusal_do_not_leak_to_the_next_scenario() {
     ]
     .join(",");
     let set = load(&support::set_on("1", "30", &scenarios)).unwrap();
-    let receipt = compare(&set, &VectorInputs::new(&subject("signals")), &[(4, 1)]).unwrap();
+    let receipt = compare(&set, &VectorInputs::new(&subject("signals")), &[(8, 2)]).unwrap();
     let rows = &body(&receipt).scenarios;
     assert_eq!(rows[0].warnings_total, 31);
     assert_eq!(rows[0].warnings.len(), 16);
@@ -552,7 +559,7 @@ fn invalid_mutants_keep_the_exact_bind_refusal_before_any_frame() {
         let mutants = [("bad", mutant.as_slice())];
         let inputs = VectorInputs::new(&doc).with_mutants(&mutants);
         assert_eq!(
-            compare(&set, &inputs, &[(2, 1), (1 + trials, 1)])
+            compare(&set, &inputs, &[(4, 2), (1 + trials, 1)])
                 .unwrap_err()
                 .code(),
             code

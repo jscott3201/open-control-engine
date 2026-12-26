@@ -24,6 +24,7 @@ use oce_model::{
 use crate::diagnostics::{DiagnosticCapture, DiagnosticStage, OperationFailure};
 use crate::engine::test_constructor;
 use crate::tests::common::{build_accumulator_model, build_algebraic_loop_model, identified, rp};
+use crate::tests::state_family_tests;
 use crate::{ContentIdError, Engine, EngineStateError, OcError};
 
 thread_local! {
@@ -91,6 +92,9 @@ impl Block for NoStateContract {
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         self.inner.step_algebraic(ctx, inputs, emit);
     }
+    fn advance_state(&self, ctx: &Ctx<'_>, region: &mut [u64]) {
+        self.inner.advance_state(ctx, region);
+    }
     fn emit_from_state(
         &self,
         ctx: &Ctx<'_>,
@@ -102,6 +106,9 @@ impl Block for NoStateContract {
     }
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         self.inner.update_state(ctx, inputs, region);
+    }
+    fn commit_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        self.inner.commit_state(ctx, inputs, region);
     }
 }
 
@@ -197,7 +204,7 @@ fn instantiation_itself_reports_the_unregistered_class() {
     let mut model = build_accumulator_model().0;
     model.blocks[0].class_iri = Arc::from("CDL.Not.A.Class");
     assert!(matches!(
-        crate::engine::instantiate_blocks(&model),
+        crate::engine::instantiate_blocks(&model, None),
         Err(OcError::Load { detail }) if detail == "unknown block class: CDL.Not.A.Class"
     ));
 }
@@ -316,10 +323,23 @@ fn a_model_with_no_durable_snapshot_is_refused_with_the_state_error_as_the_last_
         detached(&mut model, 0, Dir::Out, "urn:probe:spare");
         model
     };
+    // A type no snapshot carries. No registry class has such a port, and the builder refuses one
+    // that is wired, so a boundary input stands in for it.
+    let string_connector = {
+        let parameters = ParamTable {
+            values: vec![rp("samplePeriod", 1.0)],
+        };
+        let mut model = state_family_tests::model("CDL.Discrete.UnitDelay", parameters);
+        let input = model.external_inputs[0];
+        let connector = &mut model.connectors[input.0 as usize];
+        connector.value_type = ValueType::String;
+        connector.attrs = Attrs::default_for(connector.value_type);
+        model
+    };
     // Every identity named, but the delay reports no registered state contract. No registry
     // class does, so no real load reaches this cause; the wrapper stands in for one that would.
     let uncontracted_delay = build_accumulator_model().0;
-    let cases: [(&str, ModelGraph, test_constructor::Wrap, &str); 4] = [
+    let cases: [(&str, ModelGraph, test_constructor::Wrap, &str); 5] = [
         (
             "unnamed connector",
             unnamed_connector,
@@ -337,6 +357,12 @@ fn a_model_with_no_durable_snapshot_is_refused_with_the_state_error_as_the_last_
             unlisted_connector,
             count,
             "connector is absent from its owner's ordered ports",
+        ),
+        (
+            "String connector",
+            string_connector,
+            count,
+            "connector is a String, which no state snapshot carries",
         ),
         (
             "stateful block with no registered state contract",

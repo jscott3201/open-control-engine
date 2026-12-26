@@ -1,0 +1,45 @@
+exit: 1
+--- stdout
+{
+  "checked_refusals": [
+    {
+      "block": "CDL.Reals.Divide",
+      "block_index": 0,
+      "pass": "emit",
+      "reference_status": "pass",
+      "refusal": "numeric",
+      "scenario": "refused_while_the_output_is_right",
+      "site": "output port 0",
+      "subject": "urn:verify:ratio#top.ratio",
+      "t": 180.0,
+      "tick": 3,
+      "value": "positive-infinity"
+    },
+    {
+      "block": "CDL.Reals.Divide",
+      "block_index": 0,
+      "pass": "emit",
+      "reference_status": "fail",
+      "refusal": "numeric",
+      "scenario": "refused_and_wrong",
+      "site": "output port 0",
+      "subject": "urn:verify:ratio#top.ratio",
+      "t": 0.0,
+      "tick": 0,
+      "value": "nan"
+    }
+  ],
+  "command": "verify",
+  "errors": [],
+  "findings": [],
+  "input": "vectors.json",
+  "ok": false,
+  "output": "out/receipt.json",
+  "passed": false,
+  "receipt_id": "receipt:fnv1a128:07bf259990dd783e2ed1ebdf330c1c1c",
+  "schema": "oce-report/1",
+  "status": "fail",
+  "subject": "ratio.cxf.json",
+  "tool": "oce"
+}
+--- stderr

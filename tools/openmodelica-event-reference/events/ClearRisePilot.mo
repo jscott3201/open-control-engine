@@ -19,7 +19,7 @@ model ClearRisePilot
       10.5, 0],
     smoothness=Modelica.Blocks.Types.Smoothness.ConstantSegments,
     extrapolation=Modelica.Blocks.Types.Extrapolation.HoldLastPoint)
-    "Column: a again, from a held table: each change is a time event of the table, which OpenModelica takes a little after the frame's instant, in an event of its own after the sample's";
+    "Column: a again, from a held table: each change is a time event of the table at the frame's instant, which OpenModelica 1.27.1 takes inside the sample's event; 1.25.1 took it a little later, in an event of its own";
   Modelica.Blocks.Math.RealToBoolean aT(threshold=0.5);
   Buildings.Controls.OBC.CDL.Logical.Sources.SampleTrigger s2(period=2, shift=0.5);
   Buildings.Controls.OBC.CDL.Logical.Not notS2;

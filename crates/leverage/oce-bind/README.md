@@ -4,11 +4,9 @@
 an `oce/bind/v1` request, the exact emitted CXF subject and the reviewed
 `oce/equipment/v1` index. It opens no files. To write a request, start at
 [Write a request](#write-a-request). For the matching rules, the report and a
-worked example see the [frozen exchange](https://github.com/jscott3201/open-control-library/blob/a33e7a54343699719ef4fc425517bcbcb21e6900/docs/design/binding-exchange.md).
-It is frozen as evidence, not against change here before 1.0: since then a
-`sources` row lost its commit (issue #1237) and is `[id, path, digest]`. A
-path is opaque and only has to be nonempty, so a commit left in its place is
-read as a path.
+worked example see the Library's [exchange](https://github.com/jscott3201/open-control-library/blob/54af169592b7832ad8a3e0c49d8aee63e15fc2eb/docs/design/binding-exchange.md).
+A `sources` row is `[id, path, digest]`. A path is opaque and only has to be
+nonempty.
 
 From this directory, try the synthetic stroke example:
 
@@ -40,9 +38,204 @@ Read `rows` in input IRI order. `candidates` are pre-filter choices, `leads` are
 for review only. `claims` preserve source and record indices independently.
 `facts` and `sources` include rejected evidence and witnesses shared across a
 constraint component. An eligible result needs every row determinate in a
-consistent assignment. The producer never executes prose, computes a recipe,
-selects arbitrary ties or converts values. The host supplies values in the
-proven domain, including sample quality and the commissioned fallback policy.
+consistent assignment, or `provided` where the host declares the input as its
+own. The producer never executes prose, computes a recipe, selects arbitrary
+ties or converts values. The host supplies values in the proven domain,
+including sample quality and the commissioned fallback policy.
+
+## An input with no building point
+
+Some inputs have no sensor or command behind them. There are two ways to bind
+one, and the kind of value decides between them:
+
+| The input is | Bind it with | The report says |
+| --- | --- | --- |
+| A number that belongs to one unit, such as a design airflow | A [recipe](#a-number-that-belongs-to-one-unit) | `determinate`, and which unit |
+| A signal the host computes, such as "no frame was missed" | A [`provided` row](#a-signal-that-the-host-computes) | `provided`: it rests on the host's declaration |
+
+The binder never holds the value in either case. The host submits it with every
+frame, as it does for a point. The examples are rows of
+[`terminal-box.json`](tests/requests/terminal-box.json), which binds one input
+of each kind, and of its report.
+
+```sh
+cargo run --locked -p oce-cli --bin oce -- bind tests/requests/terminal-box.json --subject tests/requests/terminal-box.cxf.json --index tests/equipment.json --json
+```
+
+### Copy the text of the claim
+
+A recipe's method and a `provided` row both repeat the text of the input's
+derivation claim, and the binder compares the two exactly. One different
+character, or a space at the end, gives `wrong-derivation`. So do not type the
+text. Bind once without the row, and copy it from the `claims` of the report:
+
+```sh
+work=$(mktemp -d)
+jq '.host.provided = []' tests/requests/terminal-box.json > "$work/unbound.json"
+cargo run --locked -p oce-cli --bin oce -- bind "$work/unbound.json" --subject tests/requests/terminal-box.cxf.json --index tests/equipment.json --json |
+  jq '.result.rows[] | select(.input == "urn:box.frame_continuity") | .claims[] | select(.[0] == "derivation") | .[3][.[1]][3].computation'
+```
+
+It prints `"True when the host missed no scheduled frame since the previous one"`,
+a JSON string that you can paste into the row. The request without the row is not
+eligible, but it is valid, so the report is whole. The second entry of a `claims`
+row is the position of the confirmed record in the list that ends it, and `null`
+if no record is confirmed. To find the text for a method, leave out the method
+and its recipe instead.
+
+### A number that belongs to one unit
+
+A design airflow in `m3/s` comes from the design schedule of one terminal box.
+Its claim is a computation with no input classes. Give the number a node of its
+own, typed with the input's class, and let a recipe tie that node to the box:
+
+```json
+{
+  "triples": [
+    ["box-type", "urn:site:box", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "https://brickschema.org/schema/Brick#Variable_Air_Volume_Box"],
+    ["airflow-type", "urn:site:box-design-airflow", "http://www.w3.org/1999/02/22-rdf-syntax-ns#type", "urn:example:Design_Airflow"]
+  ],
+  "scope": [
+    ["Box", "unit", "urn:site:box"]
+  ],
+  "uses": [
+    ["use-airflow", "urn:box.design_airflow", "Box", "Box", null, ["class", "equipment", "sourceUnit", "derivation"], ["VolumeFlowRate", "m3/s", null, null], ["cxf", "design-schedule"], ["cxf"], ["cxf"]]
+  ],
+  "domains": [
+    ["airflow-domain", "urn:site:box-design-airflow", {"kind": "Real", "min": null, "max": null}, ["VolumeFlowRate", "m3/s", null, null]]
+  ],
+  "methods": [
+    ["airflow-method", "urn:box.design_airflow", ["computation", "Design airflow of this terminal box, as its design schedule states it"], false, [["schedule", "none", []]], ["design-schedule"]]
+  ],
+  "derivations": [
+    ["airflow", "urn:site:box-design-airflow", "Box", "airflow-method", null, [[null, "schedule", "none", []]], ["design-schedule"]]
+  ]
+}
+```
+
+The recipe's scope is the use's anchor, so the number belongs to that box and no
+other. A recipe for another box is `wrong-scope`. The method repeats
+[the claim's text](#copy-the-text-of-the-claim) exactly, and its one branch takes
+no points. The method and the recipe cite the design schedule, because that is
+where it says so. The report's row is:
+
+```json
+{
+  "input": "urn:box.design_airflow",
+  "decision": "determinate",
+  "selected": {"derivation": "airflow"},
+  "reasons": [["unique", "urn:site:box-design-airflow"]],
+  "candidates": ["urn:site:box-design-airflow"],
+  "leads": [],
+  "claims": [
+    ["class", 0, 0, [[0, 0, false, {"kind": "text", "value": "urn:example:Design_Airflow"}]]],
+    ["equipment", 0, 0, [[0, 0, false, {"kind": "text", "value": "https://brickschema.org/schema/Brick#Terminal_Unit"}]]],
+    ["selector", null, null, []],
+    ["sourceUnit", 0, 0, [[0, 0, false, {"kind": "text", "value": "m3/s"}]]],
+    ["unit", null, null, []],
+    ["derivation", 0, 0, [[0, 0, false, {"computation": "Design airflow of this terminal box, as its design schedule states it", "inputs": [], "kind": "computation"}]]]
+  ],
+  "facts": ["Box", "airflow", "airflow-domain", "airflow-method", "airflow-type", "box-type", "index:391", "use-airflow"],
+  "sources": ["cxf", "design-schedule"]
+}
+```
+
+* `selected` names a derivation and not a point. No sensor stands behind it.
+* `claims` holds the text of the computation, with an empty list of inputs.
+* `facts` cites the recipe, its method, and the box and its type.
+* **The number itself is not in the report, and not in the request.** A report
+  proves which box the input belongs to and that the units agree. It says
+  nothing about the value. In this example the number is only in the design
+  schedule, [`terminal-box-schedule.txt`](tests/requests/terminal-box-schedule.txt),
+  which the request cites by path and digest. Record the value with the frames.
+
+Leave the `derivations` row out and the input is `insufficient` with
+`missing-derivation`:
+[`terminal-box-no-recipe.json`](tests/requests/terminal-box-no-recipe.json). Do
+not use a `provided` row for such a number. The report could not say which unit
+it belongs to, and the class of a design value does not pass there.
+
+### A signal that the host computes
+
+Whether the last frame followed without a gap is known only to the host. Keep
+the input's `uses` row, and declare the input in `provided` with
+[the claim's text](#copy-the-text-of-the-claim). Cite what says that the host
+computes it, here a [list of the host's signals](tests/requests/terminal-box-signals.txt):
+
+```json
+{
+  "uses": [
+    ["use-continuity", "urn:box.frame_continuity", null, null, null, ["class", "derivation"], [null, null, null, null], ["cxf"], [], []]
+  ],
+  "provided": [
+    ["continuity", "urn:box.frame_continuity", ["computation", "True when the host missed no scheduled frame since the previous one"], ["host-signals"]]
+  ]
+}
+```
+
+```json
+{
+  "input": "urn:box.frame_continuity",
+  "decision": "provided",
+  "selected": {"provided": "continuity"},
+  "reasons": [["host-declared", null]],
+  "candidates": [],
+  "leads": [],
+  "claims": [
+    ["class", 0, 0, [[0, 0, false, {"kind": "text", "value": "https://w3id.org/open-control/brick#SoftwareSignal"}]]],
+    ["equipment", null, null, []],
+    ["selector", null, null, []],
+    ["sourceUnit", null, null, []],
+    ["unit", null, null, []],
+    ["derivation", 0, 0, [[0, 0, false, {"computation": "True when the host missed no scheduled frame since the previous one", "inputs": [], "kind": "computation"}]]]
+  ],
+  "facts": ["continuity", "use-continuity"],
+  "sources": ["cxf", "host-signals"]
+}
+```
+
+`Plan::inputs` yields `{"provided": "continuity"}` for the slot, which tells the
+host to fill it from its own computation. The row proves nothing about how the
+host computes the value, so the decision is never `determinate`. It does not
+make the request ineligible.
+
+The table is narrow. A row passes only if all of this holds:
+
+* the input's confirmed class is `oco:SoftwareSignal`, or a class from which a
+  chain of index pairs leads to it. A class at or below `oco:DerivedSignal` does
+  not pass. The index has no named class below `oco:SoftwareSignal` yet, so
+  today only that class itself passes;
+* its derivation claim is a computation with no input classes, whose text is
+  exactly the row's;
+* no record of the input names a role, not even a tentative one;
+* no constraint names the input, and it has no proposal and no method.
+
+The first row that applies is the answer, with every reason that holds in it:
+
+| What is wrong | Reason | Decision |
+| --- | --- | --- |
+| The claims have a gap. `derivation` is required even if the use does not list it | `no-confirmed-mapping`, `claim-conflict`, `provisional`, `unspecified`, `missing-claim` | `insufficient` |
+| A Real has no cited quantity or scale, or two requirements disagree | `missing-quantity-requirement`, `missing-scale-requirement`, `fact-conflict` | `insufficient` |
+| The class does not pass | `wrong-class` | `incompatible` |
+| The derivation is not the row's, or a record names a role, or both | `wrong-derivation`, `has-role` | `incompatible` |
+| Nothing | `host-declared` | `provided` |
+
+Nothing of the site is searched or tested for such an input: `candidates` and
+`leads` are empty even where a point of the class exists. An equipment claim is
+cited in `claims` and not tested. Tests:
+[`tests/host_provided.rs`](tests/host_provided.rs).
+
+### When `tentative-dissent` stands beside the reason
+
+An accepted row can have a second reason, `tentative-dissent`, beside
+`host-declared` or `unique`. Another record of the same input, one marked
+provisional or not marked at all, says something else about a field than the
+confirmed record does. The decision rests on the confirmed record alone, so the
+row is as good as without the remark, and the host may use it. Look in `claims`
+for the field with more than one record, and ask the author of the input's
+annotations to confirm, correct or remove the open one. That changes the bytes
+of the subject, so bind again afterwards. One such record does stop a `provided`
+row: a role gives `has-role`, whether it is confirmed or not.
 
 ## Write a request
 
@@ -53,7 +246,7 @@ The JSON form is the contract, for a writer in any language:
   mistakes a schema can see, and names every position of every row. In Rust it
   is `oce_bind::REQUEST_SCHEMA`.
 * [`tests/requests/cases.json`](tests/requests/cases.json) lists the fixtures:
-  three valid requests, and one invalid request for each kind of refusal with
+  five valid requests, and one invalid request for each kind of refusal with
   the `code` and `detail` it gets. `caught_by` says what finds the mistake
   first: any `json` parser, the `schema`, or only the `reader`. Paths are
   relative to the list. Refusals that need a very large document have no
@@ -69,8 +262,8 @@ schema cannot follow a reference or compute a digest, so a request that
 conforms can still be refused.
 
 [`tests/request_contract.rs`](tests/request_contract.rs) runs every fixture
-through both the schema and the reader, and compares the two on about 5,000
-single edits of the fuller request and on one large request. Each rule that
+through both the schema and the reader, and compares the two on about 6,400
+single edits of two requests and on one large request. Each rule that
 only the reader holds has a fixture or a test that fails without it.
 
 ### Tables
@@ -93,13 +286,16 @@ Every table is required. Write `[]` for one you do not use: an absent or
 | `host.feedback` | `[id, population, member, installed]` | No member falls back on a command |
 | `host.methods` | `[id, input, operation, aggregate, [[branch, fallback, [class, …]], …], [source, …]]` | No input is derived |
 | `host.derivations` | `[id, output, scope, method, population, [[member, branch, fallback, [point, …]], …], [source, …]]` | No input is derived |
+| `host.provided` | `[id, input, ["computation", text], [source, …]]` | The host computes [no input as its own](#a-signal-that-the-host-computes) |
 
 So a rule with no derivations, pairings, populations or roles has a point
 selected with rows in `sources`, `triples`, `scope`, `uses` and `domains`
 alone: [`tests/request.json`](tests/request.json) is that request.
 [`uses-only.json`](tests/requests/uses-only.json) has rows in `sources` and
 `uses` alone. It is read, and its input is refused as insufficient.
-[`cooling.json`](tests/requests/cooling.json) has rows in every table. Tests:
+[`cooling.json`](tests/requests/cooling.json) has rows in every table but
+`provided`, and [`terminal-box.json`](tests/requests/terminal-box.json) has one
+there. Tests:
 `unused_tables_are_empty_and_never_absent`,
 `a_subject_without_required_inputs_takes_an_empty_uses_table` and
 `a_role_needs_a_constraint_and_a_pairing_even_for_one_input`.
@@ -112,9 +308,10 @@ alone: [`tests/request.json`](tests/request.json) is that request.
   its population.
 * One use for each required input of the subject and for no other, at most one
   proposal and one method for each input, one derivation for each output, and
-  one row for each triple. The input in a proposal, a constraint or a method
-  has a use. A branch is named once in its method, and a code, an id and a
-  symbol once in an enumeration.
+  one row for each triple. The input in a proposal, a constraint, a method or a
+  `provided` row has a use. An input has one `provided` row at most, and then no
+  proposal and no method, and no constraint names it. A branch is named once in
+  its method, and a code, an id and a symbol once in an enumeration.
 * `cxf_sha256` is the digest of the subject's bytes, and every use cites a
   source with that digest. A use's quantity and scale sources are among its
   own sources. `index_sha256` and `root` match the index and the subject.
@@ -155,8 +352,8 @@ report that is not eligible.
 
 | `invalid-request` detail | Meaning |
 | --- | --- |
-| `malformed` | Not JSON, not the shape, or a value spelled wrong. Also a subject that does not load, or an index that is not its own shape |
-| `duplicate` | A repeated member, id, triple, key or list entry |
+| `malformed` | Not JSON, not the shape, or a value spelled wrong. Also a constraint that names a `provided` input, a subject that does not load, or an index that is not its own shape |
+| `duplicate` | A repeated member, id, triple, key or list entry, or a `provided` input that also has a proposal or a method |
 | `unknown` | A member, tag, predicate, kind, relation, field, operation or fallback the format does not define, or an id that starts with `index:` |
 | `dangling` | A reference that resolves to nothing, a required input without a use, or a use of any other input |
 | `mismatch` | A digest or root that is not the subject's or the index's, or a use that does not cite the subject |
@@ -207,9 +404,10 @@ dangling references and mismatches. For example, 16,385 triples exceed
 `triples` even with an empty scenario or inverted Integer bounds. A Real
 domain must include both `min` and `max`; use explicit `null` for an unbounded
 endpoint. The limits on IRIs and triples, and 32,768 index edges, precede matching.
-Upward FIFO walks charge 262,144 edge examinations at most, cached by asserted
-type. Iterative depth-first search charges up to 1,048,576 extensions,
-including local failures; blocked components test no tuples. Each depth
+Upward FIFO walks charge 262,144 edge examinations at most, cached by class and
+shared by both uses of the index. Iterative depth-first search charges up to
+1,048,576 extensions, including local failures; blocked components and
+`provided` inputs test no tuples. Each depth
 charges its surviving prefix count times its candidate count. Sparse votes
 supply witnesses and reasons once; fixed-size bit masks evaluate the full
 leaves in batches without storing the product. The encoded report cap is
@@ -223,8 +421,8 @@ values, regardless of order or key escaping.
 and [Open Control Ontology](https://github.com/jscott3201/open-control-ontology/tree/3fcde558).
 SHA-256 `4c862d90558179af2cd6eb06cd6d9bb59ea7885bc4aab7301ca918e74c1ab7b4`
 includes LF. Both source hashes and the index digest are pinned in the reader;
-changing the request cannot authorize a new hierarchy. Only equipment qualifiers
-use these edges. The CLI and embedded API both require independently supplied bytes.
+changing the request cannot authorize a new hierarchy. Equipment qualifiers and
+the class of a `provided` input use these edges, and nothing else does. The CLI and embedded API both require independently supplied bytes.
 
 The private test `cargo test --locked -p oce-bind --lib detached_native_enum_reports -- --nocapture`
 prints three `BEGIN_BIND_RESULT … END_BIND_RESULT` lines for the detached `Mode`

@@ -192,10 +192,13 @@
     "mode": "tolerance"
   },
   "content_id": "oce:canon1:ada7496b36be92db7dee44ff328533b6764bd3561652645241c0341522c91612",
-  "engine_version": "0.13.0",
+  "engine_version": "0.14.0",
+  "execution_modes": [
+    "reference"
+  ],
   "kind": "commissioning",
   "passed": true,
-  "receipt_id": "receipt:fnv1a128:4b1bad017e8665007687e7e7d15b0d81",
+  "receipt_id": "receipt:fnv1a128:130bad0b62dbd84f158f2622478a1b6c",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:f303126fa556cb53418a2eff9f728c31",
   "timings": {

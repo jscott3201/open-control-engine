@@ -7,11 +7,11 @@
 //! heating controller is reverse acting. Both controllers keep updating while their downstream
 //! output gates are closed.
 
+use crate::held_pi::HeldPi;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 
 use super::{
-    THERMAL_ZONES_CONTROL_LOOPS, clamp, input_r, less_hysteretic, r, sequence_golden,
-    true_delay_output,
+    THERMAL_ZONES_CONTROL_LOOPS, input_r, less_hysteretic, r, sequence_golden, true_delay_output,
 };
 
 const K: f64 = 0.1;
@@ -126,7 +126,7 @@ struct Trace {
 /// Build independent Tier-A goldens for both thermal-zone loop signals.
 ///
 /// Time is seconds on a 60-second grid and temperatures are kelvin. Both dimensionless outputs
-/// are clamped to `[0,1]`. The two lane-local PI recurrences use the block/engine defaults
+/// are clamped to `[0,1]`. The two PI loops use the block/engine defaults
 /// `Ni=0.9`, `yMin=0`, and `yMax=1`; these are not fixture bindings. The schedule covers CL1-CL8:
 /// opposite comparator orders and PID directions, rising-edge reset, live disabled integration,
 /// both disable legs, inverted multiplier gates, the `[0.01,0.018)` near-zero hold band, and
@@ -141,9 +141,9 @@ pub(super) fn goldens() -> Vec<Golden> {
     assert!(trace.cooling_enable[1] && !trace.heating_enable[1]);
     assert!(!trace.cooling_enable[42] && trace.heating_enable[42]);
     assert!(trace.cooling_enable[52] && trace.heating_enable[52]);
-    assert_eq!(trace.cooling_raw[2].to_bits(), 0.0f64.to_bits());
+    assert_eq!(trace.cooling_raw[1].to_bits(), Y_RESET.to_bits());
     assert!(
-        trace.cooling_raw[3..10]
+        trace.cooling_raw[1..10]
             .windows(2)
             .all(|pair| pair[0] < pair[1])
     );
@@ -258,67 +258,30 @@ fn control_loop_trace(time: &[f64]) -> Trace {
 }
 
 fn cooling_pid_direct(time: &[f64], enable: &[bool]) -> Vec<f64> {
-    let mut integrator = 0.0;
-    let mut previous_time: Option<f64> = None;
-    let mut previous_trigger = false;
-    let mut outputs = Vec::with_capacity(ROWS.len());
-
-    for ((&t, row), &trigger) in time.iter().zip(ROWS.iter()).zip(enable) {
-        let error = row.zone_temperature - row.cooling_setpoint;
-        let proportional = K * error;
-        // `when trigger then reinit(I.y, y_reset - P)` at the instant the enable rises, never at
-        // the first row (initialisation): the reset row emits from the reinitialised integrator.
-        let reset = previous_time.is_some() && trigger && !previous_trigger;
-        if reset {
-            integrator = Y_RESET - proportional;
-        }
-        let unlimited = proportional + integrator;
-        let limited = clamp(unlimited, Y_MIN, Y_MAX);
-        outputs.push(limited);
-
-        let dt = previous_time.map_or(0.0, |previous| (t - previous).max(0.0));
-        // The reset row's Euler step covers the interval before the event and is not taken.
-        if !reset {
-            let anti_windup_gain = (unlimited - limited) / (K * NI);
-            integrator += (K / TI) * (error - anti_windup_gain) * dt;
-        }
-        previous_time = Some(t);
-        previous_trigger = trigger;
-    }
-
-    outputs
+    let errors = ROWS
+        .iter()
+        .map(|row| row.zone_temperature - row.cooling_setpoint);
+    pi_with_reset_outputs(time, errors, enable)
 }
 
 fn heating_pid_reverse(time: &[f64], enable: &[bool]) -> Vec<f64> {
-    let mut integrator = 0.0;
-    let mut previous_time: Option<f64> = None;
-    let mut previous_trigger = false;
-    let mut outputs = Vec::with_capacity(ROWS.len());
+    let errors = ROWS
+        .iter()
+        .map(|row| row.heating_setpoint - row.zone_temperature);
+    pi_with_reset_outputs(time, errors, enable)
+}
 
-    for ((&t, row), &trigger) in time.iter().zip(ROWS.iter()).zip(enable) {
-        let error = row.heating_setpoint - row.zone_temperature;
-        let proportional = K * error;
-        // `when trigger then reinit(I.y, y_reset - P)` at the instant the enable rises, never at
-        // the first row (initialisation): the reset row emits from the reinitialised integrator.
-        let reset = previous_time.is_some() && trigger && !previous_trigger;
-        if reset {
-            integrator = Y_RESET - proportional;
-        }
-        let unlimited = proportional + integrator;
-        let limited = clamp(unlimited, Y_MIN, Y_MAX);
-        outputs.push(limited);
-
-        let dt = previous_time.map_or(0.0, |previous| (t - previous).max(0.0));
-        // The reset row's Euler step covers the interval before the event and is not taken.
-        if !reset {
-            let anti_windup_gain = (unlimited - limited) / (K * NI);
-            integrator += (K / TI) * (error - anti_windup_gain) * dt;
-        }
-        previous_time = Some(t);
-        previous_trigger = trigger;
-    }
-
-    outputs
+fn pi_with_reset_outputs(
+    time: &[f64],
+    errors: impl Iterator<Item = f64>,
+    enable: &[bool],
+) -> Vec<f64> {
+    let mut controller = HeldPi::new(K, TI, NI, Y_MIN, Y_MAX, 0.0);
+    time.iter()
+        .zip(errors)
+        .zip(enable)
+        .map(|((&t, error), &trigger)| controller.output_with_reset(t, error, trigger, Y_RESET))
+        .collect()
 }
 
 fn delayed_true(time: &[f64], input: &[bool]) -> Vec<bool> {

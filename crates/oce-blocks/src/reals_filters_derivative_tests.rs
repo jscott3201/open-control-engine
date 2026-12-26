@@ -1,16 +1,21 @@
 //! Tests for the `CDL.Reals.Derivative` filtered-derivative block: the upstream three-input
-//! connector contract (`k`, `T`, `u` all live), pinned recurrence bits, the raw-`T` initial
-//! equation, the `100*eps` time-constant floor with its one-shot warn, and non-finite input
-//! propagation. Expected traces are hand-derived IEEE-double walks of the documented recurrence
-//! `y = (k/T_nonZero)*(u-x)`, `x' = (x + (dt/T_nonZero)*u)/(1 + dt/T_nonZero)`, independent of
-//! the engine.
+//! connector contract (`k`, `T`, `u` all live), the exact response to held inputs, the raw-`T`
+//! initial equation, the `100*eps` time-constant floor with its one-shot warn, and non-finite
+//! input propagation. Expected traces solve `y = (k/T_nonZero)*(u-x)`,
+//! `der(x) = (u-x)/T_nonZero` with `u` and `T_nonZero` held from frame to frame
+//! (`docs/design/block-wise-hold.md` §2) by hand: a value is either exact in binary64, where the
+//! state has reached the input, or the double nearest a closed form in `e`, computed by script
+//! with 90 digits. The rules of the frame driver's passes are in `interval_rules`.
 
 use std::cell::RefCell;
 
 use oce_model::{ParamTable, Value};
 
 use super::{Block, BlockKind, Derivative, Diagnostics, NoopDiagnostics};
+use crate::held_input_test_support::units_apart;
 use crate::tests::clocked_region::Region;
+
+mod interval_rules;
 
 const CANONICAL_NAN: u64 = 0x7ff8_0000_0000_0000;
 const T_FLOOR_WARNING: &str = "Derivative: time-constant input T is NaN or below the 100*eps floor; clamping T_nonZero to 1e-13";
@@ -41,6 +46,7 @@ fn derivative_inputs(k: f64, t_const: f64, u: f64) -> [Value; 3] {
     [Value::Real(k), Value::Real(t_const), Value::Real(u)]
 }
 
+/// The output at `t`, without taking the frame.
 fn derivative_emit(
     block: &Derivative,
     region: &Region,
@@ -49,19 +55,9 @@ fn derivative_emit(
     t_const: f64,
     u: f64,
 ) -> Value {
-    let diag = NoopDiagnostics;
-    let cx = region.ctx(t, &diag);
-    let mut out = None;
-    block.emit_from_state(
-        &cx,
-        &derivative_inputs(k, t_const, u),
-        region,
-        &mut |idx, val| {
-            assert_eq!(idx, 0);
-            out = Some(val);
-        },
-    );
-    out.expect("Derivative must emit one output")
+    let out = region.emitted(block, t, &derivative_inputs(k, t_const, u));
+    assert_eq!(out.len(), 1, "Derivative must emit one output");
+    out[0].clone()
 }
 
 fn derivative_tick_with_diag(
@@ -73,20 +69,9 @@ fn derivative_tick_with_diag(
     u: f64,
     diag: &dyn Diagnostics,
 ) -> Value {
-    let cx = region.ctx(t, diag);
-    let mut out = None;
-    block.emit_from_state(
-        &cx,
-        &derivative_inputs(k, t_const, u),
-        region,
-        &mut |idx, val| {
-            assert_eq!(idx, 0);
-            out = Some(val);
-        },
-    );
-    block.update_state(&cx, &derivative_inputs(k, t_const, u), region);
-    region.accept(t);
-    out.expect("Derivative must emit one output")
+    let out = region.frame(block, t, &derivative_inputs(k, t_const, u), diag);
+    assert_eq!(out.len(), 1, "Derivative must emit one output");
+    out[0].clone()
 }
 
 fn derivative_tick(
@@ -141,6 +126,18 @@ fn assert_real_bits(got: &Value, want: u64) {
     assert!(got.bit_eq(&want), "got {got:?}, want {want:?}");
 }
 
+/// `got` within a few rounding errors of the closed form `want`. The output is a difference from
+/// the input times a gain, so the bound is in units of the output itself, and the cases keep that
+/// difference of the order of the input.
+#[track_caller]
+fn assert_near(got: &Value, want: f64) {
+    let Value::Real(y) = got else {
+        panic!("expected a Real, got {got:?}");
+    };
+    let units = units_apart(*y, want);
+    assert!(units <= 16, "got {y:e}, want {want:e}: {units} units");
+}
+
 #[test]
 fn derivative_contract_is_three_input_stateful_feedthrough() {
     // Upstream 3-input signature (k, T, u — declaration order); ALL THREE feed through: the
@@ -155,8 +152,9 @@ fn derivative_contract_is_three_input_stateful_feedthrough() {
             "Derivative input {input} must feed through"
         );
     }
-    // State: filter word x and the one-shot T-floor warn latch; no previous time.
-    assert_eq!(derivative.state_len(), 2);
+    // State: filter word x, the one-shot T-floor warn latch, the held u and the held T_nonZero;
+    // no previous time.
+    assert_eq!(derivative.state_len(), 4);
 }
 
 #[test]
@@ -174,10 +172,10 @@ fn derivative_nan_y_start_seed_emits_canonical_nan_bits() {
 }
 
 #[test]
-fn derivative_yd_start_implicit_filter_and_bounded_regime_are_pinned() {
-    // Steps are (t, k, T, u): k and T are live inputs held constant here. The pinned bits are
-    // re-derived independently (IEEE double walk of the upstream `(k/T_nonZero)*(u-x)`
-    // association) and are unchanged from the parameter-era pins.
+fn derivative_starts_from_y_start_and_decays_as_the_exact_exponential() {
+    // Steps are (t, k, T, u): k and T are live inputs held constant here. x(0) = u - T*y_start/k
+    // = 0.875, so y(0) = 0.25. Over the first interval the held u is 1, so x = 1 - 0.125 e^-0.5;
+    // over the second it is 2.
     let yd = Derivative { y_start: 0.25 };
     let steps = [
         (0.0, 2.0, 1.0, 1.0),
@@ -185,46 +183,33 @@ fn derivative_yd_start_implicit_filter_and_bounded_regime_are_pinned() {
         (1.0, 2.0, 1.0, 2.0),
     ];
     let (trace, region) = derivative_drive(&yd, &steps);
-    // Initial x = u - T*y_start/k = 0.875. With alpha=0.5, x becomes 1.25 then 1.5.
-    assert_trace_bits(
-        &trace,
-        &[
-            0x3fd0_0000_0000_0000,
-            0x4002_0000_0000_0000,
-            0x3ff8_0000_0000_0000,
-        ],
-    );
-    assert_eq!(region[0], 0x3ff8_0000_0000_0000);
+    assert_real_bits(&trace[0], 0.25f64.to_bits());
+    assert_near(&trace[1], 2.151_632_664_928_158_5);
+    assert_near(&trace[2], 1.305_031_179_718_127_3);
+    // y = 2*(2 - x), so the state is 2 - y/2.
+    assert!((f64::from_bits(region[0]) - (2.0 - 1.305_031_179_718_127_3 / 2.0)).abs() < 1e-15);
 
-    let bounded = Derivative { y_start: 0.0 };
+    // A step of 1 with T a hundredth of the frame: the output is k/T at its own frame, and by the
+    // next one the filter has reached the input itself, so the output is zero, bit for bit.
+    let fast = Derivative { y_start: 0.0 };
     let steps = [
         (0.0, 1.0, 0.01, 0.0),
         (1.0, 1.0, 0.01, 1.0),
         (2.0, 1.0, 0.01, 1.0),
         (3.0, 1.0, 0.01, 1.0),
-        (4.0, 1.0, 0.01, 1.0),
     ];
-    let (trace, region) = derivative_drive(&bounded, &steps);
-    // T=0.01, alpha=100. Explicit Euler would diverge; implicit Euler leaves residual /101.
-    assert_trace_bits(
-        &trace,
-        &[
-            0x0000_0000_0000_0000,
-            0x4059_0000_0000_0000,
-            0x3fef_aee4_1e6a_74a0,
-            0x3f84_1393_15ce_ed00,
-            0x3f19_7185_2d60_8000,
-        ],
-    );
-    assert_eq!(region[0], 0x3fef_ffff_fad7_3d19);
+    let (trace, region) = derivative_drive(&fast, &steps);
+    assert_trace_bits(&trace, &[0.0, 100.0, 0.0, 0.0].map(f64::to_bits));
+    assert_eq!(region[0], 1.0f64.to_bits());
 }
 
 #[test]
 fn derivative_gain_and_time_constant_inputs_act_live() {
     // Upstream declares k and T as RealInput connectors: changing either mid-run changes y on
-    // the SAME tick (feedthrough), with no re-initialization. Independently derived IEEE walk:
-    // t=0.2 emits (2.5/0.5)*(1-x); t=0.3 emits (2.5/0.25)*(1-x); t=0.4 emits 0 (k=0);
-    // t=0.5 emits (1/0.25)*(-1-x).
+    // the SAME tick (feedthrough), with no re-initialization, and T governs the filter over the
+    // interval that starts at its frame. After the step to 1 at t=0.1, x = 1 - e^-s with s the
+    // time constants since: 0.2 at t=0.2, 0.4 at t=0.3, and 0.4 a frame from there on (T=0.25).
+    // So y is 2; (2.5/0.5)*e^-0.2; (2.5/0.25)*e^-0.4; 0 (k=0); and (1/0.25)*(-1-x) at s = 1.2.
     let block = Derivative { y_start: 0.0 };
     let steps = [
         (0.0, 1.0, 0.5, 0.0),
@@ -238,16 +223,13 @@ fn derivative_gain_and_time_constant_inputs_act_live() {
     let want = [
         0.0,
         2.0,
-        4.166_666_666_666_666,
-        6.944_444_444_444_445,
+        4.093_653_765_389_909,
+        6.703_200_460_356_393,
         0.0,
-        -6.582_766_439_909_298,
+        -6.795_223_152_351_191,
     ];
-    for (idx, (got, want)) in trace.iter().zip(want).enumerate() {
-        assert!(
-            got.bit_eq(&Value::Real(want)),
-            "trace[{idx}] got {got:?}, want {want:?}"
-        );
+    for (got, want) in trace.iter().zip(want) {
+        assert_near(got, want);
     }
 }
 
@@ -288,7 +270,8 @@ fn derivative_time_constant_at_or_below_floor_clamps_and_warns_once() {
     // still uses RAW T. Tick 0 (T=0, y_start=0.5): x0 = u - 0*y_start/k = u exactly, so y must
     // be exactly +0.0 — a mutant that fed the CLAMPED T into the initial equation would emit
     // 0x3fdff973cafa8000 (~0.4996) instead. Tick 1 (T=-1): y = (2/1e-13)*(2-1) = 2e13. Tick 2
-    // (T=5e-324 subnormal): y = (1/1e-13)*(2 - x) with x pulled to ~2 by the huge alpha.
+    // (T=5e-324 subnormal): the held floor has brought x to the held 2 itself, so y is +0.0. A
+    // filter one unit in the last place short of it would emit (1/1e-13)*4.4e-16 = 0.0044.
     let block = Derivative { y_start: 0.5 };
     let diag = CapturingDiagnostics::default();
     let steps = [
@@ -302,7 +285,7 @@ fn derivative_time_constant_at_or_below_floor_clamps_and_warns_once() {
         &[
             0x0000_0000_0000_0000,
             0x42b2_309c_e540_0000,
-            0x3fef_f973_cafa_8000,
+            0x0000_0000_0000_0000,
         ],
     );
     assert_eq!(region[0], 2.0f64.to_bits());
@@ -348,8 +331,8 @@ fn derivative_first_tick_zero_gain_seeds_state_from_u() {
     for &(t, k, t_const, u) in &steps {
         trace.push(derivative_tick(&block, &mut region, t, k, t_const, u));
     }
-    // x0 = 2 (guard), held through the dt=0 first update; t=0.5 emits 2*(2-2)=0; the t=0.5
-    // update keeps x=2 (u=x), so t=1.0 emits (1/0.5)*(3-2) = 2.0 — finite, exact.
+    // x0 = 2 (guard), and the held u is 2 over both intervals, so x stays 2: t=0.5 emits
+    // 2*(2-2)=0 and t=1.0 emits (1/0.5)*(3-2) = 2.0 — finite, exact.
     assert_trace_bits(
         &trace,
         &[
@@ -359,7 +342,7 @@ fn derivative_first_tick_zero_gain_seeds_state_from_u() {
         ],
     );
 
-    // Signed-zero pin (TESTING.md boundary): after the t=1.0 update x = 2.5, so a k=0 emit
+    // Signed-zero pin (TESTING.md boundary): at t=1.5 x = 3 - e^-1, so a k=0 emit
     // with u-x < 0 is +0.0 * negative = MINUS zero, bit-exact.
     let neg_zero = derivative_emit(&block, &region, 1.5, 0.0, 0.5, 1.0);
     assert_real_bits(&neg_zero, 0x8000_0000_0000_0000);
@@ -369,7 +352,7 @@ fn derivative_first_tick_zero_gain_seeds_state_from_u() {
 fn derivative_mid_run_nan_gain_is_transient_and_state_recovers() {
     // The state update never reads k after the first tick, so a NaN on the k wire yields a
     // canonical-NaN y for THAT tick only; x keeps filtering toward u and the next finite-k tick
-    // emits the exact value of the untainted walk: alpha=1 gives x=0.5, y=(1/0.5)*(1-0.5)=1.
+    // emits the value of the untainted walk: x = 1 - e^-1, y = (1/0.5)*e^-1.
     let block = Derivative { y_start: 0.0 };
     let diag = CapturingDiagnostics::default();
     let steps = [
@@ -378,10 +361,8 @@ fn derivative_mid_run_nan_gain_is_transient_and_state_recovers() {
         (1.0, 1.0, 0.5, 1.0),
     ];
     let (trace, _region) = derivative_drive_with_diag(&block, &steps, &diag);
-    assert_trace_bits(
-        &trace,
-        &[0x0000_0000_0000_0000, CANONICAL_NAN, 1.0f64.to_bits()],
-    );
+    assert_trace_bits(&trace[..2], &[0x0000_0000_0000_0000, CANONICAL_NAN]);
+    assert_near(&trace[2], 0.735_758_882_342_884_7);
     // The warn channel is for the T floor only; a NaN gain is plain IEEE propagation.
     assert!(diag.events.borrow().is_empty());
 
@@ -397,7 +378,7 @@ fn derivative_mid_run_nan_gain_is_transient_and_state_recovers() {
 fn derivative_first_tick_non_finite_seed_poisons_state() {
     // Whenever the |k| < eps guard is NOT taken (NaN k included — |NaN| < eps is false), the
     // initial equation x = u - T*y_start/k reads both wires on the first tick: a NaN k or a
-    // NaN T seeds x = NaN, and the implicit filter keeps NaN forever — later finite inputs do
+    // NaN T seeds x = NaN, and the filter keeps NaN forever — later finite inputs do
     // not recover. This is deliberate IEEE propagation, pinned here as canonical-NaN emits.
     let nan_gain = Derivative { y_start: 0.5 };
     let (trace, _region) = derivative_drive(
@@ -427,9 +408,9 @@ fn derivative_first_tick_non_finite_seed_poisons_state() {
 fn derivative_mid_run_nan_time_constant_floors_deterministically_and_warns() {
     // Mid-run NaN T is dropped by det_max on EVERY arch (raw f64::max diverges between aarch64
     // fmaxnm and x86_64 for signaling NaN): T_nonZero = 1e-13, so y = (1/1e-13)*(2-0) = 2e13 —
-    // huge but finite and bit-pinned — and the same tick's warn makes the fault visible. The
-    // floored alpha drags x to 1.9999999999998002, so the recovered T=0.5 tick emits the tiny
-    // residual 7.998046669399628e-13.
+    // huge but finite and bit-pinned — and the same tick's warn makes the fault visible. Over the
+    // interval it starts, the floored T brings x to the held 2 itself, so the recovered T=0.5 tick
+    // emits +0.0.
     let block = Derivative { y_start: 0.0 };
     let diag = CapturingDiagnostics::default();
     let steps = [
@@ -443,10 +424,10 @@ fn derivative_mid_run_nan_time_constant_floors_deterministically_and_warns() {
         &[
             0x0000_0000_0000_0000,
             0x42b2_309c_e540_0000,
-            0x3d6c_2400_0000_0000,
+            0x0000_0000_0000_0000,
         ],
     );
-    assert_eq!(region[0], 0x3fff_ffff_ffff_fc7c);
+    assert_eq!(region[0], 2.0f64.to_bits());
 
     let events = diag.events.borrow();
     assert_eq!(events.len(), 1);
@@ -479,10 +460,10 @@ fn derivative_signaling_nan_time_constant_floors_identically_across_arches() {
         &[
             0x0000_0000_0000_0000,
             0x42b2_309c_e540_0000,
-            0x3d6c_2400_0000_0000,
+            0x0000_0000_0000_0000,
         ],
     );
-    assert_eq!(region[0], 0x3fff_ffff_ffff_fc7c);
+    assert_eq!(region[0], 2.0f64.to_bits());
     assert_eq!(
         diag.events.borrow().len(),
         1,
@@ -539,15 +520,16 @@ fn derivative_infinite_gain_and_time_constant_follow_ieee_propagation() {
     );
     assert_trace_bits(&trace, &[CANONICAL_NAN, 0x0000_0000_0000_0000]);
 
-    // Inf T on the FIRST tick with y_start != 0 poisons with ∓inf (u - inf), NOT NaN: the
-    // first emit is inf*0 = NaN, every later finite-input emit is (1/0.5)*(1-(-inf)) = +inf.
+    // Inf T on the FIRST tick with y_start != 0 poisons: x seeds to u - inf = -inf, so the first
+    // emit is inf*0 = NaN. Over the interval the held T is infinite too, and an infinite x with a
+    // decay that is not complete is NaN (inf*0 again), so every later emit is NaN.
     let inf_time_constant_seed = Derivative { y_start: 0.5 };
     let (trace, _region) = derivative_drive_with_diag(
         &inf_time_constant_seed,
         &[(0.0, 1.0, f64::INFINITY, 1.0), (0.5, 1.0, 0.5, 1.0)],
         &diag,
     );
-    assert_trace_bits(&trace, &[CANONICAL_NAN, 0x7ff0_0000_0000_0000]);
+    assert_trace_bits(&trace, &[CANONICAL_NAN, CANONICAL_NAN]);
 
     // Inf T on the FIRST tick with y_start == 0 poisons with NaN instead: inf * 0 = NaN inside
     // the initial equation.
@@ -559,9 +541,9 @@ fn derivative_infinite_gain_and_time_constant_follow_ieee_propagation() {
     );
     assert_trace_bits(&trace, &[CANONICAL_NAN, CANONICAL_NAN]);
 
-    // Inf T MID-run freezes the state and zeroes y: alpha = dt/inf = 0 holds x at 0, and
-    // y = (1/inf)*(2-0) = +0.0. The recovered tick emits (1/0.5)*(2-0) = 4.0 — a floored-T
-    // mutant would have dragged x to ~2 and emitted ~8e-13 instead.
+    // Inf T MID-run zeroes y, (1/inf)*(2-0) = +0.0, and freezes the state over the interval it
+    // starts: h/inf = 0 keeps x at 0. The recovered tick emits (1/0.5)*(2-0) = 4.0 — a floored-T
+    // mutant would have brought x to 2 and emitted 0 instead.
     let inf_time_constant_mid_run = Derivative { y_start: 0.0 };
     let (trace, _region) = derivative_drive_with_diag(
         &inf_time_constant_mid_run,
@@ -589,8 +571,8 @@ fn derivative_infinite_gain_and_time_constant_follow_ieee_propagation() {
 
 #[test]
 fn derivative_mid_run_non_finite_input_poisons_state_without_warning() {
-    // The u wire has no guard at all: a mid-run non-finite u enters the implicit filter update
-    // and poisons x permanently — the OPPOSITE of the mid-run non-finite-k transience — and
+    // The u wire has no guard at all: a mid-run non-finite u enters the filter over the interval
+    // it starts and poisons x, with a NaN permanently — the OPPOSITE of the mid-run non-finite-k transience — and
     // the T-floor warn channel stays silent (T is finite and legal). Pinned so the documented
     // policy stays honest about the undiagnosed cell.
     let block = Derivative { y_start: 0.0 };
@@ -608,9 +590,9 @@ fn derivative_mid_run_non_finite_input_poisons_state_without_warning() {
     assert!(f64::from_bits(region[0]).is_nan());
 
     // Infinite u poisons through the same route, but as ±inf rather than NaN: the poisoned
-    // state emits (1/0.5)*(1 - inf) = -inf on the recovery tick — the "canonical NaN or ±inf
-    // forever" arm of the documented policy (emit_real canonicalizes only NaN, so the inf
-    // bits pass through unchanged).
+    // state emits (1/0.5)*(1 - inf) = -inf on the recovery tick (emit_real canonicalizes only
+    // NaN, so the inf bits pass through unchanged). What the next interval makes of it depends on
+    // its length: `interval_rules`.
     let block = Derivative { y_start: 0.0 };
     let steps = [
         (0.0, 1.0, 0.5, 0.0),

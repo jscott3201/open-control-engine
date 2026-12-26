@@ -16,7 +16,7 @@
 
 use super::building_33_day::example_file;
 use super::building_33_openmodelica_frames::{
-    EXACT, Frame, openmodelica_signal, refined, resets, sha256,
+    EVENT_TIME, EXACT, Frame, algebraic, openmodelica_signal, refined, resets, sha256,
 };
 use super::building_33_transcription::{OracleRow, ROOT, oracle_rows};
 
@@ -123,18 +123,16 @@ fn at_the_re_enable_after_a_one_frame_disable_the_engine_resets_as_openmodelica_
     for ((t, y, _), want) in tail.iter().zip([0.0, 0.015, 0.030]) {
         assert!((y - want).abs() < 1e-9, "OpenModelica at {t} s: {y}");
     }
-    // The engine, from 382 s: the reset, then the one frame of integral action every engine
-    // reset trails by (the reset frame takes no Euler step): 0, 0, 0.015.
+    // The engine, from 382 s: the reset, then the same steps.
     let from = rows.len() - tail.len();
     assert!(
         (engine[from] - tail[0].1).abs() <= EXACT,
         "the reset at 382 s"
     );
-    let lead = 0.018 / 30.0 * 5.0 * 5.0;
     for (k, (t, y, _)) in tail.iter().enumerate().skip(1) {
         let e = engine[from + k];
         assert!(
-            (y - e - lead).abs() < 1e-9,
+            (y - e).abs() < EVENT_TIME,
             "t {t} s: engine {e}, OpenModelica {y}"
         );
     }
@@ -146,14 +144,18 @@ fn at_the_re_enable_after_a_one_frame_disable_the_engine_resets_as_openmodelica_
         }
     }
     // The engine before the rule (the resolved divergence's evidence) stayed 0.036 above
-    // OpenModelica from 382 s on; it equals this run before 382 s.
+    // OpenModelica from 382 s on. Before 377 s it equals this run where no integral reaches the
+    // valve. Elsewhere it took the explicit step that issue #1214 replaced, 0.0277 off at most.
     let recorded = recorded_engine();
     assert_eq!(recorded.len(), rows.len());
     assert!((recorded[from].1 - 0.036).abs() < 1e-12);
     for ((t, y), (row, e)) in recorded.iter().zip(rows.iter().zip(&engine)) {
         assert_eq!(t.to_bits(), row.t.to_bits());
         if row.t < 377.0 {
-            assert_eq!(y.to_bits(), e.to_bits(), "t {t} s");
+            if algebraic(row, &engine_resets) {
+                assert_eq!(y.to_bits(), e.to_bits(), "t {t} s");
+            }
+            assert!((y - e).abs() < 0.0277, "t {t} s");
         }
     }
 }
@@ -172,7 +174,7 @@ fn on_finer_frames_the_engine_resets_at_382_s_too_and_meets_openmodelica_there()
         .expect("382 s");
     assert!((engine[at] - openmodelica[at].y).abs() <= EXACT);
     for (frame, y) in openmodelica.iter().zip(&engine).skip(at) {
-        assert!((y - frame.y).abs() < 1e-3, "t {} s", frame.t);
+        assert!((y - frame.y).abs() < EVENT_TIME, "t {} s", frame.t);
     }
 }
 

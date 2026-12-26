@@ -547,11 +547,19 @@ fn timing() -> Vec<Golden> {
     }
 
     // TimerAccumulating scenario variant: positive threshold proves passed latches across u=false
-    // after crossing and clears to false on reset.
+    // after crossing and clears to false on reset. From t=1.75 on, the crossing lies between the
+    // frames: at 2.25, before the frame where u falls, which sets passed; then, after a reset,
+    // at 3.5, the frame where u falls, which leaves passed false until u rises again.
     {
-        let t = [0.0, 0.25, 0.75, 1.0, 1.25, 1.5, 1.75];
-        let u = [false, true, true, false, false, false, false];
-        let reset = [true, false, false, false, false, true, false];
+        let t = [
+            0.0, 0.25, 0.75, 1.0, 1.25, 1.5, 1.75, 2.5, 2.75, 3.0, 3.5, 3.75, 4.0,
+        ];
+        let u = [
+            false, true, true, false, false, false, true, false, false, true, false, true, false,
+        ];
+        let reset = [
+            true, false, false, false, false, true, false, false, true, false, false, false, false,
+        ];
         let threshold = 0.5;
         let (y, passed) = timer_accumulating_reference(&t, &u, &reset, threshold);
         out.push(
@@ -561,8 +569,8 @@ fn timing() -> Vec<Golden> {
                 ValueKind::Real,
                 t.to_vec(),
                 y,
-                "threshold t=0.5; t=[0,0.25,0.75,1,1.25,1.5,1.75], u=[F,T,T,F,F,F,F], reset=[T,F,F,F,F,T,F]",
-                "y accumulates while u is true, holds while u is false, and reset rising clears yAcc; Buildings Logical/TimerAccumulating.mo",
+                "threshold t=0.5; t=[0,0.25,0.75,1,1.25,1.5,1.75,2.5,2.75,3,3.5,3.75,4], u=[F,T,T,F,F,F,T,F,F,T,F,T,F], reset=[T,F,F,F,F,T,F,F,T,F,F,F,F]",
+                "y accumulates while u is true, u held from each frame to the next, so the interval that ends where u falls counts; y holds while u is false, and reset rising clears yAcc; Buildings Logical/TimerAccumulating.mo",
             )
             .with_scenario("latch_reset")
             .with_inputs(vec![input_b("u", u), input_b("reset", reset)]),
@@ -574,8 +582,8 @@ fn timing() -> Vec<Golden> {
                 ValueKind::Boolean,
                 t.to_vec(),
                 passed,
-                "threshold t=0.5; same trace as TimerAccumulating.y; passed holds true across u-false and reset clears to false",
-                "passed follows Modelica event priority reset > u-rising > threshold crossing > hold pre(passed); Buildings Logical/TimerAccumulating.mo",
+                "threshold t=0.5; same trace as TimerAccumulating.y; passed holds true across u-false and reset clears to false; crossed at 2.25 with u falling at 2.5 sets it, crossed at 3.5 with u falling there does not, and the rise at 3.75 then does",
+                "passed follows Modelica event priority reset > u-rising > threshold crossing while u is true > hold pre(passed); a crossing at the instant u falls leaves it false; Buildings Logical/TimerAccumulating.mo",
             )
             .with_scenario("latch_reset")
             .with_inputs(vec![input_b("u", u), input_b("reset", reset)]),

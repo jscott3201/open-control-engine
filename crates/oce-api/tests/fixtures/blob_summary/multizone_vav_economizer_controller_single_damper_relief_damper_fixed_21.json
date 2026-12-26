@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "engine_version": "0.13.0",
+  "engine_version": "0.14.0",
   "content_id": "oce:canon1:fa41a797d87b1d89e35c1a6e6bc4908ce0fc6eac782d49233296ae7a7827c3e3",
   "target_bound": false,
   "classes": [
@@ -16,13 +16,13 @@
     {"class_path": "CDL.Reals.Line", "signature_hash": "58b76f20df1446c7"},
     {"class_path": "CDL.Reals.Max", "signature_hash": "3cd368964852c20d"},
     {"class_path": "CDL.Reals.Min", "signature_hash": "8a4d845a687da5ab"},
-    {"class_path": "CDL.Reals.PIDWithReset", "signature_hash": "040df2bd72d1a72f"},
+    {"class_path": "CDL.Reals.PIDWithReset", "signature_hash": "ee6f0f9fd5282ed6"},
     {"class_path": "CDL.Reals.Sources.Constant", "signature_hash": "b9e8555971726cdf"},
     {"class_path": "CDL.Reals.Subtract", "signature_hash": "6978225f22e68ba8"},
     {"class_path": "CDL.Reals.Switch", "signature_hash": "7c9e0945494c71ac"}
   ],
   "instances": [
-    {"block": 0, "class": 12, "stateful": true, "state_words": 2, "initial_state_crc": "42709aea"},
+    {"block": 0, "class": 12, "stateful": true, "state_words": 3, "initial_state_crc": "84fbecee"},
     {"block": 1, "class": 13, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 2, "class": 13, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 3, "class": 13, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},

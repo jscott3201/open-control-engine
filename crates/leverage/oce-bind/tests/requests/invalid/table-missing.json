@@ -30,6 +30,7 @@
     "service": [],
     "populations": [],
     "methods": [],
-    "derivations": []
+    "derivations": [],
+    "provided": []
   }
 }

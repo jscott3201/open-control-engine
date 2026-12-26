@@ -5,6 +5,23 @@ use super::*;
 use Value::{Boolean, Integer, Real};
 use oce_blocks::Ctx;
 
+/// The pass that observes `class`'s Real state writes. A class that holds an input over the
+/// interval (issues #1212 to #1214) has written its last word only at the commit, and observes
+/// them all there.
+fn write_pass(class: &str) -> Pass {
+    match class {
+        "CDL.Reals.IntegratorWithReset"
+        | "CDL.Reals.MovingAverage"
+        | "CDL.Reals.Derivative"
+        | "CDL.Reals.LimitSlewRate"
+        | "CDL.Reals.Ramp"
+        | "CDL.Reals.PID"
+        | "CDL.Reals.PIDWithReset"
+        | "CDL.Logical.TimerAccumulating" => Pass::Commit,
+        _ => Pass::Update,
+    }
+}
+
 /// Poison just the observation at each selected write, then run the same frames with
 /// finite observations and compare their outputs and words with reference execution.
 fn writes(
@@ -14,14 +31,15 @@ fn writes(
     offsets: &[usize],
     emit_only: Option<Site>,
 ) {
-    trace_in_pass(class, params, frames, Pass::Update, None);
+    let pass = write_pass(class);
+    trace_in_pass(class, params, frames, pass, None);
     for &offset in offsets {
         let site = Site::State(offset);
         trace_with_probe(
             class,
             params,
             frames,
-            Pass::Update,
+            pass,
             Some((site, NonFinite::Nan)),
             Some(site),
         );
@@ -32,7 +50,7 @@ fn writes(
 }
 
 /// Replay the final firing with the same finite inputs and prior state. The selected
-/// shared expression must be observed during emit and invisible during recomputation.
+/// shared expression must be observed during emit and invisible in the passes after it.
 fn assert_emit_only(class: &str, params: &[(&str, Value)], frames: &[(f64, &[Value])], site: Site) {
     let block = make(class, params);
     let mut words = vec![0; block.state_len()];
@@ -44,12 +62,26 @@ fn assert_emit_only(class: &str, params: &[(&str, Value)], frames: &[(f64, &[Val
             .with_initial(frame.initial)
             .with_step(frame.step)
     };
+    // The evaluator's order, without the emission: it writes no state.
+    let advances = |frame: &ClockFrame| !frame.initial && frame.step != 0.0;
     for &(t, inputs) in previous {
-        block.update_state(&on_clock(clock.frame(t)), inputs, &mut words);
+        let frame = clock.frame(t);
+        let advance = advances(&frame);
+        let ctx = on_clock(frame);
+        if advance {
+            block.advance_state(&ctx, &mut words);
+        }
+        block.update_state(&ctx, inputs, &mut words);
+        block.commit_state(&ctx, inputs, &mut words);
     }
     let cell = Cell::new(None);
-    let ctx =
-        on_clock(clock.frame(time)).with_numeric(Probe::recording(&cell).with_nan_at_site(site));
+    let frame = clock.frame(time);
+    let advance = advances(&frame);
+    let ctx = on_clock(frame).with_numeric(Probe::recording(&cell).with_nan_at_site(site));
+    if advance {
+        block.advance_state(&ctx, &mut words);
+        assert_eq!(cell.get(), None, "{class} raised {site:?} in the advance");
+    }
     block.emit_from_state(&ctx, values, &words, &mut |_, _| {});
     assert_eq!(
         cell.take(),
@@ -57,7 +89,8 @@ fn assert_emit_only(class: &str, params: &[(&str, Value)], frames: &[(f64, &[Val
         "{class} emit"
     );
     block.update_state(&ctx, values, &mut words);
-    assert_eq!(cell.get(), None, "{class} repeated {site:?} during update");
+    block.commit_state(&ctx, values, &mut words);
+    assert_eq!(cell.get(), None, "{class} repeated {site:?} after the emit");
 }
 
 type Cases<'a> =
@@ -241,38 +274,40 @@ fn filter_accumulator_and_solar_writes(writes: &mut Cases<'_>) {
         "CDL.Reals.IntegratorWithReset",
         &[],
         &[(0.0, &[Real(2.0), Real(1.0), Boolean(false)])],
-        &[0],
+        // The integral and the held `u`.
+        &[0, 2],
         None,
     );
     writes(
         "CDL.Reals.Derivative",
         &[],
         &[(0.0, &[Real(1.0), Real(1.0), Real(0.0)])],
-        &[0],
+        // The filter state, the held `u` and the held time constant.
+        &[0, 2, 3],
         Some(Site::Expression(Expression::DerivativeSeedProduct)),
     );
-    writes(
-        "CDL.Reals.LimitSlewRate",
-        &[],
-        frames,
-        &[0],
-        Some(Site::Expression(Expression::RisingStep)),
-    );
+    // The output and the held `u`; the exact step evaluates no expression of its own.
+    writes("CDL.Reals.LimitSlewRate", &[], frames, &[0, 1], None);
+    // The internal value and the held `u`.
     writes(
         "CDL.Reals.Ramp",
         &[],
         &[(0.0, enabled), (1.0, enabled)],
-        &[0],
-        Some(Site::Expression(Expression::RisingStep)),
+        &[0, 2],
+        None,
     );
-    // delta=1 resolves 2048 slots + 4 slack; times begin at 5, integrals at 2057.
-    for (n, offsets) in [(1, &[0, 1, 5, 2057][..]), (2, &[0, 6, 2058][..])] {
+    // The integral, the start time and the held `u`. A checkpoint copies the integral and the
+    // frame time, so it has no observation of its own. The first frame evaluates no expression.
+    for (n, offsets, site) in [
+        (1, &[0, 1, 5][..], None),
+        (2, &[0, 5][..], Some(Expression::WindowIntegral)),
+    ] {
         writes(
             "CDL.Reals.MovingAverage",
             &[("delta", Real(1.0))],
             &frames[..n],
             offsets,
-            Some(Site::Expression(Expression::IntegralSum)),
+            site.map(Site::Expression),
         );
     }
     writes(
@@ -303,61 +338,38 @@ fn controller_writes(writes: &mut Cases<'_>) {
             class,
             &[("controllerType", controller(4))],
             &[(0.0, inputs), (1.0, inputs)],
-            &[0, 1],
+            &[0, 1, 2],
             Some(Site::Expression(Expression::UnlimitedOutput)),
         );
     }
 }
 
+/// The output of a frame can be an ordinary limit while a state the frame writes is not finite. The
+/// emission of a later frame would show that; the commit of this one refuses it.
 #[test]
-fn clipped_controllers_emit_the_limit_before_an_update_equation_overflows() {
+fn clipped_controllers_emit_the_limit_before_the_seed_of_the_filter_state_overflows() {
     for class in ["CDL.Reals.PID", "CDL.Reals.PIDWithReset"] {
-        for (scale, extreme) in [(16.0, false), (f64::MAX, true)] {
-            for (params, error, time, seed_frame, expression) in [
-                (
-                    vec![("Ni", Real(0.5))],
-                    scale,
-                    0.0,
-                    false,
-                    Expression::AntiWindupCorrection,
-                ),
-                (
-                    vec![
-                        ("xi_start", Real(scale / 2.0)),
-                        ("Ni", Real(4.0)),
-                        ("Ti", Real(1.0)),
-                    ],
-                    scale / 4.0,
-                    12.0,
-                    true,
-                    Expression::IntegralSum,
-                ),
-                (
-                    vec![
-                        ("controllerType", controller(3)),
-                        ("Td", Real(1.0)),
-                        ("Nd", Real(1.0)),
-                    ],
-                    scale,
-                    1.0,
-                    true,
-                    Expression::FilterNumerator,
-                ),
+        for (yd_start, extreme) in [(16.0, false), (f64::MAX, true)] {
+            for (mode, td, nd, expression) in [
+                (3, 2.0, 1.0, Expression::DerivativeSeedProduct),
+                (4, 2.0, 1.0, Expression::DerivativeSeedProduct),
+                (3, 0.5, 0.5, Expression::DerivativeSeedOffset),
             ] {
-                let mut inputs = vec![Real(error), Real(0.0)];
+                let params = [
+                    ("controllerType", controller(mode)),
+                    ("Td", Real(td)),
+                    ("Nd", Real(nd)),
+                    ("yd_start", Real(yd_start)),
+                ];
+                let mut inputs = vec![Real(0.0), Real(0.0)];
                 if class.ends_with("WithReset") {
                     inputs.push(Boolean(false));
                 }
-                let mut frames = Vec::new();
-                if seed_frame {
-                    frames.push((0.0, inputs.as_slice()));
-                }
-                frames.push((time, inputs.as_slice()));
                 let y = trace_in_pass(
                     class,
                     &params,
-                    &frames,
-                    Pass::Update,
+                    &[(0.0, &inputs)],
+                    Pass::Commit,
                     extreme.then_some((Site::Expression(expression), NonFinite::PositiveInfinity)),
                 );
                 assert!(y[0].bit_eq(&Real(1.0)), "{class} {expression:?}: yMax");

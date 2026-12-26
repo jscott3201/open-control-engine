@@ -2,6 +2,7 @@
 
 use oce_api::{Engine, PointDirection, Value};
 // Shared helper, declared once for this binary in its root `facade.rs`.
+use crate::continuous_pi::ContinuousPi;
 use crate::frame_trace;
 use frame_trace::FrameRun;
 
@@ -79,9 +80,6 @@ fn economizer_limits_common_inputs(t: f64) -> Vec<(String, Value)> {
 }
 
 fn expected_trace() -> ExpectedTrace {
-    const K: f64 = 0.05;
-    const TI: f64 = 120.0;
-    const NI: f64 = 0.9;
     const Y_MIN: f64 = 0.0;
     const Y_MAX: f64 = 1.0;
     const RESET: f64 = 0.0;
@@ -92,9 +90,16 @@ fn expected_trace() -> ExpectedTrace {
     const OUT_DAM_PHY_MIN: f64 = 0.0;
     const OCCUPIED: i64 = 1;
 
+    let pi = ContinuousPi {
+        k: 0.05,
+        ti: 120.0,
+        ni: 0.9,
+        y_min: Y_MIN,
+        y_max: Y_MAX,
+    };
+
     let mut integral = 0.0;
-    let mut previous_time: Option<f64> = None;
-    let mut previous_trigger = false;
+    let mut previous: Option<(f64, f64, bool)> = None;
     let mut trace = ExpectedTrace::default();
 
     for ((((&t, &measured), &setpoint), &mode), &fan_on) in EXPECTED_TIMES
@@ -105,15 +110,17 @@ fn expected_trace() -> ExpectedTrace {
         .zip(&SUPPLY_FAN_STATUS_VALUES)
     {
         let error = setpoint - measured;
-        let proportional = K * error;
-        // The PI resets at the frame where the fan status rises (never at frame 0): that frame
-        // emits from y_reset - P and skips its integration step.
-        let reset = previous_time.is_some() && fan_on && !previous_trigger;
-        if reset {
-            integral = RESET - proportional;
+        if let Some((previous_time, held_error, fan_was_on)) = previous {
+            integral = if fan_on && !fan_was_on {
+                // The PI resets at the frame where the fan status rises (never at frame 0): the
+                // frame emits the reset value and drops the interval that ends at it.
+                RESET - pi.k * error
+            } else {
+                pi.advance(integral, held_error, t - previous_time)
+            };
         }
-        let unlimited = proportional + integral;
-        let loop_signal = unlimited.clamp(Y_MIN, Y_MAX);
+        previous = Some((t, error, fan_on));
+        let loop_signal = pi.output(integral, error);
 
         let enabled = fan_on && mode == OCCUPIED;
         let disabled = !enabled;
@@ -146,15 +153,6 @@ fn expected_trace() -> ExpectedTrace {
         ));
         trace.return_damper_physical_max_limit.push(RET_DAM_PHY_MAX);
         trace.minimum_outdoor_air_loop_enabled.push(enabled);
-
-        let dt = previous_time.map_or(0.0, |previous| (t - previous).max(0.0));
-        if !reset {
-            let anti_windup_gain = (unlimited - loop_signal) / (K * NI);
-            let corrected_error = error - anti_windup_gain;
-            integral += (K / TI) * corrected_error * dt;
-        }
-        previous_time = Some(t);
-        previous_trigger = fan_on;
     }
 
     trace
@@ -267,6 +265,18 @@ fn assert_real_bits(actual: &[f64], expected: &[f64], label: &str) {
     );
 }
 
+/// The loop's expected values come from its closed form, so they agree to rounding, not in every
+/// bit; the bits are held by the goldens.
+fn assert_real_close(actual: &[f64], expected: &[f64], label: &str) {
+    assert_eq!(actual.len(), expected.len(), "{label} length");
+    for (row, (actual, expected)) in actual.iter().zip(expected).enumerate() {
+        assert!(
+            (actual - expected).abs() <= 1e-14,
+            "{label} row {row}: {actual}, not {expected}"
+        );
+    }
+}
+
 fn assert_trace_bit_eq(left: &FrameRun, right: &FrameRun) {
     assert_eq!(left.trace.columns(), right.trace.columns());
     assert_eq!(
@@ -358,7 +368,7 @@ fn multizone_vav_economizer_limits_common_loads_simulates_and_is_deterministic()
         "Economizers.Subsequences.Limits.Common schedule is deterministic"
     );
     assert_trace_bit_eq(&metrics_a, &metrics_b);
-    assert_real_bits(
+    assert_real_close(
         &real_column(&metrics_a, OUTDOOR_DAMPER_MIN_LIMIT),
         &expected.outdoor_damper_min_limit,
         "outdoor damper minimum limit",
@@ -373,7 +383,7 @@ fn multizone_vav_economizer_limits_common_loads_simulates_and_is_deterministic()
         &expected.return_damper_min_limit,
         "return damper minimum limit",
     );
-    assert_real_bits(
+    assert_real_close(
         &real_column(&metrics_a, RETURN_DAMPER_MAX_LIMIT),
         &expected.return_damper_max_limit,
         "return damper maximum limit",

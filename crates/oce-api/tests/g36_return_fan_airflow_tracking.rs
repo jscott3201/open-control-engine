@@ -2,6 +2,7 @@
 
 use oce_api::{Engine, PointDirection, Value};
 // Shared helper, declared once for this binary in its root `facade.rs`.
+use crate::continuous_pi::{ContinuousPi, closed_form};
 use crate::frame_trace;
 use frame_trace::FrameRun;
 
@@ -51,34 +52,22 @@ fn return_fan_inputs(t: f64) -> Vec<(String, Value)> {
 
 fn expected_trace() -> (Vec<f64>, Vec<bool>) {
     const DIF_FLOW_SET: f64 = 1.0;
-    const K: f64 = 1.0;
-    const TI: f64 = 0.5;
-    const NI: f64 = 0.9;
-    const Y_MIN: f64 = 0.0;
-    const Y_MAX: f64 = 1.0;
+    let pi = ContinuousPi {
+        k: 1.0,
+        ti: 0.5,
+        ni: 0.9,
+        y_min: 0.0,
+        y_max: 1.0,
+    };
 
-    let mut integral = 0.0;
-    let mut previous_time: Option<f64> = None;
-    let mut speed = Vec::with_capacity(EXPECTED_TIMES.len());
-    let mut status = Vec::with_capacity(EXPECTED_TIMES.len());
-
-    for &t in &EXPECTED_TIMES {
-        let (supply_airflow, return_airflow, supply_fan_on) = input_row(t);
-        let error = (supply_airflow - DIF_FLOW_SET) - return_airflow;
-        let proportional = K * error;
-        let unlimited = proportional + integral;
-        let pid = unlimited.clamp(Y_MIN, Y_MAX);
-        speed.push(if supply_fan_on { pid } else { 0.0 });
-        status.push(supply_fan_on);
-
-        let dt = previous_time.map_or(0.0, |previous| (t - previous).max(0.0));
-        let anti_windup_gain = (unlimited - pid) / (K * NI);
-        let corrected_error = error - anti_windup_gain;
-        integral += (K / TI) * corrected_error * dt;
-        previous_time = Some(t);
-    }
-
-    (speed, status)
+    let rows = EXPECTED_TIMES.map(input_row);
+    let errors = rows.map(|(supply, returned, _)| (supply - DIF_FLOW_SET) - returned);
+    let speed = closed_form(&pi, &EXPECTED_TIMES, &errors)
+        .into_iter()
+        .zip(rows)
+        .map(|(speed, (_, _, on))| if on { speed } else { 0.0 })
+        .collect();
+    (speed, rows.map(|(_, _, on)| on).to_vec())
 }
 
 fn load_return_fan_airflow() -> Engine {
@@ -166,12 +155,16 @@ fn bool_column(metrics: &FrameRun, path: &str) -> Vec<bool> {
         .collect()
 }
 
-fn assert_real_bits(actual: &[f64], expected: &[f64], label: &str) {
-    assert_eq!(
-        actual.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
-        expected.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
-        "{label} diverged"
-    );
+/// The loop's expected values come from its closed form, so they agree to rounding, not in every
+/// bit; the bits are held by the goldens.
+fn assert_real_close(actual: &[f64], expected: &[f64], label: &str) {
+    assert_eq!(actual.len(), expected.len(), "{label} length");
+    for (row, (actual, expected)) in actual.iter().zip(expected).enumerate() {
+        assert!(
+            (actual - expected).abs() <= 1e-14,
+            "{label} row {row}: {actual}, not {expected}"
+        );
+    }
 }
 
 fn assert_trace_bit_eq(left: &FrameRun, right: &FrameRun) {
@@ -241,7 +234,7 @@ fn multizone_vav_return_fan_airflow_tracking_loads_simulates_and_is_deterministi
         "ReturnFanAirflowTracking schedule is deterministic"
     );
     assert_trace_bit_eq(&metrics_a, &metrics_b);
-    assert_real_bits(
+    assert_real_close(
         &real_column(&metrics_a, RETURN_FAN_SPEED),
         &expected_speed,
         "return fan speed",

@@ -19,9 +19,10 @@ pub(crate) const SOLAR_WARNING: &str =
 
 /// Maximum message bytes per attempted frame for a registry instance, or `None` if silent.
 /// Every emitting registry instance contributes one record and the length of its class path
-/// in addition to these bytes. Extractor warning branches are mutually exclusive; neither
-/// shadow firings nor seeding publish diagnostics. A `Line` with both limits off is silent.
-/// String lengths are UTF-8 byte counts.
+/// in addition to these bytes. Extractor warning branches are mutually exclusive. A
+/// `MovingAverage` uses one of two texts, and the longer one counts: which one depends on the
+/// declared frame period, not on `params`. Neither shadow firings nor seeding publish
+/// diagnostics. A `Line` with both limits off is silent. String lengths are UTF-8 byte counts.
 #[must_use]
 #[doc(hidden)]
 pub fn warning_message_bytes(class: &str, params: &ParamTable) -> Option<usize> {
@@ -34,7 +35,7 @@ pub fn warning_message_bytes(class: &str, params: &ParamTable) -> Option<usize> 
         | "CDL.Routing.BooleanExtractor"
         | "CDL.Routing.IntegerExtractor" => EXTRACTOR_WARNING,
         "CDL.Reals.Derivative" => DERIVATIVE_WARNING,
-        "CDL.Reals.MovingAverage" => crate::reals_moving_average::COALESCED_WARNING,
+        "CDL.Reals.MovingAverage" => crate::reals_moving_average::LONGEST_COALESCED_WARNING,
         "CDL.Logical.Sources.SampleTrigger" => crate::logical::SAMPLE_SPAN_WARNING,
         "CDL.Utilities.SunRiseSet" => SOLAR_WARNING,
         "CDL.Reals.Line" => {

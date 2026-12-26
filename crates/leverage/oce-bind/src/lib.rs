@@ -13,6 +13,7 @@ mod assignment;
 mod equipment;
 mod live;
 mod local;
+mod provided;
 mod recipe;
 mod site;
 mod wire;
@@ -91,11 +92,13 @@ struct Row {
     sources: Arc<Set<S>>,
 }
 impl Report {
-    /// True only if all required inputs have a justified joint selection.
+    /// True only if every required input has a justified joint selection or rests on the
+    /// host's declaration. A row's `decision` tells the two apart.
     pub fn eligible(&self) -> bool {
         self.eligible
     }
-    /// Refused input IRIs and decision strings in report order.
+    /// Refused input IRIs and decision strings in report order. An input that the host
+    /// provides, with the decision `provided`, is not refused.
     pub fn refusals(&self) -> impl Iterator<Item = (&str, &'static str)> {
         self.rows
             .iter()

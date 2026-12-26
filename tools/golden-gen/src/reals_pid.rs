@@ -1,21 +1,24 @@
-//! Independent Tier-A recurrence oracle for the default-PI `CDL.Reals.PID` controllers.
+//! Independent Tier-A oracle for the default-PI `CDL.Reals.PID` controllers.
 //!
-//! This module derives the limited PI recurrence from `_spec/03` R-REALS-2 and the Buildings
-//! `PID.mo` / `PIDWithReset.mo` block wiring. It intentionally does not import or call any
-//! `oce-*` code. The emitted traces exercise non-dyadic forward-Euler integral accumulation,
-//! limiter back-calculation anti-windup, and the local `PIDWithReset` trigger plus `y_reset`
-//! parameter reset path. The reset follows Modelica's `when trigger then reinit(...)`: it applies
-//! at the instant the trigger becomes true (the sample where it rises), with the reinitialised
-//! integrator `y_reset - yP` computed from that sample's error, and no `when` fires during
-//! initialisation (the first sample), where the trigger only seeds `pre(trigger)`.
+//! The traces are the solution of the Buildings `PID.mo` / `PIDWithReset.mo` equations for an error
+//! held from each sample to the next ([`crate::held_pi`]). This module does not import or call any
+//! `oce-*` code. The traces exercise an integral between the limits, the limiter's back-calculation
+//! anti-windup at each limit, leaves and entries inside a step, and the local `PIDWithReset`
+//! trigger plus `y_reset` parameter reset path. The reset follows Modelica's `when trigger then
+//! reinit(...)`: it applies at the instant the trigger becomes true (the sample where it rises),
+//! with the reinitialised integrator `y_reset - yP` computed from that sample's error, and no
+//! `when` fires during initialisation (the first sample), where the trigger only seeds
+//! `pre(trigger)`.
 
+use crate::held_lag::MATH_LIBRARY;
+use crate::held_pi::HeldPi;
 use crate::oracle::{Golden, InputSeries, Sample, ValueKind};
 
 const K: f64 = 0.37;
 const TI: f64 = 0.3;
 const NI: f64 = 0.9;
 
-/// Build the PID-family recurrence goldens.
+/// Build the PID-family goldens.
 pub fn goldens() -> Vec<Golden> {
     vec![pid_pi_recurrence(), pid_with_reset_pi_recurrence()]
 }
@@ -72,43 +75,26 @@ fn pi_outputs(
         assert_eq!(time.len(), reset.trigger.len());
     }
 
-    let mut y_i = config.xi_start;
-    let mut prev_t: Option<f64> = None;
-    let mut prev_trigger = false;
-    let mut out = Vec::with_capacity(time.len());
-
-    for idx in 0..time.len() {
-        let e = (u_s[idx] - u_m[idx]) / 1.0;
-        let y_p = config.k * e;
-        // `when trigger then reinit(I.y, y_reset - (P + D))`: an event at a sample after the
-        // first where the trigger is true and was false at the previous sample.
-        let rising_reset = prev_t.is_some()
-            && reset
-                .as_ref()
-                .is_some_and(|reset| reset.trigger[idx] && !prev_trigger);
-        if rising_reset {
-            let reset = reset.as_ref().expect("rising reset has reset inputs");
-            y_i = reset.y_reset - y_p;
-        }
-        let y_u = y_p + y_i;
-        let y = y_u.max(config.y_min).min(config.y_max);
-        out.push(r(y));
-
-        let dt = prev_t.map_or(0.0, |t_prev| time[idx] - t_prev);
-        // The reset sample's Euler step covers the interval before the event: it is discarded.
-        if !rising_reset {
-            let delta_y = (y_u - y) / (config.k * config.ni);
-            let err_i = e - delta_y;
-            y_i += ((config.k / config.ti) * err_i) * dt;
-        }
-
-        prev_t = Some(time[idx]);
-        if let Some(reset) = &reset {
-            prev_trigger = reset.trigger[idx];
-        }
-    }
-
-    out
+    let mut controller = HeldPi::new(
+        config.k,
+        config.ti,
+        config.ni,
+        config.y_min,
+        config.y_max,
+        config.xi_start,
+    );
+    time.iter()
+        .enumerate()
+        .map(|(idx, &t)| {
+            let e = (u_s[idx] - u_m[idx]) / 1.0;
+            r(match &reset {
+                Some(reset) => {
+                    controller.output_with_reset(t, e, reset.trigger[idx], reset.y_reset)
+                }
+                None => controller.output(t, e),
+            })
+        })
+        .collect()
 }
 
 fn pid_pi_recurrence() -> Golden {
@@ -134,11 +120,12 @@ fn pid_pi_recurrence() -> Golden {
         time,
         y,
         "default controllerType=PI; k=0.37, Ti=0.3, Ni=default 0.9, xi_start=0.19, yMin=-0.36, yMax=0.42; dt=0.1 decimal grid; u_m=0; u_s drives high-limit, interior, and cancellation rows",
-        "At each event: e=(u_s-u_m), yP=k*e, yU=yP+xI, y=max(yMin,min(yU,yMax)); then xI := xI + (k/Ti)*(e-(yU-y)/(k*Ni))*dt with first dt=0. This is the forward-Euler PI branch plus Buildings limiter anti-windup.",
+        "At each event after the first: xI := the solution at this time of der(xI) = (k/Ti)*(e-(yU-y)/(k*Ni)) from the event before, with that event's e held over the interval; then e=(u_s-u_m), yP=k*e, yU=yP+xI, y=max(yMin,min(yU,yMax)). Between the limits xI moves at k*e/Ti; at a limit yU-y relaxes to k*Ni*e with the time constant Ti*Ni; the instants at which yU leaves or reaches a limit are located inside the interval.",
     )
     .with_scenario("pi_recurrence")
     .with_inputs(vec![input_r("u_s", u_s), input_r("u_m", u_m)])
-    .with_provenance("fp_residue_note", fp_residue_note("PID row 6 uses e=-1.30 so the xI increment is about -0.1603333333333335 while xI is about 0.17323927754915414 before the add; the subtraction crosses near zero."))
+    .with_provenance("math_library", MATH_LIBRARY)
+    .with_provenance("fp_residue_note", fp_residue_note("The interval into PID row 7 holds e=-1.30: yU reaches yMin inside it, and xI falls from about 0.166 to about 0.020, so the subtraction cancels."))
 }
 
 fn pid_with_reset_pi_recurrence() -> Golden {
@@ -177,7 +164,7 @@ fn pid_with_reset_pi_recurrence() -> Golden {
         time,
         y,
         "default controllerType=PI; k=0.37, Ti=0.3, Ni=default 0.9, xi_start=0.11, y_reset=0.275, yMin=-0.35, yMax=0.45; trigger rises at t=0.3 and t=0.7; dt=0.1 decimal grid",
-        "Same limited PI recurrence as PID, with the canonical PIDWithReset.mo parameter reset applied at the event: at a sample after the first where trigger is true and was false at the previous sample, xI := y_reset - yP from that sample's error before y is emitted, so the reset sample emits y=max(yMin,min(yP+xI,yMax)), and that sample's xI update is skipped (its Euler step covers the interval before the event). No reset fires at the first sample (initialisation). Rows t=0.3 and t=0.7 emit the reset target; rows t=0.4 and t=0.8 hold the same P term with the trigger high, so they emit it again before integrating.",
+        "Same limited PI solution as PID, with the canonical PIDWithReset.mo parameter reset applied at the event: at a sample after the first where trigger is true and was false at the previous sample, xI := y_reset - yP from that sample's error before y is emitted, so the reset sample emits y=max(yMin,min(yP+xI,yMax)) and nothing remains of what xI did over the interval before it. No reset fires at the first sample (initialisation). Rows t=0.3 and t=0.7 emit the reset target; rows t=0.4 and t=0.8 have the trigger still high, so they do not reset: they emit yP plus the xI that the reset sample's error moved for one interval.",
     )
     .with_scenario("pi_reset_recurrence")
     .with_inputs(vec![
@@ -185,7 +172,8 @@ fn pid_with_reset_pi_recurrence() -> Golden {
         input_r("u_m", u_m),
         input_b("trigger", trigger),
     ])
-    .with_provenance("fp_residue_note", fp_residue_note("PIDWithReset row 5 drives lower saturation after a non-dyadic reset state, so anti-windup contributes a non-dyadic correction before later reset-target rows."))
+    .with_provenance("math_library", MATH_LIBRARY)
+    .with_provenance("fp_residue_note", fp_residue_note("The interval into PIDWithReset row 6 holds e=-1.38 after a non-dyadic reset state: yU reaches yMin inside it, so the relaxation behind the limit contributes before the later reset-target row."))
 }
 
 fn fp_residue_note(case_note: &str) -> String {

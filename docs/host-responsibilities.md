@@ -46,7 +46,8 @@ retained receipt; load, restore and resume can replace that state without execut
 
 If a host catches an unwind during staging or evaluation, the interrupted frame has no receipt.
 Inputs, outputs and block state may already have changed. Do not deliver those values or attempt to recover partial writes. `prepare_frame`, `execute_frame`, `execute_slots`, `get_output`, `watch`,
-`checkpoint` and `state_snapshot` return `OcError::State(EngineStateError::FrameTainted)`.
+`checkpoint`, `checkpoint_into` and `state_snapshot` return
+`OcError::State(EngineStateError::FrameTainted)`. A checkpoint captured earlier keeps what it holds.
 Reload successfully or restore a trusted, compatible checkpoint. A trusted durable snapshot
 also works while the usual startup restore
 window is open. Failed recovery and halt/resume do not clear taint. The flag is process-local:
@@ -109,9 +110,10 @@ qualifies a host's substitution policy.
 ## Refuse non-finite Real inputs
 
 A NaN or infinite input sample is a hazard that no block masks reliably. One NaN can latch `PID`,
-`Derivative` or `MovingAverage` state until reload, and `Line` or `LimitSlewRate` can turn it into
-a finite, believable command. Reference block maths deliberately propagates non-finite values, as CDL does,
-so the protection belongs at the boundary.
+`Derivative`, `LimitSlewRate` or `MovingAverage` state until reload, and `Line` can turn it into
+a finite, believable command. An infinite `u` moves `LimitSlewRate` or an active `Ramp` at its
+finite rate, which looks like any other ramp. Reference block maths deliberately propagates
+non-finite values, as CDL does, so the protection belongs at the boundary.
 
 `Engine::set_non_finite_input_policy` selects what preparation does with a NaN (either sign, any
 payload) or infinite value on a Real boundary input:
@@ -132,12 +134,17 @@ A checked frame inspects **every**
 submitted Real (even an unselected input under `Admit`) and checks active block equations and
 state writes. `OcError::Numeric` names the boundary path or authored instance and its site.
 A returned fault preserves the previous frame, including its time, sequence and capturable
-state. A corrected frame may retry at the same time. An unwind during warning delivery taints
-the engine, because delivery starts after commit.
+state. A corrected frame may retry at the same time, except
+[when a held input overflows](#when-a-held-input-overflows). An unwind during warning delivery
+taints the engine, because delivery starts after commit.
 
 The mode is fixed for the engine's lifetime. To change modes, restore a checkpoint or snapshot
 into an engine constructed for the target mode. Checked restore validates occupied numeric
 state before installing it; a reference continuation containing a live non-finite value refuses.
+`oce verify` runs every vector of a rule in both modes, so a passing
+[receipt](design/vectors.md#both-execution-modes) says that Checked accepted every frame of those
+vectors, and a frame it refuses fails the vector. That is evidence for the vectors' inputs, not for
+yours: another divisor can still be zero. A commissioning receipt says `reference` alone.
 The blob counterparts are `Executable` (reference) and `CheckedExecutable` (checked).
 
 Under `Refuse`, `InputNonFinite` names the canonical input. Per input it is checked after
@@ -166,6 +173,75 @@ Producing the replacement value is the host's obligation, and the engine does no
 Do not substitute a bound or a type seed merely to get a frame accepted; a plausible value that
 the sensor never reported is the masking this refusal exists to prevent.
 
+### When a held input overflows
+
+`IntegratorWithReset` and `MovingAverage` integrate the input of the last accepted frame
+([Inputs held between frames](execution-profile.md#inputs-held-between-frames)). If that input is
+finite but so large that the integral overflows, Checked execution refuses the frame that ends the
+interval. The frame's own inputs have no part in the overflow, so a corrected frame at that time,
+or at any later one, is refused again, whatever its inputs, unless it resets the block.
+The ways out, in order of cost:
+
+1. **Submit a frame at the last accepted time** with a corrected input. No interval ends there, so
+   the frame is accepted and its input replaces the held one. This helps only where the held value
+   comes from host inputs alone. A value that another block computes from its state comes out the
+   same, and the next frame is refused again.
+2. **Reset the block.** A frame at which the `trigger` of `IntegratorWithReset` rises discards the
+   interval. `MovingAverage` has no reset.
+3. **Load the model again**, then restore a snapshot taken before the large value was held, or
+   start without one. With inputs and parameters that do not overflow, this always works. A
+   snapshot taken after the frame that brought the large value holds that value too, and the
+   refusal returns with it.
+
+   This loses everything since the snapshot. Counts, edges and timers stand where they stood then,
+   and the input held then covers the whole gap to the next frame. An `Engine` that loads again
+   keeps its frame sequence and its input policy; one from `Engine::new()`, or a blob decoded
+   again, starts the sequence at zero and the policy at `Refuse`.
+
+   Raw state words of the `no_std` entry carry no clock. Decode the blob again, run one frame at
+   the model time of the older words, then restore them. Do not deliver the outputs of that frame:
+   blocks with state give their start values there, and the restore changes no output, so they stay
+   until the next frame. Do not restore in place at the later time. `MovingAverage` refuses the
+   words there (`InvalidRegion`), and a sampled class may; a model without such a block accepts them
+   and loses the time between, with no error.
+
+`Derivative`, `LimitSlewRate` and `Ramp` hold their inputs too. After the first frame their state
+stays between its last value and the held input, so it does not overflow. The output of
+`Derivative`, `(k/T)*(u - x)`, can: its state `x` moves toward a huge held `u`, and a frame with an
+ordinary `u` is then refused. So is the same frame at any later time, because the refused one
+replaced nothing. The ways out, in order of cost:
+
+1. **Submit a frame at the last accepted time** with a corrected `u`. There `x` is what it was at
+   that frame, so the frame is accepted unless `x` was already huge then, for example after a huge
+   first `u`. As above, this needs a `u` that comes from host inputs alone.
+2. **If that frame is refused too, submit frames with `k = 0`** and the corrected `u`, where `k` is
+   a host input, until `x` has decayed to that `u`.
+3. **Load the model again**, as above.
+
+`PID` and `PIDWithReset` hold the error, and with ordinary parameters refuse in four ways. The
+receipt names the block and the term. Extreme parameters or inputs also give
+`setpoint-minus-measurement`, `normalized-error`, `derivative-gain`, `derivative-time`,
+`derivative-seed-product`, `derivative-seed-offset`, `derivative-seed` or `reset-integral-term`, each
+at the frame that overflows it, of which nothing is kept.
+
+| The receipt names | What happened | Ways out, in order of cost |
+| --- | --- | --- |
+| `proportional-term`, `derivative-term` or `proportional-plus-derivative`, at the frame that brings a huge error | The error's own term overflows. Nothing of the frame is kept. | Submit the frame again, or a later one, with a corrected error. |
+| `derivative-term`, at a frame with an ordinary error | The filter state moved to a huge error held before it. Every later frame with an ordinary error is refused too, **and a reset does not help**: it needs the same term. | 1. Submit a frame at the last accepted time with a corrected error. There the filter state is what it was at that frame. This does not help if the huge error came with the **first** frame, or **a further frame was accepted after it**: the filter state is then already at the huge error. 2. Load the model again, as above. This is the sure way out. |
+| `unlimited-output`, at a frame with a huge error | The sum of `P`, `D` and what an earlier huge error left in the integral overflows. | Submit the frame again, or a later one, with a corrected error. |
+| `unlimited-output`, at a frame with an ordinary error | The integral overflowed over the interval. This needs `Ni` far above 1: behind a limit the output settles at `k*Ni` times the error past it. Or `D` is just inside the range, and overflows together with what the huge error left in the integral. Every later frame is refused too. | 1. Submit a frame at the last accepted time with a corrected error. 2. Submit a frame at which the `trigger` of `PIDWithReset` rises. `PID` has no reset. 3. Load the model again. |
+
+As above, a frame at the last accepted time needs an error that comes from host inputs alone. After a
+huge error the integral can still be far from an ordinary value, with the output at a limit. It
+returns with the time constant `Ti*Ni` while the output is limited, and at once with a reset.
+
+Reference execution refuses none of this. A NaN or infinite error, let in by `Admit` or computed by
+another block, reaches the integral and the filter state over the next interval, and stays there. A
+reset of `PIDWithReset` clears the integral, **not the filter state**: a controller without a
+derivative term works again, and one with it gives a NaN until the model is loaded again. A PD
+controller has no reset. After an infinite error it gives a limit instead of a NaN, which looks like
+an ordinary output.
+
 ### On a `no_std` target
 
 A target that runs a [compiled-schedule blob](compiled-schedule-blob.md#executing-a-blob) through
@@ -180,7 +256,8 @@ Three duties that the facade's names carry fall to the host there:
   engine refuses to make for you.
 - **Keep state words with their context.** `state_words` are raw, with no portability tag,
   manifest or checksum; store them with the blob and model time they came from, and authenticate
-  them like any other state.
+  them like any other state. At an engine upgrade, discard the raw state words of
+  `blob::Executable` or `blob::CheckedExecutable`: nothing checks which version wrote them.
 
 ## The engine implements no fail-safe policy of its own
 
@@ -248,6 +325,69 @@ beyond the run, such as 100 years: no stamp depends on it.
 - A clock that counts nanoseconds is converted by subtracting the run's origin in integers and then
   calling `seconds_from_nanos`. An origin near the start of the run keeps the clock fine: one unit
   in the last place is 3.7e-9 s a year into a run and 2.4e-7 s at UNIX epoch seconds.
+
+**Declare the period your frames really have.** A moving window (`CDL.Reals.MovingAverage`) must keep
+the history of its whole length. Without a declared period the engine makes room for about two frames
+a second, which a host with a frame a minute never fills. A host that knows its period says so when
+it constructs the engine:
+
+```rust,ignore
+let mut options = EngineOptions::default();
+options.frame_period = Some(FramePeriod::from_seconds(60.0)?);
+let mut engine = Engine::with_options(options);
+```
+
+Every load, resume and seed child of that engine then has windows of the size this period needs, so
+state, checkpoints and snapshots are smaller
+([measured](benchmarks.md#engine-child-and-snapshot-bytes)). Nothing else about a program changes.
+`Engine::declared_frame_period()` returns what was declared, also before a load.
+
+The declaration is a promise that the engine does not check: **every two consecutive gaps between
+frames together last at least one period.** In other words, a frame and the second one after it are
+stamped at least one period apart. A run that keeps it gives the outputs of an engine without a
+period, bit for bit. What a host may do depends on whether it runs frames beside its planned ones:
+
+- **Planned frames only.** Every stamp may be off its due time by less than half a period, early or
+  late. A frame may also be skipped.
+- **Extra frames too, with the planned ones stamped at their due time.** This is what
+  `Cadence::locate` gives a frame that is on time. An extra frame may then lie anywhere between two
+  planned ones, as close to either as you like. Any two extra frames must be at least one period
+  apart, so one just before a planned frame and one just after it break the promise. A late frame
+  that runs at its own reading counts as an extra one.
+- **Extra frames too, with stamps read from a clock.** The two planned frames around an extra one can
+  then be a little less than a period `p` apart, and a long window forgives very little of that:
+  about `p² / (2d + p)` seconds for a window of `d` seconds, which is 0.02 s for a day at a frame a
+  minute. Declare less than your period, by the most that one stamp can be early plus the most that
+  another can be late: 59.9 s for a frame a minute whose stamps are up to 0.05 s off. Keep any two
+  extra frames at least that far apart. That costs a one-day window five more history points.
+
+What follows from the promise:
+
+- **A period too short costs memory only.** Once two real gaps together are shorter than the declared
+  period, outputs can change: a window then joins history points, still spans its whole length, and
+  its output can be off by up to 6.25 % of the input's range when it has the fewest points there
+  are, 8, and by less with more.
+- **With uneven frames, declare the shortest normal gap.** The gap of a `MaxGap` schedule is the
+  longest one, so it is the wrong number here.
+- **With `oce-cadence`, give the same number to `Cadence::new` and to `FramePeriod`.** The engine
+  cannot read it from the helper, which sits above the facade.
+- **Do not run a backlog of frames with stamps close together.** After a pause, run one frame with
+  the actual observation.
+- **Act on the warning.** `RuntimeWarningCode::MovingAverageCoalesced` says that frames came closer
+  than the period allows. It does not give the declared number; `declared_frame_period()` does. It
+  comes once in every run for each window block, at that block's first join. From then on treat that
+  block's window as inexact until a fresh start; its later joins are not reported.
+- **Keep each warning with the run, beside its snapshots, and show it again after a restore.** The
+  restored window remembers that it has warned and does not warn a second time.
+- **Keep the period with what you store.** A snapshot and a checkpoint carry it, and a restore into
+  an engine with another period, or with none, is refused with
+  `EngineStateError::FramePeriodMismatch`. A compiled blob records it, and `from_blob` runs the
+  program with the recorded period, whatever it is: a target that needs a certain one asks for it with
+  `from_blob_declared`, which refuses any other. Key stored blobs by content id and period, because
+  the id does not cover the period. Keep the period beside a replay capture, which does not record it.
+- **Plan a change of period as a cold start** of every program of that engine, also the first
+  declaration. An engine upgrade starts programs cold anyway, so declare the period in the upgrade
+  that first offers it.
 
 **A dwell can end up to its tolerance early, and needs a clock that is right to a unit.** The eight
 classes that wait a duration (`Stage`, `Timer`, `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`,
@@ -533,7 +673,7 @@ readings to model time.
   then on.
 - After a restore, choose the origin so that the first frame follows the restored last frame time
   by one period. An origin taken from wall time makes the outage elapsed model time: a running
-  `TrueDelay` counts it, and `MovingAverage` spreads the first input over it
+  `TrueDelay` counts it, and `MovingAverage` holds the last input before the snapshot over it
   ([Restore continues model time](state-compatibility.md#continuation-of-published-library-rules)).
 - With model time kept contiguous, a rule that looks for a gap in model time does not see the
   outage. The frame-continuity flag is what tells it: the first frame after a restore reads false.
@@ -567,10 +707,28 @@ slot maps for the current generation first. A clean halt/resume is fine. On refu
 pair contains the original boxed engine and `OcError::State(EngineStateError::NotPristine)`.
 
 Each `RunSeed::fresh_engine` starts at sequence zero with the original parameters, execution
-mode, CXF byte limit and non-finite input policy. Prepare frames and slots on that child.
-Children share the validated graph until an edit rebuilds it on resume; budget for a private
-graph and overlapping old and new state during that rebuild. The seed holds no state template
-and has no stored form. Child construction can return `Load`, `Build` or `CheckedLoad`.
+mode, declared frame period, CXF byte limit and non-finite input policy. Prepare frames and slots
+on that child.
+The seed holds no state template and has no stored form. Child construction can return `Load`,
+`Build` or `CheckedLoad`.
+
+Children share the program the seed loaded: the validated graph, the schedule, the I/O inventory,
+the load metadata and the program record their checkpoints refer to. A host that runs one program on
+many units therefore pays for the program once. Each unit adds its own blocks, state, parameter
+table and, in Checked, candidate workspace ([measured
+figures](benchmarks.md#engine-child-and-snapshot-bytes)).
+
+A resume with parameter edits gives that child a private graph and a private program record, which it
+keeps; the rest of the program stays shared. The graph is copied for any staged edit, even one that
+sets the value the parameter had or that the resume then refuses. Budget for one more graph for each
+tuned unit, and for old and new state side by side during the rebuild. The record is small beside it:
+it holds an identity, the order of the connectors and no name but the model id. A reload gives the
+child a whole program of its own.
+
+Dropping the seed frees nothing that a child still shares, and the last holder of each part frees
+it. So nothing is freed while one child has neither been tuned nor reloaded. Once every child has
+been tuned, the seed's graph and record go with the seed; once every child has reloaded, all of it
+does. A checkpoint shares the record alone.
 
 ## Durability is the host's
 
@@ -637,35 +795,109 @@ compatible same-version state and its matching input position, or follow your
 equipment's fresh-start recovery procedure. Never edit the latch or shift the
 saved clock to force acceptance. See the [decision and examples](design/restored-clock.md).
 
+**Know the length first.** `Engine::state_snapshot_len` gives the exact length of a snapshot before
+any capture. A snapshot holds the state and the identity of its program, not the program's names, so
+the length follows the number of connectors and state words. It is one number for a loaded program,
+before its first frame and after any other. Ask again only after a load or a `resume` with edits. A
+host can size its storage from it, and one buffer as long as the largest answer serves every unit.
+
+**Capture on the frame thread, encode on another.** `Engine::state_snapshot` copies the state and
+encodes it, and the encoding is most of its time. A host that must not spend that between two frames
+splits the call. Take one `Engine::checkpoint` before the run, which allocates the buffers. After a
+frame, `Engine::checkpoint_into` copies the state into them. `EngineCheckpoint::write_snapshot`
+writes the same bytes later, on any thread, without the engine:
+
+```rust,ignore
+let mut ready = engine.checkpoint()?;      // once: allocates the buffers
+let mut encoding = engine.checkpoint()?;   // the second set, for the encoder
+let mut bytes = vec![0; engine.state_snapshot_len()?]; // once, and after a load or an edited resume
+
+engine.checkpoint_into(&mut ready)?;       // between two frames: a copy, no allocation
+std::mem::swap(&mut ready, &mut encoding); // `encoding` and `bytes` go to the encoder's thread
+let written = encoding.write_snapshot(&mut bytes)?; // there: no allocation either
+store(&bytes[..written])?;
+```
+
+Neither step allocates, so the two checkpoints and the buffer are the whole cost of a capture.
+`write_snapshot` refuses a buffer that is too short with `BufferTooSmall`, which says how long it
+has to be, and writes nothing into it. It leaves the rest of a longer one alone. The bytes are ready
+to store: they have passed the decoder. `EngineCheckpoint::to_snapshot` returns them in memory of
+their own instead.
+
+**Keep two checkpoints for this.** A capture needs its checkpoint for itself, so while one is being
+encoded the next capture goes into the other. If the encoder still has one when a capture is due,
+capture into the one you have again, or skip the capture: never wait for the encoder on the frame
+thread. Checkpoints hold no engine. A pool of them can serve many units of one or several programs;
+each grows to the largest program it has held.
+
+A refused capture leaves the checkpoint it was given bit for bit as it was. So after `FrameTainted`
+the last accepted capture is still there, to restore or to encode. Do not store a checkpoint's
+snapshot under the time of the frame whose capture was refused: the bytes carry the time of the
+capture that succeeded.
+
+A checkpoint costs its buffers
+([measured figures](benchmarks.md#engine-child-and-snapshot-bytes)). The record it shares with the
+engine is part of what a loaded program keeps, and holds an identity, the order of the connectors and
+the model id. A checkpoint of a program that nothing else holds any more keeps that record until its
+next capture or its end, and then frees three small allocations.
+
+**Store the program's manifest once, beside its snapshots.** A snapshot names its program by an
+identity and a model id, and by nothing else. When a stored snapshot meets another program,
+`restore_state` refuses it with `ProgramMismatch` and both of these, but cannot say what differs. A
+host that wants to know exports `Engine::program_manifest` once for each program, after a load and
+after a `resume` with edits, and stores the bytes under their `identity()`:
+
+```rust,ignore
+let manifest = engine.program_manifest()?;
+store_program(manifest.identity(), manifest.as_bytes())?; // once for each program
+
+// After a refusal: what changed since the snapshot was taken?
+let was = ProgramManifest::from_bytes(&stored_program(snapshot.program_identity())?)?;
+if let Err(difference) = was.compare(&engine.program_manifest()?) {
+    report(&difference); // for example: block urn:site:fan.con state length
+}
+```
+
+The export spells every name of the program and costs as much, so it does not belong between two
+frames. A host that has no use for the reason needs no export: capture and restore never read one.
+It is readable by the engine version that wrote it, like a snapshot, and its bytes carry authored
+names, so protect them as you protect the model.
+
+A declared frame period is not part of the identity and not in the export. A snapshot of an engine
+with another period, or with none, is refused with `FramePeriodMismatch`, which holds both. The check
+comes before the identities are compared and holds for every program, also for one without a moving
+window ([what to declare](#time-is-host-supplied)).
+
 `Engine::state_snapshot` returns the engine-owned canonical bytes needed to continue a run. It does
-not write them anywhere. `Engine::checkpoint`, `state_snapshot`, `restore_checkpoint`, and
-`restore_state` call no storage port. The [state contract](state-compatibility.md) defines the
-same-loaded-executable guarantee, typed refusals and portability limits. The host owns durable
-storage and an authenticated sealed envelope binding **exact snapshot bytes** to its model, its
-approved compiled-build/deployment qualifier, freshness and generation. Verify that envelope
-**before** `EngineStateSnapshot::from_bytes`, then pass only the OCE bytes. The engine refuses a
-snapshot another engine version wrote (`EngineStateError::EngineVersionMismatch`, at
-`from_bytes`); that is all it checks about the bytes' origin. OCE emits, accepts, stores and
-enforces no build token: an equal engine version, ABI/manifest, package or catalog fact does not
-authenticate a build.
+not write them anywhere. `Engine::checkpoint`, `checkpoint_into`, `state_snapshot`,
+`program_manifest`, `restore_checkpoint`, and `restore_state` call no storage port. The [state
+contract](state-compatibility.md) defines the same-loaded-executable guarantee, typed refusals and
+portability limits. The host owns durable storage and an authenticated sealed envelope binding
+**exact snapshot bytes** to its model, its approved compiled-build/deployment qualifier, freshness
+and generation. Verify that envelope **before** `EngineStateSnapshot::from_bytes`, then pass only
+the OCE bytes. The engine refuses a snapshot another engine version wrote
+(`EngineStateError::EngineVersionMismatch`, at `from_bytes`); that is all it checks about the bytes'
+origin. OCE emits, accepts, stores and enforces no build token: an equal engine version, ABI,
+program identity, package or catalog fact does not authenticate a build.
 
 Capture only after a model has loaded successfully and while no parameter edits are pending. A
 durable capture also requires authored stable identities and registered state contracts for every
-stateful block. The decoder enforces a 64 MiB limit, validates canonical ordering and manifest
-self-consistency, and checks an integrity trailer. Capture runs this same bounded decoder before
-returning a successful artifact. Format and execution ABI are revision 1 and stay 1 until 1.0.0;
-the header also names the engine version that wrote the snapshot, and only that version restores
-it, so plan a version upgrade as a cold start or a restart on the prior qualified build. To key
-stored snapshots and compiled-schedule blobs by that version, record the `major`, `minor` and
-`patch` fields of `oce_api::ENGINE_VERSION` in the envelope beside each one. `EngineVersion` has
-no `Display`, `Hash`, `Ord` or serde implementation, so the host spells out the three numbers
-itself. They are the value both headers carry and the `expected` of an `EngineVersionMismatch`, so
-before decoding the host can tell which stored bytes this build will refuse by version. A
-matching version predicts only that check: the trailer, the fingerprint and the restore checks
+stateful block; a load refuses a model without them. The decoder enforces a 64 MiB limit, checks
+every field against its bound, and checks an integrity trailer. Capture runs this same decoder
+before returning a successful artifact. Format and execution ABI are revision 1 and stay 1 until
+1.0.0; the header also names the engine version that wrote the snapshot, and only that version
+restores it, so plan a version upgrade as a cold start or a restart on the prior qualified build. To
+key stored snapshots and compiled-schedule blobs by that version, record the `major`, `minor` and
+`patch` fields of `oce_api::ENGINE_VERSION` in the envelope beside each one. `EngineVersion` has no
+`Display`, `Hash`, `Ord` or serde implementation, so the host spells out the three numbers itself.
+They are the value both headers carry and the `expected` of an `EngineVersionMismatch`, so before
+decoding the host can tell which stored bytes this build will refuse by version. A matching version
+predicts only that check: the trailer and the restore checks, the program identity first among them,
 can still refuse the bytes. Two builds of one version are not told apart: the sealed envelope is
-still what binds bytes to the model, the build and the deployment that wrote them
-([wire revision](state-compatibility.md#wire-revision-and-integrity)).
-Class-specific block-state invariants are checked during restore, when a target engine is available.
+still what binds bytes to the model, the build and the deployment that wrote them ([wire
+revision](state-compatibility.md#wire-revision-and-integrity)).
+Whether the values and words fit a program, and class-specific block-state invariants, are checked
+during restore, when a target engine is available.
 The trailer detects accidental corruption; it is not an authenticity or freshness proof. Protect
 snapshot bytes according to the trust boundary of the host that consumes them.
 
@@ -693,13 +925,14 @@ Durable continuation has a narrow restore window:
    delivery boundary before resuming writes. Record snapshot/command acknowledgments externally;
    successful restore alone authorizes nothing.
 
-The target model must have the same executable manifest: block classes and parameters, port
-bindings, connector types, schedule, state-slot layout, enum descriptors, external inputs, and
-boundary outputs, computation units/quantities and effective complete-frame acceptance bounds.
-The diagnostic model id may differ; executable compatibility may not. A refusal
-is atomic and leaves engine state unchanged. Durable restore also refuses after the target
-crosses a mutation boundary, even if that mutation was otherwise harmless
-as defined by the state contract.
+The target engine must have been constructed with the declared frame period of the engine that took
+the snapshot, or without one if that engine had none.
+The target model must have the same program identity, so the same executable manifest: block classes
+and parameters, port bindings, connector types, schedule, state-slot layout, enum descriptors,
+external inputs, and boundary outputs, computation units/quantities and effective complete-frame
+acceptance bounds. The diagnostic model id may differ; executable compatibility may not. A refusal
+is atomic and leaves engine state unchanged. Durable restore also refuses after the target crosses a
+mutation boundary, even if that mutation was otherwise harmless as defined by the state contract.
 
 Snapshots for models that use the unchanged 15-class libm-dependent set are target-bound. They restore
 only on the same architecture and operating system; `restore_state` returns
@@ -831,6 +1064,35 @@ Preserve ordered evidence and explicit settings per subject, including independe
 requests on aliases of one driver. Rebuild old rows from source on migration and refresh
 them on every load, even at equal computation IDs. An imported graph whose export would
 lose a captured endpoint fails with `io-identity-loss` and supplies no partial document.
+
+## Parameter values the engine does not check yet
+
+The engine accepts the wrong values below without a message. The Modelica classes behind these
+blocks do not allow them. Engine 0.15.0 is planned to refuse them, at load and at a parameter change.
+Until then, check them yourself before you load a model and before each `set_param`:
+
+| Class | Require | What the engine does with another value |
+| --- | --- | --- |
+| `CDL.Reals.LimitSlewRate` | `raisingSlewRate > 0`, and `fallingSlewRate < 0` where it is given | It runs a rising rate of zero or below as `1e-13`, so the output practically stands still when it should rise. With `fallingSlewRate` left out it also stands still when it should fall. It replaces a falling rate of zero or above by minus the rising rate ([#1338](https://github.com/jscott3201/open-control-engine/issues/1338)). |
+| `CDL.Logical.VariablePulse` | `period > 0` where `minTruFalHol` is left out | The output stays off while `u` is 0 or below, and is on almost all the time at every `u` above 0. A check at `u` = 0 therefore looks healthy ([#1343](https://github.com/jscott3201/open-control-engine/issues/1343)). |
+| `CDL.Reals.Greater`, `GreaterThreshold`, `Less` and `LessThreshold` | `h >= 0` | It runs a negative hysteresis as 0, so the output switches at every crossing, without a dead band ([#1344](https://github.com/jscott3201/open-control-engine/issues/1344)). |
+
+A value that a site enters needs the same check as one in the document.
+
+**A short `period` beside a given `minTruFalHol` is another case.** The Modelica source defines it,
+so the engine does not refuse it, and Engine 0.15.0 will not either: at every `period` below
+`2 * minTruFalHol`, `VariablePulse` pulses with a period of `2.02 * minTruFalHol`. With a small
+`minTruFalHol` that is far faster than intended. For 0.04 s the period is about 0.08 s, which wears
+out a valve or a relay.
+
+- **At a load** the engine gives a warning. Read `LoadReport::warnings` after each load: the entry
+  has the code `parameter-out-of-range` and names the block, the `period` and its limit, but not
+  the period that is used.
+- **At a parameter change** there is no message: `set_param` and `resume` succeed, and no frame
+  reports it, so check `period >= 2 * minTruFalHol` yourself before you change either parameter,
+  with both values that then hold.
+- **An authored file** (`.oce` or its JSON form) with such values is refused with
+  `parameter-out-of-range`. So a CXF document that loads can be refused as an authored file.
 
 ## CXF point identities are the authored `@id`s
 
@@ -1590,10 +1852,10 @@ prefix the context binds nowhere is an absolute IRI of that scheme, and compares
 | Identities held under instance IRIs, one document: every listing of a scalar parameter (declared by its class or not; a node many instances list counted for each listing), every padded output of a `hasInstance` instance, and every input a boundary drives, each counted as the instance IRI as expanded, `.`, and the name or `in` and the position | 8 MiB (8,388,608 bytes; `MAX_DOCUMENT_INSTANCE_PATH_BYTES`, issue #807). Charged in this order: the padded outputs of each active `hasInstance` instance together, in `@graph` order, before lowering builds any; each parameter listing as Step 7 reads it, in `containsBlock` and listing order, before anything is built for it (an array listing goes to the array budgets instead, and a scalar listing's string value to the string budget after it); each boundary-driven input once Step 9 has found it. Whether a document is refused does not depend on that order (it is refused exactly when the identities take more than 8 MiB together); which identity is refused does. Not counted: authored port, member and boundary IRIs, which the document spells and the 8 MiB document and expansion budgets bound; array element paths, which the array budgets count; and `<IRI>.out<k>`, which the export mints only for an output with no IRI, which the reader never makes. No tracked or `open-control-library` document holds more than 15,240 bytes of these identities (`cooling_only_controller.jsonld`), and none has an instance IRI over 128 bytes. The facade's 8 MiB admission refuses any document large enough to approach this budget with realistic content (across the corpus these identities are about 3.6% of document bytes, by the review's measurement, and at most 13% of any one document, a 1 KB test fixture), so in practice it binds only `oce_cxf::import_cxf` callers with very large documents, which should split the model. Before, the reader spelled each parameter's and each boundary-driven input's identity in full to check the boundary inputs against them, about twice the IRI's length each, whether the class declared the name or not: one leaf under an 8 KiB IRI listing 500 undeclared parameter nodes, a 63 KB document, read at 10.3 MB, and an 8 MiB document projected to about 80 GB; the check now splits each boundary input at its last `.` and builds nothing (measured, the same document read at 2.2 MB, a parameter costing about 4 KB whatever the IRI: the reader's fixed cost for each node; since issue #808 cut that cost, the document reads at 0.69 MB). The facade shares instance IRIs. The input charge remains conservative: imported child ports now keep their original IRIs, already covered by document and expansion limits. | `crates/oce-cxf/src/instance_path_budget.rs` | `resource-limit-exceeded` diagnostic on the listing, the instance (its padded outputs, and then nothing after it is read) or the boundary input that does not fit; a refusal reserves nothing |
 | Memory of one CXF export (`oce_cxf::export`, `oce_cxf::export_with_report`, `Engine::export_cxf`) | 8 MiB with semantic records; otherwise no separate limit (issue #803). The document is written one node at a time into a buffer sized exactly by a first pass that only counts its bytes, and the plan holds every `@id` borrowed from the graph or in parts, so the peak is the bytes and a small share more: measured, 1.001 times for `CDL.Reals.PID` instances listing shared parameter nodes, 1.016 for 1,024 blocks, 1.026 for 1,024 minted ports, 1.034 for a 128 × 128 `MatrixGain` (1.72 MB for 1.67 MB; before, 58.7 MB) and up to about 1.16 for array elements whose paths are a dozen bytes, where the duplicate check's fixed size for each `@id` counts (before, 2.9 to 35 times). **The bytes**, each `@id` written as it is spelled, `B` the bytes of a block's instance IRI: each parameter, scalar or array element, 2 × (B + 1 + name) + 36 + its value's text (a Real at most 24 bytes, a string's CDL literal at most 6 times its text plus 4); each input port without an original IRI, 3 × (B + 3 + digits) + about 73; each output port with no IRI of its own, 2 × (B + 4 + digits) + about 62; each block, 2 × B + its type IRI + about 70; each authored port, boundary and boundary-output IRI two or three times, as the document spells it. **And each input port's `unit` and `quantity`, as §7.10 unification left them** (issue #811): a label one output spells reaches every input it drives, so it is written once more for each of them. Measured: an output with a `unit` and a `quantity` of `L` bytes each, driving `n` inputs, exports `2 × L` more bytes for each input (the `displayUnit` is not propagated). Before component agreement: no tracked or `open-control-library` model holds more than 201 bytes of labels on its points, or a label over 24 bytes. Every connector's labels after unification are held to 8 MiB together (the label row below, issue #815), so this term is at most 8 MiB; before that budget, labels of about 4 MiB on one output driving about 22,500 inputs would have exported about 94 GB (computed, not run). Measured: a `PID` instance with 11 parameters, two boundary-driven inputs and an output spelled under its IRI writes the IRI 32 times (1,049,504 bytes an instance under a 32 KiB IRI, exactly linear), from a document that spells it 10 times, or once under a `@context` prefix (16 instances: a 45,826-byte document, 16.8 MB exported). **The worst case for a model the facade loads, computed from those terms, not run:** the identities the instance path budget counts (row below, issue #807), each written at most three times, take at most 3 × 8 MiB = 24 MiB (parameter `@id`s twice, boundary-driven input `@id`s three times, padded output `@id`s twice, all within the one 8 MiB); the blocks' own `@id`s, twice each, at most 2 × 8 MiB = 16 MiB (a document's instance IRIs take at most 8 MiB: each is spelled at least twice, its node and its `containsBlock` reference, against the 8 MiB document or the 8 MiB `@context` expansion budget); the array elements' term at most about 188 MiB (2^20 Real elements whose paths take the 64 MiB path budget) or 216 MiB (string elements at the string budget). So about 40 MiB of identities spelled under instance IRIs, where it was about 296 MiB, and about 256 MiB with the array term, where it was about 512 MiB. **The rest of the document's text** comes on top, as before, and is proportional to the document's own bytes: each block's type IRI and keys, each parameter's 36 bytes and value text, about 73 bytes a minted input and 62 a padded output, and authored port, boundary and boundary-output IRIs as the document spells them. Measured with short IRIs, where the terms above are small: `Constant` instances with a `hasInstance` `k` and a padded `y` export 2.65 times the document (119 bytes of document an instance, 313 exported; the review's measurement), `AddParameter` instances sharing one parameter node with their input driven by one boundary input 2.59 times (164 and 425), and with the type IRI written out 2.08 times; so at most about 22 MiB at the 8 MiB admission, and 12 MiB more if authored IRIs come through the 8 MiB `@context` expansion (written at most 1.5 times each). **In all, about 290 MiB** for a model the facade loads (24 + 16 + 216 + 22 + 12), the peak a few percent more. A graph `oce_cxf::import_cxf` returned is held to the same instance path and array budgets, so its export is bounded too: the same 24 MiB and 216 MiB, plus its blocks' IRIs and the rest of its document's text, which grow with its document since `import_cxf` admits one of any size (about 2.65 times the document, and its blocks' IRIs twice). A hand-built graph is bounded only by the terms above applied to the graph the host built (an IRI shared by `Arc` among `N` parameters is written `2N` times): bounding it is the host's responsibility | `crates/oce-cxf/src/export_write.rs` | annotated exports must pass reader admission; a host exporting a graph it did not load through the facade bounds the graph first |
 | Copies of one identity for each reference to it, from the read to what a load holds: a fanned-out output in every wire it drives, a block in every port it owns, a boundary input in every input or output it drives (issue #811) | None needed: every such reference holds a shared handle (`DomainKey` and the graph's `Arc<str>`), a borrow or an index, never a copy, and a walk over the connectors recognises a boundary's further targets by their one shared allocation without copying or hashing the path again. Measured (debug, `allocation-counter`), copies of the identity per further reference, for a fan-out, a fan-in, both ends long, a boundary input fanned out, boundary outputs and a boundary input passed through: 0.00 for the reader's peak and graph, the `LoadedModel`, the engine, the load's peak and every byte the load requests. Before: the `LoadedModel` held 1 (2 with both ends long), the reader held 1 and peaked at 2 for a pass-through, and the load requested 2 for each boundary target; one `Constant` with a 64 KiB IRI fanned out to 256 `Abs` blocks, a 161 KB document, was held at 17.4 MB. **What is shared is held, not written:** a `LoadedModel.model` serialized by a host spells every key again (one copy of a fanned-out output's point key per wire, through each `ConnectionDto.from_point`), and one deserialized gets an allocation per key, so a host that persists the projection and reads it back holds a copy per reference again; nothing it reads changes | `crates/oce-model/src/resolved_model.rs`, `crates/oce-api/src/projection.rs`, `crates/oce-api/src/io.rs`, `crates/oce-api/src/frame_inputs.rs`, `crates/oce-cxf/src/resolve/connections.rs` | — |
-| Labels §7.10 unification gives every input an output drives, held at load (issue #811) | The label budget below (8 MiB of labels after unification, issue #815) bounds it: at most about 3 × 8 MiB held, 8 MiB for each `io().to_vec()` call and 8 MiB of a snapshot's bytes. The graph shares one allocation of each label, but each driven input's point holds its own `unit` and `quantity` three times: in the engine's and the `LoadedModel`'s inventories (`PointInfo`) and in the projection (`PointDto`), owned strings by design. Measured, an output whose `unit` and `quantity` are `L` bytes each driving `n` inputs costs per driven input: **6 L held** after the load, a load peak of about 5.4 to 5.7 L, **2 L for each `io().to_vec()` call**, and 2 L in a snapshot's bytes with an 8 L snapshot peak (the export row above writes them 2 L again). Before component agreement: the largest tracked or `open-control-library` model carries 274 bytes of labels as the label budget counts them (`cooling_only_controller.jsonld`; 201 on its inventory points), its longest 24. Before that budget, labels of about 2 MiB each on one output driving about 22,500 inputs, which an 8 MiB document admits, would have held about 283 GB and cost about 94 GB per `io().to_vec()` call (computed, not run) | `crates/oce-api/src/io.rs`, `crates/oce-api/src/projection.rs`, `crates/oce-validate/src/rules/unify.rs` | none |
-| Canonical encoding of a loaded model: the bytes its content id hashes, spelling a block's relative name in every record that names it (issue #815, owner ruling of 2026-11-23) | 4 MiB (4,194,304 bytes; `MAX_CANONICAL_ENCODING_BYTES`). It bounds what a content id, a blob's id and `canonical_content_bytes` hash or return, and the time they take; the snapshot has a check of its own (next rows). Counted from the model's records as it lists them, never encoded, sorted or hashed: the count adds each field's length and reads no name's bytes, so the check costs the records and a walk of each name where the model spells it (measured: past the budget, 192 further wires from a 256 KiB name add to the refusal what they add under a 128 KiB name, within 1 KiB a wire). The largest tracked or `open-control-library` model encodes 64,458 bytes. **Checked** by both CXF entry points, `Engine::load_cxf` and `load_cxf_with_receipt`, and by every other load through the shared build tail. **Not re-checked** by `Engine::resume`: an edited string parameter enters the encoding as the host's own bytes, once (`set_param` is the host's input, not a document's). No public API builds an engine from a hand-built graph, from blob bytes or from a snapshot: a blob is decoded by `inspect_blob` into a summary, and a snapshot restores state into a model already loaded | `crates/oce-api/src/content_id/mod.rs` | `OcError::Validate` carrying one `resource-limit-exceeded` error naming the length, at the `Validation` stage: after the validator's rules, before any block is constructed and after the label budget (so before the constructed-block, schedule and run-state refusals, which it pre-empts: an algebraic loop past the budget reports the budget); the engine keeps its prior model. A receipt records the refusal at stage `Validation`, the stage the load is in. **A model with no content id is refused in the same pass** (issue #817, owner ruling of 2026-11-28): any error other than too-large while counting (an unnamed non-reserved block, an unregistered class, an enumeration with no descriptor, an inconsistent reference) is `OcError::ContentId` carrying the `ContentIdError` `Engine::content_id` would return, at stage `Validation` and before any block is constructed, so it pre-empts the same refusals the budget does, and an unregistered class is refused here rather than at instantiation. The engine keeps its prior model. Only a hand-built model reaches it: measured over 1,202 documents (every tracked `.json` and `.jsonld` file and the 164 `open-control-library` CXF documents), the 145 that load have an id and a snapshot, and no outcome moved |
+| Labels §7.10 unification gives every input an output drives, held at load (issue #811) | The label budget below (8 MiB of labels after unification, issue #815) bounds it: at most about 3 × 8 MiB held, 8 MiB for each `io().to_vec()` call and 8 MiB of an exported manifest's bytes. The graph shares one allocation of each label, but each driven input's point holds its own `unit` and `quantity` three times: in the engine's and the `LoadedModel`'s inventories (`PointInfo`) and in the projection (`PointDto`), owned strings by design. Measured, an output whose `unit` and `quantity` are `L` bytes each driving `n` inputs costs per driven input: **6 L held** after the load, a load peak of about 5.4 to 5.7 L, **2 L for each `io().to_vec()` call**, and 2 L in an exported manifest's bytes with an 8 L peak for the call (the CXF export row above writes them 2 L again); a snapshot holds no label. Before component agreement: the largest tracked or `open-control-library` model carries 274 bytes of labels as the label budget counts them (`cooling_only_controller.jsonld`; 201 on its inventory points), its longest 24. Before that budget, labels of about 2 MiB each on one output driving about 22,500 inputs, which an 8 MiB document admits, would have held about 283 GB and cost about 94 GB per `io().to_vec()` call (computed, not run) | `crates/oce-api/src/io.rs`, `crates/oce-api/src/projection.rs`, `crates/oce-validate/src/rules/unify.rs` | none |
+| Canonical encoding of a loaded model: the bytes its content id hashes, spelling a block's relative name in every record that names it (issue #815, owner ruling of 2026-11-23) | 4 MiB (4,194,304 bytes; `MAX_CANONICAL_ENCODING_BYTES`). It bounds what a content id, a blob's id and `canonical_content_bytes` hash or return, and the time they take; the program manifest has a check of its own (next rows). Counted from the model's records as it lists them, never encoded, sorted or hashed: the count adds each field's length and reads no name's bytes, so the check costs the records and a walk of each name where the model spells it (measured: past the budget, 192 further wires from a 256 KiB name add to the refusal what they add under a 128 KiB name, within 1 KiB a wire). The largest tracked or `open-control-library` model encodes 64,458 bytes. **Checked** by both CXF entry points, `Engine::load_cxf` and `load_cxf_with_receipt`, and by every other load through the shared build tail. **Not re-checked** by `Engine::resume`: an edited string parameter enters the encoding as the host's own bytes, once (`set_param` is the host's input, not a document's). No public API builds an engine from a hand-built graph, from blob bytes or from a snapshot: a blob is decoded by `inspect_blob` into a summary, and a snapshot restores state into a model already loaded | `crates/oce-api/src/content_id/mod.rs` | `OcError::Validate` carrying one `resource-limit-exceeded` error naming the length, at the `Validation` stage: after the validator's rules, before any block is constructed and after the label budget (so before the constructed-block, schedule and run-state refusals, which it pre-empts: an algebraic loop past the budget reports the budget); the engine keeps its prior model. A receipt records the refusal at stage `Validation`, the stage the load is in. **A model with no content id is refused in the same pass** (issue #817, owner ruling of 2026-11-28): any error other than too-large while counting (an unnamed non-reserved block, an unregistered class, an enumeration with no descriptor, an inconsistent reference) is `OcError::ContentId` carrying the `ContentIdError` `Engine::content_id` would return, at stage `Validation` and before any block is constructed, so it pre-empts the same refusals the budget does, and an unregistered class is refused here rather than at instantiation. The engine keeps its prior model. Only a hand-built model reaches it: measured over 1,202 documents (every tracked `.json` and `.jsonld` file and the 164 `open-control-library` CXF documents), the 145 that load have an id and a snapshot, and no outcome moved |
 | Connector labels after §7.10 unification: the `unit`, `quantity` and `displayUnit` every connector and declared boundary output carries once unification has propagated them (issue #815, owner ruling of 2026-11-23) | 8 MiB (8,388,608 bytes; `oce-validate`'s `MAX_DOCUMENT_LABEL_BYTES`) over every connector and declared output, each counted for itself: a label one output spells and unification gives to `n` inputs counts `n + 1` times, exactly as the same label written on each. No other text is propagated: `Integer`, `Boolean`, `String` and enumeration attribute sets carry none, `displayUnit` is never propagated (it counts where it is written), root input labels count through their targets, and the semantic layer's `description` and `controlledDevice` are never set from a document. The sum does not depend on order. Before component agreement: the largest tracked or `open-control-library` model carries 274 bytes (`cooling_only_controller.jsonld`), its longest label 24 | `crates/oce-validate/src/rules/label_budget.rs` | `OcError::Validate` carrying one `resource-limit-exceeded` error naming the total, with no subject. It runs **after the validator's rules** (issue #817, owner ruling of 2026-11-28): unification's own refusals (non-finite and crossed bounds, unit, quantity and bound conflicts, crossings propagation creates) and every rule of the validator, such as an unknown parameter or an inverted `Limiter`, are reported instead when the document has one, and the labels are not counted beside them. It still runs before the inventory, the first thing that copies a label for each connector, and so it **pre-empts every later refusal**: the canonical budget and a missing content id, the constructed-block, algebraic-loop and run-state refusals, semantic resolution, projection errors, the snapshot fit and a missing durable snapshot. A document past the label budget that also has one of those reports the budget. Measured: past the budget, nothing is copied for each connector before the check (0.00 copies of the label per further target, `load_budgets.rs`). The engine keeps its prior model. A receipt records the refusal at stage `Validation`, the stage the load is in |
-| Durable state snapshot of a loaded model, counted at load (issue #815, owner ruling of 2026-11-23: no new number) | `MAX_SNAPSHOT_BYTES`, 64 MiB, the snapshot cap itself: the load counts the snapshot `Engine::state_snapshot` would write, with the codec's own counting writer, plus the 8 bytes the previous frame's time adds once a frame has run, and refuses the model past the cap. This proves size and identity eligibility; capture still validates the current state, including `Stage` latches (#1051). Fixed at load: the header, the model id, the manifest's keys, connectors, schedule and input definitions, every connector's value (no catalog port is a `String`) and the number of run-state words. Can grow afterwards: a `String` parameter's value, which a host lengthens with `Engine::set_param` and `Engine::resume` (the host's own bytes); a snapshot after such an edit can still be refused (`SnapshotTooLarge`). The count equals the written snapshot for every fixture that loads and for generated shapes. It assembles the manifest (keys sharing the model's allocations; two keys naming one block compare by pointer, never by reading its IRI), counts its encoding without writing it, counts the run-state words without copying them, and drops it all: measured, past the cap, 80 further inputs of a boundary fan-out cost the refusal the same under a 1 MiB and a 2 MiB path (within 1 KiB an input). The largest tracked or `open-control-library` snapshot is 543,073 bytes. **Checked** by both CXF entry points through the shared build tail; **not re-checked** by `Engine::resume`, as above | `crates/oce-api/src/snapshot_fit.rs` | `OcError::Validate` carrying one `resource-limit-exceeded` error naming the length, the last refusal before the engine commits: after the label and canonical budgets, the validator's rules, the constructed-block, schedule and run-state refusals, semantic resolution and the projection. A receipt records the refusal at stage `Projection`, the stage the load is in: size refusals have no stage of their own (issue #817, owner ruling of 2026-11-28). **A model no durable snapshot can be taken of is refused in the same pass** (issue #817, owner ruling of 2026-11-28): any error other than too-large while counting (a block or connector with no authored identity, two blocks under one IRI, a connector in none of its owner's ports, a stateful block with no registered state contract; no real load reaches the last, because a load builds only registry blocks and `oce-blocks` holds every registered stateful class to a contract, and it is tested through a test-only block that reports none) is `OcError::State` carrying the `EngineStateError::IneligibleModel` `Engine::state_snapshot` would return, at stage `Projection`, the last refusal before the commit. The engine keeps its prior model. Only a hand-built model reaches it (measured, as in the canonical row) |
+| Program manifest and state snapshot of a loaded model, counted at load (issue #815, owner ruling of 2026-11-23: no new number; two checks since issue #1261) | `MAX_SNAPSHOT_BYTES`, 64 MiB, the cap of both formats: the load counts the manifest `Engine::program_manifest` would export and the snapshot `Engine::state_snapshot` would write, and refuses the model when either passes the cap. This proves size and identity eligibility; capture still validates the current state, including `Stage` latches (#1051). The manifest spells the names: a block's IRI in every connector key, a boundary input's IRI in every input it drives. The snapshot holds the identity, at most 256 bytes of the model id, 2 to 9 bytes for each connector and 8 for each state word, so its check cannot fail for a model whose manifest fits (at most 51 MiB, computed). Fixed at load: everything but the parameter values. Can grow afterwards: a `String` parameter's value, which a host lengthens with `Engine::set_param` and `Engine::resume` (the host's own bytes). That grows the manifest alone: an export after such an edit can be refused (`SnapshotTooLarge`), a capture cannot. Both counts equal the written lengths for every fixture that loads and for generated shapes. The load assembles the manifest and validates it (keys sharing the model's allocations; two keys naming one block compare by pointer, never by reading its IRI), and counts its encoding without holding it or reading a name; it hashes the encoding only once both lengths fit, and keeps that identity and the order of the connectors in the program record: measured, past the cap, 80 further inputs of a boundary fan-out cost the refusal the same under a 1 MiB and a 2 MiB path (within 1 KiB an input). The longest among the tracked fixtures and `open-control-library` are an export of 398,030 bytes and a snapshot of 346,935 bytes, of another program, most of it the state of long windows. **Checked** by both CXF entry points through the shared build tail; **not re-checked** by `Engine::resume`, which builds the record again without this limit | `crates/oce-api/src/snapshot_fit.rs` | `OcError::Validate` carrying one `resource-limit-exceeded` error naming the length, the last refusal before the engine commits: after the label and canonical budgets, the validator's rules, the constructed-block, schedule and run-state refusals, semantic resolution and the projection. A receipt records the refusal at stage `Projection`, the stage the load is in: size refusals have no stage of their own (issue #817, owner ruling of 2026-11-28). **A model no durable snapshot can be taken of is refused in the same pass** (issue #817, owner ruling of 2026-11-28): any error other than too-large while counting (a block or connector with no authored identity, two blocks under one IRI, a connector in none of its owner's ports, a String connector, a stateful block with no registered state contract; no real load reaches the last, because a load builds only registry blocks and `oce-blocks` holds every registered stateful class to a contract, and it is tested through a test-only block that reports none) is `OcError::State` carrying `EngineStateError::IneligibleModel`, at stage `Projection`, the last refusal before the commit. The engine keeps its prior model. Only a hand-built model reaches it (measured, as in the canonical row) |
 | String parameter values of one document | 8 MiB (8,388,608 bytes) over every parameter table, each entry counted whether or not entries share one allocation | `crates/oce-cxf/src/parameter_reads.rs` | `resource-limit-exceeded` diagnostic on the parameter whose value does not fit, before the value enters the table; an array mints none of its later elements |
 | Constructed blocks, model-wide | 4,194,304 words (32 MiB) held by the blocks outside their state: tables, gain matrices, resolved port kinds; charged by every pass that constructs blocks, each to a budget of its own | `crates/oce-blocks/src/constructed.rs` | on a CXF load, the resolver's signature probes first: a `resource-limit-exceeded` diagnostic on the block that crosses, at the `Import` stage (`OcError::Cxf`), and no later block is constructed; on a graph that passes them, the validator's probes the same way at the `Validation` stage (`OcError::Validate`); then `OcError::Build(BuildError::ConstructedTooLarge { block, requested, limit })` at instantiation, recorded as `resource-limit-exceeded`; `BlobError::ConstructedTooLarge` from the blob decoder |
 | Run state, model-wide | 4,194,304 words (32 MiB) | `crates/oce-graph/src/lib.rs` | `OcError::Build(BuildError::StateTooLarge { block, requested, limit })`, recorded as `resource-limit-exceeded`; `BlobError::StateTooLarge` from the blob decoder |
@@ -1694,8 +1956,10 @@ bytes. Neither the input limits nor these measurements guarantee a 200 MB heap b
 | Content id: time | hashing at most 4 MiB, about 8 ms (from the measured 1.84 s per GB), and sorting the records | computed |
 | Canonical bytes (`canonical_content_bytes`) | 4 MiB, plus the records | the budget |
 | Blob (`compile_blob`) | the id above; bytes holding each boundary path once, each block's parameters and each connection as two indices; the decode check is held to the constructed and run-state budgets (twice each, for the call) | computed; flat per reference, measured |
-| State snapshot | at most 64 MiB by construction at load (the snapshot-fit row above), and so after any frame; only a host's later edit that lengthens a `String` parameter can push it past, and that snapshot is refused (`SnapshotTooLarge`). Peak at most 4 times the bytes per reference, about 256 MiB at the cap, plus the run-state words | the check, and its equality with the written bytes, measured (`snapshot_fit_tests.rs`); ratio measured (`connection_endpoint_cost.rs`) |
-| Checkpoint | the manifest, counted before it is written and refused past 64 MiB; peak at most its bytes per reference | measured |
+| State snapshot | the length `Engine::state_snapshot_len` gives, at most 64 MiB by construction at load (the row above on both lengths) and after any frame or edit. No copy of an identity: 0.00 per reference, in the bytes and at the peak. `write_snapshot` into a kept buffer allocates nothing | the check, and its equality with the written bytes, measured (`snapshot_fit_tests.rs`); copies measured (`connection_endpoint_cost.rs`), allocations measured (`memory_observations.rs`) |
+| Checkpoint | the connector values (24 bytes each on a 64-bit target) and the state words; the program record is the engine's. No copy of an identity: 0.00 per reference | measured (`connection_endpoint_cost.rs`, `memory_observations.rs`) |
+| Program record | an identity, 4 bytes for each connector and one name, the model id; once for each load and once more for each engine resumed with edits: 0.00 copies of an identity per reference | measured (`connection_endpoint_cost.rs`: the load's peak and what the engine holds) |
+| Program manifest (`Engine::program_manifest`) | at most 64 MiB; only a host's later edit that lengthens a `String` parameter can push it past, and that export is refused (`SnapshotTooLarge`). It spells a block's identity in every connector key that names the block. Peak at most 4 times the bytes per reference, 3 measured; the host's `ProgramManifest` keeps the bytes and what was decoded from them | ratio measured (`connection_endpoint_cost.rs`) |
 | Topology (`Engine::topology`) | **a pointer for each reference.** Every identity and label in a `Topology` is the model's shared `Arc<str>` (issue #814), so a call costs a fixed size for each block, port, wire, boundary target and parameter whatever the identities' length: 0.00 copies of a long identity per further reference at the peak and in every byte requested, for a fan-out, a fan-in, both ends long, a boundary input fanned out, boundary outputs and a boundary input passed through. Before, the call copied the identity once per reference (a fan-out, both ends long, boundary outputs) or twice (a boundary input fanned out, a pass-through), and a wire's long source-port path was counted by no budget (about 100 GB at the admission limits, computed). The synthetic `b<id>` and `conn#<id>` names, spelled per entry, are for a block or connector with no identity, which a load refuses (issue #817), so no loaded model shows one | measured per reference (`connection_endpoint_cost.rs`) |
 | `LoadedModel` serialised (a host's serde_json of `LoadedModel.model`) | **no bound.** The JSON spells every key where it is written: the same long source-port IRI costs 1.00 copy per wire through each `ConnectionDto.from_point` (2.00 with both ends long; 0.00 for a boundary input's targets and boundary outputs), counted by neither the canonical budget nor the snapshot-fit check, and a deserialised copy gets an allocation per key. Sharing cannot remove it: the copies are the format's bytes, which stay as they are. **Computed, not run:** about 100 GB at the admission limits, from a short-named `Constant` whose long-IRI output drives many blocks. The held model shares the key (0.00 copies per wire). A host that serialises the projection should bound what it writes, or not serialise a model from an untrusted document | measured per reference (`connection_endpoint_cost.rs`); worst case computed |
 | Owned connector inventory (`Engine::io().to_vec()`) | each inventory point's path once (a boundary input's targets share one point), so at most the document's spelled paths (8 MiB written, 8 MiB more through `@context`), plus labels at most 8 MiB | computed |

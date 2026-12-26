@@ -3,7 +3,7 @@
 
 use super::{equations::trace_with_probe, *};
 use Expression::*;
-use Pass::{Emit, Update};
+use Pass::{Commit, Emit, Update};
 use Value::{Boolean, Integer, Real};
 use oce_blocks::numeric::NumericExpression;
 use std::collections::BTreeSet;
@@ -285,33 +285,6 @@ impl Witnesses {
             ],
         );
         self.run(
-            "CDL.Reals.Derivative",
-            &seed,
-            &first,
-            Update,
-            &[
-                FilterStepRatio,
-                WeightedFilterInput,
-                FilterNumerator,
-                FilteredValue,
-            ],
-        );
-        self.run(
-            "CDL.Reals.LimitSlewRate",
-            &[("Td", Real(1.))],
-            &[(0., &[Real(0.)]), (2., &[Real(1.)])],
-            Emit,
-            &[FilterIncrement, FallingStep, RisingStep],
-        );
-        let u = &[Real(1.), Real(0.), Boolean(false)][..];
-        self.run(
-            "CDL.Reals.IntegratorWithReset",
-            &[],
-            &[(0., u), (1., u)],
-            Update,
-            &[IntegralSlope, IntegralIncrement, IntegralSum],
-        );
-        self.run(
             "CDL.Reals.MovingAverage",
             &[("delta", Real(1.5))],
             &[(0., &[Real(0.)]), (1., &[Real(2.)]), (2., &[Real(0.)])],
@@ -402,22 +375,6 @@ impl Witnesses {
                 UnlimitedOutput,
             ],
         );
-        self.run(
-            "CDL.Reals.PID",
-            &[],
-            &first,
-            Update,
-            &[
-                AntiWindupNumerator,
-                AntiWindupDenominator,
-                AntiWindupCorrection,
-                CorrectedIntegralError,
-                IntegralGain,
-                IntegralSlope,
-                IntegralIncrement,
-                IntegralSum,
-            ],
-        );
         let pid = [
             (
                 "controllerType",
@@ -434,7 +391,7 @@ impl Witnesses {
             "CDL.Reals.PID",
             &pid,
             &first,
-            Update,
+            Commit,
             &[
                 DerivativeGain,
                 DerivativeTime,
@@ -448,13 +405,7 @@ impl Witnesses {
             &pid,
             &[(0., &[Real(0.), Real(0.)]), (1., &[Real(2.), Real(0.)])],
             Emit,
-            &[
-                DerivativeGain,
-                DerivativeTime,
-                DerivativeScale,
-                DerivativeDifference,
-                DerivativeTerm,
-            ],
+            &[DerivativeTerm],
         );
         self.run(
             "CDL.Reals.PIDWithReset",

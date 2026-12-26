@@ -8,7 +8,7 @@
 
 use oce_graph::blob;
 
-use crate::{BlobError, ContentId, EngineVersion, OcError};
+use crate::{BlobError, ContentId, EngineVersion, FramePeriod, OcError};
 
 /// What one compiled-schedule blob records about itself, as [`inspect_blob`] read it, and
 /// whether this build accepts it: the header facts, the class table, one record per block
@@ -50,6 +50,12 @@ pub struct BlobSummary {
     /// The id is read, never recomputed: nothing checks
     /// it against the blob's body, so it is evidence only as far as the bytes are authenticated.
     pub content_id: Option<ContentId>,
+    /// The declared frame period the blob records, which sized the program's moving windows: the
+    /// one of the engine that wrote it
+    /// ([`Engine::declared_frame_period`](crate::Engine::declared_frame_period)). `None` when it
+    /// records none, because that engine declared none. The content id does not cover it: two blobs
+    /// of one model for two periods record one content id.
+    pub frame_period: Option<FramePeriod>,
     /// The class table, in blob order.
     pub classes: Vec<BlobClass>,
     /// One record per block instance, in block id order.
@@ -224,6 +230,7 @@ pub fn inspect_blob(bytes: &[u8]) -> Result<BlobSummary, OcError> {
         format_version,
         engine_version,
         content_id,
+        frame_period,
         classes,
         instances,
         inputs,
@@ -236,6 +243,7 @@ pub fn inspect_blob(bytes: &[u8]) -> Result<BlobSummary, OcError> {
         format_version,
         engine_version,
         content_id: content_id.map(ContentId::from_digest),
+        frame_period,
         classes: classes
             .into_iter()
             .map(|class| {

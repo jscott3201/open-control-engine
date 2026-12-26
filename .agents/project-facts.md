@@ -241,11 +241,11 @@ Pin-advance PRs â€” any change under `third_party/**` or to the pin constants â€
 run per PR, `oce-cxf`'s `g36_catalog_tests` in the `crate tests` job and `oce-blocks`'s
 `registry::catalog_tests` in the determinism subset. What a pin advance gets only from `full`, or
 from the nightly after it has landed, is
-`oce-conformance`'s `conformance` binary, nine of whose modules read vendored files
+`oce-conformance`'s `conformance` binary, ten of whose modules read vendored files
 (`g36_freeze_protection_heating_coil_continuous_time`, `g36_reference_frame_rate_labels` and
 `g36_reference_provenance_labels`, which also reads the reference catalog;
 `open_modelica_event_triggers`, `open_modelica_pulse_events`, and `open_modelica_event_pulses`,
-`open_modelica_integrator_ramp`, `open_modelica_stage` and `open_modelica_stage_off_grid` through
+`open_modelica_held_inputs`, `open_modelica_integrator_ramp`, `open_modelica_stage` and `open_modelica_stage_off_grid` through
 `open_modelica_event_triggers`'s `vendored_source`), that crate's `clean_room` unit tests and `open_modelica_nand`
 binary, which pin the vendored `Nand.mo` by path, line and equation, and the doctests.
 
@@ -321,8 +321,10 @@ seeded threads and byte-compares every output.
 `tests/fixtures/blob_summary/` holds one `.json` per blob: what `oce_api::inspect_blob` reports
 for it (issue #448), compared byte for byte by the same binary. A summary moves when its blob's
 engine version, content id, class table, a class hash, a block's state length or initial-state
-CRC, or an I/O path does, and the same switch re-blesses both. Four kinds of change move them,
-deliberately:
+CRC, or an I/O path does, and the same switch re-blesses both. One more blob,
+`tests/fixtures/blob_declared_period.oceb`, records a declared frame period (issue #1313); it is
+outside the 46 and the determinism matrix, and the same test binary and switch own it. Four kinds of
+change move them, deliberately:
 
 - **A workspace version bump.** The header carries the encoder's engine version and the decoder
   accepts only its own, so every blob changes (header and CRC only) when `workspace.package.version`
@@ -383,7 +385,7 @@ snapshot its execution-state ABI revision, on the way without checking it) and c
 further in another version's bytes, so a foreign artefact reports its version before any length
 or integrity fault (issue #535;
 [which refusal wins](../docs/compiled-schedule-blob.md#which-refusal-wins)). The snapshot's
-fingerprint and trailer both cover the field, as the blob's CRC does. `state_contract_revision`
+program identity and trailer both cover the field, as the blob's CRC does. `state_contract_revision`
 and the `oce:canon1:` tag stay at 1 like every other revision, so the engine version separates
 their meanings too. So the first PR after a
 release tag that changes a format's bytes or meaning does three things: it bumps
@@ -400,12 +402,15 @@ release 0.8.0 ahead of the API pass, issue #949; `tests/engine_0_9_0_artefacts.r
 release 0.9.0 for library integration, issue #984; `tests/engine_0_10_0_artefacts.rs`
 covers release 0.10.0 for the bare `-0` change of meaning, issue #719;
 `tests/engine_0_11_0_artefacts.rs` covers release 0.11.0 for connector agreement, issue #829;
-`tests/engine_0_12_0_artefacts.rs` covers release 0.12.0 for the 0.13.0 bump, issue #1197).
+`tests/engine_0_12_0_artefacts.rs` covers release 0.12.0 for the 0.13.0 bump, issue #1197;
+`tests/engine_0_13_0_artefacts.rs` covers release 0.13.0 for the held inputs, issue #1212, and for
+the snapshot without names, issue #1261, whose layout alone refuses the old one when both carry this
+version).
 A version bump is not a release: it cuts no tag
 and leaves the unreleased fragments in `changelog.d/`. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
-`[workspace.dependencies]`) and `Cargo.lock`, the 47 determinism blob goldens (version bytes
-and CRC), the Stage trace header (the new blob hash), and the 46 G36 summaries under `blob_summary/`
+`[workspace.dependencies]`) and `Cargo.lock`, the 47 determinism blob goldens and
+`blob_declared_period.oceb` (version bytes and CRC), the Stage trace header (the new blob hash), and the 46 G36 summaries under `blob_summary/`
 (the `engine_version` line). After the blob bless, regenerate the Stage trace and digest with
 `CARGO_TARGET_DIR=target/state-verification RUSTFLAGS="--cfg oce_state_verification" OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test blob_round_trip
 the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`; do not run this unfiltered.
@@ -419,20 +424,20 @@ version examples in `docs/state-compatibility.md` and `docs/design/vectors.md`),
 gains a digit, or the execution-profile label changes length, update the hand-counted descriptor
 and record lengths in `tests/replay.rs`.
 It also moves the
-three inline state pins in `crates/oce-api/src/tests/`, because a snapshot's header, fingerprint
-and trailer carry the version: the empty-model bytes and fingerprint in `state_tests.rs` and the
-portable-vector checksum in `state_format_golden_tests.rs`. Each failing assertion prints the new
-value; the vectors beside the checksum are built there without the codec, so copy the values in
+inline state pins in `crates/oce-api/src/tests/`, because a snapshot's header, program identity
+and trailer carry the version: the empty-model bytes and identity in `state_tests.rs` and the
+portable-vector checksums and identity in `state_format_golden_tests.rs`. Each failing assertion prints the new
+value; the vectors beside the checksums are built there without the codec, so copy the values in
 and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtures/`
 (`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`,
 `state_engine_0_6_0.hex`, `state_engine_0_6_0_stage.hex`, `state_engine_0_7_0.hex`,
 `state_engine_0_8_0.hex`, `state_engine_0_9_0.hex`, `state_engine_0_10_0.hex`,
-`state_engine_0_11_0.hex`, `state_engine_0_12_0.hex`, `state_before_settled_rule.hex`) and the
-blobs beside them
+`state_engine_0_11_0.hex`, `state_engine_0_12_0.hex`, `state_engine_0_13_0.hex`,
+`state_before_settled_rule.hex`) and the blobs beside them
 (`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`, `blob_engine_0_6_0.oceb`, `blob_engine_0_7_0.oceb`,
 `blob_engine_0_8_0.oceb`, `blob_engine_0_9_0.oceb`, `blob_engine_0_10_0.oceb`,
-`blob_engine_0_11_0.oceb`, `blob_engine_0_12_0.oceb`, and the three 0.6.0 development blobs kept
-for another refusal,
+`blob_engine_0_11_0.oceb`, `blob_engine_0_12_0.oceb`, `blob_engine_0_13_0.oceb`, and the three
+0.6.0 development blobs kept for another refusal,
 `blob_trigger_scheduled_after_its_reader.oceb`,
 `blob_triggered_sampler_pre_trigger_false.oceb` and `blob_matrix_gain_with_counts.oceb`) are
 artefacts of earlier layouts or versions and never move. A test that keeps a frozen blob to
@@ -440,11 +445,11 @@ show a refusal other than its version restamps it in memory after the bump
 (`support/blob_image.rs`, `restamped`), so the refusal it observes stays the one it is about. A bump also moves the "another version" literals so
 they stay different from the current one (`compatibility_tests.rs` names the next minor), and
 the version-field arithmetic in `state_old_layout.rs` and `docs/state-compatibility.md` (the body
-length whose low six bytes spell the version: 851,968 for 0.13.0). It also moves the five golden receipts under
+length whose low six bytes spell the version: 917,504 for 0.14.0). It also moves the golden receipts under
 `crates/leverage/oce-verify/tests/fixtures/receipts/`, whose `engine_version` is inside the hashed
 part of every `receipt_id` (vectors note decision 33):
 `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, then again without the switch. The same
-switch moves the four tolerance receipts beside them and the commissioning receipts under
+switch moves the commissioning receipts under
 `tests/fixtures/commissioning/`. Their ids are also pinned from outside the crate, and no switch
 writes those pins: after the bless, run `python3 -I commissioning/run/derive_run.py
 commissioning/run > commissioning/run/oracle.txt` and the same with `change-of-value` into

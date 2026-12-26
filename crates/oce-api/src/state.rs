@@ -1,83 +1,35 @@
-//! Process-local checkpoints and canonical durable engine-state snapshots.
+//! The refusals of the state surface, the execution manifest they compare, and the checks and the
+//! commit a restore makes of either form of a state. The process-local form is in
+//! `state_checkpoint.rs`, the durable one in `state_snapshot.rs`.
 
-use std::fmt;
 use std::sync::Arc;
 
-use oce_blocks::BlockKind;
+use oce_blocks::{BlockKind, FramePeriod};
 use oce_graph::blob::EngineVersion;
-use oce_model::{Dir, Value, ValueType, enum_descriptor, enum_descriptor_by_path};
+use oce_model::{Dir, Value, enum_descriptor};
 
 use crate::engine::Engine;
 use crate::error::OcError;
+use crate::program_identity::NamedProgram;
+use crate::state_snapshot::EngineStateSnapshot;
 
 pub(crate) const FORMAT_REVISION: u32 = 1;
 pub(crate) const EXECUTION_ABI_REVISION: u32 = 1;
 pub(crate) const MAX_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Every model `oce-graph` admits fits a snapshot: its state words (at most
-/// [`oce_graph::MAX_STATE_WORDS`], 8 bytes each = 32 MiB) leave at least 32 MiB of
-/// [`MAX_SNAPSHOT_BYTES`] for connector values, the manifest and framing.
+/// The state words of every model `oce-graph` admits (at most [`oce_graph::MAX_STATE_WORDS`], 8
+/// bytes each = 32 MiB) leave at least 32 MiB of a snapshot's [`MAX_SNAPSHOT_BYTES`] for the
+/// connector values. A program whose manifest fits in as many bytes needs less than 19 MiB of
+/// them: a connector takes at most 9 bytes of a snapshot and at least 31 of a manifest.
 const _: () = assert!(
     (oce_graph::MAX_STATE_WORDS as u64) * 8 + 32 * 1024 * 1024 <= MAX_SNAPSHOT_BYTES,
-    "MAX_STATE_WORDS must leave 32 MiB of snapshot headroom"
+    "MAX_STATE_WORDS must leave 32 MiB of a snapshot for connector values"
 );
 
 pub(crate) use crate::state_snapshot::StatePortability as Portability;
 
-/// A process-local, codec-free engine-state image for deterministic branching.
-#[derive(Clone)]
-pub struct EngineCheckpoint {
-    pub(crate) image: Arc<StateImage>,
-}
-
-impl fmt::Debug for EngineCheckpoint {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("EngineCheckpoint")
-            .field("model_id_prefix", &model_id_prefix(&self.image.model_id))
-            .field("model_id_bytes", &self.image.model_id.len())
-            .field("connectors", &self.image.values.len())
-            .field("state_words", &self.image.words.len())
-            .field("time", &f64::from_bits(self.image.state_t))
-            .finish_non_exhaustive()
-    }
-}
-
-/// Canonical durable bytes for same-loaded-executable continuation in another engine process.
-///
-/// The header names the engine version that wrote the bytes, and [`Self::from_bytes`] accepts
-/// only this build's. A version is not a build: the host first authenticates an envelope binding
-/// these exact bytes to an approved build and deployment, freshness and generation, which OCE
-/// cannot do. Compatibility and the corruption checksum are not permission to actuate.
-#[derive(Clone)]
-pub struct EngineStateSnapshot {
-    pub(crate) bytes: Arc<[u8]>,
-    pub(crate) image: Arc<StateImage>,
-}
-
-impl fmt::Debug for EngineStateSnapshot {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("EngineStateSnapshot")
-            .field("format_revision", &FORMAT_REVISION)
-            .field("model_id_prefix", &model_id_prefix(&self.image.model_id))
-            .field("model_id_bytes", &self.image.model_id.len())
-            .field("blocks", &self.image.manifest.blocks.len())
-            .field("connectors", &self.image.values.len())
-            .field("state_words", &self.image.words.len())
-            .field("time", &f64::from_bits(self.image.state_t))
-            .finish_non_exhaustive()
-    }
-}
-
-fn model_id_prefix(model_id: &str) -> &str {
-    let mut end = model_id.len().min(64);
-    while !model_id.is_char_boundary(end) {
-        end -= 1;
-    }
-    &model_id[..end]
-}
-
-/// Typed failures from checkpoint or snapshot capture, decoding, state restore
-/// and run-seed conversion ([`Self::NotPristine`]).
+/// Typed failures from checkpoint or snapshot capture, decoding, state restore, the export of a
+/// program manifest and run-seed conversion ([`Self::NotPristine`]).
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum EngineStateError {
@@ -111,8 +63,13 @@ pub enum EngineStateError {
         /// Human-readable reason.
         detail: String,
     },
-    /// The encoded snapshot exceeds the fixed resource cap.
-    #[error("state snapshot is {actual_bytes} bytes; maximum is {max_bytes}")]
+    /// The bytes of a snapshot or of a program manifest exceed the fixed resource cap.
+    ///
+    /// A load refuses a program whose manifest or snapshot would, as [`OcError::Validate`], and no
+    /// run can lengthen either. So only bytes handed to a decoder get here, the export of a
+    /// program whose `String` parameter a host has lengthened, and a resume with a text too long
+    /// to have a length in the format.
+    #[error("state snapshot or program manifest is {actual_bytes} bytes; maximum is {max_bytes}")]
     SnapshotTooLarge {
         /// Actual encoded or supplied byte count.
         actual_bytes: u64,
@@ -120,15 +77,15 @@ pub enum EngineStateError {
         max_bytes: u64,
     },
     /// The fixed header names an unsupported wire-format revision.
-    #[error("unsupported state-snapshot format revision {revision}")]
+    #[error("unsupported format revision {revision} of a state snapshot or program manifest")]
     UnsupportedFormat {
         /// Unsupported revision from the byte stream.
         revision: u32,
     },
-    /// The fixed header names another engine version than this build's. A snapshot restores only
-    /// on the version that wrote it; no later field of such a snapshot is read.
+    /// The fixed header names another engine version than this build's. A snapshot restores, and a
+    /// program manifest is read, only by the version that wrote it; no later field is read.
     #[error(
-        "state snapshot written by engine {}.{}.{}; this build is {}.{}.{}",
+        "state snapshot or program manifest written by engine {}.{}.{}; this build is {}.{}.{}",
         .found.major, .found.minor, .found.patch,
         .expected.major, .expected.minor, .expected.patch
     )]
@@ -138,8 +95,11 @@ pub enum EngineStateError {
         /// This build's engine version.
         expected: EngineVersion,
     },
-    /// Bytes violate the structural or canonical encoding contract.
-    #[error("malformed or non-canonical state snapshot at byte {offset}: {detail}")]
+    /// Bytes violate the structural or canonical encoding contract. A load, and a resume with
+    /// edits, refuse with it at offset 0 a program whose own manifest would.
+    #[error(
+        "malformed or non-canonical state snapshot or program manifest at byte {offset}: {detail}"
+    )]
     MalformedSnapshot {
         /// Byte offset where validation first proves the problem.
         offset: u64,
@@ -147,14 +107,48 @@ pub enum EngineStateError {
         detail: String,
     },
     /// The integrity trailer differs from the checksum of the preceding bytes.
-    #[error("state-snapshot integrity mismatch: expected {expected}, found {found}")]
+    #[error(
+        "integrity mismatch in a state snapshot or program manifest: expected {expected}, found {found}"
+    )]
     IntegrityMismatch {
         /// Checksum recomputed from the stream.
         expected: u128,
         /// Checksum carried in the trailer.
         found: u128,
     },
-    /// The snapshot and target engine describe different executable models.
+    /// The state was captured with another declared frame period than the target engine has. Every
+    /// restore makes this check before it compares the programs, also for a program without a moving
+    /// window, so that one rule covers all of them.
+    ///
+    /// Start the target with the period the state was captured with
+    /// ([`crate::EngineOptions::frame_period`]), or start the program cold.
+    #[error(
+        "frame periods differ: the state's is {}, the target engine's is {}",
+        period_text(.snapshot), period_text(.target)
+    )]
+    FramePeriodMismatch {
+        /// The period of the snapshot or the checkpoint, `None` when none was declared.
+        snapshot: Option<FramePeriod>,
+        /// The period of the target engine, `None` when none was declared.
+        target: Option<FramePeriod>,
+    },
+    /// The state belongs to another program than the target engine's: other blocks, parameters,
+    /// wires, order or input domains, or the same under another engine version.
+    ///
+    /// The identities say that the programs differ and not where. The comparison of their manifests
+    /// names the first difference ([`crate::ProgramManifest::compare`]).
+    #[error("state belongs to program {snapshot}, target is program {target}")]
+    ProgramMismatch {
+        /// The program the snapshot or the checkpoint was taken in.
+        snapshot: Box<NamedProgram>,
+        /// The program the target engine holds.
+        target: Box<NamedProgram>,
+    },
+    /// Two programs differ at a named place ([`crate::ProgramManifest::compare`]), or a snapshot
+    /// has another execution-state ABI revision than this build.
+    ///
+    /// A restore returns it too for bytes that claim the target's program and do not have its
+    /// shape: another placement, value count or value type. No engine writes such bytes.
     #[error("incompatible execution at '{subject}': snapshot={snapshot}, target={target}")]
     IncompatibleExecution {
         /// First named manifest subject that differs.
@@ -178,6 +172,14 @@ pub enum EngineStateError {
         /// Operating system of this build.
         target_os: String,
     },
+    /// The buffer a host lent for a snapshot is shorter than the snapshot. Nothing was written.
+    #[error("snapshot buffer is {given} bytes; the snapshot takes {needed}")]
+    BufferTooSmall {
+        /// The snapshot's length ([`crate::EngineCheckpoint::snapshot_len`]).
+        needed: usize,
+        /// The length of the buffer.
+        given: usize,
+    },
     /// Durable restore was attempted after the target crossed a mutation boundary.
     #[error("durable restore target has already crossed a mutation boundary")]
     DurableTargetAdvanced,
@@ -194,6 +196,14 @@ pub enum EngineStateError {
     },
 }
 
+/// A declared period in seconds, or that there is none, as [`oce_graph::blob::BlobError`] says it.
+fn period_text(period: &Option<FramePeriod>) -> String {
+    period.map_or_else(
+        || "not declared".to_owned(),
+        |period| format!("{:?} s", period.seconds()),
+    )
+}
+
 /// A block's identity in an execution manifest.
 ///
 /// The paths are shared with the loaded graph, so the key that every one of a block's ports and
@@ -207,7 +217,6 @@ pub(crate) enum BlockKey {
         input_path: Arc<str>,
         output_path: Arc<str>,
     },
-    Dense(u32),
 }
 
 impl BlockKey {
@@ -218,7 +227,6 @@ impl BlockKey {
                 input_path,
                 output_path,
             } => format!("{input_path} -> {output_path}"),
-            Self::Dense(id) => format!("block#{id}"),
         }
     }
 }
@@ -293,43 +301,6 @@ impl WireValue {
             Self::Enum { class_path, .. } => WireValueType::Enum(class_path.clone()),
         }
     }
-
-    fn to_target_value(&self, target: ValueType) -> Result<Value, String> {
-        match (self, target) {
-            (Self::Real(bits), ValueType::Real) => Ok(Value::Real(f64::from_bits(*bits))),
-            (Self::Integer(value), ValueType::Integer) => Ok(Value::Integer(*value)),
-            (Self::Boolean(value), ValueType::Boolean) => Ok(Value::Boolean(*value)),
-            (Self::String(value), ValueType::String) => {
-                Ok(Value::String(Arc::from(value.as_str())))
-            }
-            (
-                Self::Enum {
-                    class_path,
-                    ordinal,
-                },
-                ValueType::Enum(class),
-            ) => {
-                let descriptor = enum_descriptor_by_path(class_path)
-                    .ok_or_else(|| format!("unknown enum class '{class_path}'"))?;
-                if descriptor.id != class
-                    || *ordinal == 0
-                    || *ordinal as usize > descriptor.members.len()
-                {
-                    return Err(format!(
-                        "enum value {class_path}#{ordinal} does not fit target class"
-                    ));
-                }
-                Ok(Value::Enum {
-                    class,
-                    ordinal: *ordinal,
-                })
-            }
-            _ => Err(format!(
-                "snapshot value type {:?} does not match target {target:?}",
-                self.value_type()
-            )),
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -381,67 +352,49 @@ pub(crate) struct ExecutionManifest {
     pub(crate) input_definitions: Vec<crate::state_io::InputManifestEntry>,
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct StateImage {
-    pub(crate) execution_revision: u32,
-    pub(crate) fingerprint: u128,
-    pub(crate) model_id: String,
-    pub(crate) state_t: u64,
-    pub(crate) prev_t: Option<u64>,
-    pub(crate) manifest: ExecutionManifest,
-    pub(crate) values: Vec<(ConnectorKey, WireValue)>,
-    pub(crate) words: Vec<u64>,
-    /// Bits of the skipped total: `+0.0` in every image this build captures or restores.
-    pub(crate) skipped: u64,
-}
-
 impl Engine {
-    /// Capture an opaque process-local image that may later rewind a compatible engine.
-    ///
-    /// # Errors
-    /// Returns [`EngineStateError::FrameTainted`] inside [`OcError::State`] after a frame unwind;
-    /// a partial transition is not a recovery point. Also refuses when no model is loaded,
-    /// parameter edits are pending, the state contract is incomplete, the state is invalid, or the image is too
-    /// large. The operation does not call the store or mutate the engine.
-    pub fn checkpoint(&self) -> Result<EngineCheckpoint, OcError> {
-        self.frame_preconditions()?;
-        let built = crate::state_manifest::build_manifest(self, false)?;
-        let image = self.capture_image(built)?;
-        crate::state_codec::encoded_snapshot_len(&image, true)?;
-        Ok(EngineCheckpoint {
-            image: Arc::new(image),
-        })
-    }
-
-    /// Restore a compatible process-local checkpoint, including its absolute model time.
-    ///
-    /// Unlike durable restore, this operation may rewind a running engine. Validation is complete
-    /// before any field changes; a refusal leaves engine and store state untouched.
-    ///
-    /// # Errors
-    /// Returns [`OcError::State`] if the target or checkpoint is incompatible. In Checked mode,
-    /// [`EngineStateError::Numeric`] identifies a non-finite value in the incoming image.
-    pub fn restore_checkpoint(&mut self, checkpoint: &EngineCheckpoint) -> Result<(), OcError> {
-        self.restore_preconditions(false)?;
-        let prepared = self.prepare_restore(&checkpoint.image, false)?;
-        self.commit_restore(prepared);
-        Ok(())
-    }
-
     /// Capture canonical durable continuation bytes for the loaded executable model.
     ///
     /// Persistence, build qualification, authentication, freshness, generation fencing and actuator
     /// ownership remain host-owned; this method performs no store call or evaluation. Every success
-    /// is accepted by the bounded canonical decoder; capture never returns an unparseable artifact.
+    /// has passed the walk that [`EngineStateSnapshot::from_bytes`] makes; capture never returns an
+    /// unparseable artifact.
     /// After a frame unwind, capture refuses with [`EngineStateError::FrameTainted`] so a partial
     /// transition cannot become a durable continuation.
+    ///
+    /// This is [`Self::checkpoint`] and [`crate::EngineCheckpoint::to_snapshot`] in one call, and
+    /// refuses what either refuses. A host that must not spend the time to encode between two frames makes
+    /// the two calls itself, the second on another thread. One that must not allocate keeps a
+    /// checkpoint and a buffer ([`Self::checkpoint_into`],
+    /// [`crate::EngineCheckpoint::write_snapshot`]).
     pub fn state_snapshot(&self) -> Result<EngineStateSnapshot, OcError> {
-        self.frame_preconditions()?;
-        let built = crate::state_manifest::build_manifest(self, true)?;
-        let image = self.capture_image(built)?;
-        let bytes = crate::state_codec::encode_snapshot(&image, false)?;
-        enforce_size(bytes.len())?;
-        Ok(EngineStateSnapshot::from_bytes(&bytes)?)
+        Ok(self.checkpoint()?.to_snapshot()?)
+    }
+
+    /// The length in bytes of every snapshot of the loaded program, before any is captured.
+    ///
+    /// It is the same before the first frame, after it and after any number of frames. Only a load
+    /// and a [`Self::resume`] with edits can change it, the second because a parameter can size a
+    /// block's state. So a host asks once after either and sizes its buffers and its storage. The
+    /// answer comes from the program's record in constant time.
+    ///
+    /// # Errors
+    /// [`EngineStateError::NoLoadedModel`], and [`EngineStateError::PendingParameterEdits`]
+    /// between a `set_param` and the `resume` that folds it in, inside [`OcError::State`].
+    ///
+    /// ```
+    /// use oce_api::Engine;
+    /// # fn main() -> Result<(), oce_api::OcError> {
+    /// let mut engine = Engine::new();
+    /// engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
+    /// let length = engine.state_snapshot_len()?;
+    /// assert_eq!(engine.state_snapshot()?.as_bytes().len(), length);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn state_snapshot_len(&self) -> Result<usize, OcError> {
+        self.capture_preconditions()?;
+        Ok(self.program()?.snapshot_len())
     }
 
     /// Continue a durable snapshot in a freshly loaded compatible engine.
@@ -453,11 +406,22 @@ impl Engine {
     /// evaluation or persistence call occurs. Panic/allocation failure and external effects are excluded.
     ///
     /// # Errors
-    /// Returns [`OcError::State`] if the target is no longer fresh or the snapshot is incompatible.
-    /// In Checked mode, [`EngineStateError::Numeric`] identifies a non-finite value in the incoming image.
+    /// All inside [`OcError::State`], in this order:
+    /// - [`EngineStateError::NoLoadedModel`], [`EngineStateError::PendingParameterEdits`], and
+    ///   [`EngineStateError::DurableTargetAdvanced`] if the target is no longer fresh.
+    /// - [`EngineStateError::TargetDomainMismatch`] for a target-bound snapshot of another
+    ///   architecture or operating system.
+    /// - [`EngineStateError::IncompatibleExecution`] for another execution-state ABI revision.
+    /// - [`EngineStateError::FramePeriodMismatch`] for a snapshot captured with another declared
+    ///   frame period, or with one where the target has none.
+    /// - [`EngineStateError::ProgramMismatch`] for a snapshot of another program.
+    /// - [`EngineStateError::IncompatibleExecution`] and [`EngineStateError::InvalidBlockState`]
+    ///   for a payload that is not of the program's shape, or that a block's own contract refuses.
+    /// - In Checked mode, [`EngineStateError::Numeric`] for a non-finite value in the incoming
+    ///   state.
     pub fn restore_state(&mut self, snapshot: &EngineStateSnapshot) -> Result<(), OcError> {
         self.restore_preconditions(true)?;
-        let prepared = self.prepare_restore(&snapshot.image, true)?;
+        let prepared = self.prepare_restore(snapshot)?;
         self.commit_restore(prepared);
         Ok(())
     }
@@ -472,7 +436,7 @@ impl Engine {
         Ok(())
     }
 
-    fn restore_preconditions(&self, durable: bool) -> Result<(), EngineStateError> {
+    pub(crate) fn restore_preconditions(&self, durable: bool) -> Result<(), EngineStateError> {
         self.capture_preconditions()?;
         if durable && !self.durable_restore_ready {
             return Err(EngineStateError::DurableTargetAdvanced);
@@ -480,116 +444,73 @@ impl Engine {
         Ok(())
     }
 
-    fn capture_image(
-        &self,
-        built: crate::state_manifest::BuiltManifest,
-    ) -> Result<StateImage, EngineStateError> {
-        validate_payload(
-            self,
-            &self.state.values,
-            &self.state.words,
-            self.state.t,
-            self.prev_t,
-            self.skipped,
-        )?;
-        let mut values = Vec::with_capacity(self.state.values.len());
-        for (dense, key) in built.connector_keys_by_dense.iter().enumerate() {
-            values.push((
-                key.clone(),
-                WireValue::from_value(&self.state.values[dense])?,
-            ));
-        }
-        values.sort_by(|left, right| left.0.cmp(&right.0));
-        Ok(StateImage {
-            execution_revision: EXECUTION_ABI_REVISION,
-            fingerprint: built.fingerprint,
-            model_id: self.model_id.as_str().to_owned(),
-            state_t: self.state.t.to_bits(),
-            prev_t: self.prev_t.map(f64::to_bits),
-            manifest: built.manifest,
-            values,
-            words: self.state.words.clone(),
-            skipped: self.skipped.to_bits(),
-        })
-    }
-
+    /// The state `snapshot` holds, checked against this engine. The declared period comes before the
+    /// program, so that a refusal names the cause, and the program before the payload: a snapshot
+    /// of another one says nothing about this engine's connectors. The counts come before the first
+    /// value, so nothing is reserved for a payload of another size.
     fn prepare_restore(
         &self,
-        image: &StateImage,
-        durable: bool,
+        snapshot: &EngineStateSnapshot,
     ) -> Result<PreparedRestore, EngineStateError> {
-        if durable {
-            check_target_domain(&image.manifest.portability)?;
-        }
-        if image.execution_revision != EXECUTION_ABI_REVISION {
+        let parts = &snapshot.parts;
+        check_target_domain(&snapshot.placement)?;
+        if parts.execution_revision != EXECUTION_ABI_REVISION {
             return Err(crate::state_diagnostics::incompatible(
                 "execution-state ABI revision",
-                &image.execution_revision,
+                &parts.execution_revision,
                 &EXECUTION_ABI_REVISION,
             ));
         }
-        let target = crate::state_manifest::build_manifest(self, durable)?;
-        crate::state_manifest::compare_manifests(&image.manifest, &target.manifest)?;
-        if image.fingerprint != target.fingerprint {
+        let target = self.program()?;
+        target.check_frame_period(parts.frame_period)?;
+        target.check_identity(parts.identity, snapshot.model_id())?;
+        // The identity covers the placement, so only forged bytes disagree here.
+        if snapshot.placement != target.placement {
             return Err(crate::state_diagnostics::incompatible(
-                "execution fingerprint",
-                &image.fingerprint,
-                &target.fingerprint,
+                "arithmetic portability",
+                &snapshot.placement,
+                &target.placement,
             ));
         }
-        if image.values.len() != target.connector_keys_by_dense.len() {
-            return Err(crate::state_diagnostics::incompatible(
-                "connector value count",
-                &image.values.len(),
-                &target.connector_keys_by_dense.len(),
-            ));
-        }
-        let mut values: Vec<Option<Value>> = vec![None; target.connector_keys_by_dense.len()];
-        for (key, wire_value) in &image.values {
-            let dense = target
-                .dense_by_sorted_key
-                .get(key)
-                .copied()
-                .ok_or_else(|| {
-                    crate::state_diagnostics::incompatible_text(
-                        &format!("connector {}", key.owner.subject()),
-                        "present",
-                        "missing",
-                    )
-                })?;
+        target.check_value_count(parts.value_count)?;
+        target.check_word_count(parts.word_count())?;
+        // Every entry is replaced: the order is a permutation of the target's connectors.
+        let mut values = vec![Value::Boolean(false); target.connector_count()];
+        let mut incoming = parts.values(&snapshot.bytes);
+        for dense in target.dense_order() {
+            let value = incoming.read()?;
             let want = self.model.connectors[dense].value_type;
-            let value = wire_value.to_target_value(want).map_err(|detail| {
+            values[dense] = value.of_type(want).ok_or_else(|| {
                 crate::state_diagnostics::incompatible_text(
-                    &format!("connector {}", key.owner.subject()),
-                    &detail,
+                    &format!(
+                        "connector {}",
+                        crate::state_manifest::connector_subject(&self.model, dense)
+                    ),
+                    value.type_name(),
                     &format!("{want:?}"),
                 )
             })?;
-            if values[dense].replace(value).is_some() {
-                return Err(crate::state_diagnostics::incompatible_text(
-                    &format!("connector {}", key.owner.subject()),
-                    "duplicate value",
-                    "one value",
-                ));
-            }
         }
-        let values = values
-            .into_iter()
-            .enumerate()
-            .map(|(dense, value)| {
-                value.ok_or_else(|| {
-                    crate::state_diagnostics::incompatible_text(
-                        &format!("connector#{dense}"),
-                        "missing",
-                        "present",
-                    )
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let state_t = f64::from_bits(image.state_t);
-        let prev_t = image.prev_t.map(f64::from_bits);
-        let skipped = f64::from_bits(image.skipped);
-        validate_payload(self, &values, &image.words, state_t, prev_t, skipped)?;
+        self.prepare_payload(
+            values,
+            parts.words(&snapshot.bytes).collect(),
+            parts.state_t,
+            parts.prev_t,
+            parts.skipped,
+        )
+    }
+
+    /// The checks a restore makes of a run's values, words and clock once their program is known
+    /// to be this engine's, whichever form they came in. `values` are in dense connector order.
+    pub(crate) fn prepare_payload(
+        &self,
+        values: Vec<Value>,
+        words: Vec<u64>,
+        state_t: f64,
+        prev_t: Option<f64>,
+        skipped: f64,
+    ) -> Result<PreparedRestore, EngineStateError> {
+        validate_payload(self, &values, &words, state_t, prev_t, skipped)?;
         // A clock beyond the frame-time limit would refuse every later frame; refuse it here.
         if state_t.abs() > crate::MAX_FRAME_TIME_MAGNITUDE {
             return invalid_global("model time exceeds MAX_FRAME_TIME_MAGNITUDE");
@@ -599,7 +520,7 @@ impl Engine {
                 &self.model,
                 &self.blocks,
                 &self.state,
-                &image.words,
+                &words,
                 &values,
             )
             .map_err(|fault| EngineStateError::Numeric {
@@ -609,14 +530,14 @@ impl Engine {
         }
         Ok(PreparedRestore {
             values,
-            words: image.words.clone(),
+            words,
             state_t,
             prev_t,
             skipped,
         })
     }
 
-    fn commit_restore(&mut self, prepared: PreparedRestore) {
+    pub(crate) fn commit_restore(&mut self, prepared: PreparedRestore) {
         self.state.values = prepared.values;
         self.state.words = prepared.words;
         self.state.t = prepared.state_t;
@@ -627,7 +548,8 @@ impl Engine {
     }
 }
 
-struct PreparedRestore {
+/// A checked run state, ready to replace an engine's.
+pub(crate) struct PreparedRestore {
     values: Vec<Value>,
     words: Vec<u64>,
     state_t: f64,
@@ -635,7 +557,13 @@ struct PreparedRestore {
     skipped: f64,
 }
 
-fn validate_payload(
+/// The checks of a run's state that need the loaded program: its shape, its clock and every
+/// block's own words. A capture makes them of the live state before it copies it, and a restore of
+/// the state that comes in, so what one gives out the other takes.
+///
+/// It allocates nothing but its refusals when there is a previous time. Without one it allocates
+/// a word image to compare with what the blocks initialize.
+pub(crate) fn validate_payload(
     engine: &Engine,
     values: &[Value],
     words: &[u64],
@@ -725,7 +653,7 @@ fn validate_payload(
     Ok(())
 }
 
-fn invalid_global<T>(detail: &str) -> Result<T, EngineStateError> {
+pub(crate) fn invalid_global<T>(detail: &str) -> Result<T, EngineStateError> {
     Err(EngineStateError::InvalidBlockState {
         block: "<engine>".into(),
         detail: detail.into(),
@@ -751,13 +679,16 @@ fn check_target_domain(portability: &Portability) -> Result<(), EngineStateError
 }
 
 pub(crate) fn enforce_size(actual: usize) -> Result<(), EngineStateError> {
-    let actual_bytes = u64::try_from(actual).unwrap_or(u64::MAX);
-    if actual_bytes > MAX_SNAPSHOT_BYTES {
-        Err(EngineStateError::SnapshotTooLarge {
-            actual_bytes,
-            max_bytes: MAX_SNAPSHOT_BYTES,
-        })
-    } else {
-        Ok(())
+    if u64::try_from(actual).unwrap_or(u64::MAX) > MAX_SNAPSHOT_BYTES {
+        return Err(too_large(actual));
+    }
+    Ok(())
+}
+
+/// The refusal of a length, or of a count no field of the format can hold.
+pub(crate) fn too_large(actual: usize) -> EngineStateError {
+    EngineStateError::SnapshotTooLarge {
+        actual_bytes: u64::try_from(actual).unwrap_or(u64::MAX),
+        max_bytes: MAX_SNAPSHOT_BYTES,
     }
 }

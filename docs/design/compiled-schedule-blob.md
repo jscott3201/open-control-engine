@@ -33,7 +33,8 @@ the boundary outputs.
   **No floating-point text appears anywhere.**
 - Typed values, value types and optional values use the snapshot's tag tables unchanged (table
   below).
-- Sections appear in a fixed order, each exactly once. Each has a section frame (`u32` id, `u32`
+- Sections appear in a fixed order, each exactly once, except that section 6 may be missing
+  (decision 6 as amended for issue #1313). Each has a section frame (`u32` id, `u32`
   payload length), and its payload must be consumed exactly.
 - Every list has one canonical order, stated per section. The decoder refuses a blob whose lists
   are out of order, duplicated, or carry unused entries.
@@ -56,13 +57,15 @@ the boundary outputs.
 | 0 | 4 | bytes | Magic `OCEB` (`4f 43 45 42`) |
 | 4 | 2 | `u16` | Format version, `1` |
 | 6 | 2 | `u16` | Execution profile, `1` = HostTick v1 ([execution profile](../execution-profile.md)) |
-| 8 | 6 | `u16`×3 | Encoder engine version: major, minor, patch (`0, 13, 0` today) |
+| 8 | 6 | `u16`×3 | Encoder engine version: major, minor, patch (`0, 14, 0` today) |
 | 14 | 2 | `u16` | Reserved flags, must be 0 |
 | 16 | 4 | `u32` | Total blob length in bytes, header and trailer included |
 | 20 | 32 | bytes | Content id (decision 5) |
 
 **Section frame.** Each section is `u32` section id, then `u32` payload length, then the payload.
-Ids 1 to 5 appear in that order.
+Ids 1 to 5 appear in that order. *(Amended 2026-12-25, issue #1313.)* One optional section, id 6,
+may follow them: the frame period the program was compiled for, a `u64` with the bits of its
+seconds (`docs/design/declared-frame-period.md`, section 3).
 
 **1 Classes.** The payload is a `u32` count followed by one record per class, strictly increasing by
 UTF-8 bytes of `class_path`. Every class is used by at least one instance.
@@ -145,14 +148,14 @@ only the `u32` length prefix; the UTF-8 bytes follow. It was first printed by th
 prototype at engine 0.2.0 with a placeholder class hash; it is regenerated (2026-11-21, issue #683)
 from the checked-in golden
 (`crates/oce-api/tests/fixtures/blob/generic_air_economizer_high_limits_ashrae_differential.oceb`),
-and its engine-version row and CRC are those of engine 0.13.0 (issue #1197), so the
+and its engine-version row and CRC are those of engine 0.14.0 (issue #1212), so the
 class hash, the content id and the CRC are the real bytes.
 
 ```text
 0000  4f 43 45 42                      magic "OCEB"
 0004  01 00                            format 1
 0006  01 00                            profile 1 (HostTick v1)
-0008  00 00 0d 00 00 00                engine 0.13.0
+0008  00 00 0e 00 00 00                engine 0.14.0
 000e  00 00                            flags 0
 0010  a2 01 00 00                      total length 418
 0014  92 1d be c7 83 db d3 dd 3e 8d 9a 10 00 92 8c d7
@@ -185,7 +188,7 @@ class hash, the content id and the CRC are the real bytes.
 0135  01 00 00 00                      1 output
 0139  59 00 00 00                      path str "…TCut" (89 bytes)
 0196  01 00 00 00 00 00 00 00          source connector 1, empty payload
-019e  e1 98 d3 32                      CRC-32C
+019e  84 e9 b6 29                      CRC-32C
 ```
 
 ## Decisions
@@ -370,6 +373,12 @@ ignoring a future override section. In a format that commands equipment, every b
 affect computation must be understood or refused. The only skipped bytes are `SemanticPoint`
 payloads, and OBC §7.17 makes those non-computational.
 
+*Amended 2026-12-25 (issue #1313).* Section 6 is optional and not skippable. Its absence is a
+statement, "no declared frame period", so a blob without one keeps the bytes it had. When it is
+there, every decoder reads it before it builds a block, because the period sizes state. The rule
+above stands: a decoder refuses a section it does not know, and one built before section 6 existed
+refuses a blob that has it (`TrailingBytes`).
+
 **7. Integrity.** The trailer is CRC-32C, the Castagnoli polynomial (reflected `0x82F63B78`,
 initial value and final XOR `0xFFFFFFFF`; the check value of `"123456789"` is `0xE3069283`). It
 covers every byte before the trailer. The implementation is a bitwise, table-less loop of about 15
@@ -413,7 +422,7 @@ flags.
 - string interning tables
 - endianness negotiation
 - carried state words or snapshot restore on the target
-- skippable or optional sections
+- skippable or optional sections (issue #1313 later added one optional section, decision 6)
 - an architecture stamp
 
 **11. One HostTick v1 frame driver, in the core.** The note so far decides the bytes; this
@@ -617,6 +626,7 @@ length and the trailer, so a foreign artefact of either kind reports its version
 | Item | Bytes |
 | --- | --- |
 | Fixed: header 52, five section frames 40, section counts 28, trailer 4 | 124 |
+| Declared frame period, when one is recorded: section frame 8, period 8 | 16 |
 | Per class | 12 + class-path length |
 | Per block instance, schedule entry included | 29 + 4 per port + parameters |
 | Per parameter | 4 + name length + `value`, where `value` includes its tag byte (Real/Integer 9, Boolean 2, String 5 + length, Enum 9 + class-path length) |
@@ -644,9 +654,9 @@ of it IRI text.
 
 - **Flash:** the largest blob is 17,001 bytes, in `.rodata` if it is embedded with
   `include_bytes!`, on top of the executor code.
-- **RAM:** RAM is a separate term the blob does not carry. `relief_fan_group` decodes to 4,154
-  state words (33,232 bytes), 4,109 of them in one `Reals.MovingAverage` ring. Its 621 connector
-  values come on top of that.
+- **RAM:** RAM is a separate term the blob does not carry. `relief_fan_group` decodes to 4,155
+  state words (33,240 bytes), 4,110 of them in one `Reals.MovingAverage`, nearly all its ring. Its
+  621 connector values come on top of that.
 
 ## Test plan
 

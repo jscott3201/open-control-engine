@@ -8,8 +8,8 @@ bytes, not durable storage, a replay log or permission to command equipment.
 
 The separate [canonical replay record](replay-record.md) describes one accepted frame. Optional
 start/end snapshot bytes remain sidecars in the host's authenticated ordered envelope; they are not
-embedded in a record. Replay reuses this placement policy without exposing or relabeling the private
-execution fingerprint as build authority. Neither snapshot format nor execution ABI changes for replay.
+embedded in a record. Replay reuses this placement policy without relabeling the program identity
+as build authority. Neither snapshot format nor execution ABI changes for replay.
 
 State is current/current only, with no N-1 support or conversion between builds (see the
 [host fallback checklist](host-responsibilities.md)). The historical v0.1.0 source pin has no
@@ -27,12 +27,12 @@ Before calling `EngineStateSnapshot::from_bytes`, the host authenticates a seale
 the exact snapshot bytes to its model, its approved compiled-build/deployment qualifier, freshness
 and generation. That qualifier can cover source/dependency lock, compiler, features, target and
 codegen qualification. OCE emits, accepts, stores and enforces **no build token**; the engine
-version in the header is not one. Pass only the OCE snapshot bytes after approval. A compatible
-manifest from a differently compiled implementation of the same version can pass OCE checks; that
-is not build qualification. See the [restart checklist](host-responsibilities.md#persist-engine-state-outside-the-engine).
+version in the header is not one. Pass only the OCE snapshot bytes after approval. A differently
+compiled implementation of the same version gives a program the same identity and passes OCE checks;
+that is not build qualification. See the [restart checklist](host-responsibilities.md#persist-engine-state-outside-the-engine).
 
 `CompatibilityDescriptor`, package version, catalog metadata tag, diagnostic model ID and canonical
-content id are not substitutes for either the host envelope or the state manifest. No universal
+content id are not substitutes for either the host envelope or the program identity. No universal
 identity is introduced. Differences in unused catalog entries do not affect this executable;
 changes to implementation code with unchanged descriptors belong to host build qualification.
 
@@ -40,10 +40,15 @@ changes to implementation code with unchanged descriptors belong to host build q
 
 | Operation | Contract |
 | --- | --- |
-| `checkpoint` | Owned process-local image; compatible restore can rewind. No persistence format or external authority. |
-| `state_snapshot` | Validate loaded state, stable authored identities and registered state contracts; encode and run the bounded canonical decoder before returning. Every success can be parsed by this build. No evaluation or storage calls. |
-| `from_bytes` | Refuse bytes another engine version wrote, then validate wire structure and manifest self-consistency, not compatibility with a loaded target or every class-specific state invariant. Unknown execution ABI can parse but cannot restore. |
-| `restore_state` | Check readiness, target domain, execution ABI, full manifest/fingerprint and payload before one in-memory commit. No evaluation or storage calls. |
+| `checkpoint` | Validate loaded state, then copy it into a new process-local checkpoint; compatible restore can rewind. No persistence format or external authority. |
+| `checkpoint_into` | The same, into a checkpoint the host already has. Every refusal comes before the first write, so a refused capture leaves that checkpoint bit for bit as it was. A repeated capture allocates nothing ([details](#capture-between-two-frames-encode-elsewhere)). |
+| `EngineCheckpoint::to_snapshot` | Encode a checkpoint as the bytes `state_snapshot` would have returned when it was taken, and check them with the decoder before returning. Needs no engine; runs on any thread. |
+| `EngineCheckpoint::write_snapshot` | The same bytes, checked the same way, into a buffer the host keeps. Allocates nothing. A buffer that is too short is refused with `BufferTooSmall` and not written to; of a longer one only the first `snapshot_len()` bytes are written. |
+| `state_snapshot` | `checkpoint` and `to_snapshot` in one call. Every success can be parsed by this build. No evaluation or storage calls. |
+| `state_snapshot_len` | The length of every snapshot of the loaded program, before any capture. It changes only with a load or a resume with parameter edits. |
+| `program_manifest` | Export what the program identity stands for, to store once for each program and compare with another program's. Not part of a capture ([details](#the-exported-program-manifest)). |
+| `EngineStateSnapshot::from_bytes` | Refuse bytes another engine version wrote, then check every field against its own bound. The bytes hold no names, so whether they fit a program is the restore's question. An unknown execution ABI can parse but cannot restore. |
+| `restore_state` | Check readiness, target domain, execution ABI, declared frame period, program identity and payload before one in-memory commit. No evaluation or storage calls. |
 | `restore_checkpoint` | Same prepare/commit discipline, without the startup-window restriction. Not a durable-byte bypass. |
 
 A successful load or `RunSeed::fresh_engine` opens the durable restore window.
@@ -60,6 +65,35 @@ previous accepted time and the skipped total only. The previous accepted time is
 decreasing-time guard and the time every block's next step is measured from: no block stores one
 of its own. A preprepared frame still rechecks time at execution. Retained completed
 frames remain immutable and are not restored or reissued.
+
+### Capture between two frames, encode elsewhere
+
+A checkpoint holds every connector value, the state words, the clock and a counted reference to the
+**program record**: the program's identity and placement, the declared frame period it was built for,
+its model id, the order of its connectors in the manifest, and the lengths of its manifest and its
+snapshots. The record is built once and
+never edited. A load builds it, the children of a run seed
+and all their checkpoints share it, and a resume with parameter edits replaces it for its own engine
+alone. It holds neither the model graph nor the blocks, and of the authored names only the model id,
+so a checkpoint keeps no engine alive and still encodes after its engine is gone.
+
+- **What a capture allocates.** Nothing, while the engine has a previous frame time and the
+  checkpoint has held a program at least as large. A larger program grows the two buffers, which
+  never shrink. Without a previous time (before the first frame, after a reload or a resume with
+  edits, or after restoring state from before a first frame) the check compares the state words with
+  freshly initialized ones, and allocates those for the length of the call.
+- **What restoring one compares.** An engine that holds the checkpoint's own record takes it at once.
+  That is the engine it came from, or another child of the same seed, with no edited resume since.
+  Any other engine compares the two declared periods, and then the two identities. So a child of
+  another seed, or an engine that loaded the same program alone for the same period, takes the
+  checkpoint, with its values put in that engine's connector order. An engine with another declared
+  period refuses it with `FramePeriodMismatch`, and one whose parameters or graph differ with
+  `ProgramMismatch`. Every restore then makes the payload checks below.
+
+The build of the record assembles the manifest, hashes it and drops it. It makes every check of the
+manifest's content that the decoder of an exported manifest makes, with the same words, at offset 0.
+A load, and a resume with edits, therefore refuses with `State` a program whose own export would be
+malformed. No tracked document reaches that refusal.
 
 **The skipped total** is the model time no block has integrated
 ([execution profile](execution-profile.md)). A checkpoint and a snapshot carry it beside the
@@ -83,8 +117,10 @@ without adding a state word or refusal variant.
 
 ## Compatibility and deterministic refusal
 
-OCE compares complete structures, not just a collision-prone fingerprint. Incompatible structural
-catalog/profile/executable/IO/state/target facts refuse at parse or restore as follows:
+A snapshot names its program by a SHA-256 over the whole canonical manifest, so two programs that
+differ in any structural catalog, profile, executable, IO, state or target fact have two identities.
+A restore compares the declared frame periods, then the identities, then checks the payload against
+the loaded program:
 
 | Check / first-cause order | Typed evidence |
 | --- | --- |
@@ -93,24 +129,49 @@ catalog/profile/executable/IO/state/target facts refuse at parse or restore as f
 | Header naming another engine version, before the length, trailer or body is read | `EngineVersionMismatch` with the found and expected versions |
 | Inconsistent total length | `MalformedSnapshot` at the body-length field (offset 22) |
 | Corrupted header, body or trailer after a valid version and length | `IntegrityMismatch` with computed and carried checksums |
-| Invalid tags/UTF-8/counts, duplicate or unordered sections, inconsistent references, fingerprint, flags or payload shape | `MalformedSnapshot` with deterministic offset/detail |
+| A body field outside its bound: a declared frame period that is negative, `-0.0`, infinite or NaN, a reserved field that is not zero, a tag, a length, a count, UTF-8, a time, an ordinal of 0, bytes left over | `MalformedSnapshot` with deterministic offset/detail |
+| In an exported manifest also duplicate or unordered sections and inconsistent references | `MalformedSnapshot`. An order or a repeated name names the manifest's end; a load, and a resume with edits, make the same checks of their own manifest at offset 0 |
 | Restore without a successful load; pending edits; advanced durable target | `NoLoadedModel`, `PendingParameterEdits`, `DurableTargetAdvanced`, in that order |
 | Foreign target-bound architecture or OS | `TargetDomainMismatch` before execution compatibility |
 | Different execution-state ABI, including a different transition profile | `IncompatibleExecution`, subject `execution-state ABI revision` |
-| Different manifest | `IncompatibleExecution`, first named subject in the order below |
-| Wrong fingerprint or connector mapping after matching manifest | `IncompatibleExecution` |
+| Another declared frame period, compared bit for bit, or one on a single side; for every program, with a moving window or without | `FramePeriodMismatch` with both periods, `None` where none was declared |
+| Another program: any difference in the manifest | `ProgramMismatch` with both identities and both model ids |
+| A placement field that contradicts an equal identity, which only forged bytes hold | `IncompatibleExecution`, subject `arithmetic portability` |
+| Another number of connector values, or a value of another type than its connector's | `IncompatibleExecution`, subject `connector value count` or the connector |
+| Another number of state words, or an ordinal outside its connector's enumeration | `InvalidBlockState`, block `<engine>` |
 | A non-finite skipped total | `MalformedSnapshot` at the total |
 | A finite skipped total other than `+0.0` | `InvalidBlockState`, block `<engine>` |
 | Invalid initialized/pre-first-tick words, clock relationship or class-specific state | `InvalidBlockState` |
-| Missing stable authored identities or registered state contract during capture/target construction | `IneligibleModel`; a load refuses such a model with it first (issue #817), so a model that loads is eligible |
+| Missing stable authored identities, a String connector or a missing registered state contract when the program record is built | `IneligibleModel` from the load (issue #817), or from a resume with edits, which rolls back; so a loaded model is eligible |
 
-Manifest comparison order is portability; referenced enum paths and ordered members; blocks by
+**The declared frame period.** A host can tell an engine how often it runs frames
+(`EngineOptions::frame_period`), and every `CDL.Reals.MovingAverage` then keeps only the history
+that this period needs (design note `docs/design/declared-frame-period.md`). The period changes how a run
+behaves when frames come closer than planned, so a run goes on only in an engine with the same one.
+The identity does not cover the period, only the state lengths it gives moving windows. So the period
+is compared on its own, before the identity: the refusal then names the cause, and there is one rule
+for every program. A checkpoint has the period in its program record, and writes it into the snapshots
+it encodes. A host that declares a period for the first time, or changes it, starts its programs cold.
+
+### The exported program manifest
+
+`Engine::program_manifest` returns a `ProgramManifest`: the canonical manifest of the loaded program,
+assembled for the call. A host stores one for each program, not one for each snapshot, and finds it
+again by `identity()`, which equals the `program_identity()` of the program's snapshots. When a
+restore refuses with `ProgramMismatch`, `compare` of the two programs' manifests names the first
+difference as `IncompatibleExecution`, with both sides' values.
+
+`ProgramManifest::from_bytes` accepts only the engine version that wrote the bytes, as a snapshot's
+decoder does. `compare` looks at the execution-state ABI revision first, which the manifest itself
+does not hold. Its order is then portability; referenced enum paths and ordered members; blocks by
 canonical key (key, canonical class, algebraic/stateful kind, state revision/length, raw parameter
 names and bit-exact typed values, ordered input/output bindings); connectors (key, path, declaration
 order, native type, computation unit and quantity); connections; block schedule; connector schedule;
 driver map; state-slot offsets/lengths; external input keys; boundary output identities/bindings;
 then canonical complete-frame input definitions (path, native type and effective min/max).
 
+These are the facts the identity covers, with the ABI revision and the engine version. The declared
+frame period is not one of them, and an export does not hold it.
 The input definitions include effective bounds with exact Integer/enum values and Real bits.
 Explicit bounds on each end of a signal, including direct outputs, must agree or loading fails.
 Only an Integer end still missing after agreement takes its i32 default.
@@ -147,20 +208,27 @@ rule for both artefacts. Nothing relaxes the rule before 1.0.0: there is no rang
 the field and no reader for a header without it. A version is not a build token, and the host
 envelope above still binds bytes to a model, a build and a deployment.
 
-Both integrity values cover the field. The trailer covers every header byte, and the execution
-fingerprint is taken over the version bytes as well as the ABI revision and the manifest. A
-snapshot another version wrote, with only its version bytes rewritten to this build's, fails its
-trailer (`IntegrityMismatch`); with the trailer recomputed too it fails its fingerprint
-(`MalformedSnapshot` at offset 30). Both values are FNV, not authentication: rewriting all three
+Two values cover the field. The trailer covers every header byte, and the program
+identity is taken over the version bytes as well as the ABI revision and the manifest. A
+snapshot another version wrote in this layout, with only its version bytes rewritten to this build's,
+fails its trailer (`IntegrityMismatch`). With the trailer recomputed too it parses, and a restore
+refuses it as another program (`ProgramMismatch`). Neither value has a key: rewriting all three
 yields well-formed bytes, which is what the host envelope is for.
+
+**Until 0.14.0 a snapshot carried its program's whole manifest** and a key with every connector
+value, behind a fingerprint of the manifest at offset 30 (issue #1261). This build has the declared
+frame period there and the program identity behind it, so it refuses such a snapshot as
+`MalformedSnapshot` even when the bytes carry this build's version, a fingerprint that covers it and
+a matching trailer: at offset 30 when the fingerprint starts with bits that are no period, as about
+half of all fingerprints do, and otherwise at the first later field that is outside its bound.
 
 Snapshots of earlier layouts, kept unblessed (`tests/state_old_layout.rs`). None of the three has
 a version field: its body length sits at bytes 16..24, so this build reads the low six bytes of
 that length as a version and refuses it. A fourth fixture has this build's header and names
 another version: `state_engine_0_5_0.hex`, captured on tag `v0.5.0`
-(`tests/engine_0_5_0_artefacts.rs`). It is refused with `EngineVersionMismatch` (found 0.5.0),
-and differs from this build's capture of the same state only in the version field, the
-fingerprint, the trailer and the skipped total it does not have (issue #1232). The workspace
+(`tests/engine_0_5_0_artefacts.rs`). It is refused with `EngineVersionMismatch` (found 0.5.0).
+It holds the same state and the same manifest as this build's capture and export: written by hand in
+this layout, each is the other byte for byte. The workspace
 moved to 0.6.0 for a change of meaning with no change of snapshot layout (issue #683: a Real
 parameter written as an Integer is held as a Real), and the version field is what keeps the two
 apart. A fifth is `state_engine_0_6_0.hex`, the snapshot
@@ -185,19 +253,20 @@ On 0.12.0, `tests/engine_0_11_0_artefacts.rs` checks a frozen release blob and s
 for `EngineVersionMismatch` before execution or state replacement.
 On 0.13.0, `tests/engine_0_12_0_artefacts.rs` repeats both checks with the capture from tag
 `v0.12.0` (`state_engine_0_12_0.hex`) and that tag's blob (`blob_engine_0_12_0.oceb`).
+On 0.14.0, `tests/engine_0_13_0_artefacts.rs` repeats them with the capture and the blob of tag
+`v0.13.0` (`state_engine_0_13_0.hex`, `blob_engine_0_13_0.oceb`).
 
 **Within 0.13.0 the layout changed twice on `development`**, and no release carries either earlier
 form. The Logical timing classes and `Stage` lost their previous-time word (issue #1231); then
-the seven Reals classes lost theirs and the snapshot gained the skipped total (issue #1232). The
-version field cannot separate these, so the bytes do: a snapshot without the total has a body
-eight bytes short, whatever its model, and decoding stops at `MalformedSnapshot`. Four fixtures
+the seven Reals classes lost theirs and the snapshot gained the skipped total (issue #1232). All
+of them carry a manifest, so this layout refuses them too under this build's version. Four fixtures
 under `tests/fixtures/previous_time_layout/` pin it (`tests/state_previous_time_layout.rs`,
 `tests/reals_previous_time_layout.rs`).
 
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
   1462.0.0, its body length). Given the six version bytes by hand it fails its trailer, and with
-  a recomputed trailer its fingerprint.
+  a recomputed trailer its layout.
 - `state_revision_two.hex`: the same state as releases 0.2.0 to 0.4.0 wrote it, numbered format 2
   and ABI 2. Refused with `UnsupportedFormat`; with its format field, or both numbers, edited to 1
   and the trailer recomputed, it is an unstamped header and refuses the same way.
@@ -205,51 +274,87 @@ under `tests/fixtures/previous_time_layout/` pin it (`tests/state_previous_time_
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (851,968 bytes for 0.13.0, and none under the byte cap once the patch is above
+this build's version (917,504 bytes for 0.14.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 
-The byte cap is 67,108,864 inclusive. It bounds the whole snapshot, so it also bounds the state
-words a capturable model may hold. Most classes hold a few words, but `CDL.Reals.MovingAverage`
-sizes its checkpoint ring from `delta`: 4109 words (about 33 KB) for `delta ≤ 1024 s`, about
-`4·delta` words up to 65536 s, and at most 262157 words (about 2.1 MB). A model with a few dozen
-maximum-size windows loads and runs, but `state_snapshot` refuses it with `SnapshotTooLarge`.
-Nothing checks this total at load. Integers and Real/state words are little-endian; Real payloads
+The byte cap is 67,108,864 inclusive, for a snapshot and for an exported manifest alike. Most classes hold a few words, but `CDL.Reals.MovingAverage`
+sizes its checkpoint ring from `delta`: 4110 words (about 33 KB) for `delta ≤ 1024 s`, about
+`4·delta` words up to 65536 s, and at most 262158 words (about 2.1 MB). A declared frame period `p`
+makes it smaller, about `4·delta/p` words and at least 30: half an hour takes 7214 words without one
+and 136 at a frame a minute. A model can hold 15
+maximum-size windows: a load refuses more than 4,194,304 state words (`StateTooLarge`). The load
+also counts the export and the snapshot, each against the byte cap. After it no capture can meet the
+cap: a connector takes at most 9 bytes of a snapshot and at least 31 of an export, and the state words
+at most 32 MiB. A `String` parameter that a resume lengthens is in the export alone, and only
+`program_manifest` can refuse it. Integers and Real/state words are little-endian; Real payloads
 preserve all bits, including signed zero and NaN payloads. Strings are length-prefixed UTF-8.
 Compound keys sort by complete encoded key bytes (including little-endian lengths/indices), not
 Rust numeric or natural string ordering. Named parameter and input-definition paths use UTF-8
 lexical order. Schedules and state-slot layout retain execution order/offsets; they are not freely
 permutable. Connection vector order is canonicalized; duplicate connections are noncanonical.
 
-The fixed header is 30 bytes:
+Both formats have one frame, a header of 30 bytes, a body and a trailer:
 
 | Offset | Bytes | Field |
 | --- | --- | --- |
-| 0 | 8 | Magic `OCESTAT\0` |
+| 0 | 8 | Magic: `OCESTAT\0` for a snapshot, `OCEPROG\0` for an exported manifest |
 | 8 | 4 | `u32` format revision, 1 |
 | 12 | 4 | `u32` execution-state ABI revision, 1 |
 | 16 | 6 | Engine version: major, minor, patch, each a `u16` |
 | 22 | 8 | `u64` body length |
 
-The body contains
-u128 execution fingerprint, model ID, model time bits, optional prior-time bits, length-prefixed
-manifest, keyed connector values, state words, the skipped total's eight bytes and zero reserved
-flags. A 16-byte trailer follows.
-Connector records end with optional unit and quantity (0 = absent; 1 plus string = present).
-After boundary outputs, the manifest appends a u32 input-definition count; each entry is path,
+The trailer is the FNV-1a-128 of every byte before it.
+
+A snapshot's body:
+
+| Field | Bytes |
+| --- | --- |
+| Declared frame period: the bits of the seconds, finite and greater than zero, or eight zero bytes for none | 8 |
+| Program identity | 32 |
+| Placement: tag 0 for `Portable`; tag 1 and the architecture and OS for `TargetBound`, each a `u32` length of 1 to 32 and the text | 1, or 9 + a + o |
+| Model id: `u32` length and text, cut to at most 256 bytes at a character boundary. Only for messages | 4 + n |
+| Model time | 8 |
+| Previous time: a flag, 0 or 1, and the time, zero without one and otherwise the bits of the model time | 9 |
+| Number of connector values, `u32` | 4 |
+| Each value: a tag and its payload. Real 0 and Integer 1 with 8 bytes, Boolean 2 with 1, enumeration 4 with a `u32` ordinal | 9, 9, 2, 5 |
+| Number of state words, `u64`, and the words | 8 + 8w |
+| Skipped total | 8 |
+| Reserved flags: zero | 4 |
+
+The values have no keys. They follow the manifest's connector order, which the identity covers, and
+the words follow the state slots. Everything that a run changes has a fixed width, so **the length of
+a program's snapshots is one number**: the same before the first frame, after it and after any
+other. A host can ask for it before a capture (`state_snapshot_len`), and asks again after a load
+or a resume with edits, because a parameter can size a block's state.
+
+An exported manifest's body is the model id as in the snapshot, then a `u64` length and the canonical
+manifest. Its identity is not in the bytes but computed from them. In the manifest,
+connector records end with optional unit and quantity (0 = absent; 1 plus string = present).
+After boundary outputs it has a u32 input-definition count; each entry is path,
 native type, optional typed min and optional typed max (0 = absent; 1 plus value = present).
 
-Both fingerprint and trailer use FNV-1a-128: offset `0x6c62272e07bb014262b821756295c58d`, XOR each
-byte and multiply by `0x0000000001000000000000000000013b` modulo 2^128. The fingerprint covers
-the little-endian execution ABI, the six engine-version bytes as the header writes them, then the
-canonical manifest bytes. The trailer covers all preceding
-snapshot bytes. These are **accidental-corruption checks, not cryptographic authenticity, freshness
-or adversarial collision protection**. Recomputing both can produce well-formed forged bytes.
-Host authentication binds exact bytes, not these FNV values.
+**The program identity** is a SHA-256 over the little-endian execution ABI revision, the six
+engine-version bytes as the header writes them, then the canonical manifest bytes. Every list there
+stands behind its count, every text behind its length and every choice behind its tag, so two manifests
+never have the same bytes. The model id, the execution mode, the content id and the declared frame
+period are not covered.
 
-The decoder bounds counts, lengths and charged allocation workspace; the byte cap is not a
-process peak-memory or CPU deadline guarantee. Capture also bears encoding/decoding allocation
-costs; it is not an allocation-free hot-path operation. OCE owns no filesystem. Truncation tests
+FNV-1a-128 starts at offset `0x6c62272e07bb014262b821756295c58d`, XORs each
+byte and multiplies by `0x0000000001000000000000000000013b` modulo 2^128. The trailer is an
+**accidental-corruption check, not cryptographic authenticity, freshness
+or adversarial collision protection**, and the identity says which program, not who wrote the bytes.
+Recomputing both can produce well-formed forged bytes.
+Host authentication binds exact bytes, not these values.
+
+The decoder of a snapshot walks the bytes once and allocates nothing until every field has passed.
+Then it copies the input, and for a target-bound snapshot the two short texts. A refusal allocates
+only its message, which is bounded. The decoder of an exported manifest builds the manifest: it bounds
+counts, lengths and charged allocation workspace, so a program with very long names can load and
+capture while `program_manifest` refuses it with `MalformedSnapshot`. The byte cap is not a
+process peak-memory or CPU deadline guarantee. `program_manifest` costs what the program's names and
+wires take: do not call it on a hot path. The capture between frames
+is `checkpoint_into` a kept checkpoint. OCE owns no filesystem. Truncation tests
 model partial durable bytes, not device power-loss resilience or atomic file publication.
 
 ## Portability domains and evidence limits
@@ -302,22 +407,33 @@ window. The CXF graphs are unedited copies and the vectors are the Library's sce
 `oce/vectors/v1` format (`tests/fixtures/library_rules/`):
 
 - **AHU-0016** (simultaneous heating and cooling): a `Logical.TrueDelay` persistence timer of 900 s.
-- **AHU-0004** (excessive operating-state changes): `Integers.Change`, a 3600 s
-  `Reals.MovingAverage` window and a 3600 s `Logical.TrueDelay`.
+- **AHU-0004** (excessive operating-state changes): `Integers.Change` into an `Integers.OnCounter`,
+  read every 300 s by a `Discrete.Sampler` and compared with its value an hour earlier, held by
+  twelve `Discrete.UnitDelay` stages; a 3600 s `Logical.TrueDelay`; and a second output,
+  `yWindowValid`, that is true only while the count covers a full hour with no sample skipped.
 
-For all 17 scenarios, a restart after load and after every tick, and a chained restart after every
+For all 20 scenarios, a restart after load and after every tick, and a chained restart after every
 tick, reproduce the uninterrupted run bit for bit: every boundary and internal output, and the full
 canonical state bytes. Named restarts land mid-dwell (AHU-0016 at 480 s, half way through the
-delay) and inside partly filled or draining windows (AHU-0004 at 900, 1800, 7800 and 11400 s); a
-cold start at the same point diverges in every case, so the restored state is load-bearing. The
-uninterrupted run also meets every Library expectation window. No block in either rule loses
-state across a restart.
+delay) and inside partly filled or draining windows (AHU-0004 at 900, 3000, 7800 and 11400 s); a
+cold start at the same point diverges in every case, so the restored state is load-bearing. On a
+60 s cadence, restarts also land between two sample instants, where the counter holds a change that
+the sampler has not read. The uninterrupted run also meets every Library expectation window. No
+block in either rule loses state across a restart. Neither rule holds a `Reals.MovingAverage` any
+more, so the same restarts also run over an engine-owned counter that does
+(`tests/fixtures/moving_window_count.jsonld`).
 
 Restore continues **model time**; it does not decide what a gap in that time means. If the first
 frame after a restart arrives later than one tick after the snapshot, the restored blocks treat the
 gap as elapsed time: a satisfied `TrueDelay` counts the outage toward its delay, and
-`MovingAverage` integrates the first post-restart input over the whole gap (with AHU-0004, one
-state change seen across a one-hour gap reads as twelve). The same frames would do the same in an
+`MovingAverage` holds the last input before the snapshot over the whole gap (with that counter, one
+state change seen at the last frame before a one-hour gap reads as twelve, and one seen at the first
+frame after it counts once). `IntegratorWithReset`, `TimerAccumulating`, `Derivative`,
+`LimitSlewRate` and an active `Ramp` likewise respond to that last input over the whole gap, and
+`PID` and `PIDWithReset` to that last error: a long gap ends with the output at a limit unless the
+error was near zero, and with the integral settled behind it.
+AHU-0004 watches its own sample instants: a gap that skips one clears
+`yWindowValid` and the alarm. The same frames would do the same in an
 engine that never restarted. Choosing the resume time, and whether an outage is a gap, a cold start
 or a host `NO_EVAL` window, is host frame policy.
 
@@ -328,38 +444,43 @@ or a host `NO_EVAL` window, is host frame policy.
 - `tests/state_engine_version.rs`: the header's version field against the package version and
   the blob header; byte-identical capture and restore on the same version; refusal of a
   consistent snapshot that differs by patch, minor or major only; a patched version field failing
-  the trailer and then the fingerprint; every bit of the field, every truncation and the
-  precedence against magic, format, length, trailer and body; no input-sized allocation on
-  refusal; the host's decode-then-restore path stopping at decode, with a restoring control.
+  the trailer and then, resealed, the restore as another program; every bit of the field, every
+  truncation and the precedence against magic, format, length, trailer and body; no allocation on
+  that refusal; the host's decode-then-restore path stopping at decode, with a restoring control.
 - `src/tests/state_skipped_total_tests.rs`: every skipped total but `+0.0` refused by both
   restores and by capture, in both execution modes, on a running and a fresh engine, with the
   target's bytes and restore window unchanged; non-finite totals refused by the decoder
-  (`src/tests/state_codec_tests.rs`).
+  (`src/tests/state_body_refusal_tests.rs`).
 - `tests/state_previous_time_layout.rs`, `tests/reals_previous_time_layout.rs`: blobs and
   snapshots of the two earlier 0.13.0 layouts. The blobs are refused by `ClassSignatureMismatch`
-  under an unchanged content id; the snapshots by `MalformedSnapshot`, then, with the total put
-  in by hand, by `IncompatibleExecution` at a block's state length, the target unchanged. A
-  snapshot of a model that lost no word differs from this build's capture in the total alone.
+  under an unchanged content id; the snapshots by `MalformedSnapshot`, with and without the total;
+  then, their state written by hand in this layout, by `ProgramMismatch`, with the block's state
+  length named by the comparison of the two manifests, the target unchanged. The state of a model
+  that lost no word is this build's capture byte for byte.
 - `tests/state_old_layout.rs`: three snapshots earlier layouts wrote, none with a version field,
   refused at that field or by format revision; the repeatable capture recipe of the two
   populated ones, and the connector values and state words it leaves, read out of both.
 - `tests/engine_0_5_0_artefacts.rs`: the snapshot release 0.5.0 wrote of the same recipe state,
   sound in every respect and refused by its version field, from `from_bytes` and on the host's
-  restore path; with the skipped total put in, equal to this build's capture restamped 0.5.0 by
-  hand; and refused by its trailer, then its fingerprint, when only the version bytes are edited.
+  restore path; written by hand in this layout, equal to this build's capture and its manifest to
+  this build's export; and refused by its trailer, then its layout, when only the version bytes are
+  edited or everything that covers them is recomputed.
 - `tests/engine_0_6_0_artefacts.rs`: the snapshot release 0.6.0 wrote of a model with a
   `SampleTrigger` (issue #835), sound in every respect and refused by its version field, from
-  `from_bytes` and on the host's restore path, and by its trailer, then its fingerprint, when only
-  the version bytes are edited. Unlike the 0.5.0 file it does not equal this build's capture
-  restamped: stamped with this version and given the skipped total by hand it is refused with
-  `IncompatibleExecution` at the trigger's state length, one word then and two now, and this
-  build's capture of the same state is eight bytes longer. Its second snapshot, of a `Stage` after
-  a firing frame (issue #874), is sound and refused by its version field too; edited the same way
-  it is refused with `IncompatibleExecution` at the block's state length, eight words then and
-  seven now (issue #1231: the block no longer stores its previous time).
+  `from_bytes` and on the host's restore path, and by its trailer, then its layout, when only
+  the version bytes are edited. Unlike the 0.5.0 file it is not this build's capture in another
+  layout: written by hand in this one it is refused with `ProgramMismatch`, the manifests differ
+  at the trigger's state length, one word then and two now, and this build's capture of the same
+  state is eight bytes longer. Its second snapshot, of a `Stage` after a firing frame (issue #874),
+  is sound and refused by its version field too; treated the same way it is another program whose
+  block has another state length, eight words then and seven now (issue #1231: the block no longer
+  stores its previous time).
   Its first seven words, written into this build's capture, differ from it in words 4 and 6
   alone, and the block's state contract refuses them with `InvalidBlockState`, because the
   condition word (the firing frame's own, 1) is not the condition of the other words.
+- `tests/engine_0_13_0_artefacts.rs`: the snapshot release 0.13.0 wrote, refused by its version, and,
+  with everything that covers the version recomputed for this build's, refused by its layout, with
+  and without the skipped total, the target unchanged.
 - `tests/sample_trigger_negative_start.rs` and `src/tests/word_checks/sample_trigger_negative_start.rs`: a capture before `t = 0` restores and continues bit
   for bit, and a resealed snapshot whose `SampleTrigger` region holds another index, no
   `started` flag or an unknown flag bit is refused with `InvalidBlockState`.
@@ -374,12 +495,42 @@ or a host `NO_EVAL` window, is host frame policy.
   `src/tests/state_family_tests/offline_continuation.rs` match uninterrupted execution
   bit for bit on the named, Checked slot, Reference blob and Checked blob paths.
   See [host recovery](host-responsibilities.md) and the [validation order](design/restored-clock.md).
-- `src/tests/state_manifest_refusal_tests.rs`: rechecksummed field mutation corpus, repeat typed
-  diagnostics, full snapshot/checkpoint before/after images and retained lifecycle fences; capture refuses a deliberately injected noncanonical producer image.
+- `tests/checkpoint_observations.rs`: for the frame harness's five fixtures in both modes, a
+  checkpoint's bytes equal `state_snapshot` at its moment after more frames, on another thread and
+  without its engine; a repeated capture, and one into a checkpoint that held a larger program,
+  makes no allocation.
+- `tests/snapshot_length.rs`, `tests/snapshot_buffer_allocations.rs`: one length before the first
+  frame, after it and after many, equal to `state_snapshot_len` and to the bytes written; a buffer
+  that is too short, exact and longer; no allocation in a capture and its writing into kept memory;
+  and no allocation in a refusal of `from_bytes` but its message.
+- `src/state_checkpoint_tests.rs`: every refused capture leaves the given checkpoint unchanged bit
+  for bit; restores into a sibling, a child of another seed, a separate load and the same program
+  under another dense connector order, both ways; refusals between children with different
+  parameters and one shared schedule; and nothing of an engine kept alive.
+- `src/tests/state_frame_period_tests.rs`: a snapshot and a checkpoint of another declared period
+  refused in every direction, none declared and one unit in the last place included, with and
+  without a moving window, before the identity and after the platform and the ABI, the target
+  unchanged; the children of a seed and a resume with another window keep the period and have a fresh
+  load's layout; a run restored in the middle of its window, and one whose window has warned, go on
+  bit for bit, the second without a second warning.
+- `src/state_program_tests.rs`: the record equals one built from the live engine after a load, in
+  a child, after an edited resume and after a refused one that is corrected; every strict order of
+  the manifest refuses at the record and in the decoder with one message, the first in the bytes
+  first.
+- `src/tests/state_manifest_refusal_tests.rs`: a change of every manifest field, refused by the
+  identity at a restore and named by the comparison of exports or refused by their decoder; repeat
+  typed diagnostics, full snapshot/checkpoint before/after images and retained lifecycle fences; the
+  program record refuses a deliberately injected noncanonical producer image.
+- `src/tests/state_restore_shape_tests.rs`: an equal identity over another number of values or
+  words, a value of another type and an ordinal outside its class, each refused with the target
+  unchanged.
+- `src/program_manifest_tests.rs`: every truncation and every bit of an export, with and without a
+  matching trailer; the bounds of its lengths and counts; the lifecycle refusals of the call.
 - `src/tests/state_format_golden_tests.rs`, `state_tests.rs`, `state_io.rs`: independent full
-  codec construction, checked byte/fingerprint goldens and hand-assembled domain encoding.
-- `src/tests/state_codec_tests.rs`, `state_resource_tests.rs`, `state_restore_validation_tests.rs`:
-  every truncation boundary, checksum/length/tag hostility, exact cap and one-past, block-state
+  codec construction, checked byte/identity goldens and hand-assembled domain encoding.
+- `src/tests/state_codec_tests.rs`, `state_body_refusal_tests.rs`, `state_resource_tests.rs`,
+  `state_restore_validation_tests.rs`: every truncation boundary, every single-bit change, every
+  bound of the body under a matching trailer, exact cap and one-past, block-state
   refusals and decode/capture resource checks.
 - `src/tests/state_portability_tests.rs`: all 15 actual target-bound class captures, independent
   arch/OS refusals, and artifacts consumed by the unchanged hosted state matrix.
@@ -387,8 +538,9 @@ or a host `NO_EVAL` window, is host frame policy.
   load, export and frame output identical across independently seeded hashers, with a harness
   control; no hash collection in the four `no_std` crates.
 - `tests/library_rule_state_continuation.rs`: durable restart of two unedited Library fault rules
-  (persistence timer, moving window) at every tick, chained and mid-dwell, against an
+  (persistence timer, sampled change counter) at every tick, chained and mid-dwell, against an
   uninterrupted run, with cold-start divergence controls and typed refusals on advanced or foreign
-  targets.
+  targets. The `MovingAverage` restart evidence is its `moving_average_window` module, over the
+  engine-owned counter `tests/fixtures/moving_window_count.jsonld`.
 - Existing continuation, family, lifecycle and Pre suites retain complete-frame continuation and
   current warning/state semantics. These tests qualify OCE boundaries, never host compliance.

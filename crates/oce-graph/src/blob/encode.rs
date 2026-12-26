@@ -7,11 +7,11 @@
 
 use alloc::{vec, vec::Vec};
 
-use oce_blocks::{BlockKind, PortKind, class_signature_hash};
+use oce_blocks::{BlockKind, PortKind, class_signature_hash, lookup};
 use oce_model::{Dir, Value, ValueType};
 
 use super::error::{BlobError, EncodeFault, OutputFault};
-use super::sections::{CLASSES, CONNECTIONS, INSTANCES, IO, SCHEDULE};
+use super::sections::{CLASSES, CONNECTIONS, FRAME_PERIOD, INSTANCES, IO, SCHEDULE};
 use super::wire::{Writer, crc32c, state_crc, unencodable};
 use super::{
     BlobInput, BlobOutput, BlobSource, ENGINE_VERSION, EXECUTION_PROFILE, FORMAT_VERSION, MAGIC,
@@ -27,11 +27,22 @@ use crate::MAX_STATE_WORDS;
 /// should [`decode()`](super::decode()) the result before trusting it, as
 /// `oce_api::Engine::compile_blob` does.
 ///
+/// The source gives the blocks and their frame period apart. So the encoder builds each stateful
+/// block again, from its parameters and the period
+/// ([`RegistryEntry::build`](oce_blocks::RegistryEntry::build)), and refuses the source when the
+/// two state lengths differ. It compares nothing else: blocks built for another period, or from
+/// other parameters, that have the same state length pass, and the blob records the period and the
+/// parameters that the source names. For a period that is enough, because a period may change a
+/// block only through its state length
+/// ([`Block::declare_frame_period`](oce_blocks::Block::declare_frame_period)): two periods the
+/// encoder cannot tell apart give the same blocks.
+///
 /// # Errors
 /// [`BlobError::Unencodable`] for a non-dense id, a port outside the connector arena, a connector
 /// whose type differs from its port kind, an Enum without a canonical descriptor, a non-finite Real
-/// parameter, a duplicate input path, a non-finite or crossed input bound, or a count beyond
-/// `u32`; [`BlobError::InvalidOutput`] with
+/// parameter, a stateful block whose state length differs from the one its parameters and the
+/// source's frame period give, a duplicate input path, a non-finite or crossed input bound, or a
+/// count beyond `u32`; [`BlobError::InvalidOutput`] with
 /// [`OutputFault::DuplicatePath`] for two outputs with one path; [`BlobError::UnknownClass`] for an
 /// unregistered class; [`BlobError::StateTooLarge`] for a state region beyond
 /// [`MAX_STATE_WORDS`]; [`BlobError::TooLarge`] for a result beyond [`MAX_BLOB_BYTES`].
@@ -109,6 +120,12 @@ pub fn encode(source: &BlobSource<'_>) -> Result<Vec<u8>, BlobError> {
     outputs(&mut w, source.outputs)?;
     close_section(&mut w, start)?;
 
+    if let Some(period) = source.frame_period {
+        let start = open_section(&mut w, FRAME_PERIOD);
+        w.u64(period.seconds().to_bits());
+        close_section(&mut w, start)?;
+    }
+
     let total = w.len() + 4;
     if total > MAX_BLOB_BYTES {
         return Err(BlobError::TooLarge {
@@ -161,6 +178,11 @@ fn instances(w: &mut Writer, source: &BlobSource<'_>, classes: &[&str]) -> Resul
                         block: block_index,
                         requested: u64::try_from(len).unwrap_or(u64::MAX),
                     });
+                }
+                let built = lookup(&block.class_iri)
+                    .map(|entry| entry.build(&block.params, source.frame_period).state_len());
+                if built != Some(len) {
+                    return Err(unencodable(EncodeFault::StateLengthMismatch, block_index));
                 }
                 let mut region = vec![0u64; len];
                 instance.init_state(&mut region, &block.params);

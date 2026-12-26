@@ -225,12 +225,13 @@ pub(crate) fn return_fan_airflow_inputs(t: f64) -> Vec<(String, Value)> {
 
 pub(crate) fn return_fan_direct_pressure_inputs(t: f64) -> Vec<(String, Value)> {
     let (building_pressure, min_outdoor_air_damper, supply_fan_status) = match t as u32 {
-        0 => (12.0, true, false),
-        1 => (9.009, false, true),
-        2 => (21.006, true, true),
-        3 => (-21.012, true, true),
-        4 => (135.033, true, true),
-        _ => (-264.06, true, true),
+        // Each pressure acts from its frame to the next, so the average shows it a frame later.
+        0 => (9.009, true, false),
+        1 => (21.006, false, true),
+        2 => (-21.012, true, true),
+        3 => (135.033, true, true),
+        4 => (-264.06, true, true),
+        _ => (12.0, true, true),
     };
 
     vec![

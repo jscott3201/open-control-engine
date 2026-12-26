@@ -225,7 +225,7 @@ vector file codes (verify, exit 2):
   unknown-warning-code       a diagnostic expectation names an unknown runtime warning code
 
 bind and run codes (verify, exit 2):
-  subject-load-failed           the engine refused the subject, or a text or wire subject has an error finding
+  subject-load-failed           the engine refused the subject, in Reference or in Checked execution, or a text or wire subject has an error finding
   unknown-input                 an input name matches no boundary input
   ambiguous-input               an input suffix matches several boundary inputs (candidates)
   duplicate-input               two input names of one scenario resolve to one boundary input
@@ -240,14 +240,14 @@ bind and run codes (verify, exit 2):
   value-not-representable       a number no binary64 holds exactly where a Real is read
   enum-port-unsupported         the subject has an Enum boundary input or output
   unsupported-port-type         the subject has a String boundary input or output
-  too-many-frames               the run would execute more than 16,777,216 frames, or one scenario more than replay allows
+  too-many-frames               the run would execute more than 16,777,216 frames, counting the subject in both execution modes, or one scenario more than replay allows
   when-unknown                  a when name matches no boundary input or output
   when-ambiguous                a when suffix matches several boundary inputs and outputs (candidates)
   when-not-boolean              a when name is not a Boolean input or output (path)
   tolerance-on-discrete-output  a tolerance window on a Boolean or Integer output (path)
   too-many-points               a tolerance window, or a commissioning output or run, has more points than its envelope compares
   too-many-instants             the run would compare more than 268,435,456 instants
-  too-many-load-bytes           the run would load more than 1 GiB of subject and mutant bytes
+  too-many-load-bytes           the run would load more than 1 GiB of subject bytes, counted in both execution modes, and mutant bytes
   too-many-frame-bytes          the run's frames weighted by document bytes would pass 2^40
   mutant-missing                a listed mutant was given no bytes
   mutant-unlisted               mutant bytes were given for a path the set does not list
@@ -259,7 +259,7 @@ bind and run codes (verify, exit 2):
   mutant-param-refused          a mutant refuses an edit the subject admits (cause)
   run-refused                   the engine refused a frame for a reason about the run, not the frame
   compare-refused               diagnostic pairing exceeded its work limit, or an envelope comparison gave no result (cause: reference-outside-envelope, work-limit-exceeded, ...)
-  replay-failed                 the replay stopped with an error (cause: trace-too-large, engine-setup, ...)
+  replay-failed                 the replay stopped with an error (cause: trace-too-large, engine-setup, execution-modes-differ, ...)
   window-uncovered              a window held no executed tick after a run with no refused frame
   reference-out-of-range        the commissioning spec has no reference at the index asked for
   reference-incomplete          the commissioning reference has no cxf or no window, which a run needs

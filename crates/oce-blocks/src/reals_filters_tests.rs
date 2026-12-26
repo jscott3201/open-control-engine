@@ -1,14 +1,20 @@
 //! Tests for the `CDL.Reals` slew block plus the dynamic-block contracts shared with
-//! `MovingAverage` (whose own suite is `reals_moving_average_tests`). Expected traces are hand-derived
-//! from the documented discrete recurrences. The `Derivative` suite lives in
-//! `reals_filters_derivative_tests` (split along the behavioral sub-topic).
+//! `MovingAverage` (whose own suite is `reals_moving_average_tests`). Expected traces are the
+//! continuous solution of the vendored equation with the input held from frame to frame
+//! (`docs/design/block-wise-hold.md` §2): exact by hand where it is a straight line, and otherwise
+//! the double nearest it, computed by script in exact rational arithmetic around one 90-digit
+//! exponential. The rules of the frame driver's passes are in `interval_rules`; the `Derivative`
+//! suite lives in `reals_filters_derivative_tests` (split along the behavioral sub-topic).
 
 use std::sync::Arc;
 
 use oce_model::{ParamTable, Value};
 
 use super::{Block, BlockKind, Diagnostics, LimitSlewRate, MovingAverage, NoopDiagnostics, lookup};
+use crate::held_input_test_support::{larger, units_of};
 use crate::tests::clocked_region::Region;
+
+mod interval_rules;
 
 fn input(u: f64) -> [Value; 1] {
     [Value::Real(u)]
@@ -18,15 +24,11 @@ fn init_region(block: &dyn Block) -> Region {
     Region::seeded(block, &ParamTable::default())
 }
 
-fn emit_real(block: &dyn Block, region: &Region, t: f64, u: f64) -> Value {
-    let diag = NoopDiagnostics;
-    let cx = region.ctx(t, &diag);
-    let mut out = None;
-    block.emit_from_state(&cx, &input(u), region, &mut |idx, val| {
-        assert_eq!(idx, 0);
-        out = Some(val);
-    });
-    out.expect("dynamic Reals block must emit one output")
+/// The output at `t` for `u`, without taking the frame.
+fn emitted(block: &dyn Block, region: &Region, t: f64, u: f64) -> Value {
+    let mut out = region.emitted(block, t, &input(u));
+    assert_eq!(out.len(), 1, "dynamic Reals block must emit one output");
+    out.remove(0)
 }
 
 fn tick_with_diag(
@@ -36,15 +38,9 @@ fn tick_with_diag(
     u: f64,
     diag: &dyn Diagnostics,
 ) -> Value {
-    let cx = region.ctx(t, diag);
-    let mut out = None;
-    block.emit_from_state(&cx, &input(u), region, &mut |idx, val| {
-        assert_eq!(idx, 0);
-        out = Some(val);
-    });
-    block.update_state(&cx, &input(u), region);
-    region.accept(t);
-    out.expect("dynamic Reals block must emit one output")
+    let mut out = region.frame(block, t, &input(u), diag);
+    assert_eq!(out.len(), 1, "dynamic Reals block must emit one output");
+    out.remove(0)
 }
 
 fn tick(block: &dyn Block, region: &mut Region, t: f64, u: f64) -> Value {
@@ -129,16 +125,19 @@ fn assert_real_bits(got: &Value, want: u64) {
 }
 
 #[test]
-fn dynamic_reals_contracts_are_stateful_feedthrough_not_loop_cuts() {
-    let blocks: [&dyn Block; 2] = [&LimitSlewRate::default(), &MovingAverage::default()];
-    for block in blocks {
+fn the_rate_limiter_feeds_through_and_the_moving_average_does_not() {
+    let blocks: [(&dyn Block, bool); 2] = [
+        (&LimitSlewRate::default(), true),
+        (&MovingAverage::default(), false),
+    ];
+    for (block, feeds_through) in blocks {
         assert_eq!(block.kind(), BlockKind::Stateful);
         assert_eq!(block.signature().inputs.len(), 1);
         assert_eq!(block.signature().outputs.len(), 1);
-        assert!(block.feeds_through(0, 0));
+        assert_eq!(block.feeds_through(0, 0), feeds_through);
     }
-    assert_eq!(LimitSlewRate::default().state_len(), 1);
-    assert_eq!(MovingAverage::default().state_len(), 5 + 2 * 2052);
+    assert_eq!(LimitSlewRate::default().state_len(), 2);
+    assert_eq!(MovingAverage::default().state_len(), 6 + 2 * 2052);
 }
 
 #[test]
@@ -150,41 +149,49 @@ fn dynamic_reals_outputs_canonicalize_nan_bits() {
         ..LimitSlewRate::default()
     };
     assert_real_bits(
-        &emit_real(&slew, &init_region(&slew), 0.0, negative_nan),
+        &emitted(&slew, &init_region(&slew), 0.0, negative_nan),
         0x7ff8000000000000,
     );
 
-    let moving_average = MovingAverage::default();
-    assert_real_bits(
-        &emit_real(
-            &moving_average,
-            &init_region(&moving_average),
-            0.0,
-            negative_nan,
-        ),
-        0x7ff8000000000000,
+    // The average shows its input a frame later.
+    let (trace, _) = drive(
+        &MovingAverage::default(),
+        &[(0.0, negative_nan), (1.0, 1.0)],
+    );
+    assert_trace_bits(&trace, &[0, 0x7ff8000000000000]);
+}
+
+fn real(value: &Value) -> f64 {
+    match value {
+        Value::Real(y) => *y,
+        other => panic!("expected a Real, got {other:?}"),
+    }
+}
+
+/// `got` within the kernel's stated 13 units in the last place of `scale`, the larger operand.
+#[track_caller]
+fn assert_near(got: f64, want: f64, scale: f64) {
+    let units = units_of(scale, got, want);
+    assert!(
+        units <= 13.0,
+        "got {got:e}, want {want:e}: {units} units of {scale:e}"
     );
 }
 
 #[test]
-fn limit_slew_rate_clamps_step_bounds_and_passthrough_disable() {
+fn limit_slew_rate_moves_at_the_limits_and_passes_through_when_disabled() {
     let block = LimitSlewRate {
         raising_slew_rate: 2.0,
         falling_slew_rate: -3.0,
         td: 0.1,
         enable: true,
     };
-    let steps = [(0.0, 0.0), (1.0, 10.0), (2.0, -10.0)];
+    // Each interval moves toward the input of the frame that starts it: up at 2 for a second,
+    // down at 3 for the next. The last input shows only in the held word.
+    let steps = [(0.0, 0.0), (1.0, 10.0), (2.0, -10.0), (3.0, 7.0)];
     let (trace, region) = drive(&block, &steps);
-    assert_trace_bits(
-        &trace,
-        &[
-            0x0000_0000_0000_0000,
-            0x4000_0000_0000_0000,
-            0xbff0_0000_0000_0000,
-        ],
-    );
-    assert_eq!(region[0], (-1.0f64).to_bits());
+    assert_trace_bits(&trace, &[0.0, 0.0, 2.0, -1.0].map(f64::to_bits));
+    assert_eq!(region[..], [(-1.0f64).to_bits(), 7.0f64.to_bits()]);
 
     let disabled = LimitSlewRate {
         enable: false,
@@ -192,54 +199,38 @@ fn limit_slew_rate_clamps_step_bounds_and_passthrough_disable() {
     };
     let (trace, region) = drive(&disabled, &[(0.0, 5.0), (1.0, -7.0)]);
     assert_trace_bits(&trace, &[5.0f64.to_bits(), (-7.0f64).to_bits()]);
-    assert_eq!(region[0], (-7.0f64).to_bits());
+    assert_eq!(region[..], [(-7.0f64).to_bits(); 2]);
 }
 
 #[test]
-fn limit_slew_rate_implicit_lag_is_bounded_and_fp_residue_is_pinned() {
-    let bounded = LimitSlewRate {
+fn limit_slew_rate_lag_is_the_exact_exponential_and_a_long_frame_reaches_the_input() {
+    // A hundred time constants a frame: the output is the held input itself, bit for bit.
+    let fast = LimitSlewRate {
         raising_slew_rate: 1_000.0,
         falling_slew_rate: -1_000.0,
         td: 0.01,
         enable: true,
     };
-    let (trace, region) = drive(
-        &bounded,
-        &[(0.0, 0.0), (1.0, 1.0), (2.0, 1.0), (3.0, 1.0), (4.0, 1.0)],
-    );
-    assert_trace_bits(
-        &trace,
-        &[
-            0x0000_0000_0000_0000,
-            0x3fef_aee4_1e6a_7498,
-            0x3fef_ff32_6ac1_b00b,
-            0x3fef_fffd_f6eb_1b17,
-            0x3fef_ffff_fad7_3d19,
-        ],
-    );
-    assert_eq!(region[0], 0x3fef_ffff_fad7_3d19);
+    let (trace, _) = drive(&fast, &[(0.0, 0.1), (1.0, 21.3), (2.0, 0.7), (3.0, 0.7)]);
+    assert_trace_bits(&trace, &[0.1, 0.1, 21.3, 0.7].map(f64::to_bits));
 
-    let residue = LimitSlewRate {
+    // Inside the band of 100: y moves from 0.3 toward 0.5 by 1 - e^-h.
+    let lag = LimitSlewRate {
         raising_slew_rate: 100.0,
         falling_slew_rate: -100.0,
         td: 1.0,
         enable: true,
     };
-    let (trace, region) = drive(&residue, &[(0.0, 0.3), (0.1, 0.5), (0.2, 0.5), (0.4, 0.1)]);
-    assert_trace_bits(
-        &trace,
-        &[
-            0x3fd3_3333_3333_3333,
-            0x3fd4_5d17_45d1_745c,
-            0x3fd5_6be6_9c8f_de24,
-            0x3fd2_eafb_e8de_4a30,
-        ],
-    );
-    assert_eq!(region[0], 0x3fd2_eafb_e8de_4a30);
+    let (trace, region) = drive(&lag, &[(0.0, 0.3), (0.1, 0.5), (0.2, 0.5), (0.4, 0.1)]);
+    assert_trace_bits(&trace[..2], &[0.3f64.to_bits(); 2]);
+    // 0.5 - 0.2 e^-0.1 and 0.5 - 0.2 e^-0.3.
+    assert_near(real(&trace[2]), 0.319_032_516_392_808_05, 0.5);
+    assert_near(real(&trace[3]), 0.351_836_355_863_656_4, 0.5);
+    assert_eq!(region[0], real(&trace[3]).to_bits());
 }
 
 #[test]
-fn limit_slew_rate_feedthrough_perturbation_and_determinism_are_pinned() {
+fn limit_slew_rate_reads_its_input_at_the_first_frame_only_and_is_deterministic() {
     let block = LimitSlewRate {
         raising_slew_rate: 10.0,
         falling_slew_rate: -10.0,
@@ -247,11 +238,22 @@ fn limit_slew_rate_feedthrough_perturbation_and_determinism_are_pinned() {
         enable: true,
     };
     let mut region = init_region(&block);
+    for u in [1.0, 2.0] {
+        assert_real_bits(&emitted(&block, &region, 0.0, u), u.to_bits());
+    }
     tick(&block, &mut region, 0.0, 1.0);
-    let low = emit_real(&block, &region, 0.5, 1.0);
-    let high = emit_real(&block, &region, 0.5, 2.0);
-    assert_real_bits(&low, 1.0f64.to_bits());
-    assert_real_bits(&high, 0x3ff5_5555_5555_5555);
+    for u in [1.0, 2.0] {
+        assert_real_bits(&emitted(&block, &region, 0.5, u), 1.0f64.to_bits());
+    }
+    let disabled = LimitSlewRate {
+        enable: false,
+        ..block
+    };
+    let mut region = init_region(&disabled);
+    tick(&disabled, &mut region, 0.0, 1.0);
+    for u in [1.0, 2.0] {
+        assert_real_bits(&emitted(&disabled, &region, 0.5, u), u.to_bits());
+    }
 
     let steps = [(0.0, 0.1), (0.1, 0.4), (0.3, -0.2), (0.6, 0.7)];
     let (trace_a, region_a) = drive(&block, &steps);
@@ -262,8 +264,30 @@ fn limit_slew_rate_feedthrough_perturbation_and_determinism_are_pinned() {
     assert_eq!(region_a, region_b);
 }
 
+/// The continuous solution in the form a textbook writes it, which is not the kernel's: the
+/// distance left to `v`, straight at the rate and then `band * e^-t`.
+fn textbook_response(block: &LimitSlewRate, y: f64, v: f64, h: f64) -> (f64, bool) {
+    let distance = v - y;
+    let rate = if distance > 0.0 {
+        block.raising_slew_rate
+    } else {
+        block.falling_slew_rate
+    };
+    let band = rate * block.td;
+    if distance.abs() <= band.abs() {
+        return (v - distance * crate::math::exp(-h / block.td), false);
+    }
+    let at_rate = (distance - band) / rate;
+    if h <= at_rate {
+        (y + rate * h, false)
+    } else {
+        let left = band * crate::math::exp(-(h - at_rate) / block.td);
+        (v - left, true)
+    }
+}
+
 #[test]
-fn limit_slew_rate_bound_holds_over_seeded_dt_input_sweep() {
+fn limit_slew_rate_follows_the_continuous_solution_over_a_seeded_sweep() {
     let block = LimitSlewRate {
         raising_slew_rate: 0.75,
         falling_slew_rate: -1.25,
@@ -272,51 +296,38 @@ fn limit_slew_rate_bound_holds_over_seeded_dt_input_sweep() {
     };
     let mut region = init_region(&block);
     let mut seed = 0x0ce5_1eed_u64;
-    let mut t = 0.0;
-    let mut rising_clamp_hit = false;
-    let mut falling_clamp_hit = false;
-    for step in 0..128 {
+    let mut next = |mask: u64| {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
-        let dt = 0.001 + f64::from(((seed >> 32) & 0xff) as u32) / 1270.0;
-        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
-        let u = f64::from(((seed >> 32) & 0x3ff) as u32) / 102.3 - 5.0;
-        t += dt;
-        let prev_state = (step > 0).then(|| f64::from_bits(region[0]));
-        let effective_dt = (step > 0).then(|| t - region.time());
-
-        let Value::Real(y) = tick(&block, &mut region, t, u) else {
-            panic!("LimitSlewRate emits Real");
+        f64::from(((seed >> 32) & mask) as u32)
+    };
+    let (mut t, mut held, mut last) = (0.0, 0.0, 0.0);
+    let (mut rising, mut falling, mut switched) = (0, 0, 0);
+    for step in 0..512 {
+        t += 0.001 + next(0xff) / 1270.0;
+        // Every second input is near the last output, so that intervals reach the band and end in it.
+        let u = if step % 2 == 0 {
+            last + next(0x3ff) / 4096.0 - 0.125
+        } else {
+            next(0x3ff) / 102.3 - 5.0
         };
-        if let (Some(prev), Some(dt_eff)) = (prev_state, effective_dt) {
-            let upper = block.raising_slew_rate * dt_eff;
-            let lower = block.falling_slew_rate * dt_eff;
-            let dy = y - prev;
-            assert!(
-                dy >= lower - 1e-12,
-                "dy={dy} below falling bound at dt={dt_eff}"
-            );
-            assert!(
-                dy <= upper + 1e-12,
-                "dy={dy} above raising bound at dt={dt_eff}"
-            );
-            let alpha = dt_eff / block.td;
-            let requested = (prev + alpha * u) / (1.0 + alpha);
-            let requested_dy = requested - prev;
-            if requested_dy > upper {
-                assert_eq!(y.to_bits(), (prev + upper).to_bits());
-                rising_clamp_hit = true;
-            } else if requested_dy < lower {
-                assert_eq!(y.to_bits(), (prev + lower).to_bits());
-                falling_clamp_hit = true;
-            }
+        let before = (step > 0).then(|| (f64::from_bits(region[0]), t - region.time()));
+        let y = real(&tick(&block, &mut region, t, u));
+        if let Some((prev, h)) = before {
+            let (want, switches) = textbook_response(&block, prev, held, h);
+            assert_near(y, want, larger(prev, held));
+            switched += u32::from(switches);
+            rising += u32::from(y == prev + block.raising_slew_rate * h);
+            falling += u32::from(y == prev + block.falling_slew_rate * h);
+            let slack = 1e-14;
+            assert!(y - prev <= block.raising_slew_rate * h + slack);
+            assert!(y - prev >= block.falling_slew_rate * h - slack);
+        } else {
+            assert_eq!(y.to_bits(), u.to_bits());
         }
+        (held, last) = (u, y);
     }
     assert!(
-        rising_clamp_hit,
-        "seeded sweep must exercise the rising clamp"
-    );
-    assert!(
-        falling_clamp_hit,
-        "seeded sweep must exercise the falling clamp"
+        rising > 20 && falling > 20 && switched > 20,
+        "the sweep must reach every region: {rising} {falling} {switched}"
     );
 }

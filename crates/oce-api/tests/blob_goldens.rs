@@ -147,7 +147,7 @@ fn the_worked_example_has_the_design_note_layout() {
     assert_eq!(bytes.len(), 418);
     assert_eq!(&bytes[..4], b"OCEB");
     assert_eq!(&bytes[4..8], [1, 0, 1, 0]);
-    assert_eq!(&bytes[8..14], [0, 0, 13, 0, 0, 0]);
+    assert_eq!(&bytes[8..14], [0, 0, 14, 0, 0, 0]);
     assert_eq!(&bytes[14..20], [0, 0, 0xa2, 0x01, 0, 0]);
     assert_eq!(compiled.content_id.as_str(), WORKED_EXAMPLE_CONTENT_ID);
     // Section frames at the offsets the note's dump shows.
@@ -331,4 +331,32 @@ fn the_summary_goldens_are_exactly_one_per_fixture() {
     let mut expected: Vec<String> = FIXTURES.iter().map(|name| format!("{name}.json")).collect();
     expected.sort_unstable();
     assert_eq!(on_disk, expected);
+}
+
+#[path = "support/blob_declared.rs"]
+mod blob_declared;
+
+/// The one checked-in blob that records a declared frame period (issue #1313): a catalog fixture
+/// compiled for 10 s. It is outside the 46 goldens and the determinism matrix, because no host can
+/// declare a period yet. Every determinism cell and both platform cells compare it here.
+#[test]
+fn the_declared_period_blob_matches_its_checked_in_golden_byte_for_byte() {
+    let period = blob_declared::period(blob_declared::GOLDEN_SECONDS);
+    let undeclared = compile(blob_declared::GOLDEN_FIXTURE).bytes;
+    let bytes = blob_declared::compiled_for(&undeclared, Some(period));
+    let path = blob_declared::golden_path();
+    if bless() {
+        std::fs::write(&path, &bytes).unwrap();
+        return;
+    }
+    let golden = std::fs::read(&path).unwrap();
+    assert!(
+        golden == bytes,
+        "the declared-period blob changed; bless deliberately with OCE_BLESS_BLOB=1"
+    );
+    let decoded = decode(&golden).unwrap();
+    assert_eq!(decoded.frame_period, Some(period));
+    assert!(encode(&decoded.source()).unwrap() == golden, "re-encoded");
+    let image = blob_image::Image::from_decoded(&decoded);
+    assert!(image.to_bytes() == golden, "the test-side writer");
 }

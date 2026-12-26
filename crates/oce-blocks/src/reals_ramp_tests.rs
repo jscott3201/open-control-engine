@@ -1,4 +1,6 @@
-//! Scenario tests for base `CDL.Reals.Ramp`.
+//! Scenario tests for base `CDL.Reals.Ramp`. Expected traces are the continuous solution of the
+//! vendored equation with both inputs held from frame to frame (`docs/design/block-wise-hold.md`
+//! §2), by hand. The rules of the frame driver's passes are in `interval_rules`.
 
 use std::sync::Arc;
 
@@ -7,6 +9,8 @@ use oce_model::{ParamTable, Value};
 
 use super::{Block, BlockKind, NoopDiagnostics, PortKind, Ramp, lookup};
 use crate::tests::clocked_region::Region;
+
+mod interval_rules;
 
 fn inputs(u: f64, active: bool) -> [Value; 2] {
     [Value::Real(u), Value::Boolean(active)]
@@ -17,17 +21,9 @@ fn init_region(block: &dyn Block) -> Region {
 }
 
 fn tick(block: &dyn Block, region: &mut Region, t: f64, u: f64, active: bool) -> Value {
-    let diag = NoopDiagnostics;
-    let cx = region.ctx(t, &diag);
-    let vals = inputs(u, active);
-    let mut out = None;
-    block.emit_from_state(&cx, &vals, region, &mut |idx, val| {
-        assert_eq!(idx, 0);
-        out = Some(val);
-    });
-    block.update_state(&cx, &vals, region);
-    region.accept(t);
-    out.expect("Ramp emits y")
+    let mut out = region.frame(block, t, &inputs(u, active), &NoopDiagnostics);
+    assert_eq!(out.len(), 1, "Ramp emits y");
+    out.remove(0)
 }
 
 fn drive(block: &dyn Block, steps: &[(f64, f64, bool)]) -> (Vec<Value>, Region) {
@@ -111,40 +107,37 @@ fn signature_state_and_feedthrough_are_pinned() {
     );
     assert_eq!(ramp.signature().outputs, &[PortKind::Real]);
     assert_eq!(ramp.kind(), BlockKind::Stateful);
-    // The limited value and the previous `active`; no previous time.
-    assert_eq!(ramp.state_len(), 2);
+    // The limited value, the previous `active` and the held `u`; no previous time.
+    assert_eq!(ramp.state_len(), 3);
     assert!(ramp.feeds_through(0, 0));
     assert!(ramp.feeds_through(1, 0));
 }
 
 #[test]
-fn inactive_path_passes_current_input_and_holds_internal_state() {
+fn inactive_path_passes_current_input_and_freezes_the_internal_state() {
     let ramp = Ramp {
         raising_slew_rate: 2.0,
         falling_slew_rate: -2.0,
         td: 1.0,
     };
+    // `active` is true over (0, 1] with u = 9 and over (1, 2] with u = 30, so the internal value
+    // goes 1, 3, 5: also over the interval at whose end `active` falls, where the output is
+    // already `u`. After that it is frozen.
     let (trace, region) = drive(
         &ramp,
         &[
             (0.0, 1.0, true),
-            (1.0, 3.0, true),
+            (0.0, 9.0, true),
+            (1.0, 30.0, true),
             (2.0, -9.0, false),
             (3.0, -8.0, false),
+            (500.0, -7.0, false),
         ],
     );
-    assert_trace_bits(
-        &trace,
-        &[
-            1.0f64.to_bits(),
-            2.0f64.to_bits(),
-            (-9.0f64).to_bits(),
-            (-8.0f64).to_bits(),
-        ],
-    );
+    assert_trace_bits(&trace, &[1.0, 1.0, 3.0, -9.0, -8.0, -7.0].map(f64::to_bits));
     assert_eq!(
-        region[0],
-        2.0f64.to_bits(),
+        region[..],
+        [5.0f64.to_bits(), 0, (-7.0f64).to_bits()],
         "source y_internal holds while inactive even though y passes current u through"
     );
 }
@@ -163,17 +156,11 @@ fn active_rising_reinitializes_to_current_input_on_the_same_tick() {
             (1.0, 10.0, true),
             (2.0, 20.0, true),
             (3.0, 20.0, true),
+            (4.0, 20.0, true),
         ],
     );
-    assert_trace_bits(
-        &trace,
-        &[
-            0.0f64.to_bits(),
-            10.0f64.to_bits(),
-            10.5f64.to_bits(),
-            11.0f64.to_bits(),
-        ],
-    );
+    // The interval after the reset is steady at its own `u`; the one after that moves.
+    assert_trace_bits(&trace, &[0.0, 10.0, 10.0, 10.5, 11.0].map(f64::to_bits));
     assert_eq!(region[0], 11.0f64.to_bits());
 }
 
@@ -186,24 +173,27 @@ fn held_active_limits_rising_and_falling_steps() {
     };
     let (trace, region) = drive(
         &ramp,
-        &[(0.0, 0.0, true), (1.0, 10.0, true), (2.0, -10.0, true)],
+        &[
+            (0.0, 0.0, true),
+            (1.0, 10.0, true),
+            (2.0, -10.0, true),
+            (3.0, 7.0, true),
+        ],
     );
-    assert_trace_bits(
-        &trace,
-        &[0.0f64.to_bits(), 2.0f64.to_bits(), (-1.0f64).to_bits()],
-    );
-    assert_eq!(region[0], (-1.0f64).to_bits());
+    assert_trace_bits(&trace, &[0.0, 0.0, 2.0, -1.0].map(f64::to_bits));
+    assert_eq!(region[..], [(-1.0f64).to_bits(), 1, 7.0f64.to_bits()]);
 }
 
 #[test]
 fn default_td_is_ramp_specific_not_limit_slew_rate_default() {
-    let ramp = Ramp {
-        raising_slew_rate: 2.0,
-        falling_slew_rate: -2.0,
-        td: 2.0 * 0.001,
-    };
-    let (trace, _) = drive(&ramp, &[(0.0, 0.0, true), (1.0, 10.0, true)]);
-    assert_trace_bits(&trace, &[0.0f64.to_bits(), 2.0f64.to_bits()]);
+    // `Ramp`'s default is a thousandth of the rising rate, so half a second into a step of 1 the
+    // output is still at the rate; `LimitSlewRate`'s ten times the rate would put it in the lag.
+    let ramp = (lookup("CDL.Reals.Ramp").unwrap().make)(&ParamTable::default());
+    let (trace, _) = drive(
+        ramp.as_ref(),
+        &[(0.0, 0.0, true), (0.0, 1.0, true), (0.5, 1.0, true)],
+    );
+    assert_trace_bits(&trace, &[0.0, 0.0, 0.5].map(f64::to_bits));
 }
 
 #[test]
@@ -266,11 +256,10 @@ fn non_finite_inputs_are_panic_free_and_nan_outputs_are_canonicalized() {
             (0.0, 0.0, true),
             (1.0, f64::INFINITY, true),
             (2.0, f64::NEG_INFINITY, true),
+            (3.0, 0.0, true),
         ],
     );
-    assert!(active_trace[0].bit_eq(&Value::Real(0.0)));
-    assert!(active_trace[1].bit_eq(&Value::Real(1.0)));
-    assert!(active_trace[2].bit_eq(&Value::Real(0.0)));
+    assert_trace_bits(&active_trace, &[0.0, 0.0, 1.0, 0.0].map(f64::to_bits));
     assert_eq!(
         active_region[0],
         0.0f64.to_bits(),

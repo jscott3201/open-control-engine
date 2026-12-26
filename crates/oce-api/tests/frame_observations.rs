@@ -4,10 +4,11 @@
 #![allow(clippy::print_stdout)]
 
 use allocation_counter::measure;
-use oce_api::{AssertEvent, ConnectorId, Engine, ExecutionMode, Value};
+use oce_api::{AssertEvent, ConnectorId, Engine, EngineOptions, ExecutionMode, FramePeriod, Value};
 use std::hint::black_box;
 use std::time::Instant;
 
+mod checkpoint_observations;
 mod memory_observations;
 mod slot_cost_observations;
 
@@ -39,8 +40,24 @@ const CASES: &[(&str, &[u8], usize, usize)] = &[
     ),
 ];
 
-fn setup(bytes: &[u8], mode: ExecutionMode) -> (Engine, Vec<(String, Value)>) {
-    let mut engine = Engine::with_execution_mode(mode);
+/// A published fault rule with four moving windows, one of 120 s and three of 900 s, and the step
+/// in seconds that its library runs it at. The harnesses observe it with that step declared as the
+/// frame period and without a period.
+const WINDOWED_RULE: (&[u8], f64) = (
+    include_bytes!("fixtures/library_rules/AHU-0022/graph.cxf.jsonld"),
+    30.0,
+);
+
+fn options(mode: ExecutionMode, frame_period: Option<f64>) -> EngineOptions {
+    let mut options = EngineOptions::default();
+    options.execution_mode = mode;
+    options.frame_period =
+        frame_period.map(|seconds| FramePeriod::from_seconds(seconds).expect("a legal period"));
+    options
+}
+
+fn setup(bytes: &[u8], options: &EngineOptions) -> (Engine, Vec<(String, Value)>) {
+    let mut engine = Engine::with_options(options.clone());
     engine.load_cxf(bytes).unwrap();
     let observations = engine
         .input_definitions()
@@ -67,7 +84,7 @@ fn named_frame_allocations(mode: ExecutionMode) {
     assert_eq!(positive.count_total, 1);
     assert_eq!(positive.bytes_total, 1024);
     for &(name, bytes, output_count, warning_count) in CASES {
-        let (mut engine, observations) = setup(bytes, mode);
+        let (mut engine, observations) = setup(bytes, &options(mode, None));
         let pairs: Vec<_> = observations
             .iter()
             .map(|(p, v)| (p.as_str(), v.clone()))
@@ -144,7 +161,7 @@ fn report_frame_latency(mode: ExecutionMode) {
     const BATCH: usize = 2048;
     const SAMPLES: usize = 5;
     for &(name, bytes, _, _) in CASES {
-        let (mut native, observations) = setup(bytes, mode);
+        let (mut native, observations) = setup(bytes, &options(mode, None));
         let pairs: Vec<_> = observations
             .iter()
             .map(|(p, v)| (p.as_str(), v.clone()))

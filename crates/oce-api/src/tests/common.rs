@@ -33,6 +33,16 @@ pub(super) fn output_image(engine: &Engine) -> Vec<(String, Value)> {
         .collect()
 }
 
+/// Build the record of the model `engine` holds now, after a test edited `engine.model` in place
+/// past every admission check, and give it to the engine.
+pub(super) fn record_edited_model(engine: &mut Engine) -> Result<(), crate::EngineStateError> {
+    let source = engine.manifest_source();
+    let any = crate::state_program::any_length;
+    let program = crate::state_program::ProgramRecord::build(&source, &engine.model_id, any)?;
+    engine.program = Some(Arc::new(program));
+    Ok(())
+}
+
 /// Submit explicitly supplied complete observations through the sole execution boundary.
 pub(super) fn advance(
     engine: &mut Engine,
@@ -45,7 +55,7 @@ pub(super) fn advance(
 
 /// Synthetic complete observations for inventory/snapshot tests, not numeric oracles or host policy.
 /// Choose zero when in-domain, otherwise a declared bound. Never read prior connector values.
-pub(super) fn advance_synthetic(
+pub(crate) fn advance_synthetic(
     engine: &mut Engine,
     time: f64,
 ) -> Result<crate::CompletedFrame, OcError> {
@@ -75,12 +85,12 @@ pub(super) fn advance_synthetic(
 /// Tiny hand-builder for a flattened [`ModelGraph`]: dense block/connector ids are assigned in
 /// declaration order (so `decl_order == id`), which is exactly what the deterministic scheduler
 /// tie-breaks on. Keeps the exit-criteria graphs readable without a parser.
-pub(super) struct Mb {
+pub(crate) struct Mb {
     m: ModelGraph,
 }
 
 impl Mb {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             m: ModelGraph::new(),
         }
@@ -88,7 +98,7 @@ impl Mb {
 
     /// Append a block with `ins` input connectors and `outs` output connectors (typed), plus its
     /// ground params; returns `(block, input connector ids, output connector ids)`.
-    pub(super) fn block(
+    pub(crate) fn block(
         &mut self,
         class: &str,
         ins: &[ValueType],
@@ -121,12 +131,12 @@ impl Mb {
         (bid, in_ids, out_ids)
     }
 
-    pub(super) fn connect(&mut self, from: ConnectorId, to: ConnectorId) {
+    pub(crate) fn connect(&mut self, from: ConnectorId, to: ConnectorId) {
         self.m.connections.push(Connection { from, to });
     }
 
     /// The model, given the identities every load requires through [`identified`].
-    pub(super) fn finish(self) -> ModelGraph {
+    pub(crate) fn finish(self) -> ModelGraph {
         identified(self.m)
     }
 }
@@ -143,12 +153,12 @@ impl Mb {
 ///
 /// The names are the synthetic ones the facade already shows for an unnamed block or connector,
 /// so these do not move: a block's parameter paths (`b<id>.<name>`) and topology name (`b<id>`),
-/// and a connector's point, input and output path (`conn#<id>`). Three things do move for a model
+/// and a connector's point, input and output path (`conn#<id>`). Two things do move for a model
 /// named here, and no test pins them: the resolved model's block keys in `LoadedModel.model`
-/// (`b<id>` where an unnamed block was `block#<id>`), the model id synthesized from that
-/// projection when the load names no model IRI, and a checkpoint's block keys (authored where
-/// they were dense). Reserved lowering blocks stay unnamed, as a CXF load leaves them: a
-/// pass-through is keyed by its two connectors' paths. An IRI a test set itself is kept.
+/// (`b<id>` where an unnamed block was `block#<id>`), and the model id synthesized from that
+/// projection when the load names no model IRI. Reserved lowering blocks stay unnamed, as a CXF
+/// load leaves them: a pass-through is keyed by its two connectors' paths. An IRI a test set itself
+/// is kept.
 pub(crate) fn identified(mut model: ModelGraph) -> ModelGraph {
     for block in &mut model.blocks {
         let reserved = oce_blocks::catalog()

@@ -1,7 +1,7 @@
 //! Trigger timing of the five event-triggered CDL classes against OpenModelica (issue #670).
 //!
 //! `OnCounter`, `TriggeredSampler`, `TriggeredMax`, `IntegratorWithReset` and `PIDWithReset`
-//! (PI) each ran in the pinned OpenModelica 1.25.1 container from a pilot model under
+//! (PI) each ran in the pinned OpenModelica 1.27.1 container from a pilot model under
 //! `tools/openmodelica-event-reference/events/`, in two scenarios at 1 s frames with every input
 //! held: the trigger true from the initial instant, falling and rising again
 //! (`initially_true`), and the control, the trigger false at the initial instant and rising at
@@ -40,7 +40,7 @@ use crate::block_harness::{
 };
 
 pub(crate) const IMAGE: &str = "openmodelica/openmodelica@sha256:\
-79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864";
+ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824";
 const FRAMES: usize = 10;
 
 const fn port(name: &'static str, kind: crate::block_harness::SignalKind) -> Port {
@@ -552,7 +552,7 @@ pub(crate) fn assert_run_record(
 ) {
     let field = |key: &str| record[key].as_str().expect(key).to_owned();
     for (key, value) in [
-        ("omc", "OpenModelica 1.25.1"),
+        ("omc", "OpenModelica 1.27.1"),
         ("image", IMAGE),
         ("architecture", "arm64"),
         (
@@ -579,19 +579,30 @@ pub(crate) fn assert_run_record(
 /// modules: this module is the one place the `conformance` binary's event evidence reads the
 /// vendored tree.
 pub(crate) fn vendored_source(class: &str) -> &'static [u8] {
-    if class == "CDL.Logical.Change" {
-        return include_bytes!(
-            "../../../third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/Logical/Change.mo"
-        );
+    macro_rules! source {
+        ($path:literal) => {
+            include_bytes!(concat!(
+                "../../../third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/",
+                $path
+            ))
+        };
     }
-    if class == "CDL.Integers.Stage" {
-        return include_bytes!(
-            "../../../third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/Integers/Stage.mo"
-        );
+    match class {
+        "CDL.Conversions.BooleanToReal" => source!("Conversions/BooleanToReal.mo"),
+        "CDL.Integers.Stage" => source!("Integers/Stage.mo"),
+        "CDL.Logical.Change" => source!("Logical/Change.mo"),
+        "CDL.Logical.Sources.SampleTrigger" => source!("Logical/Sources/SampleTrigger.mo"),
+        "CDL.Logical.TimerAccumulating" => source!("Logical/TimerAccumulating.mo"),
+        "CDL.Reals.Derivative" => source!("Reals/Derivative.mo"),
+        "CDL.Reals.LimitSlewRate" => source!("Reals/LimitSlewRate.mo"),
+        "CDL.Reals.Limiter" => source!("Reals/Limiter.mo"),
+        "CDL.Reals.MovingAverage" => source!("Reals/MovingAverage.mo"),
+        "CDL.Reals.PID" => source!("Reals/PID.mo"),
+        "CDL.Reals.Ramp" => source!("Reals/Ramp.mo"),
+        _ => classes()
+            .into_iter()
+            .find(|evidence| evidence.case.class_path == class)
+            .map(|evidence| evidence.vendored)
+            .unwrap_or_else(|| panic!("no vendored source for {class}")),
     }
-    classes()
-        .into_iter()
-        .find(|evidence| evidence.case.class_path == class)
-        .map(|evidence| evidence.vendored)
-        .unwrap_or_else(|| panic!("no vendored source for {class}"))
 }

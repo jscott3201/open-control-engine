@@ -21,7 +21,7 @@ MAX_MANIFEST = 256 * 1024
 GENERATION_CONTRACT = "crates/oce-cxf/tests/open_modelica_reliefs_reference/generation-revision.json"
 GENERATION_CONTRACT_FORMAT = "oce-openmodelica-reliefs-generation-contract-v2"
 GENERATION_REVISION_ROLE = "execution_checkout_observation"
-INDEX = "sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864"
+INDEX = "sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824"
 ARM_RAW = "0ade646840638ef01778856188c8aa411f41ac6d8b5316d82aa0b96f617a2046"
 ARM_CLAMP_RAW = "012a8a7040aa869ff99292216f7ad62fe92dc63dc02de4e43a45f727bf2c4a90"
 HEADER = '"time","uOutDam_max","uOutDam_min","uRetDam_max","uRetDam_min","uTSup","yOutDam","yRetDam"'
@@ -42,8 +42,8 @@ CLAMP_CONSTANT_INPUT_BITS = [
 Y_OUT = "3fd0000000000000 3fd0000000000000 3fe2000000000000 3fec000000000000 3fec000000000000 3fec000000000000 3fec000000000000".split()
 Y_RET = "3fe8000000000000 3fe8000000000000 3fe8000000000000 3fe8000000000000 3fdc000000000000 3fc0000000000000 3fc0000000000000".split()
 ARCH = {
-    "arm64": ("linux/arm64", "arm64", "aarch64", "aarch64", "sha256:39e8b9658bb24910b4ffd7b88604a6d3a0bb9bcd08b7dfa7cd4e9910537729e4", "sha256:9ad21ddf90a42a39a4c3d784c84fdb6a097721d1a1b8ca2188739ac50de52666"),
-    "amd64": ("linux/amd64", "amd64", "x86_64", "x86_64", "sha256:92d0779a01e7d43ed4d5ecb4cfd9754cb259b30673ddb454b5a32e3eb8665f11", "sha256:0c81120bb392de44cab0e9ff6818d0a44afad657d5b401f25e148fa6c26e5347"),
+    "arm64": ("linux/arm64", "arm64", "aarch64", "aarch64", "sha256:a7f9f5f747a6a2ee98bbace787a6946e03d61282fee8ac1058ee71adce05b89d", "sha256:815ce9b5874b37051d84ac30ad193b0bac9f045255c3e58f7c108fe8bcaa1892"),
+    "amd64": ("linux/amd64", "amd64", "x86_64", "x86_64", "sha256:1fa776fd2f03cdcfc03db6f6ac69888dd48c8eca442034495b178dc73b96dc40", "sha256:b258212dc7d7af95baf9f6224f6eadc52432e819a400de39b9aaa206817ae59c"),
 }
 ARCH_FILES = {
     "architecture.json", "reliefs.canonical.csv", "reliefs-run-a.raw.csv", "reliefs-run-b.raw.csv",
@@ -329,7 +329,7 @@ def log_contract(path, architecture, token, model, raw_digest, revision, generat
         "selected_model": model, "container_architecture": container, "modelica_path": "", "events_enabled": "default_true", "simflags": "empty",
         "root_write_probe": "read-only", "source_write_probe": "read-only", "reference_write_probe": "read-only",
         "network_route_lines": "1", "cgroup_memory_max": "2147483648", "cgroup_pids_max": "256", "cgroup_cpu_max": "400000 100000",
-        "per_file_limit_bytes": "67108864", "output_directory_limit_bytes": "268435456", "gcc_version": "11.4.0", "binutils_version": "2.38", "glibc_version": "2.35", "omc_version": "OpenModelica 1.25.1",
+        "per_file_limit_bytes": "67108864", "output_directory_limit_bytes": "268435456", "gcc_version": "11.4.0", "binutils_version": "2.38", "glibc_version": "2.35", "omc_version": "OpenModelica 1.27.1",
         "reliefs_source": "/sources/buildings/Buildings/Controls/OBC/ASHRAE/G36/AHUs/MultiZone/VAV/Economizers/Subsequences/Modulations/Reliefs.mo",
         "line_source": "/sources/buildings/Buildings/Controls/OBC/CDL/Reals/Line.mo", "min_source": "/sources/buildings/Buildings/Controls/OBC/CDL/Reals/Min.mo", "max_source": "/sources/buildings/Buildings/Controls/OBC/CDL/Reals/Max.mo", "cdl_constant_source": "/sources/buildings/Buildings/Controls/OBC/CDL/Reals/Sources/Constant.mo", "real_input_source": "/sources/buildings/Buildings/Controls/OBC/CDL/Interfaces/RealInput.mo", "real_output_source": "/sources/buildings/Buildings/Controls/OBC/CDL/Interfaces/RealOutput.mo", "msl_constant_source": "/sources/modelica/Modelica/Blocks/Sources.mo", "time_table_source": "/sources/modelica/Modelica/Blocks/Sources.mo",
         "Modelica": "4.1.0", "Buildings": "14.0.0", "omc_warning_count": "0", "raw_sha256": raw_digest, "runner_complete": "1",
@@ -535,7 +535,7 @@ def expected_sources():
 
 def expected_manifest_records(canonical_sha):
     scope = {"class": "Buildings.Controls.OBC.ASHRAE.G36.AHUs.MultiZone.VAV.Economizers.Subsequences.Modulations.Reliefs", "scenario": "source_default_dyadic_regions", "parameters": {"uMin": "-0.25", "uMax": "0.25", "uOutDamMax": "0", "uRetDamMin": "0"}, "inputs": ["uTSup", "uOutDam_min", "uOutDam_max", "uRetDam_min", "uRetDam_max"], "outputs": ["yOutDam", "yRetDam"], "comparison": "exact_finite_f64_bits", "global_tier3_status": "skipped"}
-    image = {"repository": "openmodelica/openmodelica", "tag": "v1.25.1-minimal", "index_digest": INDEX, "platforms": [{"platform": ARCH[name][0], "manifest_digest": ARCH[name][4], "config_digest": ARCH[name][5]} for name in ["arm64", "amd64"]]}
+    image = {"repository": "openmodelica/openmodelica", "tag": "v1.27.1-minimal", "index_digest": INDEX, "platforms": [{"platform": ARCH[name][0], "manifest_digest": ARCH[name][4], "config_digest": ARCH[name][5]} for name in ["arm64", "amd64"]]}
     simulation = {"method": "dassl", "start_time": "0", "stop_time": "420", "number_of_intervals": 7, "tolerance": "1e-9", "output_format": "csv", "variable_filter": "^(uTSup|uOutDam_min|uOutDam_max|uRetDam_min|uRetDam_max|yOutDam|yRetDam)$", "simflags": "", "event_emission": True, "raw_header": HEADER}
     projection = {"columns": COLUMNS, "grouping": "contiguous_equal_f64_bits", "group_selection": "last", "tuple_selection": "initial_then_first_complete_five_input_tuple_change", "normalize_times": False, "raw_rows": 21, "grouped_rows": 14, "canonical_rows": 7, "group_sizes": GROUPS, "raw_time_bits": RAW_TIME_BITS, "selected_source_rows": SOURCE_ROWS, "canonical_time_bits": TIME_BITS, "canonical_input_bits": {"uTSup": U_T_SUP_BITS, "uOutDam_min": [CONSTANT_INPUT_BITS[0]] * 7, "uOutDam_max": [CONSTANT_INPUT_BITS[1]] * 7, "uRetDam_min": [CONSTANT_INPUT_BITS[2]] * 7, "uRetDam_max": [CONSTANT_INPUT_BITS[3]] * 7}}
     outputs = {"yOutDam": Y_OUT, "yRetDam": Y_RET}

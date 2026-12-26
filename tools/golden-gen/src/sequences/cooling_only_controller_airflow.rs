@@ -1,7 +1,9 @@
 //! Airflow, system-request, and alarm behavior for CoolingOnly.Controller.
 
+use crate::held_pi::HeldPi;
+
 use super::cooling_only_controller_timing::{SamplerState, TrueDelayState};
-use super::{buildings_line, clamp, greater_hysteretic, hysteresis, less_hysteretic};
+use super::{buildings_line, greater_hysteretic, hysteresis, less_hysteretic};
 
 const DESIGN_MINIMUM_FLOW: f64 = 0.5;
 const DESIGN_COOLING_MAXIMUM_FLOW: f64 = 1.5;
@@ -31,12 +33,18 @@ pub(super) struct DamperOutput {
 }
 
 /// Dampers hysteresis and PI-with-reset state.
-#[derive(Default)]
 pub(super) struct DamperState {
     supply_warm: bool,
-    integrator: f64,
-    previous_time: Option<f64>,
-    previous_fan: bool,
+    controller: HeldPi,
+}
+
+impl Default for DamperState {
+    fn default() -> Self {
+        Self {
+            supply_warm: false,
+            controller: HeldPi::new(0.5, 300.0, 0.9, 0.0, 1.0, 0.0),
+        }
+    }
 }
 
 impl DamperState {
@@ -76,25 +84,9 @@ impl DamperState {
         let normalized_setpoint = airflow_setpoint / DESIGN_COOLING_MAXIMUM_FLOW;
         let normalized_measurement = input.discharge_airflow / DESIGN_COOLING_MAXIMUM_FLOW;
         let error = normalized_setpoint - normalized_measurement;
-        let proportional = 0.5 * error;
-        // `when trigger then reinit(I.y, y_reset - P)` with y_reset = 0.01 at the instant the fan
-        // status rises, never at the first row (initialisation); the reset row emits from the
-        // reinitialised integrator and skips its Euler step (it covers the interval before).
-        let reset = self.previous_time.is_some() && input.supply_fan_status && !self.previous_fan;
-        if reset {
-            self.integrator = 0.01 - proportional;
-        }
-        let unlimited = proportional + self.integrator;
-        let pid_output = clamp(unlimited, 0.0, 1.0);
-        let dt = self
-            .previous_time
-            .map_or(0.0, |previous| (t - previous).max(0.0));
-        if !reset {
-            let anti_windup = (unlimited - pid_output) / (0.5 * 0.9);
-            self.integrator += (0.5 / 300.0) * (error - anti_windup) * dt;
-        }
-        self.previous_time = Some(t);
-        self.previous_fan = input.supply_fan_status;
+        let pid_output = self
+            .controller
+            .output_with_reset(t, error, input.supply_fan_status, 0.01);
 
         DamperOutput {
             airflow_setpoint,

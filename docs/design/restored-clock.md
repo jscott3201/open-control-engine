@@ -43,8 +43,8 @@ seconds-scale dwells unless specified.
 | `Timer` | Continuing true emits time since entry and can set `passed`; a new rise starts at zero, a fall clears. |
 | `TimerAccumulating` | Adds `dt` only across true endpoints; reset wins. |
 | `TrueHoldWithReset`, `Proof` | A held true ages unless cleared; Proof evaluates its delays and inner timer on this sample. |
-| `IntegratorWithReset` | Emits prior state, stores one Euler step with current `k * u` over the gap; a reset event emits and stores the reset value instead. |
-| `PID`, `PIDWithReset` in PI/PID mode | One integral step with the anti-windup correction; a reset event replaces that step. |
+| `IntegratorWithReset` | Emits prior state, stores one Euler step with current `k * u` over the gap; a reset event emits and stores the reset value instead. (Since issue #1212: advances over the gap with the held `k * u`, then emits.) |
+| `PID`, `PIDWithReset` in PI/PID mode | One integral step with the anti-windup correction; a reset event replaces that step. (Since issue #1214: the exact response over the gap to the held error, bounded for any gap.) |
 
 Other outcomes in `crates/oce-blocks/src/` are distinct from Stage's stored edge:
 
@@ -63,6 +63,9 @@ Other outcomes in `crates/oce-blocks/src/` are distinct from Stage's stored edge
   the step. Enabled `LimitSlewRate` filters first, then clamps the increment between
   falling and rising rates times `dt`; those bounds can themselves overflow. Disabled
   or on its first frame it passes input through (`pid.rs`, `reals_filters.rs`, `dynamics.rs`).
+  (Issues #1213 and #1214 replaced these steps with exact responses to a held input. An overflowing
+  `dt / T` is there a decay that is complete, and no finite operand overflows the step of
+  `Derivative`, `LimitSlewRate` or the PID's filter.)
 - **Preflight refusal.** With a one-second period and zero shift, `SampleTrigger`
   already fails at `-1e300`. Sampled `Discrete` blocks can start there with a local
   origin but cannot take the jump. The lattice index must be finite in `[-2^63, 2^63)`;

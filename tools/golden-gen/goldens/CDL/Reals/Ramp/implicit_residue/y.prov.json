@@ -3,7 +3,7 @@
   "scenario": "implicit_residue",
   "signal": "y",
   "tier": "A",
-  "source": "closed-form discrete recurrence from Buildings CDL.Reals.Ramp.mo plus the project-wide implicit Reals dynamics convention; re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine",
+  "source": "closed-form solution of Buildings CDL.Reals.Ramp.mo for inputs held from each frame to the next (docs/design/block-wise-hold.md); re-derivation from Buildings CDL sources sharing the pinned libm kernel / documented recurrence with the engine",
   "value_kind": "Real",
   "compare_regime": "Real banded/bit-exact (rtoly~1e-9; exact f64 ops -> bit-exact)",
   "n_samples": 4,
@@ -14,8 +14,9 @@
     { "name": "u", "value_kind": "Real", "values": [0.3, 0.5, 0.5, 0.1] },
     { "name": "active", "value_kind": "Boolean", "values": [1.0, 1.0, 1.0, 1.0] }
   ],
-  "input": "scenario=implicit_residue; raisingSlewRate=100, fallingSlewRate=-100, Td=1; non-dyadic decimal times/inputs",
-  "reference_rule": "large slew bounds leave the implicit one-pole recurrence visible, pinning f64 residue from non-dyadic dt and inputs",
+  "input": "scenario=implicit_residue; raisingSlewRate=100, fallingSlewRate=-100, Td=1; non-dyadic decimal times/inputs; the name dates from the implicit step this golden first pinned",
+  "reference_rule": "the slew bounds are never reached, so each interval is the lag y+(u-y)*(1-exp(-h/Td)) with the u of its start, pinning f64 residue from non-dyadic steps and inputs",
+  "math_library": "libm 0.2.16, default-features=false, pure Rust deterministic math",
   "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
   "generator": "golden-gen 0.0.0",
   "depends_on_oce_blocks": false

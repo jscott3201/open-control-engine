@@ -468,7 +468,8 @@ enum Command {
     /// Stdout is the receipt when the run reaches a verdict: exit 0 when every scenario (with
     /// --commission, every compared output) passed, 1 when one failed or the run checked nothing.
     /// Anything that prevents a verdict is exit 2 with the JSON report. With --out the receipt
-    /// goes to DIR/receipt.json and the report to stdout.
+    /// goes to DIR/receipt.json and the report to stdout. Each scenario of a vector set also runs in
+    /// Checked execution, the mode a host runs by default; a frame it refuses fails the scenario.
     #[command(override_usage = VERIFY_USAGE)]
     Verify(VerifyArgs),
     /// Replay CSV observations and print the per-frame trace.

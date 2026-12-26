@@ -48,6 +48,8 @@ pub(crate) struct Report {
     findings: Vec<Value>,
     errors: Vec<Value>,
     fields: Map<String, Value>,
+    /// Lines of the human-readable rendering that explain the verdict.
+    notes: Vec<String>,
     /// The verdict line of the human-readable rendering.
     verdict: String,
     /// The input names an error's `at` locates it at in the human-readable rendering.
@@ -80,6 +82,7 @@ impl Report {
             findings: Vec::new(),
             errors: Vec::new(),
             fields: Map::new(),
+            notes: Vec::new(),
             verdict: String::new(),
             places: Vec::new(),
         }
@@ -275,6 +278,12 @@ impl Report {
         self.verdict = verdict.into();
     }
 
+    /// Add a line to the human-readable rendering, before the verdict. The JSON report has no such
+    /// line: a command states the same facts there in a field of its own.
+    pub(crate) fn note(&mut self, note: String) {
+        self.notes.push(note);
+    }
+
     pub(crate) fn command(&self) -> &'static str {
         self.command
     }
@@ -329,7 +338,7 @@ impl Report {
         text
     }
 
-    /// The human-readable rendering: one line per finding and error, then the verdict, with
+    /// The human-readable rendering: one line per finding, error and note, then the verdict, with
     /// every CXF invisible character in a quoted string written as an escape
     /// ([`printable`]).
     pub(crate) fn to_human(&self) -> String {
@@ -364,6 +373,9 @@ impl Report {
                 field("code"),
                 field("detail"),
             ));
+        }
+        for note in &self.notes {
+            out.push_str(&format!("{place}: {}\n", printable(note)));
         }
         let verdict = printable(&self.verdict);
         match &input {
@@ -495,22 +507,23 @@ mod tests {
         let mut report = Report::new("import", Some(hostile.to_owned()));
         report.error_at("no-root", hostile, None, &Facts::about(hostile));
         report.finding_raw(hostile, hostile, hostile, "author");
+        report.note(hostile.to_owned());
         report.verdict(hostile);
         let human = report.to_human();
         let escaped =
             "a\\u{001B}[31mb\\u{0007}c\\u{000A}d\\u{202E}e\\u{009B}f\\u{200B}g\\u{2028}h\\u{2029}i";
         assert_eq!(printable(hostile), escaped);
-        // Three lines, and the only control characters left are their own line feeds.
-        assert_eq!(human.matches('\n').count(), 3, "{human:?}");
+        // Four lines, and the only control characters left are their own line feeds.
+        assert_eq!(human.matches('\n').count(), 4, "{human:?}");
         assert!(
             human
                 .chars()
                 .all(|c| c == '\n' || !oce_api::is_cxf_invisible(c)),
             "{human:?}"
         );
-        // The input name twice, a finding's code, subject and detail, an error's detail, the input name
-        // in the verdict line and the verdict.
-        assert_eq!(human.matches(escaped).count(), 8, "{human:?}");
+        // The input name on each of the four lines, a finding's code, subject and detail, an error's
+        // detail, the note and the verdict.
+        assert_eq!(human.matches(escaped).count(), 10, "{human:?}");
     }
 
     #[test]

@@ -1,23 +1,35 @@
-//! Scalar first-order dynamic `CDL.Reals` blocks: `Derivative` and `LimitSlewRate`.
+//! The first-order continuous `CDL.Reals` blocks `Derivative` and `LimitSlewRate`.
 //!
-//! These blocks are stateful and feed through on their current tick inputs (`Derivative` on all
-//! of `k`, `T`, `u`; `LimitSlewRate` on `u`). `CDL.Reals.MovingAverage` lives in
-//! `reals_moving_average`. The tick output is computed from prior state plus the
-//! current inputs; `update_state` stores the same next state so no block in this module is a
-//! feedback loop cut.
+//! Both follow the convention of `docs/design/block-wise-hold.md` §1. An input is held between
+//! frames at the value of the last accepted frame, and the state is carried over the interval by
+//! the block's exact response to that held input (the kernels of `held_input`), `h` being the frame
+//! driver's step ([`Ctx::step`]). The advance pass does it once per frame, before any block emits,
+//! so a frame shows the state up to its own time. The commit pass stores the frame's inputs for
+//! the interval that starts there.
+//!
+//! Both feed through: `Derivative` from all of `k`, `T` and `u`, `LimitSlewRate` from `u`.
+//! `CDL.Reals.MovingAverage` lives in `reals_moving_average`, and `CDL.Reals.Ramp`, which shares
+//! the slew kernel, in `reals_ramp`.
+//!
+//! A non-finite input signal propagates in reference execution and stays in the state (decision D7
+//! of the note); every NaN stored is the canonical one. Checked execution refuses the frame that
+//! supplies it. Non-finite *parameters* are refused at load and at `set_param` (issue #362).
 
-use crate::numeric::Expression;
-use oce_model::{ParamTable, Value, determinism::det_max};
+use oce_model::{
+    ParamTable, Value,
+    determinism::{canonicalize_real, det_max},
+};
 
-use crate::dynamics::{first_order_filter_implicit, slew_limited_step};
-use crate::numeric::Probe;
+use crate::held_input::{decay_step, slew_step};
+use crate::numeric::{Expression, Probe, Site};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
 
 const EPS: f64 = 1e-15;
-const MIN_PARAM: f64 = 100.0 * EPS;
+/// The floor of a time constant, `100*eps`: `Derivative.mo`'s `T_nonZero`.
+pub(crate) const MIN_PARAM: f64 = 100.0 * EPS;
 
+/// The state of both classes: `Derivative`'s filter state `x`, `LimitSlewRate`'s output `y`.
 pub(crate) const X_WORD: usize = 0;
-const LIMIT_SLEW_RATE_STATE_WORDS: usize = 1;
 
 fn positive(x: f64) -> f64 {
     // Deterministic positive-floor clamp. `Derivative` feeds this live INPUT data (its time
@@ -46,40 +58,55 @@ const DERIVATIVE_U_INPUT: usize = 2;
 
 /// One-shot warn latch for a clamped [`Derivative`] time-constant input (`0` = not yet warned).
 const DERIVATIVE_T_WARNED_WORD: usize = 1;
-const DERIVATIVE_STATE_WORDS: usize = 2;
+/// The held `u`: its value at the last accepted frame, which the filter follows until the next.
+pub(crate) const DERIVATIVE_HELD_U_WORD: usize = 2;
+/// The held `T_nonZero`: the floored `T` of the last accepted frame. Never NaN and never below
+/// [`MIN_PARAM`] once a frame has been committed; the seed is `0.0`, which no advance reads.
+pub(crate) const DERIVATIVE_HELD_T_WORD: usize = 3;
+pub(crate) const DERIVATIVE_STATE_WORDS: usize = 4;
 
-/// `CDL.Reals.Derivative` — first-order filtered derivative:
-/// `y = (k/T_nonZero)*(u-x)`, `x' = (u-x)/T_nonZero`, `T_nonZero = max(T, 100*eps)`, discretized
-/// with the shared implicit Euler filter.
+/// `CDL.Reals.Derivative` — first-order filtered derivative of a held input:
+/// `y = (k/T_nonZero)*(u-x)`, `der(x) = (u-x)/T_nonZero`, `T_nonZero = max(T, 100*eps)`.
 ///
-/// Upstream (Buildings `Reals/Derivative.mo`, pin `a131864`) declares the gain `k` and the time
-/// constant `T` as **`RealInput` connectors** in declaration order `k, T, u` (input indices
-/// `0/1/2`), so both may vary at runtime (the `PIDWithAutotuning` wiring); `y_start` is the only
-/// parameter. The state seeds from the upstream initial equation
-/// `x = if |k| < eps then u else u - T*y_start/k` (raw `T`, not `T_nonZero`), evaluated on the
-/// first tick from the live inputs. `[S]`, feedthrough `y <- {k, T, u}`, not a loop cut.
+/// - **The state over an interval** is the exact response to the `u` and the `T_nonZero` of the
+///   frame that starts it: `x` moves toward `u(k-1)` by the fraction `1 - exp(-h/T_nonZero(k-1))`
+///   of the distance, and is `u(k-1)` itself, bit for bit, once that fraction rounds to 1.
+/// - **The output** of frame `k` reads that state and the frame's own `k`, `T` and `u`, so a step
+///   of `D` in `u` gives `(k/T)*D` at its frame and `exp(-h/T)` of it a time `h` later.
+/// - Upstream (Buildings `Reals/Derivative.mo`, pin `a131864`) declares the gain `k` and the time
+///   constant `T` as **`RealInput` connectors** in declaration order `k, T, u` (input indices
+///   `0/1/2`), so both may vary at runtime (the `PIDWithAutotuning` wiring); `y_start` is the only
+///   parameter.
+/// - The state starts from the upstream initial equation
+///   `x = if |k| < eps then u else u - T*y_start/k` (raw `T`, not `T_nonZero`), evaluated on the
+///   first frame from its inputs. No interval ends there, and none at a repeated time, which
+///   keeps `x` and replaces the held `u` and `T_nonZero`.
+/// - `[S]`, feedthrough `y <- {k, T, u}`, not a loop cut.
 ///
 /// Non-finite/out-of-range input policy (the engine has no input-connector range validation;
 /// upstream annotates `T(min=100*eps)`, "T > 0 required", which a Modelica tool asserts on).
-/// Both equations above run under plain IEEE-754 semantics; the ONLY sanitized value is the
-/// `T` floor:
+/// The equations run under plain IEEE-754 semantics; the ONLY sanitized value is the `T` floor:
 ///
 /// - **T floor + warn:** `T_nonZero = det_max(T, 100*eps)` floors every `T` that is NaN or
 ///   below `100*eps = 1e-13` (e.g. zero — the upstream-documented "ideal derivative" wiring —
 ///   or any negative value; the NaN is dropped before any arch intrinsic, so the floor is
 ///   bit-identical on every target). The first floored tick warns **once per instance**
 ///   through `Ctx::warn` during `update_state`. `T = +inf` is never floored and never warns:
-///   after a healthy first tick it freezes `x` (`alpha = dt/inf = 0`) and scales `y` by
-///   `k/inf` (a signed zero for finite `k`).
-/// - **Taint vs. poison:** after the first tick the state update reads only `T` and `u`, so a
-///   non-finite `k` taints only that tick's `y` (NaN emits leave canonicalized). The state is
-///   poisoned once the seed or filter arithmetic drives `x` non-finite — e.g. a non-finite
-///   `u`, or a first-tick seed `x = u - T*y_start/k` that goes non-finite when the
-///   `|k| < eps` guard does not short-circuit it (the guard seeds `x = u` without reading
-///   `T`, so even a NaN `T` leaves the state recoverable there). A non-finite `x` never
-///   returns to finite under the implicit filter, so `y` then emits canonical NaN or `±inf`
-///   forever. Poisoning itself carries no diagnostic; a warn accompanies it only when the
-///   same tick's `T` independently crossed the floor.
+///   it scales that frame's `y` by `k/inf` (a signed zero for finite `k`) and freezes `x` over
+///   the interval after it (`h/inf = 0`).
+/// - **Taint vs. poison:** the state never reads `k` after the first frame, so a non-finite `k`
+///   taints only that frame's `y` (NaN emits leave canonicalized). A non-finite `u` shows in its
+///   own frame's `y`. After the first frame it enters `x` over the interval that follows, so a
+///   repeated time that replaces it leaves `x` untouched. `x` is poisoned by that, or by a
+///   first-frame seed `x = u - T*y_start/k` that goes non-finite, which a repeated time keeps. The
+///   `|k| < eps` guard seeds `x = u` without reading `T`, so even a NaN `T` leaves the state
+///   recoverable there. A NaN `x` stays NaN. An infinite `x` becomes the held `u` again after an
+///   interval long enough for the decay to round to complete (`h/T_nonZero` above about 37.4),
+///   and NaN after a shorter one. Poisoning itself carries no diagnostic; a warn accompanies it only
+///   when the same tick's `T` independently crossed the floor. Checked execution refuses the
+///   frame at the input instead.
+///
+/// State words: `x`, the warn latch, the held `u`, the held `T_nonZero`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Derivative {
     pub(crate) y_start: f64,
@@ -87,8 +114,8 @@ pub struct Derivative {
 
 impl Derivative {
     /// The state this frame's equations read: the seed from the live inputs at the initial
-    /// frame, the stored value after it. The seed's arithmetic is observed by `probe`, which
-    /// need not be the context's own: `update_state` repeats what emission already observed.
+    /// frame, the advanced value after it. The seed's arithmetic is observed by `probe`, which
+    /// need not be the context's own: `commit_state` repeats what emission already observed.
     fn x_now(self, ctx: &Ctx<'_>, probe: Probe<'_>, inputs: &[Value], region: &[u64]) -> f64 {
         if ctx.is_initial() {
             derivative_x_for_start(
@@ -140,6 +167,17 @@ impl Block for Derivative {
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
         region[X_WORD] = 0.0f64.to_bits();
         region[DERIVATIVE_T_WARNED_WORD] = 0;
+        region[DERIVATIVE_HELD_U_WORD] = 0.0f64.to_bits();
+        region[DERIVATIVE_HELD_T_WORD] = 0.0f64.to_bits();
+    }
+
+    fn advance_state(&self, ctx: &Ctx<'_>, region: &mut [u64]) {
+        let x = f64::from_bits(region[X_WORD]);
+        let held_u = f64::from_bits(region[DERIVATIVE_HELD_U_WORD]);
+        let held_t = f64::from_bits(region[DERIVATIVE_HELD_T_WORD]);
+        // The advance raises no fault: the emit and the commit observe its result.
+        let next = decay_step(x, held_u, ctx.step() / held_t);
+        region[X_WORD] = canonicalize_real(next).to_bits();
     }
 
     fn emit_from_state(
@@ -153,11 +191,10 @@ impl Block for Derivative {
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let u = read_real(inputs, DERIVATIVE_U_INPUT);
         let t_raw = read_real(inputs, DERIVATIVE_T_INPUT);
         // Diagnostic parity with the upstream `T(min=100*eps)` annotation ("T > 0 required"):
-        // the clamp below silently turns a faulted T wire into a huge-but-finite gain, so the
-        // first clamped tick warns (once per instance).
+        // the clamp silently turns a faulted T wire into a huge-but-finite gain, so the first
+        // clamped tick warns (once per instance).
         if (t_raw.is_nan() || t_raw < MIN_PARAM) && region[DERIVATIVE_T_WARNED_WORD] == 0 {
             ctx.warn(
                 "CDL.Reals.Derivative",
@@ -166,17 +203,42 @@ impl Block for Derivative {
             );
             region[DERIVATIVE_T_WARNED_WORD] = 1;
         }
-        let t_non_zero = positive(t_raw);
-        let x = self.x_now(ctx, Probe::default(), inputs, region);
-        let next = first_order_filter_implicit(ctx.numeric, x, u, t_non_zero, ctx.step());
-        region[X_WORD] = ctx.numeric.state_bits(X_WORD, next);
+    }
+
+    fn commit_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        let x = canonicalize_real(self.x_now(ctx, Probe::default(), inputs, region));
+        region[X_WORD] = ctx.numeric.state_bits(X_WORD, x);
+        let u = canonicalize_real(read_real(inputs, DERIVATIVE_U_INPUT));
+        region[DERIVATIVE_HELD_U_WORD] = ctx.numeric.state_bits(DERIVATIVE_HELD_U_WORD, u);
+        let t_non_zero = positive(read_real(inputs, DERIVATIVE_T_INPUT));
+        region[DERIVATIVE_HELD_T_WORD] = ctx.numeric.state_bits(DERIVATIVE_HELD_T_WORD, t_non_zero);
     }
 }
 
-/// `CDL.Reals.LimitSlewRate` — first-order lag toward `u`, with per-tick `dy` clamped to
-/// `[fallingSlewRate*dt, raisingSlewRate*dt]`. `[S]`, feedthrough `y <- {u}`, not a loop cut.
-/// This uses the shared-helper discretization: implicit lag first, then clamp the post-filter
-/// per-tick increment, rather than a literal continuous-ODE `der(y)=clamp((u-y)/Td, ...)` solve.
+/// [`LimitSlewRate`]'s held `u`: its value at the last accepted frame, which the output moves
+/// toward until the next.
+pub(crate) const LIMIT_SLEW_RATE_HELD_U_WORD: usize = 1;
+const LIMIT_SLEW_RATE_STATE_WORDS: usize = 2;
+
+/// `CDL.Reals.LimitSlewRate` — a first-order lag toward a held input, its rate limited:
+/// `der(y) = clamp((u-y)/Td, fallingSlewRate, raisingSlewRate)` while `enable` is true, and
+/// `y = u` otherwise (Buildings `Reals/LimitSlewRate.mo`, pin `a131864`).
+///
+/// - **Over an interval** `y` takes the exact response to the `u` of the frame that starts it: at
+///   the limiting rate while `u - y` is more than `Td` times that rate, then the exponential
+///   approach to `u`, the change between the two at its own instant inside the interval. The
+///   output of frame `k` is the response up to `t(k)`; the frame's own `u` acts from there on.
+/// - **The first frame** emits its `u` (the initial equation `y = u`). So does every frame of a
+///   disabled block. A frame at the previous frame's time keeps `y` and replaces the held `u`.
+/// - `[S]`, feedthrough `y <- {u}` whatever `enable` is, not a loop cut.
+/// - **NaN sticks** (decision D7 of the design note). In reference execution one NaN `u` makes `y`
+///   NaN from the next frame to the end of the run, because the source has no reinitialisation;
+///   only a restored snapshot or a new run clears it. A repeated time that replaces the NaN keeps
+///   it out of `y`, except at the first frame: `y` is that NaN at once, and stays. An infinite `u`
+///   moves `y` at the finite limiting rate, or is `y` at the first frame.
+///   Checked execution refuses the frame that supplies either.
+///
+/// State words: `y`, the held `u`. A disabled block stores `u` in both and reads neither.
 #[derive(Clone, Copy, Debug)]
 pub struct LimitSlewRate {
     pub(crate) raising_slew_rate: f64,
@@ -213,26 +275,6 @@ impl LimitSlewRate {
     fn td_eff(self) -> f64 {
         positive(self.td)
     }
-
-    /// The output and next state. Arithmetic is observed by `probe`, which need not be the
-    /// context's own: `update_state` repeats what emission already observed.
-    fn next_y(self, ctx: &Ctx<'_>, probe: Probe<'_>, u: f64, region: &[u64]) -> f64 {
-        let dt = ctx.step();
-        debug_assert!(dt >= 0.0, "model time must be monotonic");
-        if !self.enable || ctx.is_initial() {
-            return u;
-        }
-        let y = f64::from_bits(region[X_WORD]);
-        slew_limited_step(
-            probe,
-            y,
-            u,
-            self.td_eff(),
-            dt,
-            self.falling(),
-            self.rising(),
-        )
-    }
 }
 
 impl Block for LimitSlewRate {
@@ -260,6 +302,26 @@ impl Block for LimitSlewRate {
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
         region[X_WORD] = 0.0f64.to_bits();
+        region[LIMIT_SLEW_RATE_HELD_U_WORD] = 0.0f64.to_bits();
+    }
+
+    fn advance_state(&self, ctx: &Ctx<'_>, region: &mut [u64]) {
+        if !self.enable {
+            // `y = u`: no state to carry.
+            return;
+        }
+        let y = f64::from_bits(region[X_WORD]);
+        let held_u = f64::from_bits(region[LIMIT_SLEW_RATE_HELD_U_WORD]);
+        // The advance raises no fault: the emit and the commit observe its result.
+        let next = slew_step(
+            y,
+            held_u,
+            self.td_eff(),
+            ctx.step(),
+            self.falling(),
+            self.rising(),
+        );
+        region[X_WORD] = canonicalize_real(next).to_bits();
     }
 
     fn emit_from_state(
@@ -269,17 +331,25 @@ impl Block for LimitSlewRate {
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        let u = ctx.real_input(inputs, 0);
-        emit_real(0, self.next_y(ctx, ctx.numeric, u, region), emit);
+        let y = if ctx.is_initial() || !self.enable {
+            ctx.real_input(inputs, 0)
+        } else {
+            f64::from_bits(region[X_WORD])
+        };
+        emit_real(0, y, emit);
     }
 
-    fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let u = read_real(inputs, 0);
-        let next = self.next_y(ctx, Probe::default(), u, region);
-        region[X_WORD] = if self.enable {
-            ctx.numeric.state_bits(X_WORD, next)
-        } else {
-            next.to_bits()
-        };
+    fn commit_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        let u = canonicalize_real(read_real(inputs, 0));
+        if ctx.is_initial() || !self.enable {
+            region[X_WORD] = u.to_bits();
+        }
+        region[LIMIT_SLEW_RATE_HELD_U_WORD] = u.to_bits();
+        if self.enable {
+            let y = f64::from_bits(region[X_WORD]);
+            ctx.numeric.observe(Site::State(X_WORD), y);
+            ctx.numeric
+                .observe(Site::State(LIMIT_SLEW_RATE_HELD_U_WORD), u);
+        }
     }
 }

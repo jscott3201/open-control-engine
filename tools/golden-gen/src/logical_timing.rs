@@ -17,6 +17,11 @@ fn r(x: f64) -> Sample {
     Sample::Real(x)
 }
 
+/// `TimerAccumulating` from the entry time of the current run of `u`: `y` and `passed`, `u` held
+/// from each frame to the next (issue #1212). At the frame where `u` falls, `y` has accumulated up
+/// to it. `passed` is set there only if the threshold was crossed at an instant before the frame:
+/// the source leaves it false when the crossing and the fall coincide, and the crossing takes the
+/// tolerance of the dwell-expiry rule (`dwell.rs`), on either side of the frame.
 pub(crate) fn timer_accumulating_reference(
     time: &[f64],
     u: &[bool],
@@ -31,13 +36,14 @@ pub(crate) fn timer_accumulating_reference(
     let mut passed = threshold <= 0.0;
     let mut pre_u = false;
     let mut pre_reset = false;
-    let mut pre_y = 0.0_f64;
     let mut y = Vec::with_capacity(time.len());
     let mut passed_samples = Vec::with_capacity(time.len());
 
     for k in 0..time.len() {
         let reset_rising = reset[k] && !pre_reset;
         let u_rising = u[k] && !pre_u;
+        // The instant at which this run of `u` brings `y` to the threshold.
+        let crossing = threshold + entry_time - y_acc;
         if reset_rising {
             entry_time = time[k];
             passed = threshold <= 0.0;
@@ -45,11 +51,15 @@ pub(crate) fn timer_accumulating_reference(
         } else if u_rising {
             entry_time = time[k];
             passed = dwell_reached(y_acc, threshold, threshold, time[k]);
-        } else if u[k] && dwell_reached(time[k], threshold + entry_time - y_acc, threshold, time[k])
-        {
+        } else if u[k] && dwell_reached(time[k], crossing, threshold, time[k]) {
             passed = true;
-        } else if !u[k] {
-            y_acc = pre_y;
+        } else if !u[k] && pre_u {
+            y_acc = y_acc + time[k] - entry_time;
+            // Past, and not merely reached: the frame has not come to the crossing from the
+            // other side either.
+            if time[k] > crossing && !dwell_reached(crossing, time[k], threshold, time[k]) {
+                passed = true;
+            }
         }
 
         let yk = if u[k] {
@@ -59,7 +69,6 @@ pub(crate) fn timer_accumulating_reference(
         };
         y.push(r(yk));
         passed_samples.push(b(passed));
-        pre_y = yk;
         pre_u = u[k];
         pre_reset = reset[k];
     }

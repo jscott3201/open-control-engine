@@ -11,12 +11,12 @@ exit: 0
       "id": "A"
     },
     "path": "installed",
-    "running_engine_version": "0.13.0",
+    "running_engine_version": "0.14.0",
     "snapshot": {
       "commit": "abcdef0123456789abcdef0123456789abcdef01",
-      "index_sha256": "1a209ccbfece6950c1e9f58d48eba8d569998c284bd9871dd34b27da83d406a7"
+      "index_sha256": "92b5a8d277b84819abbb4e730edfed9b4bbb8aaa29c4cc663786de1cbaf99d14"
     },
-    "stamped_engine_version": "0.13.0"
+    "stamped_engine_version": "0.14.0"
   },
   "findings": [],
   "input": "A@oce:canon1:7be73e6f9d69be11e58ec9152abdbba68fa10a6ac41ebd891b013e886ff6d6d5",

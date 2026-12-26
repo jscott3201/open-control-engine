@@ -5,6 +5,8 @@ pub(super) use std::sync::Arc;
 
 pub(super) use oce_model::{ParamTable, Value};
 
+use super::clocked_region::Region;
+
 pub(super) use crate::{
     Abs, Add, AddParameter, And, Assert, Block, BlockKind, BooleanExtractSignal, BooleanExtractor,
     BooleanScalarReplicator, BooleanVectorFilter, BooleanVectorReplicator, CalendarTime, Constant,
@@ -58,28 +60,21 @@ pub(super) fn emit(b: &dyn Block, inputs: &[Value], region: &[u64]) -> Vec<Value
 }
 
 /// Drive an `[S]` block across a sequence of `(inputs, t)` ticks, returning the single-output
-/// Boolean trace. Mirrors the engine's per-tick order exactly (`01` §9): `emit_from_state` reads the
-/// **prior** state, then `update_state` advances it. The block seeds its own state via `init_state`
-/// (Edge from `pre_u_start`, SampleTrigger to "not started"), so the `ParamTable` is unused here.
+/// Boolean trace. Mirrors the engine's per-tick order exactly (`01` §9): the four passes, the
+/// advance skipped at the first tick and at a repeated time. The block seeds its own state via
+/// `init_state` (Edge from `pre_u_start`, SampleTrigger to "not started"), so the `ParamTable` is
+/// unused here.
 pub(super) fn drive_bool(b: &dyn Block, steps: &[(Vec<Value>, Time)]) -> Vec<bool> {
-    let mut region = vec![0u64; b.state_len()];
-    b.init_state(&mut region, &ParamTable::default());
-    let mut trace = Vec::with_capacity(steps.len());
-    let diag = NoopDiagnostics;
-    for (inputs, t) in steps {
-        let cx = Ctx::new(*t, &diag);
-        let mut out = None;
-        b.emit_from_state(&cx, inputs, &region, &mut |idx, val| {
-            assert_eq!(idx, 0, "single-output block emits only port 0");
-            match val {
-                Value::Boolean(x) => out = Some(x),
-                other => panic!("expected Boolean output, got {other:?}"),
-            }
-        });
-        b.update_state(&cx, inputs, &mut region);
-        trace.push(out.expect("block must emit its output each tick"));
-    }
-    trace
+    let mut region = Region::seeded(b, &ParamTable::default());
+    steps
+        .iter()
+        .map(
+            |(inputs, t)| match region.frame(b, *t, inputs, &NoopDiagnostics)[..] {
+                [Value::Boolean(x)] => x,
+                ref other => panic!("expected one Boolean output, got {other:?}"),
+            },
+        )
+        .collect()
 }
 
 /// A SampleTrigger source has no inputs; each tick is just a model time.

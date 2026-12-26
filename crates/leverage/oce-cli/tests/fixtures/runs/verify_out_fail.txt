@@ -1,6 +1,7 @@
 exit: 1
 --- stdout
 {
+  "checked_refusals": [],
   "command": "verify",
   "errors": [],
   "findings": [],
@@ -8,7 +9,7 @@ exit: 1
   "ok": false,
   "output": "out/receipt.json",
   "passed": false,
-  "receipt_id": "receipt:fnv1a128:3ddde529cc5bc71bb8e2519eeb9e84ec",
+  "receipt_id": "receipt:fnv1a128:27415e38ef102d9479c290114cc1de60",
   "schema": "oce-report/1",
   "status": "fail",
   "subject": "rule.cxf.jsonld",

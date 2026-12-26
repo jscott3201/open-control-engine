@@ -548,7 +548,7 @@
           "evidence": "Pinned Reals/IntegratorWithReset.mo and crates/oce-blocks/src/reals_integrator.rs; engine_agreement::reals_control::integrator_resets_on_a_later_rise_and_skips_the_event_step",
           "kind": "pitfall",
           "subject": "trigger",
-          "text": "A level already high at the first frame leaves y_start in place. A later rise emits y_reset_in immediately, without multiplying it by k or adding that frame's integral. Held high, the next frame emits the stored reset before integration advances."
+          "text": "A level already high at the first frame leaves y_start in place. A later rise emits y_reset_in immediately, without multiplying it by k or keeping the interval before it. Held high, it does not reset again: the next frame adds to it the integral of the u given at the reset."
         }
       ]
     },
@@ -569,10 +569,10 @@
       "descriptions": [],
       "notes": [
         {
-          "evidence": "Pinned Reals/LimitSlewRate.mo and crates/oce-blocks/src/reals_filters.rs; engine_agreement::reals_control::slew_filters_before_limiting_each_elapsed_step",
+          "evidence": "Pinned Reals/LimitSlewRate.mo and crates/oce-blocks/src/reals_filters.rs; engine_agreement::reals_control::slew_moves_toward_the_input_of_the_frame_before",
           "kind": "pitfall",
           "subject": "Td",
-          "text": "The engine filters before limiting and floors positive Td at 1e-13 s. With Td = 1 s and raisingSlewRate = 2 per second, a one-second step from 0 toward 2 reaches 1; toward 10 it reaches 2. With enable false it reaches 10 directly but still requires raisingSlewRate."
+          "text": "y moves toward the u of the frame before, so a change of u shows from the next frame on. With Td = 1 s and raisingSlewRate = 2 per second, one second from 0 toward 10 reaches 2; within 2 of u it slows to a decay with time constant Td. A positive Td below 1e-13 s acts as 1e-13 s. With enable false y is the current u, but raisingSlewRate is still required."
         }
       ]
     },
@@ -620,7 +620,7 @@
           "evidence": "Pinned Reals/PIDWithReset.mo and crates/oce-blocks/src/pid.rs; engine_agreement::reals_control::pi_reset_targets_the_total_and_rearms_after_release",
           "kind": "pitfall",
           "subject": "y_reset",
-          "text": "In PI mode a later rising trigger targets the total output, not the integral alone. With proportional term 0.5 and y_reset = 0.75, the engine stores 0.25 as the integral. A held level does not keep resetting it. A high initial level is not a rise."
+          "text": "In PI mode a later rising trigger targets the total output, not the integral alone. With proportional term 0.5 and y_reset = 0.75, the engine stores 0.25 as the integral. A held level does not keep resetting it. A high initial level is not a rise. The integral takes the error of a frame from the next frame on, also after a reset."
         }
       ]
     },
@@ -1328,7 +1328,7 @@
       "descriptions": [],
       "notes": [
         {
-          "evidence": "OpenModelica 1.25.1 on the pinned Stage.mo gives the same outputs at holds of 0 and of whole frames (issue #874): crates/oce-conformance/tests/open_modelica_stage.rs and open_modelica_stage_off_grid.rs; checked against a loaded engine by oce-vocab's engine_agreement tests; warns: stage-zero-hold",
+          "evidence": "OpenModelica 1.27.1 on the pinned Stage.mo gives the same outputs at holds of 0 and of whole frames (issue #874): crates/oce-conformance/tests/open_modelica_stage.rs and open_modelica_stage_off_grid.rs; checked against a loaded engine by oce-vocab's engine_agreement tests; warns: stage-zero-hold",
           "kind": "pitfall",
           "subject": "holdDuration",
           "text": "At holdDuration = 0, as in Stage.mo, y can latch for good: at pre_y_start if u starts outside [-h, h], at the top stage n, or at 0 after u < 0. It never changes stage sooner than holdDuration, less the expiry tolerance, after its own last change. A hold that is a multiple of the frame period is the documented way to follow a Modelica tool; another hold fires differently, with no bound claimed."

@@ -229,6 +229,7 @@ impl<S: FrameSource> Replay<S> {
                     refusal = Some(RefusalCause::Engine {
                         refusal: crate::EngineRefusal::of(&error),
                         message: error.to_string(),
+                        numeric: crate::NumericRefusal::of(&error),
                     });
                     FrameStatus::RefusedEngine
                 }

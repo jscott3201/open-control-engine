@@ -319,6 +319,39 @@ fn pinned_tree_success_miss_and_corruption() {
 }
 
 #[test]
+fn an_older_bundle_is_refused_with_its_cause_and_the_remedy_in_the_text() {
+    let dir = scratch("no_checked_run");
+    let path = dir.join("installed");
+    let (mut files, receipt) = synthetic::bundle("0.1.2");
+    let older = synthetic::without_the_checked_run(&files);
+    files.insert("receipt.json".into(), older);
+    let http = Script::default();
+    http.file(
+        "registry.json",
+        synthetic::encode(&synthetic::index(&files, &receipt)),
+    );
+    for (name, data) in files {
+        http.file(&format!("faults/fan/A/{name}"), data);
+    }
+    let selector = format!("A@{}", receipt.header.content_id);
+    let args = Args {
+        selector: selector.clone(),
+        rev: Some(SHA.into()),
+        out: Some(path.clone()),
+    };
+    let outcome = execute(args, http, deadline());
+    assert_eq!(
+        outcome.report.to_human(),
+        format!(
+            "{selector}: error[receipt-mismatch] The stored receipt does not attest this bundle. Cause: no-checked-run. The receipt records no run in Checked execution, as every receipt of engine 0.13.0 and earlier: the bundle has to be verified and stamped again with this engine. Until then, use the engine that stamped it.\noce fetch {selector}: fetch refused\n"
+        )
+    );
+    transcript("no_checked_run", outcome, &path, 2);
+    assert_eq!(dir.read_dir().unwrap().count(), 0, "nothing is published");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn bad_stamps_and_missing_bases_stop_after_the_index() {
     let (files, r) = synthetic::bundle(VERSION);
     for (field, value, code) in [

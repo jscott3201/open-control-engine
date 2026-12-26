@@ -4,7 +4,8 @@
 //! whose `expect` is empty), and AHU-0016's set with its three mutants (`tests/fixtures/AHU-0016/`:
 //! two caught, one survivor), and four receipts of tolerance windows against the `signals` subject
 //! (a pass, a failure, a masked window under `aligned-grid` and an all-masked `no_data`
-//! scenario), each compared byte for byte. They regenerate only through the crate's
+//! scenario), and a set of which Checked execution refuses two scenarios, each compared byte for
+//! byte. They regenerate only through the crate's
 //! bless switch (`OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`); every receipt embeds the
 //! engine version, so a bump of the workspace version's major, minor or patch re-blesses them (a
 //! change of its pre-release suffix alone does not). Re-copying a rule can move its receipts too.
@@ -274,9 +275,13 @@ fn the_pass_receipts_count_the_library_scenarios() {
     let ahu_0004 = run(&goldens[1], &VerifyOptions::default());
     let totals = body(&ahu_0004).totals;
     assert!(ahu_0004.header.passed);
-    assert_eq!((totals.scenarios.total, totals.scenarios.pass), (10, 10));
-    assert_eq!(totals.frames.executed, 490);
-    assert_eq!(totals.instants.failed, 0);
+    assert_eq!((totals.scenarios.total, totals.scenarios.pass), (13, 13));
+    assert_eq!(totals.frames.executed, 949);
+    assert_eq!(
+        (totals.instants.checked, totals.instants.failed),
+        (1876, 0),
+        "both outputs, `yFault` and `yWindowValid`"
+    );
     for receipt in [&ahu_0016, &ahu_0004] {
         assert!(body(receipt).load_warnings.is_empty());
         for scenario in &body(receipt).scenarios {
@@ -441,19 +446,19 @@ fn each_tolerance_receipt_id_is_the_one_derived_outside_the_crate() {
     for (name, id) in [
         (
             "tolerance_pass",
-            "receipt:fnv1a128:295902400c581cd42c3ef02993d1b5b5",
+            "receipt:fnv1a128:2308a04f9e8ee6d0d2672c62e7004a17",
         ),
         (
             "tolerance_fail",
-            "receipt:fnv1a128:86b8046332eedf267b6e6d4bd837f650",
+            "receipt:fnv1a128:3025a854e734d127eea179036f665323",
         ),
         (
             "tolerance_masked",
-            "receipt:fnv1a128:87bed760b8fa86e259a8c088f894f28a",
+            "receipt:fnv1a128:0b9046929f25036f84c8c0f46b5ca080",
         ),
         (
             "tolerance_no_data",
-            "receipt:fnv1a128:a0a2d8448492608279e8e2cd9e2d7880",
+            "receipt:fnv1a128:08b9b944cde2ad9ec5b60cb33ed9cca1",
         ),
     ] {
         let receipt = run(&tolerance(name), &VerifyOptions::default());

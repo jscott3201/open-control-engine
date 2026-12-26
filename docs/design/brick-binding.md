@@ -20,6 +20,12 @@ explicit `rdfs:subClassOf` edges in the pinned ontology: `Zone_Damper` satisfies
 pairing. Host facts can establish relationships and derivations, never upgrade
 tentative Library claims. Further relaxation requires separate review.
 
+One was reviewed since. The class of an input that the host provides also matches
+by a chain of those edges, up to `oco:SoftwareSignal` and not through
+`oco:DerivedSignal` ([#1273](https://github.com/jscott3201/open-control-engine/issues/1273),
+[#1300](https://github.com/jscott3201/open-control-engine/issues/1300)). A site
+point's own class still matches exactly.
+
 ## What the sources establish
 
 [Library 5ce3e70e](https://github.com/jscott3201/open-control-library/tree/5ce3e70e)

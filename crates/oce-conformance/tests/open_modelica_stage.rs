@@ -1,4 +1,4 @@
-//! `CDL.Integers.Stage` at `holdDuration = 0` and above against OpenModelica 1.25.1 running the
+//! `CDL.Integers.Stage` at `holdDuration = 0` and above against OpenModelica 1.27.1 running the
 //! pinned `Stage.mo` (issue #874).
 //!
 //! `StagePilot` (`tools/openmodelica-event-reference/events/`, `regenerate.sh ... stage`) drives
@@ -610,7 +610,7 @@ fn the_run_s_provenance_binds_the_pilot_the_tables_and_the_vendored_class() {
     let field = |key: &str| record[key].as_str().expect(key).to_owned();
     for (key, value) in [
         ("class", "CDL.Integers.Stage"),
-        ("omc", "OpenModelica 1.25.1"),
+        ("omc", "OpenModelica 1.27.1"),
         ("image", IMAGE),
         ("architecture", "arm64"),
         (

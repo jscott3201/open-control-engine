@@ -16,6 +16,7 @@ pub struct Choice {
 }
 pub struct Work {
     pub row: Row,
+    /// Nothing to search: a gap, no candidate, or an input that the host provides.
     pub blocked: bool,
     pub choices: Vec<Choice>,
 }
@@ -38,17 +39,17 @@ fn claim(c: &Claim) -> Json {
         _ => Json::Null,
     }
 }
-fn effective<'a>(p: &'a Projection, key: &str) -> Option<&'a Claim> {
+pub fn effective<'a>(p: &'a Projection, key: &str) -> Option<&'a Claim> {
     let e = p.get(key)?;
     Some(&e.sources[e.effective?].claim)
 }
-fn text<'a>(p: &'a Projection, key: &str) -> Option<&'a str> {
+pub fn text<'a>(p: &'a Projection, key: &str) -> Option<&'a str> {
     match effective(p, key) {
         Some(Claim::Text(v)) => Some(v),
         _ => None,
     }
 }
-fn claims(u: &Use, p: &Projection, row: &mut Row) {
+fn claims(u: &Use, p: &Projection, provided: bool, row: &mut Row) {
     let absent = !p.contains_key("class");
     if absent {
         row.reasons.insert(("no-confirmed-mapping", None));
@@ -56,7 +57,9 @@ fn claims(u: &Use, p: &Projection, row: &mut Row) {
     for f in FIELDS {
         let Some(e) = p.get(f) else {
             row.claims.push(json!([f, null, null, []]));
-            if !absent && u.fields.iter().any(|x| &**x == f) {
+            // A provided input needs its derivation, whether or not the use lists it.
+            let required = provided && f == "derivation" || u.fields.iter().any(|x| &**x == f);
+            if !absent && required {
                 row.reasons.insert(("missing-claim", None));
             }
             continue;
@@ -307,7 +310,7 @@ fn location(
     c.extend(why);
     Ok(())
 }
-fn prepare(u: &Use, n: &Native) -> (Row, Engineering, bool) {
+fn prepare(u: &Use, n: &Native, provided: bool) -> (Row, Engineering, bool) {
     let p = n.projection;
     let mut row = Row {
         input: u.input.clone(),
@@ -320,7 +323,7 @@ fn prepare(u: &Use, n: &Native) -> (Row, Engineering, bool) {
         facts: Arc::default(),
         sources: Arc::default(),
     };
-    claims(u, p, &mut row);
+    claims(u, p, provided, &mut row);
     let gap = |row: &Row| row.reasons.iter().any(|r| r.0 != "tentative-dissent");
     let req = if !gap(&row) {
         requirements(u, n, &mut row)
@@ -369,10 +372,10 @@ pub fn count(site: &Site, u: &Use, n: &Native) -> usize {
     text(n.projection, "class").map_or(0, |t| site.instances.get(t).map_or(0, Vec::len))
 }
 pub fn blocked(site: &Site, u: &Use, n: &Native) -> bool {
-    count(site, u, n) == 0 || prepare(u, n).2
+    site.provided.contains_key(&u.input) || count(site, u, n) == 0 || prepare(u, n, false).2
 }
 pub fn survivors(site: &mut Site, u: &Use, n: &Native) -> Result<usize> {
-    let (_, req, _) = prepare(u, n);
+    let (_, req, _) = prepare(u, n, false);
     let mut witness = Witness::default();
     let mut surviving = 0;
     let total = count(site, u, n);
@@ -397,7 +400,8 @@ pub fn evaluate(
     budget: &mut usize,
 ) -> Result<Work> {
     let p = n.projection;
-    let (mut row, req, mut blocked) = prepare(u, n);
+    let provided = site.provided.get(&u.input).copied();
+    let (mut row, req, mut blocked) = prepare(u, n, provided.is_some());
     w.cite(&u.id, &u.sources);
     if let Some(m) = site.by_input.get(&u.input) {
         w.cite(&m.id, &m.sources)
@@ -410,6 +414,18 @@ pub fn evaluate(
     );
     if let Some(k) = &u.context {
         ids(&mut w.facts, links(&site.types, &site.scopes[k].1));
+    }
+    // No constraint names this input and it has no choices, so its row is final here.
+    if let Some(d) = provided {
+        w.cite(&d.id, &d.sources);
+        if !blocked {
+            provided::decide(site, p, d, &mut row, w)?;
+        }
+        return Ok(Work {
+            row,
+            blocked: true,
+            choices: vec![],
+        });
     }
     let class = text(p, "class");
     let mut hits = Set::new();

@@ -1,7 +1,9 @@
 //! Strict decoding by reconstruction. For an exact pass the vector set, CXF
 //! bytes and stamp determine the receipt except timings and the first catches.
 //! Decode those degrees of freedom, then require the *entire* canonical record,
-//! including its independently recomputed id. No ignored or duplicate key can
+//! including its independently recomputed id. A receipt from an engine that ran
+//! Reference execution alone has no record of a Checked run and is refused with
+//! the rest: what it attests is less than what a pass means now. No ignored or duplicate key can
 //! survive this comparison. Never hash re-formatted JSON floating-point values.
 //! Same-version replay must match every byte. Across versions a catch must
 //! identify a real scenario, expectation and in-window tick, with the declared
@@ -10,13 +12,29 @@
 //! not refused: we cannot prove what value an older engine actually produced.
 use crate::Refusal::{self, ReceiptMismatch};
 use oce_api::DeclaredOutput;
-use oce_verify::{Expectation, Failure, Receipt, ReceiptBody, ReceiptValue, Timings, VectorSet};
+use oce_verify::{
+    Expectation, Failure, RECEIPT_SCHEMA, Receipt, ReceiptBody, ReceiptValue, Timings, VectorSet,
+};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Stored {
     timings: Measurements,
     body: Body,
+}
+/// Enough of the header to know a receipt, and the one member that tells a receipt of both
+/// execution modes from an older one, which says nothing of the mode its frames ran in.
+#[derive(Deserialize)]
+struct Header {
+    schema: String,
+    kind: String,
+    #[serde(rename = "engine_version")]
+    _engine_version: String,
+    #[serde(rename = "receipt_id")]
+    _receipt_id: String,
+    #[serde(rename = "body")]
+    _body: serde::de::IgnoredAny,
+    execution_modes: Option<Vec<String>>,
 }
 #[derive(Deserialize)]
 struct Measurements {
@@ -148,6 +166,34 @@ fn same_failure(a: &Failure, b: &Failure) -> bool {
             },
         ) => i == j && x.to_bits() == y.to_bits() && p == q && v.bit_eq(w) && e.bit_eq(f),
         _ => false,
+    }
+}
+
+/// What a refused receipt says of itself. It decides only what the refusal is attributed to:
+/// [`check`] holds the whole record.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Record {
+    /// Every scenario ran in Checked execution too.
+    BothModes,
+    /// A receipt that does not say so, as one from before receipts recorded it.
+    NoCheckedRun,
+    /// No receipt of a vector set: no JSON, cut off, another document or kind, or without the
+    /// members that every `oce/receipt/v1` receipt has.
+    Malformed,
+}
+
+pub(super) fn record(bytes: &[u8]) -> Record {
+    let Ok(header) = serde_json::from_slice::<Header>(bytes) else {
+        return Record::Malformed;
+    };
+    if header.schema != RECEIPT_SCHEMA || header.kind != "vectors" {
+        return Record::Malformed;
+    }
+    let checked = |modes: &Vec<String>| modes.iter().any(|mode| mode == "checked");
+    if header.execution_modes.as_ref().is_some_and(checked) {
+        Record::BothModes
+    } else {
+        Record::NoCheckedRun
     }
 }
 

@@ -1,0 +1,20 @@
+exit: 2
+--- stdout
+{
+  "command": "verify",
+  "errors": [
+    {
+      "at": "subject",
+      "code": "subject-load-failed",
+      "detail": "in Checked execution, as a host runs it: the engine refused to load the subject: checked load at urn:verify:pulse#top.wave: positive infinity in CDL.Reals.Sources.Pulse (block 0), seed, output port 0",
+      "span": null
+    }
+  ],
+  "findings": [],
+  "input": "vectors.json",
+  "ok": false,
+  "schema": "oce-report/1",
+  "subject": "pulse.cxf.json",
+  "tool": "oce"
+}
+--- stderr

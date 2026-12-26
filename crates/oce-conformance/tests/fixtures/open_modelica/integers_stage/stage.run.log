@@ -166,6 +166,15 @@ LOG_SUCCESS       | info    | The initialization finished successfully without h
 LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
 LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
 LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
+LOG_ASSERT        | info    | [/libs/msl/Modelica/Blocks/Interfaces.mo:314:5-315:56:readonly]
+|                 | |       | The following assertion has been violated at time 1.000000
+|                 | |       | ((tab.y[6] >= 0.0 and tab.y[6] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= tab.y[6] <= 1.0, has value: -0.1\"
+LOG_ASSERT        | info    | [/libs/msl/Modelica/Blocks/Interfaces.mo:314:5-315:56:readonly]
+|                 | |       | The following assertion has been violated at time 1.000000
+|                 | |       | ((tab.y[7] >= 0.0 and tab.y[7] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= tab.y[7] <= 1.0, has value: -0.1\"
+LOG_ASSERT        | info    | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 1.000000
+|                 | |       | ((zeroEntryT0.y >= 1 and zeroEntryT0.y <= 2)) --> \"Variable violating min/max constraint: 1 <= zeroEntryT0.y <= 2, has value: 0\"
 LOG_ASSERT        | info    | [/scripts/StagePilot.mo:42:3-43:68:readonly]
 |                 | |       | The following assertion has been violated at time 1.000000
 |                 | |       | ((uS[6] >= 0.0 and uS[6] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= uS[6] <= 1.0, has value: -0.1\"
@@ -180,74 +189,19 @@ LOG_ASSERT        | info    | [/libs/buildings/Buildings/Controls/OBC/CDL/Intege
 |                 | |       | ((zeroEntryS0.y >= 1 and zeroEntryS0.y <= 2)) --> \"Variable violating min/max constraint: 1 <= zeroEntryS0.y <= 2, has value: 0\"
 LOG_ASSERT        | info    | Found event, previous asserts are ignored.
 LOG_ASSERT        | info    | The following assertion has been violated at time 2.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.500000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.250000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.125000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.062500
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.031250
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.015625
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.007812
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.003906
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.001953
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000977
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000488
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000244
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000122
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000061
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000031
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000015
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000008
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000004
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000002
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000001
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | The following assertion has been violated at time 1.000000
-LOG_ASSERT        | info    | [/libs/msl/Modelica/Blocks/Interfaces.mo:314:5-315:56:readonly]
-|                 | |       | The following assertion has been violated at time 1.000000
-|                 | |       | ((tab.y[6] >= 0.0 and tab.y[6] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= tab.y[6] <= 1.0, has value: -0.1\"
-LOG_ASSERT        | info    | [/libs/msl/Modelica/Blocks/Interfaces.mo:314:5-315:56:readonly]
-|                 | |       | The following assertion has been violated at time 1.000000
-|                 | |       | ((tab.y[7] >= 0.0 and tab.y[7] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= tab.y[7] <= 1.0, has value: -0.1\"
-LOG_ASSERT        | info    | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
-|                 | |       | The following assertion has been violated at time 1.000000
-|                 | |       | ((zeroEntryT0.y >= 1 and zeroEntryT0.y <= 2)) --> \"Variable violating min/max constraint: 1 <= zeroEntryT0.y <= 2, has value: 0\"
 LOG_ASSERT        | info    | Found event, previous asserts are ignored.
-LOG_ASSERT        | info    | The following assertion has been violated at time 2.000000
-LOG_ASSERT        | info    | Found event, previous asserts are ignored.
-LOG_ASSERT        | info    | [/scripts/StagePilot.mo:42:3-43:68:readonly]
-|                 | |       | The following assertion has been violated at time 3.000000
-|                 | |       | ((uS[8] >= 0.0 and uS[8] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= uS[8] <= 1.0, has value: -0.1\"
 LOG_ASSERT        | info    | [/libs/msl/Modelica/Blocks/Interfaces.mo:314:5-315:56:readonly]
 |                 | |       | The following assertion has been violated at time 3.000000
 |                 | |       | ((tab.y[8] >= 0.0 and tab.y[8] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= tab.y[8] <= 1.0, has value: -0.1\"
-LOG_ASSERT        | info    | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
-|                 | |       | The following assertion has been violated at time 9.000000
-|                 | |       | ((zeroEntryS2.y >= 1 and zeroEntryS2.y <= 2)) --> \"Variable violating min/max constraint: 1 <= zeroEntryS2.y <= 2, has value: 0\"
+LOG_ASSERT        | info    | [/scripts/StagePilot.mo:42:3-43:68:readonly]
+|                 | |       | The following assertion has been violated at time 3.000000
+|                 | |       | ((uS[8] >= 0.0 and uS[8] <= 1.0)) --> \"Variable violating min/max constraint: 0.0 <= uS[8] <= 1.0, has value: -0.1\"
 LOG_ASSERT        | info    | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
 |                 | |       | The following assertion has been violated at time 9.000000
 |                 | |       | ((zeroEntryT2.y >= 1 and zeroEntryT2.y <= 2)) --> \"Variable violating min/max constraint: 1 <= zeroEntryT2.y <= 2, has value: 0\"
+LOG_ASSERT        | info    | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 9.000000
+|                 | |       | ((zeroEntryS2.y >= 1 and zeroEntryS2.y <= 2)) --> \"Variable violating min/max constraint: 1 <= zeroEntryS2.y <= 2, has value: 0\"
 LOG_SUCCESS       | info    | The simulation finished successfully.
 ",
 end SimulationResult;

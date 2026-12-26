@@ -1,25 +1,27 @@
-//! The header, the five section frames, one parser per record, and the structural pass.
+//! The header, the section frames, one parser per record, and the structural pass.
 //!
 //! The structural pass walks every section once with the record parsers and allocates nothing. It
 //! proves that every count fits its section, every string is UTF-8, every tag is in its table,
 //! every list is in canonical order and every section is consumed exactly, so that the building
 //! pass in `decode.rs` can size its allocations from counts already proven against the input.
 
-use oce_blocks::{BlockKind, MAX_RESOLVED_ARITY};
+use oce_blocks::{BlockKind, FramePeriod, MAX_RESOLVED_ARITY};
 
 use super::error::{BlobError, MalformedFault};
+use super::frame_period;
 use super::wire::{RawType, RawValue, Reader, U32List, crc32c};
 use super::{
     ENGINE_VERSION, EXECUTION_PROFILE, EngineVersion, FORMAT_VERSION, HEADER_BYTES, MAGIC,
     MAX_BLOB_BYTES, TRAILER_BYTES,
 };
 
-/// Section ids, in their one fixed order.
+/// Section ids, in their one fixed order. The last one is optional; the others are not.
 pub(super) const CLASSES: u32 = 1;
 pub(super) const INSTANCES: u32 = 2;
 pub(super) const SCHEDULE: u32 = 3;
 pub(super) const CONNECTIONS: u32 = 4;
 pub(super) const IO: u32 = 5;
+pub(super) const FRAME_PERIOD: u32 = 6;
 
 /// Minimum encoded bytes of one record, used to bound counts before anything is allocated.
 const MIN_CLASS: usize = 4 + 8;
@@ -50,6 +52,8 @@ pub(super) struct Layout<'a> {
     pub(super) schedule: Section<'a>,
     pub(super) connections: Section<'a>,
     pub(super) io: Section<'a>,
+    /// The period section 6 records; `None` when the blob has no section 6.
+    pub(super) frame_period: Option<FramePeriod>,
 }
 
 /// Counts the structural pass proved, for sizing the building pass's allocations.
@@ -59,7 +63,8 @@ pub(super) struct Counts {
 
 /// Refusal steps 1 to 5 and the section frames: size, a header and trailer's worth of bytes,
 /// magic, format, engine version, total length, CRC, profile and flags, then five sections in
-/// order whose lengths exactly fill the body.
+/// order and the optional sixth, whose lengths exactly fill the body. The sixth section's one
+/// value is read here too: the building pass needs it before it builds a block.
 ///
 /// The engine version is checked straight after the format, before the total length or the CRC
 /// (issue #535), as the snapshot decoder does. Every format stays 1 until 1.0.0 and changes in
@@ -140,6 +145,7 @@ pub(super) fn frame(bytes: &[u8]) -> Result<Layout<'_>, BlobError> {
     let schedule = section(&mut body, SCHEDULE)?;
     let connections = section(&mut body, CONNECTIONS)?;
     let io = section(&mut body, IO)?;
+    let frame_period = frame_period::read(&mut body)?;
     if !body.is_empty() {
         return body.malformed(MalformedFault::TrailingBytes);
     }
@@ -150,10 +156,12 @@ pub(super) fn frame(bytes: &[u8]) -> Result<Layout<'_>, BlobError> {
         schedule,
         connections,
         io,
+        frame_period,
     })
 }
 
-fn section<'a>(body: &mut Reader<'a>, expected: u32) -> Result<Section<'a>, BlobError> {
+/// The next section's frame: its id, which must be `expected`, its length and its payload.
+pub(super) fn section<'a>(body: &mut Reader<'a>, expected: u32) -> Result<Section<'a>, BlobError> {
     let id_at = body.clone();
     if body.u32()? != expected {
         return id_at.malformed(MalformedFault::SectionId);

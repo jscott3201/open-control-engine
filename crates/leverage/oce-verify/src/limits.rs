@@ -76,12 +76,14 @@ pub struct VerifyLimits {
     /// `too-many-mutant-bytes`, at bind, before any mutant is loaded. Each mutant is also held to
     /// the engine's own CXF byte limit (`oce_api::MAX_CXF_BYTES`), as the subject is.
     pub max_mutant_bytes: u64,
-    /// Frames one run may execute, `(N + 1) * scenarios * (1 + mutants)`, every mutant counted as
-    /// if it ran every scenario. Maximum 2^24 = 16,777,216; past it the refusal is
+    /// Frames one run may execute, `(N + 1) * scenarios * (2 + mutants)`: the subject runs every
+    /// scenario in Reference and in Checked execution, and every mutant is counted as if it ran
+    /// every scenario in Reference. Maximum 2^24 = 16,777,216; past it the refusal is
     /// `too-many-frames`, decided at bind's budget step (the work-budget note).
     pub max_total_frames: u64,
     /// Instants one run may compare, `(1 + mutants)` times the sum over the scenarios of the ticks
-    /// inside each window plus one per diagnostic expectation. Maximum 2^28 = 268,435,456; past it
+    /// inside each window plus one per diagnostic expectation. The Checked run compares no
+    /// instant, so it is not counted. Maximum 2^28 = 268,435,456; past it
     /// the refusal is `too-many-instants`, decided at bind's budget step.
     pub max_total_instants: u64,
     /// Diagnostic pairing work across all scenarios and scored mutants. Maximum 2^25 units.
@@ -89,9 +91,9 @@ pub struct VerifyLimits {
     /// freeze its ordinal, and assignment (augmenting or freezing). All retries count.
     /// Exhaustion refuses the whole comparison.
     pub max_total_pairing_work: u64,
-    /// Equivalent fresh-load work in bytes, `D * (1 + e + s)`: `D` the subject's bytes and every
-    /// supplied mutant's together, `e` the distinct non-empty effective edit lists, `s` the
-    /// scenarios. Maximum 2^30 = 1,073,741,824; past it the refusal is `too-many-load-bytes`,
+    /// Equivalent fresh-load work in bytes, `D * (1 + e + s)`: `D` the subject's bytes twice, once
+    /// per execution mode, and every supplied mutant's, `e` the distinct non-empty effective edit
+    /// lists, `s` the scenarios. Maximum 2^30 = 1,073,741,824; past it the refusal is `too-many-load-bytes`,
     /// decided at bind's budget step, before any load but the subject's first.
     pub max_total_load_bytes: u64,
     /// Byte-frames one run may execute, `(N + 1) * s * D`: each frame weighted by the bytes of
@@ -121,7 +123,8 @@ pub struct VerifyLimits {
     /// tolerance only. So the largest admitted run takes about ten seconds.
     pub max_total_aligned_grid_work: u64,
     /// The limits each scenario's replay runs under ([`oce_replay::ReplayLimits`]); each field is
-    /// lowered to that crate's documented maximum, never raised. A scenario whose `N + 1` ticks
+    /// lowered to that crate's documented maximum, never raised. A scenario's Reference and Checked
+    /// traces are in memory together and share one `max_trace_bytes`. A scenario whose `N + 1` ticks
     /// pass its `max_frames` is `too-many-frames` at bind; a replay stopped by another of them is
     /// `replay-failed`.
     pub replay: ReplayLimits,

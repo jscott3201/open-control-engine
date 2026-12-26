@@ -1,5 +1,6 @@
 //! G36 MultiZone VAV ReturnFanDirectPressure sequence oracle.
 
+use crate::held_pi::HeldPi;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 use crate::reals_moving_average::divisor;
 
@@ -9,7 +10,10 @@ use super::{
 
 pub(super) fn goldens() -> Vec<Golden> {
     let time = unit_ticks(6);
-    let building_pressure = [12.0, 9.009, 21.006, -21.012, 135.033, -264.06];
+    // Each pressure acts until the next tick, so the one of tick k sets the average of tick k + 1
+    // and the last sets none: with averages a(k) wanted at times k, p(k) = a(k + 1) * (k + 1.001)
+    // less the sum of the pressures before it.
+    let building_pressure = [9.009, 21.006, -21.012, 135.033, -264.06, 12.0];
     let min_outdoor_air_damper = [true, false, true, true, true, true];
     let supply_fan_status = [false, true, true, true, true, true];
     let trace = return_fan_direct_pressure_trace(
@@ -105,8 +109,7 @@ fn return_fan_direct_pressure_trace(
     const Y_MAX: f64 = 1.0;
 
     let mut moving_average = MovingAverageState::default();
-    let mut integral = 0.0;
-    let mut previous_time: Option<f64> = None;
+    let mut controller = HeldPi::new(K, TI, NI, Y_MIN, Y_MAX, 0.0);
     let mut trace = ReturnFanDirectPressureTrace::default();
 
     for (((&t, &pressure), &min_oa), &fan_on) in time
@@ -115,12 +118,10 @@ fn return_fan_direct_pressure_trace(
         .zip(min_outdoor_air_damper)
         .zip(supply_fan_status)
     {
-        let average = moving_average.output(t, pressure);
+        let average = moving_average.output(t);
         let normalized_pressure = average / DP_BUI_SET;
         let error = 1.0 - normalized_pressure;
-        let proportional = K * error;
-        let unlimited = proportional + integral;
-        let pid = unlimited.clamp(Y_MIN, Y_MAX);
+        let pid = controller.output(t, error);
 
         let relief_damper_line = buildings_line(0.0, 0.0, 0.5, 1.0, pid);
         let return_fan_pressure_setpoint = buildings_line(0.5, 2.4, 1.0, 40.0, pid);
@@ -143,35 +144,33 @@ fn return_fan_direct_pressure_trace(
             .push(if fan_on { return_fan_speed_line } else { 0.0 });
         trace.return_fan_status.push(fan_on);
 
-        let dt = previous_time.map_or(0.0, |previous| (t - previous).max(0.0));
-        let anti_windup_gain = (unlimited - pid) / (K * NI);
-        let corrected_error = error - anti_windup_gain;
-        integral += (K / TI) * corrected_error * dt;
-        previous_time = Some(t);
         moving_average.update(t, pressure);
     }
 
     trace
 }
 
+/// The window mean of the pressure held from each frame to the next.
 #[derive(Default)]
 struct MovingAverageState {
     t_start: f64,
     prev_t: Option<f64>,
     mu: f64,
+    /// The input of frame `prev_t`, which the interval since it integrates.
+    held: f64,
     points: Vec<(f64, f64)>,
 }
 
 impl MovingAverageState {
     const DELTA: f64 = 300.0;
 
-    fn mu_now(&self, t: f64, input: f64) -> f64 {
-        self.mu + input * self.prev_t.map_or(0.0, |prev| t - prev)
+    fn mu_now(&self, t: f64) -> f64 {
+        self.mu + self.held * self.prev_t.map_or(0.0, |prev| t - prev)
     }
 
-    fn output(&self, t: f64, input: f64) -> f64 {
+    fn output(&self, t: f64) -> f64 {
         let t_start = self.prev_t.map_or(t, |_| self.t_start);
-        let mu_now = self.mu_now(t, input);
+        let mu_now = self.mu_now(t);
         let mu_del = self.mu_at(t - Self::DELTA, t, mu_now);
         let denom = divisor(t, t_start, Self::DELTA);
         (mu_now - mu_del) / denom
@@ -179,13 +178,14 @@ impl MovingAverageState {
 
     fn update(&mut self, t: f64, input: f64) {
         let first = self.prev_t.is_none();
-        let mu_now = self.mu_now(t, input);
+        let mu_now = self.mu_now(t);
         if first {
             self.t_start = t;
         }
         self.prune(t - Self::DELTA);
         self.store(t, mu_now);
         self.mu = mu_now;
+        self.held = input;
         self.prev_t = Some(t);
     }
 
@@ -264,9 +264,6 @@ mod tests {
         let t = (start + 300.0).next_down();
         let mut average = MovingAverageState::default();
         average.update(start, 1.0);
-        assert_eq!(
-            average.output(t, 1.0).to_bits(),
-            ((t - start) / 300.0).to_bits()
-        );
+        assert_eq!(average.output(t).to_bits(), ((t - start) / 300.0).to_bits());
     }
 }

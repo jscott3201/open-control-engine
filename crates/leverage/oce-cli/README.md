@@ -127,7 +127,7 @@ Run one model from a fresh state and observe its outputs. Unlike `verify`, this 
 expectations, computes no comparisons and writes no receipt. Run once per independent scenario.
 
 ```sh
-printf 'time,clg_vlv_cmd,htg_vlv_cmd\n0,0,0\n60,1,1\n' | oce replay rule.cxf.jsonld -
+printf 'time,Valve_Position_Command__Cooling_Valve,Valve_Position_Command__Heating_Valve\n0,0,0\n60,1,1\n' | oce replay rule.cxf.jsonld -
 oce replay controller.oce trend.csv --time-column stamp --origin 2026-11-08T00:00:00Z \
   --map TZon=temperature --grid-step 5 --missing hold:60 --on-refusal continue
 oce replay - trend.csv --from cxf --format canonical < rule.cxf.jsonld > run.trace
@@ -220,13 +220,23 @@ note](../../../docs/design/vectors.md), "CLI"; the owner's rulings in "Part 4's 
   regular file by its metadata before it is opened, so a named pipe or socket is `not-a-file`
   and never blocks the run. It is then opened once, and its identity, size and bytes come from
   that handle.
+- **Both execution modes.** Each scenario is replayed in Reference execution and compared, then
+  replayed in Checked, the mode a host runs by default
+  ([both modes](../oce-verify/README.md#both-execution-modes); issue #1279, **breaking in place**:
+  before it a pass spoke for Reference alone). A frame that only Checked refuses fails its scenario:
+  exit `1`, with the tick, the block and the site at the scenario's `checked.refusal` in the
+  receipt, and what the comparison said at its `reference_status`. The rendering for a person has a
+  line for each refused scenario. A vector cannot say that it expects a refusal. A
+  `CDL.Reals.Switch` after a `Divide` does not prevent one: guard the divisor before the `Divide`. A
+  subject that only Checked refuses to load is `subject-load-failed`, exit `2`.
 - **Stdout** carries one document. When the run reaches a verdict it is the receipt
   (`oce/receipt/v1`, exactly `oce-verify`'s canonical bytes), for exit `0` and for exit `1`.
   Otherwise it is the JSON report, exit `2`.
 - **With `--out DIR`** the receipt is written atomically to `DIR/receipt.json`: a fresh temporary
   file beside it, synced, then renamed over its directory entry, so no reader ever sees part of a
-  receipt. Stdout is the report, with `passed`, `status`, `receipt_id` and `output`. `DIR` must
-  exist. On exit `2` nothing is written. A regular file already at `DIR/receipt.json` is
+  receipt. Stdout is the report, with `passed`, `status`, `receipt_id`, `checked_refusals` and
+  `output`. `DIR` must exist. On exit `2` nothing is written; when it is the receipt that could not
+  be written, `checked_refusals` is in the report all the same, since the run reached a verdict. A regular file already at `DIR/receipt.json` is
   replaced (ruled by the owner on 2026-11-22). Two guards, each `at` `receipt.json` (issue #758,
   ruled by the owner on 2026-11-22; **breaking in place**: until then a link there was written
   through to its target, a named pipe there was replaced, and a vector set or subject there was
@@ -250,8 +260,11 @@ note](../../../docs/design/vectors.md), "CLI"; the owner's rulings in "Part 4's 
   - `compare_ms`: `0`, because comparing cannot be timed apart from running outside the library.
 - **The in-repo replay gate.** `tests/replay_gate.rs` runs the built binary over both in-repo
   library rules, read in place, and requires exit `0` and stdout byte-equal to `oce-verify`'s
-  golden receipts. It runs in the leverage lane on every PR. This is the M3 "In-repo rules
-  replay" evidence.
+  golden receipts. It also holds each receipt's content id, spec id, pass result and body to the
+  receipt the library committed for the rule. While that receipt is one of engine 0.13.0 or
+  earlier, which does not record a Checked run, the comparison leaves out this engine's record of
+  it, after requiring that Checked accepted every frame. It runs in the leverage lane on every PR. This is
+  the M3 "In-repo rules replay" evidence.
 
 ## `oce verify --commission`
 
@@ -702,7 +715,14 @@ stamp versions and requested base chain before any bundle GET. Only the selected
 bundle is downloaded. `oce` checks digests, re-emits the graphs and replays the
 vectors and mutants. Same-version receipts must match byte for byte. Across
 versions the graph identity and full verification requirements still apply;
-changes in which expectation caught a mutant are informational.
+changes in which expectation caught a mutant are informational. The replay runs in both
+execution modes: a rule that only Checked execution refuses is `verification-failed` with the
+cause `checked-refused`. A bundle stamped by engine 0.13.0 or earlier is `receipt-mismatch`
+with the cause `no-checked-run`, because its receipt does not record a Checked run (issue #1279):
+fetch it with the engine that stamped it, or wait for the library to verify and stamp it again. A
+file that is no receipt is `malformed-receipt`. `execution-modes-differ` is a fault of this engine
+and not of the bundle. The `detail`, and so the rendering for a person, says which cause it is and
+what to do.
 
 `--out` names a **new** directory (default `./<ID>`). Its parent must exist;
 `oce` follows symlinks to that named parent, then refuses any existing destination,
@@ -823,7 +843,7 @@ Command keys:
 | `points`, `doc` | `form` and applicable `stages`; on success, `content_id`, `root`, `controlled_device`, `list_request`, `enabled_empty`, `counts`, `discovery`, `load_warnings`, `load_warnings_total` and either `points` or the three tables `declarations`, `connectors`, `keys` ([guide](engineering.md)) |
 | `check` | `form` and `stages` as for `id`; at exit `0` only, the load keys ([above](#oce-check)): `content_id` (the line `id` prints, without its line feed), `block_count` (an integer), `inputs` (each `{ "path", "type", "enumeration", "min", "max", "unit", "quantity", "display_unit" }`), `outputs` (each `{ "path", "driver_path", "type", "enumeration", "unit", "quantity", "display_unit" }`), `parameters` (each `{ "path", "type", "enumeration", "value", "min", "max" }`), `load_warnings` (codes, at most 64) and `load_warnings_total`. `type` is `Real`, `Integer`, `Boolean`, `String` or `Enum`, `enumeration` an Enum's class path or `null`, each value `{ "kind", "value" }` or `null` where absent, each label a string or `null` |
 | `import` | `output_form` (`text` or `wire`, always); once the importer accepted the document, `dropped` and `normalised` ([above](#oce-import)), so they are absent after an output-guard, read or importer refusal and present beside an `unspellable` or `write-failed` error; with `-o`, only once the write succeeded, `output` (the path as given) and `bytes`. Never `stages`: no validation stage runs |
-| `verify` | `subject` (the subject's path as given; not for `--commission`); with `--out`, only once the receipt is written, `passed`, `status` (`pass`, `fail`, `no_data`), `receipt_id` and `output` (`DIR/receipt.json`, with `/`), and for `--commission` `curves` (per compared output its `index`, its canonical path as `output` and the `files` written for it, `DIR` as given then `/outputs/<k>/<name>`); after a text or wire subject's validation, `stages` as for `validate` |
+| `verify` | `subject` (the subject's path as given; not for `--commission`); with `--out`, only once the receipt is written, `passed`, `status` (`pass`, `fail`, `no_data`), `receipt_id` and `output` (`DIR/receipt.json`, with `/`); with `--out`, not for `--commission`, once the run reached a verdict, a `write-failed` report included, `checked_refusals`, one closed object for each scenario that Checked execution refused, in file order and `[]` when there is none: `scenario`, `reference_status`, `t`, `tick`, `refusal`, and where the engine names them `subject`, `block`, `block_index`, `value`, `pass` and `site`, as the receipt spells them; and for `--commission` `curves` (per compared output its `index`, its canonical path as `output` and the `files` written for it, `DIR` as given then `/outputs/<k>/<name>`); after a text or wire subject's validation, `stages` as for `validate` |
 | `fetch` | On exit 0 only, `fetch` contains `path`, `pair`, nearest-first `bases`, `snapshot`, `stamped_engine_version`, `running_engine_version` and `differing_catches` (mutant paths). See [fetch](#oce-fetch). |
 | `diff` | `head` (the head's path as given, `-` for stdin); `form` (`cxf`, `text`, `wire`, or `null` until both sides are known to be one form); `diff`, only once a diff is made (exit `0` and `1`): the `oce-diff/1` object `oce_diff::Diff::to_json` writes, its keys sorted as the report's are. Never `stages`: nothing is validated. An error about one side carries `at`, `base` or `head`; `mixed-forms` and `stdin-twice` are about the pair and carry none |
 
@@ -1298,6 +1318,10 @@ oce bind request.json --subject graph.cxf.jsonld --index equipment.json --json
 `oce/equipment/v1` index. JSON is the default. `input` is the request path.
 Exit 0 means `result.eligible` is true. Exit 1 retains the full result with
 one `binding-refused` finding per refused input, ordered by expanded IRI.
+A row's `decision` is `determinate`, `ambiguous`, `insufficient`,
+`incompatible` or `provided`. The last one is an input that the host declares
+as its own, with `selected` `{"provided": id}` and no point. It is not a
+finding, and a request can be eligible with it.
 Exit 2 has errors and no result (`invalid-request`, `binding-limit`,
 `report-too-large` or a read error); usage errors go only to stderr.
 See the [runnable example, host obligations and limits](../oce-bind/README.md).

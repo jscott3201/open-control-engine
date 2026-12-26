@@ -84,6 +84,16 @@ frame `k` covers `[t_(k−1), t_k]`, which lies before the event, so the state t
 `k + 1` on is the one the engine already computes. Only the emission at frame `k` changes, and with
 it everything downstream of that emission.
 
+**Later (issue #1212).** `IntegratorWithReset` now holds each frame's input until the next frame
+(`docs/design/block-wise-hold.md`). Frame `k` first advances over `[t_(k−1), t_k]` with the input of
+frame `k − 1`, the reset replaces the result, and the interval after the event integrates
+frame `k`'s input from the reset value. The rule above and decision 4 stand: the interval before the
+event is not kept. The one-frame lag behind OpenModelica that `open_modelica_integrator_ramp.rs` measured
+is gone. `PIDWithReset` holds its error in the same way since issue #1214. The reset sets the integral
+to `y_reset − (P + D)` with the filter state already advanced to `t_k`. `Ramp` holds `u` and
+`active` in the same way since issue #1213: a rising `active` emits the frame's `u`, as above, and
+the limited value starts there.
+
 **Frame 0 is initialisation.** At frame 0 a `when` fires only if its condition holds `initial()`
 (`TriggeredMovingMean`, `Toggle`, `TrueDelay`, `TrueFalseHold`, the sampled family); every other
 block emits its initial-equation values, or `pre(v)` where nothing defines `v`. The value an event

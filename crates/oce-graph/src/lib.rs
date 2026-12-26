@@ -23,7 +23,7 @@
 //! [`CompiledSchedule`]); BUILD entry point is [`compile`]; TICK entry point is [`eval_tick`]
 //! (alias [`run_tick`]) operating on an [`EvalContext`].
 //!
-//! BUILD (DAG + dual Kahn sorts + loop rejection) and TICK (state allocation + the two-pass eval
+//! BUILD (DAG + dual Kahn sorts + loop rejection) and TICK (state allocation + the four-pass eval
 //! loop) are implemented; catalog breadth and ingest features grow around this scheduler contract.
 //!
 //! **FRAME.** [`frame`] is the HostTick v1 frame driver around [`eval_tick`]: time and input
@@ -56,6 +56,7 @@ mod events;
 pub mod frame;
 mod tick;
 mod topo;
+mod work;
 
 pub use build::{FeedthroughDag, build_driver_of, build_feedthrough_dag};
 pub use constructed::charge_instance;
@@ -409,14 +410,18 @@ pub const MAX_STATE_WORDS: usize = 1 << 22;
 pub const MAX_CONTINUOUS_LOOP_MEMBERS: usize = 32;
 
 /// BUILD: compile a flattened, validated [`Model`] into a frozen [`Schedule`] — build the
-/// direct-feedthrough DAG ([`build_feedthrough_dag`]), then run the deterministic own Kahn sort
-/// with a declaration-order tie-break and algebraic-loop rejection ([`topo_sort`]); `01` §4–§6.
-/// A model that passes is then searched for a continuous loop (issue #1208), in time linear in
-/// its connectors, connections and the feedthrough queries the sort already made. Runs once per
-/// load, off the tick.
+/// direct-feedthrough DAG, then run the deterministic own Kahn sort with a declaration-order
+/// tie-break and algebraic-loop rejection ([`topo_sort`]); `01` §4–§6. A model that passes is then
+/// searched for a continuous loop (issue #1208). Runs once per load, off the tick.
 ///
 /// `blocks[i]` is the instantiated, parameter-resolved block impl for `BlockId(i)` (index equals
-/// `BlockId.0`); the feedthrough oracle is queried on these instances, never the bare class.
+/// `BlockId.0`); its feedthrough is asked of these instances, never the bare class.
+///
+/// The schedule and every refusal are those of [`topo_sort`] over [`build_feedthrough_dag`]. That
+/// graph has an entry for every edge, inputs times outputs of them for a block whose every output
+/// reads every input, so this sorts a form of it that holds such a block's edges once per port.
+/// Time and memory are then linear in the connectors, blocks and connections of a model of registry
+/// blocks, up to the logarithm of the sorts, however wide a block is (issue #1222).
 ///
 /// State allocation (`01` §7, [`allocate_state`]) is a sibling BUILD step the engine invokes
 /// alongside `compile`; it is kept separate so the frozen [`Schedule`] stays a shareable,
@@ -429,7 +434,7 @@ pub const MAX_CONTINUOUS_LOOP_MEMBERS: usize = 32;
 /// feedback loop through the state of a continuous block is refused with
 /// [`BuildError::ContinuousLoop`].
 pub fn compile(model: &Model, blocks: &[Box<dyn Block>]) -> Result<Schedule, BuildError> {
-    let dag = build_feedthrough_dag(model, blocks);
+    let dag = build::build_hub_dag(model, blocks);
     let mut schedule = topo_sort(&dag, model, blocks)?;
     drop(dag);
     schedule.driver_of = build_driver_of(model);

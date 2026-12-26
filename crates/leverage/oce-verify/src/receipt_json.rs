@@ -3,7 +3,8 @@
 //! The writer is the vector file's ([`crate::canonical::Json`]): keys sorted by their UTF-8 bytes
 //! at every depth, so the field order of the note's tables is a reading order, not a byte order.
 //! Every field the tables mark "always" is written, absent optional ones are left out (a
-//! scenario's `content_id` with no edits, a `diagnostic-missing` record's `message`, the
+//! scenario's `content_id` with no edits, its `checked.refusal` when Checked execution refused no
+//! frame, a `diagnostic-missing` record's `message`, the
 //! header's `comparison.envelope` and `comparison.envelope_version` and the body's
 //! `funnel_reference` under the exact mode, the body's `mutants` when the set lists none, a mutant entry's `scenario` and `failure` unless it was
 //! caught), and arrays keep the order each field states.
@@ -13,6 +14,7 @@
 //! round, re-sign or refuse.
 
 use crate::canonical::Json;
+use crate::execution_modes::{checked_json, modes_json};
 use crate::number::canonical_real;
 use crate::receipt::{
     Comparison, Failure, FrameCounts, InstantCounts, MutantEntry, MutantSection, Receipt,
@@ -67,6 +69,7 @@ fn header(header: &ReceiptHeader, identified: bool) -> Vec<(String, Json)> {
         entry("engine_version", Json::str(&header.engine_version)),
         entry("spec_id", Json::str(&header.spec_id)),
         entry("comparison", comparison(&header.comparison)),
+        entry("execution_modes", modes_json(&header.execution_modes)),
         entry("passed", Json::Raw(header.passed.to_string())),
     ];
     if identified {
@@ -178,7 +181,7 @@ fn scenario_counts(counts: &ScenarioCounts) -> Json {
     ])
 }
 
-fn frames(counts: &FrameCounts) -> Json {
+pub(crate) fn frames(counts: &FrameCounts) -> Json {
     Json::object([
         entry("executed", count(counts.executed)),
         entry("substituted", count(counts.substituted)),
@@ -199,6 +202,7 @@ fn totals(totals: &Totals) -> Json {
     Json::object([
         entry("scenarios", scenario_counts(&totals.scenarios)),
         entry("frames", frames(&totals.frames)),
+        entry("checked_frames", frames(&totals.checked_frames)),
         entry("instants", instants(&totals.instants)),
         entry("failures", count(totals.failures)),
         entry("warnings", count(totals.warnings)),
@@ -209,6 +213,11 @@ fn scenario(scenario: &ScenarioReceipt) -> Json {
     let mut entries = vec![
         entry("name", Json::str(&scenario.name)),
         entry("status", Json::str(scenario.status.as_str())),
+        entry(
+            "reference_status",
+            Json::str(scenario.reference_status.as_str()),
+        ),
+        entry("checked", checked_json(&scenario.checked)),
         entry(
             "params",
             Json::List(

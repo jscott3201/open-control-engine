@@ -129,9 +129,9 @@ fn assert_structural(result: Result<(), OcError>, what: &str) {
 
 #[test]
 fn pd_to_pi_with_a_late_declared_trigger_is_refused_and_the_engine_stays_usable() {
-    // A fresh PI load resets at the frame the trigger rises (t = 2): 1, 1, 5, 5, 6.
+    // A fresh PI load resets at the frame the trigger rises (t = 2): 1, 2, 5, 6, 7.
     let fresh_pi = run_frames(&mut load(&reset_pid("PI", false)));
-    assert_eq!(fresh_pi, bits(&[1.0, 1.0, 5.0, 5.0, 6.0]));
+    assert_eq!(fresh_pi, bits(&[1.0, 2.0, 5.0, 6.0, 7.0]));
 
     let mut engine = load(&reset_pid("PD", false));
     engine.halt().unwrap();

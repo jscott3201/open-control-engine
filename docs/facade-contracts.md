@@ -91,7 +91,7 @@ by hand.
   ([state contract](state-compatibility.md#wire-revision-and-integrity),
   [blob refusals](compiled-schedule-blob.md#which-refusal-wins)). Recorded beside stored bytes, it
   tells which of them this build will refuse by version. A match predicts only that check: the
-  integrity, fingerprint and restore checks still apply. `EngineVersion` has no `Display`, `Hash`,
+  integrity and restore checks still apply. `EngineVersion` has no `Display`, `Hash`,
   `Ord` or serde, so a host keys by its three fields. It is a release version, not a host build
   identity. It is also not the
   descriptor's `oce-api-version`, which keeps the suffix. The facade-contract check compiles a
@@ -344,9 +344,10 @@ identity, never a compatibility key.
 
 The catalog's FNV is non-cryptographic. The content id's SHA-256 is collision resistant, but neither
 supplies authenticity or authorization: an id is not a signature. Hosts may hash/sign canonical bytes themselves and own freshness, trust,
-generation fencing and equipment policy. OCE is not a signing/PKI authority. State/manifest bytes,
-executable fingerprints, generation tokens and native frame sequence are absent and remain private
-where currently private. Snapshots, restore, frames and admission limits retain their existing rules.
+generation fencing and equipment policy. OCE is not a signing/PKI authority. State and manifest bytes,
+program identities, generation tokens and native frame sequence are absent from these receipts. A
+snapshot carries its program's identity (`EngineStateSnapshot::program_identity`), and an exported
+program manifest says what it stands for; neither is a build token. Snapshots, restore, frames and admission limits retain their existing rules.
 
 ## Complete-frame preparation
 

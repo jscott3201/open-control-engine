@@ -71,7 +71,7 @@ const OUTPUTS: &[PointSpec] = &[
     PointSpec::real(OUTDOOR_DAMPER_COMMAND_SOURCE),
     PointSpec::real(RETURN_DAMPER_COMMAND_SOURCE),
 ];
-const SPEC: SequenceSpec = SequenceSpec {
+pub(crate) const SPEC: SequenceSpec = SequenceSpec {
     name: "multizone_vav_economizer_controller_single_damper_relief_damper_fixed_21",
     cxf: ECONOMIZER_CONTROLLER,
     t_stop: 23,

@@ -228,16 +228,19 @@ Detected disagreements may be recorded in
 `crates/oce-conformance/tests/fixtures/known_divergence/register.json` after human adjudication.
 The register is evidence only: membership does not change discrepancies, comparison settings,
 tier status, goldens, or test results. Its initial revision was empty because no clean-room Nand
-discrepancy reproduces; it now holds seventeen entries. `DVG-000001` and `DVG-000002`, the engine and
+discrepancy reproduces; it now holds eighteen entries. `DVG-000001` and `DVG-000002`, the engine and
 OpenModelica apart where a pulse was true on two consecutive frames (GitHub #796), are resolved by
 the settled-value rule of issue #800 and keep their evidence, and `DVG-000008`, a negated sample
 on a `Latch`'s `clr`, by issue #810, which stores `clr`'s previous value. Ten more,
-`DVG-000003` to `DVG-000013`, are the limits that rule leaves (a cone with a `Pre`, at frame 0
+`DVG-000003` to `DVG-000013`, are the limits that rule left (a cone with a `Pre`, at frame 0
 too; several sample instants in one frame; an event between frames shown at the next; a data
-input carrying a converted pulse; OpenModelica's reinit on a negated sample's fall; and the
-order of a sample and a host level at one instant), open and each pinned by a test that holds
-the engine to its registered evidence. All but `DVG-000013` are limits the owner accepted;
-that one, registered by issue #810, was merged open by the owner's ruling of 2026-11-28.
+input carrying a converted pulse; and OpenModelica 1.25.1's reinit on a negated sample's fall),
+each pinned by a test that holds the engine to its registered evidence. Nine are open. All but
+`DVG-000013` are limits the owner accepted; that one, registered by issue #810, was merged open by
+the owner's ruling of 2026-11-28. The tenth, `DVG-000010`, is superseded by `DVG-000018`, which
+issue #1187 registered when the tables moved to OpenModelica 1.27.1: there a sample falls inside
+its instant and is an event, as the specification has it, and in 31 columns the engine does not
+see that fall until it iterates events (issue #1166).
 `DVG-000014` was no limit of that rule: `SampleTrigger` fired no instant before `t = 0`, where
 the pinned `SampleTrigger.mo` does. It is resolved by issue #835, the build of
 [its design note](docs/design/sample-trigger-negative-start.md): three OpenModelica runs that
@@ -259,19 +262,19 @@ at 0.1 s frames a hold of a whole number of frames can end an ulp past the frame
 dwell's expiry within a rounding tolerance
 ([the rule](docs/execution-profile.md#dwell-expiry)). The six on-grid runs that were its
 evidence compare exactly in the same file, and the entry keeps the engine's table from before
-the change. That leaves eleven entries open and six resolved. The
+the change. That leaves eleven entries open, six resolved and one superseded. The
 settled-value rule itself is also checked per PR by `oce-api`'s `settled_rule_differential.rs`
-(3,000 seeded random graphs against an independent model of the rule and a model of Modelica's
-event iteration, asserting the acceptance bar with no exempt column), `latch_clear_state.rs`
-(both shapes of issue #810 at OpenModelica's values, and the stored bit across snapshots and the
-blob entry), `settled_rule_census.rs` (the path every
-consumer in the crates takes) and
-`settled_rule_classes.rs` (every cone class through the facade). A
-private test reader validates the closed schema and local evidence
-digests; the existing `oce-cxf` `fixture_structural_oracle` binary runs the bounded per-PR sentinel.
-The separate OpenModelica evidence profiles execute four cases against OMC 1.25.1 and the pinned
-Buildings and MSL sources: exhaustive `CDL.Logical.Nand/all_boolean_input_pairs_evented`, the
-stateful `CDL.Logical.Toggle/repeated_rises_initial_true_and_clear_priority` schedule, and
+(3,000 seeded random graphs against an independent model of the rule and a model of the event
+iteration as OpenModelica 1.25.1 runs it, with a sample true through its whole instant, asserting
+the acceptance bar with no exempt column), `latch_clear_state.rs` (both shapes of issue #810 at
+OpenModelica 1.25.1's values, and the stored bit across snapshots and the blob entry),
+`settled_rule_census.rs` (the path every consumer in the crates takes) and
+`settled_rule_classes.rs` (every cone class through the facade). A private test reader validates
+the closed schema and local evidence digests; the existing `oce-cxf` `fixture_structural_oracle`
+binary runs the bounded per-PR sentinel. The separate OpenModelica evidence profiles execute four
+cases against OMC 1.27.1 and the pinned Buildings and MSL sources: exhaustive
+`CDL.Logical.Nand/all_boolean_input_pairs_evented`, the stateful
+`CDL.Logical.Toggle/repeated_rises_initial_true_and_clear_priority` schedule, and
 `CDL.Reals.Line/four_limit_modes_five_dyadic_regions`, plus the composed G36
 `Reliefs/source_default_dyadic_regions` leaf. The Line claim is one finite matrix whose operations
 are exact in binary64. Reliefs covers seven complete five-input tuples and its two declared root
@@ -280,9 +283,9 @@ light-gated sentinel validates committed raw output, keep-last projection, sched
 records, OCI identities, pinned host artifact-tool identities, committed/materialized source
 records, cross-architecture canonical equality for Line and Reliefs, and mutation controls. Both
 two-architecture cases retain keep-first output and metadata per architecture and reproduce them
-independently from raw input; Docker does not run in normal CI. These are scoped Tier-3 results for
-the four named cases only. The global Tier-3 report remains `Skipped`; no full-sequence, solver, or
-cross-architecture raw-byte claim follows.
+independently from raw input; Docker does not run in normal CI. These are scoped Tier-3 results
+for the four named cases only. The global Tier-3 report remains `Skipped`; no full-sequence,
+solver, or cross-architecture raw-byte claim follows.
 
 The Reliefs contract records the exact checkout observed while the native candidates ran. That SHA
 does not need to remain an ancestor of the retained head or exist in local Git history. Both
@@ -299,12 +302,18 @@ Separately, one OpenModelica run per pilot checks the event timing of five event
 a trigger true from the initial instant, and a control rising at frame 1, each compared exactly at
 ten frames, the integrators with their integral held (`open_modelica_event_triggers.rs`, issue #670;
 pilots and `regenerate.sh` under `tools/openmodelica-event-reference/`, provenance per pilot).
-`open_modelica_integrator_ramp.rs` compares `IntegratorWithReset` on a nonzero input: an exact
-one-frame lag at its uniform frame step with held inputs, the same after a reset as after the start,
-halving on finer frames. `open_modelica_event_pulses.rs` and `open_modelica_pulse_events.rs`
-check the settled-value rule (issue #800), the second against the pinned Buildings classes, and
-the second also runs `SampleTrigger` from negative start times (issue #835; exact since that
-issue resolved `DVG-000014`).
+`open_modelica_integrator_ramp.rs` compares `IntegratorWithReset` on a nonzero input held between
+frames: equal at every frame, on 1 s frames and on finer ones, exactly at the start and at each
+reset and to the solver's error between them (issue #1212). `open_modelica_held_inputs.rs`
+compares the classes that hold their inputs between frames, over a sweep of solver tolerances: the
+difference has to shrink with the tolerance and end within a bound at 1e-12 (issue #1215). Its
+module `pid_step` does the same for `PID` and `PIDWithReset` at several frame periods, with a
+third witness: the expected values come from the exact reference `tools/pid-held-input-step/`, and
+engine, reference and OpenModelica are compared in pairs (issue #1216).
+`open_modelica_event_pulses.rs` and `open_modelica_pulse_events.rs` check the settled-value rule
+(issue #800), the second against the pinned Buildings classes, and the second also runs
+`SampleTrigger` from negative start times (issue #835; exact since that issue resolved
+`DVG-000014`).
 `open_modelica_stage.rs` compares `Integers.Stage` at `holdDuration = 0` and above with the pinned
 `Stage.mo` over thirty runs of twenty frames (issue #874). It is an oracle for the engine on the
 29 runs it equals OpenModelica at every frame: the zero-hold latches (top stage, 0, a start above
@@ -460,9 +469,11 @@ case" is itself a finding to resolve, not a pass.
 - **Math discipline (issue #399):** in the `no_std` core four, call an `f64` method only if `core`
   has it; every other operation goes through the crate's `math` module (`oce-blocks` and `oce-expr`
   each have one), which re-exports the pinned `libm` the strict-bit evidence is bound to: through
-  the 21-signal corpus for the blocks that call a transcendental, and through a table of its own
-  for `expm1` and `log1p`, which no block calls yet
-  ([strict-bit evidence](docs/strict-bit-evidence.md#maths-functions-no-block-calls-yet)). The root
+  the 21-signal corpus for the memoryless and solar blocks that call a transcendental, through a
+  table for [`expm1` and `log1p`](docs/strict-bit-evidence.md#the-functions-behind-the-held-input-steps),
+  and through one for
+  [the classes that hold a decay](docs/strict-bit-evidence.md#classes-that-hold-a-decay-in-their-state),
+  whose goldens are bit-exact on every target. The root
   `clippy.toml` lists every `std`-only `f64`/`f32` method under `disallowed-methods`, each core
   crate root denies the lint (the rest of the workspace and `tools/golden-gen` allow it), so it binds
   each core crate's `src/` tree, unit tests included. Files under `tests/` are separate crates

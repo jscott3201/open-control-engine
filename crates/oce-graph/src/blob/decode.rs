@@ -41,8 +41,9 @@ use crate::{ConstructedBudget, MAX_STATE_WORDS, Schedule, allocate_state, build_
 /// 4. the header length equals the input length ([`BlobError::Malformed`]), then the CRC-32C
 ///    trailer matches ([`BlobError::IntegrityMismatch`]);
 /// 5. the execution profile is this build's and the reserved flags are zero;
-/// 6. structure, each with a byte offset: section order and lengths, bounded counts, UTF-8, tags,
-///    canonical list order and exact consumption ([`BlobError::Malformed`]);
+/// 6. structure, each with a byte offset: section order and lengths, the optional section 6's
+///    frame period, then bounded counts, UTF-8, tags, canonical list order and exact consumption
+///    ([`BlobError::Malformed`]);
 /// 7. each class in turn (registered, same signature hash); then each block in turn (class index,
 ///    unique parameter names, each parameter in order a name its class declares
 ///    ([`BlobError::UndeclaredParameter`]: the load gate's own predicate,
@@ -63,7 +64,9 @@ use crate::{ConstructedBudget, MAX_STATE_WORDS, Schedule, allocate_state, build_
 ///    ([`BlobError::ContinuousLoop`], the check [`compile`](crate::compile) makes, issue #1208);
 /// 10. the state budget, then each stateful block's initial-state CRC.
 ///
-/// I/O paths and `SemanticPoint` payloads borrow from `bytes`. The allocations are listed in the
+/// The blocks of step 7 are built for the frame period the blob records
+/// ([`RegistryEntry::build`]), which [`Decoded::frame_period`] carries on. I/O paths and
+/// `SemanticPoint` payloads borrow from `bytes`. The allocations are listed in the
 /// [module documentation](super#allocation).
 ///
 /// # Errors
@@ -131,6 +134,7 @@ pub(super) fn build<'a>(layout: &Layout<'a>, counts: &Counts) -> Result<Decoded<
         inputs,
         outputs,
         content_id,
+        frame_period: layout.frame_period,
         target_bound,
     })
 }
@@ -267,7 +271,7 @@ fn build_instances(layout: &Layout<'_>, counts: &Counts) -> Result<Instances, Bl
             });
         }
 
-        let instance = (entry.make)(&params);
+        let instance = entry.build(&params, layout.frame_period);
         // Charged before anything about the block is compared: past the budget it is dropped
         // here, so the blocks kept never hold more than `MAX_CONSTRUCTED_WORDS`.
         if let Err(requested) = constructed.charge(instance.as_ref()) {
@@ -523,6 +527,12 @@ fn build_outputs<'a>(
 /// Step 9: the carried order is a permutation of the blocks and respects emit-before: for every
 /// connection into an input its consumer reads at emit time, the producer is scheduled strictly
 /// earlier. Any such order gives the host's outputs; the host's tie-break need not be reproduced.
+///
+/// One pass over the blocks and one over the connections. An `[A]` block reads every input and is
+/// asked nothing. An `[S]` block is asked once per output for each connection into it, and every
+/// stateful registry class, the only ones a blob can name, has a fixed port count, so the pass is
+/// linear in the model (issue #1222; `oce-blocks`' `tests/feedthrough_inputs.rs` holds the class
+/// property and this crate's `tests/schedule_work.rs` the count).
 fn build_order(
     layout: &Layout<'_>,
     model: &Model,
@@ -563,11 +573,15 @@ fn build_order(
         else {
             continue;
         };
+        crate::work::steps(1);
         let (producer, consumer) = (from.block as usize, to.block as usize);
         let instance = blocks[consumer].as_ref();
         let reads_at_emit = instance.kind() == BlockKind::Algebraic || {
             let port = to.port as usize;
-            (0..model.blocks[consumer].outputs.len()).any(|out| instance.feeds_through(port, out))
+            (0..model.blocks[consumer].outputs.len()).any(|out| {
+                crate::work::queries(1);
+                instance.feeds_through(port, out)
+            })
         };
         if reads_at_emit && position_of[producer] >= position_of[consumer] {
             return Err(BlobError::InvalidSchedule {

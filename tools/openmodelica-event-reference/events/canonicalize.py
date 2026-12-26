@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Project one pilot's OpenModelica result onto its frames, one canonical table per scenario.
 
-    python3 -I canonicalize.py <PilotName> <result.csv> <output directory>
+    python3 -I canonicalize.py <PilotName> <result.csv> <output directory> [<tolerance> <period>]
 
 The pilots (issue #670) drive each class at frames 0, 1, ..., 9 s through a held table.
 OpenModelica writes a row at every output instant and two rows at every event (before and
-after), and the table's event for frame k lands a little after k s (about k * 2e-10 s on these
+after), and the table's event for frame k lands a little after k s (1e-10 * (k + 1) s on these
 runs). The rows of frame k are those within 1e-6 s of k; the row kept is the last of them, the
 values after any event at the frame, as the Building 33 extraction keeps them. If OpenModelica
 writes more than one row at t = 0, they must agree on every kept column, or the script stops:
@@ -28,10 +28,19 @@ frame instants `k / rate`. `<stem>.firings.csv` lists every firing of the `when`
 sample-driven instance, at whatever instant OpenModelica took it: a row of the result where the
 instance's `tNext` differs from the row before is a firing, and the line holds the column name,
 the row's time, and `u`, `y` and `tNext` in that row. It is read off the result alone.
+
+The held-input pilots (`HELD_INPUT_PILOTS`, issues #1215 and #1216) are the only ones that take the
+last two arguments. The solver tolerance of the run, as it was written, names the table,
+`<stem>.tol-<tolerance>.canonical.csv`, and is not read otherwise. The frame period is the time
+between two frames, in seconds. A frame's row is chosen as for
+the pulse-event pilots. The column after `time` is `row_time`, the time OpenModelica gave that row:
+the frame's own time, or that of the table's event a little after it.
 """
 
 import csv
+import math
 import os
+import re
 import sys
 
 FRAMES = 10
@@ -332,6 +341,87 @@ def stage_frames_main(pilot, result, output):
         handle.write("\n".join(firings) + "\n")
 
 
+# The held-input pilots of issue #1215: pilot -> (table-name stem, file stem, [(column,
+# OpenModelica result column)]). Columns are the engine model's inputs in port order, then its
+# outputs, an instance's own where a pilot has two. `IntegratorWithResetRampPilot` is the ramp
+# pilot above, simulated again at each tolerance of the sweep. `SampledIntegrandPilot` is
+# recorded as a reference only: no test compares the engine with it yet.
+HELD_INPUT_PILOTS = {
+    "MovingAveragePilot": ("reals_moving_average", "held_input", [
+        ("u", "meanWhole.u"), ("y_whole", "meanWhole.y"), ("y_split", "meanSplit.y"),
+    ]),
+    "DerivativePilot": ("reals_derivative", "held_input", [
+        (port, "filter." + port) for port in ("k", "T", "u", "y")
+    ]),
+    "LimitSlewRatePilot": ("reals_limit_slew_rate", "held_input", [
+        ("u", "limiter.u"), ("y", "limiter.y"),
+    ]),
+    "RampPilot": ("reals_ramp", "held_input", [
+        (port, "limiter." + port) for port in ("u", "active", "y")
+    ]),
+    "TimerAccumulatingPilot": ("logical_timer_accumulating", "held_input", [
+        ("u", "timerLong.u"), ("reset", "timerLong.reset"),
+        ("y_long", "timerLong.y"), ("passed_long", "timerLong.passed"),
+        ("y_short", "timerShort.y"), ("passed_short", "timerShort.passed"),
+    ]),
+    "IntegratorWithResetRampPilot": ("reals_integrator_with_reset", "held_input", [
+        (port, "ramp." + port) for port in ("u", "y_reset_in", "trigger", "y")
+    ]),
+    "SampledIntegrandPilot": ("reals_integrator_with_reset", "sampled_integrand", [
+        ("sample", "sampler.y"), ("samples", "samples.y"), ("u", "integral.u"),
+        ("y", "integral.y"),
+    ]),
+}
+
+
+# The pilots of the two PID classes (issue #1216): pilot -> (file stem, time of the first frame,
+# frames). The table is `reals_pid`, and PIDZeroErrorPilot, which runs at several frame periods, has
+# its period in the stem. The columns are the inputs of both instances, their outputs and their
+# integrator states.
+PID_STEP_PILOTS = {
+    "PIDReleasedPilot": ("released", 0, 49),
+    "PIDCrossingPilot": ("crossing", 8, 49),
+    "PIDFourSwitchesPilot": ("four_switches", 0, 97),
+    "PIDZeroErrorPilot": ("zero_error.period-{}", 0, 11),
+}
+PID_STEP_COLUMNS = [
+    ("u_s", "controller.u_s"), ("u_m", "controller.u_m"), ("trigger", "resettable.trigger"),
+    ("y", "controller.y"), ("y_resettable", "resettable.y"),
+    ("x_i", "controller.I.y"), ("x_i_resettable", "resettable.I.y"),
+]
+
+
+def held_input_main(pilot, result, output, tolerance, period):
+    with open(result, newline="") as handle:
+        rows = list(csv.reader(handle))
+    header = rows[0]
+    data = [(float(row[0]), row) for row in rows[1:]]
+    if pilot in PID_STEP_PILOTS:
+        slug, columns = "reals_pid", PID_STEP_COLUMNS
+        stem, start, frames = PID_STEP_PILOTS[pilot]
+        stem = stem.format(period)
+    else:
+        slug, stem, columns = HELD_INPUT_PILOTS[pilot]
+        start, frames = 0, FRAMES
+    index = [0] + [header.index(source) for _, source in columns]
+    lines = []
+    for k in range(frames):
+        frame = start + k * float(period)
+        near = [row for time, row in data if abs(time - frame) <= WINDOW]
+        if not near:
+            raise SystemExit("{}: no row within {} s of t = {}".format(pilot, WINDOW, frame))
+        values = [float(near[-1][i]) for i in index]
+        if not all(math.isfinite(value) for value in values):
+            raise SystemExit("{}: a value that is not finite at t = {}".format(pilot, frame))
+        lines.append(" ".join(repr(value) for value in [frame] + values))
+    text = "#1\n# columns: time row_time {}\ndouble openmodelica_{}_{}({},{})\n{}\n".format(
+        " ".join(column for column, _ in columns), slug, re.sub("[.-]", "_", stem), frames,
+        len(columns) + 2, "\n".join(lines))
+    path = os.path.join(output, "{}.tol-{}.canonical.csv".format(stem, tolerance))
+    with open(path, "w", newline="\n") as handle:
+        handle.write(text)
+
+
 def main(pilot, result, output):
     if pilot in STAGE_FRAME_PILOTS:
         stage_frames_main(pilot, result, output)
@@ -368,4 +458,7 @@ def main(pilot, result, output):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], sys.argv[3])
+    if len(sys.argv) == 6:
+        held_input_main(*sys.argv[1:])
+    else:
+        main(sys.argv[1], sys.argv[2], sys.argv[3])

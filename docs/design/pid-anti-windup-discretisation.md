@@ -10,6 +10,15 @@ is built **once, in the same change as the input-hold convention** for all integ
 so each golden is re-blessed one time. This note is the PID part of that design. The
 [execution profile](../execution-profile.md) stays the authority for shipped behaviour.
 
+> **Built on 2026-12-25 in [#1214](https://github.com/jscott3201/open-control-engine/issues/1214).**
+> The step is the one of the [step note](pid-held-input-step.md), not the forms below, and the
+> convention is the [hold note](block-wise-hold.md)'s. "Today" in this note is 0.12.0, and the
+> present tense of the next two sections with it: at any frame period the state now decays to its
+> fixed point by `exp(−dt/(Ti·Ni))`, so none of the rows below repeats. The tests this note added
+> are flipped, and five of the eight labels are gone. The three of the return-fan direct-pressure
+> sequence remain for another reason: the error of that PI comes from a `MovingAverage`, which
+> moves between frames.
+
 ## What the block does today
 
 `CDL.Reals.PID` and `PIDWithReset` (`crates/oce-blocks/src/pid.rs`) advance the integral state
@@ -227,6 +236,8 @@ workspace, `oce-cli`, `oce-author`.
    PI held at its limit and released, and a leave-cross-reach case, sampled at 0.25, 1 and 2 s.
    With inputs held between frames the engine must agree to the solver's tolerance at every
    frame period. Building 33 and the `Ti = 1e20 s` pilots are re-run.
+   (Done on 2026-12-25 with OpenModelica 1.27.1, issue #1216:
+   [evidence](../verification-evidence.md#the-pid-classes-against-openmodelica-and-the-reference).)
 3. A step-splitting property test (one interval against the same interval in parts), a fuzz
    against a fine-step reference for PID mode, and the strict-bit corpus of question 3.
 4. The golden generator derives the same response in its own arithmetic form (the
@@ -245,12 +256,15 @@ workspace, `oce-cli`, `oce-author`.
 | `Logical.Timer`, `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`, `Proof`, `VariablePulse` | elapsed-time sums | none; frame-grid expiry is the [dwell note](dwell-expiry-tolerance.md)'s subject |
 | `Discrete.*`, `Reals.Sources.*`, `Logical.Sources.*` | sample index or closed form in `t` | none |
 
+(Issues #1212, #1213 and #1214 have since replaced every step of the first five rows, and that of
+`TimerAccumulating`, with the exact response to a held input. None has a stability bound.)
+
 The integral of the two PID classes is the only block-level step with a stability bound. A loop
 the sequence itself closes through an `IntegratorWithReset` or a `UnitDelay` has a bound set by
 the loop's own gain; that is a property of the sequence and its frame period, outside the
 block-wise reference, and no block can see it.
 
-## Decided, and still open
+## Decided, and open when this was written
 
 **Decided (owner, 2026-12-17):** block-wise hold is the reference; (d) is built; it lands in one
 change with the input-hold convention; this pull request lands first as tests and this note.
@@ -274,3 +288,6 @@ Open, each with a recommendation:
    build issue has to say it.
 4. **`Expression` identifiers 117 to 120** lose their site. Recommended: remove them, since the
    witness test in `oce-graph` requires a live site for every identifier.
+
+All four are settled since: 1 by the four-switch bound of the hold note (its D1), which needs no
+cap; 2 by its D3; 3 by its D4; 4 by its D5, whose errata list the thirteen identifiers that went.

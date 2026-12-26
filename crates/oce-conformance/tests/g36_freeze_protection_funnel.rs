@@ -1,9 +1,8 @@
 //! G36 FreezeProtection Tier-A independent-oracle check through the B3 facade driver.
 //!
 //! Two references: the 60 s staged scenario over every output, and the 1/16 s fine-step scenario
-//! over the stage and heating-coil command, where the heating-coil PI controllers run well inside
-//! forward Euler's accurate range (`k*dt/Ti = 0.125`) instead of the frame-rate-dependent 60 s
-//! regime (`k*dt/Ti = 120`).
+//! over the stage and heating-coil command, where a frame is an eighth of the heating-coil PI
+//! controllers' integral time and their ramps show. At 60 s they pass 120 integral times a frame.
 
 use std::path::{Path, PathBuf};
 

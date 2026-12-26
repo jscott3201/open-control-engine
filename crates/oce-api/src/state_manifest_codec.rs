@@ -1,4 +1,5 @@
-//! Canonical encoding and bounded decoding for execution manifests.
+//! Canonical encoding and bounded decoding for execution manifests: the bytes a program identity
+//! covers and an exported program manifest holds.
 
 use std::sync::Arc;
 
@@ -6,40 +7,39 @@ use crate::state::{
     BlockKey, BlockManifestEntry, ConnectorKey, ConnectorManifestEntry, EngineStateError,
     EnumManifestEntry, ExecutionManifest, Portability, WireDir, WireValue, WireValueType,
 };
-use crate::state_wire::{DecodeBudget, Reader, Writer};
+use crate::state_wire::{Count, DecodeBudget, Reader, Sink, Writer};
 use oce_blocks::BlockKind;
 
 /// The canonical bytes of `manifest`, counted first and then written into a buffer of exactly
 /// that length, so the buffer never grows past them; a manifest past `MAX_SNAPSHOT_BYTES` is
 /// refused by the count, before any byte is held.
-pub(crate) fn encode_manifest(
-    manifest: &ExecutionManifest,
-    allow_dense: bool,
-) -> Result<Vec<u8>, EngineStateError> {
-    let mut counted = Writer::counting();
-    write_manifest(&mut counted, manifest, allow_dense)?;
-    let length = counted.position();
-    counted.finish()?;
+pub(crate) fn encode_manifest(manifest: &ExecutionManifest) -> Result<Vec<u8>, EngineStateError> {
+    let length = manifest_len(manifest)?;
+    crate::state::enforce_size(length)?;
     let mut writer = Writer::with_capacity(length);
-    write_manifest(&mut writer, manifest, allow_dense)?;
+    write_manifest(&mut writer, manifest)?;
     writer.finish()
 }
 
-/// The length of `manifest`'s canonical encoding, counted and never written, whatever it is: past
-/// `MAX_SNAPSHOT_BYTES` too, so a caller can say by how much.
-pub(crate) fn manifest_len(
-    manifest: &ExecutionManifest,
-    allow_dense: bool,
-) -> Result<usize, EngineStateError> {
-    let mut counted = Writer::counting();
-    write_manifest(&mut counted, manifest, allow_dense)?;
+/// The length of the canonical bytes of `manifest`. It adds up the lengths of the texts and reads
+/// none of them, so it costs the manifest's records however long the names in them are.
+///
+/// # Errors
+/// As [`write_manifest`].
+pub(crate) fn manifest_len(manifest: &ExecutionManifest) -> Result<usize, EngineStateError> {
+    let mut counted = Writer::over(Count);
+    write_manifest(&mut counted, manifest)?;
     Ok(counted.position())
 }
 
-fn write_manifest(
-    writer: &mut Writer,
+/// Write the canonical bytes of `manifest`: every field, every list behind its count, every text
+/// behind its length and every choice behind its tag, so two manifests never give the same bytes.
+///
+/// # Errors
+/// [`EngineStateError::SnapshotTooLarge`] for a count or a text past the format's 32-bit fields.
+pub(crate) fn write_manifest<S: Sink>(
+    writer: &mut Writer<S>,
     manifest: &ExecutionManifest,
-    allow_dense: bool,
 ) -> Result<(), EngineStateError> {
     match &manifest.portability {
         Portability::Portable => writer.u8(0),
@@ -59,7 +59,7 @@ fn write_manifest(
     }
     write_count(writer, manifest.blocks.len())?;
     for entry in &manifest.blocks {
-        write_block_key(writer, &entry.key, allow_dense)?;
+        write_block_key(writer, &entry.key)?;
         writer.string(&entry.class_path)?;
         writer.u8(match entry.kind {
             BlockKind::Algebraic => 0,
@@ -72,12 +72,12 @@ fn write_manifest(
             writer.string(name)?;
             write_value(writer, value)?;
         }
-        write_connector_keys(writer, &entry.inputs, allow_dense)?;
-        write_connector_keys(writer, &entry.outputs, allow_dense)?;
+        write_connector_keys(writer, &entry.inputs)?;
+        write_connector_keys(writer, &entry.outputs)?;
     }
     write_count(writer, manifest.connectors.len())?;
     for entry in &manifest.connectors {
-        write_connector_key(writer, &entry.key, allow_dense)?;
+        write_connector_key(writer, &entry.key)?;
         writer.string(&entry.path)?;
         writer.u32(entry.declaration_order);
         write_value_type(writer, &entry.value_type)?;
@@ -86,27 +86,27 @@ fn write_manifest(
     }
     write_count(writer, manifest.connections.len())?;
     for (from, to) in &manifest.connections {
-        write_connector_key(writer, from, allow_dense)?;
-        write_connector_key(writer, to, allow_dense)?;
+        write_connector_key(writer, from)?;
+        write_connector_key(writer, to)?;
     }
-    write_block_keys(writer, &manifest.schedule, allow_dense)?;
-    write_connector_keys(writer, &manifest.connector_order, allow_dense)?;
+    write_block_keys(writer, &manifest.schedule)?;
+    write_connector_keys(writer, &manifest.connector_order)?;
     write_count(writer, manifest.driver_of.len())?;
     for (connector, driver) in &manifest.driver_of {
-        write_connector_key(writer, connector, allow_dense)?;
-        write_connector_key(writer, driver, allow_dense)?;
+        write_connector_key(writer, connector)?;
+        write_connector_key(writer, driver)?;
     }
     write_count(writer, manifest.state_slots.len())?;
     for (block, offset, length) in &manifest.state_slots {
-        write_block_key(writer, block, allow_dense)?;
+        write_block_key(writer, block)?;
         writer.u64(*offset);
         writer.u64(*length);
     }
-    write_connector_keys(writer, &manifest.external_inputs, allow_dense)?;
+    write_connector_keys(writer, &manifest.external_inputs)?;
     write_count(writer, manifest.boundary_outputs.len())?;
     for (iri, source) in &manifest.boundary_outputs {
         writer.string(iri)?;
-        write_connector_key(writer, source, allow_dense)?;
+        write_connector_key(writer, source)?;
     }
     crate::state_io::write_inputs(writer, &manifest.input_definitions)?;
     Ok(())
@@ -145,29 +145,13 @@ pub(crate) fn decode_manifest(
             let member = Arc::<str>::from(member);
             reader.push(&mut members, member, "enum members")?;
         }
+        // The search for a repeated name, in `validate_manifest`, sorts an index of this size.
         reader.claim_allocation(index_storage, "enum member index allocation")?;
-        let mut member_names = Vec::new();
-        member_names.try_reserve_exact(member_count).map_err(|_| {
-            EngineStateError::MalformedSnapshot {
-                offset: reader.offset(),
-                detail: "enum member index allocation failed".into(),
-            }
-        })?;
-        member_names.extend(members.iter().map(AsRef::as_ref));
-        member_names.sort_unstable();
-        if member_names.windows(2).any(|pair| pair[0] == pair[1]) {
-            return reader.malformed("duplicate enum member name");
-        }
-        push_strict(
-            &mut enums,
-            EnumManifestEntry {
-                class_path,
-                members,
-            },
-            |entry| &entry.class_path,
-            &reader,
-            "enum classes",
-        )?;
+        let entry = EnumManifestEntry {
+            class_path,
+            members,
+        };
+        reader.push(&mut enums, entry, "enum classes")?;
     }
     let block_count = read_count(&mut reader, "block count")?;
     let mut blocks = reader.bounded_vec(block_count, 34, "blocks")?;
@@ -186,32 +170,21 @@ pub(crate) fn decode_manifest(
         for _ in 0..param_count {
             let name = reader.string()?;
             let value = read_value(&mut reader)?;
-            push_strict(
-                &mut params,
-                (name, value),
-                |entry| &entry.0,
-                &reader,
-                "parameter names",
-            )?;
+            reader.push(&mut params, (name, value), "parameter names")?;
         }
         let inputs = read_connector_keys(&mut reader, "input connector count")?;
         let outputs = read_connector_keys(&mut reader, "output connector count")?;
-        push_strict(
-            &mut blocks,
-            BlockManifestEntry {
-                key,
-                class_path,
-                kind,
-                state_revision,
-                state_len,
-                params,
-                inputs,
-                outputs,
-            },
-            |entry| &entry.key,
-            &reader,
-            "block keys",
-        )?;
+        let entry = BlockManifestEntry {
+            key,
+            class_path,
+            kind,
+            state_revision,
+            state_len,
+            params,
+            inputs,
+            outputs,
+        };
+        reader.push(&mut blocks, entry, "block keys")?;
     }
     let connector_count = read_count(&mut reader, "connector count")?;
     let mut connectors = reader.bounded_vec(connector_count, 19, "connectors")?;
@@ -222,20 +195,15 @@ pub(crate) fn decode_manifest(
         let value_type = read_value_type(&mut reader)?;
         let unit = crate::state_io::read_optional_text(&mut reader)?;
         let quantity = crate::state_io::read_optional_text(&mut reader)?;
-        push_strict(
-            &mut connectors,
-            ConnectorManifestEntry {
-                key,
-                path,
-                declaration_order,
-                value_type,
-                unit,
-                quantity,
-            },
-            |entry| &entry.key,
-            &reader,
-            "connector keys",
-        )?;
+        let entry = ConnectorManifestEntry {
+            key,
+            path,
+            declaration_order,
+            value_type,
+            unit,
+            quantity,
+        };
+        reader.push(&mut connectors, entry, "connector keys")?;
     }
     let connection_count = read_count(&mut reader, "connection count")?;
     let mut connections = reader.bounded_vec(connection_count, 20, "connections")?;
@@ -244,13 +212,7 @@ pub(crate) fn decode_manifest(
             read_connector_key(&mut reader)?,
             read_connector_key(&mut reader)?,
         );
-        push_strict(
-            &mut connections,
-            pair,
-            |entry| entry,
-            &reader,
-            "connections",
-        )?;
+        reader.push(&mut connections, pair, "connections")?;
     }
     let schedule = read_block_keys(&mut reader, "block schedule count")?;
     let connector_order = read_connector_keys(&mut reader, "connector schedule count")?;
@@ -261,25 +223,13 @@ pub(crate) fn decode_manifest(
             read_connector_key(&mut reader)?,
             read_connector_key(&mut reader)?,
         );
-        push_strict(
-            &mut driver_of,
-            pair,
-            |entry| &entry.0,
-            &reader,
-            "driver keys",
-        )?;
+        reader.push(&mut driver_of, pair, "driver keys")?;
     }
     let slot_count = read_count(&mut reader, "state slot count")?;
     let mut state_slots = reader.bounded_vec(slot_count, 21, "state slots")?;
     for _ in 0..slot_count {
         let slot = (read_block_key(&mut reader)?, reader.u64()?, reader.u64()?);
-        push_strict(
-            &mut state_slots,
-            slot,
-            |entry| &entry.0,
-            &reader,
-            "state-slot block keys",
-        )?;
+        reader.push(&mut state_slots, slot, "state-slot block keys")?;
     }
     let external_inputs = read_connector_keys(&mut reader, "external input count")?;
     let boundary_count = read_count(&mut reader, "boundary output count")?;
@@ -346,7 +296,7 @@ pub(crate) fn decode_manifest(
         execution_revision == crate::state::EXECUTION_ABI_REVISION,
     )?;
     reader.claim_allocation(bytes.len(), "canonical manifest encoding")?;
-    let canonical = encode_manifest(&manifest, false)?;
+    let canonical = encode_manifest(&manifest)?;
     if canonical != bytes {
         let first = canonical
             .iter()
@@ -361,10 +311,9 @@ pub(crate) fn decode_manifest(
     Ok(manifest)
 }
 
-pub(crate) fn write_block_key(
-    writer: &mut Writer,
+pub(crate) fn write_block_key<S: Sink>(
+    writer: &mut Writer<S>,
     key: &BlockKey,
-    allow_dense: bool,
 ) -> Result<(), EngineStateError> {
     match key {
         BlockKey::Authored(iri) => {
@@ -379,26 +328,15 @@ pub(crate) fn write_block_key(
             writer.string(input_path)?;
             writer.string(output_path)?;
         }
-        BlockKey::Dense(id) if allow_dense => {
-            writer.u8(2);
-            writer.u32(*id);
-        }
-        BlockKey::Dense(_) => {
-            return Err(EngineStateError::IneligibleModel {
-                subject: key.subject(),
-                detail: "dense block identity is checkpoint-only".into(),
-            });
-        }
     }
     Ok(())
 }
 
-pub(crate) fn write_connector_key(
-    writer: &mut Writer,
+pub(crate) fn write_connector_key<S: Sink>(
+    writer: &mut Writer<S>,
     key: &ConnectorKey,
-    allow_dense: bool,
 ) -> Result<(), EngineStateError> {
-    write_block_key(writer, &key.owner, allow_dense)?;
+    write_block_key(writer, &key.owner)?;
     writer.u8(match key.direction {
         WireDir::In => 0,
         WireDir::Out => 1,
@@ -423,7 +361,10 @@ pub(crate) fn read_connector_key(
     })
 }
 
-pub(crate) fn write_value(writer: &mut Writer, value: &WireValue) -> Result<(), EngineStateError> {
+pub(crate) fn write_value<S: Sink>(
+    writer: &mut Writer<S>,
+    value: &WireValue,
+) -> Result<(), EngineStateError> {
     match value {
         WireValue::Real(bits) => {
             writer.u8(0);
@@ -471,8 +412,8 @@ pub(crate) fn read_value(reader: &mut Reader<'_>) -> Result<WireValue, EngineSta
     })
 }
 
-pub(crate) fn write_value_type(
-    writer: &mut Writer,
+pub(crate) fn write_value_type<S: Sink>(
+    writer: &mut Writer<S>,
     value_type: &WireValueType,
 ) -> Result<(), EngineStateError> {
     match value_type {
@@ -506,18 +447,15 @@ fn read_block_key(reader: &mut Reader<'_>) -> Result<BlockKey, EngineStateError>
             input_path: Arc::from(reader.string()?),
             output_path: Arc::from(reader.string()?),
         },
-        2 => return reader.malformed("dense block key is not valid in durable bytes"),
         tag => return reader.malformed(format!("invalid block-key tag {tag}")),
     })
 }
 
-fn write_count(writer: &mut Writer, count: usize) -> Result<(), EngineStateError> {
-    writer.u32(
-        u32::try_from(count).map_err(|_| EngineStateError::SnapshotTooLarge {
-            actual_bytes: u64::try_from(count).unwrap_or(u64::MAX),
-            max_bytes: crate::state::MAX_SNAPSHOT_BYTES,
-        })?,
-    );
+pub(crate) fn write_count<S: Sink>(
+    writer: &mut Writer<S>,
+    count: usize,
+) -> Result<(), EngineStateError> {
+    writer.u32(u32::try_from(count).map_err(|_| crate::state::too_large(count))?);
     Ok(())
 }
 
@@ -526,14 +464,13 @@ fn read_count(reader: &mut Reader<'_>, detail: &str) -> Result<usize, EngineStat
     reader.bounded_count(u64::from(count), 1, detail)
 }
 
-fn write_connector_keys(
-    writer: &mut Writer,
+fn write_connector_keys<S: Sink>(
+    writer: &mut Writer<S>,
     keys: &[ConnectorKey],
-    allow_dense: bool,
 ) -> Result<(), EngineStateError> {
     write_count(writer, keys.len())?;
     for key in keys {
-        write_connector_key(writer, key, allow_dense)?;
+        write_connector_key(writer, key)?;
     }
     Ok(())
 }
@@ -551,14 +488,13 @@ fn read_connector_keys(
     Ok(keys)
 }
 
-fn write_block_keys(
-    writer: &mut Writer,
+fn write_block_keys<S: Sink>(
+    writer: &mut Writer<S>,
     keys: &[BlockKey],
-    allow_dense: bool,
 ) -> Result<(), EngineStateError> {
     write_count(writer, keys.len())?;
     for key in keys {
-        write_block_key(writer, key, allow_dense)?;
+        write_block_key(writer, key)?;
     }
     Ok(())
 }
@@ -574,17 +510,4 @@ fn read_block_keys(
         reader.push(&mut keys, key, detail)?;
     }
     Ok(keys)
-}
-
-fn push_strict<T, K: Ord + ?Sized>(
-    values: &mut Vec<T>,
-    value: T,
-    key: impl Fn(&T) -> &K,
-    reader: &Reader<'_>,
-    detail: &str,
-) -> Result<(), EngineStateError> {
-    if values.last().is_some_and(|prior| key(prior) >= key(&value)) {
-        return reader.malformed(format!("{detail} are duplicate or out of order"));
-    }
-    reader.push(values, value, detail)
 }

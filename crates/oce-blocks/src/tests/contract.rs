@@ -132,7 +132,7 @@ fn feedthrough_classification_matches_spec() {
     assert!(Ramp::default().feeds_through(0, 0));
     assert!(Ramp::default().feeds_through(1, 0));
     assert_eq!(MovingAverage::default().kind(), BlockKind::Stateful);
-    assert!(MovingAverage::default().feeds_through(0, 0));
+    assert!(!MovingAverage::default().feeds_through(0, 0)); // the window ends at the held input
     assert!(Pid::default().feeds_through(0, 0) && Pid::default().feeds_through(1, 0));
     assert!(
         PidWithReset::default().feeds_through(0, 0)
@@ -408,7 +408,7 @@ fn registry_make_resolves_parameters() {
         ],
     });
     assert_eq!(pid.kind(), BlockKind::Stateful);
-    assert_eq!(pid.state_len(), 2);
+    assert_eq!(pid.state_len(), 3);
 
     let p_reset = (lookup("CDL.Reals.PIDWithReset").unwrap().make)(&ParamTable {
         values: vec![(
@@ -449,17 +449,11 @@ fn registry_make_resolves_parameters() {
     );
 
     fn tick_real(block: &dyn Block, region: &mut Region, t: Time, u: f64) -> Value {
-        let diag = NoopDiagnostics;
-        let cx = region.ctx(t, &diag);
-        let inputs = [Value::Real(u)];
-        let mut out = None;
-        block.emit_from_state(&cx, &inputs, region, &mut |idx, val| {
-            assert_eq!(idx, 0);
-            out = Some(val);
-        });
-        block.update_state(&cx, &inputs, region);
-        region.accept(t);
-        out.expect("single-output stateful block emits one value")
+        let out = region.frame(block, t, &[Value::Real(u)], &NoopDiagnostics);
+        let [y] = &out[..] else {
+            panic!("one output, got {out:?}");
+        };
+        y.clone()
     }
 
     let sampled_params = ParamTable {
@@ -495,8 +489,10 @@ fn registry_make_resolves_parameters() {
     });
     let mut region = Region::seeded(slew.as_ref(), &ParamTable::default());
     assert!(tick_real(slew.as_ref(), &mut region, 0.0, 0.0).bit_eq(&Value::Real(0.0)));
-    assert!(tick_real(slew.as_ref(), &mut region, 1.0, 10.0).bit_eq(&Value::Real(2.0)));
-    assert!(tick_real(slew.as_ref(), &mut region, 2.0, -10.0).bit_eq(&Value::Real(-1.0)));
+    // Each frame shows the response to the input of the one before it.
+    assert!(tick_real(slew.as_ref(), &mut region, 1.0, 10.0).bit_eq(&Value::Real(0.0)));
+    assert!(tick_real(slew.as_ref(), &mut region, 2.0, -10.0).bit_eq(&Value::Real(2.0)));
+    assert!(tick_real(slew.as_ref(), &mut region, 3.0, -10.0).bit_eq(&Value::Real(-1.0)));
 
     let ramp = (lookup("CDL.Reals.Ramp").unwrap().make)(&ParamTable {
         values: vec![
@@ -506,7 +502,7 @@ fn registry_make_resolves_parameters() {
         ],
     });
     assert_eq!(ramp.kind(), BlockKind::Stateful);
-    assert_eq!(ramp.state_len(), 2);
+    assert_eq!(ramp.state_len(), 3);
     let region = Region::seeded(ramp.as_ref(), &ParamTable::default());
     let diag = NoopDiagnostics;
     let cx = region.ctx(0.0, &diag);
@@ -558,8 +554,8 @@ fn registry_make_resolves_parameters() {
     });
     let mut region = Region::seeded(moving_average.as_ref(), &ParamTable::default());
     assert!(tick_real(moving_average.as_ref(), &mut region, 0.0, 0.0).bit_eq(&Value::Real(0.0)));
-    assert!(tick_real(moving_average.as_ref(), &mut region, 0.25, 4.0).bit_eq(&Value::Real(4.0)));
-    assert!(tick_real(moving_average.as_ref(), &mut region, 0.5, 0.0).bit_eq(&Value::Real(0.0)));
+    assert!(tick_real(moving_average.as_ref(), &mut region, 0.25, 4.0).bit_eq(&Value::Real(0.0)));
+    assert!(tick_real(moving_average.as_ref(), &mut region, 0.5, 0.0).bit_eq(&Value::Real(4.0)));
 
     let extract_signal = (lookup("CDL.Routing.RealExtractSignal").unwrap().make)(&ParamTable {
         values: vec![
@@ -691,6 +687,5 @@ fn a_context_reports_the_step_and_skipped_total_it_was_given() {
 fn a_block_that_keeps_time_refuses_a_context_without_a_step() {
     let block = IntegratorWithReset::default();
     let mut region = Region::seeded(&block, &ParamTable::default());
-    let inputs = [Value::Real(1.0), Value::Real(0.0), Value::Boolean(false)];
-    block.update_state(&Ctx::new(0.0, &NoopDiagnostics), &inputs, &mut region);
+    block.advance_state(&Ctx::new(0.0, &NoopDiagnostics), &mut region);
 }

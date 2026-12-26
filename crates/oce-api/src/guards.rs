@@ -22,8 +22,8 @@ use crate::{
     AssertEvent, AssertLevel, ConnectorId, DeclaredInput, DeclaredOutput, Diagnostic, Engine,
     EngineCheckpoint, EngineStateError, EngineStateSnapshot, IoClass, IoInventory, IoSummary,
     LoadErrorContext, LoadReport, LoadedModel, OcError, ParamAttrs, ParamTable, PassThroughPair,
-    PointDirection, PointInfo, PointValueType, RunMode, RunSeed, Topology, TopologyBlock,
-    TopologyConnection, Value, ValueType,
+    PointDirection, PointInfo, PointValueType, ProgramIdentity, ProgramManifest, RunMode, RunSeed,
+    Topology, TopologyBlock, TopologyConnection, Value, ValueType,
 };
 
 /// `T: Send + Sync` (used for the concrete thread-safety guards).
@@ -37,6 +37,24 @@ fn _assert_state_portability_shape() {
     needs_clone::<crate::StatePortability>();
     needs_send_sync::<crate::StatePortability>();
     let _: fn(&EngineStateSnapshot) -> &crate::StatePortability = EngineStateSnapshot::portability;
+    let _: fn(&EngineStateSnapshot) -> ProgramIdentity = EngineStateSnapshot::program_identity;
+    let _: fn(&EngineStateSnapshot) -> &str = EngineStateSnapshot::model_id;
+}
+
+/// A host compares, stores and sends program identities and manifests without the engine.
+fn _assert_program_shapes() {
+    needs_clone::<ProgramIdentity>();
+    needs_send_sync::<ProgramIdentity>();
+    let _: fn(&ProgramIdentity) -> &[u8; 32] = ProgramIdentity::digest;
+    needs_clone::<ProgramManifest>();
+    needs_send_sync::<ProgramManifest>();
+    let _: fn(&Engine) -> Result<ProgramManifest, OcError> = Engine::program_manifest;
+    let _: fn(&[u8]) -> Result<ProgramManifest, EngineStateError> = ProgramManifest::from_bytes;
+    let _: fn(&ProgramManifest) -> &[u8] = ProgramManifest::as_bytes;
+    let _: fn(&ProgramManifest) -> ProgramIdentity = ProgramManifest::identity;
+    let _: fn(&ProgramManifest) -> &str = ProgramManifest::model_id;
+    let _: fn(&ProgramManifest, &ProgramManifest) -> Result<(), EngineStateError> =
+        ProgramManifest::compare;
 }
 
 /// Opaque preparations are moved, while completed results are independently owned and immutable.
@@ -79,6 +97,12 @@ fn _assert_complete_frame_shapes() {
 fn _assert_engine_monomorphic() {
     let _: fn() -> Engine = Engine::new;
     let _: fn() -> Engine = <Engine as Default>::default;
+    // The settings of an engine are one owned value, which a binding fills from keyword arguments.
+    needs_clone::<crate::EngineOptions>();
+    needs_send_sync::<crate::EngineOptions>();
+    let _: fn() -> crate::EngineOptions = crate::EngineOptions::default;
+    let _: fn(crate::EngineOptions) -> Engine = Engine::with_options;
+    let _: fn(&Engine) -> Option<crate::FramePeriod> = Engine::declared_frame_period;
 }
 
 // ---- R-API-PY-2 / R-THREAD-1 — the engine handle is `Send + Sync` (shareable as `Arc<Engine>`) ----
@@ -91,6 +115,9 @@ fn _assert_engine_send_sync() {
     needs_send_sync::<Engine>();
     needs_send_sync::<RunSeed>();
     needs_send_sync::<Arc<Engine>>();
+    // A host captures between two frames and encodes on another thread (issue #1278).
+    needs_send_sync::<EngineCheckpoint>();
+    needs_send_sync::<EngineStateSnapshot>();
 }
 
 // ---- R-API-PY-3 — every type that reaches Python is owned-convertible (`Clone`, no borrow) ----
@@ -167,6 +194,13 @@ fn _assert_frozen_signatures() {
     ) -> Result<(crate::LoadReceipt, LoadedModel), crate::OperationFailure> =
         Engine::load_cxf_with_receipt;
     let _: fn(&Engine) -> Result<EngineCheckpoint, OcError> = Engine::checkpoint;
+    let _: fn(&Engine, &mut EngineCheckpoint) -> Result<(), OcError> = Engine::checkpoint_into;
+    let _: fn(&EngineCheckpoint) -> Result<EngineStateSnapshot, EngineStateError> =
+        EngineCheckpoint::to_snapshot;
+    let _: fn(&EngineCheckpoint) -> usize = EngineCheckpoint::snapshot_len;
+    let _: fn(&EngineCheckpoint, &mut [u8]) -> Result<usize, EngineStateError> =
+        EngineCheckpoint::write_snapshot;
+    let _: fn(&Engine) -> Result<usize, OcError> = Engine::state_snapshot_len;
     let _: fn(Engine) -> Result<RunSeed, (Box<Engine>, OcError)> = Engine::into_run_seed;
     let _: fn(&RunSeed) -> Result<Engine, OcError> = RunSeed::fresh_engine;
     let _: fn(&mut Engine, &EngineCheckpoint) -> Result<(), OcError> = Engine::restore_checkpoint;

@@ -128,7 +128,7 @@ pub(crate) const VECTOR_MEANINGS: &[(&str, &str)] = &[
 pub(crate) const VERIFY_MEANINGS: &[(&str, &str)] = &[
     (
         "subject-load-failed",
-        "the engine refused the subject, or a text or wire subject has an error finding",
+        "the engine refused the subject, in Reference or in Checked execution, or a text or wire subject has an error finding",
     ),
     ("unknown-input", "an input name matches no boundary input"),
     (
@@ -182,7 +182,7 @@ pub(crate) const VERIFY_MEANINGS: &[(&str, &str)] = &[
     ),
     (
         "too-many-frames",
-        "the run would execute more than 16,777,216 frames, or one scenario more than replay allows",
+        "the run would execute more than 16,777,216 frames, counting the subject in both execution modes, or one scenario more than replay allows",
     ),
     (
         "when-unknown",
@@ -210,7 +210,7 @@ pub(crate) const VERIFY_MEANINGS: &[(&str, &str)] = &[
     ),
     (
         "too-many-load-bytes",
-        "the run would load more than 1 GiB of subject and mutant bytes",
+        "the run would load more than 1 GiB of subject bytes, counted in both execution modes, and mutant bytes",
     ),
     (
         "too-many-frame-bytes",
@@ -249,7 +249,7 @@ pub(crate) const VERIFY_MEANINGS: &[(&str, &str)] = &[
     ),
     (
         "replay-failed",
-        "the replay stopped with an error (cause: trace-too-large, engine-setup, ...)",
+        "the replay stopped with an error (cause: trace-too-large, engine-setup, execution-modes-differ, ...)",
     ),
     (
         "window-uncovered",

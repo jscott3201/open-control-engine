@@ -17,6 +17,36 @@ changes actual loads to one subject load, one validation load per mutant and one
 reload per scored mutant. `max_total_load_bytes` still charges **equivalent fresh-load
 work**, `D * (1 + e + s)`, even for an early catch or `not_run`.
 
+**Update (2026-12-25, issue #1279).** Every scenario of the subject now runs twice, in Reference and
+in Checked execution, and the subject is loaded once in each
+([vectors note](vectors.md#both-execution-modes)). A mutant still runs once. So the budgets count the
+subject twice, and three of the four products change; read `(2 + m)` for `(1 + m)` in the frame rows
+below, and `D = 2S + M`:
+
+| `VerifyLimits` field | Counts | Limit |
+| --- | --- | --- |
+| `max_total_frames` | `(N + 1) * s * (2 + m)` | unchanged |
+| `max_total_instants` | `(1 + m) * sum(I_j)`: the Checked run is compared with the Reference trace, not with the expectations | unchanged |
+| `max_total_load_bytes` | `(2S + M) * (1 + e + s)` | unchanged |
+| `max_total_frame_bytes` | `(N + 1) * s * (2S + M)` | unchanged |
+
+No limit moves. The library has grown since the table below was measured. The largest set of each
+kind in its v0.3.1, counted both ways:
+
+| | One mode | Both modes | Under the limit by |
+| --- | --- | --- | --- |
+| Frames (`CHW-0002`, 7 mutants) | 248,928 | 280,044 | 59x |
+| Load bytes (`HW-0011`, 12 mutants) | 14,052,610 | 15,216,578 | 70x |
+| Frame bytes (`AHU-0023`, 9 mutants) | 5,722,421,952 | 6,336,646,368 | 173x |
+
+A scenario's two traces share one replay's `max_trace_bytes`, so a run holds in memory what it did.
+
+**The worst case below no longer holds.** It says about one minute in `release`, counted from frames
+and bytes. The state that a frame touches is in no budget: a 1.7 KB subject with one
+`TriggeredMovingMean(n = 4000000)` took 2.2 s for 4,000 ticks with the Checked run, which copies the
+state on each frame, and 2.4 s for 1,000 ticks in Reference alone with a trigger that toggles. Issue
+[#1329](https://github.com/jscott3201/open-control-engine/issues/1329) is to bound it.
+
 ## What is bounded today, and what is not
 
 `VerifyLimits` bounds each dimension of a set on its own: 4,096 scenarios, 4,096 expectations a

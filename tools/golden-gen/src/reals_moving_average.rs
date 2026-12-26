@@ -2,9 +2,9 @@
 //!
 //! Buildings `Reals/MovingAverage.mo` (pin `a131864`): `der(mu) = u`, `muDel = delay(mu, delta)`,
 //! `y = (mu - muDel)/delta` once `time >= tStart + delta`, else
-//! `y = (mu - muDel)/(time - tStart + 1e-3)` with `muDel = mu(tStart) = 0`. The engine's documented
-//! host-tick discretization holds each tick's input backward over the gap that ends at that tick
-//! (`u_k` on `(t_{k-1}, t_k]`, nothing before `tStart`). This oracle integrates that reconstruction
+//! `y = (mu - muDel)/(time - tStart + 1e-3)` with `muDel = mu(tStart) = 0`. The input holds each
+//! frame's value until the next frame (`u_k` on `[t_k, t_{k+1})`, nothing before `tStart`;
+//! `docs/design/block-wise-hold.md`, issue #1212). This oracle integrates that step function
 //! piece by piece over `[t - delta, t]`; it never accumulates or interpolates `mu`, never imports or
 //! calls `oce-*` code, and keeps no bounded history.
 //!
@@ -38,17 +38,17 @@ fn input_r(values: &[f64]) -> InputSeries {
     )
 }
 
-/// Exact mean of the held-backward input over the window ending at tick `k`, or the upstream
-/// warm-up quotient before the first full window.
+/// Exact mean of the held input over the window ending at tick `k`, or the upstream warm-up
+/// quotient before the first full window. The input of tick `k` itself has not acted yet.
 fn window_mean(time: &[f64], u: &[f64], delta: f64, k: usize) -> f64 {
     let t0 = time[0];
     let t = time[k];
     let lo = t - delta;
     let mut integral = 0.0;
-    for j in 1..=k {
-        let start = if time[j - 1] > lo { time[j - 1] } else { lo };
-        if time[j] > start {
-            integral += u[j] * (time[j] - start);
+    for j in 0..k {
+        let start = if time[j] > lo { time[j] } else { lo };
+        if time[j + 1] > start {
+            integral += u[j] * (time[j + 1] - start);
         }
     }
     integral / divisor(t, t0, delta)
@@ -84,7 +84,7 @@ fn late_step_in_long_window() -> Golden {
         time,
         y,
         "delta=600; 1 s ticks t=0..700 (600 ticks per window); u=0 then 100 from t=640",
-        "exact held-backward window integral: y(700) = 100*(700-639)/600 = 10.1666...; a window shrunk to 64 checkpoints reports 95.3125",
+        "exact window integral of the held input: y(700) = 100*(700-640)/600 = 10; a window shrunk to 64 checkpoints reports 93.75",
     )
     .with_scenario("late_step_in_long_window")
     .with_inputs(vec![input_r(&u)])
@@ -105,7 +105,7 @@ fn one_second_ticks_over_several_windows() -> Golden {
         time,
         y,
         "delta=300; 1 s ticks t=0..999 (300 ticks per window); u=((37k mod 23) - 11) plus a +40 step from t=450",
-        "exact held-backward window integral; integer inputs at integer times keep every partial sum exact, one rounding at the final division",
+        "exact window integral of the held input; integer inputs at integer times keep every partial sum exact, one rounding at the final division",
     )
     .with_scenario("one_second_ticks_over_several_windows")
     .with_inputs(vec![input_r(&u)])
@@ -135,7 +135,7 @@ fn irregular_power_of_two_gaps() -> Golden {
         time,
         y,
         "delta=200; 700 ticks with gaps cycling 0.25/2/0.5/1 s (~213 ticks per window); u=0.25*(((53k mod 41)) - 20)",
-        "exact held-backward window integral with window starts inside tick gaps; power-of-two gaps and quarter-step inputs keep every partial sum exact, one rounding at the final division",
+        "exact window integral of the held input, with window starts inside tick gaps; power-of-two gaps and quarter-step inputs keep every partial sum exact, one rounding at the final division",
     )
     .with_scenario("irregular_power_of_two_gaps")
     .with_inputs(vec![input_r(&u)])
@@ -155,11 +155,13 @@ mod tests {
     #[test]
     fn late_step_reports_the_full_window_mean() {
         let golden = late_step_in_long_window();
+        assert_eq!(real(&golden.samples[700]).to_bits(), 10.0f64.to_bits());
+        // The step at 640 s has no area until the next tick.
+        assert_eq!(real(&golden.samples[640]).to_bits(), 0.0f64.to_bits());
         assert_eq!(
-            real(&golden.samples[700]).to_bits(),
-            (6100.0f64 / 600.0).to_bits()
+            real(&golden.samples[641]).to_bits(),
+            (100.0f64 / 600.0).to_bits()
         );
-        assert_eq!(real(&golden.samples[639]).to_bits(), 0.0f64.to_bits());
     }
 
     #[test]
@@ -178,10 +180,10 @@ mod tests {
                 let t = golden.time[k];
                 let lo = t - delta;
                 let mut reversed = 0.0;
-                for j in (1..=k).rev() {
-                    let start = golden.time[j - 1].max(lo);
-                    if golden.time[j] > start {
-                        reversed += u[j] * (golden.time[j] - start);
+                for j in (0..k).rev() {
+                    let start = golden.time[j].max(lo);
+                    if golden.time[j + 1] > start {
+                        reversed += u[j] * (golden.time[j + 1] - start);
                     }
                 }
                 let denom = divisor(t, golden.time[0], delta);

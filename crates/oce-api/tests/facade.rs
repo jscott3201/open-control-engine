@@ -21,6 +21,8 @@ use std::path::Path;
 // Helpers that several modules share, declared once for the whole binary.
 #[path = "support/blob_corpus.rs"]
 mod blob_corpus;
+#[path = "support/blob_declared.rs"]
+mod blob_declared;
 #[path = "support/blob_image.rs"]
 mod blob_image;
 #[path = "support/blob_models.rs"]
@@ -29,6 +31,8 @@ mod blob_models;
 mod blob_summary_facts;
 #[path = "support/content_id_corpus.rs"]
 mod content_id_corpus;
+#[path = "../../oce-conformance/tests/g36_freeze_protection_heating_coil_continuous_time/continuous_pi.rs"]
+mod continuous_pi;
 #[path = "support/event_documents.rs"]
 mod event_documents;
 #[path = "../../oce-graph/tests/support/frame_schedule.rs"]
@@ -46,6 +50,7 @@ mod blob_constructed_budget;
 mod blob_continuous_loop;
 mod blob_element_shapes;
 mod blob_event_input_schedule;
+mod blob_frame_period;
 mod blob_fuzz;
 mod blob_hostile_bytes;
 mod blob_hostile_io_schedule;
@@ -86,6 +91,7 @@ mod cxf_property_key_spellings;
 mod cxf_repeated_members;
 mod cxf_shared_parameter_identity;
 mod cxf_unit_spellings;
+mod declared_frame_period;
 mod declared_output_lookup;
 mod derived_connector_types;
 mod device_filtered_inventory;
@@ -94,6 +100,7 @@ mod element_name_spelling;
 mod engine_0_10_0_artefacts;
 mod engine_0_11_0_artefacts;
 mod engine_0_12_0_artefacts;
+mod engine_0_13_0_artefacts;
 mod engine_0_5_0_artefacts;
 mod engine_0_6_0_artefacts;
 mod engine_0_7_0_artefacts;
@@ -151,6 +158,7 @@ mod latch_clear_state;
 #[path = "support/latch_frames.rs"]
 mod latch_frames;
 mod leaf_guard_types;
+mod library_rule_frame_period;
 mod library_rule_state_continuation;
 mod line_support_point_warning;
 mod load_cxf_trace;
@@ -169,6 +177,7 @@ mod real_parameter_literals;
 mod reals_previous_time_layout;
 mod release_fallback;
 mod replay_matrix;
+mod run_seed_children;
 mod sample_trigger_negative_start;
 mod semantic_dictionary;
 mod settled_event_state;
@@ -181,6 +190,7 @@ mod settled_rule_documents;
 mod settled_rule_graphs;
 #[path = "support/settled_rule_modelica.rs"]
 mod settled_rule_modelica;
+mod snapshot_length;
 mod stage_clock;
 #[path = "support/stage_settled_state.rs"]
 mod stage_frames;

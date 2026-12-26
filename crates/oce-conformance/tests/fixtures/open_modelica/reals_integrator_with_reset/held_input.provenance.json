@@ -1,0 +1,33 @@
+{
+  "class": "CDL.Reals.IntegratorWithReset",
+  "use": "compared with the engine at every frame",
+  "pilot": "tools/openmodelica-event-reference/events/IntegratorWithResetRampPilot.mo",
+  "pilot_sha256": "cf47d44fd09d877e32a64248b236f07c6349501864686b07b69b2d3752443773",
+  "simulate_template_sha256": "8e13b5223d1d27b98e79c91d125c7cc3d939bde16efce7cabaad9dd786f5238a",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
+  "architecture": "arm64",
+  "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
+  "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
+  "msl_commit": "7a4bf7de77a3986e8eb1e88cbb515d646f78f834",
+  "msl_tree": "43d7d8fc1a991358e9e5e91976e27cdc4280173f",
+  "class_sources": {
+    "Buildings/Controls/OBC/CDL/Reals/IntegratorWithReset.mo": "b85d876e671412462b3d7db6d02fd504fa5bc838dcbb7f0e706c92c937b38e61"
+  },
+  "settings": "cvode, one run per tolerance (1e-6 1e-12), 0 to 10 s, output every 1 s",
+  "projection": "at each frame instant 0 to 9 s, the last row within 1e-6 s of it",
+  "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
+  "canonical_sha256": {
+    "1e-6": "b7d7aec2347e6a6f45ee819bbb90305d52910710a88831671c20bbadde5e06fa",
+    "1e-12": "98ca2d09aea6d6525fcc5f0207949ef463f1a6ddebcca92efa5790ed97ff3654"
+  },
+  "run_log_sha256": {
+    "1e-6": "7f8708e01aef85fe7b4526c24c702d6492becccd3bed840322d2b2ee812c71fb",
+    "1e-12": "427e27e480de2531d501ffa632c9551ea4d14f973b2a8440d46c62e1f2961163"
+  },
+  "raw": "held_input.tol-1e-12.raw.csv",
+  "raw_sha256": {
+    "1e-6": "cc08daf2210bd4a0d3c4147c0affce63e536075ccfbabb829f7300a7cbfe8ad6",
+    "1e-12": "6b0b4fb94b251d80cae8cc3fff7754675ba53f224f24ad4f2e1e3f05c6826840"
+  }
+}

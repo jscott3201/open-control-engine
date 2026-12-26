@@ -1,5 +1,5 @@
 //! The settled-value rule for event inputs fed by one-frame pulses (issue #800, design note
-//! `docs/design/pulse-event-inputs.md`, option (g)) against OpenModelica 1.25.1 running the
+//! `docs/design/pulse-event-inputs.md`, option (g)) against OpenModelica 1.27.1 running the
 //! pinned Buildings classes (not transcriptions).
 //!
 //! Eight pilots in ten runs in `tools/openmodelica-event-reference/events/`
@@ -28,28 +28,36 @@
 //! 1e-6 (OpenModelica's table changes land a little after each frame, so a timer reads that
 //! much off a whole second); means, within 1e-12 (OpenModelica writes 16 significant digits,
 //! and a mean of three samples needs 17); and the columns of ten registered, open known
-//! divergences. `DVG-000003` to `DVG-000007` and `DVG-000009` to `DVG-000012` are limits the
-//! owner accepted (issue #800's ruling 2 and the reviews of GitHub #805): fallback cones with a
-//! `Pre`, at frame 0 too; several sample instants in one frame; an instant between frames shown
-//! at the next with that frame's values; a data input carrying a converted pulse; OpenModelica's
-//! reinit on a negated sample's fall. `DVG-000013` was merged open by the owner's ruling of
-//! 2026-11-28 and is not accepted. Those columns equal the committed engine tables
-//! (`<stem>.engine.csv`, the register's engine evidence) instead. This file is in the
+//! divergences. `DVG-000003` to `DVG-000007`, `DVG-000009`, `DVG-000011` and `DVG-000012` are
+//! limits the owner accepted (issue #800's ruling 2 and the reviews of GitHub #805): fallback
+//! cones with a `Pre`, at frame 0 too; several sample instants in one frame; an instant between
+//! frames shown at the next with that frame's values; a data input carrying a converted pulse.
+//! `DVG-000013` was merged open by the owner's ruling of 2026-11-28 and is not accepted, and
+//! `DVG-000018` is an interim difference until event iteration (issue #1166). Those columns equal
+//! the committed engine tables (`<stem>.engine.csv`, the register's engine evidence) instead. This
+//! file is in the
 //! `conformance` binary, which no per-PR job runs (nightly `release-gate.yml` and
 //! `gate.sh full`).
 //!
-//! `DVG-000008` (a negated sample in `clr`) is resolved by issue #810: `LatchClearPilot`'s
-//! `latD` and `togD` (`clr = Not(SampleTrigger(2 s))`) and `ClearRisePilot`'s `latS` and `togS`
-//! (`a` changing inside the sample's own event) equal OpenModelica at every frame, and the
-//! tables of the engine before the change are kept and checked below.
+//! `DVG-000018` is the fall of a sample, in 31 columns of seven runs. In the specification and in
+//! OpenModelica from 1.27.0 on a sample is true in the first event iteration of its instant only, so
+//! a `when` behind `Not(SampleTrigger)` fires once per instant. The engine keeps a sample true
+//! through its instant and lets it fall without an event, as OpenModelica 1.25.1 did, whose tables
+//! this file compared before the pin moved (issue #1187). Until issue #1166 only the engine's own
+//! table and the pinned frames hold `tNot`, `cntNotNot`, `togNotNot`, `cntXorNot` and `togXorNot`.
 //!
-//! `DVG-000013` has two causes. `ClearRisePilot`'s `latT` and `togT` take `a` from a held table,
-//! which OpenModelica changes in a time event of its own just after the sample's (3.5e-10 s
-//! after the frame at 2.5 s, growing to 1.15e-9 s at 10.5 s), so its sample sees the old level.
-//! The engine reads a host level at frame `k` in the same event iteration as the frame's
-//! sample, and it receives identical inputs for `aS` and `aT`, so no rule can match `latS` and
-//! `latT` together. `MixedFallbackPilot`'s `togD` is frame snapping as `DVG-000005`: a
-//! `SampleTrigger(1.5 s)` instant between frames.
+//! Three entries rest on the 1.25.1 tables, kept as `<stem>.omc-1.25.1.canonical.csv` and checked
+//! in `kept_tables.rs`: `DVG-000008` (a negated sample in `clr`, resolved by issue #810),
+//! `DVG-000010` (the tool reinitialised `IntegratorWithReset` and `PIDWithReset` on a fall that no
+//! `when`-only class saw, superseded by `DVG-000018`) and `DVG-000017`, which
+//! `open_modelica_stage_exact_expiry.rs` checks.
+//!
+//! `DVG-000013` is `MixedFallbackPilot`'s `togD`: a `SampleTrigger(1.5 s)` instant between frames
+//! (frame snapping, as `DVG-000005`), with a sample's fall beside it. Its other cause was the order
+//! of a sample and a host level at one instant: 1.25.1 changed a held table just after the sample's
+//! event, so `ClearRisePilot`'s `latT` and `latS` differed in the tool although the engine gets
+//! identical inputs for the two. From 1.27.0 on the tool takes the change inside the sample's event,
+//! which is the engine's convention (the specification leaves the order open), and the two agree.
 //!
 //! `DVG-000014` (`SampleTrigger` fired no instant before `t = 0`, where the pinned
 //! `SampleTrigger.mo` fires every point of its lattice from the run's start on) is resolved by
@@ -78,8 +86,18 @@ const TEMPLATE: &[u8] =
     include_bytes!("../../../tools/openmodelica-event-reference/events/simulate_pulses.mos");
 /// The divergence issue #835 resolved: `SampleTrigger` fired no instant before `t = 0`.
 const NEGATIVE_START: &str = "DVG-000014";
+/// The fall of a sample: an interim difference until event iteration (issue #1166).
+const SAMPLE_FALL: &str = "DVG-000018";
 /// Frames 0 to 9 of a pilot.
 const EVERY_FRAME: &[usize] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+const FROM_FRAME_1: &[usize] = &[1, 2, 3, 4, 5, 6, 7, 8, 9];
+/// Where a toggle that flips once per instant parts from one that holds.
+const EVEN_FRAMES: &[usize] = &[0, 2, 4, 6, 8];
+const ODD_FRAMES: &[usize] = &[1, 3, 5, 7, 9];
+/// The frames at which `ClearRisePilot`'s latches are false in OpenModelica: with `a` true the
+/// sample's fall makes `clr = Xor(sample, a)` rise, at 2.5, 6.5 and 8.5 s, and with `a` false the
+/// fall sets them again, at 4.5 and 10.5 s.
+const CLEARED_BY_THE_FALL: &[usize] = &[1, 2, 5, 6, 7, 8];
 
 /// How one compared column must relate to OpenModelica.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -189,7 +207,7 @@ fn pilots() -> [Pilot; 13] {
                 ("t1", Exact),
                 ("t2", Exact),
                 ("t14", Registered("DVG-000005", &[2, 5, 9])),
-                ("tNot", Exact),
+                ("tNot", Registered(SAMPLE_FALL, EVERY_FRAME)),
                 ("lat", Exact),
                 ("mean", Within(1e-12)),
                 ("maxer", Exact),
@@ -229,15 +247,16 @@ fn pilots() -> [Pilot; 13] {
             &[
                 ("timC1", Within(1e-6)),
                 ("timC0", Within(1e-6)),
-                ("timS", Within(1e-6)),
                 ("meanC1", Within(1e-12)),
                 ("meanC0", Within(1e-12)),
-                ("meanS", Within(1e-12)),
-                (
-                    "integS",
-                    Registered("DVG-000010", &[1, 2, 3, 4, 5, 6, 7, 8, 9])
-                ),
-                ("pidS", Registered("DVG-000010", &[1, 2, 3, 4, 5, 6, 8])),
+                ("cntS", Registered(SAMPLE_FALL, EVERY_FRAME)),
+                ("togS", Registered(SAMPLE_FALL, EVEN_FRAMES)),
+                ("samS", Registered(SAMPLE_FALL, EVERY_FRAME)),
+                ("maxS", Registered(SAMPLE_FALL, FROM_FRAME_1)),
+                ("meanS", Registered(SAMPLE_FALL, FROM_FRAME_1)),
+                ("integS", Registered(SAMPLE_FALL, EVERY_FRAME)),
+                ("pidS", Registered(SAMPLE_FALL, EVERY_FRAME)),
+                ("timS", Registered(SAMPLE_FALL, FROM_FRAME_1)),
             ]
         ),
         init_pilot!(
@@ -247,15 +266,18 @@ fn pilots() -> [Pilot; 13] {
             &[
                 ("timC1", Registered("DVG-000011", &[3, 4, 5, 6, 7, 8, 9])),
                 ("timC0", Registered("DVG-000011", &[3, 4, 5, 6, 7, 8, 9])),
-                ("timS", Within(1e-6)),
                 ("meanC1", Within(1e-12)),
                 ("meanC0", Within(1e-12)),
-                ("meanS", Within(1e-12)),
-                (
-                    "integS",
-                    Registered("DVG-000010", &[1, 2, 3, 4, 5, 6, 7, 8, 9])
-                ),
-                ("pidS", Registered("DVG-000010", &[1, 2, 3, 4, 5, 6, 8])),
+                ("cntS", Registered(SAMPLE_FALL, FROM_FRAME_1)),
+                ("togS", Registered(SAMPLE_FALL, ODD_FRAMES)),
+                ("samS", Registered(SAMPLE_FALL, FROM_FRAME_1)),
+                ("maxS", Registered(SAMPLE_FALL, FROM_FRAME_1)),
+                ("meanS", Registered(SAMPLE_FALL, FROM_FRAME_1)),
+                ("integS", Registered(SAMPLE_FALL, FROM_FRAME_1)),
+                ("pidS", Registered(SAMPLE_FALL, FROM_FRAME_1)),
+                // A second cause as well: the reset at the whole second is shown 0.25 s later, frame
+                // snapping as `DVG-000011`.
+                ("timS", Registered(SAMPLE_FALL, FROM_FRAME_1)),
             ]
         ),
         init_pilot!(
@@ -266,6 +288,10 @@ fn pilots() -> [Pilot; 13] {
                 ("cntNotPre", Registered("DVG-000007", &[0])),
                 ("latNotPre", Registered("DVG-000007", &[0])),
                 ("togNotPre", Registered("DVG-000007", &[0])),
+                ("cntNotNot", Registered(SAMPLE_FALL, EVERY_FRAME)),
+                ("togNotNot", Registered(SAMPLE_FALL, EVEN_FRAMES)),
+                ("cntXorNot", Registered(SAMPLE_FALL, EVERY_FRAME)),
+                ("togXorNot", Registered(SAMPLE_FALL, EVEN_FRAMES)),
             ]
         ),
         init_pilot!(
@@ -276,6 +302,10 @@ fn pilots() -> [Pilot; 13] {
                 ("cntNotPre", Registered("DVG-000007", &[0])),
                 ("latNotPre", Registered("DVG-000007", &[0])),
                 ("togNotPre", Registered("DVG-000007", &[0])),
+                ("cntNotNot", Registered(SAMPLE_FALL, FROM_FRAME_1)),
+                ("togNotNot", Registered(SAMPLE_FALL, ODD_FRAMES)),
+                ("cntXorNot", Registered(SAMPLE_FALL, FROM_FRAME_1)),
+                ("togXorNot", Registered(SAMPLE_FALL, ODD_FRAMES)),
             ]
         ),
         init_pilot!(
@@ -283,6 +313,8 @@ fn pilots() -> [Pilot; 13] {
             pulse_event_init_documents::latch_clear,
             "LatchClearPilot",
             &[
+                ("latD", Registered(SAMPLE_FALL, EVERY_FRAME)),
+                ("togD", Registered(SAMPLE_FALL, &[0, 1, 4, 5, 8, 9])),
                 ("meanD", Within(1e-12)),
                 ("samD", Registered("DVG-000009", &[2])),
                 ("integD", Registered("DVG-000009", &[2])),
@@ -295,7 +327,7 @@ fn pilots() -> [Pilot; 13] {
             "MixedFallbackPilot",
             &[
                 ("togC", Registered("DVG-000012", &[1])),
-                ("togD", Registered("DVG-000013", &[2, 3, 4, 5, 6, 7])),
+                ("togD", Registered("DVG-000013", &[0, 1, 3, 4, 5, 8])),
             ]
         ),
         init_pilot!(
@@ -303,14 +335,10 @@ fn pilots() -> [Pilot; 13] {
             pulse_event_init_documents::clear_rise,
             "ClearRisePilot",
             &[
-                (
-                    "latT",
-                    Registered("DVG-000013", &[1, 2, 3, 4, 5, 6, 7, 8, 9])
-                ),
-                (
-                    "togT",
-                    Registered("DVG-000013", &[1, 2, 3, 4, 5, 6, 7, 8, 9])
-                ),
+                ("latS", Registered(SAMPLE_FALL, CLEARED_BY_THE_FALL)),
+                ("togS", Registered(SAMPLE_FALL, CLEARED_BY_THE_FALL)),
+                ("latT", Registered(SAMPLE_FALL, CLEARED_BY_THE_FALL)),
+                ("togT", Registered(SAMPLE_FALL, CLEARED_BY_THE_FALL)),
             ]
         ),
         // Issue #835's three runs from before `t = 0`: every column is `Exact`.
@@ -557,7 +585,7 @@ fn each_pulse_pilot_s_record_binds_the_pinned_run_the_classes_and_its_tables() {
             serde_json::from_str(pilot.provenance).expect("provenance JSON");
         let field = |key: &str| record[key].as_str().expect(key).to_owned();
         for (key, value) in [
-            ("omc", "OpenModelica 1.25.1"),
+            ("omc", "OpenModelica 1.27.1"),
             ("image", IMAGE),
             ("architecture", "arm64"),
             (

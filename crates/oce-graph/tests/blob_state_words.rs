@@ -238,16 +238,20 @@ fn refused_words_change_nothing() {
         run(&mut executable, 0..TICKS / 2, 0);
         let before = executable.state_words().to_vec();
         // All-ones words fail the contract of the first block that stores a flag, a time or a
-        // ring index. A PI or PD `PID` and a `LimitSlewRate` store one Real word and no time of
-        // their own (issue #1232), and the contract of a Real word is only that it exists: a
-        // model whose state is all of those takes any words of the right length, as raw words.
+        // ring index. A PI or PD `PID` stores two Real words, its state and its held error (issue
+        // #1214), and a `LimitSlewRate` its output and its held input (issue #1213), and no time of
+        // their own (issue #1232). The contract of a Real word is only that it exists: a model
+        // whose state is all of those takes any words of the right length, as raw words.
         let checked_block = {
             let decoded = executable.decoded();
             let mut slots = decoded.state.slots.iter();
             slots.find_map(|slot| {
                 let class = &decoded.model.blocks[slot.block.0 as usize].class_iri;
-                let real = ["CDL.Reals.PID", "CDL.Reals.LimitSlewRate"].contains(&class.as_ref());
-                (!(real && slot.len == 1)).then_some(slot.block.0)
+                let real_words_only = matches!(
+                    (class.as_ref(), slot.len),
+                    ("CDL.Reals.PID" | "CDL.Reals.LimitSlewRate", 2)
+                );
+                (!real_words_only).then_some(slot.block.0)
             })
         };
         let refusal = executable.restore_state_words(&vec![u64::MAX; length]);

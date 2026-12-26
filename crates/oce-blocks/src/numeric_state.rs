@@ -123,12 +123,20 @@ pub fn observe_live_state(class: &str, params: &ParamTable, words: &[u64], probe
         }
         Validator::TrueDelay => delay(0),
         Validator::TimerAccumulating => real(timing::ACC_WORD),
-        Validator::Integrator => real(reals_integrator::X_WORD),
-        Validator::Derivative => real(reals_filters::X_WORD),
+        Validator::Integrator => {
+            real(reals_integrator::X_WORD);
+            real(reals_integrator::HELD_U_WORD);
+        }
+        Validator::Derivative => {
+            real(reals_filters::X_WORD);
+            real(reals_filters::DERIVATIVE_HELD_U_WORD);
+            real(reals_filters::DERIVATIVE_HELD_T_WORD);
+        }
         Validator::LimitSlewRate => {
-            // A disabled limiter passes `u` through and never reads the stored value.
+            // A disabled limiter passes `u` through and never reads the stored values.
             if crate::registry::bool_param(params, "enable", true) {
                 real(reals_filters::X_WORD);
+                real(reals_filters::LIMIT_SLEW_RATE_HELD_U_WORD);
             }
         }
         Validator::TrueHold => {
@@ -147,6 +155,7 @@ pub fn observe_live_state(class: &str, params: &ParamTable, words: &[u64], probe
         Validator::Ramp => {
             if words[reals_ramp::PREV_ACTIVE_WORD] != 0 {
                 real(reals_ramp::Y_INTERNAL_WORD);
+                real(reals_ramp::HELD_U_WORD);
             }
         }
         Validator::SunRiseSet => {

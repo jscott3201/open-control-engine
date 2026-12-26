@@ -37,12 +37,21 @@ also apply. `Refusal::code` and `exit_code` distinguish clean misses from bad in
 
 The manifest authenticates file bytes relative to the selected snapshot. The verifier
 re-emits CXF, checks identity, replays exact vectors and requires every mutant caught
-by a value mismatch or missing diagnostic. Same-version receipts must reproduce
+by a value mismatch or missing diagnostic. The replay is `oce_verify::run_vectors`, so every
+vector runs in Reference and in Checked execution: a frame that a host would refuse is
+`verification-failed` with the cause `checked-refused` when the comparison itself did not fail.
+Same-version receipts must reproduce
 byte for byte. Across versions we reconstruct the canonical passing receipt with
 the stamped version, stored timings and first catches, recompute its id and compare
 all bytes. Each catch must reference a scenario and expectation at a valid tick:
 a missing diagnostic at its instant, or a mismatch in its window with the declared
 output, typed expectation and a same-type actual with different bits.
+A receipt stamped before receipts recorded the Checked run (engine 0.13.0 and earlier) is
+`receipt-mismatch` with the cause `no-checked-run`: the library verifies and stamps the bundle
+again. A file that is no receipt of a vector set is `malformed-receipt`. A run in which the two
+execution modes disagree is `verification-failed` with the cause `execution-modes-differ`, a fault of
+the running engine and not of the bundle. `VerificationError::explanation` and its `Display` say each
+of these in a sentence.
 `Verified::differing_catches` lists mutant CXF paths in vector order where the
 stored first catch differs from fresh replay. An unlisted mutant's catch is confirmed
 by replay. A difference is informational: we cannot prove what an older engine produced.

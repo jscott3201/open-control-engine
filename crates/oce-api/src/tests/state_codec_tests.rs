@@ -1,7 +1,9 @@
-//! Adversarial byte-level tests for the durable snapshot decoder.
+//! Adversarial tests of a snapshot's frame: its length, its header, its trailer, and the order in
+//! which the decoder refuses them. `state_body_refusal_tests.rs` has the body's fields.
 
 use oce_graph::blob::{ENGINE_VERSION, EngineVersion};
 
+use super::state_images::{BODY, TRAILER, fnv, reseal};
 use crate::state::{BlockKey, ConnectorKey, WireDir};
 use crate::{Engine, EngineStateError, EngineStateSnapshot};
 
@@ -9,10 +11,8 @@ use crate::{Engine, EngineStateError, EngineStateSnapshot};
 const VERSION_FIELD: std::ops::Range<usize> = 16..22;
 /// Offset of the body-length field, which every length refusal names.
 const BODY_LENGTH: usize = 22;
-/// Bytes in the fixed header; the body starts here with the 16-byte fingerprint.
-const HEADER: usize = 30;
-/// Bytes in the trailer.
-const TRAILER: usize = 16;
+/// Bytes in the fixed header; the body starts here with the declared frame period.
+const HEADER: usize = BODY;
 
 const MINIMAL_LOOP: &[u8] = include_bytes!("../../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
 
@@ -28,79 +28,12 @@ fn snapshot_bytes() -> Vec<u8> {
     engine.state_snapshot().unwrap().into_bytes()
 }
 
-fn fnv(bytes: &[u8]) -> u128 {
-    const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
-    const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
-    bytes.iter().fold(OFFSET, |hash, byte| {
-        (hash ^ u128::from(*byte)).wrapping_mul(PRIME)
-    })
-}
-
-fn resign(bytes: &mut [u8]) {
-    let trailer = bytes.len() - 16;
-    let checksum = fnv(&bytes[..trailer]);
-    bytes[trailer..].copy_from_slice(&checksum.to_le_bytes());
-}
-
 fn u32_at(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
 
 fn u64_at(bytes: &[u8], offset: usize) -> u64 {
     u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
-}
-
-struct Offsets {
-    model_bytes: std::ops::Range<usize>,
-    state_t: usize,
-    prev_tag: usize,
-    manifest_length: usize,
-    manifest: std::ops::Range<usize>,
-    first_value_tag: usize,
-    skipped: usize,
-    flags: usize,
-}
-
-fn offsets(bytes: &[u8]) -> Offsets {
-    let model_length = u32_at(bytes, HEADER + 16) as usize;
-    let model_bytes = HEADER + 20..HEADER + 20 + model_length;
-    let state_t = model_bytes.end;
-    let prev_tag = state_t + 8;
-    let manifest_length = prev_tag + 1 + usize::from(bytes[prev_tag] == 1) * 8;
-    let manifest_start = manifest_length + 8;
-    let manifest_end = manifest_start + u64_at(bytes, manifest_length) as usize;
-    let values_count = manifest_end;
-    assert!(u32_at(bytes, values_count) > 0);
-    let mut cursor = values_count + 4;
-    cursor = skip_connector_key(bytes, cursor);
-    let first_value_tag = cursor;
-    Offsets {
-        model_bytes,
-        state_t,
-        prev_tag,
-        manifest_length,
-        manifest: manifest_start..manifest_end,
-        first_value_tag,
-        skipped: bytes.len() - 16 - 4 - 8,
-        flags: bytes.len() - 16 - 4,
-    }
-}
-
-fn skip_string(bytes: &[u8], offset: usize) -> usize {
-    offset + 4 + u32_at(bytes, offset) as usize
-}
-
-fn skip_connector_key(bytes: &[u8], offset: usize) -> usize {
-    let mut cursor = offset + 1;
-    match bytes[offset] {
-        0 => cursor = skip_string(bytes, cursor),
-        1 => {
-            cursor = skip_string(bytes, cursor);
-            cursor = skip_string(bytes, cursor);
-        }
-        tag => panic!("unexpected block-key tag {tag}"),
-    }
-    cursor + 1 + 4
 }
 
 #[test]
@@ -207,109 +140,33 @@ fn a_header_cut_inside_the_version_field_is_too_short_or_another_version() {
     }
 }
 
+/// Every bit of the bytes, turned on its own. Without a new trailer the frame refuses each one:
+/// those of the header by the field they are in, every later one by the trailer.
 #[test]
-fn body_tags_utf8_lengths_and_flags_refuse_after_valid_integrity() {
-    let bytes = snapshot_bytes();
-    let layout = offsets(&bytes);
-
-    let mut invalid_utf8 = bytes.clone();
-    invalid_utf8[layout.model_bytes.start] = 0xff;
-    resign(&mut invalid_utf8);
-    assert!(matches!(
-        EngineStateSnapshot::from_bytes(&invalid_utf8),
-        Err(EngineStateError::MalformedSnapshot { .. })
-    ));
-
-    let mut prev_tag = bytes.clone();
-    prev_tag[layout.prev_tag] = 2;
-    resign(&mut prev_tag);
-    assert!(matches!(
-        EngineStateSnapshot::from_bytes(&prev_tag),
-        Err(EngineStateError::MalformedSnapshot { .. })
-    ));
-
-    let mut manifest_length = bytes.clone();
-    manifest_length[layout.manifest_length..layout.manifest_length + 8]
-        .copy_from_slice(&u64::MAX.to_le_bytes());
-    resign(&mut manifest_length);
-    assert!(matches!(
-        EngineStateSnapshot::from_bytes(&manifest_length),
-        Err(EngineStateError::MalformedSnapshot { .. })
-    ));
-
-    let mut portability_tag = bytes.clone();
-    portability_tag[layout.manifest.start] = 9;
-    resign(&mut portability_tag);
-    assert!(matches!(
-        EngineStateSnapshot::from_bytes(&portability_tag),
-        Err(EngineStateError::MalformedSnapshot { .. })
-    ));
-
-    let mut flags = bytes.clone();
-    flags[layout.flags..layout.flags + 4].copy_from_slice(&1u32.to_le_bytes());
-    resign(&mut flags);
-    assert!(matches!(
-        EngineStateSnapshot::from_bytes(&flags),
-        Err(EngineStateError::MalformedSnapshot { .. })
-    ));
-}
-
-#[test]
-fn self_consistency_and_value_type_corruption_refuse() {
-    let bytes = snapshot_bytes();
-    let layout = offsets(&bytes);
-
-    let mut fingerprint = bytes.clone();
-    fingerprint[HEADER] ^= 1;
-    resign(&mut fingerprint);
-    assert!(matches!(
-        EngineStateSnapshot::from_bytes(&fingerprint),
-        Err(EngineStateError::MalformedSnapshot { .. })
-    ));
-
-    let mut nonfinite_time = bytes.clone();
-    nonfinite_time[layout.state_t..layout.state_t + 8]
-        .copy_from_slice(&f64::INFINITY.to_bits().to_le_bytes());
-    resign(&mut nonfinite_time);
-    assert!(matches!(
-        EngineStateSnapshot::from_bytes(&nonfinite_time),
-        Err(EngineStateError::MalformedSnapshot { .. })
-    ));
-
-    // Any finite skipped total decodes, because the bytes alone do not say what an engine can
-    // continue; a non-finite one is no total at all.
-    for (total, offset) in [
-        (0.0, None),
-        (-1.5, None),
-        (f64::NAN, Some(layout.skipped)),
-        (f64::INFINITY, Some(layout.skipped)),
-        (f64::NEG_INFINITY, Some(layout.skipped)),
-    ] {
-        let mut edited = bytes.clone();
-        edited[layout.skipped..layout.skipped + 8].copy_from_slice(&total.to_le_bytes());
-        resign(&mut edited);
-        let found = match EngineStateSnapshot::from_bytes(&edited) {
-            Ok(_) => None,
-            Err(EngineStateError::MalformedSnapshot { offset, detail }) => {
-                assert!(detail.contains("skipped total"), "{total}: {detail}");
-                Some(offset as usize)
-            }
-            Err(other) => panic!("{total}: {other:?}"),
-        };
-        assert_eq!(found, offset, "{total}");
+fn every_single_bit_change_is_a_typed_refusal() {
+    let mut bytes = snapshot_bytes();
+    for at in 0..bytes.len() {
+        for bit in 0..8 {
+            bytes[at] ^= 1 << bit;
+            let refused = EngineStateSnapshot::from_bytes(&bytes).unwrap_err();
+            let expected = match at {
+                0..8 => matches!(
+                    refused,
+                    EngineStateError::MalformedSnapshot { offset: 0, .. }
+                ),
+                8..12 => matches!(refused, EngineStateError::UnsupportedFormat { .. }),
+                16..22 => matches!(refused, EngineStateError::EngineVersionMismatch { .. }),
+                22..30 => matches!(
+                    refused,
+                    EngineStateError::MalformedSnapshot { offset: 22, .. }
+                ),
+                _ => matches!(refused, EngineStateError::IntegrityMismatch { .. }),
+            };
+            assert!(expected, "bit {bit} of byte {at}: {refused:?}");
+            bytes[at] ^= 1 << bit;
+        }
     }
-
-    let mut wrong_value_tag = bytes.clone();
-    wrong_value_tag[layout.first_value_tag] = if wrong_value_tag[layout.first_value_tag] == 0 {
-        1
-    } else {
-        0
-    };
-    resign(&mut wrong_value_tag);
-    assert!(matches!(
-        EngineStateSnapshot::from_bytes(&wrong_value_tag),
-        Err(EngineStateError::MalformedSnapshot { .. })
-    ));
+    EngineStateSnapshot::from_bytes(&bytes).unwrap();
 }
 
 #[test]
@@ -352,33 +209,6 @@ fn key_order_is_lexicographic_over_complete_wire_bytes() {
     );
 }
 
-#[test]
-fn hostile_section_counts_refuse_before_large_allocation() {
-    let mut bytes = snapshot_bytes();
-    let layout = offsets(&bytes);
-    let enum_count = layout.manifest.start + 1;
-    let enum_remaining = layout.manifest.end - (enum_count + 4);
-    bytes[enum_count..enum_count + 4].copy_from_slice(&(enum_remaining as u32).to_le_bytes());
-    resign(&mut bytes);
-    assert!(matches!(
-        EngineStateSnapshot::from_bytes(&bytes),
-        Err(EngineStateError::MalformedSnapshot { .. })
-    ));
-
-    let mut bytes = snapshot_bytes();
-    let layout = offsets(&bytes);
-    let values_start = layout.manifest.end + 4;
-    let values_remaining = bytes.len() - 16 - values_start;
-    let value_count = (values_remaining / 2) as u32;
-    assert!(value_count > 0 && value_count as usize * 2 <= values_remaining);
-    bytes[layout.manifest.end..layout.manifest.end + 4].copy_from_slice(&value_count.to_le_bytes());
-    resign(&mut bytes);
-    assert!(matches!(
-        EngineStateSnapshot::from_bytes(&bytes),
-        Err(EngineStateError::MalformedSnapshot { .. })
-    ));
-}
-
 /// One snapshot defect, in the decoder's refusal order (issue #535 pins the same rule for the
 /// compiled-schedule blob, in `tests/blob_refusal_precedence.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -391,18 +221,15 @@ enum Defect {
     Magic,
     /// Format revision 2.
     Format,
-    /// The engine version with its patch one higher. The fingerprint, which covers the version,
-    /// is left as this build wrote it: no check after the version is reached.
+    /// The engine version with its patch one higher. The identity, which covers the version, is
+    /// left as this build wrote it: no decoder can tell, and no check after the version is reached.
     Version,
     /// A body length one more than the bytes hold.
     BodyLength,
     /// A trailer that does not match the bytes before it.
     Trailer,
-    /// A fingerprint that does not match the manifest. The decoder compares the two only after it
-    /// has read the model id, checked that the model time is finite, read the previous-time tag
-    /// and decoded the whole manifest. The rest of this body is valid, so the comparison is the
-    /// first body check to fail. The matrix pairs it only with header defects.
-    Fingerprint,
+    /// A negative frame period: the first field of the body, and the first body check.
+    Period,
 }
 
 const REFUSAL_ORDER: [Defect; 8] = [
@@ -413,7 +240,7 @@ const REFUSAL_ORDER: [Defect; 8] = [
     Defect::Version,
     Defect::BodyLength,
     Defect::Trailer,
-    Defect::Fingerprint,
+    Defect::Period,
 ];
 
 fn other_engine_version() -> EngineVersion {
@@ -449,11 +276,13 @@ fn with_defects(valid: &[u8], defects: &[Defect]) -> Vec<u8> {
                 let body = u64_at(&bytes, BODY_LENGTH) + 1;
                 bytes[BODY_LENGTH..HEADER].copy_from_slice(&body.to_le_bytes());
             }
-            Defect::Fingerprint => bytes[HEADER] ^= 1,
+            Defect::Period => {
+                bytes[HEADER..HEADER + 8].copy_from_slice(&(-900.0f64).to_le_bytes());
+            }
             Defect::Oversized | Defect::Short | Defect::Trailer => {}
         }
     }
-    resign(&mut bytes);
+    reseal(&mut bytes);
     if defects.contains(&Defect::Trailer) {
         *bytes.last_mut().unwrap() ^= 0x80;
     }
@@ -468,15 +297,15 @@ fn with_defects(valid: &[u8], defects: &[Defect]) -> Vec<u8> {
     bytes
 }
 
-/// Whether `bytes` carry `defect`, read without the codec; `valid` is the snapshot they were
-/// edited from. Not asked of an oversized input, whose trailer would cost a 64 MiB hash.
+/// Whether `bytes` carry `defect`, read without the codec. Not asked of an oversized input, whose
+/// trailer would cost a 64 MiB hash.
 ///
 /// On a `Short` input it cannot tell whether the `BodyLength` and `Trailer` edits were applied.
 /// No input that short matches its body length, and its last sixteen bytes are not a trailer, so
 /// both read as present either way. A pair of `Short` with either of them therefore shows only
 /// that the short-input refusal wins. That needs nothing more, because the size is checked before
 /// the body length and the trailer.
-fn present(defect: Defect, bytes: &[u8], valid: &[u8]) -> bool {
+fn present(defect: Defect, bytes: &[u8]) -> bool {
     assert!(
         bytes.len() <= snapshot_cap(),
         "not inspected when oversized"
@@ -495,8 +324,12 @@ fn present(defect: Defect, bytes: &[u8], valid: &[u8]) -> bool {
             fnv(&bytes[..len - TRAILER])
                 != u128::from_le_bytes(bytes[len - TRAILER..].try_into().unwrap())
         }
-        Defect::Fingerprint => {
-            len >= HEADER + 16 && bytes[HEADER..HEADER + 16] != valid[HEADER..HEADER + 16]
+        Defect::Period => {
+            len >= HEADER + 8 && {
+                let bits = u64_at(bytes, HEADER);
+                let seconds = f64::from_bits(bits);
+                bits != 0 && !(seconds.is_finite() && seconds > 0.0)
+            }
         }
     }
 }
@@ -531,9 +364,9 @@ fn refusal(defect: Defect, bytes: &[u8]) -> String {
             expected: fnv(&bytes[..len - TRAILER]),
             found: u128::from_le_bytes(bytes[len - TRAILER..].try_into().unwrap()),
         },
-        Defect::Fingerprint => EngineStateError::MalformedSnapshot {
+        Defect::Period => EngineStateError::MalformedSnapshot {
             offset: HEADER as u64,
-            detail: "execution fingerprint does not match its manifest".into(),
+            detail: "the frame period must be greater than zero seconds".into(),
         },
     };
     format!("{error:?}")
@@ -556,14 +389,14 @@ fn each_snapshot_defect_alone_earns_its_own_refusal() {
         // only one its bytes carry.
         match defect {
             Defect::Oversized => {}
-            Defect::Short => assert!(present(Defect::Short, &bytes, &valid)),
+            Defect::Short => assert!(present(Defect::Short, &bytes)),
             _ => {
                 for other in REFUSAL_ORDER
                     .into_iter()
                     .filter(|&o| o != Defect::Oversized)
                 {
                     assert_eq!(
-                        present(other, &bytes, &valid),
+                        present(other, &bytes),
                         other == defect,
                         "{defect:?}: {other:?}"
                     );
@@ -578,23 +411,20 @@ fn each_snapshot_defect_alone_earns_its_own_refusal() {
 fn of_every_two_snapshot_defects_the_earlier_check_wins() {
     // Every pair, so every two adjacent checks among them. Two pairs cannot occur: an input is not
     // both larger than the cap and shorter than a header, and one shorter than a header and a
-    // trailer has no whole fingerprint field.
+    // trailer has no whole frame period to read behind the header.
     let valid = snapshot_bytes();
     for (index, &earlier) in REFUSAL_ORDER.iter().enumerate() {
         for &later in &REFUSAL_ORDER[index + 1..] {
             if matches!(
                 (earlier, later),
-                (Defect::Oversized, Defect::Short) | (Defect::Short, Defect::Fingerprint)
+                (Defect::Oversized, Defect::Short) | (Defect::Short, Defect::Period)
             ) {
                 continue;
             }
             let bytes = with_defects(&valid, &[earlier, later]);
             if earlier != Defect::Oversized {
-                assert!(
-                    present(earlier, &bytes, &valid),
-                    "{earlier:?} with {later:?}"
-                );
-                assert!(present(later, &bytes, &valid), "{later:?} with {earlier:?}");
+                assert!(present(earlier, &bytes), "{earlier:?} with {later:?}");
+                assert!(present(later, &bytes), "{later:?} with {earlier:?}");
             }
             assert_eq!(
                 outcome(&bytes),

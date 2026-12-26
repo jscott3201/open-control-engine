@@ -18,13 +18,15 @@
 
 #![allow(clippy::print_stdout)] // The work-order capture command requires passing-test evidence.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use allocation_counter::{AllocationInfo, measure};
 use oce_blocks::{
-    Block, BlockKind, BlockSignature, Ctx, NoopDiagnostics, ParamRule, PortKind, catalog, lookup,
+    Block, BlockKind, BlockSignature, Ctx, Diagnostics, FramePeriod, NoopDiagnostics, ParamRule,
+    PortKind, RuntimeWarningCode, catalog, lookup,
 };
 use oce_model::{ParamTable, Value};
 
@@ -75,6 +77,44 @@ impl Block for FirstTickAllocation {
             std::hint::black_box(&allocated);
             region[0] = 1;
         }
+    }
+}
+
+/// Allocates in the advance only, or in the commit only.
+struct AllocatesAroundTheTick {
+    in_advance: bool,
+}
+
+impl AllocatesAroundTheTick {
+    fn allocate_if(allocates: bool) {
+        if allocates {
+            let allocated: Vec<u64> = Vec::with_capacity(64);
+            std::hint::black_box(&allocated);
+        }
+    }
+}
+
+impl Block for AllocatesAroundTheTick {
+    fn signature(&self) -> &'static BlockSignature {
+        static SIGNATURE: BlockSignature =
+            BlockSignature::new("Test.AllocatesAroundTheTick", &[], &[], true);
+        &SIGNATURE
+    }
+
+    fn kind(&self) -> BlockKind {
+        BlockKind::Stateful
+    }
+
+    fn feeds_through(&self, _in_idx: usize, _out_idx: usize) -> bool {
+        false
+    }
+
+    fn advance_state(&self, _ctx: &Ctx<'_>, _region: &mut [u64]) {
+        Self::allocate_if(self.in_advance);
+    }
+
+    fn commit_state(&self, _ctx: &Ctx<'_>, _inputs: &[Value], _region: &mut [u64]) {
+        Self::allocate_if(!self.in_advance);
     }
 }
 
@@ -151,6 +191,29 @@ fn measure_window(ticks: usize, step: &mut dyn FnMut(usize)) -> AllocationInfo {
     })
 }
 
+/// One frame of `block`: every call the evaluator makes, in its order, with the advance skipped at
+/// the initial frame and at a zero step.
+fn frame(
+    block: &dyn Block,
+    ctx: &Ctx<'_>,
+    inputs: &[Value],
+    state: &mut [u64],
+    output: &mut [Value],
+) {
+    let mut emit = |port: usize, value| output[port] = value;
+    match block.kind() {
+        BlockKind::Algebraic => block.step_algebraic(ctx, inputs, &mut emit),
+        BlockKind::Stateful => {
+            if !ctx.is_initial() && ctx.step() != 0.0 {
+                block.advance_state(ctx, state);
+            }
+            block.emit_from_state(ctx, inputs, state, &mut emit);
+            block.update_state(ctx, inputs, state);
+            block.commit_state(ctx, inputs, state);
+        }
+    }
+}
+
 fn tick(
     block: &dyn Block,
     params: &ParamTable,
@@ -174,14 +237,7 @@ fn tick(
     );
 
     if warm_up {
-        let mut emit = |index, value| output[index] = value;
-        match block.kind() {
-            BlockKind::Algebraic => block.step_algebraic(&warmup, &inputs, &mut emit),
-            BlockKind::Stateful => {
-                block.emit_from_state(&warmup, &inputs, &state, &mut emit);
-                block.update_state(&warmup, &inputs, &mut state);
-            }
-        }
+        frame(block, &warmup, &inputs, &mut state, output);
     }
 
     // Model time advances by one second a frame across the window, on the clock the frame driver
@@ -192,14 +248,7 @@ fn tick(
         let measured = Ctx::new(first_time + index as f64, &diagnostics)
             .with_initial(initial)
             .with_step(if initial { 0.0 } else { 1.0 });
-        let mut emit = |port, value| output[port] = value;
-        match block.kind() {
-            BlockKind::Algebraic => block.step_algebraic(&measured, &inputs, &mut emit),
-            BlockKind::Stateful => {
-                block.emit_from_state(&measured, &inputs, &state, &mut emit);
-                block.update_state(&measured, &inputs, &mut state);
-            }
-        }
+        frame(block, &measured, &inputs, &mut state, output);
     };
     measure_window(ticks, &mut step)
 }
@@ -317,6 +366,21 @@ fn periodic_allocations_are_visible_in_the_measured_window() {
 }
 
 #[test]
+fn allocations_in_the_advance_and_in_the_commit_are_visible() {
+    let ticks = MEASURED_TICKS as u64;
+    // The initial frame, which only the cold window holds, has no advance.
+    for (in_advance, want) in [(true, [ticks - 1, ticks]), (false, [ticks, ticks])] {
+        let windows = measure_block_windows(
+            || Box::new(AllocatesAroundTheTick { in_advance }),
+            &ParamTable::default(),
+            0.0,
+            &mut [],
+        );
+        assert_eq!(windows.map(|info| info.count_total), want);
+    }
+}
+
+#[test]
 fn initial_tick_allocations_are_visible_without_warm_up() {
     let params = ParamTable::default();
     let mut output = [];
@@ -332,6 +396,57 @@ fn initial_tick_allocations_are_visible_without_warm_up() {
         AllocationInfo::default(),
         "the post-warm-up window must not invent a recurring allocation"
     );
+}
+
+/// Counts warnings, and on request allocates for each one.
+struct CountedWarnings {
+    seen: Cell<u32>,
+    allocates: bool,
+}
+
+impl Diagnostics for CountedWarnings {
+    fn warn(&self, _: &str, _: u32, code: RuntimeWarningCode, message: &str, _: f64) {
+        assert_eq!(code, RuntimeWarningCode::MovingAverageCoalesced);
+        self.seen.set(self.seen.get() + 1);
+        if self.allocates {
+            std::hint::black_box(message.to_owned());
+        }
+    }
+}
+
+#[test]
+fn a_window_frame_that_coalesces_and_warns_allocates_nothing() {
+    let params = ParamTable {
+        values: vec![("delta".into(), Value::Real(1800.0))],
+    };
+    let period = FramePeriod::from_seconds(60.0).unwrap();
+    let entry = lookup("CDL.Reals.MovingAverage").unwrap();
+    // The second run lets the sink allocate, which shows that the warning is inside the region.
+    for allocates in [false, true] {
+        let block = entry.build(&params, Some(period));
+        let mut state = vec![0; block.state_len()];
+        block.init_state(&mut state, &params);
+        let sink = CountedWarnings {
+            seen: Cell::new(0),
+            allocates,
+        };
+        let mut output = [Value::Real(0.0)];
+        let mut at = |t: f64| {
+            let ctx = Ctx::new(t, &sink)
+                .with_initial(t == 0.0)
+                .with_step(if t == 0.0 { 0.0 } else { 20.0 });
+            let inputs = [Value::Real(1.0)];
+            measure(|| frame(block.as_ref(), &ctx, &inputs, &mut state, &mut output))
+        };
+        // Three times as fast as declared: the third frame is the first to coalesce.
+        let quiet = [at(0.0), at(20.0)];
+        assert_eq!(quiet, [AllocationInfo::default(); 2]);
+        assert_eq!(sink.seen.get(), 0);
+        let warned = at(40.0);
+        assert_eq!(sink.seen.get(), 1);
+        assert_eq!(warned != AllocationInfo::default(), allocates);
+        assert_eq!(state[3], 2, "the third checkpoint replaced the second");
+    }
 }
 
 #[test]

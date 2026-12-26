@@ -4,6 +4,10 @@
 //!
 //! The `signals` subject drives a `CDL.Utilities.Assert` from its Boolean input `b` and passes
 //! `b` to the output `bOut`, so a mask can name the input or the output of the same signal.
+//!
+//! A mask acts on the comparison, which is made on the Reference run: its verdict is
+//! `reference_status`. An `ahu.T` of zero also divides by zero on the way to the output `ratio`;
+//! Checked execution refuses that frame whatever a mask says, which is the scenario's `status`.
 
 mod support;
 
@@ -66,7 +70,7 @@ fn a_mask_true_false_and_changing_counts_its_ticks_for_both_window_forms() {
                 10 => ScenarioStatus::Pass,
                 _ => ScenarioStatus::Fail,
             };
-            assert_eq!(scenario.status, expected, "{b} {signal} {window}");
+            assert_eq!(scenario.reference_status, expected, "{b} {signal} {window}");
             if masked == 0 {
                 assert_eq!(instants.failed, 10);
             }
@@ -88,7 +92,7 @@ fn a_mask_is_the_and_of_its_signals() {
         &window(r#""b", "bOut""#),
     ));
     assert_eq!(
-        (both.instants.masked, both.status),
+        (both.instants.masked, both.reference_status),
         (10, ScenarioStatus::Pass)
     );
     let repeated = scenario_of(&one_scenario(
@@ -167,7 +171,7 @@ fn masked_ticks_are_excluded_from_self_enclosure() {
     ));
     assert_eq!(masked.instants.masked, 2);
     assert_eq!(masked.instants.checked, 3);
-    assert_eq!(masked.status, ScenarioStatus::Pass);
+    assert_eq!(masked.reference_status, ScenarioStatus::Pass);
     let error = refused(
         &one_scenario(&inputs(ahu_t, b), &window("")),
         &subject("signals"),
@@ -179,8 +183,9 @@ fn masked_ticks_are_excluded_from_self_enclosure() {
 }
 
 #[test]
-fn an_out_of_range_output_at_a_masked_tick_fails_nothing() {
-    // ratio = zone.T / ahu.T is 0 / 0 until 600 s, masked there.
+fn an_out_of_range_output_at_a_masked_tick_fails_no_comparison_but_a_host_refuses_it() {
+    // ratio = zone.T / ahu.T is 0 / 0 until 600 s, masked there. A mask hides a tick from the
+    // comparison; it does not make a host accept the frame.
     let text = one_scenario(
         r#""ahu.T": [{"t": 0, "value": 0.0}, {"t": 600, "value": 2.0}],
            "zone.T": [{"t": 0, "value": 0.0}, {"t": 600, "value": 1.0}],
@@ -188,11 +193,15 @@ fn an_out_of_range_output_at_a_masked_tick_fails_nothing() {
         r#"{"output": "ratio", "from_s": 0, "to_s": 1800, "within": {"atoly": 0.01}, "of": 0.5, "when": ["b"]}"#,
     );
     let scenario = scenario_of(&text);
-    assert_eq!(scenario.status, ScenarioStatus::Pass);
+    assert_eq!(scenario.reference_status, ScenarioStatus::Pass);
     assert_eq!(
         (scenario.instants.masked, scenario.instants.checked),
         (10, 21)
     );
+    assert_eq!(scenario.failures_total, 0);
+    let refusal = scenario.checked.refusal.as_ref().expect("0 / 0");
+    assert_eq!((refusal.tick, refusal.value()), (0, Some("nan")));
+    assert_eq!(scenario.status, ScenarioStatus::Fail);
 }
 
 #[test]
@@ -327,7 +336,7 @@ fn with_and_without_the_mask(
                 _ => None,
             })
             .collect();
-        (scenario.status, exceedances)
+        (scenario.reference_status, exceedances)
     })
 }
 
@@ -384,7 +393,7 @@ fn masked_time_tolerances_use_the_eligible_range_and_original_clock() {
                 1,
             );
             let result = scenario_of(&text);
-            assert_eq!(result.status, expected, "{envelope} {term}");
+            assert_eq!(result.reference_status, expected, "{envelope} {term}");
             assert_eq!((result.instants.checked, result.instants.masked), (3, 4));
             if expected == ScenarioStatus::Fail {
                 assert!(matches!(
@@ -448,7 +457,7 @@ fn a_window_whose_every_tick_is_masked_adds_nothing() {
         ),
     );
     let scenario = scenario_of(&text);
-    assert_eq!(scenario.status, ScenarioStatus::Pass);
+    assert_eq!(scenario.reference_status, ScenarioStatus::Pass);
     assert_eq!(
         (
             scenario.instants.masked,

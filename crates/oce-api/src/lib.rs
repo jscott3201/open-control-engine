@@ -65,6 +65,7 @@ mod content_id;
 mod contracts;
 mod diagnostics;
 mod engine;
+mod engine_options;
 mod enumerations;
 mod error;
 mod execution_mode;
@@ -81,6 +82,8 @@ pub use oce_semantics::engineering;
 mod loading;
 mod observations;
 mod params;
+mod program_identity;
+mod program_manifest;
 mod projection;
 mod replay;
 mod replay_codec;
@@ -91,13 +94,16 @@ pub mod semantic;
 mod snapshot_fit;
 mod stable_hash;
 mod state;
+mod state_checkpoint;
 mod state_codec;
 mod state_diagnostics;
+mod state_framing;
 mod state_io;
 mod state_key_order;
 mod state_manifest;
 mod state_manifest_codec;
 mod state_manifest_validation;
+mod state_program;
 mod state_snapshot;
 mod state_wire;
 mod topology;
@@ -126,6 +132,7 @@ pub use diagnostics::{
     OperationFailure,
 };
 pub use engine::Engine;
+pub use engine_options::EngineOptions;
 pub use enumerations::{
     EnumClassId, EnumerationClass, EnumerationKind, MemberValue, enumeration, enumeration_by_id,
     enumeration_by_iri, enumeration_by_path, enumeration_class_path, enumeration_member_value,
@@ -151,18 +158,22 @@ pub use io::{
 pub use loading::{LoadReport, LoadedModel};
 pub use observations::{AssertEvent, AssertLevel};
 pub use oce_blocks::RuntimeWarningCode;
+/// The checked frame period a host declares, in seconds, and why a value is not one. An engine
+/// takes it at construction ([`EngineOptions::frame_period`]). Its snapshots and checkpoints carry
+/// it, and a compiled-schedule blob records it ([`BlobSummary::frame_period`]).
+pub use oce_blocks::{FramePeriod, FramePeriodError};
 /// This build's engine version: the major, minor and patch of the workspace version that the core
 /// crates and `oce-api` share (`workspace.package.version`). A pre-release or build suffix is
 /// dropped, so `0.5.0-rc.1` and `0.5.0` are the same engine version.
 ///
-/// Every compiled-schedule blob ([`CompiledBlob`]) and state snapshot ([`EngineStateSnapshot`])
-/// this build writes carries this value in its header. Each decoder accepts only this value: a blob
-/// or snapshot with any other version is refused with [`BlobError::EngineVersionMismatch`] or
-/// [`EngineStateError::EngineVersionMismatch`], whose `expected` field is this constant. A host
-/// that stores either artefact can record this value's three fields beside it. That tells, without
-/// parsing a header, an error or a version string, which stored bytes this build will refuse by
-/// version. A match predicts only that check: the integrity, fingerprint and restore checks can
-/// still refuse the bytes.
+/// Every compiled-schedule blob ([`CompiledBlob`]), state snapshot ([`EngineStateSnapshot`]) and
+/// program manifest ([`ProgramManifest`]) this build writes carries this value in its header. Each
+/// decoder accepts only this value: any other version is refused with
+/// [`BlobError::EngineVersionMismatch`] or [`EngineStateError::EngineVersionMismatch`], whose
+/// `expected` field is this constant. A host that stores one of them can record this value's three
+/// fields beside it. That tells, without parsing a header, an error or a version string, which
+/// stored bytes this build will refuse by version. A match predicts only that check: the
+/// integrity, program identity and restore checks can still refuse the bytes.
 ///
 /// It is a release version, not a build identity: two builds of one version, from different
 /// compilers, features or targets, carry the same value. It is also not the compatibility
@@ -179,9 +190,12 @@ pub use oce_graph::blob::{
 };
 pub use oce_graph::frame::{MAX_FRAME_TIME_MAGNITUDE, NonFiniteInputPolicy};
 pub use params::{ParamAttrs, ParamTable, RunMode};
+pub use program_identity::{NamedProgram, ProgramIdentity};
+pub use program_manifest::ProgramManifest;
 pub use replay::{MAX_REPLAY_BYTES, ReplayContentId, ReplayError, ReplayExactness, ReplayRecord};
-pub use state::{EngineCheckpoint, EngineStateError, EngineStateSnapshot};
-pub use state_snapshot::StatePortability;
+pub use state::EngineStateError;
+pub use state_checkpoint::EngineCheckpoint;
+pub use state_snapshot::{EngineStateSnapshot, StatePortability};
 pub use topology::{
     DeclaredInput, DeclaredOutput, PassThroughPair, Topology, TopologyBlock, TopologyConnection,
 };

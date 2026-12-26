@@ -774,7 +774,10 @@ the same id (decision 20).
 **Header.** The header's fields are defined once, in the table of the
 [vectors note](vectors.md#the-receipt), for both kinds; this note adds no field to it. A
 commissioning receipt has `kind` `commissioning`, the CXF's `content_id` as loaded (decision
-30), the commissioning spec's `spec_id`, and a `comparison` whose mode is always `tolerance`.
+30), the commissioning spec's `spec_id`, and a `comparison` whose mode is always `tolerance`. Its
+`execution_modes` is `["reference"]`: a run replays the trends in Reference execution alone, so a
+commissioning pass does not say that a host's Checked engine accepts them *(added 2026-12-25, issue
+#1279)*.
 This table says only what each `envelope_version` names (decision 32):
 
 | `mode` | `envelope` | `envelope_version` | What the version names |
@@ -886,6 +889,7 @@ canonical bytes sort them):
   "engine_version": "0.6.0",
   "spec_id": "spec:fnv1a128:9e4d…",
   "comparison": { "mode": "tolerance", "envelope": "funnel", "envelope_version": "funnel@a12fa96" },
+  "execution_modes": ["reference"],
   "passed": false,
   "receipt_id": "receipt:fnv1a128:0f1e…",
   "timings": { "load_ms": 0, "run_ms": 0, "compare_ms": 0 },
@@ -1757,7 +1761,10 @@ that maps every line of the `.mo` to what was authored:
 compared, none masked or uncovered, worst exceedance 0.020864709745257892 at 65,965 s, first at
 61,770 s, 4,085 s outside the band (817 instants, 61,770 to 67,755 s); the band 1 s by 0.01
 throughout. The receipt is the golden `receipts/day.receipt.json`; `oce verify --commission
-spec.json --data trended` prints it byte for byte and exits 1.
+spec.json --data trended` prints it byte for byte and exits 1. (Since issue #1214, 2026-12-25, the
+PI answers its held error exactly and the worst exceedance is 0.020876090816691617, at the same
+instant; every other figure is unchanged. The derivation of item 1 below solves the integral
+exactly too, so where the valve carries it the comparison is to rounding, 1e-15, not to the bit.)
 
 **Adjudication.** We attribute the failure to the recorded controller, not to the
 transcription. The basis: the transcription is at most 0.0034 from OpenModelica's run of
@@ -1809,7 +1816,10 @@ OpenModelica run fails over the same stretch. In full:
   building_33_day/`, a set of its own beside `upstream/` and `hostile/`: its inputs are the run's
   two series, written to read back to the same bits, and the run's five curves print as the
   pinned pyfunnel's byte for byte (817 instants outside, as the receipt says). The capture
-  re-ran for it and rewrote the other 66 cases' files unchanged.
+  re-ran for it and rewrote the other 66 cases' files unchanged. (Since issue #1214 the run's
+  engine series differs from the recorded one by up to 7.4e-5. The case stays as captured, since
+  only an issue that says so regenerates it, and the port is held to pyfunnel on it. The run is held
+  to the port, on its own series.)
 - **Cost.** One run of the day takes about 0.8 s and 36 MB in a debug build and 0.1 s in a
   release build. In a parallel debug run of both suites a test running the day once takes 0.7 to
   1.2 s and the longest (five mutants, a day each) about 6 s, so the tests run in the leverage

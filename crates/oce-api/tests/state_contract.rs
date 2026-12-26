@@ -36,6 +36,15 @@ fn changed_node(path: &str, field: &str, value: serde_json::Value) -> Vec<u8> {
     serde_json::to_vec(&document).unwrap()
 }
 
+/// What a restore of `source`'s state into `target` refuses by, named by the exported manifests.
+fn first_difference(source: &Engine, target: &Engine) -> String {
+    let source = source.program_manifest().unwrap();
+    match source.compare(&target.program_manifest().unwrap()) {
+        Err(EngineStateError::IncompatibleExecution { subject, .. }) => subject,
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn changed_input_acceptance_domain_refuses_before_mutation() {
     let mut source = Engine::new();
@@ -48,9 +57,12 @@ fn changed_input_acceptance_domain_refuses_before_mutation() {
         let before = target.state_snapshot().unwrap();
         assert!(matches!(
             target.restore_state(&snapshot),
-            Err(OcError::State(EngineStateError::IncompatibleExecution { subject, .. }))
-                if subject == "input definition urn:legacy-frame:a"
+            Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
         ));
+        assert_eq!(
+            first_difference(&source, &target),
+            "input definition urn:legacy-frame:a"
+        );
         assert_eq!(
             target.state_snapshot().unwrap().as_bytes(),
             before.as_bytes()
@@ -74,9 +86,9 @@ fn changed_computation_units_and_quantities_refuse_before_mutation() {
         let before = target.state_snapshot().unwrap();
         assert!(matches!(
             target.restore_state(&snapshot),
-            Err(OcError::State(EngineStateError::IncompatibleExecution { subject, .. }))
-                if subject.starts_with("connector ")
+            Err(OcError::State(EngineStateError::ProgramMismatch { .. }))
         ));
+        assert!(first_difference(&source, &target).starts_with("connector "));
         assert_eq!(
             target.state_snapshot().unwrap().as_bytes(),
             before.as_bytes()

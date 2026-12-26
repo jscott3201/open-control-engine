@@ -2,6 +2,7 @@
 
 mod build_schedule;
 mod checked_frames;
+mod checked_held_inputs;
 mod common;
 mod constructed_budget;
 mod continuous_loop;
@@ -16,6 +17,8 @@ mod mixed_feedthrough_block_loop;
 mod numeric_corpus;
 mod numeric_faults;
 mod pid_feedthrough;
+mod schedule_forms;
+mod schedule_work;
 mod state_budget;
 mod tick_eval;
 mod topo_oracle;

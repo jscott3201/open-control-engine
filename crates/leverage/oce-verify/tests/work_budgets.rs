@@ -1,5 +1,6 @@
 //! The four work budgets on real runs (the work-budget note, `docs/design/vector-work-budget.md`):
-//! - each budget at its bound on the in-repo sets, with and without mutants: the run is accepted,
+//! - each budget at its bound on the in-repo sets, with and without mutants, the subject counted
+//!   once in each execution mode: the run is accepted,
 //!   its receipt byte-identical to one under the defaults; one unit lower, it is refused;
 //! - the order of the budgets, and that they come before the subject's parameter trials and every
 //!   mutant check;
@@ -67,22 +68,23 @@ fn pin_at_bound(exact: [u64; 4], run: &dyn Fn(VerifyLimits) -> Result<VectorRun,
 
 #[test]
 fn each_budget_admits_the_in_repo_set_at_its_bound_and_refuses_it_one_past() {
-    // AHU-0016: 7 scenarios of 31 ticks, 216 instants, a 7,294-byte rule loaded 1 + 0 + 7 times.
+    // AHU-0016: 7 scenarios of 31 ticks in each of two modes, 216 instants compared once, and a
+    // 9,649-byte rule, counted twice, loaded 1 + 0 + 7 times.
     let ahu = library_subject("AHU-0016");
-    assert_eq!(ahu.len(), 7_294);
-    pin_at_bound([217, 216, 58_352, 1_582_798], &|limits| {
+    assert_eq!(ahu.len(), 9_649);
+    pin_at_bound([434, 216, 154_384, 4_187_666], &|limits| {
         run_with(&ahu_set(), &ahu, &with_limits(limits))
     });
 }
 
 #[test]
 fn each_budget_admits_the_mutant_set_at_its_bound_and_refuses_it_one_past() {
-    // The same set with three mutants: every mutant counts as if it ran every scenario, and their
-    // bytes join the rule's (29,670 bytes together).
+    // The same set with three mutants, which run in Reference execution alone: every mutant
+    // counts as if it ran every scenario, and their bytes join the rule's, counted twice.
     let ahu = library_subject("AHU-0016");
-    let together: usize = ahu.len() + ahu_mutants().iter().map(|(_, b)| b.len()).sum::<usize>();
-    assert_eq!(together, 29_670);
-    pin_at_bound([868, 864, 237_360, 6_438_390], &|limits| {
+    let together: usize = 2 * ahu.len() + ahu_mutants().iter().map(|(_, b)| b.len()).sum::<usize>();
+    assert_eq!(together, 44_238);
+    pin_at_bound([1_085, 864, 353_904, 9_599_646], &|limits| {
         run_mutants_with(&mutant_set(), &ahu, &ahu_mutants(), &with_limits(limits))
     });
 }
@@ -96,9 +98,9 @@ fn the_budgets_are_checked_in_table_order() {
             .code()
     };
     assert_eq!(code(budgets(0, 0, 0, 0)), "too-many-frames");
-    assert_eq!(code(budgets(217, 0, 0, 0)), "too-many-instants");
-    assert_eq!(code(budgets(217, 216, 0, 0)), "too-many-load-bytes");
-    assert_eq!(code(budgets(217, 216, 58_352, 0)), "too-many-frame-bytes");
+    assert_eq!(code(budgets(434, 0, 0, 0)), "too-many-instants");
+    assert_eq!(code(budgets(434, 216, 0, 0)), "too-many-load-bytes");
+    assert_eq!(code(budgets(434, 216, 154_384, 0)), "too-many-frame-bytes");
 }
 
 /// A hysteresis set on a 30-step clock with `scenarios`, each holding `u` at 0.
@@ -126,18 +128,19 @@ fn an_over_budget_set_is_refused_before_its_parameter_edits_are_tried() {
     let set = hysteresis_set(&[r#""uHigh": 0.5"#]);
     let error = run_with(&set, &hysteresis, &VerifyOptions::default()).expect_err("refused");
     assert_eq!(error.code(), "param-refused", "the control");
-    let loads = u64::try_from(hysteresis.len() * 3).expect("fits");
-    // `D`, the subject's bytes: each frame budget below is the clock's 31 ticks times `D`.
-    let bytes = u64::try_from(hysteresis.len()).expect("fits");
+    // `D`, the subject's bytes once per execution mode: each frame-byte budget below is the
+    // clock's 31 ticks times `D`, and the loads are the bind, the trial and the scenario.
+    let bytes = u64::try_from(2 * hysteresis.len()).expect("fits");
+    let loads = 3 * bytes;
     for (limits, code) in [
-        (budgets(30, 31, loads, 31 * bytes), "too-many-frames"),
-        (budgets(31, 30, loads, 31 * bytes), "too-many-instants"),
+        (budgets(61, 31, loads, 31 * bytes), "too-many-frames"),
+        (budgets(62, 30, loads, 31 * bytes), "too-many-instants"),
         (
-            budgets(31, 31, loads - 1, 31 * bytes),
+            budgets(62, 31, loads - 1, 31 * bytes),
             "too-many-load-bytes",
         ),
         (
-            budgets(31, 31, loads, 31 * bytes - 1),
+            budgets(62, 31, loads, 31 * bytes - 1),
             "too-many-frame-bytes",
         ),
     ] {
@@ -148,7 +151,7 @@ fn an_over_budget_set_is_refused_before_its_parameter_edits_are_tried() {
         run_with(
             &set,
             &hysteresis,
-            &with_limits(budgets(31, 31, loads, 31 * bytes))
+            &with_limits(budgets(62, 31, loads, 31 * bytes))
         )
         .expect_err("inside every budget")
         .code(),
@@ -164,10 +167,10 @@ fn an_over_budget_set_loads_no_mutant() {
     let mut broken = ahu_mutants();
     broken[2].1 = b"{".to_vec();
     let together =
-        u64::try_from(ahu.len() + broken.iter().map(|(_, bytes)| bytes.len()).sum::<usize>())
+        u64::try_from(2 * ahu.len() + broken.iter().map(|(_, bytes)| bytes.len()).sum::<usize>())
             .expect("fits");
     let run = |limits| run_mutants_with(&mutant_set(), &ahu, &broken, &with_limits(limits));
-    let exact = [868, 864, together * 8, together * 217];
+    let exact = [1_085, 864, together * 8, together * 217];
     let [frames, instants, load_bytes, frame_bytes] = exact;
     assert_eq!(
         run(budgets(frames, instants, load_bytes, frame_bytes))
@@ -195,17 +198,17 @@ fn an_over_budget_set_loads_no_mutant() {
 
 #[test]
 fn the_load_bytes_count_each_distinct_edit_list_once() {
-    // Three scenarios, two distinct lists: the subject is charged 1 + 2 + 3 times. Counting a
-    // trial per scenario would need one load more.
+    // Three scenarios, two distinct lists: the subject, counted once per execution mode, is
+    // charged 1 + 2 + 3 times. Counting a trial per scenario would need one load more.
     let hysteresis = subject("hysteresis");
     let set = hysteresis_set(&[r#""uHigh": 3.0"#, r#""uHigh": 3.0"#, r#""uLow": 0.5"#]);
-    let loads = u64::try_from(hysteresis.len() * 6).expect("fits");
-    let bytes = u64::try_from(hysteresis.len()).expect("fits");
+    let bytes = u64::try_from(2 * hysteresis.len()).expect("fits");
+    let loads = 6 * bytes;
     let at = |load_bytes| {
         run_with(
             &set,
             &hysteresis,
-            &with_limits(budgets(93, 93, load_bytes, 93 * bytes)),
+            &with_limits(budgets(186, 93, load_bytes, 93 * bytes)),
         )
     };
     assert!(at(loads).is_ok());
@@ -251,9 +254,9 @@ fn no_host_can_raise_a_budget_past_its_default() {
     let quarter_mib = padded(&hysteresis, 1 << 18);
     let raised = with_limits(budgets(u64::MAX, u64::MAX, u64::MAX, u64::MAX));
     for (set, subject, code) in [
-        // Two scenarios of 2^23 + 1 ticks: 2^24 + 2 frames.
+        // Two scenarios of 2^22 + 1 ticks in two modes: 2^24 + 4 frames.
         (
-            sized_set(2, (1 << 23) + 1, 0),
+            sized_set(2, (1 << 22) + 1, 0),
             hysteresis.clone(),
             "too-many-frames",
         ),
@@ -263,15 +266,16 @@ fn no_host_can_raise_a_budget_past_its_default() {
             hysteresis.clone(),
             "too-many-instants",
         ),
-        // A 2^18-byte subject loaded 1 + 0 + 4,096 times: 2^30 + 2^18 bytes.
+        // A 2^18-byte subject, counted twice, loaded 1 + 0 + 2,048 times: 2^30 + 2^19 bytes.
         (
-            sized_set(4_096, 1, 0),
+            sized_set(2_048, 1, 0),
             quarter_mib.clone(),
             "too-many-load-bytes",
         ),
-        // One scenario of 2^22 + 1 ticks on a 2^18-byte subject: past 2^40 byte-frames.
+        // One scenario of 2^21 + 1 ticks on a 2^18-byte subject, counted twice: 2^40 + 2^19
+        // byte-frames.
         (
-            sized_set(1, (1 << 22) + 1, 0),
+            sized_set(1, (1 << 21) + 1, 0),
             quarter_mib.clone(),
             "too-many-frame-bytes",
         ),

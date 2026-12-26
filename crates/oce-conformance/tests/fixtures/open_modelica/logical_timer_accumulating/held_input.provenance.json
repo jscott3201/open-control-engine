@@ -1,0 +1,33 @@
+{
+  "class": "CDL.Logical.TimerAccumulating",
+  "use": "compared with the engine at every frame",
+  "pilot": "tools/openmodelica-event-reference/events/TimerAccumulatingPilot.mo",
+  "pilot_sha256": "89c798c2767b12e4063fd221b5fc072073b8b3d8320fe967d67f8b400cae0b12",
+  "simulate_template_sha256": "8e13b5223d1d27b98e79c91d125c7cc3d939bde16efce7cabaad9dd786f5238a",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
+  "architecture": "arm64",
+  "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
+  "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
+  "msl_commit": "7a4bf7de77a3986e8eb1e88cbb515d646f78f834",
+  "msl_tree": "43d7d8fc1a991358e9e5e91976e27cdc4280173f",
+  "class_sources": {
+    "Buildings/Controls/OBC/CDL/Logical/TimerAccumulating.mo": "12298f2b0b5fe5550191d35e4d0ceafea7552ed4b74147735899be9abab72bbc"
+  },
+  "settings": "cvode, one run per tolerance (1e-6 1e-12), 0 to 10 s, output every 1 s",
+  "projection": "at each frame instant 0 to 9 s, the last row within 1e-6 s of it",
+  "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
+  "canonical_sha256": {
+    "1e-6": "46dbf7f8c25b97e88e488545a87230d791b72f933e45ac46994ef9ae37d8640b",
+    "1e-12": "dc34a4a1d2503fd4f7de0f0943627278e5ba62dcd5942aabb5d706790f4cf72e"
+  },
+  "run_log_sha256": {
+    "1e-6": "bf560a46be129effd985b55de0043e489c4fd9cc61ce49b073acc9cbf25b4b85",
+    "1e-12": "dcac9f6916a78a7439cc02e6af593227eb9a5b4f3d89abd0c27afa25e9b9e34e"
+  },
+  "raw": "held_input.tol-1e-12.raw.csv",
+  "raw_sha256": {
+    "1e-6": "a78c219c75852434dda4c232ac6994a8dc206204e4f01592dda38b43c86aabd0",
+    "1e-12": "3257982928f15d938eb55cf2a896f50eae68777f77d6785ccc379270d9039cf7"
+  }
+}

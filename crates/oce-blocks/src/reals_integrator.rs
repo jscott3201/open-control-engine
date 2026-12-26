@@ -1,18 +1,21 @@
-//! Dynamic `CDL.Reals` blocks whose outputs are state-derived. These blocks define the
-//! forward-Euler-on-tick convention that the rest of the integrating Reals family reuses: emit the
-//! prior state first, then advance the state with `dt = t(k) - t(k-1)` in `update_state`, where `dt`
-//! is the frame driver's step ([`Ctx::step`]) and not a word of the block's state. A reset
-//! event is the one exception to emitting the prior state: it is applied at the frame where the
-//! trigger rises, so that frame emits the reset value (the HostTick v1 rule for events on a
-//! Boolean input, `docs/execution-profile.md`).
+//! `CDL.Reals.IntegratorWithReset`: the integral of a held input, with a reset on an event.
 //!
-//! Non-finite input *signals* are deliberately not trapped here: NaN/Inf propagate through the
-//! documented recurrence, and runtime non-finite signal diagnostics remain deferred. Non-finite
+//! The class follows the convention of `docs/design/block-wise-hold.md` §1. An input is held
+//! between frames at the value of the last accepted frame, and the state is carried over the
+//! interval by its exact response to that held input: here `x + (k*v)*h`, `v` the held `u` and `h`
+//! the frame driver's step ([`Ctx::step`]), not a word of the block's state. The advance pass does
+//! it once per frame, before any block emits, so a frame shows the integral up to its own time. A
+//! reset event is applied at the frame where the trigger rises, so that frame emits the reset
+//! value (the HostTick v1 rule for events on a Boolean input, `docs/execution-profile.md`).
+//!
+//! Non-finite input *signals* propagate through the integral in reference execution; checked
+//! execution refuses the frame that supplies one, when it stores the held word. Non-finite
 //! *parameters* (`k`, `y_start`) are refused engine-wide at load and at `set_param` (issue #362).
 
-use oce_model::{ParamTable, Value};
+use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
 use crate::dynamics::forward_euler_accumulate;
+use crate::numeric::Site;
 use crate::settled::{fire, settled_input};
 use crate::{
     Block, BlockKind, BlockSignature, Ctx, EventInputRole, PortKind, emit_real, read_real,
@@ -20,7 +23,9 @@ use crate::{
 
 pub(crate) const X_WORD: usize = 0;
 const PREV_TRIGGER_WORD: usize = 1;
-const STATE_WORDS: usize = 2;
+/// The held `u`: its value at the last accepted frame, integrated over the interval after it.
+pub(crate) const HELD_U_WORD: usize = 2;
+const STATE_WORDS: usize = 3;
 const U_PORT: usize = 0;
 const Y_RESET_IN_PORT: usize = 1;
 const TRIGGER_PORT: usize = 2;
@@ -35,37 +40,35 @@ fn reset_event(ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> bool {
     fire(ctx.is_initial(), region[PREV_TRIGGER_WORD] != 0, trigger).any()
 }
 
-/// `CDL.Reals.IntegratorWithReset` — forward-Euler integrator with a reset on `trigger` events:
+/// `CDL.Reals.IntegratorWithReset` — integrator of a held input with a reset on `trigger` events:
 ///
-/// - Integrates `der(y) = k * u` (Buildings `Reals/IntegratorWithReset.mo`): the accumulator
-///   advances by `k * u * dt`, with the gain `k` defaulting to `1` exactly as upstream.
-/// - `[S]`, with `u` a loop cut: away from a reset, `y` is emitted from the prior accumulator.
-///   `trigger` and `y_reset_in` feed through to `y` (`y <- {y_reset_in, trigger}`), because the
-///   frame of a reset emits that frame's `y_reset_in`. Feedback from `y` into either of them is
-///   therefore an algebraic loop; a `CDL.Logical.Pre` on the trigger path (or a
+/// - Integrates `der(y) = k * u` (Buildings `Reals/IntegratorWithReset.mo`), with the gain `k`
+///   defaulting to `1` exactly as upstream. `u` is held between frames, so the integral over an
+///   interval is exactly `(k * u(k-1)) * h`: frame `k` emits the integral up to `t(k)`, of the
+///   inputs of the frames before it.
+/// - `[S]`, with `u` a loop cut: away from a reset, `y` is the state, which no input of the frame
+///   enters. `trigger` and `y_reset_in` feed through to `y` (`y <- {y_reset_in, trigger}`),
+///   because the frame of a reset emits that frame's `y_reset_in`. Feedback from `y` into either
+///   of them is therefore an algebraic loop; a `CDL.Logical.Pre` on the trigger path (or a
 ///   `CDL.Discrete.UnitDelay` on the `y_reset_in` path) breaks it.
-/// - The initial frame integrates with `dt = 0`: the driver's step is zero there, because there
-///   is no previous accepted time.
+/// - The initial frame emits `y_start`: no interval ends there. A frame at the previous frame's
+///   time integrates nothing either, and replaces the held `u`.
 /// - Reset at the event (upstream `when trigger then reinit(y, y_reset_in)`): at a frame `k > 0`
 ///   where `trigger` fires by the settled-value rule of issue #800 (true and false at frame
 ///   `k - 1` for a level; every frame a pulse upstream is true; see
-///   `docs/design/pulse-event-inputs.md`), frame `k` emits `y_reset_in` and its
-///   update stores it **without** an Euler step (the step of frame `k` covers `[t(k-1), t(k)]`,
-///   which lies before the event). A held-high trigger does not reset again. The reset value is
-///   **not** scaled by `k` (`reinit` assigns the state directly), and it is not trapped: a NaN or
-///   infinite `y_reset_in` is emitted and stored as is (NaN canonicalized).
+///   `docs/design/pulse-event-inputs.md`), frame `k` emits `y_reset_in` and stores it over the
+///   integral, whose last interval lies before the event. The interval after the event starts from
+///   the reset value. A held-high trigger does not reset again. The reset value is **not** scaled
+///   by `k` (`reinit` assigns the state directly), and it is not trapped: a NaN or infinite
+///   `y_reset_in` is emitted and stored as is (NaN canonicalized).
 /// - Frame 0 is initialisation: the `when` is inactive there (Modelica 3.6 §8.6), so a `trigger`
 ///   already true at frame 0 does not reset; it becomes `pre(trigger)` for frame 1, and the first
 ///   reset is its next false-to-true transition.
-/// - OpenModelica 1.25.1 agrees exactly at every frame with `u = 0`, with the trigger true from
-///   frame 0 and with it rising at frame 1 (`oce-conformance`'s `open_modelica_event_triggers.rs`,
-///   issue #670). With a nonzero `u`, at a uniform frame step with inputs held between frames,
-///   this block trails it by exactly one frame of the input held at the last reset or at the
-///   start, and equals it at each reset frame; the reset frame's skipped step is what keeps that
-///   lag the same after a reset as after the start (`open_modelica_integrator_ramp.rs`). At
-///   uneven steps the difference after the reset (or start) at frame `r` is
-///   `k * [sum over j of u(j) * (dt(j) - dt(j+1)) - u(r) * dt(r+1)]`, the sum over
-///   the frames after `r`.
+/// - With inputs held between frames, OpenModelica 1.27.1 agrees at every frame
+///   (`oce-conformance`'s `open_modelica_event_triggers.rs` and `open_modelica_integrator_ramp.rs`,
+///   issues #670 and #1212).
+///
+/// State words: the integral, the previous `trigger`, the held `u`.
 #[derive(Clone, Copy, Debug)]
 pub struct IntegratorWithReset {
     pub(crate) k: f64,
@@ -117,8 +120,17 @@ impl Block for IntegratorWithReset {
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
-        region[X_WORD] = self.y_start.to_bits();
+        region[X_WORD] = canonicalize_real(self.y_start).to_bits();
         region[PREV_TRIGGER_WORD] = 0;
+        region[HELD_U_WORD] = 0.0f64.to_bits();
+    }
+
+    fn advance_state(&self, ctx: &Ctx<'_>, region: &mut [u64]) {
+        let x = f64::from_bits(region[X_WORD]);
+        let held_u = f64::from_bits(region[HELD_U_WORD]);
+        // The advance raises no fault: a reset at this frame may discard its result.
+        let next = forward_euler_accumulate(x, self.k * held_u, ctx.step());
+        region[X_WORD] = canonicalize_real(next).to_bits();
     }
 
     fn emit_from_state(
@@ -137,18 +149,18 @@ impl Block for IntegratorWithReset {
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        if reset_event(ctx, inputs, region) {
+            let y_reset_in = canonicalize_real(read_real(inputs, Y_RESET_IN_PORT));
+            region[X_WORD] = y_reset_in.to_bits();
+        }
         let trigger = settled_input(inputs, TRIGGER_PORT, DECLARED_INPUTS, 0);
-        let x = f64::from_bits(region[X_WORD]);
-        let next_x = if reset_event(ctx, inputs, region) {
-            read_real(inputs, Y_RESET_IN_PORT)
-        } else {
-            let slope = ctx.numeric.real(
-                crate::numeric::Expression::IntegralSlope,
-                self.k * ctx.real_input(inputs, U_PORT),
-            );
-            forward_euler_accumulate(ctx.numeric, x, slope, ctx.step())
-        };
-        region[X_WORD] = ctx.numeric.state_bits(X_WORD, next_x);
         region[PREV_TRIGGER_WORD] = u64::from(trigger.w);
+    }
+
+    fn commit_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        let x = f64::from_bits(region[X_WORD]);
+        ctx.numeric.observe(Site::State(X_WORD), x);
+        let u = canonicalize_real(read_real(inputs, U_PORT));
+        region[HELD_U_WORD] = ctx.numeric.state_bits(HELD_U_WORD, u);
     }
 }

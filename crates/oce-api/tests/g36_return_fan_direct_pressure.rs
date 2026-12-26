@@ -2,6 +2,7 @@
 
 use oce_api::{Engine, PointDirection, Value};
 // Shared helper, declared once for this binary in its root `facade.rs`.
+use crate::continuous_pi::{ContinuousPi, closed_form};
 use crate::frame_trace;
 use frame_trace::FrameRun;
 
@@ -44,19 +45,21 @@ struct MovingAverageState {
     t_start: f64,
     prev_t: Option<f64>,
     mu: f64,
+    /// The input of frame `prev_t`, which the interval since it integrates (issue #1212).
+    held: f64,
     points: Vec<(f64, f64)>,
 }
 
 impl MovingAverageState {
     const DELTA: f64 = 300.0;
 
-    fn mu_now(&self, t: f64, input: f64) -> f64 {
-        self.mu + input * self.prev_t.map_or(0.0, |prev| t - prev)
+    fn mu_now(&self, t: f64) -> f64 {
+        self.mu + self.held * self.prev_t.map_or(0.0, |prev| t - prev)
     }
 
-    fn output(&self, t: f64, input: f64) -> f64 {
+    fn output(&self, t: f64) -> f64 {
         let t_start = self.prev_t.map_or(t, |_| self.t_start);
-        let mu_now = self.mu_now(t, input);
+        let mu_now = self.mu_now(t);
         let mu_del = self.mu_at(t - Self::DELTA, t, mu_now);
         let denom = crate::moving_average::divisor(t, t_start, Self::DELTA);
         (mu_now - mu_del) / denom
@@ -64,13 +67,14 @@ impl MovingAverageState {
 
     fn update(&mut self, t: f64, input: f64) {
         let first = self.prev_t.is_none();
-        let mu_now = self.mu_now(t, input);
+        let mu_now = self.mu_now(t);
         if first {
             self.t_start = t;
         }
         self.prune(t - Self::DELTA);
         self.store(t, mu_now);
         self.mu = mu_now;
+        self.held = input;
         self.prev_t = Some(t);
     }
 
@@ -130,12 +134,13 @@ fn pair(path: &str, value: Value) -> (String, Value) {
 
 fn input_row(t: f64) -> (f64, bool, bool) {
     match t as u32 {
-        0 => (12.0, true, false),
-        1 => (9.009, false, true),
-        2 => (21.006, true, true),
-        3 => (-21.012, true, true),
-        4 => (135.033, true, true),
-        _ => (-264.06, true, true),
+        // Each pressure acts from its frame to the next, so the average shows it a frame later.
+        0 => (9.009, true, false),
+        1 => (21.006, false, true),
+        2 => (-21.012, true, true),
+        3 => (135.033, true, true),
+        4 => (-264.06, true, true),
+        _ => (12.0, true, true),
     }
 }
 
@@ -153,26 +158,31 @@ fn return_fan_direct_pressure_inputs(t: f64) -> Vec<(String, Value)> {
 
 fn expected_trace() -> ExpectedTrace {
     const DP_BUI_SET: f64 = 12.0;
-    const K: f64 = 1.0;
-    const TI: f64 = 0.5;
-    const NI: f64 = 0.9;
-    const Y_MIN: f64 = 0.0;
-    const Y_MAX: f64 = 1.0;
+    let pi = ContinuousPi {
+        k: 1.0,
+        ti: 0.5,
+        ni: 0.9,
+        y_min: 0.0,
+        y_max: 1.0,
+    };
 
     let mut moving_average = MovingAverageState::default();
-    let mut integral = 0.0;
-    let mut previous_time: Option<f64> = None;
+    let averages = EXPECTED_TIMES.map(|t| {
+        let average = moving_average.output(t);
+        moving_average.update(t, input_row(t).0);
+        average
+    });
+    // The loop holds each frame's average until the next frame, though the average moves.
+    let errors = averages.map(|average| 1.0 - average / DP_BUI_SET);
     let mut trace = ExpectedTrace::default();
 
-    for &t in &EXPECTED_TIMES {
-        let (pressure, min_outdoor_air_damper, supply_fan_on) = input_row(t);
-        let average = moving_average.output(t, pressure);
-        let normalized_pressure = average / DP_BUI_SET;
-        let error = 1.0 - normalized_pressure;
-        let proportional = K * error;
-        let unlimited = proportional + integral;
-        let pid = unlimited.clamp(Y_MIN, Y_MAX);
-
+    for ((&t, average), pid) in
+        EXPECTED_TIMES
+            .iter()
+            .zip(averages)
+            .zip(closed_form(&pi, &EXPECTED_TIMES, &errors))
+    {
+        let (_, min_outdoor_air_damper, supply_fan_on) = input_row(t);
         let relief_damper_line = buildings_line(0.0, 0.0, 0.5, 1.0, pid);
         let return_fan_pressure_setpoint = buildings_line(0.5, 2.4, 1.0, 40.0, pid);
         let return_fan_speed_line =
@@ -197,13 +207,6 @@ fn expected_trace() -> ExpectedTrace {
             0.0
         });
         trace.return_fan_status.push(supply_fan_on);
-
-        let dt = previous_time.map_or(0.0, |previous| (t - previous).max(0.0));
-        let anti_windup_gain = (unlimited - pid) / (K * NI);
-        let corrected_error = error - anti_windup_gain;
-        integral += (K / TI) * corrected_error * dt;
-        previous_time = Some(t);
-        moving_average.update(t, pressure);
     }
 
     trace
@@ -315,6 +318,18 @@ fn assert_real_bits(actual: &[f64], expected: &[f64], label: &str) {
     );
 }
 
+/// The loop's expected values come from its closed form, so they agree to rounding, not in every
+/// bit; the bits are held by the goldens.
+fn assert_real_close(actual: &[f64], expected: &[f64], label: &str) {
+    assert_eq!(actual.len(), expected.len(), "{label} length");
+    for (row, (actual, expected)) in actual.iter().zip(expected).enumerate() {
+        assert!(
+            (actual - expected).abs() <= 1e-13,
+            "{label} row {row}: {actual}, not {expected}"
+        );
+    }
+}
+
 fn assert_trace_bit_eq(left: &FrameRun, right: &FrameRun) {
     assert_eq!(left.trace.columns(), right.trace.columns());
     assert_eq!(
@@ -401,17 +416,17 @@ fn multizone_vav_return_fan_direct_pressure_loads_simulates_and_is_deterministic
         &expected.averaged_pressure,
         "averaged building pressure",
     );
-    assert_real_bits(
+    assert_real_close(
         &real_column(&metrics_a, RELIEF_DAMPER_COMMAND),
         &expected.relief_damper_command,
         "relief damper command",
     );
-    assert_real_bits(
+    assert_real_close(
         &real_column(&metrics_a, DISCHARGE_PRESSURE_SETPOINT),
         &expected.discharge_pressure_setpoint,
         "discharge pressure setpoint",
     );
-    assert_real_bits(
+    assert_real_close(
         &real_column(&metrics_a, RETURN_FAN_SPEED),
         &expected.return_fan_speed,
         "return fan speed",

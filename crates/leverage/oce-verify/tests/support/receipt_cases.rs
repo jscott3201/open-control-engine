@@ -69,6 +69,13 @@ pub(super) fn goldens() -> Vec<Golden> {
         tolerance("tolerance_fail"),
         tolerance("tolerance_masked"),
         tolerance("tolerance_no_data"),
+        Golden {
+            name: "checked_refused",
+            set: fixture_bytes("receipts/checked_refused.vectors.json"),
+            subject: support::subject("ratio_alarm"),
+            mutants: Vec::new(),
+            receipt: "receipts/checked_refused.receipt.json",
+        },
     ]
 }
 

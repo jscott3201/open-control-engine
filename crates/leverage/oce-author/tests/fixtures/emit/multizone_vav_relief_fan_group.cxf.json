@@ -771,7 +771,7 @@
         }
       ],
       "S231:translationSoftware": "open-control-engine",
-      "S231:translationSoftwareVersion": "0.13.0"
+      "S231:translationSoftwareVersion": "0.14.0"
     },
     {
       "@id": "http://example.org#g36.source.multizone_vav_relief_fan_group.nSupFan",

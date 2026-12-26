@@ -15,12 +15,11 @@
 //! exactly constant and the response has a closed form, solved here event by event without any
 //! time stepping. This oracle shares no code with golden-gen or the engine.
 //!
-//! Each row of the fine-step reference (`dt = 1/16 s`, `k*dt/Ti = 0.125`) must lie within a
-//! per-row bound on how far forward Euler can drift from that closed form: one-frame truncation
-//! errors taken from the closed form itself, carried through the Euler map's Lipschitz constant
-//! (see `continuous_pi::closed_form`). The bound is sharp, and it rejects a reference whose `Ti` is off by 1%.
-//! The 60 s reference (`k*dt/Ti = 120`) gets no bound: it is labelled frame-rate dependent, and
-//! this oracle shows the departure is real.
+//! Both references, at 1/16 s and at 60 s frames, must equal that closed form at every row to
+//! rounding: the PI takes the exact response to the error each frame holds until the next one
+//! (`docs/design/pid-held-input-step.md`), so its frame period leaves no error of its own. The
+//! 1/16 s reference resolves the ramps, where a `Ti` off by 1% moves the output by 6e-3. At 60 s
+//! the loop reaches its limits or its settled integral within one frame.
 //!
 //! Limits of this oracle:
 //!
@@ -30,10 +29,10 @@
 //!   separate the three forms and which the engine matches exactly in
 //!   `per_block_reals_dynamics.rs` (`reals_dynamics_blocks_match_exact_oracle`, cases
 //!   `reals_pid_pi_recurrence` and `reals_pid_with_reset_pi_recurrence`). In `oce-blocks`, the
-//!   unit test `saturated_step_factor_crosses_minus_one_at_twice_ti_times_ni_for_any_gain`
-//!   requires the limited step's factor `1 - dt/(Ti*Ni)` at `k` = 0.1, 1 and 10, which the
-//!   other two forms do not give. Here, the convergence test runs the closed form at `k = 0.37`
-//!   as well.
+//!   unit test `saturated_step_factor_is_the_exponential_decay_for_any_gain_and_frame_period`
+//!   requires the time constant `Ti*Ni` at a limit at `k` = 0.1, 1 and 10, which the other two
+//!   forms do not give. Here, the test of the closed form against a stepped integration runs at
+//!   `k = 0.37` as well.
 //! - In the fine-step scenario, the rows on which a PI drives the output come from a stage
 //!   schedule derived from FreezeProtection.mo (`fine_step_expected_stage`), and the golden's
 //!   stage column must equal it. The 60 s check uses the golden's own stage column.
@@ -45,7 +44,11 @@ use oce_conformance::CombiTimeTable;
 #[path = "g36_freeze_protection_heating_coil_continuous_time/continuous_pi.rs"]
 mod continuous_pi;
 
-use continuous_pi::{ContinuousPi, closed_form, forward_euler};
+use continuous_pi::{ContinuousPi, closed_form};
+
+/// Largest difference from the closed form that rounding explains, over up to 5281 frames of
+/// values of order one. Observed: 1.1e-16 at both frame periods.
+const ROUNDING: f64 = 1e-14;
 
 const GOLDEN_DIR: &str = "../../tools/golden-gen/goldens/G36";
 const FINE_STEP_SEQUENCE: &str = "multizone_vav_freeze_protection_fine_step";
@@ -159,9 +162,6 @@ fn fine_step_expected_stage(t: f64) -> i64 {
 /// How a heating-coil column compares with the closed form over the rows whose PI is known.
 struct Comparison {
     max_error: f64,
-    /// Largest `error / bound`; at most 1 when every row lies within its bound.
-    max_bound_ratio: f64,
-    max_bound: f64,
     pi_rows: usize,
 }
 
@@ -175,8 +175,6 @@ fn compare(
     let stage_three = closed_form(pi, &rows.time, &rows.stage_three_errors());
     let mut comparison = Comparison {
         max_error: 0.0,
-        max_bound_ratio: 0.0,
-        max_bound: 0.0,
         pi_rows: 0,
     };
     assert_eq!(stages.len(), rows.time.len());
@@ -198,12 +196,8 @@ fn compare(
             Source::StageOnePi => &stage_one,
             Source::StageThreePi => &stage_three,
         };
-        let error = (golden - closed.output[row]).abs();
-        let bound = closed.bound[row];
         comparison.pi_rows += 1;
-        comparison.max_error = comparison.max_error.max(error);
-        comparison.max_bound = comparison.max_bound.max(bound);
-        comparison.max_bound_ratio = comparison.max_bound_ratio.max(error / bound);
+        comparison.max_error = comparison.max_error.max((golden - closed[row]).abs());
     }
     comparison
 }
@@ -258,34 +252,19 @@ fn fine_step_heating_coil_reference_tracks_the_continuous_time_pi() {
         "only {} rows carry a PI output",
         comparison.pi_rows
     );
-    // Every row lies within its own forward-Euler bound. Observed: largest error 0.0049, largest
-    // bound 0.0099. The bound is sharp: on unsaturated rows after a single mode corner the Euler
-    // map has slope 1 and the error equals the bound to within the rounding allowance (largest
-    // error/bound 0.99999991). Rows in a hold or a long saturation carry bounds near zero, which
-    // is what makes a mistuned reference fail by orders of magnitude.
+    let max_error = comparison.max_error;
     assert!(
-        comparison.max_bound_ratio <= 1.0,
-        "fine-step heating coil leaves its forward-Euler bound: error/bound = {}",
-        comparison.max_bound_ratio
-    );
-    assert!(
-        comparison.max_bound < 0.011,
-        "bound {} drifted; revisit the scenario",
-        comparison.max_bound
-    );
-    assert!(
-        comparison.max_error > 0.0,
-        "a discretized trace cannot match exactly"
+        max_error <= ROUNDING,
+        "the fine-step heating coil leaves the continuous PI by {max_error}"
     );
 }
 
-/// A reference built from a PI with the wrong parameters must leave the bound. Each case solves
-/// the closed form with one parameter off, which is equivalent to checking a golden generated
-/// with the correct parameters against that mistuned PI. Observed largest error/bound ratios:
-/// Ti -1% 1.2e6, Ti +1% 1.2e6, Ti -2% 2.3e6, Ti +2% 2.4e6, Ti -5% 6.0e6, Ti +5% 5.9e6,
-/// Ni -5% 1.1e4, Ni +5% 606, yMax 0.95 6.9e9.
+/// A reference built from a PI with the wrong parameters must leave the closed form. Each case
+/// solves the closed form with one parameter off, which is equivalent to checking a golden
+/// generated with the correct parameters against that mistuned PI. The least of them is 6e-3, for
+/// `Ti` off by 1%.
 #[test]
-fn fine_step_bound_rejects_a_mistuned_pi() {
+fn the_fine_step_reference_rejects_a_mistuned_pi() {
     let mutants = [
         (
             "Ti -2%",
@@ -352,11 +331,8 @@ fn fine_step_bound_rejects_a_mistuned_pi() {
         ),
     ];
     for (name, pi) in mutants {
-        let ratio = fine_step_comparison(&pi).max_bound_ratio;
-        assert!(
-            ratio > 1.0,
-            "{name}: error/bound {ratio} is within the bound"
-        );
+        let error = fine_step_comparison(&pi).max_error;
+        assert!(error > 5e-3, "{name}: the reference is within {error}");
     }
 }
 
@@ -386,9 +362,11 @@ fn fine_step_heating_coil_reference_exercises_ramps_saturation_and_holds() {
 }
 
 #[test]
-fn coarse_step_heating_coil_reference_departs_from_the_continuous_time_pi() {
+fn heating_coil_reference_at_sixty_second_frames_tracks_the_continuous_time_pi() {
     let rows = HeatingCoilRows::read(COARSE_SEQUENCE);
     let step = frame_step(&rows.time);
+    // 120 integral times and 133 anti-windup time constants in a frame: an explicit step of that
+    // length alternates between the limits.
     assert_eq!(HEATING_COIL_PI.k * step / HEATING_COIL_PI.ti, 120.0);
     // The PI-active rows come from the golden's own stage column here. Stage 2 is skipped: the
     // 60 s scenario reaches it with and without the stage-1 latch.
@@ -400,14 +378,29 @@ fn coarse_step_heating_coil_reference_departs_from_the_continuous_time_pi() {
         comparison.pi_rows
     );
     assert!(
-        max_error >= 0.5,
-        "the 60 s column is labelled frame-rate dependent but tracks the continuous PI \
-         (max error {max_error}); revisit its frame_rate_dependence note"
+        max_error <= ROUNDING,
+        "the 60 s heating coil leaves the continuous PI by {max_error}"
     );
 }
 
+/// Outputs at the start of each step of an explicit integration of `der(xI)` as the module header
+/// writes it, from `xI = 0`, each step holding its own error. It uses none of the closed form's
+/// algebra.
+fn stepped(pi: &ContinuousPi, errors: &[f64], step: f64) -> Vec<f64> {
+    let mut x = 0.0;
+    errors
+        .iter()
+        .map(|&e| {
+            let unlimited = pi.k * e + x;
+            let y = unlimited.max(pi.y_min).min(pi.y_max);
+            x += (pi.k / pi.ti) * (e - (unlimited - y) / (pi.k * pi.ni)) * step;
+            y
+        })
+        .collect()
+}
+
 #[test]
-fn closed_form_and_fine_forward_euler_converge_to_each_other() {
+fn the_closed_form_is_the_limit_of_a_stepped_integration() {
     // An error schedule crossing every mode: high saturation, exit, ramp to low saturation,
     // ramp into high saturation, and a hold.
     let segments = [
@@ -417,35 +410,19 @@ fn closed_form_and_fine_forward_euler_converge_to_each_other() {
         (-0.2, 1.5),
         (0.0, 2.0),
     ];
-    let errors_at = |step: f64| -> (Vec<f64>, Vec<f64>) {
+    let departure = |pi: &ContinuousPi, step: f64| -> f64 {
         let mut time = Vec::new();
         let mut errors = Vec::new();
-        let mut t = 0.0;
         for (error, length) in segments {
-            let frames = (length / step) as usize;
-            for _ in 0..frames {
-                time.push(t);
+            for _ in 0..(length / step) as usize {
+                time.push(time.len() as f64 * step);
                 errors.push(error);
-                t += step;
             }
         }
-        (time, errors)
-    };
-    let max_departure = |pi: &ContinuousPi, step: f64| -> f64 {
-        let (time, errors) = errors_at(step);
-        let closed = closed_form(pi, &time, &errors);
-        // Euler's first-frame skip is part of its O(step) departure, so no shift is applied.
-        let euler = forward_euler(pi, &errors, step);
-        for (row, value) in euler.iter().enumerate() {
-            assert!(
-                (value - closed.output[row]).abs() <= closed.bound[row],
-                "step {step}: row {row} leaves the forward-Euler bound"
-            );
-        }
-        euler
+        stepped(pi, &errors, step)
             .iter()
-            .zip(&closed.output)
-            .map(|(euler, exact)| (euler - exact).abs())
+            .zip(closed_form(pi, &time, &errors))
+            .map(|(stepped, exact)| (stepped - exact).abs())
             .fold(0.0, f64::max)
     };
     // The FreezeProtection PI has k = 1, where 1/(k*Ni), k/Ni and 1/Ni coincide. A k != 1 PI
@@ -457,20 +434,12 @@ fn closed_form_and_fine_forward_euler_converge_to_each_other() {
         ..HEATING_COIL_PI
     };
     for pi in [HEATING_COIL_PI, general_pi] {
-        let coarse = max_departure(&pi, 1.0 / 16.0);
-        let fine = max_departure(&pi, 1.0 / 256.0);
-        let finest = max_departure(&pi, 1.0 / 4096.0);
-        assert!(coarse < 1e-3, "k={}: 1/16 s departure {coarse}", pi.k);
-        assert!(finest < 1e-5, "k={}: 1/4096 s departure {finest}", pi.k);
+        let departures = [16.0, 256.0, 4096.0].map(|steps| departure(&pi, 1.0 / steps));
+        assert!(departures[2] < 1e-4, "k={}: {departures:?}", pi.k);
         // First-order convergence: each 16x refinement shrinks the departure by about 16.
-        for (wide, narrow) in [(coarse, fine), (fine, finest)] {
-            let ratio = wide / narrow;
-            assert!(
-                (8.0..32.0).contains(&ratio),
-                "k={}: forward Euler does not converge to the closed form at first order: \
-                 {ratio}",
-                pi.k
-            );
+        for pair in departures.windows(2) {
+            let ratio = pair[0] / pair[1];
+            assert!((8.0..32.0).contains(&ratio), "k={}: {departures:?}", pi.k);
         }
     }
 }

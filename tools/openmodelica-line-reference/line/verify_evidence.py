@@ -19,7 +19,7 @@ import projection_evidence
 
 MAX_FILE = 1024 * 1024
 MAX_MANIFEST = 256 * 1024
-INDEX = "sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864"
+INDEX = "sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824"
 ARM_RAW = "52691be2b8ed547f2f4d5c0b3efefb71d7d273bb9e48c43636bddb82b8247984"
 HEADER = '"time","f1","f2","u","x1","x2","yAbove","yBelow","yBoth","yUnlimited"'
 COLUMNS = ["time", "x1", "f1", "x2", "f2", "u", "yBoth", "yBelow", "yAbove", "yUnlimited"]
@@ -37,8 +37,8 @@ OUTPUT_BITS = {
     "yUnlimited": ["3fd0000000000000"] * 2 + ["3ff4000000000000"] * 2 + ["4002000000000000"] * 2 + ["400a000000000000"] * 2 + ["4011000000000000"] * 2,
 }
 ARCH = {
-    "arm64": ("linux/arm64", "arm64", "aarch64", "aarch64", "sha256:39e8b9658bb24910b4ffd7b88604a6d3a0bb9bcd08b7dfa7cd4e9910537729e4", "sha256:9ad21ddf90a42a39a4c3d784c84fdb6a097721d1a1b8ca2188739ac50de52666"),
-    "amd64": ("linux/amd64", "amd64", "x86_64", "x86_64", "sha256:92d0779a01e7d43ed4d5ecb4cfd9754cb259b30673ddb454b5a32e3eb8665f11", "sha256:0c81120bb392de44cab0e9ff6818d0a44afad657d5b401f25e148fa6c26e5347"),
+    "arm64": ("linux/arm64", "arm64", "aarch64", "aarch64", "sha256:a7f9f5f747a6a2ee98bbace787a6946e03d61282fee8ac1058ee71adce05b89d", "sha256:815ce9b5874b37051d84ac30ad193b0bac9f045255c3e58f7c108fe8bcaa1892"),
+    "amd64": ("linux/amd64", "amd64", "x86_64", "x86_64", "sha256:1fa776fd2f03cdcfc03db6f6ac69888dd48c8eca442034495b178dc73b96dc40", "sha256:b258212dc7d7af95baf9f6224f6eadc52432e819a400de39b9aaa206817ae59c"),
 }
 ARCH_FILES = {
     "architecture.json", "line.canonical.csv", "line-run-a.raw.csv", "line-run-b.raw.csv",
@@ -272,7 +272,7 @@ def log_contract(path, architecture, token, model, raw_digest, revision, generat
         "reference_write_probe": "read-only", "network_route_lines": "1", "cgroup_memory_max": "2147483648",
         "cgroup_pids_max": "256", "cgroup_cpu_max": "400000 100000", "per_file_limit_bytes": "67108864",
         "output_directory_limit_bytes": "268435456", "gcc_version": "11.4.0", "binutils_version": "2.38",
-        "glibc_version": "2.35", "omc_version": "OpenModelica 1.25.1",
+        "glibc_version": "2.35", "omc_version": "OpenModelica 1.27.1",
         "line_source": "/sources/buildings/Buildings/Controls/OBC/CDL/Reals/Line.mo",
         "constant_source": "/sources/modelica/Modelica/Blocks/Sources.mo",
         "time_table_source": "/sources/modelica/Modelica/Blocks/Sources.mo", "Modelica": "4.1.0",
@@ -365,7 +365,7 @@ def validate_architecture(directory, root, architecture):
         fail("native artifact toolchain identity")
     if not type_exact_equal(record["source_materialization"], expected_source_materialization()):
         fail("native source materialization identity")
-    if [record["omc_version"], record["gcc_version"], record["binutils_version"], record["glibc_version"]] != ["OpenModelica 1.25.1", "11.4.0", "2.38", "2.35"]:
+    if [record["omc_version"], record["gcc_version"], record["binutils_version"], record["glibc_version"]] != ["OpenModelica 1.27.1", "11.4.0", "2.38", "2.35"]:
         fail("native container toolchain identity")
     strict_canonical_boundary(directory, root)
     for name, key in [("line-run-a.raw.csv", "raw_run_a_sha256"), ("line-run-b.raw.csv", "raw_run_b_sha256"), ("flag-control.raw.csv", "flag_control_raw_sha256"), ("line.canonical.csv", "canonical_sha256"), ("flag-control.canonical.csv", "flag_control_canonical_sha256")]:
@@ -574,7 +574,7 @@ def validate_final(output, root):
 
     expected_image = {
         "repository": "openmodelica/openmodelica",
-        "tag": "v1.25.1-minimal",
+        "tag": "v1.27.1-minimal",
         "index_digest": INDEX,
         "platforms": [
             {"platform": ARCH[name][0], "manifest_digest": ARCH[name][4], "config_digest": ARCH[name][5]}

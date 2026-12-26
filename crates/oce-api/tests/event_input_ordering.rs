@@ -52,8 +52,8 @@ fn frames(n: usize) -> Vec<Vec<(&'static str, Value)>> {
 #[test]
 fn integrator_reset_uses_the_late_declared_y_reset_in_of_its_own_frame() {
     // u = 1 (a constant declared after), y_reset_in = 10 * t, trigger = t > 1.5: the reset at
-    // t = 2 must take 20 (this frame's value), not 10 (last frame's). Hand-derived: 0, 0, 20,
-    // 20, 21.
+    // t = 2 must take 20 (this frame's value), not 10 (last frame's). Every other second adds 1.
+    // Hand-derived: 0, 1, 20, 21, 22.
     let doc = Doc {
         blocks: vec![
             Blk {
@@ -97,14 +97,14 @@ fn integrator_reset_uses_the_late_declared_y_reset_in_of_its_own_frame() {
     };
     assert_bits(
         &run(&doc, &frames(5)),
-        &reals(&[0.0, 0.0, 20.0, 20.0, 21.0]),
+        &reals(&[0.0, 1.0, 20.0, 21.0, 22.0]),
     );
 }
 
 #[test]
 fn reset_pid_resets_at_the_frame_its_late_declared_trigger_rises() {
     // PI k = Ti = 1, y_reset = 5, u_s = 1 and u_m = 0 from constants declared after, trigger
-    // t > 1.5 declared after: 1, 1, 5, 5, 6. A reader of last frame's trigger gives 1, 1, 2, 5, 6.
+    // t > 1.5 declared after: 1, 2, 5, 6, 7. A reader of last frame's trigger gives 1, 2, 3, 5, 6.
     let constant = |name: &'static str, k: &'static str| Blk {
         name,
         class: "Reals.Sources.Constant",
@@ -145,7 +145,7 @@ fn reset_pid_resets_at_the_frame_its_late_declared_trigger_rises() {
             ],
             ..Doc::default()
         };
-        assert_bits(&run(&doc, &frames(5)), &reals(&[1.0, 1.0, 5.0, 5.0, 6.0]));
+        assert_bits(&run(&doc, &frames(5)), &reals(&[1.0, 2.0, 5.0, 6.0, 7.0]));
     }
 }
 
