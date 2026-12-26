@@ -809,9 +809,17 @@ single tolerance:
    with an exponential response, and from `4.8e-10` to `9.1e-13` for the three linear ones. The first
    go on falling at tighter tolerances; the linear ones have reached a floor. The tool sees each step
    of the input table late, by the hysteresis of its relations, `1e-4 * tolerance * (t + 1)` s, and by up
-   to about `1e-12` s more that no tolerance lowers, inferred to be the width to which it locates an
-   event. The raw results show no event at a switch, as said above
+   to about `1e-12` s more over these ten seconds, which no tolerance lowers. That part grows with the
+   time, to `1.0e-10` s at 9000 s in the pilots of #1216, and its cause is not known. The raw results
+   show no event at a switch, as said above
    ([evidence](../verification-evidence.md#inputs-held-between-frames-against-openmodelica)).
+   **Done for the PID (2026-12-25, [#1216](https://github.com/jscott3201/open-control-engine/issues/1216)).**
+   Every run of the table above agrees at every frame and frame period, the zero-error leave at 900 s
+   included. With the parameters of the table, the largest difference falls from `4.0e-5` at `1e-6` to
+   `3.6e-11` at `1e-12`. Beside a controller with no parameter at its default it falls from `1.7e-4`
+   to `5.2e-10`. No floor is reached. The engine and #1207's reference agree to rounding, so the
+   difference is the solver's error
+   ([evidence](../verification-evidence.md#the-pid-classes-against-openmodelica-and-the-reference)).
 2. **A high-precision oracle.** For the closed forms and the switch instants the reference is
    not a solver at all. For the PID step it is #1207's committed reference script; for the decay
    and slew kernels it is written with B4. In each case it is an event-driven solution of the vendored equations in at least 50-digit
@@ -978,7 +986,7 @@ OpenModelica.
   (Run since with `IntegratorWithReset`, 2026-12-25, #1215: the integral stays 0. The
   comparison with the engine belongs to #1166.)
 - The bound of the tolerance sweep, and whether cvode converges toward the engine on each pilot.
-  (Measured since for the six classes of B8, 2026-12-25: §10. Open for the PID, B9.)
+  (Measured since for the six classes of B8 and for the PID, B9, 2026-12-25: §10.)
 - The search of programmatic test models for integrator loops (§8).
 - The NaN behaviour of D7 was not scripted. The OpenModelica NaN runs quoted in §9 are the
   round-3 review's, not this note's.

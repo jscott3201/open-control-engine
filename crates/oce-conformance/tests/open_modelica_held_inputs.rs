@@ -1,5 +1,6 @@
-//! Six of the eight classes that hold their input between frames against OpenModelica, over a sweep
-//! of solver tolerances (issue #1215). `PID` and `PIDWithReset` are not among them.
+//! The eight classes that hold their input between frames against OpenModelica, over a sweep of
+//! solver tolerances. This file has six of them (issue #1215). `PID` and `PIDWithReset` are in
+//! `pid_step`, with a third witness (issue #1216).
 //!
 //! `Derivative`, `LimitSlewRate`, `Ramp`, `MovingAverage`, `TimerAccumulating` and
 //! `IntegratorWithReset` hold each frame's inputs until the next frame and answer them exactly
@@ -14,8 +15,9 @@
 //! that event (`row_time` in the tables). The lateness has two parts. OpenModelica's runtime turns a
 //! relation `time >= t` true only `1e-4 * tolerance * (t + 1)` s after `t` (`GreaterEqZC` in the pinned
 //! image's `model_help.c`): up to 1e-9 s at `1e-6`, and nothing that shows at `1e-12`. Up to about
-//! 1e-12 s more stays at every tolerance. Its size suggests the width to which the tool locates an
-//! event; that is inferred, not read in its source.
+//! 1e-12 s more stays at every tolerance over these ten seconds. That part grows with the time: at
+//! `1e-12` the rows are 7.9e-12 s late at 480 s and 1.0e-10 s at 9000 s (`row_time` of
+//! `zero_error.period-60` and `-900` in `reals_pid/`). Its cause is not known.
 //! So `held_input.sweep.csv` has three columns per tolerance, each the largest over all frames
 //! and Real outputs:
 //!
@@ -42,6 +44,7 @@
 //! This file is in the `conformance` binary, which no per-PR job runs (nightly
 //! `release-gate.yml` and `gate.sh full`).
 
+mod pid_step;
 mod pilots;
 mod readings;
 
@@ -63,6 +66,9 @@ const PLAIN: f64 = 0.14;
 
 const TEMPLATE: &[u8] =
     include_bytes!("../../../tools/openmodelica-event-reference/events/simulate_held_inputs.mos");
+/// The log of a whole run, with placeholders for its settings.
+const WHOLE_LOG: &str =
+    include_str!("../../../tools/openmodelica-event-reference/events/simulate_held_inputs.log");
 
 /// A canonical table, a value per frame in each column.
 struct Table {
@@ -72,11 +78,19 @@ struct Table {
 
 impl Table {
     fn parse(text: &str) -> Self {
+        let table = Self::of_frames(text, FRAMES, 0.0, 1.0);
+        assert_eq!(table.names[1], "row_time");
+        table
+    }
+
+    /// A table of `frames` frames from `start` on, `period` seconds apart.
+    fn of_frames(text: &str, frames: usize, start: f64, period: f64) -> Self {
         let (names, rows) = columns(&CombiTimeTable::parse(text).expect("the canonical table"));
-        assert_eq!(names[..2], ["time", "row_time"]);
-        assert_eq!(rows.len(), FRAMES);
+        assert_eq!(names[0], "time");
+        assert_eq!(rows.len(), frames);
         for (k, row) in rows.iter().enumerate() {
-            assert_eq!(row[0], k as f64, "frame {k} is at {k} s");
+            let time = start + k as f64 * period;
+            assert_eq!(row[0], time, "frame {k} is at {time} s");
         }
         Self { names, rows }
     }
@@ -173,16 +187,27 @@ fn openmodelica_columns(pilot: &Pilot, table: &Table) -> Columns {
 /// The first output and frame where `a` and `b` are further apart than `bound`: a Boolean at
 /// all, a Real by more than `bound`, a NaN always.
 fn compare(pilot: &Pilot, a: &Columns, b: &Columns, bound: f64) -> Result<(), String> {
-    for ((name, boolean), (a, b)) in outputs(pilot).into_iter().zip(a.iter().zip(b)) {
-        assert_eq!((a.len(), b.len()), (FRAMES, FRAMES));
+    compare_outputs(pilot.class, &outputs(pilot), a, b, bound)
+}
+
+/// [`compare`], with the name of each output and whether it is Boolean.
+fn compare_outputs(
+    class: &str,
+    outputs: &[(&str, bool)],
+    a: &Columns,
+    b: &Columns,
+    bound: f64,
+) -> Result<(), String> {
+    for ((name, boolean), (a, b)) in outputs.iter().zip(a.iter().zip(b)) {
+        assert_eq!(a.len(), b.len());
         for (k, (a, b)) in a.iter().zip(b).enumerate() {
-            let near = if boolean {
+            let near = if *boolean {
                 a == b
             } else {
                 (a - b).abs() <= bound
             };
             if !near {
-                return Err(format!("{} {name}, frame {k}: {a} and {b}", pilot.class));
+                return Err(format!("{class} {name}, frame {k}: {a} and {b}"));
             }
         }
     }
@@ -385,7 +410,13 @@ fn the_solver_steps_over_the_switch_of_a_limiter_without_an_event() {
     }
 }
 
-fn assert_record(record: &serde_json::Value, model: &str, source: &str, classes: &[&str]) {
+fn assert_record(
+    record: &serde_json::Value,
+    model: &str,
+    source: &str,
+    template: &[u8],
+    classes: &[&str],
+) {
     let field = |key: &str| record[key].as_str().expect(key);
     let pilot = format!("tools/openmodelica-event-reference/events/{model}.mo");
     for (key, value) in [
@@ -404,8 +435,8 @@ fn assert_record(record: &serde_json::Value, model: &str, source: &str, classes:
         assert_eq!(field(key), value, "{model} {key}");
     }
     assert_eq!(field("pilot_sha256"), sha256(source.as_bytes()), "{model}");
-    let template = field("simulate_template_sha256");
-    assert_eq!(template, sha256(TEMPLATE), "{model}");
+    let recorded = field("simulate_template_sha256");
+    assert_eq!(recorded, sha256(template), "{model}");
     // Each class OpenModelica simulated is the vendored copy, byte for byte.
     let recorded = record["class_sources"].as_object().expect("the sources");
     assert_eq!(recorded.len(), classes.len(), "{model}");
@@ -421,6 +452,39 @@ fn assert_digest(record: &serde_json::Value, key: &str, tolerance: &str, bytes: 
     assert_eq!(digest, sha256(bytes.as_bytes()), "{key} {tolerance}");
 }
 
+/// Every line of `log` is that of `whole`, the text regenerate.sh checks a new log against:
+/// `settings` are put into its placeholders, and the solver's counts are left out of `log`.
+fn assert_whole_log(log: &str, whole: &str, settings: &[(&str, &str)]) {
+    let mut whole = whole.to_owned();
+    for (placeholder, value) in settings {
+        whole = whole.replace(placeholder, value);
+    }
+    let without_count = |line: &str| {
+        let (bars, text) = line.rsplit_once('|').unwrap_or(("", line));
+        let count = text.trim_start();
+        let label = count.trim_start_matches(|c: char| c.is_ascii_digit());
+        if bars.is_empty() || label == count {
+            line.to_owned()
+        } else {
+            format!("{bars}| #{label}")
+        }
+    };
+    let lines: Vec<String> = log.lines().map(without_count).collect();
+    let whole: Vec<&str> = whole.lines().collect();
+    assert_eq!(lines, whole, "{settings:?}");
+}
+
+fn assert_ten_second_log(log: &str, model: &str, tolerance: &str) {
+    let settings = [
+        ("@PILOT@", model),
+        ("@START@", "0.0"),
+        ("@STOP@", "10.0"),
+        ("@FRAMES@", "10"),
+        ("@TOLERANCE@", tolerance),
+    ];
+    assert_whole_log(log, WHOLE_LOG, &settings);
+}
+
 #[test]
 fn each_pilot_s_provenance_binds_its_model_tables_logs_and_raw_result() {
     for pilot in &PILOTS {
@@ -428,13 +492,11 @@ fn each_pilot_s_provenance_binds_its_model_tables_logs_and_raw_result() {
             serde_json::from_str(pilot.provenance).expect("provenance JSON");
         assert_eq!(record["class"], pilot.class);
         assert_eq!(record["use"], "compared with the engine at every frame");
-        assert_record(&record, pilot.model, pilot.source, &[pilot.class]);
+        assert_record(&record, pilot.model, pilot.source, TEMPLATE, &[pilot.class]);
         for run in pilot.runs {
             assert_digest(&record, "canonical_sha256", run.tolerance, run.canonical);
             assert_digest(&record, "run_log_sha256", run.tolerance, run.log);
-            let setting = format!("tolerance = {},", run.tolerance);
-            assert!(run.log.contains(&setting), "{} {setting}", pilot.class);
-            assert!(run.log.contains("The simulation finished successfully."));
+            assert_ten_second_log(run.log, pilot.model, run.tolerance);
         }
         let last = pilot.runs.last().expect("a run").tolerance;
         assert_digest(&record, "raw_sha256", last, pilot.raw);
@@ -483,6 +545,7 @@ fn the_sampled_integrand_run_is_recorded_as_a_reference_only() {
         &record,
         "SampledIntegrandPilot",
         SOURCE,
+        TEMPLATE,
         &[
             "CDL.Reals.IntegratorWithReset",
             "CDL.Logical.Sources.SampleTrigger",
@@ -492,6 +555,7 @@ fn the_sampled_integrand_run_is_recorded_as_a_reference_only() {
     );
     assert_digest(&record, "canonical_sha256", "1e-12", SAMPLED_INTEGRAND);
     assert_digest(&record, "run_log_sha256", "1e-12", LOG);
+    assert_ten_second_log(LOG, "SampledIntegrandPilot", "1e-12");
     assert_digest(&record, "raw_sha256", "1e-12", RAW);
     let table = Table::parse(SAMPLED_INTEGRAND);
     assert_eq!(table.column("y"), [0.0; FRAMES]);

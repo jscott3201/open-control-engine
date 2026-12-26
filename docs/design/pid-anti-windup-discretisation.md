@@ -236,6 +236,8 @@ workspace, `oce-cli`, `oce-author`.
    PI held at its limit and released, and a leave-cross-reach case, sampled at 0.25, 1 and 2 s.
    With inputs held between frames the engine must agree to the solver's tolerance at every
    frame period. Building 33 and the `Ti = 1e20 s` pilots are re-run.
+   (Done on 2026-12-25 with OpenModelica 1.27.1, issue #1216:
+   [evidence](../verification-evidence.md#the-pid-classes-against-openmodelica-and-the-reference).)
 3. A step-splitting property test (one interval against the same interval in parts), a fuzz
    against a fine-step reference for PID mode, and the strict-bit corpus of question 3.
 4. The golden generator derives the same response in its own arithmetic form (the

@@ -1,0 +1,35 @@
+true
+"/tmp"
+true
+""
+true
+""
+true
+""
+true
+""
+true
+""
+true
+""
+record SimulationResult
+    resultFile = "/tmp/@PILOT@_res.csv",
+    simulationOptions = "startTime = @START@, stopTime = @STOP@, numberOfIntervals = @FRAMES@, tolerance = @TOLERANCE@, method = 'cvode', fileNamePrefix = '@PILOT@', options = '', outputFormat = 'csv', variableFilter = 'time|(controller|resettable)[.](u_s|u_m|trigger|y|I[.]y)', cflags = '', simflags = '-lv=LOG_STATS'",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_STATS         | info    | ### STATISTICS ###
+|                 | |       | | events
+|                 | |       | | | # state events
+|                 | |       | | | # time events
+|                 | |       | | solver: cvode
+|                 | |       | | | # steps taken
+|                 | |       | | | # calls of functionODE
+|                 | |       | | | # evaluations of jacobian
+|                 | |       | | | # error test failures
+|                 | |       | | | # convergence test failures
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+end SimulationResult;
+""
+0
+"tolerance      = \"@READ@\"
+"

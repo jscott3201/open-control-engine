@@ -22,7 +22,7 @@ impl Bound {
 /// The first sweep left at most 7.3e-11 (`Derivative`), all of it the solver's: cvode bounds
 /// the error of one step, and the errors of its steps add up to between 5 and 73 times the
 /// tolerance. The bound is 200 times the tolerance. The table's delay moves less than 1e-12.
-const CURVED: Bound = Bound {
+pub(super) const CURVED: Bound = Bound {
     delay: 1e-12,
     solver: 2e-10,
 };
