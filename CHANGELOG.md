@@ -131,8 +131,14 @@ your site enters.
 | Block | Wrong value | What happens |
 | --- | --- | --- |
 | `LimitSlewRate` | `raisingSlewRate` zero or negative, or `fallingSlewRate` zero or positive | Wrong rising rate: the output practically stands still when it should rise, and without a `fallingSlewRate` also when it should fall. Wrong falling rate: minus the rising rate is used. ([jscott3201/open-control-engine#1338](https://github.com/jscott3201/open-control-engine/issues/1338)) |
-| `VariablePulse` | `period` zero or negative | Without `minTruFalHol`: at an input of 0 or below the output stays off, and at every input above 0 it is on almost all the time. A check at 0 % therefore looks healthy. With `minTruFalHol`: a CXF document loads with a warning and pulses with the period `2.02 * minTruFalHol`; only an authored file (`.oce` or its JSON form) is refused. ([jscott3201/open-control-engine#1343](https://github.com/jscott3201/open-control-engine/issues/1343)) |
+| `VariablePulse` | `period` zero or negative, with `minTruFalHol` left out | At an input of 0 or below the output stays off, and at every input above 0 it is on almost all the time. A check at 0 % therefore looks healthy. ([jscott3201/open-control-engine#1343](https://github.com/jscott3201/open-control-engine/issues/1343)) |
 | `Greater`, `GreaterThreshold`, `Less`, `LessThreshold` | `h` negative | It acts like 0: the output switches at every crossing, without a dead band. ([jscott3201/open-control-engine#1344](https://github.com/jscott3201/open-control-engine/issues/1344)) |
+
+**A short `period` beside a given `minTruFalHol` is not refused, in 0.15.0 either.** The Modelica
+source defines it: at every `period` below `2 * minTruFalHol`, `VariablePulse` pulses with a period
+of `2.02 * minTruFalHol`. For 0.04 s that is about 0.08 s, which wears out a valve or a relay. Read
+the warning `parameter-out-of-range` in `LoadReport::warnings` after each load. A parameter change
+gives no message. Only an authored file (`.oce` or its JSON form) is refused.
 
 ### Migration notes
 
