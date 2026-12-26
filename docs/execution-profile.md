@@ -158,7 +158,10 @@ frame period, up to rounding.
 **Checked against OpenModelica** (issue #1215). With inputs held between frames, the first six
 classes equal OpenModelica 1.27.1 at every frame of a pilot each. The difference shrinks with the
 tolerance of the tool's solver: at 1e-12 it is below 1e-10
-([evidence](verification-evidence.md#inputs-held-between-frames-against-openmodelica)).
+([evidence](verification-evidence.md#inputs-held-between-frames-against-openmodelica)). `PID` and
+`PIDWithReset` equal it in four pilots, at frame periods from 0.25 s to 900 s and with up to four
+switches in one frame: within 5.2e-10 at 1e-12. They equal an exact reference to rounding (issue
+#1216, [evidence](verification-evidence.md#the-pid-classes-against-openmodelica-and-the-reference)).
 
 ## `CDL.Logical.Pre`
 

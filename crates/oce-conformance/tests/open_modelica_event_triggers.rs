@@ -595,7 +595,9 @@ pub(crate) fn vendored_source(class: &str) -> &'static [u8] {
         "CDL.Logical.TimerAccumulating" => source!("Logical/TimerAccumulating.mo"),
         "CDL.Reals.Derivative" => source!("Reals/Derivative.mo"),
         "CDL.Reals.LimitSlewRate" => source!("Reals/LimitSlewRate.mo"),
+        "CDL.Reals.Limiter" => source!("Reals/Limiter.mo"),
         "CDL.Reals.MovingAverage" => source!("Reals/MovingAverage.mo"),
+        "CDL.Reals.PID" => source!("Reals/PID.mo"),
         "CDL.Reals.Ramp" => source!("Reals/Ramp.mo"),
         _ => classes()
             .into_iter()

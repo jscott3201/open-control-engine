@@ -1,0 +1,44 @@
+{
+  "class": "CDL.Reals.PID and CDL.Reals.PIDWithReset",
+  "use": "compared with the engine and with the reference of tools/pid-held-input-step at every frame",
+  "pilot": "tools/openmodelica-event-reference/events/PIDZeroErrorPilot.mo",
+  "simulated": "PIDZeroErrorPilot(framePeriod=900)",
+  "pilot_sha256": "9632f9ba69d8b5490a9d18c2b1caf0d96e1bb06d7a5c1ab39d9c6e38866304fe",
+  "simulate_template_sha256": "e08773e4d5645a6e36e2d306ff91f79a7a43557499bb667e72a538f0bcdddeaf",
+  "image": "openmodelica/openmodelica@sha256:ac9a0223e69b8055d444b42f58ccb9680342b56848c68b81385bf83d7c0ba824",
+  "omc": "OpenModelica 1.27.1",
+  "architecture": "arm64",
+  "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
+  "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
+  "msl_commit": "7a4bf7de77a3986e8eb1e88cbb515d646f78f834",
+  "msl_tree": "43d7d8fc1a991358e9e5e91976e27cdc4280173f",
+  "class_sources": {
+    "Buildings/Controls/OBC/CDL/Reals/PID.mo": "c476ade9490114c470d3a5f24fa5245f33e0996787b35cc45052647e35998d9c",
+    "Buildings/Controls/OBC/CDL/Reals/PIDWithReset.mo": "fffd37dab0c950ccf2ce5f33ef263267fcec2e5d3738b4601ce31227cd567f5b",
+    "Buildings/Controls/OBC/CDL/Reals/Limiter.mo": "0b4af57a8e7999411f8a000573f3c35bbadca3053e80f3edf75faec1e5f83f59",
+    "Buildings/Controls/OBC/CDL/Reals/IntegratorWithReset.mo": "b85d876e671412462b3d7db6d02fd504fa5bc838dcbb7f0e706c92c937b38e61",
+    "Buildings/Controls/OBC/CDL/Reals/Derivative.mo": "ebe3b1b2f3f8d1a0e86ef251876418a2e197eba8f652fb14dad6bc0a621a261a"
+  },
+  "settings": "cvode, one run per tolerance (1e-6 1e-8 1e-10 1e-12), 0 to 9900 s, output every 900 s",
+  "projection": "at each frame instant 0 + k * 900 s (k = 0 to 10), the last row within 1e-6 s of it",
+  "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
+  "canonical_sha256": {
+    "1e-6": "75f4772eb59b35fad8ff203e86d9fbc212f525db92b5fdc7cbfb5aa8b7e434df",
+    "1e-8": "ae15c4ff6779b2618e452cd19ef196f4514db0fecd83ea283cefc590e1804fba",
+    "1e-10": "ee1be65afdbacbc7247e988e9f0b312acb46e673cf79e753f498b02130d022c1",
+    "1e-12": "b082a536ff0654c545ca7b6ef40996c64079c084d5cbc9ef4bbf509098a110fa"
+  },
+  "run_log_sha256": {
+    "1e-6": "bcdf1a00c56eae072de04b51ea26a81aeddb723959208c6125035a09ee7d3498",
+    "1e-8": "2b9525d48d827c1ce450b62999130f7cead86e2e6948ce0905dcc9006361bc9a",
+    "1e-10": "24c96a6fdfc51985aa4536c74c567cbe8cd35a1aa6a1063c0a123fc891ca22e1",
+    "1e-12": "34555dbee534b2d51331690d459eff57a06f01d2002cc4402c769f111cdfc5cb"
+  },
+  "raw": "zero_error.period-900.tol-1e-12.raw.csv",
+  "raw_sha256": {
+    "1e-6": "dcb46509478047646c54d5f53c335cd22f89d55e8deac94f769baee869472100",
+    "1e-8": "ed259f9e982afabca1a44588ea1aae552d9b2c31e725d346c614657c607da6b1",
+    "1e-10": "8e7a5261482c7dbcf2549ab6bd0b407217c82d2ac73e6c8643ebd1a4e7c0bc8e",
+    "1e-12": "54d094a002e9ea0036dbd50e40329f1574a484bb8405efba6ae335f4e0e36680"
+  }
+}

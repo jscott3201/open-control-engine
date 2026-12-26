@@ -44,8 +44,8 @@ tables again.
 
 Added by issue #1215. Eight classes hold each frame's inputs until the next frame and answer them
 exactly ([`docs/design/block-wise-hold.md`](../../docs/design/block-wise-hold.md)). For six of the
-eight, all but `PID` and `PIDWithReset`, one pilot per class runs the pinned Buildings class on
-the same held inputs over ten 1 s frames:
+eight, one pilot per class runs the pinned Buildings class on the same held inputs over ten 1 s frames;
+`PID` and `PIDWithReset` have [pilots of their own](#the-pid-pilots):
 
 ```sh
 sh tools/openmodelica-event-reference/events/regenerate.sh \
@@ -68,12 +68,64 @@ all of them and the digests of the raw results it does not keep. The tables carr
 they took, `row_time`, beside the frame's. This tool sees every step of a table late, by two
 parts. A relation on `time` turns true only `1e-4 * tolerance * (t + 1)` s after its instant (`setZCtol`
 and `LessZC` in the image's `model_help.c`): up to 1e-9 s at tolerance 1e-6. Up to about 1e-12 s more
-stays at every tolerance, inferred to be the width to which the tool locates the event.
+stays at every tolerance over these ten seconds. That part grows with the time, to 1.0e-10 s at 9000 s in
+`PIDZeroErrorPilot`, and its cause is not known.
+
+Every line of each log is checked against the text of a whole one, `simulate_held_inputs.log`.
 
 `held_input.sweep.csv` holds the largest difference from the engine per tolerance. The script does not
 write it, because it needs the engine: `oce-conformance`'s `open_modelica_held_inputs.rs` works it
 out again in every run, and rewrites it with
 `OCE_BLESS_HELD_INPUTS=1 cargo nextest run -p oce-conformance --test conformance -E 'test(held_inputs)'`.
+
+## The PID pilots
+
+Added by issue #1216. `PID` and `PIDWithReset` hold the error of a frame until the next one and take
+the exact response of their equations to it
+([`docs/design/pid-held-input-step.md`](../../docs/design/pid-held-input-step.md)). Four pilots run
+a `PID` and a `PIDWithReset` that acts directly on the same held inputs. The second is the mirror of
+the first in all but `PIDCrossingPilot`:
+
+```sh
+sh tools/openmodelica-event-reference/events/regenerate.sh \
+  <buildings checkout> <msl checkout> pid-step
+```
+
+| Model in `events/` | Covers | A row every |
+| --- | --- | --- |
+| `PIDReleasedPilot` | the default PI held at a limit, released, driven back to it and released again | 0.25 s, to 12 s |
+| `PIDCrossingPilot` | the default PI from one limit through the band to the other. Beside it a PID with no parameter at its default: nine switches, a trigger true from the start, and a reset at the instant of an error step | 0.25 s, from 8 to 20 s |
+| `PIDFourSwitchesPilot` | a PID whose output leaves and reaches its limits four times under one error | 0.5 s, to 48 s |
+| `PIDZeroErrorPilot` | the default PID with an error of 0 after a kick of its derivative term | frame: 0.25, 5, 20, 60 and 900 s, ten frames each |
+
+Each runs at tolerances 1e-6, 1e-8, 1e-10 and 1e-12 and writes `reals_pid/<run>.*`, the files of the
+held-input pilots. The tables add both integrator states, and the logs the solver's step count and the
+tolerance that the simulation read. The expected values, `<run>.reference.csv`, come from
+[`tools/pid-held-input-step/pilots.py`](../pid-held-input-step/pilots.py), which the script runs
+first; no container is involved. `pid_step.sweep.csv` and `pid_step.mistakes.csv` come from the test
+(`open_modelica_held_inputs/pid_step.rs`), as `held_input.sweep.csv` does.
+
+Three things about the tool shaped these runs:
+
+- **Its cvode stops with an error after 1000 steps without an output or an event.** No simulation flag for
+  that limit was found. At 1e-12 a frame of 5 s or longer needs more, so `PIDZeroErrorPilot` has a `sample`
+  of its own inside each frame, which restarts the solver. It changes no signal of the controllers.
+- **The steps of the table come later as the time grows, and below 1e-10 a tighter tolerance does not
+  help:** 7.9e-12 s late at 480 s and 1.0e-10 s at 9000 s, at 1e-10 and at 1e-12 alike. The cause is not
+  known. The outputs move by far less than the bound.
+- **One log had its last line written over the statistics,** in a first recording that ran in a folder
+  mounted from the host. The cause is not known. The simulation now runs in the container's own `/tmp`.
+
+## An odd log
+
+`held-inputs` and `pid-step` check every line of a log against the text of a whole one, the `.log` beside
+each `.mos` template. The solver's counts are left out; the settings are not, and for `pid-step` neither is
+the tolerance that the simulation read. The other modes check only that the simulation finished.
+
+In every mode the script stops at a log that fails its check, and at one that differs from the committed
+log although the result is the same. It copies the odd log beside the expected one into a new folder, names
+the folder, and leaves the committed file. Keep both files and open an issue with them. If the change is
+meant, remove the committed log first.
 
 ## The event-iteration pilots
 

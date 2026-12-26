@@ -1,0 +1,35 @@
+true
+"/tmp"
+true
+""
+true
+""
+true
+""
+true
+""
+true
+""
+true
+""
+record SimulationResult
+    resultFile = "/tmp/PIDCrossingPilot_res.csv",
+    simulationOptions = "startTime = 8.0, stopTime = 20.25, numberOfIntervals = 49, tolerance = 1e-6, method = 'cvode', fileNamePrefix = 'PIDCrossingPilot', options = '', outputFormat = 'csv', variableFilter = 'time|(controller|resettable)[.](u_s|u_m|trigger|y|I[.]y)', cflags = '', simflags = '-lv=LOG_STATS'",
+    messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_STATS         | info    | ### STATISTICS ###
+|                 | |       | | events
+|                 | |       | | |     3 state events
+|                 | |       | | |     0 time events
+|                 | |       | | solver: cvode
+|                 | |       | | |   602 steps taken
+|                 | |       | | |   870 calls of functionODE
+|                 | |       | | |    14 evaluations of jacobian
+|                 | |       | | |    55 error test failures
+|                 | |       | | |     0 convergence test failures
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+end SimulationResult;
+""
+0
+"tolerance      = \"1e-06\"
+"

@@ -1,0 +1,99 @@
+run,frame_period,mistake,frames_seen,furthest_time,output,reference,wrong,distance,bounds
+released,0.25,Replaced,,10,y,0.986785,0.989306,2.521e-3,1e7
+released,0.25,OneFrameLate,33-34,8.25,y,0.949890,0.899937,4.995e-2,2e8
+released,0.25,FrameInput,32-33,8,y,0.899890,0.949808,4.992e-2,2e8
+released,0.25,FirstSwitchMissed,,10,y,0.986785,0.987506,7.207e-4,4e6
+released,0.25,LastSwitchMissed,,10,y,0.986785,0.987506,7.207e-4,4e6
+released,0.25,NoAntiWindup,16-33 40-48,4,y,0.799890,1.000000,2.001e-1,1e9
+released,1,Replaced,4-12,5,y,0.799890,0.000000,7.999e-1,4e9
+released,1,OneFrameLate,9-10,9,y,1.000000,0.899988,1.000e-1,5e8
+released,1,FrameInput,8,8,y,0.899890,1.000000,1.001e-1,5e8
+released,1,FirstSwitchMissed,,10,y,0.986785,0.991072,4.286e-3,2e7
+released,1,LastSwitchMissed,,10,y,0.986785,0.991072,4.286e-3,2e7
+released,1,NoAntiWindup,4-8 10-12,4,y,0.799890,1.000000,2.001e-1,1e9
+released,2,Replaced,2-6,10,y,0.986785,0.000000,9.868e-1,5e9
+released,2,OneFrameLate,5,10,y,0.986785,0.799999,1.868e-1,9e8
+released,2,FrameInput,4,8,y,0.899890,1.000000,1.001e-1,5e8
+released,2,FirstSwitchMissed,5-6,10,y,0.986785,1.000000,1.321e-2,7e7
+released,2,LastSwitchMissed,5-6,10,y,0.986785,1.000000,1.321e-2,7e7
+released,2,NoAntiWindup,2-6,4,y,0.799890,1.000000,2.001e-1,1e9
+crossing,0.25,Replaced,1 3-8 17-19 23-28 33-35 41-48,12.5,y_resettable,-0.387311,1.500000,1.887e0,2e9
+crossing,0.25,OneFrameLate,17-20 23-28 33-48,12.75,y_resettable,1.484332,-0.386975,1.871e0,2e9
+crossing,0.25,FrameInput,16-19 22-27 32-48,12.5,y_resettable,-0.387311,1.483634,1.871e0,2e9
+crossing,0.25,FirstSwitchMissed,3-7 23-27 34-35,9,y_resettable,-0.197449,-0.294130,9.668e-2,8e7
+crossing,0.25,LastSwitchMissed,3-7 23-27 34-35,9,y_resettable,-0.197449,-0.294130,9.668e-2,8e7
+crossing,0.25,NoAntiWindup,3-8 16-27 32-47,13,y_resettable,1.500000,-0.500000,2.000e0,2e9
+crossing,0.25,NoKick,0 2-7 18-27 34-39 41-48,13,y_resettable,1.500000,-0.500000,2.000e0,2e9
+crossing,0.25,ResetAtStart,0-1 3-7,8,y_resettable,-0.200000,0.250000,4.500e-1,4e8
+crossing,0.25,ResetFromOldError,40-48,18.5,y_resettable,0.992310,-0.423485,1.416e0,1e9
+crossing,1,Replaced,1-4 6-12,15,y_resettable,-0.500000,1.500000,2.000e0,2e9
+crossing,1,OneFrameLate,5-7 9-12,13,y_resettable,1.500000,-0.500000,2.000e0,2e9
+crossing,1,FrameInput,4-6 8-12,12,y_resettable,-0.500000,1.500000,2.000e0,2e9
+crossing,1,FirstSwitchMissed,1-2 5-6 9,10,y_resettable,1.500000,0.105270,1.395e0,1e9
+crossing,1,LastSwitchMissed,1 6,9,y,0.305320,0.579150,2.738e-1,2e8
+crossing,1,NoAntiWindup,1-2 4-6 8-11,13,y_resettable,1.500000,-0.500000,2.000e0,2e9
+crossing,1,NoKick,0-1 5-6 9 11-12,13,y_resettable,1.500000,-0.500000,2.000e0,2e9
+crossing,1,ResetAtStart,0-1,8,y_resettable,-0.200000,0.250000,4.500e-1,4e8
+crossing,1,ResetFromOldError,10-12,19,y_resettable,1.202179,-0.213616,1.416e0,1e9
+crossing,2,Replaced,1-6,16,y_resettable,1.500000,-0.500000,2.000e0,2e9
+crossing,2,OneFrameLate,3-6,20,y_resettable,1.158109,-0.500000,1.658e0,1e9
+crossing,2,FrameInput,2-6,16,y_resettable,1.500000,-0.500000,2.000e0,2e9
+crossing,2,FirstSwitchMissed,1-5,14,y_resettable,1.047677,-0.500000,1.548e0,1e9
+crossing,2,LastSwitchMissed,3-5,14,y_resettable,1.047677,1.210917,1.632e-1,1e8
+crossing,2,NoAntiWindup,1-5,14,y_resettable,1.047677,-0.500000,1.548e0,1e9
+crossing,2,NoKick,0 3 6,14,y_resettable,1.047677,-0.500000,1.548e0,1e9
+crossing,2,ResetAtStart,0,8,y_resettable,-0.200000,0.250000,4.500e-1,4e8
+crossing,2,ResetFromOldError,5-6,20,y_resettable,1.158109,-0.257686,1.416e0,1e9
+four_switches,0.5,Replaced,1-2 44-84 96,0.5,y,0.044246,1.000000,9.558e-1,5e9
+four_switches,0.5,FrameInput,96,48,y,0.586576,0.837555,2.510e-1,1e9
+four_switches,0.5,FirstSwitchMissed,1,0.5,y,0.044246,0.055186,1.094e-2,5e7
+four_switches,0.5,LastSwitchMissed,1,0.5,y,0.044246,0.055186,1.094e-2,5e7
+four_switches,0.5,NoAntiWindup,44-96,36,y,0.720310,0.000000,7.203e-1,4e9
+four_switches,0.5,NoKick,0-1 42-82 96,0,y,1.000000,0.000000,1.000e0,5e9
+four_switches,8,Replaced,1 3-6,8,y,0.000000,1.000000,1.000e0,5e9
+four_switches,8,FrameInput,6,48,y,0.586576,1.000000,4.134e-1,2e9
+four_switches,8,FirstSwitchMissed,3-6,24,y,0.120310,0.257234,1.369e-1,7e8
+four_switches,8,LastSwitchMissed,3-6,32,y,0.520310,0.277014,2.433e-1,1e9
+four_switches,8,NoAntiWindup,3-6,40,y,0.920310,0.200000,7.203e-1,4e9
+four_switches,8,NoKick,0 3-6,0,y,1.000000,0.000000,1.000e0,5e9
+four_switches,48,Replaced,1,48,y,0.586576,0.512500,7.408e-2,4e8
+four_switches,48,FrameInput,1,48,y,0.586576,1.000000,4.134e-1,2e9
+four_switches,48,FirstSwitchMissed,1,48,y,0.586576,0.953448,3.669e-1,2e9
+four_switches,48,LastSwitchMissed,1,48,y,0.586576,0.632810,4.623e-2,2e8
+four_switches,48,NoAntiWindup,1,48,y,0.586576,0.000000,5.866e-1,3e9
+four_switches,48,NoKick,0-1,0,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-0.25,0.25,Replaced,1 4-5 7 10,0.25,y,0.496626,1.000000,5.034e-1,3e9
+zero_error.period-0.25,0.25,OneFrameLate,3-4 6-7 9-10,1,y,0.688903,0.000000,6.889e-1,3e9
+zero_error.period-0.25,0.25,FrameInput,3 5-6 8-9,0.75,y,0.000000,0.688903,6.889e-1,3e9
+zero_error.period-0.25,0.25,FirstSwitchMissed,1 4 7 10,2.5,y,0.675337,0.440652,2.347e-1,1e9
+zero_error.period-0.25,0.25,LastSwitchMissed,1 4 7 10,2.5,y,0.675337,0.440652,2.347e-1,1e9
+zero_error.period-0.25,0.25,NoAntiWindup,4 7 10,2.5,y,0.675337,0.750000,7.466e-2,4e8
+zero_error.period-0.25,0.25,NoKick,0 3 5-6 8-10,0.75,y,0.000000,0.691811,6.918e-1,3e9
+zero_error.period-5,5,Replaced,1-2 7 10,10,y,1.000000,0.446440,5.536e-1,3e9
+zero_error.period-5,5,OneFrameLate,3-4 7 9-10,20,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-5,5,FrameInput,3 6 9,15,y,0.000000,1.000000,1.000e0,5e9
+zero_error.period-5,5,FirstSwitchMissed,1 4 7 10,20,y,1.000000,0.000016,1.000e0,5e9
+zero_error.period-5,5,LastSwitchMissed,1 7 10,5,y,0.496626,0.999992,5.034e-1,3e9
+zero_error.period-5,5,NoAntiWindup,3 5 7 9-10,25,y,0.000000,1.000000,1.000e0,5e9
+zero_error.period-5,5,NoKick,0 3-6 8-9,30,y,1.000000,0.015073,9.849e-1,5e9
+zero_error.period-20,20,Replaced,1-10,40,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-20,20,OneFrameLate,3-4 7 9-10,80,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-20,20,FrameInput,3 6 9,60,y,0.000000,1.000000,1.000e0,5e9
+zero_error.period-20,20,FirstSwitchMissed,1 4 7 10,80,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-20,20,LastSwitchMissed,1 6-7 9-10,120,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-20,20,NoAntiWindup,3 5 7 9-10,60,y,0.000000,1.000000,1.000e0,5e9
+zero_error.period-20,20,NoKick,0 3-6 8-9,120,y,1.000000,0.012500,9.875e-1,5e9
+zero_error.period-60,60,Replaced,1-10,120,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-60,60,OneFrameLate,3-4 7 9-10,240,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-60,60,FrameInput,3 6 9,180,y,0.000000,1.000000,1.000e0,5e9
+zero_error.period-60,60,FirstSwitchMissed,1 4 7 10,240,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-60,60,LastSwitchMissed,1 6-7 9-10,360,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-60,60,NoAntiWindup,3 5 7 9-10,180,y,0.000000,1.000000,1.000e0,5e9
+zero_error.period-60,60,NoKick,0 3-6 8-9,360,y,1.000000,0.012500,9.875e-1,5e9
+zero_error.period-900,900,Replaced,1-10,1800,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-900,900,OneFrameLate,3-4 7 9-10,3600,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-900,900,FrameInput,3 6 9,2700,y,0.000000,1.000000,1.000e0,5e9
+zero_error.period-900,900,FirstSwitchMissed,1 4 7 10,3600,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-900,900,LastSwitchMissed,1 6-7 9-10,5400,y,1.000000,0.000000,1.000e0,5e9
+zero_error.period-900,900,NoAntiWindup,3 5 7 9-10,2700,y,0.000000,1.000000,1.000e0,5e9
+zero_error.period-900,900,NoKick,0 3-6 8-9,5400,y,1.000000,0.012500,9.875e-1,5e9

@@ -10,6 +10,7 @@ tests read two files that they wrote (below).
 | `oracle.py` | An independent oracle: exact rationals for every constant, decimal exponentials, the textbook closed forms in the original variables, one regime piece after another. It shares no code and no reformulation with `listing.py`. |
 | `fuzz.py` | The named regression cases, then stratified random cases with fixed seeds. Every case is compared with the oracle, run again with every maths-library result moved one unit in the last place, and checked for the zero-step and split identities. |
 | `frames.py` | What `PID` shows in continuous time for a staircase error, from `oracle.py`: the output and both states on a grid, for cases inside the limits, at each limit, leaving one, and through up to four switches. It knows no frame period (issue #1214). |
+| `pilots.py` | What the four OpenModelica pilots of the two classes have to show, from `frames.py` and `oracle.py`: a table a run, with both controllers' outputs, integrator states and switch counts at every frame (issue #1216). |
 
 ```sh
 python3 tools/pid-held-input-step/fuzz.py                 # 500 cases per stratum, under a minute
@@ -32,6 +33,14 @@ The tests of the two classes run them over the staircases of `frames.py` at seve
 
 ```sh
 python3 tools/pid-held-input-step/frames.py > crates/oce-blocks/tests/fixtures/held_input/pid_frames.jsonl
+```
+
+The tests that compare the two classes with OpenModelica read the tables of `pilots.py`.
+`tools/openmodelica-event-reference/events/regenerate.sh ... pid-step` writes them before it runs the
+container; on their own, in about 5 s:
+
+```sh
+python3 tools/pid-held-input-step/pilots.py crates/oce-conformance/tests/fixtures/open_modelica/reals_pid
 ```
 
 `crates/oce-conformance/tests/fixtures/strict_bits/derive_held_inputs.py` takes the exact answers of

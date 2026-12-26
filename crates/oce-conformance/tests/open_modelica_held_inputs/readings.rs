@@ -29,26 +29,26 @@ pub(super) struct Trace<'a> {
 }
 
 impl Trace<'_> {
-    fn frames(&self) -> usize {
+    pub(super) fn frames(&self) -> usize {
         self.times.len()
     }
 
     /// The length of the interval that ends at frame `k >= 1`.
-    fn step(&self, k: usize) -> f64 {
+    pub(super) fn step(&self, k: usize) -> f64 {
         self.times[k] - self.times[k - 1]
     }
 
-    fn at(&self, port: usize, k: usize) -> f64 {
+    pub(super) fn at(&self, port: usize, k: usize) -> f64 {
         self.inputs[port][k]
     }
 
-    fn on(&self, port: usize, k: usize) -> bool {
+    pub(super) fn on(&self, port: usize, k: usize) -> bool {
         self.inputs[port][k] == 1.0
     }
 
     /// Whether a Boolean input is true at frame `k` and was not at the frame before; false at the
     /// first frame.
-    fn rises(&self, port: usize, k: usize) -> bool {
+    pub(super) fn rises(&self, port: usize, k: usize) -> bool {
         k > 0 && self.on(port, k) && !self.on(port, k - 1)
     }
 }
