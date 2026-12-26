@@ -6,3 +6,5 @@
 # The vendored Building 33 trend files end their lines with CRLF upstream; the hash manifest and
 # the upstream blob OIDs pin those bytes. Never normalize line endings there.
 third_party/modelica-buildings-cdl/Buildings/Resources/Data/** -text
+# IBM's font files and licence text (CRLF upstream) are kept byte for byte; SHA256SUMS beside them pins them.
+website/src/theme/fonts/** -text

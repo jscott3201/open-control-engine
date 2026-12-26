@@ -56,6 +56,28 @@ Omit `heavy` where unavailable. External checks need network access; they
 check HTTP responses, not remote fragment IDs. Inspect the linked sections
 when changing references.
 
+The same run measures the look of the built pages (`tests/theme.mjs`). On six
+pages it reads the contrast of every text and of the focus ring in the light
+theme, the dark theme and high contrast, and of paper printed from the dark
+theme, and prints the lowest value of each kind. On every page outside the Rust
+reference it checks each sign against the fonts we serve and that no request
+leaves the site. A sign without a served glyph fails the run until it is on the
+`fallback` list there, with a reason.
+
+## Theme and fonts
+
+`src/theme/` has the colours, the type and the fonts, and nothing in it depends on
+the rest of the site. Its stylesheet is a copy: the header names the commit and
+lists what differs, and a colour changes at the master first. `src/guide.css` has
+only the layout of this site and takes every colour from the theme. Check a new
+colour in all three looks, and in print from the dark theme.
+
+The fonts are IBM's own split files, with IBM's `unicode-range` values. To
+update a family, replace all its files from one release of IBM's package, then
+`LICENSE.txt`, the ranges, `SHA256SUMS` and the versions in
+[the notices](../THIRD-PARTY-NOTICES.md#ibm-plex-in-the-documentation-website).
+Copy the files: IBM's packages run a telemetry program when npm installs them.
+
 ## Refresh the guide
 
 Update navigation in `src/guide.mjs`. Review `src/pins.mjs` against the

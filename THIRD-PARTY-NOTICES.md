@@ -42,3 +42,14 @@ test inputs, vendored as test data under
 default-ignorable data for the `oce-diag` tables and the exhaustive `oce-cxf` tests, under
 the Unicode License v3. Its full text is the [`LICENSE`](crates/oce-cxf/tests/fixtures/unicode/LICENSE)
 beside them, so the notice ships with the excerpts wherever the crate does.
+
+## IBM Plex in the documentation website
+
+`website/src/theme/fonts/` holds 18 font files of IBM Plex, unaltered, under the SIL Open Font
+License 1.1, Copyright © 2017 IBM Corp. with Reserved Font Name "Plex". All 12 files of Plex Sans
+come from IBM's npm package `@ibm/plex-sans` 2.0.0, and all six of Plex Mono from
+`@ibm/plex-mono` 2.5.0, each from its folder `fonts/split/woff2/`. Both packages carry the same
+licence text. It is the [`LICENSE.txt`](website/src/theme/fonts/LICENSE.txt) beside the fonts, and
+the website serves it beside them too. [`SHA256SUMS`](website/src/theme/fonts/SHA256SUMS) pins every
+file, and `website/src/theme/theme.css` takes the `unicode-range` of each part from the packages'
+stylesheets. The fonts ship with the website only, never with a crate.

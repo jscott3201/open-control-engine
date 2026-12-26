@@ -1,0 +1,171 @@
+/*
+ * The shared look of the documentation sites, mapped onto Starlight's variables: colours, type,
+ * high contrast and the focus ring. Starlight's own type sizes and spacing stay.
+ *
+ * This is a copy. The master is kept elsewhere, and a value changes there first. Copied at commit
+ * 5fc5ea6a8ab4ea12cc0e3555dcff3596aff209fd, with these differences:
+ *
+ * - The light theme and high contrast set the colour of links and of the text on the selected page,
+ *   on buttons and on the banner themselves. The master left both at their dark values.
+ * - In the light theme and in high contrast, dividers have the border colour. Starlight takes them
+ *   from gray-6, which is lost on this sidebar.
+ * - Paper always gets the light theme, whichever one the reader has on screen.
+ * - The focus ring shows on Starlight's banner and skip link, and keys (`kbd`) use the code font.
+ * - The fonts are IBM's own files, split by script, in ./fonts/ with their licence. Code takes a
+ *   sign that Plex Mono lacks, such as a Greek letter, from Plex Sans.
+ *
+ * The light and the dark theme set the same variables, so that neither shows a colour of the other.
+ */
+
+/* IBM Plex as IBM publishes it, with IBM's ranges: a browser loads a part only when a page has a
+   sign in it. Plex Mono has no Greek part. */
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexSans-Regular-Latin1.woff2') format('woff2');
+  unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00A3, U+00A4-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-style: italic; font-display: swap; src: url('./fonts/IBMPlexSans-Italic-Latin1.woff2') format('woff2');
+  unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00A3, U+00A4-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 500; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexSans-Medium-Latin1.woff2') format('woff2');
+  unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00A3, U+00A4-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexSans-SemiBold-Latin1.woff2') format('woff2');
+  unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00A3, U+00A4-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexSans-Regular-Pi.woff2') format('woff2');
+  unicode-range: U+0E3F, U+2032-2033, U+2070, U+2075-2079, U+2080-2081, U+2083, U+2085-2089, U+2113, U+2116, U+2126, U+212E, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2202, U+2206, U+220F, U+2211, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+2713, U+274C, U+2B0E-2B11, U+EBE1-EBE7, U+ECE0, U+EFCC; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-style: italic; font-display: swap; src: url('./fonts/IBMPlexSans-Italic-Pi.woff2') format('woff2');
+  unicode-range: U+0E3F, U+2032-2033, U+2070, U+2075-2079, U+2080-2081, U+2083, U+2085-2089, U+2113, U+2116, U+2126, U+212E, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2202, U+2206, U+220F, U+2211, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+2713, U+274C, U+2B0E-2B11, U+EBE1-EBE7, U+ECE0, U+EFCC; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 500; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexSans-Medium-Pi.woff2') format('woff2');
+  unicode-range: U+0E3F, U+2032-2033, U+2070, U+2075-2079, U+2080-2081, U+2083, U+2085-2089, U+2113, U+2116, U+2126, U+212E, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2202, U+2206, U+220F, U+2211, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+2713, U+274C, U+2B0E-2B11, U+EBE1-EBE7, U+ECE0, U+EFCC; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexSans-SemiBold-Pi.woff2') format('woff2');
+  unicode-range: U+0E3F, U+2032-2033, U+2070, U+2075-2079, U+2080-2081, U+2083, U+2085-2089, U+2113, U+2116, U+2126, U+212E, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2202, U+2206, U+220F, U+2211, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+2713, U+274C, U+2B0E-2B11, U+EBE1-EBE7, U+ECE0, U+EFCC; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexSans-Regular-Greek.woff2') format('woff2');
+  unicode-range: U+0384-038A, U+038C, U+038E-03A1, U+03A3-03CE; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-style: italic; font-display: swap; src: url('./fonts/IBMPlexSans-Italic-Greek.woff2') format('woff2');
+  unicode-range: U+0384-038A, U+038C, U+038E-03A1, U+03A3-03CE; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 500; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexSans-Medium-Greek.woff2') format('woff2');
+  unicode-range: U+0384-038A, U+038C, U+038E-03A1, U+03A3-03CE; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexSans-SemiBold-Greek.woff2') format('woff2');
+  unicode-range: U+0384-038A, U+038C, U+038E-03A1, U+03A3-03CE; }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexMono-Regular-Latin1.woff2') format('woff2');
+  unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 500; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexMono-Medium-Latin1.woff2') format('woff2');
+  unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 600; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexMono-SemiBold-Latin1.woff2') format('woff2');
+  unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexMono-Regular-Pi.woff2') format('woff2');
+  unicode-range: U+03C0, U+0E3F, U+2000-200D, U+2010-2012, U+2015, U+2028-2029, U+202F, U+2032-2033, U+203E, U+205F, U+2070, U+2074-2079, U+2080-2089, U+2113, U+2116, U+2126, U+212E, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2202, U+2206, U+220F, U+2211, U+2215, U+2219-221A, U+221E, U+222B, U+2236, U+2248, U+2260, U+2264-2265, U+2400-2421, U+2500-259F, U+25CA, U+2713, U+274C, U+2B0E-2B11, U+3000, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 500; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexMono-Medium-Pi.woff2') format('woff2');
+  unicode-range: U+03C0, U+0E3F, U+2000-200D, U+2010-2012, U+2015, U+2028-2029, U+202F, U+2032-2033, U+203E, U+205F, U+2070, U+2074-2079, U+2080-2089, U+2113, U+2116, U+2126, U+212E, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2202, U+2206, U+220F, U+2211, U+2215, U+2219-221A, U+221E, U+222B, U+2236, U+2248, U+2260, U+2264-2265, U+2400-2421, U+2500-259F, U+25CA, U+2713, U+274C, U+2B0E-2B11, U+3000, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 600; font-style: normal; font-display: swap; src: url('./fonts/IBMPlexMono-SemiBold-Pi.woff2') format('woff2');
+  unicode-range: U+03C0, U+0E3F, U+2000-200D, U+2010-2012, U+2015, U+2028-2029, U+202F, U+2032-2033, U+203E, U+205F, U+2070, U+2074-2079, U+2080-2089, U+2113, U+2116, U+2126, U+212E, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2202, U+2206, U+220F, U+2211, U+2215, U+2219-221A, U+221E, U+222B, U+2236, U+2248, U+2260, U+2264-2265, U+2400-2421, U+2500-259F, U+25CA, U+2713, U+274C, U+2B0E-2B11, U+3000, U+FEFF, U+FFFD; }
+
+:root {
+  --sl-font: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --sl-font-mono: 'IBM Plex Mono', 'IBM Plex Sans', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+/* Light theme, and paper. Starlight's print stylesheet sets its own light colours on `:root`; the
+   attribute makes these win in either order. */
+:root[data-theme],
+[data-theme] ::backdrop {
+  --sl-color-white: #121a23;          /* foreground */
+  --sl-color-gray-1: #1b2632;         /* secondary-foreground */
+  --sl-color-gray-2: #3e4b5c;         /* body text */
+  --sl-color-gray-3: #525e6b;         /* muted-foreground */
+  --sl-color-gray-4: #808c99;         /* input */
+  --sl-color-gray-5: #d3d9e0;         /* border */
+  --sl-color-gray-6: #e8ecf1;         /* muted */
+  --sl-color-gray-7: #f2f4f7;         /* background */
+  --sl-color-black: #ffffff;          /* card */
+  --sl-color-bg-sidebar: #e9edf2;     /* sidebar */
+  --sl-color-bg-nav: #ffffff;         /* card */
+  --sl-color-bg-inline-code: #e8ecf1; /* muted */
+  --sl-color-hairline-light: var(--sl-color-gray-5);
+  --sl-color-hairline: var(--sl-color-gray-5);
+  --sl-color-hairline-shade: var(--sl-color-gray-5);
+
+  --sl-color-accent-low: #dce6f2;     /* accent */
+  --sl-color-accent: #1d5aa6;         /* primary */
+  --sl-color-accent-high: #12335c;    /* accent-foreground */
+  --sl-color-text-accent: #1d5aa6;    /* primary: links and the selected page */
+  --sl-color-text-invert: #ffffff;    /* primary-foreground: selected page, button, banner */
+
+  /* Asides: note is info, tip is ok, caution is warn, danger is danger. */
+  --sl-color-blue-low: #e6eaef;   --sl-color-blue: #3e4b5c;   --sl-color-blue-high: #3e4b5c;
+  --sl-color-purple-low: #dcf0f2; --sl-color-purple: #0b6672; --sl-color-purple-high: #0b6672;
+  --sl-color-orange-low: #f7edcc; --sl-color-orange: #7f6200; --sl-color-orange-high: #7f6200;
+  --sl-color-red-low: #f9e0de;    --sl-color-red: #b3261e;    --sl-color-red-high: #b3261e;
+}
+
+/* Dark theme, on a screen. */
+@media not print {
+  :root[data-theme='dark'],
+  [data-theme='dark'] ::backdrop {
+    --sl-color-white: #e3e9ef;          /* foreground */
+    --sl-color-gray-1: #d8e0e8;         /* secondary-foreground */
+    --sl-color-gray-2: #c2ccd8;         /* body text */
+    --sl-color-gray-3: #98a5b3;         /* muted-foreground */
+    --sl-color-gray-4: #66778a;         /* input */
+    --sl-color-gray-5: #29333f;         /* border */
+    --sl-color-gray-6: #141b23;         /* card */
+    --sl-color-gray-7: #0d1218;         /* background */
+    --sl-color-black: #0d1218;          /* background */
+    --sl-color-bg-sidebar: #10171e;     /* sidebar */
+    --sl-color-bg-nav: #141b23;         /* card */
+    --sl-color-bg-inline-code: #1a222c; /* muted */
+    --sl-color-hairline-light: var(--sl-color-gray-5);
+    --sl-color-hairline: var(--sl-color-gray-6);
+    --sl-color-hairline-shade: var(--sl-color-black);
+
+    --sl-color-accent-low: #1e2e43;     /* accent */
+    --sl-color-accent: #6ea6ec;         /* primary */
+    --sl-color-accent-high: #cfe0f6;    /* accent-foreground */
+    --sl-color-text-accent: #6ea6ec;    /* primary: links and the selected page */
+    --sl-color-text-invert: #081320;    /* primary-foreground: selected page, button, banner */
+
+    --sl-color-blue-low: #222b36;   --sl-color-blue: #c2ccd8;   --sl-color-blue-high: #c2ccd8;
+    --sl-color-purple-low: #112c31; --sl-color-purple: #52c3cf; --sl-color-purple-high: #52c3cf;
+    --sl-color-orange-low: #2f2810; --sl-color-orange: #ecd065; --sl-color-orange-high: #ecd065;
+    --sl-color-red-low: #3a1715;    --sl-color-red: #f2726a;    --sl-color-red-high: #f2726a;
+  }
+}
+
+/* High contrast, when the reader's system asks for more contrast in the light theme. The master
+   defines one contrast theme, so the dark theme has none. */
+@media (prefers-contrast: more) {
+  :root[data-theme='light'] {
+    --sl-color-white: #000000;
+    --sl-color-gray-1: #000000;
+    --sl-color-gray-2: #000000;
+    --sl-color-gray-3: #2b3540;
+    --sl-color-gray-4: #2b3540;
+    --sl-color-gray-5: #4a5562;
+    --sl-color-gray-6: #eef1f4;
+    --sl-color-gray-7: #ffffff;
+    --sl-color-bg-sidebar: #f2f4f7;
+    --sl-color-accent-low: #d6e3f3;
+    --sl-color-accent: #0b3d7a;
+    --sl-color-accent-high: #001b3d;
+    --sl-color-text-accent: #0b3d7a;
+    --sl-color-text-invert: #ffffff;
+    --sl-color-blue: #1f2a38;   --sl-color-blue-high: #1f2a38;
+    --sl-color-purple: #00505b; --sl-color-purple-high: #00505b;
+    --sl-color-orange: #544300; --sl-color-orange-high: #544300;
+    --sl-color-red: #8a0f0a;    --sl-color-red-high: #8a0f0a;
+  }
+}
+
+/* Code blocks carry both sets of code colours. Paper takes the light one, as the page around it. */
+@media print {
+  .expressive-code { --ec-codeFg: var(--sl-color-text); }
+  .expressive-code .ec-line span[style^='--'] { color: var(--1, inherit); }
+}
+
+/* Focus ring: 2px solid, 2px offset, in the ring colour. */
+:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 2px;
+}
+/* The ground of the banner and of the skip link is the ring colour itself. */
+.sl-banner :focus-visible { outline-color: currentColor; }
+.sl-skip-link:focus-visible { outline-color: var(--sl-color-white); }
+
+/* Starlight sets the code font on `code` only. */
+.sl-markdown-content :is(kbd, samp) { font: var(--sl-text-code-sm) var(--__sl-font-mono); }
