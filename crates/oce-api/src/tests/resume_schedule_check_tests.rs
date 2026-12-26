@@ -205,7 +205,7 @@ fn observe(engine: &Engine) -> Observed {
     }
 }
 
-fn assert_structural(result: Result<(), OcError>, path: &str, what: &str) {
+fn assert_structural<T: std::fmt::Debug>(result: Result<T, OcError>, path: &str, what: &str) {
     match result {
         Err(OcError::ParamStructural { path: named }) => assert_eq!(named, path, "{what}"),
         other => panic!("{what}: expected ParamStructural, got {other:?}"),

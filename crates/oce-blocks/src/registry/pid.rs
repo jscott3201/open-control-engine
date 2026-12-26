@@ -180,8 +180,13 @@ fn make_pid(p: &ParamTable) -> Box<dyn Block> {
     })
 }
 
+/// `PIDWithReset.y_reset` where a model leaves it out.
+pub(super) fn pid_with_reset_y_reset(p: &ParamTable) -> f64 {
+    real_param(p, "xi_start", XI_START_DEFAULT)
+}
+
 fn make_pid_with_reset(p: &ParamTable) -> Box<dyn Block> {
     let mut config = pid_config(p);
-    config.y_reset = real_param(p, "y_reset", config.xi_start);
+    config.y_reset = real_param(p, "y_reset", pid_with_reset_y_reset(p));
     Box::new(PidWithReset { config })
 }

@@ -50,11 +50,16 @@
 //! 9. **A `Stage` with no hold** (issue #879): a `CDL.Integers.Stage` whose `holdDuration` is
 //!    zero loads with one [`oce_diag::DiagCode::StageZeroHold`] warning, since its output can
 //!    then latch for good. It is raised beside the class rules, never as one, so it moves no
-//!    class signature hash; [`validate`] and [`validate_block_parameters`] both raise it.
+//!    class signature hash.
+//!
+//! The parameter checks (8, 9 and the class rules) are one function over one block. [`validate`]
+//! runs it over a model at a load, and `oce-api` runs it over an edited block at a parameter
+//! change ([`validate_instance_parameters`]) and over the model for the findings that hold after
+//! it ([`validate_model_parameters`]), so the same values give the same findings (issue #1354).
 //!
 //! # A bounded answer
 //!
-//! Each pass ([`validate`], [`unify_attributes`], [`validate_block_parameters`]) collects its
+//! Each pass ([`validate`], [`unify_attributes`] and the parameter passes) collects its
 //! diagnostics in one [`oce_diag::DiagnosticList`], the list the CXF reader holds too: at most
 //! [`oce_diag::MAX_DIAGNOSTIC_TEXT_BYTES`] (8 MiB) of message and subject text, a subject counted
 //! for every diagnostic that carries it. The first diagnostic that does not fit ends the list;
@@ -91,7 +96,7 @@
 
 use crate::findings::Findings;
 use oce_diag::Diagnostic;
-use oce_model::{ModelGraph, Value};
+use oce_model::{BlockInstance, ModelGraph, Value};
 
 mod findings;
 mod rules;
@@ -142,10 +147,9 @@ impl ValidationError {
 ///
 /// Every Real parameter value must be finite: `NaN`, `+inf` and `-inf` return `false`. Every
 /// non-Real value (Integer, Boolean, String, Enum) returns `true`, because none of those domains
-/// has a non-finite member; an Integer promoted to Real is always finite. This one predicate backs
-/// both the load gate ([`validate`], which reports
-/// [`oce_diag::DiagCode::NonFiniteParameter`]) and `oce-api`'s tune-at-rest `set_param`, so the
-/// two cannot disagree. Pure, total and panic-free.
+/// has a non-finite member; an Integer promoted to Real is always finite. The parameter check
+/// refuses the others with [`oce_diag::DiagCode::NonFiniteParameter`], at a load and at a
+/// parameter change. Pure, total and panic-free.
 #[must_use]
 pub fn parameter_value_is_finite(value: &Value) -> bool {
     !matches!(value, Value::Real(v) if !v.is_finite())
@@ -175,22 +179,17 @@ pub fn validate(model: &ModelGraph) -> Result<Vec<Diagnostic>, ValidationError> 
 /// Check one block's resolved parameter table against its class's registry parameter rules —
 /// the parameter part of [`validate`], for a block that is not part of a model.
 ///
-/// Builds a one-block, port-less model and runs exactly the load gate's parameter checks on it:
-/// duplicate names, the engine-wide finiteness rule, enum ordinals and every class rule. An
-/// unregistered `class_path` gets only the class-independent checks, as at load (the caller owns
-/// the unknown-class error). Diagnostic subjects name the block `block#0`. This is what
-/// `oce_api::class_ports` refuses an invalid table with before it names any port (GitHub #440).
-/// Total and panic-free; cost is the load gate's cost for one block.
+/// [`validate_instance_parameters`] on a port-less block of `class_path` that carries `params`,
+/// so diagnostic subjects name the block `block#0`. This is what `oce_api::class_ports` refuses
+/// an invalid table with before it names any port (GitHub #440). Total and panic-free.
 ///
 /// # Errors
-/// Returns [`ValidationError`] with the error-severity diagnostics when any rule is violated;
-/// otherwise the warning-severity diagnostics (for example equal hysteresis bounds).
+/// As [`validate_instance_parameters`].
 pub fn validate_block_parameters(
     class_path: &str,
     params: &oce_model::ParamTable,
 ) -> Result<Vec<Diagnostic>, ValidationError> {
-    let mut model = ModelGraph::default();
-    model.blocks.push(oce_model::BlockInstance {
+    validate_instance_parameters(&BlockInstance {
         id: oce_model::BlockId(0),
         class_iri: std::sync::Arc::from(class_path),
         inputs: Vec::new(),
@@ -198,10 +197,62 @@ pub fn validate_block_parameters(
         params: params.clone(),
         decl_order: 0,
         instance_iri: None,
-    });
+    })
+}
+
+/// Check the parameters of one block as they stand: the parameter part of [`validate`] for that
+/// block alone (issue #1354).
+///
+/// Runs exactly the load gate's parameter checks: duplicate and undeclared names, the
+/// engine-wide finiteness rule, value kinds, enum ordinals, every class rule, the limits kept
+/// beside them ([`oce_blocks::PARAM_LIMITS`]) and the advisory findings. A load of a model that
+/// holds this block raises the same diagnostics about it, with the same subject and text.
+/// `oce-api`'s `set_param` asks it about the edited block with every pending edit in place. An
+/// unregistered class gets only the class-independent checks, as at load (the caller owns the
+/// unknown-class error). Reads no port of the block. Total and panic-free; the cost is the load
+/// gate's for one block.
+///
+/// # Errors
+/// Returns [`ValidationError`] with the error-severity diagnostics when any rule is violated;
+/// otherwise the warning-severity diagnostics (for example equal hysteresis bounds).
+pub fn validate_instance_parameters(
+    block: &BlockInstance,
+) -> Result<Vec<Diagnostic>, ValidationError> {
     let mut diags = Findings::default();
-    rules::check_block_params(&model, &mut diags);
-    finish(&model, diags)
+    rules::check_block(block, oce_blocks::PARAM_LIMITS, &mut diags);
+    // One subject, so the order needs nothing of a model.
+    finish(&ModelGraph::default(), diags)
+}
+
+/// Check the parameters of every block of `model` as they stand: the parameter part of
+/// [`validate`] (issue #1354).
+///
+/// `staged` gives a block with other values than the model holds (a pending edit), or `None`
+/// where the model's own block stands. The diagnostics are the ones [`validate`] raises about
+/// parameters for a model that holds those blocks, in the same relative order and with the same
+/// text. The text budget of the module documentation applies to them alone. Total and
+/// panic-free; the cost is [`validate_instance_parameters`] for every block, and an index of the
+/// connectors only where there are two findings to order.
+///
+/// # Errors
+/// As [`validate_instance_parameters`], and past the text budget.
+pub fn validate_model_parameters(
+    model: &ModelGraph,
+    staged: impl Fn(&BlockInstance) -> Option<BlockInstance>,
+) -> Result<Vec<Diagnostic>, ValidationError> {
+    let mut diags = Findings::default();
+    for block in &model.blocks {
+        let staged = staged(block);
+        rules::check_block(
+            staged.as_ref().unwrap_or(block),
+            oce_blocks::PARAM_LIMITS,
+            &mut diags,
+        );
+    }
+    if diags.len() < 2 {
+        return finish(&ModelGraph::default(), diags);
+    }
+    finish(model, diags)
 }
 
 /// Run §7.10 attribute unification (doc 02 §9 R13.1–R13.3), **mutating** the graph to propagate a

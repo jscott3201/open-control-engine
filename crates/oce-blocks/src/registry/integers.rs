@@ -359,12 +359,21 @@ fn make_integer_change(p: &ParamTable) -> Box<dyn Block> {
     })
 }
 
+/// The `n` a `Stage` runs on: at least 1, whatever a model that no gate checked gives.
+fn stage_n(p: &ParamTable) -> i64 {
+    int_param(p, "n", STAGE_N_FALLBACK).max(1)
+}
+
+/// `Stage.h` where a model leaves it out.
+pub(super) fn stage_h(p: &ParamTable) -> f64 {
+    0.02 / stage_n(p) as f64
+}
+
 fn make_integer_stage(p: &ParamTable) -> Box<dyn Block> {
-    let n = int_param(p, "n", STAGE_N_FALLBACK).max(1);
     Box::new(IntegerStage {
-        n,
+        n: stage_n(p),
         hold_duration: real_param(p, "holdDuration", STAGE_HOLD_DURATION_FALLBACK),
-        h: real_param(p, "h", 0.02 / n as f64),
+        h: real_param(p, "h", stage_h(p)),
         pre_y_start: int_param(p, "pre_y_start", STAGE_PRE_Y_START_DEFAULT),
     })
 }

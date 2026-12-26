@@ -5,8 +5,8 @@
 //! named either way, and a trial writes nothing to the receipt.
 //!
 //! Beside them, the work-budget note's bound on the passes those trials take: no class of the
-//! catalog chains more than two parameters through a rule `Engine::set_param` checks against
-//! another parameter.
+//! catalog but the three `TimeTable`s chains more than two parameters through a rule
+//! `Engine::set_param` checks against another parameter.
 
 mod support;
 
@@ -119,6 +119,9 @@ fn relation(rule: &CatalogRule) -> Option<(String, String)> {
         CatalogRule::IntegerArrayElementsInRange { base, max, .. } => {
             Some((format!("{base}[]"), (*max).into()))
         }
+        // Ties each time of a table to the times beside it (issue #1345): counted by
+        // `ties_a_table` below, since its chain is as long as the table.
+        CatalogRule::TimeTableMatrix { .. } => None,
         // Each of these reads the edited value alone at `set_param`, or is not checked there.
         CatalogRule::Required { .. }
         | CatalogRule::Structural { .. }
@@ -133,7 +136,6 @@ fn relation(rule: &CatalogRule) -> Option<(String, String)> {
         | CatalogRule::IntegerArrayElements { .. }
         | CatalogRule::RealArrayElements { .. }
         | CatalogRule::RealMatrixElements { .. }
-        | CatalogRule::TimeTableMatrix { .. }
         | CatalogRule::TimeTableOffset { .. }
         | CatalogRule::BooleanArrayElements { .. }
         | CatalogRule::BooleanArrayTrueCountEquals { .. }
@@ -174,11 +176,30 @@ fn longest_chain(edges: &[(String, String)]) -> usize {
         .unwrap_or(0)
 }
 
+/// Whether `Engine::set_param` ties the rows of a table to each other by `rule`.
+fn ties_a_table(rule: &CatalogRule) -> bool {
+    matches!(rule, CatalogRule::TimeTableMatrix { .. })
+}
+
 #[test]
-fn no_class_chains_more_than_two_parameters_through_its_rules() {
+fn no_class_but_a_time_table_chains_more_than_two_parameters_through_its_rules() {
     // A later pass admits an edit only when a rule ties it to one admitted before it, so an edit
     // list takes at most as many passes as the longest such chain in one class. The work-budget
     // note counts on two; a catalog change that lengthens a chain fails here first.
+    let tables: Vec<&str> = oce_api::catalog()
+        .iter()
+        .filter(|entry| entry.param_rules.iter().any(ties_a_table))
+        .map(|entry| entry.class_path)
+        .collect();
+    assert_eq!(
+        tables,
+        [
+            "CDL.Reals.Sources.TimeTable",
+            "CDL.Logical.Sources.TimeTable",
+            "CDL.Integers.Sources.TimeTable",
+        ],
+        "a list that changes such a table can take one pass for each of its times"
+    );
     let mut longest = 0;
     let mut at_longest = Vec::new();
     for entry in oce_api::catalog() {

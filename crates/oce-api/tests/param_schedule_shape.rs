@@ -120,7 +120,7 @@ fn bits(values: &[f64]) -> Vec<u64> {
     values.iter().map(|v| v.to_bits()).collect()
 }
 
-fn assert_structural(result: Result<(), OcError>, what: &str) {
+fn assert_structural<T: std::fmt::Debug>(result: Result<T, OcError>, what: &str) {
     match result {
         Err(OcError::ParamStructural { path }) => assert_eq!(path, controller_type(), "{what}"),
         other => panic!("{what}: expected ParamStructural, got {other:?}"),

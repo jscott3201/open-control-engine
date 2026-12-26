@@ -189,7 +189,7 @@ pub use oce_graph::blob::{
     InstanceField, MalformedFault, OutputFault, ScheduleFault,
 };
 pub use oce_graph::frame::{MAX_FRAME_TIME_MAGNITUDE, NonFiniteInputPolicy};
-pub use params::{ParamAttrs, ParamTable, RunMode};
+pub use params::{ParamAttrs, ParamTable, ResumeReport, RunMode};
 pub use program_identity::{NamedProgram, ProgramIdentity};
 pub use program_manifest::ProgramManifest;
 pub use replay::{MAX_REPLAY_BYTES, ReplayContentId, ReplayError, ReplayExactness, ReplayRecord};

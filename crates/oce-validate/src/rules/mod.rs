@@ -15,6 +15,7 @@ use std::sync::Arc;
 use oce_diag::Diagnostic;
 use oce_model::{BlockInstance, Connector, ConnectorId, ModelGraph};
 
+mod block_params;
 mod crossed_bounds;
 mod finite_bounds;
 mod label_budget;
@@ -30,12 +31,12 @@ mod stage_hold;
 mod structural;
 mod unify;
 
+pub(crate) use block_params::{check_block, check_block_params};
 pub(crate) use crossed_bounds::check_crossed_bounds;
 pub(crate) use finite_bounds::check_finite_bounds;
 pub(crate) use label_budget::check_label_budget;
 #[cfg(test)]
 pub(crate) use label_budget::{MAX_DOCUMENT_LABEL_BYTES, document_label_bytes};
-pub(crate) use params::check_block_params;
 pub(crate) use structural::{
     check_arena_ids, check_boundary_outputs, check_connections, check_port_types,
     check_single_assignment,

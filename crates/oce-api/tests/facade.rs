@@ -167,6 +167,7 @@ mod non_finite_bounds;
 mod non_finite_composite_parameters;
 mod non_finite_input_policy;
 mod non_finite_parameters;
+mod param_findings;
 mod param_schedule_shape;
 mod parameter_kinds;
 mod parameter_scope_kinds;

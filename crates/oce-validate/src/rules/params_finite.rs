@@ -7,8 +7,8 @@
 //! `Modelica.Constants.inf` alias grounds to `f64::MAX`, which is finite), so there is no per-class
 //! opt-out.
 //!
-//! The predicate itself is [`crate::parameter_value_is_finite`], shared with `oce-api`'s
-//! tune-at-rest `set_param` so the load gate and the edit gate cannot disagree.
+//! The predicate itself is [`crate::parameter_value_is_finite`]. A parameter change on a stopped
+//! engine passes this same gate, through [`crate::validate_instance_parameters`].
 //!
 //! For CXF loads the resolver refuses earlier and more broadly: strict-finite parameter grounding
 //! in `oce-cxf` rejects non-finite values at every composite level and any non-finite expression

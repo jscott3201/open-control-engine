@@ -80,6 +80,7 @@ mod math;
 #[doc(hidden)]
 pub mod numeric;
 mod param_kinds;
+mod param_limits;
 mod param_templates;
 mod pid;
 pub mod port_names;
@@ -162,6 +163,7 @@ pub use logical_proof::Proof;
 pub use logical_timing::{Timer, TimerAccumulating, TrueDelay, TrueFalseHold, TrueHoldWithReset};
 pub use logical_variable_pulse::LogicalVariablePulse;
 pub use lowering::{BooleanPassThrough, IntegerPassThrough, RealPassThrough};
+pub use param_limits::{PARAM_LIMITS, ParamLimits};
 pub use pid::{Pid, PidWithReset};
 pub(crate) use port_values::{emit_real, read_bool, read_int, read_real};
 pub use psychrometrics::{DewPointTDryBulPhi, SpecificEnthalpyTDryBulPhi, WetBulbTDryBulPhi};
@@ -178,7 +180,7 @@ pub use reals_ramp::Ramp;
 pub use reals_sources::{CalendarTime, CivilTime, SourceRamp, SourceSin};
 pub use reals_transcendental::{Acos, Asin, Atan, Atan2, Cos, Exp, Log, Log10, Sin, Tan};
 pub use reals_vector_reductions::{MultiMax, MultiMin, MultiSum};
-pub use registry::lookup;
+pub use registry::{DerivedParameterValue, derived_parameter_value, lookup};
 pub use routing::{
     RealExtractSignal, RealExtractor, RealScalarReplicator, RealVectorFilter, RealVectorReplicator,
 };

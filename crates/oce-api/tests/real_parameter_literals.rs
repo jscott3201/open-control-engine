@@ -331,7 +331,7 @@ fn a_bounded_real_parameter_written_as_an_integer_keeps_its_bound_on_edits() {
     ] {
         assert!(matches!(
             engine.set_param(SAMPLE_PERIOD, below),
-            Err(OcError::ParamRange { path }) if path == SAMPLE_PERIOD
+            Err(OcError::ParamRange { path, .. }) if path == SAMPLE_PERIOD
         ));
     }
     for integer in [Value::Integer(-1), Value::Integer(0), Value::Integer(2)] {

@@ -352,3 +352,109 @@ fn an_edit_no_pass_admits_is_refused_at_bind_before_any_frame_of_any_scenario_ru
         ("replay-failed", Some("trace-too-large"))
     );
 }
+
+/// A `CDL.Integers.Sources.TimeTable` named `tab` whose output `y` is the row it is in, from 0.
+fn time_table(times: &[f64], time_scale: f64, period: f64) -> Vec<u8> {
+    let cells: Vec<String> = times
+        .iter()
+        .enumerate()
+        .map(|(row, time)| format!("{time:?}, {row}.0"))
+        .collect();
+    let id = |local: &str| format!(r#"{{"@id": "urn:verify:table#top{local}"}}"#);
+    let node = |local: &str, members: &str| {
+        format!(r#"{{"@id": "urn:verify:table#top{local}", {members}}}"#)
+    };
+    let output = r#""@type": "S231:IntegerOutput", "S231:isOfDataType": {"@id": "S231:Integer"}"#;
+    let nodes = [
+        node(
+            "",
+            &format!(
+                r#""@type": "S231:Block", "S231:containsBlock": {}, "S231:hasOutput": {}"#,
+                id(".tab"),
+                id(".y")
+            ),
+        ),
+        node(
+            ".tab",
+            &format!(
+                r#""@type": "http://example.org#Buildings.Controls.OBC.CDL.Integers.Sources.TimeTable", "S231:hasParameter": [{}, {}, {}], "S231:hasOutput": {}"#,
+                id(".tab.table"),
+                id(".tab.timeScale"),
+                id(".tab.period"),
+                id(".tab.y_1")
+            ),
+        ),
+        node(
+            ".tab.table",
+            &format!(
+                r#""S231:isArray": true, "S231:numberDimensions": 2, "S231:sizeOfDimensions": "({}, 2)", "S231:value": [{}]"#,
+                times.len(),
+                cells.join(", ")
+            ),
+        ),
+        node(
+            ".tab.timeScale",
+            &format!(r#""S231:value": {time_scale:?}"#),
+        ),
+        node(".tab.period", &format!(r#""S231:value": {period:?}"#)),
+        node(
+            ".tab.y_1",
+            &format!(r#"{output}, "S231:isConnectedTo": {}"#, id(".y")),
+        ),
+        node(".y", output),
+    ];
+    format!(
+        r#"{{"@context": {{"S231": "http://data.ashrae.org/S231#"}}, "@graph": [{}]}}"#,
+        nodes.join(", ")
+    )
+    .into_bytes()
+}
+
+#[test]
+fn a_time_table_is_changed_in_passes_like_any_block_whose_rules_compare_parameters() {
+    let subject = time_table(&[0.0, 600.0, 1200.0], 1.0, 2000.0);
+    let rows = |params: &str, second: u32, third: u32| {
+        let expect = [
+            window("y", 0, second - 60, "0"),
+            window("y", second, third - 60, "1"),
+            window("y", third, 1800, "2"),
+        ];
+        receipt(
+            &support::set_of(&with_params("s", params, "", &expect.join(", "))),
+            &subject,
+        )
+    };
+    let control = rows("", 600, 1200);
+    assert_eq!(only_scenario(&control).status, ScenarioStatus::Pass);
+    // Row 2 is tried first and would pass the old row 3, so it waits one pass.
+    let later = rows(
+        r#""tab.table_2_1": 1320.0, "tab.table_3_1": 1500.0"#,
+        1320,
+        1500,
+    );
+    let scenario = only_scenario(&later);
+    assert_eq!(scenario.status, ScenarioStatus::Pass, "{scenario:?}");
+}
+
+#[test]
+fn a_time_table_whose_times_fall_by_a_rounding_step_can_refuse_every_edit() {
+    // The two times are one number after `timeScale`, so the subject loads. No single edit leads
+    // on to the new table, which loads too (issue #1345).
+    let rounded = f64::from_bits(1.7_f64.to_bits() + 1);
+    let subject = time_table(&[0.0, rounded, 1.7], 0.6, 2.04);
+    let target = time_table(&[0.0, 4.0, 4.0], 0.5, 2.04);
+    for document in [&subject, &target] {
+        Engine::new().load_cxf(document).expect("the table loads");
+    }
+    let edits = r#""tab.table_2_1": 4.0, "tab.table_3_1": 4.0, "tab.timeScale": 0.5"#;
+    let set = support::set_of(&with_params("s", edits, "", &window("y", 0, 0, "0")));
+    let error = refused(&set, &subject);
+    assert_eq!(
+        (error.code(), error.cause(), error.path()),
+        (
+            "param-refused",
+            Some("param-range"),
+            Some("urn:verify:table#top.tab.table_2_1")
+        )
+    );
+}

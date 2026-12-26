@@ -1,81 +1,21 @@
-//! Class-level block-parameter validation.
+//! What each class rule says about a block, one rule at a time. [`super::block_params`] decides
+//! which rules and which values.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
 
 use crate::findings::Findings;
-use oce_blocks::{ParamRule, ParameterKindFault, lookup, parameter_kind_fault};
-use oce_diag::quoted_identifier;
+use oce_blocks::{ParamRule, ParameterKindFault, parameter_kind_fault};
 use oce_diag::{DiagCode, Diagnostic};
-use oce_model::{BlockInstance, ModelGraph, ParamTable, Value, ValueType, enum_descriptor};
+use oce_model::{BlockInstance, Value, ValueType};
 
-use super::{block_subject_of, params_arrays, params_flattened, params_kinds};
+use super::params_flattened::{
+    boolean_value, find_param, integer_value, push_range_error, real_value,
+};
+use super::{block_subject_of, params_arrays, params_flattened};
 
-/// Check raw resolved block parameters against the registry-published class rules.
-///
-/// Unknown classes are skipped here for parity with `check_port_types`: `oce-api` owns the typed
-/// load error for unresolved block implementations.
-pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut Findings) {
-    for blk in &model.blocks {
-        let mut names = HashSet::with_capacity(blk.params.values.len());
-        for (name, _) in &blk.params.values {
-            if !names.insert(name.as_ref()) {
-                diags.raise(|| {
-                    Diagnostic::error(
-                        DiagCode::DuplicateParameter,
-                        format!(
-                            "block `{}` carries duplicate parameter name `{name}`",
-                            quoted_identifier(&blk.class_iri),
-                            name = quoted_identifier(name.as_ref())
-                        ),
-                    )
-                    .with_subject(block_subject_of(blk))
-                });
-            }
-        }
-        super::params_element_names::check_element_name_spelling(blk, diags);
-        // Engine-wide finiteness gate (issue #362): runs for every block, registered or not.
-        let has_non_finite = super::params_finite::check_finite_params(blk, diags);
-        let Some(entry) = lookup(&blk.class_iri) else {
-            continue;
-        };
-        // A name the class does not declare is read by no block (issue #748), whatever its value.
-        super::params_declared::check_declared_parameter_names(blk, entry.param_rules(), diags);
-        for (name, value) in &blk.params.values {
-            if let Value::Enum { class, ordinal } = value
-                && enum_descriptor(*class).is_none_or(|descriptor| {
-                    *ordinal == 0 || *ordinal as usize > descriptor.members.len()
-                })
-            {
-                push_range_error(
-                    blk,
-                    diags,
-                    format!(
-                        "enum parameter `{name}` on block `{}` is outside its canonical descriptor",
-                        quoted_identifier(&blk.class_iri),
-                        name = quoted_identifier(name.as_ref())
-                    ),
-                );
-            }
-        }
-        // Every class rule presumes finite Real operands. A block already refused for a
-        // non-finite parameter reports only that cause: its range/ordering, required-parameter,
-        // kind and array-shape rules all wait until the value is fixed (the load fails anyway).
-        if has_non_finite {
-            continue;
-        }
-        // Every parameter the catalog types holds a value of its kind (issue #734). The class
-        // rules below judge the kind of the parameters they name; this fills the rest.
-        params_kinds::check_parameter_kinds(blk, entry.param_rules(), diags);
-        for rule in entry.param_rules() {
-            check_rule(blk, *rule, diags);
-        }
-        // Advisory, beside the class rules and not one of them (issue #879).
-        super::stage_hold::check_stage_zero_hold(blk, diags);
-    }
-}
-
-fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findings) {
+/// Judge one class rule on the values `blk` binds. A rule about a parameter that is not bound
+/// raises nothing, except [`ParamRule::Required`] and the rules that need a whole table.
+pub(super) fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findings) {
     match rule {
         ParamRule::Required { name, .. } if find_param(&blk.params, name).is_none() => {
             diags.push(
@@ -601,14 +541,6 @@ fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findings) {
     }
 }
 
-fn find_param<'a>(params: &'a ParamTable, name: &str) -> Option<&'a Value> {
-    params
-        .values
-        .iter()
-        .find(|(n, _)| n.as_ref() == name)
-        .map(|(_, v)| v)
-}
-
 fn required_kind_matches(value: &Value, kind: ValueType) -> bool {
     match (kind, value) {
         (ValueType::Real, Value::Real(_) | Value::Integer(_))
@@ -628,28 +560,6 @@ fn value_kind_name(value: &Value) -> &'static str {
         Value::Boolean(_) => "Boolean",
         Value::String(_) => "String",
         Value::Enum { .. } => "Enum",
-    }
-}
-
-fn real_value(value: &Value) -> Option<f64> {
-    match value {
-        Value::Real(v) => Some(*v),
-        Value::Integer(v) => Some(*v as f64),
-        _ => None,
-    }
-}
-
-fn integer_value(value: &Value) -> Option<i64> {
-    match value {
-        Value::Integer(v) => Some(*v),
-        _ => None,
-    }
-}
-
-fn boolean_value(value: &Value) -> Option<bool> {
-    match value {
-        Value::Boolean(v) => Some(*v),
-        _ => None,
     }
 }
 
@@ -682,11 +592,4 @@ fn real_less_or_equal(lower: f64, upper: f64) -> bool {
 
 fn real_equal(left: f64, right: f64) -> bool {
     matches!(left.partial_cmp(&right), Some(Ordering::Equal))
-}
-
-fn push_range_error(blk: &BlockInstance, diags: &mut Findings, message: String) {
-    diags.push(
-        Diagnostic::error(DiagCode::ParameterOutOfRange, message)
-            .with_subject(block_subject_of(blk)),
-    );
 }

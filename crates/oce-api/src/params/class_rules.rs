@@ -1,15 +1,108 @@
-//! Registry-published parameter rule checks for tune-at-rest edits.
+//! What the parameter rules say about an edited engine (issue #1354).
+//!
+//! No rule is judged here. The load gate's own check (`oce-validate`) is asked about the values
+//! that hold, pending edits included: about the edited block when an edit is staged, and about
+//! the whole model when a host asks for the findings or resumes.
 
-use std::cmp::Ordering;
-
-use oce_blocks::{ParamRule, TimeTableValues, lookup};
-use oce_model::{BlockId, Value};
+use oce_blocks::{ParamRule, lookup};
+use oce_diag::Diagnostic;
+use oce_model::{BlockInstance, ParamTable as BlockTable};
+use oce_validate::{ValidationError, validate_instance_parameters, validate_model_parameters};
 
 use crate::engine::Engine;
 
-use super::ParamEntry;
+/// The result of a successful [`Engine::resume`].
+///
+/// ```compile_fail,E0639
+/// use oce_api::ResumeReport;
+/// fn rebuild(row: ResumeReport) { let _ = ResumeReport { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::ResumeReport;
+/// fn inspect(row: ResumeReport) { let ResumeReport { .. } = row; }
+/// ```
+#[derive(Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct ResumeReport {
+    /// What the parameter rules advise about the values the engine now runs on: the list
+    /// [`Engine::param_findings`] gives after the call. The engine runs whether or not a host
+    /// reads it, as after a load that returns [`crate::LoadReport::warnings`].
+    pub findings: Vec<Diagnostic>,
+}
 
 impl Engine {
+    /// What the parameter rules advise about the values that hold now, for the whole model.
+    ///
+    /// The values judged are those of [`Engine::params`]: while halted, every edit staged so far
+    /// is among them, before [`Engine::resume`] folds it in. The findings are the ones a load of
+    /// a model with these values reports about its parameters, with the same code, subject, text
+    /// and order. The other warnings of [`crate::LoadReport::warnings`] (about the document, its
+    /// units or its unused inputs) are not repeated, because no parameter change moves them.
+    ///
+    /// Every finding is advisory: a value that a rule refuses is never held, since a load and
+    /// [`Engine::set_param`] both refuse it. The one exception is a list past the diagnostic text
+    /// budget (8 MiB). A load refuses such a model, and so does [`Engine::resume`]; this call
+    /// then returns the one `resource-limit-exceeded` error that says how many were left out.
+    ///
+    /// May be called in any state of the engine; with no model loaded the list is empty. Changes
+    /// nothing. Checks every parameter of the model on each call, so ask after a change and not
+    /// for each frame. Never panics.
+    ///
+    /// ```
+    /// use oce_api::Engine;
+    ///
+    /// # fn main() -> Result<(), oce_api::OcError> {
+    /// let mut engine = Engine::new();
+    /// engine.load_cxf(include_bytes!("../../tests/fixtures/legacy_frame_add.jsonld"))?;
+    /// assert!(engine.param_findings().is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn param_findings(&self) -> Vec<Diagnostic> {
+        let staged = |block: &BlockInstance| self.staged_block(block);
+        validate_model_parameters(&self.model, staged).unwrap_or_else(|refused| refused.diagnostics)
+    }
+
+    /// `block` with its pending edits in place, or `None` when it has none.
+    fn staged_block(&self, block: &BlockInstance) -> Option<BlockInstance> {
+        if !self.params_dirty {
+            return None;
+        }
+        let rows = self.params.rows_of(block.id);
+        // A block's rows are in the order of its own table (see `ParamTable::entries`).
+        let edited = rows
+            .iter()
+            .zip(&block.params.values)
+            .any(|(row, (_, held))| !row.value.bit_eq(held));
+        edited.then(|| {
+            let values = rows.iter().map(|row| (row.name.clone(), row.value.clone()));
+            let params = BlockTable {
+                values: values.collect(),
+            };
+            with_params(block, params)
+        })
+    }
+
+    /// Judge the block of row `idx` with `params`, its table as it would be staged.
+    ///
+    /// # Errors
+    /// The findings that refuse it. The text is a load's, and so is the subject.
+    pub(super) fn check_staged_block(
+        &self,
+        idx: usize,
+        params: BlockTable,
+    ) -> Result<BlockTable, ValidationError> {
+        let block = self.params.entries[idx].block;
+        let Some(block) = self.model.blocks.get(block.0 as usize) else {
+            return Ok(params);
+        };
+        let staged = with_params(block, params);
+        validate_instance_parameters(&staged)?;
+        Ok(staged.params)
+    }
+
     /// Whether parameter `idx` changes the resolved block structure and therefore requires reload.
     pub(super) fn is_structural_param(&self, idx: usize) -> bool {
         let edited = &self.params.entries[idx];
@@ -22,358 +115,21 @@ impl Engine {
         entry.param_rules().iter().any(|rule| {
             matches!(
                 rule,
-                ParamRule::Structural { name } if edited.name.as_ref() == *name
-            ) || matches!(
-                rule,
-                ParamRule::StructuralArrayElements { base }
-                    if flattened_array_element_name(edited.name.as_ref(), base)
-            )
+                ParamRule::Structural { .. } | ParamRule::StructuralArrayElements { .. }
+            ) && rule.names_parameter(&edited.name)
         })
     }
+}
 
-    pub(super) fn class_param_rules_reject(&self, idx: usize, value: &Value) -> bool {
-        let edited = &self.params.entries[idx];
-        let Some(block) = self.model.blocks.get(edited.block.0 as usize) else {
-            return false;
-        };
-        let Some(entry) = lookup(&block.class_iri) else {
-            return false;
-        };
-        for rule in entry.param_rules() {
-            match *rule {
-                ParamRule::Required { .. }
-                | ParamRule::Structural { .. }
-                | ParamRule::StructuralArrayElements { .. }
-                | ParamRule::Boolean { .. }
-                | ParamRule::RealEqualWarning { .. }
-                | ParamRule::RealLessOrEqualWarning { .. }
-                | ParamRule::RealGreaterOrEqualScaledWarning { .. } => {}
-                ParamRule::Real { name }
-                    if edited.name.as_ref() == name && real_param_value(value).is_none() =>
-                {
-                    return true;
-                }
-                ParamRule::Real { .. } => {}
-                ParamRule::RealFinite { name } if edited.name.as_ref() == name => {
-                    let Some(v) = real_param_value(value) else {
-                        return true;
-                    };
-                    if !v.is_finite() {
-                        return true;
-                    }
-                }
-                ParamRule::RealFinite { .. } => {}
-                ParamRule::RealGreaterThan { name, min } if edited.name.as_ref() == name => {
-                    let Some(v) = real_param_value(value) else {
-                        return true;
-                    };
-                    if !real_greater_than(v, min) {
-                        return true;
-                    }
-                }
-                ParamRule::RealGreaterThan { .. } => {}
-                ParamRule::RealFiniteGreaterThan { name, min } if edited.name.as_ref() == name => {
-                    let Some(v) = real_param_value(value) else {
-                        return true;
-                    };
-                    if !v.is_finite() || !real_greater_than(v, min) {
-                        return true;
-                    }
-                }
-                ParamRule::RealFiniteGreaterThan { .. } => {}
-                ParamRule::IntegerGreaterOrEqual { name, min } if edited.name.as_ref() == name => {
-                    let Some(v) = int_param_value(value) else {
-                        return true;
-                    };
-                    if v < min {
-                        return true;
-                    }
-                }
-                ParamRule::IntegerGreaterOrEqual { .. } => {}
-                ParamRule::IntegerLessOrEqualConstant { name, max }
-                    if edited.name.as_ref() == name =>
-                {
-                    let Some(v) = int_param_value(value) else {
-                        return true;
-                    };
-                    if v > max {
-                        return true;
-                    }
-                }
-                ParamRule::IntegerLessOrEqualConstant { .. } => {}
-                ParamRule::IntegerArrayElements { base, .. }
-                    if flattened_array_element_name(edited.name.as_ref(), base)
-                        && int_param_value(value).is_none() =>
-                {
-                    return true;
-                }
-                ParamRule::IntegerArrayElements { .. } => {}
-                ParamRule::IntegerArrayElementsInRange {
-                    base,
-                    min,
-                    max,
-                    max_default,
-                    ..
-                } if flattened_array_element_name(edited.name.as_ref(), base) => {
-                    let Some(v) = int_param_value(value) else {
-                        return true;
-                    };
-                    let upper =
-                        block_param_int_value(&self.params.entries, edited.block, max, idx, value)
-                            .unwrap_or(max_default);
-                    if v < min || v > upper {
-                        return true;
-                    }
-                }
-                ParamRule::IntegerArrayElementsInRange { .. } => {}
-                ParamRule::RealArrayElements { base, .. }
-                    if flattened_array_element_name(edited.name.as_ref(), base)
-                        && real_param_value(value).is_none() =>
-                {
-                    return true;
-                }
-                ParamRule::RealArrayElements { .. } => {}
-                ParamRule::RealMatrixElements { base, .. }
-                    if flattened_array_element_name(edited.name.as_ref(), base)
-                        && real_param_value(value).is_none() =>
-                {
-                    return true;
-                }
-                ParamRule::RealMatrixElements { .. } => {}
-                ParamRule::TimeTableMatrix { base, values, .. }
-                    if flattened_array_element_name(edited.name.as_ref(), base) =>
-                {
-                    let Some(v) = real_param_value(value) else {
-                        return true;
-                    };
-                    if !time_table_value_allowed(v, values) {
-                        return true;
-                    }
-                }
-                ParamRule::TimeTableMatrix { .. } => {}
-                ParamRule::TimeTableOffset { base, .. }
-                    if flattened_array_element_name(edited.name.as_ref(), base)
-                        && real_param_value(value).is_none() =>
-                {
-                    return true;
-                }
-                ParamRule::TimeTableOffset { .. } => {}
-                ParamRule::BooleanArrayElements { base, .. }
-                    if flattened_array_element_name(edited.name.as_ref(), base)
-                        && !matches!(value, Value::Boolean(_)) =>
-                {
-                    return true;
-                }
-                ParamRule::BooleanArrayElements { .. } => {}
-                ParamRule::BooleanArrayTrueCountEquals { .. } => {}
-                ParamRule::EnumMembers { name, members }
-                    if edited.name.as_ref() == name && !enum_param_value(value, members) =>
-                {
-                    return true;
-                }
-                ParamRule::EnumMembers { .. } => {}
-                ParamRule::RealGreaterOrEqual { name, min } if edited.name.as_ref() == name => {
-                    let Some(v) = real_param_value(value) else {
-                        return true;
-                    };
-                    if !real_greater_or_equal(v, min) {
-                        return true;
-                    }
-                }
-                ParamRule::RealGreaterOrEqual { .. } => {}
-                ParamRule::RealLessOrEqualConstant { name, max }
-                    if edited.name.as_ref() == name =>
-                {
-                    let Some(v) = real_param_value(value) else {
-                        return true;
-                    };
-                    if !real_less_or_equal(v, max) {
-                        return true;
-                    }
-                }
-                ParamRule::RealLessOrEqualConstant { .. } => {}
-                ParamRule::RealTimesIntegerInclusiveRange {
-                    real,
-                    integer,
-                    min,
-                    max,
-                } if edited.name.as_ref() == real || edited.name.as_ref() == integer => {
-                    let real_value = block_param_real_value(
-                        &self.params.entries,
-                        edited.block,
-                        real,
-                        idx,
-                        value,
-                    );
-                    let integer_value = block_param_int_value(
-                        &self.params.entries,
-                        edited.block,
-                        integer,
-                        idx,
-                        value,
-                    );
-                    if let (Some(real_value), Some(integer_value)) = (real_value, integer_value) {
-                        let scaled = real_value * integer_value as f64;
-                        if !real_greater_or_equal(scaled, min) || !real_less_or_equal(scaled, max) {
-                            return true;
-                        }
-                    }
-                }
-                ParamRule::RealTimesIntegerInclusiveRange { .. } => {}
-                ParamRule::IntegerProductLessOrEqualConstant { left, right, max }
-                    if edited.name.as_ref() == left || edited.name.as_ref() == right =>
-                {
-                    let left_value =
-                        block_param_int_value(&self.params.entries, edited.block, left, idx, value);
-                    let right_value = block_param_int_value(
-                        &self.params.entries,
-                        edited.block,
-                        right,
-                        idx,
-                        value,
-                    );
-                    if let (Some(left_value), Some(right_value)) = (left_value, right_value) {
-                        let Some(product) = left_value.checked_mul(right_value) else {
-                            return true;
-                        };
-                        if product > max {
-                            return true;
-                        }
-                    }
-                }
-                ParamRule::IntegerProductLessOrEqualConstant { .. } => {}
-                ParamRule::RealLessOrEqual { lower, upper }
-                    if edited.name.as_ref() == lower || edited.name.as_ref() == upper =>
-                {
-                    let lower_value = block_param_real_value(
-                        &self.params.entries,
-                        edited.block,
-                        lower,
-                        idx,
-                        value,
-                    );
-                    let upper_value = block_param_real_value(
-                        &self.params.entries,
-                        edited.block,
-                        upper,
-                        idx,
-                        value,
-                    );
-                    if let (Some(lower_value), Some(upper_value)) = (lower_value, upper_value)
-                        && !real_less_or_equal(lower_value, upper_value)
-                    {
-                        return true;
-                    }
-                }
-                ParamRule::RealLessOrEqual { .. } => {}
-                _ => {}
-            }
-        }
-        false
+/// `block` with `params` for its table, and without its ports: a parameter check reads none.
+fn with_params(block: &BlockInstance, params: BlockTable) -> BlockInstance {
+    BlockInstance {
+        id: block.id,
+        class_iri: block.class_iri.clone(),
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        params,
+        decl_order: block.decl_order,
+        instance_iri: block.instance_iri.clone(),
     }
-}
-
-fn flattened_array_element_name(name: &str, base: &str) -> bool {
-    let Some(suffix) = name.strip_prefix(base).and_then(|s| s.strip_prefix('_')) else {
-        return false;
-    };
-    !suffix.is_empty()
-        && suffix
-            .split('_')
-            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-}
-
-fn block_param_real_value(
-    entries: &[ParamEntry],
-    block: BlockId,
-    name: &str,
-    edited_idx: usize,
-    edited_value: &Value,
-) -> Option<f64> {
-    entries
-        .iter()
-        .enumerate()
-        .find(|(_, entry)| entry.block == block && entry.name.as_ref() == name)
-        .and_then(|(idx, entry)| {
-            if idx == edited_idx {
-                real_param_value(edited_value)
-            } else {
-                real_param_value(&entry.value)
-            }
-        })
-}
-
-fn block_param_int_value(
-    entries: &[ParamEntry],
-    block: BlockId,
-    name: &str,
-    edited_idx: usize,
-    edited_value: &Value,
-) -> Option<i64> {
-    entries
-        .iter()
-        .enumerate()
-        .find(|(_, entry)| entry.block == block && entry.name.as_ref() == name)
-        .and_then(|(idx, entry)| {
-            if idx == edited_idx {
-                int_param_value(edited_value)
-            } else {
-                int_param_value(&entry.value)
-            }
-        })
-}
-
-fn real_param_value(value: &Value) -> Option<f64> {
-    match value {
-        Value::Real(v) => Some(*v),
-        Value::Integer(v) => Some(*v as f64),
-        _ => None,
-    }
-}
-
-fn time_table_value_allowed(value: f64, kind: TimeTableValues) -> bool {
-    const SMALL: f64 = 1.0e-37;
-    match kind {
-        TimeTableValues::Real => true,
-        TimeTableValues::Integer => value.is_finite() && (value - value.floor()).abs() < SMALL,
-        TimeTableValues::Boolean => value.abs() < SMALL || (value - 1.0).abs() < SMALL,
-    }
-}
-
-fn int_param_value(value: &Value) -> Option<i64> {
-    match value {
-        Value::Integer(v) => Some(*v),
-        _ => None,
-    }
-}
-
-/// Whether `value` is a member of an enumeration whose members are `members`: an enumeration
-/// value only (`Value::Enum`; the edit's class is already the parameter's, checked by
-/// `set_param`). An ordinal or a string is never one (ruling R2; issue #762 removed the reading of
-/// a string by its last segment).
-fn enum_param_value(value: &Value, members: &[&str]) -> bool {
-    match value {
-        Value::Enum { ordinal, .. } => {
-            usize::try_from(*ordinal).is_ok_and(|ordinal| (1..=members.len()).contains(&ordinal))
-        }
-        _ => false,
-    }
-}
-
-fn real_greater_than(value: f64, min: f64) -> bool {
-    matches!(value.partial_cmp(&min), Some(Ordering::Greater))
-}
-
-fn real_greater_or_equal(value: f64, min: f64) -> bool {
-    matches!(
-        value.partial_cmp(&min),
-        Some(Ordering::Greater | Ordering::Equal)
-    )
-}
-
-fn real_less_or_equal(lower: f64, upper: f64) -> bool {
-    matches!(
-        lower.partial_cmp(&upper),
-        Some(Ordering::Less | Ordering::Equal)
-    )
 }

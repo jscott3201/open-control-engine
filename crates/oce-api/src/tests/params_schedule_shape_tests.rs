@@ -43,7 +43,7 @@ fn shape(block: &dyn Block) -> (usize, usize, Vec<bool>, Vec<bool>, Vec<String>)
     (ins, outs, feeds, reads, roles)
 }
 
-fn literal(kind: ValueType, default: DefaultLiteral) -> Option<Value> {
+pub(super) fn literal(kind: ValueType, default: DefaultLiteral) -> Option<Value> {
     match (kind, default) {
         (_, DefaultLiteral::Real(x)) => Some(Value::Real(x)),
         (_, DefaultLiteral::Integer(x)) => Some(Value::Integer(x)),
@@ -55,7 +55,7 @@ fn literal(kind: ValueType, default: DefaultLiteral) -> Option<Value> {
     }
 }
 
-fn filler(kind: ValueType) -> Option<Value> {
+pub(super) fn filler(kind: ValueType) -> Option<Value> {
     match kind {
         ValueType::Real => Some(Value::Real(1.0)),
         ValueType::Integer => Some(Value::Integer(1)),

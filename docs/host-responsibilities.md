@@ -1037,6 +1037,50 @@ plan (which inputs take settled values, which pulses reach an event input), whic
 re-check (issue #824). It costs a pass over the blocks, connectors and connections, no more than
 the load's own scheduling.
 
+### What a parameter change is checked against
+
+`set_param` makes the check of a load (issue #1354). It judges the block with the new value and with
+every change still pending on it. A value that a load would refuse is refused with
+`OcError::ParamRange`: its `findings`, which `OcError::diagnostics()` returns too, are the errors
+that the load would report, with the same code, subject and text. The parameter, the model and the
+state stay as they were. (`ParamStructural` is another matter: that change needs a reload.)
+
+A load can also give a warning, and so can a change. `set_param` does not return it, because the
+next change may settle it. Read it in one of two places:
+
+- `Engine::param_findings()` gives the warnings about the values that hold now, for the whole model.
+  It counts the changes that are still pending, and may be called in any state of the engine.
+- `Engine::resume` returns a `ResumeReport` whose `findings` are the same list for the values the
+  engine now runs on. The engine runs whether or not you read it.
+
+Ask after a change, not at each frame: each call checks every parameter of the model.
+
+**Several changes of one block.** Each change is checked against the values that hold at that moment,
+so where a rule compares parameters the order counts:
+
+1. Make the changes, and make the refused ones again after the others, until none is left.
+2. If a full pass accepts nothing more, load the model again with the new values. This starts from a
+   fresh state.
+
+`CDL.Integers.Stage` with both `n` and `h` changed may need a value in between, because
+`0.001 <= h * n <= 0.5` must hold at every step.
+
+**A new table for a `TimeTable`.** Four rules hold at every step (issue #1345):
+
+- The times do not fall from one row to the next.
+- A Logical or Integer table starts at time 0.
+- A Logical or Integer table ends before `period`.
+- A Real table with `Extrapolation.Periodic`, which is the default, spans some time.
+
+Retrying the refused changes is enough for ordinary tables, but there are tables that no order of
+changes reaches. The times are compared after `timeScale` has multiplied them, so times that fall as
+they are written can load where two of them round to the same number. A mix of old and new times can
+be such a table too. Then load the model again.
+
+The values on the way are only for a stopped engine, and nothing runs with them: while a change is
+pending the engine refuses every frame (`PendingParameterEdits`), and `resume` takes the last value
+of each parameter.
+
 ## Real parameters are always finite
 
 The engine refuses every non-finite Real parameter value (`NaN`, `+inf`, `-inf`) at every level of a
@@ -1059,7 +1103,8 @@ parameter rules are suppressed, not just range rules: its
 `missing-required-parameter`, `parameter-kind-mismatch` and array/matrix/time-table shape
 diagnostics surface only once the value is fixed. The load fails either way.
 
-At rest, `set_param` returns `OcError::ParamRange` and leaves the parameter unchanged. A crafted
+At rest, `set_param` returns `OcError::ParamRange` with the same finding and leaves the parameter
+unchanged. A crafted
 state snapshot cannot reintroduce a non-finite value: snapshots are compared bit-exactly against the
 loaded, already-checked parameters and never restore parameter values.
 
@@ -1129,9 +1174,9 @@ out a valve or a relay.
 - **At a load** the engine gives a warning. Read `LoadReport::warnings` after each load: the entry
   has the code `parameter-out-of-range` and names the block, the `period` and its limit, but not
   the period that is used.
-- **At a parameter change** there is no message: `set_param` and `resume` succeed, and no frame
-  reports it, so check `period >= 2 * minTruFalHol` yourself before you change either parameter,
-  with both values that then hold.
+- **At a parameter change** `set_param` accepts the value. The same warning is then in
+  `Engine::param_findings()` and in the report that `resume` returns
+  ([see above](#what-a-parameter-change-is-checked-against)). No frame reports it.
 - **An authored file** (`.oce` or its JSON form) with such values is refused with
   `parameter-out-of-range`. So a CXF document that loads can be refused as an authored file.
 
