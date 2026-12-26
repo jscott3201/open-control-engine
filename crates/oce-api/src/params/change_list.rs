@@ -84,25 +84,27 @@ impl Engine {
     /// let feedback = "http://example.org#m.b.feedbackDelay";
     /// engine.halt()?;
     /// let report = engine.set_params(&[
-    ///     (debounce, Value::Real(1.0)),
-    ///     (feedback, Value::Real(2.0)),
+    ///     (debounce, Value::Real(2.0)),
+    ///     (feedback, Value::Real(1.0)),
     /// ])?;
+    /// // The changes are made. A load of these values warns that `feedbackDelay` is too short.
     /// for finding in &report.findings {
     ///     println!("{}: {}", finding.severity, finding.message);
     /// }
+    /// assert_eq!(report.findings.len(), 1);
     ///
     /// // One change that cannot be made refuses the list, and the error names every cause.
     /// let refused = engine.set_params(&[
-    ///     (debounce, Value::Real(3.0)),
-    ///     (feedback, Value::Real(-1.0)),
+    ///     (debounce, Value::Integer(3)),
+    ///     (feedback, Value::Real(4.0)),
     ///     ("http://example.org#m.b.delay", Value::Real(1.0)),
     /// ]);
     /// let Err(OcError::ParamsRefused(refused)) = refused else {
     ///     panic!("two of the changes cannot be made");
     /// };
     /// let causes: Vec<_> = refused.refusals().map(|refusal| refusal.cause).collect();
-    /// assert_eq!(causes, [ParamRefusalCause::Range, ParamRefusalCause::UnknownPath]);
-    /// assert!(matches!(engine.get_param(debounce)?, Value::Real(held) if held == 1.0));
+    /// assert_eq!(causes, [ParamRefusalCause::UnknownPath, ParamRefusalCause::Type]);
+    /// assert!(matches!(engine.get_param(feedback)?, Value::Real(held) if held == 1.0));
     /// # Ok(())
     /// # }
     /// ```
