@@ -56,6 +56,31 @@ Omit `heavy` where unavailable. External checks need network access; they
 check HTTP responses, not remote fragment IDs. Inspect the linked sections
 when changing references.
 
+The same run measures the look of the built pages (`tests/theme.mjs`). On six
+pages it reads the contrast of every text and of the focus ring in the light
+theme, the dark theme and high contrast, and of paper printed from the dark
+theme, and prints the lowest value of each kind. For every page outside the Rust
+reference it asks the browser which font drew each sign, and checks that no
+request leaves the site. A sign that none of our fonts drew fails the run until
+it is on the `fallback` list there, with a reason.
+
+## Theme and fonts
+
+`src/theme/` has the colours, the type and the fonts, and nothing in it depends on
+the rest of the site. Its stylesheet is a copy: the header names the commit and
+lists what differs, and a colour changes at the master first. `src/guide.css` has
+only the layout of this site and takes every colour from the theme. Check a new
+colour in all three looks, and in print from the dark theme.
+
+The fonts are IBM's own split files from the folder `fonts/split/woff2/` of its
+packages. Their `unicode-range` values come from the stylesheets in the same
+folder, for example `IBMPlexSans-Regular.css`; those in the package's `css/`
+folder do not match the files. To update a family, replace all its files from
+one release of IBM's package, then `LICENSE.txt`, the ranges, `SHA256SUMS` and
+the versions in
+[the notices](../THIRD-PARTY-NOTICES.md#ibm-plex-in-the-documentation-website).
+Copy the files: IBM's packages run a telemetry program when npm installs them.
+
 ## Dependency overrides
 
 Three packages that others bring in are held at patched versions by `overrides`

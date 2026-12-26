@@ -22,8 +22,9 @@ export default defineConfig({
     favicon: '/mark.svg',
     sidebar,
     // Deep Rust indentation otherwise leaves no room to wrap at phone widths.
-    expressiveCode: { defaultProps: { wrap: true, preserveIndent: false } },
-    customCss: ['./src/guide.css'],
+    // One set of code colours serves the light theme and high contrast, which asks for 7 to 1.
+    expressiveCode: { defaultProps: { wrap: true, preserveIndent: false }, minSyntaxHighlightingColorContrast: 7 },
+    customCss: ['./src/theme/theme.css', './src/guide.css'],
     components: {
       Hero: './src/Welcome.astro', Footer: './src/Footer.astro', Banner: './src/Banner.astro',
       Search: './src/Search.astro',
