@@ -4,7 +4,7 @@
 //!   its receipt byte-identical to one under the defaults; one unit lower, it is refused;
 //! - the order of the budgets, and that they come before the subject's parameter trials and every
 //!   mutant check;
-//! - what the load bytes count;
+//! - what the load bytes count, and that they cover the longest list of parameter edits;
 //! - that no host can raise a budget past its default.
 
 mod support;
@@ -122,8 +122,8 @@ fn hysteresis_set(params: &[&str]) -> String {
 
 #[test]
 fn an_over_budget_set_is_refused_before_its_parameter_edits_are_tried() {
-    // Ruling 6: the subject's band is (1, 2), so uHigh 0.5 is refused in every pass, but each
-    // budget, checked first, wins over that refusal.
+    // Ruling 6: the subject's band is (1, 2), so uHigh 0.5 is refused, but each budget,
+    // checked first, wins over that refusal.
     let hysteresis = subject("hysteresis");
     let set = hysteresis_set(&[r#""uHigh": 0.5"#]);
     let error = run_with(&set, &hysteresis, &VerifyOptions::default()).expect_err("refused");
@@ -217,6 +217,56 @@ fn the_load_bytes_count_each_distinct_edit_list_once() {
     assert!(error.detail().contains("equivalent fresh-load work"));
     // A host may lower a budget to zero; nothing is then loaded past the subject's first load.
     assert_eq!(at(0).expect_err("zero").code(), "too-many-load-bytes");
+}
+
+/// A scenario's list is longest with 256 edits of the set and 256 of its own. Each edit here moves
+/// one of the last 512 times of a table past the next one, so single edits would have to wait for
+/// each other (issue #1370). The set is charged three loads in each execution mode, for the bind,
+/// the trial and the run. The whole run stays within two loads for each one charged, so the budget
+/// bounds the work of the edits too, whatever their number.
+#[test]
+fn the_load_bytes_cover_the_longest_edit_list_on_a_table_of_many_rows() {
+    for rows in [513_u32, 1_000] {
+        let times: Vec<f64> = (0..rows).map(|row| f64::from(row) * 60.0).collect();
+        let table = support::time_tables::time_table(&times, 1.0, 1e6);
+        let edits = |from: u32| -> String {
+            let edits: Vec<String> = (from..from + 256)
+                .map(|row| format!(r#""tab.table_{row}_1": {}"#, row * 60 + 30))
+                .collect();
+            edits.join(", ")
+        };
+        let set = format!(
+            r#"{{"schema": "oce/vectors/v1", "clock": {{"step_s": 60, "horizon_s": 120}}, "params": {{{}}}, "scenarios": [{{"name": "s", "params": {{{}}}, "inputs": {{}}, "expect": [{{"output": "y", "from_s": 0, "to_s": 0, "equals": 0}}]}}]}}"#,
+            edits(rows - 511),
+            edits(rows - 255),
+        );
+        let bytes = u64::try_from(2 * table.len()).expect("fits");
+        let at = |load_bytes| {
+            run_with(
+                &set,
+                &table,
+                &with_limits(budgets(6, 3, load_bytes, 3 * bytes)),
+            )
+        };
+        let over = at(3 * bytes - 1).expect_err("one byte past");
+        assert_eq!(over.code(), "too-many-load-bytes");
+        let load = allocation_counter::measure(|| {
+            oce_api::Engine::new()
+                .load_cxf(&table)
+                .map(drop)
+                .expect("loads");
+        });
+        let mut run = None;
+        let cost = allocation_counter::measure(|| run = Some(at(3 * bytes)));
+        let receipt = run.expect("ran").expect("at the bound").receipt;
+        let scenario = support::only_scenario(&receipt);
+        assert_eq!(scenario.params.len(), 512);
+        assert!(receipt.header.passed, "{scenario:?}");
+        assert!(
+            cost.bytes_total < 12 * load.bytes_total && cost.count_total < 12 * load.count_total,
+            "{rows} rows: {cost:?} for the set, {load:?} for one load"
+        );
+    }
 }
 
 /// `bytes` padded with trailing spaces to `len` bytes: the same document, larger.

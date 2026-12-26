@@ -354,7 +354,7 @@ scenario runs. Any failure is an error (exit 2, no receipt), never a failed scen
    `subject-load-failed`, and its detail names the mode.
 5. **Parameters.** Each scenario's effective edits are resolved and ordered (decision 14).
    *(Amended 2026-11-10, owner ruling with GitHub #558:)* and tried, on a fresh engine,
-   by the passes of decision 14, so `param-refused` is found here, before any frame of any
+   as decision 14 says, so `param-refused` is found here, before any frame of any
    scenario runs (reading 8). *(Amended 2026-11-11, work-budget ruling 7:)* each distinct effective
    edit list is tried once, in the order of the first scenario that has it, and a refusal names
    that scenario. *(Amended 2026-12-25, issue #1279:)* once in each execution mode. An edit that
@@ -740,7 +740,7 @@ receipt.
 | `unknown-input`, `ambiguous-input`, `duplicate-input`, `input-not-supplied` | bind | input names |
 | `unknown-output`, `ambiguous-output` | bind | output names |
 | `param-path-unknown`, `param-path-ambiguous`, `param-path-duplicate` | bind | a parameter key that matches nothing, matches several, or resolves to the parameter another key of the same map names |
-| `param-refused` | bind | an edit the engine still refuses when a pass applies nothing (decision 14), with the `OcError` class: `param-range`, `param-type` or `param-structural` *(amended 2026-11-10, reading 2)* |
+| `param-refused` | bind | the engine refuses the edits, judged by the values that hold after all of them (decision 14), with the class of the first cause: `param-range`, `param-type` or `param-structural` *(amended 2026-11-10, reading 2, and 2026-12-26, issue #1370)* |
 | `value-type-mismatch`, `value-not-representable` | bind | a JSON value its port or parameter type cannot take |
 | `enum-port-unsupported`, `unsupported-port-type` | bind | an Enum boundary input or output (until #465), a String port |
 | `too-many-frames` | bind | the total frame budget |
@@ -1023,27 +1023,33 @@ state", scoped to values a host can already read. Rejected: a snapshot digest in
   one map that resolve to the same parameter are `param-path-duplicate`.
 - **Override.** A scenario's map overrides the set's by **resolved path**, whatever either
   spelling was. The effective edits of a scenario are the union, one value per path.
-- **Order.** `set_param` checks class rules against the table as it stands
-  (`crates/oce-api/src/params/class_rules.rs`: `Reals.Hysteresis` requires `uLow <= uHigh`), so
-  the result depends on the order of edits, and the canonical form sorts keys. The edits are
-  therefore applied inside one halt, in passes: each pass tries the remaining edits in ascending
-  canonical-path byte order; a refused edit leaves the table unchanged and waits for the next
-  pass; a pass that applies nothing ends it, and the first edit still waiting is `param-refused`.
-  Then `resume`. The order is a function of the resolved paths and values alone.
-- **Limitation.** The passes can refuse a table that only another order of edits reaches: an edit
-  applied in an early pass can make a later one invalid where the reverse order would not. That
-  is `param-refused` too. It is accepted and documented, not worked around: such a vector splits
-  the edits across scenarios, or the subject is emitted with the values. *(Ruled 2026-11-09.)*
+- **Only the final values are judged.** The edits are handed over as one list
+  (`Engine::set_params`) inside one halt, then `resume`. Each block is judged once, with every edit
+  in place, as a load of the subject with these values judges it, so `param-refused` means that such
+  a load refuses the values, or that they need a reload. No edit is judged on its way, and no order
+  counts.
+- **A refusal** names every cause, each with its parameters. The error carries the class and the
+  path of the first cause in canonical-path byte order; its detail gives the text of up to eight
+  errors, and counts the others.
+- *(Amended 2026-12-26, issue #1370. Before, the note ruled an order and a limitation (2026-11-09):
+  `set_param` checks class rules against the table as it stands (`Reals.Hysteresis` requires
+  `uLow <= uHigh`), so the edits were applied in passes. Each pass tried the remaining edits in
+  ascending canonical-path byte order; a refused edit waited for the next pass; a pass that
+  applied nothing ended it, and the first edit still waiting was `param-refused`. The passes could
+  refuse a table that only another order of edits reaches, and that was accepted and documented:
+  such a vector split the edits across scenarios, or the subject was emitted with the values. Issue
+  #1345 found tables that no order reaches, and #1354 that a long table took minutes. A list that
+  the passes refused for that reason alone is now accepted; no other verdict moves.)*
 - **Echo.** The receipt lists the effective edits by canonical path. `Engine::content_id` moves
   with any applied parameter bit, so such a scenario also records the `content_id` it ran under;
   the header's is the subject's as loaded.
 
-At most 256 parameters per map, which bounds the passes *(ruled 2026-11-09)*. Rejected: file order
-(the canonical form has none); one pass in path order (lowering both hysteresis thresholds would
-be refused: `uHigh` sorts first and would drop below the old `uLow`); override by spelling
-(`persist.delayTime` and its full path would both apply); the edited id in the header (a set can
-have several; the registry keys on the document); set-level parameters only (a threshold-edge
-scenario wants its own).
+At most 256 parameters per map *(ruled 2026-11-09, then to bound the passes; kept 2026-12-26)*.
+Rejected: file order (the canonical form has none); one edit after the other in path order
+(lowering both hysteresis thresholds would be refused: `uHigh` sorts first and would drop below the
+old `uLow`); override by spelling (`persist.delayTime` and its full path would both apply); the
+edited id in the header (a set can have several; the registry keys on the document); set-level
+parameters only (a threshold-edge scenario wants its own).
 
 **15. Each scenario runs on a fresh engine.** As of #569, each trial and scenario starts
 from its document's validated seed, with independent parameters, state and clock. Release the
@@ -1407,7 +1413,7 @@ content ids and blob bytes; `crates/oce-api/tests/engine_0_5_0_artefacts.rs` is 
 - **`.cxf.json`.** `oce-cli`'s `form_of` reads every `.json` as the wire form (decision 34).
 - **Parameter edits are order-dependent.** `set_param` checks class rules against the current
   table, which the outline's "applied through halt, `set_param`, resume" leaves open (decision
-  14).
+  14). *(Settled 2026-12-26, issue #1370: one call makes all edits, so no order counts.)*
 - **Numeric `equals`.** The outline's "31 Real `equals` windows" came from a stale clone. At
   `124427b` 45 windows carry a non-Boolean `equals`, all in one routine; no fault vector has one.
 
@@ -1553,7 +1559,8 @@ decided as recommended, the review's amendments included.
 (2026-11-09):
 
 - Pass-ordered parameter edits may refuse a table that only another order reaches. Kept, as a
-  documented limitation with the code `param-refused` (decision 14).
+  documented limitation with the code `param-refused` (decision 14). *(Gone 2026-12-26, issue
+  #1370: only the final values are judged.)*
 - The canonical real spelling's thresholds were written from memory of Rust's formatter. The
   paragraph is marked to be confirmed against the implementation, and the code's behaviour is
   written back into this note in that PR (decision 16). *(Confirmed in GitHub #541: both
@@ -1570,12 +1577,15 @@ consistent with the note. They are normative from here, so parts 3 and 4 inherit
 1. **`replay-failed` causes.** The table's five causes stand. `source` is `ReplayError::Source`.
    `engine-setup` is everything `Replay::new` refuses, every facade setup call that fails after a
    successful load (a scenario's fresh load, `content_id`, `input_definitions`, `frame_slots`, the
-   parameter `halt` and `resume`, a `set_param` refusal that is not about the edit's value), and
+   parameter `halt` and `resume`, a refusal of `set_params` that is not about the edits), and
    every replay error the table does not name.
 2. **`param-refused`'s class** *(confirmed by the owner).* The closed table `param-range`
-   (`OcError::ParamRange`: outside the declared bounds, or a class rule such as `uLow <= uHigh`),
-   `param-type` (`OcError::ParamType`) and `param-structural` (`OcError::ParamStructural`), carried
-   as the refusal's cause. Any other refusal of `set_param` is `replay-failed` with `engine-setup`.
+   (`ParamRefusalCause::Range`: outside the declared bounds, or a class rule such as
+   `uLow <= uHigh`), `param-type` (`ParamRefusalCause::Type`) and `param-structural`
+   (`ParamRefusalCause::Structural`), carried as the refusal's cause. Any other refusal of
+   `set_params` is `replay-failed` with `engine-setup`. *(Amended 2026-12-26, issue #1370: the
+   causes of one list. Before, it named the `OcError` variants of `set_param`, which a list of one
+   edit still gives.)*
 3. **A frame replay refused for a missing input** (`RefusalCause::MissingInput`) has no
    `EngineRefusal` class for a `frame-refused` record. It cannot happen: every vector input is a
    step list from `t = 0`, which is always current. If it did, it is `replay-failed` with the cause
@@ -1601,11 +1611,11 @@ consistent with the note. They are normative from here, so parts 3 and 4 inherit
    (`compare-refused`, cause `work-limit-exceeded`) with no receipt. Generate candidates on
    demand; groups, assignments and the reusable search queue are linear in rows plus expectations.
 8. **`param-refused` is found at bind** *(ruled by the owner).* Binding tries every scenario's
-   effective edits, in file order, on a fresh engine by decision 14's passes, before any
+   effective edits, in file order, on a fresh engine as decision 14 says, before any
    frame of any scenario runs. *(Amended 2026-11-11, work-budget ruling 7: each distinct effective
    edit list is tried once, in the order of the first scenario that has it. That scenario is the
    one a refusal names either way, so no refusal or receipt byte changes.)* The run applies the
-   same edits to the scenario's own fresh engine by the same passes. For part 3: a mutant's run
+   same edits to the scenario's own fresh engine in the same way. For part 3: a mutant's run
    applies the same edits; a mutant whose class rules refuse an edit the subject admits is an
    invalid mutant, found at bind *(ruled 2026-11-11; [part 3's readings](#part-3s-readings))*.
 9. **Bind order.** Load, then the boundary ports (an Enum or String port, judged before any name
@@ -1645,7 +1655,7 @@ It is an **invalid mutant**, found **at bind**, before any frame runs: an error 
 parameter's canonical path, and a cause: `param-range` (its class rules refuse the value),
 `param-type` (it has the parameter with another type), `param-structural` (structural in the
 mutant) or `param-path-unknown` (it lacks the parameter). Each distinct effective edit list is
-tried once per mutant on a fresh engine of it, by decision 14's passes. The order is fixed:
+tried once per mutant on a fresh engine of it, as decision 14 says. The order is fixed:
 mutants in file order, after each one's load, boundary and content id; for each mutant, the
 lists in the order of the first scenario that has each. Two lists are one when they name the
 same paths in the same order with values of the same kind and bits. A set with no edit needs no

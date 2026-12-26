@@ -13,7 +13,7 @@ use crate::{
 #[path = "../tests/support/receipt_cases.rs"]
 mod receipt_cases;
 #[path = "../tests/support/mod.rs"]
-mod support;
+pub(crate) mod support;
 use support::{body, edited, load, subject};
 
 #[derive(Default, Debug, PartialEq)]

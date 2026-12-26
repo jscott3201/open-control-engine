@@ -20,7 +20,7 @@ use oce_diag::{DiagCode, Diagnostic, quoted_identifier};
 use oce_model::{BlockInstance, ModelGraph, Value, enum_descriptor};
 
 use super::params::check_rule;
-use super::params_flattened::push_range_error;
+use super::params_flattened::range_error;
 use super::{block_subject_of, params_kinds};
 
 /// Check raw resolved block parameters against the registry-published class rules.
@@ -66,13 +66,15 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
                 *ordinal == 0 || *ordinal as usize > descriptor.members.len()
             })
         {
-            push_range_error(
-                blk,
-                diags,
-                format!(
-                    "enum parameter `{name}` on block `{}` is outside its canonical descriptor",
-                    quoted_identifier(&blk.class_iri),
-                    name = quoted_identifier(name.as_ref())
+            diags.push_about(
+                [name.clone()],
+                range_error(
+                    blk,
+                    format!(
+                        "enum parameter `{name}` on block `{}` is outside its canonical descriptor",
+                        quoted_identifier(&blk.class_iri),
+                        name = quoted_identifier(name.as_ref())
+                    ),
                 ),
             );
         }
@@ -94,8 +96,10 @@ pub(crate) fn check_block(blk: &BlockInstance, limits: &[ParamLimits], diags: &m
         .iter()
         .chain(limits.map_or(&[][..], |row| row.rules));
     match limits.and_then(|row| WorkedOut::of(blk, row.judged_when_left_out)) {
-        None => rules.for_each(|rule| check_rule(blk, *rule, diags)),
-        Some(worked_out) => rules.for_each(|rule| worked_out.check_rule(blk, *rule, diags)),
+        None => rules.for_each(|rule| diags.judge(*rule, |diags| check_rule(blk, *rule, diags))),
+        Some(worked_out) => rules.for_each(|rule| {
+            diags.judge(*rule, |diags| worked_out.check_rule(blk, *rule, diags));
+        }),
     }
     // Advisory, beside the class rules and not one of them (issue #879).
     super::stage_hold::check_stage_zero_hold(blk, diags);

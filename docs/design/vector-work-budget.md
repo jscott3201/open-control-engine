@@ -222,9 +222,26 @@ run a hostile file would ask for.
 
 ## What the budgets leave bounded elsewhere
 
-- **Parameter passes.** Each trial and each run applies its edits inside one halt, in passes, and
-  a pass that applies nothing refuses. The work per edit list stays within a constant of the load
-  before it:
+- **Parameter edits.** *(Rewritten 2026-12-26, issue #1370.)* Each trial and each run hands its
+  edits to the engine as one list, inside one halt. The load bytes bound this work: `D * (1 + e + s)`
+  charges each trial and each run as a fresh load, and applying a list stays within twice that load,
+  whatever the length of the list:
+  - Each block that the list touches is judged once, with every edit in place: one copy of its
+    parameter table, one check of it and one trial instance.
+  - The report of the call and the one `resume` that follows check the parameters of the document
+    once each, and `resume` builds the blocks once.
+  - An edit list names each parameter once (`param-path-duplicate`), and holds at most 512 edits:
+    two maps of 256.
+
+  Measured in `release`, the whole `oce verify` run of one scenario whose list raises the last 512
+  times of a table (all of them but the first in a shorter one): 3 ms for 24 rows, 4 ms for 100,
+  6 ms for 256, 9 ms for 512, 13 ms for 1,000 and 54 ms for 5,000. Two tests hold the work by what
+  is allocated: `the_longest_list_costs_at_most_two_of_the_loads_it_is_charged_as`
+  (`src/parameters_tests.rs` in `oce-verify`) and
+  `the_load_bytes_cover_the_longest_edit_list_on_a_table_of_many_rows` (`tests/work_budgets.rs`).
+
+  *Before, the edits were applied in passes, and the text read:* a pass that applies nothing
+  refuses. The work per edit list stays within a constant of the load before it:
   - **An attempt is cheap.** `Engine::set_param` checks one edit against its class's
     `param_rules()`. Each rule reads the edited value and, for the cross-parameter rules
     (`RealLessOrEqual`, `IntegerProductLessOrEqualConstant`, `RealTimesIntegerInclusiveRange`),
@@ -247,7 +264,7 @@ run a hostile file would ask for.
     for 512: each time waits for the one in the next row, and the byte order of the paths tries
     most rows before the next one. Measured in `release`, one scenario, trials and both runs
     together: 12 ms, 0.7 s, 12 s and 98 s, against 2 ms, 10 ms, 120 ms and 1.1 s before. No budget
-    counts this work.)*
+    counts this work.)* *(Settled 2026-12-26, issue #1370: there are no passes.)*
   - **One resume per apply.** The single resume that follows re-instantiates the blocks once.
 - **Diagnostic matching and trace memory.** Both are bounded per scenario by the replay's
   `max_trace_bytes`. A run holds one trace at a time unless the caller sets

@@ -1,6 +1,7 @@
 //! Validation helpers for flattened CDL array and matrix parameters.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::findings::Findings;
 use oce_blocks::{MAX_RESOLVED_PORT_WIDTH, TimeTableValues};
@@ -237,9 +238,10 @@ pub(super) fn check_time_table_matrix(
     let mut times = Vec::new();
     for (&(row, col), &value) in &cells {
         let Some(value) = real_value(value) else {
-            push_range_error(
+            push_range_error_about(
                 blk,
                 diags,
+                [cell(rule.base, row, col)],
                 format!(
                     "parameter `{}_{}_{}` on block `{}` must be numeric",
                     rule.base, row, col, blk.class_iri
@@ -249,9 +251,10 @@ pub(super) fn check_time_table_matrix(
         };
         if col == 1 {
             if !value.is_finite() {
-                push_range_error(
+                push_range_error_about(
                     blk,
                     diags,
+                    [cell(rule.base, row, 1)],
                     format!(
                         "time cell `{}_{}_1` on block `{}` must be finite; got {value}",
                         rule.base, row, blk.class_iri
@@ -275,9 +278,14 @@ pub(super) fn check_time_table_matrix(
     let scaled_times: Vec<f64> = times.iter().map(|time| time * time_scale).collect();
     for idx in 1..scaled_times.len() {
         if scaled_times[idx] < scaled_times[idx - 1] {
-            push_range_error(
+            push_range_error_about(
                 blk,
                 diags,
+                [
+                    cell(rule.base, idx + 1, 1),
+                    cell(rule.base, idx, 1),
+                    rule.time_scale.into(),
+                ],
                 format!(
                     "table `{}` on block `{}` must have nondecreasing time values; row {} is \
                      before row {}",
@@ -291,7 +299,7 @@ pub(super) fn check_time_table_matrix(
         }
     }
     if let Some(period_name) = rule.period {
-        validate_periodic_step_table(blk, diags, rule.base, period_name, &times, &scaled_times);
+        validate_periodic_step_table(blk, diags, &rule, period_name, &times, &scaled_times);
     }
     if let Some(extrapolation_name) = rule.extrapolation {
         let periodic =
@@ -300,9 +308,15 @@ pub(super) fn check_time_table_matrix(
             && scaled_times.len() > 1
             && scaled_times[scaled_times.len() - 1] <= scaled_times[0]
         {
-            push_range_error(
+            push_range_error_about(
                 blk,
                 diags,
+                [
+                    cell(rule.base, 1, 1),
+                    cell(rule.base, scaled_times.len(), 1),
+                    rule.time_scale.into(),
+                    extrapolation_name.into(),
+                ],
                 format!(
                     "periodic table `{}` on block `{}` must span a positive time range",
                     rule.base, blk.class_iri
@@ -507,9 +521,10 @@ fn check_table_output_value(
     match kind {
         TimeTableValues::Real => {}
         TimeTableValues::Integer if integer_encoded(value) => {}
-        TimeTableValues::Integer => push_range_error(
+        TimeTableValues::Integer => push_range_error_about(
             blk,
             diags,
+            [cell(base, row, col)],
             format!(
                 "table value `{base}_{row}_{col}` on block `{}` must encode an Integer; got \
                  {value}",
@@ -518,9 +533,10 @@ fn check_table_output_value(
         ),
         TimeTableValues::Boolean
             if (value.abs() < TIMETABLE_SMALL) || ((value - 1.0).abs() < TIMETABLE_SMALL) => {}
-        TimeTableValues::Boolean => push_range_error(
+        TimeTableValues::Boolean => push_range_error_about(
             blk,
             diags,
+            [cell(base, row, col)],
             format!(
                 "table value `{base}_{row}_{col}` on block `{}` must encode Boolean 0 or 1; got \
                  {value}",
@@ -540,18 +556,20 @@ fn integer_encoded(value: f64) -> bool {
 fn validate_periodic_step_table(
     blk: &BlockInstance,
     diags: &mut Findings,
-    base: &str,
+    rule: &TimeTableRule,
     period_name: &str,
     unscaled_times: &[f64],
     scaled_times: &[f64],
 ) {
+    let base = rule.base;
     if unscaled_times
         .first()
         .is_some_and(|first| first.abs() >= TIMETABLE_SMALL)
     {
-        push_range_error(
+        push_range_error_about(
             blk,
             diags,
+            [cell(base, 1, 1)],
             format!(
                 "table `{base}` on block `{}` must start at time 0 for periodic step lookup",
                 blk.class_iri
@@ -568,9 +586,14 @@ fn validate_periodic_step_table(
         .last()
         .is_some_and(|last| period - *last <= TIMETABLE_SMALL)
     {
-        push_range_error(
+        push_range_error_about(
             blk,
             diags,
+            [
+                cell(base, scaled_times.len(), 1),
+                rule.time_scale.into(),
+                period_name.into(),
+            ],
             format!(
                 "last time stamp in table `{base}` on block `{}` must be smaller than \
                  `{period_name}`",
@@ -600,8 +623,25 @@ pub(super) fn boolean_value(value: &Value) -> Option<bool> {
 }
 
 pub(super) fn push_range_error(blk: &BlockInstance, diags: &mut Findings, message: String) {
-    diags.push(
-        Diagnostic::error(DiagCode::ParameterOutOfRange, message)
-            .with_subject(block_subject_of(blk)),
-    );
+    diags.push(range_error(blk, message));
+}
+
+/// [`push_range_error`] about the parameters `names`, where the rule being judged reads others too.
+pub(super) fn push_range_error_about(
+    blk: &BlockInstance,
+    diags: &mut Findings,
+    names: impl IntoIterator<Item = Arc<str>>,
+    message: String,
+) {
+    diags.push_about(names, range_error(blk, message));
+}
+
+/// The name of one cell of the table `base`.
+fn cell(base: &str, row: usize, col: usize) -> Arc<str> {
+    format!("{base}_{row}_{col}").into()
+}
+
+/// The error that a value of `blk` is outside its limits.
+pub(super) fn range_error(blk: &BlockInstance, message: String) -> Diagnostic {
+    Diagnostic::error(DiagCode::ParameterOutOfRange, message).with_subject(block_subject_of(blk))
 }

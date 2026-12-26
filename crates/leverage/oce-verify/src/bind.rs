@@ -33,11 +33,11 @@
 //!    refuses is `subject-load-failed` too, and the detail names the mode.
 //! 6. **The parameter edits.** Each distinct effective edit list (decision 14: a scenario's map
 //!    overrides the set's by resolved path; [`crate::edit_lists`]) is tried once, in the order of
-//!    the first scenario that has it, on a fresh engine of each execution mode by the passes of
-//!    [`crate::parameters`], so an edit no pass admits is `param-refused` here, at the first
-//!    scenario holding it, before any frame of any scenario runs (owner rulings of 2026-11-10,
-//!    and of 2026-11-11 for trying a list once). The run applies the same edits to its own fresh
-//!    engine again, by the same deterministic passes.
+//!    the first scenario that has it, on a fresh engine of each execution mode as
+//!    [`crate::parameters`] says, so a list the engine refuses is `param-refused` here, at the
+//!    first scenario holding it, before any frame of any scenario runs (owner rulings of
+//!    2026-11-10, and of 2026-11-11 for trying a list once). The run applies the same edits to its
+//!    own fresh engine again, with the same result.
 //! 7. **The mutants** ([`crate::mutants`]): the bytes supplied against the set's listing and the
 //!    byte bound, then each listed mutant in file order loaded, held to the subject's boundary and
 //!    content id, and given every distinct edit list.
@@ -337,8 +337,8 @@ pub(crate) fn engine_version(version: EngineVersion) -> String {
     format!("{major}.{minor}.{patch}")
 }
 
-/// Try `edits` on a fresh engine by the passes the run applies them with, so a refusal
-/// is found at bind (step 6). Nothing is loaded for an empty list.
+/// Try `edits` on a fresh engine as the run applies them, so a refusal is found at bind (step 6).
+/// Nothing is loaded for an empty list.
 ///
 /// # Errors
 /// `param-refused`, or `replay-failed` with the cause `engine-setup` for a facade refusal that is

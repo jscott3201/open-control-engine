@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod funnel_cases;
+pub mod time_tables;
 
 use std::path::PathBuf;
 

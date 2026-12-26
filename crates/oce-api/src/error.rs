@@ -13,7 +13,7 @@ pub(crate) fn display_subject(subject: Option<&str>) -> String {
 
 /// What the message of a refused parameter change says after the parameter: the text of the first
 /// finding, already escaped by the check that wrote it, cut to a fixed length.
-fn first_finding(findings: &[Diagnostic]) -> String {
+pub(crate) fn first_finding(findings: &[Diagnostic]) -> String {
     findings.first().map_or_else(String::new, |finding| {
         format!(": {}", identifier_excerpt(&finding.message))
     })
@@ -110,7 +110,8 @@ pub enum OcError {
         /// Human-readable detail.
         detail: String,
     },
-    /// `set_param` attempted while `Running` (CDL §7.4.2: params never change while advancing).
+    /// `set_param` or `set_params` attempted while `Running` (CDL §7.4.2: params never change while
+    /// advancing).
     #[error("cannot set parameter '{path}' while Running; halt() first (CDL §7.4.2)")]
     ParamWhileRunning {
         /// The dotted instance path of the parameter.
@@ -135,6 +136,11 @@ pub enum OcError {
         /// same code, subject and text (issue #1354). Never empty.
         findings: Vec<Diagnostic>,
     },
+    /// A list of two or more changes that `set_params` refused: none of them was made, and the
+    /// payload names every cause with its parameters (issue #1370). A list of one change gives the
+    /// error of `set_param` instead. [`OcError::diagnostics`] returns the findings of every cause.
+    #[error("{0}")]
+    ParamsRefused(crate::RefusedParams),
     /// A `set_param` value whose type does not match the parameter's declared type (no coercion).
     #[error("parameter '{path}' type mismatch")]
     ParamType {
@@ -325,10 +331,10 @@ impl OcError {
     /// A rejected load already knows why it rejected — [`Diagnostic`] carries a stable
     /// [`code`](Diagnostic::code), a severity, the offending subject, and a message. A refused
     /// parameter change carries the same diagnostics as a load of its values
-    /// ([`Self::ParamRange`]). Two variants are a load's own, and until this accessor existed only
-    /// one of those two could be read through this crate: `Validate`'s payload is a struct with a
-    /// public field, which Rust
-    /// reaches through a type the caller cannot name, while `Cxf`'s sits in a tuple variant, which
+    /// ([`Self::ParamRange`], [`Self::ParamsRefused`]). Two variants are a load's own, and until
+    /// this accessor existed only one of those two could be read through this crate: `Validate`'s
+    /// payload is a struct with a public field, which Rust reaches through a type the caller
+    /// cannot name, while `Cxf`'s sits in a tuple variant, which
     /// needs the variant path and therefore a dependency on `oce-cxf`. That asymmetry was an
     /// accident of how the two errors happen to be shaped, and it fell on the wrong side: the
     /// resolver arm is where the composite-contract rejections land, and its `Display` is a bare
@@ -366,6 +372,7 @@ impl OcError {
             Self::Cxf(oce_cxf::CxfError::Validation(diagnostics)) => diagnostics,
             Self::Validate(error) => &error.diagnostics,
             Self::ParamRange { findings, .. } => findings,
+            Self::ParamsRefused(refused) => refused.findings(),
             Self::LoadContext(context) => context.source.diagnostics(),
             _ => &[],
         }

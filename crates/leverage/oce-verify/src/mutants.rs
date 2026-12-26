@@ -22,10 +22,10 @@
 //!    id against the subject's as loaded: `mutant-identical` when they are equal; then the
 //!    scenarios' parameter edits (owner ruling of 2026-11-11): each distinct effective edit list
 //!    ([`crate::edit_lists`]), in the order of the first scenario that has it, is applied to a
-//!    fresh engine of the mutant
-//!    by decision 14's passes, so a mutant that refuses an edit the subject admits (its class
-//!    rules refuse the value, or it lacks the parameter, or has it with another type, or as a
-//!    structural parameter) is `mutant-param-refused`. Drop its seed after validation.
+//!    fresh engine of the mutant in one step (decision 14), so a mutant that refuses an edit the
+//!    subject admits (its class rules refuse the values, or it lacks the parameter, or has it with
+//!    another type, or as a structural parameter) is `mutant-param-refused`. Drop its seed after
+//!    validation.
 //!
 //! An invalid mutant is an error and no receipt exists; there is no `invalid` status.
 //!

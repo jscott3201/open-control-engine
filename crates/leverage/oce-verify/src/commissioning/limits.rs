@@ -21,8 +21,8 @@ pub struct SpecLimits {
     /// keeps), so about 134 MB at the maximum, and less in proportion when this is lowered.
     pub max_bytes: u64,
     /// Entries in one reference's `parameters` map. Maximum 256; past it the refusal is
-    /// `too-many-parameters`. It bounds the passes that apply the edits (commissioning note,
-    /// decision 29).
+    /// `too-many-parameters`. The edits are applied in one step (commissioning note, decision
+    /// 29).
     pub max_parameters: u32,
     /// Keys in one `outputs`, `indicators` or `columns` map. Maximum 4,096, the most outputs a
     /// run compares and the most columns a replay source has; past it the refusal is

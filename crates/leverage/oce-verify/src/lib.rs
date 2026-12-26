@@ -40,8 +40,8 @@
 //!   Enum or String boundary port refused, the four work budgets checked ([`VerifyLimits`]:
 //!   frames, compared instants, bytes loaded and byte-frames) before every other load, and each
 //!   distinct parameter-edit list tried once on a fresh engine.
-//! - **The run**: each scenario on a fresh engine from a run seed, its parameter edits applied in passes
-//!   inside one halt, then one replay on the set's grid. An exact window is compared exactly (a
+//! - **The run**: each scenario on a fresh engine from a run seed, its parameter edits applied in
+//!   one step, then one replay on the set's grid. An exact window is compared exactly (a
 //!   Real by its bits); a tolerance window under the set's envelope, built around its expected
 //!   signal after that signal is checked to lie inside its own envelope; a `when` masks the ticks
 //!   where one of its Boolean signals is false.

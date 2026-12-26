@@ -1,10 +1,21 @@
-//! The table `resume` would give an edited block, for every row of a model with blocks before,
-//! between and after it, some without a parameter.
+//! The table `resume` would give an edited block, for one and for several changes, for every row of
+//! a model with blocks before, between and after it, some without a parameter.
 
 use oce_model::{BlockId, ModelGraph, Value, ValueType};
 
-use super::ParamTable;
+use super::change_list::Placed;
+use super::{ParamTable, slot_of};
 use crate::tests::common::{Mb, rp};
+
+/// The table of one block with the rows of `new` changed.
+fn staged(table: &ParamTable, new: &[(usize, f64)]) -> oce_model::ParamTable {
+    let list: Vec<(&str, Value)> = new.iter().map(|(_, v)| ("", Value::Real(*v))).collect();
+    let placed = new.iter().enumerate();
+    let placed: Vec<Placed> = placed
+        .map(|(entry, (row, _))| Placed { row: *row, entry })
+        .collect();
+    table.staged_table(&placed, &list)
+}
 
 /// Five blocks: two rows, none, four rows, one row, none.
 fn model() -> ModelGraph {
@@ -43,7 +54,7 @@ fn assert_same(staged: &oce_model::ParamTable, expected: &oce_model::ParamTable,
 }
 
 #[test]
-fn a_staged_table_holds_the_edited_blocks_rows_with_its_pending_edits_and_the_new_value() {
+fn a_staged_table_holds_the_edited_blocks_rows_with_its_pending_edits_and_the_new_values() {
     let model = model();
     let mut table = ParamTable::build_at_load(&model);
     // An edit already pending on the PID, and one on the block before it.
@@ -71,14 +82,14 @@ fn a_staged_table_holds_the_edited_blocks_rows_with_its_pending_edits_and_the_ne
             };
         }
         assert_same(
-            &table.staged_table(idx, &new),
+            &staged(&table, &[(idx, 99.0)]),
             &expected,
             &format!("row {idx}"),
         );
     }
     // The pending edit of another block is not in a block's table.
     let gain = row_of(&table, 2, "k");
-    let staged = table.staged_table(gain, &Value::Real(0.5));
+    let one = staged(&table, &[(gain, 0.5)]);
     let expected = oce_model::ParamTable {
         values: vec![
             rp("k", 0.5),
@@ -87,5 +98,41 @@ fn a_staged_table_holds_the_edited_blocks_rows_with_its_pending_edits_and_the_ne
             rp("yMax", 4.0),
         ],
     };
-    assert_same(&staged, &expected, "k");
+    assert_same(&one, &expected, "k");
+    // Several changes, the pending one replaced among them, and the first and the last row.
+    let (low, high) = (row_of(&table, 2, "yMin"), row_of(&table, 2, "yMax"));
+    let several = staged(&table, &[(gain, 0.5), (low, -1.0), (high, 8.0)]);
+    let expected = oce_model::ParamTable {
+        values: vec![
+            rp("k", 0.5),
+            rp("Ti", 2.0),
+            rp("yMin", -1.0),
+            rp("yMax", 8.0),
+        ],
+    };
+    assert_same(&several, &expected, "k, yMin and yMax");
+}
+
+/// `resume` finds each row where it expects it, so it compares one name for each row and never
+/// searches a table, whatever the number of its rows. A row that is elsewhere is still found.
+#[test]
+fn a_row_is_folded_back_at_its_place_among_the_rows_of_its_block() {
+    let model = model();
+    let table = ParamTable::build_at_load(&model);
+    let mut folded = 0;
+    for block in &model.blocks {
+        let rows = table.rows_of(block.id);
+        assert_eq!(rows.len(), block.params.values.len());
+        for (place, row) in table.entries[rows].iter().enumerate() {
+            assert_eq!(block.params.values[place].0, row.name);
+            folded += 1;
+        }
+    }
+    assert_eq!(folded, table.len());
+
+    let pid = &model.blocks[2].params.values;
+    assert_eq!(slot_of(pid, 1, "Ti"), Some(1));
+    assert_eq!(slot_of(pid, 0, "Ti"), Some(1), "not where it was expected");
+    assert_eq!(slot_of(pid, 9, "Ti"), Some(1), "past the end");
+    assert_eq!(slot_of(pid, 1, "Td"), None);
 }

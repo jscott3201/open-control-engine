@@ -168,7 +168,7 @@ measured against.
 | `VerifyLimits::max_ticks` | 16,777,216 | `too-many-ticks` | `oce-replay`'s frame bound (`ReplayLimits::MAX.max_frames`), since one scenario is one replay; it is 2^24, far inside the range where a tick index is an exact binary64 |
 | `VerifyLimits::max_scenarios` | 4,096 | `too-many-scenarios` | the bound on the receipt's scenario list; the library's largest set has 28 |
 | `VerifyLimits::max_expectations` | 4,096 per scenario | `too-many-expectations` | the library's largest scenario has 12 |
-| `VerifyLimits::max_parameters` | 256 per map | `too-many-parameters` | it bounds the passes that order parameter edits (note decision 14) |
+| `VerifyLimits::max_parameters` | 256 per map | `too-many-parameters` | the longest list of edits, the set's and a scenario's together, is then 512 (note decision 14) |
 | `VerifyLimits::max_mutants` | 256 | `too-many-mutants` | the bound on the receipt's mutant entries |
 | `VerifyLimits::max_mutant_bytes` | 64 MiB, all mutants together | `too-many-mutant-bytes`, at bind, before any mutant loads | 256 mutants are never 2 GiB in memory; each one is also held to the engine's own `MAX_CXF_BYTES` |
 | `VerifyLimits::max_total_frames` | 2^24 = 16,777,216 | `too-many-frames` | `(N + 1) * scenarios * (2 + mutants)` for the whole run, the subject once per execution mode, at bind's budget step; library v0.3.1's largest, `CHW-0002` with 7 mutants, counts 280,044 |
@@ -323,28 +323,24 @@ In order, the first refusal winning:
    mutant.
 5. **The Checked load**: the subject again, in Checked execution. A subject that only Checked
    refuses is `subject-load-failed`, and the detail names the mode.
-6. **The parameter edits**: each distinct effective edit list is tried once in each execution mode, in
-   the order of the
-   first scenario that has it, on a fresh child of that mode's seed by the passes the run uses (below), so
-   an edit no pass admits is `param-refused` here, at the first scenario holding it, before any
-   frame of any scenario runs. No class but a `TimeTable` chains more than two parameters through
-   its rules, so a list takes at most two passes (`tests/parameter_trials.rs` pins it against the
-   catalog). A list that changes the times of a `TimeTable` can take almost as many passes as the
-   table has rows. An edit that Reference admits and Checked cannot resume with is `replay-failed`
-   with `engine-setup`.
+6. **The parameter edits**: each distinct effective edit list is tried once in each execution mode,
+   in the order of the first scenario that has it, on a fresh child of that mode's seed as the run
+   applies it (below), so a list that the engine refuses is `param-refused` here, at the first
+   scenario holding it, before any frame of any scenario runs. The load bytes bound this work: a
+   list stays within twice the load it is charged as, whatever its length. An edit that Reference
+   admits and Checked cannot resume with is `replay-failed` with `engine-setup`.
 7. **The mutants** ([below](#mutant-mode)): each one supplied, within the byte bound, loaded,
    held to the subject's boundary and content id, and given every edit list.
 
 ## The run
 
-Each scenario starts a fresh engine from the pristine seed. Its parameter edits are applied inside one halt in
-passes: each pass tries the edits still waiting in ascending path order, a refused edit waits for
-the next pass, and a pass that applies nothing is `param-refused` with the facade's class
-(`param-range`, `param-type`, `param-structural`). Binding has already tried the same edits by the
-same passes, so a run never meets that refusal. So lowering both `Reals.Hysteresis` thresholds
-takes two passes and raising them one. A table that only another order of edits reaches is refused
-too: that limitation is the note's, kept on purpose. For a `TimeTable` whose times, as written, fall
-by a rounding step, every order can be refused, although the subject loads with either table.
+Each scenario starts a fresh engine from the pristine seed. Its parameter edits are applied in one
+step (`Engine::set_params`) and judged only by the values that hold after all of them, as a load of
+the subject with these values would judge them. So both thresholds of a `Reals.Hysteresis` move in
+either direction, and a `TimeTable` takes any table that a load accepts. A refusal is
+`param-refused`: the class (`param-range`, `param-type`, `param-structural`) and the path are those
+of the first cause in path order, and the detail gives the text of up to eight errors. Binding has
+already tried the same edits in the same way, so a run never meets that refusal.
 
 Then one replay: a `StepSource` with the horizon as an instant, on `TimeBase::Grid { t0: 0, step:
 step_s }`, with replay's defaults (refuse a missing sample, stop at a refused frame, refuse a
@@ -410,7 +406,7 @@ that stays inside one block, and that the block does not use, is spared: the rel
 | `unknown-input`, `ambiguous-input`, `duplicate-input`, `input-not-supplied` | input names (`VerifyError::candidates` lists an ambiguous name's matches) |
 | `unknown-output`, `ambiguous-output` | output names |
 | `param-path-unknown`, `param-path-ambiguous`, `param-path-duplicate` | parameter keys |
-| `param-refused` | an edit no pass admits, with its class in `VerifyError::cause` |
+| `param-refused` | edits the engine refuses, judged by the values that hold after all of them, with the class of the first cause in `VerifyError::cause` |
 | `value-type-mismatch`, `value-not-representable` | a value its port or parameter type cannot take |
 | `enum-port-unsupported`, `unsupported-port-type` | an Enum or a String boundary port |
 | `too-many-frames` | the frame budget, or one scenario's `N + 1` past the replay limits |
@@ -1024,7 +1020,7 @@ reference, test and bound curves). Every refusal is a `VerifyError`, with no rec
   `instants × (1 + indicators)` together at most 16,777,216, the grid envelope's `points²`
   at most 2^32 (each `too-many-points`; without a `sampling` each count is an upper bound from
   the frames, trend samples and indicator-file samples in the window), and the trace's bytes at most `max_trace_bytes`
-  (`replay-failed`, cause `trace-too-large`). The parameter edits are applied in passes before
+  (`replay-failed`, cause `trace-too-large`). The parameter edits are applied in one step before
   any frame (`param-refused`).
 - **Run.** One replay over the merged inputs: recorded times, equal times allowed, the sources'
   holds, `OnRefusal::RecordAndContinue`. A frame refused for a missing sample is counted in

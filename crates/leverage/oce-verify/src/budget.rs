@@ -26,10 +26,13 @@
 //! and each is also held, alone, to the point cap [`crate::CompareLimits`] gives the set's
 //! envelope (decision 48): the port's own cap, applied here so a comparison never meets it.
 //! `D * (1 + e + s)` charges equivalent fresh-load work: bind, one trial per
-//! distinct list and one run per scenario. The budgets are checked in this order, the first one
-//! exceeded winning, with a scenario's `N + 1` held to the replay limits' `max_frames` first, as
-//! part of the frame budget. They are arithmetic on what binding already knows after the
-//! subject's first load and its names, so the check runs before every other load (ruling 6).
+//! distinct list and one run per scenario. That bounds the application of the lists too, however
+//! long they are: [`crate::parameters`] makes every edit in one step, which judges each block
+//! once, so an application stays within twice the load it is charged as (issue #1370). The
+//! budgets are checked in this order, the first one exceeded winning, with a scenario's `N + 1`
+//! held to the replay limits' `max_frames` first, as part of the frame budget. They are arithmetic
+//! on what binding already knows after the subject's first load and its names, so the check runs
+//! before every other load (ruling 6).
 //!
 //! Each product is taken in `u128` with checked multiplication, and each sum saturates. A
 //! product that does not fit is past every limit, so a hostile count refuses: it never wraps and

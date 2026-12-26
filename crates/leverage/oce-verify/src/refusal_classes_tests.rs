@@ -116,18 +116,8 @@ fn each_replay_error_has_the_cause_the_table_names() {
 
 #[test]
 fn a_parameter_refusal_has_a_class_only_when_it_is_about_the_value() {
-    let path = || "urn:x#top.hys.uLow".to_owned();
-    let classes: Vec<Option<&str>> = [
-        OcError::ParamRange {
-            path: path(),
-            findings: Vec::new(),
-        },
-        OcError::ParamType { path: path() },
-        OcError::ParamStructural { path: path() },
-    ]
-    .iter()
-    .map(param_refusal_class)
-    .collect();
+    use oce_api::ParamRefusalCause as Cause;
+    let classes = [Cause::Range, Cause::Type, Cause::Structural].map(param_refusal_class);
     assert_eq!(
         classes,
         [
@@ -138,31 +128,22 @@ fn a_parameter_refusal_has_a_class_only_when_it_is_about_the_value() {
     );
     let flattened: Vec<&str> = classes.into_iter().flatten().collect();
     assert_eq!(flattened, crate::PARAM_REFUSAL_CLASSES);
-    for other in [
-        OcError::ParamWhileRunning { path: path() },
-        OcError::UnknownPoint(path()),
-        OcError::StalePreparedFrame,
-    ] {
-        assert_eq!(param_refusal_class(&other), None, "{other:?}");
-    }
+    // The subject's edits are resolved against its own parameters, each once, so a parameter it
+    // lacks or that two keys name is the key's bind error, never an edit's.
+    assert_eq!(param_refusal_class(Cause::UnknownPath), None);
+    assert_eq!(param_refusal_class(Cause::Repeated), None);
 }
 
 #[test]
 fn a_mutants_refusal_of_an_edit_has_a_cause_from_the_closed_table() {
-    use super::mutant_param_refusal_cause;
-    let path = || "urn:x#top.gate.nin".to_owned();
-    let causes: Vec<Option<&str>> = [
-        OcError::ParamRange {
-            path: path(),
-            findings: Vec::new(),
-        },
-        OcError::ParamType { path: path() },
-        OcError::ParamStructural { path: path() },
-        OcError::UnknownPoint(path()),
+    use oce_api::ParamRefusalCause as Cause;
+    let causes = [
+        Cause::Range,
+        Cause::Type,
+        Cause::Structural,
+        Cause::UnknownPath,
     ]
-    .iter()
-    .map(mutant_param_refusal_cause)
-    .collect();
+    .map(mutant_param_refusal_cause);
     assert_eq!(
         causes,
         [
@@ -174,14 +155,5 @@ fn a_mutants_refusal_of_an_edit_has_a_cause_from_the_closed_table() {
     );
     let flattened: Vec<&str> = causes.into_iter().flatten().collect();
     assert_eq!(flattened, crate::MUTANT_PARAM_REFUSAL_CAUSES);
-    // A refusal that is not about the edit's value is none of them (`engine-setup`).
-    for other in [
-        OcError::ParamWhileRunning { path: path() },
-        OcError::StalePreparedFrame,
-    ] {
-        assert_eq!(mutant_param_refusal_cause(&other), None, "{other:?}");
-    }
-    // The subject's own table keeps its three classes: the subject's edits are resolved against
-    // its own parameters, so a parameter it lacks is the key's bind error, never an edit's.
-    assert_eq!(param_refusal_class(&OcError::UnknownPoint(path())), None);
+    assert_eq!(mutant_param_refusal_cause(Cause::Repeated), None);
 }

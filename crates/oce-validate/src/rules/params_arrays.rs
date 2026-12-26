@@ -31,7 +31,7 @@ use super::params_absent::{Absent, absent_in};
 use super::params_element_names::is_canonical_index;
 use super::params_flattened::{
     boolean_value, find_param, integer_param_or_default, integer_value, push_range_error,
-    real_value,
+    push_range_error_about, real_value,
 };
 
 pub(super) struct IntegerArrayRangeRule {
@@ -177,9 +177,10 @@ pub(super) fn check_integer_array_elements_in_range(
             continue;
         };
         if member < rule.min || member > upper {
-            push_range_error(
+            push_range_error_about(
                 blk,
                 diags,
+                [name.into(), rule.max.into()],
                 format!(
                     "parameter `{name}` on block `{}` must be in range {}..={upper}; got {member}",
                     blk.class_iri,

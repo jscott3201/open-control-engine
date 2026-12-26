@@ -1984,7 +1984,7 @@ exit: 0
     },
     {
       "code": "param-refused",
-      "meaning": "the engine refuses an edit in every pass (cause: param-range, param-type, param-structural)"
+      "meaning": "the engine refuses the parameter edits (cause: param-range, param-type, param-structural)"
     },
     {
       "code": "value-type-mismatch",

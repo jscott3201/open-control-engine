@@ -235,7 +235,7 @@ bind and run codes (verify, exit 2):
   param-path-unknown            a parameter key matches no parameter
   param-path-ambiguous          a parameter suffix matches several parameters (candidates)
   param-path-duplicate          two keys of one params map name one parameter
-  param-refused                 the engine refuses an edit in every pass (cause: param-range, param-type, param-structural)
+  param-refused                 the engine refuses the parameter edits (cause: param-range, param-type, param-structural)
   value-type-mismatch           a value its port's or parameter's type does not take
   value-not-representable       a number no binary64 holds exactly where a Real is read
   enum-port-unsupported         the subject has an Enum boundary input or output

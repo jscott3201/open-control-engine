@@ -23,7 +23,7 @@ use oce_model::{ParamTable, Value, ValueType, enum_descriptor, enum_member_ordin
 use super::state_family_tests::model;
 use crate::{Engine, OcError};
 
-fn shape(block: &dyn Block) -> (usize, usize, Vec<bool>, Vec<bool>, Vec<String>) {
+pub(super) fn shape(block: &dyn Block) -> (usize, usize, Vec<bool>, Vec<bool>, Vec<String>) {
     let signature = block.resolved_signature();
     let (ins, outs) = (signature.inputs.len(), signature.outputs.len());
     let algebraic = block.kind() == BlockKind::Algebraic;

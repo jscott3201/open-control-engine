@@ -1017,20 +1017,20 @@ starts fresh; external rollback uses the prior qualified binary with its own aut
 ## Lifecycle names are not equipment controls
 
 `Engine::halt()` does not stop complete-frame execution or host-owned output writes. It changes
-only the parameter-edit permission mode: `set_param` is accepted while halted. The host must stop
-calling execution methods if it intends execution to stop.
+only the parameter-edit permission mode: `set_param` and `set_params` are accepted while halted.
+The host must stop calling execution methods if it intends execution to stop.
 
-A `halt` / `set_param` / `resume` cycle is also a run restart, not live tuning. When parameters are
+A `halt` / `set_params` / `resume` cycle is also a run restart, not live tuning. When parameters are
 dirty, `resume` rebuilds blocks, allocates all state again, refreshes outputs, and clears the prior
 model time. Every stateful block—including integrators, latches, timers, and filters—is re-seeded,
 and monotonic-time history is lost. Plan parameter edits as a new run.
 
 `resume` keeps the schedule the load built, so it checks that schedule against the blocks it has
 just rebuilt (issue #791): every block must still run after the producer of each input it reads
-when it fires. `set_param` already refuses every edit known to change that (`ParamStructural`);
-the check is a second guard, and if it ever fails, `resume` returns `ParamStructural` and the
-engine stays halted with the model, blocks, run state and pending edits it had before the call.
-The parameter it names is the block's first edited parameter in table order: it identifies the
+when it fires. `set_param` (`ParamStructural`) and `set_params` (the cause `Structural`) already
+refuse every edit known to change that; the check is a second guard, and if it ever fails, `resume`
+returns `ParamStructural` and the engine stays halted with the model, blocks, run state and pending
+edits it had before the call. The parameter it names is the block's first edited parameter in table order: it identifies the
 block, not which of its edits is the cause, so withdraw every pending edit to that block (set each
 back) before resuming, or reload the document. The check covers block order only, not the event
 plan (which inputs take settled values, which pulses reach an event input), which `resume` does not
@@ -1046,40 +1046,53 @@ that the load would report, with the same code, subject and text. The parameter,
 state stay as they were. (`ParamStructural` is another matter: that change needs a reload.)
 
 A load can also give a warning, and so can a change. `set_param` does not return it, because the
-next change may settle it. Read it in one of two places:
+next change may settle it. Read it in one of these places:
 
 - `Engine::param_findings()` gives the warnings about the values that hold now, for the whole model.
   It counts the changes that are still pending, and may be called in any state of the engine.
+- `Engine::set_params` returns the same list in its report ([below](#several-changes-in-one-call)).
 - `Engine::resume` returns a `ResumeReport` whose `findings` are the same list for the values the
   engine now runs on. The engine runs whether or not you read it.
 
 Ask after a change, not at each frame: each call checks every parameter of the model.
 
-**Several changes of one block.** Each change is checked against the values that hold at that moment,
-so where a rule compares parameters the order counts:
+### Several changes in one call
 
-1. Make the changes, and make the refused ones again after the others, until none is left.
-2. If a full pass accepts nothing more, load the model again with the new values. This starts from a
-   fresh state.
+Make them with `Engine::set_params` (issue #1370). It takes a list of paths and values and makes all
+of the changes or none. It judges only the values that hold at the end, together with the changes
+already pending, so no order counts and nothing in between is judged. This is the way to give a
+`TimeTable` a new table, to move both thresholds of a hysteresis, or to change `n` and `h` of a
+`CDL.Integers.Stage`, where `0.001 <= h * n <= 0.5` must hold:
 
-`CDL.Integers.Stage` with both `n` and `h` changed may need a value in between, because
-`0.001 <= h * n <= 0.5` must hold at every step.
+```rust
+let report = engine.set_params(&[
+    ("urn:site#ahu1.stage.n", Value::Integer(1000)),
+    ("urn:site#ahu1.stage.h", Value::Real(0.0005)),
+])?;
+for finding in &report.findings {
+    eprintln!("{}: {}", finding.code, finding.message);
+}
+engine.resume()?;
+```
 
-**A new table for a `TimeTable`.** Four rules hold at every step (issue #1345):
+- An accepted list and `resume` give the engine that a load of the model with the final values
+  gives.
+- The `SetParamsReport` has the warnings about the values that now hold, for the whole model. The
+  compiler warns when the report is not used. `let _ = engine.set_params(..)?;` ignores it on
+  purpose; `param_findings()` still gives the same list later.
+- A list that is refused changes nothing, also not the changes that were pending before it. The
+  error is `OcError::ParamsRefused`. Its `refusals()` give every cause, each with its parameters: a
+  path that names no parameter, a value of another type, a parameter that needs a reload, a
+  parameter that the list names twice, and values that a load would refuse, with the findings of the
+  load. Past 8 MiB of text the rest is counted (`omitted()`).
+- A list of one change behaves as `set_param`, with the same errors. An empty list changes nothing.
 
-- The times do not fall from one row to the next.
-- A Logical or Integer table starts at time 0.
-- A Logical or Integer table ends before `period`.
-- A Real table with `Extrapolation.Periodic`, which is the default, spans some time.
+A single `set_param` is judged against the values that hold at that moment. With several calls, a
+change can therefore be refused on the way to values that a load accepts, and for some values of a
+`Stage` or a `TimeTable` no order of single changes leads there.
 
-Retrying the refused changes is enough for ordinary tables, but there are tables that no order of
-changes reaches. The times are compared after `timeScale` has multiplied them, so times that fall as
-they are written can load where two of them round to the same number. A mix of old and new times can
-be such a table too. Then load the model again.
-
-The values on the way are only for a stopped engine, and nothing runs with them: while a change is
-pending the engine refuses every frame (`PendingParameterEdits`), and `resume` takes the last value
-of each parameter.
+Nothing runs with a pending change: the engine refuses every frame (`PendingParameterEdits`) until
+`resume`.
 
 ## Real parameters are always finite
 
@@ -1155,7 +1168,7 @@ lose a captured endpoint fails with `io-identity-loss` and supplies no partial d
 
 The engine accepts the wrong values below without a message. The Modelica classes behind these
 blocks do not allow them. Engine 0.15.0 is planned to refuse them, at load and at a parameter change.
-Until then, check them yourself before you load a model and before each `set_param`:
+Until then, check them yourself before you load a model and before each parameter change:
 
 | Class | Require | What the engine does with another value |
 | --- | --- | --- |
@@ -1174,8 +1187,8 @@ out a valve or a relay.
 - **At a load** the engine gives a warning. Read `LoadReport::warnings` after each load: the entry
   has the code `parameter-out-of-range` and names the block, the `period` and its limit, but not
   the period that is used.
-- **At a parameter change** `set_param` accepts the value. The same warning is then in
-  `Engine::param_findings()` and in the report that `resume` returns
+- **At a parameter change** the engine accepts the value. The same warning is then in the report of
+  `set_params`, in `Engine::param_findings()` and in the report that `resume` returns
   ([see above](#what-a-parameter-change-is-checked-against)). No frame reports it.
 - **An authored file** (`.oce` or its JSON form) with such values is refused with
   `parameter-out-of-range`. So a CXF document that loads can be refused as an authored file.

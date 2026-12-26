@@ -49,9 +49,11 @@ pub enum VerifyErrorKind {
     ParamPathAmbiguous,
     /// Two keys of one `params` map resolve to the same parameter.
     ParamPathDuplicate,
-    /// A parameter edit the engine still refused when a pass applied nothing (decision 14),
-    /// found at bind, where every scenario's edits are tried before any frame runs;
-    /// [`VerifyError::cause`] is the refusal's class from [`PARAM_REFUSAL_CLASSES`].
+    /// The engine refuses a scenario's parameter edits, judged by the values that hold after all of
+    /// them (decision 14), found at bind, where every scenario's edits are tried before any frame
+    /// runs. [`VerifyError::cause`] is the class from [`PARAM_REFUSAL_CLASSES`] and
+    /// [`VerifyError::path`] the parameter of the first cause in path order; the detail gives the
+    /// others.
     ParamRefused,
     /// A value whose JSON kind its port's or parameter's declared type does not take: a real or
     /// a boolean on an Integer, a number on a Boolean, a boolean on a Real, anything on a String
@@ -366,18 +368,18 @@ pub const REPLAY_FAILURE_CAUSES: &[&str] = &[
     "execution-modes-differ",
 ];
 
-/// The classes a `param-refused` refusal carries ([`VerifyError::cause`]): the facade's refusal
-/// of the edit, `OcError::ParamRange` (outside the declared bounds or a class rule such as
-/// `uLow <= uHigh`), `OcError::ParamType` or `OcError::ParamStructural` (a conditional-instance
-/// parameter, or a value that changes the block's schedule shape, its feedthrough or which
-/// inputs it reads when it fires, such as `PIDWithReset.controllerType` across the modes with an
-/// integrator; either needs a reload). Any other refusal of `set_param` is not about the edit's
-/// value and is `replay-failed` with the cause `engine-setup`.
+/// The classes a `param-refused` refusal carries ([`VerifyError::cause`]): what the facade says is
+/// wrong with the edits, `ParamRefusalCause::Range` (values outside the declared bounds or a class
+/// rule such as `uLow <= uHigh`), `ParamRefusalCause::Type` or `ParamRefusalCause::Structural` (a
+/// conditional-instance parameter, or values that change the block's schedule shape, its
+/// feedthrough or which inputs it reads when it fires, such as `PIDWithReset.controllerType` across
+/// the modes with an integrator; either needs a reload). Any other refusal of `set_params` is not
+/// about the values and is `replay-failed` with the cause `engine-setup`.
 pub const PARAM_REFUSAL_CLASSES: &[&str] = &["param-range", "param-type", "param-structural"];
 
 /// The causes a `mutant-param-refused` refusal carries ([`VerifyError::cause`]): the three
 /// [`PARAM_REFUSAL_CLASSES`], and `param-path-unknown` for a parameter the subject has and the
-/// mutant does not (`OcError::UnknownPoint`).
+/// mutant does not (`ParamRefusalCause::UnknownPath`).
 pub const MUTANT_PARAM_REFUSAL_CAUSES: &[&str] = &[
     "param-range",
     "param-type",

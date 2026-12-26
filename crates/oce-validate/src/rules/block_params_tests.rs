@@ -223,3 +223,106 @@ fn a_staged_block_is_judged_in_place_of_the_one_the_model_holds() {
         ["urn:test:block1", "urn:test:block2"]
     );
 }
+
+/// The parameters of `values` that an error was read from, as
+/// [`crate::validate_changed_parameters`] tells it.
+fn at_fault<'a>(class: &str, values: &[(&'a str, Value)]) -> Vec<&'a str> {
+    let block = BlockInstance {
+        id: BlockId(0),
+        class_iri: Arc::from(class),
+        inputs: Vec::new(),
+        outputs: Vec::new(),
+        params: ParamTable {
+            values: values
+                .iter()
+                .map(|(name, value)| (Arc::from(*name), value.clone()))
+                .collect(),
+        },
+        decl_order: 0,
+        instance_iri: Some(Arc::from("urn:test:block")),
+    };
+    let refused = crate::validate_changed_parameters(&block).expect_err("an error");
+    let read = values.iter().map(|(name, _)| *name);
+    let read = read.filter(|name| refused.reads(name)).collect();
+    let same = crate::validate_instance_parameters(&block).expect_err("the same answer");
+    assert_eq!(refused.into_error().diagnostics, same.diagnostics);
+    read
+}
+
+#[test]
+fn a_refusal_tells_which_parameters_its_errors_were_read_from() {
+    let real = Value::Real;
+    let limiter = "CDL.Reals.Limiter";
+    assert_eq!(
+        at_fault(limiter, &[("uMin", real(3.0)), ("uMax", real(1.0))]),
+        ["uMin", "uMax"],
+        "a rule that compares two"
+    );
+    assert_eq!(
+        at_fault(limiter, &[("uMin", real(3.0)), ("uMax", real(f64::NAN))]),
+        ["uMax"],
+        "a value that is not finite is judged first and alone"
+    );
+    let pid = [
+        ("k", real(0.0)),
+        ("Ti", real(1.0)),
+        ("Td", real(0.0)),
+        ("yMax", real(2.0)),
+    ];
+    assert_eq!(at_fault("CDL.Reals.PID", &pid), ["k", "Td"], "two rules");
+    let two = [("raisingSlewRate", real(1.0)), ("Td", real(0.0))];
+    assert_eq!(
+        at_fault("CDL.Reals.LimitSlewRate", &two),
+        ["Td"],
+        "a limit of one parameter says nothing of the others"
+    );
+}
+
+/// An error about a table was read from the cells it names and from what they are compared with,
+/// not from the whole table.
+#[test]
+fn an_error_about_a_table_was_read_from_the_cells_it_names() {
+    let table = |cells: [f64; 6], scale: f64, period: f64| {
+        let names = [
+            "table_1_1",
+            "table_1_2",
+            "table_2_1",
+            "table_2_2",
+            "table_3_1",
+            "table_3_2",
+        ];
+        let mut values: Vec<_> = names.into_iter().zip(cells.map(Value::Real)).collect();
+        values.push(("timeScale", Value::Real(scale)));
+        values.push(("period", Value::Real(period)));
+        values
+    };
+    let class = "CDL.Integers.Sources.TimeTable";
+    let read = |cells, scale, period| at_fault(class, &table(cells, scale, period));
+    assert_eq!(
+        read([0.0, 1.0, 5.0, 1.0, 4.0, 1.0], 1.0, 9.0),
+        ["table_2_1", "table_3_1", "timeScale"],
+        "times that fall"
+    );
+    assert_eq!(
+        read([0.0, 1.0, 1.0, 1.5, 2.0, 1.0], 1.0, 9.0),
+        ["table_2_2"],
+        "a level that is no Integer"
+    );
+    assert_eq!(
+        read([0.5, 1.0, 1.0, 1.0, 2.0, 1.0], 1.0, 9.0),
+        ["table_1_1"],
+        "a start after 0"
+    );
+    assert_eq!(
+        read([0.0, 1.0, 1.0, 1.0, 2.0, 1.0], 6.0, 9.0),
+        ["table_3_1", "timeScale", "period"],
+        "an end after the period"
+    );
+    let mut flat = table([0.0, 1.0, 0.0, 1.0, 0.0, 1.0], 1.0, 9.0);
+    flat.pop();
+    assert_eq!(
+        at_fault("CDL.Reals.Sources.TimeTable", &flat),
+        ["table_1_1", "table_3_1", "timeScale"],
+        "a periodic table that spans no time"
+    );
+}

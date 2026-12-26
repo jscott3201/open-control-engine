@@ -311,15 +311,16 @@ impl Engine {
     ///
     /// What clears it to `None`:
     /// - A successful load, a reload of the same document included.
-    /// - A re-seed: [`Self::resume`] after any accepted [`Self::set_param`] since the halt, even to
-    ///   the value the parameter already had. The engines of [`crate::RunSeed::fresh_engine`] start
-    ///   at `None`.
+    /// - A re-seed: [`Self::resume`] after any accepted [`Self::set_param`], or
+    ///   [`Self::set_params`] with a change, since the halt, even to the value the parameter
+    ///   already had. The engines of [`crate::RunSeed::fresh_engine`] start at `None`.
     ///
     /// What leaves it as it was:
     /// - Preparing a frame, and a refused frame, in either mode and for any reason.
     /// - A frame that unwound during evaluation: it was not accepted.
     /// - A refused load, reload, restore or resume: the previous run is still there.
-    /// - [`Self::halt`], [`Self::set_param`], and a resume with no accepted edit since the halt.
+    /// - [`Self::halt`], [`Self::set_param`], [`Self::set_params`], and a resume with no accepted
+    ///   edit since the halt.
     ///
     /// A re-anchor of the run's clock, once a call for one exists (issue #1167), accepts no frame
     /// and leaves this time as it is, whatever time the engine then steps from.

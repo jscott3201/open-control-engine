@@ -8,7 +8,7 @@
 //! `#[non_exhaustive]`, so their mappings end in the one documented catch-all. No spelling is a
 //! Rust variant name, and none moves when a variant is renamed.
 
-use oce_api::OcError;
+use oce_api::ParamRefusalCause;
 use oce_replay::{EngineRefusal, ReplayError};
 
 /// The class spellings of [`EngineRefusal`], in its declaration (tag) order: the `refusal` of a
@@ -66,14 +66,14 @@ pub(crate) fn replay_failure_cause(error: &ReplayError) -> &'static str {
     }
 }
 
-/// The class of a refused parameter edit of the subject, from [`crate::PARAM_REFUSAL_CLASSES`],
-/// or `None` for a refusal of `set_param` that is not about the edit's value (it is then
-/// `engine-setup`).
-pub(crate) fn param_refusal_class(error: &OcError) -> Option<&'static str> {
-    match error {
-        OcError::ParamRange { .. } => Some("param-range"),
-        OcError::ParamType { .. } => Some("param-type"),
-        OcError::ParamStructural { .. } => Some("param-structural"),
+/// The class of what is wrong with a parameter edit of the subject, from
+/// [`crate::PARAM_REFUSAL_CLASSES`], or `None` for a cause that is not about the edited values (it
+/// is then `engine-setup`): the edits are resolved against the subject's own parameters, each once.
+pub(crate) fn param_refusal_class(cause: ParamRefusalCause) -> Option<&'static str> {
+    match cause {
+        ParamRefusalCause::Range => Some("param-range"),
+        ParamRefusalCause::Type => Some("param-type"),
+        ParamRefusalCause::Structural => Some("param-structural"),
         _ => None,
     }
 }
@@ -81,10 +81,10 @@ pub(crate) fn param_refusal_class(error: &OcError) -> Option<&'static str> {
 /// The cause of a mutant's refusal of an edit the subject admits, from
 /// [`crate::MUTANT_PARAM_REFUSAL_CAUSES`] (owner ruling of 2026-11-11): the subject's three
 /// classes, and `param-path-unknown` for a parameter the mutant does not have, spelled as the bind
-/// code for a key that names no parameter. `None` for any other refusal (`engine-setup`).
-pub(crate) fn mutant_param_refusal_cause(error: &OcError) -> Option<&'static str> {
-    match error {
-        OcError::UnknownPoint(_) => Some("param-path-unknown"),
+/// code for a key that names no parameter. `None` for any other cause (`engine-setup`).
+pub(crate) fn mutant_param_refusal_cause(cause: ParamRefusalCause) -> Option<&'static str> {
+    match cause {
+        ParamRefusalCause::UnknownPath => Some("param-path-unknown"),
         other => param_refusal_class(other),
     }
 }

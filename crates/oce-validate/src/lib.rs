@@ -94,7 +94,7 @@
 //! The deep gate is implemented against hand-built and CXF-resolved graphs. Attribute extraction
 //! from CXF feeds this gate, and hand-built tests exercise the unification rules directly.
 
-use crate::findings::Findings;
+use crate::findings::{AtFault, Findings};
 use oce_diag::Diagnostic;
 use oce_model::{BlockInstance, ModelGraph, Value};
 
@@ -207,10 +207,10 @@ pub fn validate_block_parameters(
 /// engine-wide finiteness rule, value kinds, enum ordinals, every class rule, the limits kept
 /// beside them ([`oce_blocks::PARAM_LIMITS`]) and the advisory findings. A load of a model that
 /// holds this block raises the same diagnostics about it, with the same subject and text.
-/// `oce-api`'s `set_param` asks it about the edited block with every pending edit in place. An
-/// unregistered class gets only the class-independent checks, as at load (the caller owns the
-/// unknown-class error). Reads no port of the block. Total and panic-free; the cost is the load
-/// gate's for one block.
+/// `oce-api`'s `set_param` and `set_params` ask it, as [`validate_changed_parameters`], about the
+/// edited block with every pending edit in place. An unregistered class gets only the
+/// class-independent checks, as at load (the caller owns the unknown-class error). Reads no port
+/// of the block. Total and panic-free; the cost is the load gate's for one block.
 ///
 /// # Errors
 /// Returns [`ValidationError`] with the error-severity diagnostics when any rule is violated;
@@ -218,10 +218,74 @@ pub fn validate_block_parameters(
 pub fn validate_instance_parameters(
     block: &BlockInstance,
 ) -> Result<Vec<Diagnostic>, ValidationError> {
+    validate_changed_parameters(block).map_err(RefusedParameters::into_error)
+}
+
+/// Why [`validate_changed_parameters`] refused a block, and which of its parameters the errors
+/// were read from.
+#[derive(Debug)]
+pub struct RefusedParameters {
+    error: ValidationError,
+    at_fault: AtFault,
+}
+
+impl RefusedParameters {
+    /// The errors, as [`validate_instance_parameters`] returns them.
+    #[must_use]
+    pub fn into_error(self) -> ValidationError {
+        self.error
+    }
+
+    /// Whether one of the errors was read from the parameter `name`, a resolved name such as
+    /// `uLow` or `table_2_1`.
+    ///
+    /// An error of a class rule was read from every parameter that the rule names. An error about
+    /// one element of an array, or about two times of a table, was read from those elements and
+    /// from what they are compared with. `false` for a parameter that no error is about, and for
+    /// one that only took part in a value the block works out ([`oce_blocks::PARAM_LIMITS`]):
+    /// where that is the only error, no parameter that the block gives is named.
+    #[must_use]
+    pub fn reads(&self, name: &str) -> bool {
+        self.at_fault.reads(name)
+    }
+}
+
+/// [`validate_instance_parameters`] for a caller that changed several parameters of the block at
+/// once and wants to say which of them an error is about (issue #1370). The same check, with the
+/// same answer; a refusal also knows what each error was read from. Total and panic-free.
+///
+/// # Errors
+/// As [`validate_instance_parameters`].
+///
+/// ```
+/// use std::sync::Arc;
+/// use oce_model::{BlockId, BlockInstance, ParamTable, Value};
+/// use oce_validate::validate_changed_parameters;
+///
+/// let real = |name: &str, value: f64| (Arc::from(name), Value::Real(value));
+/// let block = BlockInstance {
+///     id: BlockId(0),
+///     class_iri: Arc::from("CDL.Reals.PID"),
+///     inputs: Vec::new(),
+///     outputs: Vec::new(),
+///     params: ParamTable {
+///         values: vec![real("k", 2.0), real("Ti", 0.0)],
+///     },
+///     decl_order: 0,
+///     instance_iri: None,
+/// };
+/// let refused = validate_changed_parameters(&block).unwrap_err();
+/// assert!(refused.reads("Ti") && !refused.reads("k"));
+/// assert_eq!(refused.into_error().diagnostics.len(), 1);
+/// ```
+pub fn validate_changed_parameters(
+    block: &BlockInstance,
+) -> Result<Vec<Diagnostic>, RefusedParameters> {
     let mut diags = Findings::default();
     rules::check_block(block, oce_blocks::PARAM_LIMITS, &mut diags);
+    let at_fault = diags.take_at_fault();
     // One subject, so the order needs nothing of a model.
-    finish(&ModelGraph::default(), diags)
+    finish(&ModelGraph::default(), diags).map_err(|error| RefusedParameters { error, at_fault })
 }
 
 /// Check the parameters of every block of `model` as they stand: the parameter part of

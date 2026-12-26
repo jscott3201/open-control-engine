@@ -81,7 +81,8 @@ pub(super) fn check_parameter_kinds(
             // enumeration-ordinal check beside this rule reports it.
             ParameterKindFault::UnknownMember { .. } => continue,
         };
-        diags.raise(|| Diagnostic::error(code, message).with_subject(block_subject_of(blk)));
+        let error = Diagnostic::error(code, message).with_subject(block_subject_of(blk));
+        diags.push_about([name.clone()], error);
     }
 }
 
