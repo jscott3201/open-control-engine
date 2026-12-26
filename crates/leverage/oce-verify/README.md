@@ -2,8 +2,8 @@
 
 Verification over vectors: a vector set is a strict-JSON file of scenarios (a schedule of inputs
 over one clock, and expectations over windows of it) to check against one loaded control sequence,
-the **subject**. Design note: [`docs/design/vectors.md`](../../../docs/design/vectors.md), which is
-the specification of everything here.
+the **subject**. The reasoning behind the format is in the
+[design note](../../../docs/design/vectors.md).
 
 A vector run replays every scenario in both execution modes: a `pass` says that Reference gave the
 expected outputs and that Checked, the mode a host runs by default, accepted every frame
@@ -24,15 +24,14 @@ for it from a vector file: a window's `within` and `of` in place of `equals`, a 
 either window form, and the set's `envelope`; such a set's receipt says `tolerance`
 ([Tolerance windows](#tolerance-windows) below).
 
-The commissioning verifier (OBC §12) is being built beside it, in seven parts. The first is in
-(issue #658): [the readers of its two files](#the-commissioning-spec-and-the-point-mapping), the
-test spec `oce/commissioning-spec/v1` and the point mapping. The second is in too (issue #659):
-`convert_unit` over the closed unit table `units/v1`, which turns a trended reading into its CDL
-point's unit, and the discrete rules that turn a cell into its CDL point's type
-([Unit conversion](#unit-conversion-unitsv1) below). The third is in (issue #660):
-[the trend sources](#trend-sources), which read a reference's `csv` and `combiTimeTable` files,
-convert every cell, and merge the inputs on the union of their times into a `ColumnarSource`.
-No run binds them to a sequence yet (#662).
+The commissioning verifier (OBC §12) is beside it.
+[The readers of its two files](#the-commissioning-spec-and-the-point-mapping) take the test spec
+`oce/commissioning-spec/v1` and the point mapping. `convert_unit`, over the closed unit table
+`units/v1`, turns a trended reading into its CDL point's unit, and the discrete rules turn a cell
+into its CDL point's type ([Unit conversion](#unit-conversion-unitsv1) below).
+[The trend sources](#trend-sources) read a reference's `csv` and `combiTimeTable` files, convert
+every cell, and merge the inputs on the union of their times into a `ColumnarSource`.
+[A run](#running-a-reference) binds them to a sequence, replays it and compares its outputs.
 
 It is a leverage crate: among `oce-*` packages it depends on `oce-api` and `oce-replay` only. It
 opens no file, runs no clock, measures nothing and is not published.
@@ -591,8 +590,8 @@ changes.
 The arithmetic of tolerance mode (design note
 [`docs/design/commissioning.md`](../../../docs/design/commissioning.md), "Envelope"; issue #655):
 is a **test** series inside a band built around a **reference** series? It is a pure library
-surface, which [tolerance windows](#tolerance-windows) call twice per window; the commissioning
-comparison that calls it is #663.
+surface. [Tolerance windows](#tolerance-windows) call it twice per window, and
+[a commissioning run](#running-a-reference) calls it for each Real output.
 
 ```rust
 use oce_verify::{CompareLimits, Envelope, Series, Tolerances, funnel};
@@ -645,7 +644,14 @@ the minimum and the maximum over every rectangle covering each point of a grid o
 `x` and every rectangle edge; and the error is taken at the test's instants and at every breakpoint
 of the two bounds. It is wider than the funnel, has no `1e-10` floor and no precondition on the
 ends, and its work is quadratic in the reference's points, hence its lower cap. The two are kept
-apart on purpose: a receipt will name the one it used.
+apart on purpose: a receipt names the one it used.
+
+**Under `aligned-grid`, choose an `atolx` between two whole numbers of samples.** In a commissioning
+run, a step that is off by exactly `atolx` lies on the edge of the band, and rounding decides whether
+it is inside. With samples every 0.1 s and an `atolx` of 0.3, a trend that steps three samples late
+passes at some instants and fails at others, because `3 * 0.1` is `0.30000000000000004` in binary.
+With 0.35 it always passes, and a step four samples late still fails. Whole seconds are held exactly
+and have no such edge.
 
 **The port differs from funnel only where funnel defines no result or would hide one.** Input the C
 reads without checking is refused (a non-finite sample, a decreasing `x`, a negative tolerance).
@@ -808,10 +814,9 @@ key is an LBL spec and is read as `oce/commissioning-spec/v1`; any other tag is 
   field. Two keys of one kind that give one field different values are refused,
   `conflicting-override`; if they give the same value, or different fields, they combine.
   Every indicator rule that selects an output applies, ANDed, each name once.
-- **The selection is in the crate and private** (`src/commissioning/glob.rs`, `selection.rs`)
-  until the bind that calls it lands (#662): a load cannot know a sequence's outputs. It takes
-  the outputs' canonical paths, refuses a key that selects nothing (`unmatched-key`), an exact
-  name that names several outputs (`ambiguous-output`) and a conflict, and is held to a work
+- **The keys are matched when a run binds**, because a load cannot know a sequence's outputs. The
+  match takes the outputs' canonical paths, refuses a key that selects nothing (`unmatched-key`), an
+  exact name that names several outputs (`ambiguous-output`) and a conflict, and is held to a work
   bound that is checked before anything is allocated (`work-limit-exceeded`).
 - **The canonical form** (`to_canonical_json`) always carries `schema` and no comment, and is
   written by the writer a vector set uses: every object's keys sorted, `outputs` and
@@ -1021,7 +1026,10 @@ reference, test and bound curves). Every refusal is a `VerifyError`, with no rec
 - **Compare.** Both series of every output are held by zero-order hold at one set of instants:
   the grid `start + k * s <= stop`, then `stop` when the grid does not reach it. Each instant
   is masked (an indicator is false), uncovered, or compared; masked and uncovered instants are
-  gaps in the band. A Real goes through the reference's
+  gaps in the band. **An indicator is false before its first sample**, so everything before that is
+  masked, and a run can pass although the start of its window was never compared. Only the `masked`
+  count and the masked intervals show it. An output whose engine or trend series has no sample at
+  or before `start` is `no_data`, whatever follows. A Real goes through the reference's
   envelope (`funnel` or `aligned-grid`, the engine series the reference unless
   `funnelReference: "trend"`), read at the instants and never at a breakpoint between them
   (`compare-refused` when the envelope gives no result); an engine sample that is non-finite or above 2^1000 at an instant
@@ -1040,15 +1048,18 @@ reference, test and bound curves). Every refusal is a `VerifyError`, with no rec
   (`replay-failed`, cause `grid-not-increasing`). Under `funnel`, a Real's funnel is
   built around the reference's step series (the held value carried to each change, then the new
   value, so the funnel sees a step and not a ramp), the band's corners inside the window join
-  the instants, a corner within `4 ε (m + w)` of a series instant read as lying on it, and each
-  instant's exceedance is the largest error over the stretch to the next. `exceedance_time_s` is
+  the instants, a corner within the snap radius of a series instant is read as lying on it, and each
+  instant's exceedance is the largest error over the stretch to the next. The snap radius is
+  `4 ε (m + w)` for a window that starts at 0 and `4 ε (L + w) + 2.5 ε m` for any other. `L` is the
+  window's length, `m` the larger of `|start|` and `stop`, `w` the largest half-width applied, and
+  `ε` is `2^-52`. For a day at UNIX epoch seconds that is about 1e-6 s. `exceedance_time_s` is
   then exact for a staircase band and an upper bound otherwise. An eligible `stop` is
   judged and adds no time. Within a continuous span, a reference step there does not
   require the new level. If eligibility resumes only at `stop`, the new reference
   level alone sets the band: there is no carry across the gap. A masked run reads
   from its first instant to where its last stretch ends. The
   band is the funnel port's, reproducible with pyfunnel on ungapped `--bounds` files, which hold its own
-  corners, while the verdict reads them snapped within `4 ε (m + w)`; the per-instant errors are
+  corners, while the verdict reads them snapped within that radius; the per-instant errors are
   not pyfunnel's. The receipt has no `time.sampling`, and each output's `last_sample_t` is when
   the trend last logged at or before `stop` (omitted if either series lacks a seed).
 - **Optional freshness (#793).** On an unsampled reference, set e.g. `"maxGap": 60`

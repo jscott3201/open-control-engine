@@ -257,9 +257,9 @@ transition can be seen at frame 0, whatever `trigger` is there; the frame-0 upda
 
 A pulse that Modelica holds true for part of one instant (`Logical.Change`, `Integers.Change`,
 `Edge`, `FallingEdge`, `Logical.Sources.SampleTrigger`, and logic over them) is true for a whole
-frame here, and a frame can follow another where it was true. The settled-value rule (issue #800;
-design note [Event inputs fed by one-frame pulses](design/pulse-event-inputs.md), option (g),
-ruled by the owner on 2026-11-22) decides when an event input fires on such a signal:
+frame here, and a frame can follow another where it was true. The settled-value rule below decides
+when an event input fires on such a signal. Background: the design note
+[Event inputs fed by one-frame pulses](design/pulse-event-inputs.md).
 
 | Boundary | HostTick v1 behavior |
 | --- | --- |

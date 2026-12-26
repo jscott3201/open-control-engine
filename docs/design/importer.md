@@ -445,9 +445,9 @@ added when #457 decides where the benchmark graphs live: the importer reads thei
 
 ## Names and namespace
 
-Loaded exports can omit connector `@type`: the containing `hasInput` or `hasOutput`
-edge supplies direction and `isOfDataType` must then specify a scalar. If both type
-declarations are present they must agree. Records never supply a missing type.
+The engine's own export [writes no connector `@type`](../cxf-round-trip.md#the-export-subset): the
+containing `hasInput` or `hasOutput` edge supplies direction and `isOfDataType` must then specify a
+scalar. If both type declarations are present they must agree. Records never supply a missing type.
 
 Before indexing, expand node IDs and structural references exactly once. `base`
 must be absolute, with a nonempty remainder and no nested context prefix; a

@@ -78,8 +78,9 @@ newest checkpoint when the one before it is less than `2r` old. That one is neve
 `k−2`. So a merge needs `t(k) − t(k−2) < 2r`. When `n < T`, `2r ≤ p − p/(2δ/p + 1)`, which is below
 `p`. **The claim holds: two checkpoints merge only when two consecutive gaps together are shorter
 than one period.** The margin `p/(2δ/p + 1)` absorbs the rounding of the stamps and of the quotient
-while one ulp of the clock is smaller than it. At `1.8e9` s that holds for every period of 1 ms or
-more; at `1e12` s it failed with 10 ms.
+while one ulp of the clock is smaller than it.
+[Time is host-supplied](../host-responsibilities.md#time-is-host-supplied) tells a host for which
+clocks and periods that holds.
 
 **How many entries a window needs.** The worst allowed case is every pair of gaps adding up to
 exactly `p`, one gap almost zero. The part `(t − δ, t]` then holds up to `2⌈δ/p⌉` checkpoints. One

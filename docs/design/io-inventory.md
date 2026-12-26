@@ -85,23 +85,17 @@ respectively, examples of the literal CXF member are:
 "urn:oce:io": "{\"physical\":\"sensor\",\"hardwired\":false,\"trend\":{\"interval\":0,\"enable\":false}}"
 ```
 
-* Closed nonempty objects, no nulls. Root block keys: `generatePointlist`, `controlledDevice`;
-  scalar root port keys: `physical`, `hardwired`, `trend`; trend keys: `interval`, `enable`.
-  Write in that order. All keys optional except `interval` within a trend. Refuse known
-  keys on the wrong subject with `io-placement`, unknown keys with `io-shape`.
-  Flags are Boolean. Preserve `controlledDevice` (nonblank, control-free UTF-8 up to 256
-  bytes) even alone: absent `generatePointlist` still means off.
-* `physical` is exactly
-  `sensor` (In), `actuator` (Out) or `software` (either); absent means unknown.
-  Reject opposite direction and software with hardwired true. `hardwired` describes
+* The keys, their values, the limits and the refusals that a user meets are in
+  [Engineering settings](../../crates/leverage/oce-author/README.md#engineering-settings). Write the
+  keys in the order of that table. Preserve `controlledDevice` even alone.
+* `hardwired` describes
   requested connection, not proof of installation. False, including default false, implies
   neither software nor Network. Derive **signal class** AI/AO/DI/DO by OBC direction and
   type; Enum is a separate enumerated In/Out bucket. Retire Network/Mode as inferred
   classes. Host deployment alone records actual equipment, medium and sampling.
-* Absent trend = unspecified. Present requires `interval`: nonnegative finite JSON number
-  in seconds through 4,294,967,295 inclusive, including fractions. Compare decimal range
-  before nearest-even binary64 conversion; reject negative spellings, positive underflow
-  to zero and tokens over 32 bytes. Zero → OnChange, positive → Periodic(seconds);
+* Absent trend = unspecified. For `interval`, compare the decimal range
+  before nearest-even binary64 conversion and reject positive underflow
+  to zero. Zero → OnChange, positive → Periodic(seconds);
   emit shortest round-tripping decimal. Keep disabled interval and explicit false;
   omitted enable → enabled with default provenance. No implicit sample or frame cadence.
 * One root switch selects **all executable scalar root declarations** or none; device
@@ -111,13 +105,11 @@ respectively, examples of the literal CXF member are:
   indices and confirmed/tentative conflicts alongside, never as overrides. Reject duplicate
   assignment even if equal. Defer nested/instance/`propagate` support to a reviewed
   hierarchy design; refuse unsupported profile placement or competing recognized S231
-  list properties, never silently flatten them. Specialize before emission.
-* Follow #1072 literal-key, context, escaping and origin rules. Cap the encoded string at
-  4 KiB per subject, 1 MiB aggregate as written, object depth two; enforce outer budgets
-  too, before allocation. Reject aliases, duplicate decoded keys, bad shape, invalid
-  values, conflicts and excess with typed `io-placement`, `io-duplicate`, `io-shape`,
-  `io-value`, `io-conflict` or `io-limit` diagnostics (bounded subject, field and reason;
-  stable subject/field order). Never salvage a partial profile.
+  list properties ([the rule for emitters](../cxf-composite-subset.md#point-list-settings)),
+  never silently flatten them. Specialize before emission.
+* Follow #1072 literal-key, context, escaping and origin rules. Enforce the outer budgets
+  too, before allocation. Diagnostics carry a bounded subject, field and reason in
+  stable subject/field order. Never salvage a partial profile.
 
 ## One cold model, three views (proposal)
 

@@ -59,8 +59,71 @@ containing an ordered array. For example, the string decodes to:
 
 `Engine::semantic_interface()` preserves order and repeats. Only the exact language,
 version and format above yield interpreted claims. Other payloads stay opaque.
-Each port allows up to 16 records, each payload up to 4,096 decoded UTF-8 bytes.
 Export refuses context rebinding, loss of annotated links or annotated output past reader limits.
+
+Each record has exactly these four strings, none of them empty. `language`, `version` and `format`
+are printable ASCII without a space at either end, and `format` is a `type/subtype` pair.
+
+### The `OCE-Point` payload
+
+The payload is a JSON object that makes at least one claim about its port. Every key is optional.
+Leave out what you do not know: `null` is accepted only inside `s223`, and a number nowhere.
+
+| Key | Value |
+| --- | --- |
+| `name`, `label`, `sourceUnit` | A string that is not blank: the dictionary's name of the point, a label for people, and the unit as its source spells it. |
+| `class`, `equipment`, `unit` | An absolute IRI: the class of the point, the class of its equipment, and its unit. |
+| `tags` | A list of one or more strings that are not blank. |
+| `component` with `relation` | The class of a component as an absolute IRI, and `part`, `own equipment` or `serving equipment`. Give both or neither. |
+| `role` | `{"name": …, "binds": …}`, both required: a local role name and how to pair the point. |
+| `belonging` | `site` or `space`. |
+| `derivation` | How the host computes the value: `{"function": …, "inputs": […]}` with an absolute IRI and at least one input, or `{"computation": …, "inputs": […]}` with a text and a list that may be empty. The inputs are absolute IRIs of classes, without repeats. |
+| `s223` | `pattern` and `property_class` (strings), `quantitykind`, `unit` and `medium` (a string or `null`), and `aspects` (a list, which may be empty). All six are required. `enumerationkind` (a string or `null`) is optional. |
+| `provisional` | `false` confirms the claims of this record. `true`, or no key, leaves them tentative. It is not a claim. |
+
+Of `component`, `role` and `belonging`, a payload has at most one. An unknown key is refused, also
+inside `role`, `derivation` and `s223`. A decoded payload looks like this:
+
+```json
+{
+  "name": "supply_fan_status",
+  "class": "https://brickschema.org/schema/Brick#Fan_On_Off_Status",
+  "component": "https://brickschema.org/schema/Brick#Supply_Fan",
+  "relation": "part",
+  "provisional": false
+}
+```
+
+A claim changes no calculation, no unit of a connector and no content id. Several records can make
+the same claim, and the projection keeps every source with its record index. A claim takes effect
+only from a record with `"provisional": false`. When two such records disagree, none is in effect and
+the claim is marked as a conflict. A tentative record never takes effect, and its disagreement is
+marked separately.
+
+The limits are inclusive:
+
+| What | Limit |
+| --- | --- |
+| Records | 16 on a port, 4,096 in a document |
+| `language`, `version`, `format` | 128 bytes each |
+| Payload | 4,096 bytes of decoded UTF-8 |
+| All four strings of all records in a document | 1 MiB decoded |
+| The array of one port, as written | 512 KiB |
+| A string in an `OCE-Point` payload | 256 bytes, and 1,024 for `binds` and `computation` |
+| A list in an `OCE-Point` payload | 16 entries |
+| An `OCE-Point` payload as a whole | 8 levels of nesting, 256 values |
+
+A record that breaks a rule refuses the whole document. An `OCE-Point` payload with a mistake is
+refused too, and never kept as an opaque one.
+
+| Code | Cause |
+| --- | --- |
+| `semantic-placement` | The property on another node than a scalar root input or output, or under an alias. |
+| `semantic-shape` | A value that is not such an array of records, a missing or extra field, or a bad `language`, `version` or `format`. |
+| `semantic-encoding` | A string that does not decode, such as half of a surrogate pair. |
+| `semantic-duplicate` | A repeated key, in a record or in an `OCE-Point` payload. |
+| `semantic-projection` | An `OCE-Point` payload that breaks the table of keys above. |
+| `resource-limit-exceeded` | More than a limit allows. |
 
 ### Repository proof for a loaded exchange
 
@@ -111,6 +174,11 @@ Single assignment is judged over the emitted survivor cone: an input driven by m
 surviving output, and an `external_inputs` connector that a surviving output also drives, are
 refused rather than emitted, because either document would fail re-import with `single-assignment`
 (`crates/oce-cxf/src/export_single_assignment.rs`).
+
+**A connector node has no `@type`**, neither the port of a block nor an input or output of the root.
+Read its direction from the edge that names it, `S231:hasInput` or `S231:hasOutput` on its block or
+on the root, and its type from its own `S231:isOfDataType`: `S231:Real`, `S231:Integer` or
+`S231:Boolean`. A reader that looks for a class such as `S231:RealInput` finds no connector.
 
 Of the §7.4.1 connector attributes, six survive, each emitted as a bare JSON scalar on child
 ports and represented root boundary-input and boundary-output nodes. Imported unused inputs

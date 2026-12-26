@@ -2,8 +2,7 @@
 
 A structural diff of two revisions of a control sequence. It answers "what changed" as data a
 receipt, a bundle card or an agent can read, with authored block names as the identity of a block.
-Design note: [`docs/design/diff.md`](../../../docs/design/diff.md), which is the specification of
-everything here.
+The reasoning behind it is in the [design note](../../../docs/design/diff.md).
 
 All four parts are in. **The authoring diff** (issue #665): `diff` compares two authoring
 models and returns a sorted, schema-tagged `Diff`; the bounded rename pass presents renamed blocks;
