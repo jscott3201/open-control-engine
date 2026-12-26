@@ -1064,6 +1064,20 @@ requests on aliases of one driver. Rebuild old rows from source on migration and
 them on every load, even at equal computation IDs. An imported graph whose export would
 lose a captured endpoint fails with `io-identity-loss` and supplies no partial document.
 
+## Parameter values the engine does not check yet
+
+The engine accepts the wrong values below, all but one case without a message. The source classes do
+not allow them. Engine 0.15.0 is planned to refuse them, at load and at a parameter change. Until
+then, check these values yourself before you load a model and before each `set_param`:
+
+| Class | Require | What the engine does with another value |
+| --- | --- | --- |
+| `CDL.Reals.LimitSlewRate` | `raisingSlewRate > 0`, and `fallingSlewRate < 0` where it is given | It runs a rising rate of zero or below as `1e-13`, so the output practically stands still when it should rise. It replaces a falling rate of zero or above by minus the rising rate ([#1338](https://github.com/jscott3201/open-control-engine/issues/1338)). |
+| `CDL.Logical.VariablePulse` | `period > 0`, whether `minTruFalHol` is given or not | With `minTruFalHol` left out, the output is on almost all the time, whatever `u` is. With a valid `minTruFalHol`, a CXF document loads with the warning `parameter-out-of-range` and pulses with a period of `2.02 * minTruFalHol`; only an authored `.oce` file is refused ([#1343](https://github.com/jscott3201/open-control-engine/issues/1343)). |
+| `CDL.Reals.Greater`, `GreaterThreshold`, `Less` and `LessThreshold` | `h >= 0` | It runs a negative hysteresis as 0, so the output switches at every crossing, without a dead band ([#1344](https://github.com/jscott3201/open-control-engine/issues/1344)). |
+
+A value that a site enters needs the same check as one in the document.
+
 ## CXF point identities are the authored `@id`s
 
 Every point path — on the host-visible `IoInventory` and in the plain-data `PointDto` projection a

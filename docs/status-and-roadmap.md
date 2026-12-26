@@ -1,7 +1,7 @@
 # Status and roadmap
 
 The [README](../README.md) shows how to try and embed the engine. This page
-summarizes each version, [how to upgrade from 0.12.0](#move-from-0120-to-0130)
+summarizes each version, [how to upgrade from 0.13.0](#move-from-0130-to-0140)
 and what each planned milestone is for.
 [`CHANGELOG.md`](../CHANGELOG.md) lists released changes with PR or commit references, and the
 design notes and crate READMEs linked below hold the detail.
@@ -35,6 +35,7 @@ at its own risk. They are outside the 1.0 API freeze, except `oce-cadence`, and
 | **0.11.0** Correctness pass | CXF input checks, memory and CPU bounds, commissioning false passes, `Stage` clock and state checks, conformance bounds and CLI file safety | Released as v0.11.0 ([below](#v0110-correctness-pass-december-2026)) |
 | **M8** Semantics | Semantic records, physical and trend metadata, connector agreement and offline Brick binding | Released as v0.12.0 ([below](#v0120-semantics-and-site-binding-m8)) |
 | **0.13.0** Host helpers | The frame driver's step, content IDs that leave out state layout, frame cadence and continuity helpers, the time of the last accepted frame and the bind request contract | Released as v0.13.0 ([below](#v0130-host-helpers-december-2026)) |
+| **0.14.0** Held inputs | Continuous blocks answer the input that a frame holds exactly, at any frame period; smaller snapshots, a declared frame period, verification in Checked execution and bind inputs that the host provides | Released as v0.14.0 ([below](#v0140-held-inputs-december-2026)) |
 | **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Paused until after the 0.19.0 facade pass |
 | **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package and browser demo | Paused until after the 0.19.0 facade pass |
 | **1.0** API freeze | Settle the facade including semantic records and inventory; establish a `cargo public-api` baseline. The baseline includes `oce-cadence`; the other leverage crates stay outside the freeze ([crates a host may link](facade-contracts.md#crates-a-host-may-link)) | Planned |
@@ -42,9 +43,9 @@ at its own risk. They are outside the 1.0 API freeze, except `oce-cadence`, and
 | **M6** Reference host | `oce-host`: cadence, staleness limits, the non-finite policy, degraded mode and safe-state outputs as tested code; BOPTEST client and a Docker runtime | After 1.0 |
 | **M9** BACnet device image | One `no_std` image that is a BACnet device: compiled sequence inside, boundary points as objects, MS/TP or B/IP outside, over rusty-bacnet | After 1.0 |
 
-After 0.13.0 the planned order is held inputs with the exact PID step (0.14.0,
-[#1165](https://github.com/jscott3201/open-control-engine/issues/1165)), one declaration
-per block class (0.15.0), event iteration (0.16.0,
+After 0.14.0 the planned order is one declaration per block class, with refusals for
+parameter values that the source classes do not allow (0.15.0,
+[#1338](https://github.com/jscott3201/open-control-engine/issues/1338)), event iteration (0.16.0,
 [#1200](https://github.com/jscott3201/open-control-engine/issues/1200)), time events and
 feedback loops (0.17.0), language coverage (0.18.0) and a facade pass (0.19.0). The Python
 and WebAssembly bindings follow the facade pass. 1.0 has no date.
@@ -58,6 +59,43 @@ Sequences, routines and their test vectors live in the separate
 only the minimal conformance corpus.
 
 ## Released
+
+### v0.14.0: held inputs (December 2026)
+
+A continuous block carries its state over the time between frames, where the engine has no
+value of its input. Since Engine 0.14.0 eight classes take the input of a frame to hold until the next
+one and solve their equations exactly for it: `IntegratorWithReset`, `MovingAverage`,
+`TimerAccumulating`, `Derivative`, `LimitSlewRate`, `Ramp`, `PID` and `PIDWithReset`
+([inputs held between frames](execution-profile.md#inputs-held-between-frames)). Their outputs
+differ from 0.13.0. They equal OpenModelica 1.27.1 at every frame of the pilots
+([evidence](verification-evidence.md#inputs-held-between-frames-against-openmodelica)), and the
+integral of a PID settles behind a limit at any frame period
+([#1132](https://github.com/jscott3201/open-control-engine/issues/1132)).
+
+A state snapshot holds the state and an identity of its program instead of the program's names,
+so its length follows the state and is known before a capture. A capture and its bytes can go into
+memory that the host keeps, and `Engine::program_manifest` exports the names
+([state compatibility](state-compatibility.md)). A host can declare how often it runs frames, and
+a moving window then keeps only the history that this period needs
+([what to declare](host-responsibilities.md#time-is-host-supplied)). `oce verify` replays every
+scenario in Checked execution too, and `oce fetch` asks for a receipt that records it. A bind
+request has a table, `host.provided`, for an input that the host computes
+([inputs with no building point](../crates/leverage/oce-bind/README.md#an-input-with-no-building-point)).
+
+Content IDs and the profile label `HostTick-v1` did not move. The engine still accepts some wrong
+parameter values: for the rates of `LimitSlewRate`, the period of `VariablePulse` and the
+hysteresis of the comparison blocks
+([known limits](host-responsibilities.md#parameter-values-the-engine-does-not-check-yet)).
+
+See the [0.14.0 changes](../CHANGELOG.md#0140---2026-12-26) and the
+[upgrade checklist](#move-from-0130-to-0140).
+
+The engine's own test copies of AHU-0004 and AHU-0016 are those of Library v0.3.1, the same
+bytes as in v0.4.0, and the `oce-cli` replay gate compares content IDs again
+([#1235](https://github.com/jscott3201/open-control-engine/issues/1235)). Their receipts are older
+than the Checked run, so the gate leaves out what a receipt says of it. The
+[README walkthrough](../README.md#verify-a-library-bundle) fetches AHU-0016 from Library
+v0.4.1, stamped by Engine 0.14.0.
 
 ### v0.13.0: host helpers (December 2026)
 
@@ -85,10 +123,9 @@ See the [0.13.0 changes](../CHANGELOG.md#0130---2026-12-21) and the
 At this release the engine's own test copies of two Library rules, AHU-0004 and AHU-0016,
 dated from the Engine 0.9.0 era, so the `oce-cli` replay gate compared the receipt it issues
 for each rule with the Library's own receipt by spec ID, pass result and body, and left out
-every content ID. On `development` the copies are those of Library v0.3.1, and the gate
-compares the content IDs too ([#1235](https://github.com/jscott3201/open-control-engine/issues/1235)). The
-[README walkthrough](../README.md#verify-a-library-bundle) fetches AHU-0016 from Library
-v0.3.1, stamped by Engine 0.13.0, and checks its content ID.
+every content ID. Engine 0.14.0 replaced them
+([#1235](https://github.com/jscott3201/open-control-engine/issues/1235)). The README walkthrough of
+this release fetched AHU-0016 from Library v0.3.1, stamped by Engine 0.13.0.
 
 ### v0.12.0: semantics and site binding (M8)
 
@@ -124,7 +161,7 @@ pins Engine `00ee4ddd` (0.13.0) and [ran its 161 requests again](https://github.
 with the new rows: every request moved and every answer body stayed
 byte-identical. At v0.12.0 the [AHU-0016 walkthrough](../README.md#verify-a-library-bundle)
 instead replayed a released Library v0.3.0 bundle with a receipt stamped by
-Engine 0.9.0; it now uses Library v0.3.1.
+Engine 0.9.0; it now uses Library v0.4.1.
 
 ### v0.11.0: correctness pass (December 2026)
 
@@ -379,28 +416,84 @@ print the same version. For a release build, use the matching tag. The
 [published book](https://jscott3201.github.io/open-control-engine/) follows
 `main`; the local preview pairs the guide and Rust reference with one checkout.
 
-`development` carries **0.14.0**. It refuses blobs and state snapshots written by 0.13.0
-with `EngineVersionMismatch`, so recompile blobs from source and start fresh state
-([state compatibility](state-compatibility.md)). On `development`, `IntegratorWithReset`,
-`MovingAverage`, `TimerAccumulating`, `Derivative`, `LimitSlewRate`, `Ramp`, `PID` and
-`PIDWithReset` respond exactly to the input each frame holds until the next one, so their outputs
-differ from 0.13.0
-([inputs held between frames](execution-profile.md#inputs-held-between-frames), #1212, #1213 and
-#1214). The integral of a PID is stable behind a limit at any frame period now
-([#1132](https://github.com/jscott3201/open-control-engine/issues/1132)). A state snapshot holds the
-state and an identity of its program instead of the program's names, so its length follows the
-state and is known before a capture. A capture and its bytes can go into memory the host keeps, and
-the names are a separate export
-([#1261](https://github.com/jscott3201/open-control-engine/issues/1261),
-[#1278](https://github.com/jscott3201/open-control-engine/issues/1278)). A host can declare how often
-it runs frames, and a moving window then keeps only the history that this period needs: 136 state
-words instead of 7,214 for half an hour at a frame a minute. Snapshots, checkpoints and blobs carry
-the period ([what to declare](host-responsibilities.md#time-is-host-supplied),
-[#1277](https://github.com/jscott3201/open-control-engine/issues/1277)). A bind request has one more
-table, `host.provided`, for an input that the host computes, so a request of 0.13.0 needs
-`"provided": []`
-([inputs with no building point](../crates/leverage/oce-bind/README.md#an-input-with-no-building-point),
-[#1300](https://github.com/jscott3201/open-control-engine/issues/1300)).
+Until the next release, `development` prints 0.14.0. The first change to a format's
+bytes or meaning moves it to 0.15.0, and from then on it refuses 0.14.0 blobs and
+snapshots ([state compatibility](state-compatibility.md)).
+
+## Move from 0.13.0 to 0.14.0
+
+Use this checklist for **0.13.0 → 0.14.0**, whether building a preview or
+using the tag. Coming from 0.12.0, follow the [0.13.0 checklist](#move-from-0120-to-0130)
+first. The [migration notes](../CHANGELOG.md#0140---2026-12-26) list the affected crates
+and error variants. A CXF document that 0.13.0 loads still loads, and its content ID stays.
+
+1. **Move to Library v0.4.1 in the same step.** `oce fetch` and `oce-registry` refuse a
+   bundle stamped by 0.13.0 or earlier with `receipt-mismatch`, cause `no-checked-run`,
+   because its receipt records no run in Checked execution. That is every library release
+   before v0.4.1. Rule documents that you keep as files still load, so replace them all
+   yourself: HW-0011, VAV-0005 and VFD-0004 of Library v0.3.1 can report a false fault from
+   6 minutes after a start (VAV-0005: 16). Read the library's
+   [host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md)
+   before you load its rules. Only one content ID changed since Library v0.4.0, so a
+   comparison of IDs does not show these duties, and some rules give no verdict until the
+   site has entered its own values.
+2. **Decide on a frame period.** `EngineOptions::frame_period` with `Engine::with_options`
+   tells the engine how often you run frames, and moving windows then keep less history
+   ([what to declare](host-responsibilities.md#time-is-host-supplied)). Do it in this
+   upgrade, because a first declaration later is another cold start: state from an engine
+   with another period, or with none, is refused with `FramePeriodMismatch`.
+3. **Rebuild compiled schedules and start with fresh state.** 0.13.0 blobs and snapshots
+   fail with `EngineVersionMismatch`, on `BlobError` and on `EngineStateError`. Discard the
+   snapshots. If you declare a period, add it to the key of stored blobs, because the
+   content ID does not cover it. Size snapshot storage from `Engine::state_snapshot_len`.
+4. **Update your code.** A host that runs frames through `Engine` or `blob::Executable`
+   needs no change for the held inputs. Three rows, marked **silent**, break code without a
+   compile error.
+
+   | Where | Change | What to do |
+   | --- | --- | --- |
+   | `oce-api` | State of another program is refused with `ProgramMismatch`, not with the first difference. | Match it where you matched `IncompatibleExecution` or `InvalidBlockState` to notice another program. To learn what differs, store `Engine::program_manifest` after each load and edited resume, and `compare` two of them. |
+   | `oce-api` | `EngineStateSnapshot::from_bytes` checks less; `restore_state` makes the remaining checks. | If you screen stored bytes with it alone, also restore them. |
+   | `oce-api` | A loop through `MovingAverage` and no integrator is `continuous-loop`, no longer `algebraic-loop`. | Match the new code. |
+   | `oce-api` | In Reference execution, a NaN into `LimitSlewRate` or an active `Ramp` stays in the output. | Keep Checked execution, which refuses the frame. |
+   | `oce-api`, `oce-blocks` | 16 variants leave `NumericExpression`, and their labels leave fault receipts. | Delete their match arms and receipt rules. |
+   | `oce-blocks`, **silent** | Code that runs a block itself has two more calls to make at each frame. | Call `advance_state` before any block emits, except at the first frame and at a step of zero, and `commit_state` last, after every block's `update_state`. Without them the state of the eight classes does not advance. |
+   | `oce-graph`, **silent** | `compile` reads an algebraic block's feedthrough from `Block::feedthrough_inputs`, and `topo_sort` orders blocks by the graph it is given. | A `Block` of your own that overrides it must agree with its `feeds_through`. Pass `topo_sort` the model's own graph. |
+   | `oce-graph` | `BlobSource` has a new field, `frame_period`. | Set it to `None` or to your period. A reader of the blob format of your own accepts section 6 or refuses the blob. |
+   | `oce-replay` | `RefusalCause::Engine` has a new field, `numeric`. | Add `numeric` or `..` to your matches. |
+   | `oce-verify`, **silent** | `run_vectors` also runs Checked, counts it in the budgets and shares `max_trace_bytes` between a scenario's two traces. | Check large sets, and `VerifyLimits` of your own. |
+   | `oce-verify` | The receipt structs have new fields. | Read `reference_status` where you read `status` for the comparison alone. |
+   | `oce-registry`, `oce fetch` | New refusals: `no-checked-run` and `checked-refused`. | Take the bundles of step 1, and stamp your own again (step 8). |
+   | `oce verify` | A frame that Checked refuses fails its scenario, with exit code 1. | See step 8. |
+   | `oce bind` | New decision, `provided`. | Accept it where you read reports (step 5). |
+   | Formats | Blobs, snapshots, receipts (`oce/receipt/v1`) and bind requests (`oce/bind/v1`) change in place. | See steps 3, 5 and 8. |
+
+5. **Update bind requests.** Add `"provided": []` to `host` in each stored `oce/bind/v1`
+   request and bind again: a report belongs to the exact bytes of its request. Without the
+   table a request is refused as `malformed`. Where you read reports, accept the decision
+   `provided`.
+6. **Check the expected results.** Revalidate every model with one of the eight classes.
+
+   - Averages, `LimitSlewRate` and `Ramp` show an input one frame later.
+   - `IntegratorWithReset` and the integral of a PID now count the input of the first frame
+     after a start or a reset, so at a constant frame period they run one frame ahead of
+     0.13.0.
+   - A timer that a one-frame pulse feeds (`TimerAccumulating.u`) now counts one frame period
+     for each pulse. Check its threshold.
+   - An average of the deviation from an average reads high after a start. Give such a rule a
+     start-up wait.
+   - In Reference execution a NaN into `LimitSlewRate` stays to the end of the run. Keep
+     Checked execution, which refuses the frame.
+   - Check the rates of `LimitSlewRate`, the period of `VariablePulse` and the hysteresis `h` of
+     the comparison blocks yourself
+     ([known limits](host-responsibilities.md#parameter-values-the-engine-does-not-check-yet)).
+7. **Recapture replay records.** A 0.13.0 compatibility descriptor or replay record differs
+   first in its version, so `check_compatible` reports `Build`. The label stays `HostTick-v1`.
+8. **Rerun verification.** Run `oce verify` on each vector set, replace the receipts and stamp
+   your own bundles again. Every `receipt_id` changes. Where a scenario is now refused in
+   Checked execution, guard the divisor before the block that the receipt names: a `Switch`
+   behind it does not help. Read `reference_status` where you read `status` for the
+   comparison alone.
 
 ## Move from 0.12.0 to 0.13.0
 
@@ -502,7 +595,7 @@ warning code and make bind requests parse. Steps 5 to 8 rebuild and recheck what
      `content-id-mismatch` (exit 1), because the Library now stamps the new ID,
      and a bundle stamped by an earlier engine with `graph-id-mismatch` (exit 2).
      Fetch every bundle again from
-     [Library v0.3.1](../README.md#verify-a-library-bundle), stamped by Engine
+     [Library v0.3.1](https://github.com/jscott3201/open-control-library/tree/v0.3.1), stamped by Engine
      0.13.0.
 
    To rebuild an ID from the catalog and the document, read

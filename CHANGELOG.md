@@ -19,6 +19,421 @@ issue citations for numbered fragments. It checks commit pins with full history 
 entries under this heading. The PR checklist and review
 determine whether a behaviour, surface or published claim changed and needs a fragment.
 
+## [0.14.0] - 2026-12-26
+
+### Release highlights
+
+Engine 0.14.0 holds each input over its frame. Eight block classes now keep a frame's input until
+the next one and solve their equations exactly for it: `MovingAverage`, `IntegratorWithReset`,
+`TimerAccumulating`, `Derivative`, `LimitSlewRate`, `Ramp`, `PID` and `PIDWithReset`
+([jscott3201/open-control-engine#1165](https://github.com/jscott3201/open-control-engine/issues/1165)).
+**Their results differ from 0.13.0, and the upgrade is a cold start for every program.**
+
+#### What a host gains
+
+| | 0.13.0 | 0.14.0 |
+| --- | --- | --- |
+| PID behind a limit | unstable when frames are longer than `2*Ti*Ni` (0.9 s with default tuning) | settles at any frame period |
+| Snapshot of a 213-block controller | 381 KB | 4 KB |
+| State of a half-hour average at a frame a minute | 7,214 words | 136 words, if the host [declares its frame period](https://github.com/jscott3201/open-control-engine/blob/v0.14.0/docs/host-responsibilities.md#time-is-host-supplied) |
+| Each further engine from one `RunSeed`, same controller, Checked | 311 KB of heap | 90 KB |
+| Checkpoint of the same controller | 0.7 ms | 3 µs; another thread can encode it |
+| `oce verify` | Reference only | also Checked: a frame that a host would refuse fails the test |
+| `oce bind`, input that the host computes | needs a point | declared in the table `provided` |
+
+One thing got slower: for that controller, a resume with parameter edits takes 1 ms, not 0.02 ms.
+
+#### What you will see in the results
+
+In 0.13.0 a frame's input counted for the time **before** that frame. Now it counts until the next
+one. So the change shrinks with the frame period:
+
+| Block | What changes | How much |
+| --- | --- | --- |
+| Average | A new reading shows one frame later. | The step times frame period over window. A step of 6 in a 5-minute window at 60 s frames: 1.2. |
+| Integrator | The input of the first frame after a start or a reset, lost before, now counts. | One frame of input ahead. |
+| Ramp, slew limit | The output starts to move one frame later. | At most about rate times frame period. |
+| Derivative | A step still shows at its frame, then fades exactly, as `exp(-t/T)`. | Small while frames are short against `T`. |
+| PID inside its limits | `P` and `D` still react at once. The integral now counts the first error after a start or a reset. | One frame of integral action ahead, `k * error * frame period / Ti`. With `k` 0.1, `Ti` 900 s, error 20 K and 60 s frames: 0.13 of the output range. |
+| PID at a limit | It leaves the limit at another time. At frames longer than `2*Ti*Ni`, an output that jumped between 0 and 1 now holds. | Up to the whole range. |
+| Accumulating timer | The last interval of each true run counts too. | One frame period per run. |
+
+At 1 s frames, the single-zone cooling loop and the supply-air temperature loop of the Guideline 36
+examples move by less than 0.003.
+
+**Why the new values are right.** Until the next frame, the engine knows no other value of an input.
+OpenModelica 1.27.1, run on the same held inputs, agrees at every frame compared: within 7.3e-11
+for the first six classes and 5.2e-10 for the two PID classes ([evidence](https://github.com/jscott3201/open-control-engine/blob/v0.14.0/docs/verification-evidence.md#inputs-held-between-frames-against-openmodelica)).
+While inputs hold still between frames, a result no longer depends on the frame period, unless one
+of these blocks feeds another.
+
+**Look at start-up.** An average of the deviation from an average reads high after a start: for a
+constant 50, 60 s frames and 5-minute windows, 50 after one minute and 10 after five. 0.13.0 read
+0.001 or less. Give such a rule a start-up wait.
+
+#### What a host must do, in this order
+
+1. **Move to [library 0.4.1](https://github.com/jscott3201/open-control-library/releases/tag/v0.4.1)
+   in the same step.** `oce fetch` refuses the bundles of every earlier release. A host that loads
+   rule files itself gets no refusal, so replace them all: HW-0011, VAV-0005 and VFD-0004 of library
+   0.3.1 can report a false fault from 6 minutes after a start. First read the library's
+   [host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md):
+   some rules give no verdict until the site has entered its own values.
+2. **Plan a cold start and declare your frame period in it.** A first declaration later is another
+   cold start.
+3. **Go through what you stored:**
+
+   | From 0.13.0 | In 0.14.0 | What to do |
+   | --- | --- | --- |
+   | State snapshots | refused, `EngineVersionMismatch` | Discard them and start fresh. |
+   | Checkpoints | live only in the running process | Nothing. |
+   | Compiled programs (blobs) | refused, `EngineVersionMismatch` | Compile again from CXF. If you declare a period, add it to their storage key. |
+   | Replay records | refused, `Build` | Record again. |
+   | Library bundles | refused, `receipt-mismatch`, cause `no-checked-run` | Fetch from library 0.4.1. Stamp your own again. |
+   | Verification receipts | every `receipt_id` changes | Run `oce verify` again. |
+   | Bind requests | refused, `malformed` | Add `"provided": []` to `host` and bind again. |
+   | CXF documents, content IDs | load and stay the same | Nothing. |
+
+4. **Change your code.** The next section says where.
+5. **Check the expected results** of every model with one of the eight classes, and every
+   accumulating timer that a one-frame pulse feeds.
+
+The [upgrade checklist](https://github.com/jscott3201/open-control-engine/blob/v0.14.0/docs/status-and-roadmap.md#move-from-0130-to-0140)
+has the details.
+
+#### Breaking changes of the interfaces
+
+The [migration notes](https://github.com/jscott3201/open-control-engine/blob/v0.14.0/CHANGELOG.md#0140---2026-12-26)
+name every change and what to do. Three of them break code **without a compile error**:
+
+- `oce-blocks`: code that runs a block itself must now call `advance_state` before any block emits
+  and `commit_state` after every update. Otherwise the state of the eight blocks does not advance.
+- `oce-graph`: a `Block` of your own that overrides `feedthrough_inputs` must agree with its
+  `feeds_through`.
+- `oce-verify`: `run_vectors` counts the Checked run in its budgets, so a set near a limit
+  can be refused.
+
+#### Known limits
+
+The engine accepts these wrong parameter values. 0.15.0 is planned to refuse them. Until then, check
+them before each load and each parameter change. No graph of library 0.4.1 contains one.
+
+| Block | Wrong value | What happens |
+| --- | --- | --- |
+| `LimitSlewRate` | `raisingSlewRate` zero or negative, or `fallingSlewRate` zero or positive | Wrong rising rate: the output practically stands still when it should rise. Wrong falling rate: minus the rising rate is used. ([jscott3201/open-control-engine#1338](https://github.com/jscott3201/open-control-engine/issues/1338)) |
+| `VariablePulse` | `period` zero or negative, whether `minTruFalHol` is given or not | Not given: the output is on almost all the time, whatever the input is. Given: a CXF document loads with a warning and pulses with the period `2.02 * minTruFalHol`; only an authored `.oce` file is refused. ([jscott3201/open-control-engine#1343](https://github.com/jscott3201/open-control-engine/issues/1343)) |
+| `Greater`, `GreaterThreshold`, `Less`, `LessThreshold` | `h` negative | It acts like 0: the output switches at every crossing, without a dead band. ([jscott3201/open-control-engine#1344](https://github.com/jscott3201/open-control-engine/issues/1344)) |
+
+The [host guide](https://github.com/jscott3201/open-control-engine/blob/v0.14.0/docs/host-responsibilities.md#parameter-values-the-engine-does-not-check-yet)
+says what to check.
+
+### Migration notes
+
+- Code that runs an `oce-blocks` block itself calls `advance_state` once per frame before any block
+  emits, except at the first frame and at a step of zero, and `commit_state` last, after every
+  block's `update_state`. Without them the state of the eight classes that hold an input does not
+  advance. A `Block` of your own that overrides `feedthrough_inputs` must agree with its
+  `feeds_through`. `Engine` and `Executable` need no change (#1210, #1222). ([f00c9b1](https://github.com/jscott3201/open-control-engine/commit/f00c9b1f28a7eac62dd61871075adfe10cdac61c))
+
+- An average of the deviation from an average, such as `MovingAverage` of `|u - mean(u)|`, reads high
+  after a start, because the first average's output of 0 stands for one whole frame. For a constant
+  50 with 60 s frames and 300 s windows it reads 50 at 60 s and 10 at 300 s; 0.13.0 read 0.001 or
+  less. Give a rule or sequence with that pattern a start-up wait (#1212). ([f23349c](https://github.com/jscott3201/open-control-engine/commit/f23349c758bd93288e5780f431498b34d8948a8b))
+
+- A pulse one frame wide into `TimerAccumulating.u`, for example from `Change` or `Edge`, now adds
+  one frame period to `y`; 0.13.0 counted none of it. `passed` can become true from pulses alone.
+  Check every timer that a pulse feeds, and its threshold (#1212). ([f23349c](https://github.com/jscott3201/open-control-engine/commit/f23349c758bd93288e5780f431498b34d8948a8b))
+
+- Moving to 0.14.0: recompile blobs from source, start fresh state instead of restoring a 0.13.0
+  snapshot, recapture replay records and rerun verification. Receipt IDs change with the engine
+  version (#1212). ([f23349c](https://github.com/jscott3201/open-control-engine/commit/f23349c758bd93288e5780f431498b34d8948a8b))
+
+- Revalidate expected outputs of a model with `IntegratorWithReset`, `MovingAverage` or
+  `TimerAccumulating`. An average shows an input one frame later. An integral now counts the input of
+  the first frame and of a reset frame, so at a constant frame period it runs one frame of input
+  ahead of 0.13.0. A timer counts the last interval of each true run. Handle `continuous-loop` for a
+  loop through `MovingAverage` (#1212). ([f23349c](https://github.com/jscott3201/open-control-engine/commit/f23349c758bd93288e5780f431498b34d8948a8b))
+
+- Checked execution refuses every later frame after an input so large that its integral overflows.
+  Submit a frame at the last accepted time with a corrected input. That works only if the held value
+  comes from host inputs alone. Otherwise reset the integrator, or load again and restore a snapshot
+  from before the large value was held, or start fresh (#1212). ([f23349c](https://github.com/jscott3201/open-control-engine/commit/f23349c758bd93288e5780f431498b34d8948a8b))
+
+- Delete match arms for `NumericExpression::FallingStep`, `FilterIncrement` and `RisingStep`, and
+  rules on their receipt labels. No receipt of `Derivative`, `LimitSlewRate` or `Ramp` carries
+  `filter-numerator`, `filter-step-ratio`, `filtered-value` or `weighted-filter-input` now: match the
+  faulting input, output or state word instead. Do not index `NumericExpression::ALL` by ID: the IDs
+  have gaps (#1213). ([90cf6dc](https://github.com/jscott3201/open-control-engine/commit/90cf6dcd6a48ad6058f6952b61b7d861cf35ec97))
+
+- Revalidate expected outputs of a model with `Derivative`, `LimitSlewRate` or `Ramp`. A step of `u`
+  still shows in `Derivative.y` at its frame, but in the other two only from the next frame on. With
+  constant inputs the outputs at a given time no longer depend on the frame period. Recompile blobs
+  and start with fresh state (#1213). ([90cf6dc](https://github.com/jscott3201/open-control-engine/commit/90cf6dcd6a48ad6058f6952b61b7d861cf35ec97))
+
+- In reference execution, one NaN `u` into `LimitSlewRate` now needs a restored snapshot or a new run
+  to clear; `Ramp` clears when `active` next rises. Keep checked execution, which refuses the frame
+  and leaves the state unchanged, or replace a NaN before the frame (#1213). ([90cf6dc](https://github.com/jscott3201/open-control-engine/commit/90cf6dcd6a48ad6058f6952b61b7d861cf35ec97))
+
+- Delete match arms and receipt rules for `derivative-scale`, `filter-numerator`, `filter-step-ratio`,
+  `filtered-value`, `weighted-filter-input`, `integral-increment`, `-sum`, `-slope` and `-gain`,
+  `corrected-integral-error` and `anti-windup-numerator`, `-denominator` and `-correction`. A PID now
+  names `proportional-term`, `derivative-term`, `proportional-plus-derivative` or `unlimited-output`,
+  at emit, and no longer `derivative-difference` (#1214). ([9826da0](https://github.com/jscott3201/open-control-engine/commit/9826da04522cabe1efc215652667ba47f093e536))
+
+- Revalidate expected outputs of a model with `PID` or `PIDWithReset`. `P` and `D` still show a
+  frame's own error; the integral shows it from the next frame on, also after a reset. A frame rate
+  raised only to keep the integral stable (`2*Ti*Ni`) can go back to what the process needs.
+  Recompile blobs and start with fresh state (#1214). ([9826da0](https://github.com/jscott3201/open-control-engine/commit/9826da04522cabe1efc215652667ba47f093e536))
+
+- After an error large enough to overflow a PID, checked execution can refuse every later frame, with
+  `derivative-term` or `unlimited-output`. A frame at the last accepted time with a corrected error
+  helps, unless the huge error came with the first frame, or a further frame was accepted after it. A
+  reset of `PIDWithReset` clears the integral, not the derivative filter. The sure way out is a new
+  load. See [the ways out](https://github.com/jscott3201/open-control-engine/blob/v0.14.0/docs/host-responsibilities.md#when-a-held-input-overflows)
+  (#1214). ([9826da0](https://github.com/jscott3201/open-control-engine/commit/9826da04522cabe1efc215652667ba47f093e536))
+
+- A tuned `PID` or `PIDWithReset` loop that stays inside its limits keeps its tuning. With even frames
+  its integral is one frame's action ahead of the old one after the start and after each reset. The
+  derivative decays as `exp(-dt*Nd/Td)` and no longer as `1/(1 + dt*Nd/Td)`, so with frames that are
+  long against `Td/Nd` a kick is gone after one frame. A loop leaves a limit at a different time
+  (#1214). ([9826da0](https://github.com/jscott3201/open-control-engine/commit/9826da04522cabe1efc215652667ba47f093e536))
+
+- `EngineStateSnapshot::from_bytes` proves less than it did: bytes with a wrong value count, a wrong
+  type or an ordinal outside its class decode, and only `restore_state` refuses them. If you screen
+  stored snapshots with `from_bytes` alone, also restore them, or first compare the snapshot's
+  `program_identity()` with the `identity()` of the engine's `program_manifest` (#1261). ([f268071](https://github.com/jscott3201/open-control-engine/commit/f268071afc3a0f1dd97130e41de1be114b5c30cd))
+
+- Discard stored snapshots. Where you match `IncompatibleExecution` or `InvalidBlockState` to notice
+  another program, match `ProgramMismatch`. To learn what differs, store `Engine::program_manifest`
+  once after each load and edited resume, keyed by `identity()`, and `compare` it with the target's.
+  Size storage from `Engine::state_snapshot_len`, and match `BufferTooSmall` if you call
+  `write_snapshot` (#1261). ([f268071](https://github.com/jscott3201/open-control-engine/commit/f268071afc3a0f1dd97130e41de1be114b5c30cd))
+
+- Run `oce verify` again on every vector set and replace its receipt. If a scenario is refused in
+  Checked execution, guard the divisor before the block at `checked.refusal`: a Switch after it does
+  not help, and no vector can expect a refusal. Read
+  `reference_status` where you read `status` for the comparison alone. Stamp registry bundles again:
+  `oce fetch` refuses one stamped by 0.13.0 or earlier. In Rust, add `..` or `numeric` to matches on
+  `RefusalCause::Engine` (#1279). ([1d728f2](https://github.com/jscott3201/open-control-engine/commit/1d728f2fd8bb4fcdb60ba105b498752dffc09824))
+
+- Check large vector sets, and `VerifyLimits` of your own. `run_vectors` now runs the subject once
+  per execution mode, so a set counts `(N + 1) * scenarios * (2 + mutants)` frames, and the
+  subject's bytes count twice. A scenario whose trace needs more than half of `max_trace_bytes` is
+  `replay-failed` with the cause `trace-too-large`. Split a set that passes the default limits: they
+  cannot be raised (#1279). ([f00c9b1](https://github.com/jscott3201/open-control-engine/commit/f00c9b1f28a7eac62dd61871075adfe10cdac61c))
+
+- Add `"provided": []` to `host` in each stored `oce/bind/v1` request, and bind again: a report
+  belongs to the exact bytes of its request. The decisions stay the same. If you read reports,
+  accept the decision `provided`, whose `selected` holds the key `provided`, not `point` or
+  `derivation`. To declare an input as your own, see the
+  [guide](https://github.com/jscott3201/open-control-engine/blob/v0.14.0/crates/leverage/oce-bind/README.md#a-signal-that-the-host-computes)
+  (#1300). ([196575e](https://github.com/jscott3201/open-control-engine/commit/196575ed6622a0c49916f087b7e4b8ac2af6339f))
+
+- Set `frame_period: None` where you build an `oce_graph::blob::BlobSource`, or the period you gave
+  `RegistryEntry::build` for its blocks. A reader of the blob format of your own has to accept
+  section 6 or refuse the blob: a program that has one runs with other state sizes. If you cache
+  blobs by content id, add the period to the key: the id does not cover it (#1313). ([62f5e4a](https://github.com/jscott3201/open-control-engine/commit/62f5e4a741c493eab657514bbdf83de8cd996eae))
+
+- Declare your frame period in the upgrade to this release: it starts your programs cold anyway, and
+  a later first declaration, or another period, does so again. Give the shortest normal time between
+  two frames. Add the period to the key of stored blobs, because the content id does not cover it.
+  Keep the number with each run: the window warning does not print it (#1314). ([2a0438f](https://github.com/jscott3201/open-control-engine/commit/2a0438f87ab1fb63086cb8014cb1335b2f8d884c))
+
+- A CXF document of an older library still loads: `load_cxf` checks no engine version. Every graph
+  of open-control-library v0.3.1 and v0.4.0 loads, in Checked and in Reference execution, and none
+  is refused with `continuous-loop`. From 0.13.0 or earlier, 0.14.0 refuses blobs and snapshots, by
+  version, and registry bundles, because their receipt records no Checked run. Fetch bundles again
+  from open-control-library v0.4.1 (#1331). ([e2f7818](https://github.com/jscott3201/open-control-engine/commit/e2f7818528d6df05f14c447813df7c260c5a0004))
+
+- A rule that loads can give another result. Move to 0.14.0 and to open-control-library v0.4.1 in one
+  step, and replace rule files of v0.3.1 with it: HW-0011, VAV-0005 and VFD-0004 can report a false
+  fault from 6 minutes after a start (VAV-0005: 16), and the move is a start, because no older
+  snapshot is accepted. SYS-0006 moves some results by one frame, and v0.4.1 expects the new ones.
+  AHU-0022 can move more in the hour after a start, where it gives no verdict (#1331). ([e2f7818](https://github.com/jscott3201/open-control-engine/commit/e2f7818528d6df05f14c447813df7c260c5a0004))
+
+### Added
+
+- **Breaking (API):** `oce-blocks`: `Block` gains `advance_state` and `commit_state`, no-ops by
+  default. Code that runs a block itself calls the first before emit, the second after update. A block
+  that overrides neither is unchanged. `NumericPass` in `oce-graph` gains `Advance` and `Commit`
+  (#1210). ([8291f15](https://github.com/jscott3201/open-control-engine/commit/8291f152f20dcb2575f5af1bca55a3336bf1a988))
+
+- The six classes that hold their inputs between frames, the PID classes aside, are checked against
+  OpenModelica 1.27.1 at every frame of a pilot each. The difference shrinks with the solver's
+  tolerance, to below 1e-10 at 1e-12 (#1215). ([b33da85](https://github.com/jscott3201/open-control-engine/commit/b33da85bc222da8a49181863e5a5712ae190a7be))
+
+- `PID` and `PIDWithReset` are checked at every frame against OpenModelica 1.27.1 and an exact
+  reference, at frame periods from 0.25 s to 900 s. The engine equals the reference to rounding, and
+  OpenModelica comes within 5.2e-10 at a solver tolerance of 1e-12 (#1216). ([e0f3815](https://github.com/jscott3201/open-control-engine/commit/e0f3815f95ee906f6f620a2b81ce1c26c4fec915))
+
+- `Engine::program_manifest` exports what a program consists of under the identity its snapshots
+  carry. `ProgramManifest::compare` names the first difference between two programs (#1261). ([f268071](https://github.com/jscott3201/open-control-engine/commit/f268071afc3a0f1dd97130e41de1be114b5c30cd))
+
+- `Engine::state_snapshot_len` gives a snapshot's length before a capture; it changes only with a
+  load or an edited resume. `EngineCheckpoint::write_snapshot` writes the bytes into the host's
+  buffer without allocating (#1261). ([f268071](https://github.com/jscott3201/open-control-engine/commit/f268071afc3a0f1dd97130e41de1be114b5c30cd))
+
+- `Engine::checkpoint_into` captures state into a checkpoint the host keeps, without allocating once
+  it is large enough. `EngineCheckpoint::to_snapshot` encodes it later, on any thread (#1278). ([a92c537](https://github.com/jscott3201/open-control-engine/commit/a92c537056502a478d938be9175a3fad082677cd))
+
+- The `oce-bind` guide shows how a host supplies a number that belongs to one unit, such as the
+  design airflow of a terminal box, with two request fixtures: one with the recipe, and one
+  without it, which gives `missing-derivation` (#1299). ([196575e](https://github.com/jscott3201/open-control-engine/commit/196575ed6622a0c49916f087b7e4b8ac2af6339f))
+
+- `oce-blocks`: `RegistryEntry::build` is new: it builds a block for an optional declared
+  `FramePeriod`. A `MovingAverage` built with one keeps only the history that such frames need, so
+  its state is smaller (#1312). ([2119889](https://github.com/jscott3201/open-control-engine/commit/21198894659794aa416ea772440889d0aa90c705))
+
+- `from_blob_declared` on `Executable` and `CheckedExecutable` refuses a blob compiled for another
+  frame period than the one asked for. Both executables, `oce_api::inspect_blob` and `oce-diff`'s
+  blob comparison show the period a blob records (#1313). ([62f5e4a](https://github.com/jscott3201/open-control-engine/commit/62f5e4a741c493eab657514bbdf83de8cd996eae))
+
+- A host can declare how often it runs frames: `EngineOptions::frame_period` and
+  `Engine::with_options`. Moving windows then keep only the history that this period needs: 136 state
+  words instead of 7,214 for half an hour at a frame a minute (#1314). ([2a0438f](https://github.com/jscott3201/open-control-engine/commit/2a0438f87ab1fb63086cb8014cb1335b2f8d884c))
+
+- `restore_state` and `restore_checkpoint` refuse the state of an engine with another declared frame
+  period, or with one on a single side, with `EngineStateError::FramePeriodMismatch`. This holds for
+  every program, with a moving window or without (#1314). ([2a0438f](https://github.com/jscott3201/open-control-engine/commit/2a0438f87ab1fb63086cb8014cb1335b2f8d884c))
+
+### Changed
+
+- The comparisons with OpenModelica now run against 1.27.1 instead of 1.25.1, with every committed
+  table taken again. No engine output changed (#1187). ([89dde0b](https://github.com/jscott3201/open-control-engine/commit/89dde0befab6947eb8c6b8cf4e9cd4ddbe3b03b8))
+
+- A known difference is registered (`DVG-000018`): behind `Not(SampleTrigger)` a counter, sampler or
+  reset fires at each instant in OpenModelica 1.27.1, as in the specification, and not in the
+  engine, which gives what it gave before (#1187). ([89dde0b](https://github.com/jscott3201/open-control-engine/commit/89dde0befab6947eb8c6b8cf4e9cd4ddbe3b03b8))
+
+- **Breaking (format):** The engine version is 0.14.0. Blobs and state snapshots written by 0.13.0
+  are refused with `EngineVersionMismatch`, and verification receipt IDs move with the version
+  (#1212). ([f23349c](https://github.com/jscott3201/open-control-engine/commit/f23349c758bd93288e5780f431498b34d8948a8b))
+
+- **Breaking (format):** The state of `IntegratorWithReset` and of `MovingAverage` grows by one word,
+  the held input, in blobs and state snapshots. `MovingAverage.y` no longer depends directly on `u`,
+  which moves the schedule in some blobs (#1212). ([f23349c](https://github.com/jscott3201/open-control-engine/commit/f23349c758bd93288e5780f431498b34d8948a8b))
+
+- **Breaking (API):** `oce-api`: `IntegratorWithReset`, `MovingAverage` and `TimerAccumulating`
+  hold each frame's input until the next frame and integrate it exactly. Before, a frame's input
+  counted for the interval before it, so their outputs change (#1212). ([f23349c](https://github.com/jscott3201/open-control-engine/commit/f23349c758bd93288e5780f431498b34d8948a8b))
+
+- **Breaking (API):** `oce-api`: a feedback loop through `MovingAverage` and no integrator is refused
+  with `continuous-loop` instead of `algebraic-loop`. A loop that a `CDL.Discrete` block cuts still
+  loads (#1212). ([f23349c](https://github.com/jscott3201/open-control-engine/commit/f23349c758bd93288e5780f431498b34d8948a8b))
+
+- **Breaking (format):** In blobs and state snapshots, the state of `Derivative` grows by two words,
+  the held `u` and `T`, and that of `LimitSlewRate` and `Ramp` by one, the held `u` (#1213). ([90cf6dc](https://github.com/jscott3201/open-control-engine/commit/90cf6dcd6a48ad6058f6952b61b7d861cf35ec97))
+
+- **Breaking (API):** `oce-api`: `Derivative`, `LimitSlewRate` and `Ramp` respond exactly to the
+  inputs of the frame before, held over the interval. Before, they took one implicit step toward the
+  frame's own input, so their outputs change (#1213). ([90cf6dc](https://github.com/jscott3201/open-control-engine/commit/90cf6dcd6a48ad6058f6952b61b7d861cf35ec97))
+
+- **Breaking (API):** `oce-api`: in reference execution a NaN input to `LimitSlewRate` or to an active
+  `Ramp` stays in the output, until `active` next rises for `Ramp`. Before, the next frame dropped it.
+  Checked execution refuses the frame, as before (#1213). ([90cf6dc](https://github.com/jscott3201/open-control-engine/commit/90cf6dcd6a48ad6058f6952b61b7d861cf35ec97))
+
+- **Breaking (API):** `oce-api`: `PID` and `PIDWithReset` respond exactly to the error of the frame
+  before, held over the interval, the derivative filter and the anti-windup term included. Before,
+  the integral took one explicit step with the frame's own error, so outputs change (#1214). ([9826da0](https://github.com/jscott3201/open-control-engine/commit/9826da04522cabe1efc215652667ba47f093e536))
+
+- **Breaking (format):** In blobs and state snapshots, the state of `PID` and `PIDWithReset` with an
+  integral or a derivative term grows by one word, the held error (#1214). ([9826da0](https://github.com/jscott3201/open-control-engine/commit/9826da04522cabe1efc215652667ba47f093e536))
+
+- **Breaking (API):** `oce-graph`, `oce-blocks`: `compile` reads an algebraic block's feedthrough
+  from `Block::feedthrough_inputs`. A `Block` of your own that overrides it must name the inputs its
+  `feeds_through` does. `topo_sort` orders blocks by the graph it is given: pass the model's own
+  (#1222). ([f51cb6b](https://github.com/jscott3201/open-control-engine/commit/f51cb6b48f436b58134f4981853ee06c5d9acbf8))
+
+- The engine's test copies of the Library rules AHU-0004 and AHU-0016 are those of Library v0.3.1.
+  The replay gate holds each receipt `oce verify` issues for them to the Library's own receipt,
+  content ids included again (#1235). ([b4c09fe](https://github.com/jscott3201/open-control-engine/commit/b4c09fe212a42ce91df9af7df4581bf06169c4bb))
+
+- A load checks the 64 MiB cap for the program manifest and the snapshot separately, so a model
+  loads that only the two together kept out. A resume that lengthens a String parameter past the cap
+  no longer stops a capture (#1261). ([f268071](https://github.com/jscott3201/open-control-engine/commit/f268071afc3a0f1dd97130e41de1be114b5c30cd))
+
+- **Breaking (API):** In `oce-api`, `restore_state` and `restore_checkpoint` refuse the state of
+  another program with `EngineStateError::ProgramMismatch`, which has both identities and model ids.
+  Until now the error named the first difference (#1261). ([f268071](https://github.com/jscott3201/open-control-engine/commit/f268071afc3a0f1dd97130e41de1be114b5c30cd))
+
+- **Breaking (format):** A state snapshot holds the state and a SHA-256 of its program instead of the
+  program's names. The 213-block controller's takes 4 KB, not 381 KB. A snapshot in the earlier
+  layout is refused (#1261). ([f268071](https://github.com/jscott3201/open-control-engine/commit/f268071afc3a0f1dd97130e41de1be114b5c30cd))
+
+- The engines that one `RunSeed` starts share its schedule, I/O inventory and load metadata as well
+  as its graph. In Checked, each child of the 213-block controller adds 90 KB of heap, not 311 KB
+  (Reference: 74 KB, not 295 KB). Outputs, snapshots and the API are unchanged (#1262). ([ba74fc1](https://github.com/jscott3201/open-control-engine/commit/ba74fc1a18366d0e1c8aa12fad57011ca2f269f8))
+
+- A load and a resume with edits now build the execution manifest that each checkpoint built before.
+  For the 213-block controller a checkpoint takes 3 µs, not 0.7 ms, but an edited resume takes 1 ms,
+  not 0.02 ms, and a loaded engine keeps 2 KB more (#1278). ([a92c537](https://github.com/jscott3201/open-control-engine/commit/a92c537056502a478d938be9175a3fad082677cd))
+
+- **CLI:** `oce verify` replays every scenario in Checked execution too. A frame that a host would
+  refuse fails its scenario (exit 1), and the receipt, the `--out` report and the text for a person
+  name the tick, the block and the site (#1279). ([1d728f2](https://github.com/jscott3201/open-control-engine/commit/1d728f2fd8bb4fcdb60ba105b498752dffc09824))
+
+- **Breaking (format):** `oce/receipt/v1` records both runs: `execution_modes`, each scenario's
+  `checked` and `reference_status`, and `checked_frames` in the totals. A scenario's `status` now
+  includes the Checked run, and every `receipt_id` changes (#1279). ([1d728f2](https://github.com/jscott3201/open-control-engine/commit/1d728f2fd8bb4fcdb60ba105b498752dffc09824))
+
+- **Breaking (API):** `oce-registry` and `oce fetch` refuse a rule that only Checked execution
+  refuses (cause `checked-refused`) and a bundle whose receipt records no Checked run (cause
+  `no-checked-run`), and say what to do: `VerificationError::explanation` (#1279). ([1d728f2](https://github.com/jscott3201/open-control-engine/commit/1d728f2fd8bb4fcdb60ba105b498752dffc09824))
+
+- **Breaking (API):** `oce-replay`: `RefusalCause::Engine` has a `numeric` field with the authored
+  subject and the `NumericFault` of a frame that Checked execution refused (#1279). ([1d728f2](https://github.com/jscott3201/open-control-engine/commit/1d728f2fd8bb4fcdb60ba105b498752dffc09824))
+
+- **Breaking (API):** `oce-verify`: `run_vectors` also runs Checked execution, counts it in the
+  frame, load-byte and byte-frame budgets, and shares one replay's `max_trace_bytes` between a
+  scenario's two traces. The receipt structs gain fields (#1279). ([1d728f2](https://github.com/jscott3201/open-control-engine/commit/1d728f2fd8bb4fcdb60ba105b498752dffc09824))
+
+- **CLI:** `oce bind` reports a new decision, `provided`, with the reason `host-declared` and the
+  selection `{"provided": id}`. Such a row rests on the host's declaration, not on a point. It
+  counts as resolved for `eligible` and is no `binding-refused` finding (#1300). ([196575e](https://github.com/jscott3201/open-control-engine/commit/196575ed6622a0c49916f087b7e4b8ac2af6339f))
+
+- **Breaking (format):** An `oce/bind/v1` request has one more host table, `provided`, for an
+  input that the host computes and no building point supplies. The table is required and can be
+  empty. A request without it is refused as `malformed` (#1300). ([196575e](https://github.com/jscott3201/open-control-engine/commit/196575ed6622a0c49916f087b7e4b8ac2af6339f))
+
+- **Breaking (format):** A compiled-schedule blob records the frame period its program was compiled
+  for, in an optional sixth section. `Engine::compile_blob` writes the one its engine declared
+  (#1313). ([62f5e4a](https://github.com/jscott3201/open-control-engine/commit/62f5e4a741c493eab657514bbdf83de8cd996eae))
+
+- **Breaking (API):** `oce-graph`: `BlobSource` has a new field, `frame_period`. `encode` refuses a
+  source with a stateful block whose state length differs from the one its parameters and that
+  period give (`EncodeFault::StateLengthMismatch`) (#1313). ([62f5e4a](https://github.com/jscott3201/open-control-engine/commit/62f5e4a741c493eab657514bbdf83de8cd996eae))
+
+- **Breaking (format):** A state snapshot records the declared frame period of its engine, in eight
+  bytes (#1314). ([2a0438f](https://github.com/jscott3201/open-control-engine/commit/2a0438f87ab1fb63086cb8014cb1335b2f8d884c))
+
+- The README walkthrough, the book and the guide fetch AHU-0016 from Library v0.4.1, stamped by
+  Engine 0.14.0, and link the library's host duties. `oce fetch` refused the bundle of Library
+  v0.3.1 with `no-checked-run`, because it records no Checked run (#1350). ([3f37733](https://github.com/jscott3201/open-control-engine/commit/3f377331e7b5d26b7c4b6128974286376714a64a))
+
+### Removed
+
+- **Breaking (API):** `oce-api` and `oce-blocks`: `FallingStep`, `FilterIncrement` and `RisingStep`
+  leave `NumericExpression` (`numeric::Expression` in `oce-blocks`), and their labels leave fault
+  receipts. Their numbers 25, 26 and 74 stay unused (#1213). ([90cf6dc](https://github.com/jscott3201/open-control-engine/commit/90cf6dcd6a48ad6058f6952b61b7d861cf35ec97))
+
+- **Breaking (API):** `oce-api` and `oce-blocks`: thirteen variants leave `NumericExpression`
+  (`numeric::Expression` in `oce-blocks`), and their labels leave fault receipts. They named steps of
+  the old PID integral and filter. The migration note lists them (#1214). ([9826da0](https://github.com/jscott3201/open-control-engine/commit/9826da04522cabe1efc215652667ba47f093e536))
+
+### Fixed
+
+- `TimerAccumulating.passed` becomes true at the frame where `u` falls if the accumulated time
+  crossed `t` before that frame. It stays false when the two coincide, as the source documents
+  (#1212). ([f23349c](https://github.com/jscott3201/open-control-engine/commit/f23349c758bd93288e5780f431498b34d8948a8b))
+
+- The integral of `PID` and `PIDWithReset` settles behind a limit at any frame period. With frames
+  longer than `2*Ti*Ni`, 0.9 s with the default tuning, it swung or grew before: the output could
+  leave its limit or alternate between the two (#1132, #1214). ([9826da0](https://github.com/jscott3201/open-control-engine/commit/9826da04522cabe1efc215652667ba47f093e536))
+
+- Loading a model with a very wide block, such as a `CDL.Reals.Sort` or a `RealExtractSignal` of many
+  thousand ports, takes time and memory in proportion to the document. The schedule grew with inputs
+  times outputs before. Schedules, compiled programs and refusals are unchanged (#1222). ([f51cb6b](https://github.com/jscott3201/open-control-engine/commit/f51cb6b48f436b58134f4981853ee06c5d9acbf8))
+
 ## [0.13.0] - 2026-12-21
 
 ### Release highlights

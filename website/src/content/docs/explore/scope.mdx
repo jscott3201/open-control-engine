@@ -18,7 +18,10 @@ conformance or equipment qualification.
 
 {promotion ? <p>This release predates the <a href={`${repository}/issues/1066`}>M8 changes</a>.
 Use the <a href={`${base}explore/api/`}>inventory and frame methods</a> and supply
-site mappings in the host.</p> : <p>Engine 0.13.0 adds helpers for the host:{' '}
+site mappings in the host.</p> : <p>In Engine 0.14.0, averages, ramps and PID loops{' '}
+<a href={`${book}execution-profile.html#inputs-held-between-frames`}>hold each input over its frame</a>{' '}
+and answer it exactly. A host can declare its frame period, and verification also runs in
+Checked execution. Engine 0.13.0 added helpers for the host:{' '}
 <a href={`${book}host-responsibilities.html#frame-continuity-is-host-computed`}>nominal frame instants and the frame-continuity flag</a>,
 the model time of the last accepted frame and a schema for binding requests.
 Engine 0.12.0 added{' '}
@@ -37,6 +40,6 @@ recheck content IDs and verification receipts. A matching format revision alone
 doesn’t make artifacts interchangeable. See the
 <a href={`${book}state-compatibility.html`}>state compatibility chapter</a>.
 
-{!promotion && <p>Follow the <a href={`${book}status-and-roadmap.html#move-from-0120-to-0130`}>migration checklist</a>{' '}
-for models that no longer load, Rust code below the facade, binding requests,
-content IDs and replay records.</p>}
+{!promotion && <p>Follow the <a href={`${book}status-and-roadmap.html#move-from-0130-to-0140`}>migration checklist</a>{' '}
+for changed results, refused state and bundles, Rust code, binding requests and
+replay records.</p>}
