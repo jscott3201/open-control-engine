@@ -56,6 +56,42 @@ Omit `heavy` where unavailable. External checks need network access; they
 check HTTP responses, not remote fragment IDs. Inspect the linked sections
 when changing references.
 
+## Dependency overrides
+
+Three packages that others bring in are held at patched versions by `overrides`
+in `package.json`, because no release of `cheerio`, `cheerio-select` or `svgo`
+asks for one yet. They run only while the site is built and tested, and none is
+part of the site.
+
+| Package | Held at | Asked for by | Remove when |
+| --- | --- | --- | --- |
+| `css-what` | 8.1.0 | `svgo` and `css-select` 6 (`^7.0.0`), `cheerio-select` and `css-select` 5 (`^6.1.0`) | all of them ask for 8.1.0 or later |
+| `domutils` | 4.1.2, through `domutils-compat/` | `cheerio`, `cheerio-select`, `htmlparser2` and both `css-select` versions (`^3`) | see below |
+| `parse5` | 8.1.1 | `cheerio` and its two parse5 adapters (`^7`) | all of them ask for 8.1.1 or later |
+
+`domutils` 4 no longer exports `isTag`, which the selectors of `cheerio` 1.2.0
+still call, so holding `domutils` itself at 4 stops the build with
+`adapter.isTag is not a function`
+([cheeriojs/cheerio#5852](https://github.com/cheeriojs/cheerio/issues/5852)).
+`domutils-compat/` is a local package that adds that one export back. The
+override gives it to every package that asks for `domutils`, and gives
+`domutils` 4.1.2 to `domutils-compat` alone. The real package keeps its own name
+in the lock file, so that GitHub still reports a new advisory for it.
+
+`tests/overrides.mjs` fails with "remove website/domutils-compat" once the
+installed `cheerio`, `cheerio-select` and `css-select` no longer ask for
+`domutils` 3. Then delete:
+
+* the directory `domutils-compat/`;
+* `tests/overrides.mjs` and its call in the `test` script;
+* the `domutils` development dependency;
+* the `domutils` override. If `svgo` still brings in `css-select` 6, replace it
+  with the exact patched version instead: `svgo` does not use the missing export;
+* what this section says about them.
+
+After changing an override, run `npm install`, `npm audit` and `npm run verify`,
+and compare the built site with the one from before the change.
+
 ## Refresh the guide
 
 Update navigation in `src/guide.mjs`. Review `src/pins.mjs` against the
