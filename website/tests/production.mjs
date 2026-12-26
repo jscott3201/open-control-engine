@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { base, book, origin, release, sidebar, revision } from '../src/guide.mjs';
 import { checkExternal } from './links.mjs';
+import { themeChecks } from './theme.mjs';
 import { assets } from '../src/chapters.mjs';
 import legacy from './book-v0.11.0.json' with { type: 'json' };
 
@@ -104,8 +105,13 @@ async function sweep(browser) {
           assert.equal(await chapter.getAttribute('href'), `${book}architecture.html`);
         }
         assert((await page.locator('body').textContent())?.includes(revision));
-        const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+        const overflow = await page.evaluate(async () => {
+          await document.fonts.ready;
+          return document.documentElement.scrollWidth > innerWidth;
+        });
         if (overflow) problems.push(`${width} ${path} overflows`);
+        const cut = await page.locator('.site-title span').last().evaluate(e => e.scrollWidth > e.clientWidth);
+        if (cut) problems.push(`${width} ${path} cuts the site title`);
         if (width === 320 || width === 1440) {
           if (missing || theme === 'light') await checkLinks(page);
           const { violations } = await new AxeBuilder({ page })
@@ -229,6 +235,7 @@ async function printIdentity(browser) {
 try {
   const browser = await chromium.launch();
   try {
+    await themeChecks(browser, local, screenshots);
     await apiJourney(browser, local, screenshots);
     await printIdentity(browser);
     await journeys(browser);
