@@ -197,8 +197,8 @@ a newline (OCETRACE v1, pinned to the engine revision, not a cross-version inter
 
 ## `oce verify`
 
-One vector set and one subject per run; there is no batch mode ([vectors
-note](../../../docs/design/vectors.md), "CLI"; the owner's rulings in "Part 4's readings").
+One vector set and one subject per run; there is no batch mode. How a mutant's file is opened is in
+[Reading a file a document names](#reading-a-file-a-document-names).
 
 - **The subject's form** is `--subject-form` when given; else CXF for a name ending in `.jsonld`
   or `.cxf.json` (tested before the `.json` rule, so `rule.cxf.json` is CXF), text for `.oce`,

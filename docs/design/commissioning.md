@@ -403,8 +403,8 @@ reference are interpolated at the test series' times. The verifier only prepares
 
 - `window` clips both to `[start, stop]`. Each series gets a sample exactly at `start` and `stop`,
   its zero-order-hold value there, so the reference and test series have the same first and last
-  times, as the funnel requires. A series with no sample at or before `start`
-  makes that output `no_data`.
+  times, as the funnel requires. A series with no sample at or before `start` makes that output
+  `no_data` ([Running a reference](../../crates/leverage/oce-verify/README.md#running-a-reference)).
 - Without `sampling`, both series are compared at their own times. With `sampling = s`, both are
   resampled by **zero-order hold** at `start + k * s` (by multiply, as replay's grid), taking the
   last sample at or before each instant, the last of an equal-time pair included. *(Restated by
@@ -705,17 +705,15 @@ terms. Wider than funnel and never leaky, but not what §12 references; a receip
 is for conformance-style work.
 
 *(Added 2026-12-01, found in the review of GitHub #840:)* **Under `aligned-grid` a step exactly
-at the time tolerance on a decimal grid is decided by rounding.** With a `sampling` of 0.1 s and
-`atolx` 0.3, a trend that steps exactly three instants after the engine lies on the edge of the
-engine's rectangle as written, but `3 * 0.1` is `0.30000000000000004` and the instants and the
-edge are each rounded, so whether the edge reaches the trend's instant is decided by rounding, and
-the output can fail on it. It happens in a window from zero as well as away from it (the shift of
+at the time tolerance on a decimal grid is decided by rounding.**
+[Envelopes](../../crates/leverage/oce-verify/README.md#envelopes-funnel-and-aligned-grid) gives the
+case and the choice of `atolx` that avoids it. It happens in a window from zero as well as away from
+it (the shift of
 issue #795 neither causes nor removes it), and only as a false fail: where rounding falls the
 other way the output passes, which is the verdict the tolerance means. It is the analogue of the
 rounding case [vectors decision 41](vectors.md#decisions) records for the funnel on a tick grid,
-and the remedy is the same kind: an `atolx` off a whole number of samples (0.35 here). The
-change-of-value path snaps such a corner onto the instant ("As landed: the change-of-value
-comparison", reading 8); the grid paths have no snap.
+and the remedy is the same kind. The change-of-value path snaps such a corner onto the instant
+("As landed: the change-of-value comparison", reading 8); the grid paths have no snap.
 
 **Discrete outputs.** Boolean and Integer outputs never enter an envelope (decision 8): the funnel
 is type-blind, so a value between two levels could pass "within tolerance". They are compared
@@ -751,7 +749,9 @@ An indicator name is a sequence input or output (`<sequence>.<path>`,
 read from the trace, which therefore always retains inputs) or a column of an `indicatorSources`
 file (§12.7.3's `indicator.csv`); decision 27 gives the rule for each kind of name. Several
 indicators for one output are ANDed; values are Boolean
-or exactly `0`/`1`, held from each sample to the next, and false before the first.
+or exactly `0`/`1`, held from each sample to the next, and false before the first. What that hides
+from a verdict is in
+[Running a reference](../../crates/leverage/oce-verify/README.md#running-a-reference).
 
 Masked instants break both series and the band. They count as `masked`, never `compared`,
 and are listed as intervals. Each eligible span uses the whole window's eligible ranges
