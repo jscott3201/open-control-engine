@@ -22,8 +22,8 @@ use crate::{
     AssertEvent, AssertLevel, ConnectorId, DeclaredInput, DeclaredOutput, Diagnostic, Engine,
     EngineCheckpoint, EngineStateError, EngineStateSnapshot, IoClass, IoInventory, IoSummary,
     LoadErrorContext, LoadReport, LoadedModel, OcError, ParamAttrs, ParamTable, PassThroughPair,
-    PointDirection, PointInfo, PointValueType, ProgramIdentity, ProgramManifest, RunMode, RunSeed,
-    Topology, TopologyBlock, TopologyConnection, Value, ValueType,
+    PointDirection, PointInfo, PointValueType, ProgramIdentity, ProgramManifest, ResumeReport,
+    RunMode, RunSeed, Topology, TopologyBlock, TopologyConnection, Value, ValueType,
 };
 
 /// `T: Send + Sync` (used for the concrete thread-safety guards).
@@ -129,6 +129,7 @@ fn _assert_engine_send_sync() {
 /// error requirements.
 fn _assert_python_facing_types_are_clone() {
     needs_clone::<LoadReport>();
+    needs_clone::<ResumeReport>();
     needs_clone::<LoadedModel>();
     needs_clone::<IoSummary>();
     needs_clone::<PointInfo>();
@@ -212,7 +213,8 @@ fn _assert_frozen_signatures() {
     let _: fn(&Engine) -> &ParamTable = Engine::params;
     let _: fn(&mut Engine, &str, Value) -> Result<(), OcError> = Engine::set_param;
     let _: fn(&mut Engine) -> Result<(), OcError> = Engine::halt;
-    let _: fn(&mut Engine) -> Result<(), OcError> = Engine::resume;
+    let _: fn(&mut Engine) -> Result<ResumeReport, OcError> = Engine::resume;
+    let _: fn(&Engine) -> Vec<Diagnostic> = Engine::param_findings;
     let _: fn(&Engine) -> RunMode = Engine::mode;
     let _: fn(&Engine) -> &IoInventory = Engine::io;
     let _: fn(&Engine) -> IoSummary = Engine::io_summary;

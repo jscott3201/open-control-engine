@@ -118,7 +118,10 @@ fn each_replay_error_has_the_cause_the_table_names() {
 fn a_parameter_refusal_has_a_class_only_when_it_is_about_the_value() {
     let path = || "urn:x#top.hys.uLow".to_owned();
     let classes: Vec<Option<&str>> = [
-        OcError::ParamRange { path: path() },
+        OcError::ParamRange {
+            path: path(),
+            findings: Vec::new(),
+        },
         OcError::ParamType { path: path() },
         OcError::ParamStructural { path: path() },
     ]
@@ -149,7 +152,10 @@ fn a_mutants_refusal_of_an_edit_has_a_cause_from_the_closed_table() {
     use super::mutant_param_refusal_cause;
     let path = || "urn:x#top.gate.nin".to_owned();
     let causes: Vec<Option<&str>> = [
-        OcError::ParamRange { path: path() },
+        OcError::ParamRange {
+            path: path(),
+            findings: Vec::new(),
+        },
         OcError::ParamType { path: path() },
         OcError::ParamStructural { path: path() },
         OcError::UnknownPoint(path()),

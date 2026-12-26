@@ -13,6 +13,9 @@
 //! Lowering both hysteresis thresholds therefore succeeds in two passes (`uHigh` sorts first and
 //! would drop below the old `uLow`, so it waits for `uLow`), and raising both in one.
 //!
+//! A `TimeTable` holds each time to the ones beside it, so a list that raises all its times can take
+//! one pass for each of them.
+//!
 //! **The documented limitation.** The passes can refuse a table that only another order of edits
 //! reaches: an edit applied in an early pass can make a later one invalid where the reverse order
 //! would not. That is `param-refused` too. It is kept, not worked around: such a vector splits
@@ -150,7 +153,10 @@ fn passes(
         }
         waiting = refused;
     }
+    // The advisory findings of the edited values are not part of a receipt: it records those of
+    // the load (`load_warnings`).
     engine
         .resume()
+        .map(drop)
         .map_err(|error| Refusal::Setup(setup_failed(subject, "the parameter resume", &error)))
 }

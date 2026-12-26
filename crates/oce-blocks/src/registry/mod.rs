@@ -64,6 +64,7 @@ macro_rules! param_default_required {
 }
 
 mod conversions;
+mod derived_defaults;
 mod discrete;
 mod integers;
 mod logical;
@@ -112,6 +113,7 @@ pub(crate) fn all_entries() -> impl Iterator<Item = &'static RegistryEntry> {
     CATALOG.iter().flat_map(|entries| entries.iter())
 }
 
+pub use derived_defaults::{DerivedParameterValue, derived_parameter_value};
 pub(crate) use param_defaults::param_defaults;
 pub(crate) use reals::line_from_params;
 

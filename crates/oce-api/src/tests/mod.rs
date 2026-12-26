@@ -15,6 +15,7 @@ mod frame_bindings_tests;
 mod frozen_surface;
 mod load_build_tick;
 mod matrix_reduction_block_loop;
+mod param_rule_agreement_tests;
 mod params_finite_tests;
 mod params_schedule_shape_tests;
 mod params_tests;
@@ -41,6 +42,7 @@ mod state_restore_validation_tests;
 mod state_skipped_total_tests;
 mod state_tests;
 mod state_time_boundary_tests;
+mod time_table_edits_tests;
 mod watch_tests;
 
 #[path = "../../../oce-graph/tests/support/frame_schedule.rs"]

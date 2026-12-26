@@ -129,11 +129,19 @@ fn make_true_delay(p: &ParamTable) -> Box<dyn Block> {
     })
 }
 
+/// `TrueFalseHold.falseHoldDuration` where a model leaves it out.
+pub(super) fn true_false_hold_false_hold_duration(p: &ParamTable) -> f64 {
+    real_param(p, "trueHoldDuration", TRUE_HOLD_DURATION_FALLBACK)
+}
+
 fn make_true_false_hold(p: &ParamTable) -> Box<dyn Block> {
-    let true_hold_duration = real_param(p, "trueHoldDuration", TRUE_HOLD_DURATION_FALLBACK);
     Box::new(TrueFalseHold {
-        true_hold_duration,
-        false_hold_duration: real_param(p, "falseHoldDuration", true_hold_duration),
+        true_hold_duration: real_param(p, "trueHoldDuration", TRUE_HOLD_DURATION_FALLBACK),
+        false_hold_duration: real_param(
+            p,
+            "falseHoldDuration",
+            true_false_hold_false_hold_duration(p),
+        ),
     })
 }
 

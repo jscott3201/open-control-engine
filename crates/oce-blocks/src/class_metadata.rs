@@ -260,6 +260,25 @@ fn literal_type(entry: &RegistryEntry, name: &str, literal: DefaultLiteral) -> O
     })
 }
 
+impl ParamRule {
+    /// Whether the rule reads the parameter `name`, as a resolved model spells it: a scalar's own
+    /// name, or one element of an array the rule covers (`k_2`, `table_1_2`). Never panics.
+    ///
+    /// ```
+    /// use oce_blocks::ParamRule;
+    /// let rule = ParamRule::RealLessOrEqual { lower: "uMin", upper: "uMax" };
+    /// assert!(rule.names_parameter("uMin") && rule.names_parameter("uMax"));
+    /// assert!(!rule.names_parameter("u"));
+    /// ```
+    #[must_use]
+    pub fn names_parameter(&self, name: &str) -> bool {
+        rule_parameters(self)
+            .into_iter()
+            .flatten()
+            .any(|(catalog_name, _)| ParamNameTemplate::parse(catalog_name).names(name))
+    }
+}
+
 /// The parameters one rule names, as catalog names (array bases as templates), each with the
 /// value type the rule implies, if it implies one. Exhaustive with no wildcard arm, so a new rule
 /// variant fails compilation here until it is classified.

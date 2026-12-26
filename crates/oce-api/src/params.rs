@@ -11,7 +11,7 @@
 
 use oce_blocks::{ParamRule, lookup};
 use oce_graph::allocate_state;
-use oce_model::{BlockId, ModelGraph, Value, ValueType, enum_descriptor};
+use oce_model::{BlockId, ModelGraph, Value, ValueType};
 
 use crate::engine::{Engine, instantiate_blocks};
 use crate::error::OcError;
@@ -23,6 +23,7 @@ mod emit_order;
 mod path_index;
 mod schedule_shape;
 
+pub use class_rules::ResumeReport;
 use path_index::{PathBase, PathIndex};
 
 /// The engine's coarse lifecycle gate for tuning (`08` §4). `Running` is the post-load default;
@@ -163,27 +164,30 @@ impl ParamTable {
         })
     }
 
-    /// The parameters of the block that row `idx` belongs to, as `resume` would fold them in:
-    /// every pending edit of that block, and `value` for the row itself. In the order of the
-    /// block's own table. Costs a search for the block's first row and a copy of its rows.
-    fn staged_table(&self, idx: usize, value: &Value) -> oce_model::ParamTable {
-        let block = self.entries[idx].block;
-        // Blocks are in ascending order (see `entries`), so the block's rows are one run.
+    /// The rows of `block`, in the order of the block's own table; empty for a block without
+    /// parameters. Costs a search for the first of them.
+    fn rows_of(&self, block: BlockId) -> &[ParamEntry] {
+        // Blocks are in ascending order (see `entries`), so a block's rows are one run.
         let first = self.entries.partition_point(|entry| entry.block < block);
-        let values = self.entries[first..]
-            .iter()
-            .enumerate()
-            .take_while(|(_, entry)| entry.block == block)
-            .map(|(offset, entry)| {
-                let staged = if first + offset == idx {
-                    value
-                } else {
-                    &entry.value
-                };
-                (entry.name.clone(), staged.clone())
-            })
-            .collect();
-        oce_model::ParamTable { values }
+        let run = &self.entries[first..];
+        &run[..run.partition_point(|entry| entry.block == block)]
+    }
+
+    /// The table of the block that row `idx` belongs to, as `resume` would fold it in: with every
+    /// pending edit of that block, and `value` for the row itself. Copies the block's rows.
+    fn staged_table(&self, idx: usize, value: &Value) -> oce_model::ParamTable {
+        let edited = &self.entries[idx];
+        let staged = |row: &ParamEntry| {
+            let value = if std::ptr::eq(row, edited) {
+                value
+            } else {
+                &row.value
+            };
+            (row.name.clone(), value.clone())
+        };
+        oce_model::ParamTable {
+            values: self.rows_of(edited.block).iter().map(staged).collect(),
+        }
     }
 
     /// Owned enumeration yielding `(path, value, declared attributes)` (R-PUB-6; satisfies `08`
@@ -252,12 +256,39 @@ impl Engine {
     }
 
     /// Set a parameter by dotted instance path. **Only permitted when `mode() == Halted`** (CDL
-    /// §7.4.2 — params never change while the model advances). Validates the value against the
-    /// parameter's declared type, the engine-wide finiteness rule (a Real value must not be `NaN`,
-    /// `+inf` or `-inf`, for every class — the same rule that refuses such a value at load), any
-    /// declared `[min, max]` and the class's registry parameter rules; no coercion (`01` §5
-    /// invariant 3). A refused edit leaves the table, the model and the dirty flag unchanged.
-    /// The edit is staged and folded into block state on [`Engine::resume`].
+    /// §7.4.2 — params never change while the model advances). The value must have the parameter's
+    /// declared type; no coercion (`01` §5 invariant 3). It is then judged by the check a load
+    /// makes: the block's parameters, with every edit still pending and this value in place,
+    /// against the engine-wide finiteness rule and the class's registry parameter rules. A refused
+    /// edit leaves the table, the model and the dirty flag unchanged. The edit is staged and folded
+    /// into block state on [`Engine::resume`].
+    ///
+    /// **A finding that does not refuse** (a warning at a load) is not returned here, because the
+    /// next edit may settle it: read [`Engine::param_findings`] once every edit is made, or the
+    /// report of [`Engine::resume`].
+    ///
+    /// **The order of several edits** matters where a rule compares parameters, because each edit is
+    /// judged with those made before it. `Stage` with both `n` and `h` changed may need a value in
+    /// between, since `0.001 <= h * n <= 0.5` holds at every step. A `TimeTable` holds two rules at
+    /// every step: its times must not fall, and in a Logical or Integer table they must end before
+    /// `period` (issue #1345).
+    ///
+    /// - **Times that never fall, as they are written:** between two such tables that a load
+    ///   accepts an order always exists. Make the edits, and make the refused ones again, until
+    ///   none is left. An order without a refusal: for a longer table `period` first, then the
+    ///   times from the last row to the first; for a shorter one the times from the first row to
+    ///   the last, then `period`.
+    /// - **A round of retries that accepts nothing:** a time, as it is written, is smaller than the
+    ///   one before it, in the old table, in the new one or in the mix of both on the way. Such a
+    ///   table can load, because the times are compared after `timeScale` has multiplied them and
+    ///   the two can round to one number. Then go through 0, which is never refused: the times to 0
+    ///   from the first row down, then `timeScale` and `period`, then the new times from the last
+    ///   row up. A Real table leaves `Extrapolation.Periodic` before that and takes its own
+    ///   `extrapolation` after it. Its times below 0, if it has any, go to 0 before the others,
+    ///   from the last of them up, and come back after the others, from the first down.
+    ///
+    /// The values on the way are only for a stopped engine: no frame is accepted while an edit is
+    /// pending, and [`Engine::resume`] takes the last value of each parameter.
     ///
     /// # Errors
     /// [`OcError::ParamWhileRunning`] if not `Halted`; [`OcError::UnknownPoint`] for an unknown path;
@@ -267,12 +298,12 @@ impl Engine {
     /// was derived from: the block's port counts, feedthrough, the inputs it reads when it fires,
     /// or an input's event role (for example `PIDWithReset.controllerType` between the modes with
     /// an integrator, PI and PID, and those without, P and PD; also between P and PD, which is
-    /// refused even on a model where it would be harmless, so one rule matches a fresh load). The
-    /// check costs, per edit: a copy of the block's parameter table, one constructor call
-    /// (`O(table size)` for a class with settable table elements) and an `O(inputs × outputs)`
-    /// comparison; the trial instance is no larger than the live one. [`OcError::ParamRange`]
-    /// for a non-finite Real value or a value rejected by declared bounds or registry parameter
-    /// rules. Never panics (R-ERR-1).
+    /// refused even on a model where it would be harmless, so one rule matches a fresh load).
+    /// [`OcError::ParamRange`] for a value that a load would refuse, with the findings the load
+    /// would report. The checks cost, per edit: a copy of the block's parameter table, the load's
+    /// check of it, one constructor call (`O(table size)` for a class with settable table
+    /// elements) and an `O(inputs × outputs)` comparison; the trial instance is no larger than the
+    /// live one. Never panics (R-ERR-1).
     pub fn set_param(&mut self, path: &str, value: Value) -> Result<(), OcError> {
         if self.mode != RunMode::Halted {
             return Err(OcError::ParamWhileRunning {
@@ -283,18 +314,8 @@ impl Engine {
             .params
             .find(path)
             .ok_or_else(|| OcError::UnknownPoint(path.to_string()))?;
-        let decl = &self.params.entries[idx].declared;
-        if value.value_type() != decl.value_type {
+        if value.value_type() != self.params.entries[idx].declared.value_type {
             return Err(OcError::ParamType {
-                path: path.to_string(),
-            });
-        }
-        if let Value::Enum { class, ordinal } = &value
-            && enum_descriptor(*class).is_none_or(|descriptor| {
-                *ordinal == 0 || *ordinal as usize > descriptor.members.len()
-            })
-        {
-            return Err(OcError::ParamRange {
                 path: path.to_string(),
             });
         }
@@ -303,34 +324,17 @@ impl Engine {
                 path: path.to_string(),
             });
         }
-        // Engine-wide finiteness gate (issue #362), the same predicate the load gate uses: NaN and
-        // ±inf are refused for every Real parameter, whatever its class rules. It runs before the
-        // inclusive bounds below because every IEEE comparison with NaN is false, so a NaN would
-        // otherwise slip past `v < lo || v > hi`.
-        if !oce_validate::parameter_value_is_finite(&value) {
-            return Err(OcError::ParamRange {
+        // The load gate's own check, on the block as `resume` would fold it in (issue #1354).
+        let staged = self
+            .check_staged_block(idx, self.params.staged_table(idx, &value))
+            .map_err(|refused| OcError::ParamRange {
                 path: path.to_string(),
-            });
-        }
-        // Inclusive metadata bounds catch ordinary out-of-range edits; strict and cross-parameter
-        // class rules are checked just below because `ParamAttrs` has no exclusive/cross-field
-        // shape.
-        if let Ok(v) = value.as_real()
-            && (decl.min.is_some_and(|lo| v < lo) || decl.max.is_some_and(|hi| v > hi))
-        {
-            return Err(OcError::ParamRange {
-                path: path.to_string(),
-            });
-        }
-        if self.class_param_rules_reject(idx, &value) {
-            return Err(OcError::ParamRange {
-                path: path.to_string(),
-            });
-        }
+                findings: refused.diagnostics,
+            })?;
         // A value that, with the block's other pending edits, changes what the frozen schedule
         // was derived from (feedthrough, reads at emit, event roles) needs a reload: `resume`
         // does not reschedule (issue #768; `PIDWithReset.controllerType` across P/PD and PI/PID).
-        if self.edit_changes_schedule_shape(idx, &value) {
+        if self.edit_changes_schedule_shape(idx, &staged) {
             return Err(OcError::ParamStructural {
                 path: path.to_string(),
             });
@@ -346,6 +350,28 @@ impl Engine {
     /// instance removal is **not** re-run (a structural concern requiring a fresh load, CDL §7.7.4).
     /// Re-seeding `[S]` block state resets the run clock (`prev_t = None`) — a halt/set/resume cycle
     /// restarts the run, the simulation-sweep idiom (R-PARAM-6).
+    ///
+    /// The [`ResumeReport`] carries what the parameter rules advise about the values the engine now
+    /// runs on, for the whole model, with or without an edit: [`Self::param_findings`], which a
+    /// load of a model with these values would report too. No finding stops the engine.
+    ///
+    /// ```
+    /// use oce_api::{Engine, Value};
+    ///
+    /// # fn main() -> Result<(), oce_api::OcError> {
+    /// # let mut engine = Engine::new();
+    /// # engine.load_cxf(include_bytes!("../tests/fixtures/previous_time_layout/proof.jsonld"))?;
+    /// // A `Proof` that waits 0.25 s for a steady input and 0.5 s for the feedback.
+    /// engine.halt()?;
+    /// engine.set_param("http://example.org#m.b.debounce", Value::Real(1.0))?;
+    /// // The feedback delay is now the shorter of the two; the next edit settles it.
+    /// assert_eq!(engine.param_findings().len(), 1);
+    /// engine.set_param("http://example.org#m.b.feedbackDelay", Value::Real(2.0))?;
+    /// let report = engine.resume()?;
+    /// assert!(report.findings.is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
     ///
     /// A resume with edits also gives the program another identity, computed here from the whole
     /// program, so its cost follows the size of the program and not of the edit. No frame, capture
@@ -382,12 +408,13 @@ impl Engine {
     /// no identity, as at a load: `SnapshotTooLarge` for a text value past 4 GiB, and
     /// `IneligibleModel` or `MalformedSnapshot` for a value `set_param` never accepts. A shorter
     /// text that takes the program's manifest past its 64 MiB resumes, and every capture works;
-    /// only [`Self::program_manifest`] refuses then. Any of these leaves the engine halted with its
-    /// edits pending and otherwise unchanged: its model, blocks, run state, schedule and program
-    /// record are the ones it had before the call, so a host can `set_param` the offending value
-    /// back and resume. Never panics (R-ERR-1).
-    pub fn resume(&mut self) -> Result<(), OcError> {
-        if self.params_dirty {
+    /// only [`Self::program_manifest`] refuses then. [`OcError::Validate`] if the findings pass the
+    /// 8 MiB budget on diagnostic text, as at a load: it takes thousands of blocks with a warning
+    /// each. Any of these leaves the engine halted with its edits pending and otherwise unchanged:
+    /// its model, blocks, run state, schedule and program record are the ones it had before the
+    /// call, so a host can `set_param` the offending value back and resume. Never panics (R-ERR-1).
+    pub fn resume(&mut self) -> Result<ResumeReport, OcError> {
+        let findings = if self.params_dirty {
             // Fence before effective model mutation; even a failed rebuild cannot reuse old plans.
             self.frame_generation = std::sync::Arc::new((*self.frame_generation).clone());
             // Off-tick, `make_mut` deep-clones a graph still shared with a seed or sibling;
@@ -445,9 +472,12 @@ impl Engine {
                     &self.model_id,
                     any_length,
                 )?;
-                Ok((blocks, state, candidate, program))
+                // Each edit was judged when it was staged, so only a list of warnings past the
+                // text budget refuses here, as it does at a load.
+                let findings = oce_validate::validate_model_parameters(model, |_| None)?;
+                Ok((blocks, state, candidate, program, findings))
             })();
-            let (blocks, state, candidate, program) = match rebuilt {
+            let (blocks, state, candidate, program, findings) = match rebuilt {
                 Ok(rebuilt) => rebuilt,
                 Err(error) => {
                     for (row, slot, old) in replaced.into_iter().rev() {
@@ -467,9 +497,12 @@ impl Engine {
             self.skipped = 0.0;
             self.params_dirty = false;
             self.durable_restore_ready = false;
-        }
+            findings
+        } else {
+            self.param_findings()
+        };
         self.mode = RunMode::Running;
-        Ok(())
+        Ok(ResumeReport { findings })
     }
 
     /// Stage `value` for the parameter at `path` as `set_param` would, but without any of its

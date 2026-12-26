@@ -108,13 +108,20 @@ pub enum OcError {
         /// The dotted instance path of the parameter.
         path: String,
     },
-    /// A `set_param` value outside the parameter's admissible domain: a non-finite Real (`NaN`,
-    /// `+inf`, `-inf` — refused for every Real parameter, issue #362), a value outside the declared
-    /// `[min, max]` (CDL §7.4.1), or a value rejected by the class's registry parameter rules.
+    /// A `set_param` value that a load would refuse: a non-finite Real (`NaN`, `+inf`, `-inf` —
+    /// refused for every Real parameter, issue #362), a value outside the declared `[min, max]`
+    /// (CDL §7.4.1), or one that breaks a parameter rule of the class together with the block's
+    /// other values.
+    ///
+    /// The message names the parameter only. `findings`, which [`OcError::diagnostics`] returns
+    /// too, says which rule refuses and why, and can name another parameter of the block.
     #[error("parameter '{path}' value out of declared [min,max] (CDL §7.4.1)")]
     ParamRange {
         /// The dotted instance path of the parameter.
         path: String,
+        /// The errors a load of the model with this value would report about the block, with the
+        /// same code, subject and text (issue #1354). Never empty.
+        findings: Vec<Diagnostic>,
     },
     /// A `set_param` value whose type does not match the parameter's declared type (no coercion).
     #[error("parameter '{path}' type mismatch")]
@@ -304,9 +311,11 @@ impl OcError {
     /// none.
     ///
     /// A rejected load already knows why it rejected — [`Diagnostic`] carries a stable
-    /// [`code`](Diagnostic::code), a severity, the offending subject, and a message. Two of the
-    /// variants here own diagnostics, and until this accessor existed only one of the original two
-    /// could be read through this crate: `Validate`'s payload is a struct with a public field, which Rust
+    /// [`code`](Diagnostic::code), a severity, the offending subject, and a message. A refused
+    /// parameter change carries the same diagnostics as a load of its values
+    /// ([`Self::ParamRange`]). Two variants are a load's own, and until this accessor existed only
+    /// one of those two could be read through this crate: `Validate`'s payload is a struct with a
+    /// public field, which Rust
     /// reaches through a type the caller cannot name, while `Cxf`'s sits in a tuple variant, which
     /// needs the variant path and therefore a dependency on `oce-cxf`. That asymmetry was an
     /// accident of how the two errors happen to be shaped, and it fell on the wrong side: the
@@ -344,6 +353,7 @@ impl OcError {
         match self {
             Self::Cxf(oce_cxf::CxfError::Validation(diagnostics)) => diagnostics,
             Self::Validate(error) => &error.diagnostics,
+            Self::ParamRange { findings, .. } => findings,
             Self::LoadContext(context) => context.source.diagnostics(),
             _ => &[],
         }

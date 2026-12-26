@@ -205,7 +205,7 @@ fn set_param_refuses_non_finite_gain_and_leaves_the_engine_usable() {
             .set_param(GAIN_K_PATH, Value::Real(value))
             .expect_err("non-finite gain edit must refuse");
         assert!(
-            matches!(&error, OcError::ParamRange { path } if path == GAIN_K_PATH),
+            matches!(&error, OcError::ParamRange { path, .. } if path == GAIN_K_PATH),
             "{value}: {error:?}"
         );
         assert!(

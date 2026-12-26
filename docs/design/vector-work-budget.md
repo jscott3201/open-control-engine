@@ -240,7 +240,13 @@ run a hostile file would ask for.
     class: two for `Reals.Hysteresis` (`uLow <= uHigh`). The implementing PR computes the catalog's
     longest chain from `param_rules()` and pins it with a test, rather than trusting this sentence.
     *(2026-11-11: `tests/parameter_trials.rs` in `oce-verify` finds two, in 14 classes, counting
-    an array's elements as one parameter.)*
+    an array's elements as one parameter.)* *(Corrected 2026-12-26, issue #1354: since issue
+    #1345 `TimeTableMatrix` holds each time of a table to the times beside it, so in the three
+    `TimeTable` classes a chain is as long as the table. A list that raises all 511 times of a
+    table with 512 rows takes 511 passes, because ascending path order meets the last row last.
+    Measured in `release`, one scenario, trials and both runs together: 98 s for 512 rows, 12 s
+    for 256, 0.7 s for 100 and 12 ms for 24, against 1.1 s, 120 ms, 10 ms and 2 ms before. No
+    budget counts this work.)*
   - **One resume per apply.** The single resume that follows re-instantiates the blocks once.
 - **Diagnostic matching and trace memory.** Both are bounded per scenario by the replay's
   `max_trace_bytes`. A run holds one trace at a time unless the caller sets

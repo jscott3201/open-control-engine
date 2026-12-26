@@ -47,11 +47,15 @@ pub(super) const VARIABLE_PULSE_PARAM_RULES: &[ParamRule] = &[
     },
 ];
 
+/// `VariablePulse.minTruFalHol` where a model leaves it out.
+pub(super) fn variable_pulse_min_tru_fal_hol(p: &ParamTable) -> f64 {
+    0.01 * real_param(p, "period", PERIOD_FALLBACK)
+}
+
 fn make_variable_pulse(p: &ParamTable) -> Box<dyn Block> {
-    let period = real_param(p, "period", PERIOD_FALLBACK);
     Box::new(LogicalVariablePulse {
-        period,
+        period: real_param(p, "period", PERIOD_FALLBACK),
         delta_u: real_param(p, "deltaU", DELTA_U_DEFAULT),
-        min_true_false_hold: real_param(p, "minTruFalHol", 0.01 * period),
+        min_true_false_hold: real_param(p, "minTruFalHol", variable_pulse_min_tru_fal_hol(p)),
     })
 }

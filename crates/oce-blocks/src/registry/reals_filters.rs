@@ -71,12 +71,21 @@ fn make_derivative(p: &ParamTable) -> Box<dyn Block> {
     })
 }
 
+/// `LimitSlewRate.fallingSlewRate` where a model leaves it out.
+pub(super) fn limit_slew_rate_falling_slew_rate(p: &ParamTable) -> f64 {
+    -real_param(p, "raisingSlewRate", RAISING_SLEW_RATE_FALLBACK)
+}
+
+/// `LimitSlewRate.Td` where a model leaves it out.
+pub(super) fn limit_slew_rate_td(p: &ParamTable) -> f64 {
+    real_param(p, "raisingSlewRate", RAISING_SLEW_RATE_FALLBACK) * 10.0
+}
+
 fn make_limit_slew_rate(p: &ParamTable) -> Box<dyn Block> {
-    let raising_slew_rate = real_param(p, "raisingSlewRate", RAISING_SLEW_RATE_FALLBACK);
     Box::new(LimitSlewRate {
-        raising_slew_rate,
-        falling_slew_rate: real_param(p, "fallingSlewRate", -raising_slew_rate),
-        td: real_param(p, "Td", raising_slew_rate * 10.0),
+        raising_slew_rate: real_param(p, "raisingSlewRate", RAISING_SLEW_RATE_FALLBACK),
+        falling_slew_rate: real_param(p, "fallingSlewRate", limit_slew_rate_falling_slew_rate(p)),
+        td: real_param(p, "Td", limit_slew_rate_td(p)),
         enable: bool_param(p, "enable", ENABLE_DEFAULT),
     })
 }

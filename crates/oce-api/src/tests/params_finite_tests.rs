@@ -205,7 +205,7 @@ fn every_registered_real_parameter_refuses_non_finite_values_at_load_and_at_rest
                     .set_param(&path, Value::Real(bad))
                     .expect_err(&format!("{case}={bad}: set_param must refuse"));
                 assert!(
-                    matches!(&error, OcError::ParamRange { path: p } if *p == path),
+                    matches!(&error, OcError::ParamRange { path: p, .. } if *p == path),
                     "{case}={bad}: {error:?}"
                 );
                 assert!(engine.get_param(&path).unwrap().bit_eq(&finite), "{case}");
