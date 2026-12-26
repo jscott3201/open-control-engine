@@ -5,5 +5,5 @@ section: Migration notes
   belongs to the exact bytes of its request. The decisions stay the same. If you read reports,
   accept the decision `provided`, whose `selected` holds the key `provided`, not `point` or
   `derivation`. To declare an input as your own, see the
-  [guide](https://github.com/jscott3201/open-control-engine/blob/development/crates/leverage/oce-bind/README.md#a-signal-that-the-host-computes)
+  [guide](https://github.com/jscott3201/open-control-engine/blob/v0.14.0/crates/leverage/oce-bind/README.md#a-signal-that-the-host-computes)
   (#1300).
