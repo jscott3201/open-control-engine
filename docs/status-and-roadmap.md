@@ -447,8 +447,8 @@ and error variants. A CXF document that 0.13.0 loads still loads, and its conten
    fail with `EngineVersionMismatch`, on `BlobError` and on `EngineStateError`. Discard the
    snapshots. If you declare a period, add it to the key of stored blobs, because the
    content ID does not cover it. Size snapshot storage from `Engine::state_snapshot_len`.
-   Discard raw state words that you stored from `blob::Executable` as well: nothing checks
-   which version wrote them.
+   Discard raw state words that you stored from `blob::Executable` or
+   `blob::CheckedExecutable` as well: nothing checks which version wrote them.
 4. **Update your code.** A host that runs frames through `Engine` or `blob::Executable`
    needs no change for the held inputs. The rows marked **silent** break code without a
    compile error. The others show as a compile error, a refusal or a failed check.
@@ -459,7 +459,7 @@ and error variants. A CXF document that 0.13.0 loads still loads, and its conten
    | `oce-api`, **silent** | `EngineStateSnapshot::from_bytes` checks less; `restore_state` makes the remaining checks. | If you screen stored bytes with it alone, also restore them. |
    | `oce-api`, **silent** | A loop through `MovingAverage` and no integrator is refused with `continuous-loop`, no longer with `algebraic-loop`. | Match the new code. |
    | `oce-api`, **silent** | In Reference execution, a NaN into `LimitSlewRate` or an active `Ramp` stays in the output. | Keep Checked execution, which refuses the frame. |
-   | `oce-api`, `oce-blocks`, **silent** for labels and IDs | 16 variants leave `NumericExpression`, and their labels leave fault receipts. The IDs have gaps now. | Delete the match arms: they no longer compile. Delete rules on the labels, and do not index `NumericExpression::ALL` by ID. |
+   | `oce-api`, `oce-blocks`, **silent** for labels and IDs | 16 variants leave `NumericExpression`, and their labels leave fault receipts. The IDs have gaps now. | Delete match arms on `Expression` in `oce_blocks::numeric`: they no longer compile. Through `oce-api` you see only labels and IDs, and nothing fails to compile. Delete rules on the labels, and do not index `NumericExpression::ALL` by ID. |
    | `oce-api`, `oce-graph`, **silent** | `NumericPass` gains `Advance` and `Commit`. | Your wildcard arm takes them: add them where you act on the pass of a fault. |
    | `oce-blocks`, **silent** | Code that runs a block itself has two more calls to make at each frame. | Call `advance_state` before any block emits, except at the first frame and at a step of zero, and `commit_state` last, after every block's `update_state`. Without them the state of the eight classes does not advance. |
    | `oce-graph`, **silent** | `compile` reads an algebraic block's feedthrough from `Block::feedthrough_inputs`, and `topo_sort` orders blocks by the graph it is given. | A `Block` of your own that overrides it must agree with its `feeds_through`. Pass `topo_sort` the model's own graph. |

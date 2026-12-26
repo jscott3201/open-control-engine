@@ -59,8 +59,8 @@ one. So the change shrinks with the frame period:
 | Accumulating timer | The last interval of each true run counts too. | One frame period per run. |
 
 In short tests at 1 s frames, two Guideline 36 loops, single-zone cooling (signal 0 to 1) and
-supply-air temperature (-1 to 1), move by less than 0.003. At a limit a loop moves more, also at 1 s:
-a return-fan speed (0 to 1) by 0.17.
+supply-air temperature (-1 to 1), differ from 0.13.0 by less than 0.003. At a limit a loop differs
+more, also at 1 s: a return-fan speed (0 to 1) by 0.17.
 
 **Why the new values are right.** Until the next frame, the engine knows no other value of an input.
 OpenModelica 1.27.1, run on the same held inputs, agrees at every frame compared: at a
@@ -82,9 +82,9 @@ constant 50, 60 s frames and 5-minute windows, 50 after one minute and 10 after 
    [host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md):
    some rules give no verdict until the site has entered its own values. Coming from library 0.3.1 or
    older, also read its [highlights and migration notes of 0.4.0](https://github.com/jscott3201/open-control-library/blob/v0.4.1/CHANGELOG.md#040---2026-12-25).
-2. **Plan the cold start, and decide on a frame period.** It is optional and saves memory of
-   moving averages. A first declaration later, or another number, is another cold start. Give the
-   shortest normal time between two frames ([the exact rule](https://github.com/jscott3201/open-control-engine/blob/v0.14.0/docs/host-responsibilities.md#time-is-host-supplied)).
+2. **Plan the cold start, and decide on a frame period.** Declaring one is optional: with it, moving
+   averages need less memory. A first declaration later, or another number, is another cold start.
+   If you declare one, give the shortest normal time between two frames ([the exact rule](https://github.com/jscott3201/open-control-engine/blob/v0.14.0/docs/host-responsibilities.md#time-is-host-supplied)).
 3. **Go through what you stored:**
 
    | From 0.13.0 | In 0.14.0 | What to do |
@@ -95,12 +95,12 @@ constant 50, 60 s frames and 5-minute windows, 50 after one minute and 10 after 
    | Library bundles | refused, `receipt-mismatch`, cause `no-checked-run` | Fetch from library 0.4.1. Stamp your own again. |
    | Verification receipts | every `receipt_id` changes | Run `oce verify` again. |
    | Bind requests | refused, `malformed` | Add `"provided": []` to `host` and bind again. |
-   | Raw state words of `blob::Executable` | carry no version | Discard them: nothing checks which version wrote them. |
+   | Raw state words of `blob::Executable` or `blob::CheckedExecutable` | carry no version | Discard them: nothing checks which version wrote them. |
    | Your own CXF documents, content IDs | load and keep their IDs | Nothing. Library rule files: replace them (step 1). |
 
 4. **Change your code** at the places named below and in step 4 of the
    [upgrade checklist](https://github.com/jscott3201/open-control-engine/blob/v0.14.0/docs/status-and-roadmap.md#move-from-0130-to-0140).
-5. **Check the expected results** of every model with one of the eight classes, and every
+5. **Check the expected results** of every model with one of the eight classes, above all an
    accumulating timer that a one-frame pulse feeds. Five library rules move: AHU-0022, HW-0011,
    SYS-0006, VAV-0005 and VFD-0004.
 
@@ -136,9 +136,10 @@ your site enters.
 
 **A short `period` beside a given `minTruFalHol` is not refused, in 0.15.0 either.** The Modelica
 source defines it: at every `period` below `2 * minTruFalHol`, `VariablePulse` pulses with a period
-of `2.02 * minTruFalHol`. For 0.04 s that is about 0.08 s, which wears out a valve or a relay. Read
-the warning `parameter-out-of-range` in `LoadReport::warnings` after each load. A parameter change
-gives no message. Only an authored file (`.oce` or its JSON form) is refused.
+of `2.02 * minTruFalHol`. With a `minTruFalHol` of 0.04 s that is a period of about 0.08 s, which
+wears out a valve or a relay. Read the warning `parameter-out-of-range` in `LoadReport::warnings`
+after each load. A parameter change gives no message, so check `period >= 2 * minTruFalHol`
+yourself. Only an authored file (`.oce` or its JSON form) is refused.
 
 ### Migration notes
 
@@ -159,8 +160,8 @@ gives no message. Only an authored file (`.oce` or its JSON form) is refused.
 
 - Moving to 0.14.0: recompile blobs from source, start fresh state instead of restoring a 0.13.0
   snapshot, recapture replay records and rerun verification. Receipt IDs change with the engine
-  version. Discard stored state words of `Executable` too: nothing checks which version wrote them
-  (#1212). ([f23349c](https://github.com/jscott3201/open-control-engine/commit/f23349c758bd93288e5780f431498b34d8948a8b))
+  version. Discard stored state words of `blob::Executable` or `blob::CheckedExecutable` too:
+  nothing checks which version wrote them (#1212). ([f23349c](https://github.com/jscott3201/open-control-engine/commit/f23349c758bd93288e5780f431498b34d8948a8b))
 
 - Revalidate expected outputs of a model with `IntegratorWithReset`, `MovingAverage` or
   `TimerAccumulating`. An average shows an input one frame later. An integral now counts the input of

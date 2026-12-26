@@ -256,8 +256,8 @@ Three duties that the facade's names carry fall to the host there:
   engine refuses to make for you.
 - **Keep state words with their context.** `state_words` are raw, with no portability tag,
   manifest or checksum; store them with the blob and model time they came from, and authenticate
-  them like any other state. Discard them at an engine upgrade: nothing checks which version wrote
-  them.
+  them like any other state. At an engine upgrade, discard the raw state words of
+  `blob::Executable` or `blob::CheckedExecutable`: nothing checks which version wrote them.
 
 ## The engine implements no fail-safe policy of its own
 
@@ -1089,8 +1089,8 @@ out a valve or a relay.
   has the code `parameter-out-of-range` and names the block, the `period` and its limit, but not
   the period that is used.
 - **At a parameter change** there is no message: `set_param` and `resume` succeed, and no frame
-  reports it. Before you change either parameter, check `period >= 2 * minTruFalHol` with both
-  values that then hold.
+  reports it, so check `period >= 2 * minTruFalHol` yourself before you change either parameter,
+  with both values that then hold.
 - **An authored file** (`.oce` or its JSON form) with such values is refused with
   `parameter-out-of-range`. So a CXF document that loads can be refused as an authored file.
 

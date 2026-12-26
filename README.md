@@ -89,7 +89,7 @@ supply fan is proven running, and no freeze protection, valve exercise,
 commissioning test or cooling with reheat to dry the air is active. While one is
 active, or the site cannot tell as the card asks, the result is "not judged",
 never "healthy". The library's [host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md)
-say this for every rule. Test inputs cannot establish site eligibility or prove
+say what each rule needs. Test inputs cannot establish site eligibility or prove
 a valve moved. The
 [Open Control Ontology](https://github.com/jscott3201/open-control-ontology)
 explains extensions to Brick used in the dictionaries. The host resolves
