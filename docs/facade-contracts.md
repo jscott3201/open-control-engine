@@ -103,9 +103,11 @@ by hand.
   [order](cxf-composite-subset.md#ordering-and-identity-contract), JSON spelling and instance
   namespace, and moves with any parameter bit, name, wiring, class or boundary I/O definition.
   `ExportReport::complete` separately says whether an export is partial; the report carries no id.
-  `Engine::canonical_content_bytes` returns the `OCECANON` bytes the id hashes, versioned with the
-  id text (`canon1`) and intended for recomputing the SHA-256 or diagnostics; no decoder is provided
-  or promised. A minting failure is `OcError::ContentId` with a `ContentIdError` (`UnnamedBlock`,
+  Compare the whole text, for equality, and only between ids of one engine version: before 1.0 a new
+  version can give the same graph another id while the text keeps `canon1`.
+  `Engine::canonical_content_bytes` returns the bytes the id hashes, for recomputing the SHA-256 or
+  for diagnostics. They are [opaque](host-responsibilities.md#stored-bytes-are-opaque): their layout
+  can change with any version, and no decoder is provided or promised. A minting failure is `OcError::ContentId` with a `ContentIdError` (`UnnamedBlock`,
   `UnregisteredClass`, `UnknownEnumClass`, `MalformedModel`, `TooLarge`), reachable only from a
   hand-built model. A load refuses a model with no id with that same error, and one no durable
   snapshot can be taken of with `OcError::State` (`IneligibleModel`) (issue #817), so every

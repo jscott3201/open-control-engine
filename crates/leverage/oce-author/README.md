@@ -257,7 +257,8 @@ number      = [ "-" ] ( "0" | [1-9][0-9]* ) [ "." [0-9]+ ] [ ( "e" | "E" ) [ "+"
 suffix      = ( "1" "/" factors ) | factors [ "/" factors ]      (at most one "/")
 factors     = factor { "." factor }, factor = symbol [ [ "-" ] digits ]   (exponent not zero)
 atom        = 1 to 256 bytes of printable ASCII ("!" to "~") without "#"
-provenance-id = 1 to 256 bytes of printable ASCII (may contain "#", decision 5)
+provenance-id = [a-z][a-z0-9]* ":" body         (at most 256 bytes in all)
+body        = 1 or more bytes of printable ASCII ("!" to "~", "#" included)
 string      = '"' { character | '\"' | '\\' | '\n' } '"'
 comment     = "#" to the end of the line, anywhere
 ```
@@ -274,8 +275,10 @@ comment     = "#" to the end of the line, anywhere
   A dotted name (`CDL.Reals.Abs`, `hys.y`, `SimpleController.PI`) has no space on either side of a
   dot (`stray-token`).
 - An `atom` runs to the next space or `#` and must be printable ASCII (`malformed-atom`). A
-  provenance id runs to the next space and may contain `#`, as decision 5's grammar allows; it too
-  must be printable ASCII.
+  provenance id runs to the next space and may contain `#`. It too must be printable ASCII
+  (`malformed-atom`), and it starts with a lowercase format name and a colon, as in
+  `cxf:fnv1a128:0123abcd`. The parser reads one without them, and stage 1 reports it as
+  `invalid-provenance-id`.
 - The provenance statement is `derived_from` (issue #529). `extends` is kept for its CDL meaning,
   composite inheritance (OBC specification §7.15): it starts no statement, so a file in the
   earlier spelling is refused (`missing-derived-from` in the header, `unknown-keyword` after it),
@@ -397,13 +400,35 @@ out result : Real
 reading -> result
 ```
 
-The CXF property is literally `urn:oce:io`. The checked codec limits the written spelling to
-4 KiB per subject and 1 MiB in total. The CLI's `io-settings` refusal carries `io.code`,
+The object is closed. These are all its keys and values:
+
+| Key | Value |
+| --- | --- |
+| `generatePointlist` | `true` or `false`. Absent means that no list is requested. |
+| `controlledDevice` | A label of 1 to 256 bytes of UTF-8, not blank and without control characters. It is allowed alone, and the list then stays off. |
+| `physical` | `sensor` (inputs only), `actuator` (outputs only) or `software` (either). Absent means unknown. |
+| `hardwired` | `true` or `false`. `true` is refused beside `software`. |
+| `trend` | An object with `interval` and, if you like, `enable`. |
+| `interval`, in `trend` | A JSON number of seconds from 0 to 4,294,967,295, fractions allowed, at most 32 bytes as written. 0 asks for a sample on each change, a positive number for one per period. A minus sign is refused, also in `-0`, and so is a positive number that would round to 0. |
+| `enable`, in `trend` | `true` or `false`. Absent means `true`. |
+
+Anything else refuses the whole document, with one of these codes:
+
+| Code | Cause |
+| --- | --- |
+| `io-shape` | An empty object, `null`, an unknown key, a value of the wrong JSON type, or a `trend` without `interval`. |
+| `io-placement` | A known key on the wrong subject, such as `physical` on the sequence. In CXF also settings on another node or under [another name](../../../docs/cxf-composite-subset.md#point-list-settings). |
+| `io-duplicate` | A key written twice, compared after JSON escapes are decoded. |
+| `io-value` | A value that the table does not allow, such as another word for `physical`, a blank label or an interval out of range. |
+| `io-conflict` | `physical` contradicts the direction of the port or `hardwired`. |
+| `io-limit` | More than 4 KiB as written for one subject or 1 MiB for the document, a label over 256 bytes, or an interval over 32 bytes. |
+
+The CXF property is literally `urn:oce:io`. The CLI's `io-settings` refusal carries `io.code`,
 `io.subject` and `io.field`; `IoFault::code()` names the engine category. The text location
 points at the opening quote and wire at the object, or the offending key for a duplicate.
 `oce-diff` compares explicit fields: omission differs from false. Only an explicit true list
 switch selects executable declarations. Keep disabled intervals; the host owns sampling.
-See the [I/O inventory design note](../../../docs/design/io-inventory.md).
+Background: the [I/O inventory design note](../../../docs/design/io-inventory.md).
 
 ### Semantic records and migration
 
@@ -428,8 +453,9 @@ text escapes controls and bidi formatting characters. Check each target independ
 Default emission preserves the imported root. Use `Sequence::rebase` to change its
 namespace, acknowledge every payload and discard any prior bindings. Use the returned
 old-to-new IRI map to update external references. `oce-diff` compares each tuple by
-ordinal; computation IDs alone cannot compare this evidence. See the
-[record contract](../../../docs/design/semantic-records.md).
+ordinal; computation IDs alone cannot compare this evidence. The
+[record contract](../../../docs/cxf-round-trip.md#project-semantic-records) gives the keys of an
+`OCE-Point` payload, every limit and the refusals.
 
 ### Bounds
 

@@ -844,6 +844,28 @@ time and the staged boundary value was discarded. Edge spelling does not matter:
 `isConnectedTo`, or a route through a nested composite's pass-through, lowers to the same drivers.
 The rejected corpus pins each shape (`rejected/double_driver_*.jsonld`).
 
+### Point-list settings
+
+A request for a point list, a device label, a hardwired port or a trend has one spelling: the
+literal key `urn:oce:io`, with a JSON **string** as its value, on the root block or on one of its
+scalar inputs and outputs.
+
+```json
+{ "@id": "…#M", "@type": "S231:Block",
+  "urn:oce:io": "{\"generatePointlist\":true,\"controlledDevice\":\"AHU\"}", … }
+```
+
+[Engineering settings](../crates/leverage/oce-author/README.md#engineering-settings) lists the keys,
+their values and the limits.
+
+`S231:generatePointlist` and `S231:controlledDevice` are not read as a second spelling. A document
+that has a member of either name anywhere, on any node or inside another value, is refused with the
+untagged `io-placement` code. That holds for the compact name, the full
+`http://data.ashrae.org/S231#…` IRI and any `@context` prefix or term bound to it. `urn:oce:io`
+under an alias, inside another value or on any other node is refused with the same code.
+
+A bare `generatePointlist` without a prefix is an unknown member. It is ignored and requests nothing.
+
 ## Acceptance preconditions
 
 A document that satisfies rules 1–7 must also meet the general import preconditions before it

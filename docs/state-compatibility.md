@@ -186,6 +186,11 @@ restore incompatibility/state diagnostics is bounded. Do not match error prose t
 
 ## Wire revision and integrity
 
+**The bytes of a snapshot and of an exported manifest are opaque.** Store them, pass them on and
+compare them for equality ([the rule for all stored bytes](host-responsibilities.md#stored-bytes-are-opaque)).
+The layout below shows what the decoder checks and refuses. It is not an interface: before 1.0 it can
+change with any version, so do not read or build these bytes from it.
+
 The wire is **format revision 1 / execution-state ABI revision 1**, on fixed **HostTick v1**. Both
 numbers stay 1 until 1.0.0 (issue #509): a change to the layout is made in place and the vectors
 are re-blessed, with no fallback, conversion or decoder that reads two layouts. Any
