@@ -13,8 +13,8 @@ what to do with them. **The engine has no fail-safe policy.**
 | Connect physical equipment | Read [Before you drive equipment](#before-you-drive-equipment) before using any output. |
 
 **[Engine 0.14.0](CHANGELOG.md#0140---2026-12-26).** Averages, integrators, accumulating
-timers, ramps and PID loops hold each input over its frame and
-[answer it exactly](docs/execution-profile.md#inputs-held-between-frames).
+timers, ramps and PID loops now
+[hold each input until the next frame](docs/execution-profile.md#inputs-held-between-frames).
 State snapshots are smaller, a host can
 [declare its frame period](docs/host-responsibilities.md#time-is-host-supplied), and
 [`oce verify`](crates/leverage/oce-cli/README.md) also replays in Checked execution.
