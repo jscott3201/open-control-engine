@@ -280,19 +280,37 @@ fn slew_moves_toward_the_input_of_the_frame_before() {
         signal(&mut step, 1., 10., at_the_step);
         signal(&mut step, 2., 10., one_second_later);
     }
-    // With room for a rise of 10 the rate cap cannot mask the filter.
-    // One effective time constant leaves 1/e of the distance.
-    for td in [1e-14, 1e-13] {
-        let mut filter = loaded(path, &[("raisingSlewRate", real(1e14)), ("Td", real(td))]);
+    // With room for a rise of 10 the rate cap cannot mask the filter. One time constant leaves
+    // 1/e of the distance, down to the smallest one the source allows.
+    for td in [1e-15, 1e-14, 1e-13] {
+        let mut filter = loaded(path, &[("raisingSlewRate", real(1e16)), ("Td", real(td))]);
         signal(&mut filter, 0., 0., 0.);
-        signal(&mut filter, 1e-13, 1., 0.);
+        signal(&mut filter, td, 1., 0.);
         assert_rounds_to(
-            &frame(&mut filter, 2e-13, &[("u", real(1.))], "y"),
+            &frame(&mut filter, 2. * td, &[("u", real(1.))], "y"),
             0.6321205588285577,
         );
     }
     reject(path, &[("enable", boolean(false))]);
-    reject(path, &[("raisingSlewRate", real(2.)), ("Td", real(0.))]);
+}
+
+#[test]
+fn the_slew_classes_refuse_a_value_outside_the_limits_of_their_source() {
+    for path in ["CDL.Reals.LimitSlewRate", "CDL.Reals.Ramp"] {
+        for raising in [-2., 0., 9.9e-38] {
+            reject(path, &[("raisingSlewRate", real(raising))]);
+        }
+        for (name, value) in [
+            ("fallingSlewRate", 1.),
+            ("fallingSlewRate", 0.),
+            ("fallingSlewRate", -9.9e-38),
+            ("Td", -1.),
+            ("Td", 0.),
+            ("Td", 9.9e-16),
+        ] {
+            reject(path, &[("raisingSlewRate", real(2.)), (name, real(value))]);
+        }
+    }
 }
 
 #[test]
@@ -320,10 +338,6 @@ fn activation_reseeds_from_the_current_input() {
             y,
         );
     }
-    reject(
-        path,
-        &[("raisingSlewRate", real(2.)), ("fallingSlewRate", real(1.))],
-    );
 }
 
 #[test]

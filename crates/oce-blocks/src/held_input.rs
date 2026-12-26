@@ -181,9 +181,10 @@ pub(crate) fn decay_step(x: f64, target: f64, a: f64) -> f64 {
 /// largest doubles), and 1.63 in the split sweep; those are the worst over those inputs, not
 /// bounds. Below that time constant the switch time and the time
 /// left after it can be subnormal, where a division loses the digits the bound rests on: the
-/// result is still defined and finite, but the bound does not hold. The classes floor `td` at
-/// `1e-13` (`LimitSlewRate`) and `1e-15` (`Ramp`), far inside it. `held_input_oracle_tests.rs`
-/// and `held_input_split_tests.rs` derive the two bounds and test them.
+/// result is still defined and finite, but the bound does not hold. `LimitSlewRate` and `Ramp`
+/// pass a `td` of at least `1e-15` (`slew_rate_limits`), far inside it.
+/// `held_input_oracle_tests.rs` and `held_input_split_tests.rs` derive the two bounds and test
+/// them.
 #[must_use]
 pub(crate) fn slew_step(y: f64, v: f64, td: f64, h: f64, falling: f64, rising: f64) -> f64 {
     let d = v - y;

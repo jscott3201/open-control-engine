@@ -21,6 +21,7 @@ mod matrix_gain_shape;
 mod params;
 mod params_finite;
 mod params_required;
+mod params_slew_rates;
 mod params_sources;
 mod probe_budget;
 mod reals_matrix;

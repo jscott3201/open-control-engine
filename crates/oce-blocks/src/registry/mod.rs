@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 
 use oce_model::{EnumClassId, ParamTable, SimpleController, Value, ZeroTime};
 
+use crate::slew_rate_limits::SLEW_RATE_PARAM_RULES;
 use crate::source_pulse::SOURCE_PULSE_PARAM_RULES;
 use crate::{ParamRule, RegistryEntry};
 
@@ -149,9 +150,8 @@ pub(crate) fn param_rules(class_path: &str) -> &'static [ParamRule] {
         "CDL.Reals.Sources.Sin" => reals::SOURCE_SIN_PARAM_RULES,
         "CDL.Reals.Sources.CalendarTime" => reals::CALENDAR_TIME_PARAM_RULES,
         "CDL.Reals.Sources.TimeTable" => reals::REAL_TIMETABLE_PARAM_RULES,
-        "CDL.Reals.LimitSlewRate" => reals_filters::LIMIT_SLEW_RATE_PARAM_RULES,
+        "CDL.Reals.LimitSlewRate" | "CDL.Reals.Ramp" => SLEW_RATE_PARAM_RULES,
         "CDL.Reals.MovingAverage" => reals_filters::MOVING_AVERAGE_PARAM_RULES,
-        "CDL.Reals.Ramp" => reals_ramp::RAMP_PARAM_RULES,
         "CDL.Reals.PID" => pid::PID_PARAM_RULES,
         "CDL.Reals.PIDWithReset" => pid::PID_WITH_RESET_PARAM_RULES,
         "CDL.Routing.BooleanExtractSignal"

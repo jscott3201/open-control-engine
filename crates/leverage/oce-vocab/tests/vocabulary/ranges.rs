@@ -241,9 +241,10 @@ fn every_value_rule_of_every_class_reaches_a_parameter_of_that_class() {
         classes += usize::from(value_rules > 0);
     }
     // Volume pins: a change that stops finding rules must not leave this vacuously green.
-    // 170 lines: 129 one-parameter bounds, 3 element bounds and 19 relations listed twice.
-    // (176 before issue #773: `MatrixGain`'s four bounds on `nin`/`nout` and their product.)
-    assert_eq!((classes, ranged, lines), (50, 99, 170));
+    // 172 lines: 131 one-parameter bounds, 3 element bounds and 19 relations listed twice.
+    // (176 before issue #773: `MatrixGain`'s four bounds on `nin`/`nout` and their product; 170
+    // before issue #1338: the bounds on the two rates of `LimitSlewRate`.)
+    assert_eq!((classes, ranged, lines), (50, 101, 172));
 }
 
 #[test]
@@ -273,7 +274,7 @@ fn the_served_view_carries_the_catalogs_range_for_every_parameter() {
         }
     }
     // The three reserved lowering identities have no rules, so the view has every line.
-    assert_eq!(checked, 170);
+    assert_eq!(checked, 172);
 }
 
 /// Whether the class rules accept the table, by the same checks a load runs.

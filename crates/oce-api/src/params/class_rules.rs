@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use oce_blocks::{ParamRule, TimeTableValues, lookup};
+use oce_blocks::{ParamRule, TimeTableValues, derived_default_fault, lookup};
 use oce_model::{BlockId, Value};
 
 use crate::engine::Engine;
@@ -269,7 +269,12 @@ impl Engine {
                 _ => {}
             }
         }
-        false
+        // The rules judge the parameters the model gives. One it leaves out follows this edit
+        // through its computed default, which the load gate judges alike (issue #1338).
+        derived_default_fault(&block.class_iri, |name| {
+            block_param_real_value(&self.params.entries, edited.block, name, idx, value)
+        })
+        .is_some()
     }
 }
 

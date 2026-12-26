@@ -48,7 +48,7 @@ c645644975cca924	CDL.Reals.LessThreshold
 6e824cc8bc38343a	CDL.Reals.Switch
 0a2d2c14c92e83a9	CDL.Reals.IntegratorWithReset
 e3092b1156e4974e	CDL.Reals.Derivative
-f8a6bdce7647a21e	CDL.Reals.LimitSlewRate
+fd8dfc0ba3a1f647	CDL.Reals.LimitSlewRate
 d6ab02696215d0ea	CDL.Reals.MovingAverage
 99e0c73a67121c7b	CDL.Reals.Ramp
 fcbcf1a4a74d36ab	CDL.Reals.PID

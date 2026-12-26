@@ -10,10 +10,8 @@ use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
 use crate::held_input::slew_step;
 use crate::numeric::Site;
+use crate::slew_rate_limits::SlewLimits;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_bool, read_real};
-
-const CDL_EPS: f64 = 1e-15;
-const CDL_SMALL: f64 = 1e-37;
 
 const U_PORT: usize = 0;
 const ACTIVE_PORT: usize = 1;
@@ -44,10 +42,9 @@ fn active_rises(ctx: &Ctx<'_>, active: bool, region: &[u64]) -> bool {
 /// `Reals/Ramp.mo`, pin `a131864`).
 ///
 /// Parameters are `raisingSlewRate` in units of value/second, `fallingSlewRate`, and derivative
-/// time constant `Td` in seconds. Source parameter bounds use `CDL.Constants.small = 1e-37` and
-/// `CDL.Constants.eps = 1e-15`; validation rejects out-of-range resolved parameters, while direct
-/// construction floors to those source constants to avoid division by zero. The block has current
-/// input feedthrough on both `u` and `active`.
+/// time constant `Td` in seconds. The source's limits on them, and what direct construction makes
+/// of a value outside them, are `slew_rate_limits`, shared with `LimitSlewRate`. The block has
+/// current input feedthrough on both `u` and `active`.
 ///
 /// - **Over an interval** that starts with `active` true, the internal value takes the exact
 ///   response of `der(y) = clamp((u-y)/Td, fallingSlewRate, raisingSlewRate)` to the `u` of the
@@ -82,28 +79,6 @@ impl Default for Ramp {
             falling_slew_rate: -raising_slew_rate,
             td: raising_slew_rate * 0.001,
         }
-    }
-}
-
-impl Ramp {
-    fn rising(self) -> f64 {
-        if self.raising_slew_rate >= CDL_SMALL {
-            self.raising_slew_rate
-        } else {
-            CDL_SMALL
-        }
-    }
-
-    fn falling(self) -> f64 {
-        if self.falling_slew_rate <= -CDL_SMALL {
-            self.falling_slew_rate
-        } else {
-            -self.rising()
-        }
-    }
-
-    fn td_eff(self) -> f64 {
-        if self.td >= CDL_EPS { self.td } else { CDL_EPS }
     }
 }
 
@@ -143,15 +118,13 @@ impl Block for Ramp {
         }
         let y_internal = f64::from_bits(region[Y_INTERNAL_WORD]);
         let held_u = f64::from_bits(region[HELD_U_WORD]);
+        let SlewLimits {
+            falling,
+            rising,
+            td,
+        } = SlewLimits::of(self.raising_slew_rate, self.falling_slew_rate, self.td);
         // The advance raises no fault: this frame may turn `active` off and never show its result.
-        let next = slew_step(
-            y_internal,
-            held_u,
-            self.td_eff(),
-            ctx.step(),
-            self.falling(),
-            self.rising(),
-        );
+        let next = slew_step(y_internal, held_u, td, ctx.step(), falling, rising);
         region[Y_INTERNAL_WORD] = canonicalize_real(next).to_bits();
     }
 

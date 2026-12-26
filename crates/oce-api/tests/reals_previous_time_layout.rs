@@ -11,8 +11,10 @@
 //!   [`BlobError::ClassSignatureMismatch`] for class 0 (`Derivative`), before any state is
 //!   allocated. All six have since taken words for the inputs they hold (issues #1212, #1213 and
 //!   #1214). `Derivative` took two, so it is one longer than in the fixture. The other five took
-//!   one and have their old hashes again, so for those the version alone tells the layouts apart. The model's content id, which the header also carries, is the
-//!   same in both.
+//!   one, which gave them their old hashes again, so for those the version alone tells the layouts
+//!   apart. `LimitSlewRate` has since taken the limits of its source as parameter rules (issue
+//!   #1338), which moved its hash once more and with it the model's content id, which the header
+//!   also carries.
 //! - **The snapshot**: it carries its program's manifest, as every snapshot did until 0.14.0 (issue
 //!   #1261), so under this build's version decoding stops at `MalformedSnapshot` at the start of
 //!   the body, whatever the model. The second snapshot fixture, of a model with no class that ever
@@ -142,13 +144,15 @@ fn a_blob_with_previous_time_words_is_refused_by_its_class_signature() {
     let current = reals().compile_blob().expect("a blob").bytes;
     decode(&current).expect("this build's own blob");
     let new = oce_api::inspect_blob(&current).expect("a summary");
-    // It is the same model: one content id, whatever the classes store.
-    assert!(old.content_id.is_some());
-    assert_eq!(old.content_id, new.content_id);
+    // It is the same model. What the classes store is no part of its content id, but their
+    // parameter rules are, and `LimitSlewRate` has other ones since (issue #1338).
+    assert!(old.content_id.is_some() && new.content_id.is_some());
+    assert_ne!(old.content_id, new.content_id);
     // Each class lost the word, and its hash moved with it. All six have since taken words for
     // the inputs they hold (issues #1212, #1213 and #1214): where that is one word, the length and
     // the hash are the old ones again with another meaning in the words, and only the engine
-    // version tells the two apart. `Derivative` holds two inputs.
+    // version tells the two apart. `Derivative` holds two inputs, and the hash of `LimitSlewRate`
+    // has moved with its parameter rules.
     let (old, new) = (classes(&old), classes(&new));
     assert_eq!(old.len(), 6);
     assert!(old.keys().eq(new.keys()));
@@ -159,7 +163,8 @@ fn a_blob_with_previous_time_words_is_refused_by_its_class_signature() {
         } else {
             1
         };
-        assert_eq!(hash == new_hash, held_inputs == 1, "{class}");
+        let same_hash = held_inputs == 1 && class != "CDL.Reals.LimitSlewRate";
+        assert_eq!(hash == new_hash, same_hash, "{class}");
         assert_eq!(words - 1 + held_inputs, new_words, "{class}");
     }
 }

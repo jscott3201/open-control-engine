@@ -2,6 +2,7 @@ use alloc::boxed::Box;
 use oce_model::ParamTable;
 
 use super::{bool_param, real_param};
+use crate::reals_filters::LIMIT_SLEW_RATE_TD_PER_RATE;
 use crate::{
     Block, Derivative, LimitSlewRate, MovingAverage, ParamDefault, ParamRule, RegistryEntry,
 };
@@ -37,20 +38,6 @@ pub(super) const ENTRIES: &[RegistryEntry] = &[
     },
 ];
 
-/// Upstream `LimitSlewRate.mo` (pin `a131864`) declares `raisingSlewRate` with NO default
-/// (`fallingSlewRate` and `Td` default derived from it). Exact-bound alignment of the range
-/// rules to the upstream `min=` annotations is tracked separately.
-pub(super) const LIMIT_SLEW_RATE_PARAM_RULES: &[ParamRule] = &[
-    ParamRule::Required {
-        name: "raisingSlewRate",
-        kind: oce_model::ValueType::Real,
-    },
-    ParamRule::RealGreaterThan {
-        name: "Td",
-        min: 0.0,
-    },
-];
-
 /// Upstream `MovingAverage.mo` (pin `a131864`) declares `delta(min=1E-5)` with NO default.
 pub(super) const MOVING_AVERAGE_PARAM_RULES: &[ParamRule] = &[
     ParamRule::Required {
@@ -76,7 +63,7 @@ fn make_limit_slew_rate(p: &ParamTable) -> Box<dyn Block> {
     Box::new(LimitSlewRate {
         raising_slew_rate,
         falling_slew_rate: real_param(p, "fallingSlewRate", -raising_slew_rate),
-        td: real_param(p, "Td", raising_slew_rate * 10.0),
+        td: real_param(p, "Td", raising_slew_rate * LIMIT_SLEW_RATE_TD_PER_RATE),
         enable: bool_param(p, "enable", ENABLE_DEFAULT),
     })
 }

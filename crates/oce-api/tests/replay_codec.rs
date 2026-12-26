@@ -243,7 +243,7 @@ fn malformed_descriptor_fields_refuse_instead_of_becoming_ignored_extensions() {
         DESCRIPTOR.replace("compatibility:1", "compatibility:01"),
         DESCRIPTOR.replace("catalog-schema:1", "catalog-schema:0"),
         DESCRIPTOR.replace("io-schema:1", "io-schema:4294967296"),
-        DESCRIPTOR.replace("792b6a02", "792B6A02"),
+        DESCRIPTOR.replace("efc290bb", "EFC290BB"),
         DESCRIPTOR.replace("HostTick-v1", "arbitrary"),
         DESCRIPTOR.replace("HostTick-v1", "HostTick-v01"),
         DESCRIPTOR.replace("HostTick-v1", "HostTick-v0"),
@@ -324,8 +324,8 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
             CompatibilityMismatch::CatalogSchema,
         ),
         (
-            "792b6a02",
-            "092b6a02",
+            "efc290bb",
+            "0fc290bb",
             CompatibilityMismatch::CatalogContent,
         ),
         (

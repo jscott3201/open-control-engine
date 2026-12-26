@@ -190,6 +190,7 @@ mod settled_rule_documents;
 mod settled_rule_graphs;
 #[path = "support/settled_rule_modelica.rs"]
 mod settled_rule_modelica;
+mod slew_rate_limits;
 mod snapshot_length;
 mod stage_clock;
 #[path = "support/stage_settled_state.rs"]

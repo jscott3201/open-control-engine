@@ -773,7 +773,9 @@
     "width_driven": false,
     "param_rules": [
       { "rule": "Required", "name": "raisingSlewRate" },
-      { "rule": "RealGreaterThan", "name": "Td", "min": 0.0 }
+      { "rule": "RealGreaterOrEqual", "name": "raisingSlewRate", "min": 1e-37 },
+      { "rule": "RealLessOrEqualConstant", "name": "fallingSlewRate", "max": -1e-37 },
+      { "rule": "RealGreaterOrEqual", "name": "Td", "min": 1e-15 }
     ],
     "port_naming": "named",
     "input_names": ["u"],

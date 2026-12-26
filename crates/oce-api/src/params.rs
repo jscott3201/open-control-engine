@@ -231,8 +231,10 @@ impl Engine {
     /// parameter's declared type, the engine-wide finiteness rule (a Real value must not be `NaN`,
     /// `+inf` or `-inf`, for every class — the same rule that refuses such a value at load), any
     /// declared `[min, max]` and the class's registry parameter rules; no coercion (`01` §5
-    /// invariant 3). A refused edit leaves the table, the model and the dirty flag unchanged.
-    /// The edit is staged and folded into block state on [`Engine::resume`].
+    /// invariant 3). An edit from which the class computes the default of a parameter that the
+    /// model leaves out is judged by that default too, as at load
+    /// ([`oce_blocks::derived_default_fault`]). A refused edit leaves the table, the model and the
+    /// dirty flag unchanged. The edit is staged and folded into block state on [`Engine::resume`].
     ///
     /// # Errors
     /// [`OcError::ParamWhileRunning`] if not `Halted`; [`OcError::UnknownPoint`] for an unknown path;
@@ -247,8 +249,8 @@ impl Engine {
     /// edits, a lookup in the block's parameter table per pending entry, one constructor call
     /// (`O(table size)` for a class with settable table elements) and an `O(inputs × outputs)`
     /// comparison; the trial instance is no larger than the live one. [`OcError::ParamRange`]
-    /// for a non-finite Real value or a value rejected by declared bounds or registry parameter
-    /// rules. Never panics (R-ERR-1).
+    /// for a non-finite Real value or a value rejected by declared bounds, registry parameter
+    /// rules or a computed default. Never panics (R-ERR-1).
     pub fn set_param(&mut self, path: &str, value: Value) -> Result<(), OcError> {
         if self.mode != RunMode::Halted {
             return Err(OcError::ParamWhileRunning {

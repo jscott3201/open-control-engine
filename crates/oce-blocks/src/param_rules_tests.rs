@@ -357,34 +357,28 @@ fn registry_exposes_block_param_rules() {
     // Derivative exposes NO param rules: upstream declares k and T as RealInput connectors
     // (validated as ports, not parameters); y_start is unconstrained like other start values.
     assert_eq!(lookup("CDL.Reals.Derivative").unwrap().param_rules(), &[] as &[ParamRule]);
-    assert_eq!(
-        lookup("CDL.Reals.LimitSlewRate").unwrap().param_rules(),
-        &[
-            ParamRule::Required {
-                name: "raisingSlewRate",
-                kind: ValueType::Real,
-            },
-            ParamRule::RealGreaterThan { name: "Td", min: 0.0 },
-        ]
-    );
-    assert_eq!(
-        lookup("CDL.Reals.Ramp").unwrap().param_rules(),
-        &[
-            ParamRule::Required {
-                name: "raisingSlewRate",
-                kind: ValueType::Real,
-            },
-            ParamRule::RealGreaterOrEqual {
-                name: "raisingSlewRate",
-                min: 1e-37,
-            },
-            ParamRule::RealLessOrEqualConstant {
-                name: "fallingSlewRate",
-                max: -1e-37,
-            },
-            ParamRule::RealGreaterOrEqual { name: "Td", min: 1e-15 },
-        ]
-    );
+    // `LimitSlewRate.mo` and `Ramp.mo` declare the same limits on the same three parameters.
+    for path in ["CDL.Reals.LimitSlewRate", "CDL.Reals.Ramp"] {
+        assert_eq!(
+            lookup(path).unwrap().param_rules(),
+            &[
+                ParamRule::Required {
+                    name: "raisingSlewRate",
+                    kind: ValueType::Real,
+                },
+                ParamRule::RealGreaterOrEqual {
+                    name: "raisingSlewRate",
+                    min: 1e-37,
+                },
+                ParamRule::RealLessOrEqualConstant {
+                    name: "fallingSlewRate",
+                    max: -1e-37,
+                },
+                ParamRule::RealGreaterOrEqual { name: "Td", min: 1e-15 },
+            ],
+            "{path}"
+        );
+    }
     assert_eq!(
         lookup("CDL.Reals.Sources.CalendarTime").unwrap().param_rules(),
         &[

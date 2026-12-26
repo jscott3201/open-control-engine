@@ -51,6 +51,7 @@ mod class_metadata;
 mod class_signature;
 mod constructed;
 mod declared_parameters;
+mod derived_defaults;
 mod element_extents;
 mod feedthrough;
 mod frame_period;
@@ -113,6 +114,7 @@ pub use declared_parameters::{
     MAX_COMPARED_NAME_BYTES, MAX_SUGGESTION_DISTANCE, declares_parameter,
     nearest_declared_parameter, spells_array_element,
 };
+pub use derived_defaults::{DerivedDefaultFault, derived_default_fault};
 pub use element_extents::{BoundCells, bound_cells, element_outside_extent};
 pub use param_kinds::{
     MAX_EXACT_INTEGER_AS_REAL, ParameterKindFault, admits_parameter_value, exact_real,
@@ -130,6 +132,7 @@ mod routing_boolean;
 mod routing_integer;
 mod runtime_warning;
 mod settled;
+mod slew_rate_limits;
 mod source_pulse;
 mod source_timetable;
 mod state_contract;

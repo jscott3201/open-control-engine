@@ -4,7 +4,9 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 
 use crate::findings::Findings;
-use oce_blocks::{ParamRule, ParameterKindFault, lookup, parameter_kind_fault};
+use oce_blocks::{
+    ParamRule, ParameterKindFault, derived_default_fault, lookup, parameter_kind_fault,
+};
 use oce_diag::quoted_identifier;
 use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockInstance, ModelGraph, ParamTable, Value, ValueType, enum_descriptor};
@@ -70,6 +72,9 @@ pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut Findings) {
         for rule in entry.param_rules() {
             check_rule(blk, *rule, diags);
         }
+        // What the class rules do not see: a parameter left out whose computed default is
+        // outside its limit (issue #1338).
+        check_derived_default(blk, diags);
         // Advisory, beside the class rules and not one of them (issue #879).
         super::stage_hold::check_stage_zero_hold(blk, diags);
     }
@@ -598,6 +603,27 @@ fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findings) {
             }
         }
         _ => {}
+    }
+}
+
+/// Refuse a parameter that `blk` leaves out and whose default, computed from the ones it gives, is
+/// outside the class's limit ([`derived_default_fault`]): the value the block would run with.
+fn check_derived_default(blk: &BlockInstance, diags: &mut Findings) {
+    let given = |name: &str| {
+        let value = find_param(&blk.params, name)?;
+        // A value of another kind is given all the same, and is the class rules' finding.
+        Some(real_value(value).unwrap_or(f64::NAN))
+    };
+    if let Some(fault) = derived_default_fault(&blk.class_iri, given) {
+        push_range_error(
+            blk,
+            diags,
+            format!(
+                "parameter `{}` on block `{}` is left out and takes its default `{}`, which must \
+                 be finite and >= {}; got {}",
+                fault.name, blk.class_iri, fault.formula, fault.min, fault.value
+            ),
+        );
     }
 }
 

@@ -22,6 +22,7 @@ use oce_model::{
 
 use crate::held_input::{decay_step, slew_step};
 use crate::numeric::{Expression, Probe, Site};
+use crate::slew_rate_limits::SlewLimits;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
 
 const EPS: f64 = 1e-15;
@@ -219,11 +220,16 @@ impl Block for Derivative {
 /// toward until the next.
 pub(crate) const LIMIT_SLEW_RATE_HELD_U_WORD: usize = 1;
 const LIMIT_SLEW_RATE_STATE_WORDS: usize = 2;
+/// The default `Td` is this many times `raisingSlewRate` (`Td=raisingSlewRate*10` in the source).
+pub(crate) const LIMIT_SLEW_RATE_TD_PER_RATE: f64 = 10.0;
 
 /// `CDL.Reals.LimitSlewRate` — a first-order lag toward a held input, its rate limited:
 /// `der(y) = clamp((u-y)/Td, fallingSlewRate, raisingSlewRate)` while `enable` is true, and
 /// `y = u` otherwise (Buildings `Reals/LimitSlewRate.mo`, pin `a131864`).
 ///
+/// - **The parameters** are the two rates in units of value per second and `Td` in seconds. The
+///   source's limits on them are `slew_rate_limits`, shared with `Ramp`: a load and a parameter
+///   change refuse a value outside them (issue #1338), and a value inside them is used as it is.
 /// - **Over an interval** `y` takes the exact response to the `u` of the frame that starts it: at
 ///   the limiting rate while `u - y` is more than `Td` times that rate, then the exponential
 ///   approach to `u`, the change between the two at its own instant inside the interval. The
@@ -253,27 +259,9 @@ impl Default for LimitSlewRate {
         Self {
             raising_slew_rate,
             falling_slew_rate: -raising_slew_rate,
-            td: raising_slew_rate * 10.0,
+            td: raising_slew_rate * LIMIT_SLEW_RATE_TD_PER_RATE,
             enable: true,
         }
-    }
-}
-
-impl LimitSlewRate {
-    fn rising(self) -> f64 {
-        positive(self.raising_slew_rate)
-    }
-
-    fn falling(self) -> f64 {
-        if self.falling_slew_rate < 0.0 {
-            self.falling_slew_rate
-        } else {
-            -self.rising()
-        }
-    }
-
-    fn td_eff(self) -> f64 {
-        positive(self.td)
     }
 }
 
@@ -312,15 +300,13 @@ impl Block for LimitSlewRate {
         }
         let y = f64::from_bits(region[X_WORD]);
         let held_u = f64::from_bits(region[LIMIT_SLEW_RATE_HELD_U_WORD]);
+        let SlewLimits {
+            falling,
+            rising,
+            td,
+        } = SlewLimits::of(self.raising_slew_rate, self.falling_slew_rate, self.td);
         // The advance raises no fault: the emit and the commit observe its result.
-        let next = slew_step(
-            y,
-            held_u,
-            self.td_eff(),
-            ctx.step(),
-            self.falling(),
-            self.rising(),
-        );
+        let next = slew_step(y, held_u, td, ctx.step(), falling, rising);
         region[X_WORD] = canonicalize_real(next).to_bits();
     }
 
