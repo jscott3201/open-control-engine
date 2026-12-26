@@ -66,14 +66,16 @@ are printable ASCII without a space at either end, and `format` is a `type/subty
 
 ### The `OCE-Point` payload
 
-The payload is a JSON object that makes at least one claim about its port. Every key is optional.
-Leave out what you do not know: `null` is accepted only inside `s223`, and a number nowhere.
+The payload is a JSON object that makes at least one claim about its port. Every key is optional, so
+leave out what you do not know. No string may be blank, inside a list or an object either: a `""`
+refuses the document. `null` is accepted only inside `s223`, where it says that the value is not
+known. A number is accepted nowhere.
 
 | Key | Value |
 | --- | --- |
-| `name`, `label`, `sourceUnit` | A string that is not blank: the dictionary's name of the point, a label for people, and the unit as its source spells it. |
+| `name`, `label`, `sourceUnit` | A string: the dictionary's name of the point, a label for people, and the unit as its source spells it. |
 | `class`, `equipment`, `unit` | An absolute IRI: the class of the point, the class of its equipment, and its unit. |
-| `tags` | A list of one or more strings that are not blank. |
+| `tags` | A list of one or more strings. |
 | `component` with `relation` | The class of a component as an absolute IRI, and `part`, `own equipment` or `serving equipment`. Give both or neither. |
 | `role` | `{"name": …, "binds": …}`, both required: a local role name and how to pair the point. |
 | `belonging` | `site` or `space`. |
@@ -97,8 +99,9 @@ inside `role`, `derivation` and `s223`. A decoded payload looks like this:
 A claim changes no calculation, no unit of a connector and no content id. Several records can make
 the same claim, and the projection keeps every source with its record index. A claim takes effect
 only from a record with `"provisional": false`. When two such records disagree, none is in effect and
-the claim is marked as a conflict. A tentative record never takes effect, and its disagreement is
-marked separately.
+the claim is marked as a conflict. `component`, `role` and `belonging` count as one claim here: a
+confirmed `role` in one record and a confirmed `belonging` in another are a conflict, and neither
+takes effect. A tentative record never takes effect, and its disagreement is marked separately.
 
 The limits are inclusive:
 
@@ -118,7 +121,7 @@ refused too, and never kept as an opaque one.
 
 | Code | Cause |
 | --- | --- |
-| `semantic-placement` | The property on another node than a scalar root input or output, or under an alias. |
+| `semantic-placement` | The property on a node other than a scalar root input or output, or under an alias. |
 | `semantic-shape` | A value that is not such an array of records, a missing or extra field, or a bad `language`, `version` or `format`. |
 | `semantic-encoding` | A string that does not decode, such as half of a surrogate pair. |
 | `semantic-duplicate` | A repeated key, in a record or in an `OCE-Point` payload. |

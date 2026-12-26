@@ -646,12 +646,17 @@ of the two bounds. It is wider than the funnel, has no `1e-10` floor and no prec
 ends, and its work is quadratic in the reference's points, hence its lower cap. The two are kept
 apart on purpose: a receipt names the one it used.
 
-**Under `aligned-grid`, choose an `atolx` between two whole numbers of samples.** In a commissioning
-run, a step that is off by exactly `atolx` lies on the edge of the band, and rounding decides whether
-it is inside. With samples every 0.1 s and an `atolx` of 0.3, a trend that steps three samples late
-passes at some instants and fails at others, because `3 * 0.1` is `0.30000000000000004` in binary.
-With 0.35 it always passes, and a step four samples late still fails. Whole seconds are held exactly
-and have no such edge.
+**Under `aligned-grid`, choose a half-width between two whole numbers of samples.** The half-width in
+time is `atolx + rtolx × range_x + ltolx × |x|`, so with a relative tolerance `atolx` alone does not
+decide it. With `ltolx` it grows with `x` and can equal a whole number of samples at some instants. A
+step that is off by exactly the half-width lies on the edge of the band, and rounding decides whether
+it is inside. With samples every 0.1 s and a half-width of 0.3 s, a step three samples late passes at
+some instants and fails at others, because `3 * 0.1` is `0.30000000000000004` in binary. With 0.35 s,
+three samples late always passes and four always fails.
+
+Do this for whole seconds too. In a commissioning run `x` is the time since the window's `start`.
+Samples every 60 s with a half-width of 180 s have no such edge when `start` is a whole number, and
+have it when `start` is 1000.1.
 
 **The port differs from funnel only where funnel defines no result or would hide one.** Input the C
 reads without checking is refused (a non-finite sample, a decreasing `x`, a negative tolerance).

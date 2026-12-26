@@ -846,9 +846,9 @@ The rejected corpus pins each shape (`rejected/double_driver_*.jsonld`).
 
 ### Point-list settings
 
-A request for a point list, a device label, a hardwired port or a trend has one spelling: the
-literal key `urn:oce:io`, with a JSON **string** as its value, on the root block or on one of its
-scalar inputs and outputs.
+A request for a point list, a device label, the kind of a port (`physical`), its hardwiring or a
+trend has one spelling: the literal key `urn:oce:io`, with a JSON **string** as its value, on the
+root block or on one of its scalar inputs and outputs.
 
 ```json
 { "@id": "…#M", "@type": "S231:Block",

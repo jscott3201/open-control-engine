@@ -1650,10 +1650,11 @@ mutants in file order, after each one's load, boundary and content id; for each 
 lists in the order of the first scenario that has each. Two lists are one when they name the
 same paths in the same order with values of the same kind and bits. A set with no edit needs no
 trial. *(Corrected with issue #748.)* A mutant can no longer give `param-structural` for an edit that
-its subject admits. The engine refuses a block that carries a parameter its class does not declare
-(`unknown-parameter`, so the set ends as `subject-load-failed`), and no parameter name is settable on
-one class and structural on another. `tests/mutant_validation.rs` pins that refusal, and the cause on
-the subject's own edit, beside the other three causes. The spelling
+its subject admits. The engine refuses to load a block that carries a parameter its class does not
+declare (`unknown-parameter`: `subject-load-failed` for the subject, `mutant-load-failed` for a
+mutant), and no parameter name is settable on one class and structural on another.
+`tests/mutant_validation.rs` pins the refusal of the subject, and the cause on the subject's own
+edit, beside the other three causes. The spelling
 `param-path-unknown` reuses the bind code for a key that names no parameter *(accepted by the
 owner, 2026-11-11)*.
 
@@ -1777,9 +1778,9 @@ Unix and one canonical path on Windows.
 
 *(Superseded on Unix by issue #758.)* The rule for users is
 [Reading a file a document names](../../crates/leverage/oce-cli/README.md#reading-a-file-a-document-names):
-on Unix the CLI opens the canonical path component by component from the directory's handle and follows no link, so the
-first point under "What remains" no longer holds there. Windows still opens a file by its path, as
-described here.
+on Unix the CLI opens the canonical path component by component from the directory's handle and
+follows no link, so the first point under "What remains" no longer holds there. Windows still opens a
+file by its path, as described here.
 
 Each mutant is opened once:
 - its canonical path is first checked against the canonical directory;

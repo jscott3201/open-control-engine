@@ -347,8 +347,9 @@ frames together last at least one period.** In other words, a frame and the seco
 stamped at least one period apart. A run that keeps it gives the outputs of an engine without a
 period, bit for bit, as long as the clock is fine enough. At UNIX epoch seconds it is, for every
 period of 1 ms or more. Near a frame time of 1e12 it is not, for a period of 10 ms: two different
-stamps are then at least 1.2e-4 s apart, and a window joins history points although the frames keep
-the promise. The warning below reports it. An origin near the start of the run avoids it.
+stamps are then at least 1.2e-4 s apart, so frames that are due a whole period apart can be stamped a
+little less than a period apart, and a window then joins history points. The warning below reports it.
+An origin near the start of the run avoids it.
 
 What a host may do depends on whether it runs frames beside its planned ones:
 
@@ -768,23 +769,25 @@ your policy. Nothing you persist is read back by a frame.
 
 ## Stored bytes are opaque
 
-A host stores four kinds of engine output: a compiled schedule, a state snapshot, an exported program
-manifest and a content id. For the first three, and for the bytes that
-`Engine::canonical_content_bytes` returns, one rule holds: store them, pass them on and compare them
-for equality, and nothing else. Do not read a field out of them and do not build them yourself.
-Before 1.0 the layout can change with any version, and the format revision in the bytes stays 1 when
-it does.
+One rule holds for a compiled schedule, a state snapshot, an exported program manifest and the bytes
+that `Engine::canonical_content_bytes` returns: store them, pass them on, compare them for equality,
+hash them or sign them. Never read a field out of them, change them or build them. Before 1.0 the
+layout can change with any version, and the format revision in the bytes stays 1 when it does. A
+[replay record](replay-record.md) is not covered: its own page gives its layout and its rules.
 
 - **A compiled schedule, a snapshot and a manifest** are read only by the engine version that wrote
   them. Every other version, older or newer, refuses them with `EngineVersionMismatch`. The version
-  is major, minor and patch. Two development builds can share it and still differ, so
-  [the host's own envelope](#persist-engine-state-outside-the-engine) names the build. After an engine
-  update, compile the schedule and export the manifest again from the CXF, and start the state afresh.
-- **A content id** is text that you compare: `oce:canon1:` and 64 lowercase hexadecimal digits. Compare
-  the whole text, for equality only. `ContentId::parse` accepts an id of any version, and nothing in
-  the text names the version. Another version can give the same document another id, still with
-  `canon1`, so store the engine version beside an id and compare only ids of one version. After an
-  update, load the document and ask for its id again.
+  is major, minor and patch. Two builds can share it and still differ, so
+  [the host's own envelope](#persist-engine-state-outside-the-engine) names the build.
+- **A content id** is text: `oce:canon1:` and 64 lowercase hexadecimal digits. Compare the whole text,
+  for equality, and only ids from one engine build. Another build can give the same document another
+  id that also starts with `oce:canon1:`, and `ContentId::parse` accepts both. So store beside an id
+  which build gave it. The engine version alone does not name a build.
+
+**After an engine update**, load the CXF again and apply your parameter edits again (`halt`,
+`set_param`, `resume`). Then compile the schedule, export the manifest and ask for the content id.
+The old ones include the edits that a `resume` applied, and the CXF that you loaded does not. No
+snapshot carries over: [start the state afresh](#persist-engine-state-outside-the-engine).
 
 Equal bytes of two schedules mean the same program. Different bytes do not prove another one, because
 connector order, the namespace of the names and the
@@ -796,8 +799,8 @@ To learn what an artefact holds, ask the engine:
 | Question | Call |
 | --- | --- |
 | What is in this schedule, and does this build accept it? | [`oce_api::inspect_blob`](compiled-schedule-blob.md#inspecting-a-blob) |
-| What differs between two schedules? | [`oce_diff::compare_blobs`](../crates/leverage/oce-diff/README.md#the-blob-comparison) |
-| Why does a snapshot not fit this program? | [`ProgramManifest::compare`](state-compatibility.md#the-exported-program-manifest) |
+| Do two schedules differ in content id, block classes or initial state? | [`oce_diff::compare_blobs`](../crates/leverage/oce-diff/README.md#the-blob-comparison) |
+| `restore_state` refused with `ProgramMismatch`: what differs first from the program whose manifest you stored? | [`ProgramManifest::compare`](state-compatibility.md#the-exported-program-manifest) |
 
 ## Persist engine state outside the engine
 
