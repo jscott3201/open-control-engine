@@ -110,6 +110,8 @@ struct ParamEntry {
 /// (issue #807).
 #[derive(Clone, Default)]
 pub struct ParamTable {
+    /// In the model's order: block after block, each block's rows in the order of its own table.
+    /// No edit adds, removes, moves or renames a row.
     entries: Vec<ParamEntry>,
     index: PathIndex,
 }
@@ -159,6 +161,29 @@ impl ParamTable {
             let entry = &self.entries[row];
             (&entry.base, &*entry.name)
         })
+    }
+
+    /// The parameters of the block that row `idx` belongs to, as `resume` would fold them in:
+    /// every pending edit of that block, and `value` for the row itself. In the order of the
+    /// block's own table. Costs a search for the block's first row and a copy of its rows.
+    fn staged_table(&self, idx: usize, value: &Value) -> oce_model::ParamTable {
+        let block = self.entries[idx].block;
+        // Blocks are in ascending order (see `entries`), so the block's rows are one run.
+        let first = self.entries.partition_point(|entry| entry.block < block);
+        let values = self.entries[first..]
+            .iter()
+            .enumerate()
+            .take_while(|(_, entry)| entry.block == block)
+            .map(|(offset, entry)| {
+                let staged = if first + offset == idx {
+                    value
+                } else {
+                    &entry.value
+                };
+                (entry.name.clone(), staged.clone())
+            })
+            .collect();
+        oce_model::ParamTable { values }
     }
 
     /// Owned enumeration yielding `(path, value, declared attributes)` (R-PUB-6; satisfies `08`
@@ -243,8 +268,7 @@ impl Engine {
     /// or an input's event role (for example `PIDWithReset.controllerType` between the modes with
     /// an integrator, PI and PID, and those without, P and PD; also between P and PD, which is
     /// refused even on a model where it would be harmless, so one rule matches a fresh load). The
-    /// check costs, per edit: a scan of the model's parameter entries for the block's pending
-    /// edits, a lookup in the block's parameter table per pending entry, one constructor call
+    /// check costs, per edit: a copy of the block's parameter table, one constructor call
     /// (`O(table size)` for a class with settable table elements) and an `O(inputs × outputs)`
     /// comparison; the trial instance is no larger than the live one. [`OcError::ParamRange`]
     /// for a non-finite Real value or a value rejected by declared bounds or registry parameter
@@ -538,3 +562,7 @@ fn static_param_bounds(class_path: &str, name: &str) -> (Option<f64>, Option<f64
     }
     (min, max)
 }
+
+#[cfg(test)]
+#[path = "params/staged_table_tests.rs"]
+mod staged_table_tests;
