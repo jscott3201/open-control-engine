@@ -12,20 +12,23 @@ what to do with them. **The engine has no fail-safe policy.**
 | Check an existing HVAC fault rule | [Verify a library bundle](#verify-a-library-bundle) and compare its evidence with your building signals. |
 | Connect physical equipment | Read [Before you drive equipment](#before-you-drive-equipment) before using any output. |
 
-**[Engine 0.13.0](CHANGELOG.md#0130---2026-12-21).** Helpers for an embedding host:
-[stamp frames and compute the frame-continuity flag](crates/leverage/oce-cadence/README.md),
-read the model time of the last accepted frame and
-[check an `oce bind` request against its schema](crates/leverage/oce-bind/README.md#write-a-request).
-Every content ID moves once.
+**[Engine 0.14.0](CHANGELOG.md#0140---2026-12-26).** Averages, integrators, accumulating
+timers, ramps and PID loops now
+[hold each input until the next frame](docs/execution-profile.md#inputs-held-between-frames).
+State snapshots are smaller, a host can
+[declare its frame period](docs/host-responsibilities.md#time-is-host-supplied), and
+[`oce verify`](crates/leverage/oce-cli/README.md) also replays in Checked execution.
 
-**[Upgrading from 0.12.0](docs/status-and-roadmap.md#move-from-0120-to-0130)?**
-Models that compare Boolean, String or Real values with `==` or `<>`, or close a
-loop through an integrator or `MovingAverage` with no `CDL.Discrete` block, no
-longer load. Bind requests drop the commit from each `sources` row. Then rebuild
-compiled schedules from source, start with fresh state, recapture replay records
-and re-issue content IDs and receipts. APIs and formats can change before 1.0.
-Nothing is published to crates.io, and there is no release schedule or support
-commitment.
+**[Upgrading from 0.13.0](docs/status-and-roadmap.md#move-from-0130-to-0140)?**
+Models still load and content IDs stay, but the results of eight block classes
+change. Move to Library v0.4.1 in the same step, and read its
+[host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md)
+first. Rebuild compiled schedules from source, start with fresh state, recapture
+replay records, rerun verification and add `"provided": []` to bind requests.
+The engine still accepts
+[some wrong parameter values](docs/host-responsibilities.md#parameter-values-the-engine-does-not-check-yet).
+APIs and formats can change before 1.0. Nothing is published to crates.io, and
+there is no release schedule or support commitment.
 
 ## Try the `oce` CLI
 
@@ -34,7 +37,7 @@ for a release build. For a preview, use the exact commit named by the guide
 and run the Cargo command from its root. No building connection or database is needed.
 
 ```sh
-git clone --branch v0.13.0 https://github.com/jscott3201/open-control-engine
+git clone --branch v0.14.0 https://github.com/jscott3201/open-control-engine
 cd open-control-engine
 cargo run --locked -p oce-cli -- check crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce
 ```
@@ -81,11 +84,12 @@ In the printed receipt, `body.totals.scenarios.pass` is 7 and
 with its own `ENGINE_PIN`: Engine 0.14.0, commit `e0f3815f`, for Library v0.4.1.
 
 For a building, match each command to the correct valve on the same air handler
-and convert to percent. The card asks for more before you may show a verdict: a
-supply fan proven on, and what the site knows of freeze protection, reheat and
-valve exercise. Until then the result is "not judged", never "healthy". The
-library's [host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md)
-say this for every rule. Test inputs cannot establish site eligibility or prove
+and convert to percent. The card asks for more before you may show a verdict: the
+supply fan is proven running, and no freeze protection, valve exercise,
+commissioning test or cooling with reheat to dry the air is active. While one is
+active, or the site cannot tell as the card asks, the result is "not judged",
+never "healthy". The library's [host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md)
+say what each rule needs. Test inputs cannot establish site eligibility or prove
 a valve moved. The
 [Open Control Ontology](https://github.com/jscott3201/open-control-ontology)
 explains extensions to Brick used in the dictionaries. The host resolves
@@ -147,7 +151,7 @@ To embed the engine, depend on the facade package, `oce-api`, through git, pinne
 
 ```toml
 [dependencies]
-oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.13.0" }
+oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.14.0" }
 ```
 
 ## Before you drive equipment
@@ -190,9 +194,8 @@ JSON-LD exchange format (CXF) and compiles a fixed schedule.
   timing, supported semantics and the slot-indexed path.
 - [Compiled schedules](docs/compiled-schedule-blob.md) and [state compatibility](docs/state-compatibility.md):
   run the `no_std` core with `alloc` or restore a compatible snapshot.
-  Engine 0.13.0 refuses 0.12.0 blobs and snapshots with `EngineVersionMismatch`. It keeps
+  Engine 0.14.0 refuses 0.13.0 blobs and snapshots with `EngineVersionMismatch`. It keeps
   the execution profile's label `HostTick-v1` until event iteration lands.
-  `development` carries 0.14.0, which refuses 0.13.0 blobs and snapshots the same way.
 - [CLI reference](crates/leverage/oce-cli/README.md): author and emit CXF,
   compare revisions, verify scenarios or check recorded trends. Exit 0 means
   yes, 1 means no and 2 means the tool could not answer.
