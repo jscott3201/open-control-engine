@@ -9,6 +9,8 @@ import { base, origin, revision } from './src/guide.mjs';
 import legacy from './tests/book-v0.11.0.json' with { type: 'json' };
 import { verifyProbe } from './tests/literals.mjs';
 
+export const fontLicence = '_astro/IBM-Plex-LICENSE.txt';
+
 /** @param {string} root @param {string} expected */
 export function requireCleanCheckout(root, expected) {
   const options = { cwd: root, encoding: /** @type {const} */ ('utf8') };
@@ -62,6 +64,10 @@ function assemble({ dir }) {
     reserve(target);
     copyFileSync(`../${asset}`, target);
   }
+  // Astro writes the fonts to _astro/. Serve their licence beside them.
+  const licence = join(out, fontLicence);
+  reserve(licence);
+  copyFileSync('src/theme/fonts/LICENSE.txt', licence);
   const paths = [...chapters.map(c => c.path), 'quickstart.html', 'print.html', 'toc.html'];
   for (const path of [...paths, 'index.html', '404.html']) {
     const target = join(out, path);

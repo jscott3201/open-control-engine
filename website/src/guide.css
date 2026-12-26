@@ -1,21 +1,10 @@
+/* The site's own layout. Colours and type come from theme/theme.css. */
 :root {
-  --sl-color-accent-low: #182d60;
-  --sl-color-accent: #547df0;
-  --sl-color-accent-high: #b5ceff;
   --sl-content-width: 45rem;
   --sl-sidebar-width: 18rem;
-  --ink: #a9c7ff;
-  --rule: #404859;
-}
-:root[data-theme="light"] {
-  --sl-color-accent-low: #e7efff;
-  --sl-color-accent: #2344b3;
-  --sl-color-accent-high: #173383;
-  --ink: #2344b3;
-  --rule: #cbd4e6;
 }
 :root[data-has-hero] { --sl-content-width: 72rem; }
-.site-title { font-size: clamp(1rem, 3vw, 1.28rem); letter-spacing: -.04em; }
+.site-title { font-size: clamp(1rem, 3vw, 1.28rem); letter-spacing: -.01em; }
 /* Keep the button's visible text identical to its accessible name. */
 site-search [data-open-modal] > kbd { display: none !important; }
 .sl-markdown-content { overflow-wrap: anywhere; }
@@ -23,52 +12,61 @@ site-search [data-open-modal] > kbd { display: none !important; }
 .welcome { padding-block: clamp(1rem, 4vw, 4rem) 0; }
 .overview, .paths { display: grid; gap: 1.2rem; }
 .overview { grid-template-columns: 1.1fr 1fr; gap: 6%; align-items: center; }
-.welcome h1 { font-size: clamp(2.25rem, 4.8vw, 4.25rem); letter-spacing: -.055em; line-height: 1.04; margin: 1rem 0; }
+.welcome h1 { font-size: clamp(2.25rem, 4.8vw, 4.25rem); font-weight: 600; letter-spacing: -.03em; line-height: 1.04; margin: 1rem 0; }
 .welcome p { font-size: 1.16rem; line-height: 1.6; }
-.edition, .label { font: 650 .85rem/1.5 ui-monospace, monospace; letter-spacing: .04em; }
+.edition, .label { font: 500 .85rem/1.5 var(--__sl-font-mono); letter-spacing: .04em; }
+.label { color: var(--sl-color-gray-3); }
 .welcome h1, .welcome h2 { color: var(--sl-color-white); }
-.edition, .welcome nav a, .guide-end a { color: var(--ink); text-underline-offset: .24em; }
-.start { display: inline-flex; gap: 1.5rem; margin-top: 1.5rem; padding: .7rem 1.15rem; font-weight: 650; background: var(--ink); color: var(--sl-color-black); border-radius: .5rem; text-decoration: none; }
+.edition, .welcome nav a, .welcome figure a, .guide-end a { color: var(--sl-color-text-accent); text-underline-offset: .24em; }
+.start { display: inline-flex; gap: 1.5rem; margin-top: 1.5rem; padding: .7rem 1.15rem; font-weight: 600; background: var(--sl-color-text-accent); color: var(--sl-color-text-invert); border-radius: .25rem; text-decoration: none; }
 .start:hover { text-decoration: underline; }
 .welcome figure {
-  background: radial-gradient(#ffffff16 1px, transparent 1px) 0 0/16px 16px, #102550;
-  border-radius: 1.25rem;
+  background: var(--sl-color-gray-6);
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: .3125rem;
   padding: clamp(1rem, 2.3vw, 2rem);
-  color: white;
 }
 .welcome .label { text-transform: uppercase; }
-.welcome figure .label, .welcome figure a { color: #97f4df; }
-.welcome svg { display: block; width: 100%; margin: 1rem 0; }
-.welcome figcaption { border-top: 1px solid #57709c; padding-top: 1rem; line-height: 1.6; }
+.welcome svg { display: block; width: 100%; margin: 1rem 0; fill: none; stroke-width: 2; }
+.welcome .wire { stroke: var(--sl-color-gray-3); }
+.welcome .symbol { stroke: var(--sl-color-white); stroke-width: 3; }
+.welcome .port, .welcome svg text { fill: var(--sl-color-white); }
+.welcome figcaption { border-top: 1px solid var(--sl-color-gray-5); padding-top: 1rem; line-height: 1.6; }
 .welcome figcaption a { white-space: nowrap; }
-.welcome h2 { font-size: 1.65rem; margin: 3rem 0 1rem; letter-spacing: -.035em; }
+.welcome h2 { font-size: 1.65rem; font-weight: 600; margin: 3rem 0 1rem; letter-spacing: -.01em; }
 .paths { grid-template-columns: repeat(3, 1fr); }
-.paths a { padding: 1.3rem; border: 1px solid var(--rule); border-radius: .85rem; color: var(--ink); text-decoration: none; }
+.paths a { padding: 1.3rem; border: 1px solid var(--sl-color-gray-5); border-radius: .3125rem; color: var(--sl-color-text-accent); text-decoration: none; }
 .paths a:hover, .paths a:focus-visible { background: var(--sl-color-accent-low); border-color: currentColor; }
-.paths h3 { margin: .5rem 0; font-size: 1.25rem; letter-spacing: -.025em; }
+.paths h3 { margin: .5rem 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -.01em; }
 .paths p { font-size: 1rem; color: var(--sl-color-text); }
 .welcome nav, .guide-end { display: flex; flex-wrap: wrap; gap: .7rem 1.5rem; align-items: center; margin-top: 1.6rem; }
-.guide-end { border-top: 1px solid var(--rule); padding-top: 1rem; font-size: .92rem; }
+.guide-end { border-top: 1px solid var(--sl-color-gray-5); padding-top: 1rem; font-size: .92rem; }
 .mobile-theme { display: none; }
 .guide-end, .reference { overflow-wrap: anywhere; }
 .reference pre { padding: 1rem; background: var(--sl-color-gray-6); white-space: pre-wrap; overflow-wrap: anywhere; }
 .reference table { min-width: 100%; }
-.reference table:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .reference th, .reference td { min-width: 9rem; vertical-align: top; }
-.reference img { background: white; border-radius: .4rem; }
+/* The book's diagrams draw their own white ground, in either theme. */
+.reference img { border-radius: .1875rem; }
 .chapter-links { display: flex; gap: .5rem 1.25rem; flex-wrap: wrap; font-size: .92rem; }
 .oce-actions { display: flex; gap: 1rem; flex-wrap: wrap; }
-.oce-eyebrow, .oce-card-label { font-size: .85rem; font-weight: 650; color: var(--ink); }
-.history { border-left: .25rem solid var(--ink); padding: .8rem 1rem; background: var(--sl-color-accent-low); }
+.oce-eyebrow, .oce-card-label { font-size: .85rem; font-weight: 600; color: var(--sl-color-gray-3); }
+/* A past decision needs a check against the current contract: Starlight's caution, without a title. */
+.history { border-inline-start: .25rem solid var(--sl-color-orange); padding: .8rem 1rem; background: var(--sl-color-orange-low); color: var(--sl-color-white); }
+.history a { color: var(--sl-color-orange-high); }
 .print-identity { display: none; }
 @media print {
-  .print-identity { display: block; font: bold 10pt monospace; overflow-wrap: anywhere; break-after: avoid; }
+  .print-identity { display: block; font: 600 10pt var(--__sl-font-mono); overflow-wrap: anywhere; break-after: avoid; }
   header, .sidebar, .right-sidebar-container, .guide-end, .chapter-links { display: none !important; }
+  /* Paper drops the button's ground. */
+  .start { border: 1px solid; background: none; color: var(--sl-color-white); }
   .reference > section { break-before: page; }
   .reference table { display: table; table-layout: fixed; width: 100%; font-size: 8pt; }
   .reference th, .reference td { min-width: 0; }
 }
 @media (max-width: 25rem) {
+  /* The whole name fits beside the two buttons at 320 px. */
+  .site-title { letter-spacing: -.04em; }
   .welcome svg g[font-size] { font-size: 18px; }
   .welcome figure { padding-inline: .7rem; }
 }
