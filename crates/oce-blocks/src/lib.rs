@@ -634,21 +634,27 @@ pub trait Block: Send + Sync {
     ///
     /// # What a wrong answer costs
     ///
-    /// `oce-graph` reads only this answer for a block's feedthrough where it matters most: BUILD's
-    /// connector graph, with the algebraic loops it refuses and the inputs a stateful block waits
-    /// for, and the continuous-loop check of BUILD and the compiled-schedule decoder. So an answer
-    /// that disagrees with [`Block::feeds_through`] is a safety defect, not a slow path:
+    /// `oce-graph`'s search for continuous loops, in BUILD and in the compiled-schedule decoder,
+    /// reads only this answer for a block's feedthrough, whatever its [`Block::kind`]. There an
+    /// answer that disagrees with [`Block::feeds_through`] is a safety defect, not a slow path:
     ///
-    /// - **An input too few** hides that edge: an algebraic loop closed through it loads, a
-    ///   stateful block can fire before the producer of a value it reads, and a feedback loop
-    ///   closed through it and the state of a continuous block runs with a frame-dependent
-    ///   trajectory instead of being refused.
-    /// - **An input too many** adds an edge the block does not have: a legal model is refused as an
-    ///   algebraic or a continuous loop.
-    /// - **[`FeedthroughInputs::Scan`]** is always exact but costs one
-    ///   [`Block::feeds_through`] query per input for each output that is read: inputs × outputs
-    ///   for the block, quadratic in its ports when a parameter sets their count. Only a class with
-    ///   a fixed port count may answer it.
+    /// - **An input too few** hides that edge: a feedback loop closed through it and the state of
+    ///   a continuous block loads, and runs with a frame-dependent trajectory instead of being
+    ///   refused.
+    /// - **An input too many** adds an edge the block does not have: a legal model is refused as
+    ///   a continuous loop.
+    ///
+    /// BUILD's schedule reads this answer for an algebraic block only, and asks a stateful one
+    /// [`Block::feeds_through`] for every pair. A wrong answer changes neither the order the blocks
+    /// fire in nor whether a model is refused for an algebraic loop, because an algebraic block
+    /// waits for all its inputs whatever it describes. It can change which loop that refusal names,
+    /// and the connector order the schedule records. The decoder's check of the schedule it was
+    /// given never reads this answer.
+    ///
+    /// **[`FeedthroughInputs::Scan`]** is always exact but costs one [`Block::feeds_through`] query
+    /// per input for each output that is read: inputs × outputs for the block, quadratic in its
+    /// ports when a parameter sets their count. Only a class with a fixed port count may answer it,
+    /// and a stateful class with inputs pays it in BUILD whatever it answers.
     fn feedthrough_inputs(&self, _out_idx: usize) -> FeedthroughInputs {
         FeedthroughInputs::Scan
     }

@@ -3,10 +3,18 @@
 //! The dependency graph is **not** the connection graph; it is the *direct-feedthrough* graph over
 //! connector vertices (CDL §7.16). It has two edge sources (`01` §4.1): connection edges (producer
 //! output → consumer input) and block-internal input → output edges emitted **only** where the
-//! block's output algebraically depends on that input — read from the [`Block`]'s own description
-//! ([`Block::feedthrough_inputs`]). A loop-breaker `[S]` block (`Pre`, `UnitDelay`, an integrator)
-//! reports no feedthrough on its state-bearing path, emits no internal edge, and thereby *cuts*
-//! the graph so the otherwise-cyclic feedback is legal (`01` §4.2/§4.3).
+//! block's output algebraically depends on that input. A loop-breaker `[S]` block (`Pre`,
+//! `UnitDelay`, an integrator) reports no feedthrough on its state-bearing path, emits no internal
+//! edge, and thereby *cuts* the graph so the otherwise-cyclic feedback is legal (`01` §4.2/§4.3).
+//!
+//! # Whom BUILD asks
+//!
+//! An `[S]` block is asked [`Block::feeds_through`] for each `(input, output)` pair, as the blob
+//! decoder asks it, and never for its description: which of its inputs it reads when it fires
+//! follows from these edges alone, so an input a description left out would hide a loop. An `[A]`
+//! block is read from its description ([`Block::feedthrough_inputs`]), and a wrong one cannot let
+//! a loop load: the block-level sort makes an `[A]` block wait for every input whatever it says
+//! (`topo.rs`).
 //!
 //! # Two forms of one graph
 //!
@@ -21,15 +29,16 @@
 //!
 //! The form `compile` sorts takes `O(connectors + connections + Σ listed inputs + Σ scanned
 //! pairs)` time and memory. The listed inputs are those the outputs' descriptions name one by
-//! one; the scanned pairs are, for each output answering [`FeedthroughInputs::Scan`], its block's
-//! input count. Every registry class whose port count a parameter sets describes its inputs and
-//! lists at most one for each of its ports, and every class that answers `Scan` has a fixed port
-//! count (`oce-blocks`' `tests/feedthrough_inputs.rs` holds both), so for a model of registry
-//! blocks, which is every model a document can name, the whole is linear in connectors plus
-//! blocks. The listed form costs one entry for every edge.
+//! one; the scanned pairs are, for each output of an `[S]` block and each output answering
+//! [`FeedthroughInputs::Scan`], its block's input count. Every registry class whose port count a
+//! parameter sets describes its inputs and lists at most one for each of its ports, and none of
+//! them has both a state and an input; every other class has a fixed port count (`oce-blocks`'
+//! `tests/feedthrough_inputs.rs` holds this). So for a model of registry blocks, which is every
+//! model a document can name, the whole is linear in connectors plus blocks. The listed form costs
+//! one entry for every edge.
 
 use alloc::{boxed::Box, vec, vec::Vec};
-use oce_blocks::{Block, FeedthroughInputs};
+use oce_blocks::{Block, BlockKind, FeedthroughInputs};
 use oce_model::{ConnectorId, Model};
 
 use crate::work;
@@ -159,10 +168,15 @@ fn draw(model: &Model, blocks: &[Box<dyn Block>], hubs: bool) -> FeedthroughDag 
     // (b) Block-internal input → output edges, only where the output feeds through from the input.
     for blk in &model.blocks {
         let blk_impl = blocks[blk.id.0 as usize].as_ref();
+        let described = blk_impl.kind() == BlockKind::Algebraic;
         let mut block_hub = None;
         for (j, &y) in blk.outputs.iter().enumerate() {
-            work::queries(1);
-            let inputs = blk_impl.feedthrough_inputs(j);
+            let inputs = if described {
+                work::queries(1);
+                blk_impl.feedthrough_inputs(j)
+            } else {
+                FeedthroughInputs::Scan
+            };
             // A block without inputs gets no hub: nothing would ever open it.
             if hubs && inputs == FeedthroughInputs::All && !blk.inputs.is_empty() {
                 let hub = *block_hub.get_or_insert_with(|| dag.add_hub(&blk.inputs));

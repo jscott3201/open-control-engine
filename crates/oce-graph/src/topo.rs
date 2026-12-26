@@ -257,9 +257,15 @@ fn event_inputs_of(
     // Every input connector's port in its block. A cycle can enter one wide block by each of its
     // inputs, so finding each in the block's list on its own would be quadratic.
     let mut port = vec![None; model.connectors.len()];
-    for instance in &model.blocks {
+    for (block, instance) in model.blocks.iter().enumerate() {
         for (index, input) in instance.inputs.iter().enumerate() {
-            port[input.0 as usize] = Some(index as u32);
+            // The first port that lists the connector in the block that owns it: another block of
+            // a graph built by hand can list it too, at a port the owner does not have.
+            let v = input.0 as usize;
+            let owner = model.connectors.get(v).map(|c| c.block.0 as usize);
+            if owner == Some(block) {
+                port[v].get_or_insert(index as u32);
+            }
         }
     }
     cycle

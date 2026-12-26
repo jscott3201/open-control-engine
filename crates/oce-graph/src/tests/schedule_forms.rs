@@ -14,6 +14,10 @@
 //!
 //! The models have cycles at both levels, connections given twice, inputs with two drivers,
 //! stateful blocks, and declaration orders that disagree with the ids and collide.
+//!
+//! A block of a host's own can describe itself wrongly. That may change which loop a refusal
+//! names, and nothing else: the last tests hold the firing order and the refusals to the pairs,
+//! whatever the descriptions say.
 
 use super::continuous_loop_oracle::{Draw, random_model};
 use super::topo_oracle::reference_block_order;
@@ -368,4 +372,220 @@ fn random_models_of_registry_blocks_are_scheduled_and_refused_as_pair_by_pair() 
     assert!(reached.hubs >= 1150, "{reached:?}");
     assert!(reached.loops_through_a_hub >= 250, "{reached:?}");
     assert!(reached.loops_with_an_event_input >= 160, "{reached:?}");
+}
+
+/// A block that describes its outputs as `said`, whatever `inner` feeds through.
+struct Misdescribed {
+    inner: Box<dyn Block>,
+    said: Vec<FeedthroughInputs>,
+}
+
+impl Block for Misdescribed {
+    fn signature(&self) -> &'static BlockSignature {
+        self.inner.signature()
+    }
+    fn kind(&self) -> BlockKind {
+        self.inner.kind()
+    }
+    fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool {
+        self.inner.feeds_through(in_idx, out_idx)
+    }
+    fn feedthrough_inputs(&self, out_idx: usize) -> FeedthroughInputs {
+        self.said[out_idx]
+    }
+    fn event_input_role(&self, in_idx: usize) -> Option<EventInputRole> {
+        self.inner.event_input_role(in_idx)
+    }
+}
+
+/// `found` is the refusal of `b` by the pairs, word for word.
+fn assert_same_refusal(b: &ModelBuilder, found: &BuildError) {
+    let expected = pairwise_schedule(b).unwrap_err();
+    assert_eq!(format!("{found:?}"), format!("{expected:?}"));
+    assert_eq!(found.to_string(), expected.to_string());
+}
+
+/// Add a block that feeds through as `feeds` (one row per output) and says `said` of each output:
+/// its inputs and outputs.
+fn add_misdescribed(
+    b: &mut ModelBuilder,
+    stateful: bool,
+    feeds: &[&[bool]],
+    said: FeedthroughInputs,
+) -> (Vec<ConnectorId>, Vec<ConnectorId>) {
+    let n_in = feeds[0].len();
+    let (_, inputs, outputs) = b.block("test.Described", n_in, feeds.len(), false, stateful);
+    *b.blocks.last_mut().unwrap() = Box::new(Misdescribed {
+        inner: Box::new(Described {
+            feeds: feeds.iter().map(|row| row.to_vec()).collect(),
+            scanned: vec![true; feeds.len()],
+            stateful,
+            roles: vec![true; n_in],
+        }),
+        said: vec![said; feeds.len()],
+    });
+    (inputs, outputs)
+}
+
+#[test]
+fn a_stateful_block_that_leaves_an_input_out_does_not_hide_a_loop() {
+    for said in [FeedthroughInputs::NONE, FeedthroughInputs::single(1)] {
+        // Its output drives the input it reads: a loop of connectors.
+        let mut b = ModelBuilder::default();
+        let (inputs, outputs) = add_misdescribed(&mut b, true, &[&[true, false]], said);
+        b.connect(outputs[0], inputs[0]);
+        let found = compile(&b.model, &b.blocks).unwrap_err();
+        assert!(
+            matches!(&found, BuildError::AlgebraicLoop { members, event_inputs }
+                if members.len() == 2 && event_inputs.len() == 1),
+            "{said:?}: {found:?}"
+        );
+        assert_same_refusal(&b, &found);
+    }
+    // Output 0 reads input 0 and drives input 1, which output 1 reads: no loop of connectors, but
+    // the block cannot fire once for both.
+    let mut b = ModelBuilder::default();
+    let feeds: [&[bool]; 2] = [&[true, false], &[false, true]];
+    let (inputs, outputs) = add_misdescribed(&mut b, true, &feeds, FeedthroughInputs::single(0));
+    b.connect(outputs[0], inputs[1]);
+    let found = compile(&b.model, &b.blocks).unwrap_err();
+    assert!(
+        matches!(&found, BuildError::BlockAlgebraicLoop { members } if members.len() == 1),
+        "{found:?}"
+    );
+    assert_same_refusal(&b, &found);
+}
+
+#[test]
+fn a_stateful_block_that_names_an_input_too_many_does_not_refuse_a_legal_model() {
+    for said in [FeedthroughInputs::All, FeedthroughInputs::single(0)] {
+        // A loop-breaker: its output does not read the input it drives.
+        let mut b = ModelBuilder::default();
+        let (inputs, outputs) = add_misdescribed(&mut b, true, &[&[false]], said);
+        b.connect(outputs[0], inputs[0]);
+        let schedule = compile(&b.model, &b.blocks).unwrap();
+        assert_eq!(
+            pairwise_schedule(&b).unwrap(),
+            (schedule.order, schedule.connector_order),
+            "{said:?}"
+        );
+    }
+}
+
+#[test]
+fn a_stateful_block_whose_outputs_read_every_input_fires_after_every_producer() {
+    // The stateful block is declared first, so only its inputs can move it behind the producers.
+    // It says so of its outputs, or leaves an input out; one output reads them all, or two do.
+    for said in [FeedthroughInputs::All, FeedthroughInputs::NONE] {
+        for outputs in 1..=2 {
+            let mut b = ModelBuilder::default();
+            let row: &[bool] = &[true, true];
+            let (inputs, _) = add_misdescribed(&mut b, true, &vec![row; outputs], said);
+            for input in inputs {
+                let (_, _, source) = b.block("test.Source", 0, 1, false, false);
+                b.connect(source[0], input);
+            }
+            for dag in [
+                build_feedthrough_dag(&b.model, &b.blocks),
+                crate::build::build_hub_dag(&b.model, &b.blocks),
+            ] {
+                let schedule = topo_sort(&dag, &b.model, &b.blocks).unwrap();
+                assert_eq!(schedule.order, [BlockId(1), BlockId(2), BlockId(0)]);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_wrong_description_moves_neither_the_firing_order_nor_what_is_refused() {
+    let mut draw = Draw(0x1222_0003);
+    let (mut scheduled, mut refused, mut reworded) = (0, 0, 0);
+    for case in 0..3000 {
+        let mut b = described_model(&mut draw);
+        for (block, instance) in b.blocks.iter_mut().zip(&b.model.blocks) {
+            let inner = std::mem::replace(block, Box::new(WarningSource));
+            let said = instance
+                .outputs
+                .iter()
+                .enumerate()
+                .map(|(out, _)| match draw.below(5) {
+                    0 => FeedthroughInputs::NONE,
+                    1 => FeedthroughInputs::All,
+                    2 => FeedthroughInputs::single(draw.below(6)),
+                    3 => FeedthroughInputs::Strided {
+                        first: draw.below(3),
+                        step: draw.below(3),
+                        count: draw.below(5),
+                    },
+                    _ => inner.feedthrough_inputs(out),
+                })
+                .collect();
+            *block = Box::new(Misdescribed { inner, said });
+        }
+        match (compile(&b.model, &b.blocks), pairwise_schedule(&b)) {
+            (Ok(schedule), Ok((order, _))) => {
+                assert_eq!(schedule.order, order, "case {case}");
+                scheduled += 1;
+            }
+            (Err(found), Err(expected)) => {
+                refused += 1;
+                reworded += usize::from(found.to_string() != expected.to_string());
+            }
+            (found, expected) => panic!("case {case}: {found:?}, expected {expected:?}"),
+        }
+    }
+    // Measured: 2,295 scheduled and 705 refused, 296 of them for another loop than the pairs name.
+    // The floors are about half.
+    assert!(scheduled >= 1100, "{scheduled}");
+    assert!(refused >= 350, "{refused}");
+    assert!(reworded >= 140, "{reworded}");
+}
+
+#[test]
+fn an_event_input_has_the_port_of_the_block_that_owns_it() {
+    // Graphs no import makes: connector `u` of the first block is listed by the second one too, at
+    // a port the first does not have, and `Described` panics when asked about such a port.
+    let owner_and_other = || {
+        let mut b = ModelBuilder::default();
+        let row: &[bool] = &[true];
+        let (u, y) = add_misdescribed(&mut b, false, &[row], FeedthroughInputs::All);
+        let row: &[bool] = &[true; 3];
+        let (_, z) = add_misdescribed(&mut b, false, &[row], FeedthroughInputs::All);
+        (b, u[0], y[0], z[0])
+    };
+    let event_inputs = |b: &ModelBuilder| {
+        let found = compile(&b.model, &b.blocks).unwrap_err();
+        assert_same_refusal(b, &found);
+        match found {
+            BuildError::AlgebraicLoop { event_inputs, .. } => event_inputs,
+            other => panic!("{other:?}"),
+        }
+    };
+
+    // Listed by both: the owner's port, whichever block comes last.
+    let (mut b, u, y, _) = owner_and_other();
+    b.model.blocks[1].inputs[2] = u;
+    b.connect(y, u);
+    let [(path, role)] = &event_inputs(&b)[..] else {
+        panic!("one event input");
+    };
+    assert_eq!(path, &connector_path(&b.model, u));
+    assert_eq!(*role, EventInputRole::Condition, "the role of port 0");
+
+    // Listed by the other block alone: no port of its owner, so no role.
+    let (mut b, u, _, z) = owner_and_other();
+    b.model.blocks[0].inputs.clear();
+    b.model.blocks[1].inputs[2] = u;
+    b.connect(z, u);
+    assert!(event_inputs(&b).is_empty());
+
+    // Listed twice by its owner: the first port.
+    let (mut b, _, _, z) = owner_and_other();
+    let first = b.model.blocks[1].inputs[0];
+    b.model.blocks[1].inputs[1] = first;
+    b.connect(z, first);
+    let [(_, role)] = &event_inputs(&b)[..] else {
+        panic!("one event input");
+    };
+    assert_eq!(*role, EventInputRole::Condition, "the role of port 0");
 }

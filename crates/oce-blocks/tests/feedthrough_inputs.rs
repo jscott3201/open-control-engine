@@ -1,17 +1,17 @@
 //! Every registry class's [`Block::feedthrough_inputs`] names exactly the inputs its own
 //! [`Block::feeds_through`] does (issue #1208).
 //!
-//! `oce-graph`'s BUILD and its continuous-loop search read the description instead of asking every
-//! `(input, output)` pair, so a description that listed one input too few would hide a loop and
-//! one too many would refuse a model that has none. Each class is checked at its defaults; every
+//! `oce-graph`'s continuous-loop search, and BUILD for an algebraic block, read the description
+//! instead of asking every `(input, output)` pair. In the search, a description that listed one
+//! input too few would hide a loop and one too many would refuse a model that has none. Each class is checked at its defaults; every
 //! class whose port count a parameter sets is also checked across widths and selector, mask and
 //! axis values, including out-of-range selectors and widths of zero. Those classes never answer
 //! [`FeedthroughInputs::Scan`], and at their widest their descriptions list at most one input
 //! per input and output, which is what keeps the search linear on a wide block. A probe built
 //! from each class's own structural, matrix and time-table rules finds every class whose port
 //! count a parameter moves, whatever its name, and holds that none of them answers `Scan`, and that
-//! none has both a state and an input: the blob decoder's schedule check asks a stateful block
-//! about each output for each connection into it (issue #1222). The hostile parameter fuzz
+//! none has both a state and an input: BUILD asks a stateful block about every pair, and the blob
+//! decoder's schedule check about each output for each connection into it (issue #1222). The hostile parameter fuzz
 //! (`hostile_parameters.rs`) checks the same agreement on random tables.
 
 use std::collections::BTreeSet;
@@ -341,8 +341,8 @@ fn a_class_whose_port_count_moves_with_its_parameters_never_answers_scan() {
             moved.insert(entry.class_path);
             assert!(
                 block.kind() == BlockKind::Algebraic || resolved.inputs.is_empty(),
-                "{} {params:?}: a stateful block whose inputs a parameter counts makes the \
-                 decoder's schedule check quadratic",
+                "{} {params:?}: a stateful block whose inputs a parameter counts makes BUILD \
+                 and the decoder's schedule check quadratic",
                 entry.class_path
             );
             for out in 0..resolved.outputs.len() {
