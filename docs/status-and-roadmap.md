@@ -67,8 +67,9 @@ value of its input. Since Engine 0.14.0 eight classes take the input of a frame 
 one and solve their equations exactly for it: `IntegratorWithReset`, `MovingAverage`,
 `TimerAccumulating`, `Derivative`, `LimitSlewRate`, `Ramp`, `PID` and `PIDWithReset`
 ([inputs held between frames](execution-profile.md#inputs-held-between-frames)). Their outputs
-differ from 0.13.0. They equal OpenModelica 1.27.1 at every frame of the pilots
-([evidence](verification-evidence.md#inputs-held-between-frames-against-openmodelica)), and the
+differ from 0.13.0. OpenModelica 1.27.1 agrees with them at every frame compared, within
+5.2e-10 at a solver tolerance of 1e-12
+([evidence](verification-evidence.md#inputs-held-between-frames-against-openmodelica)). The
 integral of a PID settles behind a limit at any frame period
 ([#1132](https://github.com/jscott3201/open-control-engine/issues/1132)).
 
@@ -90,11 +91,7 @@ hysteresis of the comparison blocks
 See the [0.14.0 changes](../CHANGELOG.md#0140---2026-12-26) and the
 [upgrade checklist](#move-from-0130-to-0140).
 
-The engine's own test copies of AHU-0004 and AHU-0016 are those of Library v0.3.1, the same
-bytes as in v0.4.0, and the `oce-cli` replay gate compares content IDs again
-([#1235](https://github.com/jscott3201/open-control-engine/issues/1235)). Their receipts are older
-than the Checked run, so the gate leaves out what a receipt says of it. The
-[README walkthrough](../README.md#verify-a-library-bundle) fetches AHU-0016 from Library
+The [README walkthrough](../README.md#verify-a-library-bundle) fetches AHU-0016 from Library
 v0.4.1, stamped by Engine 0.14.0.
 
 ### v0.13.0: host helpers (December 2026)
@@ -436,33 +433,40 @@ and error variants. A CXF document that 0.13.0 loads still loads, and its conten
    [host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md)
    before you load its rules. Only one content ID changed since Library v0.4.0, so a
    comparison of IDs does not show these duties, and some rules give no verdict until the
-   site has entered its own values.
-2. **Decide on a frame period.** `EngineOptions::frame_period` with `Engine::with_options`
-   tells the engine how often you run frames, and moving windows then keep less history
-   ([what to declare](host-responsibilities.md#time-is-host-supplied)). Do it in this
-   upgrade, because a first declaration later is another cold start: state from an engine
-   with another period, or with none, is refused with `FramePeriodMismatch`.
+   site has entered its own values. That page lists only what changed since v0.4.0: from an
+   older library, also read the
+   [highlights and migration notes of v0.4.0](https://github.com/jscott3201/open-control-library/blob/v0.4.1/CHANGELOG.md#040---2026-12-25).
+2. **Decide on a frame period.** Declaring one is optional. `EngineOptions::frame_period` with
+   `Engine::with_options` tells the engine how often you run frames, and moving windows then
+   keep less history. Give the shortest normal time between two frames
+   ([the exact rule](host-responsibilities.md#time-is-host-supplied)). If you declare one, do
+   it in this upgrade: a first declaration later, or another number, is another cold start,
+   because state from an engine with another period, or with none, is refused with
+   `FramePeriodMismatch`.
 3. **Rebuild compiled schedules and start with fresh state.** 0.13.0 blobs and snapshots
    fail with `EngineVersionMismatch`, on `BlobError` and on `EngineStateError`. Discard the
    snapshots. If you declare a period, add it to the key of stored blobs, because the
    content ID does not cover it. Size snapshot storage from `Engine::state_snapshot_len`.
+   Discard raw state words that you stored from `blob::Executable` as well: nothing checks
+   which version wrote them.
 4. **Update your code.** A host that runs frames through `Engine` or `blob::Executable`
-   needs no change for the held inputs. Three rows, marked **silent**, break code without a
-   compile error.
+   needs no change for the held inputs. The rows marked **silent** break code without a
+   compile error. The others show as a compile error, a refusal or a failed check.
 
    | Where | Change | What to do |
    | --- | --- | --- |
-   | `oce-api` | State of another program is refused with `ProgramMismatch`, not with the first difference. | Match it where you matched `IncompatibleExecution` or `InvalidBlockState` to notice another program. To learn what differs, store `Engine::program_manifest` after each load and edited resume, and `compare` two of them. |
-   | `oce-api` | `EngineStateSnapshot::from_bytes` checks less; `restore_state` makes the remaining checks. | If you screen stored bytes with it alone, also restore them. |
-   | `oce-api` | A loop through `MovingAverage` and no integrator is `continuous-loop`, no longer `algebraic-loop`. | Match the new code. |
-   | `oce-api` | In Reference execution, a NaN into `LimitSlewRate` or an active `Ramp` stays in the output. | Keep Checked execution, which refuses the frame. |
-   | `oce-api`, `oce-blocks` | 16 variants leave `NumericExpression`, and their labels leave fault receipts. | Delete their match arms and receipt rules. |
+   | `oce-api`, **silent** | State of another program is refused with `ProgramMismatch`, not with the first difference. | Match it where you matched `IncompatibleExecution` or `InvalidBlockState` to notice another program. To learn what differs, store `Engine::program_manifest` after each load and edited resume, and `compare` two of them. |
+   | `oce-api`, **silent** | `EngineStateSnapshot::from_bytes` checks less; `restore_state` makes the remaining checks. | If you screen stored bytes with it alone, also restore them. |
+   | `oce-api`, **silent** | A loop through `MovingAverage` and no integrator is refused with `continuous-loop`, no longer with `algebraic-loop`. | Match the new code. |
+   | `oce-api`, **silent** | In Reference execution, a NaN into `LimitSlewRate` or an active `Ramp` stays in the output. | Keep Checked execution, which refuses the frame. |
+   | `oce-api`, `oce-blocks`, **silent** for labels and IDs | 16 variants leave `NumericExpression`, and their labels leave fault receipts. The IDs have gaps now. | Delete the match arms: they no longer compile. Delete rules on the labels, and do not index `NumericExpression::ALL` by ID. |
+   | `oce-api`, `oce-graph`, **silent** | `NumericPass` gains `Advance` and `Commit`. | Your wildcard arm takes them: add them where you act on the pass of a fault. |
    | `oce-blocks`, **silent** | Code that runs a block itself has two more calls to make at each frame. | Call `advance_state` before any block emits, except at the first frame and at a step of zero, and `commit_state` last, after every block's `update_state`. Without them the state of the eight classes does not advance. |
    | `oce-graph`, **silent** | `compile` reads an algebraic block's feedthrough from `Block::feedthrough_inputs`, and `topo_sort` orders blocks by the graph it is given. | A `Block` of your own that overrides it must agree with its `feeds_through`. Pass `topo_sort` the model's own graph. |
-   | `oce-graph` | `BlobSource` has a new field, `frame_period`. | Set it to `None` or to your period. A reader of the blob format of your own accepts section 6 or refuses the blob. |
+   | `oce-graph` | `BlobSource` has a new field, `frame_period`. `encode` refuses a stateful block of another state length with `EncodeFault::StateLengthMismatch`. | Set it to the period that the blocks were built with, or to `None`. A reader of the blob format of your own accepts section 6 or refuses the blob. |
    | `oce-replay` | `RefusalCause::Engine` has a new field, `numeric`. | Add `numeric` or `..` to your matches. |
    | `oce-verify`, **silent** | `run_vectors` also runs Checked, counts it in the budgets and shares `max_trace_bytes` between a scenario's two traces. | Check large sets, and `VerifyLimits` of your own. |
-   | `oce-verify` | The receipt structs have new fields. | Read `reference_status` where you read `status` for the comparison alone. |
+   | `oce-verify`, **silent** | The `status` of a scenario now includes the Checked run. The receipt structs have new fields. | Read `reference_status` where you read `status` for the comparison alone. |
    | `oce-registry`, `oce fetch` | New refusals: `no-checked-run` and `checked-refused`. | Take the bundles of step 1, and stamp your own again (step 8). |
    | `oce verify` | A frame that Checked refuses fails its scenario, with exit code 1. | See step 8. |
    | `oce bind` | New decision, `provided`. | Accept it where you read reports (step 5). |
@@ -475,6 +479,11 @@ and error variants. A CXF document that 0.13.0 loads still loads, and its conten
 6. **Check the expected results.** Revalidate every model with one of the eight classes.
 
    - Averages, `LimitSlewRate` and `Ramp` show an input one frame later.
+   - `Derivative` and the `D` part of a PID still show a step at its frame. After it the part
+     decays as `exp(-t/T)` (in a PID, `T` is `Td/Nd`), so with frames that are long against `T`
+     it is gone after one frame.
+   - A PID that reaches a limit leaves it at another time, and its output can then differ by up
+     to its whole range.
    - `IntegratorWithReset` and the integral of a PID now count the input of the first frame
      after a start or a reset, so at a constant frame period they run one frame ahead of
      0.13.0.

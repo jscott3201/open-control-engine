@@ -18,7 +18,8 @@ conformance or equipment qualification.
 
 {promotion ? <p>This release predates the <a href={`${repository}/issues/1066`}>M8 changes</a>.
 Use the <a href={`${base}explore/api/`}>inventory and frame methods</a> and supply
-site mappings in the host.</p> : <p>In Engine 0.14.0, averages, ramps and PID loops{' '}
+site mappings in the host.</p> : <p>In Engine 0.14.0, averages, integrators,
+accumulating timers, ramps and PID loops{' '}
 <a href={`${book}execution-profile.html#inputs-held-between-frames`}>hold each input over its frame</a>{' '}
 and answer it exactly. A host can declare its frame period, and verification also runs in
 Checked execution. Engine 0.13.0 added helpers for the host:{' '}
@@ -36,7 +37,7 @@ and WebAssembly bindings are paused until after the facade pass planned for 0.19
 
 Read the <a href={`${source}CHANGELOG.md`}>changelog</a> before upgrading.
 **Upgrading from {upgradeFrom}:** rebuild compiled blobs from source, start with fresh state and
-recheck content IDs and verification receipts. A matching format revision alone
+{promotion ? 'recheck content IDs and verification receipts' : 'rerun the verification. Content IDs stay, and every receipt ID changes'}. A matching format revision alone
 doesn’t make artifacts interchangeable. See the
 <a href={`${book}state-compatibility.html`}>state compatibility chapter</a>.
 

@@ -256,7 +256,8 @@ Three duties that the facade's names carry fall to the host there:
   engine refuses to make for you.
 - **Keep state words with their context.** `state_words` are raw, with no portability tag,
   manifest or checksum; store them with the blob and model time they came from, and authenticate
-  them like any other state.
+  them like any other state. Discard them at an engine upgrade: nothing checks which version wrote
+  them.
 
 ## The engine implements no fail-safe policy of its own
 
@@ -1066,14 +1067,16 @@ lose a captured endpoint fails with `io-identity-loss` and supplies no partial d
 
 ## Parameter values the engine does not check yet
 
-The engine accepts the wrong values below, all but one case without a message. The source classes do
-not allow them. Engine 0.15.0 is planned to refuse them, at load and at a parameter change. Until
-then, check these values yourself before you load a model and before each `set_param`:
+The engine accepts the wrong values below. The Modelica classes behind these blocks do not allow
+them, with one exception: for a wrong `period` beside a valid `minTruFalHol`, the class
+`VariablePulse` only gives a warning. That is also the only case in which the engine gives one.
+Engine 0.15.0 is planned to refuse these values, at load and at a parameter change. Until then, check
+them yourself before you load a model and before each `set_param`:
 
 | Class | Require | What the engine does with another value |
 | --- | --- | --- |
-| `CDL.Reals.LimitSlewRate` | `raisingSlewRate > 0`, and `fallingSlewRate < 0` where it is given | It runs a rising rate of zero or below as `1e-13`, so the output practically stands still when it should rise. It replaces a falling rate of zero or above by minus the rising rate ([#1338](https://github.com/jscott3201/open-control-engine/issues/1338)). |
-| `CDL.Logical.VariablePulse` | `period > 0`, whether `minTruFalHol` is given or not | With `minTruFalHol` left out, the output is on almost all the time, whatever `u` is. With a valid `minTruFalHol`, a CXF document loads with the warning `parameter-out-of-range` and pulses with a period of `2.02 * minTruFalHol`; only an authored `.oce` file is refused ([#1343](https://github.com/jscott3201/open-control-engine/issues/1343)). |
+| `CDL.Reals.LimitSlewRate` | `raisingSlewRate > 0`, and `fallingSlewRate < 0` where it is given | It runs a rising rate of zero or below as `1e-13`, so the output practically stands still when it should rise. With `fallingSlewRate` left out it also stands still when it should fall. It replaces a falling rate of zero or above by minus the rising rate ([#1338](https://github.com/jscott3201/open-control-engine/issues/1338)). |
+| `CDL.Logical.VariablePulse` | `period > 0`, whether `minTruFalHol` is given or not | With `minTruFalHol` left out, the output stays off while `u` is 0 or below, and is on almost all the time at every `u` above 0. A check at `u` = 0 therefore looks healthy. With a valid `minTruFalHol`, a CXF document loads with the warning `parameter-out-of-range` and pulses with a period of `2.02 * minTruFalHol`; only an authored file (`.oce` or its JSON form) is refused ([#1343](https://github.com/jscott3201/open-control-engine/issues/1343)). |
 | `CDL.Reals.Greater`, `GreaterThreshold`, `Less` and `LessThreshold` | `h >= 0` | It runs a negative hysteresis as 0, so the output switches at every crossing, without a dead band ([#1344](https://github.com/jscott3201/open-control-engine/issues/1344)). |
 
 A value that a site enters needs the same check as one in the document.

@@ -12,8 +12,8 @@ what to do with them. **The engine has no fail-safe policy.**
 | Check an existing HVAC fault rule | [Verify a library bundle](#verify-a-library-bundle) and compare its evidence with your building signals. |
 | Connect physical equipment | Read [Before you drive equipment](#before-you-drive-equipment) before using any output. |
 
-**[Engine 0.14.0](CHANGELOG.md#0140---2026-12-26).** Averages, integrators, timers, ramps and
-PID loops hold each input over its frame and
+**[Engine 0.14.0](CHANGELOG.md#0140---2026-12-26).** Averages, integrators, accumulating
+timers, ramps and PID loops hold each input over its frame and
 [answer it exactly](docs/execution-profile.md#inputs-held-between-frames).
 State snapshots are smaller, a host can
 [declare its frame period](docs/host-responsibilities.md#time-is-host-supplied), and
@@ -84,10 +84,11 @@ In the printed receipt, `body.totals.scenarios.pass` is 7 and
 with its own `ENGINE_PIN`: Engine 0.14.0, commit `e0f3815f`, for Library v0.4.1.
 
 For a building, match each command to the correct valve on the same air handler
-and convert to percent. The card asks for more before you may show a verdict: a
-supply fan proven on, and what the site knows of freeze protection, reheat and
-valve exercise. Until then the result is "not judged", never "healthy". The
-library's [host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md)
+and convert to percent. The card asks for more before you may show a verdict: the
+supply fan is proven running, and no freeze protection, valve exercise,
+commissioning test or cooling with reheat to dry the air is active. While one is
+active, or the site cannot tell as the card asks, the result is "not judged",
+never "healthy". The library's [host duties](https://github.com/jscott3201/open-control-library/blob/v0.4.1/docs/releases/v0.4.1-host-duties.md)
 say this for every rule. Test inputs cannot establish site eligibility or prove
 a valve moved. The
 [Open Control Ontology](https://github.com/jscott3201/open-control-ontology)
