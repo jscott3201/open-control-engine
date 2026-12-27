@@ -9,6 +9,7 @@ use crate::{Boundary, DEFAULT_NAMESPACE, Dir, OriginSubject, SemanticRecord, Seq
 
 /// A facade codec failure with its expanded boundary identity. Never includes payload text.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RecordFault {
     /// Expanded declaration IRI.
     pub subject: String,
@@ -46,12 +47,16 @@ impl std::fmt::Display for RecordFault {
 
 /// Why an identity or its attached evidence cannot be preserved.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EvidenceError {
     /// Invalid provenance, model or acknowledgement.
+    #[non_exhaustive]
     Invalid(String),
     /// A record failed the shared codec.
+    #[non_exhaustive]
     Record(RecordFault),
     /// Engineering settings failed the shared codec.
+    #[non_exhaustive]
     Io(crate::IoFault),
 }
 

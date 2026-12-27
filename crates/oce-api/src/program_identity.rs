@@ -35,7 +35,7 @@ use crate::state_wire::Writer;
 /// use oce_api::Engine;
 /// # fn main() -> Result<(), oce_api::OcError> {
 /// let mut engine = Engine::new();
-/// engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
+/// let _ = engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
 /// let identity = engine.state_snapshot()?.program_identity();
 /// assert_eq!(identity, engine.program_manifest()?.identity());
 /// assert_eq!(identity.to_string().len(), 64);

@@ -67,7 +67,7 @@ pub(crate) const ROOT: &str = "http://example.org#stage_settled.";
 /// The model, loaded.
 pub(crate) fn loaded() -> Engine {
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine.load_cxf(DOCUMENT.as_bytes()).expect("loads");
+    let _ = engine.load_cxf(DOCUMENT.as_bytes()).expect("loads");
     engine
 }
 

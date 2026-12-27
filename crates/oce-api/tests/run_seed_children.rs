@@ -50,7 +50,7 @@ const STRETCH: u32 = 24;
 
 fn load(bytes: &[u8], mode: ExecutionMode) -> Engine {
     let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(bytes).unwrap();
+    let _ = engine.load_cxf(bytes).unwrap();
     engine
 }
 
@@ -68,7 +68,7 @@ fn snapshot(engine: &Engine) -> Vec<u8> {
 fn edit(engine: &mut Engine, parameter: &str, value: f64) {
     engine.halt().unwrap();
     engine.set_param(parameter, Value::Real(value)).unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
 }
 
 /// Run one frame of the shared schedule, moved by `shift` frames of input and seconds of time.
@@ -350,7 +350,7 @@ fn an_edit_on_one_child_reaches_neither_the_seed_nor_another_child() {
             let value = Value::Real(case.edits[0]);
             edited.set_param(case.parameter, value.clone()).unwrap();
             others.assert_untouched("staged");
-            edited.resume().unwrap();
+            let _ = edited.resume().unwrap();
             others.assert_untouched("resumed");
             for k in 0..STRETCH {
                 tick(&mut edited, 0, k);
@@ -360,7 +360,7 @@ fn an_edit_on_one_child_reaches_neither_the_seed_nor_another_child() {
             edit(&mut edited, case.parameter, case.edits[1]);
             others.assert_untouched("edited again");
             // A reload gives the child a program of its own.
-            edited.load_cxf(case.bytes).unwrap();
+            let _ = edited.load_cxf(case.bytes).unwrap();
             edit(&mut edited, case.parameter, case.edits[0]);
             others.assert_untouched("reloaded");
             assert!(edited.get_param(case.parameter).unwrap().bit_eq(&value));
@@ -385,7 +385,10 @@ fn moving_mean(window: &str) -> String {
 
 fn assert_state_too_large<T>(context: &str, result: Result<T, OcError>) {
     match result {
-        Err(OcError::Build(BuildError::StateTooLarge { .. })) => (),
+        Err(OcError::Build {
+            0: BuildError::StateTooLarge { .. },
+            ..
+        }) => (),
         Err(error) => panic!("{context}: expected StateTooLarge, got {error}"),
         Ok(_) => panic!("{context}: expected StateTooLarge"),
     }
@@ -426,7 +429,7 @@ fn a_refused_load_or_resume_on_one_child_reaches_neither_the_seed_nor_another_ch
 
         // With the authored value back, the child starts where its seed does.
         refused.set_param(WINDOW, authored).unwrap();
-        refused.resume().unwrap();
+        let _ = refused.resume().unwrap();
         assert!(seen(&refused) == others.fresh, "{context}: corrected");
         others.assert_untouched("corrected");
         others.assert_continues();

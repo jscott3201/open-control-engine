@@ -333,7 +333,7 @@ fn the_event_plan_allocates_a_fixed_count_of_buffers_whose_bytes_grow_linearly()
     let mut plan_bytes = Vec::new();
     for scale in [1usize, 2, 4] {
         let mut engine = oce_api::Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&pulse_chain(100 * scale, 10 * scale))
             .expect("the generated chain loads");
         let bytes = engine.compile_blob().expect("compiles").bytes;

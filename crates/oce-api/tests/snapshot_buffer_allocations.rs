@@ -16,7 +16,7 @@ const MESSAGE: u64 = 512;
 /// An engine that has run frames at 0 and 1 s.
 fn running(document: &[u8], mode: ExecutionMode) -> Engine {
     let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(document).unwrap();
+    let _ = engine.load_cxf(document).unwrap();
     let inputs: Vec<(String, Value)> = engine
         .input_definitions()
         .unwrap()

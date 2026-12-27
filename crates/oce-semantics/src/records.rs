@@ -24,6 +24,7 @@ pub const MAX_HEADER: usize = 128;
 
 /// Bounded failure categories, never including authored payloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Fault {
     /// Invalid envelope shape or header.
     Shape,
@@ -40,6 +41,7 @@ pub enum Fault {
 /// First error in a subject's list.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error("semantic-records {kind:?} at record {ordinal}, field {field}")]
+#[non_exhaustive]
 pub struct RecordError {
     /// Failure class.
     pub kind: Fault,
@@ -49,15 +51,24 @@ pub struct RecordError {
     pub field: &'static str,
 }
 
+impl RecordError {
+    /// The refusal of `field` in the record `ordinal`, for a reader that finds a fault before
+    /// these checks see the text.
+    #[must_use]
+    pub const fn new(kind: Fault, ordinal: usize, field: &'static str) -> Self {
+        Self {
+            kind,
+            ordinal,
+            field,
+        }
+    }
+}
+
 type Result<T> = std::result::Result<T, RecordError>;
 
 impl Fault {
     fn at(self, ordinal: usize, field: &'static str) -> RecordError {
-        RecordError {
-            kind: self,
-            ordinal,
-            field,
-        }
+        RecordError::new(self, ordinal, field)
     }
 }
 

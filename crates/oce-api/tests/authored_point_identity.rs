@@ -55,7 +55,7 @@ fn load_fixture(path: &PathBuf) -> (String, Vec<u8>, Engine) {
         .to_owned();
     let bytes = fs::read(path).expect("read G36 fixture");
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&bytes)
         .unwrap_or_else(|error| panic!("{fixture_name} loads: {error:?}"));
     (fixture_name, bytes, engine)

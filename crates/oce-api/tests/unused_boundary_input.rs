@@ -70,7 +70,7 @@ fn a_frame_naming_the_unread_input_is_refused_as_unknown() {
     // The issue's downstream symptom, kept as the observable contract: the host learns of the
     // unread input from the receipt, not from this refusal.
     let mut engine = Engine::new();
-    engine.load_cxf(&warned_fixture()).expect("loads");
+    let _ = engine.load_cxf(&warned_fixture()).expect("loads");
     let entries = [
         ("http://example.org#M.u", Value::Real(1.0)),
         (UNREAD, Value::Real(2.0)),
@@ -141,7 +141,7 @@ fn the_warning_survives_a_later_attribute_unification_failure() {
         "{rows:#?}"
     );
     let legacy = failure.into_error();
-    assert!(matches!(legacy, OcError::LoadContext(_)), "{legacy:?}");
+    assert!(matches!(legacy, OcError::LoadContext { .. }), "{legacy:?}");
     assert!(
         legacy
             .all_diagnostics()

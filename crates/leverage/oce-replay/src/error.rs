@@ -13,26 +13,31 @@ use crate::LimitError;
 #[non_exhaustive]
 pub enum MapError {
     /// The engine's input definitions are not in strictly increasing path order.
+    #[non_exhaustive]
     InputsNotCanonical {
         /// The first path out of order.
         path: String,
     },
     /// An engine input has a type no trace column carries (String is metadata, never a signal).
+    #[non_exhaustive]
     UnsupportedInputType {
         /// The input path.
         path: String,
     },
     /// Two source column specs share a name.
+    #[non_exhaustive]
     DuplicateColumn {
         /// The repeated name.
         column: String,
     },
     /// A map entry names a column the source does not have.
+    #[non_exhaustive]
     UnknownColumn {
         /// The column name.
         column: String,
     },
     /// A map entry's target matches no engine input, by exact path or by suffix.
+    #[non_exhaustive]
     UnknownTarget {
         /// The source column.
         column: String,
@@ -40,6 +45,7 @@ pub enum MapError {
         target: String,
     },
     /// A suffix target matches more than one engine input at a `.` boundary.
+    #[non_exhaustive]
     AmbiguousTarget {
         /// The target as written.
         target: String,
@@ -47,6 +53,7 @@ pub enum MapError {
         candidates: Vec<String>,
     },
     /// Two map entries (or one column listed twice) supply the same input.
+    #[non_exhaustive]
     TwoColumnsOneInput {
         /// The input path.
         input: String,
@@ -56,6 +63,7 @@ pub enum MapError {
         second: String,
     },
     /// A column's kind cannot carry its input's type.
+    #[non_exhaustive]
     TypeMismatch {
         /// The source column.
         column: String,
@@ -63,6 +71,7 @@ pub enum MapError {
         input: String,
     },
     /// An engine input no column supplies (the first in slot order).
+    #[non_exhaustive]
     UnmappedInput {
         /// The input path.
         path: String,
@@ -70,21 +79,25 @@ pub enum MapError {
     /// `MissingPolicy::Fallback` given as the run-level policy; it exists only per input.
     FallbackIsPerInput,
     /// A `HoldLast` `max_age` that is NaN, infinite or negative.
+    #[non_exhaustive]
     InvalidMaxAge {
         /// The input path, or `None` for the run-level policy.
         input: Option<String>,
     },
     /// Two overrides name the same input.
+    #[non_exhaustive]
     OverrideTwice {
         /// The input path.
         input: String,
     },
     /// A fallback value whose type is not the input's.
+    #[non_exhaustive]
     FallbackType {
         /// The input path.
         input: String,
     },
     /// A fallback value outside the input's declared domain, or NaN.
+    #[non_exhaustive]
     FallbackDomain {
         /// The input path.
         input: String,
@@ -339,10 +352,13 @@ impl From<LimitError> for SourceError {
 #[non_exhaustive]
 pub enum ReplayError {
     /// The limits are above their maxima.
+    #[non_exhaustive]
     Limit(LimitError),
     /// A source failed or was refused.
+    #[non_exhaustive]
     Source(SourceError),
     /// The engine refused a setup call (`input_definitions`, `frame_slots`, `state_snapshot`).
+    #[non_exhaustive]
     Engine(OcError),
     /// The map no longer matches the engine's input definitions (paths, types, bounds, order),
     /// as after a reload of another model.
@@ -356,42 +372,50 @@ pub enum ReplayError {
     /// The options and the source carry different wall-clock origins.
     OriginConflict,
     /// The run reached `max_frames` with frames still to attempt.
+    #[non_exhaustive]
     TooManyFrames {
         /// The cap.
         limit: u64,
     },
     /// The trace would exceed `max_trace_bytes`.
+    #[non_exhaustive]
     TraceTooLarge {
         /// The cap.
         limit: u64,
     },
     /// An accepted frame's outputs differ from the set fixed by the first accepted frame
     /// (decision 16).
+    #[non_exhaustive]
     OutputSetChanged {
         /// The trace row.
         frame: u64,
     },
     /// The first accepted frame has an output no trace column carries (a String).
+    #[non_exhaustive]
     UnsupportedOutputType {
         /// The boundary-output identity.
         path: String,
     },
     /// A coverage window that is not finite with `from <= to`.
+    #[non_exhaustive]
     InvalidWindow {
         /// The window index.
         index: usize,
     },
     /// A coverage window contains no executed tick (decision 7).
+    #[non_exhaustive]
     Uncovered {
         /// The window index.
         index: usize,
     },
     /// An input of a type no trace column carries (String); unreachable for a resolved map.
+    #[non_exhaustive]
     UnsupportedInputType {
         /// The input path.
         path: String,
     },
     /// Consecutive grid ticks no longer increase (`t0 + k * step` rounded to the previous tick).
+    #[non_exhaustive]
     GridNotIncreasing {
         /// The tick index `k`.
         tick: u64,

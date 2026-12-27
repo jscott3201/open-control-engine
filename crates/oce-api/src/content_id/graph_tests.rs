@@ -153,7 +153,7 @@ fn an_unregistered_class_and_a_dangling_connection_are_typed_refusals() {
 #[test]
 fn the_engine_surfaces_the_refusal_as_a_typed_error() {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!(
             "../../tests/fixtures/content_id/offset_gain.jsonld"
         ))
@@ -176,7 +176,7 @@ fn the_engine_surfaces_the_refusal_as_a_typed_error() {
 #[test]
 fn any_other_minting_failure_refuses_the_blob_instead_of_dropping_its_id() {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!(
             "../../tests/fixtures/content_id/offset_gain.jsonld"
         ))
@@ -197,7 +197,7 @@ fn any_other_minting_failure_refuses_the_blob_instead_of_dropping_its_id() {
 #[test]
 fn the_encoder_allocates_its_bytes_once_at_their_exact_length() {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!(
             "../../../oce-cxf/tests/fixtures/g36/multizone_vav_relief_fan_group.jsonld"
         ))
@@ -233,7 +233,7 @@ fn input_records_follow_the_frame_definitions_which_equal_the_declarations_on_th
             continue;
         }
         let mut engine = Engine::new();
-        engine.load_cxf(&std::fs::read(&path).unwrap()).unwrap();
+        let _ = engine.load_cxf(&std::fs::read(&path).unwrap()).unwrap();
         let mut declared: Vec<&str> = engine
             .model
             .boundary_inputs

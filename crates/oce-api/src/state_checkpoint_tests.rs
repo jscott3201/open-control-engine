@@ -21,7 +21,7 @@ const MODES: [ExecutionMode; 2] = [ExecutionMode::Reference, ExecutionMode::Chec
 
 fn load(mode: ExecutionMode, bytes: &[u8]) -> Engine {
     let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(bytes).unwrap();
+    let _ = engine.load_cxf(bytes).unwrap();
     engine
 }
 
@@ -40,7 +40,7 @@ fn run(engine: &mut Engine, times: std::ops::Range<u32>) {
 fn tune(engine: &mut Engine, path: &str, value: Value) {
     engine.halt().unwrap();
     engine.set_param(path, value).unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
 }
 
 fn bytes(engine: &Engine) -> Vec<u8> {

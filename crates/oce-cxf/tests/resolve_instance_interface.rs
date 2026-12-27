@@ -36,7 +36,7 @@ fn import(doc: &JsonValue) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
     let bytes = serde_json::to_vec(doc).expect("serialize test document");
     match import_cxf(&bytes, &ResolveOptions::default()) {
         Ok((_, report)) => Ok(report.diagnostics),
-        Err(CxfError::Validation(diags)) => Err(diags),
+        Err(CxfError::Validation { 0: diags, .. }) => Err(diags),
         Err(other) => panic!("unexpected non-validation failure: {other:?}"),
     }
 }
@@ -177,7 +177,7 @@ fn guard_errors_name_the_conditional_member_and_the_unknown_parameter() {
         let doc = guarded_member_doc(&name)
             .to_string()
             .replace(&iri("M.pre.y"), &iri(&suffix));
-        let Err(CxfError::Validation(findings)) =
+        let Err(CxfError::Validation { 0: findings, .. }) =
             import_cxf(doc.as_bytes(), &ResolveOptions::default())
         else {
             panic!("expected guard refusal");

@@ -2,6 +2,7 @@
 //! has exactly one vocabulary entry, and every entry names something the catalog has. The
 //! counts of the design note's coverage table are pinned.
 
+use crate::expected_error::{Expected, expected};
 use std::collections::{BTreeMap, BTreeSet};
 
 use oce_api::{CatalogPortNaming, catalog, class_metadata, class_ports};
@@ -31,18 +32,18 @@ fn refused(edit: impl FnOnce(&mut GeneratedVocabulary)) -> VocabError {
     Vocabulary::from_parts(generated, curated()).expect_err("refused")
 }
 
-fn not_in_catalog(class: &str, subject: &str) -> VocabError {
-    VocabError::NotInCatalog {
+fn not_in_catalog(class: &str, subject: &str) -> Expected<VocabError> {
+    expected!(VocabError::NotInCatalog {
         class: class.to_owned(),
         subject: subject.to_owned(),
-    }
+    })
 }
 
-fn missing(class: &str, subject: &str) -> VocabError {
-    VocabError::MissingFromVocabulary {
+fn missing(class: &str, subject: &str) -> Expected<VocabError> {
+    expected!(VocabError::MissingFromVocabulary {
         class: class.to_owned(),
         subject: subject.to_owned(),
-    }
+    })
 }
 
 #[test]

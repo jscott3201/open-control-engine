@@ -119,7 +119,7 @@ fn import_json(doc: &Json) -> Result<ModelGraph, CxfError> {
 #[track_caller]
 fn assert_error_code(doc: &Json, code: DiagCode) {
     match import_json(doc) {
-        Err(CxfError::Validation(diags)) => assert!(
+        Err(CxfError::Validation { 0: diags, .. }) => assert!(
             diags.iter().any(|d| d.code == code && d.is_error()),
             "expected error diagnostic {code:?}, got {diags:#?}"
         ),

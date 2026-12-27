@@ -74,7 +74,7 @@ fn shared(leaves: usize, text: usize) -> Vec<u8> {
 
 /// One read of `bytes` by the CXF reader alone, measured. The unedited model is read once first.
 fn read(bytes: &[u8]) -> (Result<ModelGraph, CxfError>, AllocationInfo) {
-    import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("the model reads");
+    let _ = import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("the model reads");
     let mut result = None;
     let info = measure(|| {
         result = Some(import_cxf(bytes, &ResolveOptions::default()).map(|(model, _)| model));
@@ -105,7 +105,7 @@ fn drained_fuel_refuses_long_shared_text_before_allocating_per_owner() {
                 1,
             );
             let (result, info) = read(input.as_bytes());
-            let Err(CxfError::Validation(diags)) = result else {
+            let Err(CxfError::Validation { 0: diags, .. }) = result else {
                 panic!("budget must refuse")
             };
             let refused = diags
@@ -143,7 +143,7 @@ fn leaves_listing_one_long_string_ground_it_once() {
     for leaves in [256, 512, 1_024] {
         let document = shared(leaves, TEXT_BYTES);
         let (result, info) = read(&document);
-        let Err(CxfError::Validation(diagnostics)) = result else {
+        let Err(CxfError::Validation { 0: diagnostics, .. }) = result else {
             panic!("the string budget refuses the later listings")
         };
         let refusals = leaves - STRING_BUDGET / TEXT_BYTES;

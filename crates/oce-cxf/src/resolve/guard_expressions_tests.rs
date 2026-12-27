@@ -18,7 +18,7 @@ fn guard_pays_for_source_before_normalization() {
         assert_eq!(oce_expr::eval_fuel_remaining(), Some(0));
         assert!(matches!(
             crate::ground::parse_prepared("!x", |_| -> String { panic!("unpaid normalization") }),
-            Err(oce_expr::ExprError::ExpressionTooExpensive { limit: 2 })
+            Err(oce_expr::ExprError::ExpressionTooExpensive { limit: 2, .. })
         ));
     });
 }

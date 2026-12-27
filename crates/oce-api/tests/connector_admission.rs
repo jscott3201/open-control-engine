@@ -11,10 +11,10 @@ fn propagated_pass_through_fields_must_be_represented_bit_exactly() {
     let input = include_bytes!("../../oce-cxf/tests/fixtures/declared_input_attrs.jsonld");
     for source in [input.as_slice(), OUTPUT] {
         let mut engine = Engine::new();
-        engine.load_cxf(source).unwrap();
+        let _ = engine.load_cxf(source).unwrap();
         let exported = engine.export_cxf().unwrap().bytes;
         let mut reloaded = Engine::new();
-        reloaded.load_cxf(&exported).unwrap();
+        let _ = reloaded.load_cxf(&exported).unwrap();
         assert_eq!(engine.content_id().unwrap(), reloaded.content_id().unwrap());
         assert_eq!(exported, reloaded.export_cxf().unwrap().bytes);
         let (mut model, _) = oce_cxf::import_cxf(source, &Default::default()).unwrap();
@@ -48,12 +48,12 @@ fn propagated_pass_through_fields_must_be_represented_bit_exactly() {
 
 fn check(bytes: &[u8], low: Value, high: Value, rejected: &[Value]) {
     let mut engine = Engine::new();
-    engine.load_cxf(bytes).unwrap();
+    let _ = engine.load_cxf(bytes).unwrap();
     let id = engine.content_id().unwrap();
     let export = engine.export_cxf().unwrap().bytes;
     for source in [bytes, export.as_slice()] {
         let mut host = Engine::new();
-        host.load_cxf(source).unwrap();
+        let _ = host.load_cxf(source).unwrap();
         assert_eq!(host.content_id().unwrap(), id);
         assert_eq!(host.export_cxf().unwrap().bytes, export);
         let defs = host.input_definitions().unwrap();
@@ -66,11 +66,11 @@ fn check(bytes: &[u8], low: Value, high: Value, rejected: &[Value]) {
         for value in rejected {
             assert!(matches!(
                 host.prepare_frame(0.0, &[(input.path.as_str(), value.clone())]),
-                Err(OcError::InputDomain(path)) if path == input.path
+                Err(OcError::InputDomain { 0: path, .. }) if path == input.path
             ));
             assert!(matches!(
                 compiled.execute_frame(0.0, std::slice::from_ref(value), &NoopDiagnostics),
-                Err(FrameRefusal::InputDomain { slot: 0 })
+                Err(FrameRefusal::InputDomain { slot: 0, .. })
             ));
         }
         for (time, value) in [(0.0, &low), (1.0, &high)] {

@@ -9,11 +9,15 @@
 //! `oce_api::inspect_blob` says of the same bytes, so the comparison adds no refusal of its own
 //! and drops none.
 
+#[path = "../../../../tests/expected_error.rs"]
+mod expected_error;
 mod support;
+expected_error::comparable!(oce_api::BlobError, oce_diff::DiffError);
 
 use oce_api::{BlobError, ENGINE_VERSION, EngineVersion, MalformedFault, OcError, inspect_blob};
 use oce_diff::{DiffError, Side, compare_blobs};
 
+use expected_error::expected;
 use support::blobs::{golden_blob, legacy_blob, only_occurrence, reseal};
 
 /// The smallest of the facade's blobs: one `AddParameter` block, one input, one output.
@@ -32,7 +36,7 @@ fn refusal_on(side: Side, bytes: &[u8]) -> DiffError {
 /// The facade's own refusal of `bytes`.
 fn facade_refusal(bytes: &[u8]) -> BlobError {
     match inspect_blob(bytes) {
-        Err(OcError::Blob(refusal)) => refusal,
+        Err(OcError::Blob { 0: refusal, .. }) => refusal,
         other => panic!("the facade refuses the bytes as a blob: {other:?}"),
     }
 }
@@ -53,10 +57,10 @@ fn empty_truncated_and_bit_flipped_bytes_refuse_with_the_facades_typed_error() {
             let error = refusal_on(side, bytes);
             assert_eq!(
                 error,
-                DiffError::UnreadableBlob {
+                expected!(DiffError::UnreadableBlob {
                     side,
                     refusal: facade_refusal(bytes)
-                },
+                }),
                 "{what}"
             );
             assert_eq!(error.code(), "unreadable-blob", "{what}");
@@ -71,7 +75,8 @@ fn empty_truncated_and_bit_flipped_bytes_refuse_with_the_facades_typed_error() {
         refusals[0],
         BlobError::Malformed {
             offset: 0,
-            fault: MalformedFault::Truncated
+            fault: MalformedFault::Truncated,
+            ..
         }
     ));
     assert!(
@@ -106,22 +111,23 @@ fn empty_truncated_and_bit_flipped_bytes_refuse_with_the_facades_typed_error() {
 #[test]
 fn another_engine_versions_blob_refuses_with_engine_version_mismatch() {
     let legacy = legacy_blob();
-    let expected = BlobError::EngineVersionMismatch {
-        found: EngineVersion {
-            major: 0,
-            minor: 4,
-            patch: 0,
-        },
-        expected: ENGINE_VERSION,
-    };
+    let refusal = facade_refusal(&legacy);
+    assert_eq!(
+        refusal,
+        expected!(BlobError::EngineVersionMismatch {
+            found: EngineVersion {
+                major: 0,
+                minor: 4,
+                patch: 0,
+            },
+            expected: ENGINE_VERSION,
+        })
+    );
     for side in [Side::Base, Side::Head] {
         let error = refusal_on(side, &legacy);
         assert_eq!(
             error,
-            DiffError::UnreadableBlob {
-                side,
-                refusal: expected
-            }
+            expected!(DiffError::UnreadableBlob { side, refusal })
         );
         assert_eq!(
             error.to_string(),
@@ -137,9 +143,9 @@ fn another_engine_versions_blob_refuses_with_engine_version_mismatch() {
     // Against itself, too: a blob is compared only by the engine version that wrote it.
     assert_eq!(
         compare_blobs(&legacy, &legacy),
-        Err(DiffError::UnreadableBlob {
+        expected!(DiffError::UnreadableBlob {
             side: Side::Base,
-            refusal: expected
+            refusal
         })
     );
 }
@@ -156,10 +162,10 @@ fn a_class_this_build_does_not_register_refuses_with_unknown_class() {
     for side in [Side::Base, Side::Head] {
         assert_eq!(
             refusal_on(side, &unregistered),
-            DiffError::UnreadableBlob {
+            expected!(DiffError::UnreadableBlob {
                 side,
-                refusal: BlobError::UnknownClass { class: 0 }
-            }
+                refusal: expected!(BlobError::UnknownClass { class: 0 })
+            })
         );
     }
 }
@@ -169,14 +175,14 @@ fn base_is_read_before_head() {
     let legacy = legacy_blob();
     assert_eq!(
         compare_blobs(&[], &legacy),
-        Err(DiffError::UnreadableBlob {
+        expected!(DiffError::UnreadableBlob {
             side: Side::Base,
             refusal: facade_refusal(&[])
         })
     );
     assert_eq!(
         compare_blobs(&legacy, &[]),
-        Err(DiffError::UnreadableBlob {
+        expected!(DiffError::UnreadableBlob {
             side: Side::Base,
             refusal: facade_refusal(&legacy)
         })
@@ -200,10 +206,10 @@ fn agrees_with_the_facade(good: &[u8], bytes: &[u8], what: &str) -> bool {
             assert_eq!(forward.same_bytes, bytes == good, "{what}");
             true
         }
-        Err(OcError::Blob(refusal)) => {
+        Err(OcError::Blob { 0: refusal, .. }) => {
             assert_eq!(
                 forward,
-                Err(DiffError::UnreadableBlob {
+                expected!(DiffError::UnreadableBlob {
                     side: Side::Head,
                     refusal
                 }),
@@ -211,7 +217,7 @@ fn agrees_with_the_facade(good: &[u8], bytes: &[u8], what: &str) -> bool {
             );
             assert_eq!(
                 backward,
-                Err(DiffError::UnreadableBlob {
+                expected!(DiffError::UnreadableBlob {
                     side: Side::Base,
                     refusal
                 }),

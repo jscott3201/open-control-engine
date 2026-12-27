@@ -6,7 +6,7 @@ const MINIMAL_LOOP: &[u8] = include_bytes!("../../../oce-cxf/tests/fixtures/mini
 
 fn snapshot() -> crate::EngineStateSnapshot {
     let mut source = Engine::new();
-    source.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = source.load_cxf(MINIMAL_LOOP).unwrap();
     source.state_snapshot().unwrap()
 }
 
@@ -14,14 +14,14 @@ fn snapshot() -> crate::EngineStateSnapshot {
 fn successful_reload_opens_a_new_restore_window() {
     let snapshot = snapshot();
     let mut target = Engine::new();
-    target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = target.load_cxf(MINIMAL_LOOP).unwrap();
     super::common::advance(
         &mut target,
         0.0,
         &[("http://example.org#MinLoop.uSet", crate::Value::Real(0.0))],
     )
     .unwrap();
-    target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = target.load_cxf(MINIMAL_LOOP).unwrap();
     target.restore_state(&snapshot).unwrap();
 }
 
@@ -29,7 +29,7 @@ fn successful_reload_opens_a_new_restore_window() {
 fn successful_durable_restore_consumes_the_restore_window() {
     let snapshot = snapshot();
     let mut target = Engine::new();
-    target.load_cxf(MINIMAL_LOOP).unwrap();
+    let _ = target.load_cxf(MINIMAL_LOOP).unwrap();
     target.restore_state(&snapshot).unwrap();
     assert!(matches!(
         target.restore_state(&snapshot),

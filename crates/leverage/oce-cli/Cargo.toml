@@ -65,3 +65,8 @@ renamore = "0.3.2"
 [dev-dependencies]
 allocation-counter = "0.8.1"
 oce-bless = { workspace = true }
+# `tests/public_errors_and_reports.rs` reads the public types of the crates from their sources
+# (issue #1379): the crates and features that `oce-blocks` audits its own sources with, so the
+# lockfile gains no package.
+proc-macro2 = "1"
+syn = { version = "2", features = ["full", "visit"] }

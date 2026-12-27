@@ -11,6 +11,7 @@
 // Shared helpers, declared once for this binary in its root `facade.rs`.
 use crate::blob_image::{Image, VType, Val};
 use crate::blob_models::{class, input, inst};
+use crate::expected_error::{Expected, expected};
 
 use oce_api::{BlobError, Value};
 use oce_graph::blob::decode;
@@ -50,8 +51,8 @@ fn refusal(image: &Image) -> Option<BlobError> {
     decode(&image.to_bytes()).err()
 }
 
-fn outside(parameter: u32) -> Option<BlobError> {
-    Some(BlobError::ElementOutsideShape {
+fn outside(parameter: u32) -> Expected<BlobError> {
+    expected!(BlobError::ElementOutsideShape {
         block: 0,
         parameter,
     })
@@ -114,7 +115,7 @@ fn the_issue_reproductions_are_refused_before_the_block_is_built() {
     let (image, at) = with(sum.clone(), "k_0", Val::real(5.0));
     assert_eq!(
         refusal(&image),
-        Some(BlobError::UndeclaredParameter {
+        expected!(BlobError::UndeclaredParameter {
             block: 0,
             parameter: at
         })
@@ -239,7 +240,7 @@ fn matrix_gain_nin_and_nout_are_undeclared_in_a_blob() {
         let (image, at) = with(gain.clone(), name, Val::Integer(2));
         assert_eq!(
             refusal(&image),
-            Some(BlobError::UndeclaredParameter {
+            expected!(BlobError::UndeclaredParameter {
                 block: 0,
                 parameter: at
             }),
@@ -257,7 +258,7 @@ fn a_blob_holding_a_matrix_gain_written_before_its_counts_came_from_k_is_refused
     let before = include_bytes!("fixtures/blob_matrix_gain_with_counts.oceb");
     assert!(matches!(
         decode(before).err(),
-        Some(BlobError::EngineVersionMismatch { found, expected })
+        Some(BlobError::EngineVersionMismatch { found, expected, .. })
             if (found.major, found.minor, found.patch) == (0, 6, 0)
                 && expected == oce_graph::blob::ENGINE_VERSION
     ));
@@ -406,7 +407,9 @@ fn every_random_edit_of_a_parameter_name_decodes_or_is_a_typed_refusal() {
                 );
                 decoded += 1;
             }
-            Err(BlobError::ElementOutsideShape { block, parameter }) => {
+            Err(BlobError::ElementOutsideShape {
+                block, parameter, ..
+            }) => {
                 assert_eq!(block, 0, "case {case}");
                 assert_eq!(
                     oce_blocks::element_outside_extent(&class_path, &table),

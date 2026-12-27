@@ -125,7 +125,7 @@ fn with_arrays(instance: &str, arrays: &[(&str, &str, &str)]) -> Vec<u8> {
 /// One load of `bytes`, measured. The unedited model is loaded once first, so what a process
 /// sets up on its first load is not counted.
 fn load(bytes: &[u8]) -> (Result<LoadedModel, OcError>, AllocationInfo) {
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(MODEL.as_bytes())
         .expect("the model loads");
     let mut engine = Engine::new();
@@ -137,7 +137,7 @@ fn load(bytes: &[u8]) -> (Result<LoadedModel, OcError>, AllocationInfo) {
 /// One read of `bytes` by the CXF reader alone (the facade's first step, with its options),
 /// measured. The unedited model is read once first.
 fn read(bytes: &[u8]) -> (Result<ModelGraph, CxfError>, AllocationInfo) {
-    import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("the model reads");
+    let _ = import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("the model reads");
     let mut result = None;
     let info = measure(|| {
         result = Some(import_cxf(bytes, &ResolveOptions::default()).map(|(model, _)| model));

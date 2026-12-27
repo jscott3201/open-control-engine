@@ -90,7 +90,7 @@ fn import(doc: &[u8]) -> ModelGraph {
 
 fn refusal(doc: &[u8]) -> Vec<Diagnostic> {
     match import_cxf(doc, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => diags.into_iter().filter(|d| d.is_error()).collect(),
+        Err(CxfError::Validation { 0: v, .. }) => v.into_iter().filter(|d| d.is_error()).collect(),
         other => panic!("expected a resolver refusal, got {other:?}"),
     }
 }
@@ -623,7 +623,7 @@ fn a_full_iri_value_of_the_wrong_shape_is_refused_like_the_compact_parse_error()
     node_mut(&mut compact, SOURCE_PORT).insert("S231:isArray".into(), json!("yes"));
     assert!(matches!(
         import_cxf(&bytes(&compact), &ResolveOptions::default()),
-        Err(CxfError::Json(_))
+        Err(CxfError::Json { .. })
     ));
     let mut full = fixture();
     node_mut(&mut full, SOURCE_PORT).insert(format!("{S231_NS}isArray"), json!("yes"));
@@ -762,7 +762,7 @@ fn compact_spellings_repeated_or_mixed_with_an_expanded_one_are_refused() {
     // Two compact keys: the DTO refuses them at parse (`duplicate field`).
     let doc = with_raw_members(r#""S231:nominal":1,"S231:nominal":2"#);
     match import_cxf(&doc, &ResolveOptions::default()) {
-        Err(CxfError::Json(error)) => assert!(error.to_string().contains("duplicate field")),
+        Err(e @ CxfError::Json { .. }) => assert!(e.to_string().contains("duplicate field")),
         other => panic!("expected a parse refusal, got {other:?}"),
     }
     // Compact plus expanded: one property in two spellings.

@@ -313,7 +313,7 @@ fn unconstrained_real_parameters_accept_every_finite_boundary_at_load_and_at_res
                 .set_param(&path, Value::Real(value))
                 .unwrap_or_else(|error| panic!("{class}.{name}={value:e} edit: {error:?}"));
             assert!(edited.get_param(&path).unwrap().bit_eq(&Value::Real(value)));
-            edited.resume().unwrap();
+            let _ = edited.resume().unwrap();
         }
     }
 }

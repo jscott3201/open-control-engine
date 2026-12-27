@@ -9,6 +9,7 @@ use oce_api::{DiagCode, Engine, is_cxf_invisible};
 use oce_author::{ImportError, ImportErrorKind, ImportOptions, SourceForm, import_cxf};
 use serde_json::{Value as Json, json};
 
+use crate::expected_error::{Expected, expected};
 use crate::support::fixture;
 
 const BOUNDARY: &str = "urn:oce:author:econ_enable.TOut";
@@ -76,7 +77,7 @@ fn import(doc: &Json) -> Result<(), ImportError> {
 }
 
 /// The refusal's subject and kind, its rendering checked to carry no invisible character.
-fn refusal(doc: &Json) -> (String, ImportErrorKind) {
+fn refusal(doc: &Json) -> ImportError {
     match import(doc) {
         Err(error) => {
             assert_eq!(error.source, SourceForm::Cxf);
@@ -87,19 +88,19 @@ fn refusal(doc: &Json) -> (String, ImportErrorKind) {
                     .any(|c| is_cxf_invisible(c) || INVISIBLE.contains(&c)),
                 "the refusal carries an invisible character as it is: {shown:?}"
             );
-            (error.subject, error.kind)
+            error
         }
         Ok(()) => panic!("expected a refusal, but it imported"),
     }
 }
 
-fn wrong_shape(subject: &str, key: &str) -> (String, ImportErrorKind) {
-    (
-        subject.to_owned(),
-        ImportErrorKind::WrongShape {
+fn wrong_shape(subject: &str, key: &str) -> Expected<ImportError> {
+    expected!(ImportError {
+        subject: subject.to_owned(),
+        kind: expected!(ImportErrorKind::WrongShape {
             key: key.to_owned(),
-        },
-    )
+        })
+    })
 }
 
 /// Each form a role reads a term in, wrapping `text`.
@@ -180,11 +181,7 @@ fn visible_and_private_use_terms_still_import() {
             for node in [BOUNDARY, PARAMETER, BLOCK_PARAMETER] {
                 let outcome = import(&with(node, key, &fallback));
                 if c.is_whitespace() {
-                    assert_eq!(
-                        outcome.map_err(|e| (e.subject, e.kind)),
-                        Err(wrong_shape(node, key)),
-                        "{node} {key} {c:?}"
-                    );
+                    assert_eq!(outcome, wrong_shape(node, key), "{node} {key} {c:?}");
                 } else {
                     outcome.unwrap_or_else(|e| panic!("{node} {key} {c:?}: {e}"));
                 }
@@ -224,12 +221,12 @@ fn invisible_keys_and_typing_tokens_are_refused_without_echoing_them() {
         let key = format!("S231:u{c}nit");
         assert_eq!(
             refusal(&with(BOUNDARY, &key, &json!("K"))),
-            (
-                BOUNDARY.to_owned(),
-                ImportErrorKind::UnknownKey {
+            expected!(ImportError {
+                subject: BOUNDARY.to_owned(),
+                kind: expected!(ImportErrorKind::UnknownKey {
                     key: format!("S231:u\\u{{{:04X}}}nit", u32::from(c))
-                }
-            )
+                })
+            })
         );
         for (node, key, value) in [
             (root, "@type", json!(format!("urn:example:a{c}b"))),
@@ -256,7 +253,7 @@ fn invisible_keys_and_typing_tokens_are_refused_without_echoing_them() {
     }
     for key in ["S231:ｕnit", "S231:u\u{E000}nit"] {
         assert!(matches!(
-            refusal(&with(BOUNDARY, key, &json!("K"))).1,
+            refusal(&with(BOUNDARY, key, &json!("K"))).kind,
             ImportErrorKind::UnknownKey { .. }
         ));
     }
@@ -272,10 +269,10 @@ fn context_names_are_checked_even_when_they_look_like_keywords() {
         assert!(engine_refuses(&doc, &shown));
         assert_eq!(
             refusal(&doc),
-            (
-                "document".into(),
-                ImportErrorKind::UnknownKey { key: shown }
-            )
+            expected!(ImportError {
+                subject: "document",
+                kind: expected!(ImportErrorKind::UnknownKey { key: shown })
+            })
         );
     }
 }
@@ -313,10 +310,10 @@ fn unresolved_references_are_bounded_at_each_lookup() {
         outside,
     ] {
         assert_eq!(
-            refusal(&doc).1,
-            ImportErrorKind::Unresolved {
+            refusal(&doc).kind,
+            expected!(ImportErrorKind::Unresolved {
                 reference: format!("urn:\\u{{FE0F}}{}…", "x".repeat(502)),
-            }
+            })
         );
     }
 }
@@ -329,11 +326,13 @@ fn duplicate_keys_and_namespace_excerpts_escape_before_display() {
     let shown = format!("a\\u{{034F}}{}…", "b".repeat(506));
     assert_eq!(
         err.kind,
-        ImportErrorKind::NotStrictJson(oce_author::StrictJson::DuplicateKey { key: shown })
+        expected!(ImportErrorKind::NotStrictJson {
+            0: expected!(oce_author::StrictJson::DuplicateKey { key: shown })
+        })
     );
     let mut doc = golden();
     doc["@context"]["S231"] = json!(format!("urn:{}", "x".repeat(8192)));
-    let ImportErrorKind::NamespaceMismatch { term, found, .. } = refusal(&doc).1 else {
+    let ImportErrorKind::NamespaceMismatch { term, found, .. } = refusal(&doc).kind else {
         panic!("wrong namespace")
     };
     assert_eq!(term, "S231");
@@ -343,12 +342,11 @@ fn duplicate_keys_and_namespace_excerpts_escape_before_display() {
 #[test]
 fn long_unknown_keys_are_bounded_before_escaping() {
     let key = format!("S231:\u{034F}{}tail", "x".repeat(8192));
-    let (subject, ImportErrorKind::UnknownKey { key }) =
-        refusal(&with(BOUNDARY, &key, &json!("K")))
-    else {
+    let refused = refusal(&with(BOUNDARY, &key, &json!("K")));
+    assert_eq!(refused.subject, BOUNDARY);
+    let ImportErrorKind::UnknownKey { key, .. } = refused.kind else {
         panic!("expected unknown key");
     };
-    assert_eq!(subject, BOUNDARY);
     assert!(key.starts_with("S231:\\u{034F}"));
     assert!(key.ends_with('…'));
     assert!(key.len() < 530);
@@ -459,7 +457,7 @@ fn the_importer_and_the_engine_refuse_the_same_characters() {
     // a parameter quantity: the importer refuses exactly where the engine does.
     let golden = golden();
     let mut engine_loads = Engine::new();
-    engine_loads
+    let _ = engine_loads
         .load_cxf(&serde_json::to_vec(&golden).expect("serialize"))
         .expect("the engine loads the golden");
     for (c, invisible) in INVISIBLE

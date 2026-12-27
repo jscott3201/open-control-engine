@@ -284,7 +284,7 @@ fn a_translation_exports_its_units_in_the_s231_spelling_and_reimports_to_the_sam
             complete.push(translation.class);
             assert!(text.contains("\"S231:unit\":"), "{}", translation.file);
             let mut again = Engine::new();
-            again
+            let _ = again
                 .load_cxf(&export.bytes)
                 .unwrap_or_else(|error| panic!("{} re-imports: {error}", translation.file));
             assert_eq!(

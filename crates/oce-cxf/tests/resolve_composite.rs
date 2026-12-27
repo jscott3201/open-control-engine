@@ -66,7 +66,7 @@ fn import_doc(doc: &JsonValue) -> Result<ModelGraph, CxfError> {
 fn validation_codes(doc: &JsonValue) -> Vec<DiagCode> {
     let bytes = serde_json::to_vec(doc).expect("serialize fixture");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => diags.iter().map(|diag| diag.code).collect(),
+        Err(CxfError::Validation { 0: diags, .. }) => diags.iter().map(|diag| diag.code).collect(),
         other => panic!("expected validation error, got {other:?}"),
     }
 }
@@ -688,7 +688,7 @@ fn disabled_nested_composite_leaves_its_reader_undriven_and_the_root_input_unrea
 
     let bytes = serde_json::to_vec(&doc).expect("serialize fixture");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diagnostics)) => assert_eq!(
+        Err(CxfError::Validation { 0: diagnostics, .. }) => assert_eq!(
             diagnostics,
             vec![
                 Diagnostic::error(

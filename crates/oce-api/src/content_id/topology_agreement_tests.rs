@@ -163,7 +163,7 @@ fn every_boundary_record_of_the_id_is_on_the_topology_with_the_same_value() {
     let (mut documents_seen, mut inputs, mut outputs) = (0, 0, 0);
     for path in documents() {
         let mut engine = Engine::new();
-        engine.load_cxf(&std::fs::read(&path).unwrap()).unwrap();
+        let _ = engine.load_cxf(&std::fs::read(&path).unwrap()).unwrap();
         let graph = canonical_graph(&engine.model, &engine.io).unwrap();
         let what = path.file_name().unwrap().to_string_lossy();
         let (seen_inputs, seen_outputs) = assert_agrees(&what, &graph, &engine.topology());
@@ -179,7 +179,7 @@ fn every_boundary_record_of_the_id_is_on_the_topology_with_the_same_value() {
 fn a_label_the_topology_misreports_is_a_reported_disagreement() {
     // The comparison's own control: one changed label, bound or type must fail it.
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!(
             "../../tests/fixtures/content_id/offset_gain.jsonld"
         ))

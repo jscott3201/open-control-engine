@@ -29,7 +29,7 @@ const B: &str = "urn:frame:b";
 
 fn loaded(bytes: &[u8]) -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(bytes).unwrap();
+    let _ = engine.load_cxf(bytes).unwrap();
     engine
 }
 

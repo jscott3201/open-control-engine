@@ -205,14 +205,16 @@ pub(crate) fn document(
         ..
     } = match emit_validated(&parsed.sequence, &options) {
         Ok(validated) => validated,
-        Err(EmitError::Invalid(mut findings)) => {
+        Err(EmitError::Invalid {
+            0: mut findings, ..
+        }) => {
             if let Some(spans) = &parsed.spans {
                 spans.apply(&parsed.sequence, &mut findings);
             }
             record(report, &findings, false);
             return Err(Stop::Findings { emitted: false });
         }
-        Err(EmitError::TooLarge { bytes, limit }) => {
+        Err(EmitError::TooLarge { bytes, limit, .. }) => {
             // The finding `oce emit` reports for the same file, so the two reports agree.
             report.set("stages", Value::Array(vec![Value::from("author")]));
             report.finding_raw(
@@ -223,7 +225,9 @@ pub(crate) fn document(
             );
             return Err(Stop::Findings { emitted: false });
         }
-        Err(EmitError::InvalidNamespace { namespace, problem }) => {
+        Err(EmitError::InvalidNamespace {
+            namespace, problem, ..
+        }) => {
             report.error(
                 codes::INVALID_NAMESPACE,
                 format!("namespace `{namespace}` {problem}"),

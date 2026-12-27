@@ -127,7 +127,7 @@ fn the_content_id_field_is_the_canonical_digest_for_every_fixture_refused_export
             .collect();
         assert_eq!(id.as_str(), format!("oce:canon1:{hex}"), "{name}");
         let mut engine = oce_api::Engine::new();
-        engine.load_cxf(&blob_corpus::fixture_bytes(name)).unwrap();
+        let _ = engine.load_cxf(&blob_corpus::fixture_bytes(name)).unwrap();
         assert_eq!(engine.content_id().unwrap(), *id, "{name}");
         if let Err(error) = engine.export_cxf() {
             assert_eq!(

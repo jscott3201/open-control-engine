@@ -61,6 +61,7 @@ fn assert_reservation<T>(result: Result<T, OcError>) {
         Err(OcError::CheckedLoad {
             reason: CheckedLoadError::Reservation { .. },
             subject: None,
+            ..
         }) => (),
         Err(err) => panic!("expected checked reservation refusal, got {err}"),
         Ok(_) => panic!("expected checked reservation refusal"),
@@ -87,7 +88,7 @@ fn fresh_engine_state_reservation<S>(
 ) {
     for mode in [ExecutionMode::Reference, ExecutionMode::Checked] {
         let mut engine = Engine::with_execution_mode(mode);
-        engine.load_cxf(bytes).unwrap();
+        let _ = engine.load_cxf(bytes).unwrap();
         let initial = capture(&engine);
         let before = engine.state_snapshot().unwrap();
         let seed = engine.into_run_seed().map_err(|(_, err)| err).unwrap();
@@ -95,10 +96,13 @@ fn fresh_engine_state_reservation<S>(
         let result = with_slack(256 * 1024, || seed.fresh_engine());
         assert!(matches!(
             result,
-            Err(OcError::Build(oce_graph::BuildError::StateTooLarge {
-                requested: 131072,
+            Err(OcError::Build {
+                0: oce_graph::BuildError::StateTooLarge {
+                    requested: 131072,
+                    ..
+                },
                 ..
-            }))
+            })
         ));
         let retry = seed.fresh_engine().unwrap();
         assert_eq!(
@@ -112,7 +116,7 @@ fn fresh_engine_state_reservation<S>(
 fn candidate_reservation(bytes: &[u8], mut installed: impl FnMut(&Engine)) {
     for mode in [ExecutionMode::Reference, ExecutionMode::Checked] {
         let mut engine = Engine::with_execution_mode(mode);
-        engine.load_cxf(ASSERTION.as_bytes()).unwrap();
+        let _ = engine.load_cxf(ASSERTION.as_bytes()).unwrap();
         let before = engine.state_snapshot().unwrap();
         // 131,072 words = 1 MiB. There is ample space for CXF and the live image but
         // never two word arenas. Set the cap relative to the harness's current footprint.
@@ -124,7 +128,7 @@ fn candidate_reservation(bytes: &[u8], mut installed: impl FnMut(&Engine)) {
                 before.as_bytes()
             );
         } else {
-            result.unwrap();
+            let _ = result.unwrap();
             installed(&engine);
         }
     }
@@ -133,7 +137,7 @@ fn candidate_reservation(bytes: &[u8], mut installed: impl FnMut(&Engine)) {
 fn warning_reservation_on_load() {
     let bytes = warning_document::assertions_with_shared_message(MESSAGE_BYTES);
     let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
-    engine.load_cxf(ASSERTION.as_bytes()).unwrap();
+    let _ = engine.load_cxf(ASSERTION.as_bytes()).unwrap();
     let before = engine.state_snapshot().unwrap();
     // One shared 1 MB string remains live at candidate construction. The candidate
     // only copies a few Boolean connectors; its warning text needs another 4 MB.
@@ -148,12 +152,12 @@ fn warning_reservation_on_load() {
         .execute_slots(&slots, 0.0, &[Value::Boolean(false)])
         .unwrap();
     assert_eq!(frame.diagnostics()[0].message, "freezestat tripped");
-    engine.load_cxf(&bytes).unwrap();
+    let _ = engine.load_cxf(&bytes).unwrap();
 }
 
 fn warning_reservation_on_resume() {
     let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
-    engine.load_cxf(ASSERTION.as_bytes()).unwrap();
+    let _ = engine.load_cxf(ASSERTION.as_bytes()).unwrap();
     let export = engine.export_cxf().unwrap().bytes;
     assert!(
         std::str::from_utf8(&export)
@@ -169,7 +173,7 @@ fn warning_reservation_on_resume() {
     assert_eq!(engine.mode(), RunMode::Halted);
     assert!(engine.get_param(MESSAGE_PATH).unwrap().bit_eq(&long)); // staged edit
     assert_eq!(engine.export_cxf().unwrap().bytes, export); // installed parameter
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     assert_eq!(engine.mode(), RunMode::Running);
     let plan = engine
         .prepare_frame(0.0, &[("urn:assert#u", Value::Boolean(false))])

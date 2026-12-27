@@ -76,7 +76,7 @@ fn import(doc: &Value) -> Result<ModelGraph, CxfError> {
 
 fn codes(e: &CxfError) -> Vec<DiagCode> {
     match e {
-        CxfError::Validation(diags) => diags.iter().map(|d| d.code).collect(),
+        CxfError::Validation { 0: diags, .. } => diags.iter().map(|d| d.code).collect(),
         other => panic!("expected a validation error, got {other:?}"),
     }
 }
@@ -89,7 +89,7 @@ fn codes(e: &CxfError) -> Vec<DiagCode> {
 /// `(Some(Dir::In), _) => (target, source)`, which is why every rejection below names its subject.
 fn faults(e: &CxfError) -> Vec<(DiagCode, String)> {
     match e {
-        CxfError::Validation(diags) => diags
+        CxfError::Validation { 0: diags, .. } => diags
             .iter()
             .map(|d| {
                 let s = d.subject.as_deref().unwrap_or("<none>").to_owned();

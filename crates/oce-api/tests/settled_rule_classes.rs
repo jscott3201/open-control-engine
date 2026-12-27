@@ -226,7 +226,7 @@ fn counts(l: Leaf, f: impl Fn(bool, bool) -> bool) -> Vec<i64> {
 /// Run a document with the counter's output `y`.
 fn run(text: &str) -> Vec<i64> {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(text.as_bytes())
         .unwrap_or_else(|e| panic!("loads: {e:?}\n{text}"));
     let (pa, pb, py) = (format!("{M}.a"), format!("{M}.b"), format!("{M}.y"));

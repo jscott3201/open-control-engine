@@ -151,14 +151,16 @@ fn output_accepted(input: &OsStr, output: &OsStr) -> Result<(), (&'static str, S
 /// namespace (exit 2).
 fn emit_refused(mut report: Report, parsed: &Parsed, error: EmitError) -> Outcome {
     match error {
-        EmitError::Invalid(mut findings) => {
+        EmitError::Invalid {
+            0: mut findings, ..
+        } => {
             if let Some(spans) = &parsed.spans {
                 spans.apply(&parsed.sequence, &mut findings);
             }
             record(&mut report, &findings, false);
             report.verdict("refused: error findings, nothing written");
         }
-        EmitError::TooLarge { bytes, limit } => {
+        EmitError::TooLarge { bytes, limit, .. } => {
             report.set("stages", Value::Array(vec![Value::from("author")]));
             report.finding_raw(
                 DOCUMENT_TOO_LARGE,
@@ -168,7 +170,9 @@ fn emit_refused(mut report: Report, parsed: &Parsed, error: EmitError) -> Outcom
             );
             report.verdict("refused: the document is too large, nothing written");
         }
-        EmitError::InvalidNamespace { namespace, problem } => {
+        EmitError::InvalidNamespace {
+            namespace, problem, ..
+        } => {
             report.set("stages", Value::Array(Vec::new()));
             report.error(
                 codes::INVALID_NAMESPACE,

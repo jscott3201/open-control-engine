@@ -471,7 +471,7 @@ fn post_load_engine_failure_is_not_a_tier_zero_verdict() {
 
     assert!(matches!(
         err,
-        DriverError::Engine(OcError::TimeRegression { now, prev })
+        DriverError::Engine(OcError::TimeRegression { now, prev, .. })
             if now.to_bits() == (SAMPLE_STEP / 2.0).to_bits()
                 && prev.to_bits() == SAMPLE_STEP.to_bits()
     ));

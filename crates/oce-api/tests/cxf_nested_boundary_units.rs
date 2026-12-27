@@ -85,7 +85,7 @@ fn with(mut doc: Json, node: &str, key: &str, value: Json) -> Json {
 
 fn load(doc: &Json) -> Engine {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&serde_json::to_vec(doc).expect("serialize"))
         .unwrap_or_else(|error| panic!("expected a load: {error}"));
     engine

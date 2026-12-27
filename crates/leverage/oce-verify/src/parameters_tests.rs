@@ -9,7 +9,7 @@ use crate::reuse_tests::support::time_tables::{Table, time_table, time_tables};
 
 fn loaded(document: &[u8]) -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(document).expect("the tables load");
+    let _ = engine.load_cxf(document).expect("the tables load");
     engine
 }
 

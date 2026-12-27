@@ -68,8 +68,8 @@ fn load(document: &[u8]) -> (AllocationInfo, Result<(), OcError>) {
 
 /// Warm the reader's and the facade's one-time allocations up.
 fn warm_up() {
-    import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("reads");
-    Engine::new().load_cxf(MODEL.as_bytes()).expect("loads");
+    let _ = import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("reads");
+    let _ = Engine::new().load_cxf(MODEL.as_bytes()).expect("loads");
 }
 
 /// The parse's cost of `document` alone, the DTO it builds.
@@ -628,7 +628,7 @@ const MODEL_JSON_VALUES: usize = 3;
 
 /// The one budget refusal `result` carries, with its full message.
 fn assert_refused(result: Result<(), CxfError>, message: &str) {
-    let Err(CxfError::Validation(diagnostics)) = result else {
+    let Err(CxfError::Validation { 0: diagnostics, .. }) = result else {
         panic!("past the budget: {result:?}");
     };
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
@@ -640,7 +640,7 @@ fn assert_refused(result: Result<(), CxfError>, message: &str) {
 /// The one budget refusal the facade's load of `document` carries, at no more than `peak` bytes.
 fn assert_load_refused(document: &[u8], message: &str, peak: u64) {
     let (facade, loaded) = load(document);
-    let Err(OcError::Cxf(error)) = loaded else {
+    let Err(OcError::Cxf { 0: error, .. }) = loaded else {
         panic!("the facade refuses it at import: {loaded:?}");
     };
     assert_refused(Err(error), message);

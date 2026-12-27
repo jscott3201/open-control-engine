@@ -2,6 +2,7 @@
 //! the closed shape, which stops nesting at the first level it does not have. Hostile input is
 //! refused with a typed [`VocabError`], never a panic and never a stack overflow.
 
+use crate::expected_error::expected;
 use oce_vocab::{
     CURATED_JSON, CuratedDescription, CuratedVocabulary, GENERATED_JSON, GeneratedVocabulary,
     MAX_VOCAB_BYTES, VocabError, Vocabulary,
@@ -40,10 +41,10 @@ fn curated_with(items: usize) -> CuratedVocabulary {
 #[test]
 fn the_document_size_bound_is_checked_before_anything_is_parsed() {
     let oversized = " ".repeat(MAX_VOCAB_BYTES + 1);
-    let expected = VocabError::TooLarge {
+    let expected = expected!(VocabError::TooLarge {
         bytes: MAX_VOCAB_BYTES + 1,
         limit: MAX_VOCAB_BYTES,
-    };
+    });
     assert_eq!(generated_error(&oversized), expected);
     assert_eq!(curated_error(&oversized), expected);
     // At the limit the size check passes and the content is what is refused.
@@ -66,10 +67,10 @@ fn an_accepted_document_cannot_hold_as_many_items_as_the_wire_readers_list_bound
     let text = curated_with(WIRE_LIST_LEN + 1).to_json();
     assert_eq!(
         curated_error(&text),
-        VocabError::TooLarge {
+        expected!(VocabError::TooLarge {
             bytes: text.len(),
             limit: MAX_VOCAB_BYTES,
-        }
+        })
     );
     // The longest canonical list that fits the byte bound is read, and it is shorter than the
     // wire reader's bound; one more item is over the byte bound.
@@ -96,16 +97,19 @@ fn a_compact_document_under_the_byte_bound_with_a_longer_list_is_read_then_refus
         "{{\"classes\":[{{\"class\":\"{class}\",\"descriptions\":[{items}],\"notes\":[]}}],\"format\":1}}"
     );
     assert!(text.len() <= MAX_VOCAB_BYTES, "{}", text.len());
-    assert_eq!(curated_error(&text), VocabError::NotCanonical { line: 1 });
+    assert_eq!(
+        curated_error(&text),
+        expected!(VocabError::NotCanonical { line: 1 })
+    );
     // The same data in the canonical spelling is over the byte bound.
     assert!(curated_with(ITEMS).to_json().len() > MAX_VOCAB_BYTES);
     // A field check still comes first: the document was read, not only measured.
     let unreadable = text.replacen("\"text\":\"t\"", "\"text\":\"\"", 1);
     assert_eq!(
         curated_error(&unreadable),
-        VocabError::EmptyField {
+        expected!(VocabError::EmptyField {
             path: "classes[0].descriptions[0].text".to_owned()
-        }
+        })
     );
 }
 
@@ -121,6 +125,7 @@ fn refused_where_the_shape_ends(error: &VocabError, prefix: usize, detail: &str)
         line,
         column,
         detail: found,
+        ..
     } = error
     else {
         panic!("not a shape refusal: {error:?}");

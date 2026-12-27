@@ -62,6 +62,7 @@
 //! }
 //! ```
 
+use crate::expected_error::expected;
 use oce_api::{
     Engine, EngineStateError, EngineStateSnapshot, EngineVersion, OcError, ProgramManifest, Value,
 };
@@ -97,7 +98,7 @@ const INPUTS: [(&str, Value); 2] = [
 /// The fixture's model, loaded by this build.
 fn proof() -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).expect("the Proof model loads");
+    let _ = engine.load_cxf(MODEL).expect("the Proof model loads");
     engine
 }
 
@@ -127,7 +128,7 @@ pub(crate) fn assert_refused_by_the_version_then_by_class_zero(blob: &[u8]) {
     // The bytes are whole: the trailing CRC is the one the body gives.
     let (body, crc) = blob.split_at(blob.len() - 4);
     assert_eq!(crc, crc32c(body).to_le_bytes());
-    let by_version = Some(BlobError::EngineVersionMismatch {
+    let by_version = expected!(BlobError::EngineVersionMismatch {
         found: CAPTURED_BY,
         expected: ENGINE_VERSION,
     });
@@ -140,7 +141,7 @@ pub(crate) fn assert_refused_by_the_version_then_by_class_zero(blob: &[u8]) {
     assert!(
         matches!(
             refusal,
-            Some(BlobError::ClassSignatureMismatch { class: 0, expected, found })
+            Some(BlobError::ClassSignatureMismatch { class: 0, expected, found, .. })
                 if expected != found
         ),
         "{refusal:?}"
@@ -157,7 +158,13 @@ pub(crate) fn assert_refused_by_the_version_then_by_the_layout(target: &mut Engi
     let before = target.state_snapshot().expect("a snapshot").into_bytes();
     for bytes in [bytes.to_vec(), with_skipped_total(bytes)] {
         match restore_from_bytes(target, &bytes) {
-            Err(OcError::State(EngineStateError::EngineVersionMismatch { found, expected })) => {
+            Err(OcError::State {
+                0:
+                    EngineStateError::EngineVersionMismatch {
+                        found, expected, ..
+                    },
+                ..
+            }) => {
                 assert_eq!((found, expected), (CAPTURED_BY, ENGINE_VERSION));
             }
             other => panic!("expected a refusal of the version, got {other:?}"),
@@ -165,7 +172,9 @@ pub(crate) fn assert_refused_by_the_version_then_by_the_layout(target: &mut Engi
         assert_unchanged(target, &before);
         let restamped = restamp(&bytes, ENGINE_VERSION);
         match restore_from_bytes(target, &restamped) {
-            Err(OcError::State(error)) => assert_refused_by_the_layout(&restamped, &error),
+            Err(OcError::State { 0: error, .. }) => {
+                assert_refused_by_the_layout(&restamped, &error)
+            }
             other => panic!("expected a refusal of the layout, got {other:?}"),
         }
         assert_unchanged(target, &before);
@@ -186,10 +195,15 @@ pub(crate) fn assert_refused_by_a_state_length(
     let manifest = ProgramManifest::from_bytes(&as_export(bytes)).expect("decodes");
     assert_eq!(snapshot.program_identity(), manifest.identity());
     match target.restore_state(&snapshot) {
-        Err(OcError::State(EngineStateError::ProgramMismatch {
-            snapshot: found,
-            target: held,
-        })) => {
+        Err(OcError::State {
+            0:
+                EngineStateError::ProgramMismatch {
+                    snapshot: found,
+                    target: held,
+                    ..
+                },
+            ..
+        }) => {
             assert_eq!(found.identity, snapshot.program_identity());
             assert_eq!(held.identity, before.program_identity());
         }
@@ -201,6 +215,7 @@ pub(crate) fn assert_refused_by_a_state_length(
             subject,
             snapshot,
             target,
+            ..
         }) => {
             assert_eq!(subject, format!("block {block} state length"));
             assert_eq!((snapshot.as_str(), target.as_str()), lengths);

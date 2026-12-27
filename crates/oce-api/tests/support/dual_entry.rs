@@ -50,9 +50,9 @@ impl DualEntry {
     /// Load `cxf` twice and resolve the slot map once.
     pub(crate) fn load(cxf: &[u8]) -> Self {
         let mut named = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-        named.load_cxf(cxf).unwrap();
+        let _ = named.load_cxf(cxf).unwrap();
         let mut slotted = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-        slotted.load_cxf(cxf).unwrap();
+        let _ = slotted.load_cxf(cxf).unwrap();
         let slots = slotted.frame_slots().unwrap();
         Self {
             named,

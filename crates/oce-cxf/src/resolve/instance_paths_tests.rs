@@ -235,7 +235,8 @@ fn the_budget_is_eight_mebibytes_of_identities_read_whole() {
     assert_eq!(MAX_DOCUMENT_INSTANCE_PATH_BYTES, 8 * 1024 * 1024);
     let fits = (1 << 20) - 2;
     assert_eq!(8 * (fits + 2), MAX_DOCUMENT_INSTANCE_PATH_BYTES);
-    import_cxf(&eight_listings(fits), &ResolveOptions::default()).expect("exactly 8 MiB reads");
+    let _ =
+        import_cxf(&eight_listings(fits), &ResolveOptions::default()).expect("exactly 8 MiB reads");
     match import_cxf(&eight_listings(fits + 1), &ResolveOptions::default()) {
         Err(CxfError::Validation(diagnostics)) => {
             assert_eq!(refused(&diagnostics), ["urn:n.q"], "{diagnostics:?}");

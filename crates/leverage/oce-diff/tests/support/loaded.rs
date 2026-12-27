@@ -21,7 +21,7 @@ pub struct Loaded {
 /// Load CXF bytes, or say why not.
 pub fn try_load(bytes: &[u8]) -> Result<Loaded, String> {
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(bytes)
         .map_err(|error| format!("{error:?}"))?;
     let id = engine.content_id().map_err(|error| format!("{error:?}"))?;

@@ -13,13 +13,21 @@ use oce_blocks::NoopDiagnostics;
 use oce_graph::blob::{Executable, StateWordsRefusal};
 use oce_model::Value;
 
+/// The block of an `InvalidRegion` refusal.
+fn invalid_block(refusal: &StateWordsRefusal) -> Option<u32> {
+    match refusal {
+        StateWordsRefusal::InvalidRegion { block, .. } => Some(*block),
+        _ => None,
+    }
+}
+
 #[test]
 fn a_past_stage_latch_is_refused_atomically_in_both_modes() {
     use oce_graph::blob::{CheckedExecutable, CheckedStateWordsError};
     let bytes = include_bytes!("../../../tests/fixtures/determinism/stage_holds.oceb");
     // Use the same two-stage blob and observations in both execution modes.
     macro_rules! exercise {
-        ($runtime:ty, $t:expr, $wrap:expr) => {{
+        ($runtime:ty, $t:expr, $invalid_block:expr) => {{
             let t = 1000.0_f64;
             let mut target = <$runtime>::from_blob(bytes).unwrap();
             let half = 0.5_f64.to_bits();
@@ -37,10 +45,7 @@ fn a_past_stage_latch_is_refused_atomically_in_both_modes() {
                     incoming[2] = 0.5_f64.to_bits();
                 }
                 let err = target.restore_state_words(&incoming).unwrap_err();
-                assert_eq!(
-                    err,
-                    ($wrap)(StateWordsRefusal::InvalidRegion { block: first })
-                );
+                assert_eq!($invalid_block(&err), Some(first), "{err:?}");
                 assert_eq!(target.state_words(), good);
                 assert_eq!(target.time(), Some(t));
                 assert_eq!(target.sequence(), 1);
@@ -58,8 +63,11 @@ fn a_past_stage_latch_is_refused_atomically_in_both_modes() {
         }};
     }
     for t in [-1e300_f64, f64::MIN] {
-        exercise!(Executable, t, std::convert::identity);
-        exercise!(CheckedExecutable, t, CheckedStateWordsError::Structural);
+        exercise!(Executable, t, invalid_block);
+        exercise!(CheckedExecutable, t, |error: &_| match error {
+            CheckedStateWordsError::Structural { 0: refusal, .. } => invalid_block(refusal),
+            _ => None,
+        });
     }
 }
 
@@ -212,13 +220,14 @@ fn refused_words_change_nothing() {
             if found == length {
                 continue;
             }
-            assert_eq!(
-                executable.restore_state_words(&vec![0; found]),
-                Err(StateWordsRefusal::LengthMismatch {
-                    expected: length,
-                    found
-                }),
-                "{name}"
+            let refusal = executable.restore_state_words(&vec![0; found]);
+            assert!(
+                matches!(
+                    refusal,
+                    Err(StateWordsRefusal::LengthMismatch { expected, found: got, .. })
+                        if (expected, got) == (length, found)
+                ),
+                "{name}: {refusal:?}"
             );
         }
         if length == 0 {
@@ -256,11 +265,8 @@ fn refused_words_change_nothing() {
         };
         let refusal = executable.restore_state_words(&vec![u64::MAX; length]);
         if let Some(block) = checked_block {
-            assert_eq!(
-                refusal,
-                Err(StateWordsRefusal::InvalidRegion { block }),
-                "{name}"
-            );
+            let found = refusal.as_ref().err().and_then(invalid_block);
+            assert_eq!(found, Some(block), "{name}: {refusal:?}");
         } else {
             assert_eq!(refusal, Ok(()), "{name}");
             executable.restore_state_words(&before).unwrap();
@@ -275,13 +281,9 @@ fn refused_words_change_nothing() {
             }
             let mut words = before.clone();
             words[slot.offset + 2] = u64::MAX;
-            assert_eq!(
-                executable.restore_state_words(&words),
-                Err(StateWordsRefusal::InvalidRegion {
-                    block: slot.block.0
-                }),
-                "{name}"
-            );
+            let refusal = executable.restore_state_words(&words);
+            let found = refusal.as_ref().err().and_then(invalid_block);
+            assert_eq!(found, Some(slot.block.0), "{name}: {refusal:?}");
             assert_eq!(executable.state_words(), before.as_slice(), "{name}");
             invalid_regions += 1;
         }

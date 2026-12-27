@@ -3,6 +3,7 @@
 //! mark, duplicate keys, non-finite numbers, control characters), each a typed `WireError` and
 //! never a panic. Every bound is pinned at its boundary: accepted at the limit, refused one past.
 
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_author::{
@@ -154,7 +155,7 @@ fn the_cdl_word_extends_is_an_unknown_key() {
         assert!(text.contains("\"extends\""), "{case}");
         assert_eq!(key_end(&text), at, "{case}");
         assert!(
-            matches!(from_wire_str(&text), Err(WireError::UnknownKey { ref key, at: found }) if key == "extends" && found == at),
+            matches!(from_wire_str(&text), Err(WireError::UnknownKey { ref key, at: found, .. }) if key == "extends" && found == at),
             "{case}: {:?}",
             from_wire_str(&text)
         );
@@ -234,7 +235,7 @@ fn a_connection_without_exactly_one_arrow_is_refused() {
         let result = from_wire_str(&with_connections(&format!("[{}]", serde_json::json!(text))));
         assert_eq!(
             result,
-            Err(WireError::MalformedConnection {
+            expected!(WireError::MalformedConnection {
                 index: 0,
                 text: text.to_owned()
             })
@@ -252,7 +253,7 @@ fn the_document_size_is_bounded_at_four_mebibytes() {
     );
     assert_eq!(
         from_wire_str(&pad(MAX_WIRE_BYTES + 1)),
-        Err(WireError::TooLarge {
+        expected!(WireError::TooLarge {
             bytes: MAX_WIRE_BYTES + 1,
             limit: MAX_WIRE_BYTES
         })
@@ -311,7 +312,8 @@ fn list_lengths_are_bounded() {
         from_wire_str(&list(MAX_WIRE_LIST_LEN + 1)),
         Err(WireError::ListTooLong {
             limit: MAX_WIRE_LIST_LEN,
-            at: Location { line: 1, .. }
+            at: Location { line: 1, .. },
+            ..
         })
     ));
 }
@@ -347,11 +349,11 @@ fn non_utf8_and_a_byte_order_mark_are_refused() {
     bytes[20] = 0xFF;
     assert_eq!(
         from_wire_bytes(&bytes),
-        Err(WireError::NotUtf8 { offset: 20 })
+        expected!(WireError::NotUtf8 { offset: 20 })
     );
     assert_eq!(
         from_wire_bytes(b"\xC0\x80"),
-        Err(WireError::NotUtf8 { offset: 0 })
+        expected!(WireError::NotUtf8 { offset: 0 })
     );
     let bom = format!("\u{feff}{}", canonical());
     assert_eq!(from_wire_str(&bom), Err(WireError::ByteOrderMark));
@@ -371,7 +373,7 @@ fn duplicate_keys_are_refused_at_every_level() {
     );
     assert!(matches!(
         from_wire_str(&root),
-        Err(WireError::DuplicateKey { ref key, at: Location { line: 6, .. } }) if key == "derived_from"
+        Err(WireError::DuplicateKey { ref key, at: Location { line: 6, .. }, .. }) if key == "derived_from"
     ));
     let nested = canonical().replacen("\"unit\": \"K\",", "\"unit\": \"K\", \"unit\": \"Pa\",", 1);
     assert!(matches!(

@@ -1014,6 +1014,74 @@ Current/current is the only supported pairing; equal package strings are not bui
 The engine does not convert state or replay records from the previous version. Cold requalification
 starts fresh; external rollback uses the prior qualified binary with its own authenticated state.
 
+## Reports and errors
+
+### Read each report
+
+A call that succeeds can still have something to say, and it says it only in its report. The engine
+prints and logs nothing, so nobody sees a warning in a report that the host drops:
+
+| Call | Report | Where the warnings are |
+| --- | --- | --- |
+| `load_cxf` | `LoadReport` | `warnings` |
+| `load_cxf_with_receipt` | `LoadReceipt` | `report().warnings`, and `diagnostics()` with the stage of each |
+| `set_params` | `SetParamsReport` | `findings` |
+| `resume` | `ResumeReport` | `findings` |
+| `export_cxf` | `ExportReport` | `warnings` |
+| `export_cxf_with_receipt` | `ExportReceipt` | `report().warnings`, and `diagnostics()` with the stage of each |
+
+The compiler warns about a report that is not used (issue #1379). Take it and read it:
+
+```rust,ignore
+let (report, loaded) = engine.load_cxf(&cxf_bytes)?;
+for warning in &report.warnings {
+    log(&format!("{}: {}", warning.code, warning.message)); // your log
+}
+```
+
+A host that ignores a report on purpose says so with `_`, and the compiler is silent:
+
+```rust,ignore
+let (_, loaded) = engine.load_cxf(&cxf_bytes)?;
+let _ = engine.resume()?; // `param_findings()` gives the same list later
+```
+
+**The warnings of a frame are in the frame alone.** `CompletedFrame::diagnostics` and
+`SlotFrame::diagnostics` give them, and no later call does. The compiler does not ask for these,
+because a frame is the result of the call and not a report beside it. Read them after each frame.
+
+### Errors can grow
+
+A later version can add a case to an error, or a field to a case (issue #1379). So the compiler asks
+for two things in a `match`: a last arm, and `..` after the fields. A field without a name goes by its
+number:
+
+```rust,ignore
+match engine.load_cxf(&cxf_bytes) {
+    Ok((report, loaded)) => run(report, loaded),
+    Err(OcError::CxfTooLarge { actual_bytes, limit_bytes, .. }) => too_large(actual_bytes, limit_bytes),
+    Err(OcError::Validate { 0: refused, .. }) => refuse(&refused.to_string()),
+    Err(other) => refuse(&other.to_string()), // also each case that a later version adds
+}
+```
+
+The last arm takes each new case and the compiler says nothing then, so let it show the error's text.
+Every field can be read. `OcError::all_diagnostics()` gives the findings that an error carries, also
+for a case that you do not name; it is empty for an error that is only a text.
+
+**A test cannot write out a case with fields.** It takes a real error, from an engine that refuses:
+
+```rust,ignore
+engine.halt()?;
+let error = engine.set_param("urn:site#no-such-parameter", Value::Real(1.0)).unwrap_err();
+assert!(matches!(error, OcError::UnknownPoint { .. }));
+```
+
+The fields of an error that a test holds as `mut` can be changed, for a value that is hard to reach.
+Two errors are made by the host's own code, so their cases can be written out:
+`oce_store::StoreError`, which a storage adapter returns, and `oce_replay::SourceError`, which a frame
+source returns.
+
 ## Lifecycle names are not equipment controls
 
 `Engine::halt()` does not stop complete-frame execution or host-owned output writes. It changes
@@ -1052,7 +1120,8 @@ next change may settle it. Read it in one of these places:
   It counts the changes that are still pending, and may be called in any state of the engine.
 - `Engine::set_params` returns the same list in its report ([below](#several-changes-in-one-call)).
 - `Engine::resume` returns a `ResumeReport` whose `findings` are the same list for the values the
-  engine now runs on. The engine runs whether or not you read it.
+  engine now runs on. The engine runs whether or not you read it, but the compiler warns when you
+  do not use it.
 
 Ask after a change, not at each frame: each call checks every parameter of the model.
 
@@ -1072,14 +1141,14 @@ let report = engine.set_params(&[
 for finding in &report.findings {
     eprintln!("{}: {}", finding.code, finding.message);
 }
-engine.resume()?;
+let _ = engine.resume()?; // the same findings again
 ```
 
 - An accepted list and `resume` give the engine that a load of the model with the final values
   gives.
 - The `SetParamsReport` has the warnings about the values that now hold, for the whole model. The
-  compiler warns when the report is not used. `let _ = engine.set_params(..)?;` ignores it on
-  purpose; `param_findings()` still gives the same list later.
+  compiler warns when the report is not used, and `let _ =` [ignores it on
+  purpose](#read-each-report); `param_findings()` still gives the same list later.
 - A list that is refused changes nothing, also not the changes that were pending before it. The
   error is `OcError::ParamsRefused`. Its `refusals()` give every cause that can be told, each with
   its parameters: a path that names no parameter, a value of another type, a change that needs a

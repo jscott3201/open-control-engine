@@ -186,7 +186,7 @@ pub(crate) fn loaded(doc: &Json) -> ModelGraph {
 /// Every diagnostic of the refusal of `doc`, in the order the resolver reports them.
 pub(crate) fn refusal(doc: &Json) -> Vec<Diagnostic> {
     match import(doc) {
-        Err(CxfError::Validation(diags)) => diags,
+        Err(CxfError::Validation { 0: diags, .. }) => diags,
         other => panic!("expected a refusal, got {other:?}"),
     }
 }

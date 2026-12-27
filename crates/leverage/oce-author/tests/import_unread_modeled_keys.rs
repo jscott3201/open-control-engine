@@ -25,9 +25,10 @@
 //! a document the other refuses for this reason.
 
 use oce_api::{DiagCode, Engine};
-use oce_author::{ImportErrorKind, ImportOptions, import_cxf};
+use oce_author::{ImportError, ImportErrorKind, ImportOptions, import_cxf};
 use serde_json::{Value as Json, json};
 
+use crate::expected_error::{Expected, expected};
 use crate::support::fixture;
 
 /// Every node kind of the every-element sequence: two boundaries, a sequence parameter and a
@@ -63,25 +64,25 @@ fn with(mut doc: Json, id: &str, key: &str, value: Json) -> Json {
     doc
 }
 
-/// The importer's refusal of `doc`: its subject and kind.
-fn importer_refusal(doc: &Json) -> (String, ImportErrorKind) {
+/// The importer's refusal of `doc`.
+fn importer_refusal(doc: &Json) -> ImportError {
     let bytes = serde_json::to_vec(doc).expect("serialize");
     match import_cxf(&bytes, &ImportOptions::new()) {
-        Err(error) => (error.subject, error.kind),
+        Err(error) => error,
         Ok(_) => panic!("expected a refusal, but it imported"),
     }
 }
 
-fn unknown_key(subject: &str, key: &str) -> (String, ImportErrorKind) {
-    (
-        subject.to_owned(),
-        ImportErrorKind::UnknownKey {
+fn unknown_key(subject: &str, key: &str) -> Expected<ImportError> {
+    expected!(ImportError {
+        subject: subject.to_owned(),
+        kind: expected!(ImportErrorKind::UnknownKey {
             key: key
                 .replace('\u{200B}', "\\u{200B}")
                 .replace('\u{AD}', "\\u{00AD}")
                 .replace('\u{7}', "\\u{0007}"),
-        },
-    )
+        }),
+    })
 }
 
 /// Every error of the engine's refusal of `doc`, as `(code, subject)`; it must refuse.
@@ -255,8 +256,8 @@ const KEYS: &[(&str, DiagCode)] = &[
 fn the_golden_loads_and_imports_before_a_key_is_added() {
     // The control: both readers take the document, so each refusal below is the key's.
     let bytes = serde_json::to_vec(&document()).expect("serialize");
-    import_cxf(&bytes, &ImportOptions::new()).expect("the golden imports");
-    Engine::new().load_cxf(&bytes).expect("the golden loads");
+    let _ = import_cxf(&bytes, &ImportOptions::new()).expect("the golden imports");
+    let _ = Engine::new().load_cxf(&bytes).expect("the golden loads");
 }
 
 #[test]
@@ -308,10 +309,11 @@ fn non_ascii_local_names_are_escaped_even_past_the_excerpt() {
         let mut doc = document();
         doc["@context"]["qudt"] = json!("http://qudt.org/schema/qudt#");
         let doc = with(doc, BOUNDARY, key, json!("K"));
-        let (subject, ImportErrorKind::UnknownKey { key: shown }) = importer_refusal(&doc) else {
+        let ImportError { subject, kind, .. } = importer_refusal(&doc);
+        assert_eq!(subject, BOUNDARY);
+        let ImportErrorKind::UnknownKey { key: shown, .. } = kind else {
             panic!("expected unknown key");
         };
-        assert_eq!(subject, BOUNDARY);
         assert!(shown.contains(escape) && shown.len() < 600, "{shown}");
         assert!(shown.replace('…', "").is_ascii());
         assert_eq!(
@@ -328,7 +330,7 @@ fn a_key_that_only_resembles_a_modeled_one_loads_in_the_engine_to_the_same_conte
     // every one of them.
     let identity = |doc: &Json| {
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&serde_json::to_vec(doc).expect("serialize"))
             .unwrap_or_else(|error| panic!("the engine loads it: {error}"));
         crate::support::cxf::identity(&engine)

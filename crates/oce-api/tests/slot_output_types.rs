@@ -44,7 +44,7 @@ const LIBRARY_RULES: [(&str, &[u8]); 2] = [
 
 fn loaded(bytes: &[u8]) -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(bytes).expect("fixture loads");
+    let _ = engine.load_cxf(bytes).expect("fixture loads");
     engine
 }
 
@@ -375,7 +375,7 @@ fn a_reload_of_identical_bytes_gives_a_new_map_with_the_same_types() {
     let inputs = frame(&before, 0);
     engine.execute_slots(&before, 0.0, &inputs).unwrap();
 
-    engine.load_cxf(&bytes).unwrap();
+    let _ = engine.load_cxf(&bytes).unwrap();
     let after = engine.frame_slots().unwrap();
     assert_eq!(after.outputs(), before.outputs());
     assert_eq!(after.output_types(), before.output_types());
@@ -409,13 +409,13 @@ fn a_dirty_parameter_resume_keeps_the_old_map_stale_and_the_types_unchanged() {
         .unwrap();
     // While the edit is pending no new map exists; the old one still answers what it was built
     // with, and is refused.
-    assert!(matches!(engine.frame_slots(), Err(OcError::State(_))));
+    assert!(matches!(engine.frame_slots(), Err(OcError::State { .. })));
     assert_eq!(before.output_types(), [ValueType::Real]);
     assert!(matches!(
         engine.execute_slots(&before, 1.0, &good),
-        Err(OcError::State(_))
+        Err(OcError::State { .. })
     ));
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     assert!(matches!(
         engine.execute_slots(&before, 1.0, &good),
         Err(OcError::StalePreparedFrame)
@@ -428,7 +428,7 @@ fn a_dirty_parameter_resume_keeps_the_old_map_stale_and_the_types_unchanged() {
 
     // A clean resume and a failed load keep the map and its types.
     engine.halt().unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     assert!(engine.load_cxf(b"not a document").is_err());
     assert_eq!(after.output_types(), [ValueType::Real]);
     let accepted = engine.execute_slots(&after, 2.0, &good).unwrap();
@@ -439,7 +439,7 @@ fn a_dirty_parameter_resume_keeps_the_old_map_stale_and_the_types_unchanged() {
 fn a_reload_of_a_different_model_types_the_new_boundary_not_the_old() {
     let mut engine = loaded(DELAY);
     let delay = engine.frame_slots().unwrap();
-    engine
+    let _ = engine
         .load_cxf(&fixture_bytes("cooling_only_alarms"))
         .unwrap();
     let alarms = engine.frame_slots().unwrap();

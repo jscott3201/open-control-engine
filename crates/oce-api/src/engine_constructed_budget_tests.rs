@@ -106,6 +106,7 @@ fn crossed(result: Result<(), OcError>) -> (String, u64, usize) {
             block,
             requested,
             limit,
+            ..
         })) => (block.0, requested, limit),
         other => panic!("expected ConstructedTooLarge, got {other:?}"),
     }

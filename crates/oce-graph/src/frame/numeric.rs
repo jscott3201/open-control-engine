@@ -71,11 +71,13 @@ impl fmt::Display for NumericSite {
 #[non_exhaustive]
 pub enum NumericOrigin {
     /// Supplied boundary value, after ordinary admission.
+    #[non_exhaustive]
     BoundaryInput {
         /// Index in the sorted input table.
         slot: usize,
     },
     /// A firing in the executable.
+    #[non_exhaustive]
     Block {
         /// Index in this executable's block table.
         index: u32,
@@ -165,6 +167,7 @@ impl NumericFault {
 #[non_exhaustive]
 pub enum CheckedLoadError {
     /// A zero-input extremum has an infinite reduction identity.
+    #[non_exhaustive]
     EmptyExtremum {
         /// Executable-local instance index.
         index: u32,
@@ -175,6 +178,7 @@ pub enum CheckedLoadError {
     #[non_exhaustive]
     Reservation,
     /// Non-finite initialized state or source firing.
+    #[non_exhaustive]
     Numeric(NumericFault),
 }
 
@@ -195,6 +199,7 @@ impl fmt::Display for CheckedLoadError {
 #[non_exhaustive]
 pub enum CheckedFrameError {
     /// Ordinary frame admission failed before numeric observation.
+    #[non_exhaustive]
     Admission(FrameRefusal),
     /// First live non-finite value. A corrected frame can retry at the same time, with one
     /// exception. A block that integrates the input held since the last accepted frame can
@@ -203,6 +208,7 @@ pub enum CheckedFrameError {
     /// resets the block. A frame at the last accepted time replaces a held input that comes from
     /// host inputs alone. Where that does not help, go back to a state from before the block held
     /// that input, or start fresh.
+    #[non_exhaustive]
     Numeric(NumericFault),
     /// A custom emitter exceeded the registry-derived reservation.
     #[non_exhaustive]
@@ -210,6 +216,12 @@ pub enum CheckedFrameError {
     /// The reserved workspace does not belong to this live state or its arena sizes differ.
     #[non_exhaustive]
     CandidateMismatch,
+}
+
+impl From<FrameRefusal> for CheckedFrameError {
+    fn from(refusal: FrameRefusal) -> Self {
+        Self::Admission(refusal)
+    }
 }
 
 #[cfg(feature = "std")]

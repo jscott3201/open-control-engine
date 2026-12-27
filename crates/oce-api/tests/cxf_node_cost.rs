@@ -116,8 +116,8 @@ fn load(document: &[u8]) -> (AllocationInfo, Result<(), OcError>) {
 
 /// Warm the reader's and the facade's one-time allocations up.
 fn warm_up() {
-    import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("reads");
-    Engine::new().load_cxf(MODEL.as_bytes()).expect("loads");
+    let _ = import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("reads");
+    let _ = Engine::new().load_cxf(MODEL.as_bytes()).expect("loads");
 }
 
 /// The reader's peak a node over `n`, 2n and 4n units of `build` (`nodes(n)` nodes each), and
@@ -236,7 +236,7 @@ fn a_read_peaks_where_its_parse_does() {
 
 /// The single budget refusal `result` carries.
 fn assert_budget_refusal(result: Result<(), CxfError>) {
-    let Err(CxfError::Validation(diagnostics)) = result else {
+    let Err(CxfError::Validation { 0: diagnostics, .. }) = result else {
         panic!("past the node budget: {result:?}");
     };
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
@@ -272,7 +272,7 @@ fn a_document_of_the_budget_loads_and_one_node_more_is_refused_before_any_is_bui
         reader.bytes_max
     );
     let (facade, loaded) = load(&past);
-    let Err(OcError::Cxf(error)) = loaded else {
+    let Err(OcError::Cxf { 0: error, .. }) = loaded else {
         panic!("the facade refuses it at import: {loaded:?}");
     };
     assert_budget_refusal(Err(error));
@@ -292,7 +292,7 @@ fn the_budget_bounds_the_cheapest_nodes_at_the_admission() {
     // 66,060,952 before issue #875, the array's room alone 66,060,288]
     warm_up();
     let (reader, outcome) = read(&empty_nodes(MAX_DOCUMENT_NODES));
-    let Err(CxfError::Validation(diagnostics)) = outcome else {
+    let Err(CxfError::Validation { 0: diagnostics, .. }) = outcome else {
         panic!("nodes with no @id are refused");
     };
     assert_eq!(diagnostics[0].code, DiagCode::MissingConnectorId);
@@ -311,7 +311,7 @@ fn the_budget_bounds_the_cheapest_nodes_at_the_admission() {
     let admission = empty_nodes(oce_api::MAX_CXF_BYTES / 3 - 40);
     assert!(admission.len() <= oce_api::MAX_CXF_BYTES);
     let (facade, loaded) = load(&admission);
-    let Err(OcError::Cxf(error)) = loaded else {
+    let Err(OcError::Cxf { 0: error, .. }) = loaded else {
         panic!("the facade refuses it at import: {loaded:?}");
     };
     assert_budget_refusal(Err(error));

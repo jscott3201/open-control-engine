@@ -65,10 +65,7 @@ pub(super) fn capture(
             if !scalar {
                 return Err(engineering::invalid(
                     id,
-                    IoError {
-                        kind: Fault::Placement,
-                        field: "scalar root port",
-                    },
+                    IoError::new(Fault::Placement, "scalar root port"),
                 ));
             }
             Some(

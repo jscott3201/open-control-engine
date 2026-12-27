@@ -37,7 +37,7 @@ fn fixture_context() -> Json {
 fn import(bytes: &[u8]) -> Result<String, Vec<Diagnostic>> {
     match import_cxf(bytes, &ResolveOptions::default()) {
         Ok((graph, report)) => Ok(format!("{graph:?}\n{:?}", report.diagnostics)),
-        Err(CxfError::Validation(diagnostics)) => Err(diagnostics),
+        Err(CxfError::Validation { 0: diagnostics, .. }) => Err(diagnostics),
         Err(other) => panic!("a validation outcome, got {other:?}"),
     }
 }

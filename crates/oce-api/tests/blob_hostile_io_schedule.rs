@@ -6,6 +6,7 @@
 // `support/blob_image.rs` and `support/blob_models.rs`.
 use crate::blob_image;
 use crate::blob_models;
+use crate::expected_error::expected;
 
 use std::sync::Arc;
 
@@ -69,7 +70,7 @@ fn boundary_input_defects_are_refused() {
         let input = u32::from(fault == InputFault::TargetShared);
         assert_eq!(
             refusal(&image),
-            BlobError::InvalidInput { input, fault },
+            expected!(BlobError::InvalidInput { input, fault }),
             "{fault:?}"
         );
     }
@@ -83,10 +84,10 @@ fn boundary_input_defects_are_refused() {
     boolean_bound.inputs[0].min = Some(Val::Boolean(0));
     assert_eq!(
         refusal(&boolean_bound),
-        BlobError::InvalidInput {
+        expected!(BlobError::InvalidInput {
             input: 0,
             fault: InputFault::BoundTypeMismatch
-        }
+        })
     );
     let mut bounded = adder();
     bounded.inputs[0].min = Some(Val::real(-1.0));
@@ -161,11 +162,11 @@ fn a_changed_initial_state_crc_is_refused() {
     image.instances[1].state_crc = expected;
     assert_eq!(
         refusal(&image),
-        BlobError::InitialStateMismatch {
+        expected!(BlobError::InitialStateMismatch {
             block: 1,
             expected,
             found: expected ^ 1
-        }
+        })
     );
 }
 
@@ -181,10 +182,10 @@ fn state_at_the_budget_is_accepted_and_one_word_past_it_is_refused() {
     drop(decoded);
     assert_eq!(
         refusal(&moving_mean(at_limit + 1)),
-        BlobError::StateTooLarge {
+        expected!(BlobError::StateTooLarge {
             block: 0,
             requested: MAX_STATE_WORDS as u64 + 1
-        }
+        })
     );
 }
 
@@ -202,10 +203,10 @@ fn non_finite_or_crossed_input_bounds_are_refused_by_decoder_and_encoder() {
         image.inputs[0].max = max.clone();
         assert_eq!(
             refusal(&image),
-            BlobError::InvalidInput {
+            expected!(BlobError::InvalidInput {
                 input: 0,
                 fault: InputFault::InvalidBound
-            },
+            }),
             "{min:?} / {max:?}"
         );
     }
@@ -222,10 +223,10 @@ fn non_finite_or_crossed_input_bounds_are_refused_by_decoder_and_encoder() {
     integer.inputs[0].max = Some(Val::Integer(4));
     assert_eq!(
         refusal(&integer),
-        BlobError::InvalidInput {
+        expected!(BlobError::InvalidInput {
             input: 0,
             fault: InputFault::InvalidBound
-        }
+        })
     );
     // A single point stays legal, and so do signed zeros, which compare equal as the facade's
     // domain check compares them.
@@ -252,7 +253,7 @@ fn non_finite_or_crossed_input_bounds_are_refused_by_decoder_and_encoder() {
         };
         assert_eq!(
             encode(&source).err(),
-            Some(BlobError::Unencodable {
+            expected!(BlobError::Unencodable {
                 index: 0,
                 fault: EncodeFault::InvalidInputBound
             })
@@ -295,10 +296,10 @@ fn a_stateful_block_whose_input_feeds_through_must_follow_its_producer() {
     image.schedule = vec![1, 0];
     assert_eq!(
         refusal(&image),
-        BlobError::InvalidSchedule {
+        expected!(BlobError::InvalidSchedule {
             position: 0,
             fault: ScheduleFault::EmitBefore
-        }
+        })
     );
 }
 

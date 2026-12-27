@@ -20,7 +20,7 @@ fn stage_clock_is_rechecked_before_input_sequence_or_any_write() {
     for mode in [ExecutionMode::Reference, ExecutionMode::Checked] {
         for advanced in [false, true] {
             let mut engine = Engine::with_execution_mode(mode);
-            engine.load_cxf(doc.as_bytes()).unwrap();
+            let _ = engine.load_cxf(doc.as_bytes()).unwrap();
             let slots = engine.frame_slots().unwrap();
             let key = "http://example.org#stage_holds.u";
             if advanced {
@@ -84,7 +84,7 @@ fn loaded() -> Engine {
 
 fn loaded_in(mode: crate::ExecutionMode) -> Engine {
     let mut engine = Engine::with_execution_mode(mode);
-    engine.load_cxf(DELAY).unwrap();
+    let _ = engine.load_cxf(DELAY).unwrap();
     engine
 }
 
@@ -262,7 +262,7 @@ fn final_sequence_is_accepted_once_then_never_wraps_or_rewinds() {
     let frame = plan(&engine, 0.0);
     assert_eq!(engine.execute_frame(frame).unwrap().sequence(), u64::MAX);
     engine.restore_checkpoint(&checkpoint).unwrap();
-    engine.load_cxf(DELAY).unwrap();
+    let _ = engine.load_cxf(DELAY).unwrap();
     let frame = plan(&engine, 0.0);
     let before = image(&engine);
     assert!(matches!(
@@ -457,7 +457,7 @@ fn interrupted_frame_refuses_frames_and_capture_until_complete_recovery() {
 
             assert!(engine.load_cxf(b"invalid").is_err());
             let mut other = Engine::with_execution_mode(mode);
-            other
+            let _ = other
                 .load_cxf(include_bytes!("../tests/fixtures/assertion_model.jsonld"))
                 .unwrap();
             assert!(
@@ -466,13 +466,13 @@ fn interrupted_frame_refuses_frames_and_capture_until_complete_recovery() {
                     .is_err()
             );
             engine.halt().unwrap();
-            engine.resume().unwrap();
+            let _ = engine.resume().unwrap();
             assert_tainted(engine.prepare_frame(2.0, &[]));
             match recovery {
                 "checkpoint" => engine.restore_checkpoint(&checkpoint).unwrap(),
                 "durable" => engine.restore_state(&snapshot).unwrap(),
                 "reload" => {
-                    engine.load_cxf(DELAY).unwrap();
+                    let _ = engine.load_cxf(DELAY).unwrap();
                 }
                 _ => unreachable!(),
             }
@@ -527,7 +527,7 @@ fn failed_durable_restore_and_dirty_resume_preserve_taint() {
             }
             ExecutionMode::Checked => assert_eq!(engine.verification_words(), accepted),
         }
-        engine.resume().unwrap();
+        let _ = engine.resume().unwrap();
         assert_eq!(engine.verification_words(), seed);
         assert_tainted(engine.prepare_frame(2.0, &[]));
         assert_tainted(engine.watch(&["urn:frame:y"]));
@@ -583,7 +583,7 @@ fn blob_warning_unwind_requires_a_fresh_executable() {
         }
     }
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(include_bytes!("../tests/fixtures/assertion_model.jsonld"))
         .unwrap();
     let blob = engine.compile_blob().unwrap();
@@ -621,7 +621,7 @@ fn retained_context_is_private_and_survives_replacement_without_rebinding() {
     assert!(Arc::ptr_eq(&result.generation, &cloned.generation));
     let debug = format!("{result:?}");
     assert!(!debug.contains("generation"));
-    engine.load_cxf(DELAY).unwrap();
+    let _ = engine.load_cxf(DELAY).unwrap();
     assert!(!Arc::ptr_eq(&result.generation, &engine.frame_generation));
     assert_eq!(format!("{result:?}"), debug);
 }

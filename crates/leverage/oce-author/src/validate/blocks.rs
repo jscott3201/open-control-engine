@@ -164,7 +164,7 @@ fn map_probe(
             }
             None
         }
-        Err(ClassPortsError::UnknownClass { class_path }) => {
+        Err(ClassPortsError::UnknownClass { class_path, .. }) => {
             findings.error(
                 block_position,
                 CLASS_NOT_FOUND,

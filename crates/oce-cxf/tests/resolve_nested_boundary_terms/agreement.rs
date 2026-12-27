@@ -4,9 +4,13 @@ use oce_cxf::{CxfError, ResolveOptions, import_cxf};
 use oce_diag::{DiagCode, Diagnostic};
 use serde_json::Value as Json;
 
-fn import(doc: &Json) -> Result<String, CxfError> {
+fn import(doc: &Json) -> Result<String, Vec<Diagnostic>> {
     let bytes = serde_json::to_vec(doc).unwrap();
-    let (mut graph, report) = import_cxf(&bytes, &ResolveOptions::default())?;
+    let (mut graph, report) =
+        import_cxf(&bytes, &ResolveOptions::default()).map_err(|error| match error {
+            CxfError::Validation { 0: diagnostics, .. } => diagnostics,
+            other => panic!("expected findings, got {other:?}"),
+        })?;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     oce_validate::unify_attributes(&mut graph).map_err(|error| {
         let mut diagnostics = error.diagnostics;
@@ -45,7 +49,7 @@ fn import(doc: &Json) -> Result<String, CxfError> {
                     .with_subject(d.subject.clone().unwrap());
             }
         }
-        CxfError::Validation(diagnostics)
+        diagnostics
     })?;
     // Compare effective survivors independently of where a declaration came from.
     graph.signals.clear();
@@ -57,10 +61,7 @@ pub(crate) fn loaded(doc: &Json) -> String {
 }
 
 pub(crate) fn refusal(doc: &Json) -> Vec<Diagnostic> {
-    match import(doc) {
-        Err(CxfError::Validation(diags)) => diags,
-        other => panic!("expected a refusal, got {other:?}"),
-    }
+    import(doc).expect_err("expected a refusal")
 }
 
 pub(crate) fn mismatch(node: &str, term: &str, values: &str) -> Diagnostic {

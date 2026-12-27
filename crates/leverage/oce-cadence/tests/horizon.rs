@@ -156,7 +156,7 @@ fn the_engine_accepts_every_frame_from_the_last_window_on() {
     for horizon in [110.0, 119.0, 120.0, 130.0] {
         let cadence = Cadence::new(0.0, 60.0, horizon).unwrap();
         let mut engine = Engine::new();
-        engine.load_cxf(MODEL).unwrap();
+        let _ = engine.load_cxf(MODEL).unwrap();
         let slots = engine.frame_slots().unwrap();
         let mut accepted = Vec::new();
         for reading in [0.4, 61.0, 110.0, 110.5, 115.0, 119.0, 181.0] {

@@ -51,26 +51,26 @@ pub(crate) fn parse_prepared<'a, T: AsRef<str>>(
     .map_err(display_expression_error)
 }
 
-fn display_expression_error(error: oce_expr::ExprError) -> oce_expr::ExprError {
+fn display_expression_error(mut error: oce_expr::ExprError) -> oce_expr::ExprError {
     use oce_expr::ExprError;
-    match error {
-        ExprError::UnknownIdent(name) => {
-            ExprError::UnknownIdent(oce_diag::quoted_identifier(&name))
-        }
-        ExprError::UnsupportedFunction(name) => {
-            ExprError::UnsupportedFunction(oce_diag::quoted_identifier(&name))
+    match &mut error {
+        ExprError::UnknownIdent { 0: name, .. }
+        | ExprError::UnsupportedFunction { 0: name, .. } => {
+            *name = oce_diag::quoted_identifier(name);
         }
         ExprError::NonCanonicalEnumeration {
             written,
             canonical,
             member,
-        } => ExprError::NonCanonicalEnumeration {
-            written: oce_diag::quoted_identifier(&written),
-            canonical,
-            member: oce_expr::expected_member(canonical, &member).to_owned(),
-        },
-        other => other,
+            ..
+        } => {
+            *written = oce_diag::quoted_identifier(written);
+            *member = oce_expr::expected_member(canonical, member).to_owned();
+        }
+        // A parse error was given its excerpts; the others carry no text of the document.
+        _ => {}
     }
+    error
 }
 
 pub(crate) fn evaluate_finite(
@@ -169,6 +169,7 @@ impl fmt::Display for GroundErr {
                 written,
                 canonical,
                 member,
+                ..
             }) => write!(
                 f,
                 "enumeration `{written}` is not written under its canonical class path; write `{canonical}.{member}`"
@@ -302,7 +303,7 @@ pub(crate) fn grounding_finding<'a>(
 /// [`GroundErr::NonFinite`]; every other expression error stays [`GroundErr::Expr`].
 pub(crate) fn expr_failure(error: oce_expr::ExprError) -> GroundErr {
     match error {
-        oce_expr::ExprError::NonFinite { value } => GroundErr::NonFinite {
+        oce_expr::ExprError::NonFinite { value, .. } => GroundErr::NonFinite {
             value,
             intermediate: true,
         },

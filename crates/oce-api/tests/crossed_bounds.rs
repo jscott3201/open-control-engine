@@ -106,7 +106,7 @@ fn crossed_declarations_and_targets_are_refused_at_load_with_their_cause() {
     ];
     for (edits, subject, message) in cases {
         let mut engine = Engine::new();
-        engine.load_cxf(MODEL).unwrap();
+        let _ = engine.load_cxf(MODEL).unwrap();
         let before = engine.state_snapshot().unwrap();
         let error = engine
             .load_cxf(&with_attributes(edits))
@@ -150,7 +150,7 @@ fn equal_bounds_load_and_admit_exactly_that_value() {
             vec![(A, "S231:min", min), (U1, "S231:max", max)],
         ] {
             let mut engine = Engine::new();
-            engine
+            let _ = engine
                 .load_cxf(&with_attributes(&edits))
                 .unwrap_or_else(|error| panic!("{edits:?}: {error}"));
             for value in admitted.iter().copied() {
@@ -162,7 +162,7 @@ fn equal_bounds_load_and_admit_exactly_that_value() {
                 assert!(
                     matches!(
                         engine.prepare_frame(0.0, &[(A, Value::Real(value)), (B, Value::Real(0.0))]),
-                        Err(OcError::InputDomain(p)) if p == A
+                        Err(OcError::InputDomain { 0: p, .. }) if p == A
                     ),
                     "{edits:?} {value}"
                 );

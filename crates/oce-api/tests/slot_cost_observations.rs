@@ -47,7 +47,7 @@ fn observe_with(
     let mode = options.execution_mode;
     let mut engine = Engine::with_options(options.clone());
     let load = measure(|| {
-        engine.load_cxf(bytes).unwrap();
+        let _ = engine.load_cxf(bytes).unwrap();
     });
     let slots = engine.frame_slots().unwrap();
     let values: Vec<_> = slots
@@ -178,7 +178,7 @@ fn checked_windowed_rule() {
 // shapes. These independent loops are scale controls, not additive tick costs.
 fn copy_cost(name: &str, bytes: &[u8], batch: usize) {
     let mut engine = Engine::new();
-    engine.load_cxf(bytes).unwrap();
+    let _ = engine.load_cxf(bytes).unwrap();
     let blob = engine.compile_blob().unwrap();
     drop(engine);
     let state = oce_graph::blob::decode(&blob.bytes).unwrap().state;

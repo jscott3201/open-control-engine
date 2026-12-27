@@ -100,7 +100,7 @@ fn value_text(value: &serde_json::Value) -> String {
 /// The engine, loaded with the emitted CXF.
 pub(super) fn engine() -> Engine {
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine
+    let _ = engine
         .load_cxf(&example_file("cooling_coil_valve.cxf.json"))
         .expect("the transcription loads");
     engine
@@ -350,7 +350,7 @@ pub(super) fn oracle_rows() -> Vec<OracleRow> {
 /// The valve signal the engine gives for each oracle frame, from the CXF `cxf`.
 pub(super) fn valve_series(cxf: &[u8]) -> Vec<f64> {
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine.load_cxf(cxf).expect("the CXF loads");
+    let _ = engine.load_cxf(cxf).expect("the CXF loads");
     let names =
         ["TSup", "TSupSet", "TOut", "uFanFee", "uFanSta", "yCooVal"].map(|n| format!("{ROOT}{n}"));
     oracle_rows()

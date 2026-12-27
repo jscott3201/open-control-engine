@@ -365,7 +365,7 @@ fn the_timing_before_issue_768_fails_at_the_four_re_enables_by_far_more_than_the
 /// to the last frame with each row's inputs held until the next row.
 pub(super) fn refined(rows: &[OracleRow], step: f64) -> Vec<f64> {
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine
+    let _ = engine
         .load_cxf(&example_file("cooling_coil_valve.cxf.json"))
         .expect("the CXF loads");
     let names =

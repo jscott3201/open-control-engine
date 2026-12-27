@@ -40,7 +40,7 @@ fn render(frame: &CompletedFrame) -> String {
 fn arithmetic_commits_complete_values_and_retains_independent_results() {
     for _ in 0..3 {
         let mut engine = Engine::new();
-        engine.load_cxf(ADD).unwrap();
+        let _ = engine.load_cxf(ADD).unwrap();
         let startup = engine.state_snapshot().unwrap();
         let mut results = Vec::new();
         for (a, b, expected) in [(1.5, 2.25, 3.75), (-4.0, 0.5, -3.5)] {
@@ -88,7 +88,10 @@ fn arithmetic_commits_complete_values_and_retains_independent_results() {
         );
         assert!(matches!(
             engine.restore_state(&startup),
-            Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+            Err(OcError::State {
+                0: EngineStateError::DurableTargetAdvanced,
+                ..
+            })
         ));
     }
 }
@@ -97,7 +100,7 @@ fn arithmetic_commits_complete_values_and_retains_independent_results() {
 fn equal_time_feedback_advances_once_and_refusal_consumes_no_position() {
     for _ in 0..3 {
         let mut engine = Engine::new();
-        engine.load_cxf(PRE).unwrap();
+        let _ = engine.load_cxf(PRE).unwrap();
         assert!(engine.input_definitions().unwrap().is_empty());
         let old = engine.prepare_frame(1.0, &[]).unwrap();
         let first = engine.prepare_frame(2.0, &[]).unwrap();
@@ -129,7 +132,7 @@ fn equal_time_feedback_advances_once_and_refusal_consumes_no_position() {
 #[test]
 fn sampled_delay_matches_hand_recurrence_and_retained_frames_survive_lifecycle_changes() {
     let mut engine = Engine::new();
-    engine.load_cxf(DELAY).unwrap();
+    let _ = engine.load_cxf(DELAY).unwrap();
     let startup = engine.state_snapshot().unwrap();
     let mut retained = Vec::new();
     // UnitDelay emits the preceding sample; equal time emits held state but takes no new sample.
@@ -170,7 +173,7 @@ fn sampled_delay_matches_hand_recurrence_and_retained_frames_survive_lifecycle_c
     assert_eq!(engine.execute_frame(plan).unwrap().sequence(), 5);
     engine.restore_checkpoint(&checkpoint).unwrap();
     engine.halt().unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     let plan = engine
         .prepare_frame(
             2.0,
@@ -185,7 +188,7 @@ fn sampled_delay_matches_hand_recurrence_and_retained_frames_survive_lifecycle_c
     engine
         .set_param("urn:frame:delay.samplePeriod", Value::Real(1.0))
         .unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     let plan = engine
         .prepare_frame(
             0.0,
@@ -196,7 +199,7 @@ fn sampled_delay_matches_hand_recurrence_and_retained_frames_survive_lifecycle_c
         )
         .unwrap();
     assert_eq!(engine.execute_frame(plan).unwrap().sequence(), 7);
-    engine.load_cxf(DELAY).unwrap();
+    let _ = engine.load_cxf(DELAY).unwrap();
     engine.restore_state(&startup).unwrap();
     let plan = engine
         .prepare_frame(
@@ -208,7 +211,7 @@ fn sampled_delay_matches_hand_recurrence_and_retained_frames_survive_lifecycle_c
         )
         .unwrap();
     assert_eq!(engine.execute_frame(plan).unwrap().sequence(), 8);
-    engine.load_cxf(PRE).unwrap();
+    let _ = engine.load_cxf(PRE).unwrap();
     let plan = engine.prepare_frame(0.0, &[]).unwrap();
     assert_eq!(engine.execute_frame(plan).unwrap().sequence(), 9);
     assert_eq!(retained.iter().map(render).collect::<String>(), image);
@@ -218,7 +221,7 @@ fn sampled_delay_matches_hand_recurrence_and_retained_frames_survive_lifecycle_c
 #[test]
 fn fanout_tail_and_native_passthrough_bits_reach_only_the_boundary() {
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine
+    let _ = engine
         .load_cxf(include_bytes!(
             "../../oce-cxf/tests/fixtures/boundary_fanout.jsonld"
         ))
@@ -237,7 +240,7 @@ fn fanout_tail_and_native_passthrough_bits_reach_only_the_boundary() {
     assert_eq!(frame.outputs().len(), 1);
     // Independent arithmetic: 2*4 + 3*4 = 20. Dropping either fan-out arm cannot pass.
     assert!(frame.outputs()[0].1.bit_eq(&Value::Real(20.0)));
-    engine
+    let _ = engine
         .load_cxf(include_bytes!(
             "../../oce-cxf/tests/fixtures/pass_through_miniature.jsonld"
         ))
@@ -314,7 +317,7 @@ fn warning_only_empty_output_frames_retain_exact_deterministic_diagnostics() {
             nodes.push(serde_json::from_str(&node).unwrap());
         }
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&serde_json::to_vec(&document).unwrap())
             .unwrap();
         let mut frames = Vec::new();
@@ -342,7 +345,7 @@ fn warning_only_empty_output_frames_retain_exact_deterministic_diagnostics() {
         engine.execute_frame(plan).unwrap();
         engine.restore_checkpoint(&checkpoint).unwrap();
         engine.halt().unwrap();
-        engine.resume().unwrap();
+        let _ = engine.resume().unwrap();
         engine.halt().unwrap();
         engine
             .set_param(
@@ -350,8 +353,8 @@ fn warning_only_empty_output_frames_retain_exact_deterministic_diagnostics() {
                 Value::String(Arc::from("changed")),
             )
             .unwrap();
-        engine.resume().unwrap();
-        engine.load_cxf(ADD).unwrap();
+        let _ = engine.resume().unwrap();
+        let _ = engine.load_cxf(ADD).unwrap();
         assert_eq!(frames.iter().map(render).collect::<String>(), retained);
     }
 }

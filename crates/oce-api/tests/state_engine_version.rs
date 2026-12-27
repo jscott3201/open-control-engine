@@ -16,6 +16,7 @@
 #[path = "support/snapshot_bytes.rs"]
 pub(crate) mod snapshot_bytes;
 
+use crate::expected_error::expected;
 use allocation_counter::measure;
 use oce_api::{EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::ENGINE_VERSION;
@@ -49,7 +50,9 @@ fn restamp(bytes: &[u8], version: EngineVersion) -> Vec<u8> {
 /// The versions of an `EngineVersionMismatch`, as `(found, expected)`; any other outcome fails.
 fn version_refusal(bytes: &[u8]) -> (EngineVersion, EngineVersion) {
     match EngineStateSnapshot::from_bytes(bytes) {
-        Err(EngineStateError::EngineVersionMismatch { found, expected }) => (found, expected),
+        Err(EngineStateError::EngineVersionMismatch {
+            found, expected, ..
+        }) => (found, expected),
         Err(other) => panic!("expected EngineVersionMismatch, got {other:?}"),
         Ok(_) => panic!("a snapshot of another engine version was accepted"),
     }
@@ -58,7 +61,7 @@ fn version_refusal(bytes: &[u8]) -> (EngineVersion, EngineVersion) {
 /// The offset and detail of a `MalformedSnapshot`; any other outcome fails.
 fn malformed(bytes: &[u8]) -> (u64, String) {
     match EngineStateSnapshot::from_bytes(bytes) {
-        Err(EngineStateError::MalformedSnapshot { offset, detail }) => (offset, detail),
+        Err(EngineStateError::MalformedSnapshot { offset, detail, .. }) => (offset, detail),
         Err(other) => panic!("expected MalformedSnapshot, got {other:?}"),
         Ok(_) => panic!("malformed snapshot was accepted"),
     }
@@ -249,7 +252,7 @@ fn version_refusal_names_both_versions_and_wraps_into_the_facade_error() {
     let facade = OcError::from(error);
     assert!(matches!(
         facade,
-        OcError::State(EngineStateError::EngineVersionMismatch { found: f, expected: e })
+        OcError::State { 0: EngineStateError::EngineVersionMismatch { found: f, expected: e, .. }, .. }
             if f == found && e == ENGINE_VERSION
     ));
 }
@@ -265,10 +268,15 @@ fn host_restore_path_stops_at_decode_for_another_version_and_commits_this_one() 
 
     for found in [patch_differs(), minor_differs(), major_differs()] {
         match restore_from_bytes(&mut target, &restamp(&genuine, found)) {
-            Err(OcError::State(EngineStateError::EngineVersionMismatch {
-                found: named,
-                expected,
-            })) => assert_eq!((named, expected), (found, ENGINE_VERSION)),
+            Err(OcError::State {
+                0:
+                    EngineStateError::EngineVersionMismatch {
+                        found: named,
+                        expected,
+                        ..
+                    },
+                ..
+            }) => assert_eq!((named, expected), (found, ENGINE_VERSION)),
             other => panic!("expected EngineVersionMismatch, got {other:?}"),
         }
         assert_eq!(target.state_snapshot().unwrap().as_bytes(), loaded);
@@ -281,7 +289,10 @@ fn host_restore_path_stops_at_decode_for_another_version_and_commits_this_one() 
     assert_eq!(target.state_snapshot().unwrap().as_bytes(), genuine);
     assert!(matches!(
         restore_from_bytes(&mut target, &genuine),
-        Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+        Err(OcError::State {
+            0: EngineStateError::DurableTargetAdvanced,
+            ..
+        })
     ));
 }
 
@@ -297,7 +308,9 @@ fn version_field_patched_to_this_build_fails_the_trailer() {
         .collect();
     assert!(!changed.is_empty() && changed.iter().all(|index| VERSION_FIELD.contains(index)));
     match EngineStateSnapshot::from_bytes(&patched) {
-        Err(EngineStateError::IntegrityMismatch { expected, found }) => assert_eq!(
+        Err(EngineStateError::IntegrityMismatch {
+            expected, found, ..
+        }) => assert_eq!(
             (expected, found),
             (computed_trailer(&patched), trailer(&patched))
         ),
@@ -323,10 +336,15 @@ fn version_field_patched_with_a_new_trailer_is_another_program() {
             &identity(1, foreign, &delay_manifest())
         );
         match target.restore_state(&snapshot) {
-            Err(OcError::State(EngineStateError::ProgramMismatch {
-                snapshot: found,
-                target: held,
-            })) => {
+            Err(OcError::State {
+                0:
+                    EngineStateError::ProgramMismatch {
+                        snapshot: found,
+                        target: held,
+                        ..
+                    },
+                ..
+            }) => {
                 assert_eq!(found.identity, snapshot.program_identity(), "{foreign:?}");
                 assert_eq!(held.identity, loaded.program_identity(), "{foreign:?}");
                 assert_eq!(found.model_id, held.model_id, "one model, two versions");
@@ -386,7 +404,7 @@ fn magic_and_format_refusals_precede_the_version_check() {
     other_format[FORMAT_FIELD].copy_from_slice(&2u32.to_le_bytes());
     assert!(matches!(
         EngineStateSnapshot::from_bytes(&other_format),
-        Err(EngineStateError::UnsupportedFormat { revision: 2 })
+        Err(EngineStateError::UnsupportedFormat { revision: 2, .. })
     ));
 
     // The execution-state ABI revision is read on the way to the version field and refuses
@@ -539,7 +557,7 @@ fn both_version_refusals_name_the_facade_constant_as_expected() {
     blob[8..14].copy_from_slice(&version_field(other));
     assert_eq!(
         oce_graph::blob::decode(&blob).err(),
-        Some(oce_api::BlobError::EngineVersionMismatch {
+        expected!(oce_api::BlobError::EngineVersionMismatch {
             found: other,
             expected: oce_api::ENGINE_VERSION,
         })

@@ -26,7 +26,7 @@ fn context_readiness_and_time_refusals_preserve_public_images() {
     for advanced in [false, true] {
         for cause in ["cross-engine", "reload", "dirty", "dirty-resume", "time"] {
             let mut engine = Engine::new();
-            engine.load_cxf(MODEL).unwrap();
+            let _ = engine.load_cxf(MODEL).unwrap();
             let retained = if advanced {
                 let plan = engine.prepare_frame(0.0, &entries()).unwrap();
                 Some(engine.execute_frame(plan).unwrap())
@@ -37,11 +37,11 @@ fn context_readiness_and_time_refusals_preserve_public_images() {
             match cause {
                 "cross-engine" => {
                     let mut other = Engine::new();
-                    other.load_cxf(MODEL).unwrap();
+                    let _ = other.load_cxf(MODEL).unwrap();
                     plan = other.prepare_frame(0.0, &entries()).unwrap();
                 }
                 "reload" => {
-                    engine.load_cxf(MODEL).unwrap();
+                    let _ = engine.load_cxf(MODEL).unwrap();
                 }
                 "dirty" | "dirty-resume" => {
                     engine.halt().unwrap();
@@ -49,7 +49,7 @@ fn context_readiness_and_time_refusals_preserve_public_images() {
                         .set_param("urn:frame:delay.samplePeriod", Value::Real(1.0))
                         .unwrap();
                     if cause == "dirty-resume" {
-                        engine.resume().unwrap();
+                        let _ = engine.resume().unwrap();
                     }
                 }
                 "time" => {
@@ -70,7 +70,10 @@ fn context_readiness_and_time_refusals_preserve_public_images() {
             assert!(match cause {
                 "dirty" => matches!(
                     error,
-                    OcError::State(EngineStateError::PendingParameterEdits)
+                    OcError::State {
+                        0: EngineStateError::PendingParameterEdits,
+                        ..
+                    }
                 ),
                 "time" => matches!(error, OcError::TimeRegression { .. }),
                 _ => matches!(error, OcError::StalePreparedFrame),
@@ -87,7 +90,7 @@ fn context_readiness_and_time_refusals_preserve_public_images() {
             assert_eq!(format!("{retained:?}"), retained_image);
             if let Ok(checkpoint) = checkpoint {
                 let mut observer = Engine::new();
-                observer.load_cxf(MODEL).unwrap();
+                let _ = observer.load_cxf(MODEL).unwrap();
                 observer.restore_checkpoint(&checkpoint).unwrap();
                 assert_eq!(
                     observer.state_snapshot().unwrap().as_bytes(),
@@ -104,7 +107,7 @@ fn context_readiness_and_time_refusals_preserve_public_images() {
                     engine.restore_state(&snapshot).unwrap(); // refusal left fresh restore window open
                 }
             } else {
-                engine.resume().unwrap();
+                let _ = engine.resume().unwrap();
             }
             let next = engine.prepare_frame(1.0, &entries()).unwrap();
             assert_eq!(
@@ -118,23 +121,26 @@ fn context_readiness_and_time_refusals_preserve_public_images() {
 #[test]
 fn unloaded_target_refuses_a_moved_plan_and_failed_load_preserves_a_usable_plan() {
     let mut source = Engine::new();
-    source.load_cxf(MODEL).unwrap();
+    let _ = source.load_cxf(MODEL).unwrap();
     let plan = source.prepare_frame(0.0, &entries()).unwrap();
     let mut target = Engine::new();
     assert!(matches!(
         target.execute_frame(plan),
-        Err(OcError::State(EngineStateError::NoLoadedModel))
+        Err(OcError::State {
+            0: EngineStateError::NoLoadedModel,
+            ..
+        })
     ));
     assert!(target.watch(&[]).unwrap().is_empty());
     let plan = source.prepare_frame(0.0, &entries()).unwrap();
-    assert!(matches!(source.load_cxf(b"{"), Err(OcError::Cxf(_))));
+    assert!(matches!(source.load_cxf(b"{"), Err(OcError::Cxf { .. })));
     assert_eq!(source.execute_frame(plan).unwrap().sequence(), 1);
 }
 
 #[test]
 fn latest_state_inspections_never_consume_positions_or_change_retained_receipts() {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     let plan = engine.prepare_frame(0.0, &entries()).unwrap();
     let retained = engine.execute_frame(plan).unwrap();
     let retained_image = format!("{retained:?}");

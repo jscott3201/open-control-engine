@@ -67,7 +67,7 @@ fn canonical_gated() -> String {
 fn import(doc: &str) -> Result<ModelGraph, Vec<Diagnostic>> {
     match import_cxf(doc.as_bytes(), &ResolveOptions::default()) {
         Ok((graph, _)) => Ok(graph),
-        Err(CxfError::Validation(diags)) => Err(diags),
+        Err(CxfError::Validation { 0: diags, .. }) => Err(diags),
         Err(other) => panic!("not a validation refusal: {other:?}"),
     }
 }

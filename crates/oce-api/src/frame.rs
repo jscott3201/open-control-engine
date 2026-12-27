@@ -331,7 +331,7 @@ impl Engine {
     /// use oce_api::{Engine, OcError, Value};
     /// # fn main() -> Result<(), OcError> {
     /// let mut engine = Engine::new();
-    /// engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
+    /// let _ = engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
     /// assert_eq!(engine.last_frame_time(), None);
     ///
     /// let slots = engine.frame_slots()?;
@@ -527,29 +527,33 @@ impl Engine {
         };
         match refusal {
             FrameRefusal::FrameTainted => EngineStateError::FrameTainted.into(),
-            FrameRefusal::NonFiniteTime { now } => OcError::NonFiniteTime { now },
-            FrameRefusal::TimeOutOfRange { now, limit } => OcError::TimeOutOfRange { now, limit },
-            FrameRefusal::TimeRegression { now, prev } => OcError::TimeRegression { now, prev },
-            FrameRefusal::NonFiniteTimeStep { now, prev } => {
+            FrameRefusal::NonFiniteTime { now, .. } => OcError::NonFiniteTime { now },
+            FrameRefusal::TimeOutOfRange { now, limit, .. } => {
+                OcError::TimeOutOfRange { now, limit }
+            }
+            FrameRefusal::TimeRegression { now, prev, .. } => OcError::TimeRegression { now, prev },
+            FrameRefusal::NonFiniteTimeStep { now, prev, .. } => {
                 OcError::NonFiniteTimeStep { now, prev }
             }
-            FrameRefusal::ModelTimeUnrepresentable { now } => {
+            FrameRefusal::ModelTimeUnrepresentable { now, .. } => {
                 OcError::ModelTimeUnrepresentable { now }
             }
             // A prepared plan always carries one value per definition (the incarnation token
             // binds it to this table), so only a slot frame reaches this arm. A short frame is
             // missing the input at its first absent slot, as the named path reports the same
             // omission; a long one has no input to name.
-            FrameRefusal::InputCount { expected, found } if found < expected => {
-                OcError::FrameMissingInput(path(found))
-            }
-            FrameRefusal::InputCount { expected, found } => {
-                OcError::FrameExtraInputs { expected, found }
-            }
-            FrameRefusal::InputType { slot } => OcError::InputType(path(slot)),
-            FrameRefusal::InputNonFinite { slot } => OcError::InputNonFinite(path(slot)),
-            FrameRefusal::InputDomain { slot } => OcError::InputDomain(path(slot)),
+            FrameRefusal::InputCount {
+                expected, found, ..
+            } if found < expected => OcError::FrameMissingInput(path(found)),
+            FrameRefusal::InputCount {
+                expected, found, ..
+            } => OcError::FrameExtraInputs { expected, found },
+            FrameRefusal::InputType { slot, .. } => OcError::InputType(path(slot)),
+            FrameRefusal::InputNonFinite { slot, .. } => OcError::InputNonFinite(path(slot)),
+            FrameRefusal::InputDomain { slot, .. } => OcError::InputDomain(path(slot)),
             FrameRefusal::SequenceExhausted => OcError::FrameSequenceExhausted,
+            // `oce-cli`'s `public_errors_and_reports` test holds that every refusal is named above.
+            other => OcError::CheckedFrame(other.into()),
         }
     }
 }

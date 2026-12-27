@@ -85,6 +85,7 @@ fn resume_refuses_blocks_past_the_constructed_budget_and_stays_halted_until_corr
             block,
             requested,
             limit,
+            ..
         }) => {
             assert_eq!(block.0, "urn:test:table3");
             assert_eq!(requested, 4 * WIDE_TABLE_WORDS);
@@ -101,6 +102,6 @@ fn resume_refuses_blocks_past_the_constructed_budget_and_stays_halted_until_corr
 
     // With the tables small again the same engine resumes.
     set_wide_cell(&mut engine, false);
-    engine.resume().expect("the corrected model resumes");
+    let _ = engine.resume().expect("the corrected model resumes");
     assert_eq!(engine.mode(), RunMode::Running);
 }

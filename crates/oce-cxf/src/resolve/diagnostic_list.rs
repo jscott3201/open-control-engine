@@ -140,10 +140,8 @@ fn closed_list_counts_unpaid_declarations_once_per_owner() {
         |id: &str| -> Node { serde_json::from_value(serde_json::json!({"@id":id})).unwrap() };
     let owners = [node("urn:a"), node("urn:b"), node("urn:c")];
     let shared = node("urn:shared");
-    let error =
-        crate::ground::GroundErr::ParseBudget(oce_expr::ExprError::ExpressionTooExpensive {
-            limit: 0,
-        });
+    let spent = oce_expr::with_eval_budget(0, || oce_expr::spend_eval_fuel(1)).unwrap_err();
+    let error = crate::ground::GroundErr::ParseBudget(spent);
     let mut diags = ResolverDiagnostics::new();
     diags.push(Diagnostic::error(
         oce_diag::DiagCode::MalformedDocument,

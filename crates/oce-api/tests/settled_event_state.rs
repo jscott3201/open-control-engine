@@ -51,7 +51,9 @@ fn a_snapshot_written_before_the_rule_is_refused_by_its_engine_version() {
     // change at 3 s with the one before the snapshot. This build is another engine version, so
     // the snapshot never reaches a restore: the decoder refuses it at its version field.
     match EngineStateSnapshot::from_bytes(&unhex(BEFORE_RULE)) {
-        Err(EngineStateError::EngineVersionMismatch { found, expected }) => {
+        Err(EngineStateError::EngineVersionMismatch {
+            found, expected, ..
+        }) => {
             assert_eq!((found.major, found.minor, found.patch), (0, 6, 0));
             assert_eq!(expected, oce_graph::blob::ENGINE_VERSION);
         }
@@ -95,7 +97,7 @@ fn sample_trigger_period_and_shift_edits_keep_the_plan_and_resume_rearms_the_war
     engine
         .set_param(&format!("{ROOT}s1.shift"), Value::Real(1.0))
         .expect("not structural");
-    engine.resume().expect("resumes");
+    let _ = engine.resume().expect("resumes");
     // Instants at 1, 3, 5, ... s. A fresh state: frame 0 (t = 0) is off the grid and the next
     // span warns again (the state was re-seeded).
     let rows: Vec<(f64, usize)> = [
@@ -118,7 +120,7 @@ fn sample_trigger_period_and_shift_edits_keep_the_plan_and_resume_rearms_the_war
     engine
         .set_param(&format!("{ROOT}s1.period"), Value::Real(0.25))
         .unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     let counts: Vec<i64> = [(0.0, false), (1.0, true), (2.0, false), (3.0, true)]
         .into_iter()
         .map(|(t, u)| frame(&mut engine, t, u).0)

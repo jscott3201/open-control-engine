@@ -258,7 +258,7 @@ fn summary(bytes: &[u8], side: Side) -> Result<BlobSummary, DiffError> {
 /// The refusal of a side whose summary the facade did not read.
 fn refused(side: Side, error: OcError) -> DiffError {
     match error {
-        OcError::Blob(refusal) => DiffError::UnreadableBlob { side, refusal },
+        OcError::Blob { 0: refusal, .. } => DiffError::UnreadableBlob { side, refusal },
         other => DiffError::UnexpectedRefusal {
             side,
             message: other.to_string(),

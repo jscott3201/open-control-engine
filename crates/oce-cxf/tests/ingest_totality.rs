@@ -36,7 +36,7 @@ fn on_small_stack(value: Value) -> ImportResult {
 
 fn diagnostics(result: ImportResult) -> Vec<Diagnostic> {
     match result {
-        Err(CxfError::Validation(diags)) => diags,
+        Err(CxfError::Validation { 0: diags, .. }) => diags,
         other => panic!("expected validation diagnostics, got {other:?}"),
     }
 }

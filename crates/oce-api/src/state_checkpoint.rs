@@ -40,7 +40,7 @@ use crate::state_snapshot::EngineStateSnapshot;
 /// use oce_api::{Engine, EngineStateSnapshot};
 /// # fn main() -> Result<(), oce_api::OcError> {
 /// let mut engine = Engine::new();
-/// engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
+/// let _ = engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
 ///
 /// // Once, before the run: this allocates the buffers.
 /// let mut checkpoint = engine.checkpoint()?;
@@ -147,7 +147,7 @@ impl EngineCheckpoint {
     /// use oce_api::{Engine, EngineStateError};
     /// # fn main() -> Result<(), oce_api::OcError> {
     /// let mut engine = Engine::new();
-    /// engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
+    /// let _ = engine.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
     /// let checkpoint = engine.checkpoint()?;
     ///
     /// let mut buffer = [0xaa; 4096];
@@ -158,7 +158,7 @@ impl EngineCheckpoint {
     /// let refused = checkpoint.write_snapshot(&mut buffer[..written - 1]);
     /// assert!(matches!(
     ///     refused,
-    ///     Err(EngineStateError::BufferTooSmall { needed, given })
+    ///     Err(EngineStateError::BufferTooSmall { needed, given, .. })
     ///         if needed == written && given == written - 1
     /// ));
     /// # Ok(())

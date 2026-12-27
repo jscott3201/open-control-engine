@@ -204,7 +204,7 @@ const I: &str = "Integer";
 const B: &str = "Boolean";
 
 fn require_port_name_mismatch(doc: &str) -> String {
-    let Err(oce_cxf::CxfError::Validation(diagnostics)) =
+    let Err(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) =
         oce_cxf::import_cxf(doc.as_bytes(), &Default::default())
     else {
         panic!("expected a port-name refusal");
@@ -250,13 +250,13 @@ fn positional_and_mixed_vector_exports_reimport_with_the_same_wiring() {
             &[("out0", R)],
         );
         let mut original = oce_api::Engine::new();
-        original.load_cxf(doc.as_bytes()).unwrap();
+        let _ = original.load_cxf(doc.as_bytes()).unwrap();
         let exported = original.export_cxf().unwrap();
         let bound = import(std::str::from_utf8(&exported.bytes).unwrap());
         assert_eq!(bound.inputs, names);
         assert_eq!(bound.outputs, ["out0"]);
         let mut reimported = oce_api::Engine::new();
-        reimported.load_cxf(&exported.bytes).unwrap();
+        let _ = reimported.load_cxf(&exported.bytes).unwrap();
         assert_eq!(
             reimported.content_id().unwrap(),
             original.content_id().unwrap()
@@ -322,7 +322,7 @@ fn a_port_and_parameter_with_distinct_iris_cannot_share_an_instance_local_name()
         }
         let doc = document(class, &params, &inputs.map(|name| (name, R)), &[("y", R)])
             .replace(".blk.shadow", &format!(".elsewhere.{collision}"));
-        let Err(oce_cxf::CxfError::Validation(diagnostics)) =
+        let Err(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) =
             oce_cxf::import_cxf(doc.as_bytes(), &Default::default())
         else {
             panic!("colliding parameter `{collision}` must be refused");
@@ -358,7 +358,7 @@ fn reversing_colliding_layout_parameters_preserves_the_complete_diagnostic() {
     .with_subject(format!("{BASE}.blk"));
     let check = |doc: &serde_json::Value| {
         let bytes = serde_json::to_vec(doc).unwrap();
-        let Err(oce_cxf::CxfError::Validation(diagnostics)) =
+        let Err(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) =
             oce_cxf::import_cxf(&bytes, &Default::default())
         else {
             panic!("expected a layout namespace collision");
@@ -390,7 +390,7 @@ fn binding_errors_display_the_owner_as_an_identifier() {
         (collision, oce_api::DiagCode::ArrayFlattenCollision),
     ] {
         let doc = doc.replace(&format!("{BASE}.blk"), &owner);
-        let Err(oce_cxf::CxfError::Validation(diagnostics)) =
+        let Err(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) =
             oce_cxf::import_cxf(doc.as_bytes(), &Default::default())
         else {
             panic!("expected a binding refusal")
@@ -439,7 +439,7 @@ fn hand_wired_weighted_sum_preserves_indices_boundary_values_and_identity() {
     }
     nodes.push(serde_json::json!({"@id": "http://example.org#doc.total", "@type": "S231:RealOutput", "S231:isOfDataType":{"@id":"S231:Real"}}));
     let mut engine = oce_api::Engine::new();
-    engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let _ = engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
     let topology = engine.topology();
     let block = topology
         .blocks
@@ -471,7 +471,7 @@ fn hand_wired_weighted_sum_preserves_indices_boundary_values_and_identity() {
         .replace(".y\"", ".out0\"");
     for spelling in [mixed, markers] {
         let mut other = oce_api::Engine::new();
-        other.load_cxf(spelling.as_bytes()).unwrap();
+        let _ = other.load_cxf(spelling.as_bytes()).unwrap();
         assert_eq!(other.content_id().unwrap(), engine.content_id().unwrap());
     }
 }
@@ -497,9 +497,9 @@ fn singleton_time_table_requires_its_vector_element_name() {
         "../../oce-cxf/tests/fixtures/composite_contract/accepted/leaf_array_parameter_conditional_member.jsonld"
     );
     let mut engine = oce_api::Engine::new();
-    engine.load_cxf(migrated.as_bytes()).unwrap();
+    let _ = engine.load_cxf(migrated.as_bytes()).unwrap();
     let old = migrated.replace(".con.y_1\"", ".con.y\"");
-    let Err(oce_cxf::CxfError::Validation(diagnostics)) =
+    let Err(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) =
         oce_cxf::import_cxf(old.as_bytes(), &Default::default())
     else {
         panic!("legacy singleton must be refused");

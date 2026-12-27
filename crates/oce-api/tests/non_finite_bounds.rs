@@ -51,7 +51,7 @@ fn non_finite_boundary_and_target_bounds_are_refused_at_load() {
             for lexical in ["NaN", "-NaN", "INF", "inf", "-inf", "infinity"] {
                 let bytes = with_attribute(node, attribute, typed(lexical));
                 let mut engine = Engine::new();
-                engine.load_cxf(MODEL).unwrap();
+                let _ = engine.load_cxf(MODEL).unwrap();
                 let before = engine.state_snapshot().unwrap();
                 let error = engine.load_cxf(&bytes).expect_err("non-finite bound");
                 // Exactly one refusal. The elided child input answers to the boundary path, so
@@ -119,7 +119,7 @@ fn finite_extreme_bounds_still_load_and_bound_the_frame() {
         ("S231:max", "-0.0", -0.0, Some(5e-324)),
     ] {
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&with_attribute(A, attribute, typed(lexical)))
             .unwrap_or_else(|error| panic!("{attribute}={lexical}: {error}"));
         engine
@@ -128,7 +128,7 @@ fn finite_extreme_bounds_still_load_and_bound_the_frame() {
         if let Some(outside) = outside {
             assert!(matches!(
                 engine.prepare_frame(0.0, &[(A, Value::Real(outside)), (B, Value::Real(0.0))]),
-                Err(OcError::InputDomain(p)) if p == A
+                Err(OcError::InputDomain { 0: p, .. }) if p == A
             ));
         }
     }

@@ -116,7 +116,7 @@ impl Table {
 fn engine(instance: &Instance, inputs: &[Vec<f64>], switches: &[f64], parts: u32) -> Vec<Vec<f64>> {
     let case = &instance.case;
     let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
-    engine
+    let _ = engine
         .load_cxf(build_cxf(case).as_bytes())
         .expect("the block loads");
     let point = |name: &str| format!("http://example.org#{}.{name}", case.slug);

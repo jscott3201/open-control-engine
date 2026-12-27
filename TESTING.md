@@ -461,8 +461,14 @@ case" is itself a finding to resolve, not a pass.
   while the accepted receipt establishes the bounded Linux regime. Tests bind raw artifacts,
   exactly the selected source digests and oracle/CXF digests, not the full compiled dependency
   closure or the final HEAD to the captured synthetic merge SHA.
-- **Error assertions:** match the exact variant (`assert!(matches!(err, CxfError::Json(_)))`),
-  not `is_err()`.
+- **Error assertions:** match the exact variant (`assert!(matches!(err, CxfError::Json { .. }))`),
+  not `is_err()`. A file in `tests/` cannot build a variant with fields. To compare the fields,
+  include `tests/expected_error.rs` from the repository root and write
+  `expected!(BlobError::UnknownClass { class: 0 })`.
+- **New errors and reports (issue #1379):** give a public error `#[non_exhaustive]` on the type and
+  on each variant with fields, and a public report `#[must_use = "..."]` that says what it can hold.
+  `oce-cli`'s `public_errors_and_reports` test reads the sources and names what is missing. It also
+  names a `match` whose last arm takes a new variant of another crate's error.
 - **No time/randomness in tests:** deterministic inputs only; no wall-clock, no RNG.
 - **Name tests for the property, not the function:** `mod_is_divisor_signed`,
   `resolve_is_byte_identical_across_two_imports`, `int_compare_is_exact_above_2_pow_53`.

@@ -58,7 +58,7 @@ fn options(mode: ExecutionMode, frame_period: Option<f64>) -> EngineOptions {
 
 fn setup(bytes: &[u8], options: &EngineOptions) -> (Engine, Vec<(String, Value)>) {
     let mut engine = Engine::with_options(options.clone());
-    engine.load_cxf(bytes).unwrap();
+    let _ = engine.load_cxf(bytes).unwrap();
     let observations = engine
         .input_definitions()
         .unwrap()

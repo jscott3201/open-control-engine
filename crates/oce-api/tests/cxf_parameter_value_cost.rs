@@ -83,7 +83,7 @@ fn broadcast(size: usize, bytes: usize) -> Vec<u8> {
 /// One load of `bytes`, measured. The unedited model is loaded once first, so what a process
 /// sets up on its first load is not counted.
 fn load(bytes: &[u8]) -> (Result<LoadedModel, OcError>, AllocationInfo) {
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(MODEL.as_bytes())
         .expect("the model loads");
     let mut engine = Engine::new();
@@ -95,7 +95,7 @@ fn load(bytes: &[u8]) -> (Result<LoadedModel, OcError>, AllocationInfo) {
 /// One read of `bytes` by the CXF reader alone (the facade's first step, with its options),
 /// measured. The unedited model is read once first.
 fn read(bytes: &[u8]) -> (Result<ModelGraph, CxfError>, AllocationInfo) {
-    import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("the model reads");
+    let _ = import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("the model reads");
     let mut result = None;
     let info = measure(|| {
         result = Some(import_cxf(bytes, &ResolveOptions::default()).map(|(model, _)| model));
@@ -326,7 +326,7 @@ fn array_parameters_on_one_leaf_cost_a_fixed_amount_each_however_many_there_are(
     }
     // An empty array mints no parameter, so the facade loads those documents; a one-element
     // array mints `e<i>_1`, which the constant's class does not declare (issue #748).
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(&arrays(1_000, 0, "[]"))
         .expect("empty arrays load");
     assert_refused_for_undeclared_names(&arrays(1_000, 1, "[ 1.0 ]"));

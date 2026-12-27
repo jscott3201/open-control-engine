@@ -10,6 +10,7 @@
 //! emitted document of that layout to keep; this is a document the importer reads in today's
 //! layout.
 
+use crate::expected_error::{Expected, expected};
 use crate::support;
 
 use oce_api::{DiagCode, Engine, OcError};
@@ -49,12 +50,12 @@ fn with_context(members: &str) -> Vec<u8> {
     text.replacen(&binding, members, 1).into_bytes()
 }
 
-fn mismatch(term: &str, found: &str) -> ImportErrorKind {
-    ImportErrorKind::NamespaceMismatch {
+fn mismatch(term: &str, found: &str) -> Expected<ImportErrorKind> {
+    expected!(ImportErrorKind::NamespaceMismatch {
         term: term.to_owned(),
         found: found.to_owned(),
         expected: PUBLISHED,
-    }
+    })
 }
 
 #[test]
@@ -77,7 +78,7 @@ fn a_release_0_4_0_document_is_refused_by_both_importers() {
 
     let mut engine = Engine::new();
     let refused = engine.load_cxf(&previous).expect_err("the engine refuses");
-    assert!(matches!(refused, OcError::Cxf(_)), "{refused:?}");
+    assert!(matches!(refused, OcError::Cxf { .. }), "{refused:?}");
     let diagnostics = refused.diagnostics();
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert_eq!(diagnostics[0].code, DiagCode::VocabularyNamespaceMismatch);
@@ -96,7 +97,7 @@ fn the_previous_layout_fixture_is_todays_corpus_document_with_the_iri_spelled_th
         current.replacen(PUBLISHED, RETIRED, 1).into_bytes(),
         previous
     );
-    import(current.as_bytes()).expect("today's document imports");
+    let _ = import(current.as_bytes()).expect("today's document imports");
 }
 
 #[test]
@@ -135,7 +136,7 @@ fn the_retired_namespace_is_refused_under_any_term_beside_the_right_binding() {
     }
     // The corpus's absolute identity prefix still reads.
     let members = format!("{right}, \"base\": \"http://example.org#\"");
-    import(&with_context(&members)).expect("the corpus's base prefix is accepted");
+    let _ = import(&with_context(&members)).expect("the corpus's base prefix is accepted");
 }
 
 #[test]
@@ -152,9 +153,9 @@ fn spellings_outside_the_strict_dialect_keep_their_own_refusals() {
     let error = import(listed.as_bytes()).map(|_| ()).expect_err("refused");
     assert_eq!(
         error.kind,
-        ImportErrorKind::WrongShape {
+        expected!(ImportErrorKind::WrongShape {
             key: "@context".to_owned()
-        }
+        })
     );
 
     let boundary = econ().first("S231:hasInput");
@@ -164,9 +165,9 @@ fn spellings_outside_the_strict_dialect_keep_their_own_refusals() {
     let error = import(&keyed).map(|_| ()).expect_err("refused");
     assert_eq!(
         error.kind,
-        ImportErrorKind::UnknownKey {
+        expected!(ImportErrorKind::UnknownKey {
             key: format!("{RETIRED}min")
-        }
+        })
     );
 
     let typed = econ()
@@ -190,9 +191,9 @@ fn spellings_outside_the_strict_dialect_keep_their_own_refusals() {
     let error = import(&bound).map(|_| ()).expect_err("refused");
     assert_eq!(
         error.kind,
-        ImportErrorKind::UnknownKey {
+        expected!(ImportErrorKind::UnknownKey {
             key: "other".to_owned()
-        }
+        })
     );
 
     let declared = econ()
@@ -214,9 +215,9 @@ fn the_first_offending_context_term_in_key_order_is_the_one_reported() {
     let error = import(&earlier).map(|_| ()).expect_err("refused");
     assert_eq!(
         error.kind,
-        ImportErrorKind::UnknownKey {
+        expected!(ImportErrorKind::UnknownKey {
             key: "A".to_owned()
-        }
+        })
     );
     let later = with_context(&format!("\"S231\": \"{RETIRED}\", \"z\": \"urn:x:\""));
     let error = import(&later).map(|_| ()).expect_err("refused");
@@ -350,9 +351,9 @@ fn the_label_is_a_block_property_and_an_unknown_key_anywhere_else() {
                 .expect_err("refused");
             assert_eq!(
                 error.kind,
-                ImportErrorKind::UnknownKey {
+                expected!(ImportErrorKind::UnknownKey {
                     key: key.to_owned()
-                },
+                }),
                 "{key} on {id}"
             );
             assert_eq!(error.subject, id);

@@ -80,7 +80,7 @@ fn crossed_and_non_finite_full_iri_bounds_are_refused_with_the_compact_diagnosti
 fn a_full_iri_range_is_enforced_on_every_frame() {
     for key in [&compact as &dyn Fn(&str) -> String, &full_iri] {
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&with_attributes(&[("min", "0"), ("max", "10")], key))
             .expect("the range loads");
         for admitted in [0.0, 5.0, 10.0] {
@@ -92,7 +92,7 @@ fn a_full_iri_range_is_enforced_on_every_frame() {
             assert!(
                 matches!(
                     engine.prepare_frame(0.0, &[(A, Value::Real(refused)), (B, Value::Real(0.0))]),
-                    Err(OcError::InputDomain(path)) if path == A
+                    Err(OcError::InputDomain { 0: path, .. }) if path == A
                 ),
                 "{refused}"
             );
@@ -106,7 +106,7 @@ fn compact_and_full_iri_documents_load_to_byte_identical_state() {
     let mut snapshots = Vec::new();
     for key in [&compact as &dyn Fn(&str) -> String, &full_iri] {
         let mut engine = Engine::new();
-        engine
+        let _ = engine
             .load_cxf(&with_attributes(&attributes, key))
             .expect("loads");
         engine

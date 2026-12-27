@@ -208,11 +208,11 @@ fn annotated_matrix_export_obeys_the_reader_node_limit_after_flattening() {
             graph.push(serde_json::json!({"@id":id,"@type":"S231:RealInput"}));
         }
         let mut e = Engine::new();
-        e.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
+        let _ = e.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
         if unused == 2 {
             let bytes = e.export_cxf().unwrap().bytes;
             assert_eq!(oce_cxf::parse_document(&bytes).unwrap().graph.len(), 65536);
-            e.load_cxf(&bytes).unwrap();
+            let _ = e.load_cxf(&bytes).unwrap();
             assert_eq!(
                 e.semantic_interface().unwrap().declarations[0].records[0].payload,
                 "x"
@@ -275,7 +275,7 @@ fn tables_sized_by_lone_corner_cells_are_refused_by_the_load_gate_before_any_is_
             .any(|d| d.code == DiagCode::ParameterOutOfRange),
         "{error:?}"
     );
-    assert!(!matches!(error, OcError::Build(_)), "{error:?}");
+    assert!(!matches!(error, OcError::Build { .. }), "{error:?}");
     // The reader sizes one block at a time to read its ports (one construction's peak, freed
     // before the next); the four tables are never held together, let alone instantiated.
     assert!(
@@ -334,7 +334,7 @@ fn probes_past_the_budget_are_refused_at_import_with_work_flat_in_the_block_coun
         let (_, refused, info) = load(&bytes);
         let error = refused.expect_err("past the constructed budget");
         assert!(
-            matches!(error, OcError::Cxf(_) | OcError::LoadContext(_)),
+            matches!(error, OcError::Cxf { .. } | OcError::LoadContext { .. }),
             "refused by the resolver: {error:?}"
         );
         assert_eq!(
@@ -406,7 +406,7 @@ fn exactly_the_budget_passes_both_probes_and_one_word_more_is_refused_by_the_fir
     assert_eq!(codes, [DiagCode::ParameterOutOfRange; 4], "{error:?}");
     assert!(matches!(
         error,
-        OcError::Validate(_) | OcError::LoadContext(_)
+        OcError::Validate { .. } | OcError::LoadContext { .. }
     ));
     // Two passes of four probes, one table held at a time.
     assert!(info.bytes_total < 9 * PROBE_BYTES, "{}", info.bytes_total);

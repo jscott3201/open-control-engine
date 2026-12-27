@@ -6,6 +6,7 @@
 // `support/blob_corpus.rs` and `support/blob_image.rs`.
 use crate::blob_corpus;
 use crate::blob_image;
+use crate::expected_error::expected;
 
 use blob_corpus::{FIXTURES, golden};
 use blob_image::{Image, VType, Val, rechecksum, reseal};
@@ -17,7 +18,7 @@ const WORKED: &str = "generic_air_economizer_high_limits_ashrae_differential";
 
 fn malformed(bytes: &[u8]) -> (u32, MalformedFault) {
     match decode(bytes) {
-        Err(BlobError::Malformed { offset, fault }) => (offset, fault),
+        Err(BlobError::Malformed { offset, fault, .. }) => (offset, fault),
         Err(other) => panic!("expected Malformed, got {other:?}"),
         Ok(_) => panic!("expected Malformed, decoded"),
     }
@@ -114,7 +115,7 @@ fn header_defects_refuse_in_the_documented_order() {
     let oversized = vec![0u8; MAX_BLOB_BYTES + 1];
     assert!(matches!(
         decode(&oversized),
-        Err(BlobError::TooLarge { length, limit }) if length == MAX_BLOB_BYTES as u64 + 1
+        Err(BlobError::TooLarge { length, limit, .. }) if length == MAX_BLOB_BYTES as u64 + 1
             && limit == MAX_BLOB_BYTES as u64
     ));
 
@@ -137,7 +138,7 @@ fn header_defects_refuse_in_the_documented_order() {
         rechecksum(&mut format);
         assert_eq!(
             decode(&format).err(),
-            Some(BlobError::UnsupportedFormat {
+            expected!(BlobError::UnsupportedFormat {
                 found: version,
                 supported: 1
             })
@@ -169,7 +170,7 @@ fn header_defects_refuse_in_the_documented_order() {
     rechecksum(&mut profile);
     assert_eq!(
         decode(&profile).err(),
-        Some(BlobError::UnsupportedProfile {
+        expected!(BlobError::UnsupportedProfile {
             found: 2,
             supported: 1
         })
@@ -194,7 +195,7 @@ fn header_defects_refuse_in_the_documented_order() {
         rechecksum(&mut flagged);
         assert_eq!(
             decode(&flagged).err(),
-            Some(BlobError::NonzeroFlags { flags })
+            expected!(BlobError::NonzeroFlags { flags })
         );
     }
 }

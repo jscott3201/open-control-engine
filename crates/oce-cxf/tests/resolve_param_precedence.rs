@@ -313,7 +313,7 @@ fn g36_enum_validation_reads_the_enclosing_binding_and_refuses_a_class_mismatch(
     );
     let bytes = serde_json::to_vec(&doc).expect("serialize doc");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => assert!(
+        Err(CxfError::Validation { 0: diags, .. }) => assert!(
             diags.iter().any(|d| {
                 d.code == DiagCode::TypeMismatch
                     && d.is_error()
@@ -386,7 +386,7 @@ fn cross_scope_dimension_count_divergence_refuses_with_both_counts() {
     // test alone. A weaker assertion here would still guard nothing — hold the full message.
     let bytes = serde_json::to_vec(&cross_scope_array_doc("fill(1, nin)")).expect("serialize doc");
     match import_cxf(&bytes, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => assert!(
+        Err(CxfError::Validation { 0: diags, .. }) => assert!(
             diags.iter().any(|d| {
                 d.code == DiagCode::GroundingFailed
                     && d.is_error()

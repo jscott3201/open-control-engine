@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use oce_api::{ClassPortsError, DiagCode, Diagnostic, Value, class_ports};
+use oce_api::{ClassPortsBudget, ClassPortsError, DiagCode, Diagnostic, Value, class_ports};
 
 use super::{EngineFinding, backticked, engine_finding};
 use crate::counted::Counted;
@@ -136,15 +136,18 @@ fn a_diagnostic_naming_a_withheld_assignment_is_dropped() {
 }
 
 #[test]
-fn a_constructed_word_crossing_ends_the_pass_at_the_block() {
-    // The facade tests reach the real limit. Inject its typed refusal here rather
-    // than building millions of individual matrix assignments in a Sequence.
+fn a_crossed_budget_of_the_facade_ends_the_pass_at_the_block() {
+    // The refusal is a real one, of a single block wider than the port budget. The word budget
+    // takes the same path; reaching it takes millions of matrix assignments, so `oce-api` pins its
+    // text on a counter that starts near the limit.
     let mut findings = crate::validate::Findings::default();
-    let block = Block::new(Identifier::unchecked("gain"), "CDL.Reals.MatrixGain");
-    let probe = Err(ClassPortsError::ConstructedWordsExceeded {
-        attempted: 4_194_305,
-        limit: 4_194_304,
-    });
+    let block = Block::new(Identifier::unchecked("max"), "CDL.Reals.MultiMax");
+    let probe = ClassPortsBudget::default()
+        .resolve("CDL.Reals.MultiMax", &[("nin", Value::Integer(65_536))]);
+    assert!(matches!(
+        probe,
+        Err(ClassPortsError::ScalarPortsExceeded { .. })
+    ));
     assert!(matches!(
         super::map_probe(&block, 7, &BTreeSet::new(), probe, &mut findings),
         Err(super::Exhausted)
@@ -154,12 +157,12 @@ fn a_constructed_word_crossing_ends_the_pass_at_the_block() {
     let f = &findings[0];
     assert_eq!(f.code, "resource-limit-exceeded");
     assert_eq!(f.anchor, Anchor::Block(7, None));
-    assert_eq!(f.subject, "gain");
+    assert_eq!(f.subject, "max");
     assert_eq!(f.origin, crate::Origin::Author);
     assert_eq!(f.severity, crate::Severity::Error);
     assert_eq!(
         f.detail,
-        "block `gain`: constructed blocks require 4194305 words through this block (limit 4194304)"
+        "block `max`: resolved inputs and outputs total 65537 scalar ports through this block (limit 65536)"
     );
 }
 

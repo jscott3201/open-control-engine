@@ -27,6 +27,7 @@ pub enum BuildError {
     /// The local qualifier is not a bounded list of dot-separated identifiers.
     InvalidRootPrefix,
     /// A declared name is not a valid identifier.
+    #[non_exhaustive]
     InvalidName {
         /// The name as given.
         name: String,
@@ -34,11 +35,13 @@ pub enum BuildError {
         error: IdentifierError,
     },
     /// A name is already declared as a parameter, input, output or block.
+    #[non_exhaustive]
     DuplicateName {
         /// The name.
         name: String,
     },
     /// The provenance id is malformed.
+    #[non_exhaustive]
     InvalidProvenanceId {
         /// The id as given.
         id: String,
@@ -46,10 +49,13 @@ pub enum BuildError {
         error: ProvenanceIdError,
     },
     /// A boundary record failed the shared codec.
+    #[non_exhaustive]
     Record(crate::RecordFault),
     /// Invalid or repeated engineering settings.
+    #[non_exhaustive]
     Io(crate::IoFault),
     /// A boundary's semantic slot, `quantity` or `display_unit` is malformed.
+    #[non_exhaustive]
     InvalidSemanticPoint {
         /// The boundary name.
         name: String,
@@ -57,16 +63,19 @@ pub enum BuildError {
         problem: String,
     },
     /// An assignment names a block not yet declared.
+    #[non_exhaustive]
     UnknownBlock {
         /// The block name as given.
         block: String,
     },
     /// A reference names a sequence parameter not yet declared.
+    #[non_exhaustive]
     UnknownReference {
         /// The referenced name as given.
         name: String,
     },
     /// An assigned parameter name is not an identifier.
+    #[non_exhaustive]
     InvalidParameterName {
         /// The name as given.
         name: String,
@@ -74,6 +83,7 @@ pub enum BuildError {
         error: IdentifierError,
     },
     /// An array element's indices do not fit the template's rank, or one is zero.
+    #[non_exhaustive]
     InvalidElementIndex {
         /// The template as given.
         template: String,
@@ -81,11 +91,13 @@ pub enum BuildError {
         indices: Vec<usize>,
     },
     /// A connection endpoint is not `name` or `block.port` with identifier parts.
+    #[non_exhaustive]
     MalformedEndpoint {
         /// The endpoint as given.
         spelling: String,
     },
     /// A boundary bound is NaN or infinite (the engine's `non-finite-bound`; issue #492).
+    #[non_exhaustive]
     NonFiniteBound {
         /// The boundary name.
         name: String,

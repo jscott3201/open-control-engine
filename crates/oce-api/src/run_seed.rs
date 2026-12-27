@@ -31,7 +31,7 @@ use crate::{
 /// use oce_api::{Engine, OcError};
 /// # fn main() -> Result<(), OcError> {
 /// let mut source = Engine::new();
-/// source.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
+/// let _ = source.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
 /// let seed = source.into_run_seed().map_err(|(_, error)| error)?;
 /// let first = seed.fresh_engine()?;
 /// let second = seed.fresh_engine()?;

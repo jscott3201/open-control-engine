@@ -240,7 +240,7 @@ fn param_lifecycle_halt_set_resume_refolds() {
     ));
     // Correct set, then resume folds it into block state and re-instantiates.
     eng.set_param("b0.k", Value::Real(9.0)).unwrap();
-    eng.resume().unwrap();
+    let _ = eng.resume().unwrap();
     assert_eq!(eng.mode(), RunMode::Running);
     assert!(eng.get_param("b0.k").unwrap().bit_eq(&Value::Real(9.0)));
     // The re-folded Constant(9) now drives Add ⇒ accumulator starts at 9 (proves re-instantiation).

@@ -1,4 +1,5 @@
 //! Metadata changes exchange bytes but not execution.
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_author::{EmitOptions, Sequence, emit};
@@ -152,7 +153,7 @@ fn dictionary_subjects_and_source_ordinals_survive_both_writers() {
             let author = emitted(&through_forms(&imported));
             assert_eq!(author.as_bytes(), source);
             let mut e = oce_api::Engine::new();
-            e.load_cxf(author.as_bytes()).unwrap();
+            let _ = e.load_cxf(author.as_bytes()).unwrap();
             let loaded = e.export_cxf().unwrap().bytes;
             for bytes in [author.as_bytes(), loaded.as_slice()] {
                 let again = support::imported(bytes);
@@ -170,7 +171,7 @@ fn dictionary_subjects_and_source_ordinals_survive_both_writers() {
                 let arr: serde_json::Value =
                     serde_json::from_str(node[PROPERTY].as_str().unwrap()).unwrap();
                 assert_eq!(arr[1]["payload"], payload);
-                e.load_cxf(bytes).unwrap();
+                let _ = e.load_cxf(bytes).unwrap();
                 let interface = e.semantic_interface().unwrap();
                 assert_eq!(&*interface.root, root);
                 assert_eq!(interface.declarations.len(), 2);
@@ -411,18 +412,24 @@ fn the_same_second_record_fault_survives_each_adapter() {
             "\"@context\": {\"base\":\"urn:oce:author:\",",
             1,
         );
-    let expected = RecordFault {
-        subject: "urn:oce:author:econ_enable.TOut".into(),
-        kind: oce_api::semantic::Fault::Shape,
-        ordinal: 1,
-        field: "format",
+    let subject = "urn:oce:author:econ_enable.TOut";
+    let expected = || {
+        expected!(RecordFault {
+            subject,
+            kind: oce_api::semantic::Fault::Shape,
+            ordinal: 1,
+            field: "format",
+        })
     };
     let error = import_cxf(cxf.as_bytes(), &ImportOptions::new()).unwrap_err();
-    assert_eq!(error.subject, expected.subject);
-    assert_eq!(error.kind, ImportErrorKind::Record(expected.clone()));
+    assert_eq!(error.subject, subject);
+    assert_eq!(
+        error.kind,
+        expected!(ImportErrorKind::Record { 0: expected() })
+    );
     let parsed = parse_text(&text).unwrap_err();
     assert_eq!(parsed.code, "semantic-record");
-    assert_eq!(parsed.record.as_ref(), Some(&expected));
+    assert_eq!(parsed.record, expected());
     let (line, value) = wire
         .lines()
         .enumerate()
@@ -435,36 +442,39 @@ fn the_same_second_record_fault_survives_each_adapter() {
     };
     assert_eq!(
         from_wire_str(&wire).unwrap_err(),
-        WireError::Record {
-            fault: expected.clone(),
+        expected!(WireError::Record {
+            fault: expected(),
             path: path.clone(),
             at: Some(at)
-        }
+        })
     );
     s.inputs[0].records[1].format = "bad".into();
     assert_eq!(
         print_text(&s).unwrap_err(),
-        PrintError::Record(expected.clone())
+        expected!(PrintError::Record { 0: expected() })
     );
     assert_eq!(
         to_wire_string(&s).unwrap_err(),
-        WireError::Record {
-            fault: expected.clone(),
+        expected!(WireError::Record {
+            fault: expected(),
             path,
             at: None
-        }
+        })
     );
     let build = SequenceBuilder::new("econ_enable")
         .unwrap()
         .input(s.inputs[0].clone());
-    assert_eq!(build.err().unwrap(), BuildError::Record(expected.clone()));
-    let EmitError::Invalid(findings) = emit(&s, &EmitOptions::new()).unwrap_err() else {
+    assert_eq!(
+        build.err().unwrap(),
+        expected!(BuildError::Record { 0: expected() })
+    );
+    let EmitError::Invalid { 0: findings, .. } = emit(&s, &EmitOptions::new()).unwrap_err() else {
         panic!("expected findings")
     };
-    assert_eq!(findings[0].record.as_ref(), Some(&expected));
+    assert_eq!(findings[0].record, expected());
     assert_eq!(
         s.rebase("urn:new:", |_, _, _| true).unwrap_err(),
-        EvidenceError::Record(expected)
+        expected!(EvidenceError::Record { 0: expected() })
     );
 }
 

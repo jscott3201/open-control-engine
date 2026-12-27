@@ -7,6 +7,7 @@
 //! array of the wrong size) are in `import_cost.rs`, a binary of its own, which pins what refusing
 //! them costs in allocations.
 
+use crate::expected_error::expected;
 use crate::support;
 
 use oce_author::{ImportError, ImportErrorKind, ImportOptions, Imported, StrictJson, import_cxf};
@@ -38,7 +39,7 @@ fn edited(from: &str, to: &str) -> Vec<u8> {
 fn not_strict(bytes: &[u8], detail: &str) {
     match import(bytes).map(|_| ()) {
         Err(ImportError {
-            kind: ImportErrorKind::NotStrictJson(why),
+            kind: ImportErrorKind::NotStrictJson { 0: why, .. },
             ..
         }) => assert!(why.to_string().contains(detail), "{why}"),
         other => panic!("expected not-strict-json `{detail}`, got {other:?}"),
@@ -135,11 +136,11 @@ fn an_integer_beyond_i64_is_refused_not_guessed_as_a_real() {
         );
         assert_eq!(
             import(&doc).map(|_| ()).map_err(|e| e.kind),
-            Err(ImportErrorKind::NotStrictJson(
-                StrictJson::IntegerOutOfRange {
+            expected!(ImportErrorKind::NotStrictJson {
+                0: expected!(StrictJson::IntegerOutOfRange {
                     token: token.to_owned()
-                }
-            ))
+                })
+            })
         );
     }
     // `i64::MIN` and `i64::MAX` themselves read.
@@ -168,9 +169,11 @@ fn a_key_written_twice_is_refused() {
     ] {
         assert_eq!(
             import(&edited(from, to)).map(|_| ()).map_err(|e| e.kind),
-            Err(ImportErrorKind::NotStrictJson(StrictJson::DuplicateKey {
-                key: key.to_owned()
-            }))
+            expected!(ImportErrorKind::NotStrictJson {
+                0: expected!(StrictJson::DuplicateKey {
+                    key: key.to_owned()
+                })
+            })
         );
     }
 }
@@ -210,9 +213,9 @@ fn a_value_that_disagrees_with_its_datatype_is_refused() {
 
 #[test]
 fn a_parameter_type_other_than_parameter_is_refused() {
-    let at_type = ImportErrorKind::WrongShape {
+    let at_type = expected!(ImportErrorKind::WrongShape {
         key: "@type".to_owned(),
-    };
+    });
     for (from, to) in [
         (
             "\"@id\": \"urn:oce:author:econ_enable.hys.uLow\",\n      \"@type\": \"S231:Parameter\",",
@@ -226,7 +229,7 @@ fn a_parameter_type_other_than_parameter_is_refused() {
     ] {
         assert_eq!(
             import(&edited(from, to)).map(|_| ()).map_err(|e| e.kind),
-            Err(at_type.clone()),
+            at_type,
             "{to}"
         );
     }
@@ -268,7 +271,10 @@ fn integer_tokens_outside_i64_are_refused_at_any_depth() {
             !matches!(
                 import(&doc),
                 Err(ImportError {
-                    kind: ImportErrorKind::NotStrictJson(StrictJson::IntegerOutOfRange { .. }),
+                    kind: ImportErrorKind::NotStrictJson {
+                        0: StrictJson::IntegerOutOfRange { .. },
+                        ..
+                    },
                     ..
                 })
             ),
@@ -317,7 +323,7 @@ fn nesting_is_pinned_at_the_recursion_limit() {
         import(nested(127).as_bytes())
             .map(|_| ())
             .map_err(|e| e.kind),
-        Err(ImportErrorKind::WrongShape {
+        expected!(ImportErrorKind::WrongShape {
             key: "@graph".to_owned()
         })
     );

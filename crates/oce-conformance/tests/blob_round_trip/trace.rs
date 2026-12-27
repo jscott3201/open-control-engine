@@ -397,11 +397,11 @@ pub fn run_facade(
 ) -> Result<(Facade, Vec<u8>, Vec<InputDefinition>), String> {
     let cxf = crate::fixture_bytes(name);
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    engine
+    let _ = engine
         .load_cxf(&cxf)
         .map_err(|error| format!("load: {error}"))?;
     let mut slotted = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    slotted.load_cxf(&cxf).map_err(|e| e.to_string())?;
+    let _ = slotted.load_cxf(&cxf).map_err(|e| e.to_string())?;
     let slots = slotted.frame_slots().map_err(|e| e.to_string())?;
     let blob = engine
         .compile_blob()

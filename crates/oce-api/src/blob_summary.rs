@@ -221,7 +221,7 @@ pub struct BlobInstance {
 /// // Bytes that are not a blob are refused with the decoder's typed error.
 /// assert!(matches!(
 ///     oce_api::inspect_blob(b"not a blob"),
-///     Err(oce_api::OcError::Blob(oce_api::BlobError::Malformed { .. }))
+///     Err(oce_api::OcError::Blob { 0: oce_api::BlobError::Malformed { .. }, .. })
 /// ));
 /// # Ok::<(), oce_api::OcError>(())
 /// ```

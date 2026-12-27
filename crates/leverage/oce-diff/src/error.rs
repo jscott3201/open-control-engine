@@ -29,6 +29,7 @@ pub enum DiffError {
     /// source root; an unrelated synthetic root still fails this check. A block with no
     /// instance IRI, which the facade spells `b<id>`, is not refused: it is matched by the
     /// rename pass only.
+    #[non_exhaustive]
     OutsideRoot {
         /// The side the path is on.
         side: Side,
@@ -44,6 +45,7 @@ pub enum DiffError {
     /// ground parameters, or named a different number of ports than the block has. A port is
     /// named by its index, so a block whose ports cannot be named cannot be wired. Unreachable
     /// for a loaded document: a load builds each block from the same class and parameters.
+    #[non_exhaustive]
     UnresolvedPorts {
         /// The side the block is on.
         side: Side,
@@ -60,6 +62,7 @@ pub enum DiffError {
     /// outside the class table. A blob whose summary reads but which this build would refuse to
     /// run is not refused here: it is compared, and its side says so
     /// ([`crate::BlobSide::decode_refusal`]).
+    #[non_exhaustive]
     UnreadableBlob {
         /// The side the bytes are on.
         side: Side,
@@ -73,6 +76,7 @@ pub enum DiffError {
     /// No integration path reaches it: no bytes make the facade return one, and only this
     /// crate's unit tests, which hand the conversion a made-up error, produce it. `message` is
     /// the error's text.
+    #[non_exhaustive]
     UnexpectedRefusal {
         /// The side the bytes are on.
         side: Side,
@@ -152,3 +156,7 @@ impl fmt::Display for DiffError {
 }
 
 impl std::error::Error for DiffError {}
+
+#[cfg(test)]
+#[path = "error_tests.rs"]
+mod tests;

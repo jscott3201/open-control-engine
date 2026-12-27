@@ -11,7 +11,7 @@ fn a_receipt_copies_no_more_text_than_the_list_it_is_taken_from_holds() {
         )
     });
     let document = with_long_node("", &id, &format!("\"S231:hasInput\": [ {references} ]"));
-    Engine::new()
+    let _ = Engine::new()
         .load_cxf(MODEL.as_bytes())
         .expect("the model loads");
     let mut plain = Engine::new();
@@ -26,7 +26,7 @@ fn a_receipt_copies_no_more_text_than_the_list_it_is_taken_from_holds() {
     assert_eq!(diagnostics.len(), 1_024);
     let shown = displayed_id(&id);
     assert!(diagnostics.iter().all(|d| {
-        d.code == DiagCode::NonSubsetConstruct && d.subject.as_deref() == Some(&shown)
+        d.code == DiagCode::NonSubsetConstruct && d.subject.as_deref() == Some(shown.as_str())
     }));
     assert!(text(diagnostics) <= BUDGET);
     let records = failure.diagnostics().records();

@@ -1,5 +1,6 @@
 //! Public-only host composition of accepted-frame replay records. No implementation crate access.
 
+use crate::expected_error::expected;
 use crate::replay_oracle; // Shared helper, declared once in the binary root.
 
 use allocation_counter::measure;
@@ -16,7 +17,7 @@ fn accepted_inputs_survive_execution_reload_and_caller_buffer_reuse() {
     let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     // The owned receipt must preserve the caller's NaN payload bit for bit.
     engine.set_non_finite_input_policy(oce_api::NonFiniteInputPolicy::Admit);
-    engine.load_cxf(ADD).unwrap();
+    let _ = engine.load_cxf(ADD).unwrap();
     let mut observations = vec![
         (
             "urn:legacy-frame:b".to_owned(),
@@ -32,7 +33,7 @@ fn accepted_inputs_survive_execution_reload_and_caller_buffer_reuse() {
     drop(borrowed);
     observations.clear();
     let accepted = engine.execute_frame(plan).unwrap();
-    engine.load_cxf(ADD).unwrap();
+    let _ = engine.load_cxf(ADD).unwrap();
     assert_eq!(accepted.inputs().len(), 2);
     assert_eq!(accepted.inputs()[0].0, "urn:legacy-frame:a");
     assert!(accepted.inputs()[0].1.bit_eq(&Value::Real(-0.0)));
@@ -51,7 +52,7 @@ fn canonical_receipt_matches_independent_bytes_and_repeats_without_reexecution()
     assert_eq!(expected.len(), 391, "hand-counted wire size");
     for _ in 0..3 {
         let mut engine = Engine::new();
-        engine.load_cxf(ADD).unwrap();
+        let _ = engine.load_cxf(ADD).unwrap();
         let plan = engine
             .prepare_frame(
                 -0.0,
@@ -92,12 +93,12 @@ fn host_stream_continues_from_separate_snapshot_with_equal_times_and_exact_end_s
     // by the content tag. The host, not OCE, owns this loop and the separately supplied sidecar.
     let model = include_bytes!("fixtures/frame_pre.jsonld");
     let mut producer = Engine::new();
-    producer.load_cxf(model).unwrap();
+    let _ = producer.load_cxf(model).unwrap();
     let plan = producer.prepare_frame(-0.0, &[]).unwrap();
     assert_eq!(producer.execute_frame(plan).unwrap().sequence(), 1);
     let start_bytes = producer.state_snapshot().unwrap().into_bytes();
     let mut playback = Engine::new();
-    playback.load_cxf(model).unwrap();
+    let _ = playback.load_cxf(model).unwrap();
     playback
         .restore_state(&EngineStateSnapshot::from_bytes(&start_bytes).unwrap())
         .unwrap();
@@ -169,7 +170,7 @@ fn output_input_and_time_mismatches_are_exact_and_do_not_change_the_completed_en
     let bytes = replay_oracle::add();
     let expected = ReplayRecord::from_bytes(&bytes).unwrap();
     let mut engine = Engine::new();
-    engine.load_cxf(ADD).unwrap();
+    let _ = engine.load_cxf(ADD).unwrap();
     let entries: Vec<_> = expected
         .inputs()
         .iter()
@@ -179,14 +180,17 @@ fn output_input_and_time_mismatches_are_exact_and_do_not_change_the_completed_en
     let actual = engine.execute_frame(plan).unwrap();
     let end = engine.state_snapshot().unwrap();
     for (offset, error) in [
-        (replay_oracle::body_start() + 7, ReplayError::TimeMismatch),
+        (
+            replay_oracle::body_start() + 7,
+            expected!(ReplayError::TimeMismatch),
+        ),
         (
             replay_oracle::offset(&bytes, b"urn:legacy-frame:a") + 18 + 1,
-            ReplayError::InputMismatch { index: 0 },
+            expected!(ReplayError::InputMismatch { index: 0 }),
         ),
         (
             replay_oracle::offset(&bytes, b"urn:legacy-frame:y") + 18 + 1,
-            ReplayError::OutputMismatch { index: 0 },
+            expected!(ReplayError::OutputMismatch { index: 0 }),
         ),
     ] {
         let mut changed = bytes.clone();
@@ -194,7 +198,7 @@ fn output_input_and_time_mismatches_are_exact_and_do_not_change_the_completed_en
         replay_oracle::seal(&mut changed);
         for _ in 0..3 {
             let record = ReplayRecord::from_bytes(&changed).unwrap();
-            assert_eq!(record.verify(&actual), Err(error.clone()));
+            assert_eq!(record.verify(&actual), error);
             assert_eq!(engine.state_snapshot().unwrap().as_bytes(), end.as_bytes());
         }
     }
@@ -209,7 +213,7 @@ fn warning_records_match_hand_bytes_and_replay_without_severity_or_order_policy(
     );
     let mut engine = Engine::new();
     for _ in 0..3 {
-        engine
+        let _ = engine
             .load_cxf(include_bytes!("fixtures/assertion_model.jsonld"))
             .unwrap();
         let record = ReplayRecord::from_bytes(&expected).unwrap();
@@ -231,7 +235,7 @@ fn warning_records_match_hand_bytes_and_replay_without_severity_or_order_policy(
 #[test]
 fn stateful_inputs_replay_from_a_separate_start_sidecar_to_exact_end_bytes() {
     let mut source = Engine::new();
-    source
+    let _ = source
         .load_cxf(include_bytes!("fixtures/frame_delay.jsonld"))
         .unwrap();
     let entries = |v| {
@@ -244,7 +248,7 @@ fn stateful_inputs_replay_from_a_separate_start_sidecar_to_exact_end_bytes() {
     source.execute_frame(plan).unwrap();
     let sidecar = source.state_snapshot().unwrap();
     let mut playback = Engine::new();
-    playback
+    let _ = playback
         .load_cxf(include_bytes!("fixtures/frame_delay.jsonld"))
         .unwrap();
     playback
@@ -278,7 +282,7 @@ fn host_eligibility_refusals_preserve_fresh_and_advanced_state_and_restore_windo
     let payload = replay_oracle::hex(include_str!("fixtures/replay_add.hex"));
     for advanced in [false, true] {
         let mut engine = Engine::new();
-        engine.load_cxf(ADD).unwrap();
+        let _ = engine.load_cxf(ADD).unwrap();
         if advanced {
             let frame = engine
                 .prepare_frame(
@@ -297,18 +301,20 @@ fn host_eligibility_refusals_preserve_fresh_and_advanced_state_and_restore_windo
             (
                 replay_oracle::DESCRIPTOR.replace("io-schema:1", "io-schema:2"),
                 None,
-                ReplayError::DescriptorMismatch(oce_api::CompatibilityMismatch::IoSchema),
+                expected!(ReplayError::DescriptorMismatch {
+                    0: oce_api::CompatibilityMismatch::IoSchema
+                }),
             ),
             (
-                replay_oracle::DESCRIPTOR.into(),
+                replay_oracle::DESCRIPTOR.to_owned(),
                 Some(("foreign", std::env::consts::OS)),
-                ReplayError::TargetMismatch,
+                expected!(ReplayError::TargetMismatch),
             ),
         ] {
             let bytes = replay_oracle::assemble(&text, target, &payload);
             for _ in 0..3 {
                 let record = ReplayRecord::from_bytes(&bytes).unwrap();
-                assert_eq!(record.check_compatible(&descriptor), Err(cause.clone()));
+                assert_eq!(record.check_compatible(&descriptor), cause);
                 assert_eq!(
                     engine.state_snapshot().unwrap().as_bytes(),
                     before.as_bytes()
@@ -318,9 +324,10 @@ fn host_eligibility_refusals_preserve_fresh_and_advanced_state_and_restore_windo
         if advanced {
             assert!(matches!(
                 engine.restore_state(&before),
-                Err(oce_api::OcError::State(
-                    oce_api::EngineStateError::DurableTargetAdvanced
-                ))
+                Err(oce_api::OcError::State {
+                    0: oce_api::EngineStateError::DurableTargetAdvanced,
+                    ..
+                })
             ));
         } else {
             engine.restore_state(&before).unwrap();

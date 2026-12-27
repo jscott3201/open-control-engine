@@ -101,9 +101,10 @@ mod image {
         if Executable::from_blob(BLOB).is_ok()
             && matches!(
                 CheckedExecutable::from_blob(BLOB),
-                Err(CheckedBlobError::Checked(
-                    CheckedLoadError::Reservation { .. }
-                ))
+                Err(CheckedBlobError::Checked {
+                    0: CheckedLoadError::Reservation { .. },
+                    ..
+                })
             )
         {
             write(b"PASS reference decode; checked reservation refused at 32768 octets\n");

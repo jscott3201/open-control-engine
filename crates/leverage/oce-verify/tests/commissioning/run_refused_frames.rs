@@ -228,5 +228,5 @@ fn an_engine_refusal_is_the_same_error_for_every_chunk_size() {
     );
     assert_eq!(errors[0].frame_index(), Some(2));
     // The fixture itself is not refused.
-    commissioned(&super::run_spec(), &run_inputs(&[]));
+    let _ = commissioned(&super::run_spec(), &run_inputs(&[]));
 }

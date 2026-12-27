@@ -43,11 +43,48 @@ impl std::error::Error for LoadErrorContext {
 }
 
 /// The single typed error returned by every fallible `oce-api` operation.
+///
+/// A later version can add a variant, or a field to one (issue #1379). So a `match` in another crate
+/// ends the fields in `..`, calls a field without a name by its number, and has a last arm. No other
+/// crate can write out a variant with fields: a host's test takes a real error from an engine that
+/// refuses.
+///
+/// ```
+/// use oce_api::{Engine, OcError, Value};
+///
+/// # fn main() -> Result<(), OcError> {
+/// # let mut engine = Engine::new();
+/// # let _ = engine.load_cxf(include_bytes!("../tests/fixtures/previous_time_layout/proof.jsonld"))?;
+/// engine.halt()?;
+/// let error = engine.set_param("urn:site#no-such-parameter", Value::Real(1.0)).unwrap_err();
+/// let shown = match &error {
+///     OcError::UnknownPoint { 0: path, .. } => format!("correct the path {path}"),
+///     OcError::ParamType { path, .. } => format!("correct the type of {path}"),
+///     other => other.to_string(), // also each variant that a later version adds
+/// };
+/// assert_eq!(shown, "correct the path urn:site#no-such-parameter");
+/// # Ok(())
+/// # }
+/// ```
+///
+/// ```compile_fail,E0638
+/// fn path(error: &oce_api::OcError) -> Option<&str> {
+///     match error {
+///         oce_api::OcError::ParamType { path } => Some(path),
+///         _ => None,
+///     }
+/// }
+/// ```
+///
+/// ```compile_fail,E0639
+/// let error = oce_api::OcError::Load { detail: String::new() };
+/// ```
 #[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
 pub enum OcError {
     /// Checked initialization failed before installation of the new model.
     #[error("checked load at {}: {reason}", display_subject(.subject.as_deref()))]
+    #[non_exhaustive]
     CheckedLoad {
         /// Authored instance IRI when the refusal names a block.
         subject: Option<std::sync::Arc<str>>,
@@ -56,6 +93,7 @@ pub enum OcError {
     },
     /// Checked evaluation refused the frame. The clock and last accepted image are unchanged.
     #[error("numeric fault at {}: {fault}", display_subject(.subject.as_deref()))]
+    #[non_exhaustive]
     Numeric {
         /// Canonical boundary path or authored block IRI when available.
         subject: Option<std::sync::Arc<str>>,
@@ -68,10 +106,12 @@ pub enum OcError {
     WarningStorage,
     /// A checked driver refusal without a more specific facade translation.
     #[error("checked frame refused: {0}")]
+    #[non_exhaustive]
     CheckedFrame(oce_graph::frame::CheckedFrameError),
     /// Serialized CXF exceeded the engine's byte limit, before parsing or engine mutation.
     /// Carries counts only, never input content; has no source or structured diagnostics.
     #[error("serialized CXF size {actual_bytes} bytes exceeds limit {limit_bytes} bytes")]
+    #[non_exhaustive]
     CxfTooLarge {
         /// Length of the supplied serialized byte slice.
         actual_bytes: usize,
@@ -80,6 +120,7 @@ pub enum OcError {
     },
     /// A requested admission limit exceeded the supported maximum; configuration is unchanged.
     #[error("CXF byte limit {actual_bytes} exceeds supported maximum {limit_bytes}")]
+    #[non_exhaustive]
     CxfByteLimitTooLarge {
         /// Requested configuration value in bytes.
         actual_bytes: usize,
@@ -88,12 +129,15 @@ pub enum OcError {
     },
     /// A CXF ingest failure.
     #[error("CXF ingest error: {0}")]
+    #[non_exhaustive]
     Cxf(#[from] oce_cxf::CxfError),
     /// A loader-conformance failure.
     #[error("validation failed: {0}")]
+    #[non_exhaustive]
     Validate(#[from] oce_validate::ValidationError),
     /// A model build/schedule failure (algebraic loop, etc.).
     #[error("model build/schedule error: {0}")]
+    #[non_exhaustive]
     Build(#[from] oce_graph::BuildError),
     /// A failed load with earlier-stage diagnostics or warnings admitted by the failing
     /// semantic stage.
@@ -103,9 +147,11 @@ pub enum OcError {
     /// completed-stage findings, then any admitted semantic warnings, then terminal errors, without retaining
     /// a second copy of the terminal payload.
     #[error(transparent)]
+    #[non_exhaustive]
     LoadContext(LoadErrorContext),
     /// A generic load failure (also the typed surface for deferred load paths).
     #[error("load failed: {detail}")]
+    #[non_exhaustive]
     Load {
         /// Human-readable detail.
         detail: String,
@@ -113,6 +159,7 @@ pub enum OcError {
     /// `set_param` or `set_params` attempted while `Running` (CDL §7.4.2: params never change while
     /// advancing).
     #[error("cannot set parameter '{path}' while Running; halt() first (CDL §7.4.2)")]
+    #[non_exhaustive]
     ParamWhileRunning {
         /// The dotted instance path of the parameter.
         path: String,
@@ -129,6 +176,7 @@ pub enum OcError {
         quoted_identifier(path),
         first_finding(findings)
     )]
+    #[non_exhaustive]
     ParamRange {
         /// The dotted instance path of the parameter.
         path: String,
@@ -142,9 +190,11 @@ pub enum OcError {
     /// not judged until the named causes are corrected. A list of one change gives the
     /// error of `set_param` instead. [`OcError::diagnostics`] returns the findings of every cause.
     #[error("{0}")]
+    #[non_exhaustive]
     ParamsRefused(crate::RefusedParams),
     /// A `set_param` value whose type does not match the parameter's declared type (no coercion).
     #[error("parameter '{path}' type mismatch")]
+    #[non_exhaustive]
     ParamType {
         /// The dotted instance path of the parameter.
         path: String,
@@ -171,12 +221,14 @@ pub enum OcError {
          block's schedule shape (its feedthrough, or which inputs it reads when it fires); reload \
          required (CDL §7.7.4)"
     )]
+    #[non_exhaustive]
     ParamStructural {
         /// The dotted instance path of the parameter.
         path: String,
     },
     /// `t_now` was NaN or infinite (host error; CDL §7.16 time is a finite real).
     #[error("non-finite tick time: t_now={now}")]
+    #[non_exhaustive]
     NonFiniteTime {
         /// The supplied (non-finite) time.
         now: f64,
@@ -185,6 +237,7 @@ pub enum OcError {
     /// elapsed-time difference against another accepted time could overflow (host error;
     /// checked for every model, whatever its blocks).
     #[error("frame time out of range: |t_now={now:e}| exceeds {limit:e}")]
+    #[non_exhaustive]
     TimeOutOfRange {
         /// The supplied (finite) time.
         now: f64,
@@ -193,6 +246,7 @@ pub enum OcError {
     },
     /// `t_now` went backwards (host error; CDL §7.16 monotonic time).
     #[error("time regression: t_now={now} < previous {prev}")]
+    #[non_exhaustive]
     TimeRegression {
         /// The supplied (too-small) time.
         now: f64,
@@ -204,6 +258,7 @@ pub enum OcError {
     /// Defensive: accepted and restored clocks are both bounded by
     /// [`crate::MAX_FRAME_TIME_MAGNITUDE`], so no public sequence of calls produces it today.
     #[error("non-finite time step: t_now={now} - previous {prev} is not finite")]
+    #[non_exhaustive]
     NonFiniteTimeStep {
         /// The supplied (finite) time.
         now: f64,
@@ -213,6 +268,7 @@ pub enum OcError {
     /// A sampled clock cannot represent this finite time, or adding a positive Stage
     /// hold leaves it unchanged. Changing inputs alone cannot make this frame admissible.
     #[error("model time cannot be represented by loaded block state: t_now={now}")]
+    #[non_exhaustive]
     ModelTimeUnrepresentable {
         /// Finite time refused before any engine mutation.
         now: f64,
@@ -222,9 +278,11 @@ pub enum OcError {
     /// (e.g. `get_output` on an input point). Also returned by
     /// the parameter surface for a path that is not a parameter.
     #[error("unknown point/connector '{0}'")]
+    #[non_exhaustive]
     UnknownPoint(String),
     /// A staged input value whose type does not match the target connector (no coercion; `01` §5).
     #[error("input type mismatch for '{0}'")]
+    #[non_exhaustive]
     InputType(String),
     /// A prepared frame or a [`crate::FrameSlots`] map belongs to another engine or a superseded
     /// executable incarnation (a successful reload or a dirty parameter resume); nothing is
@@ -236,6 +294,7 @@ pub enum OcError {
     FrameSequenceExhausted,
     /// Complete-frame key is unknown; payload is bounded and does not retain the supplied key.
     #[error("unknown frame input '{prefix}' ({bytes} UTF-8 bytes)")]
+    #[non_exhaustive]
     FrameUnknownInput {
         /// At most the first 64 UTF-8 bytes, cut at a character boundary.
         prefix: String,
@@ -244,6 +303,7 @@ pub enum OcError {
     },
     /// Complete-frame key names an output or an internal driven input, not a boundary input.
     #[error("frame key is not a boundary input '{prefix}' ({bytes} UTF-8 bytes)")]
+    #[non_exhaustive]
     FrameNotInput {
         /// At most the first 64 UTF-8 bytes, cut at a character boundary.
         prefix: String,
@@ -252,14 +312,17 @@ pub enum OcError {
     },
     /// One canonical boundary input was supplied more than once, even with identical values.
     #[error("duplicate frame input '{0}'")]
+    #[non_exhaustive]
     FrameDuplicateInput(String),
     /// One required canonical boundary input was omitted; no hold-last or seed substitution.
     #[error("missing frame input '{0}'")]
+    #[non_exhaustive]
     FrameMissingInput(String),
     /// A slot-indexed frame ([`crate::Engine::execute_slots`]) supplied more values than the
     /// executable has input slots. Refused before any value is read; nothing is staged. A frame
     /// with fewer values is [`Self::FrameMissingInput`] instead, naming the first absent slot.
     #[error("{found} frame input values supplied for {expected} input slots")]
+    #[non_exhaustive]
     FrameExtraInputs {
         /// The executable's input slot count.
         expected: usize,
@@ -272,9 +335,11 @@ pub enum OcError {
     /// (for example a sensor-fault fallback) or does not execute the frame. Never returned under
     /// [`crate::NonFiniteInputPolicy::Admit`].
     #[error("non-finite Real value for input '{0}'; the host must substitute a finite value")]
+    #[non_exhaustive]
     InputNonFinite(String),
     /// Exact type matched but the value violates the canonical input's declared domain.
     #[error("input value outside declared domain for '{0}'")]
+    #[non_exhaustive]
     InputDomain(String),
     /// A checkpoint, snapshot, restore or run-seed conversion failure
     /// ([`crate::EngineStateError::NotPristine`] for a non-pristine source).
@@ -289,11 +354,13 @@ pub enum OcError {
     /// public load path builds one. [`crate::Engine::state_snapshot`] does not look for them again,
     /// except for the state contract.
     #[error(transparent)]
+    #[non_exhaustive]
     State(#[from] crate::state::EngineStateError),
     /// The loaded executable cannot be compiled to a compiled-schedule blob, or the blob it
     /// produced did not decode ([`crate::Engine::compile_blob`]); or bytes given to
     /// [`crate::inspect_blob`] are not a blob this build reads.
     #[error("compiled-schedule blob: {0}")]
+    #[non_exhaustive]
     Blob(#[from] crate::BlobError),
     /// A model has no canonical content id ([`crate::ContentIdError`]).
     ///
@@ -303,6 +370,7 @@ pub enum OcError {
     /// block; no public load path builds one. [`crate::Engine::content_id`] returns it for the
     /// same reasons.
     #[error("canonical content id: {0}")]
+    #[non_exhaustive]
     ContentId(#[from] crate::ContentIdError),
 }
 
@@ -371,7 +439,7 @@ impl OcError {
     #[must_use]
     pub fn diagnostics(&self) -> &[Diagnostic] {
         match self {
-            Self::Cxf(oce_cxf::CxfError::Validation(diagnostics)) => diagnostics,
+            Self::Cxf(oce_cxf::CxfError::Validation { 0: diagnostics, .. }) => diagnostics,
             Self::Validate(error) => &error.diagnostics,
             Self::ParamRange { findings, .. } => findings,
             Self::ParamsRefused(refused) => refused.findings(),
@@ -501,5 +569,31 @@ mod tests {
         assert_eq!(count, 2);
         assert_eq!(allocations.count_total, 0, "{allocations:?}");
         assert_eq!(allocations.bytes_total, 0, "{allocations:?}");
+    }
+
+    /// The message of a refusal is cut to a fixed length, however long the names in it are; the
+    /// finding is not.
+    #[test]
+    fn the_message_of_a_refused_change_has_a_bounded_length() {
+        let refusal = |path: String, message: String| OcError::ParamRange {
+            path,
+            findings: vec![Diagnostic::error(DiagCode::ParameterOutOfRange, message)],
+        };
+        let long = refusal("p".repeat(100_000), "m".repeat(100_000));
+        let (path, message) = ("p".repeat(509), "m".repeat(509));
+        assert_eq!(
+            long.to_string(),
+            format!("a load would refuse this value of '{path}…': {message}…")
+        );
+        assert_eq!(long.diagnostics()[0].message.len(), 100_000);
+        // A control character in a path that a document gives is shown escaped.
+        let hidden = refusal("a\u{202e}b".to_owned(), "m".to_owned()).to_string();
+        assert!(!hidden.contains('\u{202e}'), "{hidden}");
+        // The engine never makes a refusal without a finding, but a host can take the findings out.
+        let bare = OcError::ParamRange {
+            path: "p".to_owned(),
+            findings: Vec::new(),
+        };
+        assert_eq!(bare.to_string(), "a load would refuse this value of 'p'");
     }
 }

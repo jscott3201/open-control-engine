@@ -184,10 +184,11 @@ pub struct DiagnosticRow {
     pub level: AssertLevel,
 }
 
-/// The closed class of an engine refusal, the part of it the canonical bytes record. The facade
+/// The class of an engine refusal, the part of it the canonical bytes record. The facade
 /// error's display text is kept beside it in memory only, so a wording change in the facade moves
 /// no golden.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum EngineRefusal {
     /// `OcError::InputType`: a value of the wrong type (a custom source can lend one).
     InputType,
@@ -221,9 +222,9 @@ impl EngineRefusal {
     #[must_use]
     pub fn of(error: &OcError) -> Self {
         match error {
-            OcError::InputType(_) => Self::InputType,
-            OcError::InputNonFinite(_) => Self::InputNonFinite,
-            OcError::InputDomain(_) => Self::InputDomain,
+            OcError::InputType { .. } => Self::InputType,
+            OcError::InputNonFinite { .. } => Self::InputNonFinite,
+            OcError::InputDomain { .. } => Self::InputDomain,
             OcError::NonFiniteTime { .. } => Self::NonFiniteTime,
             OcError::TimeOutOfRange { .. } => Self::TimeOutOfRange,
             OcError::TimeRegression { .. } => Self::TimeRegression,
@@ -244,9 +245,11 @@ impl EngineRefusal {
 
 /// Why a frame was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RefusalCause {
     /// Replay refused it: the first input (in slot order) that was missing and could not be
     /// substituted.
+    #[non_exhaustive]
     MissingInput {
         /// The input slot.
         slot: usize,
@@ -254,8 +257,9 @@ pub enum RefusalCause {
         path: String,
     },
     /// The engine refused it.
+    #[non_exhaustive]
     Engine {
-        /// The closed class of the refusal (in the canonical bytes).
+        /// The class of the refusal (in the canonical bytes).
         refusal: EngineRefusal,
         /// `OcError`'s display text (in memory only, never in the canonical bytes).
         message: String,
@@ -268,6 +272,7 @@ pub enum RefusalCause {
 /// The first live non-finite value of a refused checked frame: the facade's `OcError::Numeric`,
 /// kept typed so a caller reads the block and the site without parsing a message.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct NumericRefusal {
     /// The canonical boundary path or the authored block IRI, when the engine has one. Shared
     /// with the engine's own table, so a refusal row holds no copy of it.
@@ -281,7 +286,7 @@ impl NumericRefusal {
     #[must_use]
     pub fn of(error: &OcError) -> Option<Self> {
         match error {
-            OcError::Numeric { subject, fault } => Some(Self {
+            OcError::Numeric { subject, fault, .. } => Some(Self {
                 subject: subject.clone(),
                 fault: *fault,
             }),

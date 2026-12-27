@@ -96,7 +96,7 @@ fn reset_pid(member: &'static str, feedback: bool) -> Doc {
 
 fn load(doc: &Doc) -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(&doc.bytes()).expect("loads");
+    let _ = engine.load_cxf(&doc.bytes()).expect("loads");
     engine
 }
 
@@ -122,7 +122,7 @@ fn bits(values: &[f64]) -> Vec<u64> {
 
 fn assert_structural<T: std::fmt::Debug>(result: Result<T, OcError>, what: &str) {
     match result {
-        Err(OcError::ParamStructural { path }) => assert_eq!(path, controller_type(), "{what}"),
+        Err(OcError::ParamStructural { path, .. }) => assert_eq!(path, controller_type(), "{what}"),
         other => panic!("{what}: expected ParamStructural, got {other:?}"),
     }
 }
@@ -156,13 +156,13 @@ fn pd_to_pi_with_a_late_declared_trigger_is_refused_and_the_engine_stays_usable(
 
     // Usable: a later valid edit and resume behave as on an engine that never saw the refusal.
     engine.set_param(&iri("pid.k"), Value::Real(2.0)).unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     let mut never_refused = load(&reset_pid("PD", false));
     never_refused.halt().unwrap();
     never_refused
         .set_param(&iri("pid.k"), Value::Real(2.0))
         .unwrap();
-    never_refused.resume().unwrap();
+    let _ = never_refused.resume().unwrap();
     assert_eq!(run_frames(&mut engine), run_frames(&mut never_refused));
 }
 
@@ -187,7 +187,7 @@ fn feedback_loaded_as_pd_cannot_be_switched_to_a_mode_that_refuses_it() {
                 .bit_eq(&mode("PD"))
         );
     }
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     run_frames(&mut engine);
 }
 
@@ -219,7 +219,7 @@ fn pi_to_pid_and_back_is_accepted_and_runs_like_a_fresh_load() {
         run_frames(&mut engine);
         engine.halt().unwrap();
         engine.set_param(&controller_type(), mode(to)).unwrap();
-        engine.resume().unwrap();
+        let _ = engine.resume().unwrap();
         let mut fresh = load(&reset_pid(to, false));
         assert_eq!(
             run_frames(&mut engine),
@@ -257,7 +257,7 @@ fn the_guard_judges_the_cumulative_pending_edits_of_the_block() {
     );
     // An edit after the refused one is judged with the pending PID: another parameter is fine.
     engine.set_param(&iri("pid.Td"), Value::Real(0.25)).unwrap();
-    engine.resume().unwrap();
+    let _ = engine.resume().unwrap();
     assert_eq!(engine.mode(), RunMode::Running);
 }
 
@@ -286,6 +286,6 @@ fn pid_controller_type_edits_stay_settable() {
         engine
             .set_param(&controller_type(), mode(to))
             .unwrap_or_else(|err| panic!("PI -> {to}: {err:?}"));
-        engine.resume().unwrap();
+        let _ = engine.resume().unwrap();
     }
 }

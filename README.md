@@ -116,7 +116,10 @@ const ECONOMIZER: &str = "http://example.org#g36.ahu_economizer";
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut engine = Engine::new(); // A pure engine: no storage backend, no database.
     let cxf_bytes = std::fs::read("crates/oce-cxf/tests/fixtures/g36/ahu_economizer.jsonld")?;
-    engine.load_cxf(&cxf_bytes)?;
+    let (report, _model) = engine.load_cxf(&cxf_bytes)?;
+    for warning in &report.warnings {
+        println!("warning {}: {}", warning.code, warning.message);
+    }
 
     // The host owns cadence and supplies every required observation on each frame.
     for index in 0..=4 {

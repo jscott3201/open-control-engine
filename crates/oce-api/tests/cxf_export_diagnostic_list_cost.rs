@@ -60,7 +60,7 @@ fn exported(graph: &ModelGraph) -> (Vec<Diagnostic>, AllocationInfo) {
     let mut result = None;
     let info = measure(|| result = Some(export_with_report(graph)));
     match result.expect("the export ran") {
-        Err(CxfError::Validation(diagnostics)) => (diagnostics, info),
+        Err(CxfError::Validation { 0: diagnostics, .. }) => (diagnostics, info),
         Err(other) => panic!("not a validation refusal: {other}"),
         Ok(_) => panic!("the export succeeded"),
     }

@@ -192,7 +192,10 @@ pub(crate) fn a_snapshot_whose_condition_word_breaks_the_equality_is_refused() {
     // #874's build stored, is refused with the typed error that names the block and the word.
     restore(0).expect("the captured region restores");
     match restore(1) {
-        Err(OcError::State(EngineStateError::InvalidBlockState { block, detail })) => {
+        Err(OcError::State {
+            0: EngineStateError::InvalidBlockState { block, detail, .. },
+            ..
+        }) => {
             assert!(block.ends_with("stage_settled.sta"), "{block}");
             assert!(detail.contains("when-condition word"), "{detail}");
         }
@@ -201,7 +204,10 @@ pub(crate) fn a_snapshot_whose_condition_word_breaks_the_equality_is_refused() {
     // A word outside the Boolean domain is refused by the domain check first.
     assert!(matches!(
         restore(2),
-        Err(OcError::State(EngineStateError::InvalidBlockState { .. }))
+        Err(OcError::State {
+            0: EngineStateError::InvalidBlockState { .. },
+            ..
+        })
     ));
 }
 
@@ -289,7 +295,10 @@ fn restore_with_words(source: &Engine, original: &[u64], words: [u64; 7]) -> Res
 /// The refusal must be `InvalidBlockState` on the stage, naming `rule`.
 fn assert_refused_naming(result: Result<(), OcError>, rule: &str) {
     match result {
-        Err(OcError::State(EngineStateError::InvalidBlockState { block, detail })) => {
+        Err(OcError::State {
+            0: EngineStateError::InvalidBlockState { block, detail, .. },
+            ..
+        }) => {
             assert!(block.ends_with("stage_settled.sta"), "{block}");
             assert!(detail.contains(rule), "{detail}");
         }
@@ -309,7 +318,7 @@ fn assert_blob_refuses(frames: &[(f64, f64)], words: [u64; 7]) {
     let own = executable.state_words().to_vec();
     assert!(matches!(
         executable.restore_state_words(&words),
-        Err(StateWordsRefusal::InvalidRegion { block: 0 })
+        Err(StateWordsRefusal::InvalidRegion { block: 0, .. })
     ));
     assert_eq!(executable.state_words(), own.as_slice());
 }
@@ -453,7 +462,8 @@ pub(crate) fn a_resealed_latch_fails_even_at_its_own_clock_on_either_sign() {
             ] {
                 let make = || {
                     let mut e = Engine::with_execution_mode(mode);
-                    e.load_cxf(DOCUMENT.replace("\"2\"", &format!("\"{n}\"")).as_bytes())
+                    let _ = e
+                        .load_cxf(DOCUMENT.replace("\"2\"", &format!("\"{n}\"")).as_bytes())
                         .unwrap();
                     e
                 };
@@ -521,7 +531,7 @@ pub(crate) fn four_weeks_offline_preserve_stage_edges_across_named_slot_and_blob
     let snapshot = live.state_snapshot().unwrap();
     let checkpoint = live.checkpoint().unwrap();
     let mut checked_named = Engine::with_execution_mode(oce_api::ExecutionMode::Checked);
-    checked_named.load_cxf(DOCUMENT.as_bytes()).unwrap();
+    let _ = checked_named.load_cxf(DOCUMENT.as_bytes()).unwrap();
     checked_named.restore_checkpoint(&checkpoint).unwrap();
     let mut reference_slots = loaded();
     reference_slots.restore_checkpoint(&checkpoint).unwrap();
@@ -529,7 +539,7 @@ pub(crate) fn four_weeks_offline_preserve_stage_edges_across_named_slot_and_blob
     let mut named = loaded();
     named.restore_state(&snapshot).unwrap();
     let mut slotted = Engine::with_execution_mode(oce_api::ExecutionMode::Checked);
-    slotted.load_cxf(DOCUMENT.as_bytes()).unwrap();
+    let _ = slotted.load_cxf(DOCUMENT.as_bytes()).unwrap();
     slotted.restore_state(&snapshot).unwrap();
     let slots = slotted.frame_slots().unwrap();
     // The gap expires the old hold. No second firing until a full second
@@ -574,18 +584,18 @@ pub(crate) fn four_weeks_offline_preserve_stage_edges_across_named_slot_and_blob
 pub(crate) fn infinite_deadline_is_not_a_latch_and_checked_restore_still_refuses_it() {
     let doc = DOCUMENT.replace("\"1.0\"", "\"1.7976931348623157e308\"");
     let mut source = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    source.load_cxf(doc.as_bytes()).unwrap();
+    let _ = source.load_cxf(doc.as_bytes()).unwrap();
     let ran = run(&mut source, &[(4e307, 0.8)]);
     assert_eq!(ran[0].1[1], f64::INFINITY.to_bits());
     assert_eq!(ran[0].1[6], 0);
     let snapshot = source.state_snapshot().unwrap();
     let mut target = Engine::with_execution_mode(oce_api::ExecutionMode::Checked);
-    target.load_cxf(doc.as_bytes()).unwrap();
+    let _ = target.load_cxf(doc.as_bytes()).unwrap();
     let before = target.state_snapshot().unwrap();
     assert!(
-        matches!(target.restore_state(&snapshot), Err(OcError::State(
+        matches!(target.restore_state(&snapshot), Err(OcError::State { 0: 
         EngineStateError::Numeric { fault, .. }
-    )) if fault.kind == oce_api::NumericKind::PositiveInfinity)
+    , .. }) if fault.kind == oce_api::NumericKind::PositiveInfinity)
     );
     assert_eq!(
         target.state_snapshot().unwrap().as_bytes(),

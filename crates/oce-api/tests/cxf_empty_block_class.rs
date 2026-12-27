@@ -29,7 +29,7 @@ fn a_block_whose_type_names_no_class_is_refused_at_import_and_loads_nothing() {
     let bytes = serde_json::to_vec(&doc).expect("serialize");
     let mut engine = Engine::new();
     let error = engine.load_cxf(&bytes).expect_err("refused");
-    assert!(matches!(error, OcError::Cxf(_)), "{error:?}");
+    assert!(matches!(error, OcError::Cxf { .. }), "{error:?}");
     assert_eq!(
         error.diagnostics(),
         [Diagnostic::error(

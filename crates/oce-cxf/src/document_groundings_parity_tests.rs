@@ -240,7 +240,7 @@ fn cached_dependencies_survive_exhaustion_but_unpaid_parses_are_never_cached() {
     oce_expr::with_eval_budget(8, || {
         assert!(matches!(
             cache.identifier_heads(node, value, text),
-            Err(oce_expr::ExprError::ExpressionTooExpensive { limit: 8 })
+            Err(oce_expr::ExprError::ExpressionTooExpensive { limit: 8, .. })
         ));
         assert_eq!(oce_expr::eval_fuel_remaining(), Some(8));
     });
@@ -481,7 +481,7 @@ fn a_kept_string_is_the_literal_and_a_kept_error_quotes_at_most_its_text() {
 fn refused_after(text: &str) -> (u64, u64) {
     oce_expr::with_eval_budget(MAX_DOCUMENT_EVAL_FUEL, || {
         let before = oce_expr::eval_fuel_remaining().expect("metered");
-        let Err(oce_expr::ExprError::ExpressionTooExpensive { limit }) =
+        let Err(oce_expr::ExprError::ExpressionTooExpensive { limit, .. }) =
             oce_expr::eval_str_finite(text, &ParamScope::empty())
         else {
             panic!("{text} is refused for its cost")

@@ -338,7 +338,7 @@ fn the_funnels_worst_exceedance_and_half_sizes_follow_the_notes_formulas() {
 fn the_engine_series_is_what_a_plain_frame_loop_over_the_facade_gives() {
     let run = commissioned(&run_spec(), &run_inputs(&[]));
     let mut engine = oce_api::Engine::new();
-    engine.load_cxf(&support::subject("plant")).expect("loads");
+    let _ = engine.load_cxf(&support::subject("plant")).expect("loads");
     let rows = [
         (0.0, 20.0, 1.0, true, 1, 50.0),
         (10.0, 21.0, 1.0, true, 2, 50.0),

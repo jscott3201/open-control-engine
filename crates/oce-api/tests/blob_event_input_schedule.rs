@@ -34,6 +34,7 @@
 //! with the test-side writer (`blob_image::Image`), so the refusal it observes is still the one
 //! it is about, on a blob that is otherwise this build's.
 
+use crate::expected_error::expected;
 use oce_api::BlobError;
 use oce_graph::blob::{ENGINE_VERSION, EngineVersion, ScheduleFault, decode};
 
@@ -51,7 +52,7 @@ const WRITTEN_BY: EngineVersion = EngineVersion {
 fn past_the_version_check(fixture: &[u8]) -> Vec<u8> {
     assert_eq!(
         decode(fixture).err(),
-        Some(BlobError::EngineVersionMismatch {
+        expected!(BlobError::EngineVersionMismatch {
             found: WRITTEN_BY,
             expected: ENGINE_VERSION,
         })
@@ -167,6 +168,7 @@ fn a_blob_scheduling_a_reset_pid_before_its_trigger_producer_is_refused() {
         Err(BlobError::InvalidSchedule {
             position: 0,
             fault: ScheduleFault::EmitBefore,
+            ..
         }) => {}
         Err(other) => panic!("expected InvalidSchedule EmitBefore at position 0, got {other:?}"),
         Ok(_) => panic!("a blob with the trigger producer after its reader was accepted"),
@@ -213,7 +215,7 @@ fn the_refused_blob_differs_from_the_current_golden_only_by_its_schedule() {
     assert_eq!(old.instances, current.instances);
     assert_eq!(
         old.decode_refusal,
-        Some(BlobError::InvalidSchedule {
+        expected!(BlobError::InvalidSchedule {
             position: 0,
             fault: ScheduleFault::EmitBefore,
         })

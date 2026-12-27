@@ -123,14 +123,17 @@ pub const NON_FINITE_WORDS: &[&str] = &["nan", "inf", "infinity"];
 
 /// Why a name is not a valid identifier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum IdentifierError {
     /// The name is empty.
     Empty,
     /// The name is longer than [`MAX_IDENTIFIER_BYTES`]; carries its length in bytes.
+    #[non_exhaustive]
     TooLong(usize),
     /// The first character is not an ASCII letter or `_`.
     BadStart,
     /// A character is not an ASCII letter, digit or `_` (a dot included); carries its byte offset.
+    #[non_exhaustive]
     BadCharacter(usize),
     /// The name is a Modelica reserved word.
     ReservedWord,
@@ -255,16 +258,19 @@ impl fmt::Display for Identifier {
 
 /// Why a provenance id is malformed (decision 5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ProvenanceIdError {
     /// The id is empty; an absent `derived_from` is `None`, not an empty id.
     Empty,
     /// The id is longer than [`MAX_PROVENANCE_ID_BYTES`]; carries its length in bytes.
+    #[non_exhaustive]
     TooLong(usize),
     /// There is no lowercase format prefix (`[a-z][a-z0-9]*`) before the first colon.
     BadPrefix,
     /// Nothing follows the colon.
     EmptyBody,
     /// A byte is not printable non-space ASCII; carries its byte offset.
+    #[non_exhaustive]
     BadCharacter(usize),
 }
 

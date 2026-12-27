@@ -139,7 +139,7 @@ pub(crate) fn decided(guard: &str) -> Decision {
 /// The guard's refusal, every diagnostic on `cond`, panicking when it is decided.
 pub(crate) fn refused(guard: &str) -> Vec<Diagnostic> {
     match import(&guarded(guard)) {
-        Err(CxfError::Validation(diagnostics)) => {
+        Err(CxfError::Validation { 0: diagnostics, .. }) => {
             let cond = format!("{MODEL}.cond");
             for diagnostic in &diagnostics {
                 assert_eq!(

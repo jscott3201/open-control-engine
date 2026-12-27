@@ -109,7 +109,7 @@ pub struct CheckedRefusal {
     pub t: f64,
     /// The refused tick, counted from zero.
     pub tick: u64,
-    /// The closed class of the refusal ([`crate::engine_refusal_class`]): `numeric` for a
+    /// The class of the refusal ([`crate::engine_refusal_class`]): `numeric` for a
     /// non-finite value, or the class of a refusal both modes make (`input-domain`).
     pub refusal: EngineRefusal,
     /// The first live non-finite value, for the class `numeric`.
@@ -198,7 +198,7 @@ impl CheckedRefusal {
     #[must_use]
     pub fn site(&self) -> Option<String> {
         Some(match self.origin()? {
-            NumericOrigin::BoundaryInput { slot } => format!("boundary input {slot}"),
+            NumericOrigin::BoundaryInput { slot, .. } => format!("boundary input {slot}"),
             NumericOrigin::Block { site, .. } => match site {
                 NumericSite::Input(port) => format!("input port {port}"),
                 NumericSite::Output(port) => format!("output port {port}"),

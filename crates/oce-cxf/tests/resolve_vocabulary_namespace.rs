@@ -55,7 +55,7 @@ fn outcome(doc: &[u8]) -> String {
 
 fn refusal(doc: &[u8]) -> Vec<Diagnostic> {
     match import_cxf(doc, &ResolveOptions::default()) {
-        Err(CxfError::Validation(diags)) => diags,
+        Err(CxfError::Validation { 0: diags, .. }) => diags,
         other => panic!("expected a resolver refusal, got {other:?}"),
     }
 }

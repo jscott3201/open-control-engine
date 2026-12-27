@@ -1,8 +1,8 @@
 //! The public load, frame, rebuild and continuation contracts of checked execution.
 
 use oce_api::{
-    CheckedLoadError, Engine, ExecutionMode, NonFiniteInputPolicy, NumericFault, NumericKind,
-    NumericOrigin, NumericPass, NumericSite, OcError, Value,
+    CheckedLoadError, Engine, EngineStateError, ExecutionMode, NonFiniteInputPolicy, NumericFault,
+    NumericKind, NumericOrigin, NumericPass, NumericSite, OcError, Value,
 };
 
 use crate::parameter_documents::{Shape, document, source, value};
@@ -94,8 +94,8 @@ fn default_constructors_and_both_load_paths_select_checked_execution() {
     let mut receipted = Engine::default();
     assert_eq!(plain.execution_mode(), ExecutionMode::Checked);
     assert_eq!(receipted.execution_mode(), ExecutionMode::Checked);
-    plain.load_cxf(MODEL).unwrap();
-    receipted.load_cxf_with_receipt(MODEL).unwrap();
+    let _ = plain.load_cxf(MODEL).unwrap();
+    let _ = receipted.load_cxf_with_receipt(MODEL).unwrap();
     assert_eq!(plain.execution_mode(), ExecutionMode::Checked);
     assert_eq!(receipted.execution_mode(), ExecutionMode::Checked);
 }
@@ -103,10 +103,10 @@ fn default_constructors_and_both_load_paths_select_checked_execution() {
 #[test]
 fn a_plain_host_refuses_internal_division_by_zero_where_reference_continues() {
     let mut plain = Engine::new();
-    plain.load_cxf(MODEL).unwrap();
+    let _ = plain.load_cxf(MODEL).unwrap();
     let mut reference = loaded(ExecutionMode::Reference);
     let error = frame(&mut plain, true, 0.0, 1.0, 0.0).unwrap_err();
-    let OcError::Numeric { subject, fault } = error else {
+    let OcError::Numeric { subject, fault, .. } = error else {
         panic!("expected a numeric refusal, got {error:?}");
     };
     assert_eq!(subject.as_deref(), Some("urn:seq#divide"));
@@ -164,7 +164,7 @@ fn checked_resume_budgets_the_new_assert_message_in_utf8_bytes() {
             Value::String(text.as_str().into()),
         )
         .unwrap();
-    checked.resume().unwrap();
+    let _ = checked.resume().unwrap();
     assert_eq!(checked.execution_mode(), ExecutionMode::Checked);
     assert_eq!(
         frame(&mut checked, false, 1.0, 0.8, 1.0).unwrap().2,
@@ -172,13 +172,17 @@ fn checked_resume_budgets_the_new_assert_message_in_utf8_bytes() {
     );
 }
 
-#[test]
-fn checked_restore_refuses_a_non_finite_reference_output_before_installation() {
-    use oce_api::EngineStateError;
-
+/// A reference engine that holds the infinity of a division by zero.
+fn overflowed() -> Engine {
     let mut reference = loaded(ExecutionMode::Reference);
     frame(&mut reference, false, 0.0, 0.0, 1.0).unwrap();
     frame(&mut reference, false, 1.0, 1.0, 0.0).unwrap();
+    reference
+}
+
+#[test]
+fn checked_restore_refuses_a_non_finite_reference_output_before_installation() {
+    let reference = overflowed();
     let snapshot = reference.state_snapshot().unwrap();
     let checkpoint = reference.checkpoint().unwrap();
     let mut checked = loaded(ExecutionMode::Checked);
@@ -190,11 +194,11 @@ fn checked_restore_refuses_a_non_finite_reference_output_before_installation() {
             checked.restore_checkpoint(&checkpoint)
         };
         assert!(matches!(result,
-            Err(OcError::State(EngineStateError::Numeric { fault: NumericFault {
+            Err(OcError::State { 0: EngineStateError::Numeric { fault: NumericFault {
                 kind: NumericKind::PositiveInfinity, origin: NumericOrigin::Block {
                     pass: NumericPass::StateEntry, class: "CDL.Reals.Divide", site: NumericSite::Output(0), ..
                 }, ..
-            }, subject: Some(iri) })) if iri.as_ref() == "urn:seq#divide"));
+            }, subject: Some(iri), .. }, .. }) if iri.as_ref() == "urn:seq#divide"));
         assert_eq!(
             checked.state_snapshot().unwrap().as_bytes(),
             before.as_bytes()
@@ -208,11 +212,11 @@ fn ordinary_and_receipted_load_name_each_zero_input_extremum_before_install() {
     for class in ["CDL.Reals.MultiMax", "CDL.Reals.MultiMin"] {
         let model = document(&source(class, "Real"), &[value("nin", "0")], &[]);
         let mut reference = Engine::with_execution_mode(ExecutionMode::Reference);
-        reference.load_cxf(model.as_bytes()).unwrap();
+        let _ = reference.load_cxf(model.as_bytes()).unwrap();
         let bytes = reference.compile_blob().unwrap().bytes;
         Executable::from_blob(&bytes).unwrap();
         assert!(matches!(CheckedExecutable::from_blob(&bytes),
-            Err(CheckedBlobError::Checked(CheckedLoadError::EmptyExtremum { class: found, index: 0 })) if found == class));
+            Err(CheckedBlobError::Checked { 0: CheckedLoadError::EmptyExtremum { class: found, index: 0, .. }, .. }) if found == class));
         let mut checked = loaded(ExecutionMode::Checked);
         let before = checked.state_snapshot().unwrap();
         for receipt in [false, true] {
@@ -226,7 +230,7 @@ fn ordinary_and_receipted_load_name_each_zero_input_extremum_before_install() {
             };
             assert!(
                 matches!(&refusal, OcError::CheckedLoad { subject: Some(iri),
-                reason: CheckedLoadError::EmptyExtremum { class: found, index: 0 }
+                reason: CheckedLoadError::EmptyExtremum { class: found, index: 0, .. }, ..
             } if iri.as_ref() == "http://example.org#S.blk" && *found == class),
                 "{refusal:?}"
             );
@@ -248,24 +252,45 @@ fn checked_errors_bound_and_escape_the_displayed_iri_but_retain_its_identity() {
         .unwrap()
         .replace("urn:seq#divide", &iri);
     let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
-    engine.load_cxf(model.as_bytes()).unwrap();
+    let _ = engine.load_cxf(model.as_bytes()).unwrap();
     let err = frame(&mut engine, true, 0.0, 1.0, 0.0).unwrap_err();
     let OcError::Numeric {
         subject: Some(subject),
         fault,
+        ..
     } = &err
     else {
         panic!("expected a numeric refusal");
     };
     assert_eq!(&**subject, iri);
-    let load = OcError::CheckedLoad {
-        subject: Some(subject.clone()),
-        reason: CheckedLoadError::Numeric(*fault),
+    // The two other errors that name an IRI, each from an engine that refuses, about the same
+    // subject and fault.
+    let mut load = engine.load_cxf(pulse_overflow().as_bytes()).unwrap_err();
+    let OcError::CheckedLoad {
+        subject: load_subject,
+        reason: CheckedLoadError::Numeric { 0: load_fault, .. },
+        ..
+    } = &mut load
+    else {
+        panic!("expected a numeric load refusal, got {load:?}");
     };
-    let restore = oce_api::EngineStateError::Numeric {
-        subject: Some(subject.clone()),
-        fault: *fault,
+    (*load_subject, *load_fault) = (Some(subject.clone()), *fault);
+    let mut restore = loaded(ExecutionMode::Checked)
+        .restore_state(&overflowed().state_snapshot().unwrap())
+        .unwrap_err();
+    let OcError::State {
+        0:
+            EngineStateError::Numeric {
+                subject: restore_subject,
+                fault: restore_fault,
+                ..
+            },
+        ..
+    } = &mut restore
+    else {
+        panic!("expected a numeric restore refusal, got {restore:?}");
     };
+    (*restore_subject, *restore_fault) = (Some(subject.clone()), *fault);
     let shown = format!("urn:seq#\\u{{202E}}{}…", "a".repeat(497));
     for (error, prefix) in [
         (err.to_string(), "numeric fault"),
@@ -301,11 +326,10 @@ fn numeric_sites_display_port_word_and_pinned_expression_names() {
     }
 }
 
-#[test]
-fn a_pulse_overflow_during_seeding_is_refused_by_all_checked_loaders() {
-    use oce_graph::blob::{CheckedBlobError, CheckedExecutable, Executable};
+/// A pulse whose offset plus amplitude overflows, so that its seed is not finite.
+fn pulse_overflow() -> String {
     let max = "1.7976931348623157e308";
-    let model = document(
+    document(
         &source("CDL.Reals.Sources.Pulse", "Real"),
         &[
             value("offset", max),
@@ -313,25 +337,37 @@ fn a_pulse_overflow_during_seeding_is_refused_by_all_checked_loaders() {
             value("period", "1.0"),
         ],
         &[],
-    );
+    )
+}
+
+#[test]
+fn a_pulse_overflow_during_seeding_is_refused_by_all_checked_loaders() {
+    use oce_graph::blob::{CheckedBlobError, CheckedExecutable, Executable};
+    let model = pulse_overflow();
     let mut reference = Engine::with_execution_mode(ExecutionMode::Reference);
-    reference.load_cxf(model.as_bytes()).unwrap();
+    let _ = reference.load_cxf(model.as_bytes()).unwrap();
     let blob = reference.compile_blob().unwrap();
     Executable::from_blob(&blob.bytes).unwrap();
-    let Err(CheckedBlobError::Checked(CheckedLoadError::Numeric(seed))) =
-        CheckedExecutable::from_blob(&blob.bytes)
+    let Err(CheckedBlobError::Checked {
+        0: CheckedLoadError::Numeric { 0: seed, .. },
+        ..
+    }) = CheckedExecutable::from_blob(&blob.bytes)
     else {
         panic!("expected a numeric seed refusal");
     };
     assert_eq!(seed.kind, NumericKind::PositiveInfinity);
-    assert_eq!(
-        seed.origin,
-        NumericOrigin::Block {
-            index: 0,
-            class: "CDL.Reals.Sources.Pulse",
-            pass: NumericPass::Seed,
-            site: NumericSite::Output(0)
-        }
+    assert!(
+        matches!(
+            seed.origin,
+            NumericOrigin::Block {
+                index: 0,
+                class: "CDL.Reals.Sources.Pulse",
+                pass: NumericPass::Seed,
+                site: NumericSite::Output(0),
+                ..
+            }
+        ),
+        "{seed:?}"
     );
     let mut checked = loaded(ExecutionMode::Checked);
     let before = checked.state_snapshot().unwrap();
@@ -349,7 +385,7 @@ fn a_pulse_overflow_during_seeding_is_refused_by_all_checked_loaders() {
             "checked load at http://example.org#S.blk: positive infinity in CDL.Reals.Sources.Pulse (block 0), seed, output port 0"
         );
         assert!(
-            matches!(error, OcError::CheckedLoad { reason: CheckedLoadError::Numeric(fault), subject: Some(iri) } if fault == seed && &*iri == "http://example.org#S.blk")
+            matches!(error, OcError::CheckedLoad { reason: CheckedLoadError::Numeric { 0: fault, .. }, subject: Some(iri), .. } if fault == seed && &*iri == "http://example.org#S.blk")
         );
         assert_eq!(
             checked.state_snapshot().unwrap().as_bytes(),
@@ -376,12 +412,12 @@ fn an_unselected_switch_arm_is_a_connected_boundary_even_under_admit() {
     ];
     for mode in [ExecutionMode::Reference, ExecutionMode::Checked] {
         let mut engine = Engine::with_execution_mode(mode);
-        engine.load_cxf_with_receipt(bytes.as_bytes()).unwrap();
+        let _ = engine.load_cxf_with_receipt(bytes.as_bytes()).unwrap();
         let slots = engine.frame_slots().unwrap();
         assert_eq!(slots.inputs().len(), 3);
         assert!(matches!(
             engine.execute_slots(&slots, 0.0, &values),
-            Err(OcError::InputNonFinite(_))
+            Err(OcError::InputNonFinite { .. })
         ));
         engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
         let result = engine.execute_slots(&slots, 0.0, &values);
@@ -390,8 +426,8 @@ fn an_unselected_switch_arm_is_a_connected_boundary_even_under_admit() {
         } else {
             assert!(
                 matches!(result, Err(OcError::Numeric { subject: Some(path), fault: NumericFault {
-                kind: NumericKind::Nan, origin: NumericOrigin::BoundaryInput { slot: 0 }, ..
-            }}) if path.as_ref() == "http://example.org#S.u1")
+                kind: NumericKind::Nan, origin: NumericOrigin::BoundaryInput { slot: 0, .. }, ..
+            }, ..}) if path.as_ref() == "http://example.org#S.u1")
             );
         }
     }

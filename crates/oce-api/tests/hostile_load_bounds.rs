@@ -161,11 +161,16 @@ fn moving_mean_window_past_the_state_budget_is_a_typed_build_refusal_without_all
     // The issue's exact panic input: n = 2^62 drove `words.resize` into "capacity overflow".
     let (result, info) = load(&moving_mean_document(&[4_611_686_018_427_387_904]));
     match result.expect_err("an over-budget window must refuse") {
-        OcError::Build(oce_graph::BuildError::StateTooLarge {
-            block,
-            requested,
-            limit,
-        }) => {
+        OcError::Build {
+            0:
+                oce_graph::BuildError::StateTooLarge {
+                    block,
+                    requested,
+                    limit,
+                    ..
+                },
+            ..
+        } => {
             assert_eq!(block.0, "http://example.org#M.mean0");
             assert_eq!(requested, (1 << 62) + 4);
             assert_eq!(limit, 1 << 22);
@@ -200,11 +205,14 @@ fn moving_mean_window_at_i64_max_and_the_receipt_record_are_typed() {
 fn state_budget_admits_exactly_its_limit_and_refuses_one_word_more() {
     let at_limit = MAX_STATE_WORDS - MOVING_MEAN_FIXED_WORDS;
     let (accepted, _) = load(&moving_mean_document(&[at_limit]));
-    accepted.expect("a model using exactly MAX_STATE_WORDS loads");
+    let _ = accepted.expect("a model using exactly MAX_STATE_WORDS loads");
 
     let (refused, _) = load(&moving_mean_document(&[at_limit + 1]));
     match refused.expect_err("one word past the budget refuses") {
-        OcError::Build(oce_graph::BuildError::StateTooLarge { requested, .. }) => {
+        OcError::Build {
+            0: oce_graph::BuildError::StateTooLarge { requested, .. },
+            ..
+        } => {
             assert_eq!(requested, (MAX_STATE_WORDS + 1) as u64);
         }
         other => panic!("expected StateTooLarge, got {other:?}"),
@@ -215,7 +223,10 @@ fn state_budget_admits_exactly_its_limit_and_refuses_one_word_more() {
     let half = MAX_STATE_WORDS / 2;
     let (pair, _) = load(&moving_mean_document(&[half, half]));
     match pair.expect_err("two half-budget windows plus fixed words exceed the budget") {
-        OcError::Build(oce_graph::BuildError::StateTooLarge { block, .. }) => {
+        OcError::Build {
+            0: oce_graph::BuildError::StateTooLarge { block, .. },
+            ..
+        } => {
             assert_eq!(block.0, "http://example.org#M.mean1");
         }
         other => panic!("expected StateTooLarge, got {other:?}"),
@@ -415,9 +426,9 @@ fn inherited_scope_memory_is_linear_in_parameters_plus_leaves() {
     // P parameters inherited by L leaves: a per-leaf scope copy costs P × L entries. Doubling
     // both P and L quadruples a product but only doubles a sum.
     let small = load(&wide_composite(1_000, 1_000));
-    small.0.expect("the wide composite loads");
+    let _ = small.0.expect("the wide composite loads");
     let large = load(&wide_composite(2_000, 2_000));
-    large.0.expect("the wider composite loads");
+    let _ = large.0.expect("the wider composite loads");
     assert!(
         large.1.bytes_total < 3 * small.1.bytes_total,
         "small {:?} large {:?}",
@@ -524,7 +535,7 @@ fn resume_past_the_state_budget_refuses_typed_and_stays_halted_until_corrected()
 
     let path = "http://example.org#M.mean0.n";
     let mut engine = Engine::new();
-    engine
+    let _ = engine
         .load_cxf(&moving_mean_document(&[8]))
         .expect("a small window loads");
     engine.halt().unwrap();
@@ -532,11 +543,16 @@ fn resume_past_the_state_budget_refuses_typed_and_stays_halted_until_corrected()
     // An edited window of 2^23 words needs twice the budget.
     engine.set_param(path, Value::Integer(1 << 23)).unwrap();
     match engine.resume() {
-        Err(OcError::Build(oce_graph::BuildError::StateTooLarge {
-            block,
-            requested,
-            limit,
-        })) => {
+        Err(OcError::Build {
+            0:
+                oce_graph::BuildError::StateTooLarge {
+                    block,
+                    requested,
+                    limit,
+                    ..
+                },
+            ..
+        }) => {
             assert_eq!(block.0, "http://example.org#M.mean0");
             assert_eq!(requested, (1 << 23) + 4);
             assert_eq!(limit, 1 << 22);
@@ -551,14 +567,17 @@ fn resume_past_the_state_budget_refuses_typed_and_stays_halted_until_corrected()
     assert!(
         matches!(
             engine.checkpoint(),
-            Err(OcError::State(EngineStateError::PendingParameterEdits))
+            Err(OcError::State {
+                0: EngineStateError::PendingParameterEdits,
+                ..
+            })
         ),
         "the refused edit is still pending"
     );
     // A refused resume puts back what it wrote into the model: the model is the one loaded (its
     // window is still 8), as a fresh load's, while the table keeps the pending edit (issue #791).
     let mut fresh = Engine::new();
-    fresh
+    let _ = fresh
         .load_cxf(&moving_mean_document(&[8]))
         .expect("a small window loads");
     assert_eq!(
@@ -585,7 +604,7 @@ fn resume_past_the_state_budget_refuses_typed_and_stays_halted_until_corrected()
 
     // Correcting the window lets the same engine resume.
     engine.set_param(path, Value::Integer(16)).unwrap();
-    engine.resume().expect("a corrected window resumes");
+    let _ = engine.resume().expect("a corrected window resumes");
     assert_eq!(engine.mode(), RunMode::Running);
 
     // Resuming at exactly the budget succeeds.
@@ -596,7 +615,7 @@ fn resume_past_the_state_budget_refuses_typed_and_stays_halted_until_corrected()
             Value::Integer(MAX_STATE_WORDS - MOVING_MEAN_FIXED_WORDS),
         )
         .unwrap();
-    engine.resume().expect("exactly MAX_STATE_WORDS resumes");
+    let _ = engine.resume().expect("exactly MAX_STATE_WORDS resumes");
     assert!(
         engine.checkpoint().is_ok(),
         "a budget-sized model checkpoints"

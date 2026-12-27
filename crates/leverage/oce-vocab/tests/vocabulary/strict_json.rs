@@ -2,6 +2,7 @@
 //! keys, one canonical spelling, inside the wire reader's bounds. Every refusal is a typed
 //! [`VocabError`]. What bounds a read (bytes, list length, nesting) is in `reader_bounds.rs`.
 
+use crate::expected_error::expected;
 use oce_vocab::{
     CURATED_JSON, CuratedVocabulary, GENERATED_JSON, GeneratedVocabulary, MAX_VOCAB_BYTES,
     MAX_VOCAB_STRING_BYTES, VocabError,
@@ -287,12 +288,12 @@ fn text_that_is_not_a_json_document_of_the_shape_is_refused_with_its_position() 
     }
     assert_eq!(
         generated_error("{\n  \"classes\": [],\n  \"format\": 1,\n  \"source\": 7\n}\n"),
-        VocabError::Json {
+        expected!(VocabError::Json {
             line: 4,
             column: 13,
             detail: "invalid type: integer `7`, expected struct Source at line 4 column 13"
                 .to_owned(),
-        }
+        })
     );
     assert_eq!(generated_error("\u{feff}{}"), VocabError::ByteOrderMark);
     assert_eq!(curated_error("\u{feff}{}"), VocabError::ByteOrderMark);
@@ -314,7 +315,9 @@ fn a_document_that_is_not_the_canonical_spelling_is_refused_with_its_first_line(
         ),
     ] {
         match GeneratedVocabulary::from_json(&edited) {
-            Err(VocabError::NotCanonical { line: found }) => assert_eq!(found, line, "{edited}"),
+            Err(VocabError::NotCanonical { line: found, .. }) => {
+                assert_eq!(found, line, "{edited}")
+            }
             Err(VocabError::Json { .. }) => assert_eq!(line, 0, "{edited}"),
             other => panic!("{other:?}"),
         }
@@ -323,7 +326,7 @@ fn a_document_that_is_not_the_canonical_spelling_is_refused_with_its_first_line(
     let reordered = "{\n  \"format\": 1,\n  \"classes\": []\n}\n";
     assert_eq!(
         curated_error(reordered),
-        VocabError::NotCanonical { line: 2 }
+        expected!(VocabError::NotCanonical { line: 2 })
     );
     assert!(CuratedVocabulary::from_json("{\n  \"classes\": [],\n  \"format\": 1\n}\n").is_ok());
     // A positional array where an object belongs is not the shape's spelling either.
@@ -339,11 +342,11 @@ fn the_format_and_the_source_pins_are_checked() {
     let text = small_generated();
     assert_eq!(
         generated_error(&text.replacen("\"format\": 1", "\"format\": 2", 1)),
-        VocabError::UnsupportedFormat { format: 2 }
+        expected!(VocabError::UnsupportedFormat { format: 2 })
     );
     assert_eq!(
         curated_error(&small_curated().replacen("\"format\": 1", "\"format\": 0", 1)),
-        VocabError::UnsupportedFormat { format: 0 }
+        expected!(VocabError::UnsupportedFormat { format: 0 })
     );
     let commit = "a131864e4c4df22ebcd52bb8da439de0087ac365";
     for (bad, field) in [
@@ -360,21 +363,21 @@ fn the_format_and_the_source_pins_are_checked() {
     ] {
         assert_eq!(
             generated_error(&text.replacen(commit, bad, 1)),
-            VocabError::InvalidSource { field },
+            expected!(VocabError::InvalidSource { field }),
             "{bad}"
         );
     }
     let digest = "bb2bf4a7f868af884df4b2f05258a754625e10920716739527b46631a4383314";
     assert_eq!(
         generated_error(&text.replacen(digest, &digest[..40], 1)),
-        VocabError::InvalidSource { field: "sha256" }
+        expected!(VocabError::InvalidSource { field: "sha256" })
     );
     let json_commit = "85721b828a6ff8d9d3c1a48ff9a59808d2fa31fb";
     assert_eq!(
         generated_error(&text.replacen(json_commit, &format!("{json_commit}0"), 1)),
-        VocabError::InvalidSource {
+        expected!(VocabError::InvalidSource {
             field: "modelica_json_commit"
-        }
+        })
     );
 }
 
@@ -386,11 +389,11 @@ fn strings_are_bounded_at_the_limit_and_refuse_control_characters_and_padding() 
     assert!(GeneratedVocabulary::from_json(&text.replacen(description, &at_limit, 1)).is_ok());
     assert_eq!(
         generated_error(&text.replacen(description, &format!("{at_limit}x"), 1)),
-        VocabError::StringTooLong {
+        expected!(VocabError::StringTooLong {
             path: "classes[0].connectors[0].description".to_owned(),
             bytes: MAX_VOCAB_STRING_BYTES + 1,
             limit: MAX_VOCAB_STRING_BYTES,
-        }
+        })
     );
     for escaped in [
         "a\\u000ab",
@@ -401,18 +404,18 @@ fn strings_are_bounded_at_the_limit_and_refuse_control_characters_and_padding() 
     ] {
         assert_eq!(
             generated_error(&text.replacen(description, escaped, 1)),
-            VocabError::ControlCharacter {
+            expected!(VocabError::ControlCharacter {
                 path: "classes[0].connectors[0].description".to_owned()
-            },
+            }),
             "{escaped}"
         );
     }
     for padded in [" Constant", "Constant ", "\\u00a0Constant"] {
         assert_eq!(
             generated_error(&text.replacen(description, padded, 1)),
-            VocabError::SurroundingWhitespace {
+            expected!(VocabError::SurroundingWhitespace {
                 path: "classes[0].connectors[0].description".to_owned()
-            },
+            }),
             "{padded}"
         );
     }
@@ -420,9 +423,9 @@ fn strings_are_bounded_at_the_limit_and_refuse_control_characters_and_padding() 
     assert!(GeneratedVocabulary::from_json(&text.replacen(description, "", 1)).is_ok());
     assert_eq!(
         generated_error(&text.replacen("\"name\": \"y\"", "\"name\": \"\"", 1)),
-        VocabError::EmptyField {
+        expected!(VocabError::EmptyField {
             path: "classes[0].connectors[0].name".to_owned()
-        }
+        })
     );
     assert_eq!(
         generated_error(&text.replacen(
@@ -430,9 +433,9 @@ fn strings_are_bounded_at_the_limit_and_refuse_control_characters_and_padding() 
             "\"class\": \"\"",
             1
         )),
-        VocabError::EmptyField {
+        expected!(VocabError::EmptyField {
             path: "classes[0].class".to_owned()
-        }
+        })
     );
 }
 
@@ -447,10 +450,10 @@ fn connector_dims_are_zero_one_or_two() {
         let edited = text.replacen("\"dims\": 0", &format!("\"dims\": {dims}"), 1);
         assert_eq!(
             generated_error(&edited),
-            VocabError::InvalidDims {
+            expected!(VocabError::InvalidDims {
                 path: "classes[0].connectors[0].dims".to_owned(),
                 dims,
-            }
+            })
         );
     }
 }
@@ -462,17 +465,17 @@ fn a_curated_entry_needs_a_subject_text_and_evidence() {
     note_without_evidence.classes[0].notes[0].evidence.clear();
     assert_eq!(
         curated_error(&note_without_evidence.to_json()),
-        VocabError::EmptyField {
+        expected!(VocabError::EmptyField {
             path: "classes[0].notes[0].evidence".to_owned()
-        }
+        })
     );
     let mut note_without_text = curated.clone();
     note_without_text.classes[0].notes[0].text.clear();
     assert_eq!(
         curated_error(&note_without_text.to_json()),
-        VocabError::EmptyField {
+        expected!(VocabError::EmptyField {
             path: "classes[0].notes[0].text".to_owned()
-        }
+        })
     );
     let described = curated
         .classes
@@ -489,9 +492,9 @@ fn a_curated_entry_needs_a_subject_text_and_evidence() {
         }
         assert_eq!(
             curated_error(&edited.to_json()),
-            VocabError::EmptyField {
+            expected!(VocabError::EmptyField {
                 path: format!("classes[{described}].descriptions[0].{field}")
-            }
+            })
         );
     }
 }

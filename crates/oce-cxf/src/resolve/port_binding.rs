@@ -161,7 +161,7 @@ pub(super) fn check_and_bind(
     let (input_names, output_names);
     let mut refuse = |error: oce_blocks::ResolvedPortsError| {
         diags.raise_on(subject, || match error {
-            oce_blocks::ResolvedPortsError::NameCollision { owner, name } => Diagnostic::error(
+            oce_blocks::ResolvedPortsError::NameCollision { owner, name, .. } => Diagnostic::error(
                 DiagCode::ArrayFlattenCollision,
                 format!(
                     "`{}`: colliding local name `{}`",

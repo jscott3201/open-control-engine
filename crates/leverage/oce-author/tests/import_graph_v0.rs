@@ -48,7 +48,7 @@ fn scalar_graphs_load_to_the_content_id_of_the_prototypes_cxf() {
 #[test]
 fn prototype_element_names_are_refused_in_both_forms() {
     let imported = import(&read("width_max_min", "graph.json"));
-    let Err(oce_author::EmitError::Invalid(findings)) =
+    let Err(oce_author::EmitError::Invalid { 0: findings, .. }) =
         emit(&imported.sequence, &EmitOptions::new())
     else {
         panic!("old vector names must be refused before emission");

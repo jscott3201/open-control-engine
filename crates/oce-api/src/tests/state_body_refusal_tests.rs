@@ -11,7 +11,7 @@ const MINIMAL_LOOP: &[u8] = include_bytes!("../../../oce-cxf/tests/fixtures/mini
 
 fn captured(document: &[u8], frame: bool) -> SnapshotImage {
     let mut engine = Engine::new();
-    engine.load_cxf(document).unwrap();
+    let _ = engine.load_cxf(document).unwrap();
     if frame {
         super::common::advance_synthetic(&mut engine, 1.5).unwrap();
     }

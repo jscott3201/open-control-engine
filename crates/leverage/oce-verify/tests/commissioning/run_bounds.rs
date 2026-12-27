@@ -237,7 +237,7 @@ fn an_outputs_points_are_held_to_the_envelopes_cap_at_its_bound_and_one_past() {
     };
     let mut options = CommissionOptions::default();
     options.compare.max_funnel_points = 31;
-    commission(&sampled(30), &run_inputs(&[]), &options).expect("31 points, at the cap");
+    let _ = commission(&sampled(30), &run_inputs(&[]), &options).expect("31 points, at the cap");
     let error = commission(&sampled(31), &run_inputs(&[]), &options).expect_err("32 points");
     assert_eq!(error.code(), "too-many-points");
     assert!(error.path().is_some());
@@ -257,7 +257,7 @@ fn an_outputs_points_are_held_to_the_envelopes_cap_at_its_bound_and_one_past() {
             ),
         ])
     };
-    commission(&grid(30), &run_inputs(&[]), &options).expect("at the cap");
+    let _ = commission(&grid(30), &run_inputs(&[]), &options).expect("at the cap");
     let error = commission(&grid(31), &run_inputs(&[]), &options).expect_err("one past");
     assert_eq!(error.code(), "too-many-points");
     assert_eq!(error.path(), Some("urn:verify:plant#top.TSet"));
@@ -269,7 +269,7 @@ fn an_outputs_points_are_held_to_the_envelopes_cap_at_its_bound_and_one_past() {
     )]);
     let mut options = CommissionOptions::default();
     options.compare.max_funnel_points = 32;
-    commission(&off_grid, &run_inputs(&[]), &options).expect("32 instants");
+    let _ = commission(&off_grid, &run_inputs(&[]), &options).expect("32 instants");
     options.compare.max_funnel_points = 31;
     let error = commission(&off_grid, &run_inputs(&[]), &options).expect_err("31 allowed");
     assert_eq!(error.code(), "too-many-points");
@@ -381,13 +381,13 @@ fn the_grid_envelopes_quadratic_work_is_held_to_its_bound() {
     )]);
     let mut options = CommissionOptions::default();
     options.max_total_aligned_grid_work = 98;
-    commission(&spec, &run_inputs(&[]), &options).expect("at the bound");
+    let _ = commission(&spec, &run_inputs(&[]), &options).expect("at the bound");
     options.max_total_aligned_grid_work = 97;
     let error = commission(&spec, &run_inputs(&[]), &options).expect_err("one unit past");
     assert_eq!((error.code(), error.path()), ("too-many-points", None));
     // The funnel is not quadratic and is not held to it.
     options.max_total_aligned_grid_work = 0;
-    commission(&run_spec(), &run_inputs(&[]), &options).expect("funnel");
+    let _ = commission(&run_spec(), &run_inputs(&[]), &options).expect("funnel");
     assert_eq!(oce_verify::MAX_TOTAL_ALIGNED_GRID_WORK, 1 << 32);
 }
 
@@ -397,7 +397,7 @@ fn a_trace_too_long_for_its_bytes_is_refused_before_the_replay() {
     // (33), no substitution mask.
     let mut options = CommissionOptions::default();
     options.replay.max_trace_bytes = 4 * 67;
-    commission(&run_spec(), &run_inputs(&[]), &options).expect("at the bound");
+    let _ = commission(&run_spec(), &run_inputs(&[]), &options).expect("at the bound");
     options.replay.max_trace_bytes = 4 * 67 - 1;
     let error = commission(&run_spec(), &run_inputs(&[]), &options).expect_err("a byte short");
     assert_eq!(
@@ -426,5 +426,5 @@ fn instants_that_round_to_one_value_are_refused_as_a_vector_grid_is() {
         r#""window": { "start": 0, "stop": 30 },"#,
         r#""window": { "start": 1.0e16, "stop": 1.0000000000000008e16 }, "sampling": 2,"#,
     )]);
-    commission(&spec, &run_inputs(&[]), &CommissionOptions::default()).expect("2 s steps");
+    let _ = commission(&spec, &run_inputs(&[]), &CommissionOptions::default()).expect("2 s steps");
 }

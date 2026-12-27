@@ -52,7 +52,7 @@ fn admit<T>(
 
 fn engine() -> Engine {
     let mut engine = Engine::new();
-    engine.load_cxf(MODEL).unwrap();
+    let _ = engine.load_cxf(MODEL).unwrap();
     engine
 }
 
@@ -104,7 +104,10 @@ fn cross_candidate_envelopes_refuse_before_decode_or_engine_mutation() {
         if advanced {
             assert!(matches!(
                 target.restore_state(&before),
-                Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+                Err(OcError::State {
+                    0: EngineStateError::DurableTargetAdvanced,
+                    ..
+                })
             ));
         } else {
             target.restore_state(&before).unwrap();

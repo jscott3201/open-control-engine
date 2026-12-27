@@ -7,6 +7,7 @@ pub const IO_SETTINGS: &str = "io-settings";
 
 /// Bounded location and category, without the authored payload.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct IoFault {
     /// Expanded subject, or document/structural path before identity resolution.
     pub subject: String,
@@ -26,7 +27,7 @@ impl IoFault {
     }
 
     pub(crate) fn at(subject: &str, kind: IoFaultKind, field: &'static str) -> Self {
-        Self::new(subject, IoError { kind, field })
+        Self::new(subject, IoError::new(kind, field))
     }
 
     /// The same stable diagnostic spelling as the engine.
@@ -40,6 +41,8 @@ impl IoFault {
             IoFaultKind::Value => IoValue,
             IoFaultKind::Conflict => IoConflict,
             IoFaultKind::Limit => IoLimit,
+            // `oce-cli`'s `public_errors_and_reports` test holds that every fault is named above.
+            _ => IoValue,
         }
         .as_str()
     }

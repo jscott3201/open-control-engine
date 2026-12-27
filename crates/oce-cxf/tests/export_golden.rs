@@ -259,7 +259,7 @@ fn deferral_survivor_cone_bytes_match_the_checked_in_golden() {
     // to themselves.
     let mut g = import_ok(DEFERRAL_FIXTURE);
     assert!(
-        matches!(export(&g),Err(oce_cxf::CxfError::Validation(d)) if d[0].code==DiagCode::IoIdentityLoss)
+        matches!(export(&g),Err(oce_cxf::CxfError::Validation { 0: d, .. }) if d[0].code==DiagCode::IoIdentityLoss)
     );
     g.interface = None;
     let report = export_with_report(&g).expect("the miniature defers, it does not reject");
